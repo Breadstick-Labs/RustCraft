@@ -3,7 +3,7 @@
 use super::rig::Vertex;
 pub(super) use super::rig::uv::Face;
 
-pub(super) const GLOW: u32 = 254;
+pub(super) const GLOW: u32 = super::rig::joints::GLOW.first as u32;
 
 pub(super) fn coat(vertices: &mut [Vertex], face: Face, index: usize) {
     apply(vertices, face, index, false);

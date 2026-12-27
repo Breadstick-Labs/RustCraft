@@ -1,7 +1,9 @@
 //! A creature carries two independent addresses. The motion word belongs
 //! entirely to the joint (including a hinge or arm socket). Paint never
 //! reads, masks or writes it, even when a skin is reloaded.
-#[cfg(any(feature = "item-studio", test))]
+pub(crate) mod imported;
+pub(crate) mod joints;
+#[cfg(any(all(feature = "item-studio", not(target_arch = "wasm32")), test))]
 pub(crate) mod roster;
 pub(crate) mod uv;
 use crate::terrain::Vertex as Point;
@@ -34,6 +36,7 @@ pub(crate) struct Vertex {
     pub shell: [u16; 2],
     pub(super) pigment: Pigment,
     pub mirror: bool,
+    pub imported: Option<&'static imported::Imported>,
 }
 
 impl From<Point> for Vertex {
@@ -123,6 +126,9 @@ pub(crate) use address::{BoxKey, STRIDE};
 
 impl BoxKey {
     pub(crate) fn of(part: &[Vertex; 36]) -> Self {
+        if let Some(def) = part[0].imported {
+            return def.key;
+        }
         let [a, b] = [part[0].pos, part[11].pos];
         // One model unit is 1/32 block. Quantize once, independent of
         // look and camera. A small bias stabilizes half-grid vertices
@@ -130,6 +136,9 @@ impl BoxKey {
         let center = std::array::from_fn(|i| ((a[i] + b[i]) * 16. + 0.501).floor() as i16);
         let extent = uv::extent(part).map(|v| (v * 32. + 0.501).floor().clamp(1., 255.) as u8);
         let joint = part[0].tile as u8;
+        debug_assert!(
+            joints::family(joint).is_some_and(|p| !p.name.is_empty() && !p.sockets.is_empty())
+        );
         let faces = std::array::from_fn(|i| part[6 * i].marking as u8);
         Self {
             center,
@@ -166,7 +175,11 @@ pub(crate) fn bake(model: CreatureModel, ornate: bool, points: &[Vertex]) -> Vec
                 if source.mirror {
                     corner[0] = 1 - corner[0];
                 }
-                vertices.push(SkinVertex::new(source, rect.texel(corner)));
+                let texel = match source.imported {
+                    Some(def) => def.texel(face, origin, corner),
+                    None => rect.texel(corner),
+                };
+                vertices.push(SkinVertex::new(source, texel));
             }
         }
     }

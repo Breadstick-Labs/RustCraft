@@ -11,8 +11,8 @@ pub(super) fn goat(m: &mut Model) {
     let nose = 0x947b6c;
     let horn = 0x504339;
     let hoof = 0x433836;
-    let body = Joint(216, [0, 20, 0]);
-    let head = Joint(217, [0, 28, -12]);
+    let body = Joint(joints::GOAT.id(0), [0, 20, 0]);
+    let head = Joint(joints::GOAT.id(1), [0, 28, -12]);
     m.part(body, [0, 21, 1], [21, 17, 31], fleece);
     m.part(body, [0, 18, 2], [17, 15, 29], shadow);
     m.part(body, [0, 29, -4], [17, 4, 19], white);
@@ -20,7 +20,7 @@ pub(super) fn goat(m: &mut Model) {
     m.part(body, [0, 27, 18], [6, 6, 5], white);
     for (i, z) in [-10, 12].into_iter().enumerate() {
         for (j, x) in [-6, 6].into_iter().enumerate() {
-            let leg = Joint(218 + (2 * i + j) as u8, [x, 16, z]);
+            let leg = Joint(joints::GOAT.id(2 + (2 * i + j) as u8), [x, 16, z]);
             m.part(leg, [x, 12, z], [6, 10, 7], fleece);
             m.part(leg, [x, 6, z], [4, 7, 4], shadow);
             m.part(leg, [x, 2, z - 1], [5, 4, 6], hoof);
@@ -39,7 +39,9 @@ pub(super) fn goat(m: &mut Model) {
     m.pair(head, [w / 2, 34, -21], [2, 2, 3], hoof);
     m.pair(head, [w / 2 + 3, 33, -15], [7, 4, 4], shadow);
     m.pair(head, [w / 2 + 3, 33, -17], [5, 2, 1], 0xd69283);
-    if !m.small {
+    if !m.small && m.ornate {
+        m.imported(head, crate::avatars::rig::imported::GOAT_BEARD);
+    } else if !m.small {
         m.part(head, [0, 22, -22], [7, 8, 5], 0xd5cbbb);
         m.part(head, [0, 18, -22], [4, 4, 4], white);
     }
@@ -54,7 +56,13 @@ pub(super) fn goat(m: &mut Model) {
                 m.part(head, [s * 5, 40, -19], [3, 1, 1], 0x99816b);
             }
         } else {
+            // Sink the horn root a quarter unit into the skull. Without
+            // the inset both outside faces share the exact ±7.5 plane.
+            let root = m.vertices.len();
             m.part(head, [s * 5, 39, -16], [5, 6, 6], horn);
+            for vertex in &mut m.vertices[root..] {
+                vertex.pos[0] -= f32::from(s) * unit * 0.25;
+            }
             m.part(head, [s * 6, 43, -14], [4, 5, 5], 0x6a5443);
             m.part(head, [s * 7, 46, -11], [3, 4, 5], hoof);
             m.part(head, [s * 7, 47, -8], [2, 2, 3], COAL);

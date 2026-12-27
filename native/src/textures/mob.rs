@@ -38,6 +38,9 @@ impl Catalog {
 
     pub fn boxes(&self, name: &str) -> &'static [[u8; crate::avatars::rig::STRIDE]] {
         let skin = self.skin(name).expect("baked skin");
+        debug_assert!(
+            skin.origin[0] + skin.size.0 <= 2048 && skin.origin[1] + skin.size.1 <= PAGE_HEIGHT
+        );
         self.slots[skin.slots.clone()].as_chunks().0
     }
 }

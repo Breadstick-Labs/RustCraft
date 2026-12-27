@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "units_per_block": 32,
+  "uv_fraction": 16,
+  "page_width": 2048,
+  "looks": [
+    "classic",
+    "storybook"
+  ],
+  "layers": [
+    "",
+    ".mask",
+    ".coat"
+  ],
+  "families": [
+    {
+      "classic": 24,
+      "storybook": 32,
+      "skins": [
+        "Allay",
+        "Axolotl",
+        "Bat",
+        "Bee",
+        "CaveSpider",
+        "Cod",
+        "Endermite",
+        "Frog",
+        "Pufferfish",
+        "Salmon",
+        "Silverfish",
+        "TropicalFish",
+        "Vex"
+      ]
+    },
+    {
+      "classic": 16,
+      "storybook": 22,
+      "skins": [
+        "Armadillo",
+        "Blaze",
+        "Bogged",
+        "Breeze",
+        "Camel",
+        "CamelHusk",
+        "ChargedCreeper",
+        "CopperGolem",
+        "Creaking",
+        "Creeper",
+        "Dolphin",
+        "Donkey",
+        "Drowned",
+        "Enderman",
+        "Evoker",
+        "Fox",
+        "Frostbite",
+        "Guardian",
+        "Hoglin",
+        "Husk",
+        "Illusioner",
+        "IronGolem",
+        "Llama",
+        "Mule",
+        "Nautilus",
+        "Panda",
+        "Parched",
+        "Parrot",
+        "Phantom",
+        "Piglin",
+        "PiglinBrute",
+        "Pigman",
+        "Pillager",
+        "PolarBear",
+        "Rabbit",
+        "SaddledPig",
+        "Shulker",
+        "SkeletonHorse",
+        "SnowGolem",
+        "Spider",
+        "Stray",
+        "Strider",
+        "SulfurCube",
+        "TraderDrink",
+        "TraderLlama",
+        "Turtle",
+        "Vindicator",
+        "WanderingTrader",
+        "Warden",
+        "Witch",
+        "Wither",
+        "WitherSkeleton",
+        "WolfArmor",
+        "Zoglin",
+        "ZombieHorse",
+        "ZombieNautilus",
+        "ZombieVillager"
+      ]
+    },
+    {
+      "classic": 12,
+      "storybook": 16,
+      "skins": [
+        "Armor",
+        "ElderGuardian",
+        "Equipment",
+        "Ghast",
+        "HappyGhast",
+        "MagmaCube",
+        "Ravager",
+        "Slime",
+        "Sniffer",
+        "Tack",
+        "Weapons"
+      ]
+    },
+    {
+      "classic": 16,
+      "storybook": 32,
+      "skins": [
+        "Cat",
+        "Chicken",
+        "Cow",
+        "GlowSquid",
+        "Goat",
+        "Horse",
+        "Mooshroom",
+        "Ocelot",
+        "Pig",
+        "Sheep",
+        "Skeleton",
+        "Squid",
+        "Villager",
+        "Wolf",
+        "Zombie"
+      ]
+    },
+    {
+      "classic": 8,
+      "storybook": 12,
+      "skins": [
+        "Giant"
+      ]
+    },
+    {
+      "classic": 8,
+      "storybook": 10,
+      "skins": [
+        "Dragon"
+      ]
+    }
+  ]
+}

@@ -13,7 +13,7 @@ mod night;
 mod plumage;
 mod polar;
 
-use super::rig::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid, joints};
 use Creature::*;
 use rustcraft_survival::life::{Creature, Point};
 
@@ -44,26 +44,29 @@ fn shade(dye: Dye, value: i32) -> Dye {
 /// Y is above the sole. This avoids allocating another vertex stream.
 #[derive(Clone, Copy)]
 struct Joint(u8, Grid);
-const BODY: Joint = Joint(96, [0; 3]);
+const BODY: Joint = Joint(joints::HINGE.id(0), [0; 3]);
 fn head(pivot: Grid) -> Joint {
-    Joint(97, pivot)
+    Joint(joints::HINGE.id(1), pivot)
 }
 fn leg([x, y, z]: Grid) -> Joint {
-    Joint(98 + u8::from((x < 0) == (z < 0)), [x, y, z])
+    Joint(
+        joints::HINGE.id(2) + u8::from((x < 0) == (z < 0)),
+        [x, y, z],
+    )
 }
 fn arm([x, y, z]: Grid) -> Joint {
-    Joint(100 + u8::from(x < 0), [x, y, z])
+    Joint(joints::HINGE.id(4) + u8::from(x < 0), [x, y, z])
 }
 // This vertex follows the same pivot as the right arm (100), but the
 // enchantment sheen must not spill onto bare skin or sleeves.
 fn blade(pivot: Grid) -> Joint {
-    Joint(253, pivot)
+    Joint(joints::BLADE.id(0), pivot)
 }
 fn wing([x, y, z]: Grid) -> Joint {
-    Joint(102 + u8::from(x > 0), [x, y, z])
+    Joint(joints::HINGE.id(6) + u8::from(x > 0), [x, y, z])
 }
 fn tail(pivot: Grid) -> Joint {
-    Joint(104, pivot)
+    Joint(joints::HINGE.id(8), pivot)
 }
 
 struct Model<'a> {
@@ -121,6 +124,28 @@ impl Model<'_> {
                     lift: 0,
                     wash: self.ornate,
                 };
+            }
+        }
+    }
+
+    fn imported(&mut self, joint: Joint, parts: &'static [super::rig::imported::Imported]) {
+        for part in parts {
+            assert_eq!(
+                (joint.0, joint.1),
+                (part.key.joint, part.pivot),
+                "{} attachment",
+                part.name
+            );
+            let start = self.vertices.len();
+            self.part(
+                joint,
+                part.key.center,
+                part.key.extent.map(i16::from),
+                0xffffff,
+            );
+            for v in &mut self.vertices[start..] {
+                v.pos = part.place(v.pos, self.at, self.unit);
+                v.imported = Some(part);
             }
         }
     }

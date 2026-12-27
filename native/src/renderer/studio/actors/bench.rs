@@ -394,7 +394,7 @@ impl Workbench {
                         ui.selectable_value(&mut look.form, INK_BURST, "Ink");
                     });
                 } else if *kind == Creature::Sheep {
-                    wool(ui, look);
+                    wool(ui, look, *young);
                 } else if *kind == Creature::Villager || matches!(look.form, Form::Infected(_)) {
                     let mut outfit = match look.form {
                         Form::Villager { outfit, .. } | Form::Infected(outfit) => outfit,
@@ -699,7 +699,7 @@ impl Workbench {
     }
 }
 
-fn wool(ui: &mut Ui, look: &mut Appearance) {
+fn wool(ui: &mut Ui, look: &mut Appearance, young: bool) {
     let mut shorn = look.form.shorn();
     ui.horizontal(|ui| {
         ui.checkbox(&mut shorn, "Shorn");
@@ -714,7 +714,7 @@ fn wool(ui: &mut Ui, look: &mut Appearance) {
     let mut rainbow = look.preset == Preset::Rainbow;
     ui.checkbox(&mut rainbow, "Rainbow (jeb_)");
     let mut current = usize::from(look.form.coat());
-    ui.add_enabled_ui(!shorn, |ui| {
+    ui.add_enabled_ui(!shorn || !young, |ui| {
         ui.spacing_mut().item_spacing = vec2(4., 4.);
         for row in 0..2 {
             ui.horizontal(|ui| {

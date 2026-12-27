@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { inspect, nominal, reconcile } from './mob-coverage.mjs'
+
+test('the old square fringe fails even though its pixels fit the sheet', () => {
+  const part = { units: [16, 4, 6], skin: 'Cow', size: [16, 16, 6], marks: '000000006200' }
+  const broken = inspect(part, 0, 1, nominal('Cow', true))
+  assert.equal(broken.stretch, 4)
+  assert.equal(broken.reason, 'review')
+  part.size[1] = 4
+  const fixed = inspect(part, 0, 1, nominal('Cow', true))
+  assert.equal(fixed.stretch, 1)
+  assert.equal(fixed.reason, 'detail')
+  part.size[1] = 0
+  assert.throws(() => inspect(part, 0, 1, 32), /Degenerate/)
+})
+
+test('reverse checks reject orphan sheets, missing command-only content or unlisted young forms', () => {
+  const game = ['Cow', 'Wither']
+  const names = [...game, 'ChargedCreeper', 'SaddledPig', 'ZombieVillager', 'Dragon']
+  const roster = names.map(name => ({ key: 'mob:' + name, name, young: name === 'Cow' }))
+  const live = Object.fromEntries(names.map(name => [name, 1]))
+  const page = { skins: { ...live }, gear: [] }
+  const data = { game, live, young: ['Cow'], cages: { CowSpawner: 'Cow' },
+    eggs: ['Dragon', 'Wither'].map(skin => ({ skin, command: true })),
+    looks: { classic: page, storybook: page } }
+  reconcile(roster, data)
+  assert.throws(() => reconcile(roster, { ...data, young: [] }), /Young/)
+  assert.throws(() => reconcile(roster, { ...data, eggs: [] }), /Command-only/)
+  assert.throws(() => reconcile(roster, { ...data, cages: { Foo: 'Missing' } }), /cage/)
+  page.skins.Extra = 1
+  assert.throws(() => reconcile(roster, data), /inventory/)
+})
