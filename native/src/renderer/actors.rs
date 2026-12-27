@@ -999,6 +999,13 @@ impl Actors {
         self.arrows.advance();
         std::mem::swap(&mut self.previous_motion, &mut self.motion);
         self.motion.clear();
+        // Use the exact same frame sample as vehicle seats and tack.
+        // Studio seeks and wipes always use the complete prior step.
+        if self.network && self.horse_blend < 1. {
+            for motion in self.previous_motion.values_mut() {
+                motion.rebase(self.horse_blend);
+            }
+        }
         for herd in self.creature_models.values_mut() {
             herd.instances.clear();
         }
