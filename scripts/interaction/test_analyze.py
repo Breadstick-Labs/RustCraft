@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from analyze import analyze, stats
+from analyze import analyze, performance, read_client, stats
 from pixels import compare, visible
 from report import read_run, render
 
@@ -161,6 +161,25 @@ class Trial(unittest.TestCase):
         self.assertTrue(visible("close", {"blue": 4096, "stone": 12000}))
         self.assertFalse(visible("close", {"blue": 4096, "stone": 540}))
         self.assertFalse(visible("close", {"blue": 15000, "stone": 0}))
+
+    def test_movement_requires_the_right_direction_and_an_actual_presentation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,present,0,0\n110000,press,1,0\n"
+                "110500,applied,9,6\n111000,axis,1,0\n112000,stride,2,120\n"
+                "113000,present,0,0\n114000,stride,1,41\n119000,present,0,0\n"
+                "120000,axis,2,0\n130000,reconcile,0,2\n135500,applied,10,4\n"
+                "140000,present,0,0\n150000,stride,2,15\n"
+            )
+            result = performance(read_client(path), {9: [0, 3, 55003, 55004]}, 60)
+            self.assertEqual(result["present_interval_ms_60fps"]["over_budget"], 1)
+            self.assertEqual(result["host_tick_work_ms"]["p99"], 55)
+            self.assertEqual(result["pending"]["below_first_peak_ms"], 25)
+            self.assertEqual(result["matched_error_milliblocks"]["nonzero"], 0)
+            self.assertEqual(result["walk_to_present_ms"]["requested"], 2)
+            self.assertEqual(result["walk_to_present_ms"]["observed"]["n"], 1)
+            self.assertEqual(result["walk_to_present_ms"]["observed"]["p50"], 8)
 
     def test_statistics_and_report_safety(self):
         self.assertEqual(stats([1, 2, None, 3, 100]), {"n": 4, "p50": 2.5, "p95": 100, "max": 100})
