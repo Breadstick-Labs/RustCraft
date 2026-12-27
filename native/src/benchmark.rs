@@ -1,12 +1,11 @@
 //! Scripted camera route through the normal terrain, upload and presentation paths.
 use crate::renderer::{Draw, DrawReceipt};
-use crate::streaming::{Metrics, VIEW_DISTANCE};
+use crate::streaming::Metrics;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::streaming::VIEW_DISTANCE;
 use serde::Serialize;
-use std::{
-    io,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::{io, path::PathBuf};
+use web_time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -122,6 +121,9 @@ pub fn framebuffer() -> [u32; 2] {
 pub enum Route {
     Camera,
     Pan,
+    Land,
+    Water,
+    Cave,
     Walk,
     Flight,
     Crowd,
@@ -133,6 +135,9 @@ impl Route {
         match flag.to_str()? {
             "--benchmark" => Some(Self::Camera),
             "--benchmark-pan" => Some(Self::Pan),
+            "--benchmark-land" => Some(Self::Land),
+            "--benchmark-water" => Some(Self::Water),
+            "--benchmark-cave" => Some(Self::Cave),
             "--benchmark-walk" => Some(Self::Walk),
             "--benchmark-flight" => Some(Self::Flight),
             "--benchmark-crowd" => Some(Self::Crowd),
@@ -141,7 +146,18 @@ impl Route {
     }
 
     pub fn camera_only(self) -> bool {
-        matches!(self, Self::Camera | Self::Pan)
+        matches!(
+            self,
+            Self::Camera | Self::Pan | Self::Land | Self::Water | Self::Cave
+        )
+    }
+
+    pub fn origin(self) -> [f32; 3] {
+        match self {
+            Self::Water => [-240., 65., -336.],
+            Self::Cave => [8., -27., 8.],
+            _ => FLIGHT_ORIGIN,
+        }
     }
 
     pub fn flies(self) -> bool {
@@ -192,6 +208,9 @@ impl Phase {
         [0., 3., 6., 16., 16., 4., 12.][self.index()]
     }
     fn next(self, route: Route) -> Option<Self> {
+        if self == Self::Idle && matches!(route, Route::Land | Route::Water | Route::Cave) {
+            return None;
+        }
         if self == Self::Idle && route == Route::Pan {
             return Some(Self::Pan);
         }
@@ -230,6 +249,28 @@ struct Samples {
     max_columns: usize,
     max_jobs: usize,
     max_mesh_bytes: usize,
+    terrain: TerrainTotals,
+    stream_ms: Vec<f32>,
+    edit_ms: Vec<f32>,
+}
+
+#[derive(Default, Serialize)]
+struct TerrainTotals {
+    work: crate::streaming::Activity,
+    uploads: usize,
+    upload_bytes: usize,
+    min_meshes: Option<usize>,
+    max_meshes: usize,
+    draws: usize,
+    quads: usize,
+    pipeline_switches: usize,
+    vertex_binds: usize,
+    allocations: usize,
+    writes: usize,
+    bytes_written: usize,
+    peak_capacity_bytes: usize,
+    requested_edits: usize,
+    superseded_edits: usize,
 }
 
 #[derive(Serialize)]
@@ -266,6 +307,14 @@ struct StageReport {
     max_columns: usize,
     max_jobs: usize,
     max_mesh_bytes: usize,
+    terrain: TerrainTotals,
+    stream_p95_ms: f32,
+    stream_p99_ms: f32,
+    stream_max_ms: f32,
+    observed_edits: usize,
+    edit_to_draw_p50_ms: f32,
+    edit_to_draw_p95_ms: f32,
+    edit_to_draw_max_ms: f32,
 }
 
 pub fn percentile(samples: &mut [f32], p: usize) -> f32 {
@@ -361,6 +410,14 @@ impl Samples {
             max_columns: self.max_columns,
             max_jobs: self.max_jobs,
             max_mesh_bytes: self.max_mesh_bytes,
+            terrain: self.terrain,
+            stream_p95_ms: percentile(&mut self.stream_ms, 95),
+            stream_p99_ms: quantile(&self.stream_ms, 990),
+            stream_max_ms: quantile(&self.stream_ms, 1000),
+            observed_edits: self.edit_ms.len(),
+            edit_to_draw_p50_ms: percentile(&mut self.edit_ms, 50),
+            edit_to_draw_p95_ms: quantile(&self.edit_ms, 950),
+            edit_to_draw_max_ms: quantile(&self.edit_ms, 1000),
         }
     }
 }
@@ -393,8 +450,10 @@ pub struct Benchmark {
     pub presentation: Presentation,
     pub radius: i32,
     pub resolution: u8,
+    #[cfg(not(target_arch = "wasm32"))]
     path: PathBuf,
     hardware: serde_json::Value,
+    thermal: bool,
     started: Instant,
     stage_start: Instant,
     last: Instant,
@@ -403,6 +462,7 @@ pub struct Benchmark {
     samples: Samples,
     finished: Vec<StageReport>,
     last_edit: Option<u32>,
+    pending_edit: Option<Instant>,
     nearby_data_ms: Option<f32>,
     nearby_meshes_ms: Option<f32>,
 }
@@ -424,21 +484,35 @@ impl Benchmark {
         presentation: Presentation,
         adapter: &wgpu::AdapterInfo,
     ) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let _ = path;
+        #[cfg(target_arch = "wasm32")]
+        let thermal = crate::web::benchmark_thermal();
+        #[cfg(not(target_arch = "wasm32"))]
+        let thermal = std::env::var("RUSTCRAFT_BENCHMARK_THERMAL").as_deref() == Ok("1");
         let now = Instant::now();
         Self {
+            thermal: thermal && matches!(route, Route::Land | Route::Water),
             framebuffer: framebuffer(),
+            #[cfg(target_arch = "wasm32")]
+            resolution: crate::resolution::valid(crate::web::benchmark_scale()),
+            #[cfg(target_arch = "wasm32")]
+            radius: 4,
             route,
             presentation,
+            #[cfg(not(target_arch = "wasm32"))]
             resolution: std::env::var("RUSTCRAFT_BENCHMARK_SCALE")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .map(crate::resolution::valid)
                 .unwrap_or(100),
+            #[cfg(not(target_arch = "wasm32"))]
             radius: std::env::var("RUSTCRAFT_BENCHMARK_CHUNKS")
                 .ok()
                 .and_then(|v| v.parse::<i32>().ok())
                 .unwrap_or(VIEW_DISTANCE)
                 .clamp(4, 12),
+            #[cfg(not(target_arch = "wasm32"))]
             path,
             drawn: Default::default(),
             hardware: serde_json::json!({"adapter":adapter.name,"device_type":format!("{:?}",adapter.device_type),
@@ -453,6 +527,7 @@ impl Benchmark {
             samples: Default::default(),
             finished: vec![],
             last_edit: None,
+            pending_edit: None,
             nearby_data_ms: None,
             nearby_meshes_ms: None,
         }
@@ -464,6 +539,27 @@ impl Benchmark {
         self.samples.observe_camera(eye);
     }
 
+    pub fn observe_terrain(&mut self, elapsed: Duration, current: bool) {
+        self.samples.stream_ms.push(elapsed.as_secs_f32() * 1000.);
+        if current && let Some(start) = self.pending_edit.take() {
+            self.drawn.edit(start);
+        }
+    }
+
+    // Consume counters after the matching render callback has run, before
+    // step closes the phase. Drawing the last frame counts toward its stage.
+    pub fn observe_gpu(&mut self, terrain: crate::renderer::columns::TerrainCounters) {
+        let sums = &mut self.samples.terrain;
+        sums.draws += terrain.draws;
+        sums.quads += terrain.quads;
+        sums.pipeline_switches += terrain.switches;
+        sums.vertex_binds += terrain.binds;
+        sums.allocations += terrain.allocations;
+        sums.writes += terrain.writes;
+        sums.bytes_written += terrain.bytes_written;
+        sums.peak_capacity_bytes = sums.peak_capacity_bytes.max(terrain.capacity);
+    }
+
     pub fn step(
         &mut self,
         size: [u32; 2],
@@ -472,6 +568,12 @@ impl Benchmark {
         simulation: Duration,
         draw: Draw,
     ) -> io::Result<Option<RoutePose>> {
+        // Browser viewports are controlled by the device. Lock the actual
+        // buffer on the first draw and count subsequent size changes.
+        #[cfg(target_arch = "wasm32")]
+        if self.phase == Phase::Loading && self.samples.frames.is_empty() {
+            self.framebuffer = draw.framebuffer;
+        }
         self.samples.observe_draw(draw, self.framebuffer);
         let now = Instant::now();
         let frame = now.duration_since(self.last);
@@ -486,6 +588,20 @@ impl Benchmark {
                 .push(simulation.as_secs_f32() * 1000.);
         }
         self.samples.max_jobs = self.samples.max_jobs.max(metrics.jobs);
+        let totals = &mut self.samples.terrain;
+        totals.max_meshes = totals.max_meshes.max(metrics.meshes);
+        totals.min_meshes = Some(
+            totals
+                .min_meshes
+                .unwrap_or(metrics.meshes)
+                .min(metrics.meshes),
+        );
+        totals.work += metrics.activity;
+        totals.uploads += metrics.uploads;
+        totals.upload_bytes += metrics.upload_bytes;
+        if let Some(ms) = self.drawn.take_edit_ms() {
+            self.samples.edit_ms.push(ms);
+        }
         self.samples.max_columns = self.samples.max_columns.max(metrics.columns);
         self.samples.max_mesh_bytes = self.samples.max_mesh_bytes.max(metrics.mesh_bytes);
         if self.samples.rss.is_empty() || (now - self.last_rss) >= Duration::from_secs(1) {
@@ -511,14 +627,29 @@ impl Benchmark {
             }
             metrics.meshes == (2 * self.radius + 1).pow(2) as usize && metrics.jobs == 0
         } else {
-            elapsed >= self.phase.seconds()
+            elapsed
+                >= if self.phase == Phase::Idle
+                    && matches!(self.route, Route::Land | Route::Water | Route::Cave)
+                {
+                    if self.thermal { 60. } else { 8. }
+                } else {
+                    self.phase.seconds()
+                }
         };
         if ready {
             self.finished
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
-            let Some(next) = self.phase.next(self.route) else {
+            // Ten one-minute windows after settlement, with no reload or
+            // pause between windows. Preserve cold-start samples separately.
+            let next = if self.thermal && self.phase == Phase::Idle && self.finished.len() <= 10 {
+                Some(Phase::Idle)
+            } else {
+                self.phase.next(self.route)
+            };
+            let Some(next) = next else {
                 let report = serde_json::json!({
                     "route": self.route,
+                    "thermal": self.thermal,
                     "moving_creatures": if self.route == Route::Crowd { CROWD } else { 0 },
                     "creative_flight": self.route.flies(),
                     "hardware": self.hardware,
@@ -539,7 +670,10 @@ impl Benchmark {
                     "total_seconds": (now-self.started).as_secs_f32(),
                     "stages": self.finished
                 });
+                #[cfg(not(target_arch = "wasm32"))]
                 std::fs::write(&self.path, serde_json::to_vec_pretty(&report)?)?;
+                #[cfg(target_arch = "wasm32")]
+                crate::web::benchmark_report(&report.to_string());
                 return Ok(None);
             };
             self.phase = next;
@@ -550,12 +684,16 @@ impl Benchmark {
             Phase::Warm => 4. + 12. * (std::f32::consts::TAU * t / self.phase.seconds()).sin(),
             Phase::Outbound => 4. + 384. * t / self.phase.seconds(),
             Phase::Return => 388. - 384. * t / self.phase.seconds(),
-            _ => 4.,
+            _ => self.route.origin()[0],
         };
         let edit = if self.phase == Phase::Edits {
             let i = (t * 10.) as u32;
             if self.last_edit != Some(i) {
                 self.last_edit = Some(i);
+                self.samples.terrain.requested_edits += 1;
+                if self.pending_edit.replace(now).is_some() {
+                    self.samples.terrain.superseded_edits += 1;
+                }
                 Some(i.is_multiple_of(2))
             } else {
                 None
@@ -784,4 +922,43 @@ fn report_uses_exact_refresh_thresholds_and_nearest_rank() {
     let report = samples.finish(Phase::Warm);
     assert!((report.frame_p99_9_ms - 0.999).abs() < 1e-6);
     assert!((report.frame_p99_ms - 0.99).abs() < 1e-6);
+}
+
+// An enclosed, lit room under the same surface as the camera fixture.
+pub fn chamber(world: &mut rustcraft_voxel::World) {
+    use rustcraft_voxel::Block;
+    for x in 2..=14 {
+        for z in 2..=14 {
+            for y in -30..=-18 {
+                let outer = x == 2 || x == 14 || z == 2 || z == 14 || y == -30 || y == -18;
+                let block = if [x, y, z] == [12, -24, 8] {
+                    Block::Glowstone
+                } else if outer {
+                    Block::Stone
+                } else {
+                    Block::Air
+                };
+                world.set(x, y, z, block);
+            }
+        }
+    }
+}
+
+#[test]
+fn static_routes_hold_the_same_camera_and_end_after_idle() {
+    for route in [Route::Land, Route::Water, Route::Cave] {
+        assert!(route.camera_only());
+        assert!(Phase::Loading.next(route) == Some(Phase::Idle));
+        assert!(Phase::Idle.next(route).is_none());
+    }
+    let mut w = rustcraft_voxel::World::new(SEED);
+    let [x, _, z] = Route::Water.origin().map(|n| n as i32);
+    for dx in [-16, 0, 16] {
+        for dz in [-16, 0, 16] {
+            assert!(w.get(x + dx, 62, z + dz).is_water());
+        }
+    }
+    chamber(&mut w);
+    assert!(w.get(8, -26, 8).is_air());
+    assert_eq!(w.get(14, -26, 8), rustcraft_voxel::Block::Stone);
 }

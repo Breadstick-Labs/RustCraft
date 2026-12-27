@@ -105,6 +105,21 @@ pub struct Activity {
     pub upload_us: u64,
 }
 
+impl std::ops::AddAssign for Activity {
+    fn add_assign(&mut self, other: Self) {
+        self.generated += other.generated;
+        self.restored += other.restored;
+        self.meshed += other.meshed;
+        self.discarded += other.discarded;
+        self.cancelled += other.cancelled;
+        self.queue_us += other.queue_us;
+        self.generation_us += other.generation_us;
+        self.mesh_light_us += other.mesh_light_us;
+        self.discarded_us += other.discarded_us;
+        self.upload_us += other.upload_us;
+    }
+}
+
 impl Activity {
     fn discard(&mut self, work_us: u64) {
         self.discarded += 1;

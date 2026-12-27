@@ -5,7 +5,7 @@
 mod actors;
 mod camera;
 mod clouds;
-mod columns;
+pub(crate) mod columns;
 mod debris;
 pub(crate) mod indicators;
 mod motion;
@@ -311,6 +311,8 @@ pub struct DrawReceipt {
     width: AtomicU32,
     height: AtomicU32,
     count: AtomicUsize,
+    pending_edit: std::sync::Mutex<Option<web_time::Instant>>,
+    edit_us: AtomicU32,
     #[cfg(not(target_arch = "wasm32"))]
     gpu: Option<timing::Timer>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -337,7 +339,24 @@ impl DrawReceipt {
         self.timing.as_ref()?.lock().unwrap().take()
     }
 
+    pub fn edit(&self, start: web_time::Instant) {
+        *self.pending_edit.lock().unwrap() = Some(start);
+    }
+
+    pub fn take_edit_ms(&self) -> Option<f32> {
+        self.edit_us
+            .swap(0, Ordering::Relaxed)
+            .checked_sub(1)
+            .map(|us| us as f32 / 1000.)
+    }
+
     pub fn record(&self, [width, height]: [u32; 2], instances: usize) {
+        if let Some(start) = self.pending_edit.lock().unwrap().take() {
+            self.edit_us.store(
+                (start.elapsed().as_micros() as u32).saturating_add(1),
+                Ordering::Relaxed,
+            );
+        }
         self.width.store(width, Ordering::Relaxed);
         self.height.store(height, Ordering::Relaxed);
         // Zero distinguishes a missing draw from a draw without actors.
@@ -647,4 +666,15 @@ impl Landscape {
             pass.draw(0..*count, 0..1);
         }
     }
+}
+
+#[test]
+fn edit_reaches_the_next_draw_once() {
+    let receipt = DrawReceipt::default();
+    receipt.edit(web_time::Instant::now());
+    assert_eq!(receipt.take_edit_ms(), None);
+    receipt.record([1280, 720], 0);
+    assert!(receipt.take_edit_ms().is_some());
+    receipt.record([1280, 720], 0);
+    assert_eq!(receipt.take_edit_ms(), None);
 }

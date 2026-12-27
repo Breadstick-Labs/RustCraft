@@ -33,7 +33,7 @@ class Launcher(unittest.TestCase):
             snippets = bundle / "snippets/rustcraft-native-test/src/web"
             snippets.mkdir(parents=True)
             for file in (bundle / "rustcraft.js", bundle / "rustcraft_bg.wasm",
-                         snippets / "platform.js", snippets / "touch.js"):
+                         snippets / "platform.js", snippets / "touch.js", snippets / "benchmark.js"):
                 file.write_bytes(b"engine")
             (bundle / "join-code").write_bytes(b"private")
             (snippets / "extra.js").write_bytes(b"private")

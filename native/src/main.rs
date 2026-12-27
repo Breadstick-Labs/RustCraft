@@ -141,7 +141,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
-                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-pan FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
+                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-pan FILE, --benchmark-land FILE, --benchmark-water FILE, --benchmark-cave FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
                     .into(),
             );
         }

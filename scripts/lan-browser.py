@@ -45,7 +45,7 @@ def assets(engine, server):
     page = page.replace('href="/#download"', 'href="https://rustcraft.breadsticklabs.com/#download"')
     files["/play/"] = files["/"] = page.encode()
     paths = [engine / "rustcraft.js", engine / "rustcraft_bg.wasm"]
-    for name in ("platform.js", "touch.js"):
+    for name in ("platform.js", "touch.js", "benchmark.js"):
         matches = list(engine.glob(f"snippets/rustcraft-native-*/src/web/{name}"))
         if len(matches) != 1:
             raise ValueError(f"Expected one {name} snippet in {engine}")
