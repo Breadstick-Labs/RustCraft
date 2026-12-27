@@ -353,6 +353,23 @@ def performance(events, ticks, fps):
         f"present_interval_ms_{fps}fps": timed(intervals, 1000 / fps),
         "host_tick_work_ms": timed([(end - step) / 1000 for _, step, end, _ in ticks.values()], 50),
     }
+    # Keep the final sampled shader uniform for each completed present.
+    # A queued draw without a corresponding present cannot count.
+    samples = events["peer"]
+    shown = []
+    previous = start
+    for frame in presents:
+        index = bisect_left(samples, frame.order, key=lambda e: e.order)
+        if index and samples[index - 1].order > previous:
+            shown.append(samples[index - 1])
+        previous = frame.order
+    if shown:
+        moving = [sample for sample in shown if sample.a]
+        summary["peer_steps_milliblocks"] = {
+            "samples": len(shown),
+            "moving": stats([sample.a for sample in moving]),
+            "intermediate": sum(0 < sample.b < 1000 for sample in moving),
+        }
     if pending:
         peak = max(pending, key=lambda e: e.b)
         below = next((e for e in pending if e.order > peak.order and e.b < peak.b), None)

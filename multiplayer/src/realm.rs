@@ -585,6 +585,25 @@ impl<S> Simulation<S> {
             layer.revision += 1;
             layer.revisions.insert(ChunkPos::at(8, 4), layer.revision);
         }
+        #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+        if std::env::var_os("RUSTCRAFT_TRACE_FIXTURE").is_some()
+            && std::env::var_os("RUSTCRAFT_TRACE_PEER").is_some()
+            && self.online.len() == 1
+        {
+            use rustcraft_voxel::Block;
+            // A second player's runway, clear of the first player's ray.
+            player.relocate([10.5, 119., 7.5]);
+            player.pitch = 0.;
+            player.yaw = 0.;
+            for z in 0..16 {
+                layer.world.set(10, 118, z, Block::Stone);
+                for y in 119..=122 {
+                    layer.world.set(10, y, z, Block::Air);
+                }
+            }
+            layer.revision += 1;
+            layer.revisions.insert(ChunkPos::at(10, 7), layer.revision);
+        }
         self.locations.take();
         self.online
             .insert(id, Connected::new(name, player, self.tick));

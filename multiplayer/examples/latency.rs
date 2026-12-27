@@ -44,6 +44,9 @@ struct Options {
     /// Number of exchanges after 40 warmup frames. Use a multiple of 10.
     #[arg(long, default_value_t = 300)]
     frames: usize,
+    /// Walk the second lane of the disposable interaction fixture, alternating direction.
+    #[arg(long)]
+    walk: bool,
     /// Limit outstanding requests to one for comparison.
     #[arg(long)]
     serial: bool,
@@ -167,7 +170,12 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
                 _ => None,
             };
             let input = Input {
-                command,
+                command: if opts.walk { None } else { command },
+                movement: if opts.walk {
+                    [0, if sent % 20 < 10 { 1 } else { -1 }]
+                } else {
+                    [0; 2]
+                },
                 yaw: arrival.player.yaw,
                 pitch: arrival.player.pitch,
                 slot: arrival.player.slot as u8,
@@ -203,10 +211,14 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
         pace.acknowledge_batch(now, rtt, frame.acknowledged)?;
         for _ in 0..frame.acknowledged {
             let (at, depth) = pending.pop_front().context("Orphan frame")?;
-            let action = match seq % 10 {
-                0 => "open",
-                5 => "close",
-                _ => "-",
+            let action = if opts.walk {
+                if seq % 20 < 10 { "forward" } else { "back" }
+            } else {
+                match seq % 10 {
+                    0 => "open",
+                    5 => "close",
+                    _ => "-",
+                }
             };
             let station = match frame.explorer.station {
                 Station::Pack => "open",
