@@ -166,6 +166,8 @@ In a fresh PowerShell session, run `./native/check-performance.ps1 -Directory ./
 
 ### Reproduce on the web
 
+Release packages omit the optional Wasm `name` section for both player and Studio. This reduces download size without changing the executable code or game resources. Browser stack traces can show function numbers in place of Rust names. For local debugging, run the same `wasm-bindgen` commands without `--remove-name-section` in a separate output directory. Use identical packaging options on both sides of a timing comparison.
+
 Build both revisions with the matching wasm-bindgen CLI and Node 24. On a shared checkout, follow [GPU coordination](../../scripts/gameqa/README.md), build outside the reservation and queue each standalone GPU command once. Record the commit and SHA-256 of each `rustcraft_bg.wasm`. Use the same browser version for every trial and verify hardware acceleration. For the desktop browser comparison, run these in a clean checkout with the repository web prerequisites installed.
 
 ```sh

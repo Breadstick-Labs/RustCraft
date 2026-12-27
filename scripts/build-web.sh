@@ -8,8 +8,8 @@ CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --locked --release -p rustcraf
 # Generate into a fresh directory so obsolete JS snippets cannot ship.
 output=$(mktemp -d "$target/web-build.XXXXXXXX")
 trap 'rm -rf -- "$output"' EXIT
-# Drop the optional name section from both downloads. This leaves room
-# for the Classic artwork under the per-file site limit.
+# Omit debug names from both release downloads. The terrain Worker clones
+# the player's compiled module and needs no separate Wasm package.
 wasm-bindgen "$target/wasm32-unknown-unknown/release/rustcraft-native.wasm" \
   --target web --out-dir "$output" --out-name rustcraft --no-typescript --remove-name-section
 # Keep item-studio out of the player and publish both modules atomically.
