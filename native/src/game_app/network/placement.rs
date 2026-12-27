@@ -336,7 +336,7 @@ impl Desktop {
         let Some(block) = placement::block(held).filter(|b| simple(*b) && held.valid()) else {
             return;
         };
-        let Some(target) = self.aimed_block() else {
+        let Some(target) = self.aimed_block_in(slot) else {
             return;
         };
         let player = self.aiming_view();

@@ -269,7 +269,10 @@ fn rebound_press_repeat_release_and_double_forward_drive_gameplay() {
     );
     assert_eq!(hit.slot, Some(5));
     assert!(hit.jump && input.mine_held);
-    assert!(matches!(input.next_command(), Some(Command::Attack)));
+    assert_eq!(hit.earlier.len(), 1);
+    assert_eq!(hit.earlier[0].slot, 0);
+    assert_eq!(hit.earlier[0].intent, EditIntent::Mine);
+    assert!(input.next_command().is_none());
     ctx.begin_pass(RawInput {
         events: vec![Event::MouseWheel {
             unit: egui::MouseWheelUnit::Line,
@@ -280,7 +283,7 @@ fn rebound_press_repeat_release_and_double_forward_drive_gameplay() {
     });
     let actions = ctx.input(|i| input.actions(i, &prefs));
     assert!(actions.pressed(Binding::Perspective) && !actions.held(Binding::Perspective));
-    assert_eq!(input.hotbar(&actions, 1).0, None);
+    assert_eq!(input.hotbar(&actions, 1, &explorer).selection, None);
 }
 
 #[test]
