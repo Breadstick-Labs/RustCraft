@@ -152,10 +152,10 @@ async function comparePair({ baseline, candidate, out }, left, right) {
   return difference(...images, out, left.file)
 }
 
-async function compare(options) {
+async function compare(options, selected) {
   const a = manifest(options.baseline), b = manifest(options.candidate)
   const results = []
-  for (const spec of new Set([...a.byCase.keys(), ...b.byCase.keys()])) {
+  for (const spec of selected ?? new Set([...a.byCase.keys(), ...b.byCase.keys()])) {
     const left = a.byCase.get(spec), right = b.byCase.get(spec)
     const reason = mismatch(a, b, left, right)
     const verdict = reason ? { status: 'incompatible', reason } : await comparePair(options, left, right)
@@ -207,6 +207,23 @@ export async function runFrames([command, ...args], run = spawnSync) {
     values.specs = cases.map(s => checkCase(presets.get(s) ?? s.trim().replace(/\s+/g, ' ')))
     if (cases.length > limit || new Set(values.specs).size !== cases.length) throw Error('Choose 1–32 distinct cases')
   }
+  openOutput(out)
+  const frames = await (command === 'capture' ? capture(values, run) : compare(values))
+  return report(command, out, frames)
+}
+
+// The mob roster may grow between releases. A case can then move to the
+// next batch. Keep all PNG, host and dimension checks on both full manifests.
+export async function compareCases(baseline, candidate, out, keys) {
+  if (!Array.isArray(keys) || !keys.length || keys.length > limit || new Set(keys).size !== keys.length) {
+    throw Error('Choose 1–32 distinct cases')
+  }
+  const selected = keys.map(checkCase)
+  openOutput(out)
+  return report('compare', out, await compare({ baseline, candidate, out }, selected))
+}
+
+function openOutput(out) {
   try {
     sharp = createRequire(new URL('../../site/package.json', import.meta.url))('sharp')
   } catch {
@@ -214,7 +231,9 @@ export async function runFrames([command, ...args], run = spawnSync) {
   }
   mkdirSync(dirname(out), { recursive: true })
   mkdirSync(out)
-  const frames = await (command === 'capture' ? capture(values, run) : compare(values))
+}
+
+function report(command, out, frames) {
   const failures = frames.filter(f => !['equal', 'captured'].includes(f.status))
   const counts = {}
   for (const { status } of frames) counts[status] = (counts[status] ?? 0) + 1
