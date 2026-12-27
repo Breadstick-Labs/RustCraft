@@ -1375,3 +1375,73 @@ fn release_preserves_the_last_draw_while_a_turn_is_still_in_flight() {
     motion.sent(t(77), Input::default(), None, &actor, &mut world);
     assert_eq!(motion.position(t(77)), released);
 }
+
+#[test]
+fn release_after_a_late_reversal_cannot_finish_an_extra_stride() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let origin = Instant::now();
+    let t = |us| origin + Duration::from_micros(us);
+    motion.receive(origin, 0, host, 0, &actor, &mut world);
+    motion.sent(origin, walk, None, &actor, &mut world);
+    let start = host.feet[2];
+    walk.step_player(&mut world, &mut host, &actor);
+    let stride = start - host.feet[2];
+    motion.receive(t(50_000), 1, host, 0, &actor, &mut world);
+    let turn = t(50_000);
+    let mut z = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        16_900, 33_400, 50_100, 66_700, 83_400, 100_100, 116_800, 133_300, 150_200, 166_800,
+    ] {
+        let at = turn + Duration::from_micros(us);
+        if us == 100_100 {
+            // The host applied the prior heading, then one merged reversal.
+            walk.step_player(&mut world, &mut host, &actor);
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 3, host, 0, &actor, &mut world);
+        } else if us == 150_200 {
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 4, host, 0, &actor, &mut world);
+        }
+        let next = motion.position(at).unwrap().z;
+        assert!(next >= z - 0.0001);
+        z = next;
+        if matches!(us, 50_100 | 100_100 | 150_200) {
+            motion.sent(at, reverse, None, &actor, &mut world);
+        }
+    }
+    let up = turn + Duration::from_micros(166_800);
+    assert!(z > host.feet[2] && z - host.feet[2] <= 2. * stride);
+    motion.sent(up, Input::default(), None, &actor, &mut world);
+    for ms in [0, 16, 32] {
+        let shown = motion.position(up + Duration::from_millis(ms)).unwrap().z;
+        assert_eq!(
+            shown,
+            z,
+            "{ms} ms, already {} blocks ahead",
+            z - host.feet[2]
+        );
+    }
+    // Neutral shares the last repeat’s tick. Recover at walking speed.
+    motion.receive(
+        up + Duration::from_millis(33),
+        5,
+        host,
+        0,
+        &actor,
+        &mut world,
+    );
+    for ms in 34..=400 {
+        let shown = motion.position(up + Duration::from_millis(ms)).unwrap().z;
+        assert!(shown <= z + 0.00001 && z - shown <= stride / 50. + 0.00001);
+        z = shown;
+    }
+    assert!((z - host.feet[2]).abs() < 0.00001);
+}

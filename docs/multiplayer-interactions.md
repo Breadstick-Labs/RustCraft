@@ -104,7 +104,10 @@ in which case the camera eases to the actual position.
 A late step can arrive after the camera reaches its predicted endpoint
 during a turn. The camera remembers the last stride and gives the new
 direction one tick before easing an opposing correction. When the physical
-endpoint is already half a stride ahead, the camera aims for it.
+endpoint is already half a stride ahead, the camera aims for it. If the
+camera gets ahead of the physical step, it limits the turn to half the
+remaining offset. An early stop can hold the current position until
+the host confirms how many steps it took.
 
 ### Mining
 
