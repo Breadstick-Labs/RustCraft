@@ -33,7 +33,10 @@ struct View {
 // Hull, cargo, passengers and held gear rotate around the same origin.
 // Interpolate the short arc before translating the pivot toward its start.
 fn ride_turn(pos: vec3<f32>, slot: u32) -> vec3<f32> {
-    let pivot = pivots[slot];
+    return turn_around(pos, pivots[slot]);
+}
+
+fn turn_around(pos: vec3<f32>, pivot: vec4<f32>) -> vec3<f32> {
     let angle = pivot.w * (1. - camera.range_data.y);
     let p = pos.xz - pivot.xz;
     let xz = pivot.xz + mat2x2f(cos(angle), -sin(angle), sin(angle), cos(angle)) * p;
@@ -1995,6 +1998,9 @@ fn actor_surface(
         if abs(offset.w) >= 2. {
             let slot = u32(abs(offset.w) - 2.);
             at = ride_turn(grade(at, slot, 512u + index - 1u, part), slot);
+        } else if part == 2u {
+            let pivot = pivots[512u + index - 1u];
+            at = turn_around(at, vec4(pivot.xyz, pivot.y));
         } else {
             at += camera.player_offset.xyz * offset.w;
         }

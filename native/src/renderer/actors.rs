@@ -397,8 +397,30 @@ fn heart_faces_the_camera_and_floats_clear_of_the_head() {
     }
 }
 
+// Correct the newest baked pose back to the *displayed* pose. Both head
+// and shoulders turn around local -Y, so the GPU offset around +Y starts
+// at the target minus the previous angle. Keep each on the short arc.
+#[derive(Default)]
+struct StandingTurn {
+    target: Option<[f32; 2]>,
+    offset: [f32; 2],
+}
+
+impl StandingTurn {
+    fn sample(&mut self, target: [f32; 2], blend: f32) -> [f32; 2] {
+        if let Some(old) = self.target.replace(target) {
+            self.offset = std::array::from_fn(|i| {
+                let delta = target[i] - old[i] + self.offset[i] * (1. - blend);
+                delta.sin().atan2(delta.cos())
+            });
+        }
+        self.offset
+    }
+}
+
 #[derive(Default)]
 struct Gait {
+    turn: StandingTurn,
     meal: crate::held::crumbs::Observed,
     gaze: rides::Gaze,
     look: avatars::look::Look,
@@ -436,6 +458,7 @@ impl Gait {
             self.session = Some(session);
             self.epoch = epoch;
             self.gaze = Default::default();
+            self.turn = Default::default();
             self.look = Default::default();
             self.from = feet;
             self.feet = feet;
@@ -850,6 +873,10 @@ impl Actors {
                 (!local || frame.local_craft) && horse.is_none() && peer.gesture.bed.is_none()
             });
             let mut head = None;
+            let mut standing = None;
+            if local || staged || seat.is_some() || horse.is_some() || peer.gesture.bed.is_some() {
+                gait.turn = Default::default();
+            }
             if seat.is_none() {
                 gait.gaze = Default::default();
             }
@@ -889,7 +916,7 @@ impl Actors {
                 } else {
                     gait.look.sample(peer, moving, frame.tick)
                 };
-                avatars::append_explorer(
+                let ranges = avatars::append_explorer(
                     vertices,
                     peer,
                     layer,
@@ -898,6 +925,12 @@ impl Actors {
                     false,
                     (moving && last != peer.feet).then_some(frame.tick),
                 );
+                if !local && !staged {
+                    let angles = gait.turn.sample([peer.yaw, body], blend);
+                    if angles != [0.; 2] {
+                        standing = Some((ranges, angles));
+                    }
+                }
             }
             if let Some((head, _)) = peer.gesture.bed {
                 // This pose is already fixed to a world cell. A walking
@@ -906,7 +939,9 @@ impl Actors {
                 self.contours.player(vertices, start, status);
                 continue;
             }
+            let crumbs = vertices.len();
             gait.meal.append(vertices, peer, frame.tick, seat.is_some());
+            let end = vertices.len();
             columns.illuminate(&mut vertices[start..], peer.feet);
             if let Some(progress) = peer.gesture.rescue_progress(frame.tick) {
                 glow::rescue(vertices, peer.feet, progress);
@@ -951,6 +986,21 @@ impl Actors {
                     }
                 }
                 for range in ranges.head {
+                    for v in &mut vertices[range] {
+                        v.set_motion((MAX_OFFSETS + index) as u32);
+                    }
+                }
+            } else if let Some((ranges, [face, body])) = standing {
+                // Use the same bounded peer pivots. A standing player
+                // needs no rail pitch, so Y carries the shoulder turn.
+                let index = self.offsets.len();
+                debug_assert!(index <= MAX_PEERS + 1);
+                self.rides.heads.resize(index, [0.; 4]);
+                self.rides.heads[index - 1] = [peer.feet[0], body, peer.feet[2], face];
+                for v in &mut vertices[start..crumbs] {
+                    v.set_motion((MAX_OFFSETS + MAX_PEERS + 1 + index) as u32);
+                }
+                for range in ranges.into_iter().chain([crumbs..end]) {
                     for v in &mut vertices[range] {
                         v.set_motion((MAX_OFFSETS + index) as u32);
                     }
@@ -1860,6 +1910,24 @@ fn duplicate_names_keep_their_motion_across_entry_and_reordering() {
     // A same-name reconnect and a short teleport cannot blend.
     assert_eq!(gaits[2].sample(13, 0, b, 0.), (b, 0.));
     assert_eq!(gaits[1].sample(10, 1, b, 0.), (b, 0.));
+}
+
+#[test]
+fn standing_turns_follow_the_short_arc_even_when_samples_arrive_early() {
+    let mut gait = Gait::default();
+    gait.sample(1, 0, [0.; 3], 1.);
+    let angles = |head: f32, shoulders: f32| [head.to_radians(), shoulders.to_radians()];
+    assert_eq!(gait.turn.sample(angles(179., 15.), 1.), [0.; 2]);
+    let [head, shoulders] = gait.turn.sample(angles(-179., 10.), 1.);
+    assert!((head.to_degrees() - 2.).abs() < 0.001);
+    assert!((shoulders.to_degrees() + 5.).abs() < 0.001);
+    let [head, shoulders] = gait.turn.sample(angles(-175., 5.), 0.5);
+    assert!((head.to_degrees() - 5.).abs() < 0.001);
+    assert!((shoulders.to_degrees() + 7.5).abs() < 0.001);
+    gait.sample(1, 1, [0.; 3], 0.);
+    assert_eq!(gait.turn.sample(angles(12., 2.), 0.), [0.; 2]);
+    gait.sample(2, 1, [0.; 3], 0.);
+    assert_eq!(gait.turn.sample(angles(80., 75.), 0.), [0.; 2]);
 }
 
 #[test]
