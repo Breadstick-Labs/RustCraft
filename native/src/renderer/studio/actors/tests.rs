@@ -1243,3 +1243,43 @@ fn color_changes_and_inspector_cuts_reuse_the_same_live_gpu_meshes() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn old_meshes_are_evicted_and_rebuilt_without_changing_the_pose() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(
+        &egui::Context::default(),
+        state,
+        &Art::builtin(Look::Storybook),
+    );
+    let focus = preview("mob:Horse", "saddle armor Leather tint 11ff80 walk frame 7")?;
+    let original = focus.image(&mut stage)?;
+    let first = stage.gpu.actors.active_meshes();
+    let mut previous = 0;
+    let mut peak = 0;
+    for (i, actor) in variants().into_iter().enumerate() {
+        if !matches!(actor, Actor::Mob(_)) {
+            continue;
+        }
+        Display::new(actor).stage(&mut stage);
+        if i % 50 == 0 {
+            stage.state.queue.submit([]);
+        }
+        let idle = stage.gpu.actors.idle_mesh_bytes();
+        peak = peak.max(idle);
+        assert!(idle <= 16 << 20);
+        if idle == 0 && previous > 15 << 20 {
+            break;
+        }
+        previous = idle;
+    }
+    assert!(peak > 15 << 20, "only reached {peak} bytes");
+    let rebuilt = focus.image(&mut stage)?;
+    let current = stage.gpu.actors.active_meshes();
+    assert!(!first.is_empty());
+    assert_eq!(first.len(), current.len());
+    assert!(first.iter().all(|v| !current.contains(v)));
+    assert!(original == rebuilt);
+    Ok(())
+}
