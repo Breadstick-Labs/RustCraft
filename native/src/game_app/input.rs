@@ -69,7 +69,7 @@ pub(super) struct FrameInput {
     pub look: egui::Vec2,
     pub slot: Option<usize>,
     pub edit: Option<EditIntent>,
-    // Only allocated when a click precedes a different action or slot.
+    // Only allocated when a click precedes a different action, stance or slot.
     pub earlier: Vec<SlotPress>,
     // Only distinct releases followed by fresh presses of the same button.
     pub extra_clicks: usize,
@@ -95,10 +95,9 @@ pub(super) struct PlayInput {
     pub descend: bool,
     dismount_pending: bool,
     pub sprint: bool,
-    // Only a contextual meal Use remembers its own Sneak state. Releases
-    // and non-meal commands continue to use live controls.
+    // Use takes the stance of its press. Releases and movement stay live.
     use_edges: VecDeque<(Command, Option<bool>)>,
-    use_pressed: bool,
+    ordinary_press: Option<bool>,
     repeat_placement: bool,
     pub(super) brushing: bool,
     meal_buttons: u8,
@@ -164,7 +163,7 @@ impl PlayInput {
         self.brushing = false;
         self.use_edges.clear();
         self.placement = Default::default();
-        self.use_pressed = false;
+        self.ordinary_press = None;
         self.mine_held = false;
         self.swing = None;
         self.last_dig = None;
@@ -219,7 +218,10 @@ impl PlayInput {
                 descend = sneak.unwrap_or(descend);
                 Some(command)
             })
-            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
+            .or_else(|| {
+                descend = self.ordinary_press.take()?;
+                Some(Command::Use)
+            })
             .or_else(|| std::mem::take(&mut self.dismount_pending).then_some(Command::Dismount))
             .or_else(|| std::mem::take(&mut self.repeat_placement).then_some(Command::RepeatUse))
             // A brush advances once per simulation tick, even when a slow
@@ -423,7 +425,7 @@ impl PlayInput {
             }
             // A previous frame may have queued Use between simulation ticks.
             // Only a fresh press may use the newly selected stack.
-            self.use_pressed = false;
+            self.ordinary_press = None;
             self.placement = Default::default();
         }
         #[cfg(target_arch = "wasm32")]
@@ -464,7 +466,7 @@ impl PlayInput {
         // in the same camera sample, without replaying a hold as a press.
         let extra_clicks = match edit {
             Some(EditIntent::Mine) => actions.more_clicks(EditIntent::Mine, first_use),
-            Some(EditIntent::Use) if self.use_pressed && self.use_edges.is_empty() => {
+            Some(EditIntent::Use) if self.ordinary_press.is_some() && self.use_edges.is_empty() => {
                 actions.more_clicks(EditIntent::Use, first_use)
             }
             _ => 0,
@@ -673,7 +675,7 @@ impl PlayInput {
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.brushing = false;
-            self.use_pressed = false;
+            self.ordinary_press = None;
             self.placement = Default::default();
             self.use_edges.clear();
             if (meal || weapon) && !explorer.interaction.resting() {
@@ -717,19 +719,15 @@ impl PlayInput {
         if !weapon || cancelled {
             self.weapon_pressed = false;
         }
-        // In the last slot the modifier selects which piece of armor to
-        // buy. Releasing it before dispatch must not substitute another sale,
-        // including when a spear in the off hand owns the release edge.
-        let market = slot == 8 && held.is_some_and(|s| s.id == 388);
         if weapon {
             for (i, &(a, pressed)) in actions.edges.iter().enumerate().skip(first_use) {
                 if a == Binding::Use {
-                    let sneak = (market && pressed).then(|| self.pad.sneak || actions.use_sneak(i));
+                    let sneak = pressed.then(|| self.pad.sneak || actions.use_sneak(i));
                     self.weapon_edge(pressed, sneak);
                 }
             }
             if self.pad.hit(gamepad::LT) {
-                self.weapon_edge(true, market.then_some(self.descend));
+                self.weapon_edge(true, Some(self.descend));
             }
             if self.pad.released & gamepad::LT != 0 {
                 self.weapon_edge(false, None);
@@ -776,16 +774,12 @@ impl PlayInput {
             self.swing = Some(now);
         }
         if pressed && gesture == UseGesture::Ordinary {
-            if market {
-                let sneak = use_edge.map_or(self.descend, |i| {
-                    self.pad.sneak || actions.use_sneak(first_use + i)
-                });
-                self.queue_use((Command::Use, Some(sneak)));
-            } else {
-                self.use_pressed = true;
-            }
+            self.ordinary_press = Some(use_edge.map_or(self.descend, |i| {
+                self.pad.sneak || actions.use_sneak(first_use + i)
+            }));
         }
-        self.repeat_placement = !self.use_pressed && !pressed && (self.repeat_placement || repeat);
+        self.repeat_placement =
+            self.ordinary_press.is_none() && !pressed && (self.repeat_placement || repeat);
         if using && !brush {
             Some(EditIntent::Use)
         } else if self.mine_held {
@@ -1295,7 +1289,7 @@ mod tests {
         let (mut input, frame) = sample(vec![secondary(true)], &mut explorer);
         assert_eq!(frame.edit, Some(EditIntent::Use));
         assert!(input.placement.0.is_some());
-        assert!(input.use_pressed);
+        assert_eq!(input.ordinary_press, Some(false));
         input.reset_pointer();
         assert!(input.next_command().is_none());
         assert!(input.placement.0.is_none());
@@ -1307,7 +1301,7 @@ mod tests {
         let mut input = PlayInput {
             command: Some(Command::PickBlock),
             use_edges: VecDeque::from([(Command::Use, None), (Command::ReleaseWeapon, None)]),
-            use_pressed: true,
+            ordinary_press: Some(false),
             ..PlayInput::default()
         };
         assert!(matches!(input.next_command(), Some(Command::PickBlock)));
@@ -1362,7 +1356,7 @@ mod tests {
     fn opening_a_station_cancels_continuous_input_and_keeps_the_close_action() {
         let mut input = PlayInput {
             command: Some(Command::Close),
-            use_pressed: true,
+            ordinary_press: Some(false),
             mine_held: true,
             use_edges: VecDeque::from([(Command::Use, None)]),
             wheel_remainder: 0.7,

@@ -61,16 +61,18 @@ impl Actions {
             .saturating_sub(1)
     }
 
-    // A released button followed by another action is two gestures. If
-    // the buttons overlap, keep the normal held-button priority instead.
+    // Share a sample only when the button and its meaning agree. Sneaking
+    // can change a ride into an inventory request on the very same ray.
     pub(super) fn last_click_run(&self, from: usize) -> usize {
         let mut start = from;
         let mut previous = None;
         for (i, intent) in self.clicks(from..self.edges.len()) {
-            if previous.is_some_and(|before| before != intent) {
+            let sneak = intent == super::EditIntent::Use && self.use_sneak(i);
+            let click = (intent, sneak);
+            if previous.is_some_and(|before| before != click) {
                 start = i;
             }
-            previous = Some(intent);
+            previous = Some(click);
         }
         start
     }

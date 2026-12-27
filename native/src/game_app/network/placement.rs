@@ -336,10 +336,10 @@ impl Desktop {
         let Some(block) = placement::block(held).filter(|b| simple(*b) && held.valid()) else {
             return;
         };
-        let Some(target) = self.aimed_block_in(slot) else {
+        let player = self.press_view(input.slot, Some(input.descend));
+        let Some(target) = self.aimed_block_in(&player) else {
             return;
         };
-        let player = self.aiming_view();
         if target.destination != cell
             || !target.clear_of(&player)
             || !target.clear_of(&self.player)

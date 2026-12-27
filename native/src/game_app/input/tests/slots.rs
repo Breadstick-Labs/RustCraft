@@ -33,7 +33,7 @@ fn sampled(events: Vec<egui::Event>, final_slot: u8) -> Vec<(&'static str, u8)> 
     };
     let mut local = InputBuffer::default();
     let mut remote = InputBuffer::default();
-    let earlier = frame.earlier_clicks(request, |slot, intent| Some(aim(slot, intent)));
+    let earlier = frame.earlier_clicks(request, |press| Some(aim(press.slot, press.intent)));
     for click in earlier.into_iter().chain(frame.clicks(request)) {
         local.push(click);
         remote.push_remote(click);
@@ -98,6 +98,74 @@ fn separate_clicks_in_one_draw_keep_each_selected_stack() {
         secondary(false),
     ];
     assert_eq!(sampled(events, 2), [("use", 0), ("use", 1), ("use", 2)]);
+}
+
+fn uses_in_one_draw(slot: usize, id: u16, stances: &[bool]) -> Vec<bool> {
+    let mut explorer = Explorer::default();
+    explorer.pack.items.belt[slot] = Some(Stack::one(id));
+    let mut input = PlayInput::default();
+    let ctx = egui::Context::default();
+    let events = stances
+        .iter()
+        .flat_map(|&sneak| {
+            let mut click = secondary(true);
+            if let egui::Event::PointerButton { modifiers, .. } = &mut click {
+                modifiers.shift = sneak;
+            }
+            [click, secondary(false)]
+        })
+        .collect();
+    ctx.begin_pass(egui::RawInput {
+        events,
+        ..Default::default()
+    });
+    let frame = ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, slot));
+    let _ = ctx.end_pass();
+    let (command, descend) = input.next_action();
+    assert!(!input.descend);
+    let request = Input {
+        slot: slot as u8,
+        command,
+        descend,
+        ..Default::default()
+    };
+    let mut queue = InputBuffer::default();
+    for press in frame
+        .earlier_clicks(request, |_| None)
+        .into_iter()
+        .chain(frame.clicks(request))
+    {
+        assert_eq!(press.slot, slot as u8);
+        queue.push_remote(press);
+    }
+    assert!(input.next_command().is_none());
+    queue.push_remote(Input {
+        slot: slot as u8,
+        ..Default::default()
+    });
+    let mut result = vec![];
+    while queue.has_edges() {
+        let edge = queue.sample();
+        if matches!(edge.command, Some(Command::Use)) {
+            result.push(edge.descend);
+        }
+    }
+    assert!(!queue.sample().descend);
+    result
+}
+
+#[test]
+fn each_use_keeps_its_own_sneak_state_after_a_release() {
+    assert_eq!(uses_in_one_draw(0, 4, &[true]), [true]);
+    let presses = [true, false, false, true];
+    assert_eq!(uses_in_one_draw(0, 4, &presses), presses);
+}
+
+#[test]
+fn consecutive_armorer_clicks_keep_every_purchase_choice() {
+    let presses = [false, true, false];
+    assert_eq!(uses_in_one_draw(8, 388, &presses), presses);
+    assert_eq!(uses_in_one_draw(8, 388, &[true, true]), [true, true]);
 }
 
 #[test]
@@ -193,7 +261,7 @@ fn a_held_attack_does_not_transfer_its_first_hit_to_the_new_tool() {
         slot: frame.slot.unwrap() as u8,
         ..Input::default()
     };
-    let earlier = frame.earlier_clicks(request, |_, _| None);
+    let earlier = frame.earlier_clicks(request, |_| None);
     assert_eq!(earlier.len(), 1);
     assert_eq!(earlier[0].slot, 0);
     assert!(matches!(earlier[0].command, Some(Command::Attack)));
@@ -226,29 +294,79 @@ fn wheel_bursts_share_the_click_bound_and_leave_the_final_slot_selected() {
     }
 }
 
+fn placement_wall() -> rustcraft_voxel::World {
+    use rustcraft_voxel::{Block, World};
+    let mut world = World::new(42);
+    for z in 3..=9 {
+        world.set(8, 119, z, Block::Stone);
+        for y in 120..=123 {
+            world.set(8, y, z, Block::Air);
+        }
+    }
+    world.set(8, 120, 4, Block::Stone);
+    world.set(8, 121, 4, Block::Stone);
+    world
+}
+
+/// A 12 cm difference in eye height puts this ray on opposite sides of
+/// the boundary between the two stones. The player is standing by tick time.
+#[test]
+fn the_host_uses_the_pressed_eye_for_placement_and_live_stance_for_movement() -> anyhow::Result<()>
+{
+    use rustcraft_net::SlotState;
+    use rustcraft_survival::life::Life;
+    use rustcraft_voxel::{Block, player::Player};
+    for (sneak, y) in [(true, 120), (false, 121)] {
+        let mut slot = SlotState {
+            world: &mut placement_wall(),
+            player: &mut Player::from_pose([8.5, 120., 8.5], 0., -0.15, 0),
+            explorer: &mut Explorer::default(),
+            life: &mut Life::default(),
+            parked: &mut Default::default(),
+            other_life: &mut Default::default(),
+        };
+        slot.explorer.pack.items.belt[0] = Some(Stack::one(3));
+        let mut driver = slot.open()?;
+        let view = slot.explorer.action_view(*slot.player, Some(sneak));
+        let hand = slot.explorer.pack.items.belt[0];
+        let target = placement::target(slot.world, &view, hand).unwrap();
+        assert_eq!(target.destination, [8, y, 5]);
+        let live = Input {
+            pitch: slot.player.pitch,
+            ..Default::default()
+        };
+        driver.submit(Input {
+            command: Some(Command::Use),
+            descend: sneak,
+            edit: Some(Edit::Place(target.destination)),
+            ..live
+        })?;
+        driver.submit(live)?;
+        let step = slot.advance(&mut driver);
+        assert_eq!(step.effects.owner_placement.unwrap().cell, [8, y, 5]);
+        assert!(!slot.player.sneaking);
+        assert_eq!(slot.world.loaded_cell([8, y, 5]), Some(Block::Dirt));
+        assert_eq!(slot.explorer.pack.items.belt[0], None);
+    }
+    Ok(())
+}
+
 /// Both gestures share one sampled ray. Once the first block lands the second
 /// request must be denied, even though the new hand can still place a block.
 #[test]
 fn a_second_stack_cannot_extend_the_first_placement_in_the_same_draw() -> anyhow::Result<()> {
     use rustcraft_net::SlotState;
     use rustcraft_survival::life::Life;
-    use rustcraft_voxel::{Block, World, player::Player};
+    use rustcraft_voxel::{Block, player::Player};
 
     let mut slot = SlotState {
-        world: &mut World::new(42),
+        world: &mut placement_wall(),
         player: &mut Player::from_pose([8.5, 120., 8.5], 0., 0., 0),
         explorer: &mut Explorer::default(),
         life: &mut Life::default(),
         parked: &mut Default::default(),
         other_life: &mut Default::default(),
     };
-    for z in 3..=9 {
-        slot.world.set(8, 119, z, Block::Stone);
-        for y in 120..=123 {
-            slot.world.set(8, y, z, Block::Air);
-        }
-    }
-    slot.world.set(8, 121, 4, Block::Stone);
     slot.explorer.pack.items.belt[0] = Some(Stack::one(3));
     slot.explorer.pack.items.belt[1] = Some(Stack::one(4));
     let mut driver = slot.open()?;
@@ -279,7 +397,7 @@ fn a_second_stack_cannot_extend_the_first_placement_in_the_same_draw() -> anyhow
         edit: frame.edit.and_then(|intent| ray(selected, intent)),
         ..Input::default()
     };
-    let previous = frame.earlier_clicks(latest, ray);
+    let previous = frame.earlier_clicks(latest, |press| ray(press.slot, press.intent));
     let requests = previous.into_iter().chain(frame.clicks(latest));
     let mut controls = crate::connection::Controls::default();
     for request in requests {

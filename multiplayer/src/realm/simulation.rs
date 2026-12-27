@@ -270,14 +270,7 @@ impl<S> Simulation<S> {
                 layer
                     .life
                     .tick_avatar_for_action(&mut layer.world, actor, &mut p.player, moving);
-                let mut view = p.player;
-                if let Some(sneak) = inbox.pending.use_sneak
-                    && actor.station == Station::Closed
-                    && actor.mount.is_none()
-                    && !actor.flying
-                {
-                    view.sneaking = sneak;
-                }
+                let view = actor.action_view(p.player, inbox.pending.use_sneak);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &actor.aiming_player(&view),
