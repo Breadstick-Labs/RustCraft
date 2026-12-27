@@ -180,6 +180,29 @@ class Trial(unittest.TestCase):
             self.assertEqual(result["walk_to_present_ms"]["requested"], 2)
             self.assertEqual(result["walk_to_present_ms"]["observed"]["n"], 1)
             self.assertEqual(result["walk_to_present_ms"]["observed"]["p50"], 8)
+            self.assertEqual(result["walk_to_present_ms"]["presents"]["max"], 2)
+            self.assertEqual(result["movement_phase_error_milliblocks"]["n"], 1)
+
+    def test_depth_is_measured_at_send_and_a_batched_reply_drains_it_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,send,0,0\n2,press,1,0\n500,send,1,0\n"
+                "7500,ack,2,0\n7500,rx,20,0\n8000,applied,20,0\n"
+                "9000,send,0,0\n10000,send,0,0\n"
+            )
+            result = performance(read_client(path), {}, 60)
+            self.assertEqual(result["pending"]["peak"], 0)
+            peak = result["outstanding_at_send"]
+            self.assertEqual((peak["peak"], peak["visits"], peak["unobserved"]), (2, 2, 1))
+            self.assertEqual(peak["next_reply_ms"], {"n": 1, "p50": 7, "p95": 7, "max": 7})
+
+    def test_ninth_outstanding_send_is_an_invalid_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text("us,event,a,b\n1,press,1,0\n" + "100,send,0,0\n" * 9)
+            with self.assertRaisesRegex(ValueError, "bounded send window"):
+                performance(read_client(path), {}, 60)
 
     def test_route_counts_only_completed_draws_and_backsteps_after_a_real_stride(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -194,6 +217,7 @@ class Trial(unittest.TestCase):
             route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
             self.assertEqual(route, {
                 "forward": 80, "backward": 73, "peak": 60, "against_held_frames": 1,
+                "largest_opposing": 3,
             })
 
     def test_turn_and_jump_need_matching_camera_changes(self):
