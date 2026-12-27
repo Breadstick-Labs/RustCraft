@@ -1264,6 +1264,64 @@ at 1 show blue on
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn named_terrain_keeps_cutout_depth_when_replaying_a_moving_cow() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let root = tempfile::tempdir()?;
+    let skins = root.path().join("herd");
+    std::fs::create_dir(&skins)?;
+    let cow = textures::mob::catalog(false).skin("Cow").unwrap();
+    image::RgbaImage::from_fn(cow.size.0, cow.size.1, |x, y| {
+        if (x + y) % 2 == 0 {
+            image::Rgba([18, 36, 235, 255])
+        } else {
+            image::Rgba([0; 4])
+        }
+    })
+    .save(skins.join("Cow.png"))?;
+    let art = Art::default()
+        .with_skins(Some(skins))
+        .map_err(anyhow::Error::msg)?;
+    assert!(art.mob_cutouts);
+    // An identical terrain PNG makes any change in the cow's color or
+    // depth on either side of the wipe observable against a clean take.
+    let png = root.path().join("ground.png");
+    art.terrain.save(&png)?;
+    let mut library = Library::default();
+    library.load("ground", png)?;
+    let source = "film 1
+size 320 180
+shot Pasture 4
+world 73 8 95 8 1
+stage meadow 6 6
+mob Scout Cow
+pose Scout -0.2,0,0
+at 3 pose Scout linear 0.2,0,0
+camera 2.1,1,-1.2 | 0,0.8,0 | 43
+";
+    let base = Script::parse(source)?;
+    let take = Script::compile_with_art(
+        &format!("{source}at 1 pack ground left 2\n"),
+        &art,
+        &library,
+    )?;
+    let mut plain = worker::Reader::new(state.clone(), base.size, &art)?;
+    let mut wiped = worker::Reader::new(state, take.size, &art)?;
+    for n in [0, 1, 2, 3, 2, 1] {
+        let a = plain.seek_checked(&base, n, &mut || Ok(()))?.image;
+        let b = wiped.seek_checked(&take, n, &mut || Ok(()))?.image;
+        ensure!(
+            a.pixels()
+                .filter(|p| p[2].saturating_sub(p[0]) > 90)
+                .count()
+                > 500
+        );
+        ensure!(a == b, "terrain cue changed the cow on frame {n}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn pack_changes_match_two_full_renders_playback_and_backward_seeks() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let base = "film 1
