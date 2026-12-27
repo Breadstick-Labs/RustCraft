@@ -2949,7 +2949,10 @@ fn shade_creature(s: Surface, ink: vec4f) -> vec4f {
         if !shell && s.layers.x == 1u { color *= vec3(0.17, 0.22, 0.24); }
     }
     if s.layers.y != 0u {
-        let effect = unpack4x8unorm(s.layers.y);
+        // Same RGBA8 lanes as pack4x8unorm above. On M2 Pro Metal, these
+        // shifts also cost less when no visible actor has an effect.
+        let bytes = (vec4u(s.layers.y) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u);
+        let effect = vec4f(bytes) / 255.;
         color = mix(color, effect.rgb, effect.a);
     }
     // Coarse clusters under a finer broken edge, fading below pixel size.
