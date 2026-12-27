@@ -541,20 +541,23 @@ mod tests {
     #[test]
     fn raw_stores_reject_exhausted_and_unknown_tagged_variants_even_after_a_spill() {
         use rustcraft_voxel::vehicles::VehicleKind;
-        let spells = 1_u64 << 52;
+        let efficiency = 1_u64 << 52;
+        let respiration = 1_u64 << 28;
         for (id, meta, expected) in [
             (35, 8, Some(8)),
             (358, 65535, Some(65535)),
             (373, 8205, Some(8205)),
             (373, 4101, Some(4101)),
             (373, 65535, Some(65535)),
-            (257, spells | 249, Some(spells | 249)),
-            (257, spells | 250, None),
+            (257, efficiency | 249, Some(efficiency | 249)),
+            (257, efficiency | 250, None),
             (257, 251, None),
-            (257, spells | 251, None),
-            (588, spells | 274, Some(spells | 274)),
+            (257, efficiency | 251, None),
+            (257, respiration | 249, None),
+            (588, respiration | 274, Some(respiration | 274)),
+            (588, efficiency | 274, None),
             (588, 275, None),
-            (588, spells | 276, None),
+            (588, respiration | 276, None),
             (150, 255, None),
             (580, 49, None),
             (581, 65535, None),

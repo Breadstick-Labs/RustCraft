@@ -285,12 +285,9 @@ impl Stack {
         }
         let spells = self.spells();
         let valid = match self.id {
-            261 => spells.valid_bow(),
             532 => self.valid_crossbow(),
-            533..=539 => spells.valid_spear(),
             703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
-            725..=728 => spells.valid_armor(self.id - 725),
-            _ => true,
+            _ => spells.valid_on(self.id),
         };
         valid.then(|| Equipped {
             damage: self.damage(),

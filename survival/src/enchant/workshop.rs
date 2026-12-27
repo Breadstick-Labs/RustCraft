@@ -1,6 +1,6 @@
 use super::{
-    Enchantments, FLAME, FROST_WALKER, INFINITY, LUCK_OF_THE_SEA, LUNGE, LURE, POWER, PUNCH,
-    SOUL_SPEED, launch, spells,
+    Enchantments, FLAME, FROST_WALKER, INFINITY, LUCK_OF_THE_SEA, LUNGE, LURE, MAX_RANK, POWER,
+    PUNCH, SOUL_SPEED, spells,
 };
 
 impl Enchantments {
@@ -22,13 +22,7 @@ impl Enchantments {
                 cost = cost.saturating_add(1);
                 continue;
             }
-            let max = match id {
-                FROST_WALKER | PUNCH => 2,
-                LUNGE | SOUL_SPEED | LURE | LUCK_OF_THE_SEA => 3,
-                POWER => 5,
-                FLAME | INFINITY => 1,
-                _ => launch::BANDS.iter().rev().find(|band| band.0 == id)?.1,
-            };
+            let max = MAX_RANK[usize::from(id)];
             let rank = (if old == donor {
                 old + 1
             } else {

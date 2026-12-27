@@ -212,10 +212,15 @@ fn generate(id: u16, levels: u8, seed: u64, spawn: bool) -> Option<Enchantments>
     if levels == 0 {
         return None;
     }
+    let (quality, bands) = profile(id, spawn)?;
+    roll_bands(levels, seed, quality, bands)
+}
+
+fn profile(id: u16, spawn: bool) -> Option<(u8, Bands)> {
     // Turtle shells and iron helmets share both enchantability (9)
     // and the eligible armor and breathing enchantments.
     let equipment = if id == crate::alchemy::SHELL { 306 } else { id };
-    let (quality, bands) = match equipment {
+    Some(match equipment {
         346 => (1, Bands::Table(FISHING | (1 << 34), FISHING_BANDS)),
         261 if spawn => (1, Bands::Weapon(&BOW_BANDS)),
         533..=539 => (
@@ -229,8 +234,7 @@ fn generate(id: u16, levels: u8, seed: u64, spawn: bool) -> Option<Enchantments>
             let (_, quality, mask) = launch::EQUIPMENT[i];
             (quality, Bands::Table(mask, launch::BANDS))
         }
-    };
-    roll_bands(levels, seed, quality, bands)
+    })
 }
 
 /// The fishing book supports Frost Walker, Luck of the Sea and Lure.
@@ -325,51 +329,64 @@ const BOW_BANDS: [WeaponBand; 5] = [
     (34, 3, 5, 5, 8, 50),
 ];
 
-impl Enchantments {
-    pub(crate) fn valid_bow(self) -> bool {
-        let mut allowed = Self::default();
-        for (id, limit, ..) in BOW_BANDS {
-            let level = self.level(id);
-            if level > limit {
-                return false;
+// Compile the highest offered rank once for inventory, anvils and the
+// persisted catalog. Table and weapon rows have different trailing fields.
+const MAX_RANK: [u8; 64] = {
+    let mut caps = [0; 64];
+    macro_rules! include_bands {
+        ($source:expr) => {{
+            let mut entries = $source;
+            while let Some((&(id, rank, ..), rest)) = entries.split_first() {
+                if rank > caps[id as usize] {
+                    caps[id as usize] = rank;
+                }
+                entries = rest;
             }
-            allowed.add(id, level);
-        }
-        self == allowed
+        }};
     }
-    pub(crate) fn valid_armor(self, slot: u16) -> bool {
-        let mut allowed = Self::default();
-        for (id, cap) in [
-            (0, 4),
-            (1, 4),
-            (3, 4),
-            (4, 4),
-            (34, 3),
-            (2, if slot == 3 { 4 } else { 0 }),
-            (5, if slot == 0 { 3 } else { 0 }),
-            (6, if slot == 0 { 1 } else { 0 }),
-            (FROST_WALKER, if slot == 3 { 2 } else { 0 }),
-            (SOUL_SPEED, if slot == 3 { 3 } else { 0 }),
-        ] {
-            let level = self.level(id);
-            if level > cap || (level > 0 && !allowed.compatible(id)) {
-                return false;
-            }
-            allowed.add(id, level);
-        }
-        self == allowed
-    }
+    include_bands!(launch::BANDS);
+    include_bands!(FISHING_BANDS);
+    include_bands!(SPEAR_BANDS.as_slice());
+    include_bands!(BOW_BANDS.as_slice());
+    // Soul Speed comes exclusively from a book or barter.
+    caps[SOUL_SPEED as usize] = 3;
+    caps
+};
 
-    pub(crate) fn valid_spear(self) -> bool {
-        let mut allowed = Self::default();
-        for (id, limit, ..) in SPEAR_BANDS {
-            let level = self.level(id);
-            if level > limit || (level > 0 && !allowed.compatible(id)) {
+pub(crate) fn stored_ranks() -> impl Iterator<Item = (u8, usize, u8)> {
+    ENCHANTMENTS
+        .into_iter()
+        .enumerate()
+        .map(|(offset, (id, _))| (id, 13 + 3 * offset, MAX_RANK[usize::from(id)]))
+}
+
+impl Enchantments {
+    /// The offer table decides where a rank fits. Loot and books also
+    /// supply Unbreaking and the two additional boot enchantments.
+    pub(crate) fn valid_on(self, item: u16) -> bool {
+        if self.0 == 0 {
+            return true;
+        }
+        let mut mask = match profile(item, true) {
+            Some((_, Bands::Table(mask, _))) => mask,
+            Some((_, Bands::Weapon(bands))) => bands.iter().fold(0, |m, &(id, ..)| m | (1 << id)),
+            None => 0,
+        };
+        mask |= 1 << 34;
+        if crate::equipment(item).kind == crate::EquipmentKind::Boots {
+            mask |= (1 << FROST_WALKER) | (1 << SOUL_SPEED);
+        }
+        let mut accepted = Self::default();
+        while mask != 0 {
+            let id = mask.trailing_zeros() as u8;
+            mask &= mask - 1;
+            let rank = self.level(id);
+            if rank > MAX_RANK[usize::from(id)] || (rank != 0 && !accepted.compatible(id)) {
                 return false;
             }
-            allowed.add(id, level);
+            accepted.add(id, rank);
         }
-        self == allowed
+        self == accepted
     }
 }
 
@@ -426,7 +443,7 @@ mod tests {
                     let Some(spells) = roll(id, cost, seed) else {
                         continue;
                     };
-                    assert!(spells.valid_spear());
+                    assert!(spells.valid_on(id));
                     let mut s = crate::Stack::one(id);
                     s.meta = (15 << 13) | 9;
                     s.enchant(spells);

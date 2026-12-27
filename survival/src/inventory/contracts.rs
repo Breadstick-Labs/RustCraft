@@ -2,7 +2,17 @@ use crate::{CraftGrid, Inventory, Pack, RECIPES, Stack, placement};
 
 #[test]
 fn impossible_components_cannot_move_past_either_side_of_a_click() {
-    for (id, meta) in [(35, 16), (383, 0), (35, u64::MAX), (383, u64::MAX)] {
+    for (id, meta) in [
+        (35, 16),
+        (383, 0),
+        (35, u64::MAX),
+        (383, u64::MAX),
+        (278, 7 << 58),               // Unbreaking VII.
+        (276, (1 << 34) | (1 << 37)), // Sharpness plus Smite.
+        (257, (1 << 55) | (1 << 61)), // Silk Touch plus Fortune.
+        (310, 1 << 52),               // Efficiency on a helmet.
+        (346, 1 << 13),               // Protection on a rod.
+    ] {
         let bad = Stack { id, meta, count: 1 };
         let mut bag = Inventory::default();
         assert_eq!(bag.insert(bad), Some(bad), "{bad:?}");
@@ -341,6 +351,26 @@ fn a_dormant_historical_potion_is_opaque_and_cannot_copy_itself() {
         assert_eq!(
             (pack.cursor, station, pack.items.bag[3]),
             (None, None, Some(s))
+        );
+    }
+}
+
+#[test]
+fn no_equipment_accepts_a_rank_above_its_cap() {
+    for def in crate::ITEMS
+        .iter()
+        .filter(|d| d.components == crate::ComponentKind::Equipment)
+    {
+        let stack = Stack {
+            meta: 7 << 58,
+            ..Stack::one(def.id)
+        };
+        assert!(!stack.valid(), "{stack:?}");
+        assert!(!stack.grantable(), "{stack:?}");
+        let bytes = serde_json::to_vec(&stack).unwrap();
+        assert!(
+            serde_json::from_slice::<Stack>(&bytes).is_err(),
+            "{stack:?}"
         );
     }
 }

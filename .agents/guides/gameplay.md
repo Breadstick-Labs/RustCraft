@@ -34,6 +34,8 @@ Edit the checked-in tables. Keep launch history intact.
   `item` translates stable numeric codes into dense local positions. Only the codes and keys cross storage or network boundaries.
   `Payload` identifies the issuing library, apiary or shulker inventory and a dimension-qualified number. Check every physical owner with `Life::check_custody`, including offline players and carried boxes.
   Exercise old JSON tags, current writes, vehicle cargo and the positional reader in [legacy.rs](../../survival/src/life/legacy.rs). Keep full-width integers in Rust on web.
+  For enchanted gear, check [the offer tables and rank limits](../../survival/src/enchant/mod.rs). The anvil and inventory share the maximum for each rank. Loot and books can supply extra ranks on compatible pieces.
+  Keep the saved spell positions fixed. Try an item one use from breaking, a spell above its limit and a legal spell on the wrong item. Verify that the last two leave both slots untouched.
 
 For a block, check [placement and picking](../../survival/src/placement/material.rs), [harvest](../../survival/src/mining.rs) and the [voxel registry](world.md).
 A direct block item has a block key. Register a different portable item and fresh state together in `PORTABLE`. Exercise `material` on every pose, including wet and powered states.

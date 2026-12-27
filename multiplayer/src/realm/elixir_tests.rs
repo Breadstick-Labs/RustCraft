@@ -243,7 +243,6 @@ fn slime_launch_survives_a_round_trip_and_clears_on_departure() -> Result<()> {
 
 #[test]
 fn only_legacy_saves_restore_launch_wear_and_neither_path_revives_spent_shells() {
-    let enchantment = 1_u64 << 52;
     for (id, damage, expected) in [
         (257, 249, Some(249)),
         (257, 250, Some(249)),
@@ -252,6 +251,8 @@ fn only_legacy_saves_restore_launch_wear_and_neither_path_revives_spent_shells()
         (588, 275, None),
         (588, 276, None),
     ] {
+        // Efficiency on the pickaxe, Respiration on the helmet.
+        let enchantment = if id == 257 { 1_u64 << 52 } else { 1_u64 << 28 };
         let s = Stack {
             id,
             meta: enchantment | damage,
