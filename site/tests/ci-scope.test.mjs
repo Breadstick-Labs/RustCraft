@@ -66,14 +66,32 @@ test('the stack profile names the release workflow and active check jobs', () =>
   }
 })
 
-test('replacing the local coordinator and editing the catalog retain CI without publishing', t => {
-  repository(t)
-  mkdirSync('.agents/skills/software-factory/scripts', { recursive: true })
-  writeFileSync('.agents/skills/software-factory/scripts/factory.mjs', 'tool')
-  mkdirSync('site/tests')
-  writeFileSync('site/tests/software-factory.test.mjs', 'test')
-  const before = commit()
-  git('rm', '-qr', '.agents/skills/software-factory', 'site/tests/software-factory.test.mjs')
+test('only the published Factory skill files count as maintenance', t => {
+  const before = repository(t)
+  const skill = '.agents/skills/breadstick-factory'
+  mkdirSync(skill + '/agents', { recursive: true })
+  for (const file of ['SKILL.md', 'agents/openai.yaml']) {
+    const path = skill + '/' + file
+    writeFileSync(path, readFileSync(new URL('../../' + path, import.meta.url)))
+    const after = commit()
+    assert.deepEqual(pullRequest(before, after), { siteOnly: true })
+    const push = { ref: 'refs/heads/main', before, after }
+    assert.deepEqual(scope('push', push, () => assert.fail('release lookup')), { siteOnly: true })
+    assert.equal(canPublish('website', before, after), true)
+  }
+  const clean = git('rev-parse', 'HEAD')
+  for (const path of [skill + '/agents/other.yaml', skill + '/runner.mjs', '.agents/skills/other/SKILL.md', 'Cargo.toml']) {
+    git('checkout', '-q', '--detach', clean)
+    mkdirSync('.agents/skills/other', { recursive: true })
+    writeFileSync(path, 'unexpected change')
+    const mixed = commit()
+    assert.deepEqual(pullRequest(before, mixed), { siteOnly: false })
+    assert.equal(canPublish('game', before, mixed), false)
+  }
+})
+
+test('installing and editing the Factory catalog retain CI without publishing', t => {
+  const before = repository(t)
   mkdirSync('.factory')
   writeFileSync('factory.yaml', 'catalog')
   writeFileSync('.factory/github.json', 'profile')
