@@ -1,12 +1,14 @@
 mod camera;
 pub mod checkpoint;
 mod contact;
+mod kinematics;
 mod landing;
 mod pickup;
 #[cfg(test)]
 mod platform_tests;
 pub use camera::third_person_eye;
 pub use contact::{Contact, Descent, body_contact, contact, soul_surface, support};
+pub use kinematics::Kinematics;
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
@@ -52,7 +54,8 @@ pub struct Player {
         skip_serializing_if = "std::ops::Not::not"
     )]
     soul_jump: bool,
-    // A sampled displacement is never positional save or protocol data.
+    // Position-only saves omit sampled displacements. A remote owner
+    // receives them separately with the resolved simulation step.
     // Used for projectile release and horizontal momentum on ice.
     #[serde(skip)]
     sweep: ([f32; 3], [f32; 3]),
