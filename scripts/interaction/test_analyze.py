@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from analyze import analyze, performance, read_client, stats
+from analyze import analyze, performance, read_client, stats, verify_turn_hold
 from pixels import compare, visible
 from report import read_run, render
 
@@ -220,6 +220,21 @@ class Trial(unittest.TestCase):
                 "largest_opposing": 3,
             })
 
+    def test_final_release_counts_only_subsequent_presented_motion_until_jump(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,axis,1,0\n3,stride,1,80\n"
+                "4,axis,0,0\n5,present,0,0\n6,axis,2,0\n7,stride,2,40\n"
+                "1000,axis,0,0\n1100,stride,1,3\n1200,stride,2,7\n"
+                "2000,present,0,0\n3000,stride,1,33\n4000,present,0,0\n"
+                "5000,present,0,0\n6000,stride,1,777\n7000,jump,1,0\n8000,present,0,0\n"
+            )
+            route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
+            self.assertEqual(route["after_release"], {
+                "forward": 33, "backward": 4, "last_change_ms": 3., "observed_ms": 4.,
+            })
+
     def test_turn_and_jump_need_matching_camera_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "client.csv"
@@ -235,6 +250,32 @@ class Trial(unittest.TestCase):
             self.assertEqual(result["look_to_present_ms"]["observed"]["n"], 1)
             self.assertEqual(result["look_to_present_ms"]["sampled"]["p50"], 0.004)
             self.assertEqual(result["look_to_present_ms"]["observed"]["p50"], 4.004)
+
+    def test_two_presented_taps_and_release_must_precede_the_resumed_view(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,ws,0,0\n2,ws,0,0\n3,ws,0,0\n"
+                "4,axis,1,0\n4,send,0,1\n5,stride,1,22\n6,present,0,0\n"
+                "7,axis,2,0\n7,send,0,2\n8,stride,2,42\n9,present,0,0\n"
+                "10,axis,0,0\n10,send,0,0\n11,ws,0,0\n11,ws,0,0\n"
+            )
+            events = read_client(path)
+            hold = {"delivered": 1, "replies": 2}
+            verify_turn_hold(events, hold)
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                verify_turn_hold(events, {"delivered": 2, "replies": 2})
+            for missed in range(3):
+                sent = events["send"].pop(missed)
+                with self.assertRaisesRegex(ValueError, "transmitted"):
+                    verify_turn_hold(events, hold)
+                events["send"].insert(missed, sent)
+            events["present"].pop()
+            with self.assertRaisesRegex(ValueError, "presented"):
+                verify_turn_hold(events, hold)
+            events["axis"].pop()
+            with self.assertRaisesRegex(ValueError, "release"):
+                verify_turn_hold(events, hold)
 
     def test_peer_samples_follow_presented_draws(self):
         with tempfile.TemporaryDirectory() as directory:

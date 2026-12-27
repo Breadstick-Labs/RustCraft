@@ -213,6 +213,8 @@ impl Desktop {
             frame.look = egui::vec2(v.x, v.y * if pad.invert_y { -1. } else { 1. });
             self.turn(frame.look);
         } else {
+            #[cfg(feature = "interaction-trace")]
+            crate::interaction::look(frame.look.x);
             self.look_around(frame.look);
         }
         if let Some(slot) = frame.slot {

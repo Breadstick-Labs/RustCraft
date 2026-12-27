@@ -888,6 +888,8 @@ impl Desktop {
         self.boat_look
             .sample(self.explorer.mount, heading, &mut self.player.yaw);
         let (eye, look) = self.camera_at(sample);
+        #[cfg(feature = "interaction-trace")]
+        crate::interaction::camera(look.x);
         if let Some(benchmark) = &mut self.benchmark {
             benchmark.observe_camera(eye);
         }
@@ -929,6 +931,8 @@ impl Desktop {
             gpu.vehicle_lids(self.lids.vehicles());
             let previews = self.remote.visible_previews(&mut self.world, &self.scene);
             gpu.indicators(&self.renderer, &self.world, eye, indicator, previews);
+            #[cfg(all(feature = "interaction-trace", target_arch = "wasm32"))]
+            self.trial.bridge_draw(previews, &self.world, &self.scene);
             #[cfg(feature = "interaction-trace")]
             if previews.contains(&([8, 120, 5], rustcraft_voxel::Block::Dirt)) {
                 crate::interaction::mark("preview", 1, 0);
