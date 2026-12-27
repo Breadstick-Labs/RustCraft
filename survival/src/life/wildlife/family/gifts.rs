@@ -1,7 +1,7 @@
 //! Antenna flowers and swallowed items travel with their owners across
 //! unloaded cells. Only residents in this step can give or retrieve one.
 use super::*;
-use Creature::{CopperGolem, IronGolem, SulfurCube, Villager};
+use Creature::{CopperGolem, Fox, IronGolem, SulfurCube, Villager};
 
 fn near(iron: Mob, target: Mob) -> bool {
     let [width, height, _] = IronGolem.species().dimensions(false);
@@ -30,6 +30,7 @@ impl Life {
                 && self.families.carried.contains_key(id)
         });
         if !self.families.carried.is_empty()
+            || !self.families.fox_chew.is_empty()
             || !self.families.pickup_delay.is_empty()
             || !self.families.offers.is_empty()
             || !self.families.flight.is_empty()
@@ -41,8 +42,11 @@ impl Life {
                 .entities
                 .iter()
                 .filter_map(|e| match e.body {
-                    Body::Creature(k @ (IronGolem | CopperGolem | SulfurCube | Villager)) => {
+                    Body::Creature(k @ (IronGolem | CopperGolem | SulfurCube | Villager | Fox)) => {
                         Some((e.id, k))
+                    }
+                    Body::Young(Fox) if self.families.fox_chew.contains_key(&e.id) => {
+                        Some((e.id, Fox))
                     }
                     Body::Young(Villager) => Some((e.id, Villager)),
                     _ => None,
@@ -51,10 +55,17 @@ impl Life {
             self.families
                 .carried
                 .retain(|id, item| match owners.get(id) {
+                    Some(Fox) if self.families.fox_chew.contains_key(id) => {
+                        item.count == 1 && item.valid()
+                    }
+                    Some(Fox) => Entity::fox_find_index(*item).is_some(),
                     Some(CopperGolem) => *item == farming::POPPY,
                     Some(SulfurCube) => item.count == 1 && Swallowed::of(*item).is_some(),
                     _ => false,
                 });
+            self.families.fox_chew.retain(|id, _| {
+                owners.get(id) == Some(&Fox) && self.families.carried.contains_key(id)
+            });
             self.families
                 .pickup_delay
                 .retain(|id, _| owners.get(id) == Some(&SulfurCube));

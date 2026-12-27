@@ -56,80 +56,6 @@ fn snapshot(l: &Life, id: u64) -> crate::life::recovery::Patient {
 }
 
 #[test]
-fn recovery_discriminates_age_and_job_for_every_origin_and_body_before_and_after_cure() {
-    let (mut l, mut w) = arena();
-    l.rules.difficulty = Difficulty::Hard;
-    let mut a = Explorer {
-        owner: 45,
-        ..Default::default()
-    };
-    let source = Mob::unowned(Creature::Zombie, point(1, 0), false);
-    let mut cases = 0;
-    for &origin in Origin::ALL {
-        for (young, profession) in std::iter::once((true, Profession::Unemployed))
-            .chain(Profession::ALL.iter().map(|&job| (false, job)))
-        {
-            let outfit = Outfit { origin, profession };
-            let id = add(&mut l, Creature::Villager, 0, 0);
-            let e = l.entities.last_mut().unwrap();
-            e.health = 1;
-            e.fleece = outfit.code();
-            if young {
-                e.body = Body::Young(Creature::Villager);
-            }
-            l.environment.love.insert(id, l.time + 200);
-            l.environment.cooldown.insert(id, l.time + 6000);
-            l.creature_strike(&w, id, source);
-            l.creature_strike(&w, id, source);
-            let e = mob(&l, id);
-            assert_eq!(e.zombie_villager(), Some(outfit));
-            assert_eq!(l.pick_egg(0).unwrap().meta, 27);
-            assert!(!l.environment.love.contains_key(&id));
-            assert!(l.environment.cooldown.contains_key(&id));
-            let body = e.collision_body().unwrap();
-            assert_eq!(
-                (body.height(), body.radius()),
-                if young { (0.98, 0.245) } else { (1.95, 0.3) }
-            );
-            assert_eq!(e.health, 20);
-            assert!(
-                l.creature_target(above(point(0, 2), 0.8), [0., 0., -1.], 3.)
-                    .is_some()
-            );
-            assert_eq!(
-                l.creature_target(above(point(0, 2), 1.9), [0., 0., -1.], 3.)
-                    .is_some(),
-                !young
-            );
-            bottle(&mut l, point(0, 0), 16392);
-            assert!(snapshot(&l, id).weak);
-            assert_eq!(press(&mut l, &mut w, &mut a, Stack::one(322)), None);
-            let initial = snapshot(&l, id).remaining;
-            assert!((3600..=6000).contains(&initial));
-            let mut resident = body;
-            resident.id = id;
-            for _ in 0..initial {
-                l.time += 1;
-                l.tend_patients(&w, &[(0, resident)]);
-            }
-            let e = mob(&l, id);
-            assert_eq!(e.villager(), Some(outfit));
-            assert_eq!(matches!(e.body, Body::Young(_)), young);
-            assert_eq!(l.pick_egg(0).unwrap().meta, 120);
-            assert_eq!(e.age, 0);
-            assert!(l.defeated.is_empty());
-            assert_eq!(l.entities.len(), 1);
-            let rescued = l.village_view(point(0, 1), a.owner, &l.entities);
-            assert_eq!(rescued.grateful, [id]);
-            assert_eq!(rescued.dizzy, [id]);
-            l.entities.clear();
-            cases += 1;
-        }
-    }
-    assert_eq!(cases, 112);
-}
-
-#[test]
 fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
     let (mut l, mut w) = arena();
     let mut a = Explorer {
@@ -376,7 +302,7 @@ fn egg_on_a_matching_adult_produces_a_child_of_that_origin_only() {
     assert!(matches!(child.body, Body::Young(Creature::Zombie)));
     assert_eq!(child.zombie_villager(), Some(Outfit::newcomer(look.origin)));
     assert_eq!(child.health, 20);
-    assert_eq!(l.recovery.protect(child.id, 10), 9);
+    assert_eq!(l.alchemy.physical_hit(child, 10, &mut l.recovery).0, 9);
 }
 
 #[test]
@@ -448,4 +374,109 @@ fn reinfection(generator: rustcraft_voxel::Generator, currency: u16) {
         press(&mut l, &mut w, &mut other, price(5)),
         Some(Stack::one(306))
     );
+}
+
+mod validation {
+    use super::super::validation::reload;
+    use super::*;
+    use crate::validation::record;
+    use serde_json::json;
+
+    #[test]
+    fn recovery_discriminates_age_and_job_for_every_origin_and_body_before_and_after_cure() {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = Difficulty::Hard;
+        let mut a = Explorer {
+            owner: 45,
+            ..Default::default()
+        };
+        let source = Mob::unowned(Creature::Zombie, point(1, 0), false);
+        let mut cases = 0;
+        for &origin in Origin::ALL {
+            for (young, profession) in std::iter::once((true, Profession::Unemployed))
+                .chain(Profession::ALL.iter().map(|&job| (false, job)))
+            {
+                let outfit = Outfit { origin, profession };
+                let id = add(&mut l, Creature::Villager, 0, 0);
+                let e = l.entities.last_mut().unwrap();
+                e.health = 1;
+                e.fleece = outfit.code();
+                if young {
+                    e.body = Body::Young(Creature::Villager);
+                }
+                l.environment.love.insert(id, l.time + 200);
+                l.environment.cooldown.insert(id, l.time + 6000);
+                l.creature_strike(&w, id, source);
+                l.creature_strike(&w, id, source);
+                let e = mob(&l, id);
+                assert_eq!(e.zombie_villager(), Some(outfit));
+                let patient_egg = l.pick_egg(0).unwrap().meta;
+                assert_eq!(patient_egg, 27);
+                assert!(!l.environment.love.contains_key(&id));
+                assert!(l.environment.cooldown.contains_key(&id));
+                let body = e.collision_body().unwrap();
+                assert_eq!(
+                    (body.height(), body.radius()),
+                    if young { (0.98, 0.245) } else { (1.95, 0.3) }
+                );
+                assert_eq!(e.health, 20);
+                assert!(
+                    l.creature_target(above(point(0, 2), 0.8), [0., 0., -1.], 3.)
+                        .is_some()
+                );
+                assert_eq!(
+                    l.creature_target(above(point(0, 2), 1.9), [0., 0., -1.], 3.)
+                        .is_some(),
+                    !young
+                );
+                let infected = e.zombie_villager().unwrap();
+                let infected_young = matches!(e.body, Body::Young(_));
+                let health = e.health;
+                bottle(&mut l, point(0, 0), 16392);
+                assert!(snapshot(&l, id).weak);
+                assert_eq!(press(&mut l, &mut w, &mut a, Stack::one(322)), None);
+                let initial = snapshot(&l, id).remaining;
+                assert!((3600..=6000).contains(&initial));
+                // Restore an active cure, including the player to credit on recovery.
+                l = reload(&l);
+                let patient = mob(&l, id);
+                assert_eq!(patient.zombie_villager(), Some(infected));
+                assert_eq!(matches!(patient.body, Body::Young(_)), infected_young);
+                assert_eq!(snapshot(&l, id).remaining, initial);
+                let mut resident = body;
+                resident.id = id;
+                for _ in 0..initial {
+                    l.time += 1;
+                    l.tend_patients(&w, &[(0, resident)]);
+                }
+                let e = mob(&l, id);
+                assert_eq!(e.villager(), Some(outfit));
+                assert_eq!(matches!(e.body, Body::Young(_)), young);
+                assert_eq!(l.pick_egg(0).unwrap().meta, 120);
+                assert_eq!(e.age, 0);
+                assert!(l.defeated.is_empty());
+                assert_eq!(l.entities.len(), 1);
+                let rescued = l.village_view(point(0, 1), a.owner, &l.entities);
+                assert_eq!(rescued.grateful, [id]);
+                assert_eq!(rescued.dizzy, [id]);
+                let recovered = e.villager().unwrap();
+                let form = if young { "Child" } else { profession.name() };
+                record(
+                    "villager_cure",
+                    format!("{origin:?}/{form}"),
+                    json!({
+                        "infected": [infected.origin.name(), infected.profession.name()],
+                        "recovered": [recovered.origin.name(), recovered.profession.name()],
+                        "young": [infected_young, matches!(e.body, Body::Young(_))],
+                        "eggs": [patient_egg, l.pick_egg(0).unwrap().meta],
+                        "health": health,
+                        "credited": rescued.grateful.contains(&id),
+                    }),
+                );
+                l.entities.clear();
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 112);
+    }
 }

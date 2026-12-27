@@ -117,6 +117,9 @@ pub(crate) fn variant_name(s: Stack) -> String {
             format!("{detail} Bucket")
         };
     }
+    if s.id == 383 && s.meta == u64::from(crate::eggs::DRAGON) {
+        return format!("Ender Dragon {base}");
+    }
     if s.id == 383
         && let Some(egg) = crate::eggs::from_meta(s.meta)
     {

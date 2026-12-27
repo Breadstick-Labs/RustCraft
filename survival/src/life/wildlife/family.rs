@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 mod bucket;
 mod companions;
 mod gifts;
+mod mouth;
+mod nautilus;
 mod sulfur;
 mod wolf_armor;
 
@@ -37,29 +39,45 @@ pub(in crate::life) struct Families {
         deserialize_with = "trader::read_markets"
     )]
     pub(super) markets: BTreeMap<u64, trader::Market>,
+    // A checkpoint saves the stock and time left, never an absent customer.
+    #[serde(skip)]
+    pub(super) browsing: BTreeMap<u64, trader::Customer>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) hunt_pause: BTreeMap<u64, u64>,
     // Killer -> (hunting axolotl -> last eligible player tick). Pending
     // support survives the checkpoint between a hit and the owner's turn.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) assists: BTreeMap<u64, BTreeMap<u64, u64>>,
+    // A flower prepares one serving for this animal, even if its coat changes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) stews: BTreeMap<u64, Stack>,
     // A harmless lightning visual can precede the player's tick in a save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::life) flash: Option<u64>,
     feeders: BTreeMap<u64, u64>,
     // Lower ID -> (higher ID, uninterrupted ticks spent approaching).
     pairs: BTreeMap<u64, (u64, u8)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) pandas: BTreeMap<u64, [pandas::Gene; 2]>,
     // Ocelot trust makes the animal approachable by anyone. A fox kit
     // remembers one or both of the players who fed its parents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) trust: BTreeMap<u64, [u64; 2]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) collars: BTreeMap<u64, u8>,
-    // A cube's swallowed block or a copper golem's antenna flower. The
+    // A clock marks a ground pickup, including kits and non-food finds.
+    // Older worlds only have the seven natural finds in adult mouths.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) fox_chew: BTreeMap<u64, u16>,
+    // A fox find, swallowed block or copper golem antenna flower. The
     // public coat only shows occupancy (bit 4) and the Swallowed category.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::life) carried: BTreeMap<u64, Stack>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "sulfur::read_timers::<_, 100>",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub(in crate::life) pickup_delay: BTreeMap<u64, u8>,
     // Active physics and fuses sleep with the owner. A stationary body
     // needs neither entry. Reuse the ID, never the volatile vector slot.
@@ -67,7 +85,11 @@ pub(in crate::life) struct Families {
     flight: BTreeMap<u64, Point>,
     #[serde(skip)]
     pub(in crate::life) rebounds: BTreeMap<u64, u64>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "sulfur::read_timers::<_, 120>",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub(in crate::life) primer: BTreeMap<u64, u8>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) offers: BTreeMap<u64, (u64, u16)>,
@@ -83,6 +105,7 @@ impl Families {
 
     pub(in crate::life) fn forget(&mut self, id: u64) -> Option<u64> {
         self.pairs.retain(|&a, (b, _)| a != id && *b != id);
+        self.stews.remove(&id);
         self.feeders.remove(&id)
     }
 
@@ -112,7 +135,7 @@ fn offspring(a: Creature, b: Creature) -> Option<Creature> {
     use Creature::*;
     match (a, b) {
         (Horse, Donkey) | (Donkey, Horse) => Some(Mule),
-        (Llama, TraderLlama) | (TraderLlama, Llama) => Some(a),
+        (Llama, TraderLlama) | (TraderLlama, Llama) => Some(Llama),
         (Mule | SkeletonHorse | ZombieHorse, _) => None,
         _ if a == b => Some(a),
         _ => None,
@@ -121,7 +144,8 @@ fn offspring(a: Creature, b: Creature) -> Option<Creature> {
 
 fn compatible(w: &mut World, a: Mob, b: Mob) -> bool {
     offspring(a.kind, b.kind).is_some()
-        && (a.owner == b.owner || matches!(a.kind, Creature::Wolf | Creature::Cat))
+        && (a.owner == b.owner
+            || matches!(a.kind, Creature::Wolf | Creature::Cat | Creature::Nautilus))
         && dist(a.at, b.at) <= 8. * 8.
         && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
 }
@@ -155,6 +179,23 @@ fn mix_wool(a: u8, b: u8, roll: u64) -> u8 {
     }
 }
 
+// Use the same variation for an egg applied to one parent and a pair
+// that finished courting. The low bit chooses between the two parents.
+pub(super) fn offspring_coat(
+    w: &World,
+    kind: Creature,
+    parent: &Entity,
+    other: u8,
+    roll: u64,
+) -> u8 {
+    if kind == Creature::Rabbit && (roll >> 1).is_multiple_of(20) {
+        let [x, y, z] = cell(parent.at);
+        spawn::regional_coat(kind, w.habitat(x, y, z), roll / 40)
+    } else {
+        family_coat(kind, parent.fleece, other, roll)
+    }
+}
+
 fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
     use Creature::*;
     let parent = if roll & 1 == 0 { left } else { right };
@@ -175,8 +216,34 @@ fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
     }
 }
 
+// Warm (1) lays brown (2), cold (2) lays blue (1). The same swap
+// converts an egg's metadata back to its chick's coat.
+pub(super) fn egg_variant(value: u8) -> u8 {
+    match value {
+        1 => 2,
+        2 => 1,
+        _ => 0,
+    }
+}
+
 impl Life {
-    pub(in crate::life) fn hatch_egg(&mut self, w: &mut World, id: u64, start: Point, end: Point) {
+    fn hatch_chick(&mut self, at: Point, meta: u8) {
+        self.entity(
+            at,
+            Body::Young(Creature::Chicken),
+            Creature::Chicken.max_hp(),
+        );
+        self.entities.last_mut().unwrap().fleece = egg_variant(meta);
+    }
+
+    pub(in crate::life) fn hatch_egg(
+        &mut self,
+        w: &mut World,
+        id: u64,
+        meta: u8,
+        start: Point,
+        end: Point,
+    ) {
         // Avoid a repeating low-bit pattern when successive throws advance
         // the entity ID and clock together.
         let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
@@ -208,11 +275,7 @@ impl Life {
                     && terrain::fits(w, chick, place)
                     && chick.clear_slide(w, place, true)
                 {
-                    self.entity(
-                        place,
-                        Body::Young(Creature::Chicken),
-                        Creature::Chicken.max_hp(),
-                    );
+                    self.hatch_chick(place, meta);
                     remaining -= 1;
                 }
             }
@@ -220,11 +283,7 @@ impl Life {
         // A blocked corner must not reduce the size of the brood. Keep
         // any remaining chicks at the original, terrain-checked impact.
         for _ in 0..remaining {
-            self.entity(
-                pos,
-                Body::Young(Creature::Chicken),
-                Creature::Chicken.max_hp(),
-            );
+            self.hatch_chick(pos, meta);
         }
     }
 
@@ -246,53 +305,69 @@ impl Life {
             return result;
         }
         let env = &self.environment;
-        let ready: BTreeMap<_, _> =
-            mobs.iter()
-                .copied()
-                .filter(|&(index, m)| {
-                    use Creature::*;
-                    !m.young
-                        && !(m.kind == Frog
+        let ready: BTreeMap<_, _> = mobs
+            .iter()
+            .copied()
+            .filter(|&(index, m)| {
+                use Creature::*;
+                !m.young
+                    && !(m.kind == Frog
+                        && self
+                            .brains
+                            .get(&m.id)
+                            .is_some_and(|b| b.nest_wait.is_some()))
+                    && !m.feigning()
+                    && (env.love.contains_key(&m.id)
+                        || (m.kind == Villager
                             && self
-                                .brains
+                                .careers
                                 .get(&m.id)
-                                .is_some_and(|b| b.nest_wait.is_some()))
-                        && !m.feigning()
-                        && (env.love.contains_key(&m.id)
-                            || (m.kind == Villager
-                                && self
-                                    .careers
-                                    .get(&m.id)
-                                    .is_some_and(villagers::Career::willing)))
-                        && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
-                        && !self.saddles.get(&m.id).is_some_and(|seat| {
-                            seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
-                        })
-                        && match m.kind {
-                            Sheep | Cow | Chicken | Mooshroom | Pig | Bee | Frog | Turtle
-                            | Sniffer | Armadillo | Camel | Fox | Goat | Hoglin | Ocelot
-                            | Rabbit | Strider => true,
-                            Axolotl => w.loaded_block(cell(m.at)).is_some_and(terrain::water),
-                            Panda => near_bamboo(w, m.at),
-                            Horse | Donkey | Llama | TraderLlama => {
-                                self.horses.get(&m.id).is_some_and(|h| {
-                                    h.tamer.is_some()
-                                        && h.rider().is_none()
-                                        && self.entities[index].health == h.traits.health
-                                })
-                            }
-                            Villager => self.may_court(m),
-                            Cat => m.owner.is_some(),
-                            Wolf => {
-                                m.owner.is_some()
-                                    && !env.sitting.contains(&m.id)
-                                    && self.entities[index].health >= TAMED_WOLF_HEALTH
-                            }
-                            _ => false,
+                                .is_some_and(villagers::Career::willing)))
+                    && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
+                    && !self.saddles.get(&m.id).is_some_and(|seat| {
+                        seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
+                    })
+                    && match m.kind {
+                        Sheep | Cow | Chicken | Mooshroom | Pig | Bee | Frog | Turtle | Sniffer
+                        | Armadillo | Camel | Fox | Goat | Hoglin | Ocelot | Rabbit | Strider
+                        | Panda => true,
+                        Axolotl => w.loaded_block(cell(m.at)).is_some_and(terrain::water),
+                        Nautilus => {
+                            m.owner.is_some()
+                                && self.entities[index].health == Nautilus.max_hp()
+                                && w.loaded_block(cell(m.at)).is_some_and(terrain::water)
                         }
-                })
-                .map(|(i, m)| (m.id, (i, m)))
-                .collect();
+                        Horse | Donkey | Llama | TraderLlama => {
+                            self.horses.get(&m.id).is_some_and(|h| {
+                                h.tamer.is_some()
+                                    && h.rider().is_none()
+                                    && self.entities[index].health == h.traits.health
+                            })
+                        }
+                        Villager => self.may_court(m),
+                        Cat => m.owner.is_some(),
+                        Wolf => {
+                            m.owner.is_some()
+                                && !env.sitting.contains(&m.id)
+                                && self.entities[index].health >= TAMED_WOLF_HEALTH
+                        }
+                        _ => false,
+                    }
+            })
+            .map(|(i, m)| (m.id, (i, m)))
+            .collect();
+
+        // Either panda can initiate. Check the local habitat once per
+        // eligible animal, even when several potential mates are nearby.
+        let bamboo: BTreeSet<_> = ready
+            .values()
+            .filter(|(_, m)| m.kind == Creature::Panda && near_bamboo(w, m.at))
+            .map(|(_, m)| m.id)
+            .collect();
+        let can_pair = |w: &mut World, a: Mob, b: Mob| {
+            (a.kind != Creature::Panda || bamboo.contains(&a.id) || bamboo.contains(&b.id))
+                && compatible(w, a, b)
+        };
 
         // Keep valid commitments. A closer arrival cannot steal a partner
         // mid-approach, and no animal can be in two pairs.
@@ -302,7 +377,7 @@ impl Life {
                 && !result.contains_key(&other)
                 && let Some(&(i, a)) = ready.get(&id)
                 && let Some(&(j, b)) = ready.get(&other)
-                && compatible(w, a, b)
+                && can_pair(w, a, b)
             {
                 result.insert(id, (j, b));
                 result.insert(other, (i, a));
@@ -325,7 +400,7 @@ impl Life {
                 if d <= limit
                     && (d < limit || best.is_none())
                     && !result.contains_key(&other)
-                    && compatible(w, a, b)
+                    && can_pair(w, a, b)
                 {
                     best = Some((other, j, b));
                     limit = d;
@@ -378,10 +453,28 @@ impl Life {
             .then_some(at)
         };
 
-        if young.kind.horse_mount() {
+        // A cub or calf beside a wide adult needs more than one block
+        // between their centers for the two footprints to clear.
+        if young.kind.horse_mount()
+            || matches!(
+                young.kind,
+                Creature::PolarBear
+                    | Creature::Hoglin
+                    | Creature::Zoglin
+                    | Creature::Sniffer
+                    | Creature::Camel
+            )
+        {
+            // Snifflets and camel calves both need extra space. Extend the
+            // usual 1.25-block offsets to 1.5 without changing foal sites.
+            let scale = if matches!(young.kind, Creature::Sniffer | Creature::Camel) {
+                1.5 / 1.25
+            } else {
+                1.0
+            };
             return horses::FOAL_SITES
                 .into_iter()
-                .find_map(|[dx, dz]| beside(w, dx, dz));
+                .find_map(|[dx, dz]| beside(w, dx * scale, dz * scale));
         }
 
         // The parents' models extend beyond their feet. Give larger
@@ -509,6 +602,9 @@ impl Life {
                             .get(&e.id)
                             .is_none_or(|h| h.rider().is_some() || e.health != h.traits.health))
                     || (kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH)
+                    || (kind == Creature::Nautilus
+                        && (e.health != kind.max_hp()
+                            || !w.loaded_block(cell(e.at)).is_some_and(terrain::water)))
                     || !(kind == Creature::Cat && self.environment.sitting.contains(&e.id))
                         && self
                             .brains
@@ -544,7 +640,7 @@ impl Life {
             {
                 match kind {
                     Creature::Bee => self.bee_baby_site(w, young),
-                    Creature::Axolotl => self.pond_baby_site(w, young),
+                    Creature::Axolotl | Creature::Nautilus => self.pond_baby_site(w, young),
                     Creature::Turtle if return_home => Some(middle),
                     Creature::Turtle => incubation::turtle_nest(w, middle),
                     Creature::Frog | Creature::Sniffer => Some(middle),
@@ -557,24 +653,34 @@ impl Life {
                 self.families.pairs.insert(id, (other, ticks));
                 continue;
             };
-            let foal = if kind == Creature::Horse {
-                let (Some(first), Some(second), Some(left), Some(right)) = (
-                    self.horses.get(&id),
-                    self.horses.get(&other),
+            let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
+            // Physical traits are shared. Llamas also inherit pack strength
+            // independently of their coat, equipment and tamer.
+            let foal = if kind.inherits_horse_traits() {
+                let (Some(first), Some(second)) = (self.horses.get(&id), self.horses.get(&other))
+                else {
+                    continue;
+                };
+                let mut child = horses::Horse::new(first.traits.foal(second.traits, roll));
+                if kind.llama() {
+                    let a = horses::llama_strength(Some(first), w.seed(), id);
+                    let b = horses::llama_strength(Some(second), w.seed(), other);
+                    child.strength = Some(horses::calf_strength(a, b, roll));
+                }
+                Some(child)
+            } else {
+                None
+            };
+            let genes = (kind == Creature::Panda).then(|| self.families.cub(a, b, roll));
+            let fleece = if kind == Creature::Horse {
+                let (Some(left), Some(right)) = (
                     horses::Coat::from_code(a.fleece),
                     horses::Coat::from_code(b.fleece),
                 ) else {
                     continue;
                 };
-                let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
-                Some((
-                    left.foal(right, roll),
-                    first.traits.foal(second.traits, roll),
-                ))
-            } else {
-                None
-            };
-            let fleece = if kind == Creature::Villager {
+                left.foal(right, roll).code()
+            } else if kind == Creature::Villager {
                 // A pair fed directly can still wait for a bed. A completed
                 // attempt using stored food spends both meals even if full.
                 if !self.time.is_multiple_of(20) {
@@ -606,8 +712,7 @@ impl Life {
                 }
                 outfit
             } else {
-                let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
-                family_coat(kind, a.fleece, b.fleece, roll)
+                offspring_coat(w, kind, a, b.fleece, roll)
             };
             // A frog or returning turtle carries the clutch until it finds
             // a bank. Earlier turtle worlds still require immediate space.
@@ -645,8 +750,10 @@ impl Life {
                     .drop_experience(1 + (roll % 7) as u32, at, self.time);
                 continue;
             }
-            if let Some((coat, traits)) = foal {
-                self.horse_arrival(at, true, coat, traits);
+            if let Some(animal) = foal {
+                self.equine_arrival(at, Body::Young(kind), fleece, animal);
+            } else if kind == Creature::Rabbit && fleece == rabbits::KILLER {
+                self.killer_rabbit_arrival(at, true);
             } else {
                 let health = if kind == Creature::Wolf {
                     TAMED_WOLF_HEALTH
@@ -654,7 +761,11 @@ impl Life {
                     kind.max_hp()
                 };
                 self.entity(at, Body::Young(kind), health);
-                self.entities.last_mut().unwrap().fleece = fleece;
+                let child = self.entities.last_mut().unwrap();
+                child.fleece = fleece;
+                if let Some(genes) = genes {
+                    self.families.newborn_panda(child, genes);
+                }
             }
             // Keep one shared pickup per birth, even if two players fed the
             // parents. A saved pair rolls the same amount after a restart.
@@ -705,13 +816,19 @@ mod coats {
     }
     #[test]
     fn blue_only_mutates_on_one_in_twelve_hundred_births_but_is_also_inherited() {
-        let mut count = [0; 5];
-        for roll in 0..2400 {
-            count[family_coat(Axolotl, 1, 3, roll) as usize] += 1;
+        for left in 0..=4 {
+            for right in 0..=4 {
+                let mut expected = [0; 5];
+                expected[left as usize] += 1199;
+                expected[right as usize] += 1199;
+                expected[4] += 2;
+                let mut count = [0; 5];
+                for roll in 0..2400 {
+                    count[family_coat(Axolotl, left, right, roll) as usize] += 1;
+                }
+                assert_eq!(count, expected, "parents {left}, {right}");
+            }
         }
-        assert_eq!(count, [0, 1199, 0, 1199, 2]);
-        assert_eq!(family_coat(Axolotl, 4, 2, 2), 4);
-        assert_eq!(family_coat(Axolotl, 1, 4, 3), 4);
     }
 
     #[test]
@@ -737,7 +854,7 @@ mod coats {
     }
 
     #[test]
-    fn mutations_respect_mushroom_coats_and_goats_keep_both_horns() {
+    fn mutations_respect_mushroom_coats() {
         for coat in 0..=1 {
             let changes = (0..1024)
                 .filter(|&roll| family_coat(Mooshroom, coat, coat, roll) != coat)
@@ -745,13 +862,18 @@ mod coats {
             assert_eq!(changes, 1);
             assert_eq!(family_coat(Mooshroom, coat, 1 - coat, 0), coat);
         }
-        assert_eq!(
-            (0..100)
-                .filter(|&roll| family_coat(Goat, 1, 3, roll) == 32)
-                .count(),
-            2
-        );
-        assert_eq!(family_coat(Goat, 3 | 32, 2, 8), 32);
-        assert_eq!(family_coat(Goat, 3 | 32, 2, 9), 0);
+    }
+
+    #[test]
+    fn goat_offspring_keep_both_horns_and_use_both_parents_voice() {
+        for (left, right, expected) in [(0, 0, 2), (0, 32, 51), (32, 0, 51), (32, 32, 100)] {
+            let mut screaming = 0;
+            for roll in 0..100 {
+                let coat = family_coat(Goat, left | 1, right | 3, roll);
+                assert_eq!(coat & !32, 0, "lost horns or pose inherited");
+                screaming += usize::from(coat == 32);
+            }
+            assert_eq!(screaming, expected, "parent voices {left}, {right}");
+        }
     }
 }

@@ -144,7 +144,7 @@ fn reachable_furniture_can_be_placed_edited_heard_and_recovered_after_reload() {
     assert_eq!(drops(&l, 323), 1);
 }
 #[test]
-fn a_creeper_killed_by_a_skeleton_arrow_drops_a_playable_disc() {
+fn an_arrow_without_a_shooter_does_not_award_a_disc() {
     use rustcraft_survival::life::Creature;
     let mut w = World::new(73);
     let mut life = Life::default();
@@ -166,9 +166,16 @@ fn a_creeper_killed_by_a_skeleton_arrow_drops_a_playable_disc() {
     );
     life.tick(&mut w, &[feet]);
     assert!(
-        life.entities
+        !life
+            .entities
             .iter()
-            .any(|e| matches!(e.body,Body::Drop(s) if (2256..=2266).contains(&s.id)))
+            .any(|e| matches!(e.body, Body::Creature(Creature::Creeper)))
+    );
+    assert!(
+        !life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body,Body::Drop(s) if (2256..=2267).contains(&s.id)))
     );
 }
 #[test]

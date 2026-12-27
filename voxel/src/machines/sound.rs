@@ -46,6 +46,8 @@ pub enum DeviceSound {
     SculkSensor(bool),
     SculkShriek,
     SculkBloom,
+    FoxSniff,
+    FoxSpit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +196,8 @@ impl DeviceSound {
             SculkSensor(false) => 0.62,
             SculkShriek => 1.7,
             SculkBloom => 0.5,
+            FoxSniff => 0.6,
+            FoxSpit => 0.7,
             WoodButton(Sound::Cherry, _) => 0.4,
             TripwireAttach | TripwireDetach | TripwireClick(_) => 0.4,
             ResourceFall(ResourceSound::Cinnabar | ResourceSound::Sulfur) => 1.,
@@ -278,6 +282,12 @@ impl Machines {
         };
         self.emit(tick, at, sound);
     }
+    pub fn fox_sniff(&mut self, tick: u64, at: Cell) {
+        self.emit(tick, at, DeviceSound::FoxSniff);
+    }
+    pub fn fox_spit(&mut self, tick: u64, at: Cell) {
+        self.emit(tick, at, DeviceSound::FoxSpit);
+    }
     pub fn apiary(&mut self, tick: u64, at: Cell, sound: ApiarySound) {
         self.emit(tick, at, DeviceSound::Apiary(sound));
     }
@@ -320,6 +330,8 @@ mod tests {
     fn tripwire_and_impact_levels_and_tuning_are_source_relative() {
         use DeviceSound::*;
         for (sound, volume, low, high) in [
+            (FoxSniff, 0.6, 1., 1.),
+            (FoxSpit, 0.7, 1., 1.),
             (TripwireAttach, 0.4, 0.7, 0.7),
             (TripwireDetach, 0.4, 12. / 11., 4. / 3.),
             (TripwireClick(true), 0.4, 0.6, 0.6),

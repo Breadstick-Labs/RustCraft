@@ -22,6 +22,9 @@ pub enum EquipmentKind {
     Mace,
     Brush,
     WolfArmor,
+    Trident,
+    Crossbow,
+    Spear,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,6 +107,24 @@ pub(crate) fn use_tool(slot: &mut Option<Stack>, tick: u64) {
     }
 }
 
+/// The broken lure leaves a fresh fishing rod in the same hand. Both
+/// steering items use the rod's layout for prior work and enchantments.
+pub(crate) fn use_steering_rod(hand: &mut Option<Stack>, tick: u64) {
+    let Some(stick) = *hand else { return };
+    let points = match stick.id {
+        643 => 7,
+        707 => 1,
+        _ => return,
+    };
+    spend_tool_points(hand, points, tick);
+    if hand.is_none() {
+        *hand = Some(Stack {
+            meta: stick.meta - u64::from(stick.damage()),
+            ..Stack::one(346)
+        });
+    }
+}
+
 /// Charge a landed melee hit. The host and solo game use the same rule.
 pub fn wear_on_hit(slot: &mut Option<Stack>, tick: u64) {
     if let Some(stack) = *slot {
@@ -146,6 +167,10 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
 }
 
 impl Stack {
+    pub(crate) fn resists_fire(self) -> bool {
+        matches!(self.id, 514 | 530 | 644 | 647 | 663..=671 | 4100 | 4103)
+    }
+
     pub fn armor_toughness(self) -> u8 {
         match self.id {
             310..=313 => 2,

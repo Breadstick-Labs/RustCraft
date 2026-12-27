@@ -70,6 +70,8 @@ mod pressure_tests;
 mod push_tests;
 mod pvp;
 #[cfg(test)]
+mod raid_tests;
+#[cfg(test)]
 mod ranch_tests;
 #[cfg(test)]
 mod recovery_tests;
@@ -218,6 +220,44 @@ struct Layer {
 }
 
 impl Layer {
+    // A hot checkpoint can restore a driver before any columns are
+    // streamed. Restore just the occupied footprint for the rear
+    // passenger's promotion check when the returning driver is present.
+    fn prepare_camel_exit(&mut self, actor: &Explorer, player: &Player) {
+        let Some(Ride::Horse(id)) = actor.mount else {
+            return;
+        };
+        if !player.valid() || self.life.jockey_on(id).is_none() {
+            return;
+        }
+        let Some(seat) = self.life.passenger_seat(actor) else {
+            return;
+        };
+        if !seat
+            .into_iter()
+            .zip(player.feet)
+            .all(|(a, b)| (a - b).abs() <= 0.01)
+        {
+            return;
+        }
+        let Some(mount) = self.life.entities.iter().find(|e| e.id == id) else {
+            return;
+        };
+        let [x, y, z] = mount.at;
+        if !(self.world.min_y() as f32..self.world.max_y() as f32).contains(&y)
+            || x.abs() >= 16_000_000.
+            || z.abs() >= 16_000_000.
+        {
+            return;
+        }
+        let (x, z) = (x.floor() as i32, z.floor() as i32);
+        for a in [x - 1, x + 1] {
+            for b in [z - 1, z + 1] {
+                self.world.column(ChunkPos::at(a, b));
+            }
+        }
+    }
+
     /// Standing at the exact anchor of a rider would present a second
     /// seated player. Use the normal dismount search without releasing
     /// or renewing the actual rider's ticket.
@@ -377,11 +417,15 @@ impl<S> Simulation<S> {
         Ok(format!("Gave {given} of item {key}"))
     }
 
-    /// The fleet owns seat positions. Moving a promoted passenger must
+    /// The vehicle owns seat positions. Moving a promoted passenger must
     /// preserve queued input, unlike teleporting the departing driver.
-    fn align_craft_rider(life: &Life, actor: &Explorer, player: &mut Player) {
-        if let Some(Ride::Craft(ticket)) = actor.mount
-            && let Some(at) = life.fleet.rider_position(ticket)
+    fn align_rider(life: &Life, actor: &Explorer, player: &mut Player) {
+        let position = match actor.mount {
+            Some(Ride::Craft(ticket)) => life.fleet.rider_position(ticket),
+            Some(Ride::Horse(_)) => life.passenger_seat(actor),
+            _ => None,
+        };
+        if let Some(at) = position
             && player.feet != at
         {
             player.relocate(at);
@@ -396,7 +440,7 @@ impl<S> Simulation<S> {
         for (id, p) in &mut self.online {
             let actor = &self.explorers[id];
             if actor.journey.dimension == dim {
-                Self::align_craft_rider(life, actor, &mut p.player);
+                Self::align_rider(life, actor, &mut p.player);
             }
         }
     }
@@ -435,6 +479,7 @@ impl<S> Simulation<S> {
             target.cancel_pearls(actor.owner);
         }
         actor.reset_fall();
+        actor.arrive_combat(self.layers[&dest_dim].life.time);
         actor.journey.teleported(dest_dim);
         session.relocate(destination);
         if seated {
@@ -446,7 +491,9 @@ impl<S> Simulation<S> {
     pub fn configure(&mut self, patch: session::RuleOptions) {
         self.locations.take();
         for layer in self.layers.values_mut() {
-            patch.apply(&mut layer.life.rules);
+            let rules = &mut layer.life.rules;
+            patch.apply(rules);
+            rules.difficulty = rules.difficulty.for_mode(self.mode);
         }
     }
     pub fn set_time(&mut self, time: u64) {
@@ -476,16 +523,19 @@ impl<S> Simulation<S> {
             .has_emeralds();
         let dim = actor.journey.dimension;
         let layer = self.layers.get_mut(&dim).expect("loaded dimension");
-        let mut player = self
-            .offline
-            .remove(&id)
-            .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
+        let mut player = if let Some(player) = self.offline.remove(&id) {
+            actor.rejoin_combat();
+            player
+        } else {
+            Player::at_spawn(&mut layer.world)
+        };
         layer.life.leave_bed(&mut layer.world, actor);
         // Horse controls belong to the previous connection. Craft tickets
         // survive hot checkpoints, but can expire while peers are online.
         if matches!(actor.mount, Some(Ride::Horse(_))) || matches!(actor.station, Station::Horse(_))
         {
-            layer.life.depart(actor, player.feet);
+            layer.prepare_camel_exit(actor, &player);
+            layer.life.depart_in(&mut layer.world, actor, player.feet);
             actor.reset_fall();
         }
         layer
@@ -529,7 +579,7 @@ impl<S> Simulation<S> {
             let life = &mut layer.life;
             life.leave_bed(&mut layer.world, actor);
             if let Some(ride) = actor.mount {
-                life.depart(actor, p.player.feet);
+                life.depart_in(&mut layer.world, actor, p.player.feet);
                 actor.reset_fall();
                 // A clean disconnect saves a standing player without the
                 // ticket that would otherwise trigger recovery on rejoin.
@@ -584,10 +634,14 @@ impl<S> Simulation<S> {
             .enumerate()
             .map(|(i, (actor, v))| Peer {
                 gesture: actor.interaction.gesture(time),
-                armor: actor.gear.armor.map(|piece| piece.map_or(0, |s| s.id)),
+                armor: actor
+                    .gear
+                    .armor
+                    .map(|piece| piece.map_or(0, |s| s.worn_appearance())),
                 held: actor.pack.items.belt[v.player.slot],
                 swing: actor.swing,
-                weapon_pose: actor.weapon_pose,
+                weapon_pose: actor.main_pose(),
+                offhand_spear: actor.offhand_spear(),
                 sneak: v.player.sneaking,
                 pitch: v.player.pitch,
                 skin: v.skin.as_ref().map(|(hash, data)| {
@@ -660,7 +714,10 @@ impl<S> Simulation<S> {
                 let [x, y, z] = other.feet;
                 let distance =
                     (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2);
-                nearest.push((distance, index));
+                let mount = self.explorers[id].mount;
+                let shared = matches!(mount, Some(Ride::Horse(_)))
+                    && mount == self.explorers[&other.id].mount;
+                nearest.push((if shared { -1. } else { distance }, index));
             }
         }
         if nearest.len() > crate::MAX_PEERS {
@@ -798,7 +855,9 @@ impl<S> Simulation<S> {
             furnishings: layer
                 .life
                 .furnishing_view(&layer.world, p.player.feet, &explorer),
-            encounter: layer.life.encounter.view(p.player.feet),
+            encounter: layer
+                .life
+                .encounter_view(&layer.world, p.player.feet, &explorer),
             entities,
             explorer,
             furnace,

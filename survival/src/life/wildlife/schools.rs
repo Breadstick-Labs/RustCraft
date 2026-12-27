@@ -43,6 +43,13 @@ pub(in crate::life) struct Swimmer {
     released: bool,
     dry: u16,
     tension: u8,
+    // Consecutive ticks with a threat (+) or since it left (-).
+    #[serde(default, skip_serializing_if = "no_alarm")]
+    alarm: i8,
+}
+
+fn no_alarm(alarm: &i8) -> bool {
+    *alarm == 0
 }
 
 impl Swimmer {
@@ -61,7 +68,9 @@ pub(in crate::life) fn load<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<BTreeMap<u64, Swimmer>, D::Error> {
     load_records(de, |record: &Swimmer| {
-        record.dry <= 219 && record.tension <= 100
+        record.dry < terrain::DRY_LIMIT
+            && record.tension <= 100
+            && (-102..=41).contains(&record.alarm)
     })
 }
 
@@ -122,7 +131,7 @@ impl Life {
         };
         let record = self.swimmers.get(&e.id)?;
         if record.pattern.is_some() != (kind == Creature::TropicalFish)
-            || kind != Creature::Pufferfish && record.tension != 0
+            || kind != Creature::Pufferfish && (record.tension != 0 || record.alarm != 0)
             || kind == Creature::Pufferfish && e.fleece != record.puff() as u8
         {
             return None;
@@ -171,12 +180,14 @@ impl Life {
             && self.swimmers.len() <= Self::VIEW_LIMIT
             && self.glow_squids.len() <= Self::VIEW_LIMIT
             && self.spawner_ticks.iter().all(|(p, count)| {
-                !matches!(count, Countdown::Fish { .. }) || crate::life::saved_cell(p[1])
+                !matches!(count, Countdown::Fish { .. } | Countdown::Assigned { .. })
+                    || crate::life::saved_cell(p[1])
             })
     }
 
     pub(in crate::life) fn capture_fish(
         &mut self,
+        w: &World,
         actor: &mut Explorer,
         slot: usize,
         index: usize,
@@ -185,12 +196,25 @@ impl Life {
             return false;
         }
         let e = &self.entities[index];
-        let Some(bucket) = self
+        let Some(mut bucket) = self
             .fish_at(e)
             .and_then(|fish| fish.bucket(u8::try_from(e.health).ok()?))
         else {
             return false;
         };
+        if let Some(name) = self.names.get(&e.id) {
+            if !actor.can_store_named_bucket() {
+                return true;
+            }
+            let Some(name) = TagName::new(name) else {
+                return true;
+            };
+            let Some(named) = self.library.seal_pond(w, bucket, name) else {
+                return true;
+            };
+            bucket = named;
+            self.names.remove(&e.id);
+        }
         self.swimmers.remove(&e.id);
         self.brains.remove(&e.id);
         self.burning.remove(&e.id);
@@ -212,8 +236,14 @@ impl Life {
         if self.entities.len() >= 256 || !w.contains_y(p[1]) {
             return None;
         }
+        let stored = if bucket.is_named_pond() {
+            w.loaded_block(p)?;
+            self.library.pond(bucket)?.bucket
+        } else {
+            bucket
+        };
         let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
-        let (fish, hp) = Fish::release(bucket, roll)?;
+        let (fish, hp) = Fish::release(stored, roll)?;
         let feet = [p[0] as f32 + 0.5, p[1] as f32, p[2] as f32 + 0.5];
         let mob = Mob {
             appearance: fish.appearance(),
@@ -228,6 +258,9 @@ impl Life {
             self.use_bucket(w, p, 326)?;
         }
         self.fish_arrival(feet, fish, hp, true);
+        if let Some(packed) = self.library.take_pond(bucket) {
+            self.names.insert(self.next_id, packed.name.to_string());
+        }
         Some(325)
     }
 }

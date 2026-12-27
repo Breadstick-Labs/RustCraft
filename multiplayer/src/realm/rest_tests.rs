@@ -688,3 +688,79 @@ fn cancelling_after_a_bite_or_sip_keeps_it_in_delayed_owner_and_observer_frames(
     }
     Ok(())
 }
+
+#[test]
+fn both_peers_see_only_the_sleepers_boat_cat_gift_after_restart() -> Result<()> {
+    use rustcraft_survival::life::{Body, Creature};
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let dir = tempfile::tempdir()?;
+    let mut r = prepare(Realm::open(dir.path(), "7", None)?)?;
+    r.configure(crate::host::RuleOptions {
+        sleep_percentage: Some(50),
+        ..Default::default()
+    });
+    let owners = [A, B].map(|id| r.explorers[&id].owner);
+    assert_ne!(owners[0], owners[1]);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    let life = &mut layer.life;
+    // Both cats would pass their rolls at tick 103. Only A sleeps.
+    life.time = 1;
+    for x in [2, 5] {
+        layer.world.set(x, 115, -4, Block::PackedIce);
+        life.fleet
+            .launch(
+                &mut layer.world,
+                VehicleKind::Boat,
+                [x, 115, -4],
+                [0., 0., 1.],
+            )
+            .unwrap();
+        life.entity(
+            [x as f32 + 0.5, 116., -3.5],
+            Body::Creature(Creature::Cat),
+            10,
+        );
+    }
+    let mut saved = serde_json::to_value(&*life)?;
+    saved["environment"]["owner"] = serde_json::json!({"1":owners[0],"2":owners[1]});
+    *life = serde_json::from_value(saved)?;
+    use_bed(&mut r, A)?;
+    for _ in 0..101 {
+        r.step();
+    }
+    assert!(snapshot(&r, A)?.interaction.resting());
+    assert!(!snapshot(&r, B)?.interaction.resting());
+    r.step();
+    assert_eq!(snapshot(&r, A)?.clock, 24000);
+    for restart in [false, true] {
+        if restart {
+            r.checkpoint().write()?;
+            drop(r);
+            r = Realm::open(dir.path(), "restored", None)?;
+            r.join(B, "Second".into(), 2)?;
+            r.join(A, "First".into(), 2)?;
+        }
+        for id in [A, B] {
+            let scene = Frame::from_scene(r.frame(&id, &mut Baseline::default())?.decode_scene()?)
+                .expect("valid riders");
+            let cats = scene
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Creature(Creature::Cat)))
+                .collect::<Vec<_>>();
+            assert_eq!(cats.len(), 2);
+            assert!(cats.iter().all(|e| e.bonded() && !e.seated()));
+            let cat = cats.iter().find(|e| e.id == 1).unwrap();
+            let drops = scene
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if e.at[1] >= 115. => Some((s, e.at)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(drops, [(Stack::one(365), cat.at)]);
+        }
+    }
+    Ok(())
+}

@@ -62,17 +62,23 @@ impl Environment {
     }
 
     pub(super) fn tick_heart(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
-        let Some((axis, phase, natural)) = get(w, p).heart() else {
+        let Some((axis, phase, natural)) = w.loaded_block(p).and_then(Block::heart) else {
             return;
         };
-        let aligned = [-1, 1].into_iter().all(|sign| {
-            let mut q = p;
-            q[axis] += sign;
-            let timber = get(w, q);
-            timber.is_pale_timber() && timber.timber_axis() == Some(axis)
-        });
         let linked = self.heart_links.contains(&p);
-        let next = if !aligned && !linked {
+        let mut aligned = true;
+        if !linked {
+            for sign in [-1, 1] {
+                let mut q = p;
+                q[axis] += sign;
+                // Unstreamed supports are unknown, not broken.
+                let Some(timber) = w.loaded_block(q) else {
+                    return;
+                };
+                aligned &= timber.is_pale_timber() && timber.timber_axis() == Some(axis);
+            }
+        }
+        let next = if !aligned {
             0
         } else if w.generator().is_overworld() && night(hour) {
             2
@@ -80,7 +86,14 @@ impl Environment {
             1
         };
         if phase != next {
-            self.set(w, t, p, Block::creaking_heart(axis, next, natural));
+            self.replace_with_wakes(
+                w,
+                t,
+                p,
+                Block::creaking_heart(axis, phase, natural),
+                Block::creaking_heart(axis, next, natural),
+                true,
+            );
         }
         if next == 2 && !linked {
             // A second aligned check is required before a resident appears.
@@ -100,7 +113,7 @@ impl Environment {
     pub fn linked_creaking_hit(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) -> u8 {
         if !w.generator().is_overworld()
             || !night(hour)
-            || !matches!(get(w, p).heart(), Some((_, 2, _)))
+            || !matches!(w.loaded_block(p).and_then(Block::heart), Some((_, 2, _)))
             || self.resin_until.get(&p).is_some_and(|&until| until > t)
         {
             return 0;
@@ -118,7 +131,7 @@ impl Environment {
                 random = mix(random);
                 for i in 0..6 {
                     let q = add(log, ADJ[(i + start) % 6]);
-                    if !get(w, q).is_pale_timber() || next.contains(&q) {
+                    if !w.loaded_block(q).is_some_and(Block::is_pale_timber) || next.contains(&q) {
                         continue;
                     }
                     next.push(q);
@@ -127,13 +140,15 @@ impl Environment {
                     for j in 0..6 {
                         let face = (first + j) % 6;
                         let at = add(q, Block::RESIN_SUPPORTS[face].map(|d| -d));
-                        let old = get(w, at);
+                        let Some(old) = w.loaded_block(at) else {
+                            continue;
+                        };
                         if !matches!(old, Air | Water) && old.resin_faces() == 0 {
                             continue;
                         }
                         let mask = old.resin_faces() | 1 << face;
                         let b = Block::resin_clump(mask, old.water_material() == Water);
-                        if old != b && self.set(w, t, at, b) {
+                        if old != b && self.replace_with_wakes(w, t, at, old, b, true) {
                             made += 1;
                             if made == wanted {
                                 return made;

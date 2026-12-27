@@ -19,16 +19,20 @@ fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
     if origin[1] <= world.min_y() || origin[1] >= world.max_y() - 3 {
         return false;
     }
+    frame_matches(origin, z_axis, |p| at(world, p))
+}
+
+fn frame_matches(origin: Cell, z_axis: bool, mut read: impl FnMut(Cell) -> Block) -> bool {
     for x in 0..2 {
         for y in [-1, 3] {
-            if at(world, shift(origin, z_axis, x, y)) != Block::Obsidian {
+            if read(shift(origin, z_axis, x, y)) != Block::Obsidian {
                 return false;
             }
         }
     }
     for y in 0..3 {
         for x in [-1, 2] {
-            if at(world, shift(origin, z_axis, x, y)) != Block::Obsidian {
+            if read(shift(origin, z_axis, x, y)) != Block::Obsidian {
                 return false;
             }
         }
@@ -36,7 +40,7 @@ fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
     (0..3).all(|y| {
         (0..2).all(|x| {
             matches!(
-                at(world, shift(origin, z_axis, x, y)),
+                read(shift(origin, z_axis, x, y)),
                 Block::Air | Block::Fire | Block::SoulFire | Block::NetherPortal
             )
         })
@@ -66,17 +70,43 @@ pub fn active_at(world: &mut World, cell: Cell) -> bool {
 /// Resolve the exact field touched by a traveler, including either orientation
 /// and contacts above or beside its recorded lower corner.
 pub fn active_field_at(world: &mut World, cell: Cell) -> Option<[Cell; 6]> {
-    [false, true].into_iter().find_map(|axis| {
-        (0..2).find_map(|x| {
-            (0..3).find_map(|y| {
-                let origin = shift(cell, axis, -x, -y);
-                let cells = field(origin, axis);
-                (cells.iter().all(|&p| at(world, p) == Block::NetherPortal)
-                    && frame(world, origin, axis))
-                .then_some(cells)
-            })
-        })
+    covering(cell, |origin, axis| {
+        let cells = field(origin, axis);
+        (cells.iter().all(|&p| at(world, p) == Block::NetherPortal) && frame(world, origin, axis))
+            .then_some(cells)
     })
+}
+
+fn covering(
+    cell: Cell,
+    mut check: impl FnMut(Cell, bool) -> Option<[Cell; 6]>,
+) -> Option<[Cell; 6]> {
+    [false, true].into_iter().find_map(|axis| {
+        (0..2).find_map(|x| (0..3).find_map(|y| check(shift(cell, axis, -x, -y), axis)))
+    })
+}
+
+fn loaded_axis(world: &World, origin: Cell, axis: bool) -> Option<[Cell; 6]> {
+    let cells = field(origin, axis);
+    (cells
+        .iter()
+        .all(|&p| world.loaded_block(p) == Some(Block::NetherPortal))
+        && frame_matches(origin, axis, |p| {
+            world.loaded_block(p).unwrap_or(Block::Air)
+        }))
+    .then_some(cells)
+}
+
+/// Verify an indexed partner without loading any part of the frame.
+pub fn loaded_field(world: &World, origin: Cell) -> Option<[Cell; 6]> {
+    [false, true]
+        .into_iter()
+        .find_map(|axis| loaded_axis(world, origin, axis))
+}
+
+/// Identify a touched gate without opening neighboring columns.
+pub fn loaded_field_at(world: &World, cell: Cell) -> Option<[Cell; 6]> {
+    covering(cell, |origin, axis| loaded_axis(world, origin, axis))
 }
 
 /// Clear a broken field even when its lower corner or direction marker
@@ -220,4 +250,30 @@ fn ignite_requires_complete_frame_but_corners_are_optional() {
     set(&mut w, shift(p, false, -1, 2), Block::Obsidian);
     assert_eq!(ignite(&mut w, shift(p, false, 1, 2)), Some(p));
     assert_eq!(scale_nether([-1, 70, 16], true), [-1, 70, 2]);
+}
+
+#[test]
+fn loaded_links_require_the_whole_field_and_both_pillars_on_either_axis() {
+    for axis in [true, false] {
+        let mut w = World::new(11);
+        let origin = [14, 105, 14];
+        // The field fits in a single column. The far pillar does not.
+        for ([x, y, z], block) in gate_layout(origin) {
+            set(&mut w, if axis { [z, y, x] } else { [x, y, z] }, block);
+        }
+        let cells = field(origin, axis);
+        assert_eq!(loaded_field(&w, origin), Some(cells));
+        for p in cells {
+            assert_eq!(loaded_field_at(&w, p), Some(cells));
+            set(&mut w, p, Block::Air);
+            assert_eq!(loaded_field_at(&w, cells[0]), None);
+            set(&mut w, p, Block::NetherPortal);
+        }
+        let [x, _, z] = shift(origin, axis, 2, 0);
+        w.unload(crate::ChunkPos::at(x, z));
+        let count = w.loaded_count();
+        assert_eq!(loaded_field(&w, origin), None);
+        assert_eq!(loaded_field_at(&w, cells[5]), None);
+        assert_eq!(w.loaded_count(), count);
+    }
 }

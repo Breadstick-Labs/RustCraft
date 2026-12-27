@@ -4,11 +4,18 @@ use super::*;
 fn smoked(w: &mut World, [x, y, z]: Cell) -> bool {
     for depth in 1..=5 {
         let b = w.get(x, y - depth, z);
-        if b.campfire_lit() || depth == 1 && b.is_fire() {
+        if b.campfire_lit() {
             return true;
         }
-        if !matches!(b.launch_id(), 0 | 171 | 227) {
-            break;
+        // A four-pixel smoke column can pass an open gate or a side panel.
+        // At its first collision only a lit source touching that cover counts.
+        let shape = rustcraft_voxel::shape::resolve(b, [x, y - depth, z], true, |q| at(w, q));
+        if shape
+            .parts()
+            .iter()
+            .any(|part| [0, 2].iter().all(|&i| part.min[i] < 10 && part.max[i] > 6))
+        {
+            return w.get(x, y - depth - 1, z).campfire_lit();
         }
     }
     false
@@ -61,7 +68,7 @@ impl Life {
     }
 
     /// None identifies a dispenser or a Creative use. Neither provokes
-    /// residents. Ordinary fire must be immediately under this particular home.
+    /// residents. Only an occupied home sends out an alarm.
     pub(in crate::life) fn take_honey(
         &mut self,
         w: &mut World,
@@ -77,10 +84,21 @@ impl Life {
             return None;
         }
         if let Some(owner) = harvester
+            && self.bee_count(p) > 0
             && !smoked(w, p)
         {
             let residents = std::mem::take(&mut self.apiary.homes.get_mut(&p).unwrap().residents);
-            self.evacuate(p, residents);
+            // An emergency release leaves the nest intact. Spawning inside
+            // that solid block would trap the defenders even at a clear exit.
+            let face = block.hive_face().unwrap();
+            let front = std::array::from_fn(|i| p[i] + face[i]);
+            let outlet = match w.loaded_block(front) {
+                Some(b) if !b.is_solid() && !b.is_fluid() => front,
+                _ => p,
+            };
+            for r in residents {
+                self.release_bee(r.exit_feet(outlet), r, None);
+            }
             self.bee_alarm(center(p), owner);
         }
         Some(block)
@@ -116,7 +134,7 @@ impl Life {
 }
 
 #[test]
-fn campfire_smoke_requires_lit_source_in_five_cells_without_solid_cover() {
+fn campfire_smoke_reaches_only_the_first_obstruction_and_its_support() {
     let mut w = World::new(591);
     for b in [Block::Campfire, Block::SoulCampfire] {
         w.set(1, 114, 1, b);
@@ -125,11 +143,21 @@ fn campfire_smoke_requires_lit_source_in_five_cells_without_solid_cover() {
             w.set(1, 115, 1, cover);
             assert!(smoked(&mut w, home));
         }
+        w.set(1, 115, 1, Block::Air);
         assert!(!smoked(&mut w, [1, 120, 1]));
         w.set(1, 115, 1, Block::Stone);
+        assert!(smoked(&mut w, home));
+        // The fifth cell can itself be the cover, though open air at
+        // that depth cannot reveal a campfire six cells away.
+        assert!(smoked(&mut w, [1, 120, 1]));
+        w.set(1, 116, 1, Block::Stone);
         assert!(!smoked(&mut w, home));
         w.set(1, 115, 1, Block::Air);
+        assert!(!smoked(&mut w, home));
+        w.set(1, 116, 1, Block::Air);
         w.set(1, 114, 1, b.with_campfire_lit(false));
+        assert!(!smoked(&mut w, home));
+        w.set(1, 115, 1, Block::WhiteCarpet);
         assert!(!smoked(&mut w, home));
     }
 }

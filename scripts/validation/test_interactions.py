@@ -336,7 +336,7 @@ class JournalUse(TestCase):
     def test_only_committed_actions_count(self):
         rows = {}
         expected = [("post", 323), ("wall", 323), ("picture", 321), ("saddle", 329)]
-        expected.extend(("record", i) for i in range(2256, 2267))
+        expected.extend(("record", i) for i in range(2256, 2270))
         for mode, (kind, item) in product(("Survival", "Hardcore", "Creative"), expected):
             rows[f"{mode}/{kind}/{item}"] = dict(hand=item if mode == "Creative" else None,
                                                uses=1, rejected=0, saved=1)

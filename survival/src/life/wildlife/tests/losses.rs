@@ -1,6 +1,8 @@
 use super::*;
 use Creature::*;
 
+mod witch;
+
 fn reload<T: Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
     serde_json::from_slice(&serde_json::to_vec(value).unwrap()).unwrap()
 }
@@ -57,7 +59,7 @@ fn pigs_only_accept_a_single_unmodified_saddle() {
 }
 
 #[test]
-fn lightning_releases_the_rider_and_saddle_once_and_drops_no_pork() {
+fn lightning_keeps_the_passenger_but_loses_the_saddle_without_loot() {
     for reload_first in [false, true] {
         let (mut life, mut w) = arena();
         life.rules.spawn_monsters = true;
@@ -75,6 +77,12 @@ fn lightning_releases_the_rider_and_saddle_once_and_drops_no_pork() {
         }
         assert!(life.environment.love.contains_key(&id));
         assert!(matches!(rider.mount,Some(Ride::Pig(p)) if p==id));
+        assert!(matches!(mob(&life, id).body, Body::Creature(Pig)));
+        assert!(
+            life.visible(near().feet)
+                .iter()
+                .any(|e| e.id == id && matches!(e.body, Body::SaddledPig))
+        );
         life.burning.insert(id, 600);
         if reload_first {
             life = reload(&life);
@@ -87,20 +95,59 @@ fn lightning_releases_the_rider_and_saddle_once_and_drops_no_pork() {
         assert!(life.saddles.is_empty());
         assert!(!life.environment.love.contains_key(&id));
         assert!(!life.burning.contains_key(&id));
-        assert_eq!(items(&life, 329), 1);
+        assert_eq!(items(&life, 329), 0);
         assert_eq!(items(&life, 319) + items(&life, 320), 0);
         assert!(life.defeated.is_empty());
         assert!(life.encounter.view(point(0, 0)).rewards.is_empty());
         life = reload(&life);
         rider = reload(&rider);
-        let at = above(point(0, 0), 1.);
+        let at = above(mob(&life, id).at, 2.);
         life.tick_actor(&mut w, &mut rider, at, false);
-        assert!(rider.mount.is_none());
+        assert!(matches!(rider.mount, Some(Ride::Pig(p)) if p == id));
         let result = life.act(&mut w, &mut rider, near(), false, None);
-        assert!(result.teleport.is_none());
+        assert_eq!(result.teleport, Some(at));
+        assert!(
+            life.visible(at)
+                .iter()
+                .any(|e| e.id == id && matches!(e.body, Body::Creature(Pigman)))
+        );
+        rider.pack.items.belt[0] = Some(Stack::one(643));
+        life.act(&mut w, &mut rider, near(), false, Some(Command::Use));
+        assert_eq!(rider.pack.items.belt[0], Some(Stack::one(643)));
+        let mut stale = reload(&rider);
+        let exit = life.act(&mut w, &mut rider, near(), false, Some(Command::Dismount));
+        assert!(rider.mount.is_none() && exit.teleport.is_some());
+        life.validate_ride(&mut stale);
+        assert!(stale.mount.is_none());
         strike(&mut life, &mut w);
-        assert_eq!(items(&life, 329), 1);
+        assert_eq!(items(&life, 329), 0);
     }
+}
+
+#[test]
+fn a_named_piglet_converts_under_a_one_block_ceiling_and_stays_young() {
+    let (mut life, mut w) = arena();
+    life.rules.spawn_monsters = true;
+    life.entity(point(0, 0), Body::Young(Pig), Pig.max_hp());
+    let id = life.next_id;
+    life.entities[0].age = Pig.growth_ticks() - 1;
+    life.entities[0].fleece = 34;
+    life.names.insert(id, "Plum".into());
+    w.set(0, Y + 1, 0, Block::Stone);
+    life = reload(&life);
+    strike(&mut life, &mut w);
+    life = reload(&life);
+    life.tick(&mut w, &[point(9, 0)]);
+    let piglet = mob(&life, id);
+    assert!(matches!(piglet.body, Body::Young(Pigman)));
+    assert_eq!(piglet.health, Pigman.max_hp());
+    assert_eq!(piglet.fleece, 0);
+    assert_eq!(life.names[&id], "Plum");
+    assert!(
+        life.visible(near().feet)
+            .iter()
+            .any(|e| e.id == id && matches!(e.body, Body::Young(Pigman)))
+    );
 }
 
 #[test]
@@ -119,12 +166,7 @@ fn a_strike_is_ordinary_damage_if_monsters_are_disallowed_or_would_clip_the_roof
         if roof {
             w.set(0, Y + 1, 0, Block::Slab);
         }
-        let body = if roof {
-            Body::Young(Pig)
-        } else {
-            Body::Creature(Pig)
-        };
-        life.entity(point(0, 0), body, Pig.max_hp());
+        life.entity(point(0, 0), Body::Creature(Pig), Pig.max_hp());
         let id = life.next_id;
         if !roof {
             life.saddles.insert(id, None);
@@ -134,6 +176,30 @@ fn a_strike_is_ordinary_damage_if_monsters_are_disallowed_or_would_clip_the_roof
         assert!(matches!(pig.body, Body::Creature(Pig) | Body::Young(Pig)));
         assert_eq!(pig.health, 5);
         assert_eq!(life.saddles.contains_key(&id), !roof);
+        assert_eq!(items(&life, 329), 0);
+    }
+}
+
+#[test]
+fn only_a_live_passenger_needs_extra_headroom_after_a_strike() {
+    for active in [false, true] {
+        let (mut life, mut w) = arena();
+        life.rules.spawn_monsters = true;
+        life.time = 12;
+        let id = add(&mut life, Pig, 0, 0);
+        let (mut actor, _) = player(11, 0);
+        actor.mount = Some(Ride::Pig(id));
+        life.saddles
+            .insert(id, Some((actor.owner, if active { 12 } else { 6 })));
+        w.set(0, Y + 3, 0, Block::Stone);
+        strike(&mut life, &mut w);
+        life.validate_ride(&mut actor);
+        assert_eq!(actor.mount.is_some(), active);
+        assert_eq!(life.saddles.contains_key(&id), active);
+        assert_eq!(
+            matches!(mob(&life, id).body, Body::Creature(Pigman)),
+            !active
+        );
         assert_eq!(items(&life, 329), 0);
     }
 }
@@ -233,13 +299,10 @@ fn cube_children_share_the_original_clearance_in_a_tight_corridor() {
             life.entity(point(0, 0), Body::Creature(kind), u16::from(direct));
             let id = life.next_id;
             if direct {
-                life.act(
-                    &mut w,
-                    &mut Explorer::default(),
-                    near(),
-                    false,
-                    Some(Command::Attack),
-                );
+                // A punch can leave a fraction on an armored Magma Cube.
+                let mut actor = Explorer::default();
+                actor.pack.items.belt[0] = Some(Stack::one(272));
+                life.act(&mut w, &mut actor, near(), false, Some(Command::Attack));
             } else {
                 life.tick(&mut w, &[point(5, 0)]);
             }
@@ -387,13 +450,18 @@ fn actual_storm_ticks_handle_both_ages_at_the_ignition_site() {
                     assert_eq!(w.get(x, Y, 0), Block::Fire);
                     let e = mob(&life, id);
                     if monsters {
-                        assert!(matches!(e.body, Body::Creature(Pigman)), "seed {seed}");
+                        assert!(
+                            matches!(e.body, Body::Creature(Pigman) | Body::Young(Pigman)),
+                            "seed {seed}"
+                        );
+                        assert_eq!(matches!(e.body, Body::Young(_)), young);
                         assert_eq!(e.health, Pigman.max_hp());
                     } else {
                         assert!(matches!(e.body, Body::Creature(Pig) | Body::Young(Pig)));
                         assert!((4..=5).contains(&e.health));
                     }
-                    assert_eq!(items(&life, 329), usize::from(monsters && !young));
+                    assert_eq!(items(&life, 329), 0);
+                    assert_eq!(life.saddles.contains_key(&id), !monsters && !young);
                 }
             }
         }
@@ -422,7 +490,7 @@ fn fireproof_creatures_take_the_direct_hit_without_a_lingering_burn() {
 }
 
 #[test]
-fn the_host_releases_only_the_exposed_rider() {
+fn the_host_renews_only_the_original_passenger_on_the_exposed_pig() {
     let (mut life, mut w) = arena();
     life.rules.spawn_monsters = true;
     life.time = 7;
@@ -446,9 +514,20 @@ fn the_host_releases_only_the_exposed_rider() {
     assert!(matches!(mob(&life, covered).body, Body::Creature(Pig)));
     assert!(matches!(mob(&life, exposed).body, Body::Creature(Pigman)));
     assert!(matches!(first.mount,Some(Ride::Pig(id)) if id==covered));
-    assert!(second.mount.is_none());
+    assert!(matches!(second.mount,Some(Ride::Pig(id)) if id==exposed));
     assert_eq!(life.saddles.len(), 1);
-    assert_eq!(items(&life, 329), 1);
+    assert_eq!(items(&life, 329), 0);
+    let mut stolen = reload(&first);
+    stolen.mount = second.mount;
+    life.validate_ride(&mut stolen);
+    assert!(stolen.mount.is_none());
+    for _ in 0..7 {
+        life.time += 1;
+        let renewed = life.act(&mut w, &mut second, near(), false, None);
+        assert_eq!(renewed.teleport, Some(above(mob(&life, exposed).at, 2.)));
+        life.act(&mut w, &mut first, near(), false, None);
+    }
+    let mut expired = reload(&second);
     // A stale ticket on the second explorer cannot follow the survivor.
     second.mount = Some(Ride::Pig(covered));
     let invalid = life.act(&mut w, &mut second, near(), false, None);
@@ -456,6 +535,10 @@ fn the_host_releases_only_the_exposed_rider() {
     assert!(second.mount.is_none());
     let valid = life.act(&mut w, &mut first, near(), false, None);
     assert_eq!(valid.teleport, Some(above(mob(&life, covered).at, 1.)));
+    life.time += 6;
+    life.reconcile_saddles();
+    life.validate_ride(&mut expired);
+    assert!(expired.mount.is_none());
 }
 
 #[test]
@@ -519,4 +602,100 @@ fn turtle_seagrass_can_be_collected_after_reload() {
             ..Stack::one(4282)
         })
     );
+}
+
+#[test]
+fn mooshroom_lightning_flips_each_age_and_coat_once_per_bolt_across_saves() {
+    for body in [Body::Creature(Mooshroom), Body::Young(Mooshroom)] {
+        for coat in [0, 1] {
+            let (mut life, mut w) = arena();
+            life.time = 7;
+            life.entity(point(1, 0), body, 2);
+            let id = life.next_id;
+            life.entities[0].fleece = coat;
+            for (new_bolt, expected) in [(true, coat ^ 1), (false, coat ^ 1), (true, coat)] {
+                if new_bolt {
+                    strike(&mut life, &mut w);
+                } else {
+                    // Flash visuals are transient. Replaying the previous
+                    // strike after reload must not process a second hit.
+                    assert!(life.environment.lightning.is_none());
+                    life.environment.lightning = Some(crate::environment::Lightning {
+                        at: [0, Y, 0],
+                        tick: life.time,
+                    });
+                    life.tick(&mut w, &[point(9, 0)]);
+                }
+                life = reload(&life);
+                let animal = mob(&life, id);
+                assert_eq!(animal.fleece, expected);
+                assert_eq!(animal.health, 2);
+                assert!(matches!(
+                    (body, animal.body),
+                    (Body::Young(_), Body::Young(Mooshroom))
+                        | (Body::Creature(_), Body::Creature(Mooshroom))
+                ));
+                assert!(!life.burning.contains_key(&id));
+            }
+        }
+    }
+}
+
+#[test]
+fn mooshroom_lightning_respects_exposure_and_leaves_other_fire_alone() {
+    let (mut life, mut w) = arena();
+    let exposed = add(&mut life, Mooshroom, 3, 0);
+    let outside = add(&mut life, Mooshroom, 4, 0);
+    let covered = add(&mut life, Mooshroom, -2, 0);
+    let cow = add(&mut life, Cow, -1, 0);
+    life.burning.insert(exposed, 100);
+    w.set(-2, Y + 2, 0, Block::Stone);
+    life.strike_creatures(
+        &mut w,
+        crate::environment::Lightning {
+            at: [0, Y + 3, 0],
+            tick: life.time,
+        },
+    );
+    assert_eq!(mob(&life, exposed).fleece, 1);
+    assert_eq!(mob(&life, exposed).health, 20);
+    assert_eq!(life.burning[&exposed], 100);
+    for id in [outside, covered] {
+        assert_eq!(mob(&life, id).fleece, 0);
+        assert_eq!(mob(&life, id).health, 20);
+        assert!(!life.burning.contains_key(&id));
+    }
+    assert_eq!(mob(&life, cow).health, 15);
+    assert!(life.burning.contains_key(&cow));
+}
+
+#[test]
+fn only_a_falling_pig_counts_toward_the_riding_goal() {
+    use crate::progress::Goal as Award;
+
+    for convert in [false, true] {
+        let (mut life, mut w) = arena();
+        life.rules.spawn_monsters = true;
+        let id = add(&mut life, Pig, 0, 0);
+        let (mut rider, _) = player(77, 0);
+        for goal in [
+            Award::Pack,
+            Award::Wood,
+            Award::Bench,
+            Award::Sword,
+            Award::Leather,
+        ] {
+            rider.journal.award(goal);
+        }
+        rider.mount = Some(Ride::Pig(id));
+        life.saddles.insert(id, Some((rider.owner, life.time)));
+        if convert {
+            strike(&mut life, &mut w);
+        }
+        let at = life.follow_ride(Ride::Pig(id), &rider).unwrap();
+        life.tick_actor(&mut w, &mut rider, above(at, 6.), false);
+        life.tick_actor(&mut w, &mut rider, at, false);
+        assert!(rider.mount.is_some());
+        assert_eq!(rider.journal.has(Award::Pig), !convert);
+    }
 }

@@ -1,24 +1,32 @@
-use super::{Enchantments, FROST_WALKER, LUCK_OF_THE_SEA, LURE, launch, spells};
+use super::{
+    Enchantments, FLAME, FROST_WALKER, INFINITY, LUCK_OF_THE_SEA, LUNGE, LURE, POWER, PUNCH,
+    SOUL_SPEED, launch, spells,
+};
 
 impl Enchantments {
     pub(crate) fn merge(mut self, other: Self) -> Option<(Self, u8)> {
         let mut cost = 0u8;
         let mut conflict = false;
         let mut accepted = false;
-        for (slot, (id, _)) in spells().enumerate() {
-            let donor = other.rank(slot);
+        for (id, _) in spells() {
+            let donor = other.level(id);
             if donor == 0 {
                 continue;
             }
-            let old = self.rank(slot);
+            if !self.accepts_extension(id) {
+                return None;
+            }
+            let old = self.level(id);
             if old == 0 && !self.compatible(id) {
                 conflict = true;
                 cost = cost.saturating_add(1);
                 continue;
             }
             let max = match id {
-                FROST_WALKER => 2,
-                LURE | LUCK_OF_THE_SEA => 3,
+                FROST_WALKER | PUNCH => 2,
+                LUNGE | SOUL_SPEED | LURE | LUCK_OF_THE_SEA => 3,
+                POWER => 5,
+                FLAME | INFINITY => 1,
                 _ => launch::BANDS.iter().rev().find(|band| band.0 == id)?.1,
             };
             let rank = (if old == donor {
@@ -30,12 +38,11 @@ impl Enchantments {
             if rank < old {
                 return None;
             }
-            self.0 &= !(7 << (slot * 3));
             self.add(id, rank);
             let multiplier = match id {
-                0 | 16 | 32 => 1,
-                1 | 2 | 4 | 17..=19 | 34 => 2,
-                33 => 8,
+                0 | 16 | 32 | POWER => 1,
+                1 | 2 | 4 | 17..=19 | 34 | LUNGE => 2,
+                33 | INFINITY | SOUL_SPEED => 8,
                 _ => 4,
             };
             cost = cost.saturating_add(multiplier * rank);
@@ -47,9 +54,8 @@ impl Enchantments {
     // Modern minimum costs differ from the launch enchanting table bands.
     pub(crate) fn grinding_power(self) -> u32 {
         spells()
-            .enumerate()
-            .map(|(slot, (id, _))| {
-                let rank = self.rank(slot);
+            .map(|(id, _)| {
+                let rank = self.level(id);
                 if rank == 0 {
                     return 0;
                 }
@@ -57,14 +63,16 @@ impl Enchantments {
                     0 | 16 => (1, 11),
                     1 => (10, 8),
                     2 => (5, 6),
-                    3 | 17 | 18 | 34 => (5, 8),
+                    3 | 17 | 18 | 34 | LUNGE => (5, 8),
                     4 => (3, 6),
-                    5 | FROST_WALKER => (10, 10),
+                    5 | FROST_WALKER | SOUL_SPEED => (10, 10),
                     6 => (1, 0),
                     19 => (5, 20),
                     20 => (10, 20),
                     21 | 35 | LURE | LUCK_OF_THE_SEA => (15, 9),
-                    32 => (1, 10),
+                    32 | POWER => (1, 10),
+                    PUNCH => (12, 20),
+                    FLAME | INFINITY => (20, 0),
                     33 => (15, 0),
                     _ => return 0,
                 };

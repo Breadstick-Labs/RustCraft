@@ -345,6 +345,9 @@ fn charging_goats_keep_the_line_after_a_dodge_and_shed_only_real_horns() {
             (false, true, 2),
             (false, false, 3),
             (true, true, 0),
+            (true, false, 1),
+            (true, true, 2),
+            (true, false, 3),
         ] {
             let (mut l, mut w) = arena();
             let id = ready(&mut l, young, screaming);
@@ -352,10 +355,19 @@ fn charging_goats_keep_the_line_after_a_dodge_and_shed_only_real_horns() {
             w.set(8, Y, 0, block);
             ticks(&mut l, &mut w, point(7, 0), 22);
             assert_eq!(pose(&l, id), MobSignal::Draw(20), "{block:?}");
+            if young {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+                let saved = mob(&l, id);
+                assert!(matches!(saved.body, Body::Young(Creature::Goat)));
+                assert_eq!(saved.fleece, coat | (u8::from(screaming) << 5));
+            }
             ticks(&mut l, &mut w, point(7, 5), 14);
             let e = mob(&l, id);
             assert_eq!(e.fleece >> 5, u8::from(screaming));
             assert!(e.at[0] < 8. || block == Block::Air);
+            if young {
+                assert_eq!(e.fleece & 3, coat);
+            }
             let expected = breaks && !young && coat != 3;
             assert_eq!(
                 (e.fleece & 3).count_ones(),
@@ -582,16 +594,18 @@ fn jumper_view(l: &Life, id: u64) -> Entity {
 
 #[test]
 fn a_goat_crouches_then_crosses_a_gap_without_replacing_its_coat_or_voice() {
-    for (young, rise) in [
-        (false, 0),
-        (true, 0),
-        (false, 5),
-        (true, -5),
-        (false, 3),
-        (true, -4),
+    for (young, rise, horns) in [
+        (false, 0, 1),
+        (true, 0, 0),
+        (false, 5, 1),
+        (true, -5, 1),
+        (false, 3, 1),
+        (true, -4, 2),
+        (true, 0, 3),
     ] {
         let (mut l, mut w) = arena();
         let id = jumper(&mut l, &mut w, young, rise);
+        l.entities[0].fleece = 32 | horns;
         let original = mob(&l, id).fleece;
         let mut peak = 0f32;
         let mut landed = None;

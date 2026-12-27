@@ -153,6 +153,9 @@ impl Mode {
 }
 
 pub(in super::super) fn refresh(d: &mut Display) {
+    if soldier(d.actor) != Some(Creature::Drowned) {
+        d.kit = d.kit.with_shell(false);
+    }
     if soldier(d.actor).is_none() && !barrage::hands(d.actor) {
         d.kit = MobKit::default();
     }
@@ -205,6 +208,11 @@ pub(in super::super) fn show(ui: &mut Ui, d: &mut Display) {
     let mut left = d.kit.left_handed();
     ui.checkbox(&mut left, "Left handed");
     d.kit = d.kit.with_left_handed(left);
+    if k == Creature::Drowned {
+        let mut shell = d.kit.has_shell();
+        ui.checkbox(&mut shell, "Nautilus shell");
+        d.kit = d.kit.with_shell(shell);
+    }
     for (i, label) in ["Helmet", "Chest", "Legs", "Boots"].into_iter().enumerate() {
         let mut material = d.kit.armor(i);
         let name = |m: ArmorMaterial| {

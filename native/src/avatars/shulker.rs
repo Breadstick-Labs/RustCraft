@@ -1,12 +1,15 @@
 //! Shell panels use the same side seam, pearl caps and dark lining as the
-//! undyed storage box. Each cuboid stays in its own local texture space.
+//! corresponding storage box. Each cuboid stays in its own local texture space.
 use super::{Vertex, cuboid};
 use crate::textures::shulker::{FIRST, LINING};
 use glam::{Mat3, Vec3};
+use rustcraft_survival::life::ShulkerShell;
 
 pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool) {
     let start = out.len();
-    let open = f32::from(state & 8 != 0);
+    let shell = ShulkerShell::decode(state);
+    let open = f32::from(shell.open);
+    let side = shell.dye.map_or(0, |dye| (u32::from(dye) + 1) * 3);
     for lid in [false, true] {
         let y = if lid { 0.75 + open } else { 0.25 };
         let first = out.len();
@@ -19,10 +22,10 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
                 let (slot, u, v) = match face {
                     2 if lid => (LINING - FIRST, x + 0.5, 0.5 - z),
                     3 if !lid => (LINING - FIRST, x + 0.5, z + 0.5),
-                    2 => (2, x + 0.5, 0.5 - z),
-                    3 => (1, x + 0.5, z + 0.5),
+                    2 => (side + 2, x + 0.5, 0.5 - z),
+                    3 => (side + 1, x + 0.5, z + 0.5),
                     _ => (
-                        0,
+                        side,
                         0.5 + if face < 2 { z } else { x },
                         1. - h + if lid { open } else { 0. },
                     ),
@@ -71,7 +74,7 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
 
     // Rotate about the center of the closed cell. Wall faces keep the
     // eyes upright relative to the viewer underneath the sentry.
-    let up = match state & 7 {
+    let up = match shell.face {
         1 => -Vec3::Y,
         2 => Vec3::Z,
         3 => -Vec3::Z,

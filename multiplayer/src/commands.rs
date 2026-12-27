@@ -1,7 +1,7 @@
 //! The same grammar is compiled for the host and both clients. Completion
 //! never executes a command. The authority parses again with the live role.
 use anyhow::{Context, Result, bail, ensure};
-use rustcraft_survival::{Stack, life::logic::Edit};
+use rustcraft_survival::{Stack, eggs, life::logic::Edit};
 use std::ops::Range;
 
 // Only exact, private server notices affect discovery. Ordinary speech,
@@ -197,7 +197,7 @@ pub(crate) fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
         let meta = number
             .parse::<u16>()
             .context("Use 383 followed by a valid spawn egg number")?;
-        ensure!(eggs::from_meta(meta.into()).is_some(), "Unknown spawn egg");
+        ensure!(eggs::valid(meta.into()), "Unknown spawn egg");
         Ok(Stack {
             meta: meta.into(),
             ..Stack::one(383)
@@ -267,9 +267,12 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
             let mut stack = gift(item)?;
             if role == Role::CreativeOwner {
                 ensure!(
-                    rustcraft_voxel::Block::is_operator_item(stack.id)
-                        && (item.starts_with("4390:") || item == stack.id.to_string()),
-                    "Use ID 4389–4391 or 4394–4400, or a light level like 4390:8"
+                    (rustcraft_voxel::Block::is_operator_item(stack.id)
+                        && (item.starts_with("4390:") || item == stack.id.to_string()))
+                        || (stack.id == 383
+                            && eggs::command_only(stack.meta)
+                            && item == format!("383:{}", stack.meta)),
+                    "Use ID 4389–4391 or 4394–4400, a light level like 4390:8, or a boss egg like 383:190"
                 );
                 *token = count;
                 ensure!(
@@ -450,8 +453,10 @@ pub fn suggest(line: &str, caret: usize, role: Role, players: &[String]) -> Sugg
             ("whitelist", []) => &["on", "off", "list", "add", "remove"],
             ("logic" | "test", []) if role == Role::Console => &["help"],
             ("logic", []) => &[
-                "help", "inspect", "command", "mode", "save", "detect", "load", "connect",
+                "help", "inspect", "command", "mode", "save", "detect", "load", "connect", "summon",
             ],
+            ("logic", ["summon"]) if role != Role::Console => &["rabbit"],
+            ("logic", ["summon", "rabbit"]) if role != Role::Console => &["killer"],
             ("logic", ["help"]) => &["items"],
             ("test", []) => &["help", "mode", "log", "run", "reset", "inspect"],
             ("tell" | "tp" | "give" | "op" | "deop" | "kick" | "ban" | "pardon", [])

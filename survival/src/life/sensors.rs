@@ -86,11 +86,7 @@ impl Life {
                         .map_or(0, |(_, f)| {
                             fullness(3, [f.input, f.fuel, f.output].into_iter().flatten())
                         }),
-                    84 => self
-                        .furnishings
-                        .records
-                        .get(&q)
-                        .map_or(0, |r| r.disc.saturating_sub(2255).min(15) as u8),
+                    84 => self.furnishings.records.get(&q).map_or(0, |r| r.signal()),
                     117 => self
                         .brewing
                         .iter()

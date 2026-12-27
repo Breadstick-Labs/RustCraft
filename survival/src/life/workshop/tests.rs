@@ -224,6 +224,7 @@ fn smithing_requires_a_template_and_retains_wear_and_spells() {
         (312, 670),
         (313, 671),
         (419, 514),
+        (529, 530),
     ] {
         let gear = if id == 276 {
             blade(59, 2)

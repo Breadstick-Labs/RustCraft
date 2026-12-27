@@ -109,12 +109,20 @@ class Profiles(unittest.TestCase):
                                   target_in_daylight=False, lost_health_in_sun_on_land=0)},
             "loot": {"Pig": dict(items=[319], bounds={"319": [1, 3]})},
             "family": {"Pig/659": dict(health=10, fleece=32)},
-            "encounter": {"Dragon": dict(health=200, crystals=10, rewards=[[200, 20000]])},
+            "encounter": {"Dragon": dict(health=200, crystals=10, rewards=[[200, 12000]])},
             "husbandry": {"wolf": dict(tamed_health=40, guest_heal=16), "saddle": dict(recovered=1),
                           "sheep/Grass": dict(regrown=True), "sheep/Stone": dict(regrown=False)},
         }
         cases["cooked"]["Pig"]["drops"].append(329)
+        cases["mob"]["Squid"] = dict(cases["mob"]["Pig"], night_goal="Swim")
+        cases["sight"]["Squid"] = dict(cases["sight"]["Pig"])
         probes._mob_outcomes(cases)
+        with patch.dict(cases["sight"]["Squid"], lost_health_in_sun_on_land=1), \
+             self.assertRaisesRegex(ValueError, "sight/Squid"):
+            probes._mob_outcomes(cases)
+        with patch.dict(cases["encounter"]["Dragon"], rewards=[[200, 20000]]), \
+             self.assertRaisesRegex(ValueError, "encounter/Dragon"):
+            probes._mob_outcomes(cases)
         for hp in (-5, 0, True):
             with patch.dict(cases["health"]["Pig"], health=hp, after_regeneration=hp), \
                  self.assertRaisesRegex(ValueError, "health/Pig"):

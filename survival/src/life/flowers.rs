@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Growth {
-    locked: bool,
+    pub(super) locked: bool,
     ready: u64,
 }
 
@@ -15,6 +15,10 @@ pub(super) struct Wither(BTreeMap<u64, u64>);
 impl Wither {
     pub(super) fn empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub(super) fn active(&self, id: u64, time: u64) -> bool {
+        self.0.get(&id).is_some_and(|&end| end > time)
     }
 
     pub(super) fn clear(&mut self, id: u64) {
@@ -93,6 +97,12 @@ pub(super) struct Flowers {
     pub(super) skull_mobs: Wither,
     #[serde(skip_serializing_if = "Wither::empty")]
     pub(super) skull_players: Wither,
+    // Kill credit belongs to a living Wither for 100 ticks, independently
+    // of the effect's duration. Player and creature IDs have separate domains.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) rose_mobs: BTreeMap<u64, (u64, u64)>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) rose_players: BTreeMap<u64, (u64, u64)>,
     // A single dose of Wither I, separate from continually renewed contact.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) fed_bees: BTreeMap<u64, u8>,
@@ -104,6 +114,8 @@ impl Flowers {
             && self.players.empty()
             && self.skull_mobs.empty()
             && self.skull_players.empty()
+            && self.rose_mobs.is_empty()
+            && self.rose_players.is_empty()
             && self.struck_mobs.empty()
             && self.struck_players.empty()
             && self.mobs.empty()
@@ -133,7 +145,7 @@ impl Flowers {
             .iter()
             .find(|d| d.ticks > 0 && d.effect == crate::alchemy::Effect::Wither)
         {
-            let stronger = self.skull_players.0.get(&id).is_some_and(|&end| end > time);
+            let stronger = self.skull_players.active(id, time);
             // Absolute expiry excludes the last tick. The meal count includes this one.
             let longer = self
                 .struck_players
@@ -209,6 +221,11 @@ impl Flowers {
             .0
             .retain(|id, until| living.contains(id) && *until > time);
         self.skull_players.0.retain(|_, until| *until > time);
+        let recent =
+            |(source, hit): &(u64, u64)| living.contains(source) && time.wrapping_sub(*hit) <= 100;
+        self.rose_players.retain(|_, hit| recent(hit));
+        self.rose_mobs
+            .retain(|id, hit| living.contains(id) && recent(hit));
         self.struck_players.0.retain(|_, until| *until > time);
         self.fed_bees.retain(|id, _| living.contains(id));
         // Actor contacts are applied after the world tick.
@@ -282,17 +299,34 @@ mod tests {
         assert!(l.flowers.locked(id));
         assert_eq!(l.entities[0].age, 0);
         assert_eq!(a.pack.items.belt[0].unwrap().count, 1);
+        assert_eq!(a.journal.used[&250], 1);
+        assert_eq!(l.affection[&id], 16);
         l = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert!(!l.affection.contains_key(&id));
         l.time = 39;
-        assert!(l.golden_dandelion(&mut a, 0, 0));
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        assert_eq!(a.journal.used[&250], 1);
+        assert!(!l.affection.contains_key(&id));
         assert!(l.flowers.locked(id));
         assert_eq!(a.pack.items.belt[0].unwrap().count, 1);
         l.time = 40;
         l.wildlife_step(&mut w, &[]);
         assert_eq!(l.entities[0].age, 0);
-        assert!(l.golden_dandelion(&mut a, 0, 0));
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
         assert!(!l.flowers.locked(id));
+        assert_eq!(a.journal.used[&250], 2);
+        assert_eq!(l.affection[&id], 56);
         assert!(a.pack.items.belt[0].is_none());
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert!(!l.flowers.locked(id));
+        assert_eq!(l.entities[0].age, 0);
+        let mut grown = l.clone();
+        grown.entities[0].age = Creature::Cow.growth_ticks() - 1;
+        grown.wildlife_step(&mut w, &[]);
+        assert!(matches!(
+            grown.entities[0].body,
+            Body::Creature(Creature::Cow)
+        ));
         l.time = 80;
         l.wildlife_step(&mut w, &[]);
         assert_eq!(l.entities[0].age, 1);

@@ -334,6 +334,8 @@ fn idle_and_moving_mobs_keep_their_own_buoyancy() {
                     sunny: false,
                     sitting: false,
                     ridden: false,
+                    jockey_chicken: false,
+                    seats: &crate::life::wildlife::NO_SEATS,
                     work: None,
                     mate: None,
                 };

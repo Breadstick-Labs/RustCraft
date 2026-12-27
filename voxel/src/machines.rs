@@ -165,6 +165,10 @@ struct Node {
     crafting_until: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vibration: Option<Box<sculk::Vibration>>,
+    // Only a generated shrieker retains permission across phase edits.
+    // Zero is idle, ranks 1..=4 owe a response on completion or removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    warning: Option<u8>,
     magazine: Vec<(u16, u64, u8)>,
     #[serde(default)]
     torch_switches: Vec<u64>,
@@ -220,6 +224,7 @@ impl Node {
             pending: None,
             crafting_until: None,
             vibration: None,
+            warning: None,
             magazine: Vec::new(),
             torch_switches: Vec::new(),
             watched: None,
@@ -230,6 +235,14 @@ impl Node {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    RelayShriek {
+        at: Cell,
+        owner: u64,
+    },
+    FinishShriek {
+        at: Cell,
+        rank: u8,
+    },
     /// Sample the live inventory on delivery, even after a short pulse.
     Automate {
         at: Cell,

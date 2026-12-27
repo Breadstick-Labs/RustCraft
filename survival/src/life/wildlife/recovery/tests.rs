@@ -1,5 +1,7 @@
 use super::*;
 
+mod cure_job;
+
 #[test]
 fn a_seeded_adult_job_uses_the_whole_roll_even_on_wasm() {
     let w = World::new(64);
@@ -160,4 +162,120 @@ fn zombie_codes_are_scoped_and_a_young_patient_does_not_mature() {
     l.entities[0].fleece = 1;
     l.entities[0].body = Body::Creature(Creature::Sheep);
     assert!(l.entities[0].zombie_villager().is_none());
+}
+
+#[test]
+fn a_cured_jockey_stays_seated_through_growth_without_hunting() {
+    use Creature::*;
+    let mut w = World::new(25);
+    for x in 0..16 {
+        for z in 0..16 {
+            w.set(x, 108, z, Block::Stone);
+        }
+    }
+    let at = [6.5, 109., 6.5];
+    let viewer = [6.5, 109., 11.5];
+    let seed = (0..)
+        .find(|&s| infected(at, s).young && mix(s ^ 0x5ea7) % 400 < 20)
+        .unwrap();
+    for young in [true, false] {
+        let mut l = Life::default();
+        l.rules.spawn_animals = false;
+        l.rules.spawn_monsters = false;
+        l.set_world_time(18_000);
+        l.entity(
+            at,
+            if young {
+                Body::Young(Chicken)
+            } else {
+                Body::Creature(Chicken)
+            },
+            4,
+        );
+        l.infected_arrival(&w, infected(at, seed), seed);
+        l.try_chicken_jockey(&mut w, seed);
+        let j = l.jockeys[0];
+        l.recovery.patients.get_mut(&j.rider).unwrap().cure = Some(Cure { owner: 42, left: 1 });
+        for grown in [false, true] {
+            if grown {
+                l.entities.iter_mut().find(|e| e.id == j.rider).unwrap().age =
+                    Villager.growth_ticks() - 1;
+            }
+            for _ in 0..3 {
+                l.tick(&mut w, &[viewer]);
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+                assert!(l.valid_horses());
+                assert_eq!(l.jockeys, [j]);
+                let rider = l.entities.iter().find(|e| e.id == j.rider).unwrap();
+                let hen = l.entities.iter().find(|e| e.id == j.mount).unwrap();
+                assert!(rider.villager().is_some() && l.recovery.grateful(j.rider, 42));
+                assert_eq!(matches!(rider.body, Body::Creature(Villager)), grown);
+                assert_eq!(rider.at, above(hen.at, if young { 0.375 } else { 0.7 }));
+                assert!(
+                    l.brains
+                        .get(&j.rider)
+                        .is_none_or(|b| b.plan.goal != Goal::Pursue)
+                );
+                let visible = l.visible(viewer);
+                let player = Explorer::default();
+                let view = l.horse_view(viewer, &visible, &player, []);
+                assert_eq!(view.jockeys, [j]);
+                assert!(view.valid(&visible, &player, 0));
+            }
+            // Give the adult a previously traded farmer career. Only the
+            // curing player can sell nineteen wheat for one unit of currency.
+            let i = l.entities.iter().position(|e| e.id == j.rider).unwrap();
+            if grown {
+                let mut look = l.entities[i].villager().unwrap();
+                look.profession = Profession::Farmer;
+                l.entities[i].fleece = look.code();
+                l.careers
+                    .insert(j.rider, villagers::Career::legacy(&l.entities[i]));
+            }
+            for owner in [99, 42] {
+                let mut customer = Explorer {
+                    owner,
+                    ..Default::default()
+                };
+                let aim = Aim {
+                    feet: viewer,
+                    direction: [0., -0.25, -1.],
+                    hit: None,
+                    slot: 0,
+                    can_place: false,
+                };
+                let wheat = Profession::Farmer.offer().unwrap().quote(true).buys;
+                customer.pack.items.belt[0] = Some(wheat);
+                assert!(l.villager_use(&mut w, &mut customer, aim, i, None));
+                assert_eq!(
+                    customer.pack.items.belt[0] != Some(wheat),
+                    grown && owner == 42
+                );
+                assert_eq!(l.jockeys, [j]);
+            }
+        }
+        for (dead, survivor) in [(j.mount, j.rider), (j.rider, j.mount)] {
+            let mut removed: Life =
+                serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            removed
+                .entities
+                .iter_mut()
+                .find(|e| e.id == dead)
+                .unwrap()
+                .health = 0;
+            removed.tick(&mut w, &[viewer]);
+            removed = serde_json::from_slice(&serde_json::to_vec(&removed).unwrap()).unwrap();
+            assert!(removed.valid_horses() && removed.jockeys.is_empty());
+            assert!(
+                removed
+                    .entities
+                    .iter()
+                    .any(|e| e.id == survivor && e.health > 0)
+            );
+            assert_eq!(removed.jockey_chicken(j.mount), survivor == j.mount);
+            assert_eq!(removed.recovery.grateful(j.rider, 42), survivor == j.rider);
+        }
+        l.recovery.grateful.clear();
+        assert!(!l.valid_horses());
+    }
 }

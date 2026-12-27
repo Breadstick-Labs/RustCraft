@@ -203,6 +203,29 @@ pub(super) fn charge(m: &mut Model) {
 pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
     use super::super::creatures::Harness;
     match layer {
+        Harness::Flight { .. } => {}
+        Harness::Chest => {
+            // Two wooden panniers behind the stirrups, with a leather
+            // bridge across the rump. The fittings follow the torso.
+            // Llama straps sit outside both the trader's rug and a dyed carpet.
+            let (x, y, strap) = if matches!(m.kind, Llama | TraderLlama) {
+                (15, 25, 7)
+            } else {
+                (10, 24, 5)
+            };
+            m.part(BODY, [0, y, 9], [2 * x - 3, 1, 4], EARTH);
+            m.pair(BODY, [x - 2, 22, 9], [2, strap, 4], EARTH);
+            m.pair(BODY, [x, 17, 9], [5, 7, 10], 0x955932);
+            m.pair(BODY, [x, 21, 9], [6, 2, 11], 0xd4974e);
+            m.pair(BODY, [x + 3, 19, 9], [1, 3, 2], HONEY);
+            if m.ornate {
+                m.pair(BODY, [x + 3, 18, 9], [2, 1, 1], 0x5c3725);
+                for z in [5, 13] {
+                    m.pair(BODY, [x, 17, z], [6, 7, 1], EARTH);
+                    m.pair(BODY, [x, 22, z], [6, 1, 1], EARTH);
+                }
+            }
+        }
         Harness::Carpet(color) => {
             let [r, g, b] = crate::item_art::DYES[usize::from(color)];
             let field = u32::from_be_bytes([0, r, g, b]);
@@ -228,6 +251,46 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             if m.ornate {
                 for z in [-3, 1, 5] {
                     m.pair(BODY, [12, 15, z], [1, 1, 2], HONEY);
+                }
+            }
+        }
+        Harness::Saddle { ridden } if m.kind == Strider => {
+            let j = head([0, 19, 0]);
+            m.part(j, [0, 32, 0], [20, 2, 17], 0x49292e);
+            m.part(j, [0, 34, 0], [16, 2, 13], 0xb3663d);
+            m.part(j, [0, 35, 6], [17, 2, 2], 0xd09859);
+            m.pair(j, [12, 27, 1], [2, 12, 4], 0x67382c);
+            m.pair(
+                j,
+                [13, 22, 1],
+                [2, 3, 5],
+                if ridden { HONEY } else { SHELL },
+            );
+            if m.ornate {
+                m.pair(j, [10, 32, 0], [1, 2, 16], 0x158e8a);
+                m.pair(j, [12, 30, 4], [2, 2, 2], HONEY);
+            }
+        }
+        Harness::Saddle { ridden } if m.kind.camel() => {
+            // Two pads either side of the hump, a broad blanket and a
+            // separate girth for each rider. Both looks use the same rig.
+            let hide = 0x764029;
+            m.part(BODY, [0, 23, 1], [20, 2, 27], 0xa54e30);
+            m.pair(BODY, [10, 20, 1], [2, 8, 27], 0x21666b);
+            m.pair(BODY, [10, 16, 1], [2, 1, 27], HONEY);
+            for z in [-7, 10] {
+                m.part(BODY, [0, 24, z], [17, 2, 9], hide);
+                m.part(BODY, [0, 25, z + 4], [15, 2, 2], 0xc28c56);
+                m.pair(BODY, [11, 18, z], [1, 11, 2], hide);
+                m.pair(
+                    BODY,
+                    [11, 14, z],
+                    [2, 2, 4],
+                    if ridden { HONEY } else { SHELL },
+                );
+                if m.ornate {
+                    m.pair(BODY, [11, 21, z + 3], [1, 2, 2], 0xe5b653);
+                    m.pair(BODY, [11, 21, z - 3], [1, 2, 2], 0xe5b653);
                 }
             }
         }

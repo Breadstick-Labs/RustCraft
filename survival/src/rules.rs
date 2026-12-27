@@ -7,6 +7,7 @@ pub struct ServerRules {
     pub difficulty: Difficulty,
     pub spawn_animals: bool,
     pub spawn_monsters: bool,
+    pub mob_griefing: bool,
     pub pvp: bool,
     pub natural_regeneration: bool,
     pub advance_time: bool,
@@ -18,6 +19,7 @@ impl Default for ServerRules {
             difficulty: Difficulty::Normal,
             spawn_animals: true,
             spawn_monsters: true,
+            mob_griefing: true,
             pvp: true,
             natural_regeneration: true,
             advance_time: true,
@@ -31,6 +33,18 @@ fn older_worlds_keep_food_recovery_enabled() {
     let rules: ServerRules = serde_json::from_str(r#"{"pvp":false}"#).unwrap();
     assert!(!rules.pvp);
     assert!(rules.natural_regeneration);
+}
+
+impl Difficulty {
+    /// Hardcore always runs on Hard, including saves made before the
+    /// difficulty was recorded consistently across dimensions.
+    pub fn for_mode(self, mode: crate::progress::Mode) -> Self {
+        if mode == crate::progress::Mode::Hardcore {
+            Self::Hard
+        } else {
+            self
+        }
+    }
 }
 
 impl ServerRules {

@@ -34,7 +34,7 @@ fn one() -> (Life, World, u64, u64) {
     let (mut l, w) = pen();
     l.storm_arrival(PLACE);
     let id = l.next_id;
-    l.spawn_jockey(id, PLACE);
+    l.spawn_jockey(id, PLACE, 25);
     let rider = l.next_id;
     (l, w, id, rider)
 }
@@ -139,6 +139,13 @@ fn a_real_storm_receives_one_harmless_strike_and_can_release_four_pairs() {
             assert_eq!(l.creature_recovery.contains_key(&mount), mount != id);
         }
         l = checkpoint(&l);
+        l.entities.reverse();
+        let visible = l.visible(at);
+        let view = l.horse_view(at, &visible, &actor, []);
+        assert!(view.valid(&visible, &actor, 0));
+        for (&id, horse) in &l.horses {
+            assert_eq!(view.animal(id).unwrap().jockey, horse.jockey);
+        }
         l.tick_actor(&mut w, &mut actor, at, false);
         assert_eq!(actor.vitals.health, 20);
         assert_eq!(actor.vitals.fire_ticks, 0);
@@ -208,6 +215,13 @@ fn both_observers_get_a_unique_live_pair_or_no_link_in_a_partial_frame() {
     bad = view.clone();
     bad.animals[0].jockey = Some(id);
     assert!(!bad.valid(&e, &viewer, 1));
+    let duplicate = crate::life::Jockey { mount: id, rider };
+    bad = view.clone();
+    bad.jockeys.push(duplicate);
+    assert!(!bad.valid(&e, &viewer, 1));
+    let mut duplicate_save = checkpoint(&l);
+    duplicate_save.jockeys.push(duplicate);
+    assert!(!duplicate_save.valid_horses());
     for i in 0..6 {
         let mut bad = checkpoint(&l);
         match i {
@@ -343,14 +357,14 @@ fn death_or_peaceful_releases_one_usable_mount_and_never_steals_the_archers_seat
 }
 
 #[test]
-fn losing_a_mount_ends_the_ride_and_the_arrival_guard_without_duplication() {
+fn losing_a_mount_keeps_the_riders_arrival_deadline_without_duplication() {
     let (mut l, mut w, mount, rider) = one();
     l.tick(&mut w, &[[6.5, 109., 14.5]]);
-    assert!(l.creature_recovery.contains_key(&rider));
+    let guard = l.creature_recovery[&rider];
     let dead = l.entities.remove(0);
     assert_eq!(dead.id, mount);
     l.finish_creature(&mut w, dead, 0);
-    assert!(!l.creature_recovery.contains_key(&rider));
+    assert!(!l.creature_recovery.contains_key(&mount));
     assert!(!l.horses.contains_key(&mount));
     l = checkpoint(&l);
     for _ in 0..16 {
@@ -358,6 +372,15 @@ fn losing_a_mount_ends_the_ride_and_the_arrival_guard_without_duplication() {
     }
     assert_eq!(l.entities.iter().filter(|e| e.id == rider).count(), 1);
     assert_eq!(get(&l, rider).at[1], PLACE[1]);
+    assert_eq!(l.creature_recovery[&rider], guard);
+    assert_eq!(
+        combat::creature_hit(&mut l.creature_recovery, rider, 59, 3),
+        0
+    );
+    assert_eq!(
+        combat::creature_hit(&mut l.creature_recovery, rider, 60, 3),
+        3
+    );
 }
 
 #[test]
@@ -382,10 +405,31 @@ fn removing_either_entity_expires_the_pair_without_a_death_callback() {
         let removed = if remove_mount { mount } else { rider };
         l.entities.retain(|e| e.id != removed);
         assert!(l.sync_jockeys().is_empty());
-        assert!(!l.creature_recovery.contains_key(&rider));
+        assert!(!l.creature_recovery.contains_key(&removed));
+        assert_eq!(l.creature_recovery.contains_key(&rider), remove_mount);
         assert!(!l.horses.contains_key(&removed));
         let loaded = checkpoint(&l);
         assert_eq!(loaded.entities.len(), 1);
+    }
+}
+
+#[test]
+fn dismount_does_not_strip_protection_from_a_new_horse() {
+    for lose_rider in [false, true] {
+        let (mut l, _, mount, rider) = one();
+        l.protect_arrival(mount);
+        let arrivals = l.creature_recovery.clone();
+        l.time += 30;
+        if lose_rider {
+            l.entities.retain(|e| e.id != rider);
+            assert!(l.sync_jockeys().is_empty());
+        } else {
+            l.unseat_creature(rider);
+        }
+        let loaded = checkpoint(&l);
+        assert_eq!(loaded.horses[&mount].jockey, None);
+        assert_eq!(loaded.creature_recovery[&mount], arrivals[&mount]);
+        assert_eq!(loaded.creature_recovery.contains_key(&rider), !lose_rider);
     }
 }
 
@@ -405,7 +449,8 @@ fn knockback_can_be_saved_before_the_next_tick() {
         let index = life.entities.iter().position(|e| e.id == victim).unwrap();
         let health = get(&life, victim).health;
         assert!(life.attack(&mut world, aim, 0, &mut Explorer::default(), index));
-        assert!((1..health).contains(&get(&life, victim).health));
+        assert!(get(&life, victim).health > 0);
+        assert!(life.alchemy.potion_wounded(get(&life, victim), health));
         let mut life = checkpoint(&life);
         let at = get(&life, mount).at;
         assert_eq!(at == PLACE, passenger);
@@ -427,5 +472,241 @@ fn a_wind_burst_moves_the_pair_and_preserves_the_seat_in_both_orders() {
         let at = get(&life, mount).at;
         assert!(at[2] < PLACE[2]);
         assert_eq!(get(&life, rider).at, above(at, JOCKEY_SEAT));
+    }
+}
+
+#[test]
+fn horsemen_keep_generated_enchantments_without_claiming_player_drops() {
+    let (mut l, _) = pen();
+    l.rules.difficulty = Difficulty::Easy;
+    l.entity(PLACE, Body::Creature(Skeleton), 20);
+    let ordinary = l.next_id;
+    l.equip_raider(25, Skeleton);
+    l.storm_arrival(PLACE);
+    let horse = l.next_id;
+    l.spawn_jockey(horse, PLACE, 25);
+    let rider = l.next_id;
+    let l = checkpoint(&l);
+    let visible = l.visible(PLACE);
+    let view = l.village_view(PLACE, 0, &visible);
+    assert!(view.equipment_matches(&visible));
+    assert_eq!(view.equipment_for(ordinary), (0, 0));
+    assert_eq!(get(&l, ordinary).kit.armor(0), ArmorMaterial::None);
+    assert_eq!(view.equipment_for(rider), (0, 3));
+    assert!(l.valid_scavengers());
+    assert!(!l.recovery.has_acquired(rider));
+    for (slot, item) in [261, 306].into_iter().enumerate() {
+        let mut drop = Stack::one(item);
+        l.recovery.restore_enchantments(rider, slot, &mut drop);
+        assert!(drop.valid() && drop.spells().0 != 0);
+    }
+}
+
+#[test]
+fn only_new_arrivals_ignore_lightning_until_the_sixtieth_tick() {
+    let (mut l, mut w) = pen();
+    l.storm_arrival(PLACE);
+    let first = l.next_id;
+    l.trigger_storm(&mut w, first, PLACE);
+    l.entity(PLACE, Body::Creature(Skeleton), 20);
+    let ordinary = l.next_id;
+    for age in [0, 59, 60] {
+        let mut loaded = checkpoint(&l);
+        loaded.time += age;
+        loaded.creature_recovery.insert(ordinary, (loaded.time, 5));
+        let bolt = Lightning {
+            at: cell(PLACE),
+            tick: loaded.time,
+        };
+        loaded.strike_creatures(&mut w, bolt);
+        for e in &l.entities {
+            let hit = e.id == first || e.id == ordinary || age >= 60;
+            assert_eq!(
+                get(&loaded, e.id).health,
+                e.health - if hit { 5 } else { 0 },
+                "{age} {e:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn arrival_guard_also_blocks_explosion_damage_across_reload() {
+    let (l, mut w, horse, rider) = one();
+    for age in [59, 60] {
+        let mut loaded = checkpoint(&l);
+        loaded.time += age;
+        loaded.crystal_blast(&mut w, PLACE);
+        assert!(get(&loaded, horse).health < 15);
+        assert_eq!(get(&loaded, rider).health == 20, age < 60);
+    }
+}
+
+#[test]
+fn mature_traps_keep_other_armor_and_pickup_stays_a_separate_roll() {
+    let (mut base, mut w) = pen();
+    base.time = 3_600_000;
+    base.rules.difficulty = Difficulty::Hard;
+    base.storm_arrival(PLACE);
+    let horse = base.next_id;
+    let mut other = false;
+    let mut collected = false;
+    let mut left = false;
+    for seed in 0..128 {
+        let mut life = base.clone();
+        life.spawn_jockey(horse, PLACE, seed);
+        let rider = life.next_id;
+        let e = get(&life, rider);
+        assert_ne!(e.kit.armor(0), ArmorMaterial::None);
+        if e.kit.armor(1) != ArmorMaterial::None && e.kit.armor(0) != ArmorMaterial::Iron {
+            assert_eq!(e.kit.armor(0), e.kit.armor(1));
+            other = true;
+        }
+        let seen = life.visible(PLACE);
+        assert_eq!(
+            life.village_view(PLACE, 0, &seen).equipment_for(rider).1 & 3,
+            3
+        );
+        assert!(life.valid_scavengers());
+        if e.kit.armor(3) != ArmorMaterial::None {
+            continue;
+        }
+        let mut m = Mob::unowned(Skeleton, e.at, false);
+        m.id = rider;
+        life.drop_stack(m.at, Stack::one(313));
+        life.entities.last_mut().unwrap().age = 40;
+        let mut taken = BTreeSet::new();
+        life.scavenge(&mut w, &[(1, m)], &mut taken);
+        let worn = get(&life, rider).kit.armor(3) == ArmorMaterial::Diamond;
+        assert_eq!(worn, taken.contains(&life.next_id));
+        assert_eq!(worn, life.recovery.has_acquired(rider));
+        collected |= worn;
+        left |= !worn;
+    }
+    assert!(other && collected && left);
+}
+
+#[test]
+fn falling_anvil_spares_only_the_protected_passenger() {
+    let (l, _, horse, rider) = one();
+    for age in [59, 60] {
+        let mut loaded = checkpoint(&l);
+        loaded.time += age;
+        loaded.environment.anvil_impacts.push((cell(PLACE), 4));
+        loaded.strike_anvils();
+        assert_eq!(get(&loaded, horse).health, 11);
+        assert_eq!(get(&loaded, rider).health, if age < 60 { 20 } else { 16 });
+    }
+}
+
+#[test]
+fn storm_protection_blocks_only_damage_from_sprays_and_clouds() {
+    use crate::alchemy::{Delivery, Formula, Grade, Kind};
+    use crate::life::Impact;
+
+    for delivery in [Delivery::Splash, Delivery::Lingering] {
+        for (age, kind) in [
+            (59, Kind::Healing),
+            (60, Kind::Healing),
+            (59, Kind::Harming),
+        ] {
+            let (mut l, mut w, horse, rider) = one();
+            l.protect_arrival(horse);
+            // An ordinary injury cooldown on the same species never blocks magic.
+            let at = above(PLACE, JOCKEY_SEAT);
+            l.entity(at, Body::Creature(Skeleton), 20);
+            let ordinary = l.next_id;
+            if kind == Kind::Harming {
+                for e in &mut l.entities {
+                    e.health -= 8;
+                }
+            }
+            let wait = if delivery == Delivery::Lingering {
+                20
+            } else {
+                0
+            };
+            l.time = age - wait;
+            let flask = Formula::find(kind, Grade::Strong).unwrap().stack(delivery);
+            l.cast_bottle(at, [0., 1., 0.], flask, Some(7), [0.; 3]);
+            l.impacts.push(Impact {
+                projectile: l.next_id,
+                item: 373,
+                at,
+                owner: Some(7),
+            });
+            l.release_bottles(&mut w);
+            l.impacts.clear();
+            for tick in 1..=wait {
+                if tick == 10 {
+                    l = checkpoint(&l);
+                }
+                l.time += 1;
+                l.release_bottles(&mut w);
+            }
+            l.creature_recovery.insert(ordinary, (l.time, 3));
+            assert!(l.apply_bottles().is_empty());
+            let scale = if delivery == Delivery::Lingering {
+                2
+            } else {
+                1
+            };
+            for (id, full) in [(horse, 15), (rider, 20), (ordinary, 20)] {
+                let hit = kind == Kind::Healing && (age >= 60 || id == ordinary);
+                let expected = if hit {
+                    full - 12 / scale
+                } else if kind == Kind::Harming {
+                    full - 8 + 8 / scale
+                } else {
+                    full
+                };
+                assert_eq!(
+                    get(&l, id).health,
+                    expected,
+                    "{delivery:?} {age} {kind:?} {id}"
+                );
+                assert_eq!(l.alchemy.player_hits.get(&id).copied(), hit.then_some(7));
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_healing_payload_respects_the_same_arrival_clock() {
+    use crate::life::Impact;
+
+    let (l, _, horse, rider) = one();
+    for age in [59, 60] {
+        let mut l = checkpoint(&l);
+        l.time = age;
+        l.alchemy.bottles.insert(77, 16389);
+        l.impacts.push(Impact {
+            projectile: 77,
+            item: 373,
+            at: get(&l, rider).at,
+            owner: Some(7),
+        });
+        assert!(l.apply_bottles().is_empty());
+        assert!(get(&l, horse).health < 15);
+        assert_eq!(get(&l, rider).health < 20, age == 60);
+        assert!(l.alchemy.bottles.is_empty());
+    }
+}
+
+#[test]
+fn swallowed_magma_respects_arrivals_without_ignoring_other_bodies() {
+    for age in [50, 60] {
+        let (mut l, mut w, horse, rider) = one();
+        l.protect_arrival(horse);
+        l.entity(PLACE, Body::Creature(Skeleton), 20);
+        let ordinary = l.next_id;
+        l.entity(PLACE, Body::Creature(Creature::SulfurCube), 8);
+        assert!(l.give_block(l.entities.len() - 1, Stack::one(4230)));
+        l.time = age - 1;
+        let mut l = checkpoint(&l);
+        l.tick(&mut w, &[[6.5, 109., 14.5]]);
+        assert_eq!(get(&l, ordinary).health, 19);
+        assert_eq!(get(&l, horse).health, if age < 60 { 15 } else { 14 });
+        assert_eq!(get(&l, rider).health, if age < 60 { 20 } else { 19 });
     }
 }

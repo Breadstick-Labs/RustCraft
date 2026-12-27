@@ -111,7 +111,7 @@ impl Animal<'_> {
 
     // The sheep and wolf share a small drawing grid. Keep fractional
     // offsets for fleece thickness and ensure the same poses work shorn.
-    fn section(&mut self, lo: Point, hi: Point, color: Rgb) -> &mut Self {
+    fn section(&mut self, lo: Point, hi: Point, color: impl Into<Tint>) -> &mut Self {
         debug_assert!((0..3).all(|i| hi[i] > lo[i]));
         cuboid(
             self.vertices,
@@ -119,7 +119,7 @@ impl Animal<'_> {
             0.,
             std::array::from_fn(|i| (lo[i] + hi[i]) / 35.),
             std::array::from_fn(|i| (hi[i] - lo[i]) / 35.),
-            color.map(|channel| f32::from(channel) / 255.),
+            color.into().channels(),
         );
         self
     }
@@ -128,7 +128,7 @@ impl Animal<'_> {
         self.sides(coat).paint(Front, coat).paint(Back, coat)
     }
 
-    fn wool(&mut self, lo: Point, hi: Point, color: Rgb) -> &mut Self {
+    fn wool(&mut self, lo: Point, hi: Point, color: Tint) -> &mut Self {
         let (side, end, top) = if hi[0] - lo[0] > 8. {
             (WoolSide, WoolEnd, Fleece)
         } else {
@@ -146,6 +146,12 @@ impl Animal<'_> {
         let wool = match fleece & 15 {
             0 => [248, 248, 248],
             n => crate::item_art::DYES[usize::from(n)],
+        };
+        let rainbow = fleece & 32 != 0;
+        let wool = if rainbow {
+            Tint::Wool
+        } else {
+            Tint::Solid(wool)
         };
         // Head, trunk and all four legs remain in place under the fleece.
         // The lamb has a shorter trunk and legs but keeps the flat face.
@@ -179,6 +185,11 @@ impl Animal<'_> {
             .paint(Top, ShornBack)
             .paint(Front, ShornEnd)
             .paint(Back, ShornEnd);
+            if rainbow && !self.young {
+                self.section([-4.12, 15., -5.], [4.12, 16., -2.], Tint::Wool);
+                self.section([-4.12, 14., 4.], [4.12, 15., 6.], Tint::Wool);
+                self.section([-2., 17., 1.], [2., 18.12, 3.], Tint::Wool);
+            }
         }
         self.section([-3., chin, front], [3., crown, front + 8.], bone)
             .paint(Front, EweEyes)

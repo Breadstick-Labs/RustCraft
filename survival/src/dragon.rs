@@ -1,6 +1,8 @@
-//! Server-owned flight, healing crystals and the one-time End exit.
+//! Server-owned flight, healing crystals and the return to the End.
 pub(crate) mod attacks;
 mod exit;
+mod refight;
+pub(crate) use refight::Burst;
 use rustcraft_voxel::{Block, World, realms::pillars};
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +27,8 @@ pub struct Dragon {
     healing: Option<u8>,
     #[serde(default)]
     shattered: u16,
+    #[serde(default, deserialize_with = "refight::restore")]
+    rematch: Option<refight::Rematch>,
 }
 
 #[derive(Debug, Default)]
@@ -34,6 +38,7 @@ pub struct Outcome {
     pub experience: Option<([f32; 3], u32)>,
     /// Indices into the same ordered player slice supplied to tick.
     pub struck: Vec<usize>,
+    pub(crate) bursts: Vec<Burst>,
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -41,6 +46,44 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 impl Dragon {
+    // An egg creates a hovering dragon without crystals or a link to
+    // the island fight. Persist its anchor and advance only its own clock.
+    pub(crate) fn summoned(seed: u64, position: [f32; 3]) -> Self {
+        Self {
+            position,
+            target: position,
+            crystals: 0,
+            velocity: [0., 0., 0.],
+            ..Self::new(seed)
+        }
+    }
+
+    pub(crate) fn hover(&mut self) -> bool {
+        self.age = self.age.wrapping_add(1);
+        self.hurt = self.hurt.saturating_sub(1);
+        match self.phase {
+            Phase::Dying(t) if t >= 199 => false,
+            Phase::Dying(t) => {
+                self.position[1] += 0.1;
+                self.phase = Phase::Dying(t + 1);
+                true
+            }
+            Phase::Flying => {
+                // Small horizontal corrections around the original hover point.
+                let angle = (self.age % 160) as f32 * std::f32::consts::TAU / 160.;
+                let (x, z) = angle.sin_cos();
+                self.velocity = [x * 0.032, 0., z * 0.032];
+                self.position = [
+                    self.target[0] + 0.8 * (1. - z),
+                    self.target[1],
+                    self.target[2] + x * 0.8,
+                ];
+                true
+            }
+            Phase::Finished => false,
+        }
+    }
+
     pub fn new(seed: u64) -> Self {
         Self {
             health: 200,
@@ -54,6 +97,7 @@ impl Dragon {
             hurt: 0,
             healing: None,
             shattered: 0,
+            rematch: None,
         }
     }
     /// Render a scripted flying pose without advancing a live encounter,
@@ -117,13 +161,21 @@ impl Dragon {
         self.age as f32 * 0.24
     }
     pub fn hit_at(&mut self, seed: u64, point: [f32; 3], damage: u16) -> bool {
-        if self.phase != Phase::Flying {
+        if self.phase == Phase::Finished && self.break_summoner(point) {
+            return true;
+        }
+        if matches!(self.phase, Phase::Dying(_))
+            || self.phase == Phase::Finished && self.crystals == 0
+        {
             return false;
         }
         for (i, p) in Self::crystal_positions(seed).into_iter().enumerate() {
             if self.crystals & (1 << i) != 0 && dist(p, point) < 1.2 {
                 return self.shatter(i);
             }
+        }
+        if self.phase != Phase::Flying {
+            return false;
         }
         let head = dist(point, self.head()) < 2.5;
         if head || dist(point, self.position) < 9. {
@@ -155,7 +207,7 @@ impl Dragon {
         std::mem::take(&mut self.shattered)
     }
     pub fn shatter(&mut self, index: usize) -> bool {
-        if index >= 10 || self.crystals & (1 << index) == 0 || self.phase == Phase::Finished {
+        if index >= 10 || self.crystals & (1 << index) == 0 || self.restoring_spike(index) {
             return false;
         }
         self.crystals &= !(1 << index);
@@ -206,6 +258,7 @@ impl Dragon {
     pub fn tick(&mut self, world: &mut World, players: &[[f32; 3]]) -> Outcome {
         let mut out = Outcome::default();
         if self.phase == Phase::Finished {
+            self.renew(world, players, &mut out);
             return out;
         }
         self.age = self.age.wrapping_add(1);
@@ -216,8 +269,8 @@ impl Dragon {
             if t < 199 {
                 self.phase = Phase::Dying(t + 1);
             } else if t == 199 || self.age.is_multiple_of(20) {
-                if let Some(pos) = exit::build(world, players, &mut out.changes) {
-                    out.experience = Some((pos, 20_000));
+                if let Some(reward) = self.victory(world, players, &mut out) {
+                    out.experience = Some(reward);
                     self.phase = Phase::Finished;
                 } else {
                     // Even an entirely obstructed island must not destroy
@@ -373,7 +426,7 @@ mod tests {
         }
         assert_eq!(rewards.len(), 1);
         let ([x, y, z], xp) = rewards[0];
-        assert_eq!(xp, 20000);
+        assert_eq!(xp, 12_000);
         assert_eq!(d.phase, Phase::Finished);
         assert!((50.0..100.0).contains(&y));
         assert_eq!(

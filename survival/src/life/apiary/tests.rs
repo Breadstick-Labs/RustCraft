@@ -52,6 +52,13 @@ fn apiary_resident_flower_state_is_optional_and_bounded() {
         assert!(legacy.get(key).is_none());
     }
     let mut bee: Resident = serde_json::from_value(legacy).unwrap();
+    // Older homes used one work interval even for bees without nectar.
+    assert!(!bee.nectar);
+    for remaining in [600, 602, 2400, 2402, 2403] {
+        bee.remaining = remaining;
+        assert_eq!(bee.valid(), remaining <= 2402);
+    }
+    bee.remaining = 0;
     assert!(bee.valid());
     for ticks in [0, 1, 40, 41] {
         bee.wither_ticks = Some(ticks);
@@ -204,7 +211,7 @@ fn apiary_creative_consumes_an_occupied_home_once_and_keeps_its_timers() {
 }
 
 #[test]
-fn apiary_full_bag_harvest_spends_one_use_and_only_fire_immediately_below_is_safe() {
+fn apiary_full_bag_harvest_spends_one_use_and_open_fire_does_not_smoke_a_hive() {
     for dy in [0, -2, -1] {
         let mut w = World::new(712);
         let mut l = Life::default();
@@ -234,13 +241,13 @@ fn apiary_full_bag_harvest_spends_one_use_and_only_fire_immediately_below_is_saf
                 .count(),
             1
         );
-        assert_eq!(l.bee_count(P), if dy == -1 { 3 } else { 0 });
+        assert_eq!(l.bee_count(P), 0);
         assert_eq!(
             l.entities
                 .iter()
                 .filter(|e| e.bee() && e.fleece & 2 != 0)
                 .count(),
-            if dy == -1 { 0 } else { 3 }
+            3
         );
         assert!(!l.shear_home(&mut w, P, Some(a.owner)));
         assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
@@ -326,9 +333,13 @@ fn apiary_signed_tree_colony_wakes_once_and_does_not_refill_edited_or_empty_site
     let original = l.bee_count(p);
     assert!((2..=3).contains(&original));
     w.unload(pos);
+    let cold = l.apiary.homes[&p].residents[0].remaining;
     l.time = 40;
     l.tick_homes(&mut w, &[near]);
     assert_eq!(l.bee_count(p), original);
+    assert!(w.loaded(pos).is_none());
+    assert_eq!(l.apiary.homes[&p].residents[0].remaining, cold);
+    w.column(pos);
     assert!(l.remove_home(&mut w, p, Block::BeeNestSouth, &Explorer::default(), true));
     let sealed = l
         .entities
@@ -634,4 +645,38 @@ fn wood_shelf_keeps_one_owner_of_a_packed_hive_through_creative_and_reload() {
     assert!(valid(&l, &a));
     assert_eq!(a.pack.items.belt[0], Some(s));
     assert!(l.furnishings.shelves.is_empty());
+}
+
+#[test]
+fn exposed_residents_take_the_facing_exit_even_in_bad_weather() {
+    for b in [
+        Block::Beehive5,
+        Block::BeehiveEast5,
+        Block::BeeNestWest5,
+        Block::BeeNestSouth5,
+    ] {
+        for blocked in [false, true] {
+            let mut w = World::new(912);
+            let mut l = Life::default();
+            l.set_world_time(18000);
+            let p = [-5, 116, -5];
+            assert!(l.change(&mut w, p, b));
+            l.apiary.homes.insert(p, home(b.launch_id(), 3));
+            let face = b.hive_face().unwrap();
+            let front = [p[0] + face[0], p[1], p[2] + face[2]];
+            w.set(
+                front[0],
+                front[1],
+                front[2],
+                if blocked { Block::Stone } else { Block::Air },
+            );
+            assert_eq!(l.take_honey(&mut w, p, Some(1)), Some(b));
+            assert_eq!(l.entities.len(), 3);
+            for bee in &l.entities {
+                assert!(bee.bee());
+                assert_eq!(cell(bee.at), if blocked { p } else { front });
+                assert_ne!(bee.fleece & 2, 0);
+            }
+        }
+    }
 }

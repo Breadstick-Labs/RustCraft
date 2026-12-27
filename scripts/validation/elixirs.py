@@ -211,6 +211,11 @@ def validate_delivery(cases):
                 hp, damage, active = maximum, 0, []
             else:
                 hp, damage, active = impact(maximum, 8, effects, undead=name == "Pigman")
+                # Two points of natural armor reduce the eight-point arrow to
+                # 7.872. The fractional loss carries over. Recovery still tracks
+                # the full hit, and inverted healing cannot exceed maximum HP.
+                if name == "Pigman":
+                    hp = min(maximum, hp + 1)
             target = case + "/" + name
             expect(mobs[target], "elixir_creature_shot/" + target, damage=damage, health=hp, effects=active)
 

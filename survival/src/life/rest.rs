@@ -16,7 +16,7 @@ pub(super) struct StrawRest {
     pub(super) abandoned: bool,
 }
 
-fn halves(world: &mut World, target: Cell) -> Option<(Cell, Cell)> {
+pub(super) fn halves(world: &mut World, target: Cell) -> Option<(Cell, Cell)> {
     if target[0].unsigned_abs() >= 16_000_000
         || target[2].unsigned_abs() >= 16_000_000
         || !world.contains_y(target[1])
@@ -187,6 +187,9 @@ impl Life {
             actor.interaction.tell(Feedback::Occupied, self.time);
             return;
         }
+        if self.wake_resident(head) {
+            return;
+        }
         let [dx, dz] = direction(head, foot);
         let c = center(head);
         let side = (aim.feet[2] - c[2]) * dx as f32 - (aim.feet[0] - c[0]) * dz as f32;
@@ -313,7 +316,8 @@ impl Life {
             .div_ceil(100)
             .max(1);
         let advance = self.rules.advance_time && ready >= required;
-        let dawn = self.world_time() / DAY > first_day || !self.sleep_window();
+        let before_skip = self.world_time();
+        let dawn = before_skip / DAY > first_day || !self.sleep_window();
         if advance {
             // The day may already have turned during a late rainstorm.
             if self.world_time() / DAY == first_day {
@@ -345,7 +349,9 @@ impl Life {
             actor.reset_fall();
             actor.wake_position = wake;
             if elapsed >= REST_TICKS && (advance || self.rules.advance_time && dawn) {
-                self.cat_gift(world, actor.owner, head, foot);
+                // A passenger has no bedside goal to remember whether sleep began at night.
+                let night = Self::night_at(before_skip.wrapping_sub(elapsed));
+                self.cat_gift(world, actor.owner, head, foot, night);
             }
             actor.interaction.tell(
                 if advance || self.rules.advance_time && dawn {

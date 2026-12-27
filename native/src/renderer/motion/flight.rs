@@ -74,6 +74,46 @@ impl Motion {
         last: Option<&Self>,
     ) -> Vec3 {
         let (center, yaw) = self.palms(id);
+        self.held_mesh(out, stack, center, yaw, 0.133);
+        last.filter(|m| m.gaze.is_some())
+            .map_or(Vec3::ZERO, |m| m.palms(id).0 - center)
+    }
+
+    // Use the same neck hinge and dimensions as the articulated head.
+    // A rotating item follows the muzzle instead of orbiting the torso.
+    fn jaws(&self, kit: bool) -> (Vec3, f32, f32) {
+        let [width, height, _] = Creature::Fox.species().dimensions(kit);
+        let unit = Vec3::new(width / 24., height / 32., width / 24.);
+        let mut pivot = Vec3::new(0., if kit { 20. } else { 16. }, -9.) * unit;
+        if self.gaze.is_some_and(|g| g.sleeping_fox) {
+            // Match the head joint as the paws fold under the chest.
+            pivot.y -= if kit { 0.09 } else { 0.19 };
+        }
+        let body = self.heading.x.atan2(self.heading.y);
+        let (yaw, nod) = self.gaze.map_or((0., 0.), |g| (g.yaw, g.pitch));
+        let bite = glam::Quat::from_rotation_y(-yaw)
+            * glam::Quat::from_rotation_x(nod)
+            * (Vec3::new(0., -3., -13.) * unit);
+        (
+            glam::Quat::from_rotation_y(-body) * (pivot + bite),
+            body + yaw,
+            width * 0.34,
+        )
+    }
+
+    pub(in crate::renderer) fn carry_in_jaws(
+        &self,
+        out: &mut Vec<Vertex>,
+        stack: Stack,
+        kit: bool,
+        last: Option<&Self>,
+    ) -> Vec3 {
+        let (center, yaw, size) = self.jaws(kit);
+        self.held_mesh(out, stack, center, yaw, size);
+        last.map_or(Vec3::ZERO, |m| m.jaws(kit).0 - center)
+    }
+
+    fn held_mesh(&self, out: &mut Vec<Vertex>, stack: Stack, center: Vec3, yaw: f32, size: f32) {
         let first = out.len();
         crate::avatars::miniature(out, [0.; 3], 0., stack);
         let mesh = &mut out[first..];
@@ -85,15 +125,32 @@ impl Motion {
             },
         );
         let mid = (lo + hi) * 0.5;
-        let scale = 0.133 / (hi - lo).max_element().max(0.01);
+        let scale = size / (hi - lo).max_element().max(0.01);
         let turn = glam::Quat::from_rotation_y(-yaw);
         for v in mesh {
             let local = (Vec3::from(v.pos) - mid) * scale;
             v.pos = (Vec3::from(self.at) + center + turn * local).to_array();
         }
-        last.filter(|m| m.gaze.is_some())
-            .map_or(Vec3::ZERO, |m| m.palms(id).0 - center)
     }
+}
+
+#[test]
+fn fox_item_moves_with_the_head_and_scales_with_age() {
+    let (mut m, _) = Motion::sample(None, [3., 116., 5.], 10, 200, 71);
+    let (adult, _, size) = m.jaws(false);
+    let (kit, _, small) = m.jaws(true);
+    assert!(small < size && kit.length() < adult.length());
+    let old = m;
+    m.heading = Vec2::X;
+    let mut mesh = Vec::new();
+    let delta = m.carry_in_jaws(&mut mesh, Stack::one(276), false, Some(&old));
+    assert!(delta.length() > 0.1);
+    assert!((m.jaws(false).0 + delta - adult).length() < 0.0001);
+    assert!(!mesh.is_empty());
+    assert!(
+        mesh.iter()
+            .all(|v| (Vec3::from(v.pos) - Vec3::from(m.at) - m.jaws(false).0).length() <= size)
+    );
 }
 
 #[test]

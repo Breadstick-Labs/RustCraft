@@ -52,7 +52,7 @@ fn book_ranks_preserve_frost_walker_saves_and_prior_work() {
         0x100,
         0x110,
         0x131,
-        0x141,
+        0x171, // Frost Walker III, even alongside two legal ranks.
         0x201,
         5 << 10,
         7 << 13,
@@ -152,5 +152,36 @@ fn fishing_books_charge_two_levels_per_rank_and_reject_unrelated_gear() {
                 assert!(a.workshop().is_none(), "{target} {donor:?}");
             }
         }
+    }
+}
+
+#[test]
+fn mixed_book_prior_work_survives_separate_boot_and_rod_quotes() {
+    let saved = |data: u64| Stack {
+        meta: data | (15 << 13),
+        ..Stack::one(403)
+    };
+    let mixed = saved(0x141); // Soul Speed I and Luck of the Sea I.
+    assert!(mixed.valid() && mixed.valid_for_transfer());
+    let raw = serde_json::to_vec(&mixed).unwrap();
+    let read: Stack = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(read, mixed);
+    for (id, eligible) in [(313, saved(0x140)), (346, saved(0x101))] {
+        let target = Stack::one(id);
+        let (_, _, solo) = open(Block::Anvil, &[target, eligible]);
+        let expected = solo.workshop().unwrap();
+        let (mut life, mut world, mut actor) = open(Block::Anvil, &[target, read]);
+        actor.gear.levels = 20;
+        let offer = actor.workshop().unwrap();
+        assert_eq!(offer.levels, expected.levels);
+        assert_eq!(offer.result, expected.result);
+        assert_eq!(offer.result.spells(), eligible.spells());
+        let take = offer.command(Target::Cursor);
+        for _ in 0..2 {
+            life.act(&mut world, &mut actor, AIM, false, Some(take));
+        }
+        assert_eq!(actor.pack.cursor, Some(offer.result));
+        assert!(actor.pack.grid.slots.iter().all(Option::is_none));
+        assert_eq!(actor.gear.levels, 20 - u32::from(offer.levels));
     }
 }

@@ -2,6 +2,72 @@ use super::*;
 use rustcraft_survival::life::{Body, MobSignal::*, ShotKind::*};
 
 #[test]
+fn captain_variant_keeps_the_banner_and_crossbow_during_volley() -> Result<()> {
+    use Creature::Pillager;
+    let d = preview("mob:Pillager", "variant Captain volley")?;
+    assert!(preview("mob:Pillager", "young variant Captain").is_err());
+    assert!(preview("mob:Evoker", "variant Captain").is_err());
+    for f in [0, 35, 61] {
+        let (mut life, _) = d.actor.at_origin(77, f);
+        d.attack.unwrap().enact(d.actor, f, &mut life);
+        let e = &life.entities[0];
+        assert!(e.patrol_captain());
+        let model = CreatureModel::of(e).unwrap();
+        assert!(model == CreatureModel::Adult(Pillager, 1));
+        for ornate in [false, true] {
+            let mut normal = vec![];
+            let mut captain = vec![];
+            CreatureModel::Adult(Pillager, 0).append_with_style(&mut normal, [0.; 3], ornate);
+            model.append_with_style(&mut captain, [0.; 3], ornate);
+            assert!(captain.len() > normal.len());
+            let stock = |v: &crate::terrain::Vertex| (128..=134).contains(&(v.tile & 255));
+            assert!(normal.iter().any(stock));
+            assert!(
+                normal
+                    .iter()
+                    .filter(|v| stock(v))
+                    .map(|v| v.pos)
+                    .eq(captain.iter().filter(|v| stock(v)).map(|v| v.pos))
+            );
+            assert!(captain.iter().any(|v| v.pos[1] > 2.3));
+            assert!(
+                captain
+                    .iter()
+                    .all(|v| v.pos.into_iter().all(f32::is_finite))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn vindicator_captain_keeps_the_banner_on_both_models() -> Result<()> {
+    use Creature::Vindicator;
+    let previewed = preview("mob:Vindicator", "variant Captain")?;
+    assert!(preview("mob:Vindicator", "young variant Captain").is_err());
+    let (life, _) = previewed.actor.at_origin(77, 0);
+    let e = &life.entities[0];
+    assert!(e.raid_captain());
+    assert!(!e.patrol_captain());
+    let model = CreatureModel::of(e).unwrap();
+    assert!(model == CreatureModel::Adult(Vindicator, 1));
+    for ornate in [false, true] {
+        let mut normal = vec![];
+        let mut captain = vec![];
+        CreatureModel::Adult(Vindicator, 0).append_with_style(&mut normal, [0.; 3], ornate);
+        model.append_with_style(&mut captain, [0.; 3], ornate);
+        assert!(captain.len() > normal.len());
+        assert!(captain.iter().any(|v| v.pos[1] > 2.3));
+        assert!(
+            captain
+                .iter()
+                .all(|v| v.pos.into_iter().all(f32::is_finite))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn ranged_modes_scrub_both_ways_with_live_launches() -> Result<()> {
     for (name, period, first, kind, starts) in [
         ("Pillager", 62, 61, None, 1),

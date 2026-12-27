@@ -276,7 +276,7 @@ impl Motions {
             } else {
                 v[1] = (v[1] - 0.02).max(-0.9);
             }
-        } else if matches!(item.body, Body::Drop(stack) if matches!(stack.id, 514 | 644 | 647 | 663..=671 | 4100 | 4103))
+        } else if matches!(item.body, Body::Drop(stack) if stack.resists_fire())
             && matches!(w.medium(item.at), Block::Lava | Block::FlowingLava)
         {
             // Fire-resistant debris and its products float in lava. Both
@@ -748,12 +748,15 @@ mod tests {
         for y in 110..=111 {
             w.set(15, y, 0, Block::Lava);
         }
-        for (index, id) in [4103, 647, 644, 4100, 514, 645].into_iter().enumerate() {
+        for (index, id) in [4103, 647, 644, 4100, 514, 530, 529, 645]
+            .into_iter()
+            .enumerate()
+        {
             life.drop_stack([15.5, 110., 0.5], Stack::one(id));
             advance_ticks(&mut life, &mut w, index, 100);
             let drop = &life.entities[index];
             let y = drop.at[1];
-            if id == 645 {
+            if matches!(id, 645 | 529) {
                 assert_eq!(y, 110.);
             } else {
                 assert!((111.8..112.).contains(&y), "{id} {y}");

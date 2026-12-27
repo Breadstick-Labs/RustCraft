@@ -254,7 +254,7 @@ bestiary! {
     Wither "wither" "Wither" Monster Fly
         [0.9, 3.5, 2.975], None, 300 40 2 75 40;
     WitherSkeleton "wither_skeleton" "Wither Skeleton" Monster Walk
-        [0.7, 2.4, 2.1], None, 20 16 2 75 40;
+        [0.7, 2.4, 2.1], None, 20 16 4 75 40;
     Wolf "wolf" "Wolf" Animal Walk
         [0.6, 0.85, 0.68], Some([0.3, 0.425, 0.34375]), 8 16 4 75 40;
     Zoglin "zoglin" "Zoglin" Monster Walk

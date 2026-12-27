@@ -526,6 +526,108 @@ fn an_escort_distinguishes_its_own_holder_from_a_bystander_and_stops_at_five() {
     }
 }
 
+fn escort_draw(idle: u64) -> (Life, World, u64, u64, u64) {
+    let (mut l, mut w, trader, a, b) = visit();
+    let (attacker, p) = player(42, 4);
+    let (visitor, q) = player(43, -2);
+    l.alarm(trader, attacker.owner, p.feet);
+    // Age the alarm without advancing the loaded caravan's visitor clocks.
+    l.time += idle;
+    for _ in 0..40 {
+        pin(&mut l, trader, point(0, 0));
+        pin(&mut l, a, point(1, 0));
+        pin(&mut l, b, point(1, -1));
+        l.tick_players(&mut w, [(&attacker, &p), (&visitor, &q)]);
+    }
+    reload(&mut l);
+    for id in [a, b] {
+        assert_eq!(l.brains[&id].plan.focus, Some(Focus::Player(42)));
+        assert_eq!(view(&l, id).mob_signal(), MobSignal::Draw(19));
+    }
+    (l, w, trader, a, b)
+}
+
+fn spit_sources(l: &Life) -> Vec<u64> {
+    let mut ids = Vec::new();
+    for e in &l.entities {
+        if let Body::Shot {
+            kind: ShotKind::Spit,
+            ..
+        } = e.body
+        {
+            let (id, kind) = l.arrow_flights[&e.id].source.unwrap();
+            assert_eq!(kind, TraderLlama);
+            ids.push(id);
+        }
+    }
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn escort_defense_follows_the_attacker_on_rejoin_but_not_a_replacement() {
+    for same_owner in [true, false] {
+        let (mut l, mut w, trader, a, b) = escort_draw(0);
+        let (attacker, p) = player(42, 4);
+        let (visitor, q) = player(43, -2);
+        if same_owner {
+            // Recreate both players and reverse observer order at release.
+            l.tick_players(&mut w, [(&visitor, &q), (&attacker, &p)]);
+            assert_eq!(spit_sources(&l), [a, b]);
+            for id in [a, b] {
+                assert_eq!(l.brains[&id].plan.focus, Some(Focus::Player(42)));
+            }
+        } else {
+            // Another owner occupies the attacker's exact position for one tick.
+            l.tick_players(&mut w, [(&visitor, &p)]);
+            assert!(spit_sources(&l).is_empty());
+            reload(&mut l);
+            l.tick_players(&mut w, [(&visitor, &q), (&attacker, &p)]);
+            assert!(spit_sources(&l).is_empty());
+            for id in [a, b] {
+                assert_ne!(l.brains[&id].plan.goal, Goal::Skirmish);
+                assert!(l.brains[&id].alarm.is_none());
+                assert!(l.leads.iter().any(|link| link.held_by(id, trader)));
+            }
+        }
+    }
+}
+
+#[test]
+fn escort_defense_expires_before_release_or_ends_for_just_the_separated_llama() {
+    let (actor, p) = player(42, 4);
+    // The shot is due after 41 active ticks. Retaliation ends at 240.
+    for idle in [198, 199] {
+        let (mut l, mut w, _, a, b) = escort_draw(idle);
+        l.tick_players(&mut w, [(&actor, &p)]);
+        assert_eq!(
+            spit_sources(&l),
+            if idle == 198 { vec![a, b] } else { vec![] }
+        );
+    }
+
+    let (mut l, mut w, trader, a, b) = escort_draw(0);
+    pin(&mut l, a, point(20, 1));
+    l.lead_targets(&mut w, &[]);
+    assert_eq!(l.leads.len(), 1);
+    assert!(l.leads[0].held_by(b, trader));
+    // Bring the former escort back into range before the scheduled shot.
+    pin(&mut l, a, point(1, 0));
+    reload(&mut l);
+    l.tick_players(&mut w, [(&actor, &p)]);
+    assert_eq!(spit_sources(&l), [b]);
+    assert_ne!(l.brains[&a].plan.goal, Goal::Skirmish);
+
+    let (mut l, mut w, trader, a, b) = escort_draw(0);
+    l.families.visitors.insert(trader, 2);
+    reload(&mut l);
+    l.tick_players(&mut w, [(&actor, &p)]);
+    assert_eq!(l.families.visitors[&trader], 1);
+    assert!(!l.entities.iter().any(|e| e.id == a || e.id == b));
+    assert!(l.leads.is_empty());
+    assert!(spit_sources(&l).is_empty());
+}
+
 #[test]
 fn living_escorts_respond_to_a_creature_hitting_the_trader() {
     let (mut l, mut w, trader, id, _) = visit();

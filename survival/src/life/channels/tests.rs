@@ -721,3 +721,38 @@ fn conduit_attack_rotates_on_its_own_clock_and_skips_dry_replacements() {
     assert_eq!(w.channel_candidates(FEET).count(), BUDGET);
     assert_eq!(w.channels_near(FEET).count(), BUDGET + 1);
 }
+
+#[test]
+fn a_conduit_keeps_its_wet_target_while_storm_protection_blocks_the_pulse() {
+    let mut w = World::new(48);
+    for [x, y, z] in frame(&mut w) {
+        w.set(x, y, z, Prismarine);
+    }
+    let mut l = Life::default();
+    for x in [11, 12] {
+        w.set(x, 112, 8, Water);
+        l.entity(
+            [x as f32 + 0.5, 112.5, 8.5],
+            Body::Creature(Creature::Skeleton),
+            20,
+        );
+    }
+    let target = l.entities[1].id;
+    l.conduit_targets.insert(SITE, target);
+    for age in [59, 60] {
+        let mut l = l.clone();
+        l.time = 80;
+        // Storm arrivals save the final ordinary cooldown at spawn + 50.
+        l.creature_recovery
+            .insert(target, (l.time - age + 50, u8::MAX));
+        reload(&mut w, &mut l);
+        l.attack_conduits(&mut w, &[FEET]);
+        assert_eq!(l.conduit_targets.get(&SITE), Some(&target));
+        assert_eq!(l.entities[0].health, 20);
+        assert_eq!(l.entities[1].health, if age == 59 { 20 } else { 16 });
+        reload(&mut w, &mut l);
+        l.time += 40;
+        l.attack_conduits(&mut w, &[FEET]);
+        assert_eq!(l.entities[1].health, if age == 59 { 16 } else { 12 });
+    }
+}

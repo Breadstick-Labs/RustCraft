@@ -2,6 +2,7 @@
 //! identifiers and target histories remain private to the authority.
 use super::*;
 use crate::alchemy::{BREATH, SPECTRAL};
+use rustcraft_voxel::player::MAX_HORIZONTAL_LAUNCH;
 use std::collections::BTreeSet;
 
 // The snapshot has a fixed budget. Simulation and persistence keep every cloud.
@@ -107,9 +108,11 @@ impl ElixirView {
                 .bad_omen
                 .is_some_and(|bad| !matches!(bad, (1..=5, 1..=120_000)))
             || self.trial_omen > 90_000
-            || self
-                .launch
-                .is_some_and(|[x, y, z]| !(x.abs() <= 20. && y.abs() <= 35. && z.abs() <= 20.))
+            || self.launch.is_some_and(|[x, y, z]| {
+                !(x.abs() <= MAX_HORIZONTAL_LAUNCH
+                    && y.abs() <= 35.
+                    && z.abs() <= MAX_HORIZONTAL_LAUNCH)
+            })
             || entities.len() > Life::VIEW_LIMIT
             || self.shots.len() + self.creatures.len() > entities.len()
             || self.peers.len() != peer_count

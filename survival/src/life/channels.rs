@@ -148,6 +148,10 @@ impl Life {
                 })
                 .min_by_key(|(_, e)| (old.get(&p) != Some(&e.id), e.id));
             let Some((i, e)) = victim else { continue };
+            if combat::storm_protected(&self.creature_recovery, e, self.time) {
+                self.conduit_targets.insert(p, e.id);
+                continue;
+            }
             let hp = e.health.saturating_sub(self.alchemy.damage(e, 4));
             self.entities[i].health = hp;
             if hp == 0 {

@@ -1,7 +1,13 @@
 //! Continuous movement, with a bounded local path search only on obstruction.
 use super::*;
 use terrain::{fits, floor_here, landing, water};
+#[cfg(test)]
+mod breeze;
+mod frog;
 mod hopping;
+#[cfg(test)]
+mod tests;
+mod vex;
 
 fn walks_underwater(kind: Creature) -> bool {
     use Creature::*;
@@ -38,18 +44,22 @@ pub(super) struct Navigation {
     jump_at: u64,
     #[serde(skip)]
     pub(super) cube_edge: Option<(u64, bool)>,
+    #[serde(skip)]
+    pub(super) ravager_collision: bool,
     vertical: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     peak: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    impulse: Option<[f32; 2]>,
+    pub(super) impulse: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) recoil: Option<Point>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     leap: Option<Leap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vex: Option<Box<vex::Flight>>,
 }
 
-// A Breeze commits to a landing before takeoff. Recheck each half-step
+// A Breeze or frog commits to a landing before takeoff. Recheck each half-step
 // against world edits, including a newly placed ceiling or fence.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Leap {
@@ -69,7 +79,23 @@ impl Leap {
 
     fn clear(self, w: &mut World, me: Mob, step: u8) -> bool {
         let next = self.point(step);
-        !water(at(w, cell(next))) && fits(w, me, next)
+        if me.kind == Creature::Frog {
+            if !route_loaded(w, me, next) {
+                return false;
+            }
+            let b = at(w, cell(next));
+            return !water(b) && !b.is_fluid() && !b.is_fire() && fits(w, me, next);
+        }
+        // Revalidate the exact spot beneath the Breeze at touchdown. A
+        // newly dangerous or missing support invalidates the saved landing.
+        use terrain::TerrainRead::Loaded;
+        w.loaded_block(cell(next))
+            .is_some_and(|b| !b.is_fluid() && !b.is_fire())
+            && terrain::fits_read(w, me, next, Loaded)
+            && (step != Self::STEPS
+                || breeze_support(w, next, 0.001).is_some_and(|b| {
+                    !b.campfire_lit() && !matches!(b, Block::MagmaBlock | Block::Cactus)
+                }))
     }
 }
 
@@ -103,7 +129,7 @@ impl Brain {
             || me.kind == Creature::Bat
             || me.kind == Creature::Frog && me.young
             || me.kind == Creature::Bee
-            || water(at(w, cell(me.at)))
+            || me.terrain_read().get(w, cell(me.at)).is_some_and(water)
             || floor_here(w, me) != Some(y)
         {
             return;
@@ -128,27 +154,29 @@ pub(super) fn advance_recoil(
     w: &mut World,
     e: &mut Entity,
     me: Mob,
+    read: terrain::TerrainRead,
 ) -> bool {
     let Some([mut vx, vy, mut vz]) = recoil.take() else {
         return false;
     };
     // Golems launch vertically, charging goats horizontally. The entire
-    // horizontal segment goes through the swept body check in displace.
+    // horizontal segment goes through the swept body check after vertical movement.
     if ![vx, vz].into_iter().all(|v| v.abs() <= 1.5)
         || !(-0.5..=0.8).contains(&vy)
-        || water(at(w, cell(e.at)))
+        || read.get(w, cell(e.at)).is_some_and(water)
     {
         return false;
     }
     let next = above(e.at, vy);
     if vy <= 0.
-        && let Some(ground) = terrain::surface(w, e.at, me.radius(), next[1], e.at[1])
+        && let Some((ground, _)) =
+            terrain::surface_contact_read(w, e.at, me.radius(), next[1], e.at[1], read)
     {
         e.at[1] = ground;
         return true;
     }
     let mut speed = vy;
-    if fits(w, me, next) {
+    if terrain::fits_read(w, me, next, read) {
         e.at = next;
     } else if vy <= 0. {
         return false;
@@ -156,7 +184,12 @@ pub(super) fn advance_recoil(
         speed = 0.;
     }
     let start = e.at;
-    e.displace(w, [start[0] + vx, start[1], start[2] + vz], false);
+    let target = [start[0] + vx, start[1], start[2] + vz];
+    if let Some(body) = e.collision_body()
+        && body.slide_with(w, target, false, read)
+    {
+        e.at = target;
+    }
     if e.at == start {
         vx = 0.;
         vz = 0.;
@@ -168,15 +201,49 @@ pub(super) fn advance_recoil(
     true
 }
 
+fn breeze_support(w: &mut World, feet: Point, radius: f32) -> Option<Block> {
+    let (height, block) = terrain::surface_contact_read(
+        w,
+        feet,
+        radius,
+        feet[1] - 0.001,
+        feet[1] + 0.001,
+        terrain::TerrainRead::Loaded,
+    )?;
+    (height == feet[1]).then_some(block)
+}
+
 impl Navigation {
+    pub(super) fn panda_hop(&mut self, w: &mut World, me: Mob) {
+        if self.vertical <= 0.
+            && floor_here(w, me) == Some(me.at[1])
+            && w.loaded_block(cell(me.at)).is_some_and(|b| !water(b))
+        {
+            self.vertical = 0.27;
+        }
+    }
+
     pub(super) fn leap_toward(&mut self, w: &mut World, me: Mob, target: Point, sign: f32) {
-        if self.recoil.is_some() || self.leap.is_some() || floor_here(w, me) != Some(me.at[1]) {
+        let range = dist(me.at, target);
+        let [x, y, z] = cell(me.at);
+        if self.recoil.is_some()
+            || self.leap.is_some()
+            || range <= 4. * 4.
+            || range >= f32::from(me.kind.species().follow_range).powi(2)
+            || w.loaded_block([x, y, z])
+                .is_none_or(|b| matches!(b, Block::HoneyBlock | Block::Lava | Block::FlowingLava))
+            || !(1..=4).all(|h| {
+                w.loaded_block([x, y + h, z])
+                    .is_some_and(|b| b == Block::Air || water(b))
+            })
+            || breeze_support(w, me.at, me.radius()).is_none()
+        {
             return;
         }
         let dx = target[0] - me.at[0];
         let dz = target[2] - me.at[2];
         let distance = dx.hypot(dz);
-        if !(3.0..=15.).contains(&distance) {
+        if distance <= f32::EPSILON {
             return;
         }
         for side in [sign, -sign] {
@@ -193,9 +260,7 @@ impl Navigation {
                 end,
                 step: 0,
             };
-            if terrain::surface(w, end, me.radius(), end[1] - 0.001, end[1] + 0.001) == Some(end[1])
-                && (1..=Leap::STEPS).all(|i| leap.clear(w, me, i))
-            {
+            if (1..=Leap::STEPS).all(|i| leap.clear(w, me, i)) {
                 self.clear_route();
                 self.leap = Some(leap);
                 return;
@@ -266,6 +331,7 @@ impl Navigation {
         searches: &mut u8,
     ) {
         let me = s.me;
+        self.ravager_collision = false;
         if let Some(top) = w.geyser_top(e.at, me.radius(), me.height()) {
             let next = above(e.at, (top as f32 - e.at[1]).min(0.7));
             if fits(w, me, next) {
@@ -282,11 +348,14 @@ impl Navigation {
             self.impulse = Some([x / 20., z / 20.]);
             return;
         }
-        if advance_recoil(&mut self.recoil, w, e, me) {
+        if advance_recoil(&mut self.recoil, w, e, me, me.terrain_read()) {
             return;
         }
+        if me.kind == Creature::Frog && !me.young {
+            self.frog_jump(w, s, plan);
+        }
         if let Some(mut leap) = self.leap.take()
-            && me.kind == Creature::Breeze
+            && (me.kind == Creature::Breeze || me.kind == Creature::Frog && !me.young)
             && leap.step <= Leap::STEPS - 2
             && dist(e.at, leap.point(leap.step)) < 0.001
             && leap.clear(w, me, leap.step + 1)
@@ -315,6 +384,11 @@ impl Navigation {
             0.46
         } else if me.kind == Creature::Creaking {
             0.34
+        } else if (me.kind == Creature::CamelHusk
+            || me.kind == Creature::Piglin && e.weapon().spear())
+            && matches!(plan.goal, Goal::Pursue | Goal::Skirmish)
+        {
+            0.286
         } else if me.hunter() && me.young {
             0.3
         } else {
@@ -331,16 +405,18 @@ impl Navigation {
             return;
         }
         if me.kind == Creature::Vex {
-            let scale = (stride / dist(e.at, plan.destination).sqrt().max(0.001)).min(1.);
-            e.at = std::array::from_fn(|i| e.at[i] + (plan.destination[i] - e.at[i]) * scale);
+            self.fly_vex(s, e, plan, current);
             return;
         }
         if me.kind.fish()
             || me.kind == Creature::Drowned
                 && water(current)
-                && water(at(w, cell(plan.destination)))
+                // Keep swimming locally when a random destination falls
+                // outside the streamed area. Drift checks each actual step.
+                && w.loaded_block(cell(plan.destination)).map_or(plan.goal == Goal::Roam, water)
             || me.kind == Creature::HappyGhast
             || me.amphibian() && water(current)
+            || me.kind.nautilus()
             || me.kind == Creature::Turtle && plan.goal == Goal::Swim
             || matches!(
                 me.kind,
@@ -397,7 +473,19 @@ impl Navigation {
                 ground = Some(ground.unwrap_or(f32::NEG_INFINITY).max(floor.min(e.at[1])));
             }
         }
-        if matches!(
+        // The hostile coat springs at a visible target inside four blocks.
+        // Use the low leap arc and the same clearance checks as other hunters.
+        if me.killer_rabbit()
+            && plan.goal == Goal::Pursue
+            && ground == Some(me.at[1])
+            && self.vertical <= 0.
+            && s.now >= self.jump_at
+            && stride > 0.
+            && dist(me.at, plan.destination) < 16.
+        {
+            self.vertical = traction * 0.216;
+            self.jump_at = s.now + 20;
+        } else if matches!(
             me.kind,
             Creature::Spider
                 | Creature::CaveSpider
@@ -468,7 +556,11 @@ impl Navigation {
             e.at[1] = ground.unwrap_or(e.at[1] - fall).max(e.at[1] - fall);
             self.vertical = 0.;
             if before > e.at[1] && ground == Some(e.at[1]) && me.kind != Creature::Chicken {
-                let floor = rustcraft_voxel::player::support(w, e.at);
+                let floor = if me.kind == Creature::CopperGolem {
+                    terrain::floor_contact(w, Mob { at: e.at, ..me }).map(|(_, block)| block)
+                } else {
+                    rustcraft_voxel::player::support(w, e.at)
+                };
                 if rustcraft_voxel::player::slime_surface(w, e.at, floor) {
                     self.vertical = fall * 0.8;
                 }
@@ -536,6 +628,20 @@ impl Navigation {
             stride
         };
         let next = towards(e.at, destination, stride);
+        // Both circling an opponent and walking to a random destination
+        // can take a full body past the streamed area. Keep the plan until
+        // the step becomes available or a new destination is chosen.
+        let strafe = plan.goal == Goal::Skirmish && me.archer();
+        // A zombie closing the last gap can overlap a fence or bars whose
+        // shape depends on a neighbor beyond the player's loaded footprint.
+        let closing = me.kind == Creature::Zombie
+            && plan.goal == Goal::Pursue
+            && plan.stop == 0.
+            && matches!(plan.focus, Some(brain::Focus::Player(_)));
+        let streamed = strafe || closing || matches!(plan.goal, Goal::Roam | Goal::Forage);
+        if streamed && !me.loaded_strafe(w, next) {
+            return;
+        }
         let quench = matches!(me.kind, Creature::Wolf | Creature::PolarBear)
             && plan.goal == Goal::Flee
             && w.loaded_block(cell(plan.destination)).is_some_and(water);
@@ -557,9 +663,19 @@ impl Navigation {
                 return;
             }
         }
-        if let Some(place) = walk_step(w, me, e.at, next) {
+        if let Some(place) = walk_step(w, me, e.at, next, streamed) {
             e.at = place;
             return;
+        }
+        // A missing floor or route can also stop movement. Only an actual
+        // side collision permits a Ravager to break nearby leaves.
+        if me.kind == Creature::Ravager
+            && e.at != next
+            && route_loaded(w, me, e.at)
+            && route_loaded(w, me, next)
+        {
+            let here = Mob { at: e.at, ..me };
+            self.ravager_collision = !here.clear_slide(w, next, false);
         }
         // Permit a stride into a flooded drop, but never step off a dry
         // cliff. Continue moving horizontally as gravity takes over. A
@@ -567,7 +683,9 @@ impl Navigation {
         if (walks_underwater(me.kind)
             || matches!(plan.goal, Goal::Follow | Goal::Tether)
             || fishing)
-            && (water(at(w, cell(next))) || water(at(w, cell(above(next, -1.)))))
+            && [next, above(next, -1.)]
+                .into_iter()
+                .any(|p| me.terrain_read().get(w, cell(p)).is_some_and(water))
             && fits(w, me, next)
         {
             e.at = next;
@@ -580,7 +698,7 @@ impl Navigation {
         }
         if s.now >= self.retry_at && *searches > 0 {
             *searches -= 1;
-            self.route = detour(w, me, plan.destination);
+            self.route = detour(w, me, plan.destination, strafe || closing);
             let cooldown = if self.route.is_empty() { 24 } else { 12 };
             self.retry_at = s.now + cooldown + s.draw(w) % 10;
         }
@@ -663,7 +781,7 @@ fn towards(start: Point, to: Point, stride: f32) -> Point {
     ]
 }
 
-fn walk_step(w: &mut World, me: Mob, start: Point, next: Point) -> Option<Point> {
+fn walk_step(w: &mut World, me: Mob, start: Point, next: Point, strafe: bool) -> Option<Point> {
     // Climbers can carry their center across the lip once their front feet
     // reach the top.
     let down = match me.kind {
@@ -672,8 +790,9 @@ fn walk_step(w: &mut World, me: Mob, start: Point, next: Point) -> Option<Point>
     };
     let mut step = terrain::walking_landing(w, me, next, down, 1.001, walks_underwater(me.kind))?;
     if step[1] > start[1] {
-        let rise = step[1] - start[1];
-        if !fits(w, me, above(start, rise)) {
+        let raised = above(start, step[1] - start[1]);
+        // On a rise the head must clear blocks above the old footprint too.
+        if (strafe && !me.loaded_rise(w, raised)) || !fits(w, me, raised) {
             return None;
         }
     } else if step[1] < start[1] {
@@ -695,23 +814,47 @@ fn waypoint_tolerance(me: Mob) -> f32 {
     (0.5 - me.radius()).clamp(0.005, 0.13)
 }
 
+// Resolving a connected block against an adjacent stair can read two
+// blocks past the body. A speculative route must not generate that terrain.
+fn route_loaded(w: &World, me: Mob, [x, _, z]: Point) -> bool {
+    let r = me.radius() + 2.;
+    [x - r, x + r].into_iter().all(|x| {
+        [z - r, z + r]
+            .into_iter()
+            .all(|z| w.loaded_block(cell([x, w.min_y() as f32, z])).is_some())
+    })
+}
+
 /// Prefer reachable cells near the goal so open ground behind the mob does
 /// not consume the search budget before it finds the end of a wall.
 /// Keep cardinal steps and break ties by discovery order for stable replay.
 /// Return waypoints in reverse order so stepping through the route needs no shifts.
-fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
+fn detour(w: &mut World, me: Mob, target: Point, strafe: bool) -> Vec<Point> {
     use std::{cmp::Reverse, collections::BinaryHeap};
 
     const LIMIT: usize = 48;
     let [x, _, z] = cell(me.at);
     let center = [x as f32 + 0.5, me.at[1], z as f32 + 0.5];
+    // A wide body can stop short of a wall while its cell center is
+    // already too close. In that case keep cardinal turns on a grid
+    // anchored at the actual feet instead of steering into the wall.
+    let start = if center == me.at
+        || route_loaded(w, me, me.at)
+            && route_loaded(w, me, center)
+            && me.clear_slide(w, center, true)
+            && terrain::walking_landing(w, me, center, 0., 0., walks_underwater(me.kind)).is_some()
+    {
+        center
+    } else {
+        me.at
+    };
     let mut queue = Vec::with_capacity(LIMIT);
-    queue.push((center, 0));
+    queue.push((start, 0));
     let mut visited = BTreeSet::from([[x, z]]);
     let mut frontier = BinaryHeap::with_capacity(LIMIT);
     frontier.push(Reverse((0, 0)));
     let mut best = 0;
-    let mut distance = horizontal(center, target);
+    let mut distance = horizontal(start, target);
     while queue.len() < LIMIT
         && let Some(Reverse((_, head))) = frontier.pop()
     {
@@ -720,6 +863,17 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
             let next = [here[0] + dx, here[1], here[2] + dz];
             let [x, _, z] = cell(next);
             if !visited.insert([x, z]) {
+                continue;
+            }
+            // Archers can resolve the exact shapes along a loaded edge.
+            // Requiring the generic two-block margin as well can prevent
+            // them from taking the first step back towards the interior.
+            let loaded = if strafe {
+                me.loaded_strafe(w, next)
+            } else {
+                route_loaded(w, me, next)
+            };
+            if !loaded {
                 continue;
             }
             let Some(place) =
@@ -749,8 +903,8 @@ fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
         route.push(point);
         best = parent;
     }
-    if !route.is_empty() && horizontal(me.at, center) > waypoint_tolerance(me) {
-        route.push(center);
+    if !route.is_empty() && horizontal(me.at, start) > waypoint_tolerance(me) {
+        route.push(start);
     }
     route
 }
@@ -810,11 +964,12 @@ fn fly_parrot(w: &mut World, me: Mob, mut plan: Plan, stride: f32) -> Point {
 }
 
 fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
+    let limit_step = me.amphibian() || me.kind.nautilus();
     let swimming = matches!(
         me.kind,
         Creature::Guardian | Creature::ElderGuardian | Creature::Squid | Creature::GlowSquid
     ) || me.kind.fish()
-        || me.amphibian()
+        || limit_step
         || me.kind == Creature::Turtle && plan.goal == Goal::Swim;
     if swimming && !water(at(w, cell(me.at))) {
         if me.kind == Creature::GlowSquid {
@@ -827,19 +982,36 @@ fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
     }
     let mut p = me.at;
     let len = dist(p, plan.destination).sqrt().max(0.01);
-    let stride = if me.amphibian() {
+    let stride = if limit_step {
         stride.min((len - plan.stop).max(0.))
     } else {
         stride
     };
     let scale = (stride / len).min(1.);
+    let mut step: Point = std::array::from_fn(|i| (plan.destination[i] - me.at[i]) * scale);
+    if me.kind == Creature::Nautilus && plan.goal == Goal::Court {
+        // Both swimmers advance from the same snapshot. Split the free
+        // space along their most separated axis and keep the other two
+        // free to align, including when one shell is above the other.
+        let width = 2. * me.radius();
+        let gap = [width, me.height(), width];
+        let free = |i: usize| (plan.destination[i] - me.at[i]).abs() - gap[i];
+        let axis = (0..3).max_by(|&a, &b| free(a).total_cmp(&free(b))).unwrap();
+        let limit = (free(axis) * 0.5 - 0.001).max(0.);
+        step[axis] = step[axis].clamp(-limit, limit);
+    }
     for axis in [1, 0, 2] {
         let mut next = p;
-        next[axis] += (plan.destination[axis] - me.at[axis]) * scale;
-        if me.amphibian() && !me.loaded_footprint(w, next) {
+        next[axis] += step[axis];
+        if limit_step && !me.loaded_footprint(w, next) {
             continue;
         }
-        if fits(w, me, next) && (!swimming || water(at(w, cell(next)))) {
+        let clear = if me.kind == Creature::Drowned && plan.goal == Goal::Roam {
+            terrain::fits_read(w, me, next, terrain::TerrainRead::Loaded)
+        } else {
+            fits(w, me, next)
+        };
+        if clear && (!swimming || water(at(w, cell(next)))) {
             p = next;
         }
     }

@@ -47,9 +47,9 @@ impl Body {
         matches!(
             self,
             Self::Creature(
-                Chicken | Pig | Wolf | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
+                Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
             ) | Self::Young(
-                Chicken | Pig | Wolf | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
+                Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
             ) | Self::SaddledPig
         )
     }
@@ -116,7 +116,9 @@ impl Life {
             && e.body.can_ride_in(kind)
             && !self.passengers.contains_key(&e.id)
             && !self.horses.values().any(|h| h.jockey == Some(e.id))
+            && !self.in_jockey_pair(e.id)
             && !self.saddles.get(&e.id).is_some_and(Option::is_some)
+            && !self.pigman_riders.contains_key(&e.id)
             && self.horses.get(&e.id).is_none_or(|h| h.can_be_passenger())
     }
 

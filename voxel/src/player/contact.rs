@@ -107,6 +107,13 @@ pub struct Contact {
 }
 
 impl Contact {
+    /// Sample a passenger's body without loading columns beyond the mount's sweep.
+    pub fn loaded(world: &World, feet: [f32; 3]) -> Self {
+        body_contact(feet, HALF, super::HEIGHT, |p| {
+            world.loaded_block(p).unwrap_or(Block::Stone)
+        })
+    }
+
     /// Whether the player's stroke intersects water deep enough for swimming.
     pub fn swimming(self) -> bool {
         self.swimming
@@ -297,6 +304,16 @@ pub(super) fn powder_below(world: &mut World, p: Vec3, top: f32) -> bool {
     let (lo, hi) = bounds(p);
     (lo.x..=hi.x)
         .any(|x| (lo.z..=hi.z).any(|z| world.get(x, top as i32 - 1, z) == Block::PowderSnow))
+}
+
+/// Movement samples just over half a block below the feet, including
+/// the block under a carpet or a lower slab.
+pub fn soul_surface(world: &World, [x, y, z]: [f32; 3]) -> bool {
+    let below = ((y - 0.5).ceil() as i32).saturating_sub(1);
+    matches!(
+        world.loaded_block([x.floor() as i32, below, z.floor() as i32]),
+        Some(Block::SoulSand | Block::SoulSoil)
+    )
 }
 
 pub fn support(world: &mut World, feet: [f32; 3]) -> Option<Block> {

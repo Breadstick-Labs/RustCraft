@@ -1238,7 +1238,68 @@ TAG001,shaped,2,2,421:0:1,Name Tag,- | 452:0:1 / 339:0:1 | -,_ | Iron Nugget / P
 TAG002,shaped,2,2,421:0:1,Name Tag,- | 371:0:1 / 339:0:1 | -,_ | Gold Nugget / Paper | _
 TAG003,shaped,2,2,421:0:1,Name Tag,- | 606:0:1 / 339:0:1 | -,_ | Copper Nugget / Paper | _
 WOLF001,shaped,3,3,703:0:1,Wolf Armor,702:0:1 | - | - / 702:0:1 | 702:0:1 | 702:0:1 / 702:0:1 | - | 702:0:1,Armadillo Scute | _ | _ / Armadillo Scute | Armadillo Scute | Armadillo Scute / Armadillo Scute | _ | Armadillo Scute
-MEAL001,shapeless,,,720:0:1,Pumpkin Pie,86:0:1 + 353:0:1 + 344:0:1,Pumpkin + Sugar + Egg
+C031,shaped,3,3,354:0:1,Cake,335:0:1 | 335:0:1 | 335:0:1 / 353:0:1 | 344:-1:1 | 353:0:1 / 296:0:1 | 296:0:1 | 296:0:1,Milk | Milk | Milk / Sugar | Egg | Sugar / Wheat | Wheat | Wheat
+MEAL001,shapeless,,,720:0:1,Pumpkin Pie,86:0:1 + 353:0:1 + 344:-1:1,Pumpkin + Sugar + Egg
 SHF005,shapeless,,,282:0:1,Mushroom Stew,40:0:1 + 40:0:1 + 281:0:1,Red Mushroom + Red Mushroom + Bowl
 FARMHOE1,shaped,2,3,722:0:1,Copper Hoe,605:0:1 | 605:0:1 / - | 280:0:1 / - | 280:0:1,Copper Ingot | Copper Ingot / _ | Stick / _ | Stick
 FARMHOE2,furnace,,,606:0:1,Copper Nugget,722:-1:1,Copper Hoe
+IGNITE001,shapeless,,,385:0:3,Fire Charge,289:0:1 + 377:0:1 + 263:-1:1,Gunpowder + Blaze Powder + Coal or Charcoal
+NAUT001,furnace,,,606:0:1,Copper Nugget,526:0:1,Copper Nautilus Armor
+NAUT002,furnace,,,452:0:1,Iron Nugget,527:0:1,Iron Nautilus Armor
+NAUT003,furnace,,,371:0:1,Gold Nugget,528:0:1,Golden Nautilus Armor
+XB001,shaped,3,3,532:0:1,Crossbow,280:0:1 | 265:0:1 | 280:0:1 / 287:0:1 | 642:0:1 | 287:0:1 / - | 280:0:1 | -,Stick | Iron Ingot | Stick / String | Tripwire Hook | String / - | Stick | -
+JAB001,shaped,3,3,533:0:1,Wooden Spear,- | - | 5:-1:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Any Planks / - | Stick | - / Stick | - | -
+JAB002,shaped,3,3,534:0:1,Stone Spear,- | - | 4:0:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Cobblestone / - | Stick | - / Stick | - | -
+JAB003,shaped,3,3,534:0:1,Stone Spear,- | - | 167:1:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Cobbled Deepslate / - | Stick | - / Stick | - | -
+JAB004,shaped,3,3,534:0:1,Stone Spear,- | - | 174:3:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Blackstone / - | Stick | - / Stick | - | -
+JAB005,shaped,3,3,535:0:1,Copper Spear,- | - | 605:0:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Copper Ingot / - | Stick | - / Stick | - | -
+JAB006,shaped,3,3,536:0:1,Iron Spear,- | - | 265:0:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Iron Ingot / - | Stick | - / Stick | - | -
+JAB007,shaped,3,3,537:0:1,Golden Spear,- | - | 266:0:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Gold Ingot / - | Stick | - / Stick | - | -
+JAB008,shaped,3,3,538:0:1,Diamond Spear,- | - | 264:0:1 / - | 280:0:1 | - / 280:0:1 | - | -,- | - | Diamond / - | Stick | - / Stick | - | -
+JAB009,furnace,,,606:0:1,Copper Nugget,535:0:1,Copper Spear
+JAB010,furnace,,,452:0:1,Iron Nugget,536:0:1,Iron Spear
+JAB011,furnace,,,371:0:1,Gold Nugget,537:0:1,Golden Spear
+MSTR001,shaped,2,2,707:0:1,Warped Fungus on a Stick,346:-1:1 | - / - | 158:1:1,Fishing Rod | _ / _ | Warped Fungus
+GH001,shaped,3,2,708:0:1,White Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:0:1 | 20:0:1,Leather | Leather | Leather / Glass | White Wool | Glass
+GH002,shaped,3,2,708:1:1,Orange Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:1:1 | 20:0:1,Leather | Leather | Leather / Glass | Orange Wool | Glass
+GH003,shaped,3,2,708:2:1,Magenta Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:2:1 | 20:0:1,Leather | Leather | Leather / Glass | Magenta Wool | Glass
+GH004,shaped,3,2,708:3:1,Light Blue Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:3:1 | 20:0:1,Leather | Leather | Leather / Glass | Light Blue Wool | Glass
+GH005,shaped,3,2,708:4:1,Yellow Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:4:1 | 20:0:1,Leather | Leather | Leather / Glass | Yellow Wool | Glass
+GH006,shaped,3,2,708:5:1,Lime Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:5:1 | 20:0:1,Leather | Leather | Leather / Glass | Lime Wool | Glass
+GH007,shaped,3,2,708:6:1,Pink Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:6:1 | 20:0:1,Leather | Leather | Leather / Glass | Pink Wool | Glass
+GH008,shaped,3,2,708:7:1,Gray Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:7:1 | 20:0:1,Leather | Leather | Leather / Glass | Gray Wool | Glass
+GH009,shaped,3,2,708:8:1,Light Gray Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:8:1 | 20:0:1,Leather | Leather | Leather / Glass | Light Gray Wool | Glass
+GH010,shaped,3,2,708:9:1,Cyan Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:9:1 | 20:0:1,Leather | Leather | Leather / Glass | Cyan Wool | Glass
+GH011,shaped,3,2,708:10:1,Purple Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:10:1 | 20:0:1,Leather | Leather | Leather / Glass | Purple Wool | Glass
+GH012,shaped,3,2,708:11:1,Blue Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:11:1 | 20:0:1,Leather | Leather | Leather / Glass | Blue Wool | Glass
+GH013,shaped,3,2,708:12:1,Brown Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:12:1 | 20:0:1,Leather | Leather | Leather / Glass | Brown Wool | Glass
+GH014,shaped,3,2,708:13:1,Green Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:13:1 | 20:0:1,Leather | Leather | Leather / Glass | Green Wool | Glass
+GH015,shaped,3,2,708:14:1,Red Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:14:1 | 20:0:1,Leather | Leather | Leather / Glass | Red Wool | Glass
+GH016,shaped,3,2,708:15:1,Black Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:15:1 | 20:0:1,Leather | Leather | Leather / Glass | Black Wool | Glass
+GH017,shapeless,,,708:0:1,White Harness,708:-1:1 + 351:15:1,Other Harness + White Dye
+GH018,shapeless,,,708:1:1,Orange Harness,708:-1:1 + 351:14:1,Other Harness + Orange Dye
+GH019,shapeless,,,708:2:1,Magenta Harness,708:-1:1 + 351:13:1,Other Harness + Magenta Dye
+GH020,shapeless,,,708:3:1,Light Blue Harness,708:-1:1 + 351:12:1,Other Harness + Light Blue Dye
+GH021,shapeless,,,708:4:1,Yellow Harness,708:-1:1 + 351:11:1,Other Harness + Yellow Dye
+GH022,shapeless,,,708:5:1,Lime Harness,708:-1:1 + 351:10:1,Other Harness + Lime Dye
+GH023,shapeless,,,708:6:1,Pink Harness,708:-1:1 + 351:9:1,Other Harness + Pink Dye
+GH024,shapeless,,,708:7:1,Gray Harness,708:-1:1 + 351:8:1,Other Harness + Gray Dye
+GH025,shapeless,,,708:8:1,Light Gray Harness,708:-1:1 + 351:7:1,Other Harness + Light Gray Dye
+GH026,shapeless,,,708:9:1,Cyan Harness,708:-1:1 + 351:6:1,Other Harness + Cyan Dye
+GH027,shapeless,,,708:10:1,Purple Harness,708:-1:1 + 351:5:1,Other Harness + Purple Dye
+GH028,shapeless,,,708:11:1,Blue Harness,708:-1:1 + 351:4:1,Other Harness + Blue Dye
+GH029,shapeless,,,708:12:1,Brown Harness,708:-1:1 + 351:3:1,Other Harness + Brown Dye
+GH030,shapeless,,,708:13:1,Green Harness,708:-1:1 + 351:2:1,Other Harness + Green Dye
+GH031,shapeless,,,708:14:1,Red Harness,708:-1:1 + 351:1:1,Other Harness + Red Dye
+GH032,shapeless,,,708:15:1,Black Harness,708:-1:1 + 351:0:1,Other Harness + Black Dye
+WIND001,shapeless,,,723:0:4,Wind Charge,591:0:1,Breeze Rod
+END001,shaped,3,3,724:0:1,End Crystal,20:0:1 | 20:0:1 | 20:0:1 / 20:0:1 | 381:0:1 | 20:0:1 / 20:0:1 | 370:0:1 | 20:0:1,Glass | Glass | Glass / Glass | Eye of Ender | Glass / Glass | Ghast Tear | Glass
+CUPLATE1,shaped,3,2,725:0:1,Copper Helmet,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | - | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | _ | Copper Ingot
+CUPLATE5,furnace,,,606:0:1,Copper Nugget,725:0:1,Copper Helmet
+CUPLATE2,shaped,3,3,726:0:1,Copper Chestplate,605:0:1 | - | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | 605:0:1 | 605:0:1,Copper Ingot | _ | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | Copper Ingot | Copper Ingot
+CUPLATE6,furnace,,,606:0:1,Copper Nugget,726:0:1,Copper Chestplate
+CUPLATE3,shaped,3,3,727:0:1,Copper Leggings,605:0:1 | 605:0:1 | 605:0:1 / 605:0:1 | - | 605:0:1 / 605:0:1 | - | 605:0:1,Copper Ingot | Copper Ingot | Copper Ingot / Copper Ingot | _ | Copper Ingot / Copper Ingot | _ | Copper Ingot
+CUPLATE7,furnace,,,606:0:1,Copper Nugget,727:0:1,Copper Leggings
+CUPLATE4,shaped,3,2,728:0:1,Copper Boots,605:0:1 | - | 605:0:1 / 605:0:1 | - | 605:0:1,Copper Ingot | _ | Copper Ingot / Copper Ingot | _ | Copper Ingot
+CUPLATE8,furnace,,,606:0:1,Copper Nugget,728:0:1,Copper Boots
+TIDE001,shaped,3,3,729:0:2,Tide Armor Trim Smithing Template,264:0:1 | 729:0:1 | 264:0:1 / 264:0:1 | 4111:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Tide Armor Trim Smithing Template + Prismarine

@@ -380,7 +380,7 @@ fn the_first_walk_frame_moves_the_view_at_every_tick_phase() -> anyhow::Result<(
     }
     let mut driver = slot.attach(&mut world, &mut life, &mut player, &mut actor)?;
     let start = player;
-    for fps in [30, 60, 144] {
+    for fps in [30, 60, 120, 144] {
         let mut elapsed = 0.;
         for _ in 0..fps {
             // Try the first press at each possible alignment with a 20 Hz tick.
@@ -669,10 +669,11 @@ impl Desktop {
                 .explorer
                 .gear
                 .armor
-                .map(|piece| piece.map_or(0, |s| s.id)),
+                .map(|piece| piece.map_or(0, |s| s.worn_appearance())),
             held: self.explorer.pack.items.belt[self.player.slot],
             swing: ((1. - self.input.swing_progress()) * 6.).round() as u8,
-            weapon_pose: self.explorer.weapon_pose,
+            offhand_spear: self.explorer.offhand_spear(),
+            weapon_pose: self.explorer.main_pose(),
             sneak: self.player.sneaking,
             pitch: self.player.pitch,
             feet: self.player.feet,
@@ -974,7 +975,7 @@ impl Desktop {
         .then(|| {
             let hand = self.equip.view(
                 self.explorer.pack.items.belt[self.player.slot],
-                self.explorer.weapon_pose,
+                self.explorer.main_pose(),
                 if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
                     0.27
                 } else if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
@@ -989,6 +990,7 @@ impl Desktop {
                 (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
             );
+            let hand = hand.with_spear(self.explorer.offhand_spear());
             let action = self.displayed_interaction();
             let serving = crate::held::crumbs::Serving::owner(action, self.life.time);
             let hand = hand.finished(serving, |at, ticks| self.action_fraction(at, ticks));

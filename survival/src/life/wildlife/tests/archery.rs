@@ -2,6 +2,8 @@ use super::*;
 use crate::alchemy::Effect;
 use Creature::*;
 
+mod flight;
+
 fn reload(life: &mut Life) {
     *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
 }
@@ -10,6 +12,362 @@ fn released(life: &Life) -> bool {
     life.entities
         .iter()
         .any(|e| e.age == 0 && matches!(e.body, Body::Missile { arrow: true, .. }))
+}
+
+#[test]
+fn archer_scans_replay_by_id_across_reload_and_observer_order() {
+    for dimension in [Generator::CURRENT, Generator::Nether, Generator::End] {
+        for reversed in [false, true] {
+            let (mut l, mut w) = arena_in(dimension);
+            let odd = add(&mut l, Skeleton, 0, 0);
+            let even = add(&mut l, Skeleton, 0, 2);
+            let (a, mut p) = player(11, 10);
+            let (b, mut q) = player(12, -10);
+            for t in 1..=24 {
+                if reversed && matches!(t, 2 | 4 | 12) {
+                    reload(&mut l);
+                }
+                l.entities[0].at = point(0, 0);
+                l.entities[1].at = point(0, 2);
+                p.feet = point(10 + t / 8, 0);
+                q.feet = point(-10 + t / 5, 0);
+                let mut players = [(&a, &p), (&b, &q)];
+                if reversed {
+                    players.reverse();
+                }
+                l.tick_players(&mut w, players);
+                for (id, first) in [(odd, 3), (even, 4)] {
+                    let brain = &l.brains[&id];
+                    assert_eq!(
+                        brain.plan.focus,
+                        (t >= first).then_some(brain::Focus::Player(11))
+                    );
+                    assert_eq!(
+                        brain.release.is_some_and(|(at, _)| at == l.time),
+                        t == first + 20
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn retaliation_precedes_a_scan_even_after_reload_and_head_concealment() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Skeleton, 0, 0);
+    let (mut attacker, target) = player(41, 12);
+    let (nearby, bystander) = player(42, 5);
+    attacker.gear.armor[0] = Some(Stack::one(4324));
+    l.alarm(id, attacker.owner, target.feet);
+    reload(&mut l);
+    for t in 1..=21 {
+        l.tick_players(&mut w, [(&nearby, &bystander), (&attacker, &target)]);
+        assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Player(41)));
+        assert_eq!(released(&l), t == 21);
+    }
+}
+
+#[test]
+fn only_a_visible_attacker_in_reach_takes_priority_over_a_biting_wolf() {
+    for kind in [Skeleton, Stray, Bogged, Parched] {
+        for (range, hidden) in [
+            (Some(9), false),
+            (None, false),
+            (Some(17), false),
+            (Some(9), true),
+        ] {
+            let (mut l, mut w) = arena();
+            let id = add(&mut l, kind, 0, 0);
+            let (mut attacker, mut p) = player(41, 0);
+            let (bystander, q) = player(42, -5);
+            p.feet = point(0, 2);
+            l.act(
+                &mut w,
+                &mut attacker,
+                Aim {
+                    feet: p.feet,
+                    direction: [0., -0.5, -0.8660254],
+                    ..aim(0.)
+                },
+                false,
+                Some(Command::Attack),
+            );
+            let hp = mob(&l, id).health;
+            assert!(hp < 20);
+            if let Some(z) = range {
+                p.feet = point(0, z);
+            } else {
+                l.depart(&mut attacker, p.feet);
+            }
+            if hidden {
+                for y in Y..=Y + 3 {
+                    w.set(0, y, 5, Block::Stone);
+                }
+            }
+            let wolf = add(&mut l, Wolf, 1, 0);
+            let expected = if range == Some(9) && !hidden {
+                brain::Focus::Player(attacker.owner)
+            } else {
+                brain::Focus::Creature(wolf)
+            };
+            for t in 1..=22 {
+                l.entities[0].at = point(0, 0);
+                l.entities[1].at = point(if t == 1 { 1 } else { 9 }, 0);
+                if range.is_some() {
+                    l.tick_players(&mut w, [(&bystander, &q), (&attacker, &p)]);
+                } else {
+                    l.tick_players(&mut w, [(&bystander, &q)]);
+                }
+                if t == 1 {
+                    assert!(mob(&l, id).health < hp);
+                    reload(&mut l);
+                } else {
+                    assert_eq!(
+                        l.brains[&id].plan.focus,
+                        Some(expected),
+                        "{kind:?} {range:?} {hidden} tick {t}"
+                    );
+                }
+                assert_eq!(released(&l), t == 22);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bitten_archer_finishes_its_retreat_before_returning_fire() {
+    for kind in [Skeleton, Stray, Bogged, Parched] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, kind, 0, 0);
+        let wolf = add(&mut life, Wolf, 3, 0);
+        let (observer, p) = player(41, 22);
+        let mut escape = None;
+        let mut draw = None;
+        let mut shot = None;
+        for tick in 1..=180 {
+            if tick <= 9 {
+                life.entities[0].at = point(0, 0);
+            }
+            life.entities[1].at = point(if tick == 9 { 1 } else { 3 }, 0);
+            if matches!(tick, 10 | 42) {
+                reload(&mut life);
+            }
+            life.tick_players(&mut w, [(&observer, &p)]);
+            let brain = &life.brains[&id];
+            if tick == 9 {
+                assert!(mob(&life, id).health < 20);
+                escape = Some(brain.plan.destination);
+            }
+            if brain.plan.goal == brain::Goal::Flee {
+                assert!(draw.is_none(), "{kind:?} restarted retreat on tick {tick}");
+                assert!(brain.bow.is_none());
+                if let Some(destination) = escape {
+                    assert_eq!(brain.plan.destination, destination);
+                }
+            } else {
+                assert_eq!(brain.plan.focus, Some(brain::Focus::Creature(wolf)));
+                draw.get_or_insert(tick);
+            }
+            if released(&life) {
+                shot = Some(tick);
+                break;
+            }
+        }
+        assert_eq!(shot, Some(draw.expect("never drew after retreat") + 20));
+    }
+}
+
+#[test]
+fn crossing_six_blocks_does_not_reverse_an_archers_first_escape_step() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Skeleton, 0, 0);
+    add(&mut life, Wolf, 6, 0);
+    let (observer, p) = player(41, 22);
+    for tick in 1..=10 {
+        life.entities[1].at = point(6, 0);
+        if tick == 2 {
+            reload(&mut life);
+        }
+        let before = life.entities[0].at[0];
+        life.tick_players(&mut w, [(&observer, &p)]);
+        assert_eq!(life.brains[&id].plan.goal, brain::Goal::Flee);
+        assert!(life.entities[0].at[0] < before);
+        assert!(!released(&life));
+    }
+}
+
+#[test]
+fn escape_landings_do_not_load_neighbors_for_connected_shapes() {
+    use rustcraft_voxel::{ChunkPos, Column};
+    for (seed, radius, start, end, observer) in [
+        (29, 0, 8, [0, 11], point(8, 6)),
+        (54, 1, 0, [-16, 20], point(62, 8)),
+    ] {
+        for obstacle in [Block::Fence, Block::IronBars] {
+            for reload_route in [false, true] {
+                let mut w = World::new(seed);
+                for x in -radius..=radius {
+                    for z in -radius..=radius {
+                        w.install(ChunkPos { x, z }, Column::empty_for(w.generator()));
+                    }
+                }
+                if radius == 1 {
+                    w.install(ChunkPos { x: 3, z: 0 }, Column::empty_for(w.generator()));
+                }
+                for x in -radius * 16..(radius + 1) * 16 {
+                    for z in -radius * 16..(radius + 1) * 16 {
+                        w.set(x, Y - 1, z, Block::Stone);
+                    }
+                }
+                let mut life = Life::default();
+                life.set_world_time(18_000);
+                life.rules.advance_time = false;
+                life.rules.spawn_animals = false;
+                life.rules.spawn_monsters = false;
+                let id = add(&mut life, Skeleton, start, 8);
+                add(&mut life, Wolf, start + 6, 8);
+                let initial = w.loaded_positions().count();
+                let [x, z] = end;
+                if reload_route {
+                    life.tick(&mut w, &[observer]);
+                    assert_eq!(life.brains[&id].plan.destination, point(x, z));
+                    reload(&mut life);
+                    life.entities[0].at = point(start, 8);
+                    // Withdraw beyond detection while keeping the wolf on the floor.
+                    life.entities[1].at = point(start + if radius == 0 { 7 } else { 9 }, 8);
+                }
+                w.set(x, Y, z, obstacle);
+                life.tick(&mut w, &[observer]);
+                assert_eq!(
+                    w.loaded_positions().count(),
+                    initial,
+                    "{seed} {obstacle:?} reload={reload_route}"
+                );
+                assert_ne!(life.brains[&id].plan.destination, point(x, z));
+                assert_eq!(
+                    life.brains[&id].plan.goal == brain::Goal::Flee,
+                    !reload_route
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_remote_wolfs_return_does_not_depend_on_other_observers() {
+    for watched in [false, true] {
+        for range in [16., 16.01] {
+            let (mut life, mut w) = arena();
+            let id = add(&mut life, Skeleton, 0, 0);
+            let wolf = add(&mut life, Wolf, 1, 0);
+            let (a, p) = player(41, -56);
+            let (b, q) = player(42, 35);
+            for tick in 1..=6 {
+                life.entities[0].at = point(0, 0);
+                life.entities[1].at = point(0, 0);
+                life.entities[1].at[0] += match tick {
+                    1 => 1.,
+                    2..=5 => range,
+                    _ => 8.,
+                };
+                if tick == 2 || tick == 6 {
+                    reload(&mut life);
+                }
+                life.tick_players(
+                    &mut w,
+                    [(&a, &p), (&b, &q)]
+                        .into_iter()
+                        .take(if watched { 2 } else { 1 }),
+                );
+                if tick == 1 {
+                    assert!(mob(&life, id).health < 20);
+                }
+            }
+            assert_eq!(
+                life.brains[&id].defend.map(|(attacker, _)| attacker),
+                (range == 16.).then_some(wolf),
+                "{range} watched={watched}",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wolf_leaving_reach_on_a_goal_tick_must_bite_again() {
+    for (range, tick_out, retaliate) in [(16., 15, true), (16.01, 15, false), (16.01, 16, true)] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, Skeleton, 0, 0);
+        let wolf = add(&mut life, Wolf, 3, 0);
+        let (observer, p) = player(41, 22);
+        for tick in 1..=130 {
+            life.entities[0].at = point(0, 0);
+            life.entities[1].at = point(
+                match tick {
+                    9 => 1,
+                    15.. => 9,
+                    _ => 3,
+                },
+                0,
+            );
+            if tick == tick_out {
+                life.entities[1].at[0] = 0.5 + range;
+            } else if tick == tick_out + 1 {
+                reload(&mut life);
+            }
+            life.tick_players(&mut w, [(&observer, &p)]);
+            if tick >= 108 {
+                assert_eq!(
+                    life.brains[&id].plan.focus,
+                    retaliate.then_some(brain::Focus::Creature(wolf))
+                );
+            }
+            assert_eq!(released(&life), retaliate && tick == 128);
+        }
+    }
+}
+
+#[test]
+fn a_stalled_retreat_expires_and_a_broken_landing_cancels_it() {
+    for collapse in [false, true] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, Skeleton, 0, 0);
+        let wolf = add(&mut life, Wolf, 3, 0);
+        let (observer, p) = player(41, 22);
+        // This archer finds a route at tick 6. Pin its feet for the
+        // entire encounter so only a lost landing or timeout can end it.
+        let cleared = if collapse { 15 } else { 108 };
+        for tick in 1..=cleared + 20 {
+            life.entities[0].at = point(0, 0);
+            let range = match tick {
+                9 => 1,
+                13 | 14 => 7,
+                15.. => 9,
+                _ => 3,
+            };
+            life.entities[1].at = point(range, 0);
+            if tick == 13 {
+                life.entities[1].at[0] -= 0.001;
+            }
+            if tick == 15 {
+                reload(&mut life);
+                if collapse {
+                    let [x, y, z] = cell(life.brains[&id].plan.destination);
+                    w.set(x, y - 1, z, Block::Air);
+                }
+            }
+            life.tick_players(&mut w, [(&observer, &p)]);
+            let brain = &life.brains[&id];
+            if tick < cleared {
+                assert_eq!(brain.plan.goal, brain::Goal::Flee);
+                assert_eq!(brain.plan.speed, if tick < 14 { 0.198 } else { 0.138 });
+                assert!(brain.bow.is_none());
+            } else {
+                assert_eq!(brain.plan.focus, Some(brain::Focus::Creature(wolf)));
+            }
+            assert_eq!(released(&life), tick == cleared + 20);
+        }
+    }
 }
 
 #[test]
@@ -28,13 +386,18 @@ fn draw_and_recovery_survive_reload_and_follow_difficulty() {
         l.rules.difficulty = difficulty;
         let id = add(&mut l, kind, 0, 0);
         let target = above(point(10, 0), 2.);
-        for t in 1..=21 + interval {
+        for t in 1..=23 + interval {
             l.tick(&mut w, &[target]);
             if matches!(t, 12 | 24 | 39) {
                 reload(&mut l);
             }
             let view = l.visible(target).into_iter().find(|e| e.id == id).unwrap();
-            let expected = match (t - 1) % interval {
+            if t < 3 {
+                assert_eq!(view.mob_signal(), MobSignal::Rest);
+                assert!(!released(&l));
+                continue;
+            }
+            let expected = match (t - 3) % interval {
                 n @ 0..20 => MobSignal::Draw(n),
                 n @ 20..28 => MobSignal::Strike(n - 20),
                 _ => MobSignal::Rest,
@@ -77,6 +440,13 @@ fn no_blind_release_and_charge_is_not_transferred_to_a_new_target() {
             );
         }
         if resume == 80 {
+            // The old target expired under cover. No charge may carry
+            // across the delay until the next successful player scan.
+            for _ in 81..=91 {
+                assert_eq!(l.brains[&id].plan.focus, None);
+                l.tick_players(&mut w, [(&b, &q)]);
+                assert!(!released(&l));
+            }
             assert_eq!(l.brains[&id].signal(l.time).unwrap().0, MobSignal::Draw(0));
         }
     }
@@ -84,14 +454,19 @@ fn no_blind_release_and_charge_is_not_transferred_to_a_new_target() {
     let id = add(&mut l, Skeleton, 0, 0);
     let (a, p) = player(11, 10);
     let (b, mut q) = player(12, -10);
-    l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+    for _ in 0..3 {
+        l.entities[0].at = point(0, 0);
+        l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+    }
     q.feet = point(4, 0);
     for _ in 1..20 {
         l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
         assert_eq!(l.brains[&id].plan.focus, Some(brain::Focus::Player(11)));
     }
-    l.tick_players(&mut w, [(&b, &q)]);
-    assert!(!released(&l));
+    for _ in 23..=25 {
+        l.tick_players(&mut w, [(&b, &q)]);
+        assert!(!released(&l));
+    }
     assert_eq!(l.brains[&id].signal(l.time).unwrap().0, MobSignal::Draw(0));
 }
 
@@ -225,13 +600,21 @@ fn turned_shaft_does_not_hit_the_guard_again_or_apply_poison_after_reload() {
 
 #[test]
 fn raised_shield_stops_the_first_normal_shot_at_ten_blocks_exactly_once() {
-    for kind in [Skeleton, Stray, Bogged, Parched] {
+    // Seed 1093 draws on spawn. In seed 64 the later shot clears the
+    // shield, so a release alone must not cause wear.
+    for (kind, seed, release, contact) in [
+        (Skeleton, 1093, 21, Some(26)),
+        (Stray, 1093, 21, Some(26)),
+        (Bogged, 1093, 21, Some(26)),
+        (Parched, 1093, 21, Some(26)),
+        (Skeleton, 64, 27, None),
+    ] {
         let mut l = Life::default();
         l.rules.spawn_animals = false;
         l.rules.spawn_monsters = false;
         l.rules.difficulty = Difficulty::Normal;
         l.set_world_time(15000);
-        let mut w = World::new(64);
+        let mut w = World::new(seed);
         for x in -12..=12 {
             for z in -26..=16 {
                 w.set(
@@ -274,10 +657,14 @@ fn raised_shield_stops_the_first_normal_shot_at_ten_blocks_exactly_once() {
             assert_eq!(a.gear.active(Effect::Poison), None);
             assert_eq!(
                 a.pack.items.belt[0].unwrap().meta,
-                if tick < 26 { 0 } else { 5 },
-                "{kind:?} tick {tick}"
+                if contact.is_some_and(|at| tick >= at) {
+                    5
+                } else {
+                    0
+                },
+                "{kind:?} seed {seed} tick {tick}"
             );
-            assert_eq!(released(&l), tick == 21);
+            assert_eq!(released(&l), tick == release);
         }
     }
 }
@@ -324,7 +711,7 @@ fn a_sudden_turn_on_the_release_tick_requires_realignment() {
     let (mut l, mut w) = arena();
     let id = add(&mut l, Skeleton, 0, 0);
     let (a, p) = player(9, 10);
-    for _ in 0..20 {
+    for _ in 0..22 {
         l.tick_players(&mut w, [(&a, &p)]);
     }
     let yaw = |l: &Life| {
@@ -339,7 +726,7 @@ fn a_sudden_turn_on_the_release_tick_requires_realignment() {
     let mut shots = vec![];
     let mut q = p;
     q.feet = point(-10, 0);
-    for t in 21..=28 {
+    for t in 23..=30 {
         l.tick_players(&mut w, [(&a, &q)]);
         let current = yaw(&l);
         let delta = current - prev;
@@ -350,7 +737,7 @@ fn a_sudden_turn_on_the_release_tick_requires_realignment() {
         }
     }
     assert_eq!(shots.len(), 1);
-    assert!((25..=27).contains(&shots[0]));
+    assert!((27..=29).contains(&shots[0]));
     let arrow = l
         .entities
         .iter()
@@ -417,7 +804,10 @@ fn archer_detection_includes_the_boundary_but_not_the_next_step_or_a_hidden_play
             if wall {
                 w.set(1, Y + 1, 0, Block::Stone);
             }
-            l.tick_players(&mut w, [(&a, &p)]);
+            for _ in 0..3 {
+                l.entities[0].at = point(0, 0);
+                l.tick_players(&mut w, [(&a, &p)]);
+            }
             let brain = &l.brains[&id];
             assert_eq!(
                 brain.plan.focus,
@@ -572,7 +962,7 @@ fn follow_through_survives_a_lost_target_even_when_the_release_frame_is_skipped(
         let id = add(&mut l, Skeleton, 0, 0);
         let (mut a, p) = player(4, 10);
         let (b, q) = player(7, -10);
-        for _ in 1..=20 {
+        for _ in 1..=22 {
             l.tick_players(&mut w, [(&a, &p)]);
         }
         assert_eq!(l.brains[&id].signal(l.time).unwrap().0, MobSignal::Draw(19));

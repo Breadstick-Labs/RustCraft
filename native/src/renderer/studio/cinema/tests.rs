@@ -477,6 +477,33 @@ at 3 recast drop young Slime
 }
 
 #[test]
+fn rainbow_wool_scripts_follow_the_film_clock_and_clear_on_recast() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}
+mob fern Sheep jeb_ dye 14
+pose fern 0,0,0
+at 4 recast fern young Sheep shorn dye 14 jeb_
+at 8 recast fern mob Sheep dye 14
+"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    let mut replay = Scene::new(shot)?;
+    for frame in 0..shot.length {
+        let a = step(&film, shot, &mut scene, frame)?;
+        let b = step(&film, shot, &mut replay, frame)?;
+        assert_eq!(a.digest, b.digest);
+        let e = &scene.life.entities[0];
+        assert_eq!(e.fleece, if (4..8).contains(&frame) { 30 } else { 14 });
+        assert_eq!(
+            e.rainbow_wool_tick(),
+            (frame < 8).then_some(frame * 20 / film.fps)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn staged_models_change_on_cue_without_renumbering_the_cast() -> Result<()> {
     let film = Script::parse(&format!(
         "{BASIC}

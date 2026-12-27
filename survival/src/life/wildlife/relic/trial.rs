@@ -14,6 +14,12 @@ pub(super) struct Wave {
     potato_rewards: bool,
 }
 
+impl Relics {
+    pub(in crate::life::wildlife) fn trial_member(&self, id: u64) -> bool {
+        self.waves.values().any(|wave| wave.living.contains(&id))
+    }
+}
+
 /// Interval, total budget and simultaneous cap. Chamber profiles differ
 /// from egg configured trials, even if the occupants are the same.
 fn limits(cage: Block, ominous: bool, extra: usize) -> (u64, usize, usize) {
@@ -96,7 +102,17 @@ impl Life {
                 let visible: Vec<_> = visible.collect();
                 if self.relics.trigger_omen(&visible, self.time) {
                     ominous = true;
-                    self.entities.retain(|e| !wave.living.contains(&e.id));
+                    let mut retired = Vec::new();
+                    self.entities.retain(|e| {
+                        if !wave.living.contains(&e.id) {
+                            return true;
+                        }
+                        self.brains.remove(&e.id);
+                        self.wild_since.remove(&e.id);
+                        retired.push(e.id);
+                        false
+                    });
+                    self.discard_mob_cargo(retired);
                     wave.living.clear();
                     wave.spawned = 0;
                     wave.cooldown = 0;
@@ -199,8 +215,7 @@ impl Life {
             }
             let mob = hatch::hatchling(self, egg, above(c, -0.5), roll);
             if self.spawn_room(w, mob) {
-                self.spawn_hatchling(w, mob, roll);
-                return Some(self.next_id);
+                return Some(self.spawn_hatchling(w, mob, roll));
             }
         }
         None

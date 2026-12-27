@@ -1,6 +1,9 @@
 //! Assign a kit once, independently of subsequent AI decisions or observers.
 use super::*;
 
+#[cfg(test)]
+mod piglins;
+
 impl Life {
     /// Called after natural placement. Eggs, commands and converted residents
     /// retain their explicit body and equipment.
@@ -13,34 +16,108 @@ impl Life {
         {
             return;
         }
-        let Some((kit, young)) = outfit(kind, seed, self.rules.difficulty, self.time) else {
-            return;
-        };
-        e.kit = kit;
-        if young {
-            e.body = Body::Young(kind);
+        self.recovery
+            .roll_scavenger(e.id, kind, seed, self.rules.difficulty, self.time);
+        let outfit = outfit(kind, seed, self.rules.difficulty, self.time);
+        if let Some((kit, young)) = outfit {
+            e.kit = kit;
+            if young {
+                e.body = Body::Young(kind);
+            }
+        }
+        self.recovery
+            .enchant_spawn(e, kind, seed, self.rules.difficulty, self.time);
+        if outfit.is_some() {
+            self.roll_horde(seed);
         }
     }
 }
 
-fn outfit(kind: Creature, seed: u64, difficulty: Difficulty, age: u64) -> Option<(MobKit, bool)> {
+pub(super) fn young_undead(seed: u64) -> bool {
+    mix(seed ^ 0xa61) % 10000 < 500
+}
+
+// Use the same local difficulty approximation for armor and scavenging.
+pub(super) fn regional_chance(difficulty: Difficulty, age: u64, maximum: u64) -> u64 {
+    let age = age.min(3_600_000);
+    let initial = match difficulty {
+        Difficulty::Normal => 0,
+        Difficulty::Hard => maximum * 12 / 100,
+        _ => return 0,
+    };
+    initial + age * (maximum - initial) / 3_600_000
+}
+
+/// Treasure guards keep their assigned weapons. Handedness and each
+/// gold piece use the same independent draws as natural Piglins.
+pub(super) fn piglin_kit(seed: u64, weapon: Weapon) -> MobKit {
+    let roll = |salt: u64| mix(seed ^ salt) % 10000;
+    let mut kit = MobKit::default()
+        .with_left_handed(roll(0x4400) < 500)
+        .with_weapon(weapon);
+    if !matches!(weapon, Weapon::Bare | Weapon::GoldenAxe) {
+        for slot in 0..4 {
+            if roll(0x305 + slot as u64) < 1000 {
+                kit = kit.with_armor(slot, ArmorMaterial::Gold);
+            }
+        }
+    }
+    kit
+}
+
+/// A uniform starting tier (0..=2) plus three independent 10.87% upgrades,
+/// rounded to the nearest of 10,000 draws. Keep gold before copper in the
+/// seeded intervals so existing patient rolls change as little as possible.
+pub(super) fn armor_material(draw: u64) -> ArmorMaterial {
+    match draw {
+        0..=2359 => ArmorMaterial::Leather,
+        2360..=5688 => ArmorMaterial::Gold,
+        5689..=8912 => ArmorMaterial::Copper,
+        8913..=9885 => ArmorMaterial::Chain,
+        9886..=9995 => ArmorMaterial::Iron,
+        _ => ArmorMaterial::Diamond,
+    }
+}
+
+pub(super) fn outfit(
+    kind: Creature,
+    seed: u64,
+    difficulty: Difficulty,
+    age: u64,
+) -> Option<(MobKit, bool)> {
     use Creature::*;
     use Weapon::*;
+    let roll = |salt: u64| mix(seed ^ salt) % 10000;
+    if kind == Piglin {
+        if roll(0xa61) < 2000 {
+            // The default hand inherits an adult crossbow on old saves.
+            return Some((piglin_kit(seed, Bare), true));
+        }
+        let weapon = match roll(0x51d) {
+            0..=4999 => Crossbow,
+            5000..=9499 => GoldenSword,
+            _ => GoldenSpear,
+        };
+        return Some((piglin_kit(seed, weapon), false));
+    }
     let undead = matches!(kind, Zombie | Husk | Pigman | Frostbite | Drowned);
     if !undead && !matches!(kind, Skeleton | Stray | Bogged | Parched) {
         return None;
     }
-    let roll = |salt: u64| mix(seed ^ salt) % 10000;
     let hard = difficulty == Difficulty::Hard;
-    let young = undead && roll(0xa61) < 500;
+    let young = undead && young_undead(seed);
     let mut kit = MobKit::default().with_left_handed(roll(0x4400) < 500);
+    if kind == Drowned {
+        kit = kit.with_shell(roll(0x5e11) < 300);
+    }
     let hand = roll(0x51d);
     let weapon = match kind {
         Frostbite if hand < 2500 => Some(IceBall),
         Drowned if hand < 625 => Some(Trident),
         Drowned if hand < 1000 => Some(FishingRod),
         Pigman if hand < 500 => Some(GoldenSpear),
-        Husk if roll(0x562) < 1000 => Some(IronSpear),
+        // A natural mounted Husk receives its guaranteed spear only after
+        // both camel seats fit. Pedestrians use the ordinary zombie roll.
         Husk | Zombie if hand < if hard { 500 } else { 100 } => Some(match mix(seed ^ 0x345) % 6 {
             0 => IronSword,
             1 => IronSpear,
@@ -54,21 +131,9 @@ fn outfit(kind: Creature, seed: u64, difficulty: Difficulty, age: u64) -> Option
     if !matches!(kind, Frostbite | Drowned | Pigman) {
         // Time in this dimension approximates regional inhabitance. Do not
         // let skipping the night with the world clock reroll fresh arrivals.
-        let age = age.min(3_600_000);
-        let chance = match difficulty {
-            Difficulty::Normal => age * 1500 / 3_600_000,
-            Difficulty::Hard => 180 + age * 1320 / 3_600_000,
-            _ => 0,
-        };
+        let chance = regional_chance(difficulty, age, 1500);
         if roll(0xd345) < chance {
-            let material = match roll(0xc161) {
-                0..=2449 => ArmorMaterial::Leather,
-                2450..=5699 => ArmorMaterial::Gold,
-                5700..=8799 => ArmorMaterial::Copper,
-                8800..=9799 => ArmorMaterial::Chain,
-                9800..=9989 => ArmorMaterial::Iron,
-                _ => ArmorMaterial::Diamond,
-            };
+            let material = armor_material(roll(0xc161));
             for i in 0..4 {
                 kit = kit.with_armor(i, material);
                 if roll(0x305 + i as u64) >= if hard { 9000 } else { 7500 } {
@@ -81,35 +146,35 @@ fn outfit(kind: Creature, seed: u64, difficulty: Difficulty, age: u64) -> Option
 }
 
 impl Entity {
-    /// The infection inventory has its own armor, enchantments and wear.
-    /// Its projected kit must not give a second layer of protection.
-    pub(in crate::life) fn physical_damage(&self, damage: u8) -> u8 {
-        if self.closed_shell() {
-            return self.shell_damage(damage);
-        }
-        if matches!(self.body, Body::Creature(Creature::SulfurCube)) && self.fleece & 16 != 0 {
-            return 0;
-        }
-        if damage == 0 || self.zombie_villager().is_some() {
-            return damage;
-        }
-        let mut armor = if matches!(self.body, Body::Creature(Creature::Wither)) {
+    pub(in crate::life) fn armor_stats(&self, kit: MobKit) -> (u8, u8) {
+        let mut armor = if self.zombie_family()
+            || matches!(
+                self.body,
+                Body::Creature(Creature::Pigman) | Body::Young(Creature::Pigman)
+            ) {
+            2
+        } else if self.closed_shell() {
+            20
+        } else if self.killer_rabbit() {
+            8
+        } else if matches!(self.body, Body::Creature(Creature::Wither)) {
             4
         } else if matches!(
             self.body,
             Body::Creature(Creature::MagmaCube) | Body::Young(Creature::MagmaCube)
         ) {
-            i32::from(self.cube_size().unwrap()) * 3
+            self.cube_size().unwrap() * 3
         } else {
             0
         };
         let mut toughness = 0;
         for i in 0..4 {
-            let (points, hard) = match self.kit.armor(i) {
+            let (points, hard) = match kit.armor(i) {
                 ArmorMaterial::None => continue,
                 ArmorMaterial::Leather => ([1, 3, 2, 1], 0),
                 ArmorMaterial::Gold => ([2, 5, 3, 1], 0),
-                ArmorMaterial::Copper | ArmorMaterial::Chain => ([2, 5, 4, 1], 0),
+                ArmorMaterial::Copper => ([2, 4, 3, 1], 0),
+                ArmorMaterial::Chain => ([2, 5, 4, 1], 0),
                 ArmorMaterial::Iron => ([2, 6, 5, 2], 0),
                 ArmorMaterial::Diamond => ([3, 8, 6, 3], 2),
                 ArmorMaterial::Netherite => ([3, 8, 6, 3], 3),
@@ -117,12 +182,6 @@ impl Entity {
             armor += points[i];
             toughness += hard;
         }
-        if armor == 0 {
-            return damage;
-        }
-        let raw = f32::from(damage);
-        let armor = armor as f32;
-        let protection = (armor - 4. * raw / (8. + toughness as f32)).clamp(armor * 0.2, 20.);
-        (raw * (1. - protection / 25.)).round().max(1.) as u8
+        (armor, toughness)
     }
 }

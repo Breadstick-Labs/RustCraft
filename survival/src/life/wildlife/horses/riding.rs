@@ -4,16 +4,30 @@ use crate::life::Point;
 use rustcraft_voxel::{Block, World, player::body_contact};
 use serde::{Deserialize, Serialize};
 
+mod camel;
+mod flight;
+mod ocean;
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(super) struct Seat {
     pub(super) owner: u64,
     pub(super) last: u64,
 }
 
+pub(super) fn empty(seats: &[Option<Seat>; 2]) -> bool {
+    seats.iter().all(Option::is_none)
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Motion {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flight: Option<flight::Flight>,
     vertical: f32,
     peak: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    swim: Option<ocean::Swim>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camel: Option<camel::Stride>,
 }
 
 impl Motion {
@@ -25,7 +39,10 @@ impl Motion {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Controls {
     yaw: f32,
+    pitch: f32,
     walk: [f32; 2],
+    pub(super) sprint: bool,
+    facing: bool,
     held: bool,
     pressed: bool,
     charge: u8,
@@ -51,12 +68,33 @@ impl Horse {
         self.seat.map(|seat| seat.owner)
     }
 
+    pub(super) fn seats(&self) -> [Option<Seat>; 4] {
+        [self.seat, self.rear, self.extra[0], self.extra[1]]
+    }
+
+    pub(in crate::life) fn riders(&self) -> [Option<u64>; 4] {
+        self.seats().map(|seat| seat.map(|s| s.owner))
+    }
+
+    pub(super) fn valid_seats(&self) -> bool {
+        let riders = self.riders();
+        riders.iter().enumerate().all(|(i, owner)| {
+            owner.is_none() || !riders[..i].contains(owner) && !riders[..i].contains(&None)
+        }) && if self.traits == Self::HAPPY_GHAST {
+            self.valid_flight()
+        } else {
+            self.motion.flight.is_none()
+                && empty(&self.extra)
+                && (self.rear.is_none() || self.traits == Self::CAMEL)
+        }
+    }
+
     // The lead can lift an occupied horse. As with a captive animal
     // on foot, compute tension from the shared start-of-tick position.
     pub(in crate::life::wildlife) fn tow(&mut self, w: &mut World, at: &mut Point, to: Point) {
         let rise = (to[1] - 7. - at[1]).clamp(0., 0.24);
         if rise > 0. {
-            at[1] += collision::allowed(w, *at, true, 1, rise);
+            at[1] += self.tow_limit(w, *at, 1, rise);
             self.motion.vertical = 0.;
             self.motion.peak = None;
         }
@@ -66,7 +104,7 @@ impl Horse {
         if length > 3.5 {
             let rate = ((length - 3.5) * 0.08).min(0.24) / length;
             for (axis, d) in [(0, dx), (2, dz)] {
-                at[axis] += collision::allowed(w, *at, true, axis, d * rate);
+                at[axis] += self.tow_limit(w, *at, axis, d * rate);
             }
         }
     }
@@ -86,10 +124,32 @@ impl Horse {
         young: bool,
         roll: u64,
     ) -> bool {
+        let flying = kind == crate::life::Creature::HappyGhast;
+        if flying && self.tack.harness().is_none() {
+            return false;
+        }
+        if !young
+            && self.seat.is_some()
+            && (flying || kind.camel())
+            && !self.riders().contains(&Some(owner))
+        {
+            if let Some(seat) = std::iter::once(&mut self.rear)
+                .chain(self.extra.iter_mut().take(if flying { 2 } else { 0 }))
+                .find(|s| s.is_none())
+            {
+                *seat = Some(Seat { owner, last: now });
+                if flying {
+                    // Admission already checked clearance for the whole deck.
+                    self.compact_seats();
+                }
+                return true;
+            }
+            return false;
+        }
         if young || !self.can_be_passenger() {
             return false;
         }
-        if self.tamer.is_none() {
+        if !self.tame() {
             self.threshold.get_or_insert_with(|| {
                 (mix(roll ^ 0xb09c_0865) % u64::from(super::temper_limit(kind))) as u8
             });
@@ -100,11 +160,23 @@ impl Horse {
     }
 
     pub(in crate::life) fn dismount(&mut self, owner: u64) -> bool {
-        if self.rider() != Some(owner) {
+        let mut seats = self.seats();
+        let Some(i) = seats
+            .iter()
+            .position(|s| s.is_some_and(|s| s.owner == owner))
+        else {
             return false;
+        };
+        seats[i] = None;
+        seats[i..].rotate_left(1);
+        [self.seat, self.rear, self.extra[0], self.extra[1]] = seats;
+        if self.traits == Self::HAPPY_GHAST {
+            self.release_flight_seat(i);
         }
-        self.seat = None;
-        self.controls = Controls::default();
+        if i == 0 {
+            self.stop_swim();
+            self.controls = Controls::default();
+        }
         true
     }
 
@@ -132,6 +204,7 @@ impl Horse {
         };
         let control = &mut self.controls;
         control.yaw = yaw;
+        control.facing = true;
         if walk != [0.; 2] {
             control.walk = walk.map(|a| a.clamp(-1., 1.));
         }
@@ -150,6 +223,9 @@ impl Horse {
         roll: u64,
         speed_factor: f32,
     ) -> RideStep {
+        if kind.camel() {
+            return self.drive_camel(world, at, now, speed_factor, None);
+        }
         if self.seat.is_none() && self.motion.peak.is_none() {
             return RideStep::Autonomous;
         }

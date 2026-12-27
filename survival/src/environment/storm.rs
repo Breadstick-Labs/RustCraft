@@ -44,13 +44,14 @@ pub(super) fn divert(w: &World, [x, y, z]: Cell) -> Option<Cell> {
     best.map(|(_, rod)| rod)
 }
 
-fn catches(w: &World, p: Cell) -> bool {
+pub(crate) fn catches(w: &World, p: Cell) -> bool {
     if !w.contains_y(p[1]) || w.loaded_block(p) != Some(Block::Air) {
         return false;
     }
     let down = [0, -1, 0];
+    // Soul sand supports soul fire despite its recessed collision surface.
     w.loaded_block(add(p, down))
-        .is_some_and(|b| shape::full_face(b, down))
+        .is_some_and(|b| super::soul_fire_base(b) || shape::full_face(b, down))
         || ADJ
             .into_iter()
             .any(|side| w.loaded_block(add(p, side)).is_some_and(super::flammable))

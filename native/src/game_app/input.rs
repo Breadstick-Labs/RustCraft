@@ -354,6 +354,7 @@ impl PlayInput {
                 || matches!(self.use_edges.front(), Some((Command::EndMeal, _)));
             self.use_edges.clear();
             self.meal_buttons = 0;
+            self.weapon_pressed = false;
             self.repeat_placement = false;
             self.brushing = false;
             if end_meal && self.command.is_none() {
@@ -478,7 +479,7 @@ impl PlayInput {
         }
     }
 
-    fn weapon_edge(&mut self, pressed: bool) {
+    fn weapon_edge(&mut self, pressed: bool, sneak: Option<bool>) {
         if self.weapon_pressed != pressed {
             self.weapon_pressed = pressed;
             let command = if pressed {
@@ -486,7 +487,7 @@ impl PlayInput {
             } else {
                 Command::ReleaseWeapon
             };
-            self.use_edges.push_back((command, None));
+            self.use_edges.push_back((command, sneak));
         }
     }
 
@@ -500,7 +501,19 @@ impl PlayInput {
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
         let holdable = held.is_some_and(|stack| combat::holdable(stack.id));
-        let meal = held.is_some_and(consumable_stack);
+        // A pickup can fill the selected slot between a press and release.
+        // Finish the gesture through the same input path that began it.
+        let meal =
+            self.meal_buttons != 0 || (!self.weapon_pressed && held.is_some_and(consumable_stack));
+        // The host decides whether placement or interaction took the press.
+        // Send its release even when a block occupies the selected slot.
+        let offhand = !meal
+            && !holdable
+            && explorer
+                .gear
+                .offhand
+                .is_some_and(|s| combat::spear::profile(s.id).is_some());
+        let weapon = !meal && (self.weapon_pressed || holdable || offhand);
         if cancelled {
             self.meal_buttons = 0;
             self.repeat_placement = false;
@@ -508,7 +521,7 @@ impl PlayInput {
             self.use_pressed = false;
             self.placement = Default::default();
             self.use_edges.clear();
-            if (meal || holdable) && !explorer.interaction.resting() {
+            if (meal || weapon) && !explorer.interaction.resting() {
                 self.use_edges.push_back((Command::CancelWeapon, None));
             }
         }
@@ -546,20 +559,25 @@ impl PlayInput {
         } else {
             self.meal_buttons = 0;
         }
-        if !holdable || cancelled {
+        if !weapon || cancelled {
             self.weapon_pressed = false;
         }
-        if holdable {
-            for &(a, pressed) in &actions.edges[first_use..] {
+        // In the last slot the modifier selects which piece of armor to
+        // buy. Releasing it before dispatch must not substitute another sale,
+        // including when a spear in the off hand owns the release edge.
+        let market = slot == 8 && held.is_some_and(|s| s.id == 388);
+        if weapon {
+            for (i, &(a, pressed)) in actions.edges.iter().enumerate().skip(first_use) {
                 if a == Binding::Use {
-                    self.weapon_edge(pressed);
+                    let sneak = (market && pressed).then(|| self.pad.sneak || actions.use_sneak(i));
+                    self.weapon_edge(pressed, sneak);
                 }
             }
             if self.pad.hit(gamepad::LT) {
-                self.weapon_edge(true);
+                self.weapon_edge(true, market.then_some(self.descend));
             }
             if self.pad.released & gamepad::LT != 0 {
-                self.weapon_edge(false);
+                self.weapon_edge(false, None);
             }
         }
 
@@ -568,11 +586,13 @@ impl PlayInput {
         let mine = self.pad.hit(gamepad::RT) || actions.pressed(Binding::Attack);
         self.mine_held =
             mine || self.mine_held && (self.pad.held(gamepad::RT) || actions.held(Binding::Attack));
+        let use_edge = actions.edges[first_use..]
+            .iter()
+            .position(|&e| e == (Binding::Use, true));
         let pressed = !self.mine_held
             && !holdable
             && !meal
-            && (self.pad.hit(gamepad::LT)
-                || actions.edges[first_use..].contains(&(Binding::Use, true)));
+            && (self.pad.hit(gamepad::LT) || use_edge.is_some());
         let brush = held.is_some_and(|stack| stack.id == 679);
         self.brushing = brush
             && !cancelled
@@ -597,8 +617,17 @@ impl PlayInput {
         {
             self.swing = Some(now);
         }
-        self.use_pressed |= pressed;
-        self.repeat_placement = !self.use_pressed && (self.repeat_placement || repeat);
+        if pressed && !offhand {
+            if market {
+                let sneak = use_edge.map_or(self.descend, |i| {
+                    self.pad.sneak || actions.use_sneak(first_use + i)
+                });
+                self.use_edges.push_back((Command::Use, Some(sneak)));
+            } else {
+                self.use_pressed = true;
+            }
+        }
+        self.repeat_placement = !self.use_pressed && !pressed && (self.repeat_placement || repeat);
         if using && !brush {
             Some(EditIntent::Use)
         } else if self.mine_held {
@@ -905,6 +934,52 @@ mod tests {
         assert!(matches!(input.next_command(), Some(Command::Use)));
         assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)));
         assert!(input.next_command().is_none());
+    }
+
+    #[test]
+    fn offhand_spear_release_survives_a_pickup_into_the_selected_slot() {
+        for (before, after, meal) in [
+            (None, Some(260), false),
+            (None, Some(297), false),
+            (Some(260), None, true),
+        ] {
+            let mut explorer = Explorer::default();
+            explorer.gear.offhand = Some(rustcraft_survival::Stack::one(536));
+            let mut input = PlayInput::default();
+            let ctx = egui::Context::default();
+            for (item, pressed) in [(before, true), (after, false)] {
+                explorer.pack.items.belt[0] = item.map(rustcraft_survival::Stack::one);
+                ctx.begin_pass(egui::RawInput {
+                    events: vec![secondary(pressed)],
+                    ..Default::default()
+                });
+                ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
+                let _ = ctx.end_pass();
+                match (pressed, meal) {
+                    (true, _) => assert!(matches!(input.next_command(), Some(Command::Use))),
+                    (false, true) => {
+                        assert!(matches!(input.next_command(), Some(Command::EndMeal)))
+                    }
+                    _ => assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon))),
+                }
+                assert!(input.next_command().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn offhand_spear_keeps_one_use_and_release_with_a_block_or_empty_slot() {
+        for main in [None, Some(rustcraft_survival::Stack::one(4))] {
+            let mut explorer = Explorer::default();
+            explorer.gear.offhand = Some(rustcraft_survival::Stack::one(536));
+            explorer.pack.items.belt[0] = main;
+            let (mut input, _) = sample(vec![secondary(true), secondary(false)], &mut explorer);
+            assert!(matches!(input.next_command(), Some(Command::Use)));
+            assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)));
+            assert!(input.next_command().is_none());
+            let (input, _) = sample(vec![secondary(true)], &mut explorer);
+            assert_eq!(input.placement.0.is_some(), main.is_some());
+        }
     }
 
     #[test]

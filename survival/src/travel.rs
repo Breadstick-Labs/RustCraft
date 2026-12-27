@@ -133,6 +133,9 @@ impl Journey {
 }
 impl Life {
     pub fn arrive(&mut self, world: &mut World, a: &mut Explorer, t: Travel) -> Point {
+        // A local preview can run between arrival and the next authority tick.
+        a.arrive_combat(self.time);
+        a.visible_blindness(self.blindness(a.owner));
         // Re-entering a parked layer is distinct from resuming a save
         // in that same layer, where the current throw is still valid.
         self.cancel_pearls(a.owner);

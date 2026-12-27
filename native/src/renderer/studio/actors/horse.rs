@@ -60,8 +60,30 @@ pub(super) fn parse_coat<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<
     .code())
 }
 
-pub(super) fn plate(name: &str) -> Result<Stack> {
-    Ok(Stack::one(parse(Some(name), &PLATES, &Armor::ALL)? as u16))
+pub(super) fn plates(shell: bool) -> &'static [&'static str] {
+    if shell { &PLATES[1..] } else { &PLATES }
+}
+
+fn plate_stack(material: Armor, shell: bool) -> Option<Stack> {
+    if shell {
+        (526..=530)
+            .find(|&id| Armor::nautilus(id) == Some(material))
+            .map(Stack::one)
+    } else {
+        Some(Stack::one(material as u16))
+    }
+}
+
+pub(super) fn plate(name: &str, shell: bool) -> Result<Stack> {
+    let material = parse(Some(name), &PLATES, &Armor::ALL)?;
+    plate_stack(material, shell).context("Nautiluses require metal or diamond armor")
+}
+
+pub(super) fn harness(color: u8) -> Stack {
+    Stack {
+        meta: u64::from(color),
+        ..Stack::one(708)
+    }
 }
 
 pub(super) fn carpet(color: u8) -> Stack {
@@ -101,10 +123,11 @@ pub(super) fn controls(
         select(ui, "Marks", &mut coat.marking, &MARKINGS, &Marking::ALL);
         *code = coat.code();
     }
-    if !young && TackSlot::can_decorate(kind) {
+    let ghast = kind == Creature::HappyGhast;
+    if !young && (ghast || TackSlot::can_decorate(kind)) {
         let colors = rustcraft_survival::fish::COLORS;
-        let mut dye = gear.carpet();
-        egui::ComboBox::from_label("Carpet")
+        let mut dye = if ghast { gear.harness() } else { gear.carpet() };
+        egui::ComboBox::from_label(if ghast { "Harness" } else { "Carpet" })
             .selected_text(dye.map_or("None", |i| colors[usize::from(i)]))
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut dye, None, "None");
@@ -114,7 +137,7 @@ pub(super) fn controls(
             });
         *gear = Tack {
             saddle: None,
-            armor: dye.map(carpet),
+            armor: dye.map(|d| if ghast { harness(d) } else { carpet(d) }),
         };
         return;
     }
@@ -138,12 +161,14 @@ pub(super) fn controls(
         }))
         .show_ui(ui, |ui| {
             ui.selectable_value(&mut armor, None, "None");
-            for (kind, name) in Armor::ALL.into_iter().zip(PLATES) {
-                ui.selectable_value(&mut armor, Some(kind), name);
+            for (material, name) in Armor::ALL.into_iter().zip(PLATES) {
+                if plate_stack(material, kind.nautilus()).is_some() {
+                    ui.selectable_value(&mut armor, Some(material), name);
+                }
             }
         });
     if armor != prev {
-        gear.armor = armor.map(|kind| Stack::one(kind as u16));
+        gear.armor = armor.and_then(|material| plate_stack(material, kind.nautilus()));
     }
     if let Some(piece) = gear.armor.as_mut().filter(|s| s.id == 512) {
         let mut rgb = Armor::tint(*piece).unwrap_or([159, 87, 52]);

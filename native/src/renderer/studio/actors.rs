@@ -17,7 +17,7 @@ use rustcraft_survival::{
     dragon::Dragon,
     encounter,
     life::{
-        Creature,
+        Creature, ShulkerShell,
         horses::TackSlot,
         villagers::{Origin, Outfit, Profession},
     },
@@ -117,9 +117,18 @@ impl Mob {
             if *kind == Creature::Shulker {
                 ensure!(!young, "Shulkers have no young form");
                 let mut support = None;
-                for word in words {
+                let mut shell = ShulkerShell::default();
+                while let Some(word) = words.next() {
                     match word {
-                        "open" if *fleece & 8 == 0 => *fleece |= 8,
+                        "open" if !shell.open => shell.open = true,
+                        "dye" if shell.dye.is_none() => {
+                            let n = words
+                                .next()
+                                .and_then(|v| v.parse::<u8>().ok())
+                                .filter(|n| *n < 16)
+                                .context("dye needs a color from 0 to 15")?;
+                            shell.dye = Some(n);
+                        }
                         _ if support.is_none() => {
                             let face = SUPPORTS
                                 .iter()
@@ -127,10 +136,11 @@ impl Mob {
                                 .context("choose floor, ceiling, north, south, west or east")?;
                             support = Some(face as u8);
                         }
-                        _ => bail!("choose one support and optionally open"),
+                        _ => bail!("choose one support, optionally open and dye 0–15"),
                     }
                 }
-                *fleece |= support.unwrap_or(0);
+                shell.face = support.unwrap_or(0);
+                *fleece = shell.encode();
                 return Ok(mob);
             }
             if *kind == Creature::Bee {
@@ -203,6 +213,7 @@ impl Mob {
                 );
                 match opt {
                     "shorn" if *fleece & 16 == 0 => *fleece |= 16,
+                    "jeb_" if *fleece & 32 == 0 => *fleece |= 32,
                     "dye" if !dye => {
                         let value: u8 = words
                             .next()
@@ -212,7 +223,7 @@ impl Mob {
                         *fleece |= value;
                         dye = true;
                     }
-                    _ => bail!("invalid or duplicate '{opt}'. Use Sheep [dye 0–15] [shorn]"),
+                    _ => bail!("invalid or duplicate '{opt}'. Use Sheep [dye 0–15] [shorn] [jeb_]"),
                 }
             }
         } else {
@@ -236,9 +247,18 @@ impl Mob {
         }
     }
 
+    // This bit is local to Studio. Live coats reserve it for a voice.
+    fn rainbow(self) -> bool {
+        matches!(self, Self::Creature { kind: Creature::Sheep, fleece, .. } if fleece & 32 != 0)
+    }
+
     // Shot scripts and the model bench use the same variant order.
-    pub(super) fn configure(self, entity: &mut rustcraft_survival::life::Entity) {
+    pub(super) fn configure(self, entity: &mut rustcraft_survival::life::Entity, tick: u32) {
         entity.fleece = self.fleece();
+        if self.rainbow() {
+            entity.fleece &= 31;
+            entity.set_rainbow_wool(Some(tick));
+        }
         if let Mob::Creature {
             kind: kind @ (Creature::Slime | Creature::MagmaCube),
             young,
@@ -394,8 +414,27 @@ enum Actor {
 }
 
 impl Actor {
+    fn can_carry_chest(self) -> bool {
+        matches!(self, Self::Mob(Mob::Creature {kind, young:false, ..}) if kind.pack_slots()>0)
+    }
+
+    fn can_harness(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::HappyGhast,
+                young: false,
+                ..
+            })
+        )
+    }
+
     fn can_decorate(self) -> bool {
         matches!(self,Self::Mob(Mob::Creature{kind,young:false,..}) if TackSlot::can_decorate(kind))
+    }
+
+    fn nautilus(self) -> bool {
+        matches!(self, Self::Mob(Mob::Creature { kind, .. }) if kind.nautilus())
     }
 
     fn wears(self, slot: TackSlot) -> bool {
@@ -470,7 +509,7 @@ impl Actor {
                     _ => 1,
                 };
                 life.entity([0.; 3], mob.body(), health);
-                mob.configure(&mut life.entities[0]);
+                mob.configure(&mut life.entities[0], frame);
             }
             Self::Projectile(p) => {
                 life.entity([0.; 3], p.body([0., 0., -1.]), 1);
@@ -630,6 +669,10 @@ impl Actor {
                         | Creature::Villager
                         | Creature::Pigman
                         | Creature::Enderman
+                        | Creature::Spider
+                        | Creature::CaveSpider
+                        | Creature::Silverfish
+                        | Creature::SnowGolem
                         | Creature::Cow
                         | Creature::Horse
                         | Creature::Mooshroom
@@ -655,9 +698,13 @@ impl Actor {
                 if let Mob::Fish(fish) = mob {
                     line.push_str(&fish::snippet(fish));
                 } else if mob.name() == "Shulker" {
-                    line.push_str(&format!(" {}", SUPPORTS[usize::from(mob.fleece() & 7)]));
-                    if mob.fleece() & 8 != 0 {
+                    let shell = ShulkerShell::decode(mob.fleece());
+                    line.push_str(&format!(" {}", SUPPORTS[usize::from(shell.face)]));
+                    if shell.open {
                         line.push_str(" open");
+                    }
+                    if let Some(dye) = shell.dye {
+                        line.push_str(&format!(" dye {dye}"));
                     }
                 } else if self.bee() {
                     for (bit, word) in [(1, " nectar"), (2, " angry"), (4, " spent")] {
@@ -708,6 +755,9 @@ impl Actor {
                     }
                     if mob.fleece() & 16 != 0 {
                         line.push_str(" shorn");
+                    }
+                    if mob.rainbow() {
+                        line.push_str(" jeb_");
                     }
                 }
                 let y = if matches!(
@@ -815,6 +865,9 @@ pub(super) fn listing() -> serde_json::Value {
                 })
             ));
             row["walk"] = json!(actor.walks());
+            if actor.swims() {
+                row["swim"] = json!(true);
+            }
             for exercise in display::Exercise::ALL {
                 if exercise.supports(actor) {
                     row[exercise.key()] = json!(true);
@@ -830,9 +883,12 @@ pub(super) fn listing() -> serde_json::Value {
                 row["ignite"] = json!(true);
                 row["ignite_frames"] = json!(140);
             }
-            #[cfg(target_arch = "wasm32")]
             if row["fleece"] == true {
-                row["colors"] = json!(rustcraft_survival::fish::COLORS);
+                row["rainbow_frames"] = json!(400);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    row["colors"] = json!(rustcraft_survival::fish::COLORS);
+                }
             }
             if let Actor::Mob(Mob::Fish(fish)) = actor {
                 fish::properties(fish, &mut row);
@@ -852,6 +908,7 @@ pub(super) fn listing() -> serde_json::Value {
             }
             if actor.name() == "Shulker" {
                 row["young"] = json!(false);
+                row["shell_dyes"] = json!(rustcraft_survival::fish::COLORS);
                 row["appearances"] = json!(
                     SUPPORTS
                         .iter()
@@ -864,18 +921,24 @@ pub(super) fn listing() -> serde_json::Value {
                     json!(["nectar", "angry", "nectar angry", "spent", "nectar spent"]);
             }
             if actor.glow_squid() {
-                row["swim"] = json!(true);
                 row["appearances"] = json!(["dim", "ink"]);
             }
             if actor.name() == "Horse" {
                 row["coats"] = json!(horse::COATS);
                 row["markings"] = json!(horse::MARKINGS);
             }
+            if actor.can_carry_chest() {
+                row["chest"] = json!(true);
+            }
+            if actor.can_harness() {
+                row["harness"] = json!(rustcraft_survival::fish::COLORS);
+                row["goggles"] = json!(true);
+            }
             if actor.can_decorate() {
                 row["carpet"] = json!(rustcraft_survival::fish::COLORS);
             }
             if actor.wears(TackSlot::Armor) {
-                row["armor"] = json!(horse::PLATES);
+                row["armor"] = json!(horse::plates(actor.nautilus()));
             }
             if actor.wears(TackSlot::Saddle) {
                 row["saddle"] = json!(true);

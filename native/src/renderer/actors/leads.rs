@@ -44,7 +44,9 @@ pub(super) fn append(vertices: &mut Vec<Vertex>, columns: &Columns, frame: &Acto
 fn rope(vertices: &mut Vec<Vertex>, from: Vec3, to: Vec3) -> bool {
     let delta = to - from;
     let length = delta.length();
-    if !(0.01..=16.).contains(&length) {
+    // The Happy Ghast attaches at its feet, below the point used to
+    // measure its 16-block leash. Include the local hand offset too.
+    if !(0.01..=19.).contains(&length) {
         return false;
     }
     let flat = delta.x.hypot(delta.z);
@@ -85,7 +87,7 @@ fn rope(vertices: &mut Vec<Vertex>, from: Vec3, to: Vec3) -> bool {
 
 #[test]
 fn tether_keeps_its_ends_and_loses_slack_under_tension() {
-    for end in [Vec3::X * 4., -Vec3::Z * 12., Vec3::Y * 7.] {
+    for end in [Vec3::X * 4., -Vec3::Z * 12., Vec3::Y * 7., Vec3::Y * 18.] {
         let mut v = vec![];
         assert!(rope(&mut v, Vec3::ZERO, end));
         assert!(v.iter().all(|p| Vec3::from(p.pos).is_finite()));

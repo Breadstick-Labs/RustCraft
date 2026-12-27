@@ -61,7 +61,7 @@ fn crop_stages_and_servings_in_both_looks() -> Result<()> {
             capture(&format!("{key}-peer"), &eating)?;
             servings += 1;
         }
-        assert!(servings >= 107, "missing servings in {name}: {servings}");
+        assert!(servings >= 111, "missing servings in {name}: {servings}");
 
         let mut model = |block| {
             output.scene(&state, |target| {

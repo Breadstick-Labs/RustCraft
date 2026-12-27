@@ -10,14 +10,33 @@ mod schedule;
 mod strays;
 use schedule::support;
 mod habitat;
+mod monument;
 mod population;
 #[cfg(test)]
 mod tests;
 use groups::Pack;
-pub(super) use population::{Area, Category, distant};
+pub(super) use groups::{open_water, soil};
+pub(super) use monument::guardian_water;
+pub(super) use population::{Area, Category, distant, ready};
 
 pub(super) fn underground_count(w: &World, [x, y, z]: Cell, roll: u64) -> Option<usize> {
+    if monument::overrides(w, [x, y, z], Category::Underground) {
+        return None;
+    }
     habitat::select(w.habitat(x, y, z), Category::Underground, false, roll).map(|g| g.count(roll))
+}
+
+fn fox_find(draw: u64) -> Option<Stack> {
+    Some(Stack::one(match draw % 100 {
+        0 => 388,       // emerald
+        1..=3 => 344,   // egg
+        4..=5 => 586,   // rabbit's foot
+        6..=7 => 415,   // rabbit hide
+        8..=11 => 296,  // wheat
+        12..=15 => 334, // leather
+        16..=19 => 288, // feather
+        _ => return None,
+    }))
 }
 
 impl Creature {
@@ -56,11 +75,20 @@ impl Life {
     }
 
     pub(crate) fn spawn_creature(&mut self, at: Point, kind: Creature) {
+        self.spawn_with_roll(at, kind, self.time.rotate_left(29) ^ self.next_id);
+    }
+
+    fn spawn_with_roll(&mut self, at: Point, kind: Creature, roll: u64) {
         if kind == Creature::Horse {
             let draw = mix(self.time.rotate_left(29) ^ self.next_id);
             self.wild_horse(at, false, draw);
+        } else if kind.inherits_horse_traits() {
+            // Wild pack animals vary in health. Their speed and jump start
+            // at fixed values until breeding passes on the parents' traits.
+            let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
+            self.equine_arrival(at, Body::Creature(kind), 0, animal);
         } else if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-            self.cube_arrival(self.wild_cube(kind, at, self.time.rotate_left(29) ^ self.next_id));
+            self.cube_arrival(self.wild_cube(kind, at, roll));
         } else {
             self.entity(at, Body::Creature(kind), kind.max_hp());
         }
@@ -112,22 +140,60 @@ impl Life {
             .count()
     }
 
-    pub(super) fn spawn_with_fleece(&mut self, pos: Point, kind: Creature, h: u64) {
-        if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-            self.cube_arrival(self.wild_cube(kind, pos, h));
-            return;
+    pub(super) fn spawn_with_fleece(
+        &mut self,
+        pos: Point,
+        kind: Creature,
+        h: u64,
+        region: rustcraft_voxel::climate::Habitat,
+    ) {
+        self.spawn_with_roll(pos, kind, h);
+        if kind == Creature::Panda {
+            self.families.wild_panda(
+                self.entities.last_mut().unwrap(),
+                mix(h ^ self.next_id.rotate_left(19)),
+            );
+        } else if kind == Creature::Fox
+            && let Some(item) = fox_find(mix(h ^ self.next_id.rotate_left(19)))
+        {
+            self.families.carried.insert(self.next_id, item);
         }
-        self.spawn_creature(pos, kind);
         if kind == Creature::Sheep {
-            let draw = mix(h ^ self.next_id.rotate_left(19)) % 1000;
-            self.entities.last_mut().unwrap().fleece = match draw {
-                0..=49 => 15,
-                50..=99 => 7,
-                100..=149 => 8,
-                150..=179 => 12,
-                180 => 6,
-                _ => 0,
-            };
+            let draw = mix(h ^ self.next_id.rotate_left(19));
+            self.entities.last_mut().unwrap().fleece = regional::wool(region, draw);
+        }
+    }
+
+    pub(super) fn hatch_adult(
+        &mut self,
+        w: &World,
+        pos: Point,
+        kind: Creature,
+        roll: u64,
+        region: rustcraft_voxel::climate::Habitat,
+    ) {
+        self.spawn_with_fleece(pos, kind, roll, region);
+        let draw = mix(roll ^ self.next_id.rotate_left(19));
+        match kind {
+            Creature::Cat => {
+                let full = (self.world_time() / DAY).is_multiple_of(8);
+                let hut = strays::workroom(w, cell(pos)).is_some();
+                self.entities.last_mut().unwrap().fleece = strays::coat(draw, hut, full);
+            }
+            Creature::Cow
+            | Creature::Chicken
+            | Creature::Rabbit
+            | Creature::Goat
+            | Creature::Parrot
+            | Creature::Fox
+            | Creature::Frog
+            | Creature::Axolotl
+            | Creature::Llama
+            | Creature::TraderLlama
+            | Creature::ZombieNautilus => {
+                regional::paint_coat(self.entities.last_mut().unwrap(), kind, region, draw);
+            }
+            _ => {}
         }
     }
 
@@ -205,6 +271,7 @@ impl Life {
                     && w.light_at(p, sky) <= light
                 {
                     self.spawn_creature(pos, kind);
+                    self.roll_horde(h);
                     return;
                 }
             }

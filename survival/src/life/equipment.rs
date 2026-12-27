@@ -1,10 +1,32 @@
 use super::*;
 pub(super) mod conditions;
+use crate::vitals::Impact;
 use crate::{
     alchemy::{BrewingStand, Dose, Effect, Formula, active_effects, add_effect, age_effects},
     enchant,
 };
 use rustcraft_voxel::portals;
+
+#[derive(Clone, Copy)]
+enum Protection {
+    Standard(u8),
+    Fireball,
+}
+
+impl Protection {
+    fn fire(self) -> bool {
+        matches!(self, Self::Standard(1) | Self::Fireball)
+    }
+
+    fn bonus(self, gear: &Gear) -> u8 {
+        match self {
+            Self::Standard(0) => 0,
+            Self::Standard(2) => 3 * gear.armor_enchantment(2),
+            Self::Standard(special) => 2 * gear.armor_enchantment(special),
+            Self::Fireball => 2 * (gear.armor_enchantment(1) + gear.armor_enchantment(4)),
+        }
+    }
+}
 
 pub(super) fn can_turn_to_mud(block: Block) -> bool {
     matches!(block, Block::Dirt | Block::CoarseDirt | Block::RootedDirt)
@@ -110,6 +132,16 @@ pub struct Gear {
     pub effects: Vec<Dose>,
     pub stand: Option<BrewingStand>,
     absorption: Option<conditions::Absorption>,
+    #[serde(default, deserialize_with = "read_offhand")]
+    pub offhand: Option<Stack>,
+}
+
+fn read_offhand<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Stack>, D::Error> {
+    let stack = Option::<Stack>::deserialize(de)?;
+    if stack.is_some_and(|s| !s.valid()) {
+        return Err(serde::de::Error::custom("invalid offhand stack"));
+    }
+    Ok(stack)
 }
 impl Gear {
     /// Project the current offer without spending levels or advancing the
@@ -208,7 +240,7 @@ impl Gear {
         1. - f32::from(resistance) / 10.
     }
 
-    fn contact_cost(&self, damage: u8) -> u16 {
+    fn armor_cost(&self, hit: f32) -> f32 {
         let toughness: u8 = self
             .armor
             .iter()
@@ -216,41 +248,39 @@ impl Gear {
             .map(|s| s.armor_toughness())
             .sum();
         let armor = f32::from(self.armor_points());
-        let hit = f32::from(damage);
         let protection = (armor - 4. * hit / (8. + f32::from(toughness))).clamp(armor / 5., 20.);
-        // Keep the persisted remainder in twenty-fifths of a health point.
-        (hit * (25. - protection)).round() as u16
+        hit * (1. - protection / 25.)
     }
 
-    pub(super) fn reduce_damage(&mut self, damage: u8, special: u8, physical: bool) -> u8 {
-        if damage == 0 {
-            return 0;
+    pub(super) fn reduce_damage(&mut self, damage: f32, special: u8, physical: bool) -> Impact {
+        self.mitigate(damage, Protection::Standard(special), physical)
+    }
+
+    fn mitigate(&mut self, damage: f32, protection: Protection, physical: bool) -> Impact {
+        if damage == 0. {
+            return Impact::default();
         }
         let damage = if physical {
-            let cost = if special == 0 {
-                self.contact_cost(damage)
-            } else {
-                u16::from(damage) * u16::from(25 - self.armor_points())
-            };
-            let numerator = cost + u16::from(self.remainders.armor);
-            self.remainders.armor = (numerator % 25) as u8;
+            // The protection enchantment type selects the later magic reduction.
+            // Every armor-reducible hit first pays the same toughness-adjusted cost.
+            let cost = self.armor_cost(damage);
             for piece in &mut self.armor {
-                wear_tool(piece, u16::from((damage / 4).max(1)));
+                if protection.fire() && piece.is_some_and(Stack::resists_fire) {
+                    continue;
+                }
+                wear_tool(piece, (damage / 4.).max(1.) as u16);
             }
-            (numerator / 25) as u8
+            // Settle any fraction saved by the integer-health format once.
+            cost + f32::from(std::mem::take(&mut self.remainders.armor)) / 25.
         } else {
             damage
         };
-        let magic = (self.armor_enchantment(0)
-            + if special == 0 {
-                0
-            } else {
-                2 * self.armor_enchantment(special)
-            })
-        .min(20);
-        let remaining = (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8;
-        let remaining = self.resistance(remaining);
-        self.spend_absorption(remaining)
+        let magic = (self.armor_enchantment(0) + protection.bonus(self)).min(20);
+        let remaining = self.resistance(damage) * (1. - f32::from(magic) / 25.);
+        Impact {
+            damage: self.spend_absorption(remaining),
+            physical,
+        }
     }
     pub(crate) const STRENGTH: u8 = 3;
     pub(crate) const SPEED_PERCENT: u8 = 20;
@@ -308,24 +338,43 @@ impl Explorer {
 
     // A blow can land while armor absorbs its entire cost in health.
     pub(super) fn apply_hit(&mut self, damage: u8, protection: u8, physical: bool) -> bool {
+        self.receive_hit(
+            f32::from(damage),
+            Protection::Standard(protection),
+            physical,
+        )
+    }
+
+    pub(super) fn contact_hit(&mut self, damage: f32) -> bool {
+        self.receive_hit(damage, Protection::Standard(0), true)
+    }
+
+    pub(super) fn fireball_hit(&mut self, damage: u8) -> bool {
+        self.receive_hit(f32::from(damage), Protection::Fireball, true)
+    }
+
+    fn receive_hit(&mut self, damage: f32, protection: Protection, physical: bool) -> bool {
         if self.mode == crate::progress::Mode::Creative {
             return false;
         }
-        let damage = if physical && self.blocking() {
-            damage.div_ceil(2)
-        } else {
-            damage
-        };
-        let accepted = self.vitals.accept_hit(damage, physical);
-        if accepted > 0 {
+        // Standing on a heat source bypasses a guard but still uses armor.
+        let damage =
+            if physical && !matches!(protection, Protection::Standard(1)) && self.blocking() {
+                (damage / 2.).ceil()
+            } else {
+                damage
+            };
+        let accepted = self.vitals.accept_hit(damage);
+        if accepted > 0. {
             self.gear.infested_hit(self.owner, self.vitals.health);
         }
-        let damage = self.gear.reduce_damage(accepted, protection, physical);
-        self.vitals.lose_health(damage);
-        accepted > 0
+        let damage = self.gear.mitigate(accepted, protection, physical);
+        self.take_damage(damage);
+        accepted > 0.
     }
     pub fn reset_fall(&mut self) {
         self.last_height = None;
+        self.wind_height = None;
         self.progress = 0.;
         self.mining = None;
     }
@@ -506,6 +555,21 @@ impl Life {
     ) -> bool {
         let slot = aim.slot;
         let held = a.pack.items.belt[slot];
+        if let (Station::Pack, Some(Command::Click(Slot::Offhand, right))) = (&a.station, cmd) {
+            if a.pack
+                .cursor
+                .is_some_and(|s| !super::transfers::accepts(Slot::Offhand, s))
+            {
+                return true;
+            }
+            crate::Pack::deposit(
+                Slot::Offhand,
+                &mut a.pack.cursor,
+                &mut a.gear.offhand,
+                right,
+            );
+            return true;
+        }
         if let (Station::Pack, Some(Command::Click(Slot::Armor(i), right))) = (&a.station, cmd) {
             if let Some(dest) = a.gear.armor.get_mut(usize::from(i))
                 && a.pack
@@ -515,12 +579,12 @@ impl Life {
                 let old = *dest;
                 crate::Pack::deposit(Slot::Armor(i), &mut a.pack.cursor, dest, right);
                 if old != *dest {
-                    self.machines.vibrate(
+                    self.machines.vibrate_from(
                         w,
                         cell(aim.feet),
                         self.time,
                         if dest.is_some() { 5 } else { 4 },
-                        true,
+                        Some(a.owner),
                     );
                 }
             }
@@ -597,17 +661,23 @@ impl Life {
             return true;
         }
         if let Some((h, p)) = aim.hit {
+            let igniting = held.is_some_and(|s| ignition::igniter(s.id));
+            if igniting
+                && (held.is_none_or(|s| !s.valid())
+                    || dist(aim.feet, center(h)) > 36.
+                    || (0..3).map(|i| u64::from(h[i].abs_diff(p[i]))).sum::<u64>() != 1)
+            {
+                return true;
+            }
             let block = at(w, h);
             // A soaked or already lit cluster consumes the ignition attempt
             // without placing fire next to it or wearing out the tool.
             if let Some((count, lit)) = block.candle() {
-                if let Some(flint) = held.filter(|s| s.id == 259) {
-                    if flint.valid()
-                        && let Some(next) = block.ignite_candle()
+                if igniting {
+                    if let Some(next) = block.ignite_candle()
                         && self.change(w, h, next)
                     {
-                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
-                        a.journal.use_item(259);
+                        a.finish_ignition(slot, self.time);
                         out.changed = Some(h);
                     }
                     return true;
@@ -639,7 +709,8 @@ impl Life {
                 if a.mode != crate::progress::Mode::Creative {
                     a.pack.items.belt[slot] = Some(Stack::one(374));
                 }
-                self.machines.vibrate(w, h, self.time, 11, true);
+                self.machines
+                    .vibrate_from(w, h, self.time, 11, Some(a.owner));
                 a.journal.use_item(water.id);
                 out.changed = Some(h);
                 a.interaction.tell(Feedback::PouredWater, self.time);
@@ -713,15 +784,14 @@ impl Life {
             match (held.map(|s| s.id), block) {
                 // Using the target takes priority over placing fire on its
                 // adjacent face, even if that space is occupied.
-                (Some(259), Block::Tnt) => {
+                (_, Block::Tnt) if igniting => {
                     if self.machines.prime(w, h, self.time) {
-                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
-                        a.journal.use_item(259);
+                        a.finish_ignition(slot, self.time);
                         out.changed = Some(h);
                     }
                     return true;
                 }
-                (Some(259), _) => {
+                _ if igniting => {
                     if block == Block::Obsidian
                         && !w.generator().is_end()
                         && let Some(origin) = portals::ignite(w, p)
@@ -735,15 +805,13 @@ impl Life {
                                 self.environment.wake_in(w.generator(), self.time, cell);
                             }
                         }
-                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
-                        a.journal.use_item(259);
+                        a.finish_ignition(slot, self.time);
                         out.changed = Some(origin);
                     } else if aim.can_place
-                        && at(w, p) == Block::Air
+                        && crate::environment::can_light_fire(w, p)
                         && self.change(w, p, Block::Fire)
                     {
-                        crate::use_tool(&mut a.pack.items.belt[slot], self.time);
-                        a.journal.use_item(259);
+                        a.finish_ignition(slot, self.time);
                         out.changed = Some(p);
                     }
                     return true;
@@ -760,27 +828,6 @@ impl Life {
                     if self.change(w, h, Block::Air) {
                         out.changed = Some(h);
                     }
-                    return true;
-                }
-                (_, bed) if bed.launch_id() == 26 && !w.generator().is_overworld() => {
-                    for x in -2..=2 {
-                        for y in -2..=2 {
-                            for z in -2..=2 {
-                                if x * x + y * y + z * z <= 5 {
-                                    let q = [h[0] + x, h[1] + y, h[2] + z];
-                                    let block = at(w, q);
-                                    if !Block::is_logic_item(block.launch_id())
-                                        && !matches!(block.launch_id(), 4389 | 4390)
-                                        && !matches!(block, Block::Obsidian | Block::Bedrock)
-                                    {
-                                        self.change(w, q, Block::Air);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    a.hurt(14, 3, true);
-                    out.changed = Some(h);
                     return true;
                 }
                 _ => {}

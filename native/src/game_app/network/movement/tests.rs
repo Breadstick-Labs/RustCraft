@@ -21,6 +21,25 @@ fn runway() -> (World, Player, Input) {
 }
 
 #[test]
+fn preview_stays_on_the_living_deck_and_loses_support_when_it_leaves() {
+    use rustcraft_survival::life::{Body, Creature, Life};
+    let (mut world, mut player, walk) = runway();
+    let mut life = Life::default();
+    life.entity([8.5, 121., 10.5], Body::Creature(Creature::HappyGhast), 20);
+    player.relocate([8.5, 125., 10.5]);
+    Life::refresh_deck(&mut player, &life.entities);
+    let actor = Explorer::default();
+    let predicted = preview(player, walk, &actor, &mut world, 0).unwrap();
+    assert_eq!(predicted.feet[1], 125.);
+    assert!(predicted.grounded() && predicted.feet[2] < player.feet[2]);
+    walk.step_player(&mut world, &mut player, &actor);
+    assert_eq!(predicted.feet, player.feet);
+    Life::refresh_deck(&mut player, &[]);
+    let fall = preview(player, walk, &actor, &mut world, 1).unwrap();
+    assert!(!fall.grounded() && fall.feet[1] < player.feet[1]);
+}
+
+#[test]
 fn a_stroke_replaces_the_previous_pose_before_the_next_draw() {
     for delta in [Vec3::X, Vec3::Y, Vec3::NEG_Z] {
         let (mut world, mut player, _) = runway();
@@ -724,5 +743,53 @@ fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path
         motion.receive(now + TICK_DURATION * 5, 1, first, 4, &remaining, &mut world);
         assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
         assert_eq!(remaining.gear.effects[0].ticks, grace - 1);
+    }
+}
+
+#[test]
+fn soul_speed_jumps_keep_up_with_each_confirmed_launch_and_landing() {
+    use rustcraft_survival::Stack;
+    for sprint in [false, true] {
+        let (mut world, mut host, mut input) = runway();
+        for z in -8..0 {
+            world.set(8, 120, z, Block::Stone);
+        }
+        world.set(8, 120, 12, Block::SoulSoil);
+        let mut actor = Explorer::default();
+        let mut boots = Stack::one(309);
+        boots.enchant(
+            Stack {
+                meta: 448,
+                ..Stack::one(403)
+            }
+            .spells(),
+        );
+        assert_eq!(boots.soul_speed_boots(), 3);
+        actor.gear.armor[3] = Some(boots);
+        let mut motion = Motion::default();
+        let mut now = Instant::now();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        input.sprint = sprint;
+        for tick in 0..18 {
+            input.jump = tick == 0;
+            let z = host.feet[2];
+            motion.sent(now, input, None, &actor, &mut world);
+            input.step_player(&mut world, &mut host, &actor);
+            let expected = motion.pending.back().unwrap().expected.unwrap();
+            assert_eq!(expected.feet, host.feet, "sprint {sprint} tick {tick}");
+            if tick == 6 {
+                assert!(!host.grounded());
+                assert!(z - host.feet[2] > 0.34);
+            }
+            now += TICK_DURATION;
+            // Recreate the received position and launch, without the host's
+            // local movement flags, as in a real binary snapshot.
+            let mut frame = Player::new(42);
+            frame.feet = host.feet;
+            frame.reconcile_launch(host.launch_velocity());
+            motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
+        }
+        assert!(host.grounded());
+        assert!(host.feet[2] < 7.5);
     }
 }

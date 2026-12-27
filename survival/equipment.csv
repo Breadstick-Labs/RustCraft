@@ -47,6 +47,15 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 316,Leggings,0,1,0,0,0,3
 317,Boots,0,1,0,0,0,1
 346,Rod,0,1,0,0,1,0
+531,Trident,0,1,2,1,1,0
+532,Crossbow,0,1,0,0,1,0
+533,Spear,0,1,2,1,0,0
+534,Spear,0,1,2,1,0,0
+535,Spear,0,1,2,1,0,0
+536,Spear,0,1,2,1,0,0
+537,Spear,0,1,2,1,0,0
+538,Spear,0,1,2,1,0,0
+539,Spear,0,1,2,1,0,0
 359,Shears,1,15,1,0,1,0
 588,Helmet,0,1,0,0,0,2
 643,Rod,0,1,0,0,1,0
@@ -64,3 +73,8 @@ id,kind,tier,speed,block_cost,hit_cost,use_cost,armor
 700,Shield,0,1,0,0,0,0
 703,WolfArmor,0,1,0,0,0,0
 722,Hoe,2,5,1,1,1,0
+707,Rod,0,1,0,0,1,0
+725,Helmet,0,1,0,0,0,2
+726,Chestplate,0,1,0,0,0,4
+727,Leggings,0,1,0,0,0,3
+728,Boots,0,1,0,0,0,1

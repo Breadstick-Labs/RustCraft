@@ -21,6 +21,8 @@ enum Model {
     GolemSnowball,
     Spit,
     Egg,
+    BlueEgg,
+    BrownEgg,
     Pearl,
     Splash,
     Ghast,
@@ -66,7 +68,11 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
         Body::Thrown { item, velocity } => (
             match item {
                 262 => Model::Arrow,
-                344 => Model::Egg,
+                344 => match e.fleece {
+                    1 => Model::BlueEgg,
+                    2 => Model::BrownEgg,
+                    _ => Model::Egg,
+                },
                 368 => Model::Pearl,
                 373 => Model::Splash,
                 51 => Model::Ghast,
@@ -151,7 +157,24 @@ fn trident(out: &mut Vec<Vertex>, ornate: bool) {
     }
 }
 
-pub(super) fn in_hand(out: &mut Vec<Vertex>, fork: bool, ornate: bool) {
+/// Oak shaft, wrapped grip and a ridged point. Model units are texels
+/// relative to the palm, with the blade facing down the local -Z axis.
+pub(crate) fn spear(out: &mut Vec<Vertex>, id: u16) {
+    let [shadow, face, edge] =
+        crate::item_art::spear_head(id).map(|rgb| rgb.map(|v| f32::from(v) / 255.));
+    block(out, [0., 0., -5.], [0.78, 0.78, 24.], [0.55, 0.31, 0.16]);
+    block(out, [0., 0., 0.], [0.88, 0.88, 5.], [0.24, 0.12, 0.1]);
+    for z in [-27., -5., 5., 18.] {
+        block(out, [0., 0., z], [1., 1., 0.52], [0.84, 0.62, 0.35]);
+    }
+    for (z, width) in [(-30., 2.2), (-33., 1.5), (-36., 0.75)] {
+        block(out, [0., 0., z], [width, 0.55, 1.5], face);
+        block(out, [0., 0.6, z], [width * 0.38, 0.14, 1.5], edge);
+        block(out, [0., -0.6, z], [width * 0.38, 0.14, 1.5], shadow);
+    }
+}
+
+pub(crate) fn in_hand(out: &mut Vec<Vertex>, fork: bool, ornate: bool) {
     let start = out.len();
     if fork {
         trident(out, ornate);
@@ -289,6 +312,8 @@ impl Model {
                 | Self::IceBall
                 | Self::Pearl
                 | Self::Egg
+                | Self::BlueEgg
+                | Self::BrownEgg
                 | Self::Eye => round(&mut mesh, self, ornate),
             }
             mesh
@@ -355,8 +380,14 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     // Trim off the outline used by flat inventory icons. At a grazing
     // angle a single outline pixel would become a dark stripe on the shell.
     let (id, size, extent) = match model {
-        Model::Egg if !ornate => (344, [0.090, 0.112, 0.090], [3.95, 5.95]),
-        Model::Egg => (344, [0.082, 0.116, 0.082], [3.95, 5.95]),
+        Model::Egg | Model::BlueEgg | Model::BrownEgg => {
+            let size = if ornate {
+                [0.082, 0.116, 0.082]
+            } else {
+                [0.090, 0.112, 0.090]
+            };
+            (344, size, [3.95, 5.95])
+        }
         // The wider Classic corners otherwise touch the pearl’s dark rim.
         Model::Pearl => (368, [0.104; 3], [if ornate { 5.95 } else { 5.30 }; 2]),
         Model::Eye => (381, [0.25, 0.25, 0.126], [5.95; 2]),
@@ -366,7 +397,16 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     };
     let outline = if id == 344 { EGG } else { &gem };
     let size = Vec3::from(size);
-    let [u, v] = item_art::sprite_origin(Stack::one(id)).map(|n| n as f32 + 8.);
+    let meta = match model {
+        Model::BlueEgg => 1,
+        Model::BrownEgg => 2,
+        _ => 0,
+    };
+    let [u, v] = item_art::sprite_origin(Stack {
+        meta,
+        ..Stack::one(id)
+    })
+    .map(|n| n as f32 + 8.);
     // Eyes retain some light in dark portal rooms. Other items pick up the
     // same terrain light as nearby actors when their instance is submitted.
     let light = match (model, ornate) {
@@ -459,13 +499,18 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
             );
         };
         match model {
-            Model::Egg if ornate => {
+            Model::Egg | Model::BlueEgg | Model::BrownEgg if ornate => {
+                let speckle = match meta {
+                    1 => [0.21, 0.45, 0.57],
+                    2 => [0.48, 0.24, 0.15],
+                    _ => [0.72, 0.52, 0.36],
+                };
                 for (x, y, h) in [
                     (0.014, -0.026, 0.005),
                     (-0.006, -0.036, 0.004),
                     (0.022, -0.009, 0.003),
                 ] {
-                    spot(x, y, h, h, [0.72, 0.52, 0.36]);
+                    spot(x, y, h, h, speckle);
                 }
             }
             Model::GolemSnowball if ornate => {
@@ -1250,6 +1295,30 @@ mod tests {
     }
 
     #[test]
+    fn chicken_egg_projectiles_sample_their_own_shell_in_both_styles() {
+        let mut life = Life::default();
+        life.throw_item([0.; 3], [0., 0., -1.], 344, None);
+        let shot = &mut life.entities[0];
+        for meta in 0..=2 {
+            shot.fleece = meta;
+            let [u, v] = item_art::sprite_origin(Stack {
+                meta: meta.into(),
+                ..Stack::one(344)
+            });
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                draw(&mut mesh, shot, ornate);
+                let mut shell = mesh.iter().filter(|p| p.tile & 511 == 480).peekable();
+                assert!(shell.peek().is_some());
+                for p in shell {
+                    assert!((u..u + 16).contains(&(p.color[0] as u32)));
+                    assert!((v..v + 16).contains(&(p.color[1] as u32)));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn airborne_models_are_distinct_and_round_faces_stay_on_opaque_item_texels() {
         let atlas = item_art::sprite_sheet();
         let mut shapes = std::collections::HashSet::new();
@@ -1261,6 +1330,8 @@ mod tests {
             Model::Spit,
             Model::IceBall,
             Model::Egg,
+            Model::BlueEgg,
+            Model::BrownEgg,
             Model::Pearl,
             Model::Splash,
             Model::Ghast,

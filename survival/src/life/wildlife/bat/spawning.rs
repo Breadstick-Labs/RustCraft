@@ -61,6 +61,26 @@ fn feet_clearance_floor_light_and_live_roof_gate_each_attempt() {
     assert!(!permitted(&l, &mut w, BEST));
 }
 
+#[test]
+fn a_natural_bat_needs_the_highest_draw_at_three_and_never_arrives_at_four() {
+    let mut l = Life::default();
+    l.set_world_time(18000);
+    let mut w = World::with_generator(64, Generator::Watersheds);
+    w.set(7, Y - 1, 7, Block::Deepslate);
+    w.set(7, Y + 3, 7, Block::Stone);
+    w.set(3, Y, 7, Block::RedstoneTorch);
+    assert_eq!(w.light_at(SITE, 2), 3);
+    for draw in 0..=3 {
+        assert_eq!(permitted(&l, &mut w, draw << 8), draw == 3);
+        assert!(!permitted(&l, &mut w, draw << 8 | 1));
+    }
+    w.set(4, Y, 7, Block::RedstoneTorch);
+    assert_eq!(w.light_at(SITE, 2), 4);
+    assert!(!permitted(&l, &mut w, BEST));
+    w.set(4, Y, 7, Block::Air);
+    assert!(permitted(&l, &mut w, BEST));
+}
+
 fn bats(l: &Life) -> impl Iterator<Item = &Entity> {
     l.entities
         .iter()

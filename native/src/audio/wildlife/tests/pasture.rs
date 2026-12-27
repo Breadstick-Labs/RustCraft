@@ -79,3 +79,54 @@ fn fuse_only_warns_on_observed_ignition_including_sparse_views() {
         }
     }
 }
+
+#[test]
+fn pasture_voices_follow_the_resident_not_the_coat_or_event_draw() {
+    for kind in [Cow, Chicken] {
+        for body in [Body::Creature(kind), Body::Young(kind)] {
+            for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {
+                let observe = |code| {
+                    let mut e = resident(body);
+                    e.fleece = code;
+                    let mut scene = Nearby::default();
+                    assert!(listen(&mut scene, &e, 1).is_none());
+                    match sound {
+                        Sound::Hurt => e.health -= 1,
+                        Sound::Lost => e.health = 0,
+                        _ => {}
+                    }
+                    for tick in 2..=400 {
+                        if sound == Sound::Motion {
+                            e.at[0] += 0.2;
+                        }
+                        if let Some(v) = listen(&mut scene, &e, tick) {
+                            assert_eq!(v.sound, sound);
+                            assert!(listen(&mut scene, &e, tick).is_none());
+                            return (tick, v);
+                        }
+                    }
+                    panic!("missing {body:?} {sound:?}");
+                };
+                let (t, classic) = observe(0);
+                let (u, other) = observe(32);
+                assert_eq!(t, u);
+                for coat in 0..=2 {
+                    assert_eq!(observe(coat), (t, classic));
+                    assert_eq!(observe(coat | 32), (t, other));
+                    assert_eq!(observe(coat | 64), (t, classic));
+                }
+                let shared = sound == Sound::Motion || matches!(body, Body::Young(Chicken));
+                assert_eq!(classic == other, shared, "{body:?} {sound:?}");
+                assert_eq!(classic.seed & 0x7fff_ffff, other.seed & 0x7fff_ffff);
+                let a = render(classic, 1.);
+                let b = render(other, 1.);
+                assert_eq!(a == b, shared);
+                assert_eq!(a.len() == b.len(), shared);
+                for out in [a, b] {
+                    assert!(out.iter().any(|x| x.abs() > 0.03));
+                    assert!(out.iter().all(|x| x.abs() < 0.31));
+                }
+            }
+        }
+    }
+}

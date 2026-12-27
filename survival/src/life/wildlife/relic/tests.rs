@@ -1,5 +1,6 @@
 use super::*;
 
+mod admission;
 mod apples;
 mod capacity;
 mod generated;

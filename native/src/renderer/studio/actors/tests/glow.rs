@@ -81,6 +81,35 @@ fn extent(frame: &RgbaImage) -> usize {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn ordinary_squid_swim_moves_arms_in_both_styles() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for form in ["", "young"] {
+            let mut show = preview("mob:Squid", &format!("{form} side swim"))?;
+            let mut poses = HashSet::new();
+            for n in [1, 7, 15] {
+                show.frame = n;
+                let frame = show.image(&mut stage)?;
+                assert!(extent(&frame) > 500);
+                let mut hash = DefaultHasher::new();
+                frame.as_raw().hash(&mut hash);
+                assert!(
+                    poses.insert(hash.finish()),
+                    "rigid arms on {look:?} {form} at {n}"
+                );
+                show.frame += 40;
+                assert!(frame == show.image(&mut stage)?, "stroke loop {n}");
+                capture(&format!("Squid-{look:?}-{form}-{n:02}"), &frame)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn glow_squid_turns_keep_body_tentacles_and_ink_with_item_views_in_both_styles() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());

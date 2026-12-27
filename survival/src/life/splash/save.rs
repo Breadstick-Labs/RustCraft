@@ -24,7 +24,11 @@ impl Alchemy {
         !self.payloads.is_empty()
             || !self.clouds.is_empty()
             || !self.powder.is_empty()
+            || !self.powder_phase.is_empty()
             || !self.conditions.is_empty()
+            || !self.armor_wounds.is_empty()
+            || !self.witch_damage.is_empty()
+            || !self.last_fire.is_empty()
             || !self.reactions.is_empty()
             || !self.closed_water.is_empty()
             || !self.approaches.is_empty()
@@ -71,10 +75,18 @@ pub(in crate::life) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<A
         || result
             .conditions
             .iter()
-            .any(|(id, c)| c.cold >= 220 || c.resistance >= 5 || !result.affected.contains_key(id))
-        // Zero clears the record. The damage pulse at 180 resets it to 140.
+            .any(|(id, c)| c.cold >= 220 || c.resistance >= 5 || (!result.affected.contains_key(id) && !c.hearts.is_some_and(|h|h.apple))
+            || c.hearts.is_some_and(|h| h.fraction >= armor::HP || if h.apple {
+                !(1..=16).contains(&h.points) || !(1..=2400).contains(&h.ticks)
+            } else {
+                !(1..=8).contains(&h.points) || !(1..=100).contains(&h.ticks)
+            }))
+        || result.armor_wounds.iter().any(|(&id,&value)|id==0 || !(1..armor::HP).contains(&value))
+        || result.witch_damage.values().any(|fraction| !(1..100).contains(fraction))
+        // Prior saves counted up to 179 before resetting to 140.
         || result.powder.values().any(|ticks| !(1..180).contains(ticks))
         || result.rods.values().any(|r| !(1..=3).contains(&r.lure.max(r.luck)))
+        || result.powder_phase.iter().any(|(&id,&phase)| id == 0 || phase >= 40)
         || !result.valid_reactions()
         || result.clouds.iter().any(|c| !c.valid())
     {

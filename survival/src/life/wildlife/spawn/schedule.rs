@@ -55,6 +55,34 @@ pub(super) fn crown(w: &World, [x, y, z]: Cell, kind: Creature) -> Option<Cell> 
     (top == 18 || kind == Creature::Parrot && top == 17).then_some(perch)
 }
 
+// Twelve horizontal attempts serve the whole area. Pick one supported
+// height per land attempt, giving covered floors the same chance as roofs.
+// Check light, distance, habitat and body clearance only on that draw.
+pub(super) fn monster_floor(w: &World, x: i32, z: i32, roll: u64) -> Option<Cell> {
+    let column = w.loaded(ChunkPos::at(x, z))?;
+    let at = |y| {
+        column
+            .get_signed(x.rem_euclid(16) as usize, y, z.rem_euclid(16) as usize)
+            .effective()
+    };
+    let top = (column.min_y() + column.occupied_height() as i32).min(w.max_y() - 2);
+    let mut above = at(top);
+    let mut chosen = None;
+    let mut count = 0;
+    for y in (w.min_y()..top).rev() {
+        let floor = at(y);
+        if floor.is_solid() && terrain::open_for_spawn(above) && terrain::spawn_floor(floor) {
+            count += 1;
+            // Reservoir sampling uses constant space even in a tall build.
+            if count == 1 || mix(roll.wrapping_add(count)).is_multiple_of(count) {
+                chosen = Some([x, y + 1, z]);
+            }
+        }
+        above = floor;
+    }
+    chosen
+}
+
 fn floor_near(w: &World, x: i32, z: i32, level: i32) -> Option<Cell> {
     for i in 0..=24 {
         for y in [level - i, level + i] {
@@ -150,7 +178,7 @@ impl Life {
                     continue;
                 }
                 let y = surface_height(w, x, z) + 1;
-                if !area.allows(center([x, y, z])) {
+                if !area.allows(center([x, y, z]), Category::Animal) {
                     continue;
                 }
                 // Nearer or unlit/unloaded columns remain available on a
@@ -170,7 +198,7 @@ impl Life {
                     let sx = x - 8 + (draw % 16) as i32;
                     let sz = z - 8 + ((draw >> 8) % 16) as i32;
                     if let Some(site) = surface(w, sx, sz)
-                        && area.allows(center(site))
+                        && area.allows(center(site), Category::Animal)
                         && let Some(pack) = Pack::choose(w, site, Category::Animal, mix(roll))
                         // Each new column gets its own initial animal draw.
                         // The periodic cap only controls later replenishment.
@@ -192,23 +220,29 @@ impl Life {
         mut draw: u64,
     ) {
         let [px, y, pz] = cell(feet);
-        let cave = !w.generator().is_overworld() || y < w.surface(px, pz).height - 5;
+        let chunks = (category == Category::Monster).then(|| population::monster_chunks(w, feet));
+        if chunks.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
         for _ in 0..12 {
             draw = mix(draw.wrapping_add(1));
-            let x = px + (draw % 97) as i32 - 48;
-            let z = pz + ((draw >> 8) % 97) as i32 - 48;
-            if !population::ready(w, x, z) {
-                continue;
-            }
+            let (x, z) = if let Some(chunks) = &chunks {
+                let q = chunks[(draw % chunks.len() as u64) as usize];
+                (
+                    q.x * 16 + ((draw >> 48) & 15) as i32,
+                    q.z * 16 + ((draw >> 52) & 15) as i32,
+                )
+            } else {
+                let x = px + (draw % 97) as i32 - 48;
+                let z = pz + ((draw >> 8) % 97) as i32 - 48;
+                if !population::ready(w, x, z) {
+                    continue;
+                }
+                (x, z)
+            };
             let site = match category {
                 Category::Monster if w.generator().is_overworld() => {
-                    let land = || {
-                        if cave {
-                            floor_near(w, x, z, y)
-                        } else {
-                            surface(w, x, z)
-                        }
-                    };
+                    let land = || monster_floor(w, x, z, draw);
                     // A submerged candidate can admit Drowned. A failed
                     // land species keeps its draw instead of becoming one.
                     if draw & (1 << 28) != 0 {
@@ -226,7 +260,7 @@ impl Life {
             let Some(site) = site else {
                 continue;
             };
-            if !area.allows(center(site)) {
+            if !area.allows_site(site, category) {
                 continue;
             }
             if category == Category::Animal
@@ -244,10 +278,29 @@ impl Life {
     }
 
     pub(in crate::life) fn spawn_near(&mut self, w: &mut World, players: &[Point]) {
-        if players.is_empty() || (!self.rules.spawn_animals && !self.rules.allows_monsters()) {
+        if players.is_empty() || (!self.rules.spawn_animals && !self.rules.spawn_monsters) {
             return;
         }
         let overworld = w.generator().is_overworld();
+        let turn = self.time / 20;
+        let batch = players.len().min(OBSERVERS_PER_TURN);
+        let index_for = |i: usize| (turn as usize * batch + i) % players.len();
+        if self.rules.spawn_monsters {
+            for i in 0..batch {
+                let feet = players[index_for(i)];
+                if overworld {
+                    self.mansion_residents(w, feet, players);
+                    self.ruin_residents(w, feet, players);
+                    self.monument_residents(w, feet, players);
+                } else if w.generator().is_nether() {
+                    self.bastion_residents(w, feet, players);
+                }
+            }
+        }
+        let monster_turn = self.rules.allows_monsters() || overworld && self.rules.spawn_monsters;
+        if !self.rules.spawn_animals && !monster_turn {
+            return;
+        }
         if overworld && self.rules.spawn_animals && self.time.is_multiple_of(24_000) {
             self.try_caravan(w, players);
         }
@@ -274,10 +327,8 @@ impl Life {
             }
         }
         let area = Area::new(w, players);
-        let turn = self.time / 20;
-        let batch = players.len().min(OBSERVERS_PER_TURN);
         for i in 0..batch {
-            let index = (turn as usize * batch + i) % players.len();
+            let index = index_for(i);
             let feet = players[index];
             let draw = mix(w
                 .seed()
@@ -287,6 +338,7 @@ impl Life {
                 self.hut_residents(w, feet, players);
             }
             if self.rules.spawn_animals && overworld {
+                self.village_camels(w, feet, players);
                 self.captive_residents(w, feet, players);
                 self.populate_columns(w, &area, feet);
                 self.underground_school(w, players, feet, draw);
@@ -308,7 +360,7 @@ impl Life {
                 let pasture = players[(self.time as usize / 400 * batch + i) % players.len()];
                 self.attempt(w, &area, pasture, Category::Animal, mix(draw ^ 17));
             }
-            if self.rules.allows_monsters() {
+            if monster_turn {
                 self.attempt(w, &area, feet, Category::Monster, mix(draw ^ 23));
             }
         }
@@ -345,7 +397,7 @@ mod columns {
         let e = &life.entities[0];
         assert!(matches!(e.body, Body::Creature(Creature::Parrot)));
         assert_eq!(cell(e.at), [x, 81, z]);
-        assert!(area.allows(e.at));
+        assert!(area.allows(e.at, Category::Animal));
         let pack = (0..100)
             .find_map(|r| {
                 Pack::choose(&w, soil, Category::Animal, r)
@@ -402,7 +454,7 @@ mod columns {
             Body::Young(Creature::PolarBear)
         ));
         for e in &life.entities {
-            assert!(area.allows(e.at));
+            assert!(area.allows(e.at, Category::Animal));
             assert_eq!(e.at[1], 63.);
         }
         life.populate_columns(&mut w, &area, feet);

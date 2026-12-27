@@ -1163,7 +1163,8 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
     await page.mouse.click(x, 686)
     await frames(page)
   }
-  await page.mouse.click(640, 494)
+  // Hit the interior of Done even when the hotbar hint wraps onto a second line.
+  await page.mouse.click(640, 501)
   await screen(page, 'solo')
   await page.mouse.move(640, 48)
   await page.keyboard.down('Alt')

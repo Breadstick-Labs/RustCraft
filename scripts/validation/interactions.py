@@ -294,7 +294,7 @@ def validate_boards(cases):
 def validate_uses(cases):
     rows = cases.get("use_receipt", {})
     items = ["post/323", "wall/323", "picture/321", "saddle/329"]
-    items += [f"record/{n}" for n in range(2256, 2267)]
+    items += [f"record/{n}" for n in range(2256, 2270)]
     modes = ("Creative", "Survival", "Hardcore")
     require("use_receipt", rows.keys(), (f"{mode}/{key}" for mode, key in product(modes, items)))
     for key, row in rows.items():

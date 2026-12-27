@@ -136,18 +136,14 @@ impl Brain {
             return Plan::wait(Goal::Sit, me.at);
         }
 
-        // Wild animals give llamas room. Strength is stable per animal;
-        // one in 25 starts has access to strengths four and five.
+        // A llama's pack strength also determines when a wild wolf flees.
         let draw = s.draw(w);
         if owner.is_none()
             && (s.now ^ me.id).is_multiple_of(4)
-            && let Some(llama) = s.visible_mob(w, 24., |m| matches!(m.kind, Llama | TraderLlama))
+            && let Some(llama) = s.visible_mob(w, 24., |m| m.kind.llama())
+            && u64::from(llama.llama_strength) >= draw % 5
         {
-            let roll = mix(w.seed() ^ llama.id);
-            let strength = 1 + (roll >> 8) % if roll.is_multiple_of(25) { 5 } else { 3 };
-            if strength >= draw % 5 {
-                return Plan::escape(me, llama.at, 0.21).until(s.now + 32);
-            }
+            return Plan::escape(me, llama.at, 0.21).until(s.now + 32);
         }
 
         for (target, until) in [self.protect, self.defend].into_iter().flatten() {

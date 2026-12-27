@@ -1,5 +1,5 @@
-//! Sustained casts belong to one target. Aim and the visible pose come
-//! from the same decision that reserves an impact for the current tick.
+//! A sustained cast has one current target. The visible aim and the
+//! reserved impact always follow the same decision.
 use super::*;
 use Creature::*;
 use attention::Mark;
@@ -58,15 +58,40 @@ impl Magic {
             }
         }
     }
-    fn guardian_target(&self, w: &mut World, s: &Senses) -> Option<Mark> {
+    fn guardian_target(&mut self, w: &mut World, s: &Senses) -> Option<Mark> {
         let me = s.me;
-        let eligible = |m: Mark| me.kind == ElderGuardian || dist(me.at, m.feet) > 9.;
-        if let Some(f) = self.focus
-            && let Some(m) = Mark::within(s, f, 16.)
-            && eligible(m)
-            && m.visible(w, me)
-        {
-            return Some(m);
+        let prey_kind = |m: &Mob| matches!(m.kind, Squid | GlowSquid | Axolotl) && !m.feigning();
+        let eligible = |m: Mark| dist(me.at, m.feet) > 9.;
+        let held = self.focus.and_then(|f| match f {
+            Focus::Player(id) => s.player(id).filter(|p| p.vulnerable).map(Mark::player),
+            Focus::Creature(id) => s
+                .neighbors()
+                .find(|m| m.id == id && prey_kind(m))
+                .map(Mark::creature),
+        });
+
+        // The attack needs a live, visible victim on every tick. Range is
+        // checked on alternate selector passes, including the release tick.
+        let mut rescan = false;
+        if let Some(m) = held {
+            let outside = dist(me.at, m.feet) > 16. * 16.;
+            let visible = if outside {
+                // Never stream a column or exceed the encoded beam length
+                // just because a target moved away on the last tick.
+                let eye = above(me.at, me.eye_height());
+                dist(eye, m.eye) <= (255_f32 / 8.).powi(2) && terrain::loaded_sight(w, eye, m.eye)
+            } else {
+                m.visible(w, me)
+            };
+            if visible {
+                let check = (s.now ^ me.id).is_multiple_of(2);
+                if !check || (!outside && (me.kind == ElderGuardian || eligible(m))) {
+                    return Some(m);
+                }
+                // A successful search in the very same pass can keep the
+                // windup. Losing the close-range duel always breaks it.
+                rescan = outside && s.draw(w).is_multiple_of(5);
+            }
         }
         let player = attention::nearest(s, 16., |p| {
             p.vulnerable && eligible(Mark::player(p)) && Mark::player(p).visible(w, me)
@@ -74,16 +99,25 @@ impl Magic {
         .map(Mark::player);
         let prey = s
             .closest(16., |m| {
-                matches!(m.kind, Squid | GlowSquid | Axolotl)
-                    && !m.feigning()
-                    && eligible(Mark::creature(*m))
-                    && Mark::creature(*m).visible(w, me)
+                prey_kind(m) && eligible(Mark::creature(*m)) && Mark::creature(*m).visible(w, me)
             })
             .map(Mark::creature);
-        player
+        let next = player
             .into_iter()
             .chain(prey)
-            .min_by(|a, b| dist(a.feet, me.at).total_cmp(&dist(b.feet, me.at)))
+            .min_by(|a, b| dist(a.feet, me.at).total_cmp(&dist(b.feet, me.at)))?;
+        // Only the player/prey handoff preserves charge. One player
+        // cannot inherit another player's pending hit.
+        if rescan
+            && matches!(
+                (self.focus, next.focus),
+                (Some(Focus::Player(_)), Focus::Creature(_))
+                    | (Some(Focus::Creature(_)), Focus::Player(_))
+            )
+        {
+            self.focus = Some(next.focus);
+        }
+        Some(next)
     }
     // Blind detection is separate from sight. A still player beyond sniff
     // range generates no noise. Keep each player's contribution independent.
@@ -279,10 +313,7 @@ impl Brain {
         let damage = arrows::flight::scaled(self.kind.species().hit, difficulty);
         match impact {
             Impact::Sonic => {
-                let raw = a
-                    .vitals
-                    .accept_hit(arrows::flight::scaled(10, difficulty), false);
-                a.vitals.lose_health(raw);
+                a.sonic_hit(arrows::flight::scaled(10, difficulty));
             }
             Impact::Blow => {
                 if a.guard_hit(now, incoming, damage) {

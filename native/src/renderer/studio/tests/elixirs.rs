@@ -34,6 +34,17 @@ pub(super) fn actors_from(
     focus: Vec3,
     eye: Vec3,
 ) -> Result<RgbaImage> {
+    actors_with_mounts(stage, life, view, focus, eye, None)
+}
+
+fn actors_with_mounts(
+    stage: &mut Stage,
+    life: &Life,
+    view: Option<&ElixirView>,
+    focus: Vec3,
+    eye: Vec3,
+    horses: Option<&rustcraft_survival::life::horses::HorseView>,
+) -> Result<RgbaImage> {
     let state = stage.state.clone();
     if let Some(view) = view {
         assert!(view.valid(&life.entities, 0, life.time));
@@ -53,7 +64,7 @@ pub(super) fn actors_from(
             courting: &[],
             leads: &[],
             village: None,
-            horses: None,
+            horses,
             fish: None,
             elixirs: view,
             notes: &[],
@@ -96,6 +107,76 @@ pub(super) fn actors_from(
 
 fn changed(a: &RgbaImage, b: &RgbaImage) -> usize {
     a.pixels().zip(b.pixels()).filter(|(p, q)| p != q).count()
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn storm_archer_keeps_both_arms_inside_the_frame() -> Result<()> {
+    use rustcraft_survival::life::{
+        Weapon,
+        horses::{Appearance, HorseView, JOCKEY_SEAT},
+    };
+
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let mut life = Life::default();
+    life.time = 6000;
+    life.entity(FEET.into(), Body::Creature(Creature::SkeletonHorse), 15);
+    life.entity(
+        (FEET + Vec3::Y * JOCKEY_SEAT).into(),
+        Body::Creature(Creature::Skeleton),
+        20,
+    );
+    let archer = &mut life.entities[1];
+    archer.kit = archer.kit.with_weapon(Weapon::Bow);
+    let horses = HorseView {
+        animals: vec![Appearance {
+            id: life.entities[0].id,
+            tame: true,
+            tack: Default::default(),
+            cargo_slots: 0,
+            max_health: 15,
+            charge: 0,
+            grazing: false,
+            airborne: false,
+            rider: None,
+            jockey: Some(life.entities[1].id),
+        }],
+        ..Default::default()
+    };
+    assert!(horses.valid(&life.entities, &Default::default(), 0));
+    let mut empty = Life::default();
+    empty.time = life.time;
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        // Seen from the side, an outstretched arm would cross the side borders.
+        // A front view also catches a bow displaced along the depth axis.
+        for (name, axis) in [("Side", Vec3::X), ("Front", Vec3::Z)] {
+            let focus = FEET + Vec3::Y * 1.35;
+            let eye = focus + axis * 6.;
+            stage.gpu.actors.clear();
+            let background = actors_from(&mut stage, &empty, None, focus, eye)?;
+            let frame = actors_with_mounts(&mut stage, &life, None, focus, eye, Some(&horses))?;
+            capture(&format!("Storm-{look:?}-{name}"), &frame)?;
+            // The upper third contains the skull, the lower third the hooves.
+            // An empty scene or a horse without its rider must not pass.
+            let mut upper = 0;
+            let mut lower = 0;
+            for (x, y, pixel) in frame.enumerate_pixels() {
+                if pixel != background.get_pixel(x, y) {
+                    upper += i32::from(y < frame.height() / 3);
+                    lower += i32::from(y >= 2 * frame.height() / 3);
+                    assert!(
+                        x > 8 && x + 9 < frame.width() && y > 0 && y + 1 < frame.height(),
+                        "rider escaped frame {look:?} {name} at {x},{y}"
+                    );
+                }
+            }
+            assert!(upper > 250, "missing archer {look:?} {name}");
+            assert!(lower > 80, "missing horse {look:?} {name}");
+        }
+    }
+    Ok(())
 }
 
 fn outline(stage: &mut Stage, look: Look) -> Result<()> {

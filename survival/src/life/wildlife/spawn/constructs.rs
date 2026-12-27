@@ -91,7 +91,7 @@ fn shape(w: &mut World, p: Cell) -> Option<Pattern> {
 
 impl Life {
     // Mixing finishes preserves the neighboring inventory. Only the new pair
-    // shares the lighter patina. The golem still inherits the original block.
+    // shares the lighter patina. A complete seal requires wax on both halves.
     fn pair_cast_chest(&mut self, w: &mut World, p: Cell, chest: Block) {
         let turn = chest.chest_turn();
         for side in [1, 2] {
@@ -104,7 +104,9 @@ impl Life {
                 continue;
             }
             let mut finish = chest.patina().unwrap();
-            finish.stage = finish.stage.min(other.patina().unwrap().stage);
+            let neighbor = other.patina().unwrap();
+            finish.stage = finish.stage.min(neighbor.stage);
+            finish.waxed &= neighbor.waxed;
             let joined = chest.with_patina(finish).unwrap();
             if self.change(w, q, joined.chest_pose(turn, 3 - side))
                 && !self.change(w, p, joined.chest_pose(turn, side))
@@ -120,6 +122,16 @@ impl Life {
         w: &mut World,
         p: Cell,
         dispenser: bool,
+    ) -> bool {
+        self.construct_facing(w, p, dispenser, 0)
+    }
+
+    pub(in crate::life) fn construct_facing(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        dispenser: bool,
+        placement_turn: u8,
     ) -> bool {
         if !(w.min_y()..w.max_y()).contains(&p[1]) {
             return false;
@@ -140,16 +152,16 @@ impl Life {
         let mut appearance = 0;
         let mut origin = base;
         let replacement = if kind == CopperGolem {
-            let Some(mut finish) = at(w, base).patina() else {
+            let Some(finish) = at(w, base).patina() else {
                 return false;
             };
-            finish.waxed = false;
+            // Only the chest inherits the seal. The new golem starts weathering.
             appearance = finish.stage;
             origin = p;
             let Some(chest) = Block::CopperChest.with_patina(finish) else {
                 return false;
             };
-            chest.chest_pose(head.plant_turn().unwrap_or(0), 0)
+            chest.chest_pose(head.plant_turn().unwrap_or(placement_turn), 0)
         } else {
             // Only iron golems built from blocks are immune to player provocation.
             if kind == IronGolem {
@@ -193,6 +205,9 @@ fn shape_offsets_do_not_wrap_into_a_distant_column() {
 // The melt timer belongs to the golem and does not govern placement.
 impl Life {
     pub(in crate::life::wildlife) fn trail_snow(&mut self, w: &mut World, [x, y, z]: Point) {
+        if !self.rules.mob_griefing {
+            return;
+        }
         let [x0, y, z0] = cell([x - 0.25, y, z - 0.25]);
         if !w.contains_y(y) {
             return;

@@ -225,3 +225,143 @@ fn weaker_unshielded_blast_still_hits_on_the_same_tick() {
     assert!((1..20).contains(&actor.vitals.health));
     assert!(actor.pack.items.belt[0].unwrap().meta > 0);
 }
+
+#[test]
+fn player_blast_damage_respects_difficulty_on_contact_and_during_actions() {
+    use Difficulty::*;
+    let mut world = World::new(64);
+    for power in [3, 6] {
+        for action in [false, true] {
+            let mut losses = Vec::new();
+            for difficulty in [Peaceful, Easy, Normal, Hard] {
+                let mut life = Life::default();
+                life.rules.difficulty = difficulty;
+                let feet = [0.5, 116.5, 0.5 + f32::from(power) * 4. / 3.];
+                let burst = life
+                    .machines
+                    .detonate(&mut world, [0, 116, 0], power, life.time);
+                let normal = burst.player_impact(&mut world, feet).0;
+                assert_eq!(normal, if power == 3 { 10 } else { 19 });
+                life.apply_blast_from(&mut world, burst, mechanisms::BlastSource::BlockOrMob);
+                let mut actor = Explorer::default();
+                if action {
+                    life.action_damage(&mut world, &mut actor, feet, 0);
+                } else {
+                    life.tick_actor(&mut world, &mut actor, feet, false);
+                }
+                losses.push(20 - actor.vitals.health);
+            }
+            assert_eq!(
+                losses,
+                if power == 3 {
+                    [0, 6, 10, 15]
+                } else {
+                    [0, 10, 19, 20]
+                },
+                "power {power}, action {action}"
+            );
+        }
+    }
+}
+
+#[test]
+fn blast_difficulty_affects_guard_wear_but_not_knockback() {
+    use Difficulty::*;
+    let mut world = World::new(64);
+    let mut launches = Vec::new();
+    for (difficulty, wear) in [(Peaceful, 0), (Easy, 7), (Normal, 11), (Hard, 16)] {
+        let (mut life, mut actor, _) = raise();
+        life.time += u64::from(GUARD_DELAY);
+        life.rules.difficulty = difficulty;
+        let mut player = Player::new(64);
+        player.feet = [0.5, 116.5, 4.5];
+        player.yaw = 0.;
+        let burst = life
+            .machines
+            .detonate(&mut world, [0, 116, 0], 3, life.time);
+        life.apply_blast(&mut world, burst);
+        life.tick_avatar(&mut world, &mut actor, &mut player, false);
+        assert_eq!(actor.vitals.health, 20);
+        assert_eq!(actor.pack.items.belt[0].unwrap().meta, wear);
+        launches.push(player.launch_velocity().unwrap());
+    }
+    assert!(launches.windows(2).all(|pair| pair[0] == pair[1]));
+}
+
+#[test]
+fn blast_protection_stacks_on_the_impulse_without_erasing_existing_motion() {
+    let mut world = World::new(64);
+    let mut life = Life::default();
+    let burst = life.machines.detonate(&mut world, [0, 116, 0], 3, 0);
+    let feet = [0.5, 116.5, 4.5];
+    let moving = [1., 2., -1.];
+    let mut reference = Player::new(64);
+    reference.feet = feet;
+    reference.blast_impulse(burst.origin(), burst.player_impact(&mut world, feet).1);
+    let impulse = reference.launch_velocity().unwrap();
+    assert!(impulse[2] > 0.);
+    for (spell, levels, scale) in [
+        (4, [4, 4], 1.),
+        (3, [1, 0], 0.85),
+        (3, [4, 0], 0.40),
+        (3, [2, 4], 0.10),
+        (3, [4, 3], 0.),
+    ] {
+        let mut actor = Explorer::default();
+        for (i, level) in levels.into_iter().enumerate() {
+            let mut piece = Stack::one(310 + i as u16);
+            let mut enchants = piece.spells();
+            if level != 0 {
+                enchants.add(spell, level);
+                piece.enchant(enchants);
+            }
+            actor.gear.armor[i] = Some(piece);
+        }
+        let mut player = Player::new(64);
+        player.feet = feet;
+        if scale == 0. {
+            let mut still = actor.clone();
+            still.blast_hit(0, Difficulty::Normal, &mut world, feet, &burst, |impulse| {
+                impulse.apply(&mut player)
+            });
+            assert!(player.launch_velocity().is_none());
+        }
+        player.reconcile_launch(Some(moving));
+        assert_eq!(
+            actor.blast_hit(0, Difficulty::Normal, &mut world, feet, &burst, |impulse| {
+                impulse.apply(&mut player)
+            }),
+            10
+        );
+        let after = player.launch_velocity().unwrap();
+        for i in 0..3 {
+            assert!(
+                (after[i] - moving[i] - impulse[i] * scale).abs() < 1e-5,
+                "{spell} {levels:?} {after:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hardcore_explosions_use_hard_damage_even_with_legacy_normal_rules() {
+    for action in [false, true] {
+        let mut world = World::new(64);
+        let mut life = Life::default();
+        let mut actor = Explorer {
+            mode: crate::progress::Mode::Hardcore,
+            ..Explorer::default()
+        };
+        let feet = [0.5, 116.5, 4.5];
+        let burst = life
+            .machines
+            .detonate(&mut world, [0, 116, 0], 3, life.time);
+        life.apply_blast(&mut world, burst);
+        if action {
+            life.action_damage(&mut world, &mut actor, feet, 0);
+        } else {
+            life.tick_actor(&mut world, &mut actor, feet, false);
+        }
+        assert_eq!(actor.vitals.health, 5, "action {action}");
+    }
+}

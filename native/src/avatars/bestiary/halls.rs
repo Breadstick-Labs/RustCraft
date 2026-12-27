@@ -139,16 +139,31 @@ pub(super) fn mineral(m: &mut Model) {
         }
         return;
     }
+    // Extend the cold belly over the knees. The soles, rider anchor
+    // and head hinge stay in place as the Strider steps ashore.
+    let chilled = m.skin == 1;
+    let (hide, belly, leg_color) = if chilled {
+        (0x75558a, 0x513b66, 0x503f5a)
+    } else {
+        (0xad3c32, 0x7d3231, 0x693939)
+    };
     for s in [-1, 1] {
         let j = leg([s * 5, 16, 0]);
-        m.part(j, [s * 5, 9, 0], [4, 15, 5], 0x693939);
+        m.part(j, [s * 5, 9, 0], [4, 15, 5], leg_color);
         m.part(j, [s * 5, 2, -1], [6, 4, 8], COAL);
     }
     let j = head([0, 19, 0]);
-    m.part(j, [0, 23, 0], [23, 17, 21], 0xad3c32);
-    m.part(j, [0, 17, 0], [21, 6, 20], 0x7d3231);
+    m.part(j, [0, 23, 0], [23, 17, 21], hide);
+    let tuck = i16::from(chilled);
+    m.part(j, [0, 17 - tuck, 0], [21, 6 + 2 * tuck, 20], belly);
     m.eyes(j, [6, 24, -11], SHELL);
-    m.part(j, [0, 19, -11], [11, 2, 1], COAL);
+    if chilled {
+        m.part(j, [0, 19, -11], [7, 2, 1], COAL);
+        m.pair(j, [5, 18, -11], [3, 2, 1], COAL);
+        m.pair(j, [7, 17, -11], [1, 2, 1], COAL);
+    } else {
+        m.part(j, [0, 19, -11], [11, 2, 1], COAL);
+    }
     for (y, z, w) in [(19, -6, 10), (23, 0, 7), (26, 5, 11)] {
         m.pair(
             j,

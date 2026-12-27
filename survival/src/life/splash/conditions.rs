@@ -28,7 +28,7 @@ pub(in crate::life) fn undead(kind: Creature) -> bool {
     )
 }
 
-pub(super) fn accepts(kind: Creature, effect: Effect) -> bool {
+pub(in crate::life) fn accepts(kind: Creature, effect: Effect) -> bool {
     use Creature::*;
     if kind == Wither {
         return matches!(effect, Effect::Healing | Effect::Harming);
@@ -132,6 +132,10 @@ impl Alchemy {
     }
 
     pub(in crate::life) fn damage(&mut self, e: &Entity, amount: u8) -> u16 {
+        self.hit_without_material(e, amount).0
+    }
+
+    pub(super) fn hit_without_material(&mut self, e: &Entity, amount: u8) -> (u16, bool) {
         if amount != 0
             && e.health != 0
             && matches!(e.body, Body::Creature(Creature::Wolf))
@@ -143,33 +147,95 @@ impl Alchemy {
             } else {
                 armor.meta += u64::from(amount);
             }
-            return 0;
+            return (0, false);
         }
-        self.unarmored_damage(e, amount)
+        self.unarmored_hit(e, amount)
     }
 
     /// Magic and freezing bypass wolf armor but still respect resistance.
     pub(in crate::life) fn unarmored_damage(&mut self, e: &Entity, amount: u8) -> u16 {
+        self.unarmored_hit(e, amount).0
+    }
+
+    fn unarmored_hit(&mut self, e: &Entity, amount: u8) -> (u16, bool) {
         if e.charging() || e.linked_creaking() {
-            return 0;
+            return (0, false);
         }
         let amount = if amount > 0 && e.health > 0 && e.rolled_up() {
             self.shells.entry(e.id).or_default().absorb(amount)
         } else {
             amount
         };
-        if amount == 0 || e.health == 0 || self.affected.is_empty() {
-            return amount.into();
+        if amount == 0 || e.health == 0 || (self.affected.is_empty() && self.conditions.is_empty())
+        {
+            return (amount.into(), amount > 0 && e.health > 0);
+        }
+        if self.armor_wounds.contains_key(&e.id)
+            || self
+                .conditions
+                .get(&e.id)
+                .is_some_and(|c| c.hearts.is_some_and(|h| h.fraction > 0))
+        {
+            // After armor breaks, a partly spent shield can still let a
+            // fractional wound through without changing displayed health.
+            return self.settle(e, u64::from(amount) * armor::HP);
         }
         self.infested_contact(e);
-        u16::from(match self.active(e.id, Effect::Resistance) {
+        let damage = match self.active(e.id, Effect::Resistance) {
             None => amount,
             Some(shield) => resist(
                 amount,
                 shield.amplifier,
                 &mut self.conditions.entry(e.id).or_default().resistance,
             ),
-        })
+        };
+        let damage = self.spend_hearts(e.id, damage);
+        (damage, damage > 0)
+    }
+
+    pub(super) fn spend_hearts(&mut self, id: u64, mut damage: u8) -> u16 {
+        if let Some(c) = self.conditions.get_mut(&id)
+            && let Some(h) = &mut c.hearts
+        {
+            let spent = h.points.min(damage);
+            damage -= spent;
+            h.points -= spent;
+            if h.points == 0 {
+                c.hearts = None;
+                // A hit can be saved after the effect tick. Absorption can
+                // outlast regeneration and be the very last condition.
+                if !self.affected.contains_key(&id) {
+                    self.conditions.remove(&id);
+                }
+            }
+        }
+        damage.into()
+    }
+
+    // The pulse follows the creature's turns, independently of how long it
+    // has been standing in snow. Age is that clock for most adults. Keep
+    // a separate phase only when age can run ahead, change or stop.
+    pub(in crate::life) fn cold_pulse(&mut self, e: &Entity, kind: Creature, active: bool) -> bool {
+        let natural = e.age < u32::MAX && !matches!(e.body, Body::Young(_));
+        if active && natural && !self.powder_phase.contains_key(&e.id) {
+            return e.age.is_multiple_of(40);
+        }
+        // A dormant glow squid's age increment is undone by its own step.
+        if (!active && kind == Creature::GlowSquid) || !accepts(kind, Effect::Freezing) {
+            return false;
+        }
+        let phase = self
+            .powder_phase
+            .entry(e.id)
+            .or_insert((e.age.saturating_sub(1) % 40) as u8);
+        if active {
+            *phase = (*phase + 1) % 40;
+        }
+        let due = active && *phase == 0;
+        if natural && *phase == (e.age % 40) as u8 {
+            self.powder_phase.remove(&e.id);
+        }
+        due
     }
 
     pub(in crate::life) fn powder_contact(
@@ -177,23 +243,31 @@ impl Alchemy {
         e: &mut Entity,
         kind: Creature,
         exposed: bool,
+        pulse: bool,
     ) {
-        if !exposed && !self.powder.contains_key(&e.id) {
+        if !exposed && !self.powder.contains_key(&e.id) || !accepts(kind, Effect::Freezing) {
             return;
         }
-        if !accepts(kind, Effect::Freezing) {
-            return;
-        }
-        let counter = self.powder.entry(e.id).or_default();
-        let damage = equipment::conditions::powder_chill(
-            counter,
-            exposed,
-            matches!(kind, Creature::Blaze | Creature::MagmaCube),
-        );
-        if *counter == 0 {
+        // Older saves include up to 39 ticks towards the next hit.
+        let cold = self.powder.entry(e.id).or_default();
+        *cold = if exposed {
+            (*cold + 1).min(140)
+        } else {
+            (*cold).min(140).saturating_sub(2)
+        };
+        if *cold == 0 {
             self.powder.remove(&e.id);
+        } else if *cold == 140 && pulse {
+            let damage = if matches!(
+                kind,
+                Creature::Blaze | Creature::MagmaCube | Creature::Strider
+            ) {
+                5
+            } else {
+                1
+            };
+            e.health = e.health.saturating_sub(self.unarmored_damage(e, damage));
         }
-        e.health = e.health.saturating_sub(self.unarmored_damage(e, damage));
     }
 
     pub(in crate::life) fn freeze(

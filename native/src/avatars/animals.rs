@@ -24,6 +24,31 @@ use rustcraft_survival::life::{Creature, Point};
 type Rgb = [u8; 3];
 type Grid = [i16; 3];
 
+// Animated wool has one mesh per shape. A negative red component marks
+// the material for the instance shader, keeping each cuboid's face shade.
+#[derive(Clone, Copy)]
+enum Tint {
+    Solid(Rgb),
+    Wool,
+    WoolHighlight,
+}
+
+impl From<Rgb> for Tint {
+    fn from(rgb: Rgb) -> Self {
+        Self::Solid(rgb)
+    }
+}
+
+impl Tint {
+    fn channels(self) -> [f32; 3] {
+        match self {
+            Self::Solid(rgb) => rgb.map(|c| f32::from(c) / 255.),
+            Self::Wool => [-1., 0., 0.],
+            Self::WoolHighlight => [-1., 12. / 255., 0.],
+        }
+    }
+}
+
 struct Animal<'a> {
     vertices: &'a mut Vec<Vertex>,
     at: Point,
@@ -83,7 +108,7 @@ pub(super) fn saddled_pig(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, f
 }
 
 impl Animal<'_> {
-    fn part(&mut self, lo: Grid, hi: Grid, color: Rgb) -> &mut Self {
+    fn part(&mut self, lo: Grid, hi: Grid, color: impl Into<Tint>) -> &mut Self {
         debug_assert!((0..3).all(|i| hi[i] > lo[i]));
         cuboid(
             self.vertices,
@@ -91,7 +116,7 @@ impl Animal<'_> {
             0.,
             std::array::from_fn(|i| f32::from(lo[i] + hi[i]) / 64.),
             std::array::from_fn(|i| f32::from(hi[i] - lo[i]) / 64.),
-            color.map(|channel| f32::from(channel) / 255.),
+            color.into().channels(),
         );
         self
     }
@@ -111,14 +136,21 @@ impl Animal<'_> {
         paint::coat_flipped(self.vertices, NegX, temple as usize);
     }
 
-    fn pair(&mut self, [a, b, c]: Grid, [x, y, z]: Grid, color: Rgb) {
+    fn pair(&mut self, [a, b, c]: Grid, [x, y, z]: Grid, color: impl Into<Tint> + Copy) {
         self.part([a, b, c], [x, y, z], color);
         self.part([-x, b, c], [-a, y, z], color);
     }
 
     // Tag entire limbs. The upper leg stays embedded in the body at the
     // shader's hip (0.47, ±0.32), and the toes swing with the ankle.
-    fn legs(&mut self, spread: i16, knee: i16, coat: Rgb, ankle: Rgb, foot: Rgb) {
+    fn legs(
+        &mut self,
+        spread: i16,
+        knee: i16,
+        coat: impl Into<Tint> + Copy,
+        ankle: Rgb,
+        foot: Rgb,
+    ) {
         for x in [-spread, spread] {
             for z in [-10, 10] {
                 let start = self.vertices.len();
@@ -286,7 +318,15 @@ impl Animal<'_> {
         } else {
             [196, 172, 149]
         };
-        let light = coat.map(|v| v.saturating_add(12));
+        let rainbow = fleece & 32 != 0;
+        let (coat, light) = if rainbow && wool {
+            (Tint::Wool, Tint::WoolHighlight)
+        } else {
+            (
+                Tint::Solid(coat),
+                Tint::Solid(coat.map(|v| v.saturating_add(12))),
+            )
+        };
         if wool {
             self.part([-12, 14, -14], [12, 29, 14], coat)
                 .sides(Curls)
@@ -312,6 +352,12 @@ impl Animal<'_> {
                 .paint(Back, Clipped)
                 .paint(Top, Clipped);
             self.part([-2, 18, 14], [2, 23, 17], light);
+            if rainbow && !self.young {
+                // Short patches of stubble leave the clipped hide exposed.
+                self.pair([9, 22, -10], [11, 25, -5], Tint::Wool);
+                self.pair([9, 19, 4], [11, 21, 9], Tint::Wool);
+                self.part([-4, 28, 1], [5, 30, 6], Tint::WoolHighlight);
+            }
         }
         self.legs(6, 8, coat, face, [66, 46, 43]);
         self.part([-7, 21, -20], [7, 34, -12], face)

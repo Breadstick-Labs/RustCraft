@@ -46,6 +46,30 @@ fn choose(w: &mut World, s: &Senses, locked: Option<u64>) -> Option<Observer> {
         })
 }
 
+fn repelled(s: &Senses, elapsed: u64, actions: &mut Vec<Action>) -> bool {
+    // Alternate goal ticks by actor. A new check must be more than twenty
+    // ticks after the previous one. The saved dive start anchors both.
+    let first = 2 + s.me.id % 2;
+    if elapsed < first || !(elapsed - first).is_multiple_of(22) {
+        return false;
+    }
+    // Check bodies against the flight box expanded on every face. Cover
+    // does not shield the flier, and all cats in range respond together.
+    let [x, y, z] = s.me.at;
+    let mut scared = false;
+    for cat in s.neighbors().filter(|m| m.kind == Creature::Cat) {
+        let [cx, cy, cz] = cat.at;
+        if (cx - x).abs().max((cz - z).abs()) < 16. + s.me.radius() + cat.radius()
+            && cy - y < 16. + s.me.height()
+            && y - cy < 16. + cat.height()
+        {
+            actions.push(Action::Hiss(cat.id));
+            scared = true;
+        }
+    }
+    scared
+}
+
 fn advance(w: &mut World, e: &mut Entity, me: Mob, to: Point, limit: f32) -> bool {
     let d = dist(me.at, to).sqrt();
     let distance = d.min(limit);
@@ -125,20 +149,12 @@ impl Brain {
         } = f.phase
         {
             let elapsed = now.saturating_sub(since);
-            let mut startled = false;
-            for cat in s
-                .neighbors()
-                .filter(|m| m.kind == Creature::Cat && dist(m.at, me.at) <= 16. * 16.)
-            {
-                startled = true;
-                actions.push(Action::Hiss(cat.id));
-            }
             if !interrupted
-                && !startled
                 && difficulty != Difficulty::Peaceful
                 && elapsed < duration.saturating_add(16)
                 && self.release.is_none_or(|(t, _)| t < since)
                 && let Some(p) = choose(w, s, Some(owner))
+                && !repelled(s, elapsed, actions)
             {
                 // Bank high above the approach corridor. Close the horizontal
                 // gap in the final arc, with a cap when the target moves.

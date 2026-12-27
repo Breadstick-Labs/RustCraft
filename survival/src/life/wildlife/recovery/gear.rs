@@ -1,12 +1,17 @@
 //! Keep provenance per slot. An acquired item must be returned exactly once,
 //! and can never roll the spawned gear bonus.
 use super::*;
+mod rewards;
+mod scavengers;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Worn {
     items: [Option<Stack>; 5],
     taken: u8,
     remainder: u8,
+    // Old ordinary entries always represented a successful pickup roll.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    generated_only: bool,
 }
 
 pub(super) fn slot(id: u16) -> Option<usize> {
@@ -16,6 +21,7 @@ pub(super) fn slot(id: u16) -> Option<usize> {
 
 fn weapon(id: u16) -> u8 {
     match id {
+        533..=539 => crate::life::combat::spear::profile(id).map_or(0, |t| t.damage),
         276 => 7,
         663 => 8,
         267 | 279 => 6,
@@ -46,16 +52,38 @@ fn upgrade(old: Stack, new: Stack) -> bool {
             && (new.damage() < old.damage() || (new.spells().0 > 0 && old.spells().0 == 0)))
 }
 
-fn drops(draw: u64, looting: u8) -> bool {
-    draw % 1000 < 85 + u64::from(looting.min(3)) * 10
-}
-
-fn iron(draw: u64, looting: u8) -> bool {
-    // One of three equal rare rolls. The other crops are not in this catalog.
-    draw % 3000 < 25 + 10 * u64::from(looting.min(3))
-}
-
 impl Worn {
+    /// Only project the silhouette when the normal kit has no hand mesh.
+    /// A parcel exposes neither the item nor its contents, count or wear.
+    pub(super) fn appearance(&self, bare: bool) -> (u16, u8) {
+        let hand = self.items[0]
+            .filter(|_| bare)
+            .map_or(0, |item| match item.id {
+                256..=258 | 267..=279 | 283..=286 | 663..=667 | 678 => item.id,
+                _ => 1,
+            });
+        let mut sheen = 0;
+        for (index, stack) in self.items.iter().enumerate() {
+            // A parcel may carry arbitrary item metadata in the same
+            // high bits used for enchantments on wearable equipment.
+            if stack.is_some_and(|s| (s.id == 403 || s.durability().is_some()) && s.spells().0 != 0)
+            {
+                sheen |= 1 << index;
+            }
+        }
+        (hand, sheen)
+    }
+
+    /// Use the player appearance words only for decorated armor. The
+    /// ordinary kit and patient IDs remain authoritative for each mesh.
+    pub(super) fn trims(&self) -> [u16; 4] {
+        std::array::from_fn(|i| {
+            self.items[i + 1]
+                .filter(|s| s.trim().is_some())
+                .map_or(0, Stack::worn_appearance)
+        })
+    }
+
     pub(super) fn ids(&self) -> [u16; 5] {
         self.items.map(|s| s.map_or(0, |s| s.id))
     }
@@ -66,10 +94,11 @@ impl Worn {
         // The launch rules have no regional difficulty. Choose fixed points
         // within each difficulty's range and use only craftable materials.
         if mix(roll ^ 0x1849) % 100 < if hard { 5 } else { 1 } {
-            gear.items[0] = Some(Stack::one(if mix(roll ^ 0x097a).is_multiple_of(3) {
-                267
-            } else {
-                256
+            // Split only the old sword roll. Shovel and armor draws stay stable.
+            gear.items[0] = Some(Stack::one(match mix(roll ^ 0x097a) % 6 {
+                0 => 267,
+                3 => 536,
+                _ => 256,
             }));
         }
         let percent = match difficulty {
@@ -78,15 +107,9 @@ impl Worn {
             _ => 0,
         };
         if mix(roll ^ 0x6a02) % 100 < percent {
-            let first = match mix(roll ^ 0xc091) % 10000 {
-                0..=2359 => 298,    // leather
-                2360..=8912 => 314, // gold, also used where copper is unavailable
-                8913..=9885 => 302,
-                9886..=9995 => 306,
-                _ => 310,
-            };
+            let material = loadout::armor_material(mix(roll ^ 0xc091) % 10000);
             for i in 0..4 {
-                gear.items[i + 1] = Some(Stack::one(first + i as u16));
+                gear.items[i + 1] = loot::gear::armor(material, i).map(Stack::one);
                 if mix(roll ^ 0x6493 ^ i as u64) % 100 >= if hard { 90 } else { 75 } {
                     break;
                 }
@@ -127,7 +150,18 @@ impl Recovery {
             return kit;
         };
         let ids = patient.gear.ids();
-        kit = kit.with_weapon(match ids[0] {
+        kit = kit.with_weapon(Weapon::patient_hand(ids[0]));
+        for (i, &id) in ids[1..].iter().enumerate() {
+            kit = kit.with_armor(i, material(id));
+        }
+        kit
+    }
+}
+
+impl Weapon {
+    /// Decode an infected resident's saved hand before or after projection.
+    pub fn patient_hand(id: u16) -> Weapon {
+        match id {
             267 => Weapon::IronSword,
             256 => Weapon::IronShovel,
             283 => Weapon::GoldenSword,
@@ -136,36 +170,103 @@ impl Recovery {
             268 => Weapon::WoodenSword,
             258 => Weapon::IronAxe,
             286 => Weapon::GoldenAxe,
+            533 => Weapon::WoodenSpear,
+            534 => Weapon::StoneSpear,
+            535 => Weapon::CopperSpear,
+            536 => Weapon::IronSpear,
+            537 => Weapon::GoldenSpear,
+            538 => Weapon::DiamondSpear,
+            539 => Weapon::NetheriteSpear,
             _ => Weapon::Bare,
-        });
-        for (i, id) in ids[1..].iter().enumerate() {
-            kit = kit.with_armor(
-                i,
-                match id {
-                    298..=301 => ArmorMaterial::Leather,
-                    302..=305 => ArmorMaterial::Chain,
-                    306..=309 => ArmorMaterial::Iron,
-                    310..=313 => ArmorMaterial::Diamond,
-                    314..=317 => ArmorMaterial::Gold,
-                    668..=671 => ArmorMaterial::Netherite,
-                    _ => ArmorMaterial::None,
-                },
-            );
         }
-        kit
+    }
+}
+
+fn material(id: u16) -> ArmorMaterial {
+    match id {
+        298..=301 => ArmorMaterial::Leather,
+        302..=305 => ArmorMaterial::Chain,
+        306..=309 => ArmorMaterial::Iron,
+        310..=313 => ArmorMaterial::Diamond,
+        314..=317 => ArmorMaterial::Gold,
+        668..=671 => ArmorMaterial::Netherite,
+        725..=728 => ArmorMaterial::Copper,
+        _ => ArmorMaterial::None,
+    }
+}
+
+impl Recovery {
+    /// Use a patient's real inventory instead of counting the projected
+    /// materials a second time. Recover old unspent 25ths once.
+    pub(in crate::life) fn defense(&self, e: &Entity) -> (u8, u8, u8, u8) {
+        let patient = e.zombie_villager().is_some();
+        let kit = if patient {
+            self.patient_kit(e.id, MobKit::default())
+        } else {
+            e.kit
+        };
+        let (points, hard) = e.armor_stats(kit);
+        let worn = if patient {
+            self.patients.get(&e.id).map(|p| &p.gear)
+        } else {
+            self.scavengers.get(&e.id)
+        };
+        let Some(worn) = worn else {
+            return (points, hard, 0, 0);
+        };
+        let mut gear = equipment::Gear::default();
+        gear.armor.copy_from_slice(&worn.items[1..]);
+        (
+            points,
+            hard,
+            gear.armor_enchantment(0).min(20),
+            worn.remainder,
+        )
     }
 
-    pub(in crate::life) fn protect(&mut self, id: u64, damage: u8) -> u8 {
-        let Some(patient) = self.patients.get_mut(&id) else {
-            return damage;
-        };
-        let worn = &mut patient.gear;
-        let mut armor = equipment::Gear::default();
-        armor.armor.copy_from_slice(&worn.items[1..]);
-        let points = (2 + armor.armor_points() + armor.armor_enchantment(0)).min(20);
-        let scaled = u16::from(damage) * u16::from(25 - points) + u16::from(worn.remainder);
-        worn.remainder = (scaled % 25) as u8;
-        (scaled / 25) as u8
+    pub(in crate::life) fn clear_legacy_fraction(&mut self, e: &Entity) {
+        if let Some(p) = self.patients.get_mut(&e.id) {
+            p.gear.remainder = 0;
+        } else if let Some(worn) = self.scavengers.get_mut(&e.id) {
+            worn.remainder = 0;
+        }
+    }
+
+    pub(in crate::life::wildlife) fn spear_damage(&self, id: u64, kinetic: u8) -> u8 {
+        // Kinetic damage already includes the weapon. Push-only contacts
+        // cannot be turned into hits by a bonus on the held stack.
+        if kinetic == 0 {
+            return 0;
+        }
+        let hand = self
+            .patients
+            .get(&id)
+            .and_then(|p| p.gear.items[0])
+            .or_else(|| self.worn_hand(id));
+        let rank = hand
+            .filter(|s| (533..=539).contains(&s.id))
+            .map_or(0, |s| s.spells().level(16));
+        // Round 0.5 + 0.5 per rank once, like the ordinary melee path.
+        kinetic.saturating_add(if rank == 0 { 0 } else { 1 + rank / 2 })
+    }
+
+    fn armed_damage(&self, id: u64, base: u8) -> u8 {
+        let bonus = self
+            .patients
+            .get(&id)
+            .and_then(|p| p.gear.items[0])
+            .map_or(0, |s| {
+                let damage = weapon(s.id);
+                if damage == 0 {
+                    0
+                } else if (533..=539).contains(&s.id) {
+                    // The charge already includes the spear's kinetic damage.
+                    s.spells().level(16)
+                } else {
+                    damage + s.spells().level(16)
+                }
+            });
+        base.saturating_add(bonus)
     }
 
     pub(in crate::life::wildlife) fn attack(
@@ -174,78 +275,60 @@ impl Recovery {
         id: u64,
         base: u8,
     ) -> u8 {
-        let p = self.patients.get(&id);
-        let bonus = p.and_then(|p| p.gear.items[0]).map_or(0, |s| {
-            let damage = weapon(s.id);
-            if damage == 0 {
-                0
-            } else {
-                damage + s.spells().level(16)
-            }
-        });
         alchemy.attack(
             id,
-            base.saturating_add(bonus),
-            p.is_some_and(|p| p.cure.is_some()),
+            self.armed_damage(id, base),
+            self.patients.get(&id).is_some_and(|p| p.cure.is_some()),
         )
     }
 
-    pub(in crate::life::wildlife) fn shaded(&mut self, w: &mut World, m: Mob, now: u64) -> bool {
-        if !m.infected {
-            return false;
-        }
-        let Some(p) = self.patients.get_mut(&m.id) else {
+    pub(in crate::life::wildlife) fn shaded(&mut self, id: u64, wear: bool) -> bool {
+        let Some(p) = self.patients.get_mut(&id) else {
             return false;
         };
         let helmet = &mut p.gear.items[1];
         if helmet.is_none() {
             return false;
         }
-        if mix(now ^ m.id).is_multiple_of(2)
-            && !terrain::water(at(w, cell(m.at)))
-            && terrain::exposed(w, m.at)
-        {
+        if wear {
             wear_tool(helmet, 1);
         }
         true
     }
-
-    pub(in crate::life) fn reward(
-        &mut self,
-        encounter: &mut crate::encounter::Encounter,
-        e: &Entity,
-        time: u64,
-    ) {
-        if e.zombie_villager().is_none() {
-            if let Some(xp) = e.sized_cube_xp() {
-                encounter.creature_reward(e.id, xp, e.at, time);
-            } else if let Body::Creature(kind) = e.body {
-                let xp = crate::encounter::Encounter::creature_xp(kind, time);
-                encounter.creature_reward(e.id, xp, e.at, time);
-            }
-            return;
-        }
-        let mut xp = if matches!(e.body, Body::Young(_)) {
-            12
-        } else {
-            5
-        };
-        let patient = self.patients.entry(e.id).or_default();
-        if patient.credited {
-            return;
-        }
-        patient.credited = true;
-        for (i, item) in patient.gear.items.iter().enumerate() {
-            if item.is_some() && patient.gear.taken & (1 << i) == 0 {
-                xp += 1 + (mix(e.id.rotate_left(41) ^ time ^ i as u64) % 3) as u32;
-            }
-        }
-        encounter.creature_reward(e.id, xp, e.at, time);
-    }
 }
 
 impl Life {
-    pub(in crate::life::wildlife) fn scavenge(&mut self, w: &mut World, mobs: &[(usize, Mob)]) {
+    // Recovery equipment contributes to an attack before the first prune.
+    // Keep a stale patient from granting another carrier a second weapon.
+    pub(in crate::life) fn valid_patients(&self) -> bool {
+        let patients = &self.recovery.patients;
+        if patients.is_empty() {
+            return true;
+        }
+        if patients.values().any(|p| p.gear.remainder >= 25) {
+            return false;
+        }
+        let mut seen = BTreeSet::new();
+        for e in &self.entities {
+            if patients.contains_key(&e.id)
+                && (e.id == 0
+                    || e.id > self.next_id
+                    || e.zombie_villager().is_none()
+                    || !seen.insert(e.id))
+            {
+                return false;
+            }
+        }
+        seen.len() == patients.len()
+    }
+
+    pub(in crate::life::wildlife) fn scavenge(
+        &mut self,
+        w: &mut World,
+        mobs: &[(usize, Mob)],
+        collected: &mut BTreeSet<u64>,
+    ) {
+        self.equip_scavengers(w, mobs, collected);
         let chance = match self.rules.difficulty {
             Difficulty::Hard => 55,
             Difficulty::Normal => 25,
@@ -272,6 +355,7 @@ impl Life {
                 }
                 let p = self.recovery.patients.entry(m.id).or_default();
                 if let Some(old) = p.gear.take(stack) {
+                    collected.insert(e.id);
                     e.health = 0;
                     self.pickups.remove(e.id);
                     if let Some(item) = old {
@@ -286,6 +370,11 @@ impl Life {
     }
 
     pub(in crate::life::wildlife) fn release_gear(&mut self, e: &Entity, death: Option<u8>) {
+        if let Some(gear) = self.recovery.scavengers.remove(&e.id) {
+            for item in gear.acquired() {
+                self.drop_stack(e.at, item);
+            }
+        }
         if death.is_some() {
             self.recovery.grateful.remove(&e.id);
             self.recovery.dizzy.remove(&e.id);
@@ -293,25 +382,18 @@ impl Life {
         let Some(patient) = self.recovery.patients.remove(&e.id) else {
             return;
         };
-        if patient.credited
-            && death.is_some_and(|looting| {
-                iron(mix(e.id.rotate_left(17) ^ self.time ^ 0x59e1), looting)
-            })
-        {
-            self.drop_stack(e.at, Stack::one(265));
-        }
         for (i, s) in patient.gear.items.into_iter().enumerate() {
             let Some(mut item) = s else {
                 continue;
             };
             if patient.gear.taken & (1 << i) == 0 {
                 let draw = mix(e.id.rotate_left(37) ^ self.time ^ i as u64);
-                if !death.is_some_and(|looting| drops(draw, looting)) {
+                if !patient.credited
+                    || !death.is_some_and(|looting| crate::life::loot::gear::drops(draw, looting))
+                {
                     continue;
                 }
-                if let Some(points) = item.durability() {
-                    item.meta = (item.meta & !8191) | ((draw >> 16) % u64::from(points.total));
-                }
+                item = crate::life::loot::gear::worn(item, draw);
             }
             self.drop_stack(e.at, item);
         }

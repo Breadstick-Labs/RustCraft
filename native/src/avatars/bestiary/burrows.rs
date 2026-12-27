@@ -1,7 +1,7 @@
 //! Brush tails, masks, layered carapaces and long ears.
 use super::*;
 
-pub(super) fn stalk(m: &mut Model) {
+pub(super) fn stalk(m: &mut Model, find: u8) {
     let fox = m.kind == Fox;
     let wild = m.kind == Ocelot;
     let fur = match m.kind {
@@ -62,6 +62,9 @@ pub(super) fn stalk(m: &mut Model) {
     m.part(j, [0, y - 3, -18], [width - 2, 5, 2], mask);
     m.part(j, [0, y - 2, -20], [6, 4, 5], mask);
     m.part(j, [0, y, -22], [4, 2, 2], if fox { COAL } else { ROSE });
+    if fox && !m.small && find != 0 {
+        muzzle(m, j, y - 4, find);
+    }
     let ears = if fox { j } else { Joint(106, j.1) };
     let eyes = if fox { j } else { Joint(105, j.1) };
     m.pair(ears, [width / 2 - 2, y + 7, -13], [5, 6, 4], stripes);
@@ -222,5 +225,49 @@ pub(super) fn panda(m: &mut Model) {
     if m.ornate {
         m.pair(j, [9, 31, -17], [3, 2, 1], shade(ink, 43));
         m.pair(BODY, [10, h + 6, 5], [2, 4, 5], shade(fur, -23));
+    }
+}
+
+// The center is gripped just under the nose. Use the same joint as
+// the snout so the ends turn and pitch with the head.
+fn muzzle(m: &mut Model, joint: Joint, y: i16, find: u8) {
+    let mut part = |x, dy: i16, z: i16, size, dye| m.part(joint, [x, y + dy, -22 + z], size, dye);
+    match find {
+        1 => {
+            part(0, -2, 0, [5, 5, 3], 0x137963);
+            part(0, -2, -1, [3, 4, 2], 0x34d491);
+            part(-1, -1, -2, [2, 1, 1], 0xacf5c4);
+        }
+        2 => {
+            part(0, -2, 0, [5, 4, 4], 0xead0ab);
+            part(0, 0, 0, [3, 2, 3], 0xf9eeda);
+        }
+        3 => {
+            part(0, -1, 0, [2, 4, 2], 0x755140);
+            part(1, -3, 0, [5, 3, 3], 0xc49574);
+            part(3, -3, 0, [2, 2, 3], 0xf5cead);
+        }
+        4 => {
+            part(0, -2, 0, [7, 4, 2], 0x995e42);
+            part(0, -2, -1, [4, 5, 1], 0xd99862);
+        }
+        5 => {
+            part(0, 0, 0, [14, 1, 1], 0xbe8828);
+            for i in 1..=3 {
+                part(2 * i, 0, 0, [1, 2 + i % 2, 2], 0xf4c84a);
+            }
+        }
+        6 => {
+            part(0, -2, 0, [8, 4, 2], 0x773a25);
+            part(0, -4, 0, [6, 2, 2], 0xa14e2c);
+            part(0, -1, -1, [7, 1, 1], 0xc5834d);
+        }
+        7 => {
+            part(0, 0, 0, [12, 1, 1], 0x988675);
+            part(-2, 1, 0, [7, 2, 2], 0xe7e2d7);
+            part(-4, 2, 0, [4, 2, 1], 0xfcfaf2);
+            part(-2, -1, 0, [5, 1, 1], 0xc6cdde);
+        }
+        _ => {}
     }
 }

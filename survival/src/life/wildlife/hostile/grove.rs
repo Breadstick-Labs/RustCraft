@@ -19,6 +19,10 @@ pub(in crate::life::wildlife) struct Grove {
 }
 
 impl Entity {
+    pub(in crate::life::wildlife) fn pause_creaking(&mut self) {
+        self.fleece &= ROOTED;
+    }
+
     pub(in crate::life) fn linked_creaking(&self) -> bool {
         matches!(self.body, Body::Creature(Creaking)) && self.fleece & ROOTED != 0
     }
@@ -65,11 +69,27 @@ fn sees(w: &mut World, me: Mob, p: Observer) -> bool {
         let dot = (0..3)
             .map(|i| (point[i] - p.eye[i]) * p.gaze[i])
             .sum::<f32>();
-        dot > 0.5 * dist(point, p.eye).sqrt() && terrain::archer_sight(w, p.eye, point)
+        dot > 0.5 * dist(point, p.eye).sqrt() && terrain::loaded_sight(w, p.eye, point)
     })
 }
 
+fn root_distance(at: Point, [x, y, z]: Cell) -> f32 {
+    dist(at, [x as f32 + 0.5, y as f32, z as f32 + 0.5])
+}
+
 impl Brain {
+    // A walker may be displaced beyond its normal walking radius.
+    // Keep inward steps possible throughout the extra two blocks.
+    pub(in crate::life::wildlife) fn leaves_grove(&self, from: Point, to: Point) -> bool {
+        if from[0] == to[0] && from[2] == to[2] {
+            return false;
+        }
+        self.heart().is_some_and(|root| {
+            let next = root_distance(to, root);
+            next > 32. * 32. && next > root_distance(from, root)
+        })
+    }
+
     pub(in crate::life) fn heart(&self) -> Option<Cell> {
         self.grove.as_ref()?.heart
     }
@@ -112,7 +132,7 @@ impl Brain {
         let target = players
             .clone()
             .filter(|p| {
-                terrain::archer_sight(
+                terrain::loaded_sight(
                     w,
                     above(me.at, me.kind.species().dimensions(me.young)[2]),
                     p.eye,
@@ -174,7 +194,9 @@ impl Life {
     // Sever by the private association while the removal is still known.
     pub(in crate::life) fn sever_heart(&mut self, p: Cell) {
         for e in &mut self.entities {
-            if e.linked_creaking() && self.brains.get(&e.id).and_then(Brain::heart) == Some(p) {
+            if matches!(e.body, Body::Creature(Creaking))
+                && self.brains.get(&e.id).and_then(Brain::heart) == Some(p)
+            {
                 e.health = 0;
                 e.fleece = 0;
                 self.brains.remove(&e.id);
@@ -193,8 +215,14 @@ impl Life {
             }
             let root = self.brains.get(&e.id).and_then(Brain::heart);
             if let Some(root) = root {
-                e.fleece |= ROOTED;
-                self.environment.heart_links.insert(root);
+                if self.environment.heart_links.insert(root) {
+                    e.fleece |= ROOTED;
+                } else {
+                    // A duplicate claim from an edited save cannot double the crop.
+                    e.health = 0;
+                    e.fleece = 0;
+                    self.brains.remove(&e.id);
+                }
             } else {
                 e.fleece &= !ROOTED;
             }
@@ -215,9 +243,8 @@ impl Life {
             let Some(root) = g.heart else {
                 continue;
             };
-            let center = above(center(root), 0.2);
             if (!night && !self.names.contains_key(&e.id))
-                || dist(e.at, center) > 32. * 32.
+                || root_distance(e.at, root) > 34. * 34.
                 || w.loaded_block(root).is_some_and(|b| b.heart().is_none())
             {
                 e.health = 0;

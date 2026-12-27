@@ -27,7 +27,11 @@ fn shape_armor_and_age_are_independent_of_the_old_juvenile_flag() {
             assert_eq!(m.radius(), 0.26 * f32::from(n));
             assert_eq!(m.height(), 0.52 * f32::from(n));
             assert_eq!(e.gaze_height(), 0.325 * f32::from(n));
-            let hit = if kind == MagmaCube && n == 4 { 7 } else { 10 };
+            let hit = match (kind, n) {
+                (MagmaCube, 4) => 7,
+                (MagmaCube, _) => 9,
+                _ => 10,
+            };
             assert_eq!(e.physical_damage(10), hit);
             e.age = DAY as u32 - 1;
             let mut life = reload(&life);
@@ -188,6 +192,7 @@ fn regional_promotion_raises_at_most_one_size_and_never_overrides_trial_sizes() 
     // 3.75 effective difficulty promotes 43.75% of the eligible draws.
     assert_eq!(hard.local_difficulty(cell(pos)), 3.75);
     let mut counts = [(0, 0); 3];
+    let mut size_three = 0;
     for draw in 0..30_000 {
         let base = easy.wild_cube(Slime, pos, draw).cube_size().unwrap();
         let promoted = hard.wild_cube(Slime, pos, draw).cube_size().unwrap();
@@ -202,6 +207,7 @@ fn regional_promotion_raises_at_most_one_size_and_never_overrides_trial_sizes() 
         );
         let trial = hatch::hatchling(&hard, egg, pos, draw).cube_size();
         assert!(matches!(trial, Some(2 | 3)));
+        size_three += usize::from(trial == Some(3));
         assert_eq!(trial, hatch::hatchling(&easy, egg, pos, draw).cube_size());
     }
     for (n, higher) in &counts[..2] {
@@ -211,4 +217,8 @@ fn regional_promotion_raises_at_most_one_size_and_never_overrides_trial_sizes() 
         );
     }
     assert_eq!(counts[2].1, 0);
+    // Both trial modes share the 3:1 weighted selection.
+    assert!((7200..=7800).contains(&size_three), "{size_three}");
 }
+
+mod encounters;

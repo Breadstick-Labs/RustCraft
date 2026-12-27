@@ -59,6 +59,7 @@ pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Sta
         .chain(&pack.items.bag)
         .chain(&pack.grid.slots)
         .chain(&actor.gear.armor)
+        .chain(std::iter::once(&actor.gear.offhand))
         .chain(actor.ender_slots())
         .flatten()
         .copied()
@@ -67,11 +68,21 @@ pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Sta
 
 #[must_use = "restore the portable homes in the destination life"]
 pub struct MovingHomes {
-    omen: wildlife::MovingOmen,
+    effects: MovingEffects,
     homes: Vec<(u64, Parcel)>,
     books: Vec<(u64, village::Volume)>,
     tags: Vec<(u64, String)>,
+    pond: Vec<(u64, village::PackedPond)>,
     boxes: Vec<(u64, crate::environment::Chest)>,
+}
+
+// Clocks may differ between layers. Move the owner and source tick
+// together with effects only after the trip has been accepted.
+struct MovingEffects {
+    owner: u64,
+    from: u64,
+    omens: wildlife::CarriedOmens,
+    curses: Option<afflictions::Curses>,
 }
 
 impl Life {
@@ -109,9 +120,16 @@ impl Life {
         };
         let books = self.library.take(portable());
         let tags = self.library.take_tags(portable());
+        let pond = self.library.move_pond(portable());
         MovingHomes {
-            omen: self.relics.take_omen(actor.owner, self.time),
+            effects: MovingEffects {
+                owner: actor.owner,
+                from: self.time,
+                omens: self.relics.take_omens(actor.owner),
+                curses: self.afflictions.take(actor.owner),
+            },
             tags,
+            pond,
             homes,
             boxes,
             books,
@@ -119,9 +137,17 @@ impl Life {
     }
 
     pub fn bring_homes(&mut self, homes: MovingHomes) {
-        self.relics.bring_omen(homes.omen, self.time);
+        let MovingEffects {
+            owner,
+            from,
+            omens,
+            curses,
+        } = homes.effects;
+        self.relics.bring_omens(owner, omens, from, self.time);
+        self.afflictions.bring(owner, curses, from, self.time);
         self.library.bring(homes.books);
         self.library.bring_tags(homes.tags);
+        self.library.bring_pond(homes.pond);
         for (id, slots) in homes.boxes {
             self.shulkers.packed.entry(id).or_insert(slots);
         }
@@ -134,6 +160,9 @@ impl Life {
     pub(in crate::life) fn exact_home(&self, item: Stack) -> bool {
         if item.is_shulker_box() {
             return self.shulkers.accepts(item);
+        }
+        if item.is_named_pond() {
+            return self.library.pond(item).is_some();
         }
         item.hive_bees().is_none()
             || item.valid()
@@ -169,6 +198,7 @@ impl Life {
     /// replace a spent payload with its original hand snapshot.
     pub(in crate::life) fn retired_home(&self, item: Stack) -> bool {
         !self.shulkers.accepts(item)
+            || item.is_named_pond() && self.library.pond(item).is_none()
             || ticket(item).is_some_and(|id| !self.apiary.packed.contains_key(&id))
     }
 
@@ -228,12 +258,25 @@ impl Life {
             .chain(stored)
             .chain(raw)
             .chain(self.allay_stacks())
+            .chain(
+                self.families
+                    .fox_chew
+                    .keys()
+                    .filter_map(|id| self.families.carried.get(id).copied()),
+            )
+            .chain(
+                self.horses
+                    .values()
+                    .flat_map(|h| h.cargo.iter().flatten().copied()),
+            )
+            .chain(self.recovery.acquired_stacks())
+            .chain(self.copper_cargo.values().copied())
     }
 
     /// Check all dimensions together at the save boundary. Looking only
     /// at one would mistake an offline traveller's home for an orphan.
     pub fn check_custody<'a>(
-        layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
+        mut layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
         players: impl Iterator<Item = &'a Explorer> + Clone,
     ) -> std::io::Result<()> {
         if !layers
@@ -242,10 +285,32 @@ impl Life {
         {
             return Err(std::io::Error::other("Duplicate vehicle seat claim"));
         }
+        if !layers.clone().all(|(_, life)| life.valid_tridents()) {
+            return Err(std::io::Error::other("Invalid thrown trident"));
+        }
+        let mut pending = BTreeMap::new();
+        for (dimension, life) in layers.clone() {
+            for owner in life.relics.pending_raid_owners() {
+                if pending.insert(owner, dimension).is_some() {
+                    return Err(std::io::Error::other("Duplicate raid omen"));
+                }
+            }
+        }
+        if players.clone().any(|p| {
+            pending
+                .get(&p.owner)
+                .is_some_and(|&dim| dim != p.journey.dimension)
+        }) {
+            return Err(std::io::Error::other("Raid omen left in another dimension"));
+        }
         if !Self::valid_books(layers.clone(), players.clone()) {
             return Err(std::io::Error::other("Invalid book custody"));
         }
-        if !Self::valid_apiaries(layers, players) {
+        if !Self::valid_apiaries(layers.clone(), players) {
+            // Only repeat individual checks on the error path.
+            if layers.any(|(_, life)| !life.valid_patients() || !life.valid_scavengers()) {
+                return Err(std::io::Error::other("Invalid mob equipment record"));
+            }
             return Err(std::io::Error::other(
                 "Invalid bee home custody or shulker box inventory",
             ));
@@ -264,6 +329,12 @@ impl Life {
         for (dimension, life) in layers {
             let apiary = &life.apiary;
             if !life.valid_allays()
+                || !life.valid_patients()
+                || !life.valid_scavengers()
+                || !life.valid_barters()
+                || !life.valid_trader_drinks()
+                || !life.valid_copper_cargo()
+                || !life.valid_fox_mouths()
                 || !life.valid_wolf_armor()
                 || !life.valid_shoulders()
                 || !boxes.layer(dimension, life)

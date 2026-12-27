@@ -8,6 +8,7 @@ use crate::alchemy::ICE_BALL;
 pub(in crate::life) struct Hit {
     pub at: Point,
     pub support: Option<Cell>,
+    pub reflector: Option<u64>,
     pub damage: u8,
     pub push: Point,
     feet: Point,
@@ -35,7 +36,7 @@ impl Shot {
     pub(in crate::life) fn strike(
         &self,
         world: &mut World,
-        targets: &[Bounds],
+        targets: impl Iterator<Item = Bounds>,
         players: &[Point],
         observers: &[wildlife::Observer],
         pvp: bool,
@@ -85,6 +86,7 @@ impl Shot {
             push: [x * strength, 0., z * strength],
             owner: self.owner,
             target: body.map(|b| b.target),
+            reflector: body.and_then(|b| b.reflector),
             feet: body.map_or(at, |b| b.feet),
         })
     }
@@ -144,9 +146,18 @@ impl Life {
             if !self.rules.pvp && hit.owner.is_some_and(|owner| owner != actor.owner) {
                 continue;
             }
-            if self.hit_player(actor, feet, hit.damage, true)
-                && let Some(p) = player.as_deref_mut()
-            {
+            // An ice hit can finish the player before the usual contact pass.
+            // Capture the last attacker before hit_player clears death state.
+            let credit = self.flowers.rose_players.get(&actor.owner).copied();
+            if !self.hit_player(actor, feet, hit.damage, true) {
+                continue;
+            }
+            if hit.owner.is_some() {
+                self.flowers.rose_players.remove(&actor.owner);
+            } else if actor.vitals.health == 0 {
+                self.rose_for(world, feet, credit);
+            }
+            if let Some(p) = player.as_deref_mut() {
                 p.knockback(world, hit.push.into());
             }
         }

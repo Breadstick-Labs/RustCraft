@@ -4,6 +4,30 @@ from unittest import TestCase
 import fauna
 
 
+class CureChecks(TestCase):
+    def test_infection_and_cure_distinguish_jobs_and_children(self):
+        rows = {}
+        regions = "Desert Jungle Plains Savanna Snowy Swamp Taiga".split()
+        forms = ("Armorer Butcher Cartographer Child Cleric Farmer Fisherman Fletcher Leatherworker "
+                 "Librarian Mason Nitwit Shepherd Toolsmith Unemployed Weaponsmith").split()
+        for region, name in product(regions, forms):
+            child = name == "Child"
+            job = "Unemployed" if child else name
+            rows[f"{region}/{name}"] = dict(infected=[region, job], recovered=[region, job],
+                                           young=[child, child], eggs=[27, 120], health=20, credited=True)
+        fauna.validate_cures(dict(villager_cure=rows))
+        for key, field, value in (("Desert/Mason", "infected", ["Plains", "Mason"]),
+                                  ("Taiga/Farmer", "recovered", ["Taiga", "Unemployed"]),
+                                  ("Jungle/Child", "young", [True, False]),
+                                  ("Swamp/Cleric", "eggs", [120, 27]),
+                                  ("Snowy/Nitwit", "credited", False)):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f"{key}/{field}"):
+                fauna.validate_cures(dict(villager_cure={**rows, key: {**rows[key], field: value}}))
+        del rows["Savanna/Child"]
+        with self.assertRaisesRegex(ValueError, "Savanna/Child"):
+            fauna.validate_cures(dict(villager_cure=rows))
+
+
 class PoultryChecks(TestCase):
     def test_water_saves_one_measure_and_prevents_cooked_drops(self):
         sites = ("bank pool above fall stream trickle above_trickle edge wing clear empty low level mid full rim")

@@ -1,15 +1,39 @@
 //! Structure residents. The first visit consumes each marker once, independent
 //! of terrain streaming, each resident's later location, or its death.
 use super::*;
+mod bastion;
+mod mansion;
+mod monument;
+mod relocation;
 mod residents;
+mod ruins;
+mod village;
 use rustcraft_voxel::{ChunkPos, machines::PressureBody, structures};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Sentries {
     pub(super) occupied: BTreeSet<Cell>,
+    /// Persistent structure residents share the original mansion save field.
+    #[serde(
+        rename = "mansion",
+        default,
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub(super) residents: BTreeSet<u64>,
+    /// Host-only ticks to the next off-site patrol attempt.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "patrol::read_delay"
+    )]
+    pub(super) patrol: Option<u16>,
     /// Bullet entity ID → targeted explorer. Only the host needs this.
     targets: BTreeMap<u64, u64>,
+    /// Ignore only the firing resident, and only until the shot clears it.
+    /// A missing field marks an older save without firing IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) launching: Option<BTreeMap<u64, u64>>,
     /// A fallen shot cannot lock on again, even after a checkpoint.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     falling: BTreeSet<u64>,
@@ -18,6 +42,9 @@ pub(in crate::life) struct Sentries {
 impl Sentries {
     pub(in crate::life) fn discard(&mut self, id: u64) {
         self.targets.remove(&id);
+        if let Some(launching) = &mut self.launching {
+            launching.remove(&id);
+        }
         self.falling.remove(&id);
     }
 
@@ -26,12 +53,16 @@ impl Sentries {
     }
 
     pub(in crate::life) fn empty(&self) -> bool {
-        self.occupied.is_empty() && self.targets.is_empty() && self.falling.is_empty()
+        self.occupied.is_empty()
+            && self.residents.is_empty()
+            && self.patrol.is_none()
+            && self.targets.is_empty()
+            && self.falling.is_empty()
+            && self.launching.as_ref().is_none_or(BTreeMap::is_empty)
     }
 }
 
-// Low three appearance bits identify the supporting face in attachment
-// order. The lid extends away from that face by one cell when bit 3 is set.
+// ShulkerShell::face indexes the support. The lid opens away from it.
 const ATTACH: [Cell; 6] = [
     [0, -1, 0],
     [0, 1, 0],
@@ -40,6 +71,7 @@ const ATTACH: [Cell; 6] = [
     [-1, 0, 0],
     [1, 0, 0],
 ];
+#[cfg(test)]
 const OPEN: u8 = 8;
 pub(in crate::life) const BULLET_RADIUS: f32 = 0.15625;
 
@@ -55,15 +87,34 @@ impl Life {
         players: &[Observer],
         resident: Option<u64>,
     ) -> Option<u8> {
+        self.surface(w, p, players, resident, false)
+    }
+
+    fn surface(
+        &self,
+        w: &mut World,
+        p: Cell,
+        players: &[Observer],
+        resident: Option<u64>,
+        landing: bool,
+    ) -> Option<u8> {
+        // Speculative landings must never bring a new column into play.
+        let read = |w: &mut World, cell| {
+            if landing {
+                w.loaded_block(cell).unwrap_or(Block::VoidAir)
+            } else {
+                at(w, cell)
+            }
+        };
         let clear = |w: &mut World, cell: Cell| {
-            if !w.contains_y(cell[1]) || at(w, cell) != Block::Air {
+            if !w.contains_y(cell[1]) || read(w, cell) != Block::Air {
                 return false;
             }
             // A fence below an otherwise empty cell may extend into it.
             let below = [cell[0], cell[1] - 1, cell[2]];
-            let block = at(w, below);
+            let block = read(w, below);
             if block.tall_barrier()
-                && rustcraft_voxel::shape::resolve(block, below, true, |q| at(w, q))
+                && rustcraft_voxel::shape::resolve(block, below, true, |q| read(w, q))
                     .parts()
                     .iter()
                     .any(|part| part.max[1] > 16)
@@ -101,7 +152,7 @@ impl Life {
             .position(|&d| {
                 let support = std::array::from_fn(|i| p[i] + d[i]);
                 let lid = std::array::from_fn(|i| p[i] - d[i]);
-                rustcraft_voxel::shape::full_face(at(w, support), d) && clear(w, lid)
+                rustcraft_voxel::shape::full_face(read(w, support), d) && clear(w, lid)
             })
             .map(|index| index as u8)
     }
@@ -109,25 +160,20 @@ impl Life {
 
 impl Entity {
     pub(in crate::life) fn closed_shell(&self) -> bool {
-        matches!(self.body, Body::Creature(Creature::Shulker)) && self.fleece & OPEN == 0
+        matches!(self.body, Body::Creature(Creature::Shulker))
+            && !ShulkerShell::decode(self.fleece).open
     }
 
     pub(in crate::life) fn lid(&self) -> Option<Point> {
-        if !matches!(self.body, Body::Creature(Creature::Shulker)) || self.fleece & OPEN == 0 {
+        if !matches!(self.body, Body::Creature(Creature::Shulker)) {
             return None;
         }
-        let d = ATTACH.get(usize::from(self.fleece & 7))?;
-        Some(std::array::from_fn(|i| self.at[i] - d[i] as f32))
-    }
-
-    pub(in crate::life) fn shell_damage(&self, damage: u8) -> u8 {
-        if !self.closed_shell() || damage == 0 {
-            return damage;
+        let shell = ShulkerShell::decode(self.fleece);
+        if !shell.open {
+            return None;
         }
-        // 20 armor, zero toughness, rounded to the simulation's integer HP.
-        let raw = f32::from(damage);
-        let protection = (20. - raw / 2.).max(4.);
-        (raw * (1. - protection / 25.)).round().max(1.) as u8
+        let d = ATTACH[usize::from(shell.face)];
+        Some(std::array::from_fn(|i| self.at[i] - d[i] as f32))
     }
 
     pub(in crate::life) fn bullet_contact(
@@ -202,10 +248,16 @@ impl Life {
             .entities
             .iter()
             .filter(|e| e.health > 0)
-            .filter_map(|e| Mob::snapshot(e, &self.environment, self.night(), self.time))
+            .filter_map(|e| {
+                Some((
+                    Mob::snapshot(e, &self.environment, self.night(), self.time)?,
+                    e.lid(),
+                ))
+            })
             .collect();
         let mut hits = Vec::new();
         let mut live = BTreeMap::new();
+        let mut launching = BTreeMap::new();
         let mut falling = BTreeSet::new();
         for e in &mut self.entities {
             let Body::ShulkerBullet { velocity: old } = e.body else {
@@ -252,11 +304,31 @@ impl Life {
             for p in players.iter().filter(|p| p.active && p.vulnerable) {
                 test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
             }
-            for m in &bodies {
-                if m.kind == Creature::Shulker && dist(e.at, m.at) < 4. && e.age < 10 {
+            let source = self
+                .sentries
+                .launching
+                .as_ref()
+                .and_then(|ids| ids.get(&e.id));
+            for (m, lid) in &bodies {
+                // The old format protected every nearby shell for ten
+                // ticks. Infer only an overlapping source on the first load.
+                let legacy = self.sentries.launching.is_none()
+                    && e.age < 10
+                    && m.kind == Creature::Shulker
+                    && !launching.contains_key(&e.id);
+                if (source == Some(&m.id) || legacy)
+                    && std::iter::once(m.at).chain(*lid).any(|feet| {
+                        let center = above(feet, 0.5);
+                        (0..3).all(|i| (e.at[i] - center[i]).abs() <= 0.5 + BULLET_RADIUS)
+                    })
+                {
+                    launching.insert(e.id, m.id);
                     continue;
                 }
                 test(BodyHit::Creature(m.id), m.at, m.radius(), m.height());
+                if let Some(lid) = lid {
+                    test(BodyHit::Creature(m.id), *lid, m.radius(), m.height());
+                }
             }
             e.at = sweep.point();
             e.body = Body::ShulkerBullet { velocity };
@@ -272,7 +344,7 @@ impl Life {
                     );
                 }
                 Some(BodyHit::Creature(id)) => {
-                    hits.push(id);
+                    hits.push((id, e.id));
                     e.health = 0;
                     continue;
                 }
@@ -288,22 +360,26 @@ impl Life {
                 falling.insert(e.id);
             }
         }
-        for id in hits {
-            if let Some(e) = self
+        for (id, shot) in hits {
+            if let Some(index) = self
                 .entities
-                .iter_mut()
-                .find(|e| e.id == id && e.health > 0)
-                && let Body::Creature(kind) | Body::Young(kind) = e.body
+                .iter()
+                .position(|e| e.id == id && e.health > 0)
+                && let Body::Creature(kind) | Body::Young(kind) = self.entities[index].body
             {
+                let e = &mut self.entities[index];
                 if kind == Creature::Enderman {
                     Brain::dodge(&mut self.brains, e, self.time);
                     continue;
                 }
                 let (raw, _) =
                     combat::creature_impact(&mut self.creature_recovery, id, self.time, 4);
-                let damage = self.alchemy.damage(e, e.physical_damage(raw));
-                e.health = e.health.saturating_sub(damage);
-                if damage > 0 && e.health > 0 {
+                let (damage, landed) = self.alchemy.physical_hit(e, raw, &mut self.recovery);
+                rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+                if landed && e.health > 0 {
+                    if kind == Creature::Shulker {
+                        self.shell_hit(w, players, index, shot);
+                    }
                     self.alchemy.apply_coating(
                         id,
                         kind,
@@ -319,6 +395,8 @@ impl Life {
         }
         self.sentries.targets = live;
         self.sentries.falling = falling;
+        launching.retain(|id, _| self.sentries.tracks(*id));
+        self.sentries.launching = Some(launching);
     }
 
     pub(super) fn launch_bullet(&mut self, start: Point, target: Observer) {
@@ -348,38 +426,28 @@ impl Life {
         index: usize,
         players: &[Observer],
         target: Option<Observer>,
-        mut roll: u64,
+        roll: u64,
         actions: &mut Vec<Action>,
     ) {
         let e = &self.entities[index];
         let p = cell(e.at);
         let id = Some(e.id);
+        let mut shell = ShulkerShell::decode(e.fleece);
         let Some(face) = self.attachment(w, p, players, id) else {
-            self.entities[index].fleece &= !OPEN;
-            for _ in 0..5 {
-                let candidate = p.map(|n| {
-                    roll = mix(roll);
-                    n + (roll % 17) as i32 - 8
-                });
-                if candidate[1] > w.min_y()
-                    && let Some(face) = self.attachment(w, candidate, players, id)
-                {
-                    let e = &mut self.entities[index];
-                    e.at = base(candidate);
-                    e.fleece = face;
-                    break;
-                }
-            }
+            shell.open = false;
+            self.entities[index].fleece = shell.encode();
+            self.relocate_shell(w, players, index, roll);
             return;
         };
         let e = &mut self.entities[index];
-        let open = e.fleece & OPEN != 0;
-        e.fleece = face;
+        let open = shell.open;
+        shell.open = target.is_some();
+        shell.face = face;
+        e.fleece = shell.encode();
         let Some(player) = target else {
             return;
         };
         let brain = self.brains.get_mut(&e.id).unwrap();
-        e.fleece |= OPEN;
         let focus = brain::Focus::Player(player.owner);
         if !open || brain.plan.focus != Some(focus) || brain.plan.until != self.time {
             brain.next_attack = self.time + 19;
@@ -391,7 +459,7 @@ impl Life {
         if brain.next_attack <= self.time {
             let lid = e.lid().unwrap();
             let origin = above(std::array::from_fn(|i| (e.at[i] + lid[i]) * 0.5), 0.5);
-            actions.push(Action::Bullet(origin, player));
+            actions.push(Action::Bullet(origin, player, e.id));
             brain.release = Some((self.time, above(player.eye, -1.62)));
             brain.next_attack = self.time + 20 + (roll % 10) * 10;
         }

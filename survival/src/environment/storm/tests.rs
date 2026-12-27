@@ -153,7 +153,7 @@ fn redirected_damage_extends_two_below_and_ten_above_the_base() {
 }
 
 #[test]
-fn sparks_require_air_and_either_a_full_top_or_adjacent_fuel() {
+fn sparks_require_air_and_a_fire_base_or_adjacent_fuel() {
     let mut w = World::new(42);
     let mut storm = Environment::default();
     let p = [2, 116, 5];
@@ -168,6 +168,9 @@ fn sparks_require_air_and_either_a_full_top_or_adjacent_fuel() {
     w.set(2, 117, 5, Block::Air);
     w.set(1, 116, 5, Block::Stone);
     assert!(catches(&w, [1, 117, 5]));
+    w.set(1, 116, 4, Block::SoulSand);
+    w.set(1, 116, 6, Block::Slab);
+    assert!(!catches(&w, [1, 117, 6]));
     for t in 0..120 {
         storm.spark_rod(&mut w, t, p);
     }
@@ -175,6 +178,8 @@ fn sparks_require_air_and_either_a_full_top_or_adjacent_fuel() {
     assert_eq!(w.get(2, 116, 5), Block::LightningRod);
     assert_eq!(w.get(2, 117, 5), Block::Fire);
     assert_eq!(w.get(1, 117, 5), Block::Fire);
+    assert_eq!(w.get(1, 117, 4), Block::SoulFire);
+    assert_eq!(w.get(1, 117, 6), Block::Air);
     assert_eq!(w.get(3, 117, 5), Block::Log);
     assert_eq!(w.get(4, 117, 5), Block::Air);
 }

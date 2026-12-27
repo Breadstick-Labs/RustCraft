@@ -20,8 +20,17 @@ fn startled(last: Point, next: Point) -> bool {
 }
 
 impl Mob {
-    pub(super) fn claw_reaches(self, target: Mob) -> bool {
+    fn claw_reaches(self, target: Mob) -> bool {
         dist(self.at, target.at) <= (4. * self.radius()).powi(2)
+    }
+
+    pub(super) fn claw_contact(self, w: &mut World, target: Mob) -> bool {
+        self.claw_reaches(target)
+            && terrain::claws_clear(
+                w,
+                above(self.at, self.eye_height()),
+                above(target.at, target.eye_height()),
+            )
     }
 }
 
@@ -150,19 +159,21 @@ impl Brain {
             );
         }
         let prey = if me.kind == Cat { Rabbit } else { Chicken };
-        let target = s.visible_kind(w, 16_f32.next_up(), prey).or_else(|| {
-            s.closest(16_f32.next_up(), |m| {
-                m.kind == Turtle
-                    && m.young
-                    && terrain::floor_here(w, *m) == Some(m.at[1])
-                    && !terrain::water(at(w, cell(m.at)))
-                    && clear_line(
-                        w,
-                        above(me.at, me.eye_height()),
-                        above(m.at, m.eye_height()),
-                    )
+        let eye = above(me.at, me.eye_height());
+        let range = 16_f32.next_up();
+        let target = s
+            .closest_matching(range, Some(prey), |m| {
+                me.claw_contact(w, *m) || clear_line(w, eye, above(m.at, m.eye_height() * 0.75))
             })
-        });
+            .or_else(|| {
+                s.closest_matching(range, Some(Turtle), |m| {
+                    m.young
+                        && terrain::floor_here(w, *m) == Some(m.at[1])
+                        && !terrain::water(at(w, cell(m.at)))
+                        && (me.claw_contact(w, *m)
+                            || clear_line(w, eye, above(m.at, m.eye_height())))
+                })
+            });
         if let Some(target) = target {
             let d = dist(me.at, target.at);
             let speed = if d < 16. && !me.claw_reaches(target) {

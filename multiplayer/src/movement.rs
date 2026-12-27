@@ -97,3 +97,6 @@ impl Input {
         Some(efforts)
     }
 }
+
+#[cfg(test)]
+mod combat;

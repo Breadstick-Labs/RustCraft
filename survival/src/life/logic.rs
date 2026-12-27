@@ -26,6 +26,7 @@ enum Action {
     Detect,
     Load,
     Connect,
+    SummonKillerRabbit,
     Inspect,
     Test(game_test::Action),
 }
@@ -34,7 +35,7 @@ impl Edit {
     pub fn help(input: &str) -> Option<&'static str> {
         match input {
             "" | "help" => Some(
-                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear · mode data|save|load|corner · save X Y Z (1–4 above) · detect · load · connect · inspect · help items. Empty-hand Use changes condition, rotation or mode.",
+                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear · mode data|save|load|corner · save X Y Z (1–4 above) · detect|load|connect|inspect · summon rabbit killer · help items. Empty-hand Use cycles settings.",
             ),
             "help items" => Some(
                 "Creative ops use /give Name ID (solo /give @s ID). Barrier 4389, Light 4390 or 4390:0–15, Structure Void 4391. Impulse 4394, Chain 4395, Repeat 4396, Jigsaw 4397, Structure 4398, Test 4399–4400. No pick for logic. Re-enter commands after reload.",
@@ -88,6 +89,7 @@ impl Edit {
             ["detect"] => Action::Detect,
             ["load"] => Action::Load,
             ["connect"] => Action::Connect,
+            ["summon", "rabbit", "killer"] => Action::SummonKillerRabbit,
             ["inspect"] => Action::Inspect,
             _ => return None,
         }))
@@ -231,11 +233,11 @@ impl Life {
         let rest = rest.trim();
         match verb {
             "/help" | "/?" => Ok(
-                "Use /give @s ID for Barrier 4389, Light 4390 (default 15, try 4390:8), Structure Void 4391 or Command Block 4394. See /logic help, /logic help items and /test help."
+                "Use /give @s ID for Barrier 4389, Light 4390 (default 15, try 4390:8), Structure Void 4391, Command Block 4394, Wither Spawn Egg 383:190 or Ender Dragon Spawn Egg 383:191. See /logic help, /logic help items and /test help."
                     .into(),
             ),
             "/give" => {
-                const USAGE: &str = "Use /give @s with ID 4389–4391 or 4394–4400, or a light level like 4390:8";
+                const USAGE: &str = "Use /give @s with ID 4389–4391 or 4394–4400, a light level like 4390:8, or a boss egg like 383:190";
                 let token = rest.strip_prefix("@s ").ok_or(USAGE)?;
                 let item = if let Some(number) = token.strip_prefix("4390:") {
                     let level = number
@@ -244,6 +246,9 @@ impl Life {
                         .filter(|&n| n <= 15 && number.bytes().all(|b| b.is_ascii_digit()))
                         .ok_or("Use a light level from 0 to 15, like /give @s 4390:8")?;
                     Stack { meta: u64::from(level) + 1, ..Stack::one(4390) }
+                } else if let Some(number)=token.strip_prefix("383:") {
+                    let meta=number.parse::<u64>().ok().filter(|&m|crate::eggs::command_only(m) && m.to_string()==number).ok_or(USAGE)?;
+                    Stack{meta,..Stack::one(383)}
                 } else {
                     let id = token
                         .parse::<u16>()
@@ -337,11 +342,18 @@ impl Life {
         if !can_edit(actor) {
             return Err("Use Creative mode while alive, dismounted and out of menus");
         }
-        let p = player
-            .target(w)
-            .ok_or("Aim at a logic block")?
-            .cell
-            .to_array();
+        let hit = player.target(w).ok_or("Aim at a block")?;
+        if matches!(edit.0, Action::SummonKillerRabbit) {
+            if hit.previous.y != hit.cell.y + 1 {
+                return Err("Aim at the top of a block");
+            }
+            return self.summon_killer_rabbit(
+                w,
+                hit.previous.to_array(),
+                std::iter::once(player.feet).chain(players.iter().copied()),
+            );
+        }
+        let p = hit.cell.to_array();
         let b = at(w, p);
         match edit.0 {
             Action::Test(action) => return self.edit_test(w, p, b, action),

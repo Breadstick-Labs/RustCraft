@@ -100,7 +100,7 @@ pub(super) fn category(stack: Stack) -> Tab {
         | 343
         | 407
         | 356
-        | 2256..=2266
+        | 2256..=2269
         | 4246
         | 4247
         | 4250
@@ -130,9 +130,13 @@ pub(super) fn category(stack: Stack) -> Tab {
         | 368
         | 373
         | 381
+        | 385
         | 386
         | 580..=582
-        | 588 => Gear,
+        | 588
+        | 705
+        | 723
+        | 724..=728 => Gear,
         321 | 323 | 324 | 330 | 379 | 380 => Build,
         _ if rustcraft_survival::placement::is_block_id(id) => Build,
         _ => Materials,

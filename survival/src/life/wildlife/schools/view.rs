@@ -97,7 +97,7 @@ impl Life {
                     [x.saturating_sub(17), i32::MIN, i32::MIN]
                         ..=[x.saturating_add(17), i32::MAX, i32::MAX],
                 )
-                .filter(|&(&p, _)| dist(center(p), feet) < 16. * 16.)
+                .filter(|&(&p, _)| super::super::spawners::in_range(p, feet))
                 .filter_map(|(&p, count)| count.fish().map(|egg| (p, egg.meta)))
                 .take(Self::VIEW_LIMIT),
         );

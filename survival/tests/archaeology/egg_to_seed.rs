@@ -96,8 +96,12 @@ fn egg_to_seed(generator: Generator, ruin: [i32; 3]) {
     player.relocate([8.5, 203., 15.5]);
     // A partial crack survives a world and simulation reload. Run every
     // active tick, including the snifflet's 48,000 ticks of growth.
-    for elapsed in 1..=12_000 {
+    for elapsed in 1..=3 * 4299 {
         tick(&mut w, &mut life, &mut actor, &mut player, None);
+        if w.get(8, 200, 8) == Air {
+            assert!(elapsed >= 12_000);
+            break;
+        }
         if elapsed == 6000 {
             reload(&mut w, &mut life);
             assert_eq!(w.get(8, 200, 8), Block::sniffer_egg(1));

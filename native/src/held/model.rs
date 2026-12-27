@@ -47,6 +47,9 @@ pub(crate) fn append(
                 }
             }
             Grip::Bow => bow(out, pose),
+            Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow().is_some()),
+            Grip::Trident => avatars::projectiles::in_hand(out, true, false),
+            Grip::Spear => avatars::projectiles::spear(out, stack.id),
             _ => {
                 if let Some(image) = item_art::dyed_tack(stack) {
                     out.extend(extrude(stack, &image, 0, 0));
@@ -257,24 +260,60 @@ fn short_plants_keep_painted_texels_inside_the_resting_frame() {
     }
 }
 
+fn rod(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, width: f32, color: [f32; 3]) {
+    let start = out.len();
+    let axis = b - a;
+    let turn = Quat::from_rotation_arc(Vec3::Y, axis.normalize());
+    avatars::cuboid(
+        out,
+        [0.; 3],
+        0.,
+        [0.; 3],
+        [width, axis.length() * 0.5 + 0.04, width],
+        color,
+    );
+    for v in &mut out[start..] {
+        v.pos = ((a + b) * 0.5 + turn * Vec3::from(v.pos)).to_array();
+    }
+}
+
+fn crossbow(out: &mut Vec<Vertex>, pose: Option<u8>, ready: bool) {
+    let draw = if ready { 1. } else { super::windup(pose) };
+    let walnut = [0.47, 0.24, 0.12];
+    let steel = [0.40, 0.49, 0.56];
+    let brass = [0.93, 0.65, 0.27];
+    let edge = Vec3::new(0., 1., -10.);
+    let nock = Vec3::new(0., 2., -7.6 + 7. * draw);
+    rod(out, Vec3::new(0., 0., 4.), edge, 0.88, walnut);
+    rod(
+        out,
+        Vec3::new(0., -2., 0.),
+        Vec3::Y,
+        0.81,
+        [0.31, 0.16, 0.10],
+    );
+    rod(out, -Vec3::Z, Vec3::Y - Vec3::Z, 0.95, brass);
+    for sign in [-1., 1.] {
+        let arc = Vec3::new(5.2 * sign, 1., -9.5 + draw);
+        let tip = Vec3::new((9. - draw) * sign, 1.8, -7.6 + draw * 2.);
+        rod(out, edge, arc, 0.58, steel);
+        rod(out, arc, tip, 0.46, steel);
+        rod(out, arc.lerp(tip, 0.8), tip, 0.52, brass);
+        rod(out, tip, nock, 0.09, [0.84, 0.81, 0.73]);
+    }
+    if ready {
+        let base = out.len();
+        avatars::projectiles::nocked_arrow(out, Vec3::ZERO);
+        let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+        for v in &mut out[base..] {
+            v.pos = (nock + turn * Vec3::from(v.pos)).to_array();
+        }
+    }
+}
+
 fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
     let draw = f32::from(pose.unwrap_or(1).saturating_sub(1).min(20)) / 20.;
-    let mut segment = |a: Vec3, b: Vec3, width: f32, color| {
-        let start = out.len();
-        let axis = b - a;
-        let turn = Quat::from_rotation_arc(Vec3::Y, axis.normalize());
-        avatars::cuboid(
-            out,
-            [0.; 3],
-            0.,
-            [0.; 3],
-            [width, axis.length() * 0.5 + 0.04, width],
-            color,
-        );
-        for v in &mut out[start..] {
-            v.pos = ((a + b) * 0.5 + turn * Vec3::from(v.pos)).to_array();
-        }
-    };
+    let mut segment = |a, b, width, color| rod(out, a, b, width, color);
     let wood = [0.72, 0.44, 0.19];
     let string = [0.84, 0.81, 0.73];
     let nock = Vec3::X * (3.2 + draw * 7.5);

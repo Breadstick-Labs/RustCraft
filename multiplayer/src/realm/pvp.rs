@@ -14,6 +14,17 @@ pub(super) fn melee(
         let player = &online[&source];
         let actor = &actors[&source];
         let attack = matches!(player.input.command, Some(Command::Attack));
+        // A jab is resolved once by the normal action pass, including
+        // every peer and creature intersecting its clipped segment.
+        if attack
+            && player.player.slot < actor.pack.items.belt.len()
+            && (actor.charging_spear(player.player.slot)
+                || actor.pack.items.belt[player.player.slot].is_some_and(|s| {
+                    rustcraft_survival::life::combat::spear::profile(s.id).is_some()
+                }))
+        {
+            continue;
+        }
         if !(attack || matches!(player.input.edit, Some(Edit::Mine(_))))
             || matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(t)) if layer.life.fleet.rowing(t))
             || actor.vitals.health == 0
@@ -41,7 +52,12 @@ pub(super) fn melee(
             .map_or(wall, |(_, d)| d);
         let nearest = members
             .iter()
-            .filter(|&&id| id != source && actors[&id].vitals.health > 0)
+            .filter(|&&id| {
+                id != source
+                    && actors[&id].vitals.health > 0
+                    && !(matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_)))
+                        && actor.mount == actors[&id].mount)
+            })
             .filter_map(|&id| {
                 let d = contact(
                     origin.to_array(),
@@ -79,13 +95,15 @@ pub(super) fn melee(
             layer.life.time.wrapping_add(1),
             held.map_or(0, |s| s.spells().level(16)),
         );
+        let owner = attacker.owner;
         let defender = actors.get_mut(&target).unwrap();
-        let health = defender.vitals.health;
+        defender.select_hand(online[&target].player.slot);
         let push = defender.gear.knockback_scale();
         if !layer.life.hit_player(defender, feet, damage, false) {
             continue;
         }
-        if defender.vitals.health < health {
+        if defender.vitals.health > 0 {
+            layer.life.defend_player(defender.owner, owner, feet);
             let knock = 0.4 + f32::from(held.map_or(0, |s| s.spells().level(19)));
             online
                 .get_mut(&target)
@@ -174,6 +192,374 @@ mod tests {
                 if guard {
                     assert_eq!(realm.explorers[&b].pack.items.belt[0].unwrap().meta, 8);
                 }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spear_held_use_hits_on_a_sprint_without_an_attack_packet() -> anyhow::Result<()> {
+        use rustcraft_survival::Stack;
+        for (pvp, sprint, release, offhand) in [
+            (true, true, false, false),
+            (true, false, false, false),
+            (true, true, true, false),
+            (false, true, false, false),
+            (true, true, false, true),
+            (true, false, false, true),
+            (true, true, true, true),
+            (false, true, false, true),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Charge", None)?;
+            let [a, b] = [[1; 32], [2; 32]];
+            for (id, x, name) in [(a, 0.5, "Runner"), (b, 6.5, "Target")] {
+                realm.join(id, name.into(), 2)?;
+                realm
+                    .online
+                    .get_mut(&id)
+                    .unwrap()
+                    .player
+                    .relocate([x, 110., 0.5]);
+            }
+            realm.configure(crate::host::RuleOptions {
+                pvp: Some(pvp),
+                ..Default::default()
+            });
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in -1..=10 {
+                for y in 109..=114 {
+                    layer
+                        .world
+                        .set(x, y, 0, if y == 109 { Block::Stone } else { Block::Air });
+                }
+            }
+            let runner = realm.explorers.get_mut(&a).unwrap();
+            if offhand {
+                runner.gear.offhand = Some(Stack::one(536));
+            } else {
+                runner.pack.items.belt[0] = Some(Stack::one(536));
+            }
+            for tick in 0..22 {
+                realm.input(
+                    &a,
+                    Input {
+                        yaw: std::f32::consts::FRAC_PI_2,
+                        movement: [0, i8::from(tick >= 13)],
+                        sprint,
+                        command: match tick {
+                            0 => Some(Command::Use),
+                            12 if release => Some(Command::ReleaseWeapon),
+                            _ => None,
+                        },
+                        ..Default::default()
+                    },
+                )?;
+                realm.step();
+            }
+            let hit = pvp && sprint && !release;
+            let frame = realm.frame(&b, &mut Default::default())?;
+            let view = frame.decode_scene()?;
+            let runner = view
+                .frame
+                .peers
+                .iter()
+                .find(|p| p.name == "Runner")
+                .unwrap();
+            let active = (!release).then_some(21);
+            assert_eq!(runner.weapon_pose, if offhand { None } else { active });
+            assert_eq!(
+                runner.offhand_spear.map(|s| (s.item, s.pose)),
+                offhand.then_some((536, active))
+            );
+            assert!(Frame::from_scene(view).is_some());
+            if offhand {
+                for (id, pose) in [(536, 0), (536, 25), (536, 37), (535, u8::MAX), (1, 21)] {
+                    let mut invalid = frame.decode_scene()?;
+                    let left = invalid.frame.peers[0].offhand_spear.as_mut().unwrap();
+                    left.item = id;
+                    left.pose = Some(pose);
+                    assert!(Frame::from_scene(invalid).is_none());
+                }
+            }
+            assert!(realm.online[&a].player.feet[0] > 2.);
+            assert_eq!(
+                realm.explorers[&b].vitals.health,
+                if hit { 14 } else { 20 },
+                "{pvp} {sprint} {release} {offhand}"
+            );
+            let runner = &realm.explorers[&a];
+            assert_eq!(
+                if offhand {
+                    runner.gear.offhand
+                } else {
+                    runner.pack.items.belt[0]
+                }
+                .unwrap()
+                .meta,
+                u64::from(hit)
+            );
+            assert_eq!(realm.online[&b].player.feet[0] > 6.8, hit);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn observers_can_decode_the_same_frame_that_ends_a_spear_charge() -> anyhow::Result<()> {
+        use rustcraft_survival::Stack;
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "Release", None)?;
+        let [a, b] = [[1; 32], [2; 32]];
+        for (id, name) in [(a, "Runner"), (b, "Observer")] {
+            realm.join(id, name.into(), 2)?;
+            realm
+                .online
+                .get_mut(&id)
+                .unwrap()
+                .player
+                .relocate([1.5, 110., 0.5]);
+        }
+        for left in [false, true] {
+            for age in [63, 148, 238, 62] {
+                for command in [Command::Toss, Command::ReleaseWeapon, Command::CancelWeapon] {
+                    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+                    let actor = realm.explorers.get_mut(&a).unwrap();
+                    let player = &mut realm.online.get_mut(&a).unwrap().player;
+                    let aim = Aim {
+                        feet: player.feet,
+                        direction: [0., 0., 1.],
+                        slot: 0,
+                        hit: None,
+                        can_place: false,
+                    };
+                    actor.pack.items.belt[0] = (!left).then_some(Stack::one(536));
+                    actor.gear.offhand = left.then_some(Stack::one(536));
+                    let life = &mut layer.life;
+                    let w = &mut layer.world;
+                    life.act_from(w, actor, aim, false, Some(Command::Use), Some(player));
+                    life.time += age;
+                    life.tick_avatar(w, actor, player, false);
+                    assert!(actor.charging_spear(0) && actor.weapon_pose.is_some());
+                    life.act_from(w, actor, aim, false, Some(command), Some(player));
+                    let keep = left && matches!(command, Command::Toss);
+                    let scene = realm.frame(&b, &mut Default::default())?.decode_scene()?;
+                    let peer = &scene.frame.peers[0];
+                    assert!(peer.valid());
+                    assert!(peer.weapon_pose.is_none());
+                    assert_eq!(peer.offhand_spear.and_then(|s| s.pose).is_some(), keep);
+                    assert_eq!(realm.explorers[&a].charging_spear(0), keep);
+                    assert!(Frame::from_scene(scene).is_some());
+                    // A toss of an empty main hand leaves the offhand in use.
+                    if keep {
+                        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+                        let actor = realm.explorers.get_mut(&a).unwrap();
+                        layer.life.act(
+                            &mut layer.world,
+                            actor,
+                            aim,
+                            false,
+                            Some(Command::CancelWeapon),
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spear_lunge_survives_the_wire_and_stops_at_a_wall_even_with_pvp_off() -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, enchant};
+        let spells = (0..4096)
+            .filter_map(|seed| enchant::roll(536, 28, seed))
+            .find(|s| s.names().count() == 1 && s.level(enchant::LUNGE) == 3)
+            .unwrap();
+        for pvp in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Dash", None)?;
+            let id = [1; 32];
+            realm.join(id, "Runner".into(), 2)?;
+            realm
+                .online
+                .get_mut(&id)
+                .unwrap()
+                .player
+                .relocate([0.5, 110., 0.5]);
+            realm.configure(crate::host::RuleOptions {
+                pvp: Some(pvp),
+                ..Default::default()
+            });
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in -1..=5 {
+                for y in 109..=114 {
+                    layer.world.set(
+                        x,
+                        y,
+                        0,
+                        if y == 109 || x == 2 {
+                            Block::Stone
+                        } else {
+                            Block::Air
+                        },
+                    );
+                }
+            }
+            let mut spear = Stack::one(536);
+            spear.enchant(spells);
+            realm.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(spear);
+            realm.input(
+                &id,
+                Input {
+                    yaw: std::f32::consts::FRAC_PI_2,
+                    pitch: 0.,
+                    command: Some(Command::Attack),
+                    ..Default::default()
+                },
+            )?;
+            realm.step();
+            let frame = realm.frame(&id, &mut Default::default())?;
+            let received = Frame::from_scene(frame.decode_scene()?).unwrap();
+            let launch = received.player.launch_velocity().unwrap();
+            assert!((launch[0] - 27.48).abs() < 0.001);
+            let mut invalid = frame.decode_scene()?;
+            invalid.frame.elixirs.launch = Some([36., 0., 0.]);
+            assert!(Frame::from_scene(invalid).is_none());
+            let held = realm.explorers[&id].pack.items.belt[0].unwrap();
+            assert_eq!((held.spells(), held.damage()), (spells, 1));
+            for _ in 0..4 {
+                realm.step();
+            }
+            let body = &realm.online[&id].player;
+            assert!((1.3..=1.711).contains(&body.feet[0]));
+            assert!(body.launch_velocity().is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spear_jab_obeys_host_rules_blind_spot_wall_and_full_cooldown() -> anyhow::Result<()> {
+        use rustcraft_survival::Stack;
+        for (pvp, wall) in [(false, false), (true, true), (true, false)] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Reach", None)?;
+            let [a, b, c, d] = [[1; 32], [2; 32], [3; 32], [4; 32]];
+            for (id, x, name) in [
+                (a, 0.5, "One"),
+                (b, 1.5, "Two"),
+                (c, 3., "Three"),
+                (d, 4.8, "Four"),
+            ] {
+                realm.join(id, name.into(), 4)?;
+                realm
+                    .online
+                    .get_mut(&id)
+                    .unwrap()
+                    .player
+                    .relocate([x, 110., 0.5]);
+            }
+            realm.configure(crate::host::RuleOptions {
+                pvp: Some(pvp),
+                ..Default::default()
+            });
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in 0..=6 {
+                for y in 109..=114 {
+                    layer.world.set(
+                        x,
+                        y,
+                        0,
+                        if y == 109 || wall && x == 4 {
+                            Block::Stone
+                        } else {
+                            Block::Air
+                        },
+                    );
+                }
+            }
+            realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(Stack::one(536));
+            for _ in 0..2 {
+                realm.input(
+                    &a,
+                    Input {
+                        yaw: std::f32::consts::FRAC_PI_2,
+                        pitch: 0.,
+                        command: Some(Command::Attack),
+                        ..Default::default()
+                    },
+                )?;
+                realm.step();
+                assert_eq!(realm.explorers[&b].vitals.health, 20);
+                assert_eq!(realm.explorers[&c].vitals.health, if pvp { 17 } else { 20 });
+                assert_eq!(
+                    realm.explorers[&d].vitals.health,
+                    if pvp && !wall { 17 } else { 20 }
+                );
+                let used = realm.explorers[&a].pack.items.belt[0].unwrap().meta;
+                assert_eq!(used, u64::from(pvp) + u64::from(pvp && !wall));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spear_contacts_guard_and_creative_without_losing_the_far_target() -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, life::combat::SHIELD, progress::Mode};
+        for guard in [true, false] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Pierce", None)?;
+            let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
+            for (id, x, name) in [(a, 0.5, "One"), (b, 3., "Two"), (c, 4.8, "Three")] {
+                realm.join(id, name.into(), 4)?;
+                realm
+                    .online
+                    .get_mut(&id)
+                    .unwrap()
+                    .player
+                    .relocate([x, 110., 0.5]);
+            }
+            realm.configure(crate::host::RuleOptions {
+                pvp: Some(true),
+                ..Default::default()
+            });
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in 0..=6 {
+                for y in 109..=114 {
+                    layer
+                        .world
+                        .set(x, y, 0, if y == 109 { Block::Stone } else { Block::Air });
+                }
+            }
+            realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(Stack::one(536));
+            if guard {
+                realm.explorers.get_mut(&b).unwrap().pack.items.belt[0] = Some(Stack::one(SHIELD));
+                realm.input(
+                    &b,
+                    Input {
+                        yaw: -std::f32::consts::FRAC_PI_2,
+                        command: Some(Command::Use),
+                        ..Default::default()
+                    },
+                )?;
+            } else {
+                realm.explorers.get_mut(&b).unwrap().mode = Mode::Creative;
+            }
+            for _ in 0..6 {
+                realm.step();
+            }
+            realm.input(
+                &a,
+                Input {
+                    yaw: std::f32::consts::FRAC_PI_2,
+                    command: Some(Command::Attack),
+                    ..Default::default()
+                },
+            )?;
+            realm.step();
+            assert_eq!(realm.explorers[&b].vitals.health, 20);
+            assert_eq!(realm.explorers[&c].vitals.health, 17);
+            assert_eq!(realm.explorers[&a].pack.items.belt[0].unwrap().meta, 2);
+            if guard {
+                assert_eq!(realm.explorers[&b].pack.items.belt[0].unwrap().meta, 4);
             }
         }
         Ok(())
@@ -329,6 +715,67 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn fatal_melee_checks_the_current_hand_before_the_avatar_tick() -> anyhow::Result<()> {
+        use rustcraft_survival::Stack;
+        let (a, b) = ([1; 32], [2; 32]);
+        let charm = Some(Stack::one(705));
+        for selected in [4, 8] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Rescue", None)?;
+            realm.join(a, "First".into(), 2)?;
+            realm.join(b, "Second".into(), 2)?;
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in 0..=4 {
+                for y in 109..=114 {
+                    layer
+                        .world
+                        .set(x, y, 0, if y == 109 { Block::Stone } else { Block::Air });
+                }
+            }
+            realm
+                .online
+                .get_mut(&a)
+                .unwrap()
+                .player
+                .relocate([0.5, 110., 0.5]);
+            realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(Stack::one(276));
+            let defender = realm.explorers.get_mut(&b).unwrap();
+            defender.vitals.health = 1;
+            defender.pack.items.belt[4] = charm;
+            defender.gear.offhand = charm;
+            // Start with a stale selection opposite to the incoming frame.
+            defender.select_hand(12 - selected);
+            realm.online.get_mut(&b).unwrap().player.slot = selected;
+            contact_swing(&mut realm, a, b);
+            realm.checkpoint().write()?;
+            // Combat precedes the host clock and avatar updates. Observe
+            // the cue on the first published frame after the hit.
+            realm.step();
+            let now = realm.layers[&Dimension::Overworld].life.time;
+            assert_eq!(realm.explorers[&b].interaction.rescue, Some(now));
+            let frame = realm.frame(&a, &mut Default::default())?;
+            assert!(
+                frame
+                    .peers
+                    .iter()
+                    .any(|peer| peer.gesture.rescue == Some(now))
+            );
+            drop(realm);
+            let mut restored = Realm::open(dir.path(), "reload", None)?;
+            restored.join(a, "First".into(), 2)?;
+            restored.join(b, "Second".into(), 2)?;
+            let target = &restored.explorers[&b];
+            assert_eq!(target.interaction.rescue, None);
+            assert_eq!(target.vitals.health, 1);
+            assert_eq!(target.gear.absorption(), 8);
+            assert_eq!(target.pack.items.belt[4].is_some(), selected != 4);
+            assert_eq!(target.gear.offhand.is_some(), selected == 4);
+            assert_eq!(restored.explorers[&a].gear.absorption(), 0);
+        }
+        Ok(())
+    }
+
     fn contact_swing(realm: &mut Realm, a: [u8; 32], b: [u8; 32]) {
         let members = BTreeSet::from([a, b]);
         // Test the host's contact pass directly so movement and natural healing
@@ -352,6 +799,61 @@ mod tests {
             realm.layers.get_mut(&Dimension::Overworld).unwrap(),
         );
         assert!(realm.online[&a].input.command.is_none());
+    }
+
+    #[test]
+    fn hot_rejoin_starts_the_same_recharge_as_a_checkpoint() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "Rejoin", None)?;
+        let id = [3; 32];
+        realm.join(id, "One".into(), 1)?;
+        let actor = realm.explorers.get_mut(&id).unwrap();
+        actor.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(272));
+        assert_eq!(actor.strike_damage(272, 1, 0), 5);
+        realm.leave(&id);
+        realm
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .life
+            .time = 100;
+        realm.join(id, "One".into(), 1)?;
+        let actor = realm.explorers.get_mut(&id).unwrap();
+        assert_eq!(actor.strike_damage(272, 101, 0), 1);
+        assert_eq!(actor.strike_damage(272, 113, 0), 5);
+        Ok(())
+    }
+
+    #[test]
+    fn host_teleport_preserves_partial_charge_even_at_tick_zero() -> anyhow::Result<()> {
+        for (from, to) in [(50_000, 100), (100, 50_000), (100, 0)] {
+            let dir = tempfile::tempdir()?;
+            let mut realm = Realm::open(dir.path(), "Transfer", None)?;
+            let [a, b] = [[1; 32], [2; 32]];
+            realm.join(a, "One".into(), 2)?;
+            realm.join(b, "Two".into(), 2)?;
+            realm
+                .explorers
+                .get_mut(&b)
+                .unwrap()
+                .journey
+                .teleported(Dimension::End);
+            realm
+                .layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .life
+                .time = from;
+            realm.layers.get_mut(&Dimension::End).unwrap().life.time = to;
+            let actor = realm.explorers.get_mut(&a).unwrap();
+            actor.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(272));
+            assert_eq!(actor.strike_damage(272, from - 6, 0), 5);
+            realm.teleport_to(a, b)?;
+            let actor = realm.explorers.get_mut(&a).unwrap();
+            // Eight ticks total. A fresh clock gives one point, a stale one five.
+            assert_eq!(actor.strike_damage(272, to + 2, 0), 3);
+        }
+        Ok(())
     }
 
     #[test]

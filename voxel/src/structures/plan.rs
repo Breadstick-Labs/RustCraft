@@ -36,6 +36,17 @@ impl Site {
     pub fn radius(self) -> i32 {
         self.profile().radius
     }
+    /// The raised room excludes its walls and front landing. The rear row
+    /// extends a block farther from the center than the entrance side.
+    pub fn in_swamp_hut_room(self, [x, y, z]: [i32; 3]) -> bool {
+        let [a, b, c] = self.origin;
+        if self.kind != SwampHut || x.abs_diff(a) > 3 || z.abs_diff(c) > 3 {
+            return false;
+        }
+        let [_, _, depth] = super::Brush::turn_point([x - a, 0, z - c], 4 - self.variant % 4);
+        (4..=6).contains(&y.saturating_sub(b)) && depth >= -2
+    }
+
     // Blend surface foundations into the surrounding slope, staying
     // within the three blocks reserved between adjacent builds.
     pub(super) fn terrain_radius(self) -> i32 {
@@ -205,6 +216,144 @@ fn grid_sites(
             }
         }
     }
+}
+
+/// The full monster override volume of an accepted watchtower. The planner
+/// centers towers on integer cells. For the even footprint, include the low
+/// edge and exclude the high edge, independent of tower rotation.
+pub fn in_pillager_outpost(g: Generator, seed: u64, [x, y, z]: [i32; 3]) -> bool {
+    if !g.has_landmarks() || x.unsigned_abs().max(z.unsigned_abs()) > i32::MAX as u32 - 1024 {
+        return false;
+    }
+    let mut inside = false;
+    grid_sites(g, seed, PillagerOutpost, [x, z], 36, |site| {
+        let [a, b, c] = site.origin;
+        if (a - 36..a + 36).contains(&x)
+            && (c - 36..c + 36).contains(&z)
+            && (b - 12..b + 42).contains(&y)
+            && site.accepted(g, seed)
+        {
+            inside = true;
+        }
+    });
+    inside
+}
+
+/// One camel marker at each inhabited desert meeting point. Follow the
+/// template village's center weights (1, 1, 2, 2, 3) and its quarter turn.
+/// Pre-template villages had no such meeting point.
+pub fn village_camels(g: Generator, seed: u64, center: [i32; 2]) -> Vec<[i32; 3]> {
+    let mut markers = Vec::new();
+    if g.landmark_layout() == Generator::Natural
+        && center
+            .iter()
+            .all(|n| n.unsigned_abs() <= i32::MAX as u32 - 1024)
+    {
+        grid_sites(g, seed, Village, center, 64, |site| {
+            if site.kind == DesertVillage && site.accepted(g, seed) {
+                let dz = [0, 0, -5, -5, 1][(site.variant.rotate_right(2) % 5) as usize];
+                let offset = super::Brush::turn_point([0, 1, dz], site.variant);
+                markers.push(std::array::from_fn(|i| site.origin[i] + offset[i]));
+            }
+        });
+    }
+    markers
+}
+
+/// Drowned markers of accepted underwater ruins near the observer. The
+/// shared ocean grid selects warm or cold templates after locating the site.
+pub fn ruin_residents(g: Generator, seed: u64, center: [i32; 2]) -> Vec<[i32; 3]> {
+    let mut residents = Vec::new();
+    if g.landmark_layout() == Generator::Natural
+        && center
+            .iter()
+            .all(|n| n.unsigned_abs() <= i32::MAX as u32 - 1024)
+    {
+        grid_sites(g, seed, WarmOceanRuins, center, 64, |site| {
+            if site.accepted(g, seed) {
+                site.ruin_residents(&mut residents);
+            }
+        });
+    }
+    residents
+}
+
+/// Full water-spawn override, including the open spaces between piers.
+/// Use the same horizontal extent and vertical span as this layout's planner.
+pub fn in_ocean_monument(g: Generator, seed: u64, [x, y, z]: [i32; 3]) -> bool {
+    if !g.has_landmarks() || x.unsigned_abs().max(z.unsigned_abs()) > i32::MAX as u32 - 1024 {
+        return false;
+    }
+    let mut inside = false;
+    grid_sites(g, seed, OceanMonument, [x, z], 0, |site| {
+        let h = site.origin[1];
+        let p = site.profile();
+        if (h + p.bottom..=h + p.top).contains(&y) && site.accepted(g, seed) {
+            inside = true;
+        }
+    });
+    inside
+}
+
+/// The two flooded wings and upper chamber turn with the monument.
+/// Only consult the planner. No column or template needs to be drawn.
+pub fn monument_residents(g: Generator, seed: u64, center: [i32; 2]) -> Vec<[i32; 3]> {
+    let mut markers = Vec::new();
+    if g.has_landmarks()
+        && center
+            .iter()
+            .all(|n| n.unsigned_abs() <= i32::MAX as u32 - 1024)
+    {
+        grid_sites(g, seed, OceanMonument, center, 64, |site| {
+            if site.accepted(g, seed) {
+                for room in [[-9, 1, -6], [9, 1, -6], [0, 6, 0]] {
+                    let offset = super::Brush::turn_point(room, site.variant);
+                    markers.push(std::array::from_fn(|i| site.origin[i] + offset[i]));
+                }
+            }
+        });
+    }
+    markers
+}
+
+/// Occupant sockets in accepted treasure bastions near a visitor. The
+/// pre-template vaults have no sockets, and planning never loads columns.
+pub fn bastion_posts(
+    g: Generator,
+    seed: u64,
+    center: [i32; 2],
+) -> Vec<([i32; 3], super::BastionPool)> {
+    let mut posts = Vec::new();
+    if g.landmark_layout() == Generator::NaturalNether
+        && center
+            .iter()
+            .all(|n| n.unsigned_abs() <= i32::MAX as u32 - 1024)
+    {
+        grid_sites(g, seed, BastionRemnant, center, 64, |site| {
+            if site.accepted(g, seed) {
+                site.bastion_posts(&mut posts);
+            }
+        });
+    }
+    posts
+}
+
+/// Fixed markers in the chosen rooms of nearby accepted mansions. Never
+/// materializes columns. Older layouts without template rooms have none.
+pub fn mansion_residents(g: Generator, seed: u64, center: [i32; 2]) -> Vec<super::MansionResident> {
+    let mut residents = Vec::new();
+    if g.landmark_layout() == Generator::Natural
+        && center
+            .iter()
+            .all(|n| n.unsigned_abs() <= i32::MAX as u32 - 1024)
+    {
+        grid_sites(g, seed, WoodlandMansion, center, 64, |site| {
+            if site.accepted(g, seed) {
+                site.mansion_residents(&mut residents);
+            }
+        });
+    }
+    residents
 }
 
 /// Captive groups in accepted outposts and mansions within the active
@@ -991,5 +1140,91 @@ fn captive_markers_follow_rotations_and_produce_open_cells_in_either_load_order(
     }
     for edge in [i32::MIN, i32::MAX] {
         assert!(allay_homes(g, seed, [edge, edge]).is_empty());
+    }
+}
+
+#[test]
+fn ruin_markers_follow_accepted_warm_and_cold_templates_after_rotation() {
+    use Generator::{Trials, Watersheds, WatershedsWilderness};
+    let seed = 3_905_553;
+    for (g, x, z, relative) in [
+        (Watersheds, -3832, -3816, &[[-1, 1, 5]][..]),
+        (Watersheds, -3656, -632, &[[5, 1, 0]]),
+        (Trials, 1000, 1624, &[[-1, 1, 6]]),
+        (Trials, -904, 1368, &[[-1, 6, 6], [1, 1, -7]]),
+    ] {
+        let site = dolphin_site(g, seed, [x, z]).unwrap();
+        let markers: Vec<[i32; 3]> = relative
+            .iter()
+            .map(|delta| std::array::from_fn(|i| site.origin[i] + delta[i]))
+            .collect();
+        assert_eq!(ruin_residents(g, seed, [x, z]), markers);
+        assert_eq!(ruin_residents(g, seed, [x - 32, z + 32]), markers);
+        assert!(ruin_residents(WatershedsWilderness, seed, [x, z]).is_empty());
+    }
+    assert!(ruin_residents(Trials, seed, [i32::MAX, i32::MIN]).is_empty());
+}
+
+#[test]
+fn monument_reservations() {
+    use Generator::{Trials, WatershedsWilderness};
+    let seed = super::view::SEED;
+    let (x, z, h) = anchor(Trials, seed, OceanMonument, 14, -70);
+    let site = viable(Trials, seed, OceanMonument, x, z, h).unwrap();
+    assert!(!site.accepted(Trials, seed));
+    assert!(monument_residents(Trials, seed, [x, z]).is_empty());
+    assert!(!in_ocean_monument(Trials, seed, site.origin));
+    assert!(monument_residents(WatershedsWilderness, seed, [712, -2360]).is_empty());
+    assert!(monument_residents(Trials, seed, [i32::MIN, i32::MAX]).is_empty());
+}
+
+#[test]
+fn monument_volume_tracks_the_accepted_layout_in_three_axes() {
+    for site in [example(OceanMonument), legacy_example(OceanMonument)] {
+        let [x, y, z] = site.origin;
+        let has = |dx, dy, dz| {
+            in_ocean_monument(site.generator, super::view::SEED, [x + dx, y + dy, z + dz])
+        };
+        for dx in [-14, 14] {
+            for dz in [-14, 14] {
+                assert!(has(dx, -6, dz) && has(dx, 11, dz));
+                assert!(!has(dx, -7, dz) && !has(dx, 12, dz));
+                assert!(!has(dx + dx.signum(), 0, dz));
+                assert!(!has(dx, 0, dz + dz.signum()));
+            }
+        }
+        assert!(!in_ocean_monument(
+            Generator::WatershedsWilderness,
+            super::view::SEED,
+            site.origin
+        ));
+    }
+    assert!(!in_ocean_monument(
+        Generator::Trials,
+        0,
+        [i32::MIN, 0, i32::MAX]
+    ));
+}
+
+#[cfg(test)]
+#[test]
+fn swamp_hut_workroom_rotates_with_the_floor() {
+    for (turn, (dx, dz)) in [(0, 3), (-3, 0), (0, -3), (3, 0)].into_iter().enumerate() {
+        let hut = Site::new(Generator::Watersheds, SwampHut, [-8, 62, 8], turn as u64);
+        for y in [66, 68] {
+            assert!(hut.in_swamp_hut_room([-8 + dx, y, 8 + dz]));
+            assert!(!hut.in_swamp_hut_room([-8 - dx, y, 8 - dz]));
+            assert!(hut.in_swamp_hut_room([-8 + dz, y, 8 - dx]));
+        }
+        for y in [65, 69] {
+            assert!(!hut.in_swamp_hut_room([-8, y, 8]));
+        }
+        assert!(
+            !Site {
+                kind: RuinedPortal,
+                ..hut
+            }
+            .in_swamp_hut_room([-8, 66, 8])
+        );
     }
 }
