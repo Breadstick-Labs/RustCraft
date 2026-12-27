@@ -47,8 +47,55 @@ fn fox_goods(g: &Game, item: Stack) -> usize {
         .sum()
 }
 
+fn fox_cues(g: &Game) -> Vec<rustcraft_voxel::machines::DeviceEvent> {
+    use rustcraft_voxel::machines::DeviceSound::{FoxSniff, FoxSpit};
+    g.life
+        .machines
+        .audible_devices(g.life.time, g.player.feet)
+        .filter(|e| matches!(e.sound, FoxSniff | FoxSpit))
+        .collect()
+}
+
+#[test]
+fn fox_sniffs_on_approach_but_not_for_an_unripe_bush() {
+    use rustcraft_voxel::machines::{DeviceEvent, DeviceSound};
+    for kit in [true, false] {
+        for age in [0, 3] {
+            let mut g = Game::new(128);
+            g.player.sneaking = true;
+            let body = if kit {
+                Body::Young(Creature::Fox)
+            } else {
+                Body::Creature(Creature::Fox)
+            };
+            g.life.entity([5.5, 116., 5.5], body, 10);
+            g.world.set(9, 115, 5, Block::Dirt);
+            g.world.set(9, 116, 5, Block::sweet_berry_bush(age));
+            g.wait(1);
+            if age == 3 {
+                assert!(g.life.entities[0].at[0] > 5.5);
+                assert_eq!(
+                    fox_cues(&g),
+                    [DeviceEvent {
+                        at: [5, 116, 5],
+                        tick: g.life.time,
+                        sound: DeviceSound::FoxSniff,
+                    }]
+                );
+            } else {
+                assert!(fox_cues(&g).is_empty());
+            }
+            g.reload();
+            g.player.sneaking = true;
+            g.wait(2);
+            assert!(fox_cues(&g).is_empty());
+        }
+    }
+}
+
 #[test]
 fn fox_kit_and_adult_take_only_one_and_change_a_tool_for_food() {
+    use rustcraft_voxel::machines::{DeviceEvent, DeviceSound};
     for kit in [true, false] {
         let mut g = fox_pen(kit);
         let tool = last_bow(5, true, true);
@@ -61,6 +108,7 @@ fn fox_kit_and_adult_take_only_one_and_change_a_tool_for_food() {
         assert_eq!(fox_goods(&g, tool), 1);
         g.life.rules.mob_griefing = true;
         g.wait(1);
+        assert!(fox_cues(&g).is_empty());
         g.reload();
         assert_eq!(fox_mouth(&g), Some(tool));
         assert_eq!(fox_goods(&g, tool), 0);
@@ -68,7 +116,21 @@ fn fox_kit_and_adult_take_only_one_and_change_a_tool_for_food() {
         g.wait(16);
         assert_eq!(fox_mouth(&g), Some(tool));
         g.life.drop_stack(at, stack(260, 3).unwrap());
-        g.wait(16);
+        g.wait(9);
+        assert_eq!(fox_mouth(&g), Some(tool));
+        assert!(fox_cues(&g).is_empty());
+        g.wait(1);
+        assert_eq!(
+            fox_cues(&g),
+            [DeviceEvent {
+                at: [7, 116, 5],
+                tick: g.life.time,
+                sound: DeviceSound::FoxSpit,
+            }]
+        );
+        g.reload();
+        assert!(fox_cues(&g).is_empty());
+        g.wait(6);
         g.reload();
         assert_eq!(fox_mouth(&g), Some(Stack::one(260)));
         assert_eq!(fox_goods(&g, Stack::one(260)), 2);
@@ -140,6 +202,7 @@ fn fox_uses_a_held_totem_or_drops_the_actual_weapon_on_a_lethal_hit() {
             g.reload();
             assert_eq!(fox_mouth(&g), Some(item));
             fox_hit(&mut g, id, kit);
+            assert!(fox_cues(&g).is_empty());
             g.reload();
             let alive = |g: &Game| {
                 g.life

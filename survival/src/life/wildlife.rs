@@ -1106,6 +1106,7 @@ impl Life {
                 {
                     self.alchemy.armor_wounds.remove(&e.id);
                 }
+                let foraging = brain.plan.goal == Goal::Forage && brain.plan.until > now;
                 brain.step(
                     w,
                     e,
@@ -1114,6 +1115,16 @@ impl Life {
                     &mut actions,
                     &mut searches,
                 );
+                // One sniff on starting an approach to berries. Continuing a
+                // saved approach or already standing at the crop stays quiet.
+                if me.kind == Creature::Fox
+                    && !foraging
+                    && brain.plan.goal == Goal::Forage
+                    && !brain.plan.reached(me.at)
+                    && dist(e.at, brain.plan.destination) < dist(me.at, brain.plan.destination)
+                {
+                    self.machines.fox_sniff(now, cell(e.at));
+                }
                 if me.kind == Creature::Pigman {
                     brain.update_pigman_alarm(&senses, &mut self.environment.angry, &mut actions);
                 }

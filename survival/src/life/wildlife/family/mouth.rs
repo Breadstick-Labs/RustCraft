@@ -144,6 +144,7 @@ impl Life {
         }
         if let Some(old) = held {
             self.drop_stack(above(me.at, 0.2), old);
+            self.machines.fox_spit(self.time, cell(me.at));
         }
         self.fox_equip(me.id, Stack { count: 1, ..stack });
         None

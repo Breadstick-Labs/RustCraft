@@ -273,6 +273,8 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
         DeviceSound::CopperBulb(true),
         DeviceSound::SculkSensor(true),
         DeviceSound::SculkSensor(false),
+        DeviceSound::FoxSniff,
+        DeviceSound::FoxSpit,
         DeviceSound::SculkBloom,
         DeviceSound::SculkShriek,
     ]
@@ -292,6 +294,9 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
     assert_eq!(copy.placement, frame.placement);
     assert_eq!(copy.field_actions, frame.field_actions);
     assert_eq!(copy.devices, frame.devices);
+    assert_eq!(postcard::to_allocvec(&DeviceSound::SculkBloom)?, [35]);
+    assert_eq!(postcard::to_allocvec(&DeviceSound::FoxSniff)?, [36]);
+    assert_eq!(postcard::to_allocvec(&DeviceSound::FoxSpit)?, [37]);
     assert_eq!(copy.notes.len(), 3);
     for (note, voice) in
         copy.notes

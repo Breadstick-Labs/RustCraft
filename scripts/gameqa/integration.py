@@ -231,6 +231,7 @@ JOURNEYS = {
     "cat_spawn_replaces_a_lost_resident_only_on_a_loaded_return",
     "cure_job_keeps_a_traded_sellers_stock_as_the_other_three_recover",
     "cure_job_a_village_patient_waits_for_a_real_workstation",
+    "fox_sniffs_on_approach_but_not_for_an_unripe_bush",
     "fox_kit_and_adult_take_only_one_and_change_a_tool_for_food",
     "fox_holds_the_empty_container_until_another_meal_displaces_it",
     "fox_uses_a_held_totem_or_drops_the_actual_weapon_on_a_lethal_hit",

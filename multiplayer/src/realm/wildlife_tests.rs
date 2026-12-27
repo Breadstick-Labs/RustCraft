@@ -420,6 +420,7 @@ fn contact_heat_shares_one_injury_and_quenches_for_both_guests_after_restart() -
 
 #[test]
 fn fox_pickup_matches_for_both_guests_across_restart() -> Result<()> {
+    use rustcraft_voxel::machines::DeviceSound::FoxSpit;
     let dir = tempfile::tempdir()?;
     let guests = [([2; 32], "West"), ([4; 32], "East")];
     let mut r = Realm::open(dir.path(), "79", None)?;
@@ -467,6 +468,21 @@ fn fox_pickup_matches_for_both_guests_across_restart() -> Result<()> {
     for reload in [false, true] {
         if reload {
             r.checkpoint().write()?;
+            // Exercise a swap on both clients, then restore the held weapon
+            // from the checkpoint for the hunt below.
+            let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+            layer.life.drop_stack([8.5, 116.1, 8.5], Stack::one(260));
+            for _ in 0..10 {
+                r.step();
+            }
+            for (id, _) in guests {
+                let frame = r.frame(&id, &mut Baseline::default())?;
+                let peer: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+                assert_eq!(peer.village.fox_item(fox), Some(Stack::one(260)));
+                let mut spits = peer.devices.iter().filter(|e| e.sound == FoxSpit);
+                assert_eq!(spits.next().unwrap().at, [8, 116, 8]);
+                assert!(spits.next().is_none());
+            }
             drop(r);
             r = Realm::open(dir.path(), "ignored", None)?;
             for (id, name) in guests.into_iter().rev() {
@@ -479,6 +495,7 @@ fn fox_pickup_matches_for_both_guests_across_restart() -> Result<()> {
             let mut peer: Frame = postcard::from_bytes(&postcard::to_allocvec(&f)?)?;
             assert!(peer.village.valid());
             assert_eq!(peer.village.fox_item(fox), Some(item));
+            assert!(!peer.devices.iter().any(|e| e.sound == FoxSpit));
             assert!(
                 peer.entities
                     .iter()
