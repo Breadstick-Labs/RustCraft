@@ -212,6 +212,35 @@ async fn private_neighbors_keep_their_stacks_edits_and_identity_after_restore() 
     Ok(())
 }
 
+fn refuse_private_start(folder: &Path) -> Result<()> {
+    let mut command = Server::command();
+    command
+        .args(["--bind", "127.0.0.1:0", "--private", "--world"])
+        .arg(folder);
+    let (mut child, lines) = Server::spawn(&mut command)?;
+    assert!(matches!(
+        lines.recv_timeout(Duration::from_secs(12)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    ));
+    ensure!(
+        !child.0.wait()?.success(),
+        "An invalid world started a server"
+    );
+    assert!(!folder.join("host.key").exists());
+    assert!(!folder.join("join-code").exists());
+    Ok(())
+}
+
+#[test]
+fn rejected_private_start_does_not_create_invites() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let index = root.path().join("level.rcnet");
+    fs::write(&index, [255, 1])?;
+    refuse_private_start(root.path())?;
+    assert_eq!(fs::read(&index)?, [255, 1]);
+    Ok(())
+}
+
 #[test]
 fn settings_report_saved_creation_rules_and_explicit_overrides_without_secrets() -> Result<()> {
     let root = tempfile::tempdir()?;
@@ -270,5 +299,10 @@ fn settings_report_saved_creation_rules_and_explicit_overrides_without_secrets()
             .success()
     );
     assert_eq!(private_join_code(&path)?, private_join_code(&restored)?);
+    fs::remove_file(restored.join("host.key"))?;
+    fs::remove_file(restored.join("join-code"))?;
+    let before = fs::read(restored.join("level.rcnet"))?;
+    refuse_private_start(&restored)?;
+    assert_eq!(fs::read(restored.join("level.rcnet"))?, before);
     Ok(())
 }

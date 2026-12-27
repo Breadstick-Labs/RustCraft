@@ -3397,7 +3397,7 @@ impl Block {
         }
     }
 
-    /// Stable registry index for saves and network overlays. Item IDs are separate.
+    /// Compact runtime and negotiated wire index. Disk IDs use the saved-state registry.
     pub const fn state_id(self) -> u16 {
         self as u16
     }

@@ -4,42 +4,79 @@
 //! Each write targets the inactive files. Replacing the index publishes the new
 //! generation only after all the world snapshots have been saved.
 use super::{Id, Layer, Realm};
-use crate::{identity::atomic, wire::Dimension};
+use crate::{
+    identity::atomic,
+    recovery::{Pending, Recovery, Session},
+    wire::Dimension,
+};
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
 use rustcraft_survival::{
     life::{Explorer, Life},
+    migration::{Layers, Plan, Schema, Source},
     progress::Mode,
 };
 use rustcraft_voxel::{Generator, Snapshot, World, player::Player, seed_from_text};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 pub(crate) mod backup;
 #[cfg(test)]
 mod tests;
 
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 const INDEX: &str = "level.rcnet";
 
 pub(crate) struct Storage {
     pub(super) resumed: bool,
-    folder: PathBuf,
-    generation: bool,
-    _lock: File,
+    writer: Arc<Session<Revision>>,
 }
 
-// Both Postcard versions are positional. Keep field order in sync with the original files.
+struct Revision {
+    folder: PathBuf,
+    generation: bool,
+    root: Option<[u8; 32]>,
+}
+
+// All additional motion fields in the positional player encoded as unit
+// (zero bytes). Never deserialize an old player through today's live type.
+#[derive(Deserialize)]
+struct Pose {
+    feet: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+    slot: u64,
+}
+
+fn positions(old: BTreeMap<Id, Pose>) -> Result<BTreeMap<Id, Player>> {
+    old.into_iter()
+        .map(|(id, p)| {
+            Ok((
+                id,
+                Player::from_pose(p.feet, p.yaw, p.pitch, p.slot.try_into()?),
+            ))
+        })
+        .collect()
+}
+
+fn positional<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T> {
+    let (value, tail) = postcard::take_from_bytes(bytes)?;
+    ensure!(tail.is_empty(), "Trailing data in historical checkpoint");
+    Ok(value)
+}
 #[derive(Deserialize)]
 struct PostcardV1 {
     version: u8,
     generation: bool,
     tick: u64,
-    players: BTreeMap<Id, Player>,
+    #[serde(with = "rustcraft_survival::environment::entries")]
+    players: BTreeMap<Id, Pose>,
 }
 
 #[derive(Deserialize)]
@@ -47,13 +84,22 @@ struct PostcardV2 {
     version: u8,
     generation: bool,
     tick: u64,
-    players: BTreeMap<Id, Player>,
+    #[serde(with = "rustcraft_survival::environment::entries")]
+    players: BTreeMap<Id, Pose>,
+    #[serde(with = "rustcraft_survival::environment::entries")]
     explorers: BTreeMap<Id, rustcraft_survival::life::LegacyExplorer>,
     life: rustcraft_survival::life::LegacyLife,
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Checkpoint {
+    #[serde(
+        default,
+        deserialize_with = "rustcraft_survival::migration::schema",
+        skip_serializing_if = "Option::is_none"
+    )]
+    schema: Option<Schema>,
     #[serde(default)]
     mode: Mode,
     version: u8,
@@ -64,7 +110,10 @@ struct Checkpoint {
     #[serde(with = "rustcraft_survival::environment::entries")]
     explorers: BTreeMap<Id, Explorer>,
     life: Life,
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "rustcraft_survival::migration::dimensions"
+    )]
     other_life: BTreeMap<Dimension, Life>,
 }
 
@@ -80,6 +129,7 @@ impl Checkpoint {
     fn new(mode: Mode) -> Self {
         Self {
             version: VERSION,
+            schema: None,
             mode,
             generation: false,
             tick: 0,
@@ -94,25 +144,27 @@ impl Checkpoint {
         // V1 and V2 store the version as the first Postcard field. V3 prefixes JSON.
         match bytes.first().copied() {
             Some(1) => {
-                let old: PostcardV1 = postcard::from_bytes(bytes)?;
+                let old: PostcardV1 = positional(bytes)?;
                 ensure!(old.version == 1, "Invalid checkpoint");
                 let mut state = Self::new(Mode::default());
                 state.generation = old.generation;
                 state.tick = old.tick;
-                state.players = old.players;
+                state.version = 1;
+                state.players = positions(old.players)?;
                 state.life = Life::legacy();
                 state.life.time = old.tick;
                 Ok(state)
             }
             Some(2) => {
-                let old: PostcardV2 = postcard::from_bytes(bytes)?;
+                let old: PostcardV2 = positional(bytes)?;
                 ensure!(old.version == 2, "Invalid checkpoint");
                 Ok(Self {
-                    version: VERSION,
+                    version: 2,
+                    schema: None,
                     mode: Mode::default(),
                     generation: old.generation,
                     tick: old.tick,
-                    players: old.players,
+                    players: positions(old.players)?,
                     explorers: old
                         .explorers
                         .into_iter()
@@ -122,9 +174,52 @@ impl Checkpoint {
                     other_life: BTreeMap::new(),
                 })
             }
-            Some(VERSION) => Ok(serde_json::from_slice(&bytes[1..])?),
-            _ => bail!("Unsupported game checkpoint"),
+            Some(version @ (3 | VERSION)) => {
+                let state: Self = serde_json::from_slice(&bytes[1..])?;
+                ensure!(
+                    state.version == version && (version == VERSION) == state.schema.is_some(),
+                    "Version markers disagree in level.rcnet. Restore a complete backup."
+                );
+                Ok(state)
+            }
+            _ => bail!("Unsupported game checkpoint. Use the matching server build."),
         }
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        ensure!(
+            self.version == VERSION && self.schema.is_some(),
+            "Missing logical save version"
+        );
+        let mut bytes = vec![VERSION];
+        serde_json::to_writer(&mut bytes, self)?;
+        Ok(bytes)
+    }
+
+    fn validate(&self) -> Result<()> {
+        self.check_custody()?;
+        ensure!(
+            self.players.values().all(Player::valid),
+            "Invalid saved player"
+        );
+        ensure!(
+            !self.other_life.contains_key(&Dimension::Overworld),
+            "Duplicate home dimension"
+        );
+        ensure!(
+            self.explorers
+                .values()
+                .all(|e| e.journey.dimension == Dimension::Overworld
+                    || self.other_life.contains_key(&e.journey.dimension)),
+            "Missing explorer dimension"
+        );
+        ensure!(
+            std::iter::once(&self.life)
+                .chain(self.other_life.values())
+                .all(|life| life.valid_horses() && life.valid_fish()),
+            "Invalid saved fish, horse or equipment"
+        );
+        Ok(())
     }
 }
 
@@ -151,51 +246,204 @@ fn lock_world(folder: &Path) -> Result<File> {
     Ok(lock)
 }
 
-fn load_or_create(
-    folder: &Path,
-    seed: &str,
-    import: Option<&Path>,
-    mode: Mode,
-    structures: bool,
-) -> Result<(World, Checkpoint)> {
-    let index = folder.join(INDEX);
-    if index.try_exists()? {
-        let state = Checkpoint::decode(&fs::read(index)?)?;
-        state.check_custody()?;
-        ensure!(
-            state.version == VERSION && state.players.values().all(Player::valid),
-            "Invalid 3D checkpoint"
-        );
-        ensure!(
-            std::iter::once(&state.life)
-                .chain(state.other_life.values())
-                .all(|life| life.valid_horses() && life.valid_fish()),
-            "Invalid saved fish, horse or equipment"
-        );
-        let path = world_file(folder, state.generation, Dimension::Overworld);
-        return Ok((World::load(&path)?, state));
-    }
-    ensure!(
-        !world_file(folder, true, Dimension::Overworld).try_exists()?
-            && !world_file(folder, false, Dimension::Overworld).try_exists()?,
-        "World has terrain but no level.rcnet. Restore a complete backup into a new folder."
-    );
-    let world = match import {
-        Some(path) => World::load(path)?,
-        None => {
-            let generator = if structures {
-                Generator::CURRENT
-            } else {
-                Generator::WILDERNESS
-            };
-            World::with_generator(seed_from_text(seed), generator)
+/// A stopped snapshot contains only visited layers. New dimensions are
+/// initialized for play *after* verification and any conversion have ended.
+struct Opened {
+    state: Checkpoint,
+    worlds: BTreeMap<Dimension, World>,
+    applied: Vec<&'static str>,
+}
+
+impl Opened {
+    fn read(folder: &Path, bytes: &[u8]) -> Result<Self> {
+        let mut state = Checkpoint::decode(bytes)?;
+        state.validate()?;
+        let mut worlds = BTreeMap::new();
+        let mut layers = Layers::new();
+        for dim in std::iter::once(Dimension::Overworld).chain(state.other_life.keys().copied()) {
+            let file = world_file(folder, state.generation, dim);
+            let (world, sum) = World::load_checked(&file).with_context(|| {
+                format!("Cannot verify {dim:?} terrain. Restore the complete backup.")
+            })?;
+            layers.insert(dim, sum);
+            worlds.insert(dim, world);
         }
-    };
-    let mut state = Checkpoint::new(mode);
-    if import.is_some() && world.generator().legacy_overworld() {
-        state.life = Life::legacy();
+        let home = &worlds[&Dimension::Overworld];
+        ensure!(
+            home.generator().is_overworld(),
+            "Expected an overworld generator"
+        );
+        for (&dim, world) in &worlds {
+            ensure!(
+                world.seed() == home.seed()
+                    && world.generator() == dim.generator_for(home.generator()),
+                "Mismatched dimension in checkpoint"
+            );
+        }
+        let source = match state.schema.as_ref() {
+            Some(schema) => Source::Versioned(schema),
+            None if state.version == 3 => Source::ServerJsonV3,
+            None => Source::ServerPostcard,
+        };
+        let plan = Plan::build(source, layers)?;
+        state.schema = Some(plan.schema);
+        state.version = VERSION;
+        Ok(Self {
+            state,
+            worlds,
+            applied: plan.applied,
+        })
     }
-    Ok((world, state))
+
+    /// Compare the complete normalized checkpoint with its actual readback,
+    /// including equipment, relationships, events and both clocks. Terrain
+    /// is immutable here and matched by dimension, generator and SHA-256.
+    fn candidate(&self, folder: &Path) -> Result<Vec<u8>> {
+        let bytes = self.state.encode()?;
+        let check = Self::read(folder, &bytes)?;
+        ensure!(
+            check.applied.is_empty() && check.state.encode()? == bytes,
+            "Checkpoint changed on readback. Nothing was published."
+        );
+        Ok(bytes)
+    }
+
+    fn upgrade(&self, folder: &Path, bytes: &[u8]) -> Result<[u8; 32]> {
+        if self.applied.is_empty() {
+            return Ok(Sha256::digest(bytes).into());
+        }
+        let recovery = Recovery::capture::<backup::Server>(folder, bytes)?;
+        let destination = recovery.destination(folder);
+        let candidate = self.candidate(folder)?;
+        eprintln!(
+            "Upgrading world before admitting players. Verifying {} bytes in {}",
+            recovery.bytes(),
+            destination.display()
+        );
+        recovery.publish::<backup::Server>(folder, &destination, &candidate)?;
+        eprintln!(
+            "World upgrade verified. Keep the private recovery folder to restore earlier play."
+        );
+        Ok(Sha256::digest(&candidate).into())
+    }
+
+    fn create(
+        folder: &Path,
+        seed: &str,
+        import: Option<&Path>,
+        mode: Mode,
+        structures: bool,
+    ) -> Result<Self> {
+        for dim in [Dimension::Overworld, Dimension::Nether, Dimension::End] {
+            for generation in [true, false] {
+                ensure!(
+                    !world_file(folder, generation, dim).try_exists()?,
+                    "World has terrain but no level.rcnet. Restore a complete backup into a new folder."
+                );
+            }
+        }
+        let world = match import {
+            Some(path) => World::load(path)?,
+            None => {
+                let generator = if structures {
+                    Generator::CURRENT
+                } else {
+                    Generator::WILDERNESS
+                };
+                World::with_generator(seed_from_text(seed), generator)
+            }
+        };
+        ensure!(
+            world.generator().is_overworld(),
+            "Expected an overworld generator"
+        );
+        let mut state = Checkpoint::new(mode);
+        if import.is_some() && world.generator().legacy_overworld() {
+            state.life = Life::legacy();
+        }
+        Ok(Self {
+            worlds: BTreeMap::from([(Dimension::Overworld, world)]),
+            state,
+            applied: Vec::new(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum WorldAction {
+    Inspect,
+    DryRun,
+    Verify,
+    Upgrade,
+}
+
+/// Offline commands never fall back to world creation, bind a network
+/// socket, initialize host credentials, or run a simulation tick.
+pub fn world_action(folder: &Path, action: WorldAction) -> Result<String> {
+    ensure!(
+        folder.join(INDEX).is_file(),
+        "Missing level.rcnet. Check --world or restore a backup."
+    );
+    if folder.join("rustcraft-backup.json").try_exists()? {
+        ensure!(
+            matches!(action, WorldAction::Verify),
+            "Restore this backup into a fresh folder before opening."
+        );
+        Recovery::verify_backup::<backup::Server>(folder)?;
+        return Ok("Verified the original backup without upgrading.".into());
+    }
+    let write = matches!(action, WorldAction::Upgrade);
+    let _lock = write.then(|| lock_world(folder)).transpose()?;
+    let probe = (!write)
+        .then(|| crate::recovery::Inspection::begin(folder.join("voxel.lock")))
+        .transpose()?;
+    let bytes = fs::read(folder.join(INDEX))?;
+    let opened = Opened::read(folder, &bytes)?;
+    let recovery = Recovery::capture::<backup::Server>(folder, &bytes)?;
+    backup::Server::verify_identity(folder)?;
+    let path = recovery.destination(folder);
+    let mut message = format!(
+        "Container {}. Tick {}, life time {}, {} dimensions, {} players. {} migration steps.",
+        bytes[0],
+        opened.state.tick,
+        opened.state.life.time,
+        opened.worlds.len(),
+        opened.state.players.len(),
+        opened.applied.len()
+    );
+    if !opened.applied.is_empty() {
+        message.push_str(&format!(
+            " Recovery needs {} bytes plus a new index in {}. Available {} bytes.",
+            recovery.bytes(),
+            path.display(),
+            fs2::available_space(folder)?
+        ));
+    }
+    match action {
+        WorldAction::Inspect => {}
+        WorldAction::DryRun => {
+            let size = opened.candidate(folder)?.len();
+            message.push_str(&format!(
+                " Verified {size}-byte candidate in memory. No publication."
+            ));
+        }
+        WorldAction::Verify => {
+            message.push_str(" Verified without upgrading.");
+        }
+        WorldAction::Upgrade => {
+            opened.upgrade(folder, &bytes)?;
+            let current = Opened::read(folder, &fs::read(folder.join(INDEX))?)?;
+            ensure!(
+                current.applied.is_empty(),
+                "Upgrade still pending. Verify the world before retrying."
+            );
+            message.push_str(" Current and verified.");
+        }
+    }
+    if let Some(probe) = probe {
+        probe.finish()?;
+    }
+    Ok(message)
 }
 
 impl Realm {
@@ -211,29 +459,40 @@ impl Realm {
         mode: Mode,
         structures: bool,
     ) -> Result<Self> {
+        ensure!(
+            !folder.join("rustcraft-backup.json").try_exists()?,
+            "Restore this backup into a fresh folder before starting a server."
+        );
         let lock = lock_world(folder)?;
         let resumed = folder.join(INDEX).try_exists()?;
-        let (world, mut state) = load_or_create(folder, seed, import, mode, structures)?;
+        let mut root = None;
+        let Opened {
+            mut worlds,
+            mut state,
+            ..
+        } = if resumed {
+            let bytes = fs::read(folder.join(INDEX))?;
+            let opened = Opened::read(folder, &bytes)?;
+            root = Some(opened.upgrade(folder, &bytes)?);
+            opened
+        } else {
+            Opened::create(folder, seed, import, mode, structures)?
+        };
+        let world = worlds
+            .remove(&Dimension::Overworld)
+            .context("Missing home terrain")?;
         let seed = world.seed();
         let home = world.generator();
-        ensure!(home.is_overworld(), "Expected an overworld generator");
         let mut layers = BTreeMap::new();
         layers.insert(Dimension::Overworld, Layer::new(world, state.life));
         for dim in [Dimension::Nether, Dimension::End] {
-            let (world, life) = if let Some(life) = state.other_life.remove(&dim) {
-                let world = World::load(&world_file(folder, state.generation, dim))?;
-                ensure!(
-                    world.seed() == seed && world.generator() == dim.generator_for(home),
-                    "Mismatched dimension in checkpoint"
-                );
-                (world, life)
-            } else {
-                (
-                    World::with_generator(seed, dim.generator_for(home)),
-                    Life::default(),
-                )
-            };
-            layers.insert(dim, Layer::new(world, life));
+            let world = worlds
+                .remove(&dim)
+                .unwrap_or_else(|| World::with_generator(seed, dim.generator_for(home)));
+            layers.insert(
+                dim,
+                Layer::new(world, state.other_life.remove(&dim).unwrap_or_default()),
+            );
         }
         Ok(Self {
             mode: state.mode,
@@ -241,9 +500,14 @@ impl Realm {
             tick: state.tick,
             storage: Storage {
                 resumed,
-                generation: state.generation,
-                folder: folder.into(),
-                _lock: lock,
+                writer: Session::new(
+                    lock,
+                    Revision {
+                        folder: folder.into(),
+                        generation: state.generation,
+                        root,
+                    },
+                ),
             },
             locations: Default::default(),
             online: BTreeMap::new(),
@@ -273,6 +537,7 @@ impl Realm {
             state: Checkpoint {
                 mode: self.mode,
                 version: VERSION,
+                schema: None,
                 life: self.layers[&Dimension::Overworld].life.clone(),
                 other_life: self
                     .layers
@@ -282,33 +547,50 @@ impl Realm {
                     .collect(),
                 explorers: self.explorers.clone(),
                 tick: self.tick,
-                generation: !self.storage.generation,
+                generation: false, // chosen by the serialized writer
                 players,
             },
-            folder: self.storage.folder.clone(),
+            writer: self.storage.writer.reserve(),
         }
-    }
-
-    /// Called by the host only when the background write succeeded.
-    pub fn committed(&mut self) {
-        self.storage.generation = !self.storage.generation;
     }
 }
 
 pub(crate) struct Save {
     worlds: Vec<(Dimension, Snapshot)>,
     state: Checkpoint,
-    folder: PathBuf,
+    writer: Pending<Revision>,
 }
 
 impl Save {
-    pub fn write(self) -> Result<()> {
-        self.state.check_custody()?;
-        for (dim, snapshot) in self.worlds {
-            snapshot.save(&world_file(&self.folder, self.state.generation, dim))?;
-        }
-        let mut bytes = vec![VERSION];
-        serde_json::to_writer(&mut bytes, &self.state)?;
-        atomic(&self.folder.join(INDEX), &bytes, true)
+    pub fn write(mut self) -> Result<()> {
+        self.state.validate()?;
+        self.writer.write(|last| {
+            let path = last.folder.join(INDEX);
+            let stored = match fs::read(&path) {
+                Ok(bytes) => Some(Sha256::digest(&bytes).into()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            };
+            ensure!(
+                last.root == stored,
+                "World index changed outside this writer. Stop and verify the world."
+            );
+            self.state.generation = !last.generation;
+            let mut layers = Layers::new();
+            for (dim, snapshot) in self.worlds {
+                let file = world_file(&last.folder, self.state.generation, dim);
+                layers.insert(dim, snapshot.save_checked(&file)?);
+            }
+            self.state.schema = Some(Schema::current(layers)?);
+            let bytes = self.state.encode()?;
+            let result = atomic(&path, &bytes, true);
+            // A directory sync can fail after the replacement. Record the
+            // visible generation, but still report a failed durability check.
+            if result.is_ok() || fs::read(&path).ok().as_deref() == Some(bytes.as_slice()) {
+                last.generation = self.state.generation;
+                last.root = Some(Sha256::digest(&bytes).into());
+            }
+            result
+        })
     }
 }

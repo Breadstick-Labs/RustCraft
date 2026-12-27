@@ -103,6 +103,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn negotiated_mapping_has_an_explicit_revision() {
+        // Inspect the complete example output on change. Update the protocol
+        // and this expectation together for incompatible meanings.
+        let mut rows = Vec::new();
+        write_manifest(&mut rows).unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&rows)),
+            "5247ec78a720060d9a73e82ced83a401a9f5c02907dbbd68661b140a232dcb1f"
+        );
+    }
+
+    #[test]
     fn equal_length_remap_changes_the_handshake() {
         let mut rows = Vec::new();
         write_manifest(&mut rows).unwrap();

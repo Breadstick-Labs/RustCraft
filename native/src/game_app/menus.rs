@@ -65,6 +65,9 @@ impl Desktop {
         if !ctx.input(|i| super::input::just_pressed(i, Key::Escape)) {
             return;
         }
+        if self.menu == Menu::Load && self.escape_world_tools() {
+            return;
+        }
         if self.menu == Menu::Fallen && self.confirm_delete {
             self.confirm_delete = false;
             return;
@@ -204,6 +207,19 @@ impl Desktop {
     }
 
     fn load_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.poll_world_operation(ui) {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if self.saves.opening.is_some() {
+            ui.label("Verifying the recovery copy and opening the world…");
+            return;
+        }
+        if self.tools.visible {
+            self.world_tools(ui);
+            return;
+        }
         if let Some((index, name)) = &mut self.rename {
             let (path, summary) = &mut self.available[*index];
             crate::game_app::heading(ui, "Rename world");
@@ -234,9 +250,23 @@ impl Desktop {
         #[cfg(target_arch = "wasm32")]
         crate::game_app::heading(ui, "Saved worlds");
         let clicked = ui
-            .button("Import world…")
-            .on_hover_text("Add a .rcworld file as a new copy. Existing worlds stay intact.")
-            .clicked();
+            .horizontal_wrapped(|ui| {
+                let import = ui
+                    .button("Import world…")
+                    .on_hover_text(
+                        "Add a .rcworld file as a new copy. Existing worlds stay intact.",
+                    )
+                    .clicked();
+                if ui
+                    .button("World tools")
+                    .on_hover_text("Inspect, verify, upgrade or restore an older world")
+                    .clicked()
+                {
+                    self.show_tools();
+                }
+                import
+            })
+            .inner;
         if clicked {
             self.error.clear();
         }
@@ -302,7 +332,11 @@ impl Desktop {
             if let Some(trace) = &mut self.trace {
                 trace.opening_slot();
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            self.begin_world_operation(ctx, "open", path, None);
+            #[cfg(target_arch = "wasm32")]
             self.enter(ctx, Slot::open(path));
+            return;
         }
         ui.separator();
         ui.columns(2, |cols| {

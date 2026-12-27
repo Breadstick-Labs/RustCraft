@@ -4,7 +4,7 @@ Use the same build for the game, server and any agents. Desktop and browser play
 
 If you see **RustCraft version mismatch**, check the build on both ends. Two previews can both say 1.5.0 while using different game revisions or block palettes. The server rejects an incompatible join before adding the player. Update the older installation and reload any open browser game before trying again.
 
-[Back up the world](#keep-and-manage-your-world) before switching builds. Preview saves may be incompatible or lack new features. Start a fresh world for the latest terrain and structures.
+[Back up the world](#keep-and-manage-your-world) before switching builds. See [world upgrades and rollback](world-upgrades.md#stopped-server) for offline inspection, dry runs, restore commands and the automatic recovery folder. Preview saves may be incompatible or lack new features. Start a fresh world for the latest terrain and structures.
 
 Operators can use `/give Pat 383:100` for a [horse](horse-care.md) spawn egg or `/give Pat 514` for netherite horse armor. Replace `Pat` with the player’s name. Try `/give Pat 149` for a stonecutter, `/give Pat 150:1` for a cobblestone wall, `/give Pat 167` for deepslate or `/give Pat 560` for Nether Quartz. When players share a stonecutter, each keeps a separate input. Unused blocks return on closing the menu or disconnecting.
 

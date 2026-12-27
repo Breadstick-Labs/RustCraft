@@ -116,7 +116,7 @@ fn loads_the_previous_postcard_player_and_clock_from_disk_format() {
     assert!(cp.players.contains_key(&id));
     assert_eq!(cp.explorers[&id].vitals.health, 20);
     assert_eq!(cp.life.time, 23000);
-    assert_eq!(cp.version, 3);
+    assert_eq!(cp.version, 2);
 }
 
 #[test]
@@ -129,9 +129,8 @@ fn incomplete_generation_keeps_the_last_committed_world_in_every_dimension() -> 
         layer.world.set(1, 96, 3, Block::Stone);
     }
     realm.checkpoint().write()?;
-    realm.committed();
     let index = fs::read(folder.join("level.rcnet"))?;
-    assert_eq!(index[0], 3);
+    assert_eq!(index[0], super::VERSION);
     for name in ["level-a.rcvox", "nether-b.rcvox", "end-b.rcvox"] {
         assert!(folder.join(name).is_file());
     }
@@ -368,9 +367,12 @@ fn v2_belt(id: u16) -> Result<Pack> {
     assert!(pack.click(Slot::Belt(0), true, false, None));
     assert!(pack.click(Slot::Bag(0), false, false, None));
 
-    let mut current = vec![super::VERSION];
-    current.extend(serde_json::to_vec(&saved)?);
-    let mut restored = Checkpoint::decode(&current)?;
+    saved.version = super::VERSION;
+    saved.schema = Some(super::Schema::current(BTreeMap::from([(
+        Dimension::Overworld,
+        [8; 32],
+    )]))?);
+    let mut restored = Checkpoint::decode(&saved.encode()?)?;
     let pack = restored.explorers.remove(&owner).unwrap().pack;
     assert_eq!(pack.items.belt[0], Some(stack(32)));
     assert_eq!(pack.items.bag[0], Some(stack(32)));
@@ -459,3 +461,5 @@ fn v2_technical_stacks_remain_usable_without_becoming_palette_or_mining_rewards(
     }
     Ok(())
 }
+
+mod upgrade;

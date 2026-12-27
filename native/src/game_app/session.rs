@@ -34,6 +34,9 @@ impl Default for NewWorld {
 
 pub(super) struct Saves {
     pub dirty: bool,
+    // No play, admission or autosave until IndexedDB acknowledges commit.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) opening: Option<Box<(Slot, World)>>,
     pub leaving: bool,
     write_error: Option<String>,
     last_start: Instant,
@@ -47,6 +50,8 @@ impl Default for Saves {
     fn default() -> Self {
         Self {
             dirty: false,
+            #[cfg(target_arch = "wasm32")]
+            opening: None,
             leaving: false,
             write_error: None,
             last_start: Instant::now(),
@@ -114,6 +119,12 @@ impl Desktop {
                 return;
             }
         };
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::saving() || crate::web::problem() {
+            self.saves.opening = Some(Box::new((slot, world)));
+            ctx.request_repaint();
+            return;
+        }
         self.chat.clear();
         self.player = slot.info.player;
         self.life = slot.info.life.clone();
@@ -265,6 +276,11 @@ impl Desktop {
     pub(super) fn poll_save(&mut self, ctx: &egui::Context) {
         #[cfg(target_arch = "wasm32")]
         if let Some(message) = crate::web::storage_error() {
+            if self.tools.pending {
+                self.tools.pending = false;
+                self.tools.message.clear();
+            }
+            self.saves.opening = None;
             self.saves.worker = None;
             self.saves.dirty = true;
             self.saves.leaving = false;
@@ -279,6 +295,12 @@ impl Desktop {
         }
         #[cfg(target_arch = "wasm32")]
         if crate::web::saving() {
+            ctx.request_repaint_after(Duration::from_millis(32));
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(opening) = self.saves.opening.take() {
+            self.enter(ctx, Ok(*opening));
             return;
         }
         #[cfg(target_arch = "wasm32")]
