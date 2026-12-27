@@ -184,15 +184,7 @@ impl Simulation {
             "Invalid guest key or missing owner"
         );
         ensure!(self.count() < capacity, "World full");
-        if !self.explorers.contains_key(&key) {
-            ensure!(self.explorers.len() < 65536, "Saved player limit reached");
-            let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
-            let id = (1..=used.len() as u64 + 1)
-                .find(|n| !used.contains(n))
-                .unwrap();
-            self.explorers.entry(key).or_default().owner = id;
-        }
-        self.join(key, name, capacity)
+        self.join_with_owner(key, name, capacity, 1)
     }
 }
 

@@ -11,6 +11,7 @@ fn v1_restores_positions_and_starts_life_at_the_saved_tick() -> Result<()> {
     let player = Player::new(9);
     let bytes = postcard::to_allocvec(&(1_u8, true, 215_u64, BTreeMap::from([(id, player)])))?;
     let state = Checkpoint::decode(&bytes)?;
+    state.validate()?;
     assert!(state.generation);
     assert_eq!(state.players[&id].feet, player.feet);
     assert_eq!(state.tick, 215);
@@ -161,6 +162,66 @@ fn corrupt_or_unrecognized_checkpoints_do_not_open() {
     for bytes in [b"".as_slice(), &[1], &[2], &[3], &[4, 0]] {
         assert!(Checkpoint::decode(bytes).is_err());
     }
+}
+
+#[test]
+fn returning_players_keep_distinct_owners_when_their_keys_start_alike() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("harbor");
+    let mut realm = Realm::open(&folder, "Harbor", None)?;
+    let first = [7; 32];
+    let mut second = first;
+    second[31] = 8;
+    realm.join(first, "Harbor".into(), 2)?;
+    let original = realm.explorers[&first].owner;
+    assert_ne!(original, 0);
+    realm.leave(&first);
+    realm.join(second, "Harbor".into(), 2)?;
+    let other = realm.explorers[&second].owner;
+    assert_ne!(other, 0);
+    assert_ne!(other, original);
+    realm.checkpoint().write()?;
+    let mut overlapping = realm.checkpoint();
+    overlapping.state.explorers.get_mut(&second).unwrap().owner = original;
+    assert!(overlapping.write().is_err());
+    drop(realm);
+    let mut reopened = Realm::open(&folder, "Harbor", None)?;
+    for (key, owner) in [(second, other), (first, original)] {
+        reopened.join(key, "Harbor".into(), 2)?;
+        assert_eq!(reopened.explorers[&key].owner, owner);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_writer_cannot_strand_an_offline_inventory_in_another_profile() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("harbor");
+    let mut realm = Realm::open(&folder, "Harbor", None)?;
+    let id = [17; 32];
+    realm.join(id, "Harbor".into(), 2)?;
+    let explorer = realm.explorers.get_mut(&id).unwrap();
+    explorer.gear.levels = 12;
+    explorer.pack.items.belt[5] = Some(rustcraft_survival::Stack::one(264));
+    realm.leave(&id);
+    realm.checkpoint().write()?;
+    let index = folder.join("level.rcnet");
+    let original = fs::read(&index)?;
+    let mut pending = realm.checkpoint();
+    let profile = pending.state.explorers.remove(&id).unwrap();
+    pending.state.explorers.insert([18; 32], profile);
+    assert!(pending.write().is_err());
+    assert_eq!(fs::read(&index)?, original);
+    drop(realm);
+    let mut reopened = Realm::open(&folder, "Harbor", None)?;
+    reopened.join(id, "Harbor".into(), 2)?;
+    let who = &reopened.explorers[&id];
+    assert_eq!(who.gear.levels, 12);
+    assert_eq!(
+        who.pack.items.belt[5],
+        Some(rustcraft_survival::Stack::one(264))
+    );
+    Ok(())
 }
 
 #[test]

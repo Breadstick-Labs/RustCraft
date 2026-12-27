@@ -157,6 +157,80 @@ fn historical_defaults_do_not_hide_missing_mode_or_unknown_player_data() -> Resu
 }
 
 #[test]
+fn a_split_player_and_inventory_cannot_be_adopted_or_backed_up() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("server");
+    seed(&folder)?;
+    let index = folder.join(INDEX);
+    let copy = tmp.path().join("copy");
+    let check = |bytes: &[u8]| -> Result<()> {
+        fs::write(&index, bytes)?;
+        for action in [
+            WorldAction::Inspect,
+            WorldAction::Verify,
+            WorldAction::DryRun,
+            WorldAction::Upgrade,
+        ] {
+            let error = world_action(&folder, action).unwrap_err();
+            assert!(error.to_string().contains("no matching"), "{error}");
+        }
+        assert!(Realm::open(&folder, "unused", None).is_err());
+        assert!(backup::backup_world(&folder, &copy).is_err());
+        assert!(!copy.exists());
+        assert_eq!(fs::read(&index)?, bytes);
+        Ok(())
+    };
+
+    // Both records have an ID in this historical positional file.
+    let mut different = V2.to_vec();
+    assert_eq!(&different[4..36], &[4; 32]);
+    assert_eq!(&different[58..90], &[4; 32]);
+    different[58] = 5;
+    check(&different)?;
+
+    fs::write(&index, V2)?;
+    world_action(&folder, WorldAction::Upgrade)?;
+    let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&index)?[1..])?;
+    for version in [VERSION, 3] {
+        if version == 3 {
+            state["version"] = version.into();
+            state.as_object_mut().unwrap().remove("schema");
+        }
+        Checkpoint::decode(&json_root(&state)?)?.validate()?;
+        for group in ["players", "explorers"] {
+            let mut bad = state.clone();
+            bad[group][0][0][2] = 5.into();
+            check(&json_root(&bad)?)?;
+        }
+        let mut absent = state.clone();
+        absent["players"] = serde_json::json!([]);
+        check(&json_root(&absent)?)?;
+        // A v1 player can remain offline through later upgrades.
+        let mut waiting = state.clone();
+        waiting["explorers"] = serde_json::json!([]);
+        let waiting = json_root(&waiting)?;
+        if version == 3 {
+            let upgraded = Opened::read(&folder, &waiting)?;
+            let bytes = upgraded.candidate(&folder)?;
+            let ready = Checkpoint::decode(&bytes)?;
+            assert_eq!(ready.explorers.len(), 1);
+            assert_eq!(ready.explorers[&[4; 32]].owner, 0);
+            assert!(
+                ready.explorers[&[4; 32]]
+                    .pack
+                    .items
+                    .belt
+                    .iter()
+                    .all(Option::is_none)
+            );
+        } else {
+            check(&waiting)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn historical_postcard_fixture_has_not_been_recreated() {
     use sha2::{Digest, Sha256};
     assert_eq!(
