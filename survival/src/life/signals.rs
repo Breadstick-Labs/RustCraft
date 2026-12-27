@@ -473,17 +473,32 @@ impl ActorView {
     }
 
     fn valid_signal(&self, signal: MobSignal) -> bool {
-        let limit = match self.body {
-            Body::Creature(k) | Body::Young(k) => k.strike_ticks(),
-
-            _ => return signal == MobSignal::Rest,
+        let kind = match self.body {
+            Body::Creature(k) | Body::Young(k) => k,
+            _ => {
+                return signal == MobSignal::Rest
+                    && self.pose.heading.is_none()
+                    && !self.pose.burning;
+            }
         };
         match signal {
-            MobSignal::Fuse(n) => n <= 30,
-            MobSignal::Strike(n) => n < limit,
+            // A young creeper can demonstrate both ignition and cancellation
+            // in Studio. A sulfur cube must mature before it can be primed.
+            MobSignal::Fuse(n) => {
+                n <= 30
+                    && (kind == Creature::Creeper
+                        || matches!(self.body, Body::Creature(Creature::SulfurCube)))
+            }
+            MobSignal::Strike(n) => n < kind.strike_ticks(),
             MobSignal::Draw(n) => n <= BOW_DRAW_TICKS,
             MobSignal::Defeat(n) => n < DEATH_TICKS,
-            MobSignal::Drink(n) => n < 32,
+            MobSignal::Drink(n) => {
+                n < 32
+                    && matches!(
+                        self.body,
+                        Body::Creature(Creature::Witch | Creature::WanderingTrader)
+                    )
+            }
             _ => true,
         }
     }
@@ -925,8 +940,6 @@ mod tests {
             for signal in [
                 MobSignal::Rest,
                 MobSignal::Affection,
-                MobSignal::Fuse(29),
-                MobSignal::Fuse(30),
                 MobSignal::Draw(20),
                 MobSignal::Defeat(19),
                 MobSignal::Strike(7),
@@ -987,6 +1000,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn spectators_only_receive_fuses_and_drinks_from_bodies_that_perform_them() {
+        use Creature::*;
+        for kind in Creature::ALL.iter().copied() {
+            for (body, adult) in [(Body::Creature(kind), true), (Body::Young(kind), false)] {
+                let mut e = ActorView::staged(7, [0.; 3], body, Form::Natural);
+                for (signal, permitted) in [
+                    (
+                        MobSignal::Fuse(30),
+                        kind == Creeper || (adult && kind == SulfurCube),
+                    ),
+                    (MobSignal::Fuse(31), false),
+                    (
+                        MobSignal::Drink(31),
+                        adult && matches!(kind, Witch | WanderingTrader),
+                    ),
+                    (MobSignal::Drink(32), false),
+                ] {
+                    e.set_pose(signal, None, true);
+                    assert_eq!(
+                        e.mob_signal(),
+                        if permitted { signal } else { MobSignal::Rest }
+                    );
+                    assert!(e.valid_pose());
+                    e.pose.signal = signal;
+                    assert_eq!(e.valid_pose(), permitted, "{body:?} {signal:?}");
+                }
+            }
+        }
+        let mut drop = ActorView::staged(7, [0.; 3], Body::Drop(Stack::one(264)), Form::Natural);
+        assert!(drop.valid_pose());
+        drop.pose.burning = true;
+        assert!(!drop.valid_pose());
+        drop.pose.burning = false;
+        drop.pose.heading = Some(Heading::sample((1., 0.)));
+        assert!(!drop.valid_pose());
     }
 
     #[test]
@@ -1095,13 +1146,12 @@ mod tests {
                     MobSignal::Rest,
                     MobSignal::Strike(7),
                     MobSignal::Follow,
-                    MobSignal::Fuse(30),
                     MobSignal::Defeat(19),
                 ]) {
                     let e = original.as_view().with_mob_pose(signal, -0.7, p, burning);
                     assert_eq!(e.on_fire(), burning);
                     assert_eq!(e.mob_signal(), signal);
-                    if matches!(signal, MobSignal::Fuse(_) | MobSignal::Defeat(_)) {
+                    if matches!(signal, MobSignal::Defeat(_)) {
                         assert_eq!(e.aim_pitch(), None);
                     } else {
                         assert!((e.aim_yaw().unwrap() - (TAU - 0.7)).abs() <= TAU / 512.);
