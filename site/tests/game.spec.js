@@ -346,6 +346,11 @@ test('an aborted upgrade cannot enter play or advance the portal before retry', 
 test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
   test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
   const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  // Older private worlds can have a full-width owner. Compare with the
+  // desktop source, including after the second trip through IndexedDB.
+  const originalOwner = JSON.parse(data, (key, value, context) =>
+    key === 'owner' && typeof value === 'number' ? BigInt(context.source) : value).info.explorer.owner
+  expect(originalOwner).toBeGreaterThan(0n)
   await page.goto('/play/')
   await screen(page, 'title')
   await insertWorld(page, data, 'Portal')
@@ -364,10 +369,10 @@ test('offline browser travels from a native portal checkpoint and restores both 
     await screen(page, 'paused')
     await page.mouse.click(640, 450)
     await screen(page, 'title')
-    const record = await savedWorld(page)
+    const record = await savedWorld(page, true)
     expect(record.info.player.slot).toBe(Number(key) - 1)
     expect(record.info.explorer.journey.dimension).toBe('End')
-    expect(record.info.explorer.owner).toBe(827)
+    expect(BigInt(record.info.explorer.owner)).toBe(originalOwner)
     expect(record.info.explorer.pack.items.belt[5].id).toBe(264)
     expect(record.others.Overworld).toBe(JSON.parse(data).terrain)
     const copies = await savedRecords(page, 'recovery')
