@@ -249,9 +249,38 @@ fn carrot_use_keeps_one_press_and_restores_live_motion() {
 }
 
 impl input::FrameInput {
-    // One draw has one sampled ray and hotbar slot. A later click in the
-    // same draw must never silently retarget after a predicted world edit.
-    pub(super) fn clicks(self, input: Input) -> impl Iterator<Item = Input> {
+    // Resolve all the earlier slots before any prediction changes the view.
+    // A press in air is still an action, but has no terrain hint.
+    pub(super) fn earlier_clicks(
+        &self,
+        input: Input,
+        mut aim: impl FnMut(u8, input::EditIntent) -> Option<Edit>,
+    ) -> Vec<Input> {
+        use rustcraft_survival::life::Command;
+        let mut samples = Vec::with_capacity(self.earlier.len() * 2);
+        for press in &self.earlier {
+            let mine = press.intent == input::EditIntent::Mine;
+            let hit = Input {
+                slot: press.slot,
+                edit: aim(press.slot, press.intent),
+                command: Some(if mine { Command::Attack } else { Command::Use }),
+                descend: press.sneak.unwrap_or(input.descend),
+                ..input
+            };
+            samples.push(hit);
+            if mine && hit.edit.is_some() {
+                samples.push(Input {
+                    edit: None,
+                    command: None,
+                    ..hit
+                });
+            }
+        }
+        samples
+    }
+
+    // Repeated clicks in the final slot share the same sampled ray.
+    pub(super) fn clicks(&self, input: Input) -> impl Iterator<Item = Input> + use<> {
         use rustcraft_survival::life::Command;
         let extra = match (self.edit, input.command) {
             (Some(input::EditIntent::Mine), Some(Command::Attack))
@@ -276,15 +305,17 @@ impl input::FrameInput {
     // A complete down/up pair in one draw must never become held input
     // during a stall. Queue the press before the real state. Only the
     // latter can carry an action, so the tap cannot duplicate a use.
-    pub(super) fn tap(self, held: Input) -> Option<Input> {
+    pub(super) fn tap(&self, held: Input) -> Option<Input> {
         let jump = self.jump_press == Some(true) && !held.jump;
         (jump || self.walk_tap != glam::Vec2::ZERO).then(|| Input {
             movement: network_direction(self.walk_tap + self.walk),
+            slot: self.earlier.first().map_or(held.slot, |press| press.slot),
             jump: jump || held.jump,
             // A fresh Attack carries its own edit. Giving this movement
             // pulse the same edit would queue two mining ticks for one tap.
             edit: held.edit.filter(|edit| {
-                matches!(edit, Edit::Mine(_))
+                self.earlier.is_empty()
+                    && matches!(edit, Edit::Mine(_))
                     && !matches!(
                         held.command,
                         Some(rustcraft_survival::life::Command::Attack)
@@ -328,7 +359,12 @@ impl Desktop {
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        let player = self.aiming_view();
+        self.aimed_block_in(self.player.slot)
+    }
+
+    fn aimed_block_in(&mut self, slot: usize) -> Option<rustcraft_survival::placement::Target> {
+        let mut player = self.aiming_view();
+        player.slot = slot;
         rustcraft_survival::placement::target(
             &mut self.world,
             &player,
@@ -336,9 +372,29 @@ impl Desktop {
         )
     }
 
+    fn edit_hint(&mut self, slot: usize, intent: input::EditIntent) -> Option<Edit> {
+        self.aimed_block_in(slot).map(|hit| match intent {
+            input::EditIntent::Mine => Edit::Mine(hit.hit.0),
+            input::EditIntent::Use => Edit::Place(hit.destination),
+        })
+    }
+
+    pub(super) fn ordered_clicks(
+        &mut self,
+        frame: &input::FrameInput,
+        input: Input,
+    ) -> impl Iterator<Item = Input> + use<> {
+        frame
+            .earlier_clicks(input, |slot, intent| {
+                self.edit_hint(usize::from(slot), intent)
+            })
+            .into_iter()
+            .chain(frame.clicks(input))
+    }
+
     pub(super) fn send_network_input(&mut self, ctx: &egui::Context, frame: input::FrameInput) {
         let jump_press = frame.jump_press;
-        let (mut input, resume) = self.authoritative_input(frame, false);
+        let (mut input, resume) = self.authoritative_input(&frame, false);
         input.epoch = Some(self.remote.resolved.epoch);
         let command = input.command;
         // The sender already latches jump presses until the next packet.
@@ -348,7 +404,7 @@ impl Desktop {
         }
         let mut jump = jump_press;
         let mut sequence = 0;
-        for click in frame.clicks(input) {
+        for click in self.ordered_clicks(&frame, input) {
             #[cfg(feature = "interaction-trace")]
             crate::interaction::input("sample", click);
             let submitted = self.online.input(click, jump, self.input.brushing);
@@ -390,12 +446,12 @@ impl Desktop {
 
     pub(super) fn authoritative_input(
         &mut self,
-        frame: input::FrameInput,
+        frame: &input::FrameInput,
         defer_brush: bool,
     ) -> (Input, Option<Input>) {
         let input::FrameInput {
             walk, jump, edit, ..
-        } = frame;
+        } = *frame;
         // Between embedded ticks, preserve a fresh brush press for
         // the actual tick instead of queuing a stroke on every redraw.
         let (command, sneak) = if (defer_brush && self.input.brushing)
@@ -417,12 +473,7 @@ impl Desktop {
                     )
                 )
         });
-        let edit = edit.and_then(|intent| {
-            self.aimed_block().map(|hit| match intent {
-                input::EditIntent::Mine => Edit::Mine(hit.hit.0),
-                input::EditIntent::Use => Edit::Place(hit.destination),
-            })
-        });
+        let edit = edit.and_then(|intent| self.edit_hint(self.player.slot, intent));
         use_stance(
             Input {
                 epoch: None,

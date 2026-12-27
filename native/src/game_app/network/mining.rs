@@ -137,7 +137,8 @@ impl Desktop {
         {
             return None;
         }
-        let player = self.aiming_view();
+        let mut player = self.aiming_view();
+        player.slot = usize::from(input.slot);
         let material = self.world.loaded_block(cell)?.mining_state();
         if !clear_ray(&self.life, &mut self.world, &player, cell) {
             return None;

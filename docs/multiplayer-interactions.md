@@ -25,8 +25,10 @@ See the [trace recipe](../scripts/interaction/README.md) and
    and preserves discrete actions with their sampled aim and slot. Movement
    taps and jump presses survive a down/up pair. A mining release or change of
    target separates swings. Separate ordinary attack or use clicks in one draw
-   retain that draw's ray. The original destination stays attached even if a
-   preview changes the next ray. The server may reject an occupied destination.
+   retain that draw's ray. A number key or wheel step between clicks changes
+   the stack for the next click. Each target uses the stack selected at its
+   press, before any preview changes the world. The server may reject an
+   occupied destination.
 3. The [host reader](../multiplayer/src/host/link.rs) keeps decoding into a
    bounded channel while the session waits on a tick or writes a view.
    [Admission](../multiplayer/src/host/session.rs) folds redundant controls into
@@ -222,10 +224,9 @@ newer poses arrive in the same draw.
   outstanding inventory and held-use gestures to 16 with a final close or
   cancellation. Repeated clicks within one draw are also bounded.
   Sustained input beyond those limits is outside the lossless test cases.
-- The sampler preserves the game's priority for simultaneous different
-  commands and the final selected slot. Mixed hotbar changes in one draw,
-  conflicting one-shot bindings, and unbounded input floods are separate
-  cases from ordinary consecutive clicks.
+- Switching hotbar slots ends a held meal, weapon use or brush stroke.
+  The sampler retains up to 16 ordinary clicks per draw. It keeps the
+  game's priority for conflicting one-shot commands within a slot.
 - Future work can add explicit results for contextual uses and conditional
   block shapes. Test a denial and a concurrent edit before adding a new
   preview. Measure each remaining stall from input through presentation.

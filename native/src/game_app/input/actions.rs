@@ -19,16 +19,60 @@ impl Actions {
     pub fn pressed(&self, a: Binding) -> bool {
         self.edges.contains(&(a, true))
     }
-    pub(super) fn more_clicks(&self, binding: Binding, from: usize) -> usize {
-        let mut down = false;
-        self.edges[from..]
-            .iter()
-            .filter(|&&(action, pressed)| {
-                action == binding && !std::mem::replace(&mut down, pressed) && pressed
-            })
+    pub(super) fn clicks(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = (usize, super::EditIntent)> + '_ {
+        use super::EditIntent;
+        let (mut attack, mut usage) = (false, false);
+        // Delay Use until release (or the slot boundary). An overlapping
+        // Attack owns the gesture from its start, including both buttons.
+        let mut pending = None;
+        (range.start..=range.end).filter_map(move |i| {
+            if i == range.end {
+                return pending.take().map(|start| (start, EditIntent::Use));
+            }
+            match self.edges[i] {
+                (Binding::Attack, down) => {
+                    let press = down && !attack;
+                    attack = down;
+                    press.then(|| (pending.take().unwrap_or(i), EditIntent::Mine))
+                }
+                (Binding::Use, down) => {
+                    if down && !usage && !attack {
+                        pending = Some(i);
+                    }
+                    usage = down;
+                    if down {
+                        None
+                    } else {
+                        pending.take().map(|start| (start, EditIntent::Use))
+                    }
+                }
+                _ => None,
+            }
+        })
+    }
+    pub(super) fn more_clicks(&self, intent: super::EditIntent, from: usize) -> usize {
+        self.clicks(from..self.edges.len())
+            .filter(|&(_, click)| click == intent)
             .take(super::GESTURES)
             .count()
             .saturating_sub(1)
+    }
+
+    // A released button followed by another action is two gestures. If
+    // the buttons overlap, keep the normal held-button priority instead.
+    pub(super) fn last_click_run(&self, from: usize) -> usize {
+        let mut start = from;
+        let mut previous = None;
+        for (i, intent) in self.clicks(from..self.edges.len()) {
+            if previous.is_some_and(|before| before != intent) {
+                start = i;
+            }
+            previous = Some(intent);
+        }
+        start
     }
 
     pub fn held(&self, a: Binding) -> bool {
