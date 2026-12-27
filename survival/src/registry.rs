@@ -15,6 +15,9 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
         out,
         "stack id:u16 components:u64 count:u8 wear:0..13 enchant:13..64 bow:19..26"
     )?;
+    for (spell, bit, cap) in crate::enchant::stored_ranks() {
+        writeln!(out, "rank {spell} {bit} {cap}")?;
+    }
     for &b in Block::ALL {
         writeln!(
             out,
@@ -159,7 +162,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "8294f594a77d05264149cc82dbf3b03924f1c2578385aa10532de8c4f95803ee"
+            "f402905c0846794d2cfea58625048cca374846832074f1c1c2a100b0ebb93630"
         );
     }
 
@@ -171,6 +174,7 @@ mod tests {
         let rows = String::from_utf8(rows).unwrap();
         for (original, remapped) in [
             ("slot 73 35 0 ", "slot 73 35 1 "),
+            ("rank 34 58 3", "rank 34 58 4"),
             ("profile 383 90 ", "profile 383 91 "),
             ("shape CAMP002 3 3", "shape CAMP002 2 3"),
             ("heat F01 4 0 ", "heat F01 5 0 "),

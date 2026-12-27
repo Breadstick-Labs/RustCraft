@@ -127,6 +127,7 @@ fn table_offers_cover_each_rank_and_only_fit_eligible_equipment() {
                     ..Stack::one(def.id)
                 };
                 stack.enchant(spells);
+                assert!(stack.valid_for_transfer(), "{stack:?}");
                 assert_eq!(stack.damage(), 1);
                 assert_eq!(stack.spells(), spells);
                 for group in [&[0, 1, 3, 4][..], &[16, 17, 18], &[33, 35]] {
