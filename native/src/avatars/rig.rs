@@ -1,0 +1,268 @@
+//! A creature carries two independent addresses. The motion word belongs
+//! entirely to the joint (including a hinge or arm socket). Paint never
+//! reads, masks or writes it, even when a skin is reloaded.
+#[cfg(any(feature = "item-studio", test))]
+pub(crate) mod roster;
+pub(crate) mod uv;
+use crate::terrain::Vertex as Point;
+use bytemuck::{Pod, Zeroable};
+
+/// Editable model space. Each face can request an explicit named painting
+/// instead of the skin's box net. Its six vertices retain the same handle.
+#[derive(Clone, Copy, Default)]
+pub(super) enum Pigment {
+    #[default]
+    Plain,
+    Leather {
+        factor: u8,
+        lift: u8,
+        wash: bool,
+    },
+    Reef {
+        accent: bool,
+        factor: u8,
+    },
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Vertex {
+    pub pos: [f32; 3],
+    pub color: [f32; 3],
+    pub tile: u32,
+    pub marking: u16,
+    pub projectile: bool,
+    pub shell: [u16; 2],
+    pub(super) pigment: Pigment,
+    pub mirror: bool,
+}
+
+impl From<Point> for Vertex {
+    fn from(Point { pos, color, tile }: Point) -> Self {
+        Self {
+            pos,
+            color,
+            tile,
+            ..Self::default()
+        }
+    }
+}
+
+impl From<Vertex> for Point {
+    fn from(
+        Vertex {
+            pos, color, tile, ..
+        }: Vertex,
+    ) -> Self {
+        Self { pos, color, tile }
+    }
+}
+
+/// Byte offsets shared with renderer/pipeline.rs and voxel.wgsl.
+///  0..12 XYZ in blocks. 12..16 RGB8 and color operation.
+/// 16..20 Motion code + 24 bits of joint-local data.
+/// 20..24 Independent UV pair in 1/16ths of a texel.
+/// No change to the terrain, actor or first-person hand layouts.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable, PartialEq)]
+pub(crate) struct SkinVertex {
+    pub pos: [f32; 3],
+    pub color: [u8; 4],
+    pub motion: u32,
+    pub uv: [u16; 2],
+}
+
+pub(super) fn cuboid(
+    mesh: &mut Vec<Vertex>,
+    feet: [f32; 3],
+    yaw: f32,
+    offset: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    super::emit_cuboid(mesh, feet, yaw, offset, half, color);
+}
+
+// Nocked arrows and held tridents use the actual projectile mesh. Keep
+// their triangular fins and tapered shafts on the same grip as the bow.
+pub(super) fn projectile(out: &mut Vec<Vertex>, draw: impl FnOnce(&mut Vec<Point>)) {
+    let mut vertices = vec![];
+    draw(&mut vertices);
+    out.extend(vertices.into_iter().map(|v| Vertex {
+        projectile: true,
+        ..v.into()
+    }));
+}
+
+use crate::avatars::CreatureModel;
+use rustcraft_survival::life::Creature;
+
+impl CreatureModel {
+    pub(crate) fn skin(self) -> &'static str {
+        use CreatureModel::*;
+        match self {
+            Adult(Creature::Zombie, 1..)
+            | Young(Creature::Zombie, 1..)
+            | Helmeted { outfit: 1.., .. } => "ZombieVillager",
+            Adult(kind, _) | Young(kind, _) | Companion { kind, .. } => kind.symbol(),
+            Helmeted { .. } => "Zombie",
+            TraderDrink { .. } => "TraderDrink",
+            Fish(fish) => fish.kind().symbol(),
+            Equipment { .. } => "Equipment",
+            Carried { .. } => "Weapons",
+            Worn { .. } => "Armor",
+            WolfArmor { .. } => "WolfArmor",
+            Tack(..) => "Tack",
+            SaddledPig(_) => "SaddledPig",
+            ChargedCreeper => "ChargedCreeper",
+        }
+    }
+}
+
+mod address;
+pub(crate) use address::{BoxKey, STRIDE};
+
+impl BoxKey {
+    pub(crate) fn of(part: &[Vertex; 36]) -> Self {
+        let [a, b] = [part[0].pos, part[11].pos];
+        // One model unit is 1/32 block. Quantize once, independent of
+        // look and camera. A small bias stabilizes half-grid vertices
+        // around sin/cos pivots on native and WebAssembly.
+        let center = std::array::from_fn(|i| ((a[i] + b[i]) * 16. + 0.501).floor() as i16);
+        let extent = uv::extent(part).map(|v| (v * 32. + 0.501).floor().clamp(1., 255.) as u8);
+        let joint = part[0].tile as u8;
+        let faces = std::array::from_fn(|i| part[6 * i].marking as u8);
+        Self {
+            center,
+            extent,
+            joint,
+            faces,
+        }
+    }
+}
+
+pub(crate) fn bake(model: CreatureModel, ornate: bool, points: &[Vertex]) -> Vec<SkinVertex> {
+    let boxes = crate::textures::mob::catalog(ornate).boxes(model.skin());
+    let mut vertices = Vec::with_capacity(points.len());
+    let mut rest = points;
+    while let Some(first) = rest.first() {
+        if first.projectile {
+            vertices.push(SkinVertex::new(*first, [0; 2]));
+            rest = &rest[1..];
+            continue;
+        }
+        let (part, tail) = rest.split_first_chunk::<36>().expect("complete cuboid");
+        rest = tail;
+        let id = BoxKey::of(part);
+        let bytes = id.bytes();
+        let entry = boxes
+            .binary_search_by(|slot| slot[..16].cmp(&bytes))
+            .unwrap_or_else(|_| panic!("missing {} box {id:?} (storybook={ornate})", model.skin()));
+        let region = &boxes[entry];
+        let (origin, size) = uv::unpack(region);
+        for (face, panel) in uv::Face::ALL.into_iter().zip(part.as_chunks::<6>().0) {
+            let rect = uv::net(origin, size, face);
+            for (i, &source) in panel.iter().enumerate() {
+                let mut corner = face.corner(i);
+                if source.mirror {
+                    corner[0] = 1 - corner[0];
+                }
+                vertices.push(SkinVertex::new(source, rect.texel(corner)));
+            }
+        }
+    }
+    vertices
+}
+
+impl SkinVertex {
+    fn new(vertex: Vertex, uv: [u16; 2]) -> Self {
+        let channel = |v: f32| (v * 255.).round() as u8;
+        let [r, g, b] = vertex.color;
+        let color = if vertex.shell != [0; 2] {
+            let [x, y] = vertex.shell;
+            [x as u8, y as u8, ((x >> 8) | ((y >> 8) << 4)) as u8, 0]
+        } else if r < 0. {
+            [channel(-r), channel(g), 0, 1]
+        } else {
+            match vertex.pigment {
+                Pigment::Plain => [channel(r), channel(g), channel(b), 0],
+                Pigment::Leather { factor, lift, wash } => [factor, lift, 0, 2 + u8::from(wash)],
+                Pigment::Reef { accent, factor } => [factor, 0, 0, 4 + u8::from(accent)],
+            }
+        };
+        Self {
+            pos: vertex.pos,
+            color,
+            motion: vertex.tile,
+            uv,
+        }
+    }
+}
+
+impl CreatureModel {
+    /// Take an appearance at the render boundary. Geometry changes for a
+    /// cut or pattern. An arbitrary dye or the two fish swatches only change
+    /// a 32-bit instance word. World and network selectors are unchanged.
+    pub(crate) fn batch(self, ornate: bool) -> (Self, u32) {
+        use super::creatures::Harness;
+        use rustcraft_survival::fish::Fish as Swimmer;
+        let color = |[r, g, b]: [u8; 3]| u32::from_le_bytes([r, g, b, 255]);
+        match self {
+            Self::WolfArmor {
+                seated,
+                dye: Some(rgb),
+                cracks,
+            } => (
+                Self::WolfArmor {
+                    seated,
+                    dye: Some([0; 3]),
+                    cracks,
+                },
+                color(rgb),
+            ),
+            Self::Tack(
+                kind,
+                Harness::Armor {
+                    material,
+                    dye: Some(rgb),
+                },
+            ) => (
+                Self::Tack(
+                    kind,
+                    Harness::Armor {
+                        material,
+                        dye: Some([0; 3]),
+                    },
+                ),
+                color(rgb),
+            ),
+            Self::Fish(Swimmer::Tropical(mut t)) => {
+                let tint = t.colors;
+                t.colors = 0;
+                (Self::Fish(Swimmer::Tropical(t)), tint.into())
+            }
+            Self::Adult(Creature::Sheep, code) | Self::Young(Creature::Sheep, code) => {
+                let young = matches!(self, Self::Young(..));
+                let clipped = (code & 16) != 0;
+                let rainbow = (code & 32) != 0;
+                let white = code & 15 == 0;
+                let form = if young { Self::Young } else { Self::Adult };
+                if clipped && (young || white && !rainbow) {
+                    return (form(Creature::Sheep, 16), 0);
+                }
+                let rgb = if white && !ornate {
+                    [248; 3]
+                } else {
+                    crate::item_art::DYES[usize::from(code & 15)]
+                };
+                (
+                    form(Creature::Sheep, 32 | (code & 16)),
+                    if rainbow { 0 } else { color(rgb) },
+                )
+            }
+            _ => (self, 0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -8,7 +8,9 @@ mod horse;
 pub(crate) mod look;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
+mod reef;
 pub(crate) mod rider;
+pub(crate) mod rig;
 mod shulker;
 mod wild;
 mod worn;
@@ -699,6 +701,17 @@ pub(crate) fn cuboid(
     half: [f32; 3],
     color: [f32; 3],
 ) {
+    emit_cuboid(vertices, feet, yaw, offset, half, color)
+}
+
+fn emit_cuboid<V: From<Vertex>>(
+    vertices: &mut Vec<V>,
+    feet: [f32; 3],
+    yaw: f32,
+    offset: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
     let (s, c) = yaw.sin_cos();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
@@ -723,11 +736,14 @@ pub(crate) fn cuboid(
                         corner.y,
                         s * corner.x + c * corner.z,
                     );
-                vertices.push(Vertex {
-                    tile: u32::MAX,
-                    pos: pos.to_array(),
-                    color: color.map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
-                });
+                vertices.push(
+                    Vertex {
+                        tile: u32::MAX,
+                        pos: pos.to_array(),
+                        color: color.map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
+                    }
+                    .into(),
+                );
             }
         }
     }
@@ -787,17 +803,19 @@ mod tests {
             for kind in [Creature::Slime, Creature::MagmaCube] {
                 let at = Vec3::new(-10.5, 64.125, 16.25);
                 let mut parts = Vec::new();
-                CreatureModel::Adult(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                CreatureModel::Adult(kind, 0).build(&mut parts, at.to_array(), ornate);
                 let split = parts.len();
-                CreatureModel::Young(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                CreatureModel::Young(kind, 0).build(&mut parts, at.to_array(), ornate);
                 let (adult, small) = parts.split_at(split);
                 assert_eq!(small.len() % 36, 0);
                 // Classic paints a face directly on the shell. Storybook
                 // also sculpts a rim. Verify actual painted front vertices.
                 assert!(
-                    small.as_chunks::<36>().0.iter().any(|cube| cube[24..30]
+                    small
+                        .as_chunks::<36>()
+                        .0
                         .iter()
-                        .all(|v| v.tile != u32::MAX && v.tile > 255)),
+                        .any(|cube| cube[24..30].iter().all(|v| v.marking != 0)),
                     "missing face for {kind:?}"
                 );
                 if ornate {

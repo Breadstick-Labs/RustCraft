@@ -68,11 +68,7 @@ pub(in crate::avatars) fn equipment(
                 3 => 123 + (v.tile & 1),
                 _ => 122,
             };
-            v.tile = if v.tile == u32::MAX {
-                joint
-            } else {
-                (v.tile & !255) | joint
-            };
+            v.tile = joint;
         }
         if let Some(style) = trim {
             use super::super::worn::Finish;

@@ -226,7 +226,7 @@ impl Editor {
         self.apply = false;
         self.playing = false;
         self.playback = None;
-        match Script::compile(&self.doc.text, art.look, &self.library) {
+        match Script::compile_with_art(&self.doc.text, art, &self.library) {
             Ok(script) => {
                 let film = Arc::new(script);
                 self.number = self.number.min(film.length - 1);
@@ -435,7 +435,9 @@ impl Editor {
         let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
         let tab = egui::TopBottomPanel::top("script controls")
             .frame(panel)
-            .show(ctx, |ui| self.toolbar(ui, pack_path, art.look))
+            .show(ctx, |ui| {
+                self.toolbar(ui, pack_path, art.skins.is_some(), art.look)
+            })
             .inner;
         if tab != Tab::Scripts {
             self.playing = false;

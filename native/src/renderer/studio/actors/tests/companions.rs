@@ -36,14 +36,23 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
                         assert_eq!(angry != key, kind == Creature::Wolf);
                         for (i, style) in [false, true].into_iter().enumerate() {
                             let mut mesh = vec![];
-                            key.append_with_style(&mut mesh, [0.; 3], style);
+                            key.build(&mut mesh, [0.; 3], style);
+                            let mesh = crate::avatars::rig::bake(key, style, &mesh);
                             if kind == Creature::Wolf {
                                 let mut snap = vec![];
-                                angry.append_with_style(&mut snap, [0.; 3], style);
+                                angry.build(&mut snap, [0.; 3], style);
+                                let snap = crate::avatars::rig::bake(angry, style, &snap);
                                 assert_eq!(mesh.len(), snap.len());
-                                assert!(mesh.iter().zip(&snap).any(|(a, b)| a.tile != b.tile));
-                                assert!(mesh.iter().zip(&snap).all(|(a, b)| a.pos == b.pos));
-                                assert_eq!(mesh.iter().any(|v| v.tile & 255 == 181), pose == "sit");
+                                assert!(mesh.iter().zip(&snap).any(|(a, b)| a.uv != b.uv));
+                                assert!(
+                                    mesh.iter()
+                                        .zip(&snap)
+                                        .all(|(a, b)| (a.pos, a.motion) == (b.pos, b.motion))
+                                );
+                                assert_eq!(
+                                    mesh.iter().any(|v| v.motion & 255 == 181),
+                                    pose == "sit"
+                                );
                             }
                             assert!(mesh.iter().any(|v| v.pos[1] == 0.));
                             assert!(

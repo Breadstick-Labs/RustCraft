@@ -183,19 +183,33 @@ fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
 }
 
 #[test]
-fn shorn_sheep_hide_their_dye_until_the_fleece_returns() {
+fn only_dyed_adults_keep_short_tufts_and_regrow_the_whole_coat() {
     for ornate in [false, true] {
         for size in [CreatureModel::Adult, CreatureModel::Young] {
             let clipped = mesh(ornate, size(Sheep, 16));
             let mut wool = std::collections::HashSet::new();
+            let mut stubble = std::collections::HashSet::new();
+            let adult = matches!(size(Sheep, 0), CreatureModel::Adult(..));
             for color in 0..16 {
-                assert_eq!(
-                    bytemuck::cast_slice::<_, u8>(&mesh(ornate, size(Sheep, color | 16))),
-                    bytemuck::cast_slice::<_, u8>(&clipped)
-                );
+                let shorn = mesh(ornate, size(Sheep, color | 16));
+                stubble.insert(bytemuck::cast_slice::<_, u8>(&shorn).to_vec());
+                let tufts = if adult && color != 0 {
+                    if ornate { 5 } else { 3 }
+                } else {
+                    0
+                };
+                assert_eq!(shorn.len(), clipped.len() + 36 * tufts);
+                for v in &clipped {
+                    assert!(
+                        shorn
+                            .iter()
+                            .any(|p| p.pos == v.pos && p.tile == v.tile && p.color == v.color)
+                    );
+                }
                 let dyed = mesh(ornate, size(Sheep, color));
                 assert!(wool.insert(bytemuck::cast_slice::<_, u8>(&dyed).to_vec()));
             }
+            assert_eq!(stubble.len(), if adult { 16 } else { 1 });
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Original swimmer meshes. One block is 32 units. The body faces -Z.
 //! Joints 40–43 identify the body, flexible tail and two pectoral fins.
-use super::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid};
 use glam::{Quat, Vec3};
 use rustcraft_survival::{
     fish::{Fish, Pattern, Puff, Tropical},
@@ -10,15 +10,21 @@ use rustcraft_survival::{
 type Ink = u32;
 const EYE: Ink = 0x100f19;
 const PEARL: Ink = 0xf8f1ce;
-const INKS: [Ink; 16] = [
-    0xf2f4ee, 0xfe8935, 0xd34bbe, 0x4fc7dd, 0xffda35, 0xb6e838, 0xfb96b6, 0x556674, 0xadb7b0,
-    0x1aa3ae, 0x9f4acb, 0x4a5ae9, 0x97603d, 0x638d38, 0xdf3938, 0x302a39,
-];
+use super::reef::INKS;
 
+// Keep the authoring palette in RGB. A reef pigment carries the
+// swatch (base/accent) and gain separately to the final vertex.
+const REEF_BASE: u32 = 64 << 24;
+const REEF_ACCENT: u32 = 192 << 24;
 fn shade(c: Ink, level: f32) -> Ink {
-    let [_, r, g, b] = c.to_be_bytes();
+    let [slot, r, g, b] = c.to_be_bytes();
     let [red, green, blue] = [r, g, b].map(|v| (f32::from(v) * level) as u8);
-    u32::from_be_bytes([0, red, green, blue])
+    let gain = if slot == 0 {
+        0
+    } else {
+        (slot & 128) | ((level * 64.).round() as u8).min(127)
+    };
+    u32::from_be_bytes([gain, red, green, blue])
 }
 
 pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, fish: Fish, ornate: bool) {
@@ -57,7 +63,7 @@ struct Model<'a> {
 
 impl Model<'_> {
     fn piece(&mut self, center: Point, size: Point, ink: Ink, joint: u32) {
-        let [_, r, g, b] = ink.to_be_bytes();
+        let [swatch, r, g, b] = ink.to_be_bytes();
         let start = self.vertices.len();
         cuboid(
             self.vertices,
@@ -69,6 +75,12 @@ impl Model<'_> {
         );
         for v in &mut self.vertices[start..] {
             v.tile = joint;
+            if swatch != 0 {
+                v.pigment = super::rig::Pigment::Reef {
+                    accent: swatch >= 128,
+                    factor: (swatch & 127) * 2,
+                };
+            }
         }
     }
 
@@ -262,8 +274,8 @@ impl Model<'_> {
 
     fn reef(&mut self, t: Tropical) {
         let large = t.pattern.large();
-        let base = INKS[usize::from(t.base())];
-        let detail = INKS[usize::from(t.detail())];
+        let base = INKS[usize::from(t.base())] | REEF_BASE;
+        let detail = INKS[usize::from(t.detail())] | REEF_ACCENT;
         let half = if large { 5. } else { 3. };
         let y = 6.3;
         self.body([0., y, 0.], [4., 2. * half, 12.], base);

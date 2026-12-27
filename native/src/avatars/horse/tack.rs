@@ -134,7 +134,7 @@ impl Horse<'_> {
 pub(in crate::avatars) fn colors(material: Armor, tint: Option<[u8; 3]>) -> (Rgb, Rgb, Rgb) {
     match material {
         Armor::Leather => (
-            tint.map_or(0x9f5734, |[r, g, b]| Rgb::from_be_bytes([0, r, g, b])),
+            tint.map_or(0x9f5734, |[r, g, b]| Rgb::from_be_bytes([1, r, g, b])),
             0x822e36,
             0xe5a360,
         ),

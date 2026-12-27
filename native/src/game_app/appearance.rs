@@ -1,33 +1,35 @@
 //! Keep the profile, preview, GPU textures and multiplayer skin in sync.
 use super::Desktop;
-use crate::textures::Art;
+use crate::textures::{Art, Look};
 use crate::{preferences::Preferences, renderer::TerrainGpu, skin::Wardrobe};
 use eframe::{egui, egui_wgpu::RenderState};
 use std::path::Path;
 
-fn install_atlas(
-    ctx: &egui::Context,
-    root: &Path,
-    prefs: &mut Preferences,
-    error: &mut String,
-) -> Art {
+// Keep the successfully published preference pair with the GPU. A
+// failed desktop repaint rolls back just these two settings.
+struct Installed(Look, String);
+
+fn prepare(root: &Path, prefs: &Preferences) -> Result<Art, String> {
     let art = if prefs.texture_pack.is_empty() {
         Art::builtin(prefs.look)
     } else {
-        match crate::textures::load(root, &prefs.texture_pack) {
-            Ok(terrain) => Art {
-                look: prefs.look,
-                terrain,
-            },
-            Err(err) => {
-                *error = err.to_string();
-                prefs.texture_pack.clear();
-                Art::builtin(prefs.look)
-            }
-        }
+        Art::with_terrain(
+            prefs.look,
+            crate::textures::load(root, &prefs.texture_pack).map_err(|e| e.to_string())?,
+        )
     };
-    crate::item_art::install(ctx, &art.terrain);
-    art
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let dir = root
+            .join("mobpacks")
+            .join(prefs.look.name().to_ascii_lowercase());
+        match std::fs::symlink_metadata(&dir) {
+            Ok(_) => return art.with_skins(Some(dir)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(art)
 }
 
 pub(super) fn install(
@@ -38,7 +40,24 @@ pub(super) fn install(
     smoke: bool,
 ) -> (Wardrobe, String) {
     let mut error = String::new();
-    let art = install_atlas(ctx, root, prefs, &mut error);
+    let art = prepare(root, prefs).unwrap_or_else(|e| {
+        error = e;
+        // There is no preceding GPU generation on startup. A malformed
+        // mob override must not displace a working terrain PNG.
+        if !prefs.texture_pack.is_empty() {
+            if let Ok(terrain) = crate::textures::load(root, &prefs.texture_pack) {
+                return Art::with_terrain(prefs.look, terrain);
+            }
+            prefs.texture_pack.clear();
+        }
+        Art::builtin(prefs.look)
+    });
+    crate::item_art::install(ctx, &art.terrain);
+    renderer
+        .renderer
+        .write()
+        .callback_resources
+        .insert(Installed(prefs.look, prefs.texture_pack.clone()));
     let gpu = TerrainGpu::new(renderer, &art);
     let skin = crate::skin::load(root, &prefs.skin).unwrap_or_else(|err| {
         prefs.skin.clear();
@@ -105,15 +124,30 @@ impl Desktop {
         }
         self.settings_open = false;
         self.prefs.apply_scale(ctx, false);
-        let art = install_atlas(ctx, &self.root, &mut self.prefs, &mut self.error);
-        if let Some(gpu) = self
-            .renderer
-            .renderer
-            .write()
-            .callback_resources
-            .get_mut::<TerrainGpu>()
-        {
-            gpu.apply_art(&self.renderer.queue, &art);
+        match prepare(&self.root, &self.prefs) {
+            Ok(art) => {
+                crate::item_art::install(ctx, &art.terrain);
+                let mut renderer = self.renderer.renderer.write();
+                if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
+                    gpu.apply_art(&self.renderer.queue, &art);
+                    renderer
+                        .callback_resources
+                        .insert(Installed(self.prefs.look, self.prefs.texture_pack.clone()));
+                }
+            }
+            Err(e) => {
+                self.error = format!("Kept the previous look. {e}");
+                if let Some(last) = self
+                    .renderer
+                    .renderer
+                    .read()
+                    .callback_resources
+                    .get::<Installed>()
+                {
+                    self.prefs.look = last.0;
+                    self.prefs.texture_pack.clone_from(&last.1);
+                }
+            }
         }
 
         self.save_preferences();

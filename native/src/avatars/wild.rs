@@ -12,12 +12,11 @@ pub(super) use glow::glow_squid;
 mod tide;
 
 use super::{
-    Vertex, cuboid,
     paint::{self, Face},
+    rig::{Vertex, cuboid},
 };
 use glam::Vec3;
 use hides::Coat;
-pub(in crate::avatars) use hides::HIDES;
 use rustcraft_survival::life::{Creature, Point};
 
 pub(super) fn draw(
@@ -119,15 +118,10 @@ impl Model<'_> {
         );
     }
 
-    /// A pose changes the low byte only. Leave the atlas coordinates
-    /// intact, and keep unpainted surfaces out of the atlas.
+    /// Every segment of the moving appendage follows this joint.
     fn joint(&mut self, start: usize, tag: u32) {
         for v in &mut self.vertices[start..] {
-            v.tile = if v.tile == u32::MAX {
-                tag
-            } else {
-                (v.tile & !255) | tag
-            };
+            v.tile = tag;
         }
     }
 
@@ -135,11 +129,7 @@ impl Model<'_> {
     // retains the self-light flag on all faces, including painted ones.
     fn element(&mut self, start: usize, tag: u32) {
         for v in &mut self.vertices[start..] {
-            if v.tile == u32::MAX {
-                v.tile = tag;
-            } else {
-                v.tile = (v.tile & !255) | (tag + u32::from(v.tile & 255 == paint::GLOW));
-            }
+            v.tile = tag + u32::from(v.tile == paint::GLOW);
         }
     }
 
@@ -282,7 +272,7 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
                 (reach, ceiling)
             };
             let mut mesh = vec![];
-            model.append_with_style(&mut mesh, [0.; 3], ornate);
+            model.build(&mut mesh, [0.; 3], ornate);
             assert!(
                 !mesh.is_empty() && mesh.len().is_multiple_of(36),
                 "{kind:?}"
@@ -361,7 +351,7 @@ fn squid_arms_keep_their_sockets_and_paint_at_both_scales() {
             (CreatureModel::Young(Creature::Squid, 0), 0.58),
         ] {
             let mut mesh = vec![];
-            model.append_with_style(&mut mesh, [0.; 3], ornate);
+            model.build(&mut mesh, [0.; 3], ornate);
             for arm in 0..8 {
                 let strip: Vec<_> = mesh
                     .iter()
@@ -375,7 +365,7 @@ fn squid_arms_keep_their_sockets_and_paint_at_both_scales() {
                 };
                 assert_eq!(strip.len(), 36 * pieces);
                 assert_eq!(
-                    strip.iter().filter(|v| v.tile > 255).count(),
+                    strip.iter().filter(|v| v.marking != 0).count(),
                     if ornate { 24 } else { 0 }
                 );
                 // The first shaft's bottom face is its socket in section().

@@ -474,7 +474,18 @@ impl Gait {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CreaturePose {
+    motion: Motion,
+    instance: Instance,
+    key: CreatureModel,
+    tack: Option<Creature>,
+    contact: Option<f32>,
+}
+
 struct Herd {
+    #[cfg(feature = "item-studio")]
+    alternate: Option<(wgpu::Buffer, spawners::Fit, u32)>,
     model: wgpu::Buffer,
     fit: spawners::Fit,
     count: u32,
@@ -483,12 +494,26 @@ struct Herd {
 }
 
 impl Herd {
+    fn bytes(&self) -> u64 {
+        let mesh = self.model.size();
+        #[cfg(feature = "item-studio")]
+        let mesh = mesh
+            + self
+                .alternate
+                .as_ref()
+                .map_or(0, |(model, ..)| model.size());
+        mesh + (self.instances.capacity() * std::mem::size_of::<Instance>()) as u64
+    }
+
     fn new(device: &wgpu::Device, key: CreatureModel, ornate: bool) -> Self {
-        let mut mesh = Vec::new();
-        key.append_with_style(&mut mesh, [0.; 3], ornate);
+        let mut points = Vec::new();
+        key.build(&mut points, [0.; 3], ornate);
+        let mesh = avatars::rig::bake(key, ornate, &points);
         Self {
+            #[cfg(feature = "item-studio")]
+            alternate: None,
             count: mesh.len() as u32,
-            fit: spawners::Fit::new(&mesh),
+            fit: spawners::Fit::new(mesh.iter().map(|v| v.pos)),
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Creature model"),
                 contents: bytemuck::cast_slice(&mesh),
@@ -1336,20 +1361,16 @@ impl Actors {
             .or_insert_with(|| Herd::new(device, key, self.ornate))
     }
 
-    fn instance_creature(
-        &mut self,
-        vertices: Option<&mut Vec<Vertex>>,
-        device: &wgpu::Device,
+    // Pose evaluation has no dependency on art. Both sides of a
+    // Studio wipe, the body and all attachments consume this one result.
+    fn sample_creature(
+        &self,
         columns: &Columns,
         frame: &ActorFrame<'_>,
         entity: &ActorView,
         mut key: CreatureModel,
-    ) -> [f32; 3] {
+    ) -> CreaturePose {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
-        let status = frame
-            .elixirs
-            .map(|e| e.creature(entity.id))
-            .unwrap_or_default();
         let (mut motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
@@ -1465,6 +1486,7 @@ impl Actors {
             key = CreatureModel::RIDDEN_SPIDER;
         }
         let mount = jockey_mount(entity, frame.horses, frame.entities);
+        let mut tack = None;
         let chilled = strider::chill(&mut key, frame.world, entity, mount);
         // Full horse gait and the other equines' hinged joints share only
         // the rider anchor. Neither may overwrite the death pose.
@@ -1512,19 +1534,7 @@ impl Actors {
                     *code |= 16;
                 }
             }
-            if let Some(appearance) = look {
-                for gear in CreatureModel::tack(kind, appearance) {
-                    self.herd(device, gear).instances.push(instance);
-                }
-            }
-        }
-        if matches!(entity.body, Body::Creature(Creature::Wolf))
-            && entity.health > 0
-            && let Some(piece) = frame.village.and_then(|v| v.wolf_armor(entity.id))
-        {
-            self.herd(device, CreatureModel::wolf_armor(piece, entity.seated()))
-                .instances
-                .push(instance);
+            tack = look.map(|_| kind);
         }
         if let Some(fish) = frame.fish.and_then(|view| view.animal(entity)) {
             key = CreatureModel::Fish(fish);
@@ -1591,6 +1601,7 @@ impl Actors {
             CreatureModel::Adult(Creature::Chicken, _) => 0.31,
             _ => 0.48,
         };
+        let mut contact = None;
         let seat = self.rides.seat(entity.at);
         #[cfg(feature = "item-studio")]
         let seat = match frame.shot_seats {
@@ -1616,12 +1627,82 @@ impl Actors {
                 entity,
             );
         } else if !instance.rest_on_bed(entity, frame.world)
-            && !status.invisible
             && entity.parrot_shoulder().is_none()
             && !matches!(key, CreatureModel::Adult(Creature::Shulker, _))
         {
+            contact = Some(radius);
+        }
+        CreaturePose {
+            motion,
+            instance,
+            key,
+            tack,
+            contact,
+        }
+    }
+
+    fn instance_creature(
+        &mut self,
+        vertices: Option<&mut Vec<Vertex>>,
+        device: &wgpu::Device,
+        columns: &Columns,
+        frame: &ActorFrame<'_>,
+        entity: &Entity,
+        key: CreatureModel,
+    ) -> [f32; 3] {
+        let status = frame
+            .elixirs
+            .map(|e| e.creature(entity.id))
+            .unwrap_or_default();
+        #[cfg(feature = "item-studio")]
+        let captured = self.capture_order.is_some() && vertices.is_some();
+        #[cfg(feature = "item-studio")]
+        let cached = if captured {
+            self.capture.motion.get(&entity.id).copied()
+        } else {
+            None
+        };
+        #[cfg(not(feature = "item-studio"))]
+        let cached = None;
+        let pose = cached.unwrap_or_else(|| self.sample_creature(columns, frame, entity, key));
+        #[cfg(feature = "item-studio")]
+        if captured && cached.is_none() {
+            self.capture.motion.insert(entity.id, pose);
+        }
+        let CreaturePose {
+            motion,
+            mut instance,
+            mut key,
+            tack,
+            contact,
+        } = pose;
+        if let Some(radius) = contact
+            && !status.invisible
+        {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
+        }
+        // A mount in a vehicle and a seated pet share the finished
+        // transform with each attached piece. Sample motion only once.
+        if let Some(kind) = tack
+            && let Some(appearance) = frame.horses.and_then(|h| h.animal(entity.id))
+        {
+            for gear in CreatureModel::tack(kind, appearance) {
+                let (model, tint) = gear.batch(self.ornate);
+                let mut piece = instance;
+                piece.tint = tint;
+                self.herd(device, model).instances.push(piece);
+            }
+        }
+        if matches!(entity.body, Body::Creature(Creature::Wolf))
+            && entity.health > 0
+            && let Some(stack) = frame.village.and_then(|v| v.wolf_armor(entity.id))
+        {
+            let (model, tint) =
+                CreatureModel::wolf_armor(stack, entity.seated()).batch(self.ornate);
+            let mut piece = instance;
+            piece.tint = tint;
+            self.herd(device, model).instances.push(piece);
         }
         self.motion.insert(entity.id, motion);
         let mut legacy = [0; 5];
@@ -1699,6 +1780,7 @@ impl Actors {
         if embedded {
             instance = instance.enchanted(true, frame.tick);
         }
+        (key, instance.tint) = key.batch(self.ornate);
         if status.glowing {
             self.contours.creature(key, instance);
         }
@@ -1712,10 +1794,21 @@ impl Actors {
     }
 
     fn retain_models(&mut self) {
-        // Retain custom colors and tropical patterns only while visible.
-        // Loading another reef must not keep the last school on the GPU.
+        // A wardrobe can cycle through thousands of valid trims. Cap
+        // idle meshes, including spare capacities and both sides of a
+        // wipe. Sweeping the idle set together preserves draw order
+        // independently of the randomized hash iteration order.
+        const IDLE_BYTES: u64 = 16 << 20;
+        let idle: u64 = self
+            .creature_models
+            .values()
+            .filter(|h| h.instances.is_empty())
+            .map(Herd::bytes)
+            .sum();
         self.creature_models.retain(|key, herd| {
-            !key.custom_dye() || !herd.instances.is_empty() || self.contours.needs(key)
+            !herd.instances.is_empty()
+                || self.contours.needs(key)
+                || (idle <= IDLE_BYTES && !key.custom_dye())
         });
         #[cfg(feature = "item-studio")]
         if let Some(order) = &mut self.capture_order {

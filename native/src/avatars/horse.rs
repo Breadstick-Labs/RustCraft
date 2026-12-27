@@ -1,6 +1,6 @@
 //! Horses face -Z on a 32-unit block grid. Tack is separate from the
 //! animal so changing a saddle or dye never duplicates all 35 coats.
-use super::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid};
 use glam::{Quat, Vec3};
 use rustcraft_survival::life::{
     Point,
@@ -76,7 +76,7 @@ fn place(vertices: &mut [Vertex], at: Point, scale: f32) {
 impl Horse<'_> {
     fn part(&mut self, center: Point, size: Point, rgb: Rgb) {
         debug_assert!(size.iter().all(|v| *v > 0.));
-        let [_, r, g, b] = rgb.to_be_bytes();
+        let [dyed, r, g, b] = rgb.to_be_bytes();
         cuboid(
             self.mesh,
             [0.; 3],
@@ -85,6 +85,15 @@ impl Horse<'_> {
             size.map(|v| v * 0.5),
             [r, g, b].map(|v| f32::from(v) / 255.),
         );
+        if dyed == 1 {
+            for v in self.mesh.iter_mut().rev().take(36) {
+                v.pigment = super::rig::Pigment::Leather {
+                    factor: 255,
+                    lift: 0,
+                    wash: false,
+                };
+            }
+        }
     }
 
     fn pair(&mut self, [x, y, z]: Point, size: Point, rgb: Rgb) {
@@ -94,7 +103,6 @@ impl Horse<'_> {
     }
 
     // 26..29 are paired legs, 30 the head, 31 the neck, 32 the tail.
-    // Keep all joints below 256 to preserve the untextured lighting path.
     fn tilt(&mut self, start: usize, pivot: Point, angle: f32, joint: u32) {
         let turn = Quat::from_rotation_x(angle);
         let pivot = Vec3::from(pivot);

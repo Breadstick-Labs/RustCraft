@@ -12,7 +12,7 @@ pub(super) fn carry(m: &mut Model<'_>, start: usize, block: Block) {
         let joint = v.tile & 255;
         if joint == HIGH_SHOULDER || joint == HIGH_SHOULDER + 1 {
             v.pos = (shoulder + rotation * (Vec3::from(v.pos) - shoulder)).to_array();
-            v.tile &= !255;
+            v.tile = 0;
         }
     }
     let (base, top) = match block {

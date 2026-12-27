@@ -9,6 +9,7 @@ pub(super) fn parse<'a>(
 ) -> Result<(Art, Option<PathBuf>, &'a [OsString])> {
     let mut look = None;
     let mut path = None;
+    let mut skins = None;
     while let [flag, rest @ ..] = args {
         if flag == "--look" {
             ensure!(look.is_none(), "Choose one built-in look");
@@ -31,6 +32,12 @@ pub(super) fn parse<'a>(
             library.load(name, PathBuf::from(file))?;
             args = tail;
             continue;
+        } else if flag == "--skins" {
+            ensure!(skins.is_none(), "Choose one mob skin directory");
+            let Some(dir) = rest.first() else {
+                bail!("Use --skins DIRECTORY")
+            };
+            skins = Some(PathBuf::from(dir));
         } else if flag == "--pack" {
             ensure!(path.is_none(), "Choose one terrain PNG");
             let Some(file) = rest.first() else {
@@ -44,12 +51,10 @@ pub(super) fn parse<'a>(
     }
     let look = look.unwrap_or_default();
     let art = match &path {
-        Some(file) => Art {
-            look,
-            terrain: textures::load_png(file)?,
-        },
+        Some(file) => Art::with_terrain(look, textures::load_png(file)?),
         None => Art::builtin(look),
     };
+    let art = art.with_skins(skins).map_err(anyhow::Error::msg)?;
     Ok((art, path, args))
 }
 
@@ -59,9 +64,10 @@ pub(super) enum Action {
     Original,
     Template(PathBuf),
     Reload,
+    Skins(Option<PathBuf>),
 }
 
-pub(super) fn menu(ui: &mut egui::Ui, custom: bool, look: Look) -> Option<Action> {
+pub(super) fn menu(ui: &mut egui::Ui, custom: bool, skins: bool, look: Look) -> Option<Action> {
     let mut action = None;
     ui.menu_button(format!("Look  ·  {}", look.name()), |ui| {
         ui.strong("Built-in look");
@@ -76,6 +82,24 @@ pub(super) fn menu(ui: &mut egui::Ui, custom: bool, look: Look) -> Option<Action
         if custom {
             ui.weak("The open PNG overrides terrain only.");
         }
+    });
+    ui.menu_button("Mob skins", |ui| {
+        if ui.button("Open folder…").clicked() {
+            ui.close_menu();
+            action = rfd::FileDialog::new()
+                .pick_folder()
+                .map(|p| Action::Skins(Some(p)));
+        }
+        ui.add_enabled_ui(skins, |ui| {
+            if ui.button("Reload  ·  F5").clicked() {
+                ui.close_menu();
+                action = Some(Action::Reload);
+            }
+            if ui.button("Use built-in skins").clicked() {
+                ui.close_menu();
+                action = Some(Action::Skins(None));
+            }
+        });
     });
     ui.menu_button("Terrain", |ui| {
         if ui.button("Open PNG…").clicked() {

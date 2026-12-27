@@ -10,14 +10,13 @@ pub(super) use scutes::draw as wolf_armor;
 mod tests;
 
 use super::{
-    Vertex, cuboid,
     paint::{
         self,
         Face::{self, *},
     },
+    rig::{Vertex, cuboid},
 };
 use breeds::{wolf_fur, wolf_pattern};
-pub(in crate::avatars) use coats::COATS;
 use coats::Coat::{self, *};
 use rustcraft_survival::life::{Creature, Point};
 
@@ -29,6 +28,7 @@ type Grid = [i16; 3];
 #[derive(Clone, Copy)]
 enum Tint {
     Solid(Rgb),
+    Plate(Rgb, u8, u8),
     Wool,
     WoolHighlight,
 }
@@ -42,7 +42,7 @@ impl From<Rgb> for Tint {
 impl Tint {
     fn channels(self) -> [f32; 3] {
         match self {
-            Self::Solid(rgb) => rgb.map(|c| f32::from(c) / 255.),
+            Self::Solid(rgb) | Self::Plate(rgb, ..) => rgb.map(|c| f32::from(c) / 255.),
             Self::Wool => [-1., 0., 0.],
             Self::WoolHighlight => [-1., 12. / 255., 0.],
         }
@@ -110,14 +110,24 @@ pub(super) fn saddled_pig(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, f
 impl Animal<'_> {
     fn part(&mut self, lo: Grid, hi: Grid, color: impl Into<Tint>) -> &mut Self {
         debug_assert!((0..3).all(|i| hi[i] > lo[i]));
+        let color = color.into();
         cuboid(
             self.vertices,
             self.at,
             0.,
             std::array::from_fn(|i| f32::from(lo[i] + hi[i]) / 64.),
             std::array::from_fn(|i| f32::from(hi[i] - lo[i]) / 64.),
-            color.into().channels(),
+            color.channels(),
         );
+        if let Tint::Plate(_, factor, lift) = color {
+            for v in self.vertices.iter_mut().rev().take(36) {
+                v.pigment = super::rig::Pigment::Leather {
+                    factor,
+                    lift,
+                    wash: false,
+                };
+            }
+        }
         self
     }
 
@@ -306,6 +316,19 @@ impl Animal<'_> {
         .paint(Top, if brown { CapSpots } else { RussetCap });
     }
 
+    // Thin tufts survive the shears on a dyed adult. White and lamb
+    // skins stay clear. The same tufts follow the rainbow effect.
+    fn stubble(&self, fleece: u8) -> Option<Tint> {
+        if self.young {
+            return None;
+        }
+        if fleece & 32 != 0 {
+            return Some(Tint::Wool);
+        }
+        let dye = usize::from(fleece & 15);
+        (dye != 0).then(|| Tint::Solid(crate::item_art::DYES[dye]))
+    }
+
     fn sheep(&mut self, fleece: u8) {
         let face = if self.young {
             [196, 143, 108]
@@ -352,11 +375,11 @@ impl Animal<'_> {
                 .paint(Back, Clipped)
                 .paint(Top, Clipped);
             self.part([-2, 18, 14], [2, 23, 17], light);
-            if rainbow && !self.young {
+            if let Some(tuft) = self.stubble(fleece) {
                 // Short patches of stubble leave the clipped hide exposed.
-                self.pair([9, 22, -10], [11, 25, -5], Tint::Wool);
-                self.pair([9, 19, 4], [11, 21, 9], Tint::Wool);
-                self.part([-4, 28, 1], [5, 30, 6], Tint::WoolHighlight);
+                self.pair([9, 22, -10], [11, 25, -5], tuft);
+                self.pair([9, 19, 4], [11, 21, 9], tuft);
+                self.part([-4, 28, 1], [5, 30, 6], tuft);
             }
         }
         self.legs(6, 8, coat, face, [66, 46, 43]);

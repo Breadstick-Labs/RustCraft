@@ -908,10 +908,7 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
     }
     let art = take(
         source,
-        &Art {
-            look: Look::Classic,
-            terrain: loaded,
-        },
+        &Art::with_terrain(Look::Classic, loaded),
         "art",
         None,
     )?;

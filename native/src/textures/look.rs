@@ -36,14 +36,36 @@ impl Look {
 pub struct Art {
     pub look: Look,
     pub terrain: RgbaImage,
+    pub mobs: std::sync::Arc<RgbaImage>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub skins: Option<std::path::PathBuf>,
 }
 
 impl Art {
     pub fn builtin(look: Look) -> Self {
+        Self::with_terrain(look, look.terrain())
+    }
+
+    pub fn with_terrain(look: Look, terrain: RgbaImage) -> Self {
         Self {
             look,
-            terrain: look.terrain(),
+            terrain,
+            mobs: super::mob::builtin(look),
+            #[cfg(not(target_arch = "wasm32"))]
+            skins: None,
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_skins(mut self, path: Option<std::path::PathBuf>) -> Result<Self, String> {
+        if let Some(dir) = &path {
+            self.mobs = super::mob::custom(self.look, dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))?;
+        } else {
+            self.mobs = super::mob::builtin(self.look);
+        }
+        self.skins = path;
+        Ok(self)
     }
 }
 

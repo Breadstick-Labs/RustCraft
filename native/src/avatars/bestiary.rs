@@ -13,7 +13,7 @@ mod night;
 mod plumage;
 mod polar;
 
-use super::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid};
 use Creature::*;
 use rustcraft_survival::life::{Creature, Point};
 
@@ -96,7 +96,7 @@ impl Model<'_> {
             joint.0
         };
         let tag = u32::from_le_bytes([id, signed(x), (y * 16.).round() as u8, signed(z)]);
-        let [_, r, g, b] = dye.to_be_bytes();
+        let [dyed, r, g, b] = dye.to_be_bytes();
         let mut color = [r, g, b].map(|v| f32::from(v) / 255.);
         if self.ornate {
             // Amber highlights and ink-blue shadows in the book illustrations.
@@ -115,6 +115,13 @@ impl Model<'_> {
         );
         for vertex in &mut self.vertices[first..] {
             vertex.tile = tag;
+            if dyed == 1 {
+                vertex.pigment = super::rig::Pigment::Leather {
+                    factor: 255,
+                    lift: 0,
+                    wash: self.ornate,
+                };
+            }
         }
     }
 
