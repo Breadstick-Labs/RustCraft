@@ -12,7 +12,7 @@ The desktop Studio archive and the source checkout contain the same editable art
 
 Studio remembers one folder per look during the session. F5 refreshes open terrain and mob art together. A bad file leaves the last good set visible and reports the problem. Save all layers before refreshing. An active export finishes with the artwork it started with.
 
-In the desktop game, open **Settings → Packs**. Hover over the mob folder hint to see its full path. Put only the PNGs for that look in `mobpacks/classic` or `mobpacks/storybook` next to the separate `texturepacks` folder. Choose **Done** to publish the edit. Return to Packs and choose **Done** again after each change. Remove the override folder to restore the built-in look. On a fresh launch, a broken override falls back to built-in mobs and leaves working terrain intact. Overrides stay local to your device.
+In the desktop game, open **Settings → Packs**. Hover over the mob folder hint to see its full path. Put only the PNGs for that look in `mobpacks/classic` or `mobpacks/storybook` next to the separate `texturepacks` folder. Choose **Done** to publish the edit. Return to Packs and choose **Done** again after each change. Remove the override folder to restore the built-in look. On a fresh launch, a broken override falls back to built-in mobs and leaves working terrain intact. A missing terrain pack likewise leaves valid repaints in place. Overrides stay local to your device.
 
 Browser play and [browser Studio](browser-studio.md) use the packaged looks. They have no desktop folder picker. To ship a new built-in skin, update the corresponding source files and rebuild both web modules.
 
@@ -59,6 +59,14 @@ The PNG origin is the top left. Count pixels from zero, rightward and downward. 
 
 For Storybook `Cow,Fringe_02`, the front starts at (6,121) and spans **16 × 4**. The top starts at (6,115) and spans **16 × 6**. Check both views with `variant Cold`. Let a lock of hair cross the edge between them, preserving the width of each strand. A square patch spread over that front would compress it fourfold.
 
+### Change an eye or one coat
+
+For a Classic adult cow, copy [Cow.png](../native/assets/mobs/classic/Cow.png) into an empty folder. In `CowEyes_02`, the front panel runs from (36,75) to (43,82) inclusive. Keep the dark pupils at (36,78) and (43,78). Change only the cream highlights at (37,78) and (42,78) to pale gold, preserving full opacity. Open the folder, choose **Front**, then toggle **Young**. The calf still uses its own panel, `CowEyes_01`.
+
+To paint just the shaggy adult, start with the Bluebell folder. Work on both the coat and its mask. Erase everything outside the two `Bib_04` flank panels, columns 56–71 and 84–99 in rows 43–52. Draw a new mark in those panels on the coat. Paint opaque black below it on the mask to keep its color independent of the hide. Check `mob:Cow variant Cold side`, then `mob:Cow side` and `mob:Cow variant Cold young side`. Only the first cow should carry the mark. `Bib_02` is the cold calf. The other two panels, `Bib_01` and `Bib_03`, cover the ordinary calf and adult.
+
+### Change a model
+
 The `cx,cy,cz` and `sx,sy,sz` columns identify center and size in a quantized rest grid of 32 units per block. Y points up. Typed motion profiles define the joint and socket. Keep the six marking bytes in `marks` intact when repainting. They distinguish surfaces with similar geometry. Keep the layout and model from the same release. For new geometry, update the part rows, artwork and model together in the checkout and rebuild.
 
 ## Import a rigid Blockbench attachment offline
@@ -98,11 +106,13 @@ node scripts/gameqa/mob-coverage.mjs "$studio" target/checked target/cast
 
 Read `faces.csv` for the source face origin (`png_x`, `png_y`), physical units per texel, stretch, neighboring density, material and attachment data. Inspect rows marked `review`. A one-pixel trim, a painted detail and a moving sail have different sampling constraints. In `coverage.json`, **converted** means a matching live recipe and a fully mapped sheet. **Verified** adds a complete set of nonblank Studio captures from that binary. Check silhouette, orientation, repeated markings, held items and animation by eye. To compare two matching rosters at pixel level, run `node scripts/gameqa/mob-frames.mjs compare OLD_DIR NEW_DIR DIFF_DIR`. A difference returns 1. A failed check or bad input returns 2.
 
-The build validates the versioned manifest, sheet pairs, names, material masks and UV bounds. It packs sheets deterministically into one immutable page per look. A cuboid has its own motion word plus independent fixed-point U and V coordinates. Sharing a pose between paint layers leaves the socket unchanged. Replace a PNG for a color change, a named model part for a change in silhouette, or a joint profile for a new motion.
+If Studio adds a mob between captures, compare the shared cases with `node scripts/gameqa/mob-frames.mjs compare-added OLD_DIR NEW_DIR DIFF_DIR mob:Name`. Supply each addition by its exact case. Include `"mob:Name young"` separately if that form is new too. The report counts valid new images as `added` and checks all existing cases even if they moved between batches. Missing, duplicated and unexpected cases fail the check. Review each added image in both looks.
+
+The build validates the versioned manifest, sheet pairs, names, material masks and UV bounds. It packs sheets deterministically into one immutable page per look. The executable stores the box records losslessly compressed and decodes them once per selected look. A cuboid has its own motion word plus independent fixed-point U and V coordinates. Sharing a pose between paint layers leaves the socket unchanged. Replace a PNG for a color change, a named model part for a change in silhouette, or a joint profile for a new motion.
 
 ### Renderer contract
 
-Each ordinary model uses two buffers and twelve vertex attributes. The vertex layout is 24 bytes, down from 28. The instance layout is 64 bytes, up from 60. Each value begins on a four-byte boundary.
+Each ordinary model uses two vertex buffers and twelve attributes. The vertex layout is 24 bytes, down from 28. The instance layout is 64 bytes, up from 60. Each value begins on a four-byte boundary.
 
 | Buffer | Byte offset | Meaning |
 | --- | --- | --- |
@@ -117,6 +127,6 @@ A single extra instance word costs 2,048 bytes for 512 bodies. A static per-colo
 
 During mesh upload the renderer checks both triangles of every face. Where the diagonal corners agree, it stores four vertices per face and reuses the same six indices, preserving winding. This costs 96 vertex bytes per face, down from 168. One 48 KiB index buffer serves up to 4,096 faces per mesh. Larger meshes and arbitrary triangles with distinct corners keep their full vertex streams. Both paths carry explicit face shading through color, depth and outline passes.
 
-The baker and the desktop loader check opacity inside mapped panels, ignoring empty gutters. Only pages with actual cutouts need the alternate fragment pipeline. Repainted pages keep the same vertex addresses. The renderer retains up to 16 MiB of idle meshes between wardrobe changes and keeps visible actors and active outlines alive.
+The baker and the desktop loader check opacity inside mapped panels, ignoring empty gutters. Only pages with actual cutouts need the alternate fragment pipeline. Repainted pages keep the same vertex addresses. Studio uploads the changed rows when the previous page is available. An identical terrain image keeps its mipmaps and item icons. The renderer retains up to 16 MiB of idle meshes between wardrobe changes and keeps visible actors and active outlines alive.
 
 The moving dragon stays on the dynamic mesh path. Its skin coordinates are resolved once per look. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.
