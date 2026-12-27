@@ -19,6 +19,7 @@ mod rides;
 mod shelves;
 mod signals;
 mod spawners;
+mod strider;
 use web_time::Instant;
 
 use super::{
@@ -1363,6 +1364,8 @@ impl Actors {
         ) {
             instance.pulse(frame.tick, entity.id, false);
         }
+        let mount = jockey_mount(entity, frame.horses, frame.entities);
+        let chilled = strider::chill(&mut key, frame.world, entity, mount);
         // Full horse gait and the other equines' hinged joints share only
         // the rider anchor. Neither may overwrite the death pose.
         if entity.health > 0
@@ -1398,6 +1401,10 @@ impl Actors {
                     })
                 };
                 motion.mount_anchor(kind, &mut instance, previous, steer, self.horse_blend);
+                if chilled {
+                    // Copy the turn to the saddle without changing the rider's heading.
+                    instance.turn(strider::shiver(frame.tick, entity.id));
+                }
                 if let CreatureModel::Adult(_, ref mut code) = key
                     && kind != Creature::HappyGhast
                     && look.is_some_and(|h| h.tame)
@@ -1493,7 +1500,7 @@ impl Actors {
                 .and_then(|binding| self.rides.assigned(binding)),
             None => seat,
         };
-        if let Some(mount) = jockey_mount(entity, frame.horses, frame.entities) {
+        if let Some(mount) = mount {
             instance.sit_on_mob(
                 &entity.body,
                 mount,
