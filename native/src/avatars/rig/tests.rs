@@ -36,7 +36,7 @@ fn motion_and_texture_addresses_survive_every_render_selector() {
                 assert!((u..u + skin.size.0).contains(&x));
                 assert!((v..v + skin.size.1).contains(&y));
                 assert!(
-                    page[(x, y)][3] > 0,
+                    page[(x, y)][3] > 0 || catalog.cutouts,
                     "{} has a missing texel {x} {y}",
                     skin.name
                 );

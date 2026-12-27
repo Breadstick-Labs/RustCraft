@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inspect, nominal, panel, reconcile } from './mob-coverage.mjs'
+import { inspect, nominal, panel, reconcile, sampled } from './mob-coverage.mjs'
 
 test('the old square fringe fails even though its pixels fit the sheet', () => {
   const part = { units: [16, 4, 6], skin: 'Cow', size: [16, 16, 6], marks: '000000006200' }
@@ -37,4 +37,16 @@ test('the adult shaggy fringe has a named 16 by 4 panel beneath its crown', () =
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(side => panel(fringe, side)), [
     [22, 121], [0, 121], [22, 115], [6, 115], [6, 121], [28, 121],
   ])
+})
+
+test('a cropped, mirrored attachment reports sampled pixels and cannot escape the panel', () => {
+  const part = { part: 'BeardTip', u: 7, v: 19, size: [8, 8, 4], units: [8, 8, 4],
+    marks: '000000000000', directed: [] }
+  part.directed[4] = [11, 4, 5, 12]
+  const { origin, size } = sampled(part, 4)
+  assert.deepEqual(origin, [12, 23])
+  assert.deepEqual(size, [6, 8, 4])
+  assert.equal(inspect(part, 0, 1, 32, size).reason, 'review')
+  part.directed[4] = [13, 4, 5, 12]
+  assert.throws(() => sampled(part, 4), /leaves its panel/)
 })
