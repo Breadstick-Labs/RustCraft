@@ -418,7 +418,7 @@ pub struct Resolution {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Placement {
+pub struct EditReceipt {
     pub sequence: u64,
     pub tick: u64,
     pub state: u16,
@@ -446,7 +446,9 @@ pub struct Frame {
     pub mining_delay: u8,
     /// A recent owner cue can outlive the action that caused it. Only a
     /// sequence match can confirm a pending edit.
-    pub placement: Option<Placement>,
+    pub placement: Option<EditReceipt>,
+    /// Owner-only removal. The state is the block before the edit.
+    pub mined: Option<EditReceipt>,
     /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
     pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
@@ -493,7 +495,7 @@ pub struct Scene {
 impl Frame {
     /// A denied place has no matching result, even if a previous click
     /// succeeded at the very same cell with the same material.
-    pub fn placed(&self) -> Option<Placement> {
+    pub fn placed(&self) -> Option<EditReceipt> {
         self.placement
             .filter(|p| p.sequence == self.resolved.through)
     }
@@ -524,13 +526,22 @@ impl Frame {
         frame.explorer.journey.home_emeralds = scene.home_emeralds;
         if !(1..=MAX_ACKNOWLEDGED).contains(&frame.acknowledged)
             || frame.resolved.sampled_at > frame.tick
-            || frame.placement.is_some_and(|p| {
-                p.sequence == 0
-                    || p.sequence > frame.resolved.through
-                    || p.tick > frame.simulation_clock
-                    || rustcraft_voxel::Block::from_state_id(p.state)
-                        .is_none_or(|b| b == rustcraft_voxel::Block::Air)
-            })
+            || frame
+                .placement
+                .zip(frame.mined)
+                .is_some_and(|(placed, mined)| placed.sequence == mined.sequence)
+            || [frame.placement, frame.mined]
+                .into_iter()
+                .flatten()
+                .any(|p| {
+                    p.sequence == 0
+                        || p.sequence > frame.resolved.through
+                        || p.tick > frame.simulation_clock
+                        || !(frame.generator.min_y()..frame.generator.max_y()).contains(&p.cell[1])
+                        || p.cell[0].unsigned_abs().max(p.cell[2].unsigned_abs()) > 16_001_000
+                        || rustcraft_voxel::Block::from_state_id(p.state)
+                            .is_none_or(|b| b == rustcraft_voxel::Block::Air)
+                })
             || !frame.player.valid()
             || frame.peers.len() > MAX_PEERS
             || frame.peers.iter().enumerate().any(|(i, peer)| {

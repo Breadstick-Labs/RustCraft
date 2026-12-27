@@ -1,5 +1,5 @@
 //! Server-side player sessions, simulation and per-client updates.
-use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer, Placement, Resolution};
+use crate::wire::{Arrival, Dimension, Edit, EditReceipt, Frame, Input, Peer, Resolution};
 use anyhow::{Context, Result, ensure};
 use rustcraft_survival::life::{
     ActorView, Aim, Command, Explorer, FieldAction, Life, Ride, Station,
@@ -158,7 +158,8 @@ struct Connected {
     player: Player,
     input: Input,
     inbox: std::sync::Mutex<Inbox>,
-    placement: Option<Placement>,
+    placement: Option<EditReceipt>,
+    mined: Option<EditReceipt>,
     resolved: Resolution,
     mount: Option<Ride>,
     dead: bool,
@@ -196,6 +197,7 @@ impl Connected {
             }),
             skin: None,
             placement: None,
+            mined: None,
             resolved: Resolution::default(),
             mount: None,
             dead: false,
@@ -214,6 +216,7 @@ impl Connected {
     fn reset_inputs(&mut self) {
         self.resolved.epoch = self.resolved.epoch.wrapping_add(1);
         self.placement = None;
+        self.mined = None;
         self.field_actions.clear();
         self.input = Input {
             yaw: self.player.yaw,
@@ -834,11 +837,12 @@ impl<S> Simulation<S> {
         let dim = self.explorers[id].journey.dimension;
         let layer = &self.layers[&dim];
         let c = center(&p.player);
-        let support = p
-            .placement
-            .filter(|receipt| receipt.sequence == p.resolved.through)
+        let changed = [p.placement, p.mined]
+            .into_iter()
+            .flatten()
+            .find(|receipt| receipt.sequence == p.resolved.through)
             .map(|receipt| receipt.cell);
-        let patches = baseline.patches(layer, dim, c, support);
+        let patches = baseline.patches(layer, dim, c, changed);
         let skins = &mut baseline.skins;
         let visible = self.visible_peers(id);
         let peers = Self::peer_views(visible.iter().copied(), layer.life.time, skins);
@@ -879,10 +883,10 @@ impl<S> Simulation<S> {
         }
         // A delayed reader must still learn the result of its last input,
         // even after the sound has expired. Never infer it from a patch.
-        let placement = p.placement.filter(|receipt| {
+        let relevant = |receipt: &EditReceipt| {
             receipt.sequence == p.resolved.through
                 || layer.life.time.wrapping_sub(receipt.tick) < rustcraft_voxel::SOUND_WINDOW
-        });
+        };
         Ok(Frame {
             acknowledged: 1,
             resolved: p.resolved,
@@ -922,7 +926,8 @@ impl<S> Simulation<S> {
                     layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
                 })
                 .collect(),
-            placement,
+            placement: p.placement.filter(relevant),
+            mined: p.mined.filter(relevant),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),

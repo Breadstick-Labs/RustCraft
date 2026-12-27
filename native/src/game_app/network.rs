@@ -14,7 +14,7 @@ use rustcraft_survival::{
     life::{Entity, Explorer, FieldAction, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
-use web_time::{Duration, Instant};
+use web_time::Instant;
 
 // The wire protocol accepts only -1, 0 and 1. Quantize by direction,
 // never truncate fractional stick values to a stationary packet.
@@ -49,7 +49,6 @@ pub(super) struct RemoteView {
     through: u64,
     resolved: rustcraft_net::Resolution,
     last_tick: Option<u64>,
-    pending_mine: Option<([i32; 3], Instant)>,
     action_clock: Option<u64>,
     pub names: Vec<String>,
     pub offset: Vec3,
@@ -100,7 +99,7 @@ impl RemoteView {
     }
 }
 
-fn confirmed_placement(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> Option<Block> {
+fn confirmed_block(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> Option<Block> {
     let (tick, state) = receipt?;
     if !(previous < tick && tick <= now && now - tick < rustcraft_voxel::SOUND_WINDOW) {
         return None;
@@ -340,18 +339,7 @@ impl Desktop {
         let jump_press = frame.jump_press;
         let (mut input, resume) = self.authoritative_input(frame, false);
         input.epoch = Some(self.remote.resolved.epoch);
-        let Input { edit, command, .. } = input;
-        if let Some(Edit::Mine(cell)) = edit {
-            self.remote.pending_mine = Some((cell, Instant::now()));
-        } else if matches!(
-            command,
-            Some(
-                rustcraft_survival::life::Command::Use
-                    | rustcraft_survival::life::Command::RepeatUse
-            )
-        ) {
-            self.remote.pending_mine = None;
-        }
+        let command = input.command;
         // The sender already latches jump presses until the next packet.
         if frame.walk_tap != glam::Vec2::ZERO {
             self.online
@@ -678,7 +666,7 @@ impl Desktop {
                 self.prefs.sound,
             );
         }
-        let placed = confirmed_placement(
+        let placed = confirmed_block(
             frame.placement.map(|p| (p.tick, p.state)),
             since,
             self.life.time,
@@ -690,18 +678,25 @@ impl Desktop {
         }
         self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
+        let mined = frame.mined.and_then(|receipt| {
+            let point = Vec3::from(receipt.cell.map(|v| v as f32 + 0.5));
+            if !self.world.contains_y(receipt.cell[1])
+                || point.distance_squared(self.player.feet.into()) > 16. * 16.
+            {
+                return None;
+            }
+            let block =
+                confirmed_block(Some((receipt.tick, receipt.state)), since, self.life.time)?;
+            Some((receipt.cell, block))
+        });
         let mut swings = if frame.patches.is_empty() {
             Vec::new()
         } else {
-            self.remote.pending_mine = self
-                .remote
-                .pending_mine
-                .filter(|(_, sent)| sent.elapsed() <= Duration::from_secs(2));
             observed_swings(
                 &mut self.world,
                 self.player,
                 &frame.peers,
-                self.remote.pending_mine.map(|(cell, _)| cell),
+                mined.map(|(cell, _)| cell),
             )
         };
         for action in confirmed_field_actions(
@@ -715,7 +710,6 @@ impl Desktop {
                 // The same cell may also be under a peer's crosshair or
                 // still awaiting a patch in the local mining tracker.
                 swings.retain(|&(hit, _)| hit != cell);
-                self.remote.pending_mine = self.remote.pending_mine.filter(|&(hit, _)| hit != cell);
             }
             if self.gameplay_audio() {
                 self.field_feedback(action);
@@ -723,6 +717,14 @@ impl Desktop {
         }
         for patch in frame.patches {
             self.apply_patch(patch);
+        }
+        // A competing miner's patch is visible to both participants.
+        // Only the recipient of the removal gets the local completion cue.
+        if let Some((cell, block)) = mined {
+            if self.gameplay_audio() {
+                self.audio.edit(false, block, self.prefs.sound);
+            }
+            self.break_effect(cell, block);
         }
         // Delivery counts retire transport samples. Only this exact
         // action's simulation result can confirm the preview. The audio
@@ -848,28 +850,9 @@ impl Desktop {
             .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
             .collect();
 
-        // Only mining still uses the before/after patch. A placement
-        // must carry its own host receipt, independent of chunk delivery.
-        let sound = self.remote.pending_mine.and_then(|(p, _)| {
-            if ChunkPos::at(p[0], p[2]) != pos {
-                return None;
-            }
-            Some((p, self.world.get(p[0], p[1], p[2])))
-        });
         if let Some(cells) = cells
             && self.world.apply_edits(pos, &cells)
         {
-            if let Some(([x, y, z], before)) = sound {
-                let after = self.world.get(x, y, z);
-                // Ice always uses a receipt, even when it leaves air.
-                // Melting and unrelated removals are never confirmation.
-                if before == Block::Ice && before != after {
-                    self.remote.pending_mine = None;
-                } else if super::living::mined(before, after) {
-                    self.edit_feedback([x, y, z], before, after);
-                    self.remote.pending_mine = None;
-                }
-            }
             self.remote
                 .placements
                 .patch(pos, self.world.min_y(), &cells);
@@ -1039,7 +1022,7 @@ fn collection_feedback_ignores_history_duplicates_and_invalid_positions() {
 fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
     let mut remote = RemoteView::default();
     let mut observe = |now, tick, b: Block| {
-        confirmed_placement(
+        confirmed_block(
             Some((tick, b.state_id())),
             remote.previous_action_tick(now),
             now,
@@ -1052,12 +1035,12 @@ fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
     }
     assert_eq!(observe(110, 105, Block::Stone), Some(Block::Stone));
     assert_eq!(
-        confirmed_placement(Some((105, Block::Stone.state_id())), 104, 113),
+        confirmed_block(Some((105, Block::Stone.state_id())), 104, 113),
         None
     );
     assert_eq!(observe(111, 112, Block::Stone), None);
     assert_eq!(observe(112, 112, Block::Air), None);
-    assert_eq!(confirmed_placement(Some((113, u16::MAX)), 112, 113), None);
+    assert_eq!(confirmed_block(Some((113, u16::MAX)), 112, 113), None);
 }
 
 #[test]

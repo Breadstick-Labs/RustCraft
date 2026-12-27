@@ -237,7 +237,7 @@ impl super::RemoteView {
     pub(in crate::game_app) fn owner_step(
         &mut self,
         result: rustcraft_net::Resolution,
-        placed: Option<rustcraft_net::Placement>,
+        placed: Option<rustcraft_net::EditReceipt>,
         world: &mut World,
         now: u64,
         actor: &super::Explorer,

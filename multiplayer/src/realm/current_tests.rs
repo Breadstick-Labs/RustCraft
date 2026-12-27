@@ -25,6 +25,71 @@ fn invalid_spawns_and_peer_updates_stop_before_entering_the_game() -> Result<()>
 }
 
 #[test]
+fn edit_receipts_must_belong_to_one_resolved_action_in_the_current_layer() -> Result<()> {
+    let mut sim = Simulation::new(
+        94,
+        rustcraft_voxel::Generator::CURRENT,
+        rustcraft_survival::progress::Mode::Survival,
+    )?;
+    let id = [7; 32];
+    let (_, mut baseline) = sim.join(id, "Owner".into(), 1)?;
+    sim.input(&id, Input::default())?;
+    sim.step();
+    let mut view = sim.frame(&id, &mut baseline)?;
+    let previous = crate::EditReceipt {
+        sequence: view.resolved.through,
+        tick: view.simulation_clock,
+        state: Block::Dirt.state_id(),
+        cell: [0, 119, 0],
+    };
+    view.mined = Some(previous);
+    assert_eq!(
+        Frame::from_scene(view.decode_scene()?).unwrap().mined,
+        Some(previous)
+    );
+    view.placement = Some(previous);
+    assert!(Frame::from_scene(view.decode_scene()?).is_none());
+    view.placement = None;
+    for invalid in [
+        crate::EditReceipt {
+            sequence: 0,
+            ..previous
+        },
+        crate::EditReceipt {
+            sequence: previous.sequence + 1,
+            ..previous
+        },
+        crate::EditReceipt {
+            tick: previous.tick + 1,
+            ..previous
+        },
+        crate::EditReceipt {
+            state: Block::Air.state_id(),
+            ..previous
+        },
+        crate::EditReceipt {
+            state: u16::MAX,
+            ..previous
+        },
+        crate::EditReceipt {
+            cell: [0, view.generator.max_y(), 0],
+            ..previous
+        },
+        crate::EditReceipt {
+            cell: [i32::MIN, 0, 0],
+            ..previous
+        },
+    ] {
+        view.mined = Some(invalid);
+        assert!(
+            Frame::from_scene(view.decode_scene()?).is_none(),
+            "{invalid:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let owner = [41; 32];
@@ -246,7 +311,7 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
     realm.join(id, "Player".into(), 2)?;
     let mut frame = realm.frame(&id, &mut Baseline::default())?;
     frame.resolved.through = 2;
-    frame.placement = Some(crate::Placement {
+    frame.placement = Some(crate::EditReceipt {
         sequence: 2,
         tick: 1,
         state: Block::HayBlockX.state_id(),

@@ -384,6 +384,17 @@ fn contested_mining_commits_one_edit_one_tool_use_and_one_reward_across_restart(
             );
         }
     }
+    // Both miners see the removal. Only the winning recipient receives
+    // the mining effect, even when both were looking at the same cell.
+    for (index, id) in miners.into_iter().enumerate() {
+        let view = realm.frame(&id, &mut Default::default())?;
+        assert_eq!(view.resolved.through, 12);
+        assert_eq!(
+            view.mined
+                .map(|edit| (edit.sequence, edit.cell, edit.state)),
+            (index == 0).then_some((12, cell, Block::DiamondOre.state_id()))
+        );
+    }
     realm.checkpoint().write()?;
     drop(realm);
     let mut realm = Realm::open(dir.path(), "quarry", None)?;
@@ -402,6 +413,7 @@ fn contested_mining_commits_one_edit_one_tool_use_and_one_reward_across_restart(
     assert_eq!(gems, [Stack::one(264)]);
     for (index, id) in miners.into_iter().enumerate() {
         realm.join(id, format!("Miner{}", id[0]), 2)?;
+        assert!(realm.frame(&id, &mut Default::default())?.mined.is_none());
         let actor = &realm.explorers[&id];
         assert_eq!(
             actor.pack.items.belt[0].unwrap().damage(),
