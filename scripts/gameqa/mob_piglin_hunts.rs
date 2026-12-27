@@ -280,3 +280,43 @@ fn pigman_remembers_a_direct_hit_longer_than_a_witness_report() {
         assert_eq!(open_pigman_gate(&mut g, 8, 7), attacks, "wait={wait}");
     }
 }
+
+#[test]
+fn pigman_witnesses_investigate_a_call_around_a_pillar() {
+    for body in [
+        Body::Creature(Creature::Pigman),
+        Body::Young(Creature::Pigman),
+    ] {
+        for (hit, route) in [(false, true), (true, false), (true, true)] {
+            let mut g = pigman_passage(12);
+            // A two-block pillar hides the attacker from the witness. Open
+            // one side to let it investigate the report and regain sight.
+            for y in 116..=117 {
+                g.world.set(10, y, 8, Block::Stone);
+                g.world.set(11, y, 8, Block::Air);
+                if route {
+                    for x in 8..=12 {
+                        g.world.set(x, y, 9, Block::Air);
+                        g.world.set(x, y, 10, Block::Stone);
+                    }
+                }
+            }
+            g.life.entity([12.5, 116., 8.5], body, 20);
+            if hit {
+                g.press(0, Command::Attack);
+            }
+            g.reload();
+            for _ in 0..75 {
+                g.wait(1);
+                if g.actor.vitals.health < 20 {
+                    break;
+                }
+            }
+            assert_eq!(
+                g.actor.vitals.health < 20,
+                hit && route,
+                "{body:?} hit={hit} route={route}"
+            );
+        }
+    }
+}

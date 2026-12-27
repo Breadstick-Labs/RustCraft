@@ -394,7 +394,7 @@ impl Brain {
             if h.updated.checked_add(1) != Some(now) {
                 // Projectiles can report a hit before AI runs this tick.
                 // Count this frame against memory without granting sight.
-                if !me.kind.zombie_family() || !h.fresh_zombie_report(self.alarm, now) {
+                if !h.fresh_report(me.kind, self.alarm, now) {
                     return None;
                 }
                 h.seen = now.saturating_sub(1);

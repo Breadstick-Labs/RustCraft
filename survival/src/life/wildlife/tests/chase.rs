@@ -1280,7 +1280,7 @@ fn a_drowned_helper_cannot_pursue_a_dry_player_in_daylight() {
 
 #[test]
 fn zombie_helpers_hear_a_real_arrow_impact_before_their_own_turn() {
-    for (kind, mode) in [Zombie, Husk, Drowned, Frostbite]
+    for (kind, mode) in [Zombie, Husk, Drowned, Frostbite, Pigman]
         .into_iter()
         .flat_map(|kind| {
             ["hidden", "reveal", "absent", "creative", "lethal"].map(|mode| (kind, mode))
@@ -1350,10 +1350,15 @@ fn zombie_helpers_hear_a_real_arrow_impact_before_their_own_turn() {
             }
             assert!(h.plan.focus.is_none());
             if !matches!(mode, "hidden" | "reveal") || t > 60 {
-                assert!(h.pursuit.is_none() && h.alarm.is_none(), "{mode} {t}");
+                assert!(h.pursuit.is_none(), "{kind:?} {mode} {t}");
+                // Pigmen can remember the attacker after a search ends,
+                // but a lethal hit should never have recruited them.
+                if kind != Pigman || mode == "lethal" {
+                    assert!(h.alarm.is_none(), "{kind:?} {mode} {t}");
+                }
                 break;
             }
-            assert_eq!(h.plan.goal, brain::Goal::Investigate, "{mode} {t}");
+            assert_eq!(h.plan.goal, brain::Goal::Investigate, "{kind:?} {mode} {t}");
             assert_eq!(h.plan.destination, origin);
             assert!(!h.contact_range(mob(&l, helper), point(0, -8), l.time));
         }
@@ -1552,7 +1557,7 @@ fn pigman_repeats_a_visible_call_without_stealing_a_rivals_attacker() {
                 w.set(-2, y, z, Block::Stone);
             }
         }
-        let witness = add(&mut l, Pigman, 1, -2);
+        let witness = add(&mut l, Pigman, -4, -2);
         let zombie = add(&mut l, Zombie, 2, -2);
         let mut called = None;
         for tick in 1..=121 {
@@ -1570,6 +1575,53 @@ fn pigman_repeats_a_visible_call_without_stealing_a_rivals_attacker() {
             }
         }
         assert!(matches!(called, Some(80..=121)), "{younger} {called:?}");
+        reload(&mut l);
+        let mut moved = p;
+        moved.feet = point(8, 2);
+        l.tick_players(&mut w, [(&b, &q), (&a, &moved)]);
+        let plan = l.brains[&witness].plan;
+        assert_eq!(plan.goal, brain::Goal::Investigate);
+        assert_eq!(plan.destination, p.feet);
+        assert_eq!(plan.focus, None);
+    }
+}
+
+#[test]
+fn pigman_witness_needs_a_fresh_sighting_to_resume_a_search() {
+    for visible in [false, true] {
+        let (mut l, mut w) = arena();
+        let (a, mut p) = player(7, 8);
+        let victim = add(&mut l, Pigman, 0, 0);
+        let witness = add(&mut l, Pigman, -4, 0);
+        l.alarm(victim, a.owner, p.feet);
+        l.tick_players(&mut w, [(&a, &p)]);
+        for y in Y..=Y + 2 {
+            for z in -4..=4 {
+                w.set(if visible { -2 } else { 3 }, y, z, Block::Stone);
+            }
+        }
+        let mut resumed = false;
+        for tick in 1..=122 {
+            l.entities[0].at = point(0, 0);
+            l.entities[1].at = point(-4, 0);
+            if tick == 62 {
+                reload(&mut l);
+                p.feet = point(8, 2);
+            }
+            l.tick_players(&mut w, [(&a, &p)]);
+            let brain = &l.brains[&witness];
+            assert_eq!(brain.alarm.unwrap().owner, a.owner);
+            if tick == 61 {
+                assert!(brain.pursuit.is_none());
+            } else if tick > 61 && brain.plan.goal == brain::Goal::Investigate {
+                assert!(tick >= 79);
+                assert_eq!(brain.plan.destination, p.feet);
+                assert_eq!(brain.plan.focus, None);
+                resumed = true;
+                break;
+            }
+        }
+        assert_eq!(resumed, visible);
     }
 }
 

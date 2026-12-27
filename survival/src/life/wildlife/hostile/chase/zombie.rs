@@ -213,14 +213,15 @@ impl Pursuit {
         }
     }
 
-    pub(super) fn fresh_zombie_report(&self, alarm: Option<Alarm>, now: u64) -> bool {
+    pub(super) fn fresh_report(&self, kind: Creature, alarm: Option<Alarm>, now: u64) -> bool {
         self.updated == now
             && self.seen == now
             && self.age == 0
             && self.locked == 0
             && self.throw.is_none()
             && alarm.is_some_and(|a| {
-                a.until.checked_sub(now) == Some(60)
+                (kind.zombie_family() && a.until.checked_sub(now) == Some(60)
+                    || kind == Creature::Pigman && a.until > now)
                     && self.focus == Focus::Player(a.owner)
                     && self.last == a.origin
             })
@@ -258,7 +259,11 @@ impl Life {
                             b.pursuit.is_some()
                                 || b.plan.focus.is_some()
                                 || b.defend.is_some_and(|(_, until)| until > now)
-                                || b.alarm.is_some_and(|a| a.until > now)
+                                // A Pigman can remember an attacker after losing
+                                // the trail. A new sighting can restart that search.
+                                || b.alarm.is_some_and(|a| {
+                                    a.until > now && (!pigmen || a.owner != owner)
+                                })
                         }))
             {
                 continue;
@@ -281,8 +286,11 @@ impl Life {
                 self.environment.angry.insert(me.id, until);
                 until
             } else {
-                // Share one sighting, never queue another alarm from the
-                // helper. The normal pursuit expires or loses its owner.
+                now + 60
+            };
+            if me.id != caller.id {
+                // Helpers may investigate the reported spot even behind
+                // cover. Neither contact nor a further call gains sight.
                 let report = Mark {
                     focus: Focus::Player(owner),
                     feet: origin,
@@ -290,8 +298,7 @@ impl Life {
                     height: 1.8,
                 };
                 brain.pursuit = Some(Box::new(Pursuit::new(report, now, e.weapon())));
-                now + 60
-            };
+            }
             brain.alarm = Some(Alarm {
                 owner,
                 origin,
