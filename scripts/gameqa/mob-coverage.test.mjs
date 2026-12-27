@@ -50,3 +50,14 @@ test('a cropped, mirrored attachment reports sampled pixels and cannot escape th
   part.directed[4] = [13, 4, 5, 12]
   assert.throws(() => sampled(part, 4), /leaves its panel/)
 })
+
+test('mirrored panels retain their sampled origin and both directed axes', () => {
+  const part = { u: 7, v: 19, size: [8, 8, 4], directed: [] }
+  for (const [ends, mirror] of [
+    [[4, 4, 12, 12], 'none'], [[12, 4, 4, 12], 'u'],
+    [[4, 12, 12, 4], 'v'], [[12, 12, 4, 4], 'uv'],
+  ]) {
+    part.directed[4] = ends
+    assert.deepEqual(sampled(part, 4), { origin: [11, 23], size: [8, 8, 4], mirror })
+  }
+})
