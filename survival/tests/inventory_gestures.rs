@@ -124,7 +124,9 @@ fn legacy_pack_entries_cannot_make_the_offhand_unreadable() {
             let mut g = Session::open(None);
             g.actor.gear.offhand = original;
             g.actor.pack.items.belt[2] = Some(bad);
-            g.actor = serde_json::from_value(serde_json::to_value(&g.actor).unwrap()).unwrap();
+            let encoded = serde_json::to_value(&g.actor).unwrap();
+            assert!(serde_json::from_value::<Explorer>(encoded).is_err());
+            // Also exercise a bad in-memory stack at each action boundary.
             for cmd in [
                 Command::SwapBelt(Offhand, 2),
                 Command::MoveStack(Belt(2), Offhand),
@@ -140,6 +142,9 @@ fn legacy_pack_entries_cannot_make_the_offhand_unreadable() {
                 assert_eq!(g.actor.gear.offhand, original);
                 assert_eq!(g.actor.pack.cursor, Some(bad));
             }
+            let encoded = serde_json::to_value(&g.actor).unwrap();
+            assert!(serde_json::from_value::<Explorer>(encoded).is_err());
+            g.actor.pack.cursor = None;
             g.actor = serde_json::from_value(serde_json::to_value(&g.actor).unwrap()).unwrap();
             assert_eq!(g.actor.gear.offhand, original);
         }

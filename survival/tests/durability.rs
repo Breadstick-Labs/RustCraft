@@ -54,9 +54,15 @@ fn repair_combines_the_remaining_points_and_five_percent_rounded_down() {
 
 #[test]
 fn a_legacy_last_point_survives_loading_without_losing_its_enchantments() {
-    let spells = 0x1234u64 << 13;
+    let spells = (5u64 << 52) | (3u64 << 61);
     let encoded = serde_json::json!({"id":278,"meta":spells | 1561,"count":1});
     let tool: Stack = serde_json::from_value(encoded).unwrap();
+    assert_eq!(
+        tool.spells().names().collect::<Vec<_>>(),
+        [("Efficiency", 5), ("Fortune", 3)]
+    );
+    let impossible = serde_json::json!({"id":278,"meta":(0x1234u64 << 13) | 1561,"count":1});
+    assert!(serde_json::from_value::<Stack>(impossible).is_err());
     assert_eq!(tool.meta, spells | 1560);
     assert_eq!(durability(tool).unwrap().remaining, 1);
     let mut slot = Some(tool);
@@ -78,13 +84,8 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
         let def = item(fields[0].parse().unwrap()).unwrap();
         assert!(def.wear > 0);
         entries += 1;
-        // The generic pattern sets armor and modern bow ranks on a bow.
-        // Use a prior-work tag and Unbreaking II in the old numeric layout.
-        let spells = if def.id == 261 {
-            (23u64 << 13) | (2u64 << 58)
-        } else {
-            0x321u64 << 13
-        };
+        // Unbreaking II applies to every historical tool and piece of armor.
+        let spells = (2u64 << 58) | if def.id == 261 { 23u64 << 13 } else { 0 };
         for (damage, restored) in [
             (0, 0),
             (def.wear - 1, def.wear - 1),
@@ -95,12 +96,12 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
             });
             let decoded: Stack = serde_json::from_value(old).unwrap();
             assert_eq!((decoded.id, decoded.count), (def.id, 1));
-            if def.id == 261 {
-                assert_eq!(
-                    decoded.spells().names().collect::<Vec<_>>(),
-                    [("Unbreaking", 2)]
-                );
-            }
+            assert_eq!(
+                decoded.spells().names().collect::<Vec<_>>(),
+                [("Unbreaking", 2)],
+                "{}",
+                def.id
+            );
             assert_eq!(decoded.meta, spells | u64::from(restored));
             assert!(decoded.valid());
             let round_trip: Stack =
@@ -168,7 +169,7 @@ fn modern_bow_ranks_cannot_reclaim_the_legacy_last_point() {
 #[test]
 fn later_armor_never_reclaims_legacy_wear_on_load() {
     for damage in [274, 275, 276] {
-        let meta = (0x321_u64 << 13) | damage;
+        let meta = (2_u64 << 58) | damage;
         let stack = Stack {
             id: 588,
             meta,

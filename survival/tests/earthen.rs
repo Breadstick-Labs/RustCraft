@@ -80,6 +80,9 @@ fn earthen_recipes_pick_and_creative_are_canonical() {
 
 #[test]
 fn earthen_shelf_selects_each_book_only_on_its_front_and_remembers_removal() {
+    // Six distinct, usable books. Ordinary books have no variant number.
+    let books =
+        [0, 1, 0x101, 0x102, 0x104, 0x140].map(|meta| Stack::checked(403, meta, 1).unwrap());
     for turn in 0..4 {
         let mut life = Life::default();
         let mut w = World::new(72);
@@ -96,11 +99,15 @@ fn earthen_shelf_selects_each_book_only_on_its_front_and_remembers_removal() {
             Some(Command::Use),
         );
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(340)));
-        for i in 0..6 {
-            a.pack.items.belt[0] = Some(Stack {
-                meta: i as u64,
-                ..Stack::one(340)
-            });
+        a.pack.items.belt[0] = Some(Stack {
+            meta: 1,
+            ..Stack::one(340)
+        });
+        let refused = life.act(&mut w, &mut a, aim(turn, 0), false, Some(Command::Use));
+        assert_eq!(refused.changed, None);
+        assert_eq!(w.get(15, 115, 0), b);
+        for (i, book) in books.iter().enumerate() {
+            a.pack.items.belt[0] = Some(*book);
             let out = life.act(&mut w, &mut a, aim(turn, i), false, Some(Command::Use));
             assert_eq!(out.changed, Some(P));
             assert_eq!(a.pack.items.belt[0], None);
@@ -108,15 +115,9 @@ fn earthen_shelf_selects_each_book_only_on_its_front_and_remembers_removal() {
             assert_eq!(life.earthen_signal(P), Some(i as u8 + 1));
         }
         reload(&mut life, &mut w);
-        for i in (0..6).rev() {
+        for (i, book) in books.iter().enumerate().rev() {
             life.act(&mut w, &mut a, aim(turn, i), false, Some(Command::Use));
-            assert_eq!(
-                a.pack.items.belt[0].take(),
-                Some(Stack {
-                    meta: i as u64,
-                    ..Stack::one(340)
-                })
-            );
+            assert_eq!(a.pack.items.belt[0].take(), Some(*book));
             assert_eq!(life.earthen_signal(P), Some(i as u8 + 1));
         }
         reload(&mut life, &mut w);
