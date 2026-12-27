@@ -1039,6 +1039,7 @@ impl Life {
                 .get(&entity.id)
                 .is_some_and(|flight| flight.pending.is_some())
                 || matches!(entity.body, Body::Drop(s) if s.id == 689)
+                || combat::storm_protected(&self.creature_recovery, entity, self.time)
             {
                 continue;
             }

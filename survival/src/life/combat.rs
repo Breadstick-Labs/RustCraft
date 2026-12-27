@@ -364,6 +364,21 @@ pub(super) fn recovering(tick: u64, last: u64, damage: u8) -> bool {
         || damage == u8::MAX && last.wrapping_sub(tick) <= 60 - HURT_TICKS
 }
 
+// Environmental hits bypass normal injury cooldowns, but must respect
+// the shared 60-tick protection of newly summoned horsemen and mounts.
+pub(super) fn storm_protected(
+    recovery: &std::collections::BTreeMap<u64, (u64, u8)>,
+    e: &Entity,
+    tick: u64,
+) -> bool {
+    matches!(
+        e.body,
+        Body::Creature(Creature::Skeleton | Creature::SkeletonHorse)
+    ) && recovery
+        .get(&e.id)
+        .is_some_and(|&(last, damage)| damage == u8::MAX && recovering(tick, last, damage))
+}
+
 pub(super) fn creature_hit(
     recovery: &mut std::collections::BTreeMap<u64, (u64, u8)>,
     id: u64,

@@ -115,29 +115,46 @@ impl Recovery {
             if draw % 10000 >= threshold {
                 continue;
             }
-            let id = if slot == 0 {
-                loot::gear::hand(e)
-            } else {
-                loot::gear::armor(e.kit.armor(slot - 1), slot - 1)
-            };
-            let Some(id) = id else { continue };
-            let fraction = (mix(draw) % 10000) as f32 / 10000.;
-            let levels = 5 + (18. * fraction * factor as f32 / 10000.) as u8;
-            let Some(spells) = crate::enchant::spawn_roll(id, levels, mix(draw ^ 0x62ed)) else {
-                continue;
-            };
-            let mut stack = Stack::one(id);
-            stack.enchant(spells);
-            if !stack.valid() || stack.spells().0 == 0 {
-                continue;
-            }
-            let gear = self.scavengers.entry(e.id).or_insert_with(|| Worn {
-                generated_only: true,
-                ..Worn::default()
-            });
-            if gear.taken & (1 << slot) == 0 {
-                gear.items[slot] = Some(stack);
-            }
+            self.enchant_slot(e, slot, draw, factor);
+        }
+    }
+
+    pub(in crate::life::wildlife) fn enchant_horseman(
+        &mut self,
+        e: &Entity,
+        seed: u64,
+        difficulty: Difficulty,
+        age: u64,
+    ) {
+        let factor = loadout::regional_chance(difficulty, age, 10000);
+        for slot in 0..2 {
+            self.enchant_slot(e, slot, mix(seed ^ 0x5a4d_3b19 ^ slot as u64), factor);
+        }
+    }
+
+    fn enchant_slot(&mut self, e: &Entity, slot: usize, draw: u64, factor: u64) {
+        let id = if slot == 0 {
+            loot::gear::hand(e)
+        } else {
+            loot::gear::armor(e.kit.armor(slot - 1), slot - 1)
+        };
+        let Some(id) = id else { return };
+        let fraction = (mix(draw) % 10000) as f32 / 10000.;
+        let levels = 5 + (18. * fraction * factor as f32 / 10000.) as u8;
+        let Some(spells) = crate::enchant::spawn_roll(id, levels, mix(draw ^ 0x62ed)) else {
+            return;
+        };
+        let mut stack = Stack::one(id);
+        stack.enchant(spells);
+        if !stack.valid() || stack.spells().0 == 0 {
+            return;
+        }
+        let gear = self.scavengers.entry(e.id).or_insert_with(|| Worn {
+            generated_only: true,
+            ..Worn::default()
+        });
+        if gear.taken & (1 << slot) == 0 {
+            gear.items[slot] = Some(stack);
         }
     }
 

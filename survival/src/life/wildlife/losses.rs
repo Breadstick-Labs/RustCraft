@@ -89,7 +89,9 @@ impl Life {
             let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
                 continue;
             };
-            if kind == Creature::SulfurCube && self.families.carried.contains_key(&entity.id) {
+            if kind == Creature::SulfurCube && self.families.carried.contains_key(&entity.id)
+                || combat::storm_protected(&self.creature_recovery, entity, self.time)
+            {
                 continue;
             }
             let mob = Mob::unowned(kind, entity.at, matches!(entity.body, Body::Young(_)));
@@ -222,7 +224,7 @@ impl Life {
             if kind == Creeper {
                 // The bolt charges the creeper. Only the resulting fire can hurt it.
                 self.charged_creepers.insert(id);
-            } else {
+            } else if !combat::storm_protected(&self.creature_recovery, entity, self.time) {
                 rescue::hands!(self).injure(
                     entity,
                     self.alchemy.damage(entity, 5),

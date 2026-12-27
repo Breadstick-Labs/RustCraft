@@ -580,3 +580,71 @@ async fn rider_and_guests_share_one_horse_without_sharing_controls() -> Result<(
     drop(rider);
     host.shutdown().await
 }
+
+#[test]
+fn storm_rider_enchantments_match_for_both_peers_after_restart() -> Result<()> {
+    use super::hopper_tests::decode;
+    use rustcraft_survival::{
+        Difficulty,
+        environment::{Precipitation, Weather},
+        life::{ArmorMaterial, Weapon},
+    };
+
+    let dir = tempfile::tempdir()?;
+    let mut host = Realm::open(dir.path(), "25", None)?;
+    let layer = host.layers.get_mut(&Dimension::Overworld).unwrap();
+    let (w, l) = (&mut layer.world, &mut layer.life);
+    l.time = 68_891;
+    l.rules.difficulty = Difficulty::Normal;
+    l.environment.tick(w, l.time, &[]);
+    l.environment.weather = Weather::Thunder;
+    let x = (2..128)
+        .find(|&x| {
+            Weather::Thunder.precipitation(w, [x as f32 + 0.5, 116., 6.5])
+                == Some(Precipitation::Rain)
+        })
+        .unwrap();
+    for i in x - 4..=x + 4 {
+        for z in 2..=10 {
+            w.set(i, 115, z, Block::Stone);
+        }
+    }
+    let feet = [x as f32 + 0.5, 116., 6.5];
+    l.tick(w, &[[feet[0] - 27., 116., feet[2] - 9.]]);
+    let keys = [[1; 32], [2; 32]];
+    for (key, name) in keys.into_iter().zip(["First", "Second"]) {
+        host.join(key, name.into(), 2)?;
+        host.online.get_mut(&key).unwrap().relocate(feet);
+        host.explorers.get_mut(&key).unwrap().reset_fall();
+    }
+    host.step();
+    let read = |host: &Realm, key: &Id| -> Result<_> {
+        let mut view = decode(&host.frame(key, &mut Baseline::default())?)?.unwrap();
+        let mut pairs = std::collections::BTreeMap::new();
+        for h in &view.horses.animals {
+            let Some(id) = h.jockey else { continue };
+            let rider = view.entities.iter().find(|e| e.id == id).unwrap();
+            assert_eq!(rider.weapon(), Weapon::Bow);
+            let gear = view.village.equipment_for(id);
+            assert_eq!(gear.1 & 3, 3);
+            assert!(pairs.insert(id, (h.id, rider.kit, gear)).is_none());
+        }
+        assert_eq!(pairs.len(), 4);
+        // A head enchantment cannot be attached to a bare head in transit.
+        let first = *pairs.keys().next().unwrap();
+        let rider = view.entities.iter_mut().find(|e| e.id == first).unwrap();
+        rider.kit = rider.kit.with_armor(0, ArmorMaterial::None);
+        assert!(decode(&view)?.is_none());
+        Ok(pairs)
+    };
+    let initial = read(&host, &keys[0])?;
+    assert_eq!(read(&host, &keys[1])?, initial);
+    host.checkpoint().write()?;
+    drop(host);
+    let mut host = Realm::open(dir.path(), "25", None)?;
+    for key in keys {
+        host.join(key, "Returning".into(), 2)?;
+        assert_eq!(read(&host, &key)?, initial);
+    }
+    Ok(())
+}

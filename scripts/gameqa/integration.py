@@ -144,6 +144,7 @@ JOURNEYS = {
     "evoker_reward_only_rescues_its_holder_once_after_reload",
     "courser::a_horse_needs_a_saddle_to_steer_after_reload",
     "courser::two_horses_pass_color_and_markings_to_one_foal",
+    "storm_horsemen_keep_their_bows_and_helmets_across_restart",
     "mounted_loot::rider_reward_depends_on_the_seat_at_death_across_restarts",
     "mounted_loot::a_chicken_passenger_does_not_earn_the_horse_or_camel_drop",
     "mounted_loot::a_single_jab_can_kill_both_without_losing_the_riders_drop",

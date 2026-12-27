@@ -1185,14 +1185,16 @@ impl Life {
                 self.environment
                     .trample(w, now, e.at, e.at[1] < me.at[1], e.id);
             }
-            if let Some(amount) = brain.navigation.impalement(w, me, e.at) {
+            if let Some(amount) = brain.navigation.impalement(w, me, e.at)
+                && !combat::storm_protected(&self.creature_recovery, e, now)
+            {
                 let damage = self.alchemy.fall(e.id, amount);
                 rescue::hands!(self).injure(e, self.alchemy.damage(e, damage), &mut self.alchemy);
                 if e.health == 0 {
                     continue;
                 }
             }
-            if thorns(e) {
+            if thorns(e) && !combat::storm_protected(&self.creature_recovery, e, now) {
                 rescue::hands!(self).injure(e, self.alchemy.damage(e, 1), &mut self.alchemy);
             }
             if cell(e.at) != cell(me.at) {
@@ -1566,6 +1568,7 @@ impl Life {
                         && let Some(damage) =
                             self.environment
                                 .spike_damage(e.at, mob.radius(), mob.height())
+                        && !combat::storm_protected(&self.creature_recovery, e, now)
                     {
                         rescue::hands!(self).injure(
                             e,
@@ -1598,8 +1601,9 @@ impl Life {
                         touched,
                         self.rules.difficulty != crate::Difficulty::Peaceful
                             && !matches!(mob.kind, Creature::Wither | Creature::WitherSkeleton),
-                    ) && (!self.flowers.skull_mobs.active(e.id, now)
-                        || combat::creature_hit(&mut self.creature_recovery, e.id, now, 1) > 0)
+                    ) && !combat::storm_protected(&self.creature_recovery, e, now)
+                        && (!self.flowers.skull_mobs.active(e.id, now)
+                            || combat::creature_hit(&mut self.creature_recovery, e.id, now, 1) > 0)
                     {
                         rescue::hands!(self).injure(
                             e,
@@ -1747,7 +1751,10 @@ impl Life {
                     let direct = mob.kind == Creature::SulfurCube
                         || heat.ignition != 0
                         || contact.is_some_and(|touch| touch.campfire_damage != 0);
-                    if heat.damage != 0 && (direct || now.is_multiple_of(10)) {
+                    if heat.damage != 0
+                        && (direct || now.is_multiple_of(10))
+                        && !combat::storm_protected(&self.creature_recovery, e, now)
+                    {
                         contact_burn = true;
                         let damage = if direct {
                             combat::creature_hit(
