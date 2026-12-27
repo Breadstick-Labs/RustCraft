@@ -273,6 +273,8 @@ async fn play(
 pub(super) struct Inputs {
     incoming: Option<mpsc::Receiver<Packet>>,
     next: Option<Packet>,
+    walk: [i8; 2],
+    onset: Option<(u8, Option<u64>)>,
     pub count: u8,
     #[cfg(feature = "interaction-trace")]
     start: u64,
@@ -299,6 +301,7 @@ impl Inputs {
 
     pub async fn begin(&mut self) -> Result<()> {
         self.count = 0;
+        self.onset = None;
         if self.next.is_none() {
             time::timeout(Duration::from_secs(10), self.read_next()).await??;
         }
@@ -323,9 +326,39 @@ impl Inputs {
         self.next.as_ref()?.request.chat.as_deref()
     }
 
+    // Two short opposing taps can both reach the same tick. Give a
+    // fresh start its first step and keep the reversal in the existing
+    // one-packet slot. A backlog must still drain in this tick, and an
+    // action or a slot change must never wait behind a movement sample.
+    fn defer_turn(&self) -> bool {
+        let Some((slot, epoch)) = self.onset else {
+            return false;
+        };
+        let Some(next) = self.next.as_ref() else {
+            return false;
+        };
+        let input = next.request.input;
+        input.movement == self.walk.map(|v| -v)
+            && input.epoch == epoch
+            && input.slot == slot
+            && !input.jump
+            && input.edit.is_none()
+            && input.command.is_none()
+            && next.request.chat.is_none()
+            && self.incoming.as_ref().is_some_and(mpsc::Receiver::is_empty)
+    }
+
     fn admit<S>(&mut self, simulation: &crate::Simulation<S>, id: &Id) -> Result<bool> {
         let packet = self.next.take().expect("pending request");
-        let (_, edge) = simulation.submit(id, packet.request.input)?;
+        let input = packet.request.input;
+        let (_, edge) = simulation.submit(id, input)?;
+        self.onset = (self.walk == [0, 0]
+            && input.movement != [0, 0]
+            && !edge
+            && input.edit.is_none()
+            && !input.jump)
+            .then_some((input.slot, input.epoch));
+        self.walk = input.movement;
         #[cfg(feature = "interaction-trace")]
         self.meter
             .admitted(self.count, packet.arrival, self.start, self.read);
@@ -356,7 +389,7 @@ impl Inputs {
                 .expect("LAN connection")
                 .try_recv()
                 .ok();
-            if self.next.is_none() {
+            if self.next.is_none() || self.defer_turn() {
                 return Ok(None);
             }
         }
@@ -374,6 +407,10 @@ async fn exchange(
     inputs: &mut Inputs,
 ) -> Result<wire::Frame> {
     loop {
+        if inputs.defer_turn() {
+            tick.changed().await.context("World stopped")?;
+            break;
+        }
         let stop = if let Some(chat) = inputs.chat() {
             let mut state = state.write().await;
             ensure!(state.active(&id, session), "Session ended");
