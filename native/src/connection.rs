@@ -33,6 +33,7 @@ pub struct Controls {
     suppressed: bool,
     jump_held: bool,
     jump_pending: bool,
+    last_jump: bool,
     last_sent: [i8; 2],
     mining: Option<[i32; 3]>,
     sent_mining: Option<[i32; 3]>,
@@ -66,9 +67,12 @@ impl Controls {
         {
             input.command = None;
         }
-        self.suppressed = jump_press.is_none();
+        // Closing a menu before a send slot opens must not resurrect a
+        // tap from before it opened. Only a fresh direction supersedes it.
+        self.suppressed = jump_press.is_none() || (self.suppressed && input.movement == [0, 0]);
         self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
-        self.push(input)
+        let transition = self.jump_held != input.jump || jump_press == Some(true);
+        self.push(input) || transition
     }
 
     pub fn push(&mut self, input: Input) -> bool {
@@ -89,21 +93,30 @@ impl Controls {
         self.input.latest_sequence()
     }
 
+    fn movement_changed(&self) -> bool {
+        self.last_sent != self.latest
+            || self.jump_pending
+            || self.last_jump != self.jump_held
+            || (!self.suppressed && self.input.has_movement_tap())
+    }
+
     pub fn urgent(&self) -> bool {
-        self.input.has_edges() || self.sent_mining != self.mining
+        self.movement_changed() || self.input.has_edges() || self.sent_mining != self.mining
     }
 
     pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<SampledInput> {
-        if now < deadline && self.last_sent == self.latest && !self.urgent() {
+        if now < deadline && !self.urgent() {
             return None;
         }
         let mut input = self.input.sample();
-        // A tap from rest can finish before the next send. A stop after
-        // actual travel, or a modal frame, must still be sent immediately.
-        if self.suppressed || self.last_sent != [0, 0] {
+        // A tap or reversal can finish before the next send. Retain
+        // that new direction for one sample, then send the actual stop.
+        // Modal input and a repeated held direction never extend a walk.
+        if self.suppressed || self.last_sent == input.movement {
             input.movement = self.latest;
         }
         self.last_sent = input.movement;
+        self.last_jump = std::mem::take(&mut self.jump_pending) || self.jump_held;
         self.sent_mining = mine_cell(input);
         if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
             input.command = Some(rustcraft_survival::life::Command::RepeatUse);
@@ -112,7 +125,7 @@ impl Controls {
             input: Input {
                 // A fresh press survives key-up until the next real sample.
                 // Never replay a queued command's old jump state.
-                jump: std::mem::take(&mut self.jump_pending) || self.jump_held,
+                jump: self.last_jump,
                 ..input
             },
             turned: self.turned.take(),
@@ -157,6 +170,15 @@ impl Pace {
         (self.sent.len() < self.limit).then_some(self.next)
     }
 
+    // A moving client can fill the adaptive window just before a reply
+    // stalls. Use remaining space in the same bounded transport for turns
+    // and releases, never for repeated movement or idle catch-up.
+    pub fn deadline_for(&self, controls: &Controls) -> Option<Instant> {
+        self.deadline().or_else(|| {
+            (self.sent.len() < MAX_PENDING && controls.movement_changed()).then_some(self.next)
+        })
+    }
+
     pub fn sent(&mut self, now: Instant, sample: SampledInput) -> Update {
         // Keep the clock across small timer delays. Never issue a burst of
         // old controls to catch up after a stalled connection or paused tab.
@@ -168,7 +190,7 @@ impl Pace {
         let moving = input.movement != [0, 0] || input.jump || input.descend;
         if moving || now < self.next {
             self.next = at;
-        } else if self.moving && self.sent.len() + 1 == self.limit {
+        } else if self.moving && self.sent.len() + 1 >= self.limit {
             // A full window can keep one stale input queued indefinitely.
             // After the stop, let one tick drain. A fresh press still wakes us.
             self.next = now + TICK_DURATION;
@@ -554,6 +576,126 @@ mod tests {
         let idle = controls.sample(deadline, deadline).unwrap();
         assert!(idle.turned.is_none());
         assert!(idle.input.command.is_none());
+    }
+
+    #[test]
+    fn a_delayed_reply_cannot_hold_the_earlier_direction_past_a_tap_and_release() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        pace.limit = 4;
+        let mut controls = Controls::default();
+        for step in 0..3 {
+            send(&mut pace, now + TICK_DURATION * step);
+        }
+        let start = now + 3 * TICK_DURATION;
+        for (index, axis) in [1, -1, 0].into_iter().enumerate() {
+            let at = start + Duration::from_millis(index as u64 * 34);
+            let input = Input {
+                movement: [0, axis],
+                ..Default::default()
+            };
+            assert!(controls.push(input));
+            let deadline = pace.deadline_for(&controls).unwrap();
+            let sample = controls.sample(at, deadline).unwrap();
+            assert_eq!(sample.input.movement, input.movement);
+            pace.sent(at, sample);
+            // Neither stable controls nor a stalled timer create extra sends.
+            assert!(!controls.push(input));
+            assert!(pace.deadline_for(&controls).is_none());
+        }
+        assert_eq!(pace.sent.len(), 6);
+        assert_eq!(pace.limit, 4);
+        assert_eq!(
+            pace.acknowledge_batch(start + 3 * TICK_DURATION, None, 6)
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_whole_tap_in_one_draw_can_wake_a_paced_sender_but_a_menu_cancels_it() {
+        let now = Instant::now();
+        for suppressed in [false, true] {
+            let mut pace = Pace::new(now);
+            let mut controls = Controls::default();
+            pace.limit = 2;
+            send(&mut pace, now);
+            send(&mut pace, now + TICK_DURATION);
+            let walk = Input {
+                movement: [1, 0],
+                ..Default::default()
+            };
+            controls.push_frame(walk, Some(false), false);
+            controls.push_frame(Input::default(), (!suppressed).then_some(false), false);
+            let at = now + TICK_DURATION + Duration::from_millis(4);
+            if suppressed {
+                controls.push_frame(Input::default(), Some(false), false);
+            } else {
+                for axis in [1, 0] {
+                    let deadline = pace.deadline_for(&controls).unwrap();
+                    let sample = controls.sample(at, deadline).unwrap();
+                    assert_eq!(sample.input.movement, [axis, 0]);
+                    pace.sent(at, sample);
+                }
+            }
+            assert!(pace.deadline_for(&controls).is_none());
+            assert_eq!(controls.sample(at, at).unwrap().input.movement, [0, 0]);
+        }
+    }
+
+    #[test]
+    fn an_exhausted_transport_retains_a_reversal_followed_by_neutral_input() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        let walk = |direction| Input {
+            movement: [0, direction],
+            ..Default::default()
+        };
+        for step in 0..MAX_PENDING {
+            let at = now + TICK_DURATION * step as u32;
+            controls.push(walk(1));
+            pace.sent(at, controls.sample(at, at).unwrap());
+        }
+        controls.push(walk(-1));
+        controls.push(walk(0));
+        assert!(pace.deadline_for(&controls).is_none());
+        let resumed = now + TICK_DURATION * MAX_PENDING as u32;
+        pace.acknowledge_batch(resumed, None, 2).unwrap();
+        for direction in [-1, 0] {
+            let at = pace.deadline_for(&controls).unwrap();
+            let sample = controls.sample(resumed, at).unwrap();
+            assert_eq!(sample.input.movement, [0, direction]);
+            pace.sent(resumed, sample);
+        }
+        assert_eq!(pace.sent.len(), MAX_PENDING);
+        assert!(pace.deadline_for(&controls).is_none());
+        assert!(!controls.urgent());
+    }
+
+    #[test]
+    fn a_jump_and_its_release_use_spare_capacity_once() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        pace.limit = 2;
+        send(&mut pace, now);
+        send(&mut pace, now + TICK_DURATION);
+        for jump in [true, false] {
+            let input = Input {
+                jump,
+                ..Default::default()
+            };
+            assert!(controls.push_frame(input, Some(jump), false));
+            let at = now + 2 * TICK_DURATION;
+            let sample = controls
+                .sample(at, pace.deadline_for(&controls).unwrap())
+                .unwrap();
+            assert_eq!(sample.input.jump, jump);
+            pace.sent(at, sample);
+            assert!(!controls.push_frame(input, Some(false), false));
+            assert!(pace.deadline_for(&controls).is_none());
+        }
     }
 
     #[test]

@@ -137,36 +137,44 @@ impl Motion {
 
     // Show a direction change immediately, including behind a full send
     // window. Draw cadence cannot create additional steps. A quick tap
-    // from rest stays latched just like the sender's input buffer.
+    // or reversal stays latched just like the sender's input buffer.
     pub fn live(&mut self, now: Instant, input: Input, actor: &Explorer, world: &mut World) {
         #[cfg(feature = "interaction-trace")]
         self.trace.control(input);
-        let Some(path) = &mut self.path else { return };
         let sent = self.pending.back().map_or(self.held, |s| s.input);
         let current = self.draft.as_ref().map_or(sent, |d| d.input);
         if same_controls(current, input) {
             return;
         }
         let resting = |i: Input| i.movement == [0, 0] && !i.jump;
-        if resting(input) && resting(sent) {
+        if resting(input) && (resting(sent) || current.jump || current.movement != sent.movement) {
             return;
         }
-        if let Some(draft) = self.draft.take() {
-            let shown = path.position(now);
-            path.to = draft.base;
-            path.travel.from = shown.xz();
-            path.travel.at = now;
-            path.from_y = shown.y;
-            path.at = now;
-        }
+        self.cancel_draft(now);
         if resting(input) || same_controls(sent, input) {
             return;
         }
+        let Some(path) = &self.path else { return };
         let base = path.to;
         let input = movement_only(input);
         if self.advance(now, input, Some(now), actor, world).is_some() {
             self.draft = Some(Draft { input, base });
         }
+    }
+
+    // A menu can consume a tap before the next send. Remove only
+    // that unsent step, retaining the host and all in-flight samples.
+    pub fn cancel_draft(&mut self, now: Instant) {
+        let Some(draft) = self.draft.take() else {
+            return;
+        };
+        let Some(path) = &mut self.path else { return };
+        let shown = path.position(now);
+        path.to = draft.base;
+        path.travel.from = shown.xz();
+        path.travel.at = now;
+        path.from_y = shown.y;
+        path.at = now;
     }
 
     pub fn predicted_feet(&self) -> Option<[f32; 3]> {

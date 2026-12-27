@@ -910,6 +910,86 @@ fn a_full_window_draws_one_unsent_stride_and_adopts_it_once() {
 }
 
 #[test]
+fn a_short_reversal_waits_for_capacity_without_visually_returning_to_the_old_heading() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    let limit = crate::connection::MAX_PENDING as u32;
+    for step in 0..limit {
+        let input = if step + 1 == limit {
+            walk
+        } else {
+            Input::default()
+        };
+        motion.sent(
+            start + TICK_DURATION * step,
+            input,
+            None,
+            &actor,
+            &mut world,
+        );
+        input.step_player(&mut world, &mut host, &actor);
+    }
+    let now = start + TICK_DURATION * limit;
+    let resting = motion.position(now).unwrap();
+    motion.live(now, reverse, &actor, &mut world);
+    let expected = preview(host, reverse, &actor, &mut world, 0).unwrap().feet;
+    motion.live(
+        now + Duration::from_millis(34),
+        Input::default(),
+        &actor,
+        &mut world,
+    );
+    assert_eq!(motion.predicted_feet(), Some(expected));
+    let resumed = now + 3 * TICK_DURATION;
+    assert!(motion.position(resumed).unwrap().z > resting.z);
+    motion.receive(resumed, u64::from(limit), host, 0, &actor, &mut world);
+    motion.sent(resumed, reverse, None, &actor, &mut world);
+    motion.sent(resumed, Input::default(), None, &actor, &mut world);
+    assert_eq!(motion.predicted_feet(), Some(expected));
+    assert_eq!(motion.pending.len(), 2);
+    assert!(motion.draft.is_none());
+}
+
+#[test]
+fn opening_chat_cancels_an_unsent_tap_but_keeps_the_sent_stride() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    walk.step_player(&mut world, &mut host, &actor);
+    let now = start + TICK_DURATION;
+    motion.live(
+        now,
+        Input {
+            movement: [0, -1],
+            ..walk
+        },
+        &actor,
+        &mut world,
+    );
+    let press = now + Duration::from_millis(20);
+    let shown = motion.position(press);
+    assert_ne!(motion.predicted_feet(), Some(host.feet));
+    motion.cancel_draft(press);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    assert_eq!(motion.position(press), shown);
+    assert_eq!(motion.pending.len(), 1);
+    assert_eq!(
+        motion.position(now + 3 * TICK_DURATION).unwrap().to_array(),
+        host.feet
+    );
+}
+
+#[test]
 fn visual_recovery_never_moves_the_physics_origin() {
     let (mut world, mut host, walk) = runway();
     let actor = Explorer::default();

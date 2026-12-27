@@ -210,7 +210,7 @@ impl Connection {
     fn transmit(&mut self) -> Result<Option<Update>> {
         let now = Instant::now();
         if let Phase::Play(pace) = &mut self.phase
-            && let Some(deadline) = pace.deadline()
+            && let Some(deadline) = pace.deadline_for(&self.input)
             && let Some(sample) = self.input.sample(now, deadline)
         {
             #[cfg(feature = "interaction-trace")]
