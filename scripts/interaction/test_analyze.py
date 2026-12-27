@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from analyze import analyze, stats
-from pixels import compare
+from pixels import compare, visible
 from report import read_run, render
 
 
@@ -156,6 +156,11 @@ class Trial(unittest.TestCase):
                 list(compare(path))
             frames.write_text(header + "0,-8,-7,0,0,0,0\n" + records)
             self.assertEqual(next(compare(path))["observed_ms"], 2)
+
+    def test_closed_inventory_can_reveal_sky_above_stone(self):
+        self.assertTrue(visible("close", {"blue": 4096, "stone": 12000}))
+        self.assertFalse(visible("close", {"blue": 4096, "stone": 540}))
+        self.assertFalse(visible("close", {"blue": 15000, "stone": 0}))
 
     def test_statistics_and_report_safety(self):
         self.assertEqual(stats([1, 2, None, 3, 100]), {"n": 4, "p50": 2.5, "p95": 100, "max": 100})
