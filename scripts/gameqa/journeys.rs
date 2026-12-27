@@ -34,6 +34,7 @@ include!("mob_zombie_crowd.rs");
 include!("mob_heat_water.rs");
 include!("mob_defeat.rs");
 include!("mob_pig_voices.rs");
+include!("mob_piglin_hunts.rs");
 include!("mob_arrow_flight.rs");
 include!("mob_zombie_cadence.rs");
 include!("mob_tide.rs");
