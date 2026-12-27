@@ -117,3 +117,51 @@ fn village_guild_generated_saws_trade_without_replacing_the_post() {
         assert_eq!(g.world.get(x, y, z), post);
     }
 }
+
+#[test]
+fn village_guild_cauldron_keeps_its_currency_across_reloads() {
+    use rustcraft_voxel::Generator::{EmeraldHighlands, Uplands};
+
+    // The same leatherworker sells a tunic for emeralds in a newer world
+    // and leggings for gold nuggets under the older trading rules.
+    for (generator, money, other, price, gear) in [
+        (EmeraldHighlands, 388, 371, 7, 299),
+        (Uplands, 371, 388, 3, 300),
+    ] {
+        let mut g = Game::new(64);
+        g.world = World::with_generator(64, generator);
+        g.life.rules.advance_time = false;
+        g.life.set_world_time(3000);
+        for x in 7..=9 {
+            for z in 5..=9 {
+                g.world.set(x, 115, z, Block::Stone);
+                for y in 116..=118 {
+                    g.world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        for (x, z) in [(8, 5), (7, 6), (8, 7)] {
+            g.world.set(x, 116, z, Block::Stone);
+        }
+        g.world.set(8, 118, 6, Block::Stone);
+        g.world.set(9, 116, 6, Block::Cauldron);
+        g.life
+            .entity([8.5, 116., 6.5], Body::Creature(Creature::Villager), 20);
+        g.player.pitch = -0.22;
+        g.wait(1);
+        for (hand, result) in [
+            (stack(other, price), stack(other, price)),
+            (stack(334, 5), stack(334, 5)),
+            (stack(334, 6), stack(money, 1)),
+            (stack(money, price - 1), stack(money, price - 1)),
+            (stack(money, price), stack(gear, 1)),
+        ] {
+            g.actor.pack.items.belt[0] = hand;
+            g.press(0, Command::Use);
+            g.inventory(&[result]);
+            g.reload();
+            assert_eq!(g.world.generator(), generator);
+            g.inventory(&[result]);
+        }
+    }
+}
