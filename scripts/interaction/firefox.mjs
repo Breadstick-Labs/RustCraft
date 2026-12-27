@@ -102,6 +102,35 @@ try {
     (addr) => localStorage.setItem('rustcraft/trace-server', addr),
     address,
   )
+  if (process.env.TRACE_ACTIVATION)
+    await page.addInitScript(() => {
+      window.activation = {}
+      for (const [object, name] of [
+        [window, 'AudioContext'],
+        [Element.prototype, 'requestPointerLock'],
+      ]) {
+        if (!object[name]) continue
+        const before = (action) => {
+          const at = performance.now()
+          try {
+            return action()
+          } finally {
+            window.activation[name] ??= performance.now() - at
+          }
+        }
+        object[name] = new Proxy(object[name], {
+          construct: (...args) => {
+            const context = before(() => Reflect.construct(...args))
+            const states = (window.activation.states = [context.state])
+            context.addEventListener('statechange', () => {
+              if (states.length < 8) states.push(context.state)
+            })
+            return context
+          },
+          apply: (...args) => before(() => Reflect.apply(...args)),
+        })
+      }
+    })
   if (process.env.TRACE_PHYSICAL)
     await page.addInitScript(() => {
       localStorage.setItem('rustcraft/trace-physical', '1')
@@ -394,6 +423,9 @@ try {
     await writeFile(out, await page.evaluate(() => window.rustcraftTrace), {
       flag: 'wx',
     })
+    if (process.env.TRACE_ACTIVATION)
+      await writeFile(out + '.activation.json',
+        JSON.stringify(await page.evaluate(() => window.activation)), { flag: 'wx' })
     await writeFile(out + '.traffic.json', JSON.stringify(traffic), { flag: 'wx' })
   }
 } finally {
