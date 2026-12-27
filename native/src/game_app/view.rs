@@ -935,11 +935,8 @@ impl Desktop {
                 trace.scene(start, eye, look, self.scene.metrics);
             }
             if let (Some(benchmark), Some(start)) = (&mut self.benchmark, stream_start) {
-                benchmark.observe_terrain(
-                    start.elapsed(),
-                    self.scene.mesh_current(ChunkPos::at(15, 8))
-                        && self.scene.mesh_current(ChunkPos::at(16, 8)),
-                );
+                let cell = benchmark.route.edit_cell(self.player.feet[1]);
+                benchmark.observe_terrain(start.elapsed(), self.scene.cell_current(cell));
             }
             let surroundings = gpu.precipitation(
                 &self.renderer,

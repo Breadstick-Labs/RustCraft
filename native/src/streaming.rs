@@ -727,6 +727,26 @@ mod tests {
     }
 
     #[test]
+    fn the_edit_benchmark_waits_for_both_sides_of_the_actual_placement() {
+        use crate::benchmark::Route;
+        let mut stream = TerrainStream::new(1);
+        let cell = Route::Camera.edit_cell(80.);
+        assert_eq!(cell, [15, 118, 8]);
+        assert_eq!(Route::Walk.edit_cell(-20.6), [15, -21, 8]);
+        let west = ChunkPos::at(15, 8);
+        let east = ChunkPos::at(16, 8);
+        stream.resident.insert(west, 16);
+        assert!(!stream.cell_current(cell));
+        stream.resident.insert(east, 16);
+        assert!(stream.cell_current(cell));
+        stream.invalidate(cell[0], cell[2]);
+        stream.invalid.remove(&west);
+        assert!(!stream.cell_current(cell));
+        stream.invalid.remove(&east);
+        assert!(stream.cell_current(cell));
+    }
+
+    #[test]
     fn a_corner_edit_replaces_the_visible_seam_in_one_frame() {
         check_corner_upload(|world, stream| {
             world.set(0, 66, 0, rustcraft_voxel::Block::GlassPane);
