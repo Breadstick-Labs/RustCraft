@@ -330,6 +330,8 @@ JOURNEYS = {
     "piglin_hunts_flee_visible_undead_and_only_lit_soul_campfires",
     "pigman_alarm_requires_a_surviving_hit",
     "pigman_witnesses_keep_watch_until_sight_is_lost",
+    "pigman_calls_reach_late_arrivals_while_the_attacker_is_visible",
+    "pigman_remembers_a_direct_hit_longer_than_a_witness_report",
     "piglin_juveniles_take_only_dropped_gold",
     "piglin_witnesses_a_successful_storage_open",
     "a_fatal_first_hit_returns_the_inspected_ingot",
