@@ -525,9 +525,16 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
             let name = format!("{}-{i}-{kind:?}", look.name());
             capture(&name, &normal)?;
             if kind == Creature::Creeper {
-                let body = l.entities[0].body;
-                l.entities[0] = primed.clone();
-                l.entities[0].body = body;
+                // Keep the charged skin while replaying the live fuse.
+                // Both forms share a body and have independent pose cues.
+                let mut warning_pose = primed.clone();
+                warning_pose.set_powered(neutral.powered());
+                assert_eq!(warning_pose.powered(), i == 1);
+                assert_eq!(
+                    warning_pose.mob_signal(),
+                    rustcraft_survival::life::MobSignal::Fuse(26)
+                );
+                l.entities[0] = warning_pose;
                 l.time += 1;
                 let warning = actors(&mut stage, &l, None, 4.)?;
                 assert!(changed(&normal, &warning) > 100);
