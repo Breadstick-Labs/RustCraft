@@ -150,67 +150,133 @@ fn pigman_alarm_requires_a_surviving_hit() {
     }
 }
 
+// The victim is behind a waist-high wall. A second gate at the end of
+// the passage lets a witness see the player without reaching them.
+fn pigman_passage(end: i32) -> Game {
+    let mut g = Game::new(95);
+    for x in 7..=end + 1 {
+        for z in 5..=9 {
+            for y in 115..=118 {
+                g.world.set(x, y, z, Block::Stone);
+            }
+        }
+    }
+    for y in 116..=117 {
+        g.world.set(8, y, 6, Block::Air);
+        for x in 8..=end {
+            g.world.set(x, y, 8, Block::Air);
+        }
+    }
+    g.world.set(8, 117, 7, Block::Air);
+    g.world.set(end - 1, 116, 8, Block::Stone);
+    let body = Body::Creature(Creature::Pigman);
+    g.life.entity([8.5, 116., 6.5], body, 20);
+    g.actor.pack.items.belt[0] = stack(276, 1);
+    g.player.pitch = -0.25;
+    g
+}
+
+fn open_pigman_gate(g: &mut Game, x: i32, z: i32) -> bool {
+    assert_eq!(g.actor.vitals.health, 20);
+    g.reload();
+    for y in 116..=117 {
+        g.world.set(x, y, z, Block::Air);
+    }
+    for _ in 0..160 {
+        g.wait(1);
+        if g.actor.vitals.health < 20 {
+            return true;
+        }
+    }
+    false
+}
+
 #[test]
 fn pigman_witnesses_keep_watch_until_sight_is_lost() {
-    // The victim stays behind a waist-high wall. Only the witness at the
-    // end of the passage can reach the player when its gate opens.
     for (end, covered, wait, attacks) in [
         (28, false, 10, true),
         (12, false, 620, true),
         (28, false, 620, true),
         (28, true, 100, true),
-        (28, true, 620, false),
+        (28, true, 1200, false),
     ] {
-        let mut g = Game::new(95);
-        for x in 7..=end + 1 {
-            for z in 5..=9 {
-                for y in 115..=118 {
-                    g.world.set(x, y, z, Block::Stone);
-                }
-            }
-        }
-        for y in 116..=117 {
-            g.world.set(8, y, 6, Block::Air);
-            for x in 8..=end {
-                g.world.set(x, y, 8, Block::Air);
-            }
-        }
-        g.world.set(8, 117, 7, Block::Air);
-        g.world.set(end - 1, 116, 8, Block::Stone);
-        let body = Body::Creature(Creature::Pigman);
-        g.life.entity([8.5, 116., 6.5], body, 20);
-        g.life.entity([end as f32 + 0.5, 116., 8.5], body, 20);
-        g.actor.pack.items.belt[0] = stack(276, 1);
-        g.player.pitch = -0.25;
+        let mut g = pigman_passage(end);
+        g.life.entity(
+            [end as f32 + 0.5, 116., 8.5],
+            Body::Creature(Creature::Pigman),
+            20,
+        );
         g.press(0, Command::Attack);
         assert!((1..20).contains(&g.life.entities.iter().find(|e| e.id == 1).unwrap().health));
         g.wait(6);
         if covered {
+            // Hide from both. A caller with sight can recruit again.
+            g.world.set(8, 117, 7, Block::Stone);
             g.world.set(end - 1, 117, 8, Block::Stone);
         }
         g.wait(wait / 2);
         g.reload();
         g.wait(wait / 2);
-        assert_eq!(g.actor.vitals.health, 20);
-        g.reload();
-        for y in 116..=117 {
-            g.world.set(end - 1, y, 8, Block::Air);
-        }
-        for _ in 0..160 {
-            g.wait(1);
-            if g.actor.vitals.health < 20 {
-                break;
-            }
-        }
+        let hurt = open_pigman_gate(&mut g, end - 1, 8);
         let witness = g.life.entities.iter().find(|e| e.id == 2).unwrap();
         assert_eq!(
-            g.actor.vitals.health < 20,
-            attacks,
+            hurt, attacks,
             "end={end} covered={covered} wait={wait} at={:?}",
             witness.at
         );
         if attacks {
             assert!(witness.at[0] < 10.);
         }
+    }
+}
+
+#[test]
+fn pigman_calls_reach_late_arrivals_while_the_attacker_is_visible() {
+    for (hit, covered, attacks) in [
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
+        let mut g = pigman_passage(12);
+        if hit {
+            g.press(0, Command::Attack);
+            assert!((1..20).contains(&g.life.entities.iter().find(|e| e.id == 1).unwrap().health));
+        }
+        g.wait(10);
+        if covered {
+            g.world.set(8, 117, 7, Block::Stone);
+        }
+        // The original hit never saw this witness. Keep restoring before
+        // one call interval to reject a countdown reset on every load.
+        // A juvenile can slip over the lower half of the gate.
+        g.world.set(11, 117, 8, Block::Stone);
+        g.life
+            .entity([12.5, 116., 8.5], Body::Young(Creature::Pigman), 20);
+        for _ in 0..3 {
+            g.wait(50);
+            g.reload();
+        }
+        g.world.set(8, 117, 7, Block::Stone);
+        assert_eq!(
+            open_pigman_gate(&mut g, 11, 8),
+            attacks,
+            "hit={hit} covered={covered}"
+        );
+    }
+}
+
+#[test]
+fn pigman_remembers_a_direct_hit_longer_than_a_witness_report() {
+    // A struck Pigman retains the attacker for 300 ticks behind cover
+    // before its 400..=780 tick forgiveness interval starts counting down.
+    for (wait, attacks) in [(1600, false), (620, true)] {
+        let mut g = pigman_passage(12);
+        g.press(0, Command::Attack);
+        g.wait(10);
+        g.world.set(8, 117, 7, Block::Stone);
+        g.wait(180);
+        g.reload();
+        g.wait(wait - 180);
+        assert_eq!(open_pigman_gate(&mut g, 8, 7), attacks, "wait={wait}");
     }
 }

@@ -782,7 +782,7 @@ impl Life {
                     )
                 };
                 if me.kind == Creature::Pigman {
-                    brain.hold_pigman_alarm(&senses, &mut self.environment.angry);
+                    brain.update_pigman_alarm(&senses, &mut self.environment.angry, &mut actions);
                 }
                 if me.kind == Creature::Vindicator || hand.spear() {
                     brain.attack(w, &senses, &mut actions, true);
@@ -1115,7 +1115,7 @@ impl Life {
                     &mut searches,
                 );
                 if me.kind == Creature::Pigman {
-                    brain.hold_pigman_alarm(&senses, &mut self.environment.angry);
+                    brain.update_pigman_alarm(&senses, &mut self.environment.angry, &mut actions);
                 }
                 if e.at != me.at
                     && (rider.is_some_and(|&r| {

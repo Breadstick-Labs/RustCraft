@@ -96,6 +96,12 @@ pub(super) struct Alarm {
     pub until: u64,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct PigmanCall {
+    pub direct: bool,
+    pub wait: u8,
+}
+
 // A single unexposed update interrupts even the final stage of a conversion.
 pub(super) fn exposure(counter: &mut Option<u16>, exposed: bool, threshold: u16) -> bool {
     if !exposed {
@@ -146,6 +152,8 @@ pub(in crate::life) struct Brain {
     pub(super) home: Point,
     pub(super) plan: Plan,
     pub(super) alarm: Option<Alarm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pigman_call: Option<PigmanCall>,
     pub(super) last_seen: Option<(Point, u64)>,
     pub(super) next_attack: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -500,6 +508,7 @@ impl Brain {
             home: me.at,
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,
+            pigman_call: None,
             next_refuge: 0,
             bell_refuge: None,
             night_bed: None,
@@ -1252,7 +1261,7 @@ impl Life {
             return;
         }
         if struck.kind.zombie_family() || struck.kind == Creature::Pigman {
-            self.warn_zombies(struck, owner, origin);
+            self.warn_zombies(struck, owner, origin, true);
             return;
         }
         if struck.kind == Creature::Armadillo {

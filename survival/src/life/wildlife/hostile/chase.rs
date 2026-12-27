@@ -283,8 +283,14 @@ impl Brain {
         }
         let retained = previous.and_then(|h| {
             if me.kind.zombie_family() {
-                self.zombie_memory(w, s, h, range)
-            } else if s.now.saturating_sub(h.seen) <= 60 {
+                return self.zombie_memory(w, s, h, range);
+            }
+            let direct = me.kind == Pigman
+                && self.pigman_call.is_some_and(|c| c.direct)
+                && self
+                    .alarm
+                    .is_some_and(|a| h.focus == Focus::Player(a.owner));
+            if s.now.saturating_sub(h.seen) <= if direct { 300 } else { 60 } {
                 find(h.focus)
             } else {
                 None

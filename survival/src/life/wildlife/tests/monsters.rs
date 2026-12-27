@@ -39,7 +39,7 @@ fn the_pigman_group_retaliates_against_its_instigator_and_leaves_other_groups_ne
     }
     assert!(life.brains[&away].plan.focus.is_none());
     assert!(mob(&life, nearby).at[0] < 4.);
-    life.time += 600;
+    life.time += 780;
     life.tick_players(&mut w, [(&passerby, &q), (&attacker, &p)]);
     assert!(life.brains[&nearby].plan.focus.is_none());
 }

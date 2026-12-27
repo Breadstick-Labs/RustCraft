@@ -1477,17 +1477,16 @@ fn pigman_calls_reach_only_unoccupied_kin_inside_the_box() {
 }
 
 #[test]
-fn pigman_forgiveness_pauses_only_while_its_attacker_is_in_view() {
+fn pigman_forgiveness_starts_when_it_loses_the_attacker() {
     let (mut l, mut w) = arena();
     let id = add(&mut l, Pigman, 0, 0);
     let (a, mut p) = player(7, 4);
     let (other, q) = player(8, -4);
     l.alarm(id, a.owner, p.feet);
-    let deadline = l.brains[&id].alarm.unwrap().until;
     reload(&mut l);
     l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
-    let paused = deadline + 1;
-    assert_eq!(l.brains[&id].alarm.unwrap().until, paused);
+    let paused = l.brains[&id].alarm.unwrap().until;
+    assert!((400..=780).contains(&(paused - l.time)));
     assert_eq!(l.environment.angry[&id], paused);
     p.feet = point(40, 0);
     l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
@@ -1507,4 +1506,99 @@ fn pigman_forgiveness_pauses_only_while_its_attacker_is_in_view() {
     l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
     assert!(l.brains[&id].alarm.is_none());
     assert!(l.brains[&id].plan.focus.is_none());
+}
+
+#[test]
+fn pigman_anger_varies_and_old_saves_keep_their_unattended_deadlines() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Pigman, 0, 0);
+    let mut durations = std::collections::BTreeSet::new();
+    for _ in 0..64 {
+        l.time += 1;
+        l.alarm(id, 7, point(3, 0));
+        let left = l.brains[&id].alarm.unwrap().until - l.time;
+        assert!((400..=780).contains(&left));
+        durations.insert(left);
+    }
+    assert!(durations.len() > 32);
+    let until = l.brains[&id].alarm.unwrap().until;
+    let mut old = serde_json::to_value(&l).unwrap();
+    old["brains"][id.to_string()]
+        .as_object_mut()
+        .unwrap()
+        .remove("pigman_call");
+    l = serde_json::from_value(old).unwrap();
+    let (a, p) = player(8, 4);
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.brains[&id].alarm.unwrap().until, until);
+    assert!(l.brains[&id].pursuit.is_none());
+}
+
+#[test]
+fn pigman_repeats_a_visible_call_without_stealing_a_rivals_attacker() {
+    for younger in [false, true] {
+        let (mut l, mut w) = arena();
+        let (a, p) = player(7, 8);
+        let (b, q) = player(8, -8);
+        let id = add(&mut l, Pigman, 0, 0);
+        if younger {
+            l.entities[0].body = Body::Young(Pigman);
+        }
+        l.alarm(id, a.owner, p.feet);
+        let busy = add(&mut l, Pigman, 0, 3);
+        l.alarm(busy, b.owner, q.feet);
+        for y in Y..=Y + 2 {
+            for z in -2..=6 {
+                w.set(-2, y, z, Block::Stone);
+            }
+        }
+        let witness = add(&mut l, Pigman, 1, -2);
+        let zombie = add(&mut l, Zombie, 2, -2);
+        let mut called = None;
+        for tick in 1..=121 {
+            l.entities[0].at = point(0, 0);
+            if tick % 19 == 0 {
+                reload(&mut l);
+            }
+            l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+            assert_eq!(l.brains[&busy].alarm.unwrap().owner, b.owner);
+            assert!(l.brains[&zombie].alarm.is_none());
+            if let Some(alarm) = l.brains[&witness].alarm {
+                assert_eq!(alarm.owner, a.owner);
+                called = Some(tick);
+                break;
+            }
+        }
+        assert!(matches!(called, Some(80..=121)), "{younger} {called:?}");
+    }
+}
+
+#[test]
+fn pigman_direct_and_heard_pursuits_lose_sight_at_different_times() {
+    let (mut l, mut w) = arena();
+    let (a, p) = player(7, 8);
+    let victim = add(&mut l, Pigman, 0, 0);
+    let witness = add(&mut l, Pigman, 0, 2);
+    l.alarm(victim, a.owner, p.feet);
+    l.tick_players(&mut w, [(&a, &p)]);
+    for y in Y..=Y + 2 {
+        for z in -2..=4 {
+            w.set(3, y, z, Block::Stone);
+        }
+    }
+    for tick in 1..=302 {
+        l.entities[0].at = point(0, 0);
+        l.entities[1].at = point(0, 2);
+        if matches!(tick, 60 | 61 | 300 | 301) {
+            reload(&mut l);
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        for (id, memory) in [(victim, 300), (witness, 60)] {
+            assert_eq!(
+                l.brains[&id].pursuit.is_some(),
+                tick <= memory,
+                "{id} tick {tick}"
+            );
+        }
+    }
 }

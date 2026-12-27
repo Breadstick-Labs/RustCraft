@@ -6,6 +6,7 @@ use rustcraft_voxel::machines::Blast;
 
 pub(super) enum Action {
     Rally(u64, Cell),
+    CallPigmen(Mob, u64, Point),
     Engage(u64, Focus),
     Snow(Point),
     Sneeze(Point),
@@ -981,6 +982,9 @@ impl Life {
         for action in actions {
             match action {
                 Action::Rally(id, next) => self.rally(id, next),
+                Action::CallPigmen(caller, owner, origin) => {
+                    self.warn_zombies(caller, owner, origin, false)
+                }
                 Action::Engage(id, focus) => self.engage(id, focus),
                 Action::Roar(at) => self.waves.roar(at),
                 Action::Ravage(at, hit) => self.ravage(w, at, hit, mob_griefing),

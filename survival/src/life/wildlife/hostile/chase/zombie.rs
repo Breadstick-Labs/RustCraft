@@ -233,6 +233,7 @@ impl Life {
         caller: Mob,
         owner: u64,
         origin: Point,
+        struck: bool,
     ) {
         let now = self.time;
         let night = self.night();
@@ -244,7 +245,7 @@ impl Life {
             } else {
                 e.zombie_family()
             };
-            if e.health == 0 || !ally {
+            if e.health == 0 || !ally || (!struck && e.id == caller.id) {
                 continue;
             }
             let Some(me) = Mob::snapshot(e, &self.environment, night, now) else {
@@ -267,7 +268,16 @@ impl Life {
                 .entry(me.id)
                 .or_insert_with(|| Brain::new(me, now));
             let until = if pigmen || me.id == caller.id {
-                let until = now + if pigmen { 600 } else { 300 };
+                let until = if pigmen {
+                    let draw = pigman_roll(now, me.id, owner);
+                    brain.pigman_call = Some(brain::PigmanCall {
+                        direct: me.id == caller.id,
+                        wait: call_delay(draw),
+                    });
+                    forgiveness(now, draw)
+                } else {
+                    now + 300
+                };
                 self.environment.angry.insert(me.id, until);
                 until
             } else {
@@ -292,22 +302,54 @@ impl Life {
     }
 }
 
+fn pigman_roll(now: u64, id: u64, owner: u64) -> u64 {
+    mix(now ^ id.rotate_left(31) ^ owner.rotate_left(17))
+}
+
+fn call_delay(draw: u64) -> u8 {
+    80 + ((draw >> 32) % 41) as u8
+}
+
+fn forgiveness(now: u64, draw: u64) -> u64 {
+    now.saturating_add(400 + draw % 381)
+}
+
 impl Brain {
-    // Only a fresh sighting of the attacker pauses forgiveness. Investigating
-    // a last known position or seeing another player must still cost a tick.
-    pub(in crate::life::wildlife) fn hold_pigman_alarm(
+    // Keeping the target renews anger, even during a short search behind
+    // cover. Calling for help requires seeing the attacker on this tick.
+    pub(in crate::life::wildlife) fn update_pigman_alarm(
         &mut self,
         s: &Senses,
         angry: &mut BTreeMap<u64, u64>,
+        actions: &mut Vec<Action>,
     ) {
-        if let Some(alarm) = &mut self.alarm
-            && alarm.until > s.now
-            && self.pursuit.as_ref().is_some_and(|h| {
-                h.seen == s.now && h.locked > 0 && h.focus == Focus::Player(alarm.owner)
-            })
-        {
-            alarm.until = alarm.until.saturating_add(1);
-            angry.insert(s.me.id, alarm.until);
+        let Some(alarm) = &mut self.alarm else {
+            self.pigman_call = None;
+            return;
+        };
+        let Some(h) = self
+            .pursuit
+            .as_ref()
+            .filter(|h| h.updated == s.now && h.focus == Focus::Player(alarm.owner))
+        else {
+            self.pigman_call = None;
+            return;
+        };
+        let draw = pigman_roll(s.now, s.me.id, alarm.owner);
+        alarm.until = forgiveness(s.now, draw);
+        angry.insert(s.me.id, alarm.until);
+        // Reacquisition and legacy saves start a fresh call interval but
+        // never grant the longer memory reserved for the original victim.
+        let call = self.pigman_call.get_or_insert(brain::PigmanCall {
+            direct: false,
+            wait: call_delay(draw),
+        });
+        call.wait = call.wait.clamp(1, 120) - 1;
+        if call.wait == 0 {
+            call.wait = call_delay(draw);
+            if h.seen == s.now && h.locked > 0 {
+                actions.push(Action::CallPigmen(s.me, alarm.owner, h.last));
+            }
         }
     }
 
