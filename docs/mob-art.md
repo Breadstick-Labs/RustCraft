@@ -1,0 +1,118 @@
+# Paint a RustCraft mob
+
+The desktop Studio archive and the source checkout contain the same editable artwork. The game, Studio and their browser builds carry both built-in looks, so a player can use either look offline once the game has loaded. Use a pixel editor and desktop Studio to try a local repaint.
+
+## Put a bluebell on a cow
+
+1. In **Actors**, select **Classic** in **Look**. Search for `mob:Cow`, choose **Side**, then **Walk**. Pause on frame 7.
+2. Copy the folder `native/assets/mobs/examples/bluebell` to a writable location. Keep the two filenames [Cow.coat.png](../native/assets/mobs/examples/bluebell/Cow.coat.png) and [Cow.mask.png](../native/assets/mobs/examples/bluebell/Cow.mask.png). Choose **Mob skins → Open folder…** and select your copy. A blue flower now sits on the flank. Switch to **Young** to see it on the calf.
+3. Open `Cow.coat.png` in a pixel editor. At high zoom, replace the blue petals on both sides with orange. Keep the transparent pixels and original canvas size. Save, switch back to Studio and press **F5**.
+4. Change the petal tips to cream, save and press **F5** again. Check the other side and turn the actor through a full stride. Choose **Save PNG** for a clean frame. To compare with the unpainted cow, choose **Mob skins → Use built-in skins**.
+5. For another species, copy its PNG from `native/assets/mobs/classic` or `native/assets/mobs/storybook` to an empty folder. Use the matching look and exact filename. You can also open the entire source folder for that look.
+
+Studio remembers one folder per look during the session. F5 refreshes open terrain and mob art together. A bad file leaves the last good set visible and reports the problem. Save all layers before refreshing. An active export finishes with the artwork it started with.
+
+In the desktop game, open **Settings → Packs**. Hover over the mob folder hint to see its full path. Put only the PNGs for that look in `mobpacks/classic` or `mobpacks/storybook` next to the separate `texturepacks` folder. Choose **Done** to publish the edit. Return to Packs and choose **Done** again after each change. Remove the override folder to restore the built-in look. On a fresh launch, a broken override falls back to built-in mobs and leaves working terrain intact. Overrides stay local to your device.
+
+Browser play and [browser Studio](browser-studio.md) use the packaged looks. They have no desktop folder picker. To ship a new built-in skin, update the corresponding source files and rebuild both web modules.
+
+## Render matching frames
+
+Run commands from the extracted Studio folder with the [launcher for your platform](item-studio.md#run-commands). From a source checkout, build with `cargo build --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio` and substitute `target/desktop/rustcraft-studio`. Choose fresh output names.
+
+```sh
+./rustcraft-studio --look classic --skins native/assets/mobs/examples/bluebell preview mob:Cow cow.png side
+./rustcraft-studio --look classic --skins native/assets/mobs/examples/bluebell preview mob:Cow calf.png young side
+./rustcraft-studio --look storybook preview mob:Sheep shorn.png dye 14 shorn walk side frame 7
+./rustcraft-studio --look storybook preview mob:Salmon fin.png side swim frame 8
+./rustcraft-studio --look classic preview mob:Dragon wing.png front frame 6
+```
+
+Use `actors list` for the live choices. **Shorn** lets you see the adult sheep’s sparse colored stubble. Compare red (14), blue (11) and white (0) on the same stride. A shorn lamb has no colored stubble. Regrowth reveals the selected color. **Rainbow** cycles the visible hue while keeping the selected dye.
+
+## Read the sheets
+
+Use [Classic parts](../native/assets/mobs/classic/parts.csv) or [Storybook parts](../native/assets/mobs/storybook/parts.csv) with the matching PNG. Each row names one painted part. Several variants can use the same rectangle. Two variants at the same location can also have separate art. For example, the four `Cow,Bib_` rows in Classic cover the calf and adult flanks in two coats. The [manifest](../native/assets/mobs/manifest.json) groups sheets by their nominal pixels per block.
+
+| File | What to paint |
+| --- | --- |
+| `Cow.png` | Base RGB. Use opaque pixels or complete cutouts. A full replacement must leave some paint on a mapped face. |
+| `Cow.mask.png` | Use red for tint, green for emission, yellow for both, black to reset to fixed paint. Use exact 0 or 255 channel values. Transparent pixels preserve the underlying operation. |
+| `Cow.coat.png` | Color over the covered parts of the base. Transparent pixels do nothing. Intermediate alpha blends the color while keeping the material and silhouette. |
+
+The loader starts with the built-in page, then applies base, mask and coat, in that order. Leave a file out to inherit its built-in appearance. On a tinted patch, paint shading in pale neutrals so the selected color still reads. Bluebell uses black on its mask beneath the colored flowers. Equipment has its own sheets for Armor, Equipment, Tack, TraderDrink, Weapons and WolfArmor. Active effects such as a hit flash, outline or enchantment remain part of the animation.
+
+Keep each look in its own flat folder. Use the shipped spelling, case and dimensions. Only matching PNG files are accepted. Hidden files and `parts.csv` are ignored. Use regular files under 4 MiB each, at most 1024 pixels wide and high, with at most 512 directory entries and 32 MiB of PNG data. No links or subdirectories. Keep drawing projects and backups outside the folder.
+
+### Locate a face
+
+The PNG origin is the top left. Count pixels from zero, rightward and downward. Read `u,v,width,height,depth` as U, V, W, H and D. The net spans **2(W + D)** columns by **D + H** rows. In this table, each coordinate is an offset from (U,V).
+
+| Face | Top left | Size |
+| --- | --- | --- |
+| Top | D, 0 | W × D |
+| Bottom | D + W, 0 | W × D |
+| East (+X) | 0, D | D × H |
+| Front (−Z) | D, D | W × H |
+| West (−X) | D + W, D | D × H |
+| Back (+Z) | 2D + W, D | W × H |
+
+For Storybook `Cow,Fringe_02`, the front starts at (6,121) and spans **16 × 4**. The top starts at (6,115) and spans **16 × 6**. Check both views with `variant Cold`. Let a lock of hair cross the edge between them, preserving the width of each strand. A square patch spread over that front would compress it fourfold.
+
+The `cx,cy,cz` and `sx,sy,sz` columns identify center and size in a quantized rest grid of 32 units per block. Y points up. Typed motion profiles define the joint and socket. Keep the six marking bytes in `marks` intact when repainting. They distinguish surfaces with similar geometry. Keep the layout and model from the same release. For new geometry, update the part rows, artwork and model together in the checkout and rebuild.
+
+## Import a rigid Blockbench attachment offline
+
+The [Goat project](../native/assets/mobs/models/Goat.bbmodel) drives the Storybook adult’s beard. It demonstrates a tilted parent, an offset child, a mirrored tip and both box and directed UVs. Use the [standalone converter](../scripts/gameqa/mob-blockbench.mjs) with Node.js from the archive or checkout. It uses the local CSV and PNG dimensions. It needs no npm install, plugins or network.
+
+```sh
+node scripts/gameqa/mob-blockbench.mjs native/assets/mobs/models/Goat.bbmodel storybook > goat-new.rs
+```
+
+Keep the original project and generated file while experimenting. Open a copy as a free model in Blockbench. If asked to locate the texture, choose [Storybook Goat.png](../native/assets/mobs/storybook/Goat.png). Try changing the **Beard** group’s Z rotation from −6° to −3°. Save a new project and run the command on that file. A successful conversion writes the complete Rust definition to standard output. On error, fix the reported part before replacing any source.
+
+In a source checkout, compare the output to `native/src/avatars/rig/imported/goat.rs`. Replace that definition with the reviewed result, keep the corresponding project in `native/assets/mobs/models`, then rebuild Studio. Check the side and front while walking and ramming. The tip should follow the throat through the whole turn. Repainting the PNG then needs only F5. Changing geometry always needs a rebuild.
+
+### Supported subset
+
+- Save a Blockbench 4.8–4.12 **free** project with a single root group. Its origin is the socket. For the goat, **Head** is joint 217 with pivot (0,28,−12). Use right-handed coordinates, 32 units per block, Y up and −Z forward. Rotations apply about each declared origin in X, Y, Z order. Children inherit the parent transform.
+- The project name is the skin key. The single texture has id `0` and the filename `KEY.png`. Match the PNG resolution. External texture paths and embedded image data are ignored during conversion.
+- Give every group and cube a distinct ASCII name and UUID. Use one named fixed slot per cube in the matching `parts.csv`, with all marking bytes zero. Dimensions must match the slot. Position, pivot and rest rotation can change. Group the entire attachment on one joint. Connect a new socket through the rig in Rust.
+- For box UV, set the integer `uv_offset` to the slot origin. For per-face UV, set six directed rectangles with integer pixel edges, each inside its named face. Reversed edges flip an axis. `mirror_uv` flips U. The converter rejects empty faces, rotations of UV rectangles and per-face tints.
+- Use at most 256 cubes, 512 total nodes, 16 levels of nesting and a 1 MiB project. Meshes, hidden or inflated cubes, animations, locators, multiple parents, duplicate names and unresolved references are unsupported. Reuse the engine’s motion profiles for animation.
+
+## Check a source change
+
+Run `rustcraft-studio actors coverage` to list gameplay and Studio selectors, young forms, spawn eggs, cages, motion words, sockets and measured rectangles in JSON. This command works without a graphics adapter. It checks that every expected part finds its UVs and that every baked part has a consumer. Look for the `DRAGON` family for the encounter model. A dragon row uses ordinal, shape and reserved value in the center columns. Shape 0 is a box, 1 a tapered link and 2 a two-sided sail using the front panel.
+
+For a source build, the following checks cover both looks. Install the site test dependencies with `npm ci --prefix site` if needed. Keep the same Studio executable throughout each capture and report. Run from the repository root and choose new output directories. Use the shared GPU queue only for capture. Factory workers should use their assigned run, task and owner.
+
+```sh
+studio=target/desktop/rustcraft-studio
+node --test scripts/gameqa/mob*.test.mjs
+node scripts/gameqa/mob-coverage.mjs "$studio" target/fit
+node scripts/gameqa/gpu.mjs status
+node scripts/gameqa/gpu.mjs run standalone mob-art artist -- node scripts/gameqa/mob-frames.mjs capture "$studio" target/cast
+node scripts/gameqa/mob-coverage.mjs "$studio" target/checked target/cast
+```
+
+Read `faces.csv` for the source face origin (`png_x`, `png_y`), physical units per texel, stretch, neighboring density, material and attachment data. Inspect rows marked `review`. A one-pixel trim, a painted detail and a moving sail have different sampling constraints. In `coverage.json`, **converted** means a matching live recipe and a fully mapped sheet. **Verified** adds a complete set of nonblank Studio captures from that binary. Check silhouette, orientation, repeated markings, held items and animation by eye. To compare two matching rosters at pixel level, run `node scripts/gameqa/mob-frames.mjs compare OLD_DIR NEW_DIR DIFF_DIR`. A difference returns 1. A failed check or bad input returns 2.
+
+The build validates the versioned manifest, sheet pairs, names, material masks and UV bounds. It packs sheets deterministically into one immutable page per look. A cuboid has its own motion word plus independent fixed-point U and V coordinates. Sharing a pose between paint layers leaves the socket unchanged. Replace a PNG for a color change, a named model part for a change in silhouette, or a joint profile for a new motion.
+
+### Renderer contract
+
+Each ordinary model uses two buffers and twelve vertex attributes. The vertex layout is 24 bytes, down from 28. The instance layout is 64 bytes, up from 60. Each value begins on a four-byte boundary.
+
+| Buffer | Byte offset | Meaning |
+| --- | --- | --- |
+| Vertex | 0 | Three 32-bit position values in blocks |
+| Vertex | 12 | Four normalized bytes for color or shading parameters and a pigment code |
+| Vertex | 16 | Joint byte plus 24 motion bits for a pivot, tail hinge or arm socket |
+| Vertex | 20 | Two unsigned 16-bit texel coordinates in sixteenths of a pixel |
+| Instance | 0–59 | Current and previous pose, lighting, heading and attachment data |
+| Instance | 60 | Four color bytes or two four-bit reef palette indices |
+
+A single extra instance word costs 2,048 bytes for 512 bodies. A static per-color mesh would multiply the stored geometry. A separate palette table for arbitrary leather dyes would still need an instance index, along with an upload whenever the palette changed. The packed word permits one shared mesh across those dyes. Tropical fish reuse the palette in the top row of the same 2048-wide RGBA page. Fixed-point UVs have a sixteenth-pixel edge guard. Point reads preserve small markings and avoid sampling a neighboring panel.
+
+The moving dragon stays on the dynamic mesh path. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.

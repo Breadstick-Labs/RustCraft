@@ -70,6 +70,13 @@ function neighbors(parts) {
   return largest
 }
 
+// Origin of a face in its source PNG. Keep these separate from page
+// positions, which can move when a new sheet is added to a look.
+export function panel({ u, v, size: [w, , d] }, side) {
+  const [x, y] = [[d + w, d], [0, d], [d + w, 0], [d, 0], [d, d], [2 * d + w, d]][side]
+  return [u + x, v + y]
+}
+
 export function surfaces(look, page, csv) {
   const index = load(look)
   const counts = {}
@@ -99,7 +106,7 @@ export function surfaces(look, page, csv) {
           part.units[x], part.units[y], part.size[x], part.size[y],
           ...[u, v, stretch, gaps[i]].map(n => n.toFixed(4)), reason,
           part.family, JSON.stringify(part.sockets), part.pivots.map(p => p.join(' ')).join('|'),
-          part.motion.join('|')].join(','))
+          part.motion.join('|'), ...panel(part, side)].join(','))
       }
     }
   }
@@ -159,7 +166,7 @@ export async function main([studio, out, captures, extra]) {
   }
   equal(await studioHash(studio), binary, 'Studio changed during coverage')
   mkdirSync(out)
-  const csv = ['look,skin,part,joint,face,material,target_px_per_block,units_u,units_v,texels_u,texels_v,units_per_texel_u,units_per_texel_v,anisotropy,neighbor_density_ratio,class,family,sockets,pivots_32,motion_words']
+  const csv = ['look,skin,part,joint,face,material,target_px_per_block,units_u,units_v,texels_u,texels_v,units_per_texel_u,units_per_texel_v,anisotropy,neighbor_density_ratio,class,family,sockets,pivots_32,motion_words,png_x,png_y']
   let review = 0
   for (const [look, page] of Object.entries(data.looks)) {
     const { coverage, counts } = surfaces(look, page, csv)

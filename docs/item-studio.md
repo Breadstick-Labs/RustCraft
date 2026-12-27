@@ -1,6 +1,6 @@
 # RustCraft Studio
 
-**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Inspect structures](#inspect-structures) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
+**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Paint a mob](mob-art.md) · [Inspect structures](#inspect-structures) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
 
 To browse items, actors and structures, edit scripts and export previews without installing the desktop app, see [Studio in the browser](browser-studio.md).
 
@@ -105,7 +105,7 @@ To inspect block states, run `./rustcraft-studio structures data 0 sample.json`.
 
 ## Inspect actors
 
-Choose **Actors → Mobs** and search for `mob:Sheep`. Switch between **Adult** and **Young**. Studio keeps the adult framing so you can judge the change in size. Hover over the wool swatches to see each color’s name and number, then select color 3. Choose the **Side** view, select **Walk** and press **Play**. Pause on frame 7 and toggle **Shorn** to compare the same stride with and without wool. Switch off **Shorn** to edit the color again.
+Choose **Actors → Mobs** and search for `mob:Sheep`. Switch between **Adult** and **Young**. Studio keeps the adult framing so you can judge the change in size. Hover over the wool swatches to see each color’s name and number, then select color 3. Choose the **Side** view, select **Walk** and press **Play**. Pause on frame 7 and toggle **Shorn** to compare the same stride with and without wool. On an adult, switch between red and blue to see the stubble change color. A shorn lamb has no visible stubble, so choose **Adult** or switch off **Shorn** to edit the color.
 
 Choose **Field** to see the animal against terrain, or **Isolated** for a plain background. Try **Day** and **Night**. **Save PNG…** writes the current view at 1024 × 768 without controls. Choose a fresh filename.
 
@@ -251,7 +251,7 @@ Leaves illustrate the difference between source art and final shading. Oak uses 
 
 A terrain pack changes block faces. Keep the script fixed when comparing artwork. For example, changing a sheep’s `dye` number in First Flight changes the actor’s state, so even `compare --art` will report a different scene.
 
-The game generates item sprites and mob models in Rust. Changing their source requires a rebuild. See the [Studio roadmap](studio-roadmap.md) for plans to paint terrain and add mob textures to packs.
+Use **Mob skins → Open folder…** for a mob repaint. Try `native/assets/mobs/examples/bluebell` in Classic, then inspect `mob:Cow` from the side. **F5** reloads both open terrain and mob textures. You can combine `--pack wood.png` and `--skins DIRECTORY`. See [Paint a RustCraft mob](mob-art.md) for editable PNGs, named parts, offline model conversion and matched captures.
 
 ## Save one view or a full baseline
 
