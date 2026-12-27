@@ -280,3 +280,41 @@ fn relic_display_preserves_young_and_retires_at_reward() {
         }
     }
 }
+
+#[test]
+fn the_tropical_cage_keeps_the_fallback_clownfish_without_an_instance_palette() {
+    use rustcraft_survival::fish::Fish;
+    let egg = rustcraft_survival::eggs::EGGS
+        .iter()
+        .find(|egg| egg.kind == Creature::TropicalFish)
+        .unwrap();
+    let selected = preview_model(*egg);
+    assert!(matches!(
+        selected,
+        CreatureModel::Adult(Creature::TropicalFish, 0)
+    ));
+    let preset = rustcraft_survival::fish::PRESETS[0].1;
+    assert_eq!((preset.base(), preset.detail()), (1, 0));
+    for ornate in [false, true] {
+        let mesh = |model: CreatureModel| {
+            let mut source = Vec::new();
+            model.build(&mut source, [0.; 3], ornate);
+            crate::avatars::rig::bake(model, ornate, &source)
+        };
+        let preview = mesh(selected);
+        let fit = Fit::new(preview.iter().map(|v| v.pos));
+        assert_eq!(fit.preview(Vec3::ZERO, 7, 0xea).tint, 0);
+        assert!(preview.iter().all(|p| p.color[3] == 0));
+        assert!(preview.iter().any(|p| p.color[..3] == [254, 137, 53]));
+        assert!(preview.iter().any(|p| p.color[..3] == [242, 244, 238]));
+        let (live, tint) = CreatureModel::Fish(Fish::Tropical(preset)).batch(ornate);
+        assert_eq!(tint, 1);
+        let live = mesh(live);
+        assert!(live.iter().any(|p| p.color[3] == 4));
+        assert!(live.iter().any(|p| p.color[3] == 5));
+        assert_eq!(preview.len(), live.len());
+        for (a, b) in preview.iter().zip(live) {
+            assert_eq!((a.pos, a.motion, a.uv), (b.pos, b.motion, b.uv));
+        }
+    }
+}

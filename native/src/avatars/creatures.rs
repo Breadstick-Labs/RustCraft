@@ -204,17 +204,6 @@ impl CreatureModel {
         }
     }
 
-    // Release these after a frame of disuse. The leather colors are
-    // player-generated, so retaining every historical dye is unbounded.
-    pub fn custom_dye(self) -> bool {
-        matches!(
-            self,
-            Self::Tack(_, Harness::Armor { dye: Some(_), .. })
-                | Self::WolfArmor { dye: Some(_), .. }
-                | Self::Fish(Fish::Tropical(_))
-        )
-    }
-
     pub fn archer(kind: Creature) -> bool {
         use Creature::*;
         matches!(kind, Skeleton | Stray | Bogged | Parched)
@@ -584,7 +573,17 @@ impl CreatureModel {
                         .or_else(|| Fish::draw(kind, 1))
                         .expect("fish species")
                 };
-                return super::fish::draw(vertices, at, fish, ornate);
+                let start = vertices.len();
+                super::fish::draw(vertices, at, fish, ornate);
+                if kind == TropicalFish {
+                    // A static cage has no per-fish instance palette.
+                    // Keep the RGB from the selected preset. The live
+                    // Fish route above batches colors independently.
+                    for point in &mut vertices[start..] {
+                        point.pigment = super::rig::Pigment::Plain;
+                    }
+                }
+                return;
             }
             Horse => {
                 let coat = Coat::from_code(fleece).unwrap_or_else(|| Coat::from_code(0).unwrap());

@@ -148,9 +148,9 @@ fn scutes_cover_both_torsos_and_cracks_share_only_matching_meshes() {
                     )
                 };
                 let model = layer(0u64);
-                assert!(!model.custom_dye());
+                assert_eq!(model.batch(ornate).1, 0);
                 let tint = layer(0x22ff81 << 13);
-                assert!(tint.custom_dye());
+                assert_ne!(tint.batch(ornate).1, 0);
                 assert!(tint != model);
                 let mut mesh = vec![];
                 tint.append_with_style(&mut mesh, [0.; 3], ornate);

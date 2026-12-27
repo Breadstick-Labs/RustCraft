@@ -1805,15 +1805,26 @@ impl Actors {
             .filter(|h| h.instances.is_empty())
             .map(Herd::bytes)
             .sum();
-        self.creature_models.retain(|key, herd| {
-            !herd.instances.is_empty()
-                || self.contours.needs(key)
-                || (idle <= IDLE_BYTES && !key.custom_dye())
-        });
+        // Dye and reef colors live on instances. Keep their canonical
+        // shape warm when Studio scrubs across a cut or a herd returns.
+        if idle <= IDLE_BYTES {
+            return;
+        }
+        self.creature_models
+            .retain(|key, herd| !herd.instances.is_empty() || self.contours.needs(key));
         #[cfg(feature = "item-studio")]
         if let Some(order) = &mut self.capture_order {
             order.retain(|key| self.creature_models.contains_key(key));
         }
+    }
+
+    #[cfg(all(test, feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(in crate::renderer) fn active_meshes(&self) -> Vec<wgpu::Buffer> {
+        self.creature_models
+            .values()
+            .filter(|herd| !herd.range.is_empty())
+            .map(|herd| herd.model.clone())
+            .collect()
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
