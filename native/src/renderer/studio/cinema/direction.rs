@@ -734,6 +734,8 @@ impl Role {
     fn player(&self, origin: IVec3, frame: u32, fps: u32, vars: &[f32]) -> Result<Peer> {
         let now = tick(frame, fps);
         let mut peer = Peer {
+            session: 0,
+            epoch: 0,
             skin: None,
             name: self.name.clone(),
             yaw: 0.,

@@ -114,7 +114,7 @@ impl Actors {
             .gait
             .resize_with(frame.peers.len(), Gait::default);
         for (gait, peer) in self.capture.gait.iter_mut().zip(frame.peers) {
-            gait.sample(&peer.name, peer.feet, 1.);
+            gait.sample(peer.session, peer.epoch, peer.feet, 1.);
         }
         self.fireflies.update(&frame, columns);
         self.contacts.clear();
@@ -149,7 +149,7 @@ impl Actors {
         for (gait, peer) in self.capture.gait.iter_mut().zip(peers) {
             self.capture
                 .poses
-                .push(gait.sample(&peer.name, peer.feet, 1.));
+                .push(gait.sample(peer.session, peer.epoch, peer.feet, 1.));
         }
         self.begin_entities();
     }

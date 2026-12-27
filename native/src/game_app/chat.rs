@@ -212,6 +212,7 @@ impl Desktop {
             self.input.begin_chat(&self.explorer);
             if let Some(driver) = &mut self.embedded {
                 driver.suspend();
+                self.remote.cancel_local(&mut self.world);
             }
             self.chat.open = true;
             if command && self.chat.draft.is_empty() {

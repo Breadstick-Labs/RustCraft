@@ -7,6 +7,8 @@ use crate::terrain::{MINIATURE, tile_index};
 fn a_portable_cutter_keeps_the_blade_deck_and_frame_on_the_move() {
     let cutter = Stack::one(149);
     let peer = rustcraft_net::Peer {
+        session: 0,
+        epoch: 0,
         gesture: Default::default(),
         held: Some(cutter),
         feet: [0.; 3],

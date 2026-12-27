@@ -192,6 +192,8 @@ pub(crate) fn craft(
     // The head follows the aim. The torso, active hand, armor and carried
     // item stay attached to the rider when the boat turns under that aim.
     let local = Peer {
+        session: 0,
+        epoch: 0,
         feet: [0.; 3],
         yaw: peer.yaw + turn,
         pitch: peer.pitch,
@@ -292,6 +294,8 @@ pub(crate) fn append(
     // Author the pose at the origin. Keep the final transform in one
     // place even for riders far from spawn and for the outer skin layer.
     let local = Peer {
+        session: 0,
+        epoch: 0,
         feet: [0.; 3],
         yaw: 0.,
         sneak: false,
@@ -348,6 +352,8 @@ fn harness_seats_keep_boots_above_the_deck_in_both_looks() {
         jockey: None,
     };
     let peer = Peer {
+        session: 0,
+        epoch: 0,
         gesture: Default::default(),
         name: String::new(),
         skin: None,
@@ -437,6 +443,8 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
             yaw,
         };
         let peer = Peer {
+            session: 0,
+            epoch: 0,
             gesture: Default::default(),
             name: String::new(),
             skin: None,
@@ -496,6 +504,8 @@ fn camel_rider_keeps_one_rein_while_lowering_a_left_spear() {
         jockey: None,
     };
     let mut peer = Peer {
+        session: 0,
+        epoch: 0,
         gesture: Default::default(),
         name: String::new(),
         skin: None,
@@ -546,6 +556,8 @@ fn cart_grade_keeps_the_neck_over_the_seat_and_both_boots_above_the_floor() {
         at: [2., 4., 1.],
     };
     let peer = Peer {
+        session: 0,
+        epoch: 0,
         gesture: Default::default(),
         name: String::new(),
         skin: None,

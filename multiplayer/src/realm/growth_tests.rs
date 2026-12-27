@@ -57,9 +57,12 @@ fn simultaneous_placement_cannot_redirect_the_losing_click() -> Result<()> {
             frame.explorer.pack.items.belt[0],
             (id != winner.id).then_some(dirt)
         );
-        assert_eq!(frame.placement_cell, (id == winner.id).then_some(SITE));
         assert_eq!(
-            frame.placement,
+            frame.placed().map(|p| p.cell),
+            (id == winner.id).then_some(SITE)
+        );
+        assert_eq!(
+            frame.placed().map(|p| (p.tick, p.state)),
             (id == winner.id).then_some((frame.simulation_clock, Block::Dirt.state_id()))
         );
     }

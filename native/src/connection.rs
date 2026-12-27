@@ -40,6 +40,15 @@ pub struct Controls {
     turned: Option<Instant>,
 }
 impl Controls {
+    pub fn reset(&mut self, neutral: Input) {
+        let mut input = std::mem::take(&mut self.input);
+        input.reset(neutral);
+        *self = Self {
+            input,
+            ..Default::default()
+        };
+    }
+
     pub fn push_frame(
         &mut self,
         mut input: Input,

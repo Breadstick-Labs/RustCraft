@@ -78,7 +78,7 @@ impl LocalSession {
         let explorer = &s.explorers[&OWNER];
         let layer = &s.layers[&explorer.journey.dimension];
         // Even a round trip between reads invalidates old-world cues.
-        let epoch = s.online[&OWNER].epoch;
+        let epoch = s.online[&OWNER].resolved.epoch;
         let lag = cursor
             .0
             .replace((epoch, s.tick))

@@ -59,6 +59,8 @@ mod tests {
 
     fn player() -> Peer {
         Peer {
+            session: 0,
+            epoch: 0,
             gesture: Default::default(),
             name: "Guest".to_owned(),
             skin: None,

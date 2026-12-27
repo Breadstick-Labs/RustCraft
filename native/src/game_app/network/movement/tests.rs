@@ -546,7 +546,7 @@ fn movement_checks_collisions_and_does_not_generate_missing_terrain() {
 }
 
 #[test]
-fn prediction_tracks_jump_and_landing_without_serialized_velocity() {
+fn prediction_tracks_jump_and_landing_with_authoritative_velocity() {
     let (mut world, mut player, _) = runway();
     let actor = Explorer::default();
     let start = Instant::now();
@@ -563,6 +563,7 @@ fn prediction_tracks_jump_and_landing_without_serialized_velocity() {
         assert_eq!(motion.path.as_ref().unwrap().to.feet, player.feet);
         let mut snapshot = Player::new(42);
         snapshot.feet = player.feet;
+        assert!(snapshot.restore_kinematics(player.kinematics(), player.launch_velocity()));
         motion.receive(
             now + TICK_DURATION,
             u64::from(tick + 1),
@@ -669,6 +670,7 @@ fn climbing_hanging_and_sliding_match_the_host_through_touchdown() {
             now += TICK_DURATION;
             let mut frame = Player::new(42);
             frame.feet = host.feet;
+            assert!(frame.restore_kinematics(host.kinematics(), host.launch_velocity()));
             motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
         }
         assert!(host.grounded());
@@ -809,14 +811,106 @@ fn soul_speed_jumps_keep_up_with_each_confirmed_launch_and_landing() {
                 assert!(z - host.feet[2] > 0.34);
             }
             now += TICK_DURATION;
-            // Recreate the received position and launch, without the host's
-            // local movement flags, as in a real binary snapshot.
+            // Start from the public pose and restore the extra wire sample.
             let mut frame = Player::new(42);
             frame.feet = host.feet;
-            frame.reconcile_launch(host.launch_velocity());
+            assert!(frame.restore_kinematics(host.kinematics(), host.launch_velocity()));
             motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
         }
         assert!(host.grounded());
         assert!(host.feet[2] < 7.5);
     }
+}
+
+#[test]
+fn a_full_window_draws_one_unsent_stride_and_adopts_it_once() {
+    use rustcraft_net::Edit;
+    use rustcraft_survival::life::Command;
+    for fps in [30, 60, 144] {
+        let (mut world, mut host, mut walk) = runway();
+        let actor = Explorer::default();
+        let now = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        for _ in 0..crate::connection::MAX_PENDING {
+            motion.sent(now, Input::default(), None, &actor, &mut world);
+        }
+        walk.command = Some(Command::Use);
+        walk.edit = Some(Edit::Place([8, 121, 9]));
+        motion.live(now, walk, &actor, &mut world);
+        let before = host.feet;
+        let drawn = motion
+            .position(now + Duration::from_secs_f32(1. / fps as f32))
+            .unwrap();
+        assert!(drawn.z < before[2]);
+        let expected = preview(host, walk, &actor, &mut world, 0).unwrap();
+        for _ in 0..fps {
+            motion.live(now + TICK_DURATION, walk, &actor, &mut world);
+        }
+        assert_eq!(motion.pending.len(), crate::connection::MAX_PENDING);
+        assert_eq!(motion.predicted_feet(), Some(expected.feet));
+        assert_eq!(host.feet, before);
+        Input::default().step_player(&mut world, &mut host, &actor);
+        motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+        motion.sent(now + TICK_DURATION, walk, None, &actor, &mut world);
+        assert_eq!(motion.predicted_feet(), Some(expected.feet));
+        assert_eq!(motion.pending.len(), 1);
+        assert!(motion.pending[0].input.command.is_none());
+        assert!(motion.pending[0].input.edit.is_none());
+        assert_eq!(world.loaded_block([8, 121, 9]), Some(Block::Air));
+    }
+}
+
+#[test]
+fn visual_recovery_never_moves_the_physics_origin() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let now = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    motion.sent(now, walk, None, &actor, &mut world);
+    host.feet[2] += 0.5;
+    motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+    assert_ne!(
+        motion.position(now + TICK_DURATION).unwrap().to_array(),
+        host.feet
+    );
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    motion.live(
+        now + TICK_DURATION,
+        Input {
+            movement: [0, -1],
+            ..walk
+        },
+        &actor,
+        &mut world,
+    );
+    assert!(motion.predicted_feet().unwrap()[2] > host.feet[2]);
+}
+
+#[test]
+fn a_latched_tap_matches_the_step_between_a_late_send_and_a_late_read() {
+    let (mut world, mut host, forward) = runway();
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let now = Instant::now();
+    let rest = Input::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    // The first two requests share a tick. The view is not built until
+    // two more ticks later. A third request is still outstanding then.
+    for input in [forward, rest, forward] {
+        motion.sent(now, input, None, &actor, &mut world);
+    }
+    motion.sampled_at(2);
+    for input in [rest, forward, rest, rest] {
+        input.step_player(&mut world, &mut host, &actor);
+    }
+    let compared = motion.retire(4, 2, &actor, &mut world).unwrap();
+    assert_eq!(compared.feet, host.feet);
+    assert_eq!(compared.grounded(), host.grounded());
+    assert_eq!(motion.held.movement, [0, 0]);
+    assert_eq!(motion.pending.len(), 1);
+    motion.sampled_at(5);
+    assert!(motion.retire(20, 1, &actor, &mut world).is_none());
+    assert!(motion.pending.is_empty());
 }

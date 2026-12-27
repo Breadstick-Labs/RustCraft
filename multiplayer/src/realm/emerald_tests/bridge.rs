@@ -63,6 +63,8 @@ async fn last_block_support_and_ownership_survive_a_contest_and_rejoin() -> Resu
         let native_base = native.exchange(idle).await?;
         for view in [&browser_base, &native_base] {
             assert_eq!(view.peers.len(), 1);
+            assert_ne!(view.peers[0].session, 0);
+            assert_eq!(view.peers[0].name, "Guest");
             assert_eq!(view.peers[0].held, one);
             assert_eq!(patch(view, SITE), Some(Block::Air.state_id()));
         }
@@ -81,7 +83,9 @@ async fn last_block_support_and_ownership_survive_a_contest_and_rejoin() -> Resu
                 view.explorer.pack.items.belt[0],
                 if won { None } else { one }
             );
-            assert_eq!(view.placement_cell, won.then_some(SITE));
+            assert_eq!(view.resolved.through, 2);
+            assert!((1..=view.tick).contains(&view.resolved.sampled_at));
+            assert_eq!(view.placed().map(|p| p.cell), won.then_some(SITE));
         }
         let step = reply(
             &mut web,
@@ -93,24 +97,65 @@ async fn last_block_support_and_ownership_survive_a_contest_and_rejoin() -> Resu
         )
         .await?;
         assert!(step.player.feet[2] < -0.40);
-        assert!(step.grounded);
+        assert!(step.player.grounded());
         assert_eq!(step.player.feet[1], 120.);
         // A second stale click has no patch. Never retarget it to the new face.
         let retry = reply(&mut web, place(0.)).await?;
         assert!(patch(&retry, SITE).is_none());
+        assert_eq!(retry.resolved.through, 4);
+        assert_eq!(
+            retry.placed(),
+            None,
+            "the old receipt cannot confirm a new click"
+        );
         assert_eq!(
             retry.explorer.pack.items.belt[0],
             native_first.then_some(Stack::one(3))
         );
         let observer = native.exchange(idle).await?;
+        assert_eq!(observer.peers[0].session, native_base.peers[0].session);
         assert_eq!(observer.peers[0].feet, retry.player.feet);
         assert_eq!(observer.peers[0].held, retry.explorer.pack.items.belt[0]);
+        // A previously sampled press arrives after a short same-world warp.
+        // Even at the identical feet, it belongs to the old scene.
+        host.with_realm(|realm| {
+            let player = realm.online.get_mut(&browser_id).unwrap();
+            player.relocate(player.player.feet);
+        })
+        .await;
+        let stale = reply(
+            &mut web,
+            Input {
+                epoch: Some(retry.resolved.epoch),
+                command: Some(Command::Inventory),
+                movement: [0, 1],
+                ..idle
+            },
+        )
+        .await?;
+        assert!(stale.resolved.epoch > retry.resolved.epoch);
+        assert_eq!(stale.resolved.through, 5);
+        assert_eq!(stale.player.feet, retry.player.feet);
+        assert!(matches!(stale.explorer.station, Station::Closed));
+        assert!(stale.placement.is_none());
+        let fresh = reply(
+            &mut web,
+            Input {
+                epoch: Some(stale.resolved.epoch),
+                command: Some(Command::Inventory),
+                ..idle
+            },
+        )
+        .await?;
+        assert!(matches!(fresh.explorer.station, Station::Pack));
         drop((native, web));
         host.shutdown().await?;
         let host = start(root, None, Mode::Survival).await?;
         let (mut web, mut native) = pair(&host, root).await?;
         let builder = reply(&mut web, idle).await?;
         let guest = native.exchange(idle).await?;
+        assert_ne!(guest.peers[0].session, native_base.peers[0].session);
+        assert_ne!(builder.peers[0].session, browser_base.peers[0].session);
         for (view, won) in [(&builder, !native_first), (&guest, native_first)] {
             assert_eq!(patch(view, SITE), Some(Block::Dirt.state_id()));
             assert_eq!(

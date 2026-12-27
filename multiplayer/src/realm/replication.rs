@@ -141,12 +141,23 @@ impl SentColumn {
 }
 
 impl Baseline {
-    pub(super) fn patches(&mut self, layer: &Layer, dim: Dimension, c: ChunkPos) -> Vec<Patch> {
+    pub(super) fn enter(&mut self, dim: Dimension) {
         if self.dim != dim {
             self.dim = dim;
             self.chunks.clear();
+            self.skins.fill(None);
             self.settled = None;
         }
+    }
+
+    pub(super) fn patches(
+        &mut self,
+        layer: &Layer,
+        dim: Dimension,
+        c: ChunkPos,
+        placed: Option<[i32; 3]>,
+    ) -> Vec<Patch> {
+        self.enter(dim);
         // A stationary recipient with no backlog need not rescan every
         // visible column. Never shortcut a budget-limited partial baseline.
         if self.settled == Some((c, layer.revision)) {
@@ -177,15 +188,20 @@ impl Baseline {
             let reserve = usize::from(local + column_limit <= CACHE_CELLS);
             dirty[reserve..].sort_by_key(|&(_, _, sent)| sent);
         }
+        let reserve = usize::from(placed.is_some());
         let mut outstanding = dirty.len();
         let mut patches = Vec::new();
         let mut scanned = 0;
-        for (i, (pos, rev, _)) in dirty.into_iter().take(PATCHES_PER_FRAME).enumerate() {
+        for (i, (pos, rev, _)) in dirty
+            .into_iter()
+            .take(PATCHES_PER_FRAME - reserve)
+            .enumerate()
+        {
             if i >= FULL_COLUMNS && scanned >= EXTRA_COLUMN_CUTOFF {
                 break;
             }
             // Check before materializing a potentially uncached dense overlay.
-            if scanned + layer.world.column_edit_count(pos) > CACHE_CELLS {
+            if scanned + layer.world.column_edit_count(pos) > CACHE_CELLS - reserve {
                 break;
             }
             let edits = layer.overlay(pos, rev);
@@ -204,6 +220,28 @@ impl Baseline {
         }
         if outstanding == 0 {
             self.settled = Some((c, layer.revision));
+        } else if let Some(cell @ [x, y, z]) = placed {
+            // A tall build can consume a whole reply. Always include the
+            // owner's support, even across a seam, without starving another
+            // column. It may already have changed again before this view.
+            let pos = ChunkPos::at(x, z);
+            if nearby(pos, c)
+                && self.chunks.get(&pos).map(|s| s.revision) != layer.revisions.get(&pos).copied()
+                && let Some(block) = layer.world.edited_block(cell)
+            {
+                use rustcraft_voxel::WIDTH;
+                let local = |a: i32| a.rem_euclid(WIDTH as i32) as usize;
+                let index = (((y - layer.world.min_y()) as usize * WIDTH + local(z)) * WIDTH
+                    + local(x)) as u32;
+                patches.push(Patch {
+                    x: pos.x,
+                    z: pos.z,
+                    cells: vec![(index, block.state_id())],
+                });
+                // The old delta cursor cannot represent this partial edit.
+                // Force a full refresh even if the cell changes back.
+                self.chunks.remove(&pos);
+            }
         }
         patches
     }
@@ -249,9 +287,9 @@ mod tests {
         let mut a = Baseline::default();
         let mut b = Baseline::default();
         let dim = Dimension::Overworld;
-        assert_eq!(a.patches(&layer, dim, pos)[0].cells.len(), 2);
+        assert_eq!(a.patches(&layer, dim, pos, None)[0].cells.len(), 2);
         assert_eq!(a.settled, Some((pos, layer.revision)));
-        assert!(a.patches(&layer, dim, pos).is_empty());
+        assert!(a.patches(&layer, dim, pos, None).is_empty());
         layer.world.set(2, 119, 0, Block::Air);
         layer.revision = 2;
         layer.revisions.insert(pos, layer.revision);
@@ -259,20 +297,28 @@ mod tests {
         layer.revision = 3;
         layer.revisions.insert(pos, layer.revision);
         assert_eq!(
-            a.patches(&layer, dim, pos)[0].cells,
+            a.patches(&layer, dim, pos, None)[0].cells,
             [
                 ((119 + 64) * 256, Block::Stone.state_id()),
                 ((119 + 64) * 256 + 2, Block::Air.state_id())
             ]
         );
-        assert_eq!(b.patches(&layer, dim, pos)[0].cells.len(), 3);
+        assert_eq!(b.patches(&layer, dim, pos, None)[0].cells.len(), 3);
         assert!(Arc::ptr_eq(&a.chunks[&pos].cells, &b.chunks[&pos].cells));
         layer.revision = 4;
         layer.revisions.insert(pos, layer.revision);
-        assert!(a.patches(&layer, dim, pos).is_empty());
-        assert!(a.patches(&layer, dim, ChunkPos { x: 9, z: 0 }).is_empty());
-        assert_eq!(a.patches(&layer, dim, pos)[0].cells.len(), 3);
-        assert_eq!(b.patches(&layer, Dimension::Nether, pos)[0].cells.len(), 3);
+        assert!(a.patches(&layer, dim, pos, None).is_empty());
+        assert!(
+            a.patches(&layer, dim, ChunkPos { x: 9, z: 0 }, None)
+                .is_empty()
+        );
+        assert_eq!(a.patches(&layer, dim, pos, None)[0].cells.len(), 3);
+        assert_eq!(
+            b.patches(&layer, Dimension::Nether, pos, None)[0]
+                .cells
+                .len(),
+            3
+        );
     }
 
     #[test]
@@ -302,13 +348,52 @@ mod tests {
         let mut layer = Layer::new(world, Default::default());
         let mut client = Baseline::default();
         for x in [0, VIEW, 0] {
-            let frame = client.patches(&layer, Dimension::Overworld, center);
+            let frame = client.patches(&layer, Dimension::Overworld, center, None);
             assert_eq!(frame.len(), 1);
             assert_eq!(frame[0].x, x);
             layer.world.set(0, 0, 0, Block::Stone);
             layer.revision += 1;
             layer.revisions.insert(center, layer.revision);
         }
+    }
+
+    #[test]
+    fn a_seam_receipt_uses_one_cell_then_repairs_even_a_reverted_column() {
+        let center = ChunkPos { x: 0, z: 0 };
+        let edge = ChunkPos { x: -1, z: 0 };
+        let dim = Dimension::Overworld;
+        let mut world = World::new(7);
+        let cells: Vec<_> = (0..98304).map(|i| (i, Block::Glass)).collect();
+        assert!(world.apply_edits(edge, &cells));
+        let mut layer = Layer::new(world, Default::default());
+        let mut client = Baseline::default();
+        assert_eq!(
+            client.patches(&layer, dim, center, None)[0].cells.len(),
+            cells.len()
+        );
+
+        // The nearby column has not yet been delivered, so it wins the
+        // normal fair scan. Only one cell of the edited column still fits.
+        assert!(layer.world.apply_edits(center, &cells));
+        layer.world.set(-1, 0, 0, Block::Dirt);
+        layer.revision += 1;
+        for pos in [center, edge] {
+            layer.revisions.insert(pos, layer.revision);
+        }
+        let batch = client.patches(&layer, dim, center, Some([-1, 0, 0]));
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].x, center.x);
+        assert_eq!(batch[1].x, edge.x);
+        assert_eq!(batch[1].cells, [(64 * 256 + 15, Block::Dirt.state_id())]);
+        assert!(!client.chunks.contains_key(&edge));
+
+        layer.world.set(-1, 0, 0, Block::Glass);
+        layer.revision += 1;
+        layer.revisions.insert(edge, layer.revision);
+        let repaired = client.patches(&layer, dim, center, None);
+        assert_eq!(repaired[0].cells.len(), cells.len());
+        assert_eq!(repaired[0].cells[64 * 256 + 15].1, Block::Glass.state_id());
+        assert!(client.patches(&layer, dim, center, None).is_empty());
     }
 
     #[test]
@@ -324,7 +409,7 @@ mod tests {
         let mut layer = Layer::new(world, Default::default());
         let mut client = Baseline::default();
         let dim = Dimension::Overworld;
-        let initial = client.patches(&layer, dim, center);
+        let initial = client.patches(&layer, dim, center, None);
         assert_eq!(initial.len(), 2);
         assert_eq!([initial[0].x, initial[1].x], [0, 1]);
         for pos in [center, near] {
@@ -332,11 +417,11 @@ mod tests {
             layer.revision += 1;
             layer.revisions.insert(pos, layer.revision);
         }
-        let next = client.patches(&layer, dim, center);
+        let next = client.patches(&layer, dim, center, None);
         assert_eq!(next.len(), 2);
         assert_eq!([next[0].x, next[1].x], [0, VIEW]);
-        assert_eq!(client.patches(&layer, dim, center)[0].x, 1);
-        assert!(client.patches(&layer, dim, center).is_empty());
+        assert_eq!(client.patches(&layer, dim, center, None)[0].x, 1);
+        assert!(client.patches(&layer, dim, center, None).is_empty());
     }
 
     #[test]
@@ -360,7 +445,7 @@ mod tests {
             let mut client = Baseline::default();
             let mut received = std::collections::HashSet::new();
             loop {
-                let batch = client.patches(&layer, Dimension::Overworld, center);
+                let batch = client.patches(&layer, Dimension::Overworld, center, None);
                 if batch.is_empty() {
                     break;
                 }

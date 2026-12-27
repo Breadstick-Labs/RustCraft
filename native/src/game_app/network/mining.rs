@@ -146,8 +146,16 @@ impl Desktop {
             &mut self.world,
             &player,
             cell,
-            self.remote.mining.grounded,
-            self.remote.elixirs.mining_fatigue != 0,
+            if self.online.playing {
+                self.remote.mining.grounded
+            } else {
+                self.player.grounded()
+            },
+            if self.online.playing {
+                self.remote.elixirs.mining_fatigue != 0
+            } else {
+                self.life.mining_fatigue(self.explorer.owner) != 0
+            },
         )?;
         let tool = self.explorer.pack.items.belt[player.slot].map(|s| (s.id, s.meta));
         Some((
@@ -161,7 +169,7 @@ impl Desktop {
         ))
     }
 
-    pub(super) fn predict_mining(&mut self, input: Input, sequence: u64) {
+    pub(in crate::game_app) fn predict_mining(&mut self, input: Input, sequence: u64) {
         let press = matches!(input.command, Some(Command::Attack));
         let target = self.mining_target(input, press);
         let now = Instant::now();

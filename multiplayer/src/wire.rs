@@ -34,6 +34,9 @@ pub enum Edit {
 }
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Input {
+    /// The scene in which a graphical client sampled the action. Trusted
+    /// synchronous callers may submit directly against the current scene.
+    pub epoch: Option<u64>,
     pub movement: [i8; 2],
     pub jump: bool,
     pub descend: bool,
@@ -49,6 +52,7 @@ impl Input {
     /// Release buttons and movement without changing the camera or selected slot.
     pub(crate) fn released(self) -> Self {
         Self {
+            epoch: self.epoch,
             yaw: self.yaw,
             pitch: self.pitch,
             slot: self.slot,
@@ -104,8 +108,8 @@ impl InputBuffer {
         self.queue(sample, false, transition);
     }
 
-    /// Local sequence numbers never cross the wire. An ordered batch
-    /// acknowledges the last sample it actually covered.
+    /// Local draws and host requests have independent sequence spaces.
+    /// An ordered batch acknowledges the last sample it actually covered.
     pub fn latest_sequence(&self) -> u64 {
         self.sequence
     }
@@ -183,7 +187,8 @@ impl InputBuffer {
         neutral
     }
 
-    pub(crate) fn reset(&mut self, latest: Input) {
+    /// Clear incompatible edges without reusing any sequence numbers.
+    pub fn reset(&mut self, latest: Input) {
         *self = Self {
             latest,
             sequence: self.sequence,
@@ -337,6 +342,11 @@ impl Welcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
+    /// Stable while a player remains connected. Zero is reserved for
+    /// local previews and never sent for a remote player.
+    pub session: u64,
+    /// Changes on discontinuities, including short teleports.
+    pub epoch: u64,
     pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
@@ -398,11 +408,29 @@ pub struct Patch {
     pub cells: Vec<(u32, u16)>,
 }
 
+/// The last control sample the simulation actually processed. The connection
+/// numbers requests from one, independently of render frames and player IDs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resolution {
+    pub through: u64,
+    pub sampled_at: u64,
+    pub epoch: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Placement {
+    pub sequence: u64,
+    pub tick: u64,
+    pub state: u16,
+    pub cell: [i32; 3],
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
     /// Number of consecutive requests covered since the preceding frame.
     /// Each connection starts with an empty window at Welcome.
     pub acknowledged: u8,
+    pub resolved: Resolution,
     pub collections: Vec<rustcraft_survival::life::Collection>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
     pub cages: Vec<rustcraft_survival::life::CageView>,
@@ -414,12 +442,11 @@ pub struct Frame {
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// These transient fields are absent from checkpoints.
-    pub grounded: bool,
+    pub motion: rustcraft_voxel::player::Kinematics,
     pub mining_delay: u8,
-    /// Most recent accepted placement by this client (simulation tick, block state).
-    pub placement: Option<(u64, u16)>,
-    /// The same owner receipt includes the actual destination, never just a hint.
-    pub placement_cell: Option<[i32; 3]>,
+    /// A recent owner cue can outlive the action that caused it. Only a
+    /// sequence match can confirm a pending edit.
+    pub placement: Option<Placement>,
     /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
     pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
@@ -464,6 +491,13 @@ pub struct Scene {
 }
 
 impl Frame {
+    /// A denied place has no matching result, even if a previous click
+    /// succeeded at the very same cell with the same material.
+    pub fn placed(&self) -> Option<Placement> {
+        self.placement
+            .filter(|p| p.sequence == self.resolved.through)
+    }
+
     /// Borrow the host's view for the duration of the write. The receiver
     /// checks ordered map entries before converting them to local state.
     #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -489,9 +523,21 @@ impl Frame {
         frame.leads.truncate(Life::VIEW_LIMIT);
         frame.explorer.journey.home_emeralds = scene.home_emeralds;
         if !(1..=MAX_ACKNOWLEDGED).contains(&frame.acknowledged)
+            || frame.resolved.sampled_at > frame.tick
+            || frame.placement.is_some_and(|p| {
+                p.sequence == 0
+                    || p.sequence > frame.resolved.through
+                    || p.tick > frame.simulation_clock
+                    || rustcraft_voxel::Block::from_state_id(p.state)
+                        .is_none_or(|b| b == rustcraft_voxel::Block::Air)
+            })
             || !frame.player.valid()
             || frame.peers.len() > MAX_PEERS
-            || !frame.peers.iter().all(Peer::valid)
+            || frame.peers.iter().enumerate().any(|(i, peer)| {
+                peer.session == 0
+                    || !peer.valid()
+                    || frame.peers[..i].iter().any(|p| p.session == peer.session)
+            })
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !rustcraft_survival::life::CageView::valid(&frame.cages)
             || !frame.village.valid()
@@ -564,7 +610,12 @@ impl Frame {
         }
         frame.explorer.gear.visible_frost(frame.elixirs.frost);
         frame.explorer.visible_blindness(frame.elixirs.blindness);
-        frame.player.reconcile_launch(frame.elixirs.launch);
+        if !frame
+            .player
+            .restore_kinematics(frame.motion, frame.elixirs.launch)
+        {
+            return None;
+        }
         Life::refresh_deck(&mut frame.player, &frame.entities);
         frame.validate_station()?;
         if !frame

@@ -1,5 +1,5 @@
 //! Server-side player sessions, simulation and per-client updates.
-use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
+use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer, Placement, Resolution};
 use anyhow::{Context, Result, ensure};
 use rustcraft_survival::life::{
     ActorView, Aim, Command, Explorer, FieldAction, Life, Ride, Station,
@@ -103,10 +103,11 @@ mod wildlife_tests;
 #[cfg(test)]
 mod workshop_tests;
 type Id = [u8; 32];
+type SkinCache = [Option<(u64, [u8; 32])>; crate::MAX_PEERS];
 #[derive(Default)]
 pub struct Baseline {
     settled: Option<(ChunkPos, u64)>,
-    skins: [Option<[u8; 32]>; crate::MAX_PEERS],
+    skins: SkinCache,
     dim: Dimension,
     chunks: HashMap<ChunkPos, replication::SentColumn>,
 }
@@ -148,15 +149,19 @@ impl Population {
 }
 
 struct Connected {
+    /// Process-local, never persisted and unrelated to the identity key.
+    session: u64,
     // Host-owned capability. Never decoded from player input or a save.
     logic_access: bool,
-    epoch: u64,
     skin: Option<([u8; 32], Vec<u8>)>,
     name: String,
     player: Player,
     input: Input,
     inbox: std::sync::Mutex<Inbox>,
-    placement: Option<(u64, u16, [i32; 3])>,
+    placement: Option<Placement>,
+    resolved: Resolution,
+    mount: Option<Ride>,
+    dead: bool,
     field_actions: Vec<(u64, FieldAction)>,
 }
 
@@ -176,9 +181,11 @@ impl Connected {
             slot: player.slot as u8,
             ..Default::default()
         };
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SESSION: AtomicU64 = AtomicU64::new(1);
         Self {
+            session: SESSION.fetch_add(1, Ordering::Relaxed),
             logic_access: false,
-            epoch: 0,
             name,
             player,
             input,
@@ -189,6 +196,9 @@ impl Connected {
             }),
             skin: None,
             placement: None,
+            resolved: Resolution::default(),
+            mount: None,
+            dead: false,
             field_actions: Vec::new(),
         }
     }
@@ -196,9 +206,13 @@ impl Connected {
     /// Discard old-world commands without changing where the player is
     /// looking or which stack is equipped on the first idle tick.
     fn relocate(&mut self, feet: [f32; 3]) {
-        self.epoch = self.epoch.wrapping_add(1);
         self.player.relocate(feet);
         self.player.sneaking = false;
+        self.reset_inputs();
+    }
+
+    fn reset_inputs(&mut self) {
+        self.resolved.epoch = self.resolved.epoch.wrapping_add(1);
         self.placement = None;
         self.field_actions.clear();
         self.input = Input {
@@ -660,12 +674,22 @@ impl<S> Simulation<S> {
             "Invalid player input"
         );
         let p = self.online.get(id).context("Unknown player")?;
+        // Already transmitted controls can arrive after the recipient
+        // has moved worlds. Maintain FIFO numbering but spend nothing.
+        let input = if input.epoch.is_some_and(|epoch| epoch != p.resolved.epoch) {
+            p.input.released()
+        } else {
+            input
+        };
         let mut inbox = p.inbox.lock().expect("player inbox");
         // Keep the wake edge even if a neutral packet supersedes motion before step().
         inbox.wake_requested |=
             self.explorers[id].interaction.resting() && (input.movement != [0, 0] || input.jump);
         let transition = inbox.pending.control_transition(input);
-        let sequence = inbox.pending.enqueue(input, false);
+        // A private draw can deliver multiple presses around a release
+        // before a single tick. Retain that release just like the sender.
+        inbox.pending.push_remote(input);
+        let sequence = inbox.pending.latest_sequence();
         inbox.input_at = self.tick;
         Ok((sequence, transition || inbox.pending.has_edges()))
     }
@@ -680,11 +704,13 @@ impl<S> Simulation<S> {
     fn peer_views<'a>(
         observers: impl Iterator<Item = (&'a Explorer, &'a Connected)>,
         time: u64,
-        skins: &mut [Option<[u8; 32]>; crate::MAX_PEERS],
+        skins: &mut SkinCache,
     ) -> Vec<Peer> {
-        observers
+        let peers: Vec<_> = observers
             .enumerate()
             .map(|(i, (actor, v))| Peer {
+                session: v.session,
+                epoch: v.resolved.epoch,
                 gesture: actor.interaction.gesture(time),
                 armor: actor
                     .gear
@@ -696,18 +722,22 @@ impl<S> Simulation<S> {
                 offhand_spear: actor.offhand_spear(),
                 sneak: v.player.sneaking,
                 pitch: v.player.pitch,
-                skin: v.skin.as_ref().map(|(hash, data)| {
-                    if skins[i].replace(*hash) == Some(*hash) {
-                        vec![]
-                    } else {
-                        data.clone()
-                    }
-                }),
+                skin: {
+                    // Every new occupant needs one full texture. The same
+                    // hash can recur after a departure or a missing layer.
+                    let layer = v.skin.as_ref().map(|(hash, _)| (v.session, *hash));
+                    let repeated = std::mem::replace(&mut skins[i], layer) == layer;
+                    v.skin
+                        .as_ref()
+                        .map(|(_, data)| if repeated { vec![] } else { data.clone() })
+                },
                 name: v.name.clone(),
                 feet: v.player.feet,
                 yaw: v.player.yaw,
             })
-            .collect()
+            .collect();
+        skins[peers.len()..].fill(None);
+        peers
     }
 
     // Choose by distance only when crowded. Preserve key order for stable
@@ -791,6 +821,7 @@ impl<S> Simulation<S> {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn local_peers(&self, id: &Id, baseline: &mut Baseline) -> Vec<Peer> {
         let dim = self.explorers[id].journey.dimension;
+        baseline.enter(dim);
         Self::peer_views(
             self.visible_peers(id).into_iter(),
             self.layers[&dim].life.time,
@@ -803,7 +834,11 @@ impl<S> Simulation<S> {
         let dim = self.explorers[id].journey.dimension;
         let layer = &self.layers[&dim];
         let c = center(&p.player);
-        let patches = baseline.patches(layer, dim, c);
+        let support = p
+            .placement
+            .filter(|receipt| receipt.sequence == p.resolved.through)
+            .map(|receipt| receipt.cell);
+        let patches = baseline.patches(layer, dim, c, support);
         let skins = &mut baseline.skins;
         let visible = self.visible_peers(id);
         let peers = Self::peer_views(visible.iter().copied(), layer.life.time, skins);
@@ -842,11 +877,15 @@ impl<S> Simulation<S> {
                 open_chests.push(chest);
             }
         }
-        let placement = p.placement.filter(|(tick, _, _)| {
-            layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+        // A delayed reader must still learn the result of its last input,
+        // even after the sound has expired. Never infer it from a patch.
+        let placement = p.placement.filter(|receipt| {
+            receipt.sequence == p.resolved.through
+                || layer.life.time.wrapping_sub(receipt.tick) < rustcraft_voxel::SOUND_WINDOW
         });
         Ok(Frame {
             acknowledged: 1,
+            resolved: p.resolved,
             open_chests,
             campfires: layer.life.campfire_view(p.player.feet),
             elixirs,
@@ -873,7 +912,7 @@ impl<S> Simulation<S> {
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
-            grounded: p.player.grounded(),
+            motion: p.player.kinematics(),
             mining_delay: explorer.mining_delay(),
             field_actions: p
                 .field_actions
@@ -883,8 +922,7 @@ impl<S> Simulation<S> {
                     layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
                 })
                 .collect(),
-            placement: placement.map(|(tick, state, _)| (tick, state)),
-            placement_cell: placement.map(|(_, _, cell)| cell),
+            placement,
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),

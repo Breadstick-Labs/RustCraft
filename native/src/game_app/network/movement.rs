@@ -1,5 +1,5 @@
-//! Draw exactly the movement samples sent on this connection. Each ordered
-//! reply retires the covered predictions. Only discrepancies need visual correction.
+//! Render continuous controls independently from the send cadence. Match the
+//! simulated step, retire its samples and replay only unresolved movement.
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustcraft_net::{Input, TICK_DURATION};
 use rustcraft_survival::{alchemy::Effect, life::Explorer};
@@ -8,6 +8,13 @@ use std::collections::VecDeque;
 use web_time::Instant;
 
 const MAX_RECOVERY_TICKS: f32 = (2 * crate::connection::MAX_PENDING) as f32;
+
+// At most one forthcoming stride can be visible before a send slot opens.
+// This is never an action queue or a source of authoritative position.
+struct Draft {
+    input: Input,
+    base: Player,
+}
 
 struct Sample {
     input: Input,
@@ -91,18 +98,75 @@ impl Path {
 
 #[derive(Default)]
 pub(super) struct Motion {
+    #[cfg(feature = "interaction-trace")]
+    trace: crate::interaction::Walk,
     pending: VecDeque<Sample>,
+    draft: Option<Draft>,
     path: Option<Path>,
     confirmed: Vec3,
+    host: Option<Player>,
+    held: Input,
+    sampled_at: Option<u64>,
+    held_since: u64,
     craft: Option<u64>,
     tick: u64,
 }
 
 impl Motion {
+    pub fn sampled_at(&mut self, tick: u64) {
+        self.sampled_at = Some(tick);
+    }
+
+    pub fn correct(&mut self) {
+        self.path = None;
+        self.draft = None;
+    }
+
+    // Show a direction change immediately, including behind a full send
+    // window. Draw cadence cannot create additional steps. A quick tap
+    // from rest stays latched just like the sender's input buffer.
+    pub fn live(&mut self, now: Instant, input: Input, actor: &Explorer, world: &mut World) {
+        #[cfg(feature = "interaction-trace")]
+        self.trace.control(input);
+        let Some(path) = &mut self.path else { return };
+        let sent = self.pending.back().map_or(self.held, |s| s.input);
+        let current = self.draft.as_ref().map_or(sent, |d| d.input);
+        if same_controls(current, input) {
+            return;
+        }
+        let resting = |i: Input| i.movement == [0, 0] && !i.jump;
+        if resting(input) && resting(sent) {
+            return;
+        }
+        if let Some(draft) = self.draft.take() {
+            let shown = path.position(now);
+            path.to = draft.base;
+            path.travel.from = shown.xz();
+            path.travel.at = now;
+            path.from_y = shown.y;
+            path.at = now;
+        }
+        if resting(input) || same_controls(sent, input) {
+            return;
+        }
+        let base = path.to;
+        let input = movement_only(input);
+        if self.advance(now, input, Some(now), actor, world).is_some() {
+            self.draft = Some(Draft { input, base });
+        }
+    }
+
+    pub fn predicted_feet(&self) -> Option<[f32; 3]> {
+        self.path.as_ref().map(|path| path.to.feet)
+    }
+
     pub fn position(&mut self, now: Instant) -> Option<Vec3> {
         let path = self.path.as_mut()?;
         path.drawn = now;
-        Some(path.position(now))
+        let position = path.position(now);
+        #[cfg(feature = "interaction-trace")]
+        self.trace.draw(position);
+        Some(position)
     }
 
     pub fn sent(
@@ -113,7 +177,37 @@ impl Motion {
         actor: &Explorer,
         world: &mut World,
     ) {
-        let expected = self.path.as_mut().and_then(|path| {
+        let input = movement_only(input);
+        if let Some(draft) = self.draft.take()
+            && let Some(path) = &mut self.path
+        {
+            if same_controls(draft.input, input)
+                && let Some(expected) = preview(draft.base, input, actor, world, self.pending.len())
+            {
+                // Recheck collision and the exact sampled aim. Sending
+                // owns this step now and must not advance it a second time.
+                path.to = expected;
+                self.pending.push_back(Sample {
+                    input,
+                    expected: Some(expected),
+                });
+                return;
+            }
+            path.to = draft.base;
+        }
+        let expected = self.advance(at, input, turned, actor, world);
+        self.pending.push_back(Sample { input, expected });
+    }
+
+    fn advance(
+        &mut self,
+        at: Instant,
+        input: Input,
+        turned: Option<Instant>,
+        actor: &Explorer,
+        world: &mut World,
+    ) -> Option<Player> {
+        self.path.as_mut().and_then(|path| {
             let next = preview(path.to, input, actor, world, self.pending.len())?;
             let old = Vec3::from(path.to.feet);
             let goal = Vec3::from(next.feet).xz();
@@ -145,8 +239,71 @@ impl Motion {
             path.to = next;
             path.at = at;
             Some(next)
-        });
-        self.pending.push_back(Sample { input, expected });
+        })
+    }
+
+    fn retire(
+        &mut self,
+        tick: u64,
+        retired: usize,
+        actor: &Explorer,
+        world: &mut World,
+    ) -> Option<Player> {
+        let gap = tick.saturating_sub(self.tick);
+        let sampled = self.sampled_at.take().unwrap_or(tick);
+        let mut merged = rustcraft_net::InputBuffer::from(self.held);
+        let mut last = None;
+        for sample in self.pending.drain(..retired) {
+            // Match the host's tap latching if press and release share
+            // this tick. Subsequent missed ticks use only held controls.
+            if retired > 1 {
+                merged.push(sample.input);
+            }
+            last = Some(sample);
+        }
+        // A batch of redundant controls is one simulation sample. If a
+        // delayed input missed a tick, replay the old held controls first.
+        // Compare like-for-like even when reading a response several ticks
+        // after its action. Long stalls have no reliable prediction history.
+        last.and_then(|sample| {
+            let predicted = if retired == 1 && gap == 1 {
+                sample.expected
+            } else if gap > 0 && gap <= crate::connection::MAX_PENDING as u64 {
+                let applied = if retired > 1 {
+                    merged.sample()
+                } else {
+                    sample.input
+                };
+                self.host.and_then(|mut host| {
+                    for step in self.tick + 1..=tick {
+                        let (held, since) = if step == sampled {
+                            (applied, sampled)
+                        } else if step > sampled {
+                            (sample.input, sampled)
+                        } else {
+                            (self.held, self.held_since)
+                        };
+                        let controls = if step.saturating_sub(since) > 5 {
+                            Input {
+                                yaw: held.yaw,
+                                pitch: held.pitch,
+                                slot: held.slot,
+                                ..Default::default()
+                            }
+                        } else {
+                            held
+                        };
+                        host = preview(host, controls, actor, world, 0)?;
+                    }
+                    Some(host)
+                })
+            } else {
+                None
+            };
+            self.held = sample.input;
+            self.held_since = sampled;
+            predicted
+        })
     }
 
     pub fn receive(
@@ -160,11 +317,9 @@ impl Motion {
     ) {
         // After changing dimensions some replies may belong to the old scene.
         let retired = self.pending.len().saturating_sub(pending);
-        let expected = self
-            .pending
-            .drain(..retired)
-            .next_back()
-            .and_then(|sample| sample.expected);
+        let gap = tick.saturating_sub(self.tick);
+        let expected = self.retire(tick, retired, actor, world);
+        self.host = Some(confirmed);
         // An exit onto the platform can be shorter than the warp threshold.
         // Retain the input queue but never ease a walk from a seat or vice versa.
         let craft = match actor.mount {
@@ -179,27 +334,36 @@ impl Motion {
         };
         let at = Vec3::from(confirmed.feet);
         let error = at - expected.map_or(self.confirmed, |p| p.feet.into());
-        let gap = tick.wrapping_sub(self.tick);
+        #[cfg(feature = "interaction-trace")]
+        if expected.is_some() {
+            crate::interaction::mark(
+                "reconcile",
+                (error.length() * 1_000.).round() as u64,
+                retired as u64,
+            );
+        }
         self.confirmed = at;
         self.tick = tick;
         let mut end = confirmed;
-        // Preserve ordinary jumps at matching elevations. Sprint jumps
-        // also carry Soul Speed, but require an exact launch and position
-        // match. Any new or corrected impulse overrides prediction.
-        if let Some(predicted) = expected
-            && predicted.feet[1] == confirmed.feet[1]
-            && predicted.launch_velocity() == confirmed.launch_velocity()
-            && (confirmed.launch_velocity().is_none() || predicted.feet == confirmed.feet)
-        {
-            end = predicted;
-            end.feet = confirmed.feet;
-        }
+        // Velocity, ground contact, ice carry and launch all come from
+        // the same host step. Equal elevation never proves equal velocity.
+        let impulse = confirmed.launch_velocity().is_some()
+            && confirmed.launch_velocity() != expected.and_then(|p| p.launch_velocity());
         // Reapply only continuous movement on a copy. Discrete actions, chat,
         // inventory and world edits are never resubmitted or simulated here.
         for (elapsed, sample) in self.pending.iter_mut().enumerate() {
             sample.expected = preview(end, sample.input, actor, world, elapsed);
             if let Some(next) = sample.expected {
                 end = next;
+            }
+        }
+
+        if let Some(draft) = &mut self.draft {
+            draft.base = end;
+            if let Some(next) = preview(end, draft.input, actor, world, self.pending.len()) {
+                end = next;
+            } else {
+                self.draft = None;
             }
         }
 
@@ -233,7 +397,11 @@ impl Motion {
             shown.feet = path.position(now).to_array();
             shown.obstructed_by_edit(world)
         };
-        if error.length_squared() > 4. * gap.clamp(1, 5) as f32 || embedded() {
+        if impulse
+            || gap > crate::connection::MAX_PENDING as u64
+            || error.length_squared() > 4. * gap.clamp(1, 5) as f32
+            || embedded()
+        {
             *path = reset(to);
         } else if expected.is_none() && self.pending.iter().all(|s| s.expected.is_none()) {
             *path = reset(path.position(now));
@@ -259,6 +427,18 @@ impl Motion {
             }
             path.to = end;
         }
+    }
+}
+
+fn same_controls(a: Input, b: Input) -> bool {
+    a.movement == b.movement && a.jump == b.jump && a.descend == b.descend && a.sprint == b.sprint
+}
+
+fn movement_only(input: Input) -> Input {
+    Input {
+        edit: None,
+        command: None,
+        ..input
     }
 }
 
