@@ -128,7 +128,14 @@ impl Path {
                     goal
                 };
             if (next - self.travel.from).dot(delta) > 0. {
-                goal = next;
+                // If a late receipt puts the physical step behind the
+                // camera, spend half the remaining lead on the turn.
+                // Keep the other half for recovery when input stops.
+                goal = if toward.dot(heading) < 0. && delta.dot(heading) > 0. {
+                    self.travel.from + (next - self.travel.from) * 0.5
+                } else {
+                    next
+                };
             }
         }
         let ground = self.travel.position(now, self.stop.unwrap_or(goal));
@@ -296,7 +303,9 @@ impl Motion {
                 // or the point already shown. Keep physics unchanged.
                 let shown = path.position(at).xz();
                 let direction = goal - before;
-                if (goal - shown).dot(direction) > 0. {
+                // The camera can already be past both endpoints after a
+                // late reversal. A release must not extend that lead.
+                if direction != Vec2::ZERO {
                     path.stop = Some(if (before - shown).dot(direction) > 0. {
                         before
                     } else {
