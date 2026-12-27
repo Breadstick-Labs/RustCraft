@@ -22,6 +22,48 @@ pub(super) struct Bindings {
     pub atlas: wgpu::Texture,
     skins: wgpu::Texture,
     coats: wgpu::Texture,
+    // Repainting an eye must not rebuild terrain mips or every item icon.
+    terrain: image::RgbaImage,
+    previous: std::sync::Weak<image::RgbaImage>,
+}
+
+// Retain only a weak handle to the previous page. If Studio is still
+// previewing it, a small change can use one bounded row upload. A lost
+// snapshot or different look gets a complete page, including empty cells.
+fn changed_rows(
+    page: &image::RgbaImage,
+    previous: Option<&image::RgbaImage>,
+) -> std::ops::Range<u32> {
+    let Some(before) = previous.filter(|old| old.dimensions() == page.dimensions()) else {
+        return 0..page.height();
+    };
+    let stride = (page.width() * 4) as usize;
+    let mut rows = page
+        .as_raw()
+        .chunks_exact(stride)
+        .zip(before.as_raw().chunks_exact(stride))
+        .enumerate();
+    let Some((first, _)) = rows.find(|(_, (a, b))| a != b) else {
+        return 0..0;
+    };
+    let last = rows.rfind(|(_, (a, b))| a != b).map_or(first, |(i, _)| i);
+    first as u32..last as u32 + 1
+}
+
+#[test]
+fn repaint_uploads_cover_single_rows_gaps_and_page_edges() {
+    let base = image::RgbaImage::new(7, 13);
+    let mut page = base.clone();
+    assert_eq!(changed_rows(&page, None), 0..13);
+    assert_eq!(changed_rows(&page, Some(&base)), 0..0);
+    page[(6, 8)][3] = 2;
+    assert_eq!(changed_rows(&page, Some(&base)), 8..9);
+    page[(0, 12)][0] = 1;
+    assert_eq!(changed_rows(&page, Some(&base)), 8..13);
+    page[(0, 0)][0] = 1;
+    assert_eq!(changed_rows(&page, Some(&base)), 0..13);
+    let other = image::RgbaImage::new(7, 22);
+    assert_eq!(changed_rows(&other, Some(&page)), 0..22);
 }
 
 fn texture_binding(
@@ -30,11 +72,7 @@ fn texture_binding(
 ) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: if binding == 5 {
-            wgpu::ShaderStages::VERTEX_FRAGMENT
-        } else {
-            wgpu::ShaderStages::FRAGMENT
-        },
+        visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float {
                 filterable: binding == 1,
@@ -128,7 +166,7 @@ impl Bindings {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        Self::write_mobs(&state.queue, &coats, &art.mobs);
+        Self::write_mobs(&state.queue, &coats, &art.mobs, None);
         let coats_view = coats.create_view(&Default::default());
         let skins_view = skins.create_view(&Default::default());
         // Keep pixel art sharp within each mip. Only blend adjacent levels.
@@ -232,33 +270,62 @@ impl Bindings {
                 atlas,
                 skins,
                 coats,
+                terrain: art.terrain.clone(),
+                previous: std::sync::Arc::downgrade(&art.mobs),
             },
             layout,
         )
     }
 
-    fn write_mobs(queue: &wgpu::Queue, texture: &wgpu::Texture, page: &image::RgbaImage) {
+    fn write_mobs(
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+        page: &image::RgbaImage,
+        previous: Option<&image::RgbaImage>,
+    ) {
+        let rows = changed_rows(page, previous);
+        if rows.is_empty() {
+            return;
+        }
+        let mut target = texture.as_image_copy();
+        target.origin.y = rows.start;
+        let stride = page.width() * 4;
+        let offsets = (rows.start * stride) as usize..(rows.end * stride) as usize;
         queue.write_texture(
-            texture.as_image_copy(),
-            page.as_raw(),
+            target,
+            &page.as_raw()[offsets],
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(page.width() * 4),
-                rows_per_image: Some(page.height()),
+                bytes_per_row: Some(stride),
+                rows_per_image: None,
             },
             wgpu::Extent3d {
                 width: page.width(),
-                height: page.height(),
+                height: rows.len() as u32,
                 depth_or_array_layers: 1,
             },
         );
     }
 
-    pub fn upload_art(&self, queue: &wgpu::Queue, art: &crate::textures::Art) {
+    pub fn upload_art(&mut self, queue: &wgpu::Queue, art: &crate::textures::Art) -> bool {
         // Both writes are queued before the next draw. Pixel replacement
         // never discards motion, held-item poses or cached mesh buffers.
-        crate::textures::upload(queue, &self.atlas, &art.terrain);
-        Self::write_mobs(queue, &self.coats, &art.mobs);
+        let terrain_changed = self.terrain != art.terrain;
+        if terrain_changed {
+            crate::textures::upload(queue, &self.atlas, &art.terrain);
+            self.terrain.clone_from(&art.terrain);
+        }
+        let next = std::sync::Arc::downgrade(&art.mobs);
+        if !self.previous.ptr_eq(&next) {
+            Self::write_mobs(
+                queue,
+                &self.coats,
+                &art.mobs,
+                self.previous.upgrade().as_deref(),
+            );
+            self.previous = next;
+        }
+        terrain_changed
     }
 
     // Layer 0 holds the local player, 1 is the fallback, and peers start at 2.
