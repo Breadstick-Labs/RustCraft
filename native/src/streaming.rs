@@ -19,6 +19,7 @@ mod replay;
 
 mod edits;
 mod recent;
+mod sparse;
 
 pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 8;
@@ -200,6 +201,7 @@ pub struct TerrainStream {
     view: Arc<()>,
     pool: Pool,
     recent: recent::Recent,
+    sparse: sparse::Sparse,
     pending_generation: HashSet<ChunkPos>,
     // Invalidating a ticket revokes permission to publish. Keep its
     // execution slot until the worker returns, so repeated edits to a
@@ -210,6 +212,7 @@ pub struct TerrainStream {
     // One local edit can change the geometry of up to four resident columns.
     // Keep their old meshes visible until all sides of the seam are ready.
     seam: Vec<ChunkPos>,
+    deferred_seams: std::collections::VecDeque<smallvec::SmallVec<[ChunkPos; 4]>>,
     staged: Vec<ReadyMesh>,
     resident: HashMap<ChunkPos, usize>,
     order: Vec<ChunkPos>,
@@ -274,11 +277,13 @@ impl TerrainStream {
             view: Arc::new(()),
             pool: Pool::new(workers, timed),
             recent: Default::default(),
+            sparse: Default::default(),
             pending_generation: Default::default(),
             running: Default::default(),
             pending_mesh: Default::default(),
             invalid: Default::default(),
             seam: vec![],
+            deferred_seams: Default::default(),
             staged: vec![],
             resident: Default::default(),
             order: vec![],
@@ -292,6 +297,7 @@ impl TerrainStream {
     /// An edit can change up to fourteen subsequent light levels.
     /// A partial face can sample the outside cell and one lateral neighbor.
     pub fn invalidate(&mut self, x: i32, z: i32) {
+        self.sparse.edit = self.settled.then_some([x, z]);
         let p = ChunkPos {
             x: x.div_euclid(16),
             z: z.div_euclid(16),
@@ -305,32 +311,39 @@ impl TerrainStream {
             let dz = z.abs_diff(z.clamp(min_z, min_z.saturating_add(15)));
             (dx, dz)
         };
-        // A batch of edits can reach an edge before the corner. Replace the
-        // earlier seam only if this edit will re-mark every member of it.
-        let join = self.resident.contains_key(&p)
-            && self.seam.iter().all(|&q| {
-                let (dx, dz) = distance(q);
-                dx <= 1 && dz <= 1
-            });
-        if join {
-            self.seam.clear();
+        let mut contact = smallvec::SmallVec::<[ChunkPos; 4]>::new();
+        if self.resident.contains_key(&p) {
+            contact.push(p);
         }
         for neighbor in neighbors(p) {
             let (dx, dz) = distance(neighbor);
             if dx.saturating_add(dz) <= 16 {
                 self.mark(neighbor);
             }
-            if join && dx <= 1 && dz <= 1 && self.resident.contains_key(&neighbor) {
-                self.seam.push(neighbor);
+            if dx <= 1 && dz <= 1 && self.resident.contains_key(&neighbor) {
+                contact.push(neighbor);
             }
         }
-        if join && !self.seam.is_empty() {
-            self.seam.push(p);
+        if contact.len() >= 2 {
+            // A tick may touch several corners. Publish every affected
+            // side together when the union fits one atomic upload. Keep
+            // the original batch live if a larger change runs past the
+            // per-frame cap. Additional independent groups wait their turn.
+            contact.retain(|p| {
+                !self.seam.contains(p) && !self.deferred_seams.iter().any(|s| s.contains(p))
+            });
+            if self.seam.len() + contact.len() <= MAX_UPLOADS {
+                self.seam.extend(contact);
+                self.seam.sort_unstable();
+            } else if contact.len() > 1 {
+                self.deferred_seams.push_back(contact);
+            }
         }
     }
     /// Network edits can touch any corner of the column. Both light and
     /// corner shading can reach a diagonal neighbor.
     pub fn invalidate_column(&mut self, pos: ChunkPos) {
+        self.sparse.edit = None;
         self.settled = false;
         self.mark(pos);
         for p in neighbors(pos) {
@@ -393,6 +406,10 @@ impl TerrainStream {
                 self.pending_mesh.remove(&mesh.pos);
             }
         }
+        self.deferred_seams.retain_mut(|seam| {
+            seam.retain(|p| self.resident.contains_key(p));
+            seam.len() >= 2
+        });
         self.recent.recenter(world, center, retain);
         let evict: Vec<_> = world
             .loaded_positions()
@@ -409,6 +426,7 @@ impl TerrainStream {
         mut apply: impl FnMut(MeshUpdate<'_>),
     ) {
         if self.center != Some(center) {
+            self.sparse.edit = None;
             self.recenter(world, center, &mut apply);
         }
         self.metrics.uploads = 0;
@@ -419,6 +437,7 @@ impl TerrainStream {
         }
         #[cfg(target_arch = "wasm32")]
         self.pool.begin_frame();
+        self.sparse.narrow(world, &mut self.invalid);
         let mut activity = Activity::default();
         let mut completed = 0;
         let mut uploads = 0;
@@ -512,6 +531,11 @@ impl TerrainStream {
                 }
             }
         }
+        if self.seam.is_empty()
+            && let Some(group) = self.deferred_seams.pop_front()
+        {
+            self.seam.extend(group);
+        }
         let mut deferred = false;
         let mut batch = Request::new();
         let generate = |world: &World, batch: &mut Request| {
@@ -552,6 +576,7 @@ impl TerrainStream {
                 || self.pending_mesh.contains_key(&p)
                 || (self.resident.contains_key(&p) && !self.invalid.contains(&p))
                 || self.running.contains(&p)
+                || self.deferred_seams.iter().any(|s| s.contains(&p))
             {
                 continue;
             }
@@ -607,6 +632,9 @@ impl TerrainStream {
             && self.pool.outstanding() == 0
             && self.resident.len() == (2 * self.radius + 1).pow(2) as usize
             && self.invalid.is_empty();
+        if self.settled {
+            self.sparse.remember(world, &self.order);
+        }
         self.metrics = Metrics {
             columns: world.loaded_count(),
             meshes: self.resident.len(),
@@ -718,16 +746,97 @@ mod tests {
     }
 
     fn check_corner_upload(edit: impl FnOnce(&mut World, &mut TerrainStream)) {
+        let center = ChunkPos { x: 0, z: 0 };
+        check_seam_upload(
+            [
+                center,
+                ChunkPos { x: -1, z: 0 },
+                ChunkPos { x: 0, z: -1 },
+                ChunkPos { x: -1, z: -1 },
+            ],
+            edit,
+        );
+    }
+
+    #[test]
+    fn two_simultaneous_corner_edits_publish_all_eight_sides_in_one_frame() {
+        let corner = |x| {
+            [
+                ChunkPos { x, z: 0 },
+                ChunkPos { x: x - 1, z: 0 },
+                ChunkPos { x, z: -1 },
+                ChunkPos { x: x - 1, z: -1 },
+            ]
+        };
+        let [a, b, c, d] = corner(0);
+        let [e, f, g, h] = corner(2);
+        check_seam_upload([a, b, c, d, e, f, g, h], |world, stream| {
+            for x in [0, 32] {
+                world.set(x, 100, 0, rustcraft_voxel::Block::Water);
+                stream.invalidate(x, 0);
+            }
+        });
+    }
+
+    #[test]
+    fn a_third_disjoint_corner_waits_for_a_separate_upload_budget() {
+        let mut stream = TerrainStream::new(1);
+        let mut world = World::new(64);
+        let center = ChunkPos::at(0, 0);
+        stream.recenter(&mut world, center, &mut |_| {});
+        let corners = [0, 32, 64].map(|x| {
+            [
+                ChunkPos::at(x, 0),
+                ChunkPos::at(x - 1, 0),
+                ChunkPos::at(x, -1),
+                ChunkPos::at(x - 1, -1),
+            ]
+        });
+        for p in corners.into_iter().flatten() {
+            stream.resident.insert(p, 64);
+            for q in neighbors(p) {
+                world.column(q);
+            }
+        }
+        for x in [0, 32, 64] {
+            world.set(x, 137, 0, rustcraft_voxel::Block::GlassPane);
+            stream.invalidate(x, 0);
+        }
+        let start = Instant::now();
+        loop {
+            let mut updated = HashSet::new();
+            stream.advance(&mut world, center, |update| {
+                if let MeshUpdate::Upload(p, ..) = update {
+                    updated.insert(p);
+                }
+            });
+            assert!(updated.len() <= MAX_UPLOADS);
+            for corner in corners {
+                assert!(matches!(
+                    corner.iter().filter(|&p| updated.contains(p)).count(),
+                    0 | 4
+                ));
+            }
+            if corners
+                .into_iter()
+                .flatten()
+                .all(|p| stream.mesh_current(p))
+            {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(15));
+            std::thread::yield_now();
+        }
+    }
+
+    fn check_seam_upload<const N: usize>(
+        seam: [ChunkPos; N],
+        edit: impl FnOnce(&mut World, &mut TerrainStream),
+    ) {
         let mut stream = TerrainStream::new(1);
         let mut world = World::new(64);
         let center = ChunkPos { x: 0, z: 0 };
         stream.recenter(&mut world, center, &mut |_| {});
-        let seam = [
-            center,
-            ChunkPos { x: -1, z: 0 },
-            ChunkPos { x: 0, z: -1 },
-            ChunkPos { x: -1, z: -1 },
-        ];
         for p in seam {
             assert!(!stream.mesh_current(p));
             stream.resident.insert(p, 64);
