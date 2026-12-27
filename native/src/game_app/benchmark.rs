@@ -163,6 +163,8 @@ impl Desktop {
         self.player.yaw = pose.yaw;
         self.player.pitch = if route == Route::Walk { -0.13 } else { -0.40 };
         if let Some(place) = pose.edit {
+            #[cfg(target_arch = "wasm32")]
+            crate::web::benchmark_mark(if place { "placed" } else { "removed" });
             let y = if route == Route::Walk {
                 self.player.feet[1].round() as i32
             } else {

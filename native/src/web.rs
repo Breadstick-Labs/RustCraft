@@ -69,6 +69,7 @@ extern "C" {
     fn benchmark_route() -> Option<String>;
     pub(crate) fn benchmark_scale() -> u8;
     pub(crate) fn benchmark_thermal() -> bool;
+    pub(crate) fn benchmark_mark(name: &str);
     pub(crate) fn benchmark_report(report: &str);
 }
 

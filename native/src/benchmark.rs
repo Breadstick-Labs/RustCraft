@@ -544,6 +544,8 @@ impl Benchmark {
     pub fn observe_terrain(&mut self, elapsed: Duration, current: bool) {
         self.samples.stream_ms.push(elapsed.as_secs_f32() * 1000.);
         if current && let Some(start) = self.pending_edit.take() {
+            #[cfg(target_arch = "wasm32")]
+            crate::web::benchmark_mark("published");
             self.drawn.edit(start);
         }
     }
@@ -641,6 +643,10 @@ impl Benchmark {
                 }
         };
         if ready {
+            #[cfg(target_arch = "wasm32")]
+            if self.phase == Phase::Loading {
+                crate::web::benchmark_mark("settled");
+            }
             self.finished
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
             // Ten one-minute windows after settlement, with no reload or
