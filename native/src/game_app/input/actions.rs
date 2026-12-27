@@ -19,6 +19,18 @@ impl Actions {
     pub fn pressed(&self, a: Binding) -> bool {
         self.edges.contains(&(a, true))
     }
+    pub(super) fn more_clicks(&self, binding: Binding, from: usize) -> usize {
+        let mut down = false;
+        self.edges[from..]
+            .iter()
+            .filter(|&&(action, pressed)| {
+                action == binding && !std::mem::replace(&mut down, pressed) && pressed
+            })
+            .take(super::GESTURES)
+            .count()
+            .saturating_sub(1)
+    }
+
     pub fn held(&self, a: Binding) -> bool {
         self.held & (1 << a as usize) != 0
     }

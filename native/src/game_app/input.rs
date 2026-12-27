@@ -16,6 +16,9 @@ use rustcraft_survival::{
 };
 use std::collections::VecDeque;
 
+// Bound outstanding UI gestures and per-draw input bursts independently
+// of render rate. Keep an emergency release available on overload.
+const GESTURES: usize = 16;
 const STROKE: Duration = Duration::from_millis(500);
 const SWING: Duration = Duration::from_millis(300);
 
@@ -44,6 +47,10 @@ pub(super) struct FrameInput {
     pub look: egui::Vec2,
     pub slot: Option<usize>,
     pub edit: Option<EditIntent>,
+    // Only distinct releases followed by fresh presses of the same button.
+    pub extra_clicks: usize,
+    pub mine_restart: bool,
+    pub mine_ended: bool,
 }
 
 #[derive(Default)]
@@ -231,7 +238,7 @@ impl PlayInput {
     pub fn inventory_action(&mut self, cmd: Command) {
         // A quick click-click or click-close sequence can straddle a single
         // world tick. Preserve its order on both local and remote hosts.
-        if self.inventory.len() < 16
+        if self.inventory.len() < GESTURES
             || matches!(cmd, Command::Close)
                 && !matches!(self.inventory.back(), Some(Command::Close))
         {
@@ -395,8 +402,32 @@ impl PlayInput {
         let cancelled = crate::web::touch_cancel_use();
         #[cfg(not(target_arch = "wasm32"))]
         let cancelled = false;
+        let mining = self.mine_held;
         let edit = self.pointer_edit(actions, explorer, selected, cancelled, first_use);
+        // The first new press after a release must interrupt the previous
+        // swing even if both events arrived between consecutive draws.
+        let mine_restart = mining
+            && (self.pad.hit(gamepad::RT)
+                || actions
+                    .edges
+                    .iter()
+                    .find(|(a, _)| *a == Binding::Attack)
+                    .is_some_and(|&(_, pressed)| !pressed));
+        let mine_ended = !self.pad.held(gamepad::RT) && !actions.held(Binding::Attack);
+        // Meals, weapons, special uses and the controller already have
+        // dedicated edge handling. Preserve rapid ordinary mouse/key clicks
+        // in the same camera sample, without replaying a hold as a press.
+        let extra_clicks = match edit {
+            Some(EditIntent::Mine) => actions.more_clicks(Binding::Attack, first_use),
+            Some(EditIntent::Use) if self.use_pressed && self.use_edges.is_empty() => {
+                actions.more_clicks(Binding::Use, first_use)
+            }
+            _ => 0,
+        };
         FrameInput {
+            extra_clicks,
+            mine_restart,
+            mine_ended,
             walk,
             walk_tap,
             jump: self.pad.held(gamepad::A) || actions.held(Binding::Jump),
@@ -491,16 +522,24 @@ impl PlayInput {
         }
     }
 
+    fn queue_use(&mut self, edge: (Command, Option<bool>)) {
+        if self.use_edges.len() < GESTURES {
+            self.use_edges.push_back(edge);
+        } else if self.use_edges.len() == GESTURES {
+            self.use_edges.push_back((Command::CancelWeapon, None));
+        }
+    }
+
     fn meal_edge(&mut self, pressed: bool, button: u8, start: Command, sneak: Option<bool>) {
         if pressed {
             if self.meal_buttons == 0 {
-                self.use_edges.push_back((start, sneak));
+                self.queue_use((start, sneak));
             }
             self.meal_buttons |= button;
         } else if self.meal_buttons & button != 0 {
             self.meal_buttons &= !button;
             if self.meal_buttons == 0 {
-                self.use_edges.push_back((Command::EndMeal, None));
+                self.queue_use((Command::EndMeal, None));
             }
         }
     }
@@ -513,7 +552,7 @@ impl PlayInput {
             } else {
                 Command::ReleaseWeapon
             };
-            self.use_edges.push_back((command, sneak));
+            self.queue_use((command, sneak));
         }
     }
 
@@ -648,7 +687,7 @@ impl PlayInput {
                 let sneak = use_edge.map_or(self.descend, |i| {
                     self.pad.sneak || actions.use_sneak(first_use + i)
                 });
-                self.use_edges.push_back((Command::Use, Some(sneak)));
+                self.queue_use((Command::Use, Some(sneak)));
             } else {
                 self.use_pressed = true;
             }
@@ -1006,6 +1045,153 @@ mod tests {
             let (input, _) = sample(vec![secondary(true)], &mut explorer);
             assert_eq!(input.placement.0.is_some(), main.is_some());
         }
+    }
+
+    #[test]
+    fn rapid_uses_in_one_draw_retain_the_ray_and_only_count_real_edges() {
+        use rustcraft_net::{Edit, Input};
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(4));
+        let (mut input, frame) = sample(
+            [true, true, false, true, false]
+                .into_iter()
+                .map(secondary)
+                .collect(),
+            &mut explorer,
+        );
+        let request = Input {
+            command: input.next_command(),
+            edit: Some(Edit::Place([1, 2, 3])),
+            yaw: 1.,
+            slot: 2,
+            ..Input::default()
+        };
+        let mut queue = rustcraft_net::InputBuffer::default();
+        for click in frame.clicks(request) {
+            queue.push_remote(click);
+        }
+        for _ in 0..2 {
+            let sent = queue.sample();
+            assert!(matches!(sent.command, Some(Command::Use)));
+            assert!(matches!(sent.edit, Some(Edit::Place([1, 2, 3]))));
+            assert_eq!((sent.slot, sent.yaw), (2, 1.));
+        }
+        assert!(queue.sample().command.is_none());
+        assert!(input.next_command().is_none());
+        let unrelated = Input {
+            command: Some(Command::Toss),
+            ..request
+        };
+        assert_eq!(frame.clicks(unrelated).count(), 1);
+        let (_, held) = sample(vec![secondary(true)], &mut explorer);
+        assert_eq!(held.clicks(request).count(), 1);
+    }
+
+    #[test]
+    fn attacks_in_one_draw_keep_the_release_between_them() {
+        use rustcraft_net::{Edit, Input};
+        let events = [true, false, true, false].map(|pressed| egui::Event::PointerButton {
+            pos: egui::Pos2::ZERO,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let (mut input, frame) = sample(events.into(), &mut Explorer::default());
+        let mut controls = crate::connection::Controls::default();
+        let hit = Input {
+            command: input.next_command(),
+            edit: Some(Edit::Mine([1, 2, 3])),
+            ..Default::default()
+        };
+        for i in frame.clicks(hit) {
+            controls.push_frame(i, Some(false), false);
+        }
+        controls.push_frame(Input::default(), Some(false), false);
+        let now = Instant::now();
+        for attack in [true, false, true, false] {
+            let sent = controls.sample(now, now).unwrap().input;
+            assert_eq!(matches!(sent.command, Some(Command::Attack)), attack);
+            assert_eq!(sent.edit.is_some(), attack);
+        }
+        assert!(!controls.urgent());
+    }
+
+    #[test]
+    fn consecutive_draws_retain_mining_releases_under_backpressure() {
+        use rustcraft_net::{Edit, Input};
+        for (first, second) in [
+            (&[true][..], &[false, true, false][..]),
+            (&[true, false][..], &[true, false][..]),
+        ] {
+            let mut controls = crate::connection::Controls::default();
+            let mut input = PlayInput::default();
+            let mut actor = Explorer::default();
+            let ctx = egui::Context::default();
+            for (i, edges) in [first, second].into_iter().enumerate() {
+                let mut events: Vec<_> = edges
+                    .iter()
+                    .map(|&pressed| egui::Event::PointerButton {
+                        pos: egui::Pos2::ZERO,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .collect();
+                if i == 0 {
+                    events.extend([true, false].map(|pressed| egui::Event::Key {
+                        key: Key::W,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }));
+                }
+                ctx.begin_pass(egui::RawInput {
+                    events,
+                    ..Default::default()
+                });
+                let frame =
+                    ctx.input(|state| input.sample(state, &Preferences::default(), &mut actor, 0));
+                let _ = ctx.end_pass();
+                let hit = Input {
+                    command: input.next_command(),
+                    edit: frame.edit.map(|_| Edit::Mine([1, 2, 3])),
+                    ..Default::default()
+                };
+                if let Some(tap) = frame.tap(hit) {
+                    assert!(tap.edit.is_none());
+                    controls.push_frame(tap, frame.jump_press, false);
+                }
+                for click in frame.clicks(hit) {
+                    controls.push_frame(click, frame.jump_press, false);
+                }
+            }
+            let now = Instant::now();
+            for (i, attack) in [true, false, true, false].into_iter().enumerate() {
+                let sent = controls
+                    .sample(now, now + rustcraft_net::TICK_DURATION)
+                    .unwrap()
+                    .input;
+                assert_eq!(matches!(sent.command, Some(Command::Attack)), attack);
+                assert_eq!(sent.edit.is_some(), attack);
+                assert_eq!(sent.movement, if i == 0 { [0, 1] } else { [0, 0] });
+            }
+            assert!(!controls.urgent());
+        }
+    }
+
+    #[test]
+    fn held_actions_have_one_safe_release_at_queue_capacity() {
+        let mut input = PlayInput::default();
+        for _ in 0..GESTURES * 4 {
+            input.weapon_edge(true, None);
+            input.weapon_edge(false, None);
+        }
+        assert_eq!(input.use_edges.len(), GESTURES + 1);
+        assert!(matches!(
+            input.use_edges.back(),
+            Some((Command::CancelWeapon, None))
+        ));
     }
 
     #[test]

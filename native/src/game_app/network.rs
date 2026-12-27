@@ -219,6 +219,30 @@ fn carrot_use_keeps_one_press_and_restores_live_motion() {
 }
 
 impl input::FrameInput {
+    // One draw has one sampled ray and hotbar slot. A later click in the
+    // same draw must never silently retarget after a predicted world edit.
+    pub(super) fn clicks(self, input: Input) -> impl Iterator<Item = Input> {
+        use rustcraft_survival::life::Command;
+        let extra = match (self.edit, input.command) {
+            (Some(input::EditIntent::Mine), Some(Command::Attack))
+            | (Some(input::EditIntent::Use), Some(Command::Use)) => self.extra_clicks,
+            _ => 0,
+        };
+        let release = (matches!(input.command, Some(Command::Attack))
+            && matches!(input.edit, Some(Edit::Mine(_))))
+        .then_some(Input {
+            edit: None,
+            command: None,
+            ..input
+        });
+        release
+            .filter(|_| self.mine_restart)
+            .into_iter()
+            .chain([input])
+            .chain((0..extra).flat_map(move |_| release.into_iter().chain([input])))
+            .chain(release.filter(|_| self.mine_ended))
+    }
+
     // A complete down/up pair in one draw must never become held input
     // during a stall. Queue the press before the real state. Only the
     // latter can carry an action, so the tap cannot duplicate a use.
@@ -227,7 +251,15 @@ impl input::FrameInput {
         (jump || self.walk_tap != glam::Vec2::ZERO).then(|| Input {
             movement: network_direction(self.walk_tap + self.walk),
             jump: jump || held.jump,
-            edit: held.edit.filter(|edit| matches!(edit, Edit::Mine(_))),
+            // A fresh Attack carries its own edit. Giving this movement
+            // pulse the same edit would queue two mining ticks for one tap.
+            edit: held.edit.filter(|edit| {
+                matches!(edit, Edit::Mine(_))
+                    && !matches!(
+                        held.command,
+                        Some(rustcraft_survival::life::Command::Attack)
+                    )
+            }),
             command: None,
             ..held
         })
@@ -298,11 +330,20 @@ impl Desktop {
             self.online
                 .input(frame.tap(input).unwrap(), jump_press, false);
         }
-        #[cfg(feature = "interaction-trace")]
-        crate::interaction::input("sample", input);
-        let sequence = self.online.input(input, jump_press, self.input.brushing);
+        let mut jump = jump_press;
+        let mut sequence = 0;
+        for click in frame.clicks(input) {
+            #[cfg(feature = "interaction-trace")]
+            crate::interaction::input("sample", click);
+            let submitted = self.online.input(click, jump, self.input.brushing);
+            // A synthetic release must not take ownership of the preview.
+            if click.command.is_some() || input.command.is_none() {
+                sequence = submitted;
+            }
+            self.predict_placement(click, submitted);
+            jump = jump.map(|_| false);
+        }
         self.predict_mining(input, sequence);
-        self.predict_placement(input, sequence);
         if self
             .remote
             .pack

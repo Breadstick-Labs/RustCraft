@@ -87,6 +87,11 @@ timestamps. The tables give the median, nearest-rank p95, maximum, count and
 failures. Keep the generated files private. Inspect the failure column even
 when charting a partial run.
 
+For concurrent trials, `peers` stores the remote actor count in column a
+and the applied tick in column b. Check overlap at the input, displayed
+result and confirmation. A connected process alone cannot show that a peer
+was visible. Report the peer's own successful actions separately.
+
 One `ack` immediately before `rx` gives the number of ordered requests covered
 by this frame. Legacy traces imply one. A fixture `predict` marks a successful
 local change. The code identifies placed dirt (1), a crack on that dirt (2),
