@@ -176,6 +176,38 @@ fn zero_book_code_is_frost_walker_and_agrees_with_the_component() {
 }
 
 #[test]
+fn fresh_grants_split_at_each_catalog_limit_without_relaxing_transfers() {
+    for def in crate::ITEMS {
+        let one = def.fresh();
+        let request = Stack {
+            count: (def.limit + 1).min(64),
+            ..one
+        };
+        assert!(request.grantable(), "{}", def.key.as_str());
+        let mut bag = Inventory::default();
+        if request.count > def.limit {
+            assert!(!request.valid_for_transfer());
+            assert_eq!(bag.insert(request), Some(request));
+            assert_eq!(bag, Inventory::default());
+        }
+        assert_eq!(bag.insert_bulk(request), None, "{request:?}");
+        let mut slots = bag.belt.iter().chain(&bag.bag).flatten();
+        assert_eq!(
+            slots.next().copied(),
+            Some(Stack {
+                count: def.limit,
+                ..one
+            })
+        );
+        assert_eq!(
+            slots.next().copied(),
+            (def.limit < request.count).then_some(one)
+        );
+        assert_eq!(slots.next(), None);
+    }
+}
+
+#[test]
 fn grants_may_split_but_cursors_and_references_cannot_overfill() {
     let bulk = Stack {
         id: 35,
@@ -335,6 +367,11 @@ fn a_dormant_historical_potion_is_opaque_and_cannot_copy_itself() {
         assert!(!s.valid_for_transfer());
         assert_eq!(s.fuel_ticks(), 0);
         assert!(s.split(1).is_none());
+        assert!(!s.grantable());
+        let mut items = Inventory::default();
+        assert_eq!(items.insert(s), Some(s));
+        assert_eq!(items.insert_bulk(s), Some(s));
+        assert_eq!(items, Inventory::default());
         let mut pack = Pack {
             cursor: Some(s),
             ..Pack::default()
@@ -352,6 +389,23 @@ fn a_dormant_historical_potion_is_opaque_and_cannot_copy_itself() {
             (pack.cursor, station, pack.items.bag[3]),
             (None, None, Some(s))
         );
+        let click = pack.guarded_click(crate::Slot::Bag(3), true).unwrap();
+        assert!(pack.apply_guarded_click(click));
+        assert!(!pack.apply_guarded_click(click));
+        assert_eq!(pack.cursor, Some(s));
+        assert!(pack.close().is_empty());
+        assert_eq!(pack.cursor, None);
+        assert_eq!(pack.items.belt[0], Some(s));
+        assert_eq!(
+            pack.items
+                .belt
+                .iter()
+                .chain(&pack.items.bag)
+                .flatten()
+                .count(),
+            1
+        );
+        assert!(pack.close().is_empty());
     }
 }
 

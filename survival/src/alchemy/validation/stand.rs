@@ -352,6 +352,49 @@ fn invalid_stacks_neither_enter_the_stand_nor_alias_another_recipe_after_reload(
 }
 
 #[test]
+fn an_overflowing_old_bottle_can_be_picked_up_once_after_a_restart() {
+    let mut w = World::new(1234);
+    w.set(1, 111, 3, Block::Stone);
+    let mut l = Life::default();
+    let [mut a, _] = viewers(&mut l, &mut w);
+    let bottle = Stack {
+        meta: u64::MAX,
+        ..Stack::one(373)
+    };
+    l.brewing[0].1.bottles[0] = Some(bottle);
+    a.pack.items.belt.fill(Some(Stack::one(4)));
+    a.pack.items.bag.fill(Some(Stack::one(4)));
+    act(&mut l, &mut w, &mut a, Command::Click(MAIN, false));
+    assert_eq!(a.pack.cursor, Some(bottle));
+    assert!(l.brewing[0].1.bottles[0].is_none());
+    act(&mut l, &mut w, &mut a, Command::Close);
+    assert!(a.pack.cursor.is_none());
+    let drops = |l: &Life| {
+        l.entities
+            .iter()
+            .filter(|e| matches!(e.body, crate::life::Body::Drop(s) if s == bottle))
+            .count()
+    };
+    assert_eq!(drops(&l), 1);
+    let (mut l, mut a) = reload(&(l, a));
+    for _ in 0..15 {
+        l.tick(&mut w, &[AIM.feet]);
+        l.tick_actor(&mut w, &mut a, AIM.feet, false);
+    }
+    assert_eq!(drops(&l), 1);
+    assert!(l.collections(&a, AIM.feet).is_empty());
+    a.pack.items.bag[26] = None;
+    for _ in 0..2 {
+        l.tick(&mut w, &[AIM.feet]);
+        l.tick_actor(&mut w, &mut a, AIM.feet, false);
+    }
+    assert_eq!(drops(&l), 0);
+    assert_eq!(l.collections(&a, AIM.feet).len(), 1);
+    assert_eq!(reload(&a).pack.items.bag[26], Some(bottle));
+    assert!(!a.journal.has(Goal::Potion));
+}
+
+#[test]
 fn splitting_the_reagent_preserves_progress_but_a_distinct_recipe_needs_a_fresh_batch() {
     let mut w = World::new(51);
     let mut l = Life::default();

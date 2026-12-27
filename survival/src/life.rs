@@ -2754,7 +2754,7 @@ impl Life {
             if !self.pickups.can_collect(e, feet) {
                 return true;
             }
-            let left = a.pack.items.insert(stack);
+            let left = a.pack.items.reclaim(stack);
             if left != Some(stack) {
                 a.journal.picked_up(stack.id);
                 self.receipts.record(
