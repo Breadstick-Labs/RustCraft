@@ -23,7 +23,7 @@ impl Position {
         let (kind, young) = match e.body {
             Body::Creature(k) => (k, false),
             Body::Young(k) => (k, true),
-            Body::SaddledPig => (Creature::Pig, false),
+
             _ => return Self::new(e.at, 0.32),
         };
         let half = kind.species().dimensions(young)[1] * 0.5;

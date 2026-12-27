@@ -132,8 +132,8 @@ fn a_pulse_at_maturity_never_turns_a_lost_chick_into_an_adult_drop() {
                     .or_else(|| {
                         life.defeated
                             .iter()
-                            .find(|(_, e, _)| e.id == id)
-                            .map(|(_, e, _)| e)
+                            .find(|d| d.resident.id == id)
+                            .map(|d| &d.resident)
                     })
                     .unwrap()
                     .age;

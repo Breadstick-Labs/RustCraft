@@ -381,8 +381,6 @@ impl Nearby {
                 }
                 Body::Creature(k) => (k, false),
                 Body::Young(k) => (k, true),
-                Body::SaddledPig => (Pig, false),
-                Body::ChargedCreeper => (Creeper, false),
                 // A bite belongs to the trap's ID and world position, even
                 // when its caster is out of earshot or already dead.
                 Body::Shot {
@@ -404,7 +402,7 @@ impl Nearby {
             } else {
                 None
             };
-            let saddled = matches!(e.body, Body::SaddledPig);
+            let saddled = e.saddled();
             let first = || Track {
                 saddled,
                 shake: e.wolf_shake(),

@@ -414,9 +414,6 @@ impl crate::life::Actor {
 
     pub(super) fn collision_body(&self) -> Option<Mob> {
         let (kind, young) = match self.body {
-            // The defeat view retains its charge during the final sweep.
-            Body::ChargedCreeper => (Creature::Creeper, false),
-            Body::SaddledPig => (Creature::Pig, false),
             Body::Creature(kind) => (kind, false),
             Body::Young(kind) => (kind, true),
             _ => return None,
@@ -454,7 +451,7 @@ impl crate::life::Actor {
             Body::Creature(
                 Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched,
             ) => 1.74,
-            Body::SaddledPig | Body::Creature(Creature::Pig) => 0.765,
+            Body::Creature(Creature::Pig) => 0.765,
             Body::Young(Creature::Pig) => 0.40625,
             _ => self.collision_body().map_or(1., |m| m.eye_height()),
         }
@@ -467,7 +464,7 @@ impl ActorView {
         if !self.on_fire() {
             return None;
         }
-        if matches!(self.body, Body::SaddledPig) {
+        if self.saddled() {
             return Some((0.32, 1.3));
         }
         self.collision_body().map(|m| (m.radius(), m.height()))

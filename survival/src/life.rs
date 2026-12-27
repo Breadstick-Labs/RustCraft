@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod activity;
 mod actor;
+mod creepers;
 pub use actor::{Actor, ActorView};
 mod identity;
 pub use identity::ActorKey;
@@ -415,8 +416,6 @@ pub enum Body {
         velocity: Point,
         item: u16,
     },
-    SaddledPig,
-    ChargedCreeper,
     /// Render-only views. The simulation keeps these out of the creature,
     /// pickup, and projectile lists.
     FallingBlock {
@@ -492,6 +491,14 @@ fn restore_entities<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entity
         }
     }
     Ok(entities)
+}
+
+#[derive(Clone, Debug)]
+struct Defeated {
+    until: u64,
+    resident: Entity,
+    recoil: Option<Point>,
+    powered: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -642,7 +649,7 @@ pub struct Life {
     #[serde(default, skip_serializing_if = "recovery::Recovery::is_empty")]
     recovery: recovery::Recovery,
     #[serde(skip)]
-    defeated: Vec<(u64, Entity, Option<Point>)>,
+    defeated: Vec<Defeated>,
     #[serde(skip)]
     defeated_patterns: std::collections::BTreeMap<u64, (u64, crate::fish::Pattern)>,
     #[serde(deserialize_with = "station_table")]
@@ -703,10 +710,20 @@ pub struct Life {
     // for spectators whose next network frame skips the exact tick.
     #[serde(skip)]
     recent_blasts: std::collections::VecDeque<(u64, Cell)>,
-    #[serde(default)]
-    charged_creepers: std::collections::BTreeSet<u64>,
-    #[serde(default)]
-    creeper_fuses: std::collections::BTreeMap<u64, u8>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    creepers: std::collections::BTreeMap<u64, creepers::Charge>,
+    #[serde(
+        rename = "charged_creepers",
+        default,
+        skip_serializing_if = "std::collections::BTreeSet::is_empty"
+    )]
+    legacy_charged: std::collections::BTreeSet<u64>,
+    #[serde(
+        rename = "creeper_fuses",
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    legacy_fuses: std::collections::BTreeMap<u64, u8>,
     #[serde(default)]
     pub gates: Vec<Cell>,
     #[serde(default)]
@@ -1339,22 +1356,20 @@ impl Life {
                             .is_some_and(|f| f.pending.is_some()))
             })
             .map(|e| (None, e))
-            .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
+            .chain(
+                self.defeated
+                    .iter()
+                    .map(|fallen| (Some(fallen), &fallen.resident)),
+            )
             .filter(move |(_, e)| dist(e.at, feet) < Self::VIEW_RADIUS_SQUARED)
             .map(move |(until, resident)| {
                 let mut e = resident.as_view();
-                if matches!(e.body, Body::Creature(Creature::Pig))
-                    && self.saddles.contains_key(&e.id)
-                {
-                    e.body = Body::SaddledPig;
-                } else if matches!(e.body, Body::Creature(Creature::Sheep))
+                if matches!(e.body, Body::Creature(Creature::Sheep))
                     && self.environment.shorn.contains(&e.id)
                 {
                     // Older saves can have the shearing record without the
                     // appearance byte. Both peers must see the missing coat.
                     e.fleece |= 16;
-                } else if self.charged_creepers.contains(&e.id) {
-                    e.body = Body::ChargedCreeper;
                 }
                 if matches!(e.body, Body::Creature(Creature::Allay)) && e.health > 0 {
                     e.fleece = self.allay_flags(e.id);
@@ -1364,7 +1379,10 @@ impl Life {
                 if e.arrow_sample().is_some() {
                     e.fleece = 0;
                 }
-                self.signal_view(&mut e, resident.age, until);
+                self.signal_view(&mut e, resident.age, until.map(|dead| dead.until));
+                if until.is_some_and(|dead| dead.powered) {
+                    e.set_powered(true);
+                }
                 e
             })
             .chain(self.shoulder_views(feet))
@@ -1416,11 +1434,7 @@ impl Life {
             }
             Body::Creature(Creature::Parrot) if e.parrot_shoulder().is_some() => 0,
             Body::Vehicle(..) if e.fleece & 3 != 0 => 0,
-            Body::Creature(_) | Body::Young(_) | Body::SaddledPig
-                if self.passengers.contains_key(&e.id) =>
-            {
-                0
-            }
+            Body::Creature(_) | Body::Young(_) if self.passengers.contains_key(&e.id) => 0,
             Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
             Body::Creature(Creature::SkeletonHorse)
                 if e.health > 0 && self.horses.get(&e.id).is_some_and(|h| h.jockey.is_some()) =>
@@ -1465,11 +1479,7 @@ impl Life {
             {
                 2
             }
-            Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-                if e.health > 0 =>
-            {
-                3
-            }
+            Body::Creature(_) | Body::Young(_) if e.health > 0 => 3,
             _ => 4,
         };
         (
@@ -2617,7 +2627,10 @@ impl Life {
         }
         // Spines sting for the first four ticks only, even though the
         // fallen body remains visible for the rest of the animation.
-        for (until, e, _) in &self.defeated {
+        for Defeated {
+            until, resident: e, ..
+        } in &self.defeated
+        {
             if until.saturating_sub(self.time) > u64::from(DEATH_TICKS - 4)
                 && a.vitals.health != 0
                 && matches!(e.body, Body::Creature(Creature::Pufferfish))

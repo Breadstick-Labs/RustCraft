@@ -124,7 +124,7 @@ fn repeated_creeper_use_spends_each_time_without_restarting_or_claiming_a_kill()
                     );
                     assert_eq!(a.journal.used[&held.id], spent as u32);
                     assert_eq!(a.pack.items.belt[8 - slot], Some(Stack::one(289)));
-                    assert!(life.brains[&id].ignited);
+                    assert!(life.charge(id).ignited);
                     assert!(life.recent_hits.is_empty());
                     assert_eq!(life.entities[0].health, 20);
                 }
@@ -142,7 +142,7 @@ fn repeated_creeper_use_spends_each_time_without_restarting_or_claiming_a_kill()
                 }
             }
             assert!(!life.entities.iter().any(|e| e.id == id));
-            assert!(!life.creeper_fuses.contains_key(&id));
+            assert!(life.charge(id).fuse_ticks == 0);
             assert_eq!(a.journal.kills, 0);
         }
     }
@@ -156,7 +156,7 @@ fn peaceful_removes_a_manually_lit_creeper_before_any_blast() {
     a.pack.items.belt[0] = Some(charges(1));
     life.act(&mut w, &mut a, USE, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], None);
-    assert!(life.brains[&id].ignited);
+    assert!(life.charge(id).ignited);
     life.tick(&mut w, &[USE.feet]);
     assert!(!life.entities.iter().any(|e| e.id == id));
     assert_eq!(w.get(5, 115, 4), Block::Stone);
@@ -312,7 +312,7 @@ fn invalid_and_obstructed_uses_make_no_sound_and_grant_no_credit() {
         let id = creeper(&mut life);
         a.pack.items.belt[0] = Some(bad);
         life.act(&mut w, &mut a, USE, false, Some(Command::Use));
-        assert!(life.brains.get(&id).is_none_or(|b| !b.ignited));
+        assert!(!life.charge(id).ignited);
         life.entities.clear();
         w.set(5, 116, 4, Block::Tnt);
         assert_eq!(
@@ -333,7 +333,7 @@ fn invalid_and_obstructed_uses_make_no_sound_and_grant_no_credit() {
     };
     a.pack.items.belt[0] = Some(charges(1));
     life.act(&mut w, &mut a, obstructed, false, Some(Command::Use));
-    assert!(life.brains.get(&id).is_none_or(|b| !b.ignited));
+    assert!(!life.charge(id).ignited);
     assert_eq!(a.pack.items.belt[0], Some(charges(1)));
     assert!(life.recent_hits.is_empty());
     assert_eq!(a.interaction.last_sound, None);

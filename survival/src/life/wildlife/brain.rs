@@ -232,8 +232,12 @@ pub(in crate::life) struct Brain {
     pub(in crate::life) boost_until: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::life) boost_start: Option<u64>,
-    #[serde(default)]
-    pub(in crate::life) ignited: bool,
+    #[serde(
+        rename = "ignited",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(in crate::life) legacy_ignited: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) wake_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -519,7 +523,7 @@ impl Brain {
             guard_seen: None,
             boost_until: 0,
             boost_start: None,
-            ignited: false,
+            legacy_ignited: false,
             wake_at: None,
             ravager_recovery: None,
             ravager_bite: None,

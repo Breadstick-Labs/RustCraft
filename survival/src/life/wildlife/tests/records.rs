@@ -49,7 +49,7 @@ fn lethal_missiles_keep_their_actual_shooter_through_reload() {
             let target = add(&mut l, Creeper, 0, 0);
             l.entities.last_mut().unwrap().health = 1;
             if charged {
-                l.charged_creepers.insert(target);
+                l.creepers.entry(target).or_default().powered = true;
             }
             let arrow = || Action::Missile(above(point(-1, 0), 1.), [1.4, 0., 0.], true, shooter);
             l.resolve_actions(&mut w, vec![arrow(), arrow()]);

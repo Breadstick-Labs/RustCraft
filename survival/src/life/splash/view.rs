@@ -159,9 +159,7 @@ impl ElixirView {
                 Body::Thrown { item, .. } if let Some(source) = self.projectile(e.id) => {
                     crate::alchemy::projectile_body(source) == Some(item)
                 }
-                Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper
-                    if self.creature(e.id) != Status::default() =>
-                {
+                Body::Creature(_) | Body::Young(_) if self.creature(e.id) != Status::default() => {
                     true
                 }
                 _ => continue,
@@ -220,10 +218,7 @@ impl Life {
                             view.shots.push((e.id, s));
                         }
                     }
-                    Body::Creature(_)
-                    | Body::Young(_)
-                    | Body::SaddledPig
-                    | Body::ChargedCreeper => {
+                    Body::Creature(_) | Body::Young(_) => {
                         if let Some(doses) = state.affected.get(&e.id) {
                             let status = Status::read(doses);
                             if status != Status::default() {

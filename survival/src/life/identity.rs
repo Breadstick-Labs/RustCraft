@@ -43,6 +43,15 @@ fn damaged(dimension: Dimension, handle: u64, why: &str) -> io::Error {
 }
 
 impl Life {
+    /// A living resident, perched bird and embedded projectile share the
+    /// same handle namespace even when only one is in the active list.
+    pub(super) fn saved_actors(&self) -> impl Iterator<Item = &Entity> {
+        self.entities
+            .iter()
+            .chain(self.perched_birds())
+            .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
+    }
+
     /// Validate the original namespaces before either publishing or
     /// admitting a world. Do not issue IDs, tick a mount or prune a target.
     pub(super) fn check_actors<'a>(
@@ -54,16 +63,9 @@ impl Life {
             .collect();
         let mut keys = BTreeSet::new();
         for (dim, life) in layers {
+            life.check_charges()?;
             let mut actors = BTreeMap::new();
-            // Shoulder birds, embedded arrows and live residents are three
-            // storage locations in a single handle namespace. Defeat poses
-            // and views of falling blocks do not own saved actors.
-            for e in life
-                .entities
-                .iter()
-                .chain(life.perched_birds())
-                .chain(life.lodged_arrows.iter().map(|shot| &shot.arrow))
-            {
+            for e in life.saved_actors() {
                 let error = |message| damaged(dim, e.id, message);
                 if e.id == 0 || e.id > life.next_id || actors.insert(Handle(e.id), e).is_some() {
                     return Err(error("duplicate or unissued local handle"));

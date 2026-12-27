@@ -365,7 +365,7 @@ fn void_losses_and_replaced_bodies_cannot_keep_a_cast_alive() {
         for t in 1..=11 {
             l.tick_players(&mut w, [(&a, &p)]);
             if t == 1 {
-                assert!(!l.defeated.iter().any(|(_, e, _)| e.id == caster));
+                assert!(!l.defeated.iter().any(|d| d.resident.id == caster));
                 assert_eq!(l.entities.iter().any(|e| e.id == caster), !void);
                 reload(&mut l);
             }

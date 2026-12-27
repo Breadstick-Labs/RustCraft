@@ -360,10 +360,12 @@ impl CreatureModel {
             _ => 0,
         };
         Some(match entity.body {
+            Body::Creature(Creature::Pig) if entity.saddled() => {
+                Self::SaddledPig(fleece(Creature::Pig))
+            }
+            Body::Creature(Creature::Creeper) if entity.powered() => Self::ChargedCreeper,
             Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
             Body::Young(kind) => Self::Young(kind, fleece(kind)),
-            Body::SaddledPig => Self::SaddledPig(fleece(Creature::Pig)),
-            Body::ChargedCreeper => Self::ChargedCreeper,
             _ => return None,
         })
     }

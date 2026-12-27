@@ -298,14 +298,20 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
     assert!(view.walk && view.field && view.night);
     let body = |actor: Actor| actor.at_origin(73, 0).0.entities.swap_remove(0).body;
     assert!(matches!(body(view.actor), Body::Young(Creature::Sheep)));
-    assert!(matches!(
-        body(preview("mob:SaddledPig", "walk")?.actor),
-        Body::SaddledPig
-    ));
-    assert!(matches!(
-        body(preview("mob:ChargedCreeper", "front")?.actor),
-        Body::ChargedCreeper
-    ));
+    let pig = preview("mob:SaddledPig", "walk")?
+        .actor
+        .at_origin(73, 0)
+        .0
+        .entities
+        .remove(0);
+    assert!(matches!(pig.body, Body::Creature(Creature::Pig)) && pig.saddled());
+    let creeper = preview("mob:ChargedCreeper", "front")?
+        .actor
+        .at_origin(73, 0)
+        .0
+        .entities
+        .remove(0);
+    assert!(matches!(creeper.body, Body::Creature(Creature::Creeper)) && creeper.powered());
     assert!(matches!(
         body(preview("projectile:Arrow", "")?.actor),
         Body::Thrown { item: 262, .. }

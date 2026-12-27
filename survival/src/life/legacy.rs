@@ -59,6 +59,20 @@ pub struct LegacyLife {
 }
 impl From<LegacyLife> for Life {
     fn from(v: LegacyLife) -> Self {
+        // The two retired positional alternatives represented equipment
+        // and power, never separate species. Keep their original handles.
+        let mut life = Self::legacy();
+        for old in &v.entities {
+            match old.body {
+                OldBody::SaddledPig => {
+                    life.saddles.insert(old.id, None);
+                }
+                OldBody::ChargedCreeper => {
+                    life.legacy_charged.insert(old.id);
+                }
+                _ => {}
+            }
+        }
         Self {
             time: v.time,
             entities: v.entities.into_iter().map(Entity::from).collect(),
@@ -69,7 +83,7 @@ impl From<LegacyLife> for Life {
                 .collect(),
             torches: v.torches,
             next_id: v.next_id,
-            ..Self::legacy()
+            ..life
         }
     }
 }
@@ -332,8 +346,8 @@ impl From<OldBody> for Body {
             Missile { velocity, arrow } => Self::Missile { velocity, arrow },
             Vehicle(k, y) => Self::Vehicle(k.into(), y),
             Thrown { velocity, item } => Self::Thrown { velocity, item },
-            SaddledPig => Self::SaddledPig,
-            ChargedCreeper => Self::ChargedCreeper,
+            SaddledPig => Self::Creature(super::Creature::Pig),
+            ChargedCreeper => Self::Creature(super::Creature::Creeper),
             FallingBlock { id, descent } => Self::FallingBlock { id, descent },
             PrimedTnt(t) => Self::PrimedTnt(t),
             ShulkerBullet { velocity } => Self::ShulkerBullet { velocity },

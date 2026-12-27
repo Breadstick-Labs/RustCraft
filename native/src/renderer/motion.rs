@@ -345,7 +345,6 @@ impl Instance {
         use rustcraft_survival::life::Creature::*;
         let kind = match entity.body {
             Body::Creature(k) | Body::Young(k) => k,
-            Body::SaddledPig => Pig,
             _ => return,
         };
         let hip = view.kind.seat_hip(index);
@@ -1952,13 +1951,18 @@ fn gaze_leads_the_torso_and_returns_after_losing_interest() {
     for body in [
         Body::Creature(Pig),
         Body::Young(Pig),
-        Body::SaddledPig,
         Body::Creature(Creeper),
-        Body::ChargedCreeper,
-    ] {
+    ]
+    .into_iter()
+    .map(|b| (b, false))
+    .chain([(Body::Creature(Pig), true), (Body::Creature(Creeper), true)])
+    {
+        let (body, special) = body;
         let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 10);
-        let actor = life.entities.pop().unwrap();
+        let mut actor = life.entities.pop().unwrap();
+        actor.set_saddled(special);
+        actor.set_powered(special);
         let mut previous = None;
         for tick in 0..=48 {
             let mut e = actor.clone();
@@ -2001,8 +2005,13 @@ fn gaze_leads_the_torso_and_returns_after_losing_interest() {
 fn diagonal_stance_cancels_ground_travel_and_fuse_runs_both_ways() {
     use rustcraft_survival::life::MobSignal::*;
     let mut life = crate::avatars::Cast::default();
-    life.entity([0.; 3], Body::ChargedCreeper, 20);
-    let actor = life.entities.pop().unwrap();
+    life.entity(
+        [0.; 3],
+        Body::Creature(rustcraft_survival::life::Creature::Creeper),
+        20,
+    );
+    let mut actor = life.entities.pop().unwrap();
+    actor.set_powered(true);
     let mut previous = None;
     let mut last = 0;
     for tick in 0..=80 {

@@ -440,11 +440,17 @@ async fn assigned_cage_batch(eggs: &[(u64, Creature)], trial: bool) -> Result<()
                 .life
                 .rules
                 .spawn_animals = true;
-            for a in r.explorers.values_mut() {
-                a.pack.items.belt[0] = Stack::checked(383, 192, 1);
-            }
         })
         .await;
+        assert_eq!(
+            host.console("give Healer 383:192").await?,
+            "Gave 1 of item 383:192"
+        );
+        let granted = native.exchange(Input::default()).await?;
+        assert_eq!(
+            granted.explorer.pack.items.belt[0],
+            Stack::checked(383, 192, 1)
+        );
         let born = native
             .exchange(Input {
                 yaw: -std::f32::consts::FRAC_PI_2,

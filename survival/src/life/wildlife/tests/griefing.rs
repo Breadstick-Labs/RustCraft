@@ -6,7 +6,7 @@ fn protected_terrain_still_allows_one_charged_head_and_ordinary_tnt() {
     let (mut l, mut w) = arena();
     l.rules.mob_griefing = false;
     let id = add(&mut l, Creeper, 0, 0);
-    l.charged_creepers.insert(id);
+    l.creepers.entry(id).or_default().powered = true;
     for z in [0, 1] {
         l.entity(point(1, z), Body::Creature(Skeleton), 1);
     }

@@ -246,8 +246,8 @@ impl Mob {
             } => Body::Young(kind),
             Self::Fish(fish) => Body::Creature(fish.kind()),
             Self::Creature { kind, .. } => Body::Creature(kind),
-            Self::SaddledPig(_) => Body::SaddledPig,
-            Self::ChargedCreeper => Body::ChargedCreeper,
+            Self::SaddledPig(_) => Body::Creature(Creature::Pig),
+            Self::ChargedCreeper => Body::Creature(Creature::Creeper),
         }
     }
 
@@ -259,6 +259,8 @@ impl Mob {
     // Shot scripts and the model bench use the same variant order.
     pub(super) fn configure(self, entity: &mut rustcraft_survival::life::ActorView, tick: u32) {
         entity.fleece = self.fleece();
+        entity.set_saddled(matches!(self, Self::SaddledPig(_)));
+        entity.set_powered(matches!(self, Self::ChargedCreeper));
         if let Self::Creature {
             kind:
                 Creature::Cat

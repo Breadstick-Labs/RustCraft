@@ -149,6 +149,36 @@ impl MobSignal {
 }
 
 impl ActorView {
+    pub fn saddled(&self) -> bool {
+        matches!(self.body, Body::Creature(Creature::Pig)) && self.pose.detail == Detail::Saddle
+    }
+
+    pub fn set_saddled(&mut self, fitted: bool) {
+        if matches!(self.body, Body::Creature(Creature::Pig)) {
+            self.pose.detail = if fitted { Detail::Saddle } else { Detail::None };
+        }
+    }
+
+    pub fn powered(&self) -> bool {
+        matches!(
+            self.body,
+            Body::Creature(Creature::Creeper) | Body::Young(Creature::Creeper)
+        ) && self.pose.detail == Detail::Powered
+    }
+
+    pub fn set_powered(&mut self, powered: bool) {
+        if matches!(
+            self.body,
+            Body::Creature(Creature::Creeper) | Body::Young(Creature::Creeper)
+        ) {
+            self.pose.detail = if powered {
+                Detail::Powered
+            } else {
+                Detail::None
+            };
+        }
+    }
+
     fn hopping_cube(&self) -> bool {
         use Creature::*;
         matches!(
@@ -399,10 +429,7 @@ impl ActorView {
     pub fn on_fire(&self) -> bool {
         self.pose.burning
             && self.health > 0
-            && matches!(
-                self.body,
-                Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-            )
+            && matches!(self.body, Body::Creature(_) | Body::Young(_))
     }
 
     pub fn trader_milk(&self) -> bool {
@@ -445,7 +472,7 @@ impl ActorView {
     fn valid_signal(&self, signal: MobSignal) -> bool {
         let limit = match self.body {
             Body::Creature(k) | Body::Young(k) => k.strike_ticks(),
-            Body::SaddledPig | Body::ChargedCreeper => 8,
+
             _ => return signal == MobSignal::Rest,
         };
         match signal {
@@ -508,10 +535,7 @@ impl ActorView {
     /// Stage the same view data as the host without running a second clock.
     #[must_use]
     pub fn with_mob_pose(mut self, signal: MobSignal, yaw: f32, pitch: f32, burning: bool) -> Self {
-        if matches!(
-            self.body,
-            Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-        ) {
+        if matches!(self.body, Body::Creature(_) | Body::Young(_)) {
             self.set_pose(signal, Some((yaw, pitch)), burning);
         }
         self
@@ -525,15 +549,10 @@ impl ActorView {
         };
         let directed = match signal {
             MobSignal::Defeat(_) | MobSignal::Affection => false,
-            MobSignal::Fuse(_) => matches!(
-                self.body,
-                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
-            ),
+            MobSignal::Fuse(_) => matches!(self.body, Body::Creature(Creature::Creeper)),
             MobSignal::Flee => matches!(
                 self.body,
-                Body::Creature(Creature::Pig | Creature::Phantom)
-                    | Body::Young(Creature::Pig)
-                    | Body::SaddledPig
+                Body::Creature(Creature::Pig | Creature::Phantom) | Body::Young(Creature::Pig)
             ),
             _ => true,
         };
@@ -553,10 +572,7 @@ impl Life {
         // An idle frame clears a previous rest, meal or attack even when
         // there is no active brain signal to project below.
         e.pose = Pose::default();
-        if !matches!(
-            e.body,
-            Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-        ) {
+        if !matches!(e.body, Body::Creature(_) | Body::Young(_)) {
             return;
         }
         if matches!(
@@ -662,6 +678,18 @@ impl Life {
         } else {
             e.set_playing_dead(brain.is_some_and(wildlife::Brain::feigning));
         }
+        let charge = if matches!(
+            e.body,
+            Body::Creature(Creature::Creeper) | Body::Young(Creature::Creeper)
+        ) {
+            self.charge(e.id)
+        } else {
+            Default::default()
+        };
+        e.set_powered(charge.powered);
+        if matches!(e.body, Body::Creature(Creature::Pig)) {
+            e.set_saddled(self.saddles.contains_key(&e.id));
+        }
         let gaze = brain.and_then(|b| b.gaze(self.time));
         let seated = if let Some(kind) = e.bond_kind() {
             let bonded = if matches!(kind, Creature::Fox | Creature::Ocelot) {
@@ -739,8 +767,8 @@ impl Life {
             (MobSignal::sulfur_fuse(ticks), e.at)
         } else if e.playing_dead() {
             (MobSignal::Rest, e.at)
-        } else if let Some(&ticks) = self.creeper_fuses.get(&e.id).filter(|&&n| n > 0) {
-            (MobSignal::Fuse(ticks), e.at)
+        } else if charge.fuse_ticks > 0 {
+            (MobSignal::Fuse(charge.fuse_ticks), e.at)
         } else if brain.is_some_and(|b| b.priming(self.time)) {
             (MobSignal::Fuse(0), e.at)
         } else if self.affection.contains_key(&e.id) {
@@ -982,12 +1010,15 @@ mod tests {
             .map(|age| (Body::Creature(Creature::Witch), MobSignal::Drink(age)))
             .chain([
                 (Body::Creature(Creature::Creeper), MobSignal::Fuse(0)),
-                (Body::ChargedCreeper, MobSignal::Fuse(29)),
-                (Body::SaddledPig, MobSignal::Follow),
-                (Body::SaddledPig, MobSignal::Flee),
+                (Body::Creature(Creature::Creeper), MobSignal::Fuse(29)),
+                (Body::Creature(Creature::Pig), MobSignal::Follow),
+                (Body::Creature(Creature::Pig), MobSignal::Flee),
             ])
         {
             e.body = body;
+            e.pose = Pose::default();
+            e.set_saddled(true);
+            e.set_powered(signal == MobSignal::Fuse(29));
             for burning in [false, true] {
                 e.set_pose(signal, None, burning);
                 assert_eq!(e.mob_signal(), signal);
@@ -1006,9 +1037,11 @@ mod tests {
                 }
             }
         }
-        e.body = Body::ChargedCreeper;
+        e.body = Body::Creature(Creature::Creeper);
+        e.set_powered(true);
         for t in 0..=30 {
             e.set_pose(MobSignal::Fuse(t), None, true);
+            assert!(e.powered());
             assert_eq!(e.mob_signal(), MobSignal::Fuse(t));
             assert_eq!(e.aim_yaw(), None);
             e.set_pose(MobSignal::Fuse(t), Some((0., 0.)), true);

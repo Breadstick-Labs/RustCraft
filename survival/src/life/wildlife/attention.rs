@@ -494,12 +494,18 @@ impl Brain {
     // An explicit ignition runs even without a target. A natural charge
     // belongs to the original target, including the very last tick. A
     // second observer cannot inherit lethal progress on a disconnect.
-    pub(super) fn prime(&mut self, w: &mut World, s: &Senses, fuse: &mut u8) -> bool {
+    pub(super) fn prime(
+        &mut self,
+        w: &mut World,
+        s: &Senses,
+        ignited: bool,
+        fuse: &mut u8,
+    ) -> bool {
         let legacy = self.attention.is_none() && *fuse > 0;
         let mut a = self.attention.take().unwrap_or_default();
         let me = s.me;
         let now = s.now;
-        if legacy && !self.ignited {
+        if legacy && !ignited {
             // Old saves had a timer and a plan, but no dedicated fuse target.
             // A named player must match the old plan. Position-only worlds
             // can resume an anonymous charge inside the start radius.
@@ -513,7 +519,7 @@ impl Brain {
             if !a.swelling {
                 *fuse = 0;
             }
-        } else if !self.ignited && a.updated.checked_add(1) != Some(now) {
+        } else if !ignited && a.updated.checked_add(1) != Some(now) {
             // An unloaded natural charge cannot finish on the first frame
             // after the area becomes active again.
             *fuse = 0;
@@ -545,14 +551,14 @@ impl Brain {
             let d = dist(me.at, t.feet);
             if primed && same { d <= 49. } else { d < 9. }
         });
-        a.swelling = self.ignited || (can_start && near);
+        a.swelling = ignited || (can_start && near);
         // The previous decision advances the fuse before sight and
         // distance can reverse it, even on the last tick. Require the
         // original target to still be active, even outside pursuit range.
         if primed && !a.swelling {
             a.resume = now + 2;
         }
-        if self.ignited || (primed && previous.is_some()) {
+        if ignited || (primed && previous.is_some()) {
             *fuse = fuse.saturating_add(1);
         } else {
             *fuse = fuse.saturating_sub(1);

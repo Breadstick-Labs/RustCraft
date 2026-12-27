@@ -223,7 +223,7 @@ impl Life {
             }
             if kind == Creeper {
                 // The bolt charges the creeper. Only the resulting fire can hurt it.
-                self.charged_creepers.insert(id);
+                self.creepers.entry(id).or_default().powered = true;
             } else if !combat::storm_protected(&self.creature_recovery, entity, self.time) {
                 rescue::hands!(self).injure(
                     entity,
@@ -358,33 +358,42 @@ impl Life {
         self.families.forget(id);
         self.careers.remove(&id);
         self.creature_recovery.remove(&id);
-        self.creeper_fuses.remove(&id);
+        let powered = self.creepers.remove(&id).is_some_and(|c| c.powered);
         let recoil = self.brains.remove(&id).and_then(|b| b.navigation.recoil);
         // A swallowed cube disappears immediately, with no death animation.
         if meal.is_some() {
             return;
         }
-        if self.charged_creepers.remove(&id) {
-            e.body = Body::ChargedCreeper;
-        }
         e.health = 0;
-        self.defeated.push((until, e, recoil));
+        self.defeated.push(Defeated {
+            until,
+            resident: e,
+            recoil,
+            powered,
+        });
     }
 
     pub(in crate::life) fn advance_defeated(&mut self, w: &mut World) {
-        self.defeated.retain_mut(|(until, e, recoil)| {
-            if *until <= self.time {
-                return false;
-            }
-            if recoil.is_some()
-                && let Some(me) = e.collision_body()
-            {
-                // This short-lived view must not stream terrain after the
-                // resident has gone and its rewards have been settled.
-                navigation::advance_recoil(recoil, w, e, me, terrain::TerrainRead::Loaded);
-            }
-            true
-        });
+        self.defeated.retain_mut(
+            |Defeated {
+                 until,
+                 resident: e,
+                 recoil,
+                 ..
+             }| {
+                if *until <= self.time {
+                    return false;
+                }
+                if recoil.is_some()
+                    && let Some(me) = e.collision_body()
+                {
+                    // This short-lived view must not stream terrain after the
+                    // resident has gone and its rewards have been settled.
+                    navigation::advance_recoil(recoil, w, e, me, terrain::TerrainRead::Loaded);
+                }
+                true
+            },
+        );
     }
 
     fn split_cube(&mut self, w: &mut World, kind: Creature, parent: &Entity) {

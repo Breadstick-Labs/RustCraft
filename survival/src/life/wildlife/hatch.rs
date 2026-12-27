@@ -107,8 +107,7 @@ impl Life {
     pub(in crate::life) fn pick_egg(&self, index: usize) -> Option<Stack> {
         let kind = match self.entities[index].body {
             Body::Creature(k) | Body::Young(k) => k,
-            Body::SaddledPig => Creature::Pig,
-            Body::ChargedCreeper => Creature::Creeper,
+
             _ => return None,
         };
         let egg = EGGS.iter().find(|egg| {
@@ -137,7 +136,6 @@ impl Life {
         // a mismatched egg through that body to the block behind it.
         let parent = &self.entities[index];
         let kind = match parent.body {
-            Body::SaddledPig => Pig,
             Body::Creature(k) | Body::Young(k) => k,
             _ => return true,
         };

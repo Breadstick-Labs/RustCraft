@@ -393,12 +393,7 @@ impl Life {
                 return;
             }
         }
-        if e.health == 0
-            && matches!(
-                e.body,
-                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
-            )
-        {
+        if e.health == 0 && matches!(e.body, Body::Creature(Creature::Creeper)) {
             let point = e.at;
             self.creeper_record(w, id, point, source.kind);
             return;
