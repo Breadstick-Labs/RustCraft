@@ -249,12 +249,12 @@ fn carrot_use_keeps_one_press_and_restores_live_motion() {
 }
 
 impl input::FrameInput {
-    // Resolve all the earlier slots before any prediction changes the view.
+    // Resolve all earlier presses before any prediction changes the view.
     // A press in air is still an action, but has no terrain hint.
     pub(super) fn earlier_clicks(
         &self,
         input: Input,
-        mut aim: impl FnMut(u8, input::EditIntent) -> Option<Edit>,
+        mut aim: impl FnMut(input::SlotPress) -> Option<Edit>,
     ) -> Vec<Input> {
         use rustcraft_survival::life::Command;
         let mut samples = Vec::with_capacity(self.earlier.len() * 2);
@@ -262,7 +262,7 @@ impl input::FrameInput {
             let mine = press.intent == input::EditIntent::Mine;
             let hit = Input {
                 slot: press.slot,
-                edit: aim(press.slot, press.intent),
+                edit: aim(*press),
                 command: Some(if mine { Command::Attack } else { Command::Use }),
                 descend: press.sneak.unwrap_or(input.descend),
                 ..input
@@ -359,21 +359,26 @@ impl Desktop {
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        self.aimed_block_in(self.player.slot)
+        self.aimed_block_in(&self.aiming_view())
     }
 
-    fn aimed_block_in(&mut self, slot: usize) -> Option<rustcraft_survival::placement::Target> {
-        let mut player = self.aiming_view();
-        player.slot = slot;
+    fn aimed_block_in(&mut self, player: &Player) -> Option<rustcraft_survival::placement::Target> {
         rustcraft_survival::placement::target(
             &mut self.world,
-            &player,
+            player,
             self.explorer.pack.items.belt[player.slot],
         )
     }
 
-    fn edit_hint(&mut self, slot: usize, intent: input::EditIntent) -> Option<Edit> {
-        self.aimed_block_in(slot).map(|hit| match intent {
+    fn press_view(&self, slot: u8, sneak: Option<bool>) -> Player {
+        let mut view = self.explorer.action_view(self.aiming_view(), sneak);
+        view.slot = usize::from(slot);
+        view
+    }
+
+    fn edit_hint(&mut self, press: input::SlotPress) -> Option<Edit> {
+        let player = self.press_view(press.slot, press.sneak);
+        self.aimed_block_in(&player).map(|hit| match press.intent {
             input::EditIntent::Mine => Edit::Mine(hit.hit.0),
             input::EditIntent::Use => Edit::Place(hit.destination),
         })
@@ -385,9 +390,7 @@ impl Desktop {
         input: Input,
     ) -> impl Iterator<Item = Input> + use<> {
         frame
-            .earlier_clicks(input, |slot, intent| {
-                self.edit_hint(usize::from(slot), intent)
-            })
+            .earlier_clicks(input, |press| self.edit_hint(press))
             .into_iter()
             .chain(frame.clicks(input))
     }
@@ -473,7 +476,13 @@ impl Desktop {
                     )
                 )
         });
-        let edit = edit.and_then(|intent| self.edit_hint(self.player.slot, intent));
+        let edit = edit.and_then(|intent| {
+            self.edit_hint(input::SlotPress {
+                slot: self.player.slot as u8,
+                intent,
+                sneak: (intent == input::EditIntent::Use).then_some(sneak),
+            })
+        });
         use_stance(
             Input {
                 epoch: None,

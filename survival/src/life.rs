@@ -917,6 +917,19 @@ impl Explorer {
         feet
     }
 
+    /// A Use can wait behind other inputs. For picking and interaction, copy
+    /// its pressed stance without rewinding movement or changing the rider.
+    pub fn action_view(&self, mut player: Player, use_sneak: Option<bool>) -> Player {
+        if let Some(sneak) = use_sneak
+            && self.station == Station::Closed
+            && self.mount.is_none()
+            && !self.flying
+        {
+            player.sneaking = sneak;
+        }
+        player
+    }
+
     /// Raycasts use the seated eye while collision and saves keep the seat anchor.
     pub fn aiming_player(&self, player: &Player) -> Player {
         let mut view = *player;
