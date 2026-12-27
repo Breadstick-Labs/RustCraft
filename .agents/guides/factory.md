@@ -2,15 +2,50 @@
 
 [Handbook](README.md) · [Testing](testing.md) · [Delivery](delivery.md) · [Workflow](../../factory.yaml) · [GitHub checks](../../.factory/github.json)
 
-Use this workflow for a backlog or milestone. Ask Codex for an outcome in ordinary language, for example `$breadstick-factory Fix crop pickup in RustCraft. Verify it on a fresh save and after reload. Keep the run local.` Routine patches can follow the handbook directly.
+For a backlog or milestone, start with the [workflow](../../factory.yaml) and check whether the run already exists. Ordinary patches can follow the handbook without a Factory account.
+
+## Choose who owns assignments
+
+Use **one run for a release or feature**. Keep tasks that compete for the same resources in the same factory. Many agents can work in parallel. One integration owner remains responsible for the branch, combined checks and publication.
+
+| Run | Where to read and change work |
+| --- | --- |
+| Hosted | Use the Factory task API or MCP. For a transferred private run, use the hosted client for local alias lookup. |
+| Paired | The original device writes assignments with Factory confirmation until an authorized transfer completes. |
+| Offline or status only | The local coordinator owns assignments. A shared status report is a mirror. |
+
+Read the project instructions and [contributor requirements](../../CONTRIBUTING.md). Reconcile the base, open work, worktrees and release target. Keep private requests, proof, keys and QA outside Git. Do not send commit IDs to Factory for protected work. Check the [shared GPU queue](testing.md#verify-the-combined-gameplay-change) independently of Factory locks.
 
 ## Connect once
 
-- **Private runs.** Get a reviewed Breadstick Factory agent kit from your operator. Install `client/run.mjs` and its supporting files outside the checkout. Use Node.js 24.16+ and the matching shared skill. The example uses a kit installed under `~/.local/share/breadstick-factory`. For Codex, save the shared skill as `~/.codex/skills/breadstick-factory/SKILL.md` and open a new session.
-- **Optional connection.** In [Factory](https://factory.breadsticklabs.com/) open **Settings → Agent keys → Connect a platform → Codex**. Keep the RustCraft connection separate from other projects. Store the key in the agent's secret store. Ask the agent to call `factory_status` with `{"factoryId":"rustcraft","compact":true}` and verify the workspace and factory. Read `catalog_get` and compare it to [factory.yaml](../../factory.yaml). Only an authorized operator should publish changes.
-- Pick one place to coordinate each run. A local run can stay offline or share status. A cloud-coordinated run uses Factory for assignments and keeps private proof in the coordinator checkout. Use MCP to inspect progress. Keep all changes to either kind of private run with its original coordinator. Build and test RustCraft with its own tools. The game, CI and contributor checks work without the kit or an account.
+In [Factory](https://factory.breadsticklabs.com/) open **Settings → Agent keys → Connect a platform → Codex**. Use a separate RustCraft reporting connection for each authorized worker. Keep keys in the client’s secret store. The shared skill is optional. For private aliases or local work, obtain a reviewed agent kit from the operator and install it outside the checkout. The examples use Node.js 24.16+ and Factory 0.14 or newer.
 
-## Prepare a run
+Start a fresh session and ask “Use the RustCraft connection. Verify the account, project and factory, then show the current assignments. Make no changes.” Use `factory_status` with `{"factoryId":"rustcraft","compact":true}` and compare `catalog_get` with [factory.yaml](../../factory.yaml). Only an authorized operator should publish a workflow.
+
+## Run hosted work
+
+1. Find the existing run ID. For a transferred run, `runs_list` shows a historical checkpoint with phase `hosted`. Use `tasks_list` and `work_status` with the full run ID for current work. Follow pagination. Check `task_guidance`, supervision, version, prerequisites, resources and actual ownership before any change. For `work.managed` use the paired writer. For `work.hosted` the paired writer is permanently retired.
+2. For an authorized new hosted run, use a common run ID and `coordination` on `task_create`. Register dependencies first. Declare shared locks in `resources`. Review every shared field with the operator. Keep protected work anonymous. Never duplicate an existing board.
+3. Resume an existing claim with the same owner. Use `task_claim` for an untimed assignment. For authorized, interruptible work, request a lease using `work_next` with both `taskId` and `expectedVersion`. An untargeted poll can recover other expired assignments, so reserve it for runs authorized for automatic recovery. Send `work_heartbeat` for real activity. Stop before expiry or if renewal is uncertain. Verify the old worker has stopped before manual recovery. An idle progress clock alone never permits takeover.
+4. Use separate worktrees. Record the revision and evidence privately. A different reviewer and an independent tester must verify the implementation revision. Use the declared transitions from implementation to review to test. Return defects to implementation. The final `pr` stage means local acceptance. Check actual publication, CI and delivery separately.
+
+On an authorized device with the private map, set `connection`, `remote` and `card` to the selected profile, full hosted run ID and local card ID. These commands read current state.
+
+```sh
+kit="$HOME/.local/share/breadstick-factory"
+node "$kit/client/hosted.mjs" --connection "$connection" "$remote" status
+node "$kit/client/hosted.mjs" --connection "$connection" "$remote" show "$card"
+```
+
+For transferred private work, register each new alias once with `register OWNER`. Use the hosted client's `claim`, `heartbeat`, `pass`, `return` and `release` commands with the current task version. Supply a revision privately via stdin with `-` when needed. The client generates anonymous aliases. Keep output private. On an uncertain response, stop the affected work and read back the task. Check the hosted queue for pending task reports. Leases and heartbeats bypass that queue. Confirm ownership and expiry with `work_status` before proceeding. See the kit's `docs/operations.md` and `docs/runs.md`.
+
+Assign one tester to verify the combined gameplay revision with the [integration suite](../../scripts/gameqa/README.md#run-game-integration-before-handoff). Follow [testing.md](testing.md) for GPU reservations. Preserve the evidence and verify the exact integration head and required checks before delivery. Only share delivery details after separate approval.
+
+## Offline and paired runs
+
+The following local commands apply only while the original coordinator owns the run. For a transferred run, use [hosted work](#run-hosted-work) above.
+
+### Prepare a local run
 
 Use one coordinator and its original checkout. Read local project instructions, the assigned runbook and [contributor requirements](../../CONTRIBUTING.md). Check the base, open work, worktrees, remote, releases and assigned version. Before GPU work, check the [shared queue](testing.md#verify-the-combined-gameplay-change) and coordinate with testers who may be outside it.
 
@@ -27,7 +62,7 @@ Choose a fresh ID for new work. For an existing ID, skip setup and [resume](#res
 2. Map every requirement to a reproducible check. Feed the ordered plan to `rustcraft_run init` on stdin. Each card needs an ID, task, acceptance check, covered requirement IDs, exact resource locks and any earlier dependencies. Include verification for existing behavior. Assign release edits to one owner.
 3. Use `rustcraft_run status`, then `rustcraft_run show CARD`. Assign only ready work. Dependencies unlock at `pr`, which means locally accepted. A card at this stage may have no pull request yet.
 
-## Hand work between agents
+### Hand local work between agents
 
 The coordinator writes the run. Give each agent its exact base, allowed paths, relevant [guides](README.md), assigned IDs and acceptance checks. Include the GPU queue rules. Share only the relevant evidence. Each writer uses an isolated worktree. Workers relay progress and findings to the coordinator.
 
@@ -46,11 +81,15 @@ Assign one tester to run the [local integration suite](../../scripts/gameqa/READ
 
 Pick at most one option per run. Consult the reviewed kit's `docs/runs.md`. Pair the original checkout through **Settings → Agent keys → Pair a device** with one RustCraft-scoped reporting key. Use a local connection name selected by the operator. Keep the configuration and alias files private and backed up outside the repository.
 
-### Cloud coordination
+### Pair a local run
 
 For live coordination, settle every claim and pause the run. Before sharing anything, run `rustcraft_run preview-cloud`. Confirm the destination and permission to share item numbers, stages, state, dependency edges, sign-offs and pseudonymous owners, resource locks and revision IDs. Keep task text, real commits, local paths, notes, proofs and QA on the coordinator machine.
 
-Only after approval, run `rustcraft_run connect --connection NAME` and `rustcraft_run verify-cloud`. Check the paused result against the board. Use `runs_list` and `tasks_list` to inspect the same run in Factory. After handoff, resume with the original coordinator. Its normal commands now require service confirmation for changes to assignments. On an interrupted transfer or an uncertain receipt, hold work, keep the private journal and run `rustcraft_run reconcile` followed by `rustcraft_run verify-cloud`. Never resume the old copy in parallel.
+Only after approval, run `rustcraft_run connect --connection NAME` and `rustcraft_run verify-cloud`. Check the paused result against the board. Use `runs_list` and `tasks_list` to inspect the same run in Factory. While still paired, resume with the original coordinator. Its normal commands now require service confirmation for changes to assignments. On an interrupted transfer or an uncertain receipt, hold work, keep the private journal and run `rustcraft_run reconcile` followed by `rustcraft_run verify-cloud`. Never resume the old copy in parallel.
+
+### Transfer a paired run
+
+Get explicit operator approval for the specific run and any live claims. Freeze writes, preserve a verified backup and pause the run. Verify the cloud checkpoint and export the private map before promotion. Follow the complete procedure in the kit's `docs/runs.md`. Promotion is permanent. Verify each task, owner, lock and approval against the checkpoint. Use [hosted work](#run-hosted-work) from then on. Never restart the paired writer.
 
 ### Status sharing only
 
@@ -63,6 +102,8 @@ Treat CI activity as an optional observation. The shared skill can detect GitHub
 A GitHub tracker is separate. Prepare public labels in card order and optional issue numbers in the kit's tracker format. Inspect `rustcraft_run preview` before an authorized `track`. Use `sync` for updates. Reconcile any interrupted creation or human edits with the existing issue before retrying. Do not infer tracker or merge permission from a request to open PRs.
 
 ## Resume or switch a run
+
+For hosted work, return to [live assignments](#run-hosted-work). The rest of this section applies only to a local or still-paired writer.
 
 Before publication, record the exact next action, integration base, worktrees and pending changes with `rustcraft_run checkpoint "$next"`. Use `rustcraft_run pause "$next"` at a planned stop. On restart use the same coordinator checkout, restore the shell variables, inspect `rustcraft_run status`, and reconcile claims, local changes, GitHub heads and existing proof before `rustcraft_run resume`. Recheck any old CI verdict on the actual heads.
 
@@ -88,6 +129,6 @@ For local-only delivery, stop at the tested queue. For an authorized stack on `m
 
 1. Verify `gh stack --help`, access, remote ownership and the fetched base. In a clean integration worktree, group accepted commits in dependency order. Use `gh stack init --base main BOTTOM_BRANCH` and `gh stack add NEXT_BRANCH`. Inspect the outgoing ranges, version and proof on each integrated revision. Test the combined tree before publishing.
 2. Review `gh stack view --json` and checkpoint. Use `gh stack submit --auto --open` for the authorized initial submission. Verify the titles, bases, remote heads and stack order. For high risk, include `[full ci]` on the tip before opening it or before the next push.
-3. Record the base SHA, stack number and ordered layers in the kit's manifest format. Include each card exactly once, with its layer's PR, branch, tested head and proof. From the coordinator checkout use `rustcraft_run bind "$integration" origin < "$manifest"` and `rustcraft_run watch 10`. Confirm Gate on every layer. The tip also needs website and gameplay checks or the full Windows matrix.
-4. A pending poll needs another check. Reconcile any changed head or missing result. For failure or cancellation, identify the first affected layer and repeat local review and testing. Confirm every remote head still matches the prior manifest before updating owned branches. Use `gh stack rebase --upstack` after correcting a layer or `gh stack rebase` after a base change. Test the resulting revisions before `gh stack push --remote origin`. Inspect warnings and verify refs even after a successful exit. Rebind the full stack with fresh proof and check it again.
+3. Record the base SHA, stack number and ordered layers in the kit's manifest format. Include each card exactly once, with its layer's PR, branch, tested head and proof. For an existing local delivery manifest only, use `rustcraft_run bind "$integration" origin < "$manifest"` and `rustcraft_run watch 10`. For hosted work verify each remote revision and check directly in GitHub. Confirm Gate on every layer. The tip also needs website and gameplay checks or the full Windows matrix.
+4. A pending poll needs another check. Reconcile any changed head or missing result. For failure or cancellation, identify the first affected layer and repeat local review and testing. Confirm every remote head still matches the prior manifest before updating owned branches. Use `gh stack rebase --upstack` after correcting a layer or `gh stack rebase` after a base change. Test the resulting revisions before `gh stack push --remote origin`. Inspect warnings and verify refs even after a successful exit. For a local manifest, rebind the full stack with fresh proof. Check every remote head again.
 5. Recheck conflicts, required approvals, comments and protections. Stop with the green stack open unless merging was authorized. Verify merged commits against fetched main before reporting delivery. Include the run ID, test coverage, links, latest verdict and any remaining work.
