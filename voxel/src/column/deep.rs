@@ -56,7 +56,7 @@ const fn codes(palette: [Block; 16]) -> [u8; Block::ALL.len()] {
 const CODE: [u8; Block::ALL.len()] = codes(PALETTE);
 const VEIN_CODE: [u8; Block::ALL.len()] = codes(VEINS);
 
-pub(super) struct Packed([u8; SECTION_VOLUME / 2], bool);
+pub(super) struct Packed(pub(super) [u8; SECTION_VOLUME / 2], pub(super) bool);
 impl Packed {
     pub(super) fn new(cells: &[Block; SECTION_VOLUME]) -> Option<Self> {
         Self::encode(cells, &CODE, false).or_else(|| Self::encode(cells, &VEIN_CODE, true))

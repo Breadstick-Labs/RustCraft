@@ -5,12 +5,8 @@ import { installTouch, showTouch, showChat, mouseMode, mobileLayout, manualInput
 import { openDatabase, problem, saving, storage_error as databaseError } from './storage.js'
 export { saving, world_list_changed, problem } from './storage.js'
 
-const canvas = document.getElementById('world')
-const hint = document.getElementById('capture')
-const announcements = document.getElementById('game-activity')
-const title = new Audio('/copper-lake.mp3')
-title.loop = true
-title.volume = 0
+// A terrain Worker imports the same compiled engine without a DOM.
+let canvas, hint, announcements, title, captureHint
 let pendingAudio, audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
 function unlock() {
   active = true
@@ -121,7 +117,6 @@ export function gamepad_mode(active, connected, overlay) {
   if (setController(active, connected ? overlay : overlay === 2 ? 0 : overlay)) capture(requested, false)
 }
 
-const captureHint = hint.textContent
 let lookHint = 'arrow keys'
 let useButton = 2
 export function control_hints(look, button) {
@@ -176,9 +171,6 @@ export function fullscreen() {
 // A background tab can stop drawing before the first focus-loss frame.
 // Latch the transition until the local driver can freeze and checkpoint.
 let suspended = false
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && ['solo', 'inventory'].includes(canvas.dataset.screen)) suspended = true
-})
 export function take_suspension() {
   const result = suspended
   suspended = false
@@ -283,6 +275,16 @@ export function storage_error() {
 }
 
 export async function prepare() {
+  canvas = document.getElementById('world')
+  hint = document.getElementById('capture')
+  announcements = document.getElementById('game-activity')
+  title = new Audio('/copper-lake.mp3')
+  title.loop = true
+  title.volume = 0
+  captureHint = hint.textContent
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && ['solo', 'inventory'].includes(canvas.dataset.screen)) suspended = true
+  })
   await openDatabase()
   // Opening the output device can take several frames on a desktop.
   // Do this during startup. Keep playback and resume behind a gesture.

@@ -5,7 +5,7 @@ use super::{Block, ChunkPos, WIDTH};
 use crate::{World, shape};
 use std::{collections::BTreeSet, sync::Arc};
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Nests {
     pub(super) wild: Vec<u32>,
     full: BTreeSet<u32>,

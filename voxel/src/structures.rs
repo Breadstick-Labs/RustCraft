@@ -53,7 +53,7 @@ struct Profile {
 // Keep the constants in one place for the column pass, lookup and previews.
 macro_rules! profiles {
     ($($key:ident $realm:ident $name:literal $special:literal [$r:literal,$lo:literal,$hi:literal] $grid:expr;)+) => {
-        #[derive(Clone,Copy,Debug,Eq,PartialEq,Hash,Ord,PartialOrd)]
+        #[derive(Clone,Copy,Debug,Eq,PartialEq,Hash,Ord,PartialOrd,serde::Serialize,serde::Deserialize)]
         pub enum Kind { $($key,)+ }
         pub fn catalog() -> &'static [Kind] { &[$(Kind::$key,)+] }
         impl Kind {

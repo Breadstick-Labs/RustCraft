@@ -40,7 +40,7 @@ pub struct ColumnVertex {
     // CPU only. The quad packer moves this bit to the corner word.
     high_y: u32,
 }
-mod quad;
+pub(crate) mod quad;
 pub(crate) use quad::{ColumnLighting, ColumnMesh, ColumnQuad, Draws, Rectangle, column_quads};
 
 /// The glass tint flag shares the water pass, packed just above
@@ -1532,7 +1532,13 @@ pub fn mesh_column(
     column: &Column,
     neighbors: [Option<&Column>; 8],
 ) -> (Vec<ColumnVertex>, Box<[u8]>) {
-    mesh_groups(pos, column, neighbors, &mut [0; 6])
+    mesh_groups(
+        pos,
+        column,
+        neighbors,
+        &mut [0; 6],
+        rustcraft_voxel::lighting::ColumnLight::build(column, neighbors),
+    )
 }
 
 /// Emit four perimeter vertices per face in outward-facing winding order.
@@ -1542,6 +1548,7 @@ fn mesh_groups(
     column: &Column,
     neighbors: [Option<&Column>; 8],
     ends: &mut [u32; 6],
+    field: rustcraft_voxel::lighting::ColumnLight,
 ) -> (Vec<ColumnVertex>, Box<[u8]>) {
     let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
@@ -1567,7 +1574,6 @@ fn mesh_groups(
             )
         })
     };
-    let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let visible = visibility::Faces::new(size, column, &read);
     let mut mesh = Vec::new();
     let mut translucent = Vec::new();

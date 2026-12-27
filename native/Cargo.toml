@@ -80,5 +80,6 @@ image = { version = "0.25.1", default-features = false, features = ["png"] }
 winresource = "0.1"
 
 [dev-dependencies]
+postcard = {version = "1", default-features = false, features = ["alloc"]}
 # Motion tests replay staged trajectories even in the player-only test binary.
 rustcraft-survival = { path = "../survival", features = ["studio"] }
