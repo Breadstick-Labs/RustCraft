@@ -160,6 +160,8 @@ struct Connected {
     inbox: std::sync::Mutex<Inbox>,
     placement: Option<EditReceipt>,
     mined: Option<EditReceipt>,
+    // A denied placement can still depend on an occupied target.
+    blocking: Option<[i32; 3]>,
     resolved: Resolution,
     mount: Option<Ride>,
     dead: bool,
@@ -198,6 +200,7 @@ impl Connected {
             skin: None,
             placement: None,
             mined: None,
+            blocking: None,
             resolved: Resolution::default(),
             mount: None,
             dead: false,
@@ -217,6 +220,7 @@ impl Connected {
         self.resolved.epoch = self.resolved.epoch.wrapping_add(1);
         self.placement = None;
         self.mined = None;
+        self.blocking = None;
         self.field_actions.clear();
         self.input = Input {
             yaw: self.player.yaw,
@@ -841,7 +845,8 @@ impl<S> Simulation<S> {
             .into_iter()
             .flatten()
             .find(|receipt| receipt.sequence == p.resolved.through)
-            .map(|receipt| receipt.cell);
+            .map(|receipt| receipt.cell)
+            .or(p.blocking);
         let patches = baseline.patches(layer, dim, c, changed);
         let skins = &mut baseline.skins;
         let visible = self.visible_peers(id);

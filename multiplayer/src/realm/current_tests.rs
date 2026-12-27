@@ -25,6 +25,82 @@ fn invalid_spawns_and_peer_updates_stop_before_entering_the_game() -> Result<()>
 }
 
 #[test]
+fn placement_denial_includes_the_blocking_cube_behind_a_dense_column() -> Result<()> {
+    use rustcraft_survival::progress::Mode;
+    let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;
+    let id = [41; 32];
+    let (_, mut baseline) = game.join(id, "Builder".into(), 1)?;
+    let dim = Dimension::Overworld;
+    let center = ChunkPos { x: 0, z: 0 };
+    let edge = ChunkPos { x: 0, z: -1 };
+    let site = [8, 119, -1];
+    let dirt = Some(Stack::one(3));
+    game.explorers.get_mut(&id).unwrap().pack.items.belt[0] = dirt;
+    game.online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([8.5, 120., 0.5]);
+    let world = &mut game.layers.get_mut(&dim).unwrap().world;
+    world.set(8, 119, -1, Block::Stone);
+    for z in -2..=1 {
+        world.set(8, 119, z, Block::Dirt);
+        for y in 120..=123 {
+            world.set(8, y, z, Block::Air);
+        }
+    }
+    let place = |cell| Input {
+        command: Some(Command::Use),
+        edit: Some(Edit::Place(cell)),
+        pitch: -2.12_f32.atan2(1.5),
+        ..Default::default()
+    };
+    // A stale hint off the live ray cannot prioritize a remote cell.
+    game.input(&id, place([8, 119, -2]))?;
+    game.step();
+    assert_eq!(game.online[&id].blocking, None);
+    // The intended cube is now the first surface. No extra block can
+    // appear on its near face. A fresh sample clears the old priority.
+    game.input(&id, place(site))?;
+    game.step();
+    assert_eq!(game.online[&id].blocking, Some(site));
+    game.input(&id, Input::default())?;
+    game.step();
+    assert_eq!(game.online[&id].blocking, None);
+    // A slow reader misses one tick after the next attempt.
+    game.input(&id, place(site))?;
+    game.step();
+    game.step();
+    assert_eq!(game.online[&id].blocking, Some(site));
+    let layer = game.layers.get_mut(&dim).unwrap();
+    assert_eq!(layer.world.get(8, 120, -1), Block::Air);
+    // Fill the two overlay budgets away from the standing player.
+    let cells: Vec<_> = (0..98_304)
+        .filter(|i| !(180..190).contains(&(i / 256)))
+        .map(|i| (i, Block::Glass))
+        .collect();
+    for pos in [center, edge] {
+        assert!(layer.world.apply_edits(pos, &cells));
+        layer.revision += 1;
+        layer.revisions.insert(pos, layer.revision);
+    }
+    let ordinary = Baseline::default().patches(layer, dim, center, None);
+    assert_eq!(ordinary.len(), 1);
+    assert_eq!(ordinary[0].z, 0);
+    let view = game.frame(&id, &mut baseline)?;
+    assert_eq!(view.placed(), None);
+    assert_eq!(view.explorer.pack.items.belt[0], dirt);
+    let patch = view.patches.iter().find(|p| p.z == -1).unwrap();
+    assert_eq!(
+        patch.cells,
+        [((119 + 64) * 256 + 15 * 16 + 8, Block::Dirt.state_id())]
+    );
+    game.online.get_mut(&id).unwrap().relocate([8.5, 120., 0.5]);
+    assert_eq!(game.online[&id].blocking, None);
+    Ok(())
+}
+
+#[test]
 fn edit_receipts_must_belong_to_one_resolved_action_in_the_current_layer() -> Result<()> {
     let mut sim = Simulation::new(
         94,

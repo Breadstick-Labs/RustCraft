@@ -222,8 +222,8 @@ impl Baseline {
             self.settled = Some((c, layer.revision));
         } else if let Some(cell @ [x, y, z]) = owner_edit {
             // A tall build can consume a whole reply. Always include the
-            // owner's edit, even across a seam, without starving another
-            // column. It may already have changed again before this view.
+            // owner's edit or the actual obstacle, even across a seam,
+            // without starving another column. Its state may have changed.
             let pos = ChunkPos::at(x, z);
             if nearby(pos, c)
                 && self.chunks.get(&pos).map(|s| s.revision) != layer.revisions.get(&pos).copied()
