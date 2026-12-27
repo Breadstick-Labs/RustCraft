@@ -269,6 +269,8 @@ struct TerrainTotals {
     writes: usize,
     bytes_written: usize,
     peak_capacity_bytes: usize,
+    peak_spare_bytes: usize,
+    peak_shadow_bytes: usize,
     requested_edits: usize,
     superseded_edits: usize,
 }
@@ -557,6 +559,8 @@ impl Benchmark {
         sums.allocations += terrain.allocations;
         sums.writes += terrain.writes;
         sums.bytes_written += terrain.bytes_written;
+        sums.peak_spare_bytes = sums.peak_spare_bytes.max(terrain.spare);
+        sums.peak_shadow_bytes = sums.peak_shadow_bytes.max(terrain.shadows);
         sums.peak_capacity_bytes = sums.peak_capacity_bytes.max(terrain.capacity);
     }
 

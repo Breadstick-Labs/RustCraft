@@ -921,6 +921,15 @@ impl Desktop {
             }
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            // The 0.05 near plane, including its corners at up to 140°,
+            // stays inside a one-cell halo through a 4:1 aspect ratio.
+            let rect = ctx.screen_rect();
+            gpu.columns.enclosure = if rect.width() <= 4. * rect.height() {
+                self.scene
+                    .enclosure(&self.world, eye.floor().as_ivec3().to_array())
+            } else {
+                None
+            };
             #[cfg(not(target_arch = "wasm32"))]
             if let (Some(trace), Some(start)) = (&mut self.trace, stream_start) {
                 trace.scene(start, eye, look, self.scene.metrics);

@@ -1,5 +1,7 @@
 //! Resident terrain, column visibility and lighting sampled by nearby actors.
 
+mod cache;
+
 use crate::terrain::{ColumnLighting, ColumnMesh, Draws, Vertex};
 use glam::{Mat4, Vec3, Vec4};
 use rustcraft_voxel::{ChunkPos, WIDTH};
@@ -25,6 +27,7 @@ fn water_indices(pos: ChunkPos, eye: Vec3, perspective: bool) -> u32 {
 
 struct Column {
     buffer: wgpu::Buffer,
+    shadow: Option<Box<[u8]>>,
     draws: Draws,
     light: ColumnLighting,
 }
@@ -39,14 +42,17 @@ pub(crate) struct TerrainCounters {
     pub writes: usize,
     pub bytes_written: usize,
     pub capacity: usize,
+    pub spare: usize,
+    pub shadows: usize,
 }
 
 pub(crate) struct Columns {
     counters: Option<std::sync::Mutex<TerrainCounters>>,
     quad_indices: wgpu::Buffer,
-    #[cfg(target_arch = "wasm32")]
     queue: wgpu::Queue,
+    cache: Option<cache::Cache>,
     order: Vec<ChunkPos>,
+    pub(crate) enclosure: Option<[ChunkPos; 2]>,
     meshes: HashMap<ChunkPos, Column>,
     pub(super) tall_overworld: bool,
 }
@@ -62,9 +68,10 @@ impl Columns {
         Self {
             counters: None,
             quad_indices,
-            #[cfg(target_arch = "wasm32")]
             queue: state.queue.clone(),
+            cache: None,
             order: Vec::new(),
+            enclosure: None,
             meshes: HashMap::new(),
             tall_overworld: false,
         }
@@ -84,6 +91,10 @@ impl Columns {
             .get_mut()
             .unwrap();
         let capacity = counters.capacity;
+        if let Some(cache) = &self.cache {
+            counters.shadows = cache.shadows;
+            counters.spare = cache.free_bytes as usize;
+        }
         std::mem::replace(
             counters,
             TerrainCounters {
@@ -101,6 +112,24 @@ impl Columns {
         }
     }
 
+    /// Gameplay prepares a single view before submitting it. Studio can
+    /// retain other draws from this scene until a later submission.
+    pub fn enable_reuse(&mut self) {
+        self.cache.get_or_insert_with(cache::Cache::default);
+    }
+
+    fn recycle(&mut self, buffer: wgpu::Buffer) {
+        let bytes = buffer.size() as usize;
+        if let Some(cache) = &mut self.cache
+            && cache.recycle(buffer)
+        {
+            return;
+        }
+        if let Some(counters) = &mut self.counters {
+            counters.get_mut().unwrap().capacity -= bytes;
+        }
+    }
+
     pub fn upload(
         &mut self,
         device: &wgpu::Device,
@@ -113,37 +142,75 @@ impl Columns {
             self.remove(pos);
             return;
         }
-        // Rapid world loads can exhaust Chromium's mapped-at-creation
-        // allocations even for small meshes. Stream whole words via the queue.
-        #[cfg(target_arch = "wasm32")]
-        let buffer = {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let bytes = mesh.bytes.len() as u64;
+        let previous = self.meshes.remove(&pos);
+        let replaced = previous.is_some();
+        let mut range = 0..mesh.bytes.len();
+        let mut reused = None;
+        if let Some(column) = previous {
+            if let Some(cache) = &mut self.cache
+                && let Some(old) = &column.shadow
+            {
+                cache.shadows -= old.len();
+            }
+            if self.cache.is_some() && cache::fits(column.buffer.size(), bytes) {
+                if let Some(old) = &column.shadow {
+                    range = cache::changed(old, &mesh.bytes);
+                }
+                reused = Some(column.buffer);
+            } else {
+                self.recycle(column.buffer);
+            }
+        }
+        let reused = reused.or_else(|| self.cache.as_mut()?.take(bytes));
+        let fresh = reused.is_none();
+        let mapped = fresh && !cfg!(target_arch = "wasm32");
+        let buffer = reused.unwrap_or_else(|| {
+            let capacity = if self.cache.is_some() {
+                cache::capacity(bytes)
+            } else {
+                bytes
+            };
+            device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Chunk mesh"),
-                size: mesh.bytes.len() as u64,
+                size: capacity,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.queue.write_buffer(&buffer, 0, &mesh.bytes);
-            buffer
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Chunk mesh"),
-            contents: &mesh.bytes,
-            usage: wgpu::BufferUsages::VERTEX,
+                // Rapid loads can exhaust Chromium's mapped-at-creation
+                // allocations. Only map fresh buffers on native targets.
+                mapped_at_creation: mapped,
+            })
         });
-        self.remove(pos);
+        if mapped {
+            buffer
+                .slice(..bytes)
+                .get_mapped_range_mut()
+                .copy_from_slice(&mesh.bytes);
+            buffer.unmap();
+        } else if !range.is_empty() {
+            self.queue
+                .write_buffer(&buffer, range.start as u64, &mesh.bytes[range.clone()]);
+        }
         if let Some(stats) = &mut self.counters {
             let stats = stats.get_mut().unwrap();
-            stats.allocations += 1;
-            stats.capacity += buffer.size() as usize;
-            stats.writes += 1;
-            stats.bytes_written += mesh.bytes.len();
+            if fresh {
+                stats.allocations += 1;
+                stats.capacity += buffer.size() as usize;
+            }
+            stats.writes += usize::from(!range.is_empty());
+            stats.bytes_written += range.len();
         }
+        let shadow = if replaced {
+            self.cache
+                .as_mut()
+                .and_then(|cache| cache.remember(&mesh.bytes))
+        } else {
+            None
+        };
         self.meshes.insert(
             pos,
             Column {
                 buffer,
+                shadow,
                 draws: mesh.draws,
                 light,
             },
@@ -151,15 +218,20 @@ impl Columns {
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
-        if let Some(old) = self.meshes.remove(&pos)
-            && let Some(stats) = &mut self.counters
-        {
-            stats.get_mut().unwrap().capacity -= old.buffer.size() as usize;
+        if let Some(old) = self.meshes.remove(&pos) {
+            if let Some(cache) = &mut self.cache
+                && let Some(shadow) = old.shadow
+            {
+                cache.shadows -= shadow.len();
+            }
+            self.recycle(old.buffer);
         }
     }
 
     pub fn clear(&mut self) {
         self.meshes.clear();
+        self.enclosure = None;
+        self.cache = None;
         self.counters = None;
         self.order.clear();
         self.tall_overworld = false;
@@ -207,6 +279,12 @@ impl Columns {
         let mut stats = self.counters.as_ref().map(|s| s.lock().unwrap());
         let mut compact = None;
         for &pos in &self.order {
+            if perspective
+                && let Some([a, b]) = self.enclosure
+                && !(a.x <= pos.x && pos.x <= b.x && a.z <= pos.z && pos.z <= b.z)
+            {
+                continue;
+            }
             let Some(column) = self.meshes.get(&pos) else {
                 continue;
             };
