@@ -173,8 +173,10 @@ fn main() {
             rows.push(line);
         }
     }
+    let mut recipes = Vec::new();
+    let mut smelts = Vec::new();
     for line in rows {
-        let [_, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
+        let [key, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
             line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let (id, meta, count) = token(raw_output);
         assert!(
@@ -186,6 +188,7 @@ fn main() {
         );
         let output = format!("Stack {{ id:{id}, meta:{meta}, count:{count} }}");
         if kind == "furnace" {
+            smelts.push(key);
             let (id, meta, count) = token(raw_inputs);
             assert!(
                 limits.contains_key(&id) && meta >= -1,
@@ -195,6 +198,7 @@ fn main() {
             writeln!(furnace, "(Ingredient::smelting({id}, {meta}), {output}),").unwrap();
             continue;
         }
+        recipes.push(key);
         let (width, height) = match kind {
             "shaped" => (width.parse::<u8>().unwrap(), height.parse::<u8>().unwrap()),
             "shapeless" => (0, 0),
@@ -238,6 +242,12 @@ fn main() {
         .unwrap();
     }
     generated.push_str("];\n");
+    writeln!(generated, "pub static RECIPE_KEYS: &[&str] = &{recipes:?};").unwrap();
+    writeln!(
+        generated,
+        "pub static SMELTING_KEYS: &[&str] = &{smelts:?};"
+    )
+    .unwrap();
     generated.push_str(&furnace);
     generated.push_str("];\n");
     let output = env::var_os("OUT_DIR").unwrap();
