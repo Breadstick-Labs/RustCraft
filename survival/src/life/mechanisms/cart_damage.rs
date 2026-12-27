@@ -23,7 +23,7 @@ impl Life {
         true
     }
 
-    pub(super) fn blast_carts(&mut self, w: &mut World, blast: &rustcraft_voxel::machines::Blast) {
+    pub(super) fn blast_carts(&mut self, mut impact: impl FnMut(Point) -> (u8, f32)) {
         // TNT caught by a blast has already started its own fuse. Never
         // consume a second charge or produce an item from the same cart.
         let hits: Vec<_> = self
@@ -31,7 +31,7 @@ impl Life {
             .views()
             .filter(|v| !v.kind.boat() && v.kind != VehicleKind::TntCart)
             .filter_map(|v| {
-                let damage = blast.damage(w, v.at);
+                let (damage, _) = impact(v.at);
                 (damage != 0).then_some((v.id, damage))
             })
             .collect();

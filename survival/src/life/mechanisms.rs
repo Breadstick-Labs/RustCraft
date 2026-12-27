@@ -1037,6 +1037,8 @@ impl Life {
         }
         self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
+        let seed = w.seed();
+        let mut impact = blast.impact_sampler(w);
         for entity in &mut self.entities {
             // A pending shot represents a contact already decided during this
             // tick. The resulting blast cannot cancel the defender's turn.
@@ -1055,7 +1057,7 @@ impl Life {
             {
                 continue;
             }
-            let damage = blast.damage(w, entity.at);
+            let (damage, _) = impact(entity.at);
             if damage > 0
                 && self.families.launch_cube(
                     entity,
@@ -1094,15 +1096,14 @@ impl Life {
                 && let Some(head) = kind.head_item()
                 && entity.zombie_villager().is_none()
             {
-                let rank = crate::environment::mix(
-                    w.seed() ^ self.time ^ source.rotate_left(29) ^ entity.id,
-                );
+                let rank =
+                    crate::environment::mix(seed ^ self.time ^ source.rotate_left(29) ^ entity.id);
                 if trophy.is_none_or(|(best, _, _)| rank < best) {
                     trophy = Some((rank, entity.at, head));
                 }
             }
         }
-        self.blast_carts(w, &blast);
+        self.blast_carts(impact);
         if let Some((_, at, head)) = trophy {
             self.drop_stack(at, Stack::one(head));
         }
