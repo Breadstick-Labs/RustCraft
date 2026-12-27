@@ -26,6 +26,8 @@ enum At {
     Root,
     Slot,
     Parked,
+    Layer,
+    Environment,
     Sharing,
     Guests,
     Roster,
@@ -35,10 +37,23 @@ enum At {
     // A nonempty payload can be guarded by [tag, record, ...]. Its typed
     // decoder checks the tag and the relation to the remaining elements.
     Guarded(&'static Value),
+    Actors,
+    Containers(&'static str),
+    Container(&'static str),
+    Actor,
     Other,
 }
 
 impl At {
+    fn template(self) -> Option<&'static Value> {
+        match self {
+            Self::Layer => Some(&LIFE),
+            Self::Environment => Some(&LIFE["environment"]),
+            Self::Record(row) | Self::Guarded(row) => Some(row),
+            _ => None,
+        }
+    }
+
     fn member(self, name: &str) -> Self {
         use At::*;
         match (self, name) {
@@ -48,21 +63,30 @@ impl At {
             (Guests, "records") => Roster,
             (Root, "explorers") => Pairs(&EXPLORER),
             (Root, "players") => Pairs(&PLAYER),
-            (Root | Slot, "life") | (Parked, _) => Record(&LIFE),
+            (Root | Slot, "life") | (Parked, _) => Layer,
+            (Layer, "environment") => Environment,
             (Root | Slot, "other_life") => Parked,
             (Root | Slot, "explorer") => Record(&EXPLORER),
             (Root | Slot, "player") => Record(&PLAYER),
-            (Record(template), key @ ("alchemy" | "machines" | "fleet")) => {
-                template.get(key).map_or(Other, Guarded)
+            (Layer, "entities") => Actors,
+            (Layer, "lodged_arrows") => Containers("arrow"),
+            (Record(_), "shoulders") => Containers("bird"),
+            (Container(key), _) if key == name => Actor,
+            (Layer, key @ ("alchemy" | "machines" | "fleet")) => {
+                LIFE.get(key).map_or(Other, Guarded)
             }
-            (Record(template) | Guarded(template), key) => template.get(key).map_or(Other, Record),
-            _ => Other,
+            _ => self
+                .template()
+                .and_then(|record| record.get(name))
+                .map_or(Other, Record),
         }
     }
 
     fn element(self, index: usize) -> Self {
         match self {
             Self::Roster => Self::Slot,
+            Self::Actors => Self::Actor,
+            Self::Containers(key) => Self::Container(key),
             Self::Pairs(row) => Self::Pair(row),
             Self::Pair(row) | Self::Guarded(row) if index == 1 => Self::Record(row),
             _ => Self::Other,
@@ -74,10 +98,63 @@ impl At {
 #[serde(transparent)]
 struct Key<'a>(#[serde(borrow)] Cow<'a, str>);
 
+// A schema marker can follow all of the layers. Keep only the first
+// missing field from each writing convention until we see the whole root.
+#[derive(Default)]
+struct Missing {
+    common: Cell<Option<&'static str>>,
+    before_forms: Cell<Option<&'static str>>,
+    named_forms: Cell<Option<&'static str>>,
+}
+
+impl Missing {
+    fn require(
+        slot: &Cell<Option<&'static str>>,
+        names: &HashSet<Cow<'_, str>>,
+        key: &'static str,
+    ) {
+        if slot.get().is_none() && !names.contains(key) {
+            slot.set(Some(key));
+        }
+    }
+
+    fn observe(&self, at: At, names: &HashSet<Cow<'_, str>>) {
+        if let Some(Value::Object(fields)) = at.template()
+            && self.common.get().is_none()
+            && let Some(key) = fields.keys().find(|key| !names.contains(key.as_str()))
+        {
+            self.common.set(Some(key));
+        }
+        match at {
+            At::Actor => {
+                Self::require(&self.common, names, "kit");
+                Self::require(&self.before_forms, names, "fleece");
+                Self::require(&self.named_forms, names, "form");
+            }
+            At::Layer => {
+                Self::require(&self.before_forms, names, "charged_creepers");
+                Self::require(&self.before_forms, names, "creeper_fuses");
+            }
+            At::Environment => {
+                Self::require(&self.before_forms, names, "shorn");
+            }
+            _ => {}
+        }
+    }
+
+    fn field(&self, version: u32) -> Option<&'static str> {
+        match version {
+            2 => self.common.get().or(self.before_forms.get()),
+            3 => self.common.get().or(self.named_forms.get()),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Scan<'a> {
     at: At,
-    missing: &'a Cell<Option<&'static str>>,
+    missing: &'a Missing,
 }
 
 impl<'de> DeserializeSeed<'de> for Scan<'_> {
@@ -97,7 +174,7 @@ impl<'de> Visitor<'de> for Scan<'_> {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         let mut names = HashSet::new();
-        let mut current = false;
+        let mut version = 0;
         while let Some(Key(name)) = map.next_key::<Key>()? {
             let marker = matches!(self.at, At::Root) && name == "schema";
             let at = self.at.member(&name);
@@ -108,19 +185,13 @@ impl<'de> Visitor<'de> for Scan<'_> {
             }
             if marker {
                 // Schema itself requires unique fields and unique dimensions.
-                current = map.next_value::<super::Schema>()?.data_version == super::CURRENT;
+                version = map.next_value::<super::Schema>()?.data_version;
             } else {
                 map.next_value_seed(Self { at, ..self })?;
             }
         }
-        if let At::Record(Value::Object(fields)) | At::Guarded(Value::Object(fields)) = self.at
-            && self.missing.get().is_none()
-            && let Some(key) = fields.keys().find(|key| !names.contains(key.as_str()))
-        {
-            self.missing.set(Some(key));
-        }
-        // The marker may be the last member. Never depend on JSON ordering.
-        if current && let Some(key) = self.missing.get() {
+        self.missing.observe(self.at, &names);
+        if let Some(key) = self.missing.field(version) {
             return Err(A::Error::custom(format!(
                 "Missing saved field {key}. Restore a complete backup."
             )));
@@ -129,8 +200,17 @@ impl<'de> Visitor<'de> for Scan<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
-        if matches!(self.at, At::Record(Value::Object(_))) {
-            self.missing.set(Some("names in a positional record"));
+        if matches!(
+            self.at,
+            At::Layer
+                | At::Environment
+                | At::Record(Value::Object(_))
+                | At::Actor
+                | At::Container(_)
+        ) {
+            self.missing
+                .common
+                .set(Some("names in a positional record"));
         }
         let mut index = 0;
         while seq
@@ -168,7 +248,7 @@ impl<'de> Visitor<'de> for Scan<'_> {
 pub(super) fn check(bytes: &[u8]) -> io::Result<()> {
     Scan {
         at: At::Root,
-        missing: &Cell::new(None),
+        missing: &Missing::default(),
     }
     .deserialize(&mut serde_json::Deserializer::from_slice(bytes))?;
     Ok(())
@@ -224,6 +304,69 @@ mod tests {
             let error = check(&bytes).unwrap_err();
             assert!(error.to_string().contains(key), "{path} {error}");
             root.pointer_mut(path).unwrap()[key] = value;
+        }
+    }
+
+    #[test]
+    fn every_actor_storage_path_uses_the_format_of_its_checkpoint() {
+        for version in [2, 3] {
+            let mut life = LIFE.clone();
+            let mut resident = json!({"kit": 0});
+            let field = if version == 2 {
+                life["charged_creepers"] = json!([]);
+                life["creeper_fuses"] = json!({});
+                life["environment"]["shorn"] = json!([]);
+                resident["fleece"] = json!(0);
+                "fleece"
+            } else {
+                resident["form"] = json!("Natural");
+                "form"
+            };
+            life["entities"] = json!([resident]);
+            life["families"]["shoulders"] = json!([{"bird":resident}]);
+            life["lodged_arrows"] = json!([{"arrow":resident}]);
+            let schema = json!({"data_version":version, "registry":super::super::REGISTRY});
+            let world = json!({"life":life, "other_life":{"Nether":life}, "schema":schema});
+            let verify = |w: &Value| check(&serde_json::to_vec(w).unwrap());
+            verify(&world).unwrap();
+            for layer in ["/life", "/other_life/Nether"] {
+                for path in [
+                    "entities/0",
+                    "families/shoulders/0/bird",
+                    "lodged_arrows/0/arrow",
+                ] {
+                    for key in ["kit", field] {
+                        let mut broken = world.clone();
+                        broken
+                            .pointer_mut(&format!("{layer}/{path}"))
+                            .unwrap()
+                            .as_object_mut()
+                            .unwrap()
+                            .remove(key)
+                            .unwrap();
+                        let error = verify(&broken).unwrap_err();
+                        assert!(error.to_string().contains(key), "{error}");
+                    }
+                }
+                if version == 2 {
+                    for (path, key) in [
+                        ("", "charged_creepers"),
+                        ("", "creeper_fuses"),
+                        ("/environment", "shorn"),
+                    ] {
+                        let mut broken = world.clone();
+                        broken
+                            .pointer_mut(&format!("{layer}{path}"))
+                            .unwrap()
+                            .as_object_mut()
+                            .unwrap()
+                            .remove(key)
+                            .unwrap();
+                        let error = verify(&broken).unwrap_err();
+                        assert!(error.to_string().contains(key), "{error}");
+                    }
+                }
+            }
         }
     }
 
