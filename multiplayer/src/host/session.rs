@@ -1,6 +1,8 @@
 //! Verify player identity before taking the simulation lock. Only the short
 //! admission transaction and the per-tick state updates need exclusive access.
 mod agent;
+#[cfg(feature = "interaction-arrivals")]
+mod meter;
 
 use super::{BrowserConfig, GameHost, HostState, link::Link};
 use crate::{
@@ -221,11 +223,51 @@ async fn play(
             return agent::serve(conn, &session, &state, id, &mut tick, tx, rx).await;
         }
         time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
+        #[cfg(feature = "interaction-trace")]
+        let mut seq = 0u64;
+        #[cfg(feature = "interaction-arrivals")]
+        let mut meter = meter::Meter::start(link);
+        #[cfg(feature = "interaction-trace")]
+        let session_id = rand::random::<u32>();
         loop {
+            #[cfg(feature = "interaction-trace")]
+            let read_start = super::stamp();
+            #[cfg(feature = "interaction-arrivals")]
+            let (arrival, packet) =
+                time::timeout(Duration::from_secs(10), meter.request()).await??;
+            #[cfg(not(feature = "interaction-arrivals"))]
             let packet: wire::Request =
                 time::timeout(Duration::from_secs(10), link.read(1024)).await??;
-            let frame = exchange(&state, id, &session, &mut tick, &mut baseline, packet).await?;
+            #[cfg(feature = "interaction-trace")]
+            let mut phases = [super::stamp(), 0, 0, 0, 0];
+            let frame = exchange(
+                &state,
+                id,
+                &session,
+                &mut tick,
+                &mut baseline,
+                packet,
+                #[cfg(feature = "interaction-trace")]
+                &mut phases,
+            )
+            .await?;
+            #[cfg(feature = "interaction-trace")]
+            let (tick_id, view) = (frame.tick, super::stamp());
+            #[cfg(not(feature = "interaction-arrivals"))]
             send_frame(&mut link, frame, compact).await?;
+            #[cfg(feature = "interaction-arrivals")]
+            time::timeout(WRITE_TIMEOUT, meter.reply(frame, compact)).await??;
+            #[cfg(feature = "interaction-trace")]
+            {
+                let end = super::stamp();
+                #[cfg(feature = "interaction-arrivals")]
+                eprintln!("RCT,arrival,{session_id},{seq},{arrival}");
+                let [read, queued, clock, changed, locked] = phases;
+                eprintln!(
+                    "RCT,req,{session_id},{seq},{tick_id},{read_start},{read},{queued},{clock},{changed},{locked},{view},{end}"
+                );
+                seq += 1;
+            }
         }
     };
     let result = tokio::select! {
@@ -256,6 +298,7 @@ async fn exchange(
     tick: &mut watch::Receiver<u64>,
     baseline: &mut Baseline,
     packet: wire::Request,
+    #[cfg(feature = "interaction-trace")] phases: &mut [u64; 5],
 ) -> Result<wire::Frame> {
     if let Some(chat) = packet.chat {
         let mut state = state.write().await;
@@ -275,11 +318,24 @@ async fn exchange(
         tick.borrow_and_update();
         state.realm.input(&id, packet.input)?;
     }
+    #[cfg(feature = "interaction-trace")]
+    {
+        phases[1] = super::stamp();
+    }
     tick.changed().await.context("World stopped")?;
+    #[cfg(feature = "interaction-trace")]
+    {
+        phases[2] = *tick.borrow();
+        phases[3] = super::stamp();
+    }
     // Each peer owns its cursor. Building and filtering views can
     // proceed concurrently, with no guard held during network I/O.
     let (mut frame, has_chat) = {
         let state = state.read().await;
+        #[cfg(feature = "interaction-trace")]
+        {
+            phases[4] = super::stamp();
+        }
         ensure!(state.active(&id, session), "Session ended");
         (
             state.realm.frame(&id, baseline)?,
@@ -366,9 +422,11 @@ impl LocalOwner<'_> {
         chat: Option<String>,
     ) -> Result<wire::Frame> {
         let seat = &mut self.seat;
+        #[cfg(feature = "interaction-trace")]
+        let mut phases = [0; 5];
         tokio::select! {
             _ = seat.kicked.changed() => anyhow::bail!("Session ended"),
-            frame = exchange(self.host, seat.id, &seat.session, &mut seat.tick, &mut self.baseline, wire::Request { input, chat }) => frame,
+            frame = exchange(self.host, seat.id, &seat.session, &mut seat.tick, &mut self.baseline, wire::Request { input, chat }, #[cfg(feature="interaction-trace")] &mut phases) => frame,
         }
     }
 }
@@ -463,6 +521,8 @@ mod tests {
             ..Default::default()
         };
         let cx = &mut Context::from_waker(Waker::noop());
+        #[cfg(feature = "interaction-trace")]
+        let mut phases = [0; 5];
         let mut reply = std::pin::pin!(exchange(
             &state,
             id,
@@ -470,6 +530,8 @@ mod tests {
             &mut tick,
             &mut baseline,
             wire::Request { input, chat: None },
+            #[cfg(feature = "interaction-trace")]
+            &mut phases,
         ));
         assert!(reply.as_mut().poll(cx).is_pending());
         // A pending writer behind the active view would block this read.

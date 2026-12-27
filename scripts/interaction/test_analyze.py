@@ -1,0 +1,146 @@
+"""Validate correlation, independent clocks and the presentation boundary."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from analyze import analyze, stats
+from pixels import compare
+from report import read_run, render
+
+
+class Trial(unittest.TestCase):
+    def trace(
+        self, offset=9000000, missing="", arrivals=True, action=3,
+        early=(), confirmed=False, coalesce=0, failures=False,
+    ):
+        host = []
+        events = ["us,event,a,b", "1,ws,0,0", "2,ws,0,0"]
+        for i in range(6):
+            t = i * 150000
+            s = t + offset
+            if arrivals:
+                host.append(f"RCT,arrival,42,{i},{s + 25000}")
+            host.append(f"RCT,tick,{i},{s + 89800},{s + 89800},{s + 89950},{s + 89980}")
+            host.append(
+                f"RCT,req,42,{i},{i + 100},{s},{s + 40000},{s + 40001},{i},{s + 90000},{s + 90001},{s + 90010},{s + 90100}"
+            )
+            a = action if i == 5 else 0
+            if a:
+                events.extend([f"{t},age,1000,0", f"{t},press,{a},0", f"{t},sample,{a},0"])
+                events.extend(f"{t + 1000},{event}" for event in early)
+                if coalesce:
+                    # Cover a movement packet immediately before the press.
+                    host.append(host[-1].replace("req,42,5,", "req,42,6,"))
+                    events.append(f"{t + 2500},send,0,0")
+            events.extend(
+                [
+                    f"{t + 5000},send,{a},0",
+                    f"{t + 110100},ws,0,0",
+                ]
+            )
+            if coalesce:
+                events.append(f"{t + 111100},ack,{coalesce if a else 1},0")
+            events.append(f"{t + 111100},rx,{i + 100},0")
+            if confirmed and a:
+                events.append(f"{t + 111100},confirm,{a},0")
+            events.append(f"{t + 111100},applied,{i + 100},0")
+        events.extend(
+            [
+                f"{t + 111100},ui,1,0",
+                f"{t + 111100},paint,0,0",
+                f"{t + 111100},present,0,0",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            server, client = Path(tmp) / "host.csv", Path(tmp) / "player.csv"
+            server.write_text("\n".join(host))
+            client.write_text(
+                "\n".join(e for e in events if not missing or missing not in e)
+            )
+            return next(iter(analyze(client, server, keep_failures=failures)))
+
+    def test_distinct_clocks_and_equal_timestamp_order(self):
+        result = self.trace()
+        self.assertEqual(result, self.trace(offset=100000000000))
+        self.assertEqual(result["total"], 112.1)
+        self.assertEqual(result["server_backlog"], 15)
+        self.assertEqual(result["path_residual"], 40)
+        self.assertEqual(result["tick_work"], 0.15)
+
+    def test_standard_loop_keeps_unknowns(self):
+        result = self.trace(arrivals=False)
+        self.assertIsNone(result["server_backlog"])
+        self.assertIsNone(result["path_residual"])
+        self.assertEqual(result["path_and_backlog"], 55)
+
+    def test_unpainted_state_is_not_a_result(self):
+        with self.assertRaisesRegex(ValueError, "render evidence"):
+            self.trace(missing=",paint,")
+
+    def test_acknowledgements_cover_earlier_sends_in_the_same_tick(self):
+        row = self.trace(coalesce=2)
+        self.assertEqual((row["request"], row["depth"], row["ack_count"]), (6, 2, 2))
+        self.assertEqual(row["confirmation"], 112.1)
+        with self.assertRaisesRegex(ValueError, "unsent"):
+            self.trace(coalesce=3)
+        with self.assertRaisesRegex(ValueError, "Invalid acknowledgement"):
+            self.trace(coalesce=9)
+
+    def test_early_state_and_network_paths_are_independent(self):
+        for action, seen in [(3, "ui,1,0"), (4, "ui,0,0"), (1, "upload,0,120"), (2, "aim,1,1")]:
+            early = [f"predict,{action},0", seen, f"paint,{int(action == 2)},0", "present,0,0"]
+            row = self.trace(action=action, early=early, confirmed=True)
+            self.assertEqual((row["total"], row["prediction"], row["frames"]), (2, 2, 1))
+            self.assertEqual(row["predicted"], 1)
+            self.assertEqual(row["confirmation"], 112.1)
+            self.assertLess(row["after_apply"], 0)
+            if action == 1:
+                self.assertEqual(row["mesh_upload"], 0.12)
+
+    def test_animation_alone_and_wrong_target_do_not_count(self):
+        for event in ("aim,0,1", "aim,1,1"):
+            early = ["predict,2,0", event, f"paint,{int(event == 'aim,0,1')},0", "present,0,0"]
+            row = self.trace(action=2, early=early, confirmed=True, failures=True)
+            self.assertTrue(row["failure"])
+            self.assertNotIn("total", row)
+
+    def test_missing_confirmation_and_rollbacks_are_failures(self):
+        early = ["predict,3,0", "ui,1,0", "paint,0,0", "present,0,0"]
+        with self.assertRaisesRegex(ValueError, "unconfirmed"):
+            self.trace(early=early)
+        row = self.trace(early=early + ["rollback,3,0"], failures=True)
+        self.assertEqual(row["rollback"], 1)
+        self.assertEqual(row["correction"], 2)
+        self.assertNotIn("total", row)
+
+    def test_immediate_pixel_transition_needs_a_real_prior_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trial.csv"
+            path.with_suffix(".actions.csv").write_text(
+                "index,effect,total,confirmation\n0,open,1,101\n"
+            )
+            frames = Path(str(path) + ".pixels.csv")
+            records = "0,1,2,0,0,8000,0\n0,9,10,0,0,8000,0\n"
+            header = "index,begin_ms,end_ms,brown,dark,blue,stone\n"
+            frames.write_text(header + records)
+            with self.assertRaisesRegex(ValueError, "baseline"):
+                list(compare(path))
+            frames.write_text(header + "0,-8,-7,0,0,0,0\n" + records)
+            self.assertEqual(next(compare(path))["observed_ms"], 2)
+
+    def test_statistics_and_report_safety(self):
+        self.assertEqual(stats([1, 2, None, 3, 100]), {"n": 4, "p50": 2.5, "p95": 100, "max": 100})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trial.actions.csv"
+            path.write_text("index,effect,total,confirmation\n0,open,1,101\n")
+            run = read_run("</script><script>alert(1)</script>", path)
+            page = render([run])
+            self.assertNotIn("<script>alert", page)
+            payload = page.split('type="application/json">')[1].split("</script>")[0]
+            self.assertEqual(json.loads(payload), [run])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,3 +1,10 @@
+#[cfg(feature = "interaction-trace")]
+fn stamp() -> u64 {
+    static ZERO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    ZERO.get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
 mod link;
 mod session;
 pub use session::{LocalAgent, LocalOwner};
@@ -326,12 +333,18 @@ impl WorldTask {
                     _scheduled = timer.tick() => {
                         #[cfg(test)]
                         let started = std::time::Instant::now();
+                        #[cfg(feature = "interaction-trace")]
+                        let wake = stamp();
                         let mut state = state.write().await;
+                        #[cfg(feature = "interaction-trace")]
+                        let step_start = stamp();
                         if state.stop_requested {
                             break;
                         }
                         state.reap_owner(&occupancy);
                         state.step();
+                        #[cfg(feature = "interaction-trace")]
+                        let step_end = stamp();
                         ticks += 1;
                         if saving.as_ref().is_some_and(JoinHandle::is_finished)
                             && let Some(job) = saving.take()
@@ -357,6 +370,12 @@ impl WorldTask {
                         #[cfg(test)]
                         state.realm.record_tick(started, _scheduled.into_std(), capture);
                         tick.send_replace(ticks);
+                        #[cfg(feature = "interaction-trace")]
+                        if !state.connections.is_empty() {
+                            let notify = stamp();
+                            drop(state);
+                            eprintln!("RCT,tick,{ticks},{wake},{step_start},{step_end},{notify}");
+                        }
                     }
                     Ok((stream, browser)) = async {
                         match &listener {

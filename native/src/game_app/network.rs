@@ -279,6 +279,8 @@ impl Desktop {
             self.online
                 .input(frame.tap(input).unwrap(), jump_press, false);
         }
+        #[cfg(feature = "interaction-trace")]
+        crate::interaction::input("sample", input);
         self.online.input(input, jump_press, self.input.brushing);
         if let Some(live) = resume {
             self.online.input(live, jump_press.map(|_| false), false);
@@ -387,7 +389,11 @@ impl Desktop {
                         self.reset_scene();
                     }
                     self.chat.receive(&frame.chat);
+                    #[cfg(feature = "interaction-trace")]
+                    let tick = frame.tick;
                     self.apply_frame(ctx, *frame, pending, newest == Some(index));
+                    #[cfg(feature = "interaction-trace")]
+                    crate::interaction::mark("applied", tick, pending as u64);
                 }
             }
         }
@@ -634,6 +640,14 @@ impl Desktop {
                 }
             }
             self.scene.invalidate_patch(pos, &cells);
+            #[cfg(feature = "interaction-trace")]
+            if pos == ChunkPos::at(8, 5) {
+                crate::interaction::mark(
+                    "patch",
+                    u64::from(self.world.get(8, 120, 5) == Block::Dirt),
+                    0,
+                );
+            }
         }
     }
 }

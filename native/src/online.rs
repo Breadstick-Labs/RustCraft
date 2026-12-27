@@ -190,12 +190,16 @@ impl Connection {
                         let now = Instant::now();
                         let sample = shared.lock().expect("input mutex").sample(now, deadline);
                         if let Some(sample) = sample {
+                            #[cfg(feature = "interaction-trace")]
+                            crate::interaction::input("send", sample.input);
                             requests
                                 .send(sample.input, outgoing.try_recv().ok())
                                 .await?;
                             events.send(pace.sent(now, sample)).await?;
                         }
                     };
+                    #[cfg(feature = "interaction-trace")]
+                    crate::interaction::mark("rx", frame.tick, requests.rtt().as_micros() as u64);
                     let pending = pace.acknowledge(Instant::now(), Some(requests.rtt()))?;
                     events.send(Update::Frame(Box::new(frame), pending)).await?;
                 }

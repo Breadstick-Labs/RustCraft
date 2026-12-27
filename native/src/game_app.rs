@@ -32,6 +32,8 @@ pub(crate) mod theme;
 pub(crate) mod tooltip;
 #[cfg(not(target_arch = "wasm32"))]
 mod trace;
+#[cfg(feature = "interaction-trace")]
+mod trial;
 mod view;
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod walkthrough;
@@ -144,6 +146,8 @@ pub struct Desktop {
     walkthrough: Option<walkthrough::Walkthrough>,
     smoke: Option<WindowSmoke>,
     peer_probe: Option<PathBuf>,
+    #[cfg(feature = "interaction-trace")]
+    trial: trial::Trial,
     benchmark: Option<crate::benchmark::Benchmark>,
     benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
 }
@@ -157,6 +161,8 @@ impl Desktop {
         benchmark: Option<crate::benchmark::Request>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
+        #[cfg(feature = "interaction-trace")]
+        crate::interaction::begin();
         let renderer = cc
             .wgpu_render_state
             .as_ref()
@@ -289,6 +295,8 @@ impl Desktop {
             walkthrough,
             smoke: smoke.then(WindowSmoke::new),
             peer_probe: None,
+            #[cfg(feature = "interaction-trace")]
+            trial: Default::default(),
             benchmark,
             benchmark_done,
             #[cfg(not(target_arch = "wasm32"))]
@@ -361,6 +369,8 @@ impl eframe::App for Desktop {
             self.input.play_keys(&mut input.events);
         }
         self.controller_input(ctx, input);
+        #[cfg(feature = "interaction-trace")]
+        self.trial_input(ctx, input);
         #[cfg(target_arch = "wasm32")]
         {
             // A touch hold must span a rendered frame past the threshold.
@@ -464,6 +474,17 @@ impl eframe::App for Desktop {
         tooltip::set_advanced(ctx, self.prefs.advanced_tooltips);
         self.controls(ctx, target);
         self.controller_hud(ctx);
+        #[cfg(feature = "interaction-trace")]
+        if self.online.playing {
+            crate::interaction::mark(
+                "ui",
+                u64::from(matches!(
+                    self.explorer.station,
+                    rustcraft_survival::life::Station::Pack
+                )),
+                0,
+            );
+        }
         // A second layout pass must not repeat a slot change or a tap.
         self.input.pad.pressed = 0;
         self.input.pad.released = 0;

@@ -60,6 +60,10 @@ impl Desktop {
             crate::web::control_hints(&label, button);
             crate::web::capture(on);
         }
+        #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+        if std::env::var_os("RUSTCRAFT_INTERACTION_TRACE").is_some() {
+            return;
+        }
         let grab = if !on {
             egui::CursorGrab::None
         } else if cfg!(target_os = "macos") {

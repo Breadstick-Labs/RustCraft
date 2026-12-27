@@ -505,6 +505,8 @@ impl CallbackTrait for WorldView {
         resources: &CallbackResources,
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
+        #[cfg(feature = "interaction-trace")]
+        crate::interaction::mark("paint", u64::from(self.scene.damage > 0.), 0);
         if !gpu.world_pass.present(pass) {
             self.draw(gpu, pass, info.screen_size_px);
         }
