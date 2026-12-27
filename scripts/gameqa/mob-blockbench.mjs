@@ -197,6 +197,16 @@ export function convert(project, look = 'storybook') {
   return { skin, look, pivot, parts }
 }
 
+// Use the shortest fixed decimal that preserves the normalized transform
+// at the renderer's f32 precision. Keep a decimal point for Rust literals.
+function scalar(value) {
+  for (let digits = 1; digits < 7; digits++) {
+    const text = value.toFixed(digits)
+    if (Math.fround(Number(text)) === Math.fround(value)) return text
+  }
+  return value.toFixed(7)
+}
+
 export function rustSource({ skin, look, pivot, parts }) {
   const row = values => '[' + values.map(v => Array.isArray(v) ? row(v) : String(v)).join(', ') + ']'
   const lines = [
@@ -211,7 +221,7 @@ export function rustSource({ skin, look, pivot, parts }) {
       '        name: "' + name + '", pivot: ' + row(pivot) + ',',
       '        key: BoxKey { center: ' + row(slot.center) + ', extent: ' + row(slot.extent) +
         ', joint: ' + slot.joint + ', faces: [0; 6] },',
-      '        rest: [' + matrix.map(r => '[' + r.map(v => v.toFixed(7)).join(', ') + ']').join(', ') + '],',
+      '        rest: [' + matrix.map(r => '[' + r.map(scalar).join(', ') + ']').join(', ') + '],',
       '        faces: ' + row(faces) + ',',
       '    },')
   }

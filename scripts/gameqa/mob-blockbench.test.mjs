@@ -15,6 +15,8 @@ test('the asymmetrical example converts twice to the definition used by the game
   const baked = readFileSync(new URL('../../native/src/avatars/rig/imported/goat.rs', import.meta.url), 'utf8')
   assert.deepEqual(a, b)
   assert.equal(rustSource(a), baked)
+  const decimals = [...baked.matchAll(/-?\d+\.\d+/g)].map(([value]) => Math.fround(Number(value)))
+  assert.deepEqual(decimals, a.parts.flatMap(part => part.matrix.flat().map(Math.fround)))
   assert.deepEqual(a.pivot, [0, 28, -12])
   const [ruff, tip] = a.parts
   assert.equal(ruff.slot.joint, 217)
