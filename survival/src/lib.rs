@@ -19,6 +19,8 @@ mod mining;
 pub mod orchard;
 pub mod placement;
 pub mod progress;
+pub mod registry;
+pub use registry::wire_fingerprint;
 pub mod rules;
 pub mod stations;
 pub mod stonecutting;

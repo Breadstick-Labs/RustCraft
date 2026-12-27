@@ -8,6 +8,7 @@ publish = false
 studio = []
 
 [dependencies]
+sha2 = "0.10"
 rustcraft-voxel = {path = "../voxel"}
 serde = { version = "1", features = ["derive"] }
 
