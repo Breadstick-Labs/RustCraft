@@ -321,11 +321,60 @@ def _request(window, row, origin, packets, ticks, arrivals, replies, injected):
     return reply, applied
 
 
+def performance(events, ticks, fps):
+    """Separate client and host clocks. Skip client startup through first press."""
+    start = events["press"][0].order
+    presents = [e for e in events["present"] if e.order > start]
+    intervals = [(b.t - a.t) / 1000 for a, b in zip(presents, presents[1:])]
+    pending = [e for e in events["applied"] if e.order > start]
+    matches = [e.a for e in events["reconcile"] if e.order > start]
+    axes = [e for e in events["axis"] if e.a and e.order > start]
+    motion = []
+    for i, axis in enumerate(axes):
+        end = axes[i + 1].order if i + 1 < len(axes) else math.inf
+        stride = next(
+            (e for e in events["stride"] if axis.order < e.order < end and e.a == axis.a),
+            None,
+        )
+        if stride:
+            shown = next((p for p in presents if stride.order < p.order < end), None)
+            if shown:
+                motion.append((shown.t - axis.t) / 1000)
+
+    def timed(series, budget):
+        result = stats(series)
+        if result:
+            result["p99"] = sorted(series)[math.ceil(0.99 * len(series)) - 1]
+            result["over_budget"] = sum(v > budget for v in series)
+            result["over_1.5x_budget"] = sum(v > 1.5 * budget for v in series)
+        return result
+
+    summary = {
+        f"present_interval_ms_{fps}fps": timed(intervals, 1000 / fps),
+        "host_tick_work_ms": timed([(end - step) / 1000 for _, step, end, _ in ticks.values()], 50),
+    }
+    if pending:
+        peak = max(pending, key=lambda e: e.b)
+        below = next((e for e in pending if e.order > peak.order and e.b < peak.b), None)
+        summary["pending"] = {
+            "peak": peak.b,
+            "last": pending[-1].b,
+            "below_first_peak_ms": (below.t - peak.t) / 1000 if below else None,
+        }
+    if matches:
+        summary["matched_error_milliblocks"] = {**stats(matches), "nonzero": sum(v > 0 for v in matches)}
+    if axes:
+        summary["walk_to_present_ms"] = {"requested": len(axes), "observed": stats(motion)}
+    return summary
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("server", type=Path)
     args.add_argument("clients", type=Path, nargs="+")
     args.add_argument("--expect", type=int, help="Expected trials per effect")
+    args.add_argument("--fps", type=int, choices=[30, 60, 120, 144], default=60,
+                      help="Budget used for reporting only. Does not limit the client.")
     opts = args.parse_args()
     failed = False
     for client in opts.clients:
@@ -345,6 +394,9 @@ def main():
             writer.writeheader()
             writer.writerows(results)
         print(client.name)
+        _, ticks, _ = read_server(opts.server)
+        for label, summary in performance(read_client(client), ticks, opts.fps).items():
+            print(label, summary)
         for effect in ("place", "crack", "gone", "open", "close"):
             subset = [r for r in results if r["effect"] == effect]
             valid = [r for r in subset if not r["failure"]]
