@@ -11,7 +11,7 @@ use glam::Vec3;
 use rustcraft_net::{Arrival, Edit, Frame, Input, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
-    life::{Entity, Explorer, FieldAction, Life},
+    life::{ActorView, Explorer, FieldAction, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::Instant;
@@ -178,12 +178,14 @@ fn needs_actor_upload(
     newest: bool,
     peers: &[Peer],
     displayed: &[(u64, u64)],
-    entities: &[Entity],
-    previous: &[Entity],
+    entities: &[ActorView],
+    previous: &[ActorView],
 ) -> bool {
     // A later frame may reference a texture sent only once. Likewise a
     // departure must retire the animation history before the same actor
     // can reenter. Preserve damage and death transitions across a burst.
+    // A vehicle and a resident can have the same number and health.
+    let visible = |e: &ActorView| (e.id, std::mem::discriminant(&e.body), e.health);
     newest
         || !peers
             .iter()
@@ -191,8 +193,8 @@ fn needs_actor_upload(
             .eq(displayed.iter().copied())
         || !entities
             .iter()
-            .map(|e| (e.id, e.health))
-            .eq(previous.iter().map(|e| (e.id, e.health)))
+            .map(visible)
+            .eq(previous.iter().map(visible))
         || peers
             .iter()
             .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
@@ -798,7 +800,7 @@ impl Desktop {
             &frame.peers,
             &self.remote.uploaded_peers,
             &frame.entities,
-            &self.life.entities,
+            &self.subjects,
         ) {
             self.remote.uploaded_peers.clear();
             self.remote
@@ -936,11 +938,20 @@ fn batched_frames_preserve_one_time_skin_uploads_and_actor_lifetimes() {
         rustcraft_survival::life::Body::Drop(Stack::one(3)),
         5,
     );
-    let old = life.entities.clone();
-    assert!(!needs_actor_upload(false, &[], &[], &life.entities, &old));
-    life.entities[0].health = 0;
-    assert!(needs_actor_upload(false, &[], &[], &life.entities, &old));
+    let old = life.visible([0.; 3]);
+    assert_eq!(old.len(), 1);
+    let mut next = old.clone();
+    next[0].at[0] += 0.1;
+    assert!(!needs_actor_upload(false, &[], &[], &next, &old));
+    next[0].health = 0;
+    assert!(needs_actor_upload(false, &[], &[], &next, &old));
     assert!(needs_actor_upload(false, &[], &[], &[], &old));
+
+    use rustcraft_survival::life::Body;
+    use rustcraft_voxel::vehicles::VehicleKind;
+    next[0].health = old[0].health;
+    next[0].body = Body::Vehicle(VehicleKind::ChestCart, 0.);
+    assert!(needs_actor_upload(false, &[], &[], &next, &old));
 }
 
 #[test]
