@@ -1,84 +1,29 @@
-//! Diagnostic read-ahead control. Timestamp complete decoded inputs independently
-//! of simulation. Each reply still gates the next input's admission to the realm.
-use super::{Link, wire};
-use crate::host::{link::BrowserStream, stamp};
-use anyhow::{Context, Result, ensure};
-use futures_util::{SinkExt, StreamExt, stream::SplitSink};
-use tokio::sync::mpsc;
-use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
+//! Diagnostic timestamps for a single ordered connection. The host clock
+//! is independent of the client, so only durations can be compared.
+use crate::{MAX_ACKNOWLEDGED, host::stamp};
 
-type Socket = WebSocketStream<Box<dyn BrowserStream>>;
-enum Writer {
-    Native(quinn::Connection, quinn::SendStream),
-    Web(SplitSink<Socket, Message>),
-}
+#[derive(Default)]
 pub(super) struct Meter {
-    writer: Writer,
-    packets: mpsc::Receiver<(u64, wire::Request)>,
-    reader: tokio::task::JoinHandle<Result<()>>,
-}
-impl Drop for Meter {
-    fn drop(&mut self) {
-        self.reader.abort();
-    }
+    requests: [[u64; 4]; MAX_ACKNOWLEDGED as usize],
+    pub clock: u64,
+    pub changed: u64,
+    pub locked: u64,
 }
 
 impl Meter {
-    pub(super) fn start(link: Link) -> Self {
-        let (tx, packets) = mpsc::channel(8);
-        let (writer, reader) = match link {
-            Link::Native(conn, send, mut recv) => {
-                let reader = tokio::spawn(async move {
-                    loop {
-                        let packet = wire::receive(&mut recv, 1024).await?;
-                        if tx.send((stamp(), packet)).await.is_err() {
-                            return Ok(());
-                        }
-                    }
-                });
-                (Writer::Native(conn, send), reader)
-            }
-            Link::Web(socket) => {
-                let (send, mut recv) = (*socket).split();
-                let reader = tokio::spawn(async move {
-                    while let Some(msg) = recv.next().await {
-                        match msg? {
-                            Message::Binary(bytes) => {
-                                ensure!(bytes.len() <= 1024, "Frame too large");
-                                let (packet, rest) = postcard::take_from_bytes(&bytes)?;
-                                ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
-                                if tx.send((stamp(), packet)).await.is_err() {
-                                    break;
-                                }
-                            }
-                            Message::Ping(_) | Message::Pong(_) => continue,
-                            _ => break,
-                        }
-                    }
-                    Ok(())
-                });
-                (Writer::Web(send), reader)
-            }
-        };
-        Self {
-            writer,
-            reader,
-            packets,
-        }
+    pub fn admitted(&mut self, i: u8, arrival: u64, start: u64, read: u64) {
+        self.requests[i as usize] = [arrival, start, read, stamp()];
     }
-    pub(super) async fn request(&mut self) -> Result<(u64, wire::Request)> {
-        self.packets.recv().await.context("Diagnostic stream ended")
-    }
-    pub(super) async fn reply(&mut self, frame: wire::Frame, compact: bool) -> Result<()> {
-        let scene = frame.scene();
-        match &mut self.writer {
-            Writer::Native(_connection, tx) => wire::send_packet(tx, &scene, compact).await,
-            Writer::Web(tx) => {
-                let bytes = postcard::to_allocvec(&scene)?;
-                ensure!(bytes.len() <= wire::MAX_FRAME, "Frame too large");
-                tx.send(Message::Binary(bytes.into())).await?;
-                Ok(())
-            }
+
+    pub fn report(&self, session: u32, seq: &mut u64, count: u8, tick: u64, view: u64) {
+        let end = stamp();
+        let (clock, changed, locked) = (self.clock, self.changed, self.locked);
+        for &[arrival, start, read, queued] in &self.requests[..count as usize] {
+            eprintln!("RCT,arrival,{session},{seq},{arrival}");
+            eprintln!(
+                "RCT,req,{session},{seq},{tick},{start},{read},{queued},{clock},{changed},{locked},{view},{end}"
+            );
+            *seq += 1;
         }
     }
 }

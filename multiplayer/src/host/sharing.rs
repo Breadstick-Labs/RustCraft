@@ -4,13 +4,13 @@
 use super::{
     endpoint,
     link::Link,
-    session::{Admissions, send_frame, verify_identity},
+    session::{Admissions, Inputs, verify_identity},
 };
 use crate::{
     identity,
     operators::{Id, Operators},
     realm::{Baseline, Simulation},
-    wire::{self, Arrival, Frame, Hello, Welcome},
+    wire::{Arrival, Frame, Hello, Welcome},
 };
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
@@ -98,7 +98,14 @@ struct Seat {
     name: String,
     token: watch::Sender<()>,
     baseline: Baseline,
-    reply: Option<oneshot::Sender<Result<Frame>>>,
+    reply: Option<Play>,
+}
+
+// Only the connection or the slot may own its bounded input receiver
+// at a time. Return it with the view instead of sharing a blocking lock.
+struct Play {
+    inputs: Box<Inputs>,
+    reply: oneshot::Sender<Result<(Frame, Box<Inputs>)>>,
 }
 
 enum Message {
@@ -112,8 +119,7 @@ enum Message {
     Play {
         id: Id,
         token: watch::Sender<()>,
-        packet: wire::Request,
-        reply: oneshot::Sender<Result<Frame>>,
+        play: Play,
     },
 }
 
@@ -349,21 +355,23 @@ impl Sharing {
                 Message::Play {
                     id,
                     token,
-                    packet,
-                    reply,
+                    mut play,
                 } => {
                     if let Some(seat) = self.seats.get_mut(&id)
                         && seat.token.same_channel(&token)
                         && !token.is_closed()
                         && seat.reply.is_none()
-                        && !reply.is_closed()
+                        && !play.reply.is_closed()
                     {
-                        if let Err(err) = sim.input(&id, packet.input) {
-                            let _ = reply.send(Err(err));
-                        } else {
-                            seat.reply = Some(reply);
-                            if let Some(line) = packet.chat {
-                                self.message(id, &line, sim.tick_number());
+                        match play.inputs.drain(sim, &id) {
+                            Err(err) => {
+                                let _ = play.reply.send(Err(err));
+                            }
+                            Ok(chat) => {
+                                seat.reply = Some(play);
+                                if let Some(line) = chat {
+                                    self.message(id, &line, sim.tick_number());
+                                }
                             }
                         }
                     }
@@ -375,10 +383,11 @@ impl Sharing {
         self.occupancy
             .store(self.seats.len() as u32 + 1, Ordering::Relaxed);
         for (id, seat) in &mut self.seats {
-            if let Some(reply) = seat.reply.take() {
+            if let Some(Play { inputs, reply }) = seat.reply.take() {
                 let frame = sim.frame(id, &mut seat.baseline).map(|mut f| {
                     f.chat = self.chat.drained(id);
-                    f
+                    f.acknowledged = inputs.count;
+                    (f, inputs)
                 });
                 let _ = reply.send(frame);
             }
@@ -432,20 +441,22 @@ async fn connect(
     };
     let exchange = async {
         timeout(TIMEOUT, link.send(&Welcome::Ready(arrival))).await??;
+        let (mut writer, packets) = link.split();
+        let mut inputs = Box::new(Inputs::new(packets));
         loop {
-            let packet: wire::Request = timeout(Duration::from_secs(10), link.read(1024)).await??;
+            inputs.begin().await?;
             let (reply, rx) = oneshot::channel();
             queue
                 .try_send(Message::Play {
                     id,
                     token: token.clone(),
-                    packet,
-                    reply,
+                    play: Play { inputs, reply },
                 })
                 .ok()
                 .context("World busy")?;
-            let frame = timeout(TIMEOUT, rx).await???;
-            send_frame(&mut link, frame, compact).await?;
+            let (frame, returned) = timeout(TIMEOUT, rx).await???;
+            inputs = returned;
+            timeout(TIMEOUT, writer.send(frame, compact)).await??;
         }
     };
     tokio::select! {

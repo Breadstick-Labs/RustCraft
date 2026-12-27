@@ -2,13 +2,14 @@
 //! A browser listener uses either WS behind a proxy or WSS with its own key.
 use crate::wire::{self, MAX_FRAME, SKIN_BYTES};
 use anyhow::{Context, Result, bail, ensure};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt, stream::SplitSink};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{net::SocketAddr, path::Path, sync::Arc};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
+    sync::mpsc,
 };
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::{
@@ -158,22 +159,10 @@ impl Link {
         Ok(Self::Web(Box::new(socket)))
     }
 
-    pub(super) async fn send_scene(&mut self, compact: bool, value: &impl Serialize) -> Result<()> {
-        if compact && let Self::Native(_, tx, _) = self {
-            return wire::send_packet(tx, value, true).await;
-        }
-        self.send(value).await
-    }
-
     pub(super) async fn send(&mut self, value: &impl Serialize) -> Result<()> {
         match self {
             Self::Native(_, tx, _) => wire::send(tx, value).await,
-            Self::Web(socket) => {
-                let bytes = postcard::to_allocvec(value)?;
-                ensure!(bytes.len() <= MAX_FRAME, "Frame too large");
-                socket.send(Message::Binary(bytes.into())).await?;
-                Ok(())
-            }
+            Self::Web(socket) => web_send(socket.as_mut(), value).await,
         }
     }
     pub(super) async fn hello(&mut self) -> Result<(wire::Hello, bool)> {
@@ -189,18 +178,108 @@ impl Link {
     pub(super) async fn read<T: DeserializeOwned>(&mut self, limit: usize) -> Result<T> {
         match self {
             Self::Native(_, _, rx) => wire::receive(rx, limit).await,
-            Self::Web(socket) => loop {
-                match socket.next().await.context("WebSocket closed")?? {
-                    Message::Binary(data) => {
-                        ensure!(data.len() <= limit, "Frame too large");
-                        let (value, rest) = postcard::take_from_bytes(&data)?;
-                        ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
-                        return Ok(value);
+            Self::Web(socket) => web_read(socket, limit).await,
+        }
+    }
+
+    /// One reader per graphical connection, independent of simulation and
+    /// writes. A full channel backpressures the transport. Never cancel and
+    /// restart a partially decoded length-prefixed QUIC message.
+    pub(super) fn split(self) -> (Frames, mpsc::Receiver<Packet>) {
+        let (tx, rx) = mpsc::channel(wire::MAX_ACKNOWLEDGED.into());
+        let (writer, reader) = match self {
+            Self::Native(conn, send, mut recv) => {
+                let reader = tokio::spawn(async move {
+                    while let Ok(slot) = tx.reserve().await {
+                        let request = wire::receive(&mut recv, 1024).await?;
+                        slot.send(Packet::new(request));
                     }
-                    Message::Ping(_) | Message::Pong(_) => continue,
-                    _ => bail!("Expected a binary game packet"),
-                }
-            },
+                    Ok(())
+                });
+                (Writer::Native(conn, send), reader)
+            }
+            Self::Web(socket) => {
+                let (send, mut recv) = (*socket).split();
+                let reader = tokio::spawn(async move {
+                    while let Ok(slot) = tx.reserve().await {
+                        let request = web_read(&mut recv, 1024).await?;
+                        slot.send(Packet::new(request));
+                    }
+                    Ok(())
+                });
+                (Writer::Web(send), reader)
+            }
+        };
+        (Frames { writer, reader }, rx)
+    }
+}
+
+async fn web_send(
+    socket: &mut (impl Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin),
+    value: &impl Serialize,
+) -> Result<()> {
+    let bytes = postcard::to_allocvec(value)?;
+    ensure!(bytes.len() <= MAX_FRAME, "Frame too large");
+    socket.send(Message::Binary(bytes.into())).await?;
+    Ok(())
+}
+
+async fn web_read<T: DeserializeOwned>(
+    socket: &mut (impl Stream<Item = tokio_tungstenite::tungstenite::Result<Message>> + Unpin),
+    limit: usize,
+) -> Result<T> {
+    loop {
+        match socket.next().await.context("WebSocket closed")?? {
+            Message::Binary(data) => {
+                ensure!(data.len() <= limit, "Frame too large");
+                let (value, rest) = postcard::take_from_bytes(&data)?;
+                ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
+                return Ok(value);
+            }
+            Message::Ping(_) | Message::Pong(_) => continue,
+            _ => bail!("Expected a binary game packet"),
+        }
+    }
+}
+
+pub(super) struct Packet {
+    pub request: wire::Request,
+    #[cfg(feature = "interaction-trace")]
+    pub arrival: u64,
+}
+
+impl Packet {
+    pub fn new(request: wire::Request) -> Self {
+        Self {
+            request,
+            #[cfg(feature = "interaction-trace")]
+            arrival: super::stamp(),
+        }
+    }
+}
+
+enum Writer {
+    Native(quinn::Connection, quinn::SendStream),
+    Web(SplitSink<WebSocketStream<Box<dyn BrowserStream>>, Message>),
+}
+
+pub(super) struct Frames {
+    writer: Writer,
+    reader: tokio::task::JoinHandle<Result<()>>,
+}
+
+impl Drop for Frames {
+    fn drop(&mut self) {
+        self.reader.abort();
+    }
+}
+
+impl Frames {
+    pub async fn send(&mut self, frame: wire::Frame, compact: bool) -> Result<()> {
+        let scene = frame.scene();
+        match &mut self.writer {
+            Writer::Native(_connection, tx) => wire::send_packet(tx, &scene, compact).await,
+            Writer::Web(tx) => web_send(tx, &scene).await,
         }
     }
 }

@@ -1,5 +1,5 @@
 //! Draw exactly the movement samples sent on this connection. Each ordered
-//! reply replaces one prediction. Only discrepancies need visual correction.
+//! reply retires the covered predictions. Only discrepancies need visual correction.
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustcraft_net::{Input, TICK_DURATION};
 use rustcraft_survival::{alchemy::Effect, life::Explorer};
@@ -159,11 +159,12 @@ impl Motion {
         world: &mut World,
     ) {
         // After changing dimensions some replies may belong to the old scene.
-        let expected = if self.pending.len() > pending {
-            self.pending.pop_front().and_then(|sample| sample.expected)
-        } else {
-            None
-        };
+        let retired = self.pending.len().saturating_sub(pending);
+        let expected = self
+            .pending
+            .drain(..retired)
+            .next_back()
+            .and_then(|sample| sample.expected);
         // An exit onto the platform can be shorter than the warp threshold.
         // Retain the input queue but never ease a walk from a seat or vice versa.
         let craft = match actor.mount {

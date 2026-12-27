@@ -367,41 +367,50 @@ impl Desktop {
         let updates = self.online.poll();
         let newest = updates.iter().rposition(|u| matches!(u, Update::Frame(..)));
         for (index, update) in updates.into_iter().enumerate() {
-            match update {
-                #[cfg(not(target_arch = "wasm32"))]
-                Update::Info(_) => {}
-                Update::Closed(msg) => {
-                    self.leave_network(ctx);
-                    self.error = msg;
-                    self.menu = Menu::Multiplayer;
-                }
-                Update::Welcome(arrival) => self.join_world(ctx, arrival),
-                Update::Sent(at, sample) => self.remote.motion.sent(
-                    at,
-                    sample.input,
-                    sample.turned,
-                    &self.explorer,
-                    &mut self.world,
-                ),
-                Update::Frame(frame, pending) => {
-                    if self.world.generator() != frame.generator {
-                        self.world = World::with_generator(self.world.seed(), frame.generator);
-                        self.reset_scene();
-                    }
-                    self.chat.receive(&frame.chat);
-                    #[cfg(feature = "interaction-trace")]
-                    let tick = frame.tick;
-                    self.apply_frame(ctx, *frame, pending, newest == Some(index));
-                    #[cfg(feature = "interaction-trace")]
-                    crate::interaction::mark("applied", tick, pending as u64);
-                }
-            }
+            self.apply_network_update(ctx, update, newest == Some(index));
         }
         self.remote.offset = self
             .remote
             .motion
             .position(Instant::now())
             .map_or(Vec3::ZERO, |pos| pos - Vec3::from(self.player.feet));
+    }
+
+    pub(super) fn apply_network_update(
+        &mut self,
+        ctx: &egui::Context,
+        update: Update,
+        newest: bool,
+    ) {
+        match update {
+            #[cfg(not(target_arch = "wasm32"))]
+            Update::Info(_) => {}
+            Update::Closed(msg) => {
+                self.leave_network(ctx);
+                self.error = msg;
+                self.menu = Menu::Multiplayer;
+            }
+            Update::Welcome(arrival) => self.join_world(ctx, arrival),
+            Update::Sent(at, sample) => self.remote.motion.sent(
+                at,
+                sample.input,
+                sample.turned,
+                &self.explorer,
+                &mut self.world,
+            ),
+            Update::Frame(frame, pending) => {
+                if self.world.generator() != frame.generator {
+                    self.world = World::with_generator(self.world.seed(), frame.generator);
+                    self.reset_scene();
+                }
+                self.chat.receive(&frame.chat);
+                #[cfg(feature = "interaction-trace")]
+                let tick = frame.tick;
+                self.apply_frame(ctx, *frame, pending, newest);
+                #[cfg(feature = "interaction-trace")]
+                crate::interaction::mark("applied", tick, pending as u64);
+            }
+        }
     }
 
     fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {

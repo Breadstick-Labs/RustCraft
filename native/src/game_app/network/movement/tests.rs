@@ -231,6 +231,33 @@ fn a_late_held_step_never_adds_a_burst_or_a_slow_tail_to_a_stop() {
 }
 
 #[test]
+fn one_view_retires_the_entire_batch_and_replays_only_remaining_controls() {
+    let (mut world, mut host, forward) = runway();
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    for step in 0..5 {
+        motion.sent(
+            start + TICK_DURATION * step,
+            forward,
+            None,
+            &actor,
+            &mut world,
+        );
+    }
+    forward.step_player(&mut world, &mut host, &actor);
+    let now = start + TICK_DURATION * 5;
+    motion.receive(now, 1, host, 1, &actor, &mut world);
+    assert_eq!(motion.pending.len(), 1);
+    let mut expected = host;
+    forward.step_player(&mut world, &mut expected, &actor);
+    assert_eq!(motion.path.as_ref().unwrap().to.feet, expected.feet);
+    motion.receive(now + TICK_DURATION, 2, expected, 0, &actor, &mut world);
+    assert!(motion.pending.is_empty());
+}
+
+#[test]
 fn a_burst_of_replies_after_a_stall_does_not_double_walking_speed() {
     let (mut world, mut host, forward) = runway();
     let actor = Explorer::default();

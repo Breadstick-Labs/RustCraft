@@ -35,6 +35,89 @@ async fn frame(web: &mut Browser, text: &str) -> Result<Frame> {
     .await
 }
 
+#[tokio::test]
+async fn pipelined_quic_and_browser_clicks_keep_order_beside_an_agent() -> Result<()> {
+    use futures_util::{SinkExt, StreamExt};
+    use rustcraft_net::{agent::Action, client::AgentClient};
+    use rustcraft_survival::{
+        life::{Command, Station},
+        progress::Mode,
+    };
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir()?;
+    let host = RunningHost::start_with_web(
+        Config {
+            bind: "127.0.0.1:0".parse()?,
+            name: "Input queue".into(),
+            seed: "64".into(),
+            folder: dir.path().join("save"),
+            import: None,
+            capacity: 3,
+            code: String::new(),
+            lan: false,
+        },
+        Mode::Survival,
+        true,
+        Default::default(),
+        Some("127.0.0.1:0".parse()?),
+    )
+    .await?;
+    let target = || Target::direct(host.address, String::new());
+    let (mut native, _) = Client::connect(target(), "Native", &dir.path().join("native")).await?;
+    let url = format!("ws://{}", host.web_address.unwrap());
+    let (mut web, welcome) = join(&url, &SigningKey::from_bytes(&[8; 32]), "").await?;
+    welcome.into_arrival()?;
+    let mut agent = AgentClient::connect(target(), "Agent", &dir.path().join("agent")).await?;
+    let (mut tx, mut rx) = native.split();
+    for seq in 1..=8 {
+        let input = Input {
+            yaw: seq as f32 / 8.,
+            command: match seq {
+                5 | 7 => Some(Command::Inventory),
+                6 | 8 => Some(Command::Close),
+                _ => None,
+            },
+            ..Default::default()
+        };
+        tx.send(input, None).await?;
+        let bytes = postcard::to_allocvec(&Request { input, chat: None })?;
+        web.send(Message::Binary(bytes.into())).await?;
+    }
+    let view = agent.exchange(Some(&Action::default())).await?;
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&view)?["screen"],
+        "play"
+    );
+    for browser in [false, true] {
+        let mut covered = 0;
+        let mut previous = 0;
+        let mut opened = 0;
+        while covered < 8 {
+            let frame = if browser {
+                let msg = tokio::time::timeout(Duration::from_secs(8), web.next())
+                    .await?
+                    .context("missing browser reply")??;
+                Frame::from_scene(postcard::from_bytes(&msg.into_data())?)
+                    .context("invalid view")?
+            } else {
+                rx.receive().await?
+            };
+            assert!(frame.tick > previous);
+            previous = frame.tick;
+            covered += frame.acknowledged;
+            assert!(covered <= 8);
+            assert_eq!(frame.player.yaw, f32::from(covered) / 8.);
+            let pack = matches!(frame.explorer.station, Station::Pack);
+            assert_eq!(pack, matches!(covered, 5 | 7));
+            opened += usize::from(pack);
+        }
+        assert_eq!(opened, 2);
+    }
+    drop((native, web, agent));
+    host.shutdown().await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
     use rustcraft_survival::{

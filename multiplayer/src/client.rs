@@ -299,7 +299,8 @@ impl Client {
         requests.send(input, chat).await?;
         frames.receive().await
     }
-    /// Ordered graphical play. Each input has exactly one matching reply.
+    /// Ordered graphical play. Retire the oldest `frame.acknowledged` requests
+    /// together on each reply, up to `MAX_ACKNOWLEDGED` in flight.
     pub fn split(&mut self) -> (Requests<'_>, Frames<'_>) {
         (
             Requests(&mut self.send, &self.connection),

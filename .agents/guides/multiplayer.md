@@ -26,7 +26,16 @@ bug, identify who advances time and who writes the save before changing code.
    play. Native QUIC and browser WebSockets share the input schedule.
    [`InputBuffer`](../../multiplayer/src/wire.rs) combines held movement and
    preserves each placement's aim and hotbar slot. A slot switch before the
-   next tick must leave that earlier placement intact.
+   next tick must leave that earlier placement intact. On the web, process
+   incoming updates before play and transmit only after sampling this draw.
+   Every ordered view retires `Frame::acknowledged` requests. Check the count
+   against the outstanding window before removing any predicted samples.
+   The host reads into a bounded channel independently of socket writes.
+   Each batch ends at the first discrete action, control transition, chat,
+   window limit or tick. The host samples the latest continuous controls
+   once in that tick. A racing read belongs to the next batch when the
+   clock changed under the world lock. Shared LAN worlds drain complete
+   requests at the owner's tick boundary without blocking the renderer.
 2. [`Simulation::submit`](../../multiplayer/src/realm.rs) checks finite angles,
    movement axes and the slot. The receiving session assigns the sequence.
    If a burst loses every edit, check the 64-entry queue limit. Overflow
@@ -60,6 +69,10 @@ cargo test --locked --profile desktop -p rustcraft-net --test input_edges
 cargo test --locked --profile desktop -p rustcraft-net --lib realm::replication::tests::
 cargo test --locked --profile desktop -p rustcraft-net --test owner --test shared_workshop
 ```
+
+For a repeatable controlled delay and a target-verified presentation trace,
+see [interaction timing](../../scripts/interaction/README.md). Keep the
+instrumented build and seeded test world separate from player profiles.
 
 Use [input_edges](../../multiplayer/tests/input_edges.rs) for taps and slot
 changes, then the replication unit tests for missing deltas. The last command

@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 31;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 32;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +22,8 @@ pub const SKIN_BYTES: usize = 64 * 64 * 4;
 /// Per-view budget shared with the client's GPU skin arrays.
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
+/// Maximum graphical inputs in flight, and thus in one ordered acknowledgement.
+pub const MAX_ACKNOWLEDGED: u8 = 8;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Edit {
@@ -89,14 +91,42 @@ impl InputBuffer {
         self.enqueue(sample, false);
     }
 
+    /// A blocked sender must deliver each mining transition, even when a
+    /// second press targets the same cell before the next send.
+    pub fn push_remote(&mut self, sample: Input) {
+        let transition = match (self.latest.edit, sample.edit) {
+            (Some(Edit::Mine(a)), Some(Edit::Mine(b))) => a != b,
+            (Some(Edit::Mine(_)), _) => true,
+            _ => false,
+        };
+        self.queue(sample, false, transition);
+    }
+
+    pub fn has_edges(&self) -> bool {
+        !self.edges.is_empty()
+    }
+
+    pub(crate) fn control_transition(&self, input: Input) -> bool {
+        let mine = |i: Input| match i.edit {
+            Some(Edit::Mine(cell)) => Some(cell),
+            _ => None,
+        };
+        mine(input) != mine(self.latest) || (input.jump && !self.latest.jump)
+    }
+
     /// Sequence numbers are assigned by the receiving session, never decoded
     /// from a packet. Held values coalesce. An edge retains its own aim.
     pub(crate) fn enqueue(&mut self, sample: Input, pulse: bool) -> u64 {
+        self.queue(sample, pulse, false)
+    }
+
+    fn queue(&mut self, sample: Input, pulse: bool, transition: bool) -> u64 {
         self.sequence = self.sequence.wrapping_add(1);
         let mut held = sample;
         let press = matches!(sample.edit, Some(Edit::Mine(_)))
             && !matches!(self.latest.edit, Some(Edit::Mine(_)));
         if pulse
+            || transition
             || press
             || sample.command.is_some()
             || matches!(sample.edit, Some(Edit::Place(_)))
@@ -356,6 +386,9 @@ pub struct Patch {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    /// Number of consecutive requests covered since the preceding frame.
+    /// Each connection starts with an empty window at Welcome.
+    pub acknowledged: u8,
     pub collections: Vec<rustcraft_survival::life::Collection>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
     pub village: rustcraft_survival::life::recovery::VillageView,
@@ -435,7 +468,8 @@ impl Frame {
         frame.collections.truncate(Collection::LIMIT);
         frame.leads.truncate(Life::VIEW_LIMIT);
         frame.explorer.journey.home_emeralds = scene.home_emeralds;
-        if !frame.player.valid()
+        if !(1..=MAX_ACKNOWLEDGED).contains(&frame.acknowledged)
+            || !frame.player.valid()
             || frame.peers.len() > MAX_PEERS
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
