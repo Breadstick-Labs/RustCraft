@@ -21,23 +21,31 @@ impl Motion {
         prior: Option<(&Self, Gaze)>,
         dt: u8,
     ) -> u32 {
-        let posture = e.fleece & 3;
+        use rustcraft_survival::life::form::Roll;
+        let posture = e.form.armor().roll;
         // A fresh observer sees a closed shell immediately. Never play a
         // phantom roll on load, or restart a peek on each repeated sample.
-        let was = prior.map_or(if posture >= 2 { SHUT } else { 0 }, |(_, g)| g.beat);
+        let was = prior.map_or(
+            if matches!(posture, Roll::Closed | Roll::Opening) {
+                SHUT
+            } else {
+                0
+            },
+            |(_, g)| g.beat,
+        );
         let next = match posture {
-            1 => was.min(SHUT).saturating_add(dt * 3).min(SHUT),
-            2 if was > SHUT => {
+            Roll::Closing => was.min(SHUT).saturating_add(dt * 3).min(SHUT),
+            Roll::Closed if was > SHUT => {
                 if was + dt >= SHUT + PEEK {
                     SHUT
                 } else {
                     was + dt
                 }
             }
-            2 if e.fleece & 4 != 0 && e.health != 0 => SHUT + dt,
-            2 => SHUT,
-            3 => was.min(SHUT).saturating_sub(dt),
-            _ => was.min(SHUT).saturating_sub(dt * 6),
+            Roll::Closed if e.form.armor().peeking && e.health != 0 => SHUT + dt,
+            Roll::Closed => SHUT,
+            Roll::Opening => was.min(SHUT).saturating_sub(dt),
+            Roll::Open => was.min(SHUT).saturating_sub(dt * 6),
         };
         self.gaze.as_mut().expect("sampled shell").beat = next;
         if was == 0 && next == 0 {
@@ -81,7 +89,18 @@ fn tucking_is_reversible_and_the_peek_survives_the_short_event() {
             (102, 2, 1.),
             (131, 0, 0.),
         ] {
-            e.fleece = flags;
+            use rustcraft_survival::life::form::{self, Roll};
+            let roll = match flags {
+                1 => Roll::Closing,
+                2 | 6 => Roll::Closed,
+                3 => Roll::Opening,
+                _ => Roll::Open,
+            };
+            e.form = rustcraft_survival::life::Form::Armadillo(form::Armadillo {
+                roll,
+                peeking: flags == 6,
+                ..Default::default()
+            });
             let (mut m, mut i) = Motion::sample(prior, e.at, 12, tick, 131);
             m.watch(&mut i, prior.as_ref(), &e, tick);
             assert_eq!(

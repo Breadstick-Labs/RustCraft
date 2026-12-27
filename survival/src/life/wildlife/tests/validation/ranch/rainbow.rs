@@ -31,7 +31,7 @@ fn exact_name_animates_both_ages_without_editing_the_real_coat() {
                     e.rainbow_wool_tick(),
                     animated.then_some(life.entities[0].age % 400)
                 );
-                assert_eq!(e.fleece, 0);
+                assert_eq!(e.form.coat(), 0);
                 assert_eq!(u32::from(life.entities[0].kit), 0);
                 if t != 9 {
                     life.tick(&mut w, &[point(9, 0)]);
@@ -54,7 +54,7 @@ fn rainbow_wool_harvest_regrowth_drops_and_lamb_use_the_actual_dye() {
     });
     press(&mut life, &mut w, &mut a, &p, Use);
     life = reload(&life);
-    assert_eq!(life.visible(p.feet)[0].fleece, 14);
+    assert_eq!(life.visible(p.feet)[0].form.coat(), 14);
     for fire in [false, true] {
         let mut lost = life.clone();
         if fire {
@@ -68,7 +68,7 @@ fn rainbow_wool_harvest_regrowth_drops_and_lamb_use_the_actual_dye() {
     }
     let mut family = life.clone();
     let other = add(&mut family, Sheep, 1, -2);
-    family.entities[1].fleece = 11;
+    family.entities[1].paint(11);
     family.environment.love.extend([(id, 600), (other, 600)]);
     ticks(&mut family, &mut w, point(9, 0), 50);
     let lamb = family
@@ -76,17 +76,23 @@ fn rainbow_wool_harvest_regrowth_drops_and_lamb_use_the_actual_dye() {
         .iter()
         .find(|e| matches!(e.body, Body::Young(Sheep)))
         .unwrap();
-    assert_eq!(lamb.fleece, 10);
+    assert_eq!(lamb.form.coat(), 10);
     assert_eq!(family.name_for(lamb.id), None);
     a.pack.items.belt[0] = Some(Stack::one(359));
     press(&mut life, &mut w, &mut a, &p, Use);
     life = reload(&life);
-    assert_eq!(life.visible(p.feet)[0].fleece, 30);
+    assert_eq!(
+        life.visible(p.feet)[0].form,
+        Form::Wool {
+            dye: 14,
+            shorn: true
+        }
+    );
     assert_eq!(drops(&life).len(), 1);
     assert_eq!(drops(&life)[0].meta, 14);
     assert!(life.visible(p.feet)[0].rainbow_wool_tick().is_some());
     ticks(&mut life, &mut w, point(9, 0), 67);
     let life = reload(&life);
-    assert_eq!(life.visible(p.feet)[0].fleece, 14);
+    assert_eq!(life.visible(p.feet)[0].form.coat(), 14);
     assert!(life.visible(p.feet)[0].rainbow_wool_tick().is_some());
 }

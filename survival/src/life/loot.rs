@@ -458,11 +458,11 @@ impl Life {
                     if burning { 424 } else { 423 },
                     1 + roll(423, 2) + bonus(423),
                 );
-                if !self.environment.shorn.remove(&e.id) && e.fleece & 16 == 0 {
+                if !e.form.shorn() {
                     self.drop_stack(
                         e.at,
                         Stack {
-                            meta: u64::from(e.fleece & 15),
+                            meta: u64::from(e.form.coat()),
                             ..Stack::one(35)
                         },
                     );

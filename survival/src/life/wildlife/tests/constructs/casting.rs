@@ -38,7 +38,7 @@ fn a_cast_pair_uses_the_lighter_finish_and_needs_two_waxed_halves() {
                 assert_eq!(b.patina(), Some(expected));
                 assert_eq!(b.chest_partner(base), Some((q, at(&mut w, q))));
                 assert_eq!(l.entities.len(), 1);
-                assert_eq!(l.entities[0].fleece, source.stage);
+                assert_eq!(l.entities[0].form.coat(), source.stage);
                 assert_eq!(l.environment.chests[&q][3], Some(Stack::one(265)));
             }
         }
@@ -86,7 +86,7 @@ fn copper_heads_follow_the_placer_even_in_sideways_and_inverted_frames() {
                             (b.launch_id(), b.chest_turn(), b.patina()),
                             (241, turn as u8, Some(source))
                         );
-                        assert_eq!(l.entities[0].fleece, source.stage);
+                        assert_eq!(l.entities[0].form.coat(), source.stage);
                         assert_eq!(l.entities[0].at.map(|x| x.floor() as i32), HEAD);
                     }
                 }
@@ -124,7 +124,7 @@ fn dispenser_casts_face_north_and_only_accept_carved_pumpkins() {
                         "{axis} {d}"
                     );
                     assert!(matches!(l.entities[0].body, Body::Creature(CopperGolem)));
-                    assert_eq!(l.entities[0].fleece, 2);
+                    assert_eq!(l.entities[0].form.coat(), 2);
                 } else {
                     assert_eq!(b, Block::WaxedWeatheredCopper);
                     assert!(matches!(l.entities[0].body,Body::Drop(s) if s==Stack::one(id)));
@@ -154,6 +154,6 @@ fn weather_after_reload_distinguishes_a_sealed_chest_from_its_golem() {
         assert_eq!(w.get(15, 114, -1).patina(), expected.patina());
         l.time += 552_001;
         l.weather_golems(&mut w);
-        assert_eq!(l.entities[0].fleece, 1);
+        assert_eq!(l.entities[0].form.coat(), 1);
     }
 }

@@ -19,14 +19,14 @@ pub(super) fn level(e: &ActorView, young: bool) -> f32 {
 pub(super) fn event(
     e: &ActorView,
     kind: Creature,
-    before: u8,
+    before: super::Form,
     old: MobSignal,
     elapsed: u64,
 ) -> Option<Sound> {
     if e.health == 0 || elapsed == 0 {
         return None;
     }
-    let full = kind.swallowed(e.fleece).is_some();
+    let full = e.form.swallowed().is_some();
     if kind == SulfurCube {
         if full
             && matches!(e.mob_signal(), MobSignal::Fuse(_))
@@ -34,7 +34,7 @@ pub(super) fn event(
         {
             return Some(Sound::Hiss);
         }
-        if full != kind.swallowed(before).is_some() {
+        if full != before.swallowed().is_some() {
             return Some(Sound::Contact(if full {
                 Contact::Swallow
             } else {

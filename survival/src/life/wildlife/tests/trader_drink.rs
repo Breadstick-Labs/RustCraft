@@ -184,10 +184,14 @@ fn trader_save_accepts_old_brains_but_rejects_impossible_drinks() {
     assert!(valid(&l));
     let value = l.brains[&id].drink;
     l.brains.get_mut(&id).unwrap().drink = None;
-    l.entities[0].fleece = 1;
+    // A stale client decoration is never a stored hand.
+    let mut stale = serde_json::to_value(&l).unwrap();
+    stale["entities"][0].as_object_mut().unwrap().remove("form");
+    stale["entities"][0]["fleece"] = serde_json::json!(1);
+    assert!(serde_json::from_value::<Life>(stale).is_err());
     reload(&mut l);
     assert!(valid(&l));
-    assert_eq!(l.visible(point(0, 0))[0].fleece, 0);
+    assert!(!l.visible(point(0, 0))[0].trader_milk());
     for bad in [(32, value.unwrap().1), (1, 65534)] {
         l.brains.get_mut(&id).unwrap().drink = Some(bad);
         reload(&mut l);

@@ -172,7 +172,7 @@ fn creative_never_duplicates_leads_and_shears_detach_before_shearing() {
         l.act(&mut w, &mut a, hit, false, Some(Command::Use));
         assert_eq!(drops(&l), u32::from(mode != Mode::Creative));
         assert!(ropes(&l, &a, FEET).is_empty());
-        assert_eq!(l.visible(FEET)[0].fleece & 16, 0);
+        assert!(!l.visible(FEET)[0].form.shorn());
         assert_eq!(
             a.pack.items.belt[0].unwrap().damage(),
             u16::from(mode != Mode::Creative)

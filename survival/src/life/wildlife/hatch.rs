@@ -20,7 +20,7 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
     let small = egg.tadpole() || egg.preset == Some(Block::TrialBabyZombieSpawner);
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
-        mob.appearance = fish.appearance();
+        mob.form = fish.into();
     }
     mob
 }
@@ -215,13 +215,26 @@ impl Life {
                 self.newborn_landing(w, child, [parent.at; 2])
             })
         {
-            let fleece = if kind == Villager || infected {
-                villagers::Outfit::from_code(parent.fleece, true).code()
+            let form = if kind == Villager || infected {
+                let origin = parent
+                    .villager()
+                    .or_else(|| parent.zombie_villager())
+                    .expect("eligible resident")
+                    .origin;
+                let outfit = villagers::Outfit::newcomer(origin);
+                if infected {
+                    Form::Infected(outfit)
+                } else {
+                    Form::Villager {
+                        outfit,
+                        exhausted: false,
+                    }
+                }
             } else if matches!(kind, Pig | Goat | Rabbit | Cat | Wolf) {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
-                family::offspring_coat(w, kind, parent, parent.fleece, roll)
+                family::offspring_coat(w, kind, parent, parent.form, roll)
             } else {
-                parent.fleece & 15
+                Form::breed(kind, parent.form.coat(), 0)
             };
             let genes = (kind == Panda).then(|| {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
@@ -234,8 +247,8 @@ impl Life {
             } else if kind.inherits_horse_traits() {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
                 let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
-                self.equine_arrival(feet, Body::Young(kind), fleece, animal);
-            } else if kind == Rabbit && fleece == rabbits::KILLER {
+                self.equine_arrival(feet, Body::Young(kind), form, animal);
+            } else if kind == Rabbit && form.coat() == rabbits::KILLER {
                 self.killer_rabbit_arrival(feet, true);
             } else {
                 let owner = self.environment.owner.get(&parent_id).copied();
@@ -264,7 +277,7 @@ impl Life {
                             | Axolotl
                     )
                 {
-                    self.entities.last_mut().unwrap().fleece = fleece;
+                    self.entities.last_mut().unwrap().form = form;
                 }
                 if let Some(genes) = genes {
                     self.families

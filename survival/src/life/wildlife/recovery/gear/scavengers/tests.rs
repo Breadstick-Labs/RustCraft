@@ -641,7 +641,8 @@ fn worn_trim_and_sheen_roundtrip_in_each_ordinary_and_patient_slot() {
         let (mut w, mut l, mob) = fixture(Zombie);
         if patient {
             l.recovery.scavengers.clear();
-            l.entities[0].fleece = 2;
+            l.entities[0].form =
+                Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
             assert!(l.entities[0].zombie_villager().is_some());
         }
         let mut words = [0; 4];

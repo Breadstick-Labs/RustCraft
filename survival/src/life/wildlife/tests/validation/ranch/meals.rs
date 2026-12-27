@@ -116,7 +116,7 @@ fn herd_birth_requires_visible_parents_and_their_habitat_after_reload() {
         for i in 0..2 {
             animal(&mut life, kind, false, i as i32 * 3);
             if matches!(kind, Fox | Rabbit) {
-                life.entities[i].fleece = 1;
+                life.entities[i].paint(1);
             }
             a.pack.items.belt[0] = Some(if kind == Strider {
                 fungus(1)
@@ -155,7 +155,7 @@ fn herd_birth_requires_visible_parents_and_their_habitat_after_reload() {
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, kind.max_hp());
         if matches!(kind, Fox | Rabbit) {
-            assert_eq!(child.fleece, 1);
+            assert_eq!(child.form.coat(), 1);
         }
         assert_eq!(life.environment.cooldown.len(), 2);
         assert!(life.environment.love.is_empty());
@@ -290,12 +290,12 @@ fn mature_meat_uses_the_same_roll_when_burning_and_rabbit_feet_require_a_player(
 #[test]
 fn mixed_voice_goats_can_pass_either_voice_after_resuming_courtship() {
     let mut voices = Vec::new();
-    for coats in [[1, 35], [33, 3]] {
+    for coats in [[(1, 0), (3, 1)], [(1, 1), (3, 0)]] {
         let (mut life, mut w) = arena();
         let (mut actor, mut player) = farmer(Survival);
         for (i, coat) in coats.into_iter().enumerate() {
             let id = animal(&mut life, Goat, false, i as i32 * 3);
-            life.entities[i].fleece = coat;
+            life.entities[i].form = Form::breed(Goat, coat.0, coat.1);
             player.feet = point(i as i32 * 3, 0);
             player.pitch = (Goat.species().dimensions(false)[1] * 0.5 - 1.62).atan2(2.);
             actor.pack.items.belt[0] = Some(Stack::one(296));
@@ -312,11 +312,11 @@ fn mixed_voice_goats_can_pass_either_voice_after_resuming_courtship() {
         let kid = &life.entities[2];
         assert!(matches!(kid.body, Body::Young(Goat)));
         assert_eq!(kid.health, Goat.max_hp());
-        assert_eq!(kid.fleece & !32, 0);
-        voices.push(kid.fleece);
+        assert_eq!(kid.form.coat(), 0);
+        voices.push(kid.form.voice());
     }
     voices.sort_unstable();
-    assert_eq!(voices, [0, 32]);
+    assert_eq!(voices, [0, 1]);
 }
 
 #[test]

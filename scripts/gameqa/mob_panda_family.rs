@@ -37,7 +37,7 @@ fn panda_family_inherits_hidden_traits_across_two_feeders() {
                 .unwrap()
                 .is_empty();
             assert_eq!(paired, distance < 8, "side={side} distance={distance}");
-            assert!(g.life.entities.iter().take(2).all(|e| e.fleece == 0));
+            assert!(g.life.entities.iter().take(2).all(|e| e.form.coat() == 0));
             if !paired {
                 assert!(
                     g.life
@@ -59,7 +59,7 @@ fn panda_family_inherits_hidden_traits_across_two_feeders() {
                 .iter()
                 .find(|e| matches!(e.body, Body::Young(Creature::Panda)))
                 .expect("one cub");
-            let (id, coat) = (cub.id, cub.fleece);
+            let (id, coat) = (cub.id, cub.form.coat());
             let genes = to_value(&g.life).unwrap()["families"]["pandas"][id.to_string()].clone();
             // In one cross the recessive first allele masks a playful
             // second allele. In the other it is the playful gene that leads.
@@ -87,7 +87,7 @@ fn panda_family_inherits_hidden_traits_across_two_feeders() {
             g.wait(1);
             let grown = g.life.entities.iter().find(|e| e.id == id).unwrap();
             assert!(matches!(grown.body, Body::Creature(Creature::Panda)));
-            assert_eq!((grown.fleece, grown.health), (coat, 20));
+            assert_eq!((grown.form.coat(), grown.health), (coat, 20));
             assert_eq!(
                 to_value(&g.life).unwrap()["families"]["pandas"][id.to_string()],
                 genes
@@ -120,7 +120,7 @@ fn panda_family_one_warning_or_repeat_bites() {
         g.wait(19);
         g.life
             .entity([8.5, 116., 7.25], Body::Creature(Creature::Panda), 20);
-        g.life.entities[0].fleece = coat;
+        g.life.entities[0].paint(coat);
         face_mount(&mut g, 1, 0.6);
         g.press(0, Command::Attack);
         assert_eq!(g.life.entities[0].health, 19);
@@ -163,7 +163,7 @@ fn panda_family_play_rest_and_thunder() {
         let mut g = Game::new(seed);
         g.life
             .entity([8.5, 116., 6.5], Body::Creature(Creature::Panda), 20);
-        g.life.entities[0].fleece = coat;
+        g.life.entities[0].paint(coat);
         g.wait(1);
         assert_eq!(pose(&g), expected, "seed={seed} coat={coat}");
         panda_reload(&mut g);
@@ -184,7 +184,7 @@ fn panda_family_play_rest_and_thunder() {
             Body::Young(Creature::Panda),
             if coat == 5 { 10 } else { 20 },
         );
-        g.life.entities[0].fleece = coat;
+        g.life.entities[0].paint(coat);
         g.life
             .entity([5.5, 116., 6.5], Body::Creature(Creature::Panda), 20);
         g.wait(20);
@@ -208,7 +208,7 @@ fn panda_family_play_rest_and_thunder() {
     g.wait(1);
     g.life
         .entity([8.5, 116., 6.5], Body::Creature(Creature::Panda), 20);
-    g.life.entities[0].fleece = 2;
+    g.life.entities[0].paint(2);
     g.life.environment.weather = Weather::Thunder;
     g.wait(1);
     assert_eq!(pose(&g), Some(Hiding));

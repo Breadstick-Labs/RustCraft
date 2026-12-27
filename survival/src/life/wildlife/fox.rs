@@ -50,7 +50,7 @@ pub(super) fn sees(w: &mut World, me: Mob, other: Mob) -> bool {
 }
 
 pub(super) fn prey(w: &mut World, s: &Senses) -> Option<Mob> {
-    let snow = s.me.appearance & 15 == 1;
+    let snow = s.me.form.coat() == 1;
     [snow, !snow].into_iter().find_map(|water| {
         s.closest(f32::from(s.me.kind.species().follow_range), |&m| {
             let edible = if water { fish(m) } else { land(w, m) };

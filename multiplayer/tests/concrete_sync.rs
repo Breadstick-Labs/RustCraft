@@ -137,7 +137,7 @@ async fn pigments_survive_host_flight_placement_water_and_restart() -> Result<()
             assert_eq!(view.peers[0].held, Some(chosen));
             for e in &view.entities {
                 if matches!(e.body, Body::FallingBlock { id: 252, .. }) {
-                    assert_eq!(u16::from(e.fleece), meta);
+                    assert_eq!(u16::from(e.falling_variant()), meta);
                     seen = true;
                 }
             }

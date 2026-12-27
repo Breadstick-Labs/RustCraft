@@ -416,11 +416,13 @@ fn only_a_blank_book_at_an_open_quill_request_defers_writing() {
     }
     let mut life = Life::default();
     life.entity([8.5, 116., 6.5], Body::Creature(Creature::Villager), 20);
-    life.entities[0].fleece = Outfit {
-        origin: Origin::Plains,
-        profession: Profession::Librarian,
-    }
-    .code();
+    life.entities[0].form = rustcraft_survival::life::Form::Villager {
+        outfit: Outfit {
+            origin: Origin::Plains,
+            profession: Profession::Librarian,
+        },
+        exhausted: false,
+    };
     let stock = |sold_out: u16| VillageView {
         farmers: vec![
             serde_json::from_value(serde_json::json!({"id":1,"level":4,"sold_out":sold_out}))

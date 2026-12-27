@@ -4,7 +4,7 @@ use rustcraft_survival::{
     Stack,
     fish::{Fish, PRESETS, Pattern},
     life::{
-        ActorView, ArmorMaterial, Body, Creature, MobSignal, Point, ShulkerShell, Weapon,
+        ActorView, ArmorMaterial, Body, Creature, MobSignal, Point, Weapon,
         horses::{Appearance, Armor, Coat, Tack},
     },
     trim::{Trim, worn_piece},
@@ -276,7 +276,7 @@ impl CreatureModel {
             let young = matches!(entity.body, Body::Young(_));
             return Some(Self::Companion {
                 kind,
-                coat: kind.appearance(entity.fleece, young) & 15 | snarl,
+                coat: entity.form.coat() | snarl,
                 young,
                 seated: entity.seated(),
                 dye: entity.collar_dye().unwrap_or(1),
@@ -293,25 +293,42 @@ impl CreatureModel {
                 n => Self::Adult(kind, n),
             });
         }
-        // Only this legacy mesh index combines coat and public bond.
+        // Compact keys are private to the geometry cache. Audio, rules and
+        // checkpoints consume the typed form, never these palette offsets.
         let appearance = |kind: Creature| {
-            kind.appearance(
-                entity.fleece | (u8::from(entity.bonded()) << 4),
-                matches!(entity.body, Body::Young(_)),
-            )
+            let young = matches!(entity.body, Body::Young(_));
+            let coat = entity.form.coat();
+            let skin = if usize::from(coat) < kind.coats_at(young).len() {
+                coat
+            } else {
+                0
+            };
+            match entity.form {
+                rustcraft_survival::life::Form::Sulfur(material) if !young => 16 | material as u8,
+                rustcraft_survival::life::Form::Copper { carrying: true, .. } if !young => {
+                    16 | skin
+                }
+                _ if entity.bonded() && kind.bondable_at(young) => 16 | skin,
+                _ => skin,
+            }
         };
-        let fleece = |kind| match kind {
+        let mesh_key = |kind| match kind {
             Creature::WanderingTrader => {
                 u8::from(matches!(entity.mob_signal(), MobSignal::Drink(_)))
             }
-            Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
-            k if k.fish() => entity.fleece,
-            Creature::Sheep if entity.rainbow_wool_tick().is_some() => 32 | (entity.fleece & 16),
-            Creature::Sheep => entity.fleece & 31,
+            Creature::Horse => entity.form.horse().map_or(0, Coat::code),
+            k if k.fish() => entity.form.fish_colors(),
+            Creature::Sheep => {
+                (if entity.rainbow_wool_tick().is_some() {
+                    32
+                } else {
+                    entity.form.coat()
+                }) | (u8::from(entity.form.shorn()) << 4)
+            }
             Creature::Illusioner => u8::from(entity.weapon() != Weapon::Bow),
-            Creature::Shulker => ShulkerShell::decode(entity.fleece).encode(),
+            Creature::Shulker => entity.form.shell().encode(),
             // Voice and bonding metadata never create extra mesh keys.
-            Creature::Pig => match entity.fleece & 15 {
+            Creature::Pig => match entity.form.coat() {
                 coat @ 0..=2 => coat,
                 _ => 0,
             },
@@ -322,11 +339,17 @@ impl CreatureModel {
                     .map_or(0, |i| i as u8 + 1);
                 appearance(Creature::Fox) | (find << 5)
             }
-            Creature::Enderman if entity.enderman_block().is_some() => entity.fleece,
-            Creature::Goat => entity.fleece & 3,
-            Creature::Bee | Creature::IronGolem => entity.fleece & 7,
-            Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
-                entity.fleece
+            Creature::Enderman if entity.enderman_block().is_some() => entity.form.block_slot(),
+            Creature::Goat => entity.form.horns() as u8,
+            Creature::Bee => {
+                let bee = entity.form.bee();
+                u8::from(bee.nectar) | (u8::from(bee.angry) << 1) | (u8::from(bee.spent) << 2)
+            }
+            Creature::IronGolem => entity.iron_cracks() | (u8::from(entity.offering_flower()) << 2),
+            Creature::Frog
+                if matches!(entity.body, Body::Creature(_)) && entity.form.coat() <= 2 =>
+            {
+                entity.form.coat()
             }
             Creature::Pigman
                 if matches!(entity.body, Body::Young(_)) && entity.kit.keeping_gold() =>
@@ -349,7 +372,7 @@ impl CreatureModel {
             }
             k if Self::archer(k) => {
                 // The bow and the Bogged's cap are independent mesh choices.
-                let shorn = k == Creature::Bogged && entity.fleece & 15 == 1;
+                let shorn = k == Creature::Bogged && entity.form.coat() == 1;
                 u8::from(entity.weapon() != Weapon::Bow) | (u8::from(shorn) << 1)
             }
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
@@ -361,11 +384,11 @@ impl CreatureModel {
         };
         Some(match entity.body {
             Body::Creature(Creature::Pig) if entity.saddled() => {
-                Self::SaddledPig(fleece(Creature::Pig))
+                Self::SaddledPig(mesh_key(Creature::Pig))
             }
             Body::Creature(Creature::Creeper) if entity.powered() => Self::ChargedCreeper,
-            Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
-            Body::Young(kind) => Self::Young(kind, fleece(kind)),
+            Body::Creature(kind) => Self::Adult(kind, mesh_key(kind)),
+            Body::Young(kind) => Self::Young(kind, mesh_key(kind)),
             _ => return None,
         })
     }
@@ -997,12 +1020,13 @@ fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
     life.entity([0.; 3], Body::Creature(Creature::Fox), 10);
     let mut e = life.entities.pop().unwrap();
     for ornate in [false, true] {
-        for coat in [0, 1, 16, 17] {
+        for (coat, bonded) in [(0, false), (1, false), (0, true), (1, true)] {
             let mut keys = std::collections::HashSet::new();
             let mut empty = 0;
             for find in std::iter::once(None).chain(Stack::FOX_FINDS.map(Some)) {
                 e.body = Body::Creature(Creature::Fox);
-                e.fleece = coat;
+                e.paint(coat);
+                e = e.with_companion_pose(bonded, false);
                 e.project_fox_find(find.map(Stack::one));
                 assert_eq!(e.fox_find(), find);
                 let model = CreatureModel::of(&e).unwrap();
@@ -1017,7 +1041,16 @@ fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
                 }
                 e.body = Body::Young(Creature::Fox);
                 assert!(e.fox_find().is_none());
-                assert!(CreatureModel::of(&e) == Some(CreatureModel::Young(Creature::Fox, coat)));
+                let mut empty_mouth = e.clone();
+                empty_mouth.body = Body::Creature(Creature::Fox);
+                empty_mouth.project_fox_find(None);
+                empty_mouth.body = Body::Young(Creature::Fox);
+                assert_eq!(e.form.coat(), coat);
+                assert_eq!(e.bonded(), bonded);
+                assert!(
+                    CreatureModel::of(&e).is_some()
+                        && CreatureModel::of(&e) == CreatureModel::of(&empty_mouth)
+                );
             }
         }
     }
@@ -1032,7 +1065,7 @@ fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
     for ornate in [false, true] {
         for milk in [false, true] {
             let mut sipping = e.clone().with_mob_pose(MobSignal::Drink(12), 0., 0., false);
-            sipping.fleece = u8::from(milk);
+            sipping.set_milk(milk);
             let mut body = Vec::new();
             CreatureModel::of(&sipping)
                 .unwrap()
@@ -1078,7 +1111,9 @@ fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
         assert!(hidden[1..].iter().all(Option::is_none));
         let mut legacy = [0; 5];
         if patient {
-            e.fleece = 2;
+            e.form = rustcraft_survival::life::Form::Infected(
+                rustcraft_survival::life::villagers::Outfit::from_code(2, true),
+            );
             legacy[1..].copy_from_slice(&[725, 726, 727, 728]);
         }
         for i in 0..4 {

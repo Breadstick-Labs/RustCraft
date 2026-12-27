@@ -67,16 +67,18 @@ impl Creature {
 impl crate::life::Actor {
     pub fn enderman_block(&self) -> Option<Block> {
         match self.body {
-            Body::Creature(Creature::Enderman) => Creature::Enderman.held_block(self.fleece),
+            Body::Creature(Creature::Enderman) => {
+                Creature::Enderman.held_block(self.form.block_slot())
+            }
             _ => None,
         }
     }
 
     pub fn valid_enderman_hand(&self) -> bool {
         match self.body {
-            Body::Creature(Creature::Enderman) => usize::from(self.fleece) <= HAND.len(),
+            Body::Creature(Creature::Enderman) => usize::from(self.form.block_slot()) <= HAND.len(),
             // A legacy juvenile may grow up, but cannot take a block.
-            Body::Young(Creature::Enderman) => self.fleece == 0,
+            Body::Young(Creature::Enderman) => self.form.block_slot() == 0,
             _ => true,
         }
     }
@@ -85,7 +87,7 @@ impl crate::life::Actor {
     // after movement so two claimants can never take or deposit the same block.
     pub(super) fn enderman_site(&self, seed: u64, now: u64) -> Option<Cell> {
         let draw = mix(seed ^ self.id.rotate_left(17) ^ now.rotate_left(31) ^ 0xeb10);
-        let (interval, radius, height) = if self.fleece == 0 {
+        let (interval, radius, height) = if self.form.block_slot() == 0 {
             (20, 2., 3.)
         } else {
             (2000, 1., 2.)
@@ -178,7 +180,11 @@ impl Life {
             (Block::Air, code)
         };
         if self.change(w, p, block) {
-            self.entities[i].fleece = code;
+            self.entities[i].form = if code == 0 {
+                Form::Natural
+            } else {
+                Form::CarriedBlock { slot: code }
+            };
         }
     }
 }

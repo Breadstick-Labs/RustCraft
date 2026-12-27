@@ -23,7 +23,7 @@ fn scene(carts: &[(VehicleKind, i32)]) -> (World, Life) {
 fn arrow(life: &mut Life, speed: f32, hot: bool) -> u64 {
     let id = life.launch_projectile(START, [speed, 0., 0.], 262, Some(3));
     if hot {
-        life.entities.last_mut().unwrap().fleece = 100;
+        life.entities.last_mut().unwrap().form = Form::Arrow { fire_ticks: 100 };
     }
     id
 }
@@ -120,7 +120,9 @@ fn skeleton_arrow_stops_at_a_cart_before_the_wall() {
             },
             1,
         );
-        life.entities.last_mut().unwrap().fleece = if hot { 100 } else { 0 };
+        life.entities.last_mut().unwrap().form = Form::Arrow {
+            fire_ticks: if hot { 100 } else { 0 },
+        };
         life.tick(&mut w, &WATCH);
         assert_eq!(life.blasts.len(), usize::from(hot));
         assert_eq!(life.fleet.views().count(), 0);
@@ -150,7 +152,7 @@ fn fast_fire_shot_cannot_prime_tnt_a_tick_after_crossing_a_wall_or_cart() {
                 .occupied_views()
                 .find(|(v, _)| v.kind == VehicleKind::TntCart)
                 .unwrap();
-            assert_eq!(fuse, 0, "item {item}, wall {wall}");
+            assert_eq!(fuse.flashes(), 0, "item {item}, wall {wall}");
         }
     }
 }
@@ -207,7 +209,7 @@ fn ghast_and_blaze_shots_reach_only_the_first_cart_and_keep_the_ghast_blast() {
                 .occupied_views()
                 .find(|(v, _)| v.kind == VehicleKind::TntCart)
                 .unwrap();
-            assert_eq!(fuse != 0, !shield, "{kind:?}");
+            assert_eq!(fuse.flashes() != 0, !shield, "{kind:?}");
             assert_eq!(life.blasts.len(), usize::from(kind == ShotKind::Fireball));
         }
     }
@@ -219,7 +221,11 @@ fn hot_live_arrow_looks_airborne_until_it_lodges() {
     w.set(11, 116, 8, Block::Stone);
     let id = arrow(&mut life, 1.5, true);
     life.tick(&mut w, &WATCH);
-    assert!(life.entities.iter().any(|e| e.id == id && e.fleece > 0));
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| e.id == id && e.form.fire_ticks() > 0)
+    );
     let snapshot = |world: &Life| {
         world
             .visible(START)
@@ -289,9 +295,9 @@ fn crossing_a_grid_vertex_does_not_visit_the_side_cells() {
     for (start, dest) in [(a, b), (b, a)] {
         life.launch_projectile(start, [0.; 3], 262, None);
         let arrow = life.entities.last_mut().unwrap();
-        arrow.fleece = 50;
+        arrow.form = Form::Arrow { fire_ticks: 50 };
         heat_arrow(&mut w, life.environment.weather, arrow, dest);
-        assert_eq!(arrow.fleece, 49);
+        assert_eq!(arrow.form.fire_ticks(), 49);
     }
 }
 
@@ -306,22 +312,24 @@ fn flame_persists_until_exposed_to_rain_or_water() {
     let start = [0.5, 116.5, 0.5];
     life.launch_projectile(start, [0.; 3], 262, None);
     let arrow = life.entities.last_mut().unwrap();
-    arrow.fleece = u8::MAX;
+    arrow.form = Form::Arrow {
+        fire_ticks: u8::MAX,
+    };
     w.set(0, 116, 0, Block::Air);
     w.set(0, 117, 0, Block::Stone);
     for _ in 0..300 {
         heat_arrow(&mut w, Weather::Rain, arrow, start);
     }
-    assert_eq!(arrow.fleece, u8::MAX);
+    assert_eq!(arrow.form.fire_ticks(), u8::MAX);
     w.set(0, 117, 0, Block::Air);
     heat_arrow(&mut w, Weather::Clear, arrow, start);
-    assert_eq!(arrow.fleece, u8::MAX);
+    assert_eq!(arrow.form.fire_ticks(), u8::MAX);
     heat_arrow(&mut w, Weather::Thunder, arrow, start);
-    assert_eq!(arrow.fleece, 0);
+    assert_eq!(arrow.form.fire_ticks(), 0);
     w.set(1, 116, 0, Block::Lava);
     heat_arrow(&mut w, Weather::Rain, arrow, [1.5, 116.5, 0.5]);
-    assert_eq!(arrow.fleece, 100);
+    assert_eq!(arrow.form.fire_ticks(), 100);
     w.set(2, 116, 0, Block::Water);
     heat_arrow(&mut w, Weather::Clear, arrow, [2.5, 116.5, 0.5]);
-    assert_eq!(arrow.fleece, 0);
+    assert_eq!(arrow.form.fire_ticks(), 0);
 }

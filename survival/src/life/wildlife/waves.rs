@@ -294,7 +294,7 @@ impl Life {
                 },
                 1,
             );
-            self.entities.last_mut().unwrap().fleece = yaw;
+            self.entities.last_mut().unwrap().form = Form::Fangs { yaw };
             if let Some(id) = caster {
                 self.waves.casters.insert(self.next_id, id);
             }

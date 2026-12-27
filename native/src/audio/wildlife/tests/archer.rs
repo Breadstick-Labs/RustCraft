@@ -309,26 +309,26 @@ fn a_lodged_shaft_is_heard_once_even_when_the_flight_was_skipped() {
         let mut scene = Nearby::default();
         let mut e = resident(body);
         e.at[0] = -8.;
-        e.fleece = 1;
+        e.set_arrow_impact(Some(0));
         listen(&mut scene, &e, 10);
         assert!(scene.impact.is_none()); // Reconnect.
-        e.fleece = 0;
+        e.set_arrow_impact(None);
         listen(&mut scene, &e, 11);
         assert!(scene.impact.is_none()); // In flight.
-        e.fleece = 1;
+        e.set_arrow_impact(Some(0));
         listen(&mut scene, &e, 12);
         assert_eq!(scene.impact, Some((0.5, draw(e.id, 12), -0.84)));
         listen(&mut scene, &e, 12);
         assert!(scene.impact.is_none());
-        e.fleece = 5;
+        e.set_arrow_impact(Some(4));
         listen(&mut scene, &e, 16);
         assert!(scene.impact.is_none()); // Already heard at tick 12.
         e.id += 1;
         e.at[0] = 8.;
-        e.fleece = 3;
+        e.set_arrow_impact(Some(2));
         listen(&mut scene, &e, 19);
         assert_eq!(scene.impact, Some((0.5, draw(e.id, 17), 0.84)));
-        e.fleece = 1;
+        e.set_arrow_impact(Some(0));
         listen(&mut scene, &e, 28);
         assert!(scene.impact.is_none()); // Stale.
         e.at[0] = 16.;
@@ -362,7 +362,7 @@ fn the_nearest_wall_hit_does_not_silence_a_simultaneous_bowshot() {
     });
     far.id = 2;
     far.at[0] = 7.;
-    far.fleece = 1;
+    far.set_arrow_impact(Some(0));
     let mut near = far.clone();
     near.id = 3;
     near.at[0] = -4.;

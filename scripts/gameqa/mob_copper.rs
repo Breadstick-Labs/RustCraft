@@ -7,7 +7,10 @@ fn copper_yard(stage: u8) -> Game {
     g.player.pitch = -0.28;
     g.life
         .entity([8.5, 116., 6.5], Body::Creature(Creature::CopperGolem), 12);
-    g.life.entities[0].fleece = stage;
+    g.life.entities[0].form = Form::Copper {
+        stage,
+        carrying: false,
+    };
     g.actor.pack.items.belt[0] = Some(Stack::one(603));
     g.actor.pack.items.belt[1] = Some(Stack::one(258));
     g
@@ -25,10 +28,10 @@ fn copper_wax_and_axe_protect_one_stage_at_a_time() {
         g.life.time += 2_000_000;
         g.press(0, Command::Use);
         assert_eq!(g.actor.pack.items.belt[0], Some(Stack::one(603)));
-        assert_eq!(g.life.entities[0].fleece, stage);
+        assert_eq!(g.life.entities[0].form.coat(), stage);
         g.press(1, Command::Use);
         assert_eq!(g.actor.pack.items.belt[1].unwrap().damage(), 1);
-        assert_eq!(g.life.entities[0].fleece, stage);
+        assert_eq!(g.life.entities[0].form.coat(), stage);
         g.reload();
         g.world.column(rustcraft_voxel::ChunkPos::at(8, 6));
         g.press(1, Command::Use);
@@ -36,7 +39,7 @@ fn copper_wax_and_axe_protect_one_stage_at_a_time() {
             g.actor.pack.items.belt[1].unwrap().damage(),
             1 + u16::from(stage > 0)
         );
-        assert_eq!(g.life.entities[0].fleece, stage.saturating_sub(1));
+        assert_eq!(g.life.entities[0].form.coat(), stage.saturating_sub(1));
     }
 }
 
@@ -49,19 +52,19 @@ fn copper_clock_survives_partial_age_and_the_statue_returns_once() {
     g.wait(1);
     for stage in 1..=3 {
         g.life.time += 300_000;
-        assert_eq!(g.life.entities[0].fleece, stage - 1);
+        assert_eq!(g.life.entities[0].form.coat(), stage - 1);
         g.reload();
         g.world.column(rustcraft_voxel::ChunkPos::at(8, 6));
         g.wait(1);
-        assert_eq!(g.life.entities[0].fleece, stage - 1);
+        assert_eq!(g.life.entities[0].form.coat(), stage - 1);
         g.life.time += 252_000;
         g.wait(1);
-        assert_eq!(g.life.entities[0].fleece, stage);
+        assert_eq!(g.life.entities[0].form.coat(), stage);
     }
     // On this seed the first winning draw is fifteen active ticks later.
     g.wait(14);
     assert_eq!(g.world.get(8, 116, 6), Block::Air);
-    assert_eq!(g.life.entities[0].fleece, 3);
+    assert_eq!(g.life.entities[0].form.coat(), 3);
     g.reload();
     g.world.column(rustcraft_voxel::ChunkPos::at(8, 6));
     g.wait(1);
@@ -91,7 +94,7 @@ fn copper_clock_survives_partial_age_and_the_statue_returns_once() {
         g.life.entities[0].body,
         Body::Creature(Creature::CopperGolem)
     ));
-    assert_eq!(g.life.entities[0].fleece, 0);
+    assert_eq!(g.life.entities[0].form.coat(), 0);
 }
 
 #[test]
@@ -119,10 +122,10 @@ fn copper_cast_seals_the_chest_and_leaves_the_golem_unwaxed() {
             g.life.entities[0].body,
             Body::Creature(Creature::CopperGolem)
         ));
-        assert_eq!(g.life.entities[0].fleece, 2);
+        assert_eq!(g.life.entities[0].form.coat(), 2);
         g.player.pitch = -0.06;
         g.press(1, Command::Use);
-        assert_eq!(g.life.entities[0].fleece, 1);
+        assert_eq!(g.life.entities[0].form.coat(), 1);
         assert_eq!(g.world.get(8, 116, 6), chest);
         g.player.pitch = -0.62;
         g.press(1, Command::Use);
@@ -164,7 +167,7 @@ fn copper_cast_pairs_only_matching_chests_and_keeps_their_contents() {
         g.reload();
         let made = g.world.get(8, 116, 6);
         assert_eq!(made.chest_turn(), 2);
-        assert_eq!(g.life.entities[0].fleece, 3);
+        assert_eq!(g.life.entities[0].form.coat(), 3);
         assert_eq!(g.life.chest(other).unwrap()[3], stack(264, 5));
         g.player.feet[0] = 9.5;
         g.player.pitch = -0.64;

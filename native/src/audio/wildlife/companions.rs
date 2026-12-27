@@ -9,7 +9,7 @@ use super::{
 };
 
 pub(super) fn wolf_voice(e: &ActorView, young: bool, seed: u32) -> u32 {
-    let bank = if young { 0 } else { Wolf.voice(e.fleece) };
+    let bank = if young { 0 } else { e.form.voice() };
     let mood = if e.wolf_angry() {
         1
     } else if seed.is_multiple_of(3) {

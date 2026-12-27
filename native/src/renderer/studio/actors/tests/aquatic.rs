@@ -56,7 +56,7 @@ fn aquatic_subjects_round_trip_through_bench_and_film_selectors() -> Result<()> 
         );
         let (life, _) = show.actor.at_origin(34, show.frame);
         let e = &life.entities[0];
-        assert_eq!(e.fleece, expected.appearance());
+        assert_eq!(e.form, Form::from(expected));
         assert!(matches!(e.body,Body::Creature(k) if k == expected.kind()));
         assert!(preview(&key, "young").is_err());
         assert!(preview(&key, "swim")?.fixed_angle());
@@ -255,11 +255,11 @@ fn axolotl_defensive_roll_holds_for_ten_seconds_and_releases_the_same_coat() -> 
             )?;
             assert_eq!(d.frames(), 220);
             let mut actor = d.actor.at_origin(73, 0).0.entities.remove(0);
-            let start = actor.fleece;
+            let start = actor.form;
             for frame in (0..220).chain((0..220).rev()) {
                 d.exercise.unwrap().pose(frame, &mut actor);
                 assert_eq!(actor.playing_dead(), (10..210).contains(&frame));
-                assert_eq!(actor.fleece & !16, start);
+                assert_eq!(actor.form, start);
                 assert_eq!(d.approach(frame, young), 0.);
                 assert!(actor.health > 0);
             }
@@ -308,7 +308,7 @@ fn adults_and_calves_break_the_surface_but_only_adults_ram() -> Result<()> {
         for f in 0..d.frames() {
             d.exercise.unwrap().pose(f, &mut e);
             crest = crest.max(e.stage_breach(f.saturating_sub(12)));
-            dry += u32::from(e.fleece & 2 != 0);
+            dry += u32::from(e.form.dolphin().breaching);
             assert!(!matches!(e.mob_signal(), MobSignal::Strike(_)));
         }
         assert_eq!(dry, 14);

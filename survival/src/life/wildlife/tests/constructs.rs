@@ -57,7 +57,7 @@ fn iron_frame_has_four_clear_corners_in_every_orientation_and_needs_a_carved_hea
                 assert!(parts.iter().all(|&q| at(&mut w, q) == Block::Air));
                 let e = l.entities.last().unwrap();
                 assert!(matches!(e.body, Body::Creature(IronGolem)));
-                assert_eq!((e.health, e.fleece), (100, 16));
+                assert_eq!((e.health, e.form), (100, Form::Constructed));
                 assert_eq!(e.at.map(|x| x.floor() as i32), foot);
             }
         }
@@ -90,7 +90,7 @@ fn copper_cast_has_all_finishes_and_snow_precedes_copper_when_both_fit() {
                     );
                     let e = l.entities.last().unwrap();
                     assert!(matches!(e.body, Body::Creature(CopperGolem)));
-                    assert_eq!(e.fleece, stage);
+                    assert_eq!(e.form.coat(), stage);
                     assert!(!l.copper_weather.contains_key(&e.id));
                     assert_eq!(e.at.map(|x| x.floor() as i32), HEAD);
                     place(&mut w, base, Block::Air);
@@ -147,7 +147,7 @@ fn iron_repairs_are_live_targeted_capped_and_project_only_visible_cracks() {
     let (mut l, mut w) = arena();
     let (mut a, p) = player(7, 0);
     l.spawn_creature(point(0, -2), IronGolem);
-    l.entities[0].fleece = 16;
+    l.entities[0].form = Form::Constructed;
     for (hp, cracks) in [
         (100, 0),
         (75, 0),
@@ -159,8 +159,8 @@ fn iron_repairs_are_live_targeted_capped_and_project_only_visible_cracks() {
         (1, 3),
     ] {
         l.entities[0].health = hp;
-        assert_eq!(l.visible(p.feet)[0].fleece, cracks);
-        assert_eq!(l.entities[0].fleece, 16);
+        assert_eq!(l.visible(p.feet)[0].iron_cracks(), cracks);
+        assert_eq!(l.entities[0].form, Form::Constructed);
     }
     l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
     let gaze = Aim {
@@ -442,7 +442,7 @@ fn only_the_instigator_is_at_risk_across_save_and_a_player_built_guardian_never_
         l.spawn_creature(point(0, 0), IronGolem);
         let id = l.entities[0].id;
         if built {
-            l.entities[0].fleece = 16;
+            l.entities[0].form = Form::Constructed;
         }
         let (mut a, mut p) = player(44, -1);
         let (mut b, mut q) = player(22, 1);
@@ -492,17 +492,19 @@ fn flower_pose_survives_restart_but_combat_interrupts_the_transfer() {
             .into_iter()
             .find(|m| m.id == id)
             .unwrap()
-            .fleece
-            & 4
+            .offering_flower()
     };
     l.families.offers.insert(id, (other, 10));
     ticks(&mut l, &mut w, point(-14, 0), 1);
     l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
-    assert_eq!(flower(&l), 4);
-    assert_eq!(mob(&l, id).fleece & 4, 0);
+    assert!(flower(&l));
+    assert!(matches!(
+        mob(&l, id).form,
+        Form::Natural | Form::Constructed
+    ));
     l.spawn_creature(point(-4, 0), Creature::Husk);
     ticks(&mut l, &mut w, point(-14, 0), 1);
-    assert_eq!(flower(&l), 0);
+    assert!(!flower(&l));
     ticks(&mut l, &mut w, point(-14, 0), 10);
     assert!(!l.families.carried.contains_key(&other));
 }
@@ -841,7 +843,7 @@ fn copper_golem_parcel_survives_full_chests_broken_sources_and_checkpoints_at_ev
         unmatched[0] = Some(Stack::one(263));
         life.environment.chests.insert(other, unmatched);
         let id = add(&mut life, CopperGolem, -1, 0);
-        life.entities.last_mut().unwrap().fleece = stage;
+        life.entities.last_mut().unwrap().set_patina(stage);
         if stage == 3 {
             // Keep the oxidized carrier sorting for the full journey.
             // An unwaxed one can turn into a statue and spill its parcel.

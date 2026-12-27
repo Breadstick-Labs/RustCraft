@@ -86,12 +86,14 @@ fn passenger(mount: Mob, rider: &Actor) -> bool {
 fn vehicle(e: &Actor) -> Option<Mob> {
     match e.body {
         Body::Creature(ZombieNautilus)
-            if (1..=ZombieNautilus.max_hp()).contains(&e.health) && e.fleece & !16 <= 1 =>
+            if (1..=ZombieNautilus.max_hp()).contains(&e.health)
+                && e.form.coat() <= 1
+                && e.valid_form() =>
         {
             e.collision_body()
         }
         Body::Creature(k @ (ZombieHorse | CamelHusk | Ravager | Strider | Spider))
-            if (1..=k.max_hp()).contains(&e.health) && e.fleece == 0 =>
+            if (1..=k.max_hp()).contains(&e.health) && e.form == Form::Natural =>
         {
             e.collision_body()
         }
@@ -308,7 +310,7 @@ impl Life {
                         Body::Creature(
                             ZombieHorse | ZombieNautilus | CamelHusk | Ravager | Strider | Spider
                         ) | Body::Young(Hoglin | Zoglin | Piglin | Pigman)
-                    ) && m.fleece <= 1
+                    ) && m.valid_form()
                         && (self.leashable_seat(m)
                             || !self.leads.iter().any(|link| link.holds(j.mount)))
                 }))

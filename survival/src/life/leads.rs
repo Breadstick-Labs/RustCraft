@@ -161,7 +161,7 @@ fn neck(e: &Actor) -> Option<(Subject, Point)> {
         }
         GlowSquid => 0.55,
         Bee => 0.25,
-        SulfurCube if e.fleece & 16 != 0 => 0.49,
+        SulfurCube if e.form.swallowed().is_some() => 0.49,
         Cow | Sheep | Mooshroom => 1.12,
         k if k.horse_mount() => k.species().dimensions(matches!(e.body, Body::Young(_)))[1] * 0.825,
         SnowGolem => 1.45,

@@ -643,8 +643,8 @@ fn a_walker_can_start_a_cart_with_a_mob_aboard_after_reload() {
     lane.life
         .entity([0.5, 115., 0.5], Body::Creature(Creature::Cow), 10);
     lane.tick([0.; 2], None);
-    let (cart, flags) = lane.life.fleet.occupied_views().next().unwrap();
-    assert_eq!(flags & 3, 1);
+    let (cart, ride) = lane.life.fleet.occupied_views().next().unwrap();
+    assert_eq!(ride.seats.count(), 1);
     for _ in 0..5 {
         lane.tick([0., 1.], None);
         assert_eq!(lane.x(), 0.);
@@ -656,8 +656,8 @@ fn a_walker_can_start_a_cart_with_a_mob_aboard_after_reload() {
     assert!((lane.life.fleet.cart_motion(cart.id).unwrap().0 - 0.05 * 0.997).abs() < 1e-6);
     for _ in 0..20 {
         lane.tick([0., 1.], None);
-        let (cart, flags) = lane.life.fleet.occupied_views().next().unwrap();
-        assert_eq!(flags & 3, 1);
+        let (cart, ride) = lane.life.fleet.occupied_views().next().unwrap();
+        assert_eq!(ride.seats.count(), 1);
         assert_eq!(Some(lane.life.entities[0].at), cart.seat(0));
         assert!(lane.p.feet[0] <= cart.at[0] - 0.779);
     }

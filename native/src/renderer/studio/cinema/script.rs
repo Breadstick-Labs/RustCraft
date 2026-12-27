@@ -106,7 +106,7 @@ pub(super) struct Role {
     pub pose: Track<5>,
     // A cue is active up to, but excluding, the next attachment change.
     rides: Steps<(usize, Option<(usize, usize)>)>,
-    pub seats: Steps<u8>,
+    pub seats: Steps<rustcraft_voxel::vehicles::Seats>,
     gaze: Track<2>,
     gaze_keys: Vec<(u32, usize)>,
     poses: BTreeMap<u32, usize>,

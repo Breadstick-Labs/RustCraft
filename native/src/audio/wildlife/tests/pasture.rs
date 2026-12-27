@@ -15,7 +15,7 @@ fn pig_coat_voice_and_saddle_are_independent() {
                 let mut scene = Nearby::default();
                 let mut pig = resident(body);
                 pig.set_saddled(saddled);
-                pig.fleece = coat | 16 | code << 5;
+                pig.form = Form::breed(Pig, coat, code);
                 assert!(listen(&mut scene, &pig, 1).is_none());
                 pig.health -= 1;
                 let voice = listen(&mut scene, &pig, 2).unwrap();
@@ -91,9 +91,9 @@ fn pasture_voices_follow_the_resident_not_the_coat_or_event_draw() {
     for kind in [Cow, Chicken] {
         for body in [Body::Creature(kind), Body::Young(kind)] {
             for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {
-                let observe = |code| {
+                let observe = |coat, voice| {
                     let mut e = resident(body);
-                    e.fleece = code;
+                    e.form = Form::breed(kind, coat, voice);
                     let mut scene = Nearby::default();
                     assert!(listen(&mut scene, &e, 1).is_none());
                     match sound {
@@ -113,13 +113,13 @@ fn pasture_voices_follow_the_resident_not_the_coat_or_event_draw() {
                     }
                     panic!("missing {body:?} {sound:?}");
                 };
-                let (t, classic) = observe(0);
-                let (u, other) = observe(32);
+                let (t, classic) = observe(0, 0);
+                let (u, other) = observe(0, 1);
                 assert_eq!(t, u);
                 for coat in 0..=2 {
-                    assert_eq!(observe(coat), (t, classic));
-                    assert_eq!(observe(coat | 32), (t, other));
-                    assert_eq!(observe(coat | 64), (t, classic));
+                    assert_eq!(observe(coat, 0), (t, classic));
+                    assert_eq!(observe(coat, 1), (t, other));
+                    assert_eq!(observe(coat, 2), (t, classic));
                 }
                 let shared = sound == Sound::Motion || matches!(body, Body::Young(Chicken));
                 assert_eq!(classic == other, shared, "{body:?} {sound:?}");

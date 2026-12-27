@@ -563,29 +563,29 @@ impl Scene {
                         self.motion[i] = Some((local, direction));
                         direction.to_array()
                     };
-                    let (body, fleece) = match *model {
+                    let (body, ride) = match *model {
                         Model::Vehicle(kind) => {
                             // Scene replays every frame even when the renderer skips
                             // to a range. Derive movement here and phase from shot time.
-                            let seats = role.seats.at(frame).map_or(0, |(_, n)| *n);
+                            let seats = role.seats.at(frame).map(|(_, n)| *n).unwrap_or_default();
                             let moving = self.motion[i]
                                 .is_some_and(|(at, prior)| at != local || prior.x != yaw);
                             self.motion[i] = Some((local, Vec3::X * yaw));
-                            let paddles = if kind.boat() && matches!(seats, 1 | 2) && moving {
-                                0x30
-                            } else {
-                                0
-                            };
-                            (Body::Vehicle(kind, yaw), 0xc0 | seats | paddles)
+                            (
+                                Body::Vehicle(kind, yaw),
+                                Some(rustcraft_voxel::vehicles::RideState::staged(
+                                    kind, seats, moving,
+                                )),
+                            )
                         }
                         Model::Creature(actors::Mob::Fish(fish)) => {
                             ensure!(!hearts, "Fish cannot court");
                             self.entities.push(self.fish.staged(fish, id, position));
                             continue;
                         }
-                        Model::Creature(mob) => (mob.body(), 0),
-                        Model::Drop(stack) => (Body::Drop(stack), 0),
-                        Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), 0),
+                        Model::Creature(mob) => (mob.body(), None),
+                        Model::Drop(stack) => (Body::Drop(stack), None),
+                        Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), None),
                         Model::Dragon => {
                             ensure!(!hearts, "hearts need an adult creature");
                             ensure!(
@@ -608,8 +608,15 @@ impl Scene {
                         }
                     };
                     // Hidden actors keep their identity across arrivals and exits.
-                    let mut entity =
-                        rustcraft_survival::life::ActorView::staged(id, position, body, fleece);
+                    let mut entity = rustcraft_survival::life::ActorView::staged(
+                        id,
+                        position,
+                        body,
+                        rustcraft_survival::life::Form::Natural,
+                    );
+                    if let Some(state) = ride {
+                        entity.stage_ride(state);
+                    }
                     if let Model::Creature(mob) = *model {
                         mob.configure(&mut entity, tick(frame, fps) as u32);
                     }

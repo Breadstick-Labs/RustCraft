@@ -141,25 +141,31 @@ fn zombie_codes_are_scoped_and_a_young_patient_does_not_mature() {
     w.set(0, 115, 0, Block::Stone);
     l.entity(point(0, 0), Body::Young(Creature::Zombie), 20);
     for code in 0..=255 {
-        l.entities[0].fleece = code;
+        let mut raw = serde_json::to_value(&l.entities[0]).unwrap();
+        raw.as_object_mut().unwrap().remove("form");
+        raw["fleece"] = serde_json::json!(code);
+        let old = serde_json::from_value::<Entity>(raw);
         assert_eq!(
-            l.entities[0].zombie_villager().is_some(),
+            old.ok().and_then(|e| e.zombie_villager()).is_some(),
             (1..=7).contains(&code)
         );
     }
-    l.entities[0].fleece = 3;
+    l.entities[0].form = Form::Infected(crate::life::villagers::Outfit::from_code(3, false));
     l.entities[0].age = DAY as u32;
     l.tick(&mut w, &[point(2, 1)]);
     assert!(matches!(l.entities[0].body, Body::Young(Creature::Zombie)));
     l.entities[0].body = Body::Creature(Creature::Zombie);
     for code in 0..=255 {
-        l.entities[0].fleece = code;
+        let mut raw = serde_json::to_value(&l.entities[0]).unwrap();
+        raw.as_object_mut().unwrap().remove("form");
+        raw["fleece"] = serde_json::json!(code);
+        let old = serde_json::from_value::<Entity>(raw);
         assert_eq!(
-            l.entities[0].zombie_villager().is_some(),
+            old.ok().and_then(|e| e.zombie_villager()).is_some(),
             (1..=105).contains(&code)
         );
     }
-    l.entities[0].fleece = 1;
+    l.entities[0].form = Form::Infected(crate::life::villagers::Outfit::from_code(1, false));
     l.entities[0].body = Body::Creature(Creature::Sheep);
     assert!(l.entities[0].zombie_villager().is_none());
 }
@@ -228,7 +234,10 @@ fn a_cured_jockey_stays_seated_through_growth_without_hunting() {
             if grown {
                 let mut look = l.entities[i].villager().unwrap();
                 look.profession = Profession::Farmer;
-                l.entities[i].fleece = look.code();
+                l.entities[i].form = Form::Villager {
+                    outfit: look,
+                    exhausted: false,
+                };
                 l.careers
                     .insert(j.rider, villagers::Career::legacy(&l.entities[i]));
             }

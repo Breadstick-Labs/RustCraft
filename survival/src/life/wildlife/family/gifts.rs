@@ -169,7 +169,7 @@ impl Life {
                 && !self.families.carried.contains_key(&id)
             {
                 self.families.carried.insert(id, farming::POPPY);
-                self.entities[i].fleece |= 16;
+                self.entities[i].carry_copper(true);
             }
             return;
         }

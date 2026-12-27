@@ -59,6 +59,7 @@ impl Life {
                     self.saved_actors().map(|e| e.id).collect();
                 self.creepers
                     .retain(|&id, _| id == 0 || id > self.next_id || present.contains(&id));
+                self.restore_fuse_targets();
             }
         } else if let Some(&id) = self
             .legacy_charged

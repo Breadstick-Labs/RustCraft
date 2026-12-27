@@ -277,7 +277,7 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
                 .iter()
                 .find(|e| e.id == id)
                 .unwrap();
-            (id, e.at, e.fleece, e.health)
+            (id, e.at, e.form, e.health)
         })
         .collect::<Vec<_>>();
     let elsewhere = [960.5, 119., -512.5];
@@ -304,14 +304,14 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
     assert!(realm.frame(&other, &mut view)?.explorer.trail.has_lead());
     realm.join(winner, "Buyer".into(), 2)?;
     assert_eq!(realm.layers[&OVER].life.mill.as_ref(), Some(&mill));
-    for (id, at, fleece, health) in subjects {
+    for (id, at, form, health) in subjects {
         let e = realm.layers[&OVER]
             .life
             .entities
             .iter()
             .find(|e| e.id == id)
             .unwrap();
-        assert_eq!((e.at, e.fleece, e.health), (at, fleece, health));
+        assert_eq!((e.at, e.form, e.health), (at, form, health));
     }
     for (id, items) in [A, B].into_iter().zip(inventories) {
         assert_eq!(items, realm.explorers[&id].pack.items);

@@ -68,7 +68,7 @@ impl Raid {
         life.spawn_creature(mob.at, mob.kind);
         let e = life.entities.last_mut().unwrap();
         if leader {
-            e.fleece = (e.fleece & !15) | 1;
+            e.form = Form::Captain;
         }
         self.members.insert(e.id);
         self.total_health += u32::from(e.health);

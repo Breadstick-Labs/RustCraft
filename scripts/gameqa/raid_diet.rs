@@ -32,9 +32,9 @@ fn apprentice_refuses_five_salmon_then_cooks_six() {
             .life
             .villager_target(&mut g.world, &g.player, None)
             .unwrap();
-        let view = g
-            .life
-            .village_view(g.player.feet, g.actor.owner, &g.life.entities);
+        let view =
+            g.life
+                .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet));
         assert!(view.valid());
         view.market_offer(resident, 1, g.actor.pack.items.belt[1])
     };

@@ -292,7 +292,7 @@ fn rabbit_clearance_steps_and_targeting_follow_the_live_body_at_each_age() {
         for coat in 0..=7 {
             let mut life = base.clone();
             life.entity([x, y, z], body, 3);
-            life.entities[0].fleece = coat;
+            life.entities[0].paint(coat);
             let m = life.entities[0].collision_body().unwrap();
             assert_eq!((m.radius(), m.height()), (radius, height));
             for (offset, inside) in [(-0.002, true), (0.002, false)] {

@@ -1,6 +1,6 @@
 //! A body and its physical state are shared by simulation and presentation.
 //! Only the authority owns a resident. A snapshot cannot advance its clocks.
-use super::{Body, Entity, MobKit, Point, signals::Pose};
+use super::{Body, Entity, Form, MobKit, Point, signals::Pose};
 use serde::{Deserialize, Serialize};
 use std::ops::{Deref, DerefMut};
 
@@ -12,8 +12,7 @@ pub struct Actor {
     pub health: u16,
     #[serde(default)]
     pub kit: MobKit,
-    #[serde(default)]
-    pub fleece: u8,
+    pub form: Form,
 }
 
 /// Data for one visible actor, scoped to the current world. Targets,
@@ -33,7 +32,7 @@ impl Actor {
             body,
             health,
             kit: MobKit::default(),
-            fleece: 0,
+            form: Form::Natural,
         }
     }
 }
@@ -41,7 +40,24 @@ impl Actor {
 impl Entity {
     pub(super) fn as_view(&self) -> ActorView {
         ActorView {
-            actor: self.actor,
+            actor: {
+                // Construction provenance, burn duration and a child's future
+                // profession are private even on an otherwise idle frame.
+                let mut actor = self.actor;
+                actor.form = match actor.form {
+                    Form::Constructed | Form::Arrow { .. } => Form::Natural,
+                    Form::Villager { .. }
+                        if matches!(actor.body, Body::Young(super::Creature::Villager)) =>
+                    {
+                        Form::Villager {
+                            outfit: actor.villager().expect("young villager"),
+                            exhausted: false,
+                        }
+                    }
+                    other => other,
+                };
+                actor
+            },
             pose: Pose::default(),
             flight: self.projectile_sample().map_or(0, |(_, ticks)| ticks),
         }
@@ -50,10 +66,10 @@ impl Entity {
 
 impl ActorView {
     /// Create a display subject without allocating a saved identity.
-    pub fn staged(id: u64, at: Point, body: Body, fleece: u8) -> Self {
+    pub fn staged(id: u64, at: Point, body: Body, form: Form) -> Self {
         Self {
             actor: Actor {
-                fleece,
+                form,
                 ..Actor::new(id, at, body, 10)
             },
             pose: Pose::default(),
@@ -140,7 +156,7 @@ mod tests {
 
     #[test]
     fn wrong_species_or_out_of_range_cues_cannot_be_presented() {
-        let mut view = ActorView::staged(5, [0.; 3], Body::Young(Creature::Sheep), 0);
+        let mut view = ActorView::staged(5, [0.; 3], Body::Young(Creature::Sheep), Form::Natural);
         view.set_rainbow_wool(Some(399));
         assert_eq!(view.kit, MobKit::default());
         assert!(view.valid_pose());

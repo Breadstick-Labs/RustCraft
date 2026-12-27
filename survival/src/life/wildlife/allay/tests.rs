@@ -71,8 +71,16 @@ fn sample_is_one_and_only_the_display_item_is_public() {
     l.families.allays.get_mut(&id).unwrap().cargo = Some(wool);
     l = save(&l);
     let entities = l.visible(HOME);
-    assert_eq!(entities[0].fleece, 11);
-    assert_eq!(l.entities[0].fleece, 0);
+    assert_eq!(
+        entities[0].allay(),
+        crate::life::AllayPose {
+            holding: true,
+            delivering: true,
+            dancing: false,
+            ready: true
+        }
+    );
+    assert_eq!(l.entities[0].form, Form::Natural);
     let mut view = l.village_view(HOME, 99, &entities);
     assert!(view.valid());
     assert!(!serde_json::to_string(&view).unwrap().contains("11111111"));
@@ -87,7 +95,15 @@ fn sample_is_one_and_only_the_display_item_is_public() {
     assert_eq!(b.pack.items.belt[0], Some(sample));
     assert!(!l.families.liked_by(id, a.owner));
     assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [wool]);
-    assert_eq!(save(&l).visible(HOME)[0].fleece, 8);
+    assert_eq!(
+        save(&l).visible(HOME)[0].allay(),
+        crate::life::AllayPose {
+            holding: false,
+            delivering: false,
+            dancing: false,
+            ready: true
+        }
+    );
 }
 
 #[test]

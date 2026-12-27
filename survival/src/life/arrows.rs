@@ -37,7 +37,7 @@ impl Lodged {
         let mut e = self.arrow.as_view();
         // Only the snapshot uses this byte. Zero means airborne, and
         // 255 keeps an old contact silent without wrapping the clock.
-        e.fleece = self.settled.min(254) as u8 + 1;
+        e.set_arrow_impact(Some(self.settled.min(254) as u8));
         e
     }
 }
@@ -129,7 +129,7 @@ impl ActorView {
                 }
             )
         {
-            self.fleece.checked_sub(1)
+            self.lodged_ticks()
         } else {
             None
         }

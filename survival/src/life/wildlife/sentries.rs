@@ -71,8 +71,7 @@ const ATTACH: [Cell; 6] = [
     [-1, 0, 0],
     [1, 0, 0],
 ];
-#[cfg(test)]
-const OPEN: u8 = 8;
+
 pub(in crate::life) const BULLET_RADIUS: f32 = 0.15625;
 
 fn base([x, y, z]: Cell) -> Point {
@@ -160,15 +159,14 @@ impl Life {
 
 impl Actor {
     pub(in crate::life) fn closed_shell(&self) -> bool {
-        matches!(self.body, Body::Creature(Creature::Shulker))
-            && !ShulkerShell::decode(self.fleece).open
+        matches!(self.body, Body::Creature(Creature::Shulker)) && !self.form.shell().open
     }
 
     pub(in crate::life) fn lid(&self) -> Option<Point> {
         if !matches!(self.body, Body::Creature(Creature::Shulker)) {
             return None;
         }
-        let shell = ShulkerShell::decode(self.fleece);
+        let shell = self.form.shell();
         if !shell.open {
             return None;
         }
@@ -234,7 +232,10 @@ impl Life {
                     };
                     self.sentries.occupied.insert(p);
                     self.spawn_creature(base(p), Creature::Shulker);
-                    self.entities.last_mut().unwrap().fleece = face;
+                    self.entities.last_mut().unwrap().form = Form::Shulker(ShulkerShell {
+                        face,
+                        ..Default::default()
+                    });
                 }
             }
         }
@@ -433,10 +434,10 @@ impl Life {
         let e = &self.entities[index];
         let p = cell(e.at);
         let id = Some(e.id);
-        let mut shell = ShulkerShell::decode(e.fleece);
+        let mut shell = e.form.shell();
         let Some(face) = self.attachment(w, p, players, id) else {
             shell.open = false;
-            self.entities[index].fleece = shell.encode();
+            self.entities[index].form = Form::Shulker(shell);
             self.relocate_shell(w, players, index, roll);
             return;
         };
@@ -444,7 +445,7 @@ impl Life {
         let open = shell.open;
         shell.open = target.is_some();
         shell.face = face;
-        e.fleece = shell.encode();
+        e.form = Form::Shulker(shell);
         let Some(player) = target else {
             return;
         };

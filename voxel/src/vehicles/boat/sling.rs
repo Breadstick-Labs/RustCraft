@@ -56,7 +56,7 @@ impl Vehicle {
         }
         self.oars = None;
         self.turn = 0.;
-        self.paddles = 0;
+        self.paddles = crate::vehicles::Paddles::Idle;
         self.speed = 0.;
         self.submerged = 0;
         // Start with a clear vertical step. A blocked lift must not slide

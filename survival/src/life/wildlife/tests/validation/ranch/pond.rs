@@ -98,7 +98,7 @@ fn actual_hand_and_save_round_trip_keep_age_health_and_clear_stale_courtship() {
             p.pitch = -0.64;
             l.entity(point(0, -2), body, hp);
             let old = l.next_id;
-            l.entities[0].fleece = coat;
+            l.entities[0].paint(coat);
             l.entities[0].age = age;
             if matches!(body, Body::Creature(_)) {
                 l.environment.cooldown.insert(old, l.time + 6000);
@@ -129,7 +129,7 @@ fn actual_hand_and_save_round_trip_keep_age_health_and_clear_stale_courtship() {
             let restored = reload(&l);
             let e = &restored.entities[0];
             assert_ne!(e.id, old);
-            assert_eq!((e.fleece, e.health, e.age), (coat, hp, age));
+            assert_eq!((e.form.coat(), e.health, e.age), (coat, hp, age));
             assert_eq!(w.loaded_block(cell(e.at)), Some(Block::Water));
             assert!(restored.environment.love.is_empty());
             if matches!(body, Body::Creature(_)) {
@@ -169,7 +169,7 @@ fn a_named_pond_mob_keeps_its_name_through_hand_capture_save_and_release() {
             p.pitch = -0.64;
             l.entity(point(0, -2), body, hp);
             let old = l.next_id;
-            l.entities[0].fleece = coat;
+            l.entities[0].paint(coat);
             l.entities[0].age = age;
             let adult = matches!(body, Body::Creature(Axolotl));
             let hunter = !matches!(body, Body::Young(Frog));
@@ -205,7 +205,7 @@ fn a_named_pond_mob_keeps_its_name_through_hand_capture_save_and_release() {
             let restored = reload(&l);
             let e = &restored.entities[0];
             assert_ne!(e.id, old);
-            assert_eq!((e.fleece, e.health, e.age), (coat, hp, age));
+            assert_eq!((e.form.coat(), e.health, e.age), (coat, hp, age));
             assert_eq!(restored.name_for(e.id), Some(name), "{mode:?} {body:?}");
             assert_eq!(
                 restored.environment.cooldown.get(&e.id).copied(),
@@ -311,7 +311,7 @@ fn a_hatched_tadpole_keeps_its_name_through_travel_and_takes_the_new_climate_on_
     assert_ne!(coat, frogs::variant(&home, at));
     ticks(&mut target, &mut end, aim.feet, 2);
     assert!(matches!(mob(&target, id).body, Body::Creature(Frog)));
-    assert_eq!(mob(&target, id).fleece, coat);
+    assert_eq!(mob(&target, id).form.coat(), coat);
     assert_eq!(target.name_for(id), Some(name));
     assert!(Life::valid_books(
         [(Dimension::Overworld, &source), (Dimension::End, &target)],
@@ -409,7 +409,7 @@ fn named_dispenser_payload_is_consumed_on_success_and_ejected_intact_when_blocke
             p.pitch = -0.64;
             l.entity(point(0, -2), body, hp);
             let old = l.next_id;
-            l.entities[0].fleece = coat;
+            l.entities[0].paint(coat);
             l.entities[0].age = 1900;
             tag_pond(&mut l, &mut w, &mut a, &p, "Ripple");
             a.pack.items.belt[0] = Some(Stack::one(326));
@@ -461,7 +461,7 @@ fn named_dispenser_payload_is_consumed_on_success_and_ejected_intact_when_blocke
                 assert!(
                     matches!((body,e.body), (Body::Young(a), Body::Young(b)) | (Body::Creature(a),Body::Creature(b)) if a==b)
                 );
-                assert_eq!((e.health, e.fleece), (hp, coat));
+                assert_eq!((e.health, e.form.coat()), (hp, coat));
                 if matches!(body, Body::Young(_)) {
                     assert!((1900..=1908).contains(&e.age));
                 }
@@ -574,7 +574,7 @@ fn powered_release_uses_the_payload_or_ejects_the_bucket_once_after_restart() {
                 };
                 assert!(matches!(e.body,Body::Young(k) if k==kind));
                 assert!((age..=age + 8).contains(&e.age));
-                assert_eq!((e.health, e.fleece), (hp, color));
+                assert_eq!((e.health, e.form.coat()), (hp, color));
                 assert_eq!(w.get(0, Y, -2), Block::Water);
             }
         }
@@ -597,7 +597,7 @@ fn water_obeys_the_dimension_and_crowding_at_other_sites_never_discards_the_resi
         assert_eq!(l.release_pond(&mut w, at, s), Some(325));
         let e = mob(&l, l.next_id);
         assert!(matches!(e.body, Body::Young(Axolotl)));
-        assert_eq!((e.age, e.fleece, e.health), (23_986, 2, 14));
+        assert_eq!((e.age, e.form.coat(), e.health), (23_986, 2, 14));
         assert_eq!(
             w.get(0, Y, 0),
             if g.is_nether() {
@@ -770,7 +770,7 @@ fn an_aquatic_birth_requires_room_and_water_and_keeps_the_coat_through_growth() 
     let (mut l, mut w) = arena();
     for x in [-2, 2] {
         l.entity(point(x, 0), Body::Creature(Axolotl), 14);
-        l.entities.last_mut().unwrap().fleece = 4;
+        l.entities.last_mut().unwrap().paint(4);
         l.environment.love.insert(l.next_id, l.time + 600);
     }
     let spectator = point(8, 5);
@@ -787,13 +787,13 @@ fn an_aquatic_birth_requires_room_and_water_and_keeps_the_coat_through_growth() 
         .iter_mut()
         .find(|e| matches!(e.body, Body::Young(Axolotl)))
         .unwrap();
-    assert_eq!((child.health, child.fleece), (14, 4));
+    assert_eq!((child.health, child.form.coat()), (14, 4));
     assert_eq!(w.loaded_block(cell(child.at)), Some(Block::Water));
     let id = child.id;
     child.age = 23_999;
     ticks(&mut l, &mut w, spectator, 1);
     assert!(matches!(mob(&l, id).body, Body::Creature(Axolotl)));
-    assert_eq!(mob(&l, id).fleece, 4);
+    assert_eq!(mob(&l, id).form.coat(), 4);
 }
 
 #[test]

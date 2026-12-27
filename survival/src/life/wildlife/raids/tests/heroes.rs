@@ -208,11 +208,13 @@ fn hero_pays_the_discounted_price_and_a_bystander_needs_the_whole_lot() {
     l.time += 1;
     l.tick_spawners(&mut w, &[Observer::new(&buyer, &p)]);
     let e = &mut l.entities[0];
-    e.fleece = Outfit {
-        origin: Origin::Desert,
-        profession: Profession::Farmer,
-    }
-    .code();
+    e.form = Form::Villager {
+        outfit: Outfit {
+            origin: Origin::Desert,
+            profession: Profession::Farmer,
+        },
+        exhausted: false,
+    };
     l.careers.insert(e.id, Career::legacy(e));
     for (mut shopper, count, sold) in [
         (actor(13), 9, false),

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 impl Mob {
     pub(super) fn feigning(self) -> bool {
-        self.kind == Axolotl && self.appearance & 16 != 0
+        self.kind == Axolotl && self.feigning
     }
 
     pub(super) fn amphibian(self) -> bool {
@@ -455,7 +455,7 @@ impl Life {
         let occupant = Specimen {
             body: e.body,
             health: e.health,
-            coat: e.fleece & 15,
+            coat: e.form.coat(),
             age: e.age,
             locked: self.flowers.locked(id),
             breeding: delay(self.environment.cooldown.get(&id)),
@@ -524,7 +524,7 @@ impl Life {
         }
         self.entity(feet, s.body, s.health);
         let e = self.entities.last_mut().unwrap();
-        e.fleece = s.coat;
+        e.paint(s.coat);
         e.age = s.age;
         if s.locked {
             self.flowers.restore_lock(e.id);

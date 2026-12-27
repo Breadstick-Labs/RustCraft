@@ -205,7 +205,7 @@ fn mount_audit_llama_parents_keep_tack_and_have_one_untamed_calf() {
             for _ in 0..600 {
                 mount_step(&mut g, 3, None);
                 if g.life
-                    .horse_view(g.player.feet, &g.life.entities, &g.actor, [])
+                    .horse_view(g.player.feet, &g.life.visible(g.player.feet), &g.actor, [])
                     .animal(id)
                     .unwrap()
                     .tame

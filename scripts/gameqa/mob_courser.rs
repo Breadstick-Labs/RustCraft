@@ -1,11 +1,11 @@
 mod courser {
     use super::*;
     use rustcraft_survival::life::{
-        ActorView, Ride,
+        Entity, Ride,
         horses::{Appearance, Armor, Coat, SEAT, Tack},
     };
 
-    fn horse(g: &Game, id: u64) -> &ActorView {
+    fn horse(g: &Game, id: u64) -> &Entity {
         g.life.entities.iter().find(|e| e.id == id).unwrap()
     }
 
@@ -108,7 +108,7 @@ mod courser {
     }
 
     fn coat(g: &Game, id: u64) -> Coat {
-        Coat::from_code(horse(g, id).fleece).unwrap()
+        horse(g, id).form.horse().unwrap()
     }
 
     fn foals(g: &Game) -> Vec<u64> {

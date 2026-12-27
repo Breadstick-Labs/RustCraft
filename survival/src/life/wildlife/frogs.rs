@@ -101,7 +101,7 @@ impl Life {
         }
         let item = match self.entities[index].body {
             Body::Young(Slime) => 341,
-            Body::Young(MagmaCube) => match e.fleece {
+            Body::Young(MagmaCube) => match e.form.coat() {
                 WARM => 4225,
                 COLD => 4228,
                 _ => 4224,

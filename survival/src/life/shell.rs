@@ -1,7 +1,7 @@
-//! One appearance byte is shared by save files, live snapshots and Studio.
+//! Legacy shell palette and geometry lookup. Live actors keep the fields below.
 //! Preserve all undyed faces (0–5, plus bit 3 for an open lid). Each dye
 //! has twelve poses of its own, beginning at 16.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShulkerShell {
     pub face: u8,
     pub open: bool,

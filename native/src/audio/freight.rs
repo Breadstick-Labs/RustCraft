@@ -222,17 +222,23 @@ impl Riding {
             let Body::Vehicle(kind, _) = e.body else {
                 continue;
             };
-            if !kind.boat() || !matches!(e.fleece & 3, 1 | 2) {
+            if !kind.boat() || !e.ride().seats.front {
                 continue;
             }
             let (tick, phase) = self.phases.entry(e.id).or_insert((now, Default::default()));
             let elapsed = now.saturating_sub(*tick);
             *tick = now;
-            if elapsed > 3 || e.fleece & 0x40 == 0 || e.fleece & 0x30 == 0 {
+            if elapsed > 3
+                || matches!(
+                    e.ride().paddles(),
+                    rustcraft_voxel::vehicles::Paddles::Idle
+                        | rustcraft_voxel::vehicles::Paddles::Reverse
+                )
+            {
                 *phase = Default::default();
                 continue;
             }
-            if phase.advance(e.fleece, elapsed) {
+            if phase.advance(e.ride().paddles(), elapsed) {
                 let at = Vec3::from(e.at);
                 let distance = listener.distance(at);
                 if distance < range {
@@ -328,7 +334,12 @@ fn paddle_catch_once_per_stroke_and_inside_only_while_riding() {
         if tick == 14 {
             world.set(0, 119, 0, Block::BlueIce);
         }
-        life.entities[0].fleece = if tick < 20 { 0x71 } else { 0x41 };
+        use rustcraft_voxel::vehicles::{RideState, Seats, VehicleKind};
+        life.entities[0].set_ride(RideState::staged(
+            VehicleKind::Boat,
+            Seats::FRONT,
+            tick < 20,
+        ));
         for _ in 0..2 {
             audio.ride_sounds(&life.entities, tick, [0., 120., 0.], None, 1., &world);
         }

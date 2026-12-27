@@ -1,6 +1,23 @@
 //! A spectator can see one species-specific performance at a time.
 //! These cues have no place in equipment, coat genes or saved AI.
 use super::*;
+use rustcraft_voxel::vehicles::RideState;
+
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AllayPose {
+    pub holding: bool,
+    pub delivering: bool,
+    pub dancing: bool,
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum GoatPose {
+    #[default]
+    Standing,
+    Crouching,
+    Airborne,
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Detail {
@@ -15,6 +32,27 @@ pub(super) enum Detail {
     Find(u16),
     Saddle,
     Powered,
+    Goat(GoatPose),
+    Bear {
+        height: u8,
+        warning: bool,
+    },
+    Offering,
+    Allay(AllayPose),
+    Ink(u8),
+    Casting(Spell),
+    Milk,
+    Beam {
+        eighths: u8,
+    },
+    Lodged {
+        ticks: u8,
+    },
+    Falling {
+        variant: u8,
+    },
+    Vehicle(RideState),
+    StagedVehicle(RideState),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +136,43 @@ impl ActorView {
             Detail::Find(id) => self.fox_find().is_some() && Stack::FOX_FINDS.contains(&id),
             Detail::Saddle => self.saddled(),
             Detail::Powered => self.powered(),
+            Detail::Goat(_) => matches!(
+                self.body,
+                Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
+            ),
+            Detail::Bear { height, .. } => {
+                height <= 6 && matches!(self.body, Body::Creature(Creature::PolarBear))
+            }
+            Detail::Offering => {
+                matches!(self.body, Body::Creature(Creature::IronGolem)) && self.health > 0
+            }
+            Detail::Allay(p) => {
+                matches!(self.body, Body::Creature(Creature::Allay)) && (!p.delivering || p.holding)
+            }
+            Detail::Ink(age) => {
+                age < 20
+                    && matches!(
+                        self.body,
+                        Body::Creature(Creature::Squid) | Body::Young(Creature::Squid)
+                    )
+            }
+            Detail::Casting(_) => self.spell().is_some(),
+            Detail::Milk => self.trader_milk(),
+            Detail::Beam { eighths } => {
+                eighths > 0
+                    && matches!(
+                        self.body,
+                        Body::Creature(
+                            Creature::Guardian | Creature::ElderGuardian | Creature::Warden
+                        )
+                    )
+            }
+            Detail::Lodged { ticks } => ticks < 255 && self.arrow_impact_age().is_some(),
+            Detail::Falling { .. } => matches!(self.body, Body::FallingBlock { .. }),
+            Detail::StagedVehicle(_) => false,
+            Detail::Vehicle(state) => {
+                matches!(self.body,Body::Vehicle(kind,_) if state.valid(kind))
+            }
         }
     }
 
@@ -365,6 +440,132 @@ impl ActorView {
                 })
             }
             _ => {}
+        }
+    }
+}
+
+impl ActorView {
+    pub fn set_goat_pose(&mut self, pose: GoatPose) {
+        self.pose.detail = if pose == GoatPose::Standing {
+            Detail::None
+        } else {
+            Detail::Goat(pose)
+        };
+    }
+
+    pub fn goat_pose(&self) -> GoatPose {
+        if let Detail::Goat(pose) = self.pose.detail {
+            pose
+        } else {
+            GoatPose::Standing
+        }
+    }
+
+    pub fn goat_crouching(&self) -> bool {
+        self.goat_pose() == GoatPose::Crouching
+    }
+    pub fn goat_airborne(&self) -> bool {
+        self.goat_pose() == GoatPose::Airborne
+    }
+
+    pub fn set_bear_pose(&mut self, height: u8, warning: bool) {
+        self.pose.detail = Detail::Bear { height, warning };
+    }
+
+    pub fn iron_cracks(&self) -> u8 {
+        match self.health {
+            75.. => 0,
+            50.. => 1,
+            25.. => 2,
+            _ => 3,
+        }
+    }
+    pub fn offering_flower(&self) -> bool {
+        self.pose.detail == Detail::Offering
+    }
+    pub fn set_offering_flower(&mut self, offering: bool) {
+        self.pose.detail = if offering {
+            Detail::Offering
+        } else {
+            Detail::None
+        };
+    }
+
+    pub fn allay(&self) -> AllayPose {
+        if let Detail::Allay(p) = self.pose.detail {
+            p
+        } else {
+            AllayPose::default()
+        }
+    }
+    pub fn set_allay(&mut self, p: AllayPose) {
+        self.pose.detail = Detail::Allay(p);
+    }
+
+    pub fn ink_age(&self) -> Option<u8> {
+        if let Detail::Ink(age) = self.pose.detail {
+            Some(age)
+        } else {
+            self.actor.ink_age()
+        }
+    }
+    pub fn set_ink_age(&mut self, age: Option<u8>) {
+        self.pose.detail = age.map_or(Detail::None, Detail::Ink);
+    }
+
+    pub fn set_spell(&mut self, spell: Option<Spell>) {
+        self.pose.detail = spell.map_or(Detail::None, Detail::Casting);
+    }
+    pub fn set_milk(&mut self, holding: bool) {
+        self.pose.detail = if holding { Detail::Milk } else { Detail::None };
+    }
+
+    pub fn set_beam_length(&mut self, blocks: f32) {
+        self.pose.detail = if blocks > 0. {
+            Detail::Beam {
+                eighths: (blocks * 8.).round().clamp(1., 255.) as u8,
+            }
+        } else {
+            Detail::None
+        };
+    }
+
+    pub fn set_arrow_impact(&mut self, ticks: Option<u8>) {
+        self.pose.detail = ticks.map_or(Detail::None, |ticks| Detail::Lodged { ticks });
+    }
+    pub(in crate::life) fn lodged_ticks(&self) -> Option<u8> {
+        if let Detail::Lodged { ticks } = self.pose.detail {
+            Some(ticks)
+        } else {
+            None
+        }
+    }
+
+    pub fn set_falling_variant(&mut self, variant: u8) {
+        self.pose.detail = Detail::Falling { variant };
+    }
+    pub fn falling_variant(&self) -> u8 {
+        if let Detail::Falling { variant } = self.pose.detail {
+            variant
+        } else {
+            0
+        }
+    }
+
+    pub fn set_ride(&mut self, state: RideState) {
+        self.pose.detail = Detail::Vehicle(state);
+    }
+    pub fn stage_ride(&mut self, state: RideState) {
+        self.pose.detail = Detail::StagedVehicle(state);
+    }
+    pub fn scripted_ride(&self) -> bool {
+        matches!(self.pose.detail, Detail::StagedVehicle(_))
+    }
+    pub fn ride(&self) -> RideState {
+        if let Detail::Vehicle(state) | Detail::StagedVehicle(state) = self.pose.detail {
+            state
+        } else {
+            RideState::default()
         }
     }
 }

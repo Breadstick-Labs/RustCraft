@@ -220,13 +220,14 @@ struct Mob {
     kind: Creature,
     young: bool,
     infected: bool,
+    feigning: bool,
     owner: Option<u64>,
     threat: bool,
     veiled: bool,
     patrolling: bool,
     raid: Option<raids::Duty>,
     aid_health: Option<u16>,
-    appearance: u8,
+    form: Form,
     llama_strength: u8,
 }
 
@@ -249,11 +250,12 @@ impl Mob {
             young,
             owner: None,
             infected: false,
+            feigning: false,
             threat: false,
             patrolling: false,
             raid: None,
             aid_health: None,
-            appearance: 0,
+            form: Form::Natural,
             llama_strength: 0,
             veiled: false,
         }
@@ -285,11 +287,12 @@ impl Mob {
             young,
             owner,
             infected: e.zombie_villager().is_some(),
+            feigning: false,
             threat,
             patrolling: false,
             raid: None,
             aid_health: None,
-            appearance: e.fleece,
+            form: e.form,
             llama_strength: 0,
             veiled: false,
         })
@@ -485,12 +488,10 @@ fn visible_and_loaded(w: &World, at: Point, players: &[Observer]) -> bool {
 impl Life {
     // Accepted meals and growth-lock flowers share a 16 tick affection.
     // Pulse the first eight host frames for species with a distinct eat cue.
-    fn meal_pulse(&self, id: u64) -> u8 {
-        u8::from(
-            self.affection
-                .get(&id)
-                .is_some_and(|&end| end >= self.time.saturating_add(8)),
-        ) << 5
+    fn meal_pulse(&self, id: u64) -> bool {
+        self.affection
+            .get(&id)
+            .is_some_and(|&end| end >= self.time.saturating_add(8))
     }
 
     pub(super) fn light_creeper(&mut self, index: usize) -> bool {
@@ -1230,10 +1231,7 @@ impl Life {
                 if self.rules.mob_griefing && herd::grazing_plant(at(w, p)) {
                     self.environment.set(w, self.time, p, Block::Air);
                 }
-                // A completed graze clears both records even in a checkpoint
-                // that only has the appearance bit.
-                self.environment.shorn.remove(&me.id);
-                e.fleece &= 15;
+                e.set_shorn(false);
             }
             // Keep the shared perception snapshot intact. A second pet
             // regrouping this tick must also see earlier arrival sites.
@@ -1443,8 +1441,8 @@ impl Life {
                         .get(&e.id)
                         .filter(|s| !mob.young && s.count == 1)
                         .and_then(|&s| Swallowed::of(s));
-                    e.fleece = (e.fleece & !31) | group.map_or(0, |m| 16 | m as u8);
-                    mob.appearance = e.fleece;
+                    e.form = group.map_or(Form::Natural, Form::Sulfur);
+                    mob.form = e.form;
                     group
                 } else {
                     None
@@ -1860,8 +1858,9 @@ impl Life {
                             e.health = mob.kind.max_hp();
                         } else if mob.kind == Creature::Frog {
                             e.health = mob.kind.max_hp();
-                            e.fleece = frogs::variant(w, e.at);
-                            adult.appearance = e.fleece;
+                            let variant = frogs::variant(w, e.at);
+                            e.paint(variant);
+                            adult.form = e.form;
                         }
                         // A kit can pick up an item, but only adults spawn
                         // with finds. Never upgrade stale cargo at maturity.
@@ -1879,7 +1878,7 @@ impl Life {
                     if mob.kind == Creature::Axolotl
                         && self.brains.get(&mob.id).is_some_and(Brain::feigning)
                     {
-                        mob.appearance |= 16;
+                        mob.feigning = true;
                     }
                     self.environment.step_on_ore(w, now, mob.at);
                     if matches!(mob.kind, Creature::Spider | Creature::CaveSpider) {
@@ -1996,7 +1995,6 @@ impl Life {
         for timers in [&mut env.love, &mut env.cooldown, &mut env.angry] {
             timers.retain(|id, until| living.contains(id) && *until > self.time);
         }
-        env.shorn.retain(|id| living.contains(id));
         env.owner.retain(|id, _| living.contains(id));
         env.sitting.retain(|id| living.contains(id));
     }

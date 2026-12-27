@@ -160,13 +160,13 @@ fn timing_and_voice_are_independent_of_the_coat() {
         assert_eq!(perch::pause(Parrot, id, 20), domestic);
         assert_eq!(perch::pause(Ocelot, id, 20), domestic + 780);
     }
-    let call = |young, fleece, bonded| {
+    let call = |young, coat, voice, bonded| {
         let mut e = resident(if young {
             Body::Young(Cat)
         } else {
             Body::Creature(Cat)
         });
-        e.fleece = fleece;
+        e.form = Form::breed(Cat, coat, voice);
         e = e.with_companion_pose(bonded, false);
         let seed = perch::inflection(Cat, &e, young, 731);
         render(
@@ -179,8 +179,8 @@ fn timing_and_voice_are_independent_of_the_coat() {
             1.,
         )
     };
-    assert_eq!(call(true, 0, true), call(true, 32, true));
-    assert_eq!(call(false, 0, true), call(false, 5, true));
-    assert_ne!(call(false, 0, true), call(false, 32, true));
-    assert_ne!(call(false, 0, true), call(false, 0, false));
+    assert_eq!(call(true, 0, 0, true), call(true, 0, 1, true));
+    assert_eq!(call(false, 0, 0, true), call(false, 5, 0, true));
+    assert_ne!(call(false, 0, 0, true), call(false, 0, 1, true));
+    assert_ne!(call(false, 0, 0, true), call(false, 0, 0, false));
 }

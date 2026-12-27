@@ -438,11 +438,14 @@ fn glow_squid_invisibility_hides_the_body_but_leaves_crystals_and_ink() -> Resul
         let light = stage.world.light_at([8, Y + 1, 8], 0);
         let visible = actors(&mut stage, &life, None, 4.)?;
         let hidden = actors(&mut stage, &life, Some(&invisible), 4.)?;
-        life.entities[0].fleece = 128 + 94;
+        life.entities[0].form = rustcraft_survival::life::Form::GlowSquid {
+            dark_ticks: 94,
+            ink: true,
+        };
         let ink = actors(&mut stage, &life, Some(&invisible), 4.)?;
         let dim = actors(&mut stage, &life, None, 4.)?;
         life.entities[0].body = Body::Creature(Creature::Squid);
-        life.entities[0].fleece = 0;
+        life.entities[0].form = rustcraft_survival::life::Form::Natural;
         let ordinary = actors(&mut stage, &life, Some(&invisible), 4.)?;
         assert_eq!(stage.world.light_at([8, Y + 1, 8], 0), light);
         for (name, frame) in [

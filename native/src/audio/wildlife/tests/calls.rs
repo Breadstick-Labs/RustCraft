@@ -3,29 +3,120 @@ use crate::audio::wildlife::calls::Action::*;
 
 #[test]
 fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
-    for (kind, before, after, action) in [
-        (PolarBear, 0, 11, Warn),
-        (Armadillo, 0, 1, Roll),
-        (Armadillo, 1, 2, Close),
-        (Armadillo, 2, 6, Peek),
-        (Armadillo, 2, 3, Open),
-        (Armadillo, 0, 8, Brush),
-        (Armadillo, 0, 16, Shed),
-        (Armadillo, 0, 32, Feed),
-        (Armadillo, 2, 66, Deflect),
-        (Allay, 0, 1, Receive),
-        (Allay, 3, 0, Return),
-        (Dolphin, 1, 33, Feed),
-        (Bat, 1, 0, TakeOff),
-        (Dolphin, 1, 3, Breach),
-        (Dolphin, 2, 1, Splash),
-        (Dolphin, 1, 5, Play),
-    ] {
+    use form::Roll::{Closed, Closing, Opening};
+    let armor = |roll| form::Armadillo {
+        roll,
+        ..Default::default()
+    };
+    let actor = |kind, form| {
         let mut e = resident(Body::Creature(kind));
+        e.form = form;
+        e
+    };
+    let shell = |state| actor(Armadillo, Form::Armadillo(state));
+    let rest = || shell(form::Armadillo::default());
+    let closed = || shell(armor(Closed));
+    let courier = |holding, delivering| {
+        let mut e = resident(Body::Creature(Allay));
+        e.set_allay(AllayPose {
+            holding,
+            delivering,
+            ..Default::default()
+        });
+        e
+    };
+    let swim = |state| actor(Dolphin, Form::Dolphin(state));
+    let wet = form::Dolphin {
+        wet: true,
+        ..Default::default()
+    };
+    let mut upright = resident(Body::Creature(PolarBear));
+    upright.set_bear_pose(3, true);
+    for (before, after, action) in [
+        (resident(Body::Creature(PolarBear)), upright, Warn),
+        (rest(), shell(armor(Closing)), Roll),
+        (shell(armor(Closing)), closed(), Close),
+        (
+            closed(),
+            shell(form::Armadillo {
+                peeking: true,
+                ..armor(Closed)
+            }),
+            Peek,
+        ),
+        (closed(), shell(armor(Opening)), Open),
+        (
+            rest(),
+            shell(form::Armadillo {
+                brushed: true,
+                ..Default::default()
+            }),
+            Brush,
+        ),
+        (
+            rest(),
+            shell(form::Armadillo {
+                shed: true,
+                ..Default::default()
+            }),
+            Shed,
+        ),
+        (
+            rest(),
+            shell(form::Armadillo {
+                fed: true,
+                ..Default::default()
+            }),
+            Feed,
+        ),
+        (
+            closed(),
+            shell(form::Armadillo {
+                deflected: true,
+                ..armor(Closed)
+            }),
+            Deflect,
+        ),
+        (courier(false, false), courier(true, false), Receive),
+        (courier(true, true), courier(false, false), Return),
+        (swim(wet), swim(form::Dolphin { fed: true, ..wet }), Feed),
+        (
+            actor(Bat, Form::Hanging),
+            actor(Bat, Form::Natural),
+            TakeOff,
+        ),
+        (
+            swim(wet),
+            swim(form::Dolphin {
+                breaching: true,
+                ..wet
+            }),
+            Breach,
+        ),
+        (
+            swim(form::Dolphin {
+                breaching: true,
+                ..Default::default()
+            }),
+            swim(wet),
+            Splash,
+        ),
+        (
+            swim(wet),
+            swim(form::Dolphin {
+                playing: true,
+                ..wet
+            }),
+            Play,
+        ),
+    ] {
+        let Body::Creature(kind) = before.body else {
+            unreachable!()
+        };
         let mut scene = Nearby::default();
-        e.fleece = before;
+        let mut e = before.clone();
         assert_eq!(listen(&mut scene, &e, 1), None);
-        e.fleece = after;
+        e = after.clone();
         assert_eq!(
             listen(&mut scene, &e, 3).unwrap().sound,
             Sound::Action(action)
@@ -33,18 +124,18 @@ fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
         for tick in 3..9 {
             assert_eq!(listen(&mut scene, &e, tick), None);
         }
-        e.fleece = before;
+        e = before.clone();
         assert_eq!(listen(&mut scene, &e, 90), None);
         e.at[0] = 16.;
         assert_eq!(listen(&mut scene, &e, 91), None);
         e.at[0] = 0.;
-        e.fleece = after;
+        e = after.clone();
         assert_eq!(listen(&mut scene, &e, 92), None);
 
         scene = Nearby::default();
-        e.fleece = before;
+        e = before.clone();
         assert!(listen(&mut scene, &e, 1).is_none());
-        e.fleece = after;
+        e = after.clone();
         e.health -= 1;
         assert_eq!(listen(&mut scene, &e, 2).unwrap().sound, Sound::Hurt);
         assert_eq!(listen(&mut scene, &e, 3), None);
@@ -72,13 +163,21 @@ fn repeated_and_discontinuous_frames_never_replay_a_one_shot() {
 #[test]
 fn releasing_one_item_triggers_delivery_even_when_the_remaining_cargo_flag_is_unchanged() {
     use rustcraft_survival::life::MobSignal::Strike;
-    for (before, after) in [(1, 1), (3, 3), (3, 1)] {
+    for (before, after) in [(false, false), (true, true), (true, false)] {
         for (delta, age, audible) in [(1, 0, true), (2, 1, true), (1, 1, false), (40, 0, false)] {
             let mut e = resident(Body::Creature(Allay));
             let mut scene = Nearby::default();
-            e.fleece = before;
+            e.set_allay(AllayPose {
+                holding: true,
+                delivering: before,
+                ..Default::default()
+            });
             assert!(listen(&mut scene, &e, 1).is_none());
-            e.fleece = after;
+            e.set_allay(AllayPose {
+                holding: true,
+                delivering: after,
+                ..Default::default()
+            });
             e = e.with_mob_pose(Strike(age), 0., 0., false);
             assert_eq!(
                 listen(&mut scene, &e, 1 + delta).map(|v| v.sound),
@@ -96,7 +195,10 @@ fn attacks_sound_once_on_release_and_yield_to_hurt() {
     for hurt in [true, false] {
         let mut e = resident(Body::Creature(Dolphin));
         let mut scene = Nearby::default();
-        e.fleece = 1;
+        e.form = Form::Dolphin(form::Dolphin {
+            wet: true,
+            ..Default::default()
+        });
         assert!(listen(&mut scene, &e, 0).is_none());
         e.health -= u16::from(hurt);
         e = e.with_mob_pose(Strike(0), 0., 0., false);
@@ -118,7 +220,10 @@ fn attacks_sound_once_on_release_and_yield_to_hurt() {
 fn only_wet_strokes_move_water_including_vertical_swims() {
     for wet in [false, true] {
         let mut e = resident(Body::Creature(Dolphin));
-        e.fleece = u8::from(wet);
+        e.form = Form::Dolphin(form::Dolphin {
+            wet,
+            ..Default::default()
+        });
         let mut scene = Nearby::default();
         for t in 1..=11 {
             e.at[1] += 0.18;
@@ -135,9 +240,19 @@ fn swimming_and_holding_an_item_select_distinct_calls_without_a_step() {
     for kind in [Allay, Dolphin] {
         let mut e = resident(Body::Creature(kind));
         let mut clips = vec![];
-        for flag in [0, 1] {
+        for flag in [false, true] {
             let mut scene = Nearby::default();
-            e.fleece = flag;
+            if kind == Allay {
+                e.set_allay(AllayPose {
+                    holding: flag,
+                    ..Default::default()
+                });
+            } else {
+                e.form = Form::Dolphin(form::Dolphin {
+                    wet: flag,
+                    ..Default::default()
+                });
+            }
             let v = (1..=164).find_map(|t| listen(&mut scene, &e, t)).unwrap();
             assert_eq!(v.sound, Sound::Idle);
             assert_eq!(v.seed >> 31, u32::from(flag));
@@ -151,11 +266,11 @@ fn a_roost_resets_wingbeats_and_takeoff_pans_from_the_roost() {
     let mut e = resident(Body::Creature(Bat));
     let mut scene = Nearby::default();
     e.at[0] = 4.;
-    e.fleece = 1;
+    e.form = Form::Hanging;
     for t in 1..28 {
         assert!(listen(&mut scene, &e, t).is_none());
     }
-    e.fleece = 0;
+    e.form = Form::Natural;
     let (v, g) = scene
         .sample(
             std::slice::from_ref(&e),
@@ -222,7 +337,7 @@ fn sampled_voices_vary_in_pitch_and_preserve_headroom_at_the_mix_bus() {
 #[test]
 fn resting_bats_skip_three_of_four_ambient_rolls_without_a_motion_loop() {
     let mut e = resident(Body::Creature(Bat));
-    e.fleece = 1;
+    e.form = Form::Hanging;
     let mut voiced = 0;
     for id in 1..=128 {
         e.id = id;
@@ -245,7 +360,10 @@ fn resting_bats_skip_three_of_four_ambient_rolls_without_a_motion_loop() {
 fn an_enclosed_shell_has_no_ambient_voice_or_footsteps() {
     let mut scene = Nearby::default();
     let mut e = resident(Body::Creature(Armadillo));
-    e.fleece = 2;
+    e.form = Form::Armadillo(form::Armadillo {
+        roll: form::Roll::Closed,
+        ..Default::default()
+    });
     for tick in 0..400 {
         e.at[0] = 0.15 * (tick % 2) as f32;
         assert_eq!(listen(&mut scene, &e, tick), None);
@@ -260,7 +378,7 @@ fn wolf_voices_are_independent_of_coat_and_a_new_observer_wont_restart_a_shake()
         for coat in 0..9 {
             let mut scene = Nearby::default();
             let mut e = resident(Body::Creature(Wolf));
-            e.fleece = bank << 5 | coat;
+            e.form = Form::breed(Wolf, coat, bank);
             let voice = (0..200)
                 .find_map(|tick| listen(&mut scene, &e, tick))
                 .unwrap();
@@ -303,7 +421,7 @@ fn wolf_ambient_branch_uses_owner_health_and_anger_before_voice() {
         let mut barks = 0;
         for seed in 0..90 {
             e = e.with_companion_pose(false, false);
-            e.fleece = (bank << 5) | 7;
+            e.form = Form::breed(Wolf, 7, bank);
             e.health = 8;
             let wild = companions::wolf_voice(&e, false, seed);
             assert_eq!(wild >> 29, u32::from(bank));
@@ -360,21 +478,21 @@ fn heavy_swings_sound_at_contact_once_across_skipped_poses() {
 #[test]
 fn a_poppy_does_not_crack_or_repair_iron() {
     for (prior, next, a, b, expected) in [
-        (75, 74, 4, 1, Some(Sound::Action(Crack))),
-        (49, 74, 2, 1, Some(Sound::Action(Repair))),
-        (99, 100, 0, 0, Some(Sound::Action(Repair))),
-        (100, 99, 0, 4, Some(Sound::Hurt)),
-        (24, 0, 3, 3, Some(Sound::Lost)),
-        (24, 24, 3, 7, None),
-        (60, 60, 5, 1, None),
+        (75, 74, true, false, Some(Sound::Action(Crack))),
+        (49, 74, false, false, Some(Sound::Action(Repair))),
+        (99, 100, false, false, Some(Sound::Action(Repair))),
+        (100, 99, false, true, Some(Sound::Hurt)),
+        (24, 0, false, false, Some(Sound::Lost)),
+        (24, 24, false, true, None),
+        (60, 60, true, false, None),
     ] {
         let mut e = resident(Body::Creature(IronGolem));
         let mut scene = Nearby::default();
         e.health = prior;
-        e.fleece = a;
+        e.set_offering_flower(a);
         assert!(listen(&mut scene, &e, 0).is_none());
         e.health = next;
-        e.fleece = b;
+        e.set_offering_flower(b);
         let hit = listen(&mut scene, &e, 1);
         assert_eq!(hit.map(|v| v.sound), expected);
         if let Some(v) = hit {
@@ -399,7 +517,7 @@ fn bear_warning_follows_the_first_rise_and_never_a_cub_or_a_swipe() {
             } else {
                 6u64.saturating_sub(n)
             };
-            e.fleece = stance as u8 | (u8::from(matches!(tick, 11..=16 | 51..=56)) << 3);
+            e.set_bear_pose(stance as u8, matches!(tick,11..=16|51..=56));
             if n == 1 {
                 e = e.with_mob_pose(Strike(0), 0., 0., false);
             } else {
@@ -420,27 +538,28 @@ fn bear_warning_follows_the_first_rise_and_never_a_cub_or_a_swipe() {
 fn a_goat_announces_one_windup_and_only_real_contacts_and_leaps() {
     use rustcraft_survival::life::MobSignal::{Draw, Rest, Strike};
     for (body, kid) in [(Body::Creature(Goat), false), (Body::Young(Goat), true)] {
-        for voice in [0, 32] {
+        for voice in [0, 1] {
             let mut e = resident(body);
             let mut scene = Nearby::default();
-            for (tick, signal, coat, cue) in [
-                (1, Rest, 0, None),
-                (4, Draw(1), 0, Some(Prepare)),
-                (5, Draw(2), 0, None),
-                (8, Rest, 0, None),
-                (9, Draw(0), 0, Some(Prepare)),
-                (29, Draw(20), 0, None),
-                (35, Strike(2), 0, Some(Attack)),
-                (36, Strike(3), 0, None),
-                (38, Rest, 0, None),
-                (39, Rest, 1, (!kid).then_some(SnapHorn)),
-                (40, Rest, 1, None),
-                (41, Rest, 9, None),
-                (44, Rest, 17, Some(Jump)),
-                (46, Rest, 17, None),
-                (48, Rest, 1, None),
+            for (tick, signal, horns, pose, cue) in [
+                (1, Rest, 0, GoatPose::Standing, None),
+                (4, Draw(1), 0, GoatPose::Standing, Some(Prepare)),
+                (5, Draw(2), 0, GoatPose::Standing, None),
+                (8, Rest, 0, GoatPose::Standing, None),
+                (9, Draw(0), 0, GoatPose::Standing, Some(Prepare)),
+                (29, Draw(20), 0, GoatPose::Standing, None),
+                (35, Strike(2), 0, GoatPose::Standing, Some(Attack)),
+                (36, Strike(3), 0, GoatPose::Standing, None),
+                (38, Rest, 0, GoatPose::Standing, None),
+                (39, Rest, 1, GoatPose::Standing, (!kid).then_some(SnapHorn)),
+                (40, Rest, 1, GoatPose::Standing, None),
+                (41, Rest, 1, GoatPose::Crouching, None),
+                (44, Rest, 1, GoatPose::Airborne, Some(Jump)),
+                (46, Rest, 1, GoatPose::Airborne, None),
+                (48, Rest, 1, GoatPose::Standing, None),
             ] {
-                e.fleece = coat | voice;
+                e.form = Form::breed(Goat, horns, voice);
+                e.set_goat_pose(pose);
                 e = e.with_mob_pose(signal, 0., 0., false);
                 let observed = listen(&mut scene, &e, tick);
                 assert_eq!(
@@ -449,7 +568,7 @@ fn a_goat_announces_one_windup_and_only_real_contacts_and_leaps() {
                     "tick {tick}"
                 );
                 if let Some(v) = observed {
-                    assert_eq!(v.seed >> 30 & 1, u32::from(voice >> 5));
+                    assert_eq!(v.seed >> 30 & 1, u32::from(voice));
                     let audible = render(v, 1.);
                     assert!(audible[..480].iter().any(|x| x.abs() > 0.01));
                     assert!(audible.iter().all(|x| x.is_finite() && x.abs() < 0.65));

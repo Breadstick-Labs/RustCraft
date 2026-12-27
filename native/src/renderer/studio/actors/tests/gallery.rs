@@ -154,12 +154,9 @@ fn pig_voices_preserve_each_coat_and_walking_pose_in_both_looks() -> Result<()> 
                         &format!("variant {coat} voice {voice} walk frame {frame}"),
                     )?;
                     let (life, _) = show.actor.at_origin(73, frame);
-                    let code = life.entities[0].fleece;
-                    assert_eq!(Creature::Pig.coats()[usize::from(code & 15)], coat);
-                    assert_eq!(
-                        Creature::Pig.voices()[usize::from(Creature::Pig.voice(code))],
-                        voice
-                    );
+                    let form = life.entities[0].form;
+                    assert_eq!(Creature::Pig.coats()[usize::from(form.coat())], coat);
+                    assert_eq!(Creature::Pig.voices()[usize::from(form.voice())], voice);
                     let image = show.image(&mut stage)?;
                     if let Some(expected) = &original {
                         assert!(expected == &image, "{look:?} {coat} {voice} frame {frame}");

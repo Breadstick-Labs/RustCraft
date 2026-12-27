@@ -110,13 +110,13 @@ pub(in crate::life::wildlife) fn child(
     a: &Entity,
     b: &Entity,
     now: u64,
-) -> u8 {
+) -> Outfit {
     let origin = match mix(w.seed() ^ a.id.rotate_left(27) ^ b.id ^ now.rotate_left(7)) % 4 {
         0 => a.villager().unwrap().origin,
         1 => b.villager().unwrap().origin,
         _ => Origin::at(w, at),
     };
-    Outfit::newcomer(origin).code()
+    Outfit::newcomer(origin)
 }
 
 #[test]

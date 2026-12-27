@@ -158,7 +158,7 @@ fn a_close_bear_warns_rises_strikes_and_recovers_on_the_host_clock() {
         }
         assert_eq!(hits, [1, 21, 41, 61]);
         assert_eq!(cues, [11, 51]);
-        assert_eq!(mob(&l, id).fleece, 0);
+        assert_eq!(mob(&l, id).form, Form::Natural);
     }
 }
 

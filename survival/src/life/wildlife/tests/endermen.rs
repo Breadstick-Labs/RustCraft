@@ -22,7 +22,7 @@ fn enderman_uses_only_visible_eligible_blocks() {
         w.set(-1, Y, 0, cover);
         ticks(&mut l, &mut w, point(5, 0), 1);
         assert_eq!(w.get(-2, Y, 0), if success { Block::Air } else { block });
-        assert_eq!(l.entities[0].fleece != 0, success);
+        assert_eq!(l.entities[0].form.block_slot() != 0, success);
     }
 }
 
@@ -65,7 +65,7 @@ fn enderman_bodies_and_support_protect_the_placement_cell() {
 fn enderman_legacy_and_corrupt_hands() {
     let (l, _) = stage();
     let mut old = serde_json::to_value(&l).unwrap();
-    old["entities"][0].as_object_mut().unwrap().remove("fleece");
+    old["entities"][0].as_object_mut().unwrap().remove("form");
     let empty: Life = serde_json::from_value(old.clone()).unwrap();
     assert_eq!(empty.entities[0].enderman_block(), None);
     for code in 1..=u8::MAX {
@@ -138,7 +138,11 @@ fn enderman_juveniles_can_only_have_an_empty_hand() {
     let (mut l, _) = stage();
     l.entities[0].body = Body::Young(Enderman);
     for code in 0..=u8::MAX {
-        l.entities[0].fleece = code;
+        l.entities[0].form = if code == 0 {
+            Form::Natural
+        } else {
+            Form::CarriedBlock { slot: code }
+        };
         let bytes = serde_json::to_vec(&l).unwrap();
         assert_eq!(
             serde_json::from_slice::<Life>(&bytes).is_ok(),

@@ -662,15 +662,15 @@ mod tests {
                 assert!(matches!(e.body,Body::Creature(k) if k==kind));
                 assert!((15..=30).contains(&e.health));
                 assert!(l.horses.contains_key(&e.id));
-                coats |= 1 << (e.fleece & 15);
+                coats |= 1 << (e.form.coat());
             }
             assert_eq!(coats, 15);
             let saved: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
             assert_eq!(saved.horses.len(), 64);
             for (before, after) in l.entities.iter().zip(&saved.entities) {
                 assert_eq!(
-                    (before.id, before.health, before.fleece),
-                    (after.id, after.health, after.fleece)
+                    (before.id, before.health, before.form),
+                    (after.id, after.health, after.form)
                 );
                 assert!(saved.horses.contains_key(&after.id));
             }
@@ -991,8 +991,8 @@ mod hatch_traits {
                 life.hatch_adult(&world, [0.; 3], kind, draw, habitat);
                 let e = life.entities.pop().unwrap();
                 assert!(matches!(e.body,Body::Creature(k) if k == kind));
-                seen.insert(e.fleece & 15);
-                screaming |= kind == Goat && e.fleece & 32 != 0;
+                seen.insert(e.form.coat());
+                screaming |= kind == Goat && e.form.voice() != 0;
             }
             assert_eq!(seen.into_iter().collect::<Vec<_>>(), expected, "{kind:?}");
             assert_eq!(screaming, kind == Goat);
@@ -1000,7 +1000,7 @@ mod hatch_traits {
         life.set_world_time(DAY + 6000);
         for draw in 0..256 {
             life.hatch_adult(&world, [0.; 3], Cat, draw, Plains);
-            assert_ne!(life.entities.pop().unwrap().fleece & 15, 1);
+            assert_ne!(life.entities.pop().unwrap().form.coat(), 1);
         }
     }
 }

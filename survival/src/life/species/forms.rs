@@ -97,7 +97,11 @@ impl Creature {
     /// an adult mount can be tamed or equipped.
     pub fn bondable_at(self, young: bool) -> bool {
         self.bondable()
-            && (!young || matches!(self, Self::Cat | Self::Wolf | Self::Fox | Self::Ocelot))
+            && (!young
+                || matches!(
+                    self,
+                    Self::Cat | Self::Wolf | Self::Fox | Self::Ocelot | Self::Nautilus
+                ))
     }
 
     pub fn coats_at(self, young: bool) -> &'static [&'static str] {
@@ -112,71 +116,16 @@ impl Creature {
             self.coats()
         }
     }
-
-    /// Keep cosmetic choices out of the mesh cache when only the voice differs.
-    /// A visible collar does not grant ownership or access to a mount.
-    pub fn appearance(self, code: u8, young: bool) -> u8 {
-        if self == Self::SulfurCube {
-            return if !young && self.swallowed(code).is_some() {
-                code & 31
-            } else {
-                0
-            };
-        }
-        let coat = code & 15;
-        let skin = if usize::from(coat) < self.coats_at(young).len() {
-            coat
-        } else {
-            0
-        };
-        skin | if self.bondable_at(young) || self == Self::CopperGolem && !young {
-            code & 16
-        } else {
-            0
-        }
-    }
-
-    pub fn voice(self, code: u8) -> u8 {
-        let voice = code >> 5;
-        if usize::from(voice) < self.voices().len() {
-            voice
-        } else {
-            0
-        }
-    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn bond_and_voice_never_select_a_different_skin() {
-        for &k in Creature::ALL {
-            assert!(k.voices().len() <= 8 && k.coats().len() <= 16);
-            for small in [false, true] {
-                for code in 0..=u8::MAX {
-                    let base = k.appearance(code, small);
-                    if k == Creature::SulfurCube {
-                        let swallowed = !small && k.swallowed(code).is_some();
-                        assert_eq!(base, if swallowed { code & 31 } else { 0 });
-                        continue;
-                    }
-                    assert_eq!(k.appearance(code & 15, small), base & 15);
-                    assert_eq!(k.appearance(base, small), base);
-                    assert_eq!(
-                        base & 16 != 0,
-                        (if small {
-                            matches!(
-                                k,
-                                Creature::Cat | Creature::Wolf | Creature::Fox | Creature::Ocelot
-                            )
-                        } else {
-                            k.bondable() || k == Creature::CopperGolem
-                        }) && code & 16 != 0,
-                        "{k:?} young={small} code={code}"
-                    );
-                    assert_eq!(k.voice(code & !31), k.voice(code));
-                }
+#[test]
+fn each_named_voice_can_be_chosen_without_repainting_the_animal() {
+    use crate::life::Form;
+    for &kind in Creature::ALL {
+        for voice in 0..kind.voices().len() as u8 {
+            for coat in 0..kind.coats().len() as u8 {
+                let chosen = Form::breed(kind, coat, voice);
+                assert_eq!((chosen.coat(), chosen.voice()), (coat, voice), "{kind:?}");
             }
         }
     }

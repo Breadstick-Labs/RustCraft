@@ -28,12 +28,11 @@ impl Life {
             }
             let e = &mut self.entities[index];
             e.at = base(candidate);
-            e.fleece = ShulkerShell {
+            e.form = Form::Shulker(ShulkerShell {
                 face,
                 open: false,
-                ..ShulkerShell::decode(e.fleece)
-            }
-            .encode();
+                ..e.form.shell()
+            });
             self.brains.remove(&e.id);
             return true;
         }
@@ -56,7 +55,7 @@ impl Life {
         }
         let Some(lid) = resident.lid() else { return };
         let old = resident.at;
-        let dye = ShulkerShell::decode(resident.fleece).dye;
+        let dye = resident.form.shell().dye;
         if !self.relocate_shell(w, players, index, mix(roll)) {
             return;
         }
@@ -81,12 +80,11 @@ impl Life {
         }
         if let Some(face) = self.attachment(w, cell(old), players, None) {
             self.spawn_creature(old, Creature::Shulker);
-            self.entities.last_mut().unwrap().fleece = ShulkerShell {
+            self.entities.last_mut().unwrap().form = Form::Shulker(ShulkerShell {
                 face,
                 open: false,
                 dye,
-            }
-            .encode();
+            });
         }
     }
 }

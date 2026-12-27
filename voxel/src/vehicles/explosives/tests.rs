@@ -30,7 +30,7 @@ fn activator_fuse_is_once_only_preserves_track_and_pauses_out_of_range() {
     for t in 0..80 {
         assert!(f.tick_explosives(&w, &[WATCH], t).is_empty());
         assert_eq!(f.crafts[0].fuel, 80 - t as u16);
-        assert_eq!(f.occupied_views().next().unwrap().1 & 3, 0);
+        assert_eq!(f.occupied_views().next().unwrap().1.seats.count(), 0);
         if t == 23 {
             assert!(f.tick_explosives(&w, &[], t).is_empty());
             assert_eq!(f.crafts[0].fuel, 57);
@@ -63,7 +63,10 @@ fn train_power_is_not_an_igniter_and_cold_tnt_drops_once() {
         for t in 0..100 {
             assert!(f.tick_explosives(&w, &[WATCH], t).is_empty());
         }
-        assert_eq!(f.occupied_views().next().unwrap().1, 0);
+        assert_eq!(
+            f.occupied_views().next().unwrap().1,
+            crate::vehicles::RideState::default()
+        );
         assert!(!f.hit_tnt(id, 100));
         assert_eq!(f.break_vehicle(id), vec![(407, 0, 1)]);
         assert!(f.break_vehicle(id).is_empty());

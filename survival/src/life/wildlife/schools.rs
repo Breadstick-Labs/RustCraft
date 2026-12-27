@@ -1,5 +1,5 @@
-//! A fish's two colors (or size or inflation) fit the existing appearance
-//! byte. The pattern and simulation clocks stay attached to its stable ID.
+//! Color, size and inflation are distinct traits. The pattern and
+//! simulation clocks stay attached to the individual's stable identity.
 use super::*;
 use crate::fish::{Fish, Pattern, Puff, Size};
 use std::collections::BTreeMap;
@@ -13,23 +13,20 @@ mod view;
 pub(in crate::life) use defense::touch;
 pub use view::FishView;
 
-pub(in crate::life) fn dimensions(kind: Creature, appearance: u8) -> (f32, f32) {
+pub(in crate::life) fn dimensions(kind: Creature, form: Form) -> (f32, f32) {
     match kind {
         Creature::TropicalFish => (0.25, 0.4),
         Creature::Salmon => {
-            let scale = Size::ALL
-                .get(appearance as usize)
-                .copied()
-                .unwrap_or_default()
-                .scale();
+            let scale = if let Form::Salmon(size) = form {
+                size
+            } else {
+                Size::Medium
+            }
+            .scale();
             (0.35 * scale, 0.4 * scale)
         }
         Creature::Pufferfish => {
-            let width = Puff::ALL
-                .get(appearance as usize)
-                .copied()
-                .unwrap_or_default()
-                .width();
+            let width = form.puff().width();
             (width * 0.5, width)
         }
         _ => (0.25, 0.3),
@@ -106,7 +103,7 @@ impl Life {
     pub(in crate::life) fn fish_arrival(&mut self, at: Point, fish: Fish, hp: u8, released: bool) {
         self.append_entity(at, Body::Creature(fish.kind()), hp.into());
         let e = self.entities.last_mut().unwrap();
-        e.fleece = fish.appearance();
+        e.form = fish.into();
         self.swimmers.insert(
             e.id,
             Swimmer {
@@ -132,11 +129,15 @@ impl Life {
         let record = self.swimmers.get(&e.id)?;
         if record.pattern.is_some() != (kind == Creature::TropicalFish)
             || kind != Creature::Pufferfish && (record.tension != 0 || record.alarm != 0)
-            || kind == Creature::Pufferfish && e.fleece != record.puff() as u8
+            || kind == Creature::Pufferfish && e.form.puff() != record.puff()
         {
             return None;
         }
-        Fish::from_parts(kind, e.fleece, record.pattern.unwrap_or_default())
+        Fish::from_parts(
+            kind,
+            e.form.fish_colors(),
+            record.pattern.unwrap_or_default(),
+        )
     }
 
     pub fn valid_fish(&self) -> bool {
@@ -243,7 +244,7 @@ impl Life {
         let (fish, hp) = Fish::release(stored, roll)?;
         let feet = [p[0] as f32 + 0.5, p[1] as f32, p[2] as f32 + 0.5];
         let mob = Mob {
-            appearance: fish.appearance(),
+            form: fish.into(),
             ..Mob::unowned(fish.kind(), feet, false)
         };
         // Check the actual size before changing the fluid. A large salmon

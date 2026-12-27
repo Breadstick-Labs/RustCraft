@@ -1214,14 +1214,15 @@ fn zombie_alerts_follow_the_callers_family_and_spare_busy_or_owned_helpers() {
         let (mut l, _) = arena();
         let caller = add(&mut l, kind, 0, 0);
         if infected {
-            l.entities[0].fleece = 45;
+            l.entities[0].form = Form::Infected(villagers::Outfit::from_code(45, false));
             assert!(l.entities[0].zombie_villager().is_some());
         }
         let mut helpers = Vec::new();
         for (other, patient) in kinds {
             let id = add(&mut l, other, 0, 2);
             if patient {
-                l.entities.last_mut().unwrap().fleece = 45;
+                l.entities.last_mut().unwrap().form =
+                    Form::Infected(villagers::Outfit::from_code(45, false));
             }
             let responds = match (kind, infected) {
                 (Zombie, false) => true,
@@ -1233,12 +1234,14 @@ fn zombie_alerts_follow_the_callers_family_and_spare_busy_or_owned_helpers() {
         let pigman = add(&mut l, Pigman, 1, 0);
         let owned = add(&mut l, kind, 2, 0);
         if infected {
-            l.entities.last_mut().unwrap().fleece = 45;
+            l.entities.last_mut().unwrap().form =
+                Form::Infected(villagers::Outfit::from_code(45, false));
         }
         l.environment.owner.insert(owned, 7);
         let busy = add(&mut l, kind, 3, 0);
         if infected {
-            l.entities.last_mut().unwrap().fleece = 45;
+            l.entities.last_mut().unwrap().form =
+                Form::Infected(villagers::Outfit::from_code(45, false));
         }
         let me = Mob::snapshot(mob(&l, busy), &l.environment, true, l.time).unwrap();
         let mut brain = Brain::new(me, l.time);

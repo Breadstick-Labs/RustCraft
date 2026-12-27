@@ -292,13 +292,12 @@ impl Workbench {
         let young_name = self.display.actor.young_name().unwrap_or("Young");
         match &mut self.display.actor {
             Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
-            Actor::Mob(Mob::SaddledPig(coat)) => forms::controls(ui, Creature::Pig, false, coat),
             Actor::Mob(Mob::Creature {
                 kind: Creature::Shulker,
-                fleece,
+                look,
                 ..
             }) => {
-                let mut shell = ShulkerShell::decode(*fleece);
+                let mut shell = look.form.shell();
                 let colors = rustcraft_survival::fish::COLORS;
                 egui::ComboBox::from_label("Shell")
                     .selected_text(shell.dye.map_or("Undyed", |n| colors[usize::from(n)]))
@@ -315,28 +314,24 @@ impl Workbench {
                         ui.selectable_value(&mut shell.face, face as u8, *name);
                     }
                 });
-                *fleece = shell.encode();
+                look.form = Form::Shulker(shell);
             }
-            Actor::Mob(Mob::Creature {
-                kind,
-                young,
-                fleece,
-            }) => {
+            Actor::Mob(Mob::Creature { kind, young, look }) => {
                 let forms = if matches!(kind, Creature::Slime | Creature::MagmaCube) {
                     ["Variant", "Small"]
                 } else {
                     ["Adult", young_name]
                 };
-                if young_form(*kind) {
+                if young_form(*kind) && !look.adult_only() {
                     ui.horizontal(|ui| {
                         ui.selectable_value(young, false, forms[0]);
                         ui.selectable_value(young, true, forms[1]);
                     });
                 }
                 if forms::applies(*kind) {
-                    forms::controls(ui, *kind, *young, fleece);
+                    forms::controls(ui, *kind, *young, look);
                     if matches!(kind, Creature::Cat | Creature::Wolf)
-                        && (*fleece & 16 != 0
+                        && (look.bonded()
                             || self.display.exercise == Some(super::display::Exercise::Sit))
                     {
                         let colors = rustcraft_survival::fish::COLORS;
@@ -360,7 +355,7 @@ impl Workbench {
                     }
                 }
                 if kind.tack_mount() {
-                    horse::controls(ui, *kind, fleece, *young, &mut self.display.gear);
+                    horse::controls(ui, *kind, &mut look.form, *young, &mut self.display.gear);
                     if self.display.gear.harness().is_some() {
                         ui.checkbox(&mut self.display.goggles, "Lower goggles");
                     } else {
@@ -372,25 +367,42 @@ impl Workbench {
                         self.display.chest = false;
                     }
                 } else if *kind == Creature::Bee {
-                    let mut marked = *fleece & 1 != 0;
+                    let mut marked = look.form.bee().nectar;
                     ui.checkbox(&mut marked, "Nectar");
-                    let mut mood = *fleece & 6;
+                    let mut mood = if look.form.bee().angry {
+                        2
+                    } else if look.form.bee().spent {
+                        4
+                    } else {
+                        0
+                    };
                     ui.horizontal_wrapped(|ui| {
                         ui.selectable_value(&mut mood, 0, "Calm");
                         ui.selectable_value(&mut mood, 2, "Angry");
                         ui.selectable_value(&mut mood, 4, "Spent");
                     });
-                    *fleece = u8::from(marked) | mood;
+                    look.form = Form::Bee(form::Bee {
+                        nectar: marked,
+                        angry: mood == 2,
+                        spent: mood == 4,
+                        foraging: false,
+                    });
                 } else if *kind == Creature::GlowSquid {
                     ui.horizontal(|ui| {
-                        ui.selectable_value(fleece, 0, "Glow");
-                        ui.selectable_value(fleece, DIMMED, "Dim");
-                        ui.selectable_value(fleece, INK_BURST, "Ink");
+                        ui.selectable_value(&mut look.form, Form::Natural, "Glow");
+                        ui.selectable_value(&mut look.form, DIMMED, "Dim");
+                        ui.selectable_value(&mut look.form, INK_BURST, "Ink");
                     });
                 } else if *kind == Creature::Sheep {
-                    wool(ui, fleece);
-                } else if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
-                    let mut outfit = Outfit::from_code(*fleece, *young);
+                    wool(ui, look);
+                } else if *kind == Creature::Villager || matches!(look.form, Form::Infected(_)) {
+                    let mut outfit = match look.form {
+                        Form::Villager { outfit, .. } | Form::Infected(outfit) => outfit,
+                        _ => Outfit::newcomer(Origin::Plains),
+                    };
+                    if *young {
+                        outfit = Outfit::newcomer(outfit.origin);
+                    }
                     egui::ComboBox::from_id_salt("birthplace")
                         .selected_text(outfit.origin.name())
                         .show_ui(ui, |ui| {
@@ -407,14 +419,18 @@ impl Workbench {
                                 }
                             });
                     }
-                    *fleece = outfit.code();
+                    look.form = if *kind == Creature::Zombie {
+                        Form::Infected(outfit)
+                    } else {
+                        Form::Villager {
+                            outfit,
+                            exhausted: false,
+                        }
+                    };
                     if *kind == Creature::Zombie {
                         ui.checkbox(&mut self.display.curing, "Curing");
                     }
                 }
-            }
-            Actor::Mob(_) => {
-                ui.label("Special adult model");
             }
             Actor::Dragon => {
                 ui.label("Dragon flight · 20 fps");
@@ -683,13 +699,11 @@ impl Workbench {
     }
 }
 
-fn wool(ui: &mut Ui, fleece: &mut u8) {
-    let mut shorn = *fleece & 16 != 0;
+fn wool(ui: &mut Ui, look: &mut Appearance) {
+    let mut shorn = look.form.shorn();
     ui.horizontal(|ui| {
-        if ui.checkbox(&mut shorn, "Shorn").changed() {
-            *fleece ^= 16;
-        }
-        let dye = *fleece & 15;
+        ui.checkbox(&mut shorn, "Shorn");
+        let dye = look.form.coat();
         let shade = rustcraft_survival::labels::name(Some(Stack {
             id: 35,
             meta: u64::from(dye),
@@ -697,9 +711,9 @@ fn wool(ui: &mut Ui, fleece: &mut u8) {
         }));
         ui.colored_label(SOFT, format!("{shade} · {dye}"));
     });
-    let mut rainbow = *fleece & 32 != 0;
+    let mut rainbow = look.preset == Preset::Rainbow;
     ui.checkbox(&mut rainbow, "Rainbow (jeb_)");
-    let mut current = usize::from(*fleece & 15);
+    let mut current = usize::from(look.form.coat());
     ui.add_enabled_ui(!shorn, |ui| {
         ui.spacing_mut().item_spacing = vec2(4., 4.);
         for row in 0..2 {
@@ -729,5 +743,13 @@ fn wool(ui: &mut Ui, fleece: &mut u8) {
             });
         }
     });
-    *fleece = (*fleece & 16) | current as u8 | u8::from(rainbow) << 5;
+    look.form = Form::Wool {
+        dye: current as u8,
+        shorn,
+    };
+    look.preset = if rainbow {
+        Preset::Rainbow
+    } else {
+        Preset::Plain
+    };
 }

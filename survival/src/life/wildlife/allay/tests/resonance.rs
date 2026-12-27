@@ -97,7 +97,15 @@ fn duplicate_is_fresh_and_both_cooldowns_survive_reloading() {
         give(&mut l, Stack::one(1));
         pile(&mut l, Stack::one(1), NEST, 20);
         visit(&mut l, &mut w, 8, HOME);
-        assert_eq!(l.visible(HOME)[0].fleece, 15);
+        assert_eq!(
+            l.visible(HOME)[0].allay(),
+            crate::life::AllayPose {
+                holding: true,
+                delivering: true,
+                dancing: true,
+                ready: true
+            }
+        );
         let mut guest = actor(
             8,
             Some(Stack {
@@ -118,8 +126,24 @@ fn duplicate_is_fresh_and_both_cooldowns_survive_reloading() {
         let child = l.next_id;
         assert!(matches!(l.entities[1].body, Body::Creature(Allay)));
         assert_eq!(l.entities[1].at, l.entities[0].at);
-        assert_eq!(l.allay_flags(id), 7);
-        assert_eq!(l.allay_flags(child), 0);
+        assert_eq!(
+            l.allay_pose(id),
+            crate::life::AllayPose {
+                holding: true,
+                delivering: true,
+                dancing: true,
+                ready: false
+            }
+        );
+        assert_eq!(
+            l.allay_pose(child),
+            crate::life::AllayPose {
+                holding: false,
+                delivering: false,
+                dancing: false,
+                ready: false
+            }
+        );
         assert_eq!(l.allay_stacks().count(), 2);
         l = save(&l);
         assert!(!l.duplicate_allay(&w, &mut guest, 0, 0));
@@ -133,11 +157,27 @@ fn duplicate_is_fresh_and_both_cooldowns_survive_reloading() {
                 l = save(&l);
             }
             for target in [id, child] {
-                assert_eq!(l.allay_flags(target) & 8 != 0, tick == 6000);
+                assert_eq!(l.allay_pose(target).ready, tick == 6000);
             }
         }
-        assert_eq!(l.allay_flags(id), 11);
-        assert_eq!(l.allay_flags(child), 8);
+        assert_eq!(
+            l.allay_pose(id),
+            crate::life::AllayPose {
+                holding: true,
+                delivering: true,
+                dancing: false,
+                ready: true
+            }
+        );
+        assert_eq!(
+            l.allay_pose(child),
+            crate::life::AllayPose {
+                holding: false,
+                delivering: false,
+                dancing: false,
+                ready: true
+            }
+        );
         assert!(!l.duplicate_allay(&w, &mut guest, 0, 0));
         play(&mut l, &mut w);
         visit(&mut l, &mut w, 8, HOME);
@@ -156,24 +196,64 @@ fn dance_stops_on_damage_distance_or_ejection_and_ordinary_shards_remain_samples
     play(&mut l, &mut w);
     l.entities[0].at = [13.5, 100.5, -1.5];
     visit(&mut l, &mut w, 8, HOME);
-    assert_eq!(l.allay_flags(id), 13);
+    assert_eq!(
+        l.allay_pose(id),
+        crate::life::AllayPose {
+            holding: true,
+            delivering: false,
+            dancing: true,
+            ready: true
+        }
+    );
     l.entities[0].at[0] = 13.6;
     visit(&mut l, &mut w, 8, HOME);
-    assert_eq!(l.allay_flags(id), 9);
+    assert_eq!(
+        l.allay_pose(id),
+        crate::life::AllayPose {
+            holding: true,
+            delivering: false,
+            dancing: false,
+            ready: true
+        }
+    );
     l.entities[0].at = NEST;
     visit(&mut l, &mut w, 8, HOME);
     let mut guest = actor(8, Some(Stack::one(655)));
     l.furnishings.records.clear();
     assert!(!l.duplicate_allay(&w, &mut guest, 0, 0));
     visit(&mut l, &mut w, 8, HOME);
-    assert_eq!(l.allay_flags(id), 9);
+    assert_eq!(
+        l.allay_pose(id),
+        crate::life::AllayPose {
+            holding: true,
+            delivering: false,
+            dancing: false,
+            ready: true
+        }
+    );
     play(&mut l, &mut w);
     visit(&mut l, &mut w, 8, HOME);
-    assert_eq!(l.allay_flags(id), 13);
+    assert_eq!(
+        l.allay_pose(id),
+        crate::life::AllayPose {
+            holding: true,
+            delivering: false,
+            dancing: true,
+            ready: true
+        }
+    );
     l.entities[0].health -= 1;
     assert!(!l.duplicate_allay(&w, &mut guest, 0, 0));
     visit(&mut l, &mut w, 8, HOME);
-    assert_eq!(l.allay_flags(id), 9);
+    assert_eq!(
+        l.allay_pose(id),
+        crate::life::AllayPose {
+            holding: true,
+            delivering: false,
+            dancing: false,
+            ready: true
+        }
+    );
     assert_eq!(guest.pack.items.belt[0], Some(Stack::one(655)));
 }
 

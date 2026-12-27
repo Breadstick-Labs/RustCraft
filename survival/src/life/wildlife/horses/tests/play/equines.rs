@@ -309,7 +309,7 @@ fn hybrid_and_llama_pairs_produce_an_untamed_foal_and_mules_remain_sterile() {
             let p = [x, 109., -0.5];
             let id = adult(&mut l, kind, p, true);
             if matches!(kind, Llama | TraderLlama) {
-                l.entities.last_mut().unwrap().fleece = coat;
+                l.entities.last_mut().unwrap().paint(coat);
                 let parent = l.horses.get_mut(&id).unwrap();
                 parent.tack.armor = Some(cloth(u64::from(coat)));
                 parent.strength = Some(coat + 1);
@@ -371,7 +371,7 @@ fn hybrid_and_llama_pairs_produce_an_untamed_foal_and_mules_remain_sterile() {
             assert!(!l.environment.owner.contains_key(&foal.id));
         }
         if let Some((Llama | TraderLlama, calf)) = child {
-            assert!(matches!(calf.fleece, 1 | 3));
+            assert!(matches!(calf.form.coat(), 1 | 3));
             let projected = view.animal(calf.id).unwrap();
             assert_eq!(projected.tack, Tack::default());
             assert!(!projected.tame);
@@ -389,7 +389,7 @@ fn wild_pack_animals_roll_health_but_keep_their_stock_speed_and_jump() {
             if matches!(kind, Donkey | Llama) {
                 l.admit_natural(&w, PLACE, kind, roll);
             } else {
-                l.spawn_with_fleece(PLACE, kind, roll, w.habitat(0, 109, -1));
+                l.spawn_regional(PLACE, kind, roll, w.habitat(0, 109, -1));
             }
             let e = &l.entities[0];
             let health = Traits::wild(roll).health;
@@ -409,7 +409,7 @@ fn fresh_pack_maxima_survive_care_and_reload_while_legacy_animals_keep_their_cap
     for kind in [Donkey, Mule, Llama, TraderLlama] {
         let (mut l, mut w, mut a) = yard();
         let draw = (0..1000).find(|&r| Traits::wild(r).health == 15).unwrap();
-        l.spawn_with_fleece(PLACE, kind, draw, w.habitat(0, 109, -1));
+        l.spawn_regional(PLACE, kind, draw, w.habitat(0, 109, -1));
         let id = l.next_id;
         l.entities[0].health = 14;
         (l, a) = checkpoint(&l, &a);

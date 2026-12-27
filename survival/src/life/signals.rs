@@ -3,6 +3,7 @@
 use super::*;
 mod detail;
 use detail::Detail;
+pub use detail::{AllayPose, GoatPose};
 
 /// Host-timed poses carried on the visible copy. A roll has sixteen
 /// two-tick samples and a sneeze has six successive poses.
@@ -86,7 +87,11 @@ impl ActorView {
     /// Number of sixths through a polar bear's rise onto its hind legs.
     pub fn bear_stance(&self) -> u8 {
         if self.health > 0 && matches!(self.body, Body::Creature(Creature::PolarBear)) {
-            (self.fleece & 7).min(6)
+            if let Detail::Bear { height, .. } = self.pose.detail {
+                height.min(6)
+            } else {
+                0
+            }
         } else {
             0
         }
@@ -96,7 +101,7 @@ impl ActorView {
     pub fn bear_warning(&self) -> bool {
         self.health > 0
             && matches!(self.body, Body::Creature(Creature::PolarBear))
-            && self.fleece & 8 != 0
+            && matches!(self.pose.detail, Detail::Bear { warning: true, .. })
     }
 }
 
@@ -186,14 +191,13 @@ impl ActorView {
             Body::Creature(Slime | MagmaCube | SulfurCube)
                 | Body::Young(Slime | MagmaCube | SulfurCube)
         ) && self.health > 0
-            && !(matches!(self.body, Body::Creature(SulfurCube))
-                && SulfurCube.swallowed(self.fleece).is_some())
+            && !(matches!(self.body, Body::Creature(SulfurCube)) && self.form.swallowed().is_some())
     }
 
     fn rigid_cube(&self) -> bool {
         self.health > 0
             && matches!(self.body, Body::Creature(Creature::SulfurCube))
-            && Creature::SulfurCube.swallowed(self.fleece).is_some()
+            && self.form.swallowed().is_some()
     }
 
     pub fn cube_pulse(&self) -> Option<CubePulse> {
@@ -232,7 +236,7 @@ impl Creature {
 /// What a spectator can identify from the hands and particles of a caster.
 /// Only present during preparation and its short follow-through.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Spell {
     Summon = 1,
     Fangs,
@@ -331,13 +335,9 @@ impl ActorView {
     }
 
     fn bond_kind(&self) -> Option<Creature> {
-        use Creature::*;
         match self.body {
-            Body::Creature(k) | Body::Young(k)
-                if k.companion() || matches!(k, Fox | Ocelot | Nautilus | ZombieNautilus) =>
-            {
-                Some(k)
-            }
+            Body::Creature(k) if k.bondable_at(false) => Some(k),
+            Body::Young(k) if k.bondable_at(true) => Some(k),
             _ => None,
         }
     }
@@ -416,12 +416,12 @@ impl ActorView {
             return None;
         }
         use Creature::*;
-        match (&self.body, self.fleece) {
-            (Body::Creature(Evoker), 1) => Some(Spell::Summon),
-            (Body::Creature(Evoker), 2) => Some(Spell::Fangs),
-            (Body::Creature(Evoker), 3) => Some(Spell::Dye),
-            (Body::Creature(Illusioner), 4) => Some(Spell::Mirror),
-            (Body::Creature(Illusioner), 5) => Some(Spell::Blind),
+        let Detail::Casting(spell) = self.pose.detail else {
+            return None;
+        };
+        match (self.body, spell) {
+            (Body::Creature(Evoker), Spell::Summon | Spell::Fangs | Spell::Dye)
+            | (Body::Creature(Illusioner), Spell::Mirror | Spell::Blind) => Some(spell),
             _ => None,
         }
     }
@@ -436,7 +436,7 @@ impl ActorView {
         self.health > 0
             && matches!(self.body, Body::Creature(Creature::WanderingTrader))
             && matches!(self.mob_signal(), MobSignal::Drink(_))
-            && self.fleece == 1
+            && self.pose.detail == Detail::Milk
     }
 
     pub fn mob_signal(&self) -> MobSignal {
@@ -444,7 +444,9 @@ impl ActorView {
     }
 
     pub fn valid_pose(&self) -> bool {
-        self.at.iter().all(|p| p.is_finite())
+        self.valid_form()
+            && !matches!(self.form, Form::Arrow { .. } | Form::Constructed)
+            && self.at.iter().all(|p| p.is_finite())
             && self
                 .pose
                 .heading
@@ -497,12 +499,14 @@ impl ActorView {
             .map(|h| f32::from(h.pitch) * std::f32::consts::FRAC_PI_2 / 63.)
     }
 
-    /// The visible copy of a guardian or warden uses its otherwise unused
-    /// coat byte for the length of the current cast, in eighths of a block.
+    /// The current cast length is sampled in eighths of a block.
     /// Clients get an endpoint without identifying the defender or testing
     /// obstruction again. The actual damage path stays on the host.
     pub fn beam_line(&self) -> Option<(Point, Point)> {
-        if self.fleece == 0
+        let Detail::Beam { eighths } = self.pose.detail else {
+            return None;
+        };
+        if eighths == 0
             || !matches!(
                 self.body,
                 Body::Creature(Creature::Guardian | Creature::ElderGuardian | Creature::Warden)
@@ -513,7 +517,7 @@ impl ActorView {
         }
         let yaw = self.aim_yaw()?;
         let pitch = self.aim_pitch()?;
-        let length = f32::from(self.fleece) / 8.;
+        let length = f32::from(eighths) / 8.;
         let flat = length * pitch.cos();
         let [x, y, z] = self.at;
         let eye = y + self.gaze_height();
@@ -578,45 +582,33 @@ impl Life {
         if matches!(
             e.body,
             Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
-        ) {
-            e.fleece &= !24;
-            if e.health > 0
-                && let Some(brain) = self.brains.get(&e.id)
-            {
-                e.fleece |= brain.goat_pose();
-            }
+        ) && e.health > 0
+            && let Some(brain) = self.brains.get(&e.id)
+        {
+            e.set_goat_pose(brain.goat_pose());
         }
-        if matches!(
-            e.body,
-            Body::Creature(Creature::PolarBear) | Body::Young(Creature::PolarBear)
-        ) {
-            e.fleece = self
-                .brains
-                .get(&e.id)
-                .filter(|_| e.health > 0 && matches!(e.body, Body::Creature(_)))
-                .map_or(0, |b| b.bear_pose(self.time));
+        if matches!(e.body, Body::Creature(Creature::PolarBear))
+            && e.health > 0
+            && let Some(brain) = self.brains.get(&e.id)
+        {
+            let (height, warning) = brain.bear_pose(self.time);
+            e.set_bear_pose(height, warning);
         }
         if matches!(e.body, Body::Creature(Creature::IronGolem)) {
-            // Construction provenance is private. Recompute visible cracks
-            // at the time of the snapshot, including repairs between ticks.
-            e.fleece = match e.health {
-                75.. => 0,
-                50.. => 1,
-                25.. => 2,
-                _ => 3,
-            };
-            if e.health > 0 && self.offering_flower(e.id) {
-                e.fleece |= 4;
-            }
+            e.set_offering_flower(e.health > 0 && self.offering_flower(e.id));
+        }
+        if matches!(e.body, Body::Creature(Creature::Allay)) && e.health > 0 {
+            e.set_allay(self.allay_pose(e.id));
         }
         if matches!(
             e.body,
             Body::Creature(Creature::Squid) | Body::Young(Creature::Squid)
         ) {
-            e.fleece = self
-                .brains
-                .get(&e.id)
-                .map_or(0, |brain| brain.squid_ink(self.time));
+            e.set_ink_age(
+                self.brains
+                    .get(&e.id)
+                    .and_then(|brain| brain.squid_ink(self.time)),
+            );
         }
         if matches!(
             e.body,
@@ -635,16 +627,12 @@ impl Life {
         ) && self.name_for(e.id) == Some("Toast")
         {
             // Only the visible copy wears Toast. Breeding and AI use the underlying coat.
-            e.fleece = (e.fleece & !15) | 6;
+            e.paint(6);
         }
         if e.zombie_villager().is_some() {
             e.kit = self.recovery.patient_kit(e.id, e.kit);
         }
         let burning = e.health > 0 && self.burning.get(&e.id).is_some_and(|&end| end > self.time);
-        // Only a live drink projects a carried bucket, never a saved coat byte.
-        if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
-            e.fleece = 0;
-        }
         let brain = self.brains.get(&e.id);
         if e.health > 0
             && e.villager().is_some()
@@ -694,6 +682,8 @@ impl Life {
         let seated = if let Some(kind) = e.bond_kind() {
             let bonded = if matches!(kind, Creature::Fox | Creature::Ocelot) {
                 self.families.trust.contains_key(&e.id)
+            } else if kind.horse_mount() {
+                self.horses.get(&e.id).is_some_and(horses::Horse::tame)
             } else {
                 self.environment.owner.contains_key(&e.id)
             };
@@ -786,12 +776,10 @@ impl Life {
             e.body,
             Body::Creature(Creature::Evoker | Creature::Illusioner)
         ) {
-            e.fleece = brain
-                .and_then(|b| b.spell(self.time, signal))
-                .map_or(0, |s| s as u8);
+            e.set_spell(brain.and_then(|b| b.spell(self.time, signal)));
         }
         if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
-            e.fleece = u8::from(
+            e.set_milk(
                 matches!(signal, MobSignal::Drink(_))
                     && brain
                         .and_then(wildlife::Brain::trader_hand)
@@ -811,15 +799,12 @@ impl Life {
                     .is_some_and(|t| brain.is_some_and(|b| b.released_at(t))),
                 _ => false,
             };
-        if projection {
-            e.fleece = 0;
-        }
         let aim = (target != e.at).then(|| {
             let dx = target[0] - e.at[0];
             let dz = target[2] - e.at[2];
             let dy = (target[1] - e.at[1]) + 1.62 - e.gaze_height();
             if casting {
-                e.fleece = (dx.hypot(dz).hypot(dy) * 8.).round().clamp(1., 255.) as u8;
+                e.set_beam_length(dx.hypot(dz).hypot(dy));
             }
             (dx.atan2(-dz), dy.atan2(dx.hypot(dz)))
         });
@@ -933,7 +918,9 @@ mod tests {
         ] {
             life.entity([0.; 3], Body::Creature(kind), kind.max_hp());
             let mut pet = life.entities.last().unwrap().as_view();
-            pet.fleece = 0b1110_0101;
+            if kind.coats().len() > 1 {
+                pet.paint(1);
+            }
             for signal in [
                 MobSignal::Rest,
                 MobSignal::Affection,
@@ -952,7 +939,7 @@ mod tests {
                 assert_eq!(seated.aim_yaw(), view.aim_yaw());
                 assert_eq!(seated.aim_pitch(), view.aim_pitch());
                 assert!(seated.on_fire());
-                assert_eq!(seated.fleece, pet.fleece);
+                assert_eq!(seated.form, pet.form);
                 assert_eq!(seated.kit, pet.kit);
                 assert_eq!(seated.bonded(), kind != Pig);
                 let can_sit = matches!(kind, Wolf | Cat | Parrot)
@@ -1068,7 +1055,9 @@ mod tests {
                 let mut l = Life::default();
                 l.entity([0.; 3], body, 20);
                 let e = l.entities.last_mut().unwrap();
-                e.fleece = 1;
+                if kind == Creature::IronGolem {
+                    e.form = Form::Constructed;
+                }
                 let flight = e.as_view().with_mob_pose(MobSignal::Flee, 0.4, -0.8, false);
                 assert_eq!(
                     flight.aim_yaw().is_some(),
@@ -1079,7 +1068,7 @@ mod tests {
                         .as_view()
                         .with_mob_pose(MobSignal::Strike(age), 0.4, -0.8, true);
                     assert!(view.on_fire());
-                    assert_eq!(view.fleece, 1);
+                    assert_eq!(view.form, Form::Natural);
                     assert_eq!(
                         view.mob_signal(),
                         if age < ticks {

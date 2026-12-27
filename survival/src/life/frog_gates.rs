@@ -166,7 +166,9 @@ impl Life {
             // Entity IDs and clocks are local to each dimension. Never
             // reuse an ID already issued here, even for a departed animal.
             let mut entity = frog.entity;
-            let id = entity.id.max(self.next_id.wrapping_add(1));
+            let id = entity
+                .id
+                .max(self.next_handle().expect("validated actor counter"));
             self.next_id = id;
             self.alchemy.clear_powder(id);
             entity.relocate(frogs.from, id);
@@ -291,7 +293,7 @@ mod tests {
             return_home: false,
         };
         source.entity(center(first), Body::Creature(Frog), 7);
-        source.entities[0].fleece = 2;
+        source.entities[0].paint(2);
         source.entities[0].age = 172;
         source.environment.love.insert(1, 521);
         source.families.fed(1, 27);
@@ -347,7 +349,7 @@ mod tests {
         );
         let moved = &dest.entities[1];
         assert_eq!(
-            (moved.health, moved.fleece, moved.age, moved.at),
+            (moved.health, moved.form.coat(), moved.age, moved.at),
             (7, 2, 172, feet)
         );
         assert_eq!(dest.environment.love[&2], 38);

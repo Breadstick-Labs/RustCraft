@@ -428,7 +428,7 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
             sample.hatch_egg(&mut w, id, 1, point, end);
             assert_eq!(sample.entities.len(), 4);
             for (i, e) in sample.entities.iter().enumerate() {
-                assert_eq!(e.fleece & 15, 2);
+                assert_eq!(e.form.coat(), 2);
                 assert_eq!(cell(e.at), [x, Y, 0]);
                 let chick = e.collision_body().unwrap();
                 assert!(terrain::fits(&mut w, chick, e.at));
@@ -677,16 +677,28 @@ fn sheep_eat_short_forage_plants_only_after_a_complete_graze() {
             let young = matches!(body, Body::Young(_));
             life.entity(point(0, 0), body, Sheep.max_hp());
             let id = life.next_id;
-            life.entities[0].fleece = if shorn { 16 | 11 } else { 11 };
+            life.entities[0].form = Form::Wool { dye: 11, shorn };
             if shorn {
-                life.environment.shorn.insert(id);
+                life.entities
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                    .unwrap()
+                    .set_shorn(true);
             }
             let sensor = [2, Y, 0];
             w.set(2, Y, 0, Block::SculkSensor);
             let viewer = point(9, 0);
             ticks(&mut life, &mut w, viewer, 39);
             assert_eq!(w.get(0, Y, 0), plant);
-            assert_eq!(life.environment.shorn.contains(&id), shorn);
+            assert_eq!(
+                life.entities
+                    .iter()
+                    .find(|e| e.id == id)
+                    .unwrap()
+                    .form
+                    .shorn(),
+                shorn
+            );
             assert_eq!(mob(&life, id).age, 39);
             assert_eq!(life.machines.sculk_frequency(sensor), 0);
             life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
@@ -704,8 +716,22 @@ fn sheep_eat_short_forage_plants_only_after_a_complete_graze() {
             );
             assert!(heard_graze, "{plant:?}");
             assert_eq!(w.get(0, Y - 1, 0), ground);
-            assert!(!life.environment.shorn.contains(&id));
-            assert_eq!(mob(&life, id).fleece, 11);
+            assert!(
+                !life
+                    .entities
+                    .iter()
+                    .find(|e| e.id == id)
+                    .unwrap()
+                    .form
+                    .shorn()
+            );
+            assert_eq!(
+                mob(&life, id).form,
+                Form::Wool {
+                    dye: 11,
+                    shorn: false
+                }
+            );
             assert_eq!(mob(&life, id).age, 69 + if young { 1200 } else { 0 });
         }
     }
@@ -723,13 +749,30 @@ fn bare_dirt_and_double_height_plants_do_not_regrow_wool() {
         w.set(0, Y, 0, lower);
         w.set(0, Y + 1, 0, upper);
         let id = add(&mut life, Sheep, 0, 0);
-        life.environment.shorn.insert(id);
-        life.entities[0].fleece = 16;
+        life.entities
+            .iter_mut()
+            .find(|e| e.id == id)
+            .unwrap()
+            .set_shorn(true);
+        life.entities[0].set_shorn(true);
         ticks(&mut life, &mut w, point(9, 0), 70);
         assert_eq!(w.get(0, Y, 0), lower);
         assert_eq!(w.get(0, Y + 1, 0), upper);
-        assert!(life.environment.shorn.contains(&id));
-        assert_eq!(mob(&life, id).fleece, 16);
+        assert!(
+            life.entities
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .form
+                .shorn()
+        );
+        assert_eq!(
+            mob(&life, id).form,
+            Form::Wool {
+                dye: 0,
+                shorn: true
+            }
+        );
     }
 }
 

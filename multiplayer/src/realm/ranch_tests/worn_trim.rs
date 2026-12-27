@@ -24,11 +24,10 @@ fn worn_trim_reaches_both_peers_and_rejects_conflicting_armor_after_restart() ->
         life.set_world_time(18_000);
         life.rules.difficulty = Difficulty::Hard;
         if patient {
-            life.entities[0].fleece = Outfit {
+            life.entities[0].form = rustcraft_survival::life::Form::Infected(Outfit {
                 origin: Origin::Savanna,
                 profession: Profession::Cleric,
-            }
-            .code();
+            });
         } else {
             life.equip_raider(2, Creature::Zombie);
         }

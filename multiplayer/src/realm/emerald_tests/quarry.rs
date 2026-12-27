@@ -136,11 +136,13 @@ async fn mason_orders_agree_on_web_and_native_and_reject_invalid_scenes() -> Res
                 Body::Creature(Creature::Villager),
                 20,
             );
-            life.entities.last_mut().unwrap().fleece = Outfit {
-                origin: Origin::Plains,
-                profession: Profession::Mason,
-            }
-            .code();
+            life.entities.last_mut().unwrap().form = rustcraft_survival::life::Form::Villager {
+                outfit: Outfit {
+                    origin: Origin::Plains,
+                    profession: Profession::Mason,
+                },
+                exhausted: false,
+            };
         }
         let mut state = serde_json::to_value(&*life).unwrap();
         for e in &life.entities {

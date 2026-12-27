@@ -117,7 +117,7 @@ fn poses_do_not_alias_voice_coat_collar_gear_or_other_pets() {
     let (mut life, _) = arena();
     let id = add(&mut life, Wolf, 0, 0);
     let cat = add(&mut life, Cat, 1, 0);
-    life.entities[0].fleece = (7 << 5) | 8;
+    life.entities[0].form = Form::breed(Creature::Wolf, 8, 6);
     life.environment.owner.insert(id, 91);
     let raw = mob(&life, id).kit;
     for dye in 0..16 {
@@ -127,8 +127,8 @@ fn poses_do_not_alias_voice_coat_collar_gear_or_other_pets() {
             copy.kit = MobKit::try_from(u32::from(copy.kit)).unwrap();
             assert_eq!(copy.collar_dye(), Some(dye));
             assert!(copy.bonded());
-            assert_eq!(copy.fleece, (7 << 5) | 8);
-            assert_eq!(copy.fleece, mob(&life, id).fleece);
+            assert_eq!(copy.form, Form::breed(Creature::Wolf, 8, 6));
+            assert_eq!(copy.form, mob(&life, id).form);
             assert_eq!(copy.wolf_shake(), Some(elapsed));
             assert!(copy.wolf_wet() && copy.wolf_angry() && copy.wolf_begging());
         }

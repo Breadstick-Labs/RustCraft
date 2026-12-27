@@ -104,7 +104,11 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
         // Earlier saw customers retain their separate raw-material orders.
         c.produce = None;
         c.traded = true;
-        l.entities[0].fleece |= EXHAUSTED;
+        let outfit = l.entities[0].villager().unwrap();
+        l.entities[0].form = Form::Villager {
+            outfit,
+            exhausted: true,
+        };
         let aim = Aim {
             feet: visitor,
             direction: [0., 0., 1.],

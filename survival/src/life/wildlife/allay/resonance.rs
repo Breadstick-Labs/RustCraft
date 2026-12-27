@@ -52,8 +52,11 @@ impl Rhythm {
             })
     }
 
-    pub(super) fn flags(&self) -> u8 {
-        (u8::from(self.record.is_some()) << 2) | (u8::from(self.cooldown == 0) << 3)
+    pub(super) fn dancing(&self) -> bool {
+        self.record.is_some()
+    }
+    pub(super) fn ready(&self) -> bool {
+        self.cooldown == 0
     }
 
     pub(super) fn depot(&self) -> Option<Point> {

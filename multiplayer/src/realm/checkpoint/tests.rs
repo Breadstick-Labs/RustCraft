@@ -72,7 +72,7 @@ fn v2_checkpoint_preserves_creatures_drops_and_inventory() {
     };
     assert!(matches!(sheep.body, Body::Creature(Creature::Sheep)));
     assert_eq!(
-        (sheep.id, sheep.at, sheep.health, sheep.fleece),
+        (sheep.id, sheep.at, sheep.health, sheep.form.coat()),
         (207, [12.5, 62., -8.5], 7, 0)
     );
     assert!(matches!(

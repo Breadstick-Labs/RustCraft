@@ -304,7 +304,7 @@ fn saved_traits_require_one_matching_live_or_pending_body() {
         match case {
             0 => stale.entities.clear(),
             1 => stale.horses.clear(),
-            2 => stale.entities[0].fleece = 35,
+            2 => stale.entities[0].form = crate::life::Form::Hanging,
             3 => stale.entities[0].health = 31,
             4 => stale.entities[0].body = Body::Young(Creature::Horse),
             5 => stale.entities[0].body = Body::Creature(Creature::Pig),

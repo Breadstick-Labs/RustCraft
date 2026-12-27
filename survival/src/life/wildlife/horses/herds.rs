@@ -2,6 +2,7 @@
 //! current hit points. Traits and gear stay keyed by that same identity.
 use super::super::{Body, Creature, Life, Mob, Point, World, cell, terrain};
 use super::{Coat, Horse, Traits};
+use crate::life::Form;
 
 impl Life {
     pub(in crate::life) fn horse_arrival(
@@ -16,18 +17,18 @@ impl Life {
         } else {
             Body::Creature(Creature::Horse)
         };
-        self.equine_arrival(at, body, coat.code(), Horse::new(traits));
+        self.equine_arrival(at, body, Form::Horse(coat), Horse::new(traits));
     }
 
     pub(in crate::life::wildlife) fn equine_arrival(
         &mut self,
         at: Point,
         body: Body,
-        fleece: u8,
+        form: Form,
         animal: Horse,
     ) {
         self.append_entity(at, body, animal.traits.health);
-        self.entities.last_mut().unwrap().fleece = fleece;
+        self.entities.last_mut().unwrap().form = form;
         self.horses.insert(self.next_id, animal);
     }
 

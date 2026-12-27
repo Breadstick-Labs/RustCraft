@@ -129,9 +129,16 @@ fn apiary_body_size_distinct_states_and_joint_namespace_are_stable() {
         let mut looks = BTreeSet::new();
         for ornate in [false, true] {
             for state in 0..8 {
-                e.fleece = state;
+                let mut bee = rustcraft_survival::life::form::Bee {
+                    nectar: state & 1 != 0,
+                    angry: state & 2 != 0,
+                    spent: state & 4 != 0,
+                    foraging: false,
+                };
+                e.form = rustcraft_survival::life::Form::Bee(bee);
                 let model = CreatureModel::of(e).unwrap();
-                e.fleece |= 0xf8;
+                bee.foraging = true;
+                e.form = rustcraft_survival::life::Form::Bee(bee);
                 assert!(CreatureModel::of(e) == Some(model));
                 let mut mesh = Vec::new();
                 model.append_with_style(&mut mesh, [0.; 3], ornate);

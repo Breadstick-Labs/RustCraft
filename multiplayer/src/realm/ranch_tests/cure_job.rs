@@ -15,7 +15,7 @@ fn resume_cure(game: &mut Realm, workstation: Block) -> Result<(u64, Outfit)> {
         origin: Origin::Savanna,
         profession: Cleric,
     };
-    life.entities.last_mut().unwrap().fleece = outfit.code();
+    life.entities.last_mut().unwrap().form = rustcraft_survival::life::Form::Infected(outfit);
     let mut saved = serde_json::to_value(&*life)?;
     // Resume the last tick of an existing treatment, with the original save layout.
     saved["recovery"] = json!({

@@ -73,7 +73,7 @@ fn fox_den_needs_shade_and_quiet() {
             g.wait(1);
             g.player.sneaking = true;
             g.life.entity([8.5, 116., 6.5], body, 10);
-            g.life.entities[0].fleece = u8::from(matches!(body, Body::Young(_)));
+            g.life.entities[0].paint(u8::from(matches!(body, Body::Young(_))));
             if roof {
                 g.world.set(8, 118, 6, Block::Stone);
             }

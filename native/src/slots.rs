@@ -1077,7 +1077,7 @@ mod dimension_tests {
         slot.info
             .life
             .entity([-14.5, 99., 15.5], Body::Creature(Creature::Frog), 7);
-        slot.info.life.entities[0].fleece = 2;
+        slot.info.life.entities[0].paint(2);
         for dest in [Dimension::Nether, Dimension::Overworld] {
             let source = Dimension::of(&world);
             let mut actor = slot.info.explorer.clone();
@@ -1108,7 +1108,7 @@ mod dimension_tests {
             };
             assert!(matches!(frog.body, Body::Creature(Creature::Frog)));
             assert_eq!(
-                (frog.at, frog.health, frog.fleece),
+                (frog.at, frog.health, frog.form.coat()),
                 (slot.info.player.feet, 7, 2)
             );
         }

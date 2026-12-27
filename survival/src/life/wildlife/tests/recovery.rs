@@ -7,7 +7,10 @@ fn fatal_zombie_bite_on_hard_changes_the_victim_in_place() {
     add(&mut life, Creature::Zombie, 0, 0);
     let id = add(&mut life, Creature::Villager, 1, 0);
     life.entities[1].health = 1;
-    life.entities[1].fleece = 45;
+    life.entities[1].form = Form::Villager {
+        outfit: Outfit::from_code(45, false),
+        exhausted: false,
+    };
     // Keep the resident within reach through the first attack cooldown.
     for (x, z) in [(-1, 0), (2, 0), (0, -1), (0, 1), (1, -1), (1, 1)] {
         for y in Y..Y + 3 {
@@ -17,7 +20,7 @@ fn fatal_zombie_bite_on_hard_changes_the_victim_in_place() {
     ticks(&mut life, &mut w, point(8, 0), 7);
     let e = mob(&life, id);
     assert!(matches!(e.body, Body::Creature(Creature::Zombie)));
-    assert_eq!(e.fleece, 45);
+    assert_eq!(e.zombie_villager().unwrap().code(), 45);
     assert_eq!(e.health, 20);
 }
 use crate::{alchemy::BrewingStand, progress::Mode};
@@ -63,7 +66,7 @@ fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
         ..Default::default()
     };
     let id = add(&mut l, Creature::Zombie, 0, 0);
-    l.entities[0].fleece = 37;
+    l.entities[0].form = Form::Infected(Outfit::from_code(37, false));
     bottle(&mut l, point(0, 0), 16392);
     let tag = l
         .library
@@ -101,7 +104,7 @@ fn untreated_splash_expiry_occlusion_and_competing_rescues_use_one_plain_apple()
         ..Default::default()
     };
     let id = add(&mut l, Creature::Zombie, 0, 0);
-    l.entities[0].fleece = 37;
+    l.entities[0].form = Form::Infected(Outfit::from_code(37, false));
     let apple = Stack {
         count: 2,
         ..Stack::one(322)
@@ -191,7 +194,7 @@ fn brewed_weakness_projectile_works_in_creative_and_does_not_kill_the_patient() 
         ..Default::default()
     };
     let id = add(&mut l, Creature::Zombie, 0, 0);
-    l.entities[0].fleece = 8;
+    l.entities[0].form = Form::Infected(Outfit::from_code(8, false));
     assert_eq!(press(&mut l, &mut w, &mut a, splash), Some(splash));
     for _ in 0..12 {
         l.tick(&mut w, &[point(0, 2)]);
@@ -311,7 +314,7 @@ fn egg_on_a_matching_adult_produces_a_child_of_that_origin_only() {
     };
     l.rules.spawn_monsters = true;
     assert_eq!(press(&mut l, &mut w, &mut a, egg(27)), Some(egg(27)));
-    l.entities[0].fleece = look.code();
+    l.entities[0].form = Form::Infected(look);
     assert_eq!(press(&mut l, &mut w, &mut a, egg(54)), Some(egg(54)));
     l.rules.difficulty = Difficulty::Peaceful;
     assert_eq!(press(&mut l, &mut w, &mut a, egg(27)), Some(egg(27)));
@@ -422,7 +425,10 @@ mod validation {
                 let id = add(&mut l, Creature::Villager, 0, 0);
                 let e = l.entities.last_mut().unwrap();
                 e.health = 1;
-                e.fleece = outfit.code();
+                e.form = Form::Villager {
+                    outfit,
+                    exhausted: false,
+                };
                 if young {
                     e.body = Body::Young(Creature::Villager);
                 }

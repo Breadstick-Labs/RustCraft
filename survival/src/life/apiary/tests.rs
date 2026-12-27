@@ -245,7 +245,7 @@ fn apiary_full_bag_harvest_spends_one_use_and_open_fire_does_not_smoke_a_hive() 
         assert_eq!(
             l.entities
                 .iter()
-                .filter(|e| e.bee() && e.fleece & 2 != 0)
+                .filter(|e| e.bee() && e.form.bee().angry)
                 .count(),
             3
         );
@@ -420,7 +420,12 @@ fn apiary_loss_before_discovery_via_regular_replacement_never_creates_two_coloni
     let mut l = Life::default();
     assert!(l.remove_home(&mut w, p, Block::BeeNestSouth, &Explorer::default(), false));
     assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), expected);
-    assert!(l.entities.iter().all(|e| e.bee() && e.fleece == 2));
+    assert!(l.entities.iter().all(|e| e.bee()
+        && e.form.bee()
+            == crate::life::form::Bee {
+                angry: true,
+                ..Default::default()
+            }));
 }
 
 #[test]
@@ -675,7 +680,7 @@ fn exposed_residents_take_the_facing_exit_even_in_bad_weather() {
             for bee in &l.entities {
                 assert!(bee.bee());
                 assert_eq!(cell(bee.at), if blocked { p } else { front });
-                assert_ne!(bee.fleece & 2, 0);
+                assert!(bee.form.bee().angry);
             }
         }
     }

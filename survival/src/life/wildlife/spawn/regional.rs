@@ -131,11 +131,15 @@ pub(super) fn paint_coat(e: &mut Entity, kind: Creature, h: Habitat, draw: u64) 
         _ if voices > 1 => (sound % voices) as u8,
         _ => 0,
     };
-    e.fleece = regional_coat(kind, h, draw) | (voice << 5);
+    e.form = Form::breed(kind, regional_coat(kind, h, draw), voice);
     if kind == Goat && !matches!(e.body, Body::Young(_)) {
         let horns = mix(draw ^ 0xa915);
         if horns.is_multiple_of(10) {
-            e.fleece |= 1 + ((horns >> 32) & 1) as u8;
+            e.set_horns(if (horns >> 32) & 1 == 0 {
+                form::Horns::Left
+            } else {
+                form::Horns::Right
+            });
         }
     }
 }

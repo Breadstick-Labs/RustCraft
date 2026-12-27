@@ -30,7 +30,7 @@ impl Forager {
     fn spend(&mut self, e: &mut Entity) {
         self.pursuit = None;
         self.spent = 1200;
-        e.fleece = self.appearance();
+        e.form = Form::Bee(self.appearance());
     }
 
     pub(in crate::life) fn touch(
@@ -86,7 +86,7 @@ impl Life {
             if f.attacker() == Some(id) {
                 f.pursuit = None;
                 if let Some(e) = self.entities.iter_mut().find(|e| e.id == bee) {
-                    e.fleece = f.appearance();
+                    e.form = Form::Bee(f.appearance());
                 }
             }
         }
@@ -232,7 +232,7 @@ impl Life {
                 && f.attacker().is_some_and(|id| missing.contains(&id))
             {
                 f.pursuit = None;
-                e.fleece = f.appearance();
+                e.form = Form::Bee(f.appearance());
             }
         }
     }

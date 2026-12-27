@@ -88,7 +88,7 @@ fn raider_action_crossbow_recovery() {
             .entity([8.5, 116., 6.], Body::Creature(Creature::Pillager), 1);
         let e = &mut g.life.entities[0];
         if leader {
-            e.fleece = 1;
+            e.form = Form::Captain;
         }
         if !armed {
             e.kit = e.kit.with_weapon(Weapon::Bare);

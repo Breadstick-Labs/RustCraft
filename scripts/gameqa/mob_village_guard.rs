@@ -64,7 +64,12 @@ fn village_guard_waking_without_leaving_the_bed() {
             let view = g.life.visible(g.player.feet);
             assert_eq!(view.len(), 1);
             assert_eq!(view[0].id, g.life.entities[0].id);
-            assert!(!g.life.entities[0].villager_sleeping());
+            assert!(
+                serde_json::to_value(&g.life.entities[0])
+                    .unwrap()
+                    .get("pose")
+                    .is_none()
+            );
             view[0].villager_sleeping()
         };
         g.life.time = 198;

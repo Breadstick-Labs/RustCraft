@@ -1,6 +1,6 @@
 //! One-shot events inferred only from adjacent public snapshots. The
 //! inventory copy used to draw a courier never enters the mixer.
-use super::{Creature, Creature::*, Sound, Voice, sample_clip};
+use super::{Creature::*, Sound, Voice, sample_clip};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Action {
@@ -33,34 +33,46 @@ pub(super) enum Action {
     Imitate(u8),
 }
 
-pub(super) fn change(kind: Creature, before: u8, after: u8) -> Option<Sound> {
+pub(super) fn change(track: &super::Track, e: &super::ActorView) -> Option<Sound> {
     use Action::*;
-    let rose = after & !before;
-    let fell = before & !after;
-    Some(Sound::Action(match kind {
-        Goat if (after & 3).count_ones() == (before & 3).count_ones() + 1 && fell & 3 == 0 => {
+    use rustcraft_survival::life::{
+        Form, GoatPose,
+        form::{Horns, Roll as Shell},
+    };
+    let before = track.form;
+    let after = e.form;
+    let armor = after.armor();
+    let prior = before.armor();
+    let swim = after.dolphin();
+    let last = before.dolphin();
+    Some(Sound::Action(match track.kind {
+        Goat if matches!(
+            (before.horns(), after.horns()),
+            (Horns::Both, Horns::Left | Horns::Right) | (Horns::Left | Horns::Right, Horns::None)
+        ) =>
+        {
             SnapHorn
         }
-        Goat if before & 24 == 8 && after & 24 == 16 => Jump,
-        PolarBear if rose & 8 != 0 => Warn,
-        Armadillo if rose & 64 != 0 => Deflect,
-        Armadillo if rose & 32 != 0 => Feed,
-        Armadillo if rose & 8 != 0 => Brush,
-        Armadillo if rose & 16 != 0 => Shed,
-        Armadillo if rose & 4 != 0 => Peek,
-        Armadillo if before & 3 != after & 3 => match after & 3 {
-            1 => Roll,
-            2 => Close,
-            3 => Open,
-            _ => return None,
+        Goat if track.goat == GoatPose::Crouching && e.goat_airborne() => Jump,
+        PolarBear if !track.warning && e.bear_warning() => Warn,
+        Armadillo if armor.deflected && !prior.deflected => Deflect,
+        Armadillo if armor.fed && !prior.fed => Feed,
+        Armadillo if armor.brushed && !prior.brushed => Brush,
+        Armadillo if armor.shed && !prior.shed => Shed,
+        Armadillo if armor.peeking && !prior.peeking => Peek,
+        Armadillo if armor.roll != prior.roll => match armor.roll {
+            Shell::Closing => Roll,
+            Shell::Closed => Close,
+            Shell::Opening => Open,
+            Shell::Open => return None,
         },
-        Allay if rose & 1 != 0 => Receive,
-        Allay if fell & 1 != 0 => Return,
-        Bat if fell & 1 != 0 => TakeOff,
-        Dolphin if rose & 32 != 0 => Feed,
-        Dolphin if rose & 4 != 0 => Play,
-        Dolphin if rose & 2 != 0 => Breach,
-        Dolphin if rose & 1 != 0 && before & 2 != 0 => Splash,
+        Allay if !track.holding && e.allay().holding => Receive,
+        Allay if track.holding && !e.allay().holding => Return,
+        Bat if before == Form::Hanging && after != Form::Hanging => TakeOff,
+        Dolphin if swim.fed && !last.fed => Feed,
+        Dolphin if swim.playing && !last.playing => Play,
+        Dolphin if swim.breaching && !last.breaching => Breach,
+        Dolphin if swim.wet && !last.wet && last.breaching => Splash,
         _ => return None,
     }))
 }

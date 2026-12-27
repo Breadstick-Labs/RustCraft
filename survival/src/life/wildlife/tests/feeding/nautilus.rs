@@ -399,7 +399,7 @@ fn zombie_nautilus_keeps_its_coat_and_bond_but_never_produces_offspring() {
         let (mut a, p) = keeper(17, x);
         life.entity(point(x, -2), Body::Creature(Creature::ZombieNautilus), 2);
         let id = life.next_id;
-        life.entities.last_mut().unwrap().fleece = coat;
+        life.entities.last_mut().unwrap().paint(coat);
         while !mix(life.time ^ id).is_multiple_of(3) {
             life.time += 1;
         }
@@ -422,7 +422,7 @@ fn zombie_nautilus_keeps_its_coat_and_bond_but_never_produces_offspring() {
         let seen = life.visible(p.feet);
         let e = seen.iter().find(|e| e.id == id).unwrap();
         assert!(e.bonded());
-        assert_eq!(e.fleece & 15, coat);
+        assert_eq!(e.form.coat(), coat);
     }
     assert_eq!(life.environment.love.len(), 2);
     ticks(&mut life, &mut w, point(0, 0), 60);

@@ -19,7 +19,7 @@ use rustcraft_survival::{
     environment::Weather,
     furnishings::Furnishings,
     life::{
-        Creature, ShulkerShell,
+        AllayPose, Creature, Form, GoatPose, ShulkerShell, form,
         horses::TackSlot,
         villagers::{Origin, Outfit, Profession},
     },
@@ -33,10 +33,8 @@ pub(super) enum Mob {
     Creature {
         kind: Creature,
         young: bool,
-        fleece: u8,
+        look: Appearance,
     },
-    SaddledPig(u8),
-    ChargedCreeper,
 }
 
 const SPECIES: &[Creature] = Creature::ALL;
@@ -45,35 +43,61 @@ fn species_name(kind: Creature) -> &'static str {
 }
 
 mod forms;
-use forms::young_form;
+use forms::{Appearance, Preset, young_form};
 
 const SUPPORTS: [&str; 6] = ["floor", "ceiling", "north", "south", "west", "east"];
 
 // Frozen instants on the authoritative appearance clock. Keep gallery
 // previews static while the user orbits the model or switches packs.
-const DIMMED: u8 = 50;
-const INK_BURST: u8 = 128 + 94;
+const DIMMED: Form = Form::GlowSquid {
+    dark_ticks: 50,
+    ink: false,
+};
+const INK_BURST: Form = Form::GlowSquid {
+    dark_ticks: 94,
+    ink: true,
+};
 
 impl Mob {
     fn new(kind: Creature) -> Self {
         if let Some(fish) = fish::standard(kind) {
             return Self::Fish(fish);
         }
+        let look = match kind {
+            Creature::Bee => Appearance::single(Form::Bee(form::Bee::default())),
+            Creature::Shulker => Appearance::single(Form::Shulker(ShulkerShell::default())),
+            Creature::Horse => Appearance::single(Form::Horse(horse::plain())),
+            _ => Appearance::choose(kind, false, 0, 0, None, false),
+        };
         Self::Creature {
             kind,
             young: false,
-            fleece: 0,
+            look,
         }
     }
 
     fn all() -> impl Iterator<Item = Self> {
         SPECIES.iter().copied().map(Self::new).chain([
-            Self::SaddledPig(0),
-            Self::ChargedCreeper,
+            Self::Creature {
+                kind: Creature::Pig,
+                young: false,
+                look: Appearance {
+                    preset: Preset::Saddled,
+                    ..Default::default()
+                },
+            },
+            Self::Creature {
+                kind: Creature::Creeper,
+                young: false,
+                look: Appearance {
+                    preset: Preset::Powered,
+                    ..Default::default()
+                },
+            },
             Self::Creature {
                 kind: Creature::Zombie,
                 young: false,
-                fleece: 1,
+                look: Appearance::single(Form::Infected(Outfit::newcomer(Origin::Plains))),
             },
         ])
     }
@@ -82,13 +106,19 @@ impl Mob {
         match self {
             Self::Creature {
                 kind: Creature::Zombie,
-                fleece: 1..,
+                look:
+                    Appearance {
+                        form: Form::Infected(_),
+                        ..
+                    },
                 ..
             } => "ZombieVillager",
             Self::Fish(fish) => species_name(fish.kind()),
-            Self::Creature { kind, .. } => species_name(kind),
-            Self::SaddledPig(_) => "SaddledPig",
-            Self::ChargedCreeper => "ChargedCreeper",
+            Self::Creature { kind, look, .. } => match look.preset {
+                Preset::Saddled => "SaddledPig",
+                Preset::Powered => "ChargedCreeper",
+                _ => species_name(kind),
+            },
         }
     }
 
@@ -98,10 +128,6 @@ impl Mob {
         let mut mob = Self::all()
             .find(|m| m.name() == name)
             .with_context(|| format!("unknown mob '{name}'. See actors list"))?;
-        if let Self::SaddledPig(_) = mob {
-            ensure!(!young, "A piglet cannot wear a saddle");
-            return Ok(Self::SaddledPig(forms::parse(Creature::Pig, false, words)?));
-        }
         if let Self::Fish(fish) = mob {
             ensure!(!young, "Fish have no young form");
             return Ok(Self::Fish(fish::parse(fish, words)?));
@@ -109,13 +135,20 @@ impl Mob {
         if let Self::Creature {
             kind,
             young: age,
-            fleece,
+            look,
         } = &mut mob
         {
-            ensure!(!young || young_form(*kind), "{name} has no young form");
+            ensure!(
+                !young || (!look.adult_only() && young_form(*kind)),
+                "{name} has no young form"
+            );
             *age = young;
             if forms::applies(*kind) {
-                *fleece = forms::parse(*kind, young, words)?;
+                let preset = look.preset;
+                *look = forms::parse(*kind, young, words)?;
+                if preset == Preset::Saddled {
+                    look.preset = preset;
+                }
                 return Ok(mob);
             }
             if *kind == Creature::Shulker {
@@ -144,25 +177,27 @@ impl Mob {
                     }
                 }
                 shell.face = support.unwrap_or(0);
-                *fleece = shell.encode();
+                look.form = Form::Shulker(shell);
                 return Ok(mob);
             }
             if *kind == Creature::Bee {
+                let mut bee = form::Bee::default();
                 for option in words {
                     match option {
-                        "nectar" if *fleece & 1 == 0 => *fleece |= 1,
-                        "angry" if *fleece & 6 == 0 => *fleece |= 2,
-                        "spent" if *fleece & 6 == 0 => *fleece |= 4,
+                        "nectar" if !bee.nectar => bee.nectar = true,
+                        "angry" if !bee.angry && !bee.spent => bee.angry = true,
+                        "spent" if !bee.angry && !bee.spent => bee.spent = true,
                         _ => bail!("choose nectar once and at most one of angry or spent"),
                     }
                 }
+                look.form = Form::Bee(bee);
                 return Ok(mob);
             }
             if *kind == Creature::GlowSquid {
-                *fleece = match words.next() {
+                look.form = match words.next() {
                     Some("dim") => DIMMED,
                     Some("ink") => INK_BURST,
-                    None => 0,
+                    None => Form::Natural,
                     Some(opt) => bail!("invalid glow squid appearance '{opt}'. Choose dim or ink"),
                 };
                 ensure!(
@@ -172,10 +207,10 @@ impl Mob {
                 return Ok(mob);
             }
             if *kind == Creature::Horse {
-                *fleece = horse::parse_coat(words)?;
+                look.form = Form::Horse(horse::parse_coat(words)?);
                 return Ok(mob);
             }
-            if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
+            if *kind == Creature::Villager || matches!(look.form, Form::Infected(_)) {
                 let (mut biome, mut job) = (None, None);
                 while let Some(opt) = words.next() {
                     match opt {
@@ -201,40 +236,48 @@ impl Mob {
                     }
                 }
                 if biome.is_some() || job.is_some() {
-                    *fleece = Outfit {
+                    let outfit = Outfit {
                         origin: biome.unwrap_or(Origin::Plains),
                         profession: job.unwrap_or(Profession::Unemployed),
-                    }
-                    .code();
+                    };
+                    look.form = if *kind == Creature::Villager {
+                        Form::Villager {
+                            outfit,
+                            exhausted: false,
+                        }
+                    } else {
+                        Form::Infected(outfit)
+                    };
                 }
                 return Ok(mob);
             }
-            let mut dye = false;
+            let mut dye = None;
+            let mut shorn = false;
             while let Some(opt) = words.next() {
                 ensure!(
                     *kind == Creature::Sheep,
                     "{name} takes no appearance options"
                 );
                 match opt {
-                    "shorn" if *fleece & 16 == 0 => *fleece |= 16,
-                    "jeb_" if *fleece & 32 == 0 => *fleece |= 32,
-                    "dye" if !dye => {
+                    "shorn" if !shorn => shorn = true,
+                    "jeb_" if look.preset != Preset::Rainbow => look.preset = Preset::Rainbow,
+                    "dye" if dye.is_none() => {
                         let value: u8 = words
                             .next()
                             .and_then(|n| n.parse().ok())
                             .filter(|&n| n <= 15)
                             .context("dye needs a color from 0 to 15")?;
-                        *fleece |= value;
-                        dye = true;
+                        dye = Some(value);
                     }
                     _ => bail!("invalid or duplicate '{opt}'. Use Sheep [dye 0–15] [shorn] [jeb_]"),
                 }
             }
-        } else {
-            ensure!(
-                !young && words.next().is_none(),
-                "{name} has one adult form"
-            );
+            if *kind == Creature::Sheep {
+                look.form = Form::Wool {
+                    dye: dye.unwrap_or(0),
+                    shorn,
+                };
+            }
         }
         Ok(mob)
     }
@@ -246,62 +289,50 @@ impl Mob {
             } => Body::Young(kind),
             Self::Fish(fish) => Body::Creature(fish.kind()),
             Self::Creature { kind, .. } => Body::Creature(kind),
-            Self::SaddledPig(_) => Body::Creature(Creature::Pig),
-            Self::ChargedCreeper => Body::Creature(Creature::Creeper),
         }
     }
 
-    // This bit is local to Studio. Live coats reserve it for a voice.
     fn rainbow(self) -> bool {
-        matches!(self, Self::Creature { kind: Creature::Sheep, fleece, .. } if fleece & 32 != 0)
+        matches!(
+            self,
+            Self::Creature {
+                look: Appearance {
+                    preset: Preset::Rainbow,
+                    ..
+                },
+                ..
+            }
+        )
     }
 
-    // Shot scripts and the model bench use the same variant order.
+    // Shot scripts and the model bench construct the same public view.
     pub(super) fn configure(self, entity: &mut rustcraft_survival::life::ActorView, tick: u32) {
-        entity.fleece = self.fleece();
-        entity.set_saddled(matches!(self, Self::SaddledPig(_)));
-        entity.set_powered(matches!(self, Self::ChargedCreeper));
-        if let Self::Creature {
-            kind:
-                Creature::Cat
-                | Creature::Wolf
-                | Creature::Parrot
-                | Creature::Ocelot
-                | Creature::Fox
-                | Creature::Nautilus
-                | Creature::ZombieNautilus,
-            ..
-        } = self
-        {
-            let bonded = entity.fleece & 16 != 0;
-            entity.fleece &= !16;
-            *entity = entity.clone().with_companion_pose(bonded, false);
+        entity.form = self.form();
+        let Self::Creature { kind, young, look } = self else {
+            return;
+        };
+        match look.preset {
+            Preset::Saddled => entity.set_saddled(true),
+            Preset::Powered => entity.set_powered(true),
+            Preset::Bonded => *entity = entity.clone().with_companion_pose(true, false),
+            Preset::Rainbow => entity.set_rainbow_wool(Some(tick)),
+            Preset::Cracks(level) => entity.health = [100, 74, 49, 24][usize::from(level)],
+            Preset::Plain => {}
         }
-        if self.rainbow() {
-            entity.fleece &= 31;
-            entity.set_rainbow_wool(Some(tick));
-        }
-        if let Mob::Creature {
-            kind: kind @ (Creature::Slime | Creature::MagmaCube),
-            young,
-            fleece,
-        } = self
-        {
-            let units = match (kind, young, fleece) {
-                (_, true, _) => 1,
-                (_, _, 0) => 4,
-                (Creature::Slime, _, 1) => 3,
-                _ => 2,
+        if matches!(kind, Creature::Slime | Creature::MagmaCube) {
+            let units = match look.form {
+                _ if young => 1,
+                Form::Cube { units } => units,
+                _ => 4,
             };
             entity.set_cube_size(units);
         }
     }
 
-    pub(super) fn fleece(self) -> u8 {
+    pub(super) fn form(self) -> Form {
         match self {
-            Self::Fish(fish) => fish.appearance(),
-            Self::Creature { fleece, .. } | Self::SaddledPig(fleece) => fleece,
-            _ => 0,
+            Self::Fish(fish) => fish.into(),
+            Self::Creature { look, .. } => look.form,
         }
     }
 }
@@ -561,7 +592,10 @@ impl Actor {
             self,
             Self::Mob(Mob::Creature {
                 kind: Creature::Zombie,
-                fleece: 1..,
+                look: Appearance {
+                    form: Form::Infected(_),
+                    ..
+                },
                 ..
             })
         )
@@ -702,8 +736,7 @@ impl Actor {
                         | Creature::Pig
                         | Creature::Wolf,
                     ..
-                } | Mob::SaddledPig(_)
-                    | Mob::ChargedCreeper
+                }
             )
         )
     }
@@ -720,7 +753,7 @@ impl Actor {
                 if let Mob::Fish(fish) = mob {
                     line.push_str(&fish::snippet(fish));
                 } else if mob.name() == "Shulker" {
-                    let shell = ShulkerShell::decode(mob.fleece());
+                    let shell = mob.form().shell();
                     line.push_str(&format!(" {}", SUPPORTS[usize::from(shell.face)]));
                     if shell.open {
                         line.push_str(" open");
@@ -729,13 +762,18 @@ impl Actor {
                         line.push_str(&format!(" dye {dye}"));
                     }
                 } else if self.bee() {
-                    for (bit, word) in [(1, " nectar"), (2, " angry"), (4, " spent")] {
-                        if mob.fleece() & bit != 0 {
+                    let bee = mob.form().bee();
+                    for (active, word) in [
+                        (bee.nectar, " nectar"),
+                        (bee.angry, " angry"),
+                        (bee.spent, " spent"),
+                    ] {
+                        if active {
                             line.push_str(word);
                         }
                     }
                 } else if self.glow_squid() {
-                    match mob.fleece() {
+                    match mob.form() {
                         DIMMED => line.push_str(" dim"),
                         INK_BURST => line.push_str(" ink"),
                         _ => (),
@@ -743,11 +781,13 @@ impl Actor {
                 } else if let Mob::Creature {
                     kind: Creature::Villager | Creature::Zombie,
                     young,
-                    fleece,
+                    look:
+                        Appearance {
+                            form: Form::Villager { outfit, .. } | Form::Infected(outfit),
+                            ..
+                        },
                 } = mob
-                    && fleece != 0
                 {
-                    let outfit = Outfit::from_code(fleece, young);
                     line.push_str(&format!(" biome {}", outfit.origin.name()));
                     if !young {
                         line.push_str(&format!(" job {}", outfit.profession.name()));
@@ -759,23 +799,17 @@ impl Actor {
                         ..
                     }
                 ) {
-                    let [coat, marks] = horse::names(mob.fleece());
+                    let [coat, marks] = horse::names(mob.form().horse().unwrap());
                     line.push_str(&format!(" coat {coat} marking {marks}"));
-                } else if let Mob::Creature {
-                    kind,
-                    young,
-                    fleece,
-                } = mob
+                } else if let Mob::Creature { kind, young, look } = mob
                     && forms::applies(kind)
                 {
-                    forms::write(&mut line, kind, young, fleece);
-                } else if let Mob::SaddledPig(coat) = mob {
-                    forms::write(&mut line, Creature::Pig, false, coat);
+                    forms::write(&mut line, kind, young, look);
                 } else {
-                    if mob.fleece() & 15 != 0 {
-                        line.push_str(&format!(" dye {}", mob.fleece() & 15));
+                    if mob.form().coat() != 0 {
+                        line.push_str(&format!(" dye {}", mob.form().coat()));
                     }
-                    if mob.fleece() & 16 != 0 {
+                    if mob.form().shorn() {
                         line.push_str(" shorn");
                     }
                     if mob.rainbow() {
@@ -871,13 +905,11 @@ pub(super) fn listing() -> serde_json::Value {
         }
         if actor.is_mob() {
             row["young"] = json!(false);
-            if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
-                row["young"] = json!(young_form(kind));
+            if let Actor::Mob(Mob::Creature { kind, look, .. }) = actor {
+                row["young"] = json!(young_form(kind) && !look.adult_only());
                 if forms::applies(kind) {
                     forms::describe(&mut row, kind);
                 }
-            } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
-                forms::describe(&mut row, Creature::Pig);
             }
             row["fleece"] = json!(matches!(
                 actor,

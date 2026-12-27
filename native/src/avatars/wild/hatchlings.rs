@@ -341,7 +341,7 @@ fn frog_variants_have_distinct_cached_coats_only_after_maturation() {
     for ornate in [false, true] {
         let mut colors = std::collections::BTreeSet::new();
         for coat in 0..3 {
-            frog.fleece = coat;
+            frog.paint(coat);
             let model = CreatureModel::of(frog).unwrap();
             let mut mesh = Vec::new();
             model.append_with_style(&mut mesh, [0.; 3], ornate);
@@ -350,6 +350,6 @@ fn frog_variants_have_distinct_cached_coats_only_after_maturation() {
     }
     frog.body = Body::Young(Creature::Frog);
     let tadpole = CreatureModel::of(frog).unwrap();
-    frog.fleece = 0;
+    frog.paint(0);
     assert!(CreatureModel::of(frog) == Some(tadpole));
 }

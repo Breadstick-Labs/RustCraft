@@ -111,7 +111,7 @@ fn a_commission_requires_a_living_caster_and_an_attackable_subject() {
                     .iter_mut()
                     .find(|e| e.id == target)
                     .unwrap()
-                    .fleece = 11;
+                    .paint(11);
                 l.time = 100;
             }
             l.tick_players(&mut w, [(&a, &p)]);

@@ -472,7 +472,7 @@ fn all_nine_gate_travelers_cross_once_in_each_direction_without_a_player_trip() 
             assert!(matches!(moved.body, Body::Creature(k) | Body::Young(k) if k==kind));
             assert_eq!(matches!(moved.body, Body::Young(_)), young);
             assert_eq!(dst.gate_delay[&moved.id], 300);
-            assert_eq!(moved.fleece & 1, 0);
+            assert_eq!(moved.form, Form::Natural);
         }
     }
 }

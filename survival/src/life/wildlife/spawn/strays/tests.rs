@@ -41,7 +41,7 @@ fn a_live_hut_has_two_distinct_persistent_residents_and_honors_both_switches() {
         assert_eq!(l.entities.len(), 2);
         assert!(matches!(l.entities[1].body, Body::Creature(Cat)));
         assert_eq!(l.entities[1].at, cat);
-        assert_eq!(l.entities[1].fleece & 31, 1);
+        assert_eq!(l.entities[1].form.coat(), 1);
         assert!(l.wild_since.is_empty());
         l.entities.clear();
         l.rules.spawn_monsters = true;
@@ -77,11 +77,13 @@ fn a_live_hut_has_two_distinct_persistent_residents_and_honors_both_switches() {
 fn black_is_extra_at_full_moon_and_the_voice_does_not_depend_on_coat() {
     let normal = (0..500)
         .map(|n| coat(n, false, false))
+        .map(|look| (look.coat(), look.voice()))
         .collect::<BTreeSet<_>>();
     assert_eq!(normal.len(), 20);
-    assert!(!normal.contains(&1) && !normal.contains(&33));
+    assert!(!normal.contains(&(1, 0)) && !normal.contains(&(1, 1)));
     let full = (0..500)
         .map(|n| coat(n, false, true))
+        .map(|look| (look.coat(), look.voice()))
         .collect::<BTreeSet<_>>();
     assert_eq!(full.len(), 22);
     for n in 0..500 {
@@ -332,7 +334,7 @@ fn a_periodic_visit_cannot_steal_a_marker_or_replace_a_nearby_pet() {
         .at[2] += 0.02;
     l.stray_cat(&mut w, &players);
     assert_eq!(l.cats_here(site, 48.), 2);
-    assert_eq!(l.entities.last().unwrap().fleece & 31, 1);
+    assert_eq!(l.entities.last().unwrap().form.coat(), 1);
     assert!(l.wild_since.is_empty());
 }
 
@@ -348,12 +350,12 @@ fn a_hut_egg_uses_the_workroom_before_the_moon_without_claiming_a_resident() {
                 life.set_world_time(day * DAY + 6000);
                 let slot = [x, y, z];
                 life.spawn_hatchling(&w, Mob::unowned(Cat, center_at(slot), false), draw);
-                assert_eq!(life.entities[0].fleece & 31, 1, "{slot:?} day {day}");
-                voices.insert(life.entities[0].fleece);
+                assert_eq!(life.entities[0].form.coat(), 1, "{slot:?} day {day}");
+                voices.insert(life.entities[0].form.voice());
                 assert!(life.sentries.occupied.is_empty());
                 assert!(life.wild_since.is_empty());
             }
-            assert_eq!(voices, BTreeSet::from([1, 33]));
+            assert_eq!(voices, BTreeSet::from([0, 1]));
         }
         assert_eq!(w.loaded_count(), 1);
     }

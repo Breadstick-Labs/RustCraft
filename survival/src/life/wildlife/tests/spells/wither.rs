@@ -83,7 +83,7 @@ fn one_birth_cannot_bypass_anothers_shield() {
     l.rules.mob_griefing = false;
     l.rules.difficulty = Difficulty::Normal;
     l.summon_wither(point(0, 0));
-    l.entities[0].fleece = 1;
+    l.entities[0].form = Form::Wither { spawn_ticks: 1 };
     l.summon_wither(point(2, 0));
     l.entity(point(1, 0), Body::Creature(Cow), 1);
     let (a, p) = player(42, 14);

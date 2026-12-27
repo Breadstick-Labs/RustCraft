@@ -51,16 +51,16 @@ fn physical_contact_and_cargo_use_the_observed_side_and_countdown_once() {
         out.map(|v| v.sound)
     };
     assert!(step(&e, 0).is_none());
-    e.fleece = 17;
+    e.form = Form::Sulfur(rustcraft_survival::life::Swallowed::Wood);
     assert_eq!(step(&e, 1), Some(Sound::Contact(Swallow)));
     e.at[0] = -4.;
     assert_eq!(step(&e, 2), None);
     let landing = |age| e.clone().with_cube_pulse(CubePulse::Land(age));
     assert_eq!(step(&landing(0), 5), Some(Sound::Contact(Bounce)));
     assert_eq!(step(&landing(1), 6), None);
-    e.fleece = 0;
+    e.form = Form::Natural;
     assert_eq!(step(&e, 7), Some(Sound::Contact(Expel)));
-    e.fleece = 26;
+    e.form = Form::Sulfur(rustcraft_survival::life::Swallowed::Tnt);
     let burning = |n| e.clone().with_mob_pose(MobSignal::Fuse(n), 0., 0., false);
     assert_eq!(step(&e, 10), Some(Sound::Contact(Swallow)));
     assert_eq!(step(&burning(1), 11), Some(Sound::Hiss));
