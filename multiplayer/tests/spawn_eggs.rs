@@ -121,14 +121,18 @@ async fn hosts_share_egg_identity_changes_live_hatches_and_cages_after_restart()
                 ..face(&arrival.player, p, 0.5)
             })
             .await?;
-        assert_eq!(result.explorer.pack.items.belt[0], Some(egg));
+        // Configuring a spawner consumes one egg even in Creative.
+        // Hatching on open ground below must keep the remaining stack.
+        assert_eq!(egg.count, 64);
+        let remaining = Stack { count: 63, ..egg };
+        assert_eq!(result.explorer.pack.items.belt[0], Some(remaining));
         let view = peer
             .exchange(Input {
                 command: Some(Command::PickBlock),
                 ..face(&observer.player, p, 0.5)
             })
             .await?;
-        assert_eq!(view.peers[0].held, Some(egg));
+        assert_eq!(view.peers[0].held, Some(remaining));
         assert_eq!(view.explorer.pack.items.belt[0], Some(Stack::one(52)));
         apply(&mut local, view);
         let configured = EGGS.iter().find(|egg| egg.meta == meta).unwrap().spawner;
@@ -139,7 +143,7 @@ async fn hosts_share_egg_identity_changes_live_hatches_and_cages_after_restart()
                 .collect::<Vec<_>>(),
             [(p, configured)]
         );
-        last = Some(egg);
+        last = Some(remaining);
     }
 
     let hatch = builder
@@ -148,6 +152,7 @@ async fn hosts_share_egg_identity_changes_live_hatches_and_cages_after_restart()
             ..face(&arrival.player, [2, y, 0], 0.)
         })
         .await?;
+    assert_eq!(hatch.explorer.pack.items.belt[0], last);
     let id = hatch
         .entities
         .iter()
@@ -155,6 +160,7 @@ async fn hosts_share_egg_identity_changes_live_hatches_and_cages_after_restart()
         .unwrap()
         .id;
     let view = peer.exchange(Input::default()).await?;
+    assert_eq!(view.peers[0].held, last);
     assert!(
         view.entities
             .iter()

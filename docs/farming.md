@@ -149,7 +149,7 @@ Try a sheep egg on a dyed sheep to get a lamb with matching wool. Matching eggs 
 ## Set up a Monster Spawner
 
 1. In Creative, place a **Monster Spawner** on the edge of a sunny grass pen. A fresh cage starts empty.
-2. Use a sheep egg on the cage. Look for the turning sheep inside. Use another species’ egg to change the cage.
+2. Use a sheep egg on the cage. Look for the turning sheep inside. Use another species’ egg to change the cage. Each change costs one egg, even in Creative.
 3. Stay within 16 blocks. Leave space up to four blocks away on each side. Six nearby creatures of the same kind pause production. A successful batch starts a delay of 10 to just under 40 seconds.
 
 For mooshrooms use mycelium. For squid, provide water. Zombies need darkness. Server animal and monster settings still apply, and Peaceful removes hostile hatches immediately. Breaking a cage with a pickaxe in Survival gives experience. Even Silk Touch destroys the cage.
