@@ -19,7 +19,7 @@ impl Animal<'_> {
                 self.paint(Bottom, Sole);
                 for side in [Front, Back, NegX, PosX] {
                     if (x < 0) ^ (z < 0) {
-                        paint::coat_flipped(self.vertices, side, sock as usize);
+                        paint::coat_flipped(self.vertices, side, sock as u8);
                     } else {
                         self.paint(side, sock);
                     }
@@ -49,7 +49,7 @@ impl Animal<'_> {
             .paint(Top, Withers)
             .paint(Front, Bib)
             .paint(Back, Hip);
-        paint::coat_flipped(self.vertices, PosX, flank as usize);
+        paint::coat_flipped(self.vertices, PosX, flank as u8);
         if self.young {
             self.stockings(6, 3, 16, hide, CowLeg);
         } else {
@@ -195,7 +195,7 @@ impl Animal<'_> {
             .paint(Front, EweEyes)
             .paint(Top, EweCrown)
             .paint(NegX, EweEar);
-        paint::coat_flipped(self.vertices, PosX, EweEar as usize);
+        paint::coat_flipped(self.vertices, PosX, EweEar as u8);
         for x in [-3., 3.] {
             for z in hips {
                 let first = self.vertices.len();

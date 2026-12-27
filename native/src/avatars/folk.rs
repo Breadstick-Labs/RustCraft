@@ -212,7 +212,7 @@ impl Model<'_> {
     }
 
     fn art(&mut self, face: Face, pattern: Design) -> &mut Self {
-        paint::cloth(self.vertices, face, pattern as usize);
+        paint::cloth(self.vertices, face, pattern as u8);
         self
     }
 
