@@ -16,17 +16,21 @@ test('the old square fringe fails even though its pixels fit the sheet', () => {
 })
 
 test('reverse checks reject orphan sheets, missing command-only content or unlisted young forms', () => {
-  const game = ['Cow', 'Wither']
+  const game = ['Cow', 'LanternMoth', 'Wither']
   const names = [...game, 'ChargedCreeper', 'SaddledPig', 'ZombieVillager', 'Dragon']
   const roster = names.map(name => ({ key: 'mob:' + name, name, young: name === 'Cow' }))
   const live = Object.fromEntries(names.map(name => [name, 1]))
   const page = { skins: { ...live }, gear: [] }
   const data = { game, live, young: ['Cow'], cages: { CowSpawner: 'Cow' },
-    eggs: ['Dragon', 'Wither'].map(skin => ({ skin, command: true })),
+    eggs: ['Dragon', 'LanternMoth', 'Wither'].map(skin => ({ skin, command: true })),
     looks: { classic: page, storybook: page } }
   reconcile(roster, data)
   assert.throws(() => reconcile(roster, { ...data, young: [] }), /Young/)
   assert.throws(() => reconcile(roster, { ...data, eggs: [] }), /Command-only/)
+  const missing = data.eggs.filter(e => e.skin !== 'LanternMoth')
+  assert.throws(() => reconcile(roster, { ...data, eggs: missing }), /Command-only/)
+  const extra = [...data.eggs, { skin: 'Cow', command: true }]
+  assert.throws(() => reconcile(roster, { ...data, eggs: extra }), /Command-only/)
   assert.throws(() => reconcile(roster, { ...data, cages: { Foo: 'Missing' } }), /cage/)
   page.skins.Extra = 1
   assert.throws(() => reconcile(roster, data), /inventory/)

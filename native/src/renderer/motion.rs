@@ -998,8 +998,8 @@ impl Motion {
                     }
                     Creature::Llama | Creature::TraderLlama => 7,
                     Creature::Vex => 4,
-                    // Neither species has a juvenile form. Use the high
-                    // gait bit to select their own articulated rigs.
+                    // Share the bat wing clock with both wrists unfolded.
+                    // A moth has no roost, carried object or dance state.
                     Creature::LanternMoth => {
                         self.phase = 0.;
                         instance.look[3] = 0.;

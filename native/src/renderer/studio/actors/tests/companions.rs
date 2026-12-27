@@ -2,6 +2,53 @@ use super::*;
 use rustcraft_survival::fish::COLORS;
 
 #[test]
+fn young_trust_choices_match_the_projected_coats() -> Result<()> {
+    let mut projected = HashSet::new();
+    for actor in variants() {
+        if let Actor::Mob(Mob::Creature {
+            young: true, look, ..
+        }) = actor
+            && look.bonded()
+        {
+            let (life, _) = actor.at_origin(73, 0);
+            let view = &life.entities[0];
+            assert!(view.bonded() && matches!(view.body, Body::Young(_)));
+            assert!(projected.insert(CreatureModel::of(view).unwrap()));
+        }
+    }
+    // Follow the controls available to the browser and CLI, including
+    // species with a single unnamed coat.
+    for row in listing()["mobs"].as_array().unwrap() {
+        let key = row["key"].as_str().unwrap();
+        if row["young_bond"] != true {
+            assert!(preview(key, "young bonded").is_err(), "{key}");
+            continue;
+        }
+        assert!(row["young"] == true && row["bonded"] == true);
+        let coats = row["variants"]
+            .as_array()
+            .filter(|_| row["adult_variants"] != true);
+        for i in 0..coats.map_or(1, Vec::len) {
+            let mut options = String::from("young bonded");
+            if let Some(names) = coats {
+                options.push_str(" variant ");
+                options.push_str(names[i].as_str().unwrap());
+            }
+            let actor = preview(key, &options)?.actor;
+            let (life, _) = actor.at_origin(73, 0);
+            let model = CreatureModel::of(&life.entities[0]).unwrap();
+            assert!(projected.remove(&model), "{key} {options}");
+        }
+    }
+    assert!(
+        projected.is_empty(),
+        "{} unlisted young companion coats",
+        projected.len()
+    );
+    Ok(())
+}
+
+#[test]
 fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<()> {
     let mut keys = HashSet::new();
     for kind in [Creature::Cat, Creature::Wolf] {

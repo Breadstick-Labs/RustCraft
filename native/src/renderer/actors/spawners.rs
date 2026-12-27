@@ -125,7 +125,7 @@ fn frog_and_tadpole_preview_the_right_age() {
 fn every_configured_model_spins_inside_the_cage_in_both_looks() {
     let mut mesh = Vec::new();
     let center = Vec3::new(8.5, 109.5, 8.5);
-    for egg in rustcraft_survival::eggs::EGGS {
+    for egg in rustcraft_survival::eggs::all() {
         for ornate in [true, false] {
             mesh.clear();
             preview_model(*egg).append_with_style(&mut mesh, [0.; 3], ornate);

@@ -15,90 +15,102 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 pub(super) fn variants() -> Vec<Actor> {
     let mut actors = Vec::new();
     for actor in Actor::all() {
-        if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
-            if kind == Creature::Shulker {
-                for dye in std::iter::once(None).chain((0..16).map(Some)) {
-                    for face in 0..6 {
-                        for open in [false, true] {
-                            let fleece = ShulkerShell { face, open, dye }.encode();
-                            actors.push(Actor::Mob(Mob::Creature {
+        let Actor::Mob(Mob::Creature { kind, look, .. }) = actor else {
+            actors.push(actor);
+            continue;
+        };
+        for young in [false, true] {
+            if young && (look.adult_only() || !young_form(kind)) {
+                continue;
+            }
+            let mut add = |look| actors.push(Actor::Mob(Mob::Creature { kind, young, look }));
+            if forms::applies(kind) {
+                for coat in 0..kind.coats_at(young).len().max(1) as u8 {
+                    if !young {
+                        for i in 0..forms::carrying(kind).len() {
+                            add(Appearance::choose(
                                 kind,
-                                young: false,
-                                fleece,
-                            }));
+                                young,
+                                coat,
+                                0,
+                                Some(i as u8),
+                                false,
+                            ));
                         }
+                    }
+                    for bonded in [false, true] {
+                        if bonded && !kind.bondable_at(young) {
+                            continue;
+                        }
+                        let mut choice = Appearance::choose(kind, young, coat, 0, None, bonded);
+                        if look.adult_only() {
+                            choice.preset = look.preset;
+                        }
+                        add(choice);
                     }
                 }
                 continue;
             }
-            for young in [false, true] {
-                if young && !young_form(kind) {
-                    continue;
-                }
-                if forms::applies(kind) {
-                    for c in 0..kind.coats_at(young).len().max(1) as u8 {
-                        if !young {
-                            for i in 0..forms::carrying(kind).len() {
-                                actors.push(Actor::Mob(Mob::Creature {
-                                    kind,
-                                    young,
-                                    fleece: c | 16 | i as u8,
-                                }));
+            match kind {
+                Creature::Shulker => {
+                    for dye in std::iter::once(None).chain((0..16).map(Some)) {
+                        for face in 0..6 {
+                            for open in [false, true] {
+                                add(Appearance::single(Form::Shulker(ShulkerShell {
+                                    face,
+                                    open,
+                                    dye,
+                                })));
                             }
                         }
-                        for bond in 0..=u8::from(kind.bondable() && !young) {
-                            actors.push(Actor::Mob(Mob::Creature {
-                                kind,
-                                young,
-                                fleece: c | bond << 4,
-                            }));
+                    }
+                }
+                Creature::Sheep => {
+                    for shorn in [false, true] {
+                        add(Appearance {
+                            form: Form::Wool { dye: 0, shorn },
+                            preset: Preset::Rainbow,
+                        });
+                        for dye in 0..16 {
+                            add(Appearance::single(Form::Wool { dye, shorn }));
                         }
                     }
-                    continue;
                 }
-                if kind == Creature::Sheep {
-                    for fleece in [32, 48] {
-                        actors.push(Actor::Mob(Mob::Creature {
-                            kind,
-                            young,
-                            fleece,
+                Creature::Bee => {
+                    for (angry, spent) in [(false, false), (true, false), (false, true)] {
+                        for nectar in [false, true] {
+                            add(Appearance::single(Form::Bee(form::Bee {
+                                nectar,
+                                angry,
+                                spent,
+                                foraging: false,
+                            })));
+                        }
+                    }
+                }
+                Creature::Horse => {
+                    for i in 0..35 {
+                        let coat = rustcraft_survival::life::horses::Coat::from_code(i).unwrap();
+                        add(Appearance::single(Form::Horse(coat)));
+                    }
+                }
+                Creature::Villager | Creature::Zombie
+                    if kind == Creature::Villager || actor.infected() =>
+                {
+                    for i in 1..=if young { 7 } else { 105 } {
+                        let outfit = Outfit::from_code(i, young);
+                        add(Appearance::single(if actor.infected() {
+                            Form::Infected(outfit)
+                        } else {
+                            Form::Villager {
+                                outfit,
+                                exhausted: false,
+                            }
                         }));
                     }
                 }
-                let colors = match kind {
-                    Creature::Bee => 6,
-                    Creature::Sheep => 32,
-                    Creature::Horse => 35,
-                    Creature::Zombie if actor.infected() => {
-                        if young {
-                            7
-                        } else {
-                            105
-                        }
-                    }
-                    Creature::Villager if young => 7,
-                    Creature::Villager => 105,
-                    _ => 1,
-                };
-                for fleece in 0..colors {
-                    actors.push(Actor::Mob(Mob::Creature {
-                        kind,
-                        young,
-                        // Zero and one both mean the default Plains resident.
-                        fleece: if actor.infected() || kind == Creature::Villager && fleece != 0 {
-                            fleece + 1
-                        } else {
-                            fleece
-                        },
-                    }));
-                }
+                _ => add(look),
             }
-        } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
-            for coat in 0..Creature::Pig.coats().len() as u8 {
-                actors.push(Actor::Mob(Mob::SaddledPig(coat)));
-            }
-        } else {
-            actors.push(actor);
         }
     }
     actors
@@ -116,8 +128,9 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     let mut young = BTreeSet::new();
     for actor in Actor::all().filter(|a| a.is_mob()) {
         ensure!(studio.insert(actor.name()), "duplicate {}", actor.key());
-        if let Actor::Mob(Mob::Creature { kind, .. }) = actor
+        if let Actor::Mob(Mob::Creature { kind, look, .. }) = actor
             && young_form(kind)
+            && !look.adult_only()
         {
             young.insert(actor.name());
         }
@@ -129,13 +142,19 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     );
     let mut models = rig::roster::inventory();
     let mut live = BTreeMap::new();
+    let mut young_views = BTreeSet::new();
     for actor in variants().into_iter().filter(|a| a.is_mob()) {
         let (life, encounter) = actor.at_origin(73, 0);
         let name = actor.name();
         if matches!(actor, Actor::Dragon) {
             ensure!(encounter.dragon.is_some(), "missing encounter dragon");
         } else {
-            let body = Model::of(&life.entities[0]).context("missing live model")?;
+            let view = life.entities.first().context("missing staged actor")?;
+            ensure!(view.valid_pose(), "invalid public pose for {actor:?}");
+            if matches!(view.body, Body::Young(_)) {
+                young_views.insert(name);
+            }
+            let body = Model::of(view).context("missing live model")?;
             ensure!(body.skin() == name, "{} resolved to {}", name, body.skin());
             models.push(body);
         }
@@ -145,9 +164,23 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
         studio.iter().copied().eq(live.keys().copied()),
         "live selector inventory differs"
     );
+    ensure!(
+        young_views == young,
+        "young views differ from Studio choices"
+    );
     let mut eggs = Vec::new();
     for egg in eggs::all() {
         let model = preview_model(*egg);
+        let expected = if egg.infected() {
+            "ZombieVillager"
+        } else {
+            egg.kind.symbol()
+        };
+        ensure!(
+            model.skin() == expected && matches!(model, Model::Young(..)) == egg.tadpole(),
+            "wrong preview for egg {}",
+            egg.meta
+        );
         models.push(model);
         eggs.push(json!({"id":egg.meta,"skin":model.skin(),"young":egg.tadpole(),"command":eggs::command_only(egg.meta.into())}));
     }
@@ -156,7 +189,10 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     for &block in Block::ALL {
         if let Some(config) = eggs::configured(block) {
             let model = preview_model(config);
-            cages.insert(format!("{:?}", config.spawner), model.skin());
+            let preset = config
+                .preset
+                .context("configured cage missing its terrain preset")?;
+            cages.insert(format!("{preset:?}"), model.skin());
             models.push(model);
         }
     }

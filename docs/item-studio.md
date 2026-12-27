@@ -147,12 +147,14 @@ For a bee, switch between **Adult** and **Young**, then turn on **Hover**. Scrub
 
 Search for a hive or nest in the item viewer. The placed state shows the entrance direction and honey level. Search for **ready** to find the level 5 fronts. The first five levels share a dry entrance.
 
-The catalog contains **92 mob entries** and **19 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
+The catalog contains **93 mob entries** and **19 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
 
 | Actors | Previews |
 | --- | --- |
 | Villagers and zombie villagers | 112 each. Each of seven regions has 15 adult roles and one child. |
 | Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
+| Young companions | Select **Young** and **Bonded** for a cat, wolf, fox, ocelot or nautilus. Cats and wolves can wear a colored collar. |
+| Lantern Moth | Scrub **Hover** to follow the wing tips. Turn to the back at night to see the glowing tail. |
 | Glow squid | Two ages. The three lighting and ink choices share those models. |
 | Bee | 12 across two ages, calm, angry and spent appearances with and without nectar. |
 | Slimes and magma cubes | Use **Small** for the smallest body and **Variant** for the larger sizes. |
@@ -192,6 +194,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:SulfurCube fuse.png carrying Tnt ignite frame 129
 ./rustcraft-studio preview mob:Salmon salmon.png size Small side swim frame 8
 ./rustcraft-studio preview mob:GlowSquid squid.png young ink night swim frame 18
+./rustcraft-studio preview mob:LanternMoth lantern.png hover back field night frame 3
 ./rustcraft-studio preview mob:Pufferfish puffer.png puff Full front
 ./rustcraft-studio preview mob:TropicalFish tang.png preset Blue_Tang
 ./rustcraft-studio preview mob:TropicalFish reef.png pattern Kob base 0 accent 7 side

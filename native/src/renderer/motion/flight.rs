@@ -214,6 +214,21 @@ fn a_courier_lifts_the_sample_and_spins_without_changing_course() {
 }
 
 #[test]
+fn lantern_moth_flies_with_open_wings_even_while_stationary() {
+    let mut cast = crate::avatars::Cast::default();
+    cast.entity([0.; 3], Body::Creature(Creature::LanternMoth), 6);
+    let moth = &cast.entities[0];
+    let mut prior = None;
+    for tick in [0, 1, 1, 4, 12, 40] {
+        let (mut motion, mut instance) = Motion::sample(prior, moth.at, 6, tick, 131);
+        motion.watch(&mut instance, prior.as_ref(), moth, tick);
+        assert_eq!(instance.lighting >> 22 & 31, 21);
+        assert_eq!((instance.look[3], instance.stride), (0., 0.));
+        prior = Some(motion);
+    }
+}
+
+#[test]
 fn roost_grips_and_releases_without_restarting_on_a_repeated_tick() {
     let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Bat), 6);

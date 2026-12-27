@@ -703,7 +703,7 @@ impl Actor {
             return true;
         }
         if let Self::Mob(Mob::Creature { kind, .. }) = self
-            && kind as usize > Creature::Shulker as usize
+            && crate::avatars::CreatureModel::hinged(kind)
         {
             return matches!(
                 kind.species().movement,
