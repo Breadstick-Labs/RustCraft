@@ -91,13 +91,21 @@ const unavailable = 'World storage unavailable. Check site permissions and reloa
 const conflict = 'This world changed in another tab. Reload before playing it again.'
 const full = 'Could not save your world. Check free space and site storage permissions, then retry.'
 
-function commit(key, next, checksum) {
+function commit(key, next, checksum, expectedMarker) {
   let tx
   const original = saves.get(key)
   const upgrade = checksum !== undefined
   let marker = false
   try {
-    if (upgrade) marker = fallen(key)
+    if (upgrade) {
+      marker = fallen(key)
+      // Rust hashed this exact marker with the original bytes. A change
+      // during hashing would otherwise produce an unusable recovery copy.
+      if (marker !== expectedMarker) {
+        error = conflict
+        return
+      }
+    }
     if (next && (original?.fallen || marker)) next.fallen = true
     tx = upgrade
       ? db.transaction(['worlds', 'recovery'], 'readwrite', { durability: 'strict' })
@@ -169,30 +177,41 @@ export function commit_world(key, name, details, data) {
 export function rename_world(key, name, data) {
   commit(key, {...saves.get(key), name, data, time: Date.now(), revision: crypto.randomUUID()})
 }
-export function upgrade_world(key, name, details, data, checksum) {
-  commit(key, row(key, name, details, data), checksum)
+export function upgrade_world(key, name, details, data, checksum, marker) {
+  commit(key, row(key, name, details, data), checksum, marker)
 }
 export function delete_world(key) { commit(key, null) }
 
 export function recovery_list() {
-  return JSON.stringify(backups.map(id => [JSON.stringify(id), id[1], new Date(id[0]).toLocaleString()]))
+  return JSON.stringify(backups.map(id => {
+    if (!Array.isArray(id) || id.length !== 3 || !Number.isSafeInteger(id[0]) ||
+        typeof id[1] !== 'string' || typeof id[2] !== 'string') {
+      return ['', 'Unrecognized recovery copy', 'Check site storage']
+    }
+    return [JSON.stringify(id), id[1], new Date(id[0]).toLocaleString()]
+  }))
 }
 
 // Fetch on demand. Rust verifies the original digest and runs the historical
 // reader before a fresh, isolated record can be published.
 export function read_recovery(id) {
+  selected = undefined
   let tx
+  let request
   try {
+    const key = JSON.parse(id)
     tx = db.transaction('recovery')
+    request = tx.objectStore('recovery').get(key)
   } catch {
     error = unavailable
     return
   }
   ++pending
-  const request = tx.objectStore('recovery').get(JSON.parse(id))
   tx.oncomplete = () => {
     --pending
-    if (request.result) selected = request.result
+    const row = request.result
+    if (typeof row?.original?.data === 'string' && typeof row.checksum === 'string' &&
+        typeof row.marker === 'boolean') selected = row
     else error = 'Recovery copy unavailable. Reload and check site storage.'
   }
   tx.onabort = () => { --pending; error = unavailable }

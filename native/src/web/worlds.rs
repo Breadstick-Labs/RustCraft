@@ -13,7 +13,14 @@ extern "C" {
     fn rename_world(key: &str, name: &str, data: &str);
     fn read_world(key: &str) -> Option<String>;
     fn commit_world(key: &str, name: &str, details: &str, data: &str);
-    fn upgrade_world(key: &str, name: &str, details: &str, data: &str, checksum: &str);
+    fn upgrade_world(
+        key: &str,
+        name: &str,
+        details: &str,
+        data: &str,
+        checksum: &str,
+        marker: bool,
+    );
     fn delete_world(key: &str);
     #[wasm_bindgen(catch)]
     fn fallen(key: &str) -> Result<bool, JsValue>;
@@ -61,8 +68,9 @@ impl Record {
     fn publish(&self, path: &Path, original: &str) -> io::Result<()> {
         let key = path.to_string_lossy();
         let data = self.verified_json()?;
-        let sum = checksum(original, marker(&key)?);
-        upgrade_world(&key, &self.info.name, &self.details(), &data, &sum);
+        let marker = marker(&key)?;
+        let sum = checksum(original, marker);
+        upgrade_world(&key, &self.info.name, &self.details(), &data, &sum, marker);
         Ok(())
     }
 
