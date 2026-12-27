@@ -1046,6 +1046,9 @@ impl Life {
                     let mut impact = recovery::WeaponImpact::default();
                     if spear.is_none_or(|hit| hit.damage > 0) {
                         self.resolve_strike(w, id, attacker, &mut impact);
+                        if impact.piglin_gored {
+                            self.scatter_piglins(w, id, attacker);
+                        }
                         if impact.looting > 0 {
                             looting.insert(id, impact.looting);
                         }

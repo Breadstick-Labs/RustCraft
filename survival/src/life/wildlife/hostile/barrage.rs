@@ -298,6 +298,11 @@ impl Brain {
                 }
             }
         }
+        if me.kind == Piglin
+            && let Some(mark) = s.piglin_nemesis(w, range)
+        {
+            return Some((mark, None));
+        }
         if let Some(b) = prior
             && s.now.saturating_sub(b.seen) <= 60
             && let Some(m) = find(b.focus)
@@ -316,7 +321,6 @@ impl Brain {
                         || (matches!(m.kind, Villager | WanderingTrader) && !m.young)
                 }
                 Breeze => m.kind == IronGolem,
-                Piglin => matches!(m.kind, Wither | WitherSkeleton),
                 _ => false,
             };
             hostile && Mark::creature(*m).visible(w, me)

@@ -1,0 +1,106 @@
+fn piglin_pen(body: Body) -> Game {
+    // One of the shortest natural delays, with no ambient spawns or exposed lava.
+    let mut g = Game::new(467);
+    g.world = World::with_generator(467, rustcraft_voxel::Generator::RegionalNether);
+    g.player.feet = [7.5, 109., 29.5];
+    for x in 2..=13 {
+        for z in (3..=11).chain(28..=30) {
+            for y in 108..=113 {
+                let wall = x == 2 || x == 13 || z == 3 || z == 11;
+                g.world.set(
+                    x,
+                    y,
+                    z,
+                    if wall || y == 108 {
+                        Block::Stone
+                    } else {
+                        Block::Air
+                    },
+                );
+            }
+        }
+    }
+    g.life.entity([6.5, 109., 7.5], body, 16);
+    g
+}
+
+#[test]
+fn piglin_hunts_wait_through_a_restart_and_spare_calves() {
+    use Body::{Creature as Adult, Young};
+    use rustcraft_survival::life::{Creature::*, Weapon};
+    for (hunter, weapon, prey, attacked) in [
+        (Adult(Piglin), Weapon::GoldenSword, Adult(Hoglin), true),
+        (Adult(Piglin), Weapon::Crossbow, Adult(Hoglin), true),
+        (Adult(Piglin), Weapon::GoldenSword, Young(Hoglin), false),
+        (Young(Piglin), Weapon::Bare, Adult(Hoglin), false),
+        (Adult(PiglinBrute), Weapon::GoldenAxe, Adult(Hoglin), false),
+    ] {
+        let mut g = piglin_pen(hunter);
+        let e = &mut g.life.entities[0];
+        e.kit = e.kit.with_weapon(weapon);
+        g.life.entity([10.5, 109., 7.5], prey, 40);
+        g.wait(599);
+        g.reload();
+        let health = |g: &Game| g.life.entities.iter().find(|e| e.id == 2).unwrap().health;
+        assert_eq!(health(&g), 40);
+        for _ in 0..160 {
+            g.wait(1);
+            if health(&g) < 40 {
+                break;
+            }
+        }
+        assert_eq!(
+            health(&g) < 40,
+            attacked,
+            "{hunter:?} {weapon:?} vs {prey:?}"
+        );
+    }
+}
+
+#[test]
+fn piglin_hunts_flee_visible_undead_and_only_lit_soul_campfires() {
+    use Body::{Creature as Adult, Young};
+    use rustcraft_survival::life::{Creature::*, MobSignal};
+    for (kind, threat, fire, wall, retreats) in [
+        (Adult(Piglin), Some(Pigman), Block::Air, false, true),
+        (Adult(Piglin), Some(Pigman), Block::Air, true, false),
+        (Adult(Piglin), Some(Zoglin), Block::Air, false, true),
+        (Young(Piglin), Some(Pigman), Block::Air, false, true),
+        (Young(Piglin), Some(WitherSkeleton), Block::Air, false, true),
+        (
+            Adult(Piglin),
+            Some(WitherSkeleton),
+            Block::Air,
+            false,
+            false,
+        ),
+        (Adult(PiglinBrute), Some(Pigman), Block::Air, false, false),
+        (Adult(Piglin), None, Block::SoulCampfire, false, true),
+        (Adult(Piglin), None, Block::UnlitSoulCampfire, false, false),
+        (Adult(Piglin), None, Block::Campfire, false, false),
+    ] {
+        let mut g = piglin_pen(kind);
+        if let Some(undead) = threat {
+            g.life.entity([10.5, 109., 7.5], Body::Creature(undead), 40);
+        }
+        g.world.set(10, 109, 7, fire);
+        if wall {
+            for y in 109..=112 {
+                g.world.set(8, y, 7, Block::Stone);
+            }
+        }
+        g.wait(1);
+        g.reload();
+        g.wait(1);
+        let view = g.life.visible(g.player.feet);
+        let e = view.iter().find(|e| e.id == 1).unwrap();
+        assert_eq!(
+            e.mob_signal() == MobSignal::Flee,
+            retreats,
+            "{kind:?} {threat:?} {fire:?} wall={wall}"
+        );
+        if retreats {
+            assert!(e.at[0] < 6.5);
+        }
+    }
+}

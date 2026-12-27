@@ -180,6 +180,7 @@ pub(super) fn infected(at: Point, roll: u64) -> Mob {
 pub(super) struct WeaponImpact {
     pub(super) looting: u8,
     pub(super) knockback: u8,
+    pub(super) piglin_gored: bool,
 }
 
 fn dangerous(difficulty: Difficulty, roll: u64) -> bool {
@@ -551,6 +552,14 @@ impl Life {
         if landed && e.health > 0 && e.bee() {
             let point = e.at;
             self.alarmed_by_mob(point, source.id);
+            return;
+        }
+        if landed
+            && e.health > 0
+            && source.kind == Creature::Hoglin
+            && matches!(e.body, Body::Creature(Creature::Piglin))
+        {
+            impact.piglin_gored = true;
             return;
         }
         if landed && e.health > 0 && e.glow_squid() {

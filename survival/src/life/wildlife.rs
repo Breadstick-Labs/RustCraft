@@ -1229,6 +1229,7 @@ impl Life {
                 moved_pets.push(e.at);
             }
         }
+        self.piglin_hunts(w, &mobs);
         self.finish_breaches(w, breached);
         // Sight uses the shared snapshot. Check physical clearance after
         // movement so each relocation sees any earlier arrivals this tick.

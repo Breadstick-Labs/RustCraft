@@ -293,6 +293,11 @@ impl Brain {
         if me.kind == Zombie {
             return Self::zombie_quarry(w, s, retained, range, first_tick);
         }
+        if me.kind == Piglin
+            && let Some(mark) = s.piglin_nemesis(w, range)
+        {
+            return Some(mark);
+        }
         let willing = |m: Mark| {
             me.kind != Piglin
                 || !matches!(m.focus,Focus::Player(owner) if s.player(owner).is_some_and(|p|p.gold))
@@ -326,8 +331,7 @@ impl Brain {
         }
         s.closest(range, |m| {
             (m.kind == IronGolem && !matches!(me.kind, Piglin | PiglinBrute)
-                || matches!(me.kind, Piglin | PiglinBrute)
-                    && matches!(m.kind, WitherSkeleton | Wither)
+                || me.kind == PiglinBrute && matches!(m.kind, WitherSkeleton | Wither)
                 || me.kind == WitherSkeleton && matches!(m.kind, Piglin | PiglinBrute)
                 || me.kind.zombie_family() && m.zombie_prey(w)
                 || me.kind == WitherSkeleton

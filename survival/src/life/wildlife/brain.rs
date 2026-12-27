@@ -173,6 +173,8 @@ pub(in crate::life) struct Brain {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) herd: Option<Box<hostile::Herd>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) piglin: Option<Box<hostile::Instinct>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) play: Option<jockeys::Play>,
     #[serde(
         default,
@@ -532,6 +534,7 @@ impl Brain {
             crown: None,
             grove: None,
             herd: None,
+            piglin: None,
             play: None,
             barter: None,
             flight: None,
@@ -738,10 +741,18 @@ impl Brain {
                     self.pursuit = None;
                     self.archery(w, s, e.age == 1, difficulty, actions)
                 }
-                Piglin if !s.me.young && e.weapon() != Weapon::Crossbow => {
-                    self.hunt(w, s, (e.age, hand, None), difficulty, actions)
+                Piglin => {
+                    if let Some(plan) = self.piglin_flight(w, s) {
+                        self.barrage = None;
+                        self.pursuit = None;
+                        plan
+                    } else if !s.me.young && e.weapon() != Weapon::Crossbow {
+                        self.hunt(w, s, (e.age, hand, None), difficulty, actions)
+                    } else {
+                        self.barrage(w, s, e.weapon(), difficulty, actions)
+                    }
                 }
-                Piglin | Pillager | Witch | Blaze | Ghast | Breeze => {
+                Pillager | Witch | Blaze | Ghast | Breeze => {
                     self.barrage(w, s, e.weapon(), difficulty, actions)
                 }
                 Ravager | Vex | Vindicator | PiglinBrute | Skeleton | Stray | Bogged | Parched
@@ -779,6 +790,12 @@ impl Brain {
                 Phantom => self.swoop(w, s, e, speed, difficulty, actions),
             };
             let mut plan = s.me.raid_approach(plan);
+            if self.kind == Piglin
+                && matches!(plan.goal, Goal::Rest | Goal::Roam)
+                && let Some(retreat) = self.avoid_souls(w, s.me)
+            {
+                plan = retreat;
+            }
             // A corner can hide and reveal the same target repeatedly. Keep
             // the waypoints until the body clears it, even after the eyes do.
             let same_chase = matches!(
