@@ -46,6 +46,11 @@ python scripts/interaction/analyze.py host.log target/native.csv target/browser.
 python scripts/interaction/test_analyze.py
 ```
 
+The same runner supports the Chromium installation used by the browser tests.
+Set `TRACE_CHROMIUM=1` to use it with a clean profile. On macOS install full
+Chromium and keep Metal enabled. The `.traffic.json` sidecar records byte counts
+per WebSocket gameplay request and view, excluding login and framing.
+
 For WSS use the test hostname in place of the loopback URL. Set the optional environment variables per fresh Firefox run and unset them before the next one. The delay and pixel probes can be combined.
 
 - `TRACE_VERIFY=1` saves screenshots of one cycle. Keep these outside timing samples.
@@ -70,7 +75,13 @@ Use `TRACE_COUNT` for 1–12 cycles. With physical input, put a single
 `TRACE_HOLD_MS` of 100–200 ms between halves, or run separate trials with
 `TRACE_DELAY_MS` and `TRACE_JITTER_MS` for added outbound delay and deterministic
 variation. The probe copies and sends game messages in order. The sidecar measures
-actual time held per message. None of those settings measures an RTT. The residual
+actual time held per message. For a two-way trial, set `TRACE_RTT_MS` to 40, 80 or 150 instead of
+`TRACE_DELAY_MS`. The test queues outgoing gameplay requests for half that
+time and queues incoming gameplay messages for the other half. Login is
+unmodified. `TRACE_JITTER_MS` adds outbound variation. The analyzer subtracts
+both measured holds, charging a reply hold once to each request in its batch.
+Use a new output path for each trial and run pixel sampling separately.
+None of those settings measures an RTT. The residual
 includes transit, protocol and dispatch. Only the native transport supplies an RTT.
 
 Run the analyzer against one server lifetime per input set. Use fresh filenames.

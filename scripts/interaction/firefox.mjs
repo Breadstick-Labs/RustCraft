@@ -1,5 +1,5 @@
-// Run the real WebGPU player from loopback with a fresh Firefox profile.
-import { firefox } from '../../site/node_modules/playwright/index.mjs'
+// Run the real WebGPU player from loopback with a fresh browser profile.
+import { chromium, firefox } from '../../site/node_modules/playwright/index.mjs'
 import { createServer } from 'node:http'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
@@ -13,7 +13,10 @@ function setting(name, fallback, min, max) {
 }
 const count = process.env.TRACE_VERIFY ? 1 : setting('TRACE_COUNT', 12, 1, 12)
 const halfway = Math.floor(count / 2)
-const delay = setting('TRACE_DELAY_MS', 0, 0, 500)
+const rtt = setting('TRACE_RTT_MS', 0, 0, 500)
+if (rtt && process.env.TRACE_DELAY_MS)
+  throw Error('Choose simulated round trip or outbound delay, not both')
+const delay = rtt ? rtt / 2 : setting('TRACE_DELAY_MS', 0, 0, 500)
 const jitter = setting('TRACE_JITTER_MS', 0, 0, 500)
 const hold = setting('TRACE_HOLD_MS', process.env.TRACE_JITTER ? 105 : 0, 0, 200)
 if ((delay || jitter || hold) && !process.env.TRACE_PHYSICAL)
@@ -66,11 +69,31 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 let browser
 try {
-  browser = await firefox.launch({
-    headless: false,
-    firefoxUserPrefs: { 'dom.webgpu.enabled': true },
-  })
+  browser = process.env.TRACE_CHROMIUM
+    ? await chromium.launch({
+        ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
+        args: [
+          '--enable-unsafe-webgpu',
+          ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+        ],
+      })
+    : await firefox.launch({
+        headless: false,
+        firefoxUserPrefs: { 'dom.webgpu.enabled': true },
+      })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const traffic = { requests: [], views: [] }
+  page.on('websocket', (socket) => {
+    // Count application payload bytes only. Exclude the proof, challenge
+    // and welcome. No message bodies or endpoint identifiers are recorded.
+    let sends = 0, receives = 0
+    socket.on('framesent', ({ payload }) => {
+      if (++sends > 1) traffic.requests.push(payload.length)
+    })
+    socket.on('framereceived', ({ payload }) => {
+      if (++receives > 2) traffic.views.push(payload.length)
+    })
+  })
   page.on('pageerror', (e) => console.error(e.message.slice(0, 300)))
   page.on('console', (e) => {
     if (e.type() === 'error') console.error(e.text().slice(0, 300))
@@ -96,8 +119,43 @@ try {
       })
     })
   if (delay || jitter || hold)
-    await page.addInitScript(({ delay, jitter, hold }) => {
-      // Outbound only. Preserve message order even when a later delay is shorter.
+    await page.addInitScript(({ delay, jitter, hold, rtt }) => {
+      // The game installs one onmessage listener. Leave both login messages
+      // untouched. Hold gameplay views in order, even through a late wakeup.
+      window.received = []
+      if (rtt) {
+        const handler = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')
+        Object.defineProperty(WebSocket.prototype, 'onmessage', {
+          ...handler,
+          set(callback) {
+            if (!callback) return handler.set.call(this, callback)
+            let count = 0
+            const views = []
+            const drain = () => {
+              while (views.length) {
+                const [event, start] = views[0]
+                const now = performance.now()
+                const left = start + rtt / 2 - now
+                if (left > 0) {
+                  setTimeout(drain, Math.ceil(left))
+                  return
+                }
+                views.shift()
+                if (this.readyState !== WebSocket.OPEN || !handler.get.call(this)) continue
+                window.received.push(Math.round((now - start) * 1000))
+                callback.call(this, event)
+              }
+            }
+            return handler.set.call(this, (event) => {
+              if (++count <= 2) return callback.call(this, event)
+              if (views.length >= 64) throw Error('Reply probe overrun')
+              views.push([event, performance.now()])
+              if (views.length === 1) drain()
+            })
+          },
+        })
+      }
+      // Outbound delay. Preserve message order even when a later delay is shorter.
       const send = WebSocket.prototype.send
       const queue = []
       let seq = -1, pause = 0
@@ -140,12 +198,12 @@ try {
         queue.push([this, payload.slice(), now, Math.max(pause, now + delay + extra)])
         if (queue.length === 1) drain()
       }
-    }, { delay, jitter, hold })
+    }, { delay, jitter, hold, rtt })
   await page.goto(
     'http://127.0.0.1:' + server.address().port + '/play/index.html',
   )
   console.log(
-    'Firefox',
+    browser.browserType().name(),
     browser.version(),
     await page.evaluate(async () => {
       const a = await navigator.gpu?.requestAdapter()
@@ -308,6 +366,8 @@ try {
       await writeFile(
         out + '.path.json',
         JSON.stringify({
+          simulated_rtt_ms: rtt,
+          inbound_us: await page.evaluate(() => window.received),
           delay_ms: delay,
           jitter_ms: jitter,
           hold_ms: hold,
@@ -330,10 +390,12 @@ try {
     await page.waitForFunction(() => !!window.rustcraftTrace, null, {
       timeout: process.env.TRACE_PHYSICAL ? 4000 : 100000,
     })
-  if (!process.env.TRACE_CHECK)
+  if (!process.env.TRACE_CHECK) {
     await writeFile(out, await page.evaluate(() => window.rustcraftTrace), {
       flag: 'wx',
     })
+    await writeFile(out + '.traffic.json', JSON.stringify(traffic), { flag: 'wx' })
+  }
 } finally {
   await browser?.close()
   server.close()

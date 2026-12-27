@@ -188,7 +188,15 @@ def analyze(client, server, *, keep_failures=False):
     if ev["age"] and len(ev["age"]) != len(ev["press"]):
         raise ValueError("Incomplete request or input event stream")
     sidecar = Path(str(client) + ".path.json")
-    injected = json.loads(sidecar.read_text())["injected_us"] if sidecar.exists() else []
+    controls = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+    injected = controls.get("injected_us", [])
+    if controls.get("simulated_rtt_ms"):
+        inbound = controls["inbound_us"]
+        if len(inbound) < len(ev["rx"]):
+            raise ValueError("Missing artificial reply delays")
+        # A single delayed response can cover several distinct sends.
+        delays = {event.order: delay for event, delay in zip(ev["rx"], inbound)}
+        injected = [out + delays[reply.order] for out, (reply, _, _) in zip(injected, replies)]
     if sidecar.exists() and len(injected) < len(replies):
         raise ValueError("Missing artificial delay samples")
     for i, press in enumerate(ev["press"]):
