@@ -234,7 +234,7 @@ impl Server<'_> {
             "check_script" | "save_script" | "preview_frame" => {
                 let mut check = timer()?;
                 let source = self.draft(&args)?;
-                let film = Script::compile_with_art(&source, &self.art, &self.library)?;
+                let film = Script::compile_with_art(&source, self.art, &self.library)?;
                 let sha = hash(source.as_bytes());
                 if name == "preview_frame" {
                     let n = args["frame"]

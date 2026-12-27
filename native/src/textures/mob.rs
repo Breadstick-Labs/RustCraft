@@ -279,7 +279,7 @@ mod tests {
             paint([254, 0, 80, 255]);
             let second = load().unwrap();
             assert!(!Arc::ptr_eq(&first.mobs, &second.mobs));
-            let color = |page: &Art| &page.mobs[(x, y)].0[..3] == [2, 17, 255];
+            let color = |page: &Art| page.mobs[(x, y)].0[..3] == [2, 17, 255];
             assert!(color(&export));
             assert_eq!(&second.mobs[(x, y)].0[..3], &[254, 0, 80]);
             assert_eq!(builtin.terrain, second.terrain);
