@@ -312,8 +312,9 @@ fn only_legacy_bows_get_the_old_final_use_on_restore() -> Result<()> {
 #[test]
 fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<()> {
     use rustcraft_survival::{Stack, wear_tool};
-    // The original wire format was the item id, metadata and stack count.
-    let spells = 0x3333_u64 << 13;
+    // Efficiency V and Fortune III use the top part of the saved word. A historical
+    // numeric wear value can be inclusive, but it cannot grant a spell.
+    let spells = (5_u64 << 52) | (3_u64 << 61);
     for (damage, expected) in [(0, 0), (249, 249), (250, 249)] {
         let bytes = postcard::to_allocvec(&(257u16, spells | damage, 1u8))?;
         let stack = v2_with_first_slot(&bytes)?.explorers[&[4; 32]]
@@ -323,6 +324,8 @@ fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<(
             .unwrap();
         assert_eq!(postcard::from_bytes::<Stack>(&bytes).is_ok(), damage < 250);
         assert_eq!(stack.meta, spells | expected);
+        assert_eq!(stack.spells().level(32), 5);
+        assert_eq!(stack.spells().level(35), 3);
         assert_eq!(
             postcard::to_allocvec(&stack)?,
             postcard::to_allocvec(&(257u16, spells | expected, 1u8))?
@@ -330,6 +333,13 @@ fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<(
         let mut slot = Some(stack);
         wear_tool(&mut slot, (250 - expected) as u16);
         assert!(slot.is_none());
+    }
+    // The same wear with conflicting armor ranks on a pickaxe is invalid.
+    // Neither the worn-item adapter nor the live packet can accept it.
+    for damage in [0, 249, 250] {
+        let fields = postcard::to_allocvec(&(257u16, (0x3333_u64 << 13) | damage, 1u8))?;
+        assert!(v2_with_first_slot(&fields).is_err());
+        assert!(postcard::from_bytes::<Stack>(&fields).is_err());
     }
     Ok(())
 }
