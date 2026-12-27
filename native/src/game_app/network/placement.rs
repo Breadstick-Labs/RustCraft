@@ -180,9 +180,7 @@ impl Placements {
             return &[];
         }
         self.attempts.retain(|p| {
-            let [x, _, z] = p.cell;
-            world.loaded_cell(p.cell).is_some()
-                && !(p.patched && scene.mesh_current(ChunkPos::at(x, z)))
+            world.loaded_cell(p.cell).is_some() && !(p.patched && scene.cell_current(p.cell))
         });
         if len != self.attempts.len() {
             self.sync(world);
