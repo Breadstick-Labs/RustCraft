@@ -14,7 +14,13 @@ See the [trace recipe](../scripts/interaction/README.md) and
 1. Apply incoming world patches before sampling a draw. On the web, defer
    transmission until after the current play input. Native wakes its network
    task for a fresh edge. Both clients use [Controls and Pace](../native/src/connection.rs).
+   Ordinary sends wait at a limit based on recent reply timing. A turn,
+   jump or release can use any remaining space in the eight-request window.
+   When the window is full, the next sample retains the latest new direction
+   of a short tap, followed by the stop. Continuous input still coalesces.
    A late clock resumes from the current sample without a catch-up burst.
+   A fresh walk or turn sets its own first repeat deadline. Otherwise
+   a delayed frame could send the same brief tap twice.
 2. [InputBuffer](../multiplayer/src/wire.rs) keeps recent continuous controls
    and preserves discrete actions with their sampled aim and slot. Movement
    taps and jump presses survive a down/up pair. A mining release or change of
@@ -25,24 +31,29 @@ See the [trace recipe](../scripts/interaction/README.md) and
    bounded channel while the session waits on a tick or writes a view.
    [Admission](../multiplayer/src/host/session.rs) folds redundant controls into
    one simulation step. A discrete action, control transition, chat message,
-   batch limit or tick boundary ends the batch. A tick that wins the world
-   lock leaves the next request for the next step. A shared LAN slot drains
-   ready packets at its tick boundary. Neither path runs more movement strides
-   or mining work when several packets arrive together.
-4. Ordered transport makes an acknowledgement count sufficient. Every sent
-   sample has a local sequence. The frame's `acknowledged` count retires a
-   prefix of the send queue and advances the cumulative local sequence to
-   the last covered sample. Counts outside the outstanding window fail the
-   connection. Sequence values are local to one session. An agent uses its
-   own request path. Earlier ticks and regressing watermarks cannot replace
-   newer client state.
-5. The [view bridge](../native/src/game_app/network.rs) replays pending
-   presentation against the new authoritative state. Rejoining or switching
-   generators resets the scene, previews, effects clock and pending actions.
-   Protocol revision 36 changes graphical frames and verifies the game
-   registry in discovery and login, including text agents. Upgrade the
-   server, graphical clients and agents together. Solo play keeps the local
-   simulation and its own tick schedule.
+   batch limit or tick boundary ends the batch. If a fresh start and
+   an opposing tap reach one tick, the reader can keep the turn for
+   the following tick in the existing one-request slot. This applies
+   only to a plain reversal with no later message already queued.
+   A backlog of older directions still coalesces. A tick that wins the
+   world lock also leaves the next request for the following step. A
+   shared LAN slot drains ready packets at its tick boundary. Several
+   requests in a batch still advance movement and mining only once.
+4. Every game frame carries two counts. Transport `acknowledged` retires
+   a prefix of the bounded send queue. The host's `resolved.through` is
+   cumulative and advances only when simulation samples the input.
+   `resolved.sampled_at` identifies that step even when the reader sees a
+   later world tick. The client checks both counts before applying the view.
+   A gap outside the ordered window requires a fresh connection. A successful
+   placement carries its own sequence, tick, destination and block state.
+   Completed mining sends the actual removal cell and original material
+   to its owner. The two results never share a sequence.
+5. The [view bridge](../native/src/game_app/network.rs) matches the resolved
+   prefix back to the local input sequence captured by the sender. The host
+   numbers requests independently of the draw rate. A change of body, death,
+   transfer or teleport advances the input epoch. The host consumes late
+   controls from the old epoch as neutral input. The client clears queued
+   actions and overlays. Rejoining or switching generators resets the scene.
 
 A stall used to leave old samples competing with a new sample every tick.
 Continuous samples can now drain in the same batch. A real sequence of clicks
@@ -50,6 +61,42 @@ still needs the corresponding gameplay ticks. Congestion or a stopped
 connection can still delay a new action.
 
 ## What a player sees
+
+### Private and shared owners
+
+[Local draws](../native/src/game_app/embedded.rs) preserve the same sequence
+of presses, releases and sampled rays. A private or LAN owner can see an
+eligible cube before the next tick, and a later press can aim at it.
+[SlotState](../multiplayer/src/realm/embedded.rs) removes the overlay before
+admitting guests and running gameplay. After the step, the owner reconciles
+the actual placement receipt against the same temporary belt and support
+chain. Only the UI projects a pending personal window. Pausing or entering
+chat drops uncommitted input while preserving temporary faces over a real
+block that is still waiting for a mesh. [Session clocks](integrated-server.md)
+describe how the world behaves while menus are open.
+
+### Movement
+
+The [camera path](../native/src/game_app/network/movement.rs) can show one
+upcoming movement step before a send slot opens. Further draws follow the
+same step. Sending rechecks collision and adopts that step if the sampled
+controls still match. A reversal can begin even while a previous step is
+in flight. The camera limits the turn to the distance that can survive one
+missed send interval. It never adds an extra stride to the physical player.
+
+Each reply includes vertical velocity, contact and impulse state. The client
+compares the pose at the sampled step, folding redundant input and accounting
+for ticks elapsed on the previous controls. It then replays only unresolved
+movement on a copy of the confirmed player. Replaying cannot execute a click,
+craft, attack or chat command. Corrections ease the camera. A new impulse,
+an obstruction or stale history can reset it immediately. Picking uses the
+physical prediction before smoothing. The host validates the actual ray.
+
+Two samples can arrive together after a missed tick. The camera shares
+its horizontal speed between a newly requested turn and the correction
+back toward the physical step. The timing allowance covers up to two
+strides. After a stop, the camera can still ease to a confirmed position
+if the host ran an extra step before it received the turn.
 
 ### Mining
 
@@ -68,6 +115,12 @@ before breaking the next block. Instant breaks, special interactions and
 uncertain targets can wait for the host. Seeing the last crack does not
 indicate that a drop exists.
 
+[Removal](../survival/src/life/mining.rs) records the host's actual result.
+This can be a door's lower half or a piston's base even when the ray hits
+the other half. A patch alone never awards a local break cue. Other players
+can still see fragments from a confirmed change under a peer's swing.
+Breaking ice uses its existing field event once.
+
 ### Placement
 
 [Placement](../native/src/game_app/network/placement.rs) checks both player
@@ -79,11 +132,25 @@ without writing the replicated pack, column revisions, lighting or save.
 
 An owner receipt must match the sequence, destination and material. A matching
 block from another player cannot prove success. Rejection discards the
-reservation and overlay. A conflict or unload takes priority. A confirmed
-preview bridges the patch and mesh upload, with a bounded lifetime if the
-mesh is delayed. The replicated chunk supplies final lighting and neighbor
-geometry. The placement sound follows the host receipt. Falling blocks,
-multi-cell or directional shapes and ambiguous uses wait for validation.
+reservation and predicted support. As soon as a matching block arrives,
+real terrain supplies collision, regardless of who placed it. Its temporary
+faces remain visible until the mesh is ready. An identical replacement keeps
+the current camera path. A different material, break or unload cancels those
+faces on the next draw. The client rechecks newer supports and belt costs in
+press order before replaying movement.
+
+When dense columns fill the patch budget, the server reserves room for the
+owner's actual placement cell and invalidates that column's baseline.
+If the server ray hits the requested cube itself, the occupied cell gets
+the same priority on denial. A hint alone cannot select that cell.
+A later complete snapshot replaces the partial update even if a second edit
+undoes the first. An unpatched receipt expires after 40 world ticks.
+Once the matching patch is present, the overlay stays until every column
+touching the cell's one-block apron has published its current mesh. This
+includes all four columns at a corner. The replicated terrain supplies
+final lighting and neighbor geometry. The placement sound follows the host
+receipt. Falling blocks, multi-cell or directional shapes and ambiguous uses
+wait for validation.
 
 ### Personal inventory
 
@@ -114,22 +181,43 @@ remain server transactions.
 | Books | Read a replicated book locally | Changes use server-side page and revision checks. |
 | Containers and crafting | Drag path, recipe or cutter selection | Opening a shared window, taking output, spending ingredients and lid effects require the live station. |
 | Toss and pickup | Current selection or visible world item | Creation, removal, transfer and pickup cues follow confirmed events. |
-| Held placement and right-click | Existing repeat cadence and eligible previews | Fresh presses stay distinct from repeats. One shot effects and drops cannot be created by a repeat. |
+| Held placement and right-click | Existing repeat cadence and eligible previews | Fresh presses stay distinct from repeats. One-shot effects and drops cannot be created by a repeat. |
+
+## Remote poses and delivery
+
+Wire revision 36 checks a registry fingerprint in discovery and login,
+including text agents. Upgrade the host, agents and clients together.
+Two registries of the same length can still have different mappings.
+Graphical QUIC and WebSocket views can use independently compressed LZ4
+blocks. Small views and incompressible data stay raw. Each view contains a
+complete roster of nearby actors, so the next one also communicates
+departures. Terrain uses per-view column deltas with a full baseline on
+reentry or cache loss.
+
+Players have an opaque session number and a pose epoch. A visible name or
+a texture slot can be reused by another player. The renderer keeps the
+previous pose and attachments with the session. A teleport, rejoin or large
+discontinuity starts a new pose. An early continuous update starts at the
+displayed intermediate point. Standing peers' head and shoulder rotations
+take separate short arcs between poses. The local aim stays immediate.
+The renderer processes terrain, owner results and effects in order even when
+newer poses arrive in the same draw.
 
 ## Limits and follow-up
 
-- The wire window covers up to eight sends. Placement previews have the same
-  bound. The action buffer has a 64-edge safety stop. Overflow cancels queued
-  controls. The UI bounds outstanding inventory and held-use gestures to 16
-  with a final close or cancellation. Same-draw repeated clicks are bounded
-  too. Sustained input beyond those limits is outside the lossless test cases.
+- The wire window covers up to eight sends. Pending placements and temporary
+  faces over confirmed blocks share a limit of eight cubes. The action buffer
+  has a 64-edge safety stop. Overflow cancels queued controls. The UI bounds
+  outstanding inventory and held-use gestures to 16 with a final close or
+  cancellation. Repeated clicks within one draw are also bounded.
+  Sustained input beyond those limits is outside the lossless test cases.
 - The sampler preserves the game's priority for simultaneous different
   commands and the final selected slot. Mixed hotbar changes in one draw,
   conflicting one-shot bindings, and unbounded input floods are separate
   cases from ordinary consecutive clicks.
 - Future work can add explicit results for contextual uses and conditional
   block shapes. Test a denial and a concurrent edit before adding a new
-  preview. The source of every transport stall is still unknown.
+  preview. Measure each remaining stall from input through presentation.
 
 ## Architectural references
 
