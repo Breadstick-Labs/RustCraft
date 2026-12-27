@@ -1,11 +1,12 @@
 //! Player and dispenser uses of spawn eggs. Ordinary chicken eggs keep
 //! their projectile and chance-based hatching path.
 use super::*;
-use crate::eggs::{EGGS, Egg, from_meta};
+use crate::eggs::{self, Egg, from_meta};
 use rustcraft_voxel::machines::PressureBody;
 
 pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
-    if egg.infected() {
+    let occupant = SpawnSpec::from_egg(egg);
+    if occupant == SpawnSpec::ZombieVillager {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
@@ -17,7 +18,7 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
     if matches!(kind, Creature::Slime | Creature::MagmaCube) {
         return life.wild_cube(kind, feet, roll);
     }
-    let small = egg.tadpole() || egg.preset == Some(Block::TrialBabyZombieSpawner);
+    let small = matches!(occupant, SpawnSpec::Young(_));
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
         mob.form = fish.into();
@@ -105,16 +106,17 @@ impl Life {
     }
 
     pub(in crate::life) fn pick_egg(&self, index: usize) -> Option<Stack> {
-        let kind = match self.entities[index].body {
-            Body::Creature(k) | Body::Young(k) => k,
-
+        let resident = &self.entities[index];
+        let egg = match resident.body {
+            Body::Young(Creature::Frog) => eggs::TADPOLE,
+            _ if resident.zombie_villager().is_some() => eggs::ZOMBIE_VILLAGER,
+            Body::Creature(k) | Body::Young(k)
+                if matches!(k.species().egg, eggs::Access::Creative(..)) =>
+            {
+                k.egg()?
+            }
             _ => return None,
         };
-        let egg = EGGS.iter().find(|egg| {
-            egg.kind == kind
-                && egg.infected() == self.entities[index].zombie_villager().is_some()
-                && egg.tadpole() == matches!(self.entities[index].body, Body::Young(Creature::Frog))
-        })?;
         Some(Stack {
             meta: u64::from(egg.meta),
             ..Stack::one(383)
