@@ -143,11 +143,17 @@ export async function bridge(browser, url, address, out, first, rtt) {
   const start = performance.now()
   await builder.keyboard.down('r')
   await builder.keyboard.down('w')
-  await ready(builder, () => bridge.sprint && bridge.z <= 0.59)
+  // Leave two sprint strides for a release that arrives after the draw.
+  // All three stops (z ≈ 0.66, 0.38, 0.10) face the same exposed stone.
+  await ready(builder, () => bridge.sprint && bridge.z <= 0.7)
   await builder.keyboard.up('w')
   await builder.waitForTimeout(350)
   route.edge = await state(builder)
   assert.ok(route.edge.grounded && route.edge.y === 120, JSON.stringify(route.edge))
+  // The fixture looks down 2.12 blocks per 1.4 forward. Past the edge
+  // that ray can hit the top of the far runway instead of its side.
+  const faceY = route.edge.y + 1.62 - (1 + route.edge.z) * (2.12 / 1.4)
+  assert.ok(faceY > 119 && faceY < 120, JSON.stringify({ edge: route.edge, faceY }))
   await Promise.all(pages.map(page => page.evaluate(() => window.suspend())))
   await Promise.all(pages.map(claim))
   route.previews = await Promise.all(pages.map(state))
@@ -163,9 +169,9 @@ export async function bridge(browser, url, address, out, first, rtt) {
     // On a delayed link the authoritative feet trail the key by a round
     // trip. End the sprint on the client clock before waiting for them.
     if (rtt && page === builder) {
-      // The first sprint can stop a full stride farther back (z ≈ 0.38
-      // or 0.10). Budget that extra tick to cross the same gap.
-      route.sprintMs = route.edge.z > 0.3 ? 175 : 125
+      // Add one tick per extra stride to land on the contested cell.
+      const extra = route.edge.z > 0.6 ? 2 : route.edge.z > 0.3 ? 1 : 0
+      route.sprintMs = 125 + 50 * extra
       await builder.waitForTimeout(route.sprintMs)
       await builder.keyboard.up('w')
     }
