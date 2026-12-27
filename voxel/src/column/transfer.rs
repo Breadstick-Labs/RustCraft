@@ -97,12 +97,53 @@ impl Column {
                 .sections
                 .iter()
                 .zip(&other.sections)
-                .all(|(a, b)| match (a, b) {
-                    (Section::Uniform(a), Section::Uniform(b)) => a == b,
-                    (Section::Compact(a), Section::Compact(b)) => Arc::ptr_eq(a, b),
-                    (Section::Deep(a), Section::Deep(b)) => Arc::ptr_eq(a, b),
-                    (Section::Dense(a), Section::Dense(b)) => Arc::ptr_eq(a, b),
-                    _ => false,
-                })
+                .all(|(a, b)| a.shared(b))
+    }
+}
+
+impl Section {
+    fn shared(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Uniform(a), Self::Uniform(b)) => a == b,
+            (Self::Compact(a), Self::Compact(b)) => Arc::ptr_eq(a, b),
+            (Self::Deep(a), Self::Deep(b)) => Arc::ptr_eq(a, b),
+            (Self::Dense(a), Self::Dense(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Column {
+    /// Test the one changed 16³ section against an immutable snapshot. A
+    /// second page or cell makes this unsuitable for a single-cell repair.
+    /// Return a signed local x/y/z, before, after. No hash collisions.
+    pub fn single_terrain_edit(&self, current: &Column) -> Option<([i32; 3], Block, Block)> {
+        if (self.min_y, self.max_y) != (current.min_y, current.max_y) {
+            return None;
+        }
+        let mut pages = self
+            .sections
+            .iter()
+            .zip(&current.sections)
+            .enumerate()
+            .filter(|(_, (old, new))| !old.shared(new));
+        let (section, (old, new)) = pages.next()?;
+        if pages.next().is_some() {
+            return None;
+        }
+        let mut result = None;
+        for i in 0..SECTION_VOLUME {
+            let a = old.get(i);
+            let b = new.get(i);
+            if a == b {
+                continue;
+            }
+            if result.is_some() {
+                return None;
+            }
+            let y = self.min_y + (section * 16 + i / 256) as i32;
+            result = Some(([(i % 16) as i32, y, (i / 16 % 16) as i32], a, b));
+        }
+        result
     }
 }
