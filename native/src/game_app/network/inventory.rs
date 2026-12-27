@@ -63,7 +63,7 @@ impl Personal {
 
     /// The pending window belongs to the draw. The local slot, save and
     /// LAN visitors must still see the station at the last committed tick.
-    pub(in crate::game_app) fn window_intent(
+    pub(in crate::game_app) fn intent(
         &mut self,
         actor: &Explorer,
         command: Option<Command>,
@@ -80,6 +80,20 @@ impl Personal {
             Some(Command::Close) if shown => {
                 self.unprojected = seq;
                 false
+            }
+            Some(click @ Command::PackClick { .. }) if shown => {
+                // At capacity the host still receives the action. Let the
+                // replicated pack catch up before showing more guesses.
+                if self.clicks.len() < 16 {
+                    self.clicks.push_back((seq, click));
+                } else {
+                    self.unprojected = seq;
+                }
+                return None;
+            }
+            Some(_) if shown => {
+                self.unprojected = seq;
+                return None;
             }
             _ => return None,
         };
@@ -103,25 +117,9 @@ impl Personal {
         command: Option<Command>,
         seq: u64,
     ) -> bool {
-        if seq == 0 || !personal(actor) {
-            return false;
-        }
-        if let Some(open) = self.window_intent(actor, command, seq) {
+        if let Some(open) = self.intent(actor, command, seq) {
             actor.station = station(open);
             return true;
-        }
-        match command {
-            Some(click @ Command::PackClick { .. }) if actor.station == Station::Pack => {
-                // At capacity the host still receives the action. Let the
-                // replicated pack catch up before showing more guesses.
-                if self.clicks.len() < 16 {
-                    self.clicks.push_back((seq, click));
-                } else {
-                    self.unprojected = seq;
-                }
-            }
-            Some(_) if actor.station == Station::Pack => self.unprojected = seq,
-            _ => {}
         }
         false
     }
@@ -202,16 +200,10 @@ mod tests {
     fn private_window_never_changes_the_station_and_survives_a_delayed_older_tick() {
         let mut actor = Explorer::default();
         let mut pack = Personal::default();
-        assert_eq!(
-            pack.window_intent(&actor, Some(Command::Inventory), 1),
-            Some(true)
-        );
+        assert_eq!(pack.intent(&actor, Some(Command::Inventory), 1), Some(true));
         assert_eq!(pack.projected_station(&actor), Some(Station::Pack));
         assert_eq!(actor.station, Station::Closed);
-        assert_eq!(
-            pack.window_intent(&actor, Some(Command::Close), 2),
-            Some(false)
-        );
+        assert_eq!(pack.intent(&actor, Some(Command::Close), 2), Some(false));
         actor.station = Station::Pack;
         assert!(!pack.retire(&actor, 1));
         assert_eq!(pack.projected_station(&actor), Some(Station::Closed));
@@ -219,13 +211,32 @@ mod tests {
         actor.station = Station::Closed;
         assert!(!pack.retire(&actor, 2));
         assert!(!pack.waiting());
-        assert_eq!(
-            pack.window_intent(&actor, Some(Command::Inventory), 3),
-            Some(true)
-        );
+        assert_eq!(pack.intent(&actor, Some(Command::Inventory), 3), Some(true));
         actor.vitals.health = 0;
         assert!(pack.retire(&actor, 3));
         assert!(pack.projected_station(&actor).is_none());
+    }
+
+    #[test]
+    fn a_guarded_owner_click_can_follow_an_uncommitted_open() {
+        let mut projection = Personal::default();
+        let mut actor = Explorer::default();
+        let item = Some(Stack::one(3));
+        actor.pack.items.belt[1] = item;
+        projection.intent(&actor, Some(Command::Inventory), 1);
+        let take = actor.pack.guarded_click(Slot::Belt(1), false).unwrap();
+        projection.intent(&actor, Some(take), 2);
+        assert_eq!(actor.station, Station::Closed);
+        assert_eq!(actor.pack.cursor, None);
+
+        actor.station = Station::Pack;
+        assert!(!projection.retire(&actor, 1));
+        assert_eq!(projection.preview(&actor).unwrap().cursor, item);
+        assert_eq!(actor.pack.items.belt[1], item);
+        assert!(actor.pack.apply_guarded_click(take));
+        assert!(!projection.retire(&actor, 2));
+        assert_eq!(actor.pack.cursor, item);
+        assert!(projection.preview(&actor).is_none());
     }
 
     #[test]

@@ -234,6 +234,15 @@ impl Placements {
 }
 
 impl super::RemoteView {
+    pub(in crate::game_app) fn owner_reset(&mut self, epoch: u64) -> bool {
+        if self.resolved.epoch == epoch {
+            return false;
+        }
+        self.placements = Default::default();
+        self.pack = Default::default();
+        true
+    }
+
     pub(in crate::game_app) fn owner_step(
         &mut self,
         result: rustcraft_net::Resolution,
@@ -242,9 +251,6 @@ impl super::RemoteView {
         now: u64,
         actor: &super::Explorer,
     ) {
-        if self.resolved.epoch != result.epoch {
-            self.placements = Default::default();
-        }
         self.resolved = result;
         self.mining = Default::default();
         self.mining_cell = actor.mining_cell();
