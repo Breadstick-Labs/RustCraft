@@ -38,11 +38,30 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
+    socket: WebSocketStream<S>,
+    key: &SigningKey,
+    name: &str,
+    code: &str,
+    protocol: u32,
+) -> Result<(WebSocketStream<S>, Welcome)> {
+    authenticate_registry(
+        socket,
+        key,
+        name,
+        code,
+        protocol,
+        rustcraft_survival::wire_fingerprint().to_vec(),
+    )
+    .await
+}
+
+pub(crate) async fn authenticate_registry<S: AsyncRead + AsyncWrite + Unpin>(
     mut socket: WebSocketStream<S>,
     key: &SigningKey,
     name: &str,
     code: &str,
     protocol: u32,
+    registry: Vec<u8>,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
     let nonce = socket
         .next()
@@ -57,7 +76,7 @@ pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
             .sign(&web_proof(nonce.as_ref().try_into()?))
             .to_bytes()
             .to_vec(),
-        ticket: vec![],
+        registry,
         code: code.into(),
         skin: vec![],
     };

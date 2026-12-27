@@ -39,7 +39,8 @@ See the [trace recipe](../scripts/interaction/README.md) and
 5. The [view bridge](../native/src/game_app/network.rs) replays pending
    presentation against the new authoritative state. Rejoining or switching
    generators resets the scene, previews, effects clock and pending actions.
-   Protocol revision 35 changes graphical frames and commands. Upgrade the
+   Protocol revision 36 changes graphical frames and verifies the game
+   registry in discovery and login, including text agents. Upgrade the
    server, graphical clients and agents together. Solo play keeps the local
    simulation and its own tick schedule.
 

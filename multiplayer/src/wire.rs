@@ -11,7 +11,8 @@ use tokio::io::AsyncReadExt;
 
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
-/// The palette size guards state IDs. Bits 7 and 31 select native modes only.
+/// The palette size is a quick filter. A separate registry digest checks
+/// mappings, including equal-sized remaps. Bits 7 and 31 are native-only.
 pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 36;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
@@ -305,7 +306,9 @@ pub struct Hello {
     pub name: String,
     pub key: [u8; 32],
     pub signature: Vec<u8>,
-    pub ticket: Vec<u8>,
+    /// Length-prefixed in the former directory ticket slot, so both sides
+    /// can still decode an incompatible hello and report a version error.
+    pub registry: Vec<u8>,
     pub code: String,
     pub skin: Vec<u8>,
 }

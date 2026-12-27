@@ -94,7 +94,7 @@ impl Connection {
             protocol: PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
-            ticket: vec![],
+            registry: rustcraft_survival::wire_fingerprint().to_vec(),
             code: menu.code.trim().to_owned(),
             signature: vec![],
             skin: menu.skin.clone(),
