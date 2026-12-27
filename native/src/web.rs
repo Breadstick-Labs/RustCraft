@@ -1,6 +1,5 @@
 //! Browser adapters for the same application, renderer and simulation as desktop.
 pub(crate) mod online;
-pub(crate) mod workers;
 use std::{io, path::PathBuf};
 use wasm_bindgen::prelude::*;
 

@@ -2,8 +2,10 @@ mod currents;
 mod deep;
 mod honey;
 mod sources;
+mod transfer;
 use crate::{Block, ChestSource};
 use std::sync::Arc;
+pub use transfer::TerrainSnapshot;
 
 pub const WIDTH: usize = 16;
 /// Legacy generation height. Use the world's bounds for gameplay.

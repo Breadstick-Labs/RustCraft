@@ -1,6 +1,14 @@
 pub(crate) use crate::terrain::neighbors;
 use crate::terrain::{ColumnLighting, ColumnMesh, column_quads};
-use crate::workers::Workers;
+#[cfg(not(target_arch = "wasm32"))]
+type Pool = crate::workers::Workers<Queued, (Finished, WorkerTime)>;
+#[cfg(target_arch = "wasm32")]
+#[path = "web/workers.rs"]
+mod workers;
+#[cfg(target_arch = "wasm32")]
+use workers::Workers as Pool;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod packet;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -22,8 +30,8 @@ fn near(p: ChunkPos, center: ChunkPos, radius: i32) -> bool {
 }
 
 // Pair adjacent requests in the priority list. This amortizes waiting
-// for another frame to refill the worker queue. A browser executes each
-// job on the frame thread, so keep its generation steps indivisible.
+// for another frame to refill the native pool. Keep browser transfers to
+// one column so the frame thread can yield between installations.
 type Request = smallvec::SmallVec<[ChunkPos; 2]>;
 const BATCH: usize = if cfg!(target_arch = "wasm32") { 1 } else { 2 };
 
@@ -82,6 +90,8 @@ fn timed((queued, view, job): Queued) -> (Finished, WorkerTime) {
         WorkerTime {
             wait_us: (start - queued).as_micros() as u64,
             work_us: start.elapsed().as_micros() as u64,
+            #[cfg(target_arch = "wasm32")]
+            transfer: Default::default(),
         },
     )
 }
@@ -89,6 +99,33 @@ fn timed((queued, view, job): Queued) -> (Finished, WorkerTime) {
 struct WorkerTime {
     wait_us: u64,
     work_us: u64,
+    #[cfg(target_arch = "wasm32")]
+    transfer: Transfer,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct Transfer {
+    remote: usize,
+    inline: usize,
+    input: usize,
+    output: usize,
+    encode_us: u64,
+    decode_us: u64,
+    peak: usize,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl std::ops::AddAssign for Transfer {
+    fn add_assign(&mut self, other: Self) {
+        self.remote += other.remote;
+        self.inline += other.inline;
+        self.input += other.input;
+        self.output += other.output;
+        self.encode_us += other.encode_us;
+        self.decode_us += other.decode_us;
+        self.peak = self.peak.max(other.peak);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
@@ -103,6 +140,8 @@ pub struct Activity {
     pub mesh_light_us: u64,
     pub discarded_us: u64,
     pub upload_us: u64,
+    #[cfg(target_arch = "wasm32")]
+    pub transfer: Transfer,
 }
 
 impl std::ops::AddAssign for Activity {
@@ -117,6 +156,10 @@ impl std::ops::AddAssign for Activity {
         self.mesh_light_us += other.mesh_light_us;
         self.discarded_us += other.discarded_us;
         self.upload_us += other.upload_us;
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.transfer += other.transfer;
+        }
     }
 }
 
@@ -155,7 +198,7 @@ pub struct TerrainStream {
     // Drop the view before joining the pool when leaving a world. Queued
     // work then releases its slots without generating abandoned terrain.
     view: Arc<()>,
-    pool: Workers<Queued, (Finished, WorkerTime)>,
+    pool: Pool,
     recent: recent::Recent,
     pending_generation: HashSet<ChunkPos>,
     // Invalidating a ticket revokes permission to publish. Keep its
@@ -229,7 +272,7 @@ impl TerrainStream {
     pub fn new(workers: usize) -> Self {
         Self {
             view: Arc::new(()),
-            pool: Workers::new(workers, timed),
+            pool: Pool::new(workers, timed),
             recent: Default::default(),
             pending_generation: Default::default(),
             running: Default::default(),
@@ -374,6 +417,8 @@ impl TerrainStream {
         if self.settled {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        self.pool.begin_frame();
         let mut activity = Activity::default();
         let mut completed = 0;
         let mut uploads = 0;
@@ -383,8 +428,7 @@ impl TerrainStream {
         let mut bytes = 0;
         let started = web_time::Instant::now();
         while completed < allowance && bytes < MAX_UPLOAD_BYTES {
-            // Even generation and canceled jobs cost time. Browser workers
-            // may execute the entire job during poll. Allow at least one
+            // Even generation and canceled jobs cost time. Allow at least one
             // result per frame and never interrupt an atomic seam upload.
             if polled && started.elapsed() >= UPLOAD_BUDGET {
                 break;
@@ -394,6 +438,10 @@ impl TerrainStream {
                 break;
             };
             activity.queue_us += time.wait_us;
+            #[cfg(target_arch = "wasm32")]
+            {
+                activity.transfer += time.transfer;
+            }
             match finished {
                 Finished::Cancelled(Job::Generate(_, _, positions)) => {
                     activity.cancelled += positions.len();
@@ -473,7 +521,14 @@ impl TerrainStream {
                 Job::Generate(world.generator(), world.seed(), std::mem::take(batch)),
             )
         };
+        #[cfg(target_arch = "wasm32")]
+        let outstanding = self.pool.outstanding();
         for &p in self.seam.iter().chain(&self.order) {
+            #[cfg(target_arch = "wasm32")]
+            if self.pool.outstanding() > outstanding && started.elapsed() >= UPLOAD_BUDGET {
+                deferred = true;
+                break;
+            }
             if !self.pool.available() {
                 break;
             }

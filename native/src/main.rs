@@ -26,7 +26,7 @@ mod navigation;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(target_arch = "wasm32")]
-use web::{online, workers};
+use web::online;
 #[cfg(not(target_arch = "wasm32"))]
 mod online;
 mod preferences;
