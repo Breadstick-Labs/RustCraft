@@ -462,6 +462,20 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
             .iter()
             .map(|o| (o.exchanges.as_slice(), o.skipped)),
     );
+    // Emit aggregate phase boundaries only after shutdown. Relative
+    // timestamps make each ready interval directly decomposable without
+    // logging positions, identities or packets on the tick path.
+    if let Some(phases) = &trial.phases {
+        let origin = phases[0][0];
+        assert_eq!(phases.len(), trial.ready.len());
+        for (&[scheduled, started, locked, advanced, finished], &ready) in
+            phases.iter().zip(&trial.ready)
+        {
+            let offsets = [scheduled, started, locked, advanced, finished, ready]
+                .map(|at| (at - origin).as_nanos());
+            println!("PHASES {offsets:?}");
+        }
+    }
     let server = timing(&mut trial.samples);
     let wake_delay = timing(&mut trial.wake_delays);
     let capture = (!trial.captures.is_empty()).then(|| timing(&mut trial.captures));
