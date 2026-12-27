@@ -1,5 +1,5 @@
-//! Each graphical connection sends at the host's cadence. Native QUIC
-//! streams and browser WebSockets both return one ordered frame per request.
+//! Native QUIC and browser WebSockets share a bounded, ordered input stream.
+//! Each view retires a prefix of that stream, including superseded controls.
 use rustcraft_net::{Arrival, Frame, Input, InputBuffer, TICK_DURATION};
 use std::collections::VecDeque;
 use web_time::{Duration, Instant};
@@ -14,7 +14,7 @@ pub enum Update {
 }
 
 // At most 400 ms of inputs even if the connection goes silent.
-pub const MAX_PENDING: usize = 8;
+pub const MAX_PENDING: usize = rustcraft_net::MAX_ACKNOWLEDGED as usize;
 
 /// Render timing stays local. Only the original input goes over the wire.
 #[derive(Default)]
@@ -33,6 +33,8 @@ pub struct Controls {
     jump_held: bool,
     jump_pending: bool,
     last_sent: [i8; 2],
+    mining: Option<[i32; 3]>,
+    sent_mining: Option<[i32; 3]>,
     latest: [i8; 2],
     turned: Option<Instant>,
 }
@@ -67,12 +69,18 @@ impl Controls {
                 (wake && self.last_sent != [0, 0] && input.movement != [0, 0]).then(Instant::now);
             self.latest = input.movement;
         }
-        self.input.push(input);
-        wake
+        let already_urgent = self.urgent();
+        self.mining = mine_cell(input);
+        self.input.push_remote(input);
+        wake || !already_urgent && self.urgent()
+    }
+
+    pub fn urgent(&self) -> bool {
+        self.input.has_edges() || self.sent_mining != self.mining
     }
 
     pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<SampledInput> {
-        if now < deadline && self.last_sent == self.latest {
+        if now < deadline && self.last_sent == self.latest && !self.urgent() {
             return None;
         }
         let mut input = self.input.sample();
@@ -82,6 +90,7 @@ impl Controls {
             input.movement = self.latest;
         }
         self.last_sent = input.movement;
+        self.sent_mining = mine_cell(input);
         if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
             input.command = Some(rustcraft_survival::life::Command::RepeatUse);
         }
@@ -94,6 +103,13 @@ impl Controls {
             },
             turned: self.turned.take(),
         })
+    }
+}
+
+fn mine_cell(input: Input) -> Option<[i32; 3]> {
+    match input.edit {
+        Some(rustcraft_net::Edit::Mine(cell)) => Some(cell),
+        _ => None,
     }
 }
 
@@ -133,7 +149,7 @@ impl Pace {
         let at = self.next.min(now);
         let input = sample.input;
         let moving = input.movement != [0, 0] || input.jump || input.descend;
-        if moving {
+        if moving || now < self.next {
             self.next = at;
         } else if self.moving && self.sent.len() + 1 == self.limit {
             // A full window can keep one stale input queued indefinitely.
@@ -146,15 +162,27 @@ impl Pace {
         Update::Sent(at, sample)
     }
 
-    pub fn acknowledge(&mut self, now: Instant, rtt: Option<Duration>) -> anyhow::Result<usize> {
-        // A full window actually stopped the sender. On resuming, start
-        // the next step now instead of jumping partway through an old tick.
+    // One RTT observation per frame. Use the latest covered request to
+    // avoid charging an old, superseded request's queue time to the path.
+    pub fn acknowledge_batch(
+        &mut self,
+        now: Instant,
+        rtt: Option<Duration>,
+        count: u8,
+    ) -> anyhow::Result<usize> {
+        let count = usize::from(count);
+        anyhow::ensure!(
+            (1..=self.sent.len()).contains(&count),
+            "Unexpected input acknowledgement"
+        );
         if self.sent.len() >= self.limit {
             self.next = self.next.max(now);
         }
-        let Some(sent) = self.sent.pop_front() else {
-            anyhow::bail!("Unexpected game frame");
-        };
+        let sent = self
+            .sent
+            .drain(..count)
+            .next_back()
+            .expect("validated batch");
         // Budget for transit, waiting for a host tick and one sample of
         // jitter. QUIC measures transit separately, so a host-side backlog
         // can't keep a formerly slow connection's window inflated.
@@ -177,8 +205,7 @@ impl Pace {
         let mut limit = (ticks + 2).min(MAX_PENDING);
         if let Some(transit) = rtt {
             // A stalled QUIC path raises both the RTT and the frame gap.
-            // Counting both in full leaves old inputs queued at the host,
-            // which consumes only one per tick. Allow up to five requests
+            // Avoid counting both in full. Allow up to five requests
             // on shorter routes, then grow with measured transit alone.
             let in_flight = (transit.as_millis() / TICK_DURATION.as_millis()) as usize;
             limit = limit.min((in_flight + 2).max(5));
@@ -198,6 +225,11 @@ impl Pace {
             self.late = 0;
         }
         Ok(self.sent.len())
+    }
+
+    #[cfg(test)]
+    fn acknowledge(&mut self, now: Instant, rtt: Option<Duration>) -> anyhow::Result<usize> {
+        self.acknowledge_batch(now, rtt, 1)
     }
 }
 
@@ -298,8 +330,8 @@ mod tests {
                 slot: 1,
                 ..Default::default()
             };
-            c.push_frame(held, Some(true), false);
-            assert!(c.sample(now, next).is_none());
+            // Simulate backpressure. No sampling until both slot edges arrive.
+            assert!(c.push_frame(held, Some(true), false));
             c.push_frame(Input { slot: 2, ..held }, Some(false), false);
             c.push_frame(
                 Input {
@@ -321,6 +353,113 @@ mod tests {
             c.push_frame(Input::default(), Some(false), false);
             assert!(!c.sample(next, next).unwrap().input.jump);
         }
+    }
+
+    #[test]
+    fn batch_retires_stale_controls_without_sending_a_catchup_burst() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        for step in 0..MAX_PENDING {
+            send(&mut pace, start + TICK_DURATION * step as u32);
+        }
+        let resumed = start + TICK_DURATION * 10;
+        assert!(pace.acknowledge_batch(resumed, None, 0).is_err());
+        assert!(pace.acknowledge_batch(resumed, None, 9).is_err());
+        assert_eq!(pace.acknowledge_batch(resumed, None, 7).unwrap(), 1);
+        assert!(pace.acknowledge_batch(resumed, None, 2).is_err());
+        assert_eq!(pace.acknowledge_batch(resumed, None, 1).unwrap(), 0);
+        send(&mut pace, resumed);
+        assert_eq!(pace.deadline(), Some(resumed + TICK_DURATION));
+    }
+
+    #[test]
+    fn rapid_clicks_preserve_aim_and_slot_before_deadline() {
+        use rustcraft_survival::life::Command;
+        let mut controls = Controls::default();
+        let now = Instant::now();
+        let deadline = now + TICK_DURATION;
+        for slot in 0..8 {
+            assert_eq!(
+                slot == 0,
+                controls.push(Input {
+                    slot,
+                    yaw: f32::from(slot),
+                    command: Some(Command::Use),
+                    ..Default::default()
+                })
+            );
+        }
+        for slot in 0..8 {
+            let sample = controls.sample(now, deadline).unwrap().input;
+            assert_eq!(sample.slot, slot);
+            assert_eq!(sample.yaw, f32::from(slot));
+            assert!(matches!(sample.command, Some(Command::Use)));
+        }
+        assert!(controls.sample(now, deadline).is_none());
+    }
+
+    #[test]
+    fn mining_tap_and_target_changes_wake_but_held_frames_do_not() {
+        use rustcraft_net::Edit;
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let mut c = Controls::default();
+        let mine = |x| Input {
+            edit: Some(Edit::Mine([x, 1, 2])),
+            ..Default::default()
+        };
+        assert!(c.push(mine(1)));
+        c.push(Input::default());
+        assert!(matches!(
+            c.sample(now, next).unwrap().input.edit,
+            Some(Edit::Mine([1, 1, 2]))
+        ));
+        assert!(c.sample(now, next).unwrap().input.edit.is_none());
+        for x in [1, 2] {
+            assert!(c.push(mine(x)));
+            assert!(c.sample(now, next).unwrap().input.edit.is_some());
+            assert!(!c.push(mine(x)));
+            assert!(c.sample(now, next).is_none());
+        }
+    }
+
+    #[test]
+    fn backpressure_preserves_release_before_repeated_attacks_and_target_changes() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let mut c = Controls::default();
+        let attack = Input {
+            command: Some(Command::Attack),
+            edit: Some(Edit::Mine([1, 2, 3])),
+            ..Default::default()
+        };
+        c.push(attack);
+        c.sample(now, next).unwrap();
+        for _ in 0..3 {
+            c.push(Input::default());
+            c.push(attack);
+        }
+        for x in [2, 1] {
+            c.push(Input {
+                edit: Some(Edit::Mine([x, 2, 3])),
+                ..Default::default()
+            });
+        }
+        for _ in 0..3 {
+            let up = c.sample(now, next).unwrap().input;
+            assert!(up.edit.is_none() && up.command.is_none());
+            let down = c.sample(now, next).unwrap().input;
+            assert!(matches!(down.command, Some(Command::Attack)));
+            assert!(matches!(down.edit, Some(Edit::Mine([1, 2, 3]))));
+        }
+        for x in [2, 1] {
+            let changed = c.sample(now, next).unwrap().input;
+            assert!(matches!(changed.edit, Some(Edit::Mine([i, 2, 3])) if i == x));
+            assert!(changed.command.is_none());
+        }
+        assert!(c.sample(now, next).is_none());
     }
 
     fn send(pace: &mut Pace, now: Instant) {
@@ -360,7 +499,7 @@ mod tests {
         assert!(controls.push(right));
         assert!(!controls.push(left));
         assert!(controls.sample(now, deadline).is_none());
-        assert!(!controls.push(Input {
+        assert!(controls.push(Input {
             command: Some(toggle),
             yaw: 1.5,
             ..left

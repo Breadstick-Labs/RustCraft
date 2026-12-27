@@ -182,8 +182,12 @@ impl Connection {
                         let Some(deadline) = pace.deadline() else {
                             break frame.await?;
                         };
+                        // Notify coalesces wakeups. Drain queued clicks after
+                        // backpressure even when their notifications merged.
+                        let urgent = shared.lock().expect("input mutex").urgent();
                         tokio::select! {
                             result = &mut frame => break result?,
+                            _ = std::future::ready(()), if urgent => {},
                             _ = tokio::time::sleep_until(deadline.into()) => {},
                             _ = interrupt.notified() => {},
                         }
@@ -199,8 +203,11 @@ impl Connection {
                         }
                     };
                     #[cfg(feature = "interaction-trace")]
-                    crate::interaction::mark("rx", frame.tick, requests.rtt().as_micros() as u64);
-                    let pending = pace.acknowledge(Instant::now(), Some(requests.rtt()))?;
+                    {
+                        crate::interaction::mark("ack", frame.acknowledged.into(), 0);
+                        crate::interaction::mark("rx", frame.tick, requests.rtt().as_micros() as u64);
+                    }
+                    let pending = pace.acknowledge_batch(Instant::now(), Some(requests.rtt()), frame.acknowledged)?;
                     events.send(Update::Frame(Box::new(frame), pending)).await?;
                 }
                 #[allow(unreachable_code)]

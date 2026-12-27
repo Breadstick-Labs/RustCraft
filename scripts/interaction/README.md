@@ -15,7 +15,10 @@ RUSTCRAFT_TRACE_FIXTURE=1 RUSTCRAFT_SEED=-8441044567823770217 \
 
 For remote trials, configure the existing server transport and restrict access to the test clients. The example above is loopback only. Keep a separate log per server lifetime. Retain only lines beginning with `RCT,` for analysis. Use a new world directory for independent worlds. The measured runs reused the same disposable seeded world and reset the fixture on each empty join.
 
-Repeat with `--features interaction-arrivals` to add a bounded reader that timestamps each complete decoded request while the previous request waits for its response. This changes socket scheduling. Always compare it with the ordinary serial reader above. It still admits one request per exchange. Neither build changes the wire protocol or the simulation frequency.
+The host timestamps each decoded input in the normal bounded reader. The
+`interaction-arrivals` feature is a compatibility alias for the original
+measurement commands. It no longer selects a different scheduling path.
+Use matching builds at both ends. Older clients cannot decode batch counts.
 
 ## Graphical clients
 
@@ -56,7 +59,7 @@ For WSS use the test hostname in place of the loopback URL. Set the optional env
 The analyzer joins each ordered send to its response and checks the complete tick sequence against one server session. It uses durations on each machine. A server time origin is never subtracted from a client time origin. Raw times are microseconds and derived action durations are milliseconds. Blank values are unmeasured.
 
 - Event queue, input and pacing cover browser event delivery, input sampling and waiting to send. Native starts at injected input. Depth includes the new request.
-- Path and backlog is the client round trip less measured server service. Only the arrival build splits out decoded inputs waiting behind previous replies. The residual includes both directions, protocol work and browser event dispatch. It cannot isolate individual hops.
+- Path and backlog is the client round trip less measured server service. Arrival timestamps split out decoded inputs waiting for admission. These timestamps are absent from older serial-reader captures. The residual includes both directions, protocol work and browser event dispatch. It cannot isolate individual hops.
 - Tick wait includes simulation work. View/write includes lock, scene construction and handing the reply to the transport. Do not add tick work again.
 - The first crack requires the intended target, nonzero shader damage and presentation. Terrain changes require the matching cell patch, chunk upload, paint and present. Pack changes require the expected UI state. Swing means animation active. Extra updates covers the interval from the first applied response to the final terrain change, including intentional mining time.
 - A trace file represents one connection. Truncated, unmatched or unpainted actions should be investigated separately. Instrumentation logs event types, times, counters and state flags. Keep profiles, world data and unfiltered server logs private.

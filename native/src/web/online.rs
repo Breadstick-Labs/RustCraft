@@ -188,8 +188,12 @@ impl Connection {
             Phase::Play(pace) => {
                 let frame = Frame::from_scene(packet(&data)?).context("Invalid world view")?;
                 #[cfg(feature = "interaction-trace")]
-                crate::interaction::mark("rx", frame.tick, 0);
-                Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
+                {
+                    crate::interaction::mark("ack", frame.acknowledged.into(), 0);
+                    crate::interaction::mark("rx", frame.tick, 0);
+                }
+                let pending = pace.acknowledge_batch(self.last, None, frame.acknowledged)?;
+                Update::Frame(Box::new(frame), pending)
             }
         };
         Ok(Some(update))
@@ -200,6 +204,10 @@ impl Connection {
         while let Some(update) = self.receive()? {
             updates.push(update);
         }
+        Ok(updates)
+    }
+
+    fn transmit(&mut self) -> Result<Option<Update>> {
         let now = Instant::now();
         if let Phase::Play(pace) = &mut self.phase
             && let Some(deadline) = pace.deadline()
@@ -211,10 +219,11 @@ impl Connection {
                 input: sample.input,
                 chat: self.chat.borrow_mut().pop_front(),
             })?;
-            updates.push(pace.sent(now, sample));
+            let sent = pace.sent(now, sample);
             self.send(&packet)?;
+            return Ok(Some(sent));
         }
-        Ok(updates)
+        Ok(None)
     }
     fn send(&self, bytes: &[u8]) -> Result<()> {
         ensure!(
@@ -291,6 +300,16 @@ impl Online {
             }
         }
     }
+    pub fn transmit(&mut self) -> Option<Update> {
+        match self.connection.as_mut()?.transmit() {
+            Ok(update) => update,
+            Err(error) => {
+                self.leave();
+                Some(Update::Closed(error.to_string()))
+            }
+        }
+    }
+
     pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) {
         if let Some(c) = &mut self.connection {
             c.input.push_frame(input, jump_press, brushing);

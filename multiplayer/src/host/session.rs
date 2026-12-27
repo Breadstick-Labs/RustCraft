@@ -1,10 +1,15 @@
 //! Verify player identity before taking the simulation lock. Only the short
 //! admission transaction and the per-tick state updates need exclusive access.
 mod agent;
-#[cfg(feature = "interaction-arrivals")]
+#[cfg(feature = "interaction-trace")]
 mod meter;
+#[cfg(test)]
+mod recovery;
 
-use super::{BrowserConfig, GameHost, HostState, link::Link};
+use super::{
+    BrowserConfig, GameHost, HostState,
+    link::{Link, Packet},
+};
 use crate::{
     identity,
     operators::Id,
@@ -23,7 +28,10 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::{sync::watch, time};
+use tokio::{
+    sync::{mpsc, watch},
+    time,
+};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
@@ -225,49 +233,21 @@ async fn play(
         time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
         #[cfg(feature = "interaction-trace")]
         let mut seq = 0u64;
-        #[cfg(feature = "interaction-arrivals")]
-        let mut meter = meter::Meter::start(link);
+        let (mut writer, packets) = link.split();
+        let mut inputs = Inputs::new(packets);
         #[cfg(feature = "interaction-trace")]
         let session_id = rand::random::<u32>();
         loop {
-            #[cfg(feature = "interaction-trace")]
-            let read_start = super::stamp();
-            #[cfg(feature = "interaction-arrivals")]
-            let (arrival, packet) =
-                time::timeout(Duration::from_secs(10), meter.request()).await??;
-            #[cfg(not(feature = "interaction-arrivals"))]
-            let packet: wire::Request =
-                time::timeout(Duration::from_secs(10), link.read(1024)).await??;
-            #[cfg(feature = "interaction-trace")]
-            let mut phases = [super::stamp(), 0, 0, 0, 0];
-            let frame = exchange(
-                &state,
-                id,
-                &session,
-                &mut tick,
-                &mut baseline,
-                packet,
-                #[cfg(feature = "interaction-trace")]
-                &mut phases,
-            )
-            .await?;
+            inputs.begin().await?;
+            let frame =
+                exchange(&state, id, &session, &mut tick, &mut baseline, &mut inputs).await?;
             #[cfg(feature = "interaction-trace")]
             let (tick_id, view) = (frame.tick, super::stamp());
-            #[cfg(not(feature = "interaction-arrivals"))]
-            send_frame(&mut link, frame, compact).await?;
-            #[cfg(feature = "interaction-arrivals")]
-            time::timeout(WRITE_TIMEOUT, meter.reply(frame, compact)).await??;
+            time::timeout(WRITE_TIMEOUT, writer.send(frame, compact)).await??;
             #[cfg(feature = "interaction-trace")]
-            {
-                let end = super::stamp();
-                #[cfg(feature = "interaction-arrivals")]
-                eprintln!("RCT,arrival,{session_id},{seq},{arrival}");
-                let [read, queued, clock, changed, locked] = phases;
-                eprintln!(
-                    "RCT,req,{session_id},{seq},{tick_id},{read_start},{read},{queued},{clock},{changed},{locked},{view},{end}"
-                );
-                seq += 1;
-            }
+            inputs
+                .meter
+                .report(session_id, &mut seq, inputs.count, tick_id, view);
         }
     };
     let result = tokio::select! {
@@ -284,9 +264,100 @@ async fn play(
     result
 }
 
-pub(super) async fn send_frame(link: &mut Link, frame: wire::Frame, compact: bool) -> Result<()> {
-    time::timeout(WRITE_TIMEOUT, link.send_scene(compact, &frame.scene())).await??;
-    Ok(())
+/// An ordered prefix terminating at most one discrete action. Only the
+/// simulation advances movement and mining, once per tick even during bursts.
+#[derive(Default)]
+pub(super) struct Inputs {
+    incoming: Option<mpsc::Receiver<Packet>>,
+    next: Option<Packet>,
+    pub count: u8,
+    #[cfg(feature = "interaction-trace")]
+    start: u64,
+    #[cfg(feature = "interaction-trace")]
+    read: u64,
+    #[cfg(feature = "interaction-trace")]
+    meter: meter::Meter,
+}
+
+impl Inputs {
+    pub fn new(incoming: mpsc::Receiver<Packet>) -> Self {
+        Self {
+            incoming: Some(incoming),
+            ..Self::default()
+        }
+    }
+
+    fn local(request: wire::Request) -> Self {
+        Self {
+            next: Some(Packet::new(request)),
+            ..Self::default()
+        }
+    }
+
+    pub async fn begin(&mut self) -> Result<()> {
+        self.count = 0;
+        if self.next.is_none() {
+            time::timeout(Duration::from_secs(10), self.read_next()).await??;
+        }
+        Ok(())
+    }
+
+    async fn read_next(&mut self) -> Result<()> {
+        #[cfg(feature = "interaction-trace")]
+        {
+            self.start = super::stamp();
+        }
+        let incoming = self.incoming.as_mut().expect("remote input");
+        self.next = Some(incoming.recv().await.context("Game stream ended")?);
+        #[cfg(feature = "interaction-trace")]
+        {
+            self.read = super::stamp();
+        }
+        Ok(())
+    }
+
+    fn chat(&self) -> Option<&str> {
+        self.next.as_ref()?.request.chat.as_deref()
+    }
+
+    fn admit<S>(&mut self, simulation: &crate::Simulation<S>, id: &Id) -> Result<bool> {
+        let packet = self.next.take().expect("pending request");
+        let (_, edge) = simulation.submit(id, packet.request.input)?;
+        #[cfg(feature = "interaction-trace")]
+        self.meter
+            .admitted(self.count, packet.arrival, self.start, self.read);
+        self.count += 1;
+        Ok(edge
+            || packet.request.chat.is_some()
+            || self.count == wire::MAX_ACKNOWLEDGED
+            || self.incoming.is_none())
+    }
+
+    /// A shared slot is already at its tick boundary. Drain only complete
+    /// packets on hand, never wait for network I/O on the rendering thread.
+    pub fn drain(&mut self, simulation: &crate::Simulation, id: &Id) -> Result<Option<String>> {
+        loop {
+            let chat = self
+                .next
+                .as_mut()
+                .expect("pending request")
+                .request
+                .chat
+                .take();
+            if self.admit(simulation, id)? || chat.is_some() {
+                return Ok(chat);
+            }
+            self.next = self
+                .incoming
+                .as_mut()
+                .expect("LAN connection")
+                .try_recv()
+                .ok();
+            if self.next.is_none() {
+                return Ok(None);
+            }
+        }
+    }
 }
 
 // Local Host Game and remote sessions use the same input, tick, and
@@ -297,36 +368,46 @@ async fn exchange(
     session: &watch::Sender<()>,
     tick: &mut watch::Receiver<u64>,
     baseline: &mut Baseline,
-    packet: wire::Request,
-    #[cfg(feature = "interaction-trace")] phases: &mut [u64; 5],
+    inputs: &mut Inputs,
 ) -> Result<wire::Frame> {
-    if let Some(chat) = packet.chat {
-        let mut state = state.write().await;
-        ensure!(state.active(&id, session), "Session ended");
-        let now = *tick.borrow_and_update();
-        state.chat(id, &chat, now);
-        state.realm.input(&id, packet.input)?;
-    } else {
-        // Input only touches this player's inbox. If the world is
-        // readable now, do not make the input wait behind a burst of
-        // views and miss a tick. A queued writer still has priority.
-        let state = match state.game.try_read() {
-            Ok(guard) => guard,
-            Err(_) => state.read().await,
+    loop {
+        let stop = if let Some(chat) = inputs.chat() {
+            let mut state = state.write().await;
+            ensure!(state.active(&id, session), "Session ended");
+            if inputs.count != 0 && tick.has_changed()? {
+                break;
+            }
+            let now = *tick.borrow_and_update();
+            state.chat(id, chat, now);
+            inputs.admit(&state.realm, &id)?
+        } else {
+            // Preserve the fast read path when other players build views.
+            let state = match state.game.try_read() {
+                Ok(guard) => guard,
+                Err(_) => state.read().await,
+            };
+            ensure!(state.active(&id, session), "Session ended");
+            // The world lock also protects the tick broadcast. If the tick
+            // won the race, keep the decoded packet for the following batch.
+            if inputs.count != 0 && tick.has_changed()? {
+                break;
+            }
+            tick.borrow_and_update();
+            inputs.admit(&state.realm, &id)?
         };
-        ensure!(state.active(&id, session), "Session ended");
-        tick.borrow_and_update();
-        state.realm.input(&id, packet.input)?;
+        if stop {
+            tick.changed().await.context("World stopped")?;
+            break;
+        }
+        tokio::select! {
+            biased;
+            result = tick.changed() => { result.context("World stopped")?; break; }
+            result = inputs.read_next() => result?,
+        }
     }
     #[cfg(feature = "interaction-trace")]
     {
-        phases[1] = super::stamp();
-    }
-    tick.changed().await.context("World stopped")?;
-    #[cfg(feature = "interaction-trace")]
-    {
-        phases[2] = *tick.borrow();
-        phases[3] = super::stamp();
+        inputs.meter.changed = super::stamp();
     }
     // Each peer owns its cursor. Building and filtering views can
     // proceed concurrently, with no guard held during network I/O.
@@ -334,7 +415,8 @@ async fn exchange(
         let state = state.read().await;
         #[cfg(feature = "interaction-trace")]
         {
-            phases[4] = super::stamp();
+            inputs.meter.locked = super::stamp();
+            inputs.meter.clock = *tick.borrow();
         }
         ensure!(state.active(&id, session), "Session ended");
         (
@@ -348,6 +430,7 @@ async fn exchange(
         frame.chat = state.operators.drained(&id);
     }
 
+    frame.acknowledged = inputs.count;
     Ok(frame)
 }
 
@@ -422,11 +505,10 @@ impl LocalOwner<'_> {
         chat: Option<String>,
     ) -> Result<wire::Frame> {
         let seat = &mut self.seat;
-        #[cfg(feature = "interaction-trace")]
-        let mut phases = [0; 5];
+        let mut inputs = Inputs::local(wire::Request { input, chat });
         tokio::select! {
             _ = seat.kicked.changed() => anyhow::bail!("Session ended"),
-            frame = exchange(self.host, seat.id, &seat.session, &mut seat.tick, &mut self.baseline, wire::Request { input, chat }, #[cfg(feature="interaction-trace")] &mut phases) => frame,
+            frame = exchange(self.host, seat.id, &seat.session, &mut seat.tick, &mut self.baseline, &mut inputs) => frame,
         }
     }
 }
@@ -521,17 +603,14 @@ mod tests {
             ..Default::default()
         };
         let cx = &mut Context::from_waker(Waker::noop());
-        #[cfg(feature = "interaction-trace")]
-        let mut phases = [0; 5];
+        let mut inputs = Inputs::local(wire::Request { input, chat: None });
         let mut reply = std::pin::pin!(exchange(
             &state,
             id,
             &session,
             &mut tick,
             &mut baseline,
-            wire::Request { input, chat: None },
-            #[cfg(feature = "interaction-trace")]
-            &mut phases,
+            &mut inputs,
         ));
         assert!(reply.as_mut().poll(cx).is_pending());
         // A pending writer behind the active view would block this read.

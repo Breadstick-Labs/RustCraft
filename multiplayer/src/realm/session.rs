@@ -50,7 +50,9 @@ impl LocalSession {
     }
 
     pub fn submit(&mut self, input: Input) -> Result<u64> {
-        self.simulation.submit(&OWNER, input)
+        self.simulation
+            .submit(&OWNER, input)
+            .map(|(sequence, _)| sequence)
     }
 
     /// Drop stale actions on focus loss without relocating the owner or

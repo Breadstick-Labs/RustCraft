@@ -136,7 +136,8 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
     println!(
         "seq,send_us,reply_us,elapsed_us,gap_us,depth_at_send,tick,tick_delta,peers,quic_rtt_us,action,station"
     );
-    for seq in 0..total {
+    let mut seq = 0;
+    while seq < total {
         // A timer must never cancel a partially read QUIC frame.
         let receive = async {
             match &mut rx {
@@ -195,31 +196,34 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
             Tx::Native(tx) => Some(tx.rtt()),
             Tx::Web(_) => None,
         };
-        pace.acknowledge(now, rtt)?;
-        let (at, depth) = pending.pop_front().context("Orphan frame")?;
-        let action = match seq % 10 {
-            0 => "open",
-            5 => "close",
-            _ => "-",
-        };
-        let station = match frame.explorer.station {
-            Station::Pack => "open",
-            Station::Closed => "close",
-            _ => "other",
-        };
-        println!(
-            "{seq},{},{},{},{},{depth},{},{},{},{},{action},{station}",
-            (at - start).as_micros(),
-            (now - start).as_micros(),
-            (now - at).as_micros(),
-            (now - last).as_micros(),
-            frame.tick,
-            frame.tick.saturating_sub(last_tick),
-            frame.peers.len(),
-            rtt.map(|r| r.as_micros().to_string()).unwrap_or_default()
-        );
-        last_tick = frame.tick;
-        last = now;
+        pace.acknowledge_batch(now, rtt, frame.acknowledged)?;
+        for _ in 0..frame.acknowledged {
+            let (at, depth) = pending.pop_front().context("Orphan frame")?;
+            let action = match seq % 10 {
+                0 => "open",
+                5 => "close",
+                _ => "-",
+            };
+            let station = match frame.explorer.station {
+                Station::Pack => "open",
+                Station::Closed => "close",
+                _ => "other",
+            };
+            println!(
+                "{seq},{},{},{},{},{depth},{},{},{},{},{action},{station}",
+                (at - start).as_micros(),
+                (now - start).as_micros(),
+                (now - at).as_micros(),
+                (now - last).as_micros(),
+                frame.tick,
+                frame.tick.saturating_sub(last_tick),
+                frame.peers.len(),
+                rtt.map(|r| r.as_micros().to_string()).unwrap_or_default()
+            );
+            last_tick = frame.tick;
+            last = now;
+            seq += 1;
+        }
     }
     if let Tx::Web(mut sink) = tx {
         sink.close().await?;

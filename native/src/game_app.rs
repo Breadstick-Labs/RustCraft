@@ -453,6 +453,13 @@ impl eframe::App for Desktop {
             self.play(ctx, dt);
         }
 
+        // Drain inbound frames before play, then send this draw's controls.
+        // Keep the connection ticking while menus own the input, too.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(update) = self.online.transmit() {
+            self.apply_network_update(ctx, update, false);
+        }
+
         #[cfg(not(target_arch = "wasm32"))]
         if let (Some(trace), Some(start)) = (&mut self.trace, play_start) {
             trace.play(start, self.benchmark.as_ref().map_or("play", |b| b.stage()));

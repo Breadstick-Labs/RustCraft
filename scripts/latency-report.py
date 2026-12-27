@@ -36,7 +36,12 @@ def report(path, rows, ticks):
         if ticks is not None and int(row["tick"]) not in ticks:
             continue
         action = row["action"]
-        if action not in ("open", "close") or rows[i - 1]["station"] == action:
+        # A batch ends at the command. Earlier movement requests in that
+        # same response also carry the new station, so compare distinct views.
+        previous = i - 1
+        while previous >= 0 and rows[previous]["reply_us"] == row["reply_us"]:
+            previous -= 1
+        if action not in ("open", "close") or previous < 0 or rows[previous]["station"] == action:
             missed += 1
             continue
         result = next((r for r in rows[i:i + 5] if r["station"] == action), None)

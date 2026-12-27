@@ -621,7 +621,9 @@ impl<S> Simulation<S> {
     pub fn input(&self, id: &Id, input: Input) -> Result<()> {
         self.submit(id, input).map(|_| ())
     }
-    fn submit(&self, id: &Id, input: Input) -> Result<u64> {
+    // The session must end its batch at the first action. Test the real
+    // inbox under the same lock, including after relocations and resets.
+    pub(crate) fn submit(&self, id: &Id, input: Input) -> Result<(u64, bool)> {
         ensure!(
             input.yaw.is_finite()
                 && input.pitch.is_finite()
@@ -637,9 +639,10 @@ impl<S> Simulation<S> {
         // Keep the wake edge even if a neutral packet supersedes motion before step().
         inbox.wake_requested |=
             self.explorers[id].interaction.resting() && (input.movement != [0, 0] || input.jump);
+        let transition = inbox.pending.control_transition(input);
         let sequence = inbox.pending.enqueue(input, false);
         inbox.input_at = self.tick;
-        Ok(sequence)
+        Ok((sequence, transition || inbox.pending.has_edges()))
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_skin(&mut self, id: Id, rgba: Vec<u8>) {
@@ -815,6 +818,7 @@ impl<S> Simulation<S> {
             }
         }
         Ok(Frame {
+            acknowledged: 1,
             open_chests,
             campfires: layer.life.campfire_view(p.player.feet),
             elixirs,
