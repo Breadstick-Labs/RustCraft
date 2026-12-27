@@ -1888,14 +1888,7 @@ impl Life {
         self.step_spells(w, observers);
         self.release_bottles(w);
         self.recent_hits.expire(self.time);
-        let kills = self.alchemy.tick_protected(
-            &self.impacts,
-            &mut self.entities,
-            &self.environment.owner,
-            &self.horses,
-            &mut rescue::hands!(self),
-            &self.horde,
-        );
+        let kills = self.apply_bottles();
         for &id in self.alchemy.player_hits.keys() {
             self.flowers.rose_mobs.remove(&id);
             self.recent_hits.remember(id, self.time);

@@ -155,6 +155,7 @@ impl Alchemy {
         cap: u16,
         undead: bool,
         hands: &mut rescue::Hands<'_>,
+        protected: bool,
     ) -> Option<u64> {
         let PressureBody::Creature { radius, height } = e.pressure_body() else {
             return None;
@@ -190,7 +191,7 @@ impl Alchemy {
                         {
                             continue;
                         }
-                        self.magic_damage(e, delta, hit.owner, hands);
+                        self.magic_damage(e, delta, hit.owner, hands, protected);
                         if e.health == 0 {
                             killed_by = hit.owner;
                         }

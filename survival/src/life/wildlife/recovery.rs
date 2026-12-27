@@ -314,6 +314,9 @@ impl Life {
         else {
             return;
         };
+        if combat::storm_protected(&self.creature_recovery, e, self.time) {
+            return;
+        }
         let undead = matches!(
             source.kind,
             Creature::Zombie | Creature::Frostbite | Creature::Husk | Creature::Drowned

@@ -568,3 +568,115 @@ fn falling_anvil_spares_only_the_protected_passenger() {
         assert_eq!(get(&loaded, rider).health, if age < 60 { 20 } else { 16 });
     }
 }
+
+#[test]
+fn storm_protection_blocks_only_damage_from_sprays_and_clouds() {
+    use crate::alchemy::{Delivery, Formula, Grade, Kind};
+    use crate::life::Impact;
+
+    for delivery in [Delivery::Splash, Delivery::Lingering] {
+        for (age, kind) in [
+            (59, Kind::Healing),
+            (60, Kind::Healing),
+            (59, Kind::Harming),
+        ] {
+            let (mut l, mut w, horse, rider) = one();
+            l.protect_arrival(horse);
+            // An ordinary injury cooldown on the same species never blocks magic.
+            let at = above(PLACE, JOCKEY_SEAT);
+            l.entity(at, Body::Creature(Skeleton), 20);
+            let ordinary = l.next_id;
+            if kind == Kind::Harming {
+                for e in &mut l.entities {
+                    e.health -= 8;
+                }
+            }
+            let wait = if delivery == Delivery::Lingering {
+                20
+            } else {
+                0
+            };
+            l.time = age - wait;
+            let flask = Formula::find(kind, Grade::Strong).unwrap().stack(delivery);
+            l.cast_bottle(at, [0., 1., 0.], flask, Some(7), [0.; 3]);
+            l.impacts.push(Impact {
+                projectile: l.next_id,
+                item: 373,
+                at,
+                owner: Some(7),
+            });
+            l.release_bottles(&mut w);
+            l.impacts.clear();
+            for tick in 1..=wait {
+                if tick == 10 {
+                    l = checkpoint(&l);
+                }
+                l.time += 1;
+                l.release_bottles(&mut w);
+            }
+            l.creature_recovery.insert(ordinary, (l.time, 3));
+            assert!(l.apply_bottles().is_empty());
+            let scale = if delivery == Delivery::Lingering {
+                2
+            } else {
+                1
+            };
+            for (id, full) in [(horse, 15), (rider, 20), (ordinary, 20)] {
+                let hit = kind == Kind::Healing && (age >= 60 || id == ordinary);
+                let expected = if hit {
+                    full - 12 / scale
+                } else if kind == Kind::Harming {
+                    full - 8 + 8 / scale
+                } else {
+                    full
+                };
+                assert_eq!(
+                    get(&l, id).health,
+                    expected,
+                    "{delivery:?} {age} {kind:?} {id}"
+                );
+                assert_eq!(l.alchemy.player_hits.get(&id).copied(), hit.then_some(7));
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_healing_payload_respects_the_same_arrival_clock() {
+    use crate::life::Impact;
+
+    let (l, _, horse, rider) = one();
+    for age in [59, 60] {
+        let mut l = checkpoint(&l);
+        l.time = age;
+        l.alchemy.bottles.insert(77, 16389);
+        l.impacts.push(Impact {
+            projectile: 77,
+            item: 373,
+            at: get(&l, rider).at,
+            owner: Some(7),
+        });
+        assert!(l.apply_bottles().is_empty());
+        assert!(get(&l, horse).health < 15);
+        assert_eq!(get(&l, rider).health < 20, age == 60);
+        assert!(l.alchemy.bottles.is_empty());
+    }
+}
+
+#[test]
+fn swallowed_magma_respects_arrivals_without_ignoring_other_bodies() {
+    for age in [50, 60] {
+        let (mut l, mut w, horse, rider) = one();
+        l.protect_arrival(horse);
+        l.entity(PLACE, Body::Creature(Skeleton), 20);
+        let ordinary = l.next_id;
+        l.entity(PLACE, Body::Creature(Creature::SulfurCube), 8);
+        assert!(l.give_block(l.entities.len() - 1, Stack::one(4230)));
+        l.time = age - 1;
+        let mut l = checkpoint(&l);
+        l.tick(&mut w, &[[6.5, 109., 14.5]]);
+        assert_eq!(get(&l, ordinary).health, 19);
+        assert_eq!(get(&l, horse).health, if age < 60 { 15 } else { 14 });
+        assert_eq!(get(&l, rider).health, if age < 60 { 20 } else { 19 });
+    }
+}

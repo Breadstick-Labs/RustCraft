@@ -88,14 +88,7 @@ fn only_the_current_keepers_instant_harm_is_ignored_for_splash_and_cloud() {
                 if tick != 0 {
                     l.release_bottles(&mut w);
                 }
-                l.alchemy.tick_protected(
-                    &[],
-                    &mut l.entities,
-                    &l.environment.owner,
-                    &l.horses,
-                    &mut rescue::hands!(l),
-                    &l.horde,
-                );
+                l.apply_bottles();
             }
             let hp = l.entities[0].health;
             if kind == Kind::Healing {
@@ -129,14 +122,7 @@ fn fatal_potions_consume_only_the_sample_before_awarding_any_kill() {
         });
         l.release_bottles(&mut w);
         l.impacts.clear();
-        let kills = l.alchemy.tick_protected(
-            &[],
-            &mut l.entities,
-            &l.environment.owner,
-            &l.horses,
-            &mut rescue::hands!(l),
-            &l.horde,
-        );
+        let kills = l.apply_bottles();
         assert_eq!(kills.len(), usize::from(i == 3));
         assert_eq!(l.entities[0].health == 0, i == 3);
         assert_eq!(l.allay_sample(id), (i == 0).then_some(charm));

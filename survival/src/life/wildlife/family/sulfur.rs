@@ -262,6 +262,9 @@ impl Life {
                 }
                 if mob.overlaps(me) {
                     let e = &mut self.entities[other];
+                    if combat::storm_protected(&self.creature_recovery, e, self.time) {
+                        continue;
+                    }
                     let damage = self.alchemy.damage(e, 1);
                     crate::life::rescue::hands!(self).burn(e, damage, &mut self.alchemy, self.time);
                 }

@@ -204,6 +204,23 @@ impl Suspended {
     }
 }
 
+impl Life {
+    pub(super) fn apply_bottles(&mut self) -> Vec<PotionKill> {
+        self.alchemy.tick_protected(
+            &self.impacts,
+            &mut self.entities,
+            &mut rescue::hands!(self),
+            |e, kind| {
+                let cap = vitality_cap(e, kind, &self.environment.owner, &self.horses);
+                (
+                    self.horde.cap(e, cap),
+                    combat::storm_protected(&self.creature_recovery, e, self.time),
+                )
+            },
+        )
+    }
+}
+
 impl Alchemy {
     pub(super) fn clear_powder(&mut self, id: u64) {
         self.powder.remove(&id);
@@ -441,15 +458,13 @@ impl Alchemy {
         self.tick_protected(
             impacts,
             entities,
-            owners,
-            mounts,
             &mut rescue::Hands {
                 recovery: &mut wildlife::recovery::Recovery::default(),
                 families: &mut wildlife::Families::default(),
                 parcels: &mut BTreeMap::new(),
                 flowers: &mut flowers::Flowers::default(),
             },
-            &wildlife::Horde::default(),
+            |e, kind| (vitality_cap(e, kind, owners, mounts), false),
         )
         .into_iter()
         .filter_map(|hit| Some((hit.owner, hit.counted_kind?, hit.victim)))
@@ -491,8 +506,11 @@ impl Alchemy {
         amount: u8,
         owner: Option<u64>,
         hands: &mut rescue::Hands<'_>,
+        protected: bool,
     ) {
-        if let Some(damage) = self.magical_hit(e, amount) {
+        // Exposure still spends the cloud's retry interval. Only injury
+        // and its credit are blocked, never healing or status effects.
+        if !protected && let Some(damage) = self.magical_hit(e, amount) {
             if let Some(owner) = owner {
                 self.player_hits.insert(e.id, owner);
             }
@@ -551,14 +569,12 @@ impl Alchemy {
     }
 
     /// Return only new, owner-attributed kills. Wildlife cleanup owns the item drops.
-    pub(super) fn tick_protected(
+    fn tick_protected(
         &mut self,
         impacts: &[Impact],
         entities: &mut [Entity],
-        owners: &BTreeMap<u64, u64>,
-        mounts: &BTreeMap<u64, horses::Horse>,
         hands: &mut rescue::Hands<'_>,
-        horde: &wildlife::Horde,
+        defenses: impl Fn(&Entity, Creature) -> (u16, bool),
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
         self.player_hits.clear();
@@ -586,10 +602,10 @@ impl Alchemy {
                 continue;
             };
             let before = e.health;
-            let cap = horde.cap(e, vitality_cap(e, kind, owners, mounts));
+            let (cap, protected) = defenses(e, kind);
             let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead, hands);
+                let killer = self.live_creature(e, kind, cap, undead, hands, protected);
                 if e.health == 0 {
                     if let Some(owner) = killer {
                         kills.push(PotionKill::new(owner, kind, e));
@@ -609,7 +625,7 @@ impl Alchemy {
                             if owner.is_some_and(|player| hands.families.liked_by(e.id, player)) {
                                 continue;
                             }
-                            self.magic_damage(e, instant, owner, hands);
+                            self.magic_damage(e, instant, owner, hands, protected);
                             if e.health == 0 {
                                 if let Some(owner) = owner {
                                     kills.push(PotionKill::new(owner, kind, e));
@@ -629,7 +645,7 @@ impl Alchemy {
                 .is_some_and(|d| d.pulse(25))
                 && e.health > 1
             {
-                self.magic_damage(e, 1, None, hands);
+                self.magic_damage(e, 1, None, hands, protected);
             }
             if kind == Creature::Silverfish && e.health > 0 && e.health < before {
                 self.hurt_silverfish.insert(e.id);

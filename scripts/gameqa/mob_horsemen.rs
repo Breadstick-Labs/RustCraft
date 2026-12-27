@@ -1,10 +1,8 @@
 // Exercise the natural lightning roll and both sides of the approach boundary.
-#[test]
-fn storm_horsemen_keep_their_bows_and_helmets_across_restart() {
+fn summon_storm_horsemen() -> (Game, i32, u64) {
     use rustcraft_survival::{
         Difficulty,
         environment::{Precipitation, Weather},
-        life::Weapon,
     };
 
     // The next storm draw at this seed falls 27 blocks east and 9 south.
@@ -41,6 +39,14 @@ fn storm_horsemen_keep_their_bows_and_helmets_across_restart() {
     g.player.feet[0] -= 1.;
     g.wait(1);
 
+    (g, x, original)
+}
+
+#[test]
+fn storm_horsemen_keep_their_bows_and_helmets_across_restart() {
+    use rustcraft_survival::life::Weapon;
+    let (mut g, x, original) = summon_storm_horsemen();
+
     let pairs = |g: &Game| {
         let shown = g.life.visible(g.player.feet);
         let horses = g.life.horse_view(g.player.feet, &shown, &g.actor, []);
@@ -66,4 +72,116 @@ fn storm_horsemen_keep_their_bows_and_helmets_across_restart() {
     assert_eq!(g.world.get(x, 115, 6), Block::Stone);
     g.wait(1);
     assert_eq!(pairs(&g), before);
+}
+
+#[test]
+fn storm_horsemen_resist_healing_until_the_sixtieth_tick() {
+    use rustcraft_survival::alchemy::{Delivery, Formula, Grade, Kind};
+
+    for (delivery, delay, age, original_hp, wounded_mounts, wounded_riders) in [
+        (Delivery::Splash, 55, 59, 10, 0, 0),
+        (Delivery::Splash, 56, 60, 10, 2, 3),
+        (Delivery::Lingering, 0, 26, 9, 0, 0),
+        (Delivery::Lingering, 60, 86, 15, 1, 0),
+    ] {
+        let (mut g, x, original) = summon_storm_horsemen();
+        let started = g.life.time;
+        g.wait(delay);
+        g.reload();
+        assert_eq!(g.world.get(x, 115, 6), Block::Stone);
+        let at = g
+            .life
+            .entities
+            .iter()
+            .find(|e| e.id == original)
+            .unwrap()
+            .at;
+        g.player.feet = [at[0], at[1], at[2] - 3.6];
+        g.player.yaw = std::f32::consts::PI;
+        g.player.pitch = -1.23;
+        g.actor.pack.items.belt[0] = Some(
+            Formula::find(Kind::Healing, Grade::Strong)
+                .unwrap()
+                .stack(delivery),
+        );
+        g.press(0, Command::Use);
+        assert!(g.actor.pack.items.belt[0].is_none());
+        if delivery == Delivery::Lingering {
+            g.wait(6);
+            g.reload();
+            assert_eq!(g.world.get(x, 115, 6), Block::Stone);
+            g.wait(19);
+        } else {
+            g.wait(3);
+            assert!(g.life.impacts.iter().any(|hit| hit.item == 373));
+        }
+        assert_eq!(g.life.time - started, age);
+        let horses = g
+            .life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Creature(Creature::SkeletonHorse)))
+            .collect::<Vec<_>>();
+        let riders = g
+            .life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Creature(Creature::Skeleton)))
+            .collect::<Vec<_>>();
+        assert_eq!((horses.len(), riders.len()), (4, 4));
+        // The original horse has no protection. It moves clear of the late
+        // cloud while one newly spawned mount remains inside the radius.
+        assert_eq!(
+            horses.iter().find(|e| e.id == original).unwrap().health,
+            original_hp,
+            "age {age}"
+        );
+        assert_eq!(
+            horses
+                .iter()
+                .filter(|e| e.id != original && e.health < 15)
+                .count(),
+            wounded_mounts,
+            "age {age}"
+        );
+        assert_eq!(
+            riders.iter().filter(|e| e.health < 20).count(),
+            wounded_riders,
+            "age {age}"
+        );
+    }
+}
+
+#[test]
+fn storm_horsemen_resist_golems_and_wolves_until_the_sixtieth_tick() {
+    for (attacker, hp) in [(Creature::IronGolem, 100), (Creature::Wolf, 8)] {
+        for delay in [58, 59] {
+            let (mut g, x, original) = summon_storm_horsemen();
+            g.wait(delay);
+            g.reload();
+            assert_eq!(g.world.get(x, 115, 6), Block::Stone);
+            let mut at = g
+                .life
+                .entities
+                .iter()
+                .find(|e| e.id == original)
+                .unwrap()
+                .at;
+            at[0] += 1.4;
+            g.life.entity(at, Body::Creature(attacker), hp);
+            g.wait(1);
+            let riders = g
+                .life
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Creature(Creature::Skeleton)))
+                .collect::<Vec<_>>();
+            assert_eq!(riders.len(), 4);
+            assert_eq!(
+                riders.iter().any(|e| e.health < 20),
+                delay == 59,
+                "{attacker:?} delay {delay}"
+            );
+        }
+    }
 }
