@@ -181,6 +181,37 @@ class Trial(unittest.TestCase):
             self.assertEqual(result["walk_to_present_ms"]["observed"]["n"], 1)
             self.assertEqual(result["walk_to_present_ms"]["observed"]["p50"], 8)
 
+    def test_route_counts_only_completed_draws_and_backsteps_after_a_real_stride(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,axis,1,0\n3,stride,2,10\n"
+                "4,present,0,0\n5,stride,1,80\n6,stride,2,20\n7,present,0,0\n"
+                "8,stride,2,3\n9,present,0,0\n10,axis,2,0\n11,stride,1,20\n"
+                "12,present,0,0\n13,stride,2,60\n14,present,0,0\n"
+                "15,stride,2,80\n16,jump,1,0\n17,present,0,0\n"
+            )
+            route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
+            self.assertEqual(route, {
+                "forward": 80, "backward": 73, "peak": 60, "against_held_frames": 1,
+            })
+
+    def test_turn_and_jump_need_matching_camera_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,jump,1,3000\n3,look,1,4000\n"
+                "4,turn,2,0\n5,present,0,0\n6,turn,1,0\n7,present,0,0\n"
+                "8,rise,1,0\n9,present,0,0\n10,look,2,0\n11,turn,2,0\n"
+            )
+            result = performance(read_client(path), {}, 60)
+            self.assertEqual(result["jump_to_present_ms"]["sampled"]["p50"], 0.007)
+            self.assertEqual(result["jump_to_present_ms"]["observed"]["p50"], 3.007)
+            self.assertEqual(result["look_to_present_ms"]["requested"], 2)
+            self.assertEqual(result["look_to_present_ms"]["observed"]["n"], 1)
+            self.assertEqual(result["look_to_present_ms"]["sampled"]["p50"], 0.004)
+            self.assertEqual(result["look_to_present_ms"]["observed"]["p50"], 4.004)
+
     def test_peer_samples_follow_presented_draws(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "client.csv"

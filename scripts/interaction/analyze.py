@@ -321,6 +321,42 @@ def _request(window, row, origin, packets, ticks, arrivals, replies, injected):
     return reply, applied
 
 
+def walk_route(events, presents, start):
+    """Observed camera displacement on the straight, north-facing route."""
+    axes = [e for e in events["axis"] if e.order > start]
+    first = next((e for e in axes if e.a), None)
+    if not first:
+        return None
+    stop = next((e.order for e in events["jump"] if e.order > first.order), math.inf)
+    steps = events["stride"]
+    index = bisect_right(steps, first.order, key=lambda e: e.order)
+    active = None
+    forward = backward = against = peak = 0
+    for frame in presents:
+        if frame.order <= first.order or frame.order >= stop:
+            continue
+        # A redrawn frame can contain several pose samples before it is
+        # presented. Measure the net change over the completed interval.
+        end = bisect_left(steps, frame.order, lo=index, key=lambda e: e.order)
+        delta = sum(e.b if e.a == 1 else -e.b for e in steps[index:end])
+        index = end
+        forward += max(0, delta)
+        backward += max(0, -delta)
+        peak = max(peak, abs(delta))
+        control = axes[bisect_left(axes, frame.order, key=lambda e: e.order) - 1]
+        # Exclude the initial response delay and deliberate reversals.
+        # Count motion against a held key only after it began to move us.
+        if delta and control.a:
+            if (delta > 0) == (control.a == 1):
+                active = control.order
+            elif active == control.order:
+                against += 1
+    return {
+        "forward": forward, "backward": backward, "peak": peak,
+        "against_held_frames": against,
+    }
+
+
 def performance(events, ticks, fps):
     """Separate client and host clocks. Skip client startup through first press."""
     start = events["press"][0].order
@@ -328,18 +364,27 @@ def performance(events, ticks, fps):
     intervals = [(b.t - a.t) / 1000 for a, b in zip(presents, presents[1:])]
     pending = [e for e in events["applied"] if e.order > start]
     matches = [e.a for e in events["reconcile"] if e.order > start]
-    axes = [e for e in events["axis"] if e.a and e.order > start]
-    motion = []
-    for i, axis in enumerate(axes):
-        end = axes[i + 1].order if i + 1 < len(axes) else math.inf
-        stride = next(
-            (e for e in events["stride"] if axis.order < e.order < end and e.a == axis.a),
-            None,
-        )
-        if stride:
-            shown = next((p for p in presents if stride.order < p.order < end), None)
-            if shown:
-                motion.append((shown.t - axis.t) / 1000)
+
+    def first_draw(controls, responses):
+        changes = [e for e in events[controls] if e.a and e.order > start]
+        if not changes:
+            return None
+        shown = []
+        sampled = []
+        for i, change in enumerate(changes):
+            end = changes[i + 1].order if i + 1 < len(changes) else math.inf
+            response = next(
+                (e for e in events[responses] if change.order < e.order < end and e.a == change.a),
+                None,
+            )
+            if response:
+                frame = next((p for p in presents if response.order < p.order < end), None)
+                if frame:
+                    sampled.append((frame.t - change.t) / 1000)
+                    # Browser controls carry physical press age in column b.
+                    # Desktop injection and older captures use zero.
+                    shown.append((frame.t - change.t + change.b) / 1000)
+        return {"requested": len(changes), "observed": stats(shown), "sampled": stats(sampled)}
 
     def timed(series, budget):
         result = stats(series)
@@ -378,10 +423,17 @@ def performance(events, ticks, fps):
             "last": pending[-1].b,
             "below_first_peak_ms": (below.t - peak.t) / 1000 if below else None,
         }
+    route = walk_route(events, presents, start)
+    if route:
+        summary["walk_route_milliblocks"] = route
     if matches:
         summary["matched_error_milliblocks"] = {**stats(matches), "nonzero": sum(v > 0 for v in matches)}
-    if axes:
-        summary["walk_to_present_ms"] = {"requested": len(axes), "observed": stats(motion)}
+    for name, control, response in (
+        ("walk", "axis", "stride"), ("look", "look", "turn"), ("jump", "jump", "rise"),
+    ):
+        observed = first_draw(control, response)
+        if observed:
+            summary[f"{name}_to_present_ms"] = observed
     return summary
 
 

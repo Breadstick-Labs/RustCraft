@@ -35,6 +35,14 @@ fn delay_probe(kind: &str, ms: u64) {
             super::DELAY_PROBE.store(true, std::sync::atomic::Ordering::Relaxed);
         }""",
     )
+    # A regular autosave can still be running on the requested tick.
+    # Attach the delay to the actual write, even if it starts a tick later.
+    insert(
+        host,
+        "let mut saving: Option<JoinHandle<Result<()>>> = None;",
+        """let mut saving: Option<JoinHandle<Result<()>>> = None;
+            let mut pending_delay = false;""",
+    )
     insert(
         host,
         "                        state.step();",
@@ -42,6 +50,7 @@ fn delay_probe(kind: &str, ms: u64) {
                         if probe {
                             delay_probe("tick", 150);
                             if std::env::var("RUSTCRAFT_TRACE_HOLD").as_deref() == Ok("checkpoint") {
+                                pending_delay = true;
                                 state.save_requested = true;
                             }
                         }
@@ -49,9 +58,10 @@ fn delay_probe(kind: &str, ms: u64) {
     )
     insert(
         host,
-        "spawn_blocking(move || checkpoint.write()));",
-        """spawn_blocking(move || {
-                                if probe { delay_probe("checkpoint", 500); }
+        "saving = Some(tokio::task::spawn_blocking(move || checkpoint.write()));",
+        """let slow = std::mem::take(&mut pending_delay);
+                            saving = Some(tokio::task::spawn_blocking(move || {
+                                if slow { delay_probe("checkpoint", 500); }
                                 checkpoint.write()
                             }));""",
     )
