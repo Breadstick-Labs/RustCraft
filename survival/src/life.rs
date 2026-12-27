@@ -226,6 +226,13 @@ pub enum Command {
         secondary: u8,
     },
     NameTag(TagOffer, crate::stonecutting::Target),
+    /// A personal pack gesture cannot be replayed against a shared window.
+    PackClick {
+        slot: Slot,
+        right: bool,
+        expected: Option<Stack>,
+        cursor: Option<Stack>,
+    },
 }
 
 // Only active simulation time charges a weapon. World clocks can be
@@ -3089,6 +3096,21 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        // Reject a late personal gesture before it can interrupt an activity
+        // or refresh a shared station. The ordinary tick still runs.
+        let cmd = cmd.filter(|&c| {
+            !matches!(c, Command::PackClick { .. })
+                || (a.station == Station::Pack
+                    && a.window.is_none()
+                    && a.mode != crate::progress::Mode::Creative
+                    && a.vitals.health > 0
+                    && a.journey.ending != crate::encounter::Ending::Reading
+                    && a.mount.is_none()
+                    && !a.interaction.resting()
+                    && !mining
+                    && !self.arrivals.contains_key(&a.owner)
+                    && a.pack.matches_click(c))
+        });
         // An interruption cannot spend items or change stations before
         // a lethal starvation pulse. The valid serving settles in place.
         if mining || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse)) {
@@ -3770,6 +3792,9 @@ impl Life {
             Some(Command::Close) => self.close(a, aim.feet),
             Some(Command::Click(slot, right)) => {
                 self.click_station(a, aim.feet, slot, right);
+            }
+            Some(click @ Command::PackClick { .. }) if a.station == Station::Pack => {
+                a.pack.apply_guarded_click(click);
             }
             Some(Command::RepeatUse) if matches!(a.station, Station::Closed) => {
                 if self.animal_target(w, aim, player).is_none() {

@@ -115,7 +115,7 @@ impl Desktop {
             // clock, collision, mounts, sleep and damage in every world.
             let neutral = FrameInput::default();
             if self.online.playing {
-                self.send_network_input(neutral);
+                self.send_network_input(ctx, neutral);
             } else {
                 self.advance_private(ctx, dt, neutral);
             }
@@ -126,7 +126,7 @@ impl Desktop {
         {
             self.pause(ctx);
             if self.online.playing {
-                self.send_network_input(FrameInput::default());
+                self.send_network_input(ctx, FrameInput::default());
             }
             self.save();
             return;
@@ -189,7 +189,7 @@ impl Desktop {
             return;
         }
         if self.online.playing {
-            self.send_network_input(frame);
+            self.send_network_input(ctx, frame);
         } else {
             self.advance_private(ctx, dt, frame);
         }

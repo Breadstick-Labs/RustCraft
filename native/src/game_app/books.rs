@@ -143,7 +143,7 @@ impl Desktop {
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("book_turn"), turns));
         ctx.input(|i| self.input.suspend(i));
         if self.online.playing {
-            self.send_network_input(input::FrameInput::default());
+            self.send_network_input(ctx, input::FrameInput::default());
             return;
         }
         // Pause private worlds during composition. Run the normal tick path

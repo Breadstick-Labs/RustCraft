@@ -1,4 +1,5 @@
 //! Bridge network frames to the desktop world and renderer.
+mod inventory;
 mod mining;
 mod movement;
 mod placement;
@@ -39,6 +40,7 @@ fn stick_sectors_preserve_small_motion_and_diagonals() {
 /// Server-owned data and render-only state for a connected session.
 #[derive(Default)]
 pub(super) struct RemoteView {
+    pub(super) pack: inventory::Personal,
     motion: movement::Motion,
     mining: mining::Mining,
     pub(super) placements: placement::Placements,
@@ -276,7 +278,7 @@ impl Desktop {
         )
     }
 
-    pub(super) fn send_network_input(&mut self, frame: input::FrameInput) {
+    pub(super) fn send_network_input(&mut self, ctx: &egui::Context, frame: input::FrameInput) {
         let jump_press = frame.jump_press;
         let (input, resume) = self.authoritative_input(frame, false);
         let Input { edit, command, .. } = input;
@@ -301,6 +303,13 @@ impl Desktop {
         let sequence = self.online.input(input, jump_press, self.input.brushing);
         self.predict_mining(input, sequence);
         self.predict_placement(input, sequence);
+        if self
+            .remote
+            .pack
+            .submit(&mut self.explorer, command, sequence)
+        {
+            self.capture(ctx, !input::locked(&self.explorer));
+        }
         if let Some(live) = resume {
             self.online.input(live, jump_press.map(|_| false), false);
         }
@@ -316,7 +325,9 @@ impl Desktop {
         } = frame;
         // Between embedded ticks, preserve a fresh brush press for
         // the actual tick instead of queuing a stroke on every redraw.
-        let (command, sneak) = if defer_brush && self.input.brushing {
+        let (command, sneak) = if (defer_brush && self.input.brushing)
+            || (self.remote.pack.waiting() && self.input.needs_inventory_ack())
+        {
             (None, self.input.descend)
         } else {
             self.input.next_action()
@@ -425,6 +436,8 @@ impl Desktop {
                 }
                 if self.world.generator() != frame.generator {
                     self.world = World::with_generator(self.world.seed(), frame.generator);
+                    self.input.reset_commands();
+                    self.palette.cancel_drag();
                     self.reset_scene();
                 }
                 self.remote.through = through;
@@ -432,6 +445,8 @@ impl Desktop {
                 self.chat.receive(&frame.chat);
                 #[cfg(feature = "interaction-trace")]
                 let tick = frame.tick;
+                #[cfg(feature = "interaction-trace")]
+                crate::interaction::mark("peers", frame.peers.len() as u64, tick);
                 self.apply_frame(ctx, *frame, pending, newest);
                 #[cfg(feature = "interaction-trace")]
                 crate::interaction::mark("applied", tick, pending as u64);
@@ -481,8 +496,19 @@ impl Desktop {
         }
     }
 
-    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, pending: usize, newest: bool) {
+    fn apply_frame(&mut self, ctx: &egui::Context, mut frame: Frame, pending: usize, newest: bool) {
         self.record_peer_probe(&frame);
+        frame.explorer.interaction = frame.interaction;
+        if self
+            .remote
+            .pack
+            .reconcile(&mut frame.explorer, self.remote.through)
+        {
+            self.input.discard_gestures(
+                frame.explorer.station == rustcraft_survival::life::Station::Pack,
+            );
+            self.palette.cancel_drag();
+        }
         let locked = input::locked(&frame.explorer);
         if input::locked(&self.explorer) != locked {
             self.capture(ctx, !locked);
@@ -500,7 +526,6 @@ impl Desktop {
                 .cutter_result(order, &frame.explorer, self.prefs.sound);
         }
         self.explorer = frame.explorer;
-        self.explorer.interaction = frame.interaction;
         let previous = self.life.time;
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
