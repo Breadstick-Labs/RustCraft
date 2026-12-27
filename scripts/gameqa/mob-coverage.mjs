@@ -153,7 +153,7 @@ export function reconcile(roster, data) {
   for (const key of [...data.eggs.map(egg => egg.skin), ...Object.values(data.cages)]) {
     if (!live.includes(key)) throw Error('Missing configured cage ' + key)
   }
-  equal(data.eggs.filter(e => e.command).map(e => e.skin).sort(), ['Dragon', 'Wither'], 'Command-only actors differ')
+  equal(data.eggs.filter(e => e.command).map(e => e.skin).sort(), ['Dragon', 'LanternMoth', 'Wither'], 'Command-only actors differ')
   for (const look of ['classic', 'storybook']) {
     const page = data.looks[look]
     equal(Object.keys(page.skins).sort(), [...live, ...page.gear].sort(), look + ' skin inventory differs')

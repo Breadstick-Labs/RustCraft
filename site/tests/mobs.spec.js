@@ -54,7 +54,8 @@ test('painted hinges, fins, tentacles, stubble and dragon wings survive WebGPU s
     await pick('Look').selectOption(look)
     // The goat holds still for ten frames before lowering its skull.
     for (const [name, action, frame] of [
-      ['Goat', 'ram', 31], ['Salmon', 'swim', 8], ['GlowSquid', 'swim', 13], ['Dragon', '', 23],
+      ['Goat', 'ram', 31], ['Salmon', 'swim', 8], ['GlowSquid', 'swim', 13],
+      ['LanternMoth', 'hover', 3], ['Dragon', '', 23],
     ]) {
       await choose(name)
       await pick('View').selectOption('side')

@@ -31,19 +31,22 @@ const GALLERY: [Creature; 9] = [
     Creature::Spider,
 ];
 
-// The Zombie is a live child control. Giant and Illusioner only have adult previews.
+// The Zombie is a live child control. The three restricted subjects only have adult previews.
 fn subjects() -> impl Iterator<Item = (Creature, bool)> {
     GALLERY
         .into_iter()
         .chain([Creature::Zombie])
         .map(|kind| (kind, true))
-        .chain([(Creature::Giant, false), (Creature::Illusioner, false)])
+        .chain(
+            [Creature::Giant, Creature::Illusioner, Creature::LanternMoth]
+                .map(|kind| (kind, false)),
+        )
 }
 
 fn pose(kind: Creature, young: bool, frame: u32) -> Result<Display> {
     let age = if young { "young" } else { "" };
     let motion = match kind {
-        Creature::Ghast | Creature::Blaze => "hover",
+        Creature::Ghast | Creature::Blaze | Creature::LanternMoth => "hover",
         _ => "walk",
     };
     preview(

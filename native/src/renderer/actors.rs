@@ -1696,7 +1696,7 @@ impl Actors {
         device: &wgpu::Device,
         columns: &Columns,
         frame: &ActorFrame<'_>,
-        entity: &Entity,
+        entity: &ActorView,
         key: CreatureModel,
     ) -> [f32; 3] {
         let status = frame

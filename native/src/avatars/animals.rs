@@ -59,7 +59,7 @@ pub(super) fn draw(
     vertices: &mut Vec<Vertex>,
     at: Point,
     kind: Creature,
-    fleece: u8,
+    coat: u8,
     young: bool,
     ornate: bool,
     collar: Rgb,
@@ -71,36 +71,36 @@ pub(super) fn draw(
     };
     if !ornate {
         return match kind {
-            Creature::Chicken => animal.classic_chicken(fleece),
+            Creature::Chicken => animal.classic_chicken(coat),
             Creature::Cow | Creature::Mooshroom => {
-                animal.classic_cow(kind == Creature::Mooshroom, fleece)
+                animal.classic_cow(kind == Creature::Mooshroom, coat)
             }
-            Creature::Sheep => animal.classic_sheep(fleece),
-            Creature::Pig => animal.classic_pig(fleece),
-            Creature::Wolf => animal.classic_wolf(fleece, collar),
+            Creature::Sheep => animal.classic_sheep(coat),
+            Creature::Pig => animal.classic_pig(coat),
+            Creature::Wolf => animal.classic_wolf(coat, collar),
             _ => unreachable!("not a farm animal: {kind:?}"),
         };
     }
     match kind {
-        Creature::Chicken => animal.chicken(fleece),
-        Creature::Cow | Creature::Mooshroom => animal.cow(kind == Creature::Mooshroom, fleece),
-        Creature::Sheep => animal.sheep(fleece),
-        Creature::Pig => animal.pig(fleece),
-        Creature::Wolf => animal.wolf(fleece, collar),
+        Creature::Chicken => animal.chicken(coat),
+        Creature::Cow | Creature::Mooshroom => animal.cow(kind == Creature::Mooshroom, coat),
+        Creature::Sheep => animal.sheep(coat),
+        Creature::Pig => animal.pig(coat),
+        Creature::Wolf => animal.wolf(coat, collar),
         _ => unreachable!("not a farm animal: {kind:?}"),
     }
 }
 
-pub(super) fn saddled_pig(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, fleece: u8) {
+pub(super) fn saddled_pig(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, coat: u8) {
     let mut animal = Animal {
         vertices,
         at,
         young: false,
     };
     if ornate {
-        animal.pig(fleece);
+        animal.pig(coat);
     } else {
-        animal.classic_pig(fleece);
+        animal.classic_pig(coat);
     }
     let saddle = animal.vertices.len();
     animal.saddle(ornate);

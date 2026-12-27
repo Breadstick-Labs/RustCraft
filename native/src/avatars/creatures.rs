@@ -78,63 +78,54 @@ pub enum CreatureModel {
     ChargedCreeper,
 }
 
+// A single exhaustive selection ties the baked body to the pose sampler
+// and Studio controls. A species can move within the catalog without
+// gaining or losing its hinges.
+enum BodyRig {
+    Hinged,
+    Hatchling,
+    Shulker,
+    Bee,
+    GlowSquid,
+    Fish,
+    Horse,
+    Farm,
+    Folk,
+    Wild,
+}
+
+impl BodyRig {
+    fn of(kind: Creature) -> Self {
+        use Creature::*;
+        match kind {
+            Allay | Armadillo | Axolotl | Bat | LanternMoth | Camel | CamelHusk | Cat
+            | CopperGolem | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker
+            | Fox | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule
+            | Nautilus | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager
+            | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
+            | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
+            | ZombieHorse | ZombieNautilus => Self::Hinged,
+            HappyGhast | Frog | Turtle | Sniffer => Self::Hatchling,
+            Shulker => Self::Shulker,
+            Bee => Self::Bee,
+            GlowSquid => Self::GlowSquid,
+            TropicalFish | Salmon | Cod | Pufferfish => Self::Fish,
+            Horse => Self::Horse,
+            Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => Self::Farm,
+            Drowned | Frostbite | Parched | WitherSkeleton | Bogged | Enderman | Husk | Pigman
+            | Skeleton | Stray | SnowGolem | Villager | Zombie => Self::Folk,
+            Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
+            | Spider | Squid => Self::Wild,
+        }
+    }
+}
+
 impl CreatureModel {
     // A live passenger changes the back's silhouette, not the saved hide.
     pub(crate) const RIDDEN_SPIDER: Self = Self::Adult(Creature::Spider, 1);
 
     pub(crate) fn hinged(kind: Creature) -> bool {
-        // A hinge is an authored motion profile, independent of save order.
-        use Creature::*;
-        matches!(
-            kind,
-            Allay
-                | Armadillo
-                | Axolotl
-                | Bat
-                | Camel
-                | CamelHusk
-                | Cat
-                | CopperGolem
-                | Creaking
-                | Dolphin
-                | Donkey
-                | ElderGuardian
-                | Endermite
-                | Evoker
-                | Fox
-                | Giant
-                | Goat
-                | Guardian
-                | Hoglin
-                | Illusioner
-                | IronGolem
-                | Llama
-                | Mule
-                | Nautilus
-                | Ocelot
-                | Panda
-                | Parrot
-                | Phantom
-                | Piglin
-                | PiglinBrute
-                | Pillager
-                | PolarBear
-                | Rabbit
-                | Ravager
-                | SkeletonHorse
-                | Strider
-                | SulfurCube
-                | TraderLlama
-                | Vex
-                | Vindicator
-                | WanderingTrader
-                | Warden
-                | Witch
-                | Wither
-                | Zoglin
-                | ZombieHorse
-                | ZombieNautilus
-        )
+        matches!(BodyRig::of(kind), BodyRig::Hinged)
     }
 
     // Share wearable meshes across all origins and professions. Keep the
@@ -457,7 +448,7 @@ impl CreatureModel {
     pub(crate) fn build(self, vertices: &mut Vec<super::rig::Vertex>, at: Point, ornate: bool) {
         use Creature::*;
         let mut collar = crate::item_art::DYES[14];
-        let (kind, fleece, young) = match self {
+        let (kind, variant, young) = match self {
             Self::TraderDrink { milk } => {
                 return super::bestiary::trader_drink(vertices, at, ornate, milk);
             }
@@ -477,8 +468,8 @@ impl CreatureModel {
                 cracks,
             } => return animals::wolf_armor(vertices, at, ornate, seated, dye, cracks),
             Self::Fish(fish) => return super::fish::draw(vertices, at, fish, ornate),
-            Self::Adult(kind, fleece) => (kind, fleece, false),
-            Self::Young(kind, fleece) => (kind, fleece, true),
+            Self::Adult(kind, variant) => (kind, variant, false),
+            Self::Young(kind, variant) => (kind, variant, true),
             Self::Helmeted { outfit, young } => (Zombie, outfit, young),
             Self::Carried {
                 weapon,
@@ -556,30 +547,24 @@ impl CreatureModel {
             Self::SaddledPig(coat) => return animals::saddled_pig(vertices, at, ornate, coat),
         };
         let start = vertices.len();
-        match kind {
-            Allay | Armadillo | Axolotl | Bat | LanternMoth | Camel | CamelHusk | Cat
-            | CopperGolem | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker
-            | Fox | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule
-            | Nautilus | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager
-            | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
-            | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
-            | ZombieHorse | ZombieNautilus => {
-                return super::bestiary::draw(vertices, at, kind, fleece, young, ornate, collar);
+        match BodyRig::of(kind) {
+            BodyRig::Hinged => {
+                return super::bestiary::draw(vertices, at, kind, variant, young, ornate, collar);
             }
-            HappyGhast | Frog | Turtle | Sniffer => {
-                return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
+            BodyRig::Hatchling => {
+                return wild::hatchlings::draw(vertices, at, kind, young, variant, ornate);
             }
-            Shulker => return super::shulker::draw(vertices, at, fleece, ornate),
-            Bee => return wild::bee(vertices, at, young, fleece, ornate),
+            BodyRig::Shulker => return super::shulker::draw(vertices, at, variant, ornate),
+            BodyRig::Bee => return wild::bee(vertices, at, young, variant, ornate),
             // Squid hatchlings have shorter arms, not a scaled adult pose.
-            GlowSquid => return wild::glow_squid(vertices, at, young, ornate),
-            TropicalFish | Salmon | Cod | Pufferfish => {
+            BodyRig::GlowSquid => return wild::glow_squid(vertices, at, young, ornate),
+            BodyRig::Fish => {
                 // Static cage and inspector fallbacks are species-specific.
                 // Runtime tropical markings come from the fish side channel.
-                let fish = if kind == TropicalFish && fleece == 0 {
+                let fish = if kind == TropicalFish && variant == 0 {
                     Fish::Tropical(PRESETS[0].1)
                 } else {
-                    Fish::from_parts(kind, fleece, Pattern::Kob)
+                    Fish::from_parts(kind, variant, Pattern::Kob)
                         .or_else(|| Fish::draw(kind, 1))
                         .expect("fish species")
                 };
@@ -595,27 +580,25 @@ impl CreatureModel {
                 }
                 return;
             }
-            Horse => {
-                let coat = Coat::from_code(fleece).unwrap_or_else(|| Coat::from_code(0).unwrap());
+            BodyRig::Horse => {
+                let coat = Coat::from_code(variant).unwrap_or_else(|| Coat::from_code(0).unwrap());
                 return super::horse::draw(vertices, at, coat, young, ornate);
             }
-            Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => {
-                animals::draw(vertices, at, kind, fleece, young, ornate, collar);
+            BodyRig::Farm => {
+                animals::draw(vertices, at, kind, variant, young, ornate, collar);
             }
-            Drowned | Frostbite | Parched | WitherSkeleton | Bogged | Enderman | Husk | Pigman
-            | Skeleton | Stray | SnowGolem | Villager | Zombie => {
+            BodyRig::Folk => {
                 folk::draw(
                     vertices,
                     at,
                     kind,
                     ornate,
-                    fleece,
+                    variant,
                     young,
                     matches!(self, Self::Helmeted { .. }),
                 );
             }
-            Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
-            | Spider | Squid => {
+            BodyRig::Wild => {
                 wild::draw(vertices, at, kind, self == Self::ChargedCreeper, ornate);
                 if self == Self::RIDDEN_SPIDER {
                     wild::arched_back(vertices, at, ornate);
@@ -626,7 +609,7 @@ impl CreatureModel {
             // Keep the feet at their anchor, including on the smaller
             // split bodies. Scale after applying the calf/chick markings.
             let scale = match kind {
-                Slime | MagmaCube if !young => match fleece {
+                Slime | MagmaCube if !young => match variant {
                     3 => 1.5,
                     4 => 2.,
                     _ => 1.,
