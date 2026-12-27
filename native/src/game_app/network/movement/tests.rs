@@ -1197,3 +1197,71 @@ fn two_merged_reversals_after_a_missed_tick_cannot_drag_the_camera_back() {
         }
     }
 }
+
+#[test]
+fn a_stop_behind_a_repeat_avoids_finishing_then_undoing_the_same_stride() {
+    for merged in [true, false] {
+        let (mut world, mut host, walk) = runway();
+        let actor = Explorer::default();
+        let start = Instant::now();
+        let t = |ms| start + Duration::from_millis(ms);
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        motion.sent(start, walk, None, &actor, &mut world);
+        walk.step_player(&mut world, &mut host, &actor);
+        motion.sent(t(50), walk, None, &actor, &mut world);
+        let released = motion.position(t(57)).unwrap();
+        motion.sent(t(57), Input::default(), None, &actor, &mut world);
+        let physical = motion.predicted_feet().unwrap();
+        assert!(physical[2] < released.z && released.z < host.feet[2]);
+
+        // The displayed stop cannot move the physics used for picking.
+        motion.receive(t(200), 1, host, 2, &actor, &mut world);
+        assert_eq!(motion.position(t(245)).unwrap(), released);
+        assert_eq!(motion.predicted_feet(), Some(physical));
+        if !merged {
+            walk.step_player(&mut world, &mut host, &actor);
+        }
+        motion.receive(t(250), 2, host, usize::from(!merged), &actor, &mut world);
+
+        // Move only toward the actual step. In the separate case, a later
+        // confirmation of the neutral input must not add another stride.
+        let mut previous = released;
+        for ms in (250..=500).step_by(5) {
+            if ms == 300 && !merged {
+                motion.receive(t(ms), 3, host, 0, &actor, &mut world);
+            }
+            let pos = motion.position(t(ms)).unwrap();
+            let step = (pos.z - previous.z) * if merged { 1. } else { -1. };
+            assert!((0.0..=4.317 * 0.005 + 0.00001).contains(&step));
+            previous = pos;
+        }
+        assert_eq!(previous.to_array(), host.feet);
+        assert!(motion.pending.is_empty());
+    }
+}
+
+#[test]
+fn a_new_press_resumes_from_a_pending_stop_before_the_reply() {
+    let (mut world, host, walk) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    motion.sent(start + TICK_DURATION, walk, None, &actor, &mut world);
+    let release = start + Duration::from_millis(58);
+    motion.sent(release, Input::default(), None, &actor, &mut world);
+    let stopped = motion.position(release).unwrap();
+    let turn = release + Duration::from_millis(16);
+    assert_eq!(motion.position(turn), Some(stopped));
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, None, &actor, &mut world);
+    assert_eq!(motion.position(turn), Some(stopped));
+    let next = motion.position(turn + Duration::from_millis(16)).unwrap();
+    assert!(next.z > stopped.z);
+}

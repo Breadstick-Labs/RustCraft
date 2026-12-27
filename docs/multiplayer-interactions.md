@@ -95,8 +95,11 @@ physical prediction before smoothing. The host validates the actual ray.
 Two samples can arrive together after a missed tick. The camera shares
 its horizontal speed between a newly requested turn and the correction
 back toward the physical step. The timing allowance covers up to two
-strides. After a stop, the camera can still ease to a confirmed position
-if the host ran an extra step before it received the turn.
+strides. A stop within the first half of a repeated stride can share
+that stride's host tick. The camera can stop at the preceding endpoint
+or where it has already reached. A fresh tap still takes its step. A new
+direction resumes immediately. The host can still confirm an extra step,
+in which case the camera eases to the actual position.
 
 ### Mining
 
