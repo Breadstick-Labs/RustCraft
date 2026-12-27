@@ -27,6 +27,9 @@ struct Travel {
     at: Instant,
     from: Vec2,
     stride: f32,
+    // Last actual step, even after reaching the end of the draw path.
+    // The camera may already be turning while earlier steps are in flight.
+    heading: Vec2,
 }
 
 impl Travel {
@@ -107,14 +110,23 @@ impl Path {
         let to = Vec3::from(self.to.feet);
         let correction = self.residual(now);
         let mut goal = to.xz() + correction.xz();
-        // An optical turn can temporarily put the goal past the physical
-        // endpoint. A browser wakeup can miss an entire send interval.
-        // Aim for the offset surviving two ticks. Otherwise the camera
-        // catches the retreating offset and steps back on the last draw.
-        let until = self.travel.at + TICK_DURATION * 2;
+        // During a quick turn the camera may be aiming beyond the
+        // physical endpoint. If that endpoint already gives us half a
+        // stride, aim there. Otherwise use the offset that survives
+        // two ticks so it cannot recede before a delayed repeat.
         let delta = goal - self.travel.from;
-        if now < until && self.travel.stride > 0. && delta.dot(correction.xz()) > 0. {
-            let next = to.xz() + self.residual(until).xz();
+        if self.travel.stride > 0. && delta.dot(correction.xz()) > 0. {
+            let heading = self.travel.heading;
+            let toward = to.xz() - self.travel.from;
+            let until = self.travel.at + TICK_DURATION * 2;
+            let next =
+                if heading != Vec2::ZERO && toward.dot(heading) >= heading.length_squared() * 0.5 {
+                    to.xz()
+                } else if now < until {
+                    to.xz() + self.residual(until).xz()
+                } else {
+                    goal
+                };
             if (next - self.travel.from).dot(delta) > 0. {
                 goal = next;
             }
@@ -326,6 +338,7 @@ impl Motion {
                     at: start,
                     from,
                     stride,
+                    heading: goal - old.xz(),
                 };
             }
             // An early turn can arrive partway through a jump.
@@ -467,6 +480,7 @@ impl Motion {
                 at: now,
                 from: from.xz(),
                 stride: from.xz().distance(to.xz()),
+                heading: Vec2::ZERO,
             },
             stop: None,
             drawn: now,
@@ -510,6 +524,7 @@ impl Motion {
             }
             if shift != Vec3::ZERO {
                 let mut remaining = path.residual(now) - shift;
+                let mut opposing = false;
                 if shift.xz() != Vec2::ZERO {
                     let shown = path.position(now).xz();
                     path.travel.from = shown;
@@ -518,13 +533,25 @@ impl Motion {
                     // so a late reply never immediately reverses the camera.
                     // Otherwise use the new destination at the same speed.
                     let reversing = (old.xz() - shown).dot(to.xz() - shown) < 0.;
-                    if (stopped || !reversing) && path.travel.stride > 0. {
+                    // Once the camera reaches its endpoint, the old delta
+                    // can be zero. Use the actual step to recognize a late
+                    // correction against a still-held key. Let the next
+                    // sample advance before easing the correction.
+                    let moving = self
+                        .draft
+                        .as_ref()
+                        .map(|s| s.input.movement)
+                        .or_else(|| self.pending.back().map(|s| s.input.movement))
+                        .unwrap_or(self.held.movement)
+                        != [0, 0];
+                    opposing = moving && (to.xz() - shown).dot(path.travel.heading) < 0.;
+                    if (stopped || (!reversing && !opposing)) && path.travel.stride > 0. {
                         remaining = Vec3::Y * remaining.y;
                     }
                 }
                 path.correction = remaining;
                 path.correction_seconds = correction_seconds(remaining, path.travel.stride);
-                path.corrected = now;
+                path.corrected = if opposing { now + TICK_DURATION } else { now };
                 path.from_y += shift.y;
             }
             path.to = end;
