@@ -3,13 +3,18 @@ use rustcraft_survival::life::MobSignal::*;
 
 #[test]
 fn pig_coat_voice_and_saddle_are_independent() {
-    for body in [Body::Creature(Pig), Body::Young(Pig), Body::SaddledPig] {
+    for (body, saddled) in [
+        (Body::Creature(Pig), false),
+        (Body::Young(Pig), false),
+        (Body::Creature(Pig), true),
+    ] {
         let mut banks = Vec::new();
         for code in 0..=3 {
             let mut baseline = None;
             for coat in 0..=2 {
                 let mut scene = Nearby::default();
                 let mut pig = resident(body);
+                pig.set_saddled(saddled);
                 pig.fleece = coat | 16 | code << 5;
                 assert!(listen(&mut scene, &pig, 1).is_none());
                 pig.health -= 1;
@@ -40,8 +45,8 @@ fn pig_eating_and_tack_are_one_shot_transitions() {
     for (at, sound) in [(1, Sound::Eat), (7, Sound::Saddle), (13, Sound::Unsaddle)] {
         match sound {
             Sound::Eat => pig = pig.with_mob_pose(Affection, 0., 0., false),
-            Sound::Saddle => pig.body = Body::SaddledPig,
-            _ => pig.body = Body::Creature(Pig),
+            Sound::Saddle => pig.set_saddled(true),
+            _ => pig.set_saddled(false),
         }
         assert!(listen(&mut Nearby::default(), &pig, at).is_none());
         let cue = listen(&mut scene, &pig, at).unwrap();
@@ -55,7 +60,7 @@ fn pig_eating_and_tack_are_one_shot_transitions() {
 
 #[test]
 fn fuse_only_warns_on_observed_ignition_including_sparse_views() {
-    for body in [Body::Creature(Creeper), Body::ChargedCreeper] {
+    for charged in [false, true] {
         for gap in [1, 2, 3, 4, 5, 8] {
             let mut scene = Nearby::default();
             let mut warnings = vec![];
@@ -66,7 +71,8 @@ fn fuse_only_warns_on_observed_ignition_including_sparse_views() {
                     36..=64 => Fuse((tick - 36) as u8),
                     _ => Rest,
                 };
-                let e = resident(body).with_mob_pose(signal, 0., 0., false);
+                let mut e = resident(Body::Creature(Creeper)).with_mob_pose(signal, 0., 0., false);
+                e.set_powered(charged);
                 assert!(listen(&mut Nearby::default(), &e, tick).is_none());
                 if let Some(cue) = listen(&mut scene, &e, tick) {
                     assert_eq!(cue.sound, Sound::Hiss);

@@ -293,10 +293,15 @@ fn classic_shearing_removes_hood_and_cuffs_without_moving_the_animal() {
 #[test]
 fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
     for ornate in [false, true] {
-        for body in [Body::Creature(Pig), Body::SaddledPig, Body::Young(Pig)] {
+        for (body, saddled) in [
+            (Body::Creature(Pig), false),
+            (Body::Creature(Pig), true),
+            (Body::Young(Pig), false),
+        ] {
             let mut life = crate::avatars::Cast::default();
             life.entity([0.; 3], body, 10);
             let e = life.entities.first_mut().unwrap();
+            e.set_saddled(saddled);
             let mut shapes = std::collections::HashSet::new();
             for coat in 0..=2 {
                 e.fleece = coat;
@@ -310,7 +315,7 @@ fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
                     e.fleece = coat | 16 | voice << 5;
                     assert!(CreatureModel::of(e) == Some(baseline));
                 }
-                if matches!(body, Body::SaddledPig) {
+                if saddled {
                     let pig = mesh(ornate, CreatureModel::Adult(Pig, coat));
                     assert!(vertices.len() > pig.len());
                     assert_eq!(

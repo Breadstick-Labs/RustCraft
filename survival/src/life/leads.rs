@@ -140,7 +140,7 @@ fn neck(e: &Actor) -> Option<(Subject, Point)> {
         Body::Young(GlowSquid) => (GlowSquid, 0.625),
         Body::Young(Bee) => (Bee, 0.5),
         Body::Young(k) => (k, 0.58),
-        Body::SaddledPig => (Pig, 1.),
+
         Body::Vehicle(
             VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_),
             _,

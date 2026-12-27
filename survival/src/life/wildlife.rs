@@ -502,11 +502,10 @@ impl Life {
         ) else {
             return false;
         };
-        let brain = self
-            .brains
+        self.brains
             .entry(me.id)
             .or_insert_with(|| Brain::new(me, self.time));
-        !std::mem::replace(&mut brain.ignited, true)
+        !std::mem::replace(&mut self.creepers.entry(me.id).or_default().ignited, true)
     }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.swimmers_in_tow.clear();
@@ -845,13 +844,9 @@ impl Life {
                     && ((me.at[0] - e.at[0]).abs() >= 0.003 || (me.at[2] - e.at[2]).abs() >= 0.003)
             };
             if me.kind == Creature::Creeper {
-                let fuse = self.creeper_fuses.entry(me.id).or_default();
-                if brain.prime(w, &senses, fuse) {
-                    let power = if self.charged_creepers.contains(&me.id) {
-                        6
-                    } else {
-                        3
-                    };
+                let charge = self.creepers.entry(me.id).or_default();
+                if brain.prime(w, &senses, charge.ignited, &mut charge.fuse_ticks) {
+                    let power = if charge.powered { 6 } else { 3 };
                     actions.push(Action::Blast(e.id, e.at, power));
                     e.health = 0;
                     continue;
@@ -1355,7 +1350,7 @@ impl Life {
         self.reinforcements(w, players);
         self.siege_step(w, players);
         self.patrol_step(w, players);
-        self.creeper_fuses.retain(|_, fuse| *fuse > 0);
+        self.creepers.retain(|_, charge| charge.active());
         if now.is_multiple_of(20) {
             self.prune_memories();
             self.cages
@@ -1936,6 +1931,7 @@ impl Life {
     fn discard_mob_cargo(&mut self, ids: Vec<u64>) {
         let mut lost = Vec::new();
         for id in ids {
+            self.creepers.remove(&id);
             self.apiary.flight.remove(&id);
             if let Some(horse) = self.horses.remove(&id) {
                 lost.extend(horse.cargo.into_iter().flatten());
@@ -1995,8 +1991,7 @@ impl Life {
         self.brains.retain(|id, _| living.contains(id));
         self.careers.retain(|id, _| living.contains(id));
         self.prune_recovery(Some(&living));
-        self.charged_creepers.retain(|id| living.contains(id));
-        self.creeper_fuses.retain(|id, _| living.contains(id));
+        self.creepers.retain(|id, _| living.contains(id));
         let env = &mut self.environment;
         for timers in [&mut env.love, &mut env.cooldown, &mut env.angry] {
             timers.retain(|id, until| living.contains(id) && *until > self.time);

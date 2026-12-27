@@ -512,7 +512,7 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
             let mut l = crate::avatars::Cast::default();
             l.entity(feet, Body::Creature(kind), 20);
             if i == 1 {
-                l.entities[0].body = Body::ChargedCreeper;
+                l.entities[0].set_powered(true);
             }
             stage.gpu.actors.clear();
             l.time = 100 + i as u64 * 40;

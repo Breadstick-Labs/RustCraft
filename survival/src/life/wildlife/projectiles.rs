@@ -1135,7 +1135,7 @@ impl Life {
                         }
                     });
                     let blast = self.mob_blast(w, point, power);
-                    let charged = self.charged_creepers.contains(&id).then_some(id);
+                    let charged = self.creepers.remove(&id).filter(|c| c.powered).map(|_| id);
                     use mechanisms::BlastSource;
                     self.apply_blast_from(
                         w,

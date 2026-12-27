@@ -361,11 +361,16 @@ fn defeated_motion_respects_loaded_ground_and_the_whole_sweep() {
         life.entity(from, Adult(Skeleton), 1);
         let mut e = life.entities.pop().unwrap();
         e.health = 0;
-        life.defeated.push((life.time + 20, e, Some([1.5, vy, 0.])));
+        life.defeated.push(Defeated {
+            until: life.time + 20,
+            resident: e,
+            recoil: Some([1.5, vy, 0.]),
+            powered: false,
+        });
         let before = w.loaded_count();
         life.advance_defeated(&mut w);
         assert_eq!(w.loaded_count(), before, "{home} {neighbor} {wall} {vy}");
-        let end = life.defeated[0].1.at;
+        let end = life.defeated[0].resident.at;
         let dx = if home && neighbor && !wall { 1.5 } else { 0. };
         assert_eq!(end[0], from[0] + dx);
         assert_eq!(end[1], if home { from[1] + vy } else { from[1] });

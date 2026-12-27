@@ -27,10 +27,7 @@ impl Body {
     /// All living mob bodies in this simulation can board an ordinary
     /// cart. Occupancy and riders on the animal are checked at contact.
     pub fn can_ride_cart(self) -> bool {
-        matches!(
-            self,
-            Self::Creature(_) | Self::Young(_) | Self::SaddledPig | Self::ChargedCreeper
-        )
+        matches!(self, Self::Creature(_) | Self::Young(_))
     }
 
     pub fn can_ride_in(self, kind: VehicleKind) -> bool {
@@ -50,7 +47,7 @@ impl Body {
                 Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
             ) | Self::Young(
                 Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
-            ) | Self::SaddledPig
+            )
         )
     }
 }

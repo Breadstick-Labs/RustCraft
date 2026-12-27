@@ -195,12 +195,14 @@ impl Plan {
             if !plan.schema.layers.contains_key(&dimension) || !seen.insert(dimension) {
                 return Err(invalid("Mismatched simulation and terrain dimensions"));
             }
-            life.prepare_cages(terrain, legacy).map_err(|err| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{dimension:?} checkpoint. {err}"),
-                )
-            })?;
+            life.prepare_creepers(legacy)
+                .and_then(|_| life.prepare_cages(terrain, legacy))
+                .map_err(|err| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("{dimension:?} checkpoint. {err}"),
+                    )
+                })?;
         }
         if seen.len() != plan.schema.layers.len() {
             return Err(invalid("Missing simulation for a visited dimension"));

@@ -760,7 +760,7 @@ pub fn append_entity(
         }
         Body::Drop(s) => miniature(vertices, [e.at[0], e.at[1] + 0.2, e.at[2]], 0.6, s),
 
-        Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
+        Body::Creature(_) | Body::Young(_) => {
             CreatureModel::of(e)
                 .expect("creature body")
                 .append_with_style(vertices, e.at, ornate);
@@ -832,11 +832,18 @@ mod tests {
             Body::Young(Creature::MagmaCube),
             Body::Creature(Creature::Pig),
             Body::Young(Creature::Pig),
-            Body::SaddledPig,
             Body::Creature(Creature::Creeper),
-            Body::ChargedCreeper,
-        ] {
+        ]
+        .into_iter()
+        .map(|b| (b, false))
+        .chain([
+            (Body::Creature(Creature::Pig), true),
+            (Body::Creature(Creature::Creeper), true),
+        ]) {
+            let (body, special) = body;
             e.body = body;
+            e.set_saddled(special);
+            e.set_powered(special);
             for fleece in 0..=u8::MAX {
                 e.fleece = fleece;
                 e.at = [5.25, 64.125, -8.5];

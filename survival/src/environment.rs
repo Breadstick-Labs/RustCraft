@@ -1699,12 +1699,7 @@ mod tests {
         );
         let snapshot = serde_json::to_vec(&life).unwrap();
         let reloaded: Life = serde_json::from_slice(&snapshot).unwrap();
-        assert!(
-            reloaded
-                .visible(at)
-                .iter()
-                .any(|e| matches!(e.body, Body::ChargedCreeper))
-        );
+        assert!(reloaded.visible(at).iter().any(|e| e.powered()));
         assert_eq!(w.get(x, 121, 0), Block::Fire);
         let mut player = Explorer::default();
         life.tick_actor(&mut w, &mut player, at, false);

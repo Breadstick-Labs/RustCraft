@@ -574,11 +574,7 @@ fn struck_mount_keeps_only_its_original_rider_across_a_host_restart() -> Result<
     game.step();
     for (id, view) in &mut views {
         let f = frame(&game, id, view)?;
-        assert!(
-            f.entities
-                .iter()
-                .any(|e| e.id == pig && matches!(e.body, Body::SaddledPig))
-        );
+        assert!(f.entities.iter().any(|e| e.id == pig && e.saddled()));
         assert_eq!(
             matches!(f.explorer.mount, Some(Ride::Pig(n)) if n == pig),
             *id == FIRST

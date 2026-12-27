@@ -81,7 +81,7 @@ fn lightning_keeps_the_passenger_but_loses_the_saddle_without_loot() {
         assert!(
             life.visible(near().feet)
                 .iter()
-                .any(|e| e.id == id && matches!(e.body, Body::SaddledPig))
+                .any(|e| e.id == id && e.saddled())
         );
         life.burning.insert(id, 600);
         if reload_first {
@@ -281,7 +281,7 @@ fn a_fatal_strike_returns_the_saddle_once_through_the_world_removal_path() {
     assert_eq!(items(&life, 319), 0);
     assert!(life.saddles.is_empty());
     assert_eq!(life.defeated.len(), 1);
-    assert_eq!(life.defeated[0].1.id, id);
+    assert_eq!(life.defeated[0].resident.id, id);
     life = reload(&life);
     ticks(&mut life, &mut w, point(10, 0), 4);
     assert_eq!(items(&life, 329), 1);
@@ -309,7 +309,7 @@ fn cube_children_share_the_original_clearance_in_a_tight_corridor() {
             let count = life.entities.len();
             assert!((2..=4).contains(&count));
             assert_eq!(life.defeated.len(), 1);
-            assert_eq!(life.defeated[0].1.id, id);
+            assert_eq!(life.defeated[0].resident.id, id);
             let mut positions = Vec::new();
             for e in &life.entities {
                 assert!(matches!(e.body,Body::Young(k) if k==kind));

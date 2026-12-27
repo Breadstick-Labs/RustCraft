@@ -9,7 +9,7 @@ fn appearance_substitutions_keep_their_status_and_validate_before_rendering() {
     let pig = life.entities[0].id;
     let creeper = life.entities[1].id;
     life.saddles.insert(pig, None);
-    life.charged_creepers.insert(creeper);
+    life.creepers.entry(creeper).or_default().powered = true;
     for id in [pig, creeper] {
         life.alchemy.affected.insert(
             id,
@@ -22,12 +22,8 @@ fn appearance_substitutions_keep_their_status_and_validate_before_rendering() {
         );
     }
     let mut entities = life.visible(at);
-    assert!(entities.iter().any(|e| matches!(e.body, Body::SaddledPig)));
-    assert!(
-        entities
-            .iter()
-            .any(|e| matches!(e.body, Body::ChargedCreeper))
-    );
+    assert!(entities.iter().any(|e| e.saddled()));
+    assert!(entities.iter().any(|e| e.powered()));
     let scene = life.elixir_view(at, &entities, &Explorer::default(), []);
     assert_eq!(scene.creatures.len(), 2);
     assert!(scene.creature(pig).glowing && scene.creature(creeper).glowing);
@@ -172,7 +168,7 @@ fn only_a_self_detonating_affected_creeper_leaves_one_shared_cloud() {
     let explosion = [1.5, 112., 0.5];
     l.entity(explosion, Body::Creature(Creature::Creeper), 20);
     let id = l.entities[0].id;
-    l.creeper_fuses.insert(id, 29);
+    l.creepers.entry(id).or_default().fuse_ticks = 29;
     let mut plain = reload(&l);
     plain.tick(&mut arena(), &[AIM.feet]);
     assert!(plain.entities.iter().all(|e| e.id != id));

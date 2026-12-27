@@ -13,6 +13,8 @@ pub(super) enum Detail {
     Pulse(CubePulse),
     Feint,
     Find(u16),
+    Saddle,
+    Powered,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +96,8 @@ impl ActorView {
             }
             Detail::Feint => self.playing_dead(),
             Detail::Find(id) => self.fox_find().is_some() && Stack::FOX_FINDS.contains(&id),
+            Detail::Saddle => self.saddled(),
+            Detail::Powered => self.powered(),
         }
     }
 
@@ -215,6 +219,11 @@ impl ActorView {
     /// Stage an observed meal at the same age as a live cat or parrot.
     #[must_use]
     pub fn with_pet_meal(mut self, age: Option<u8>) -> Self {
+        match self.bond_kind() {
+            Some(Creature::Cat) => self.pose.detail = Detail::Feline(self.feline()),
+            Some(Creature::Parrot) => self.pose.detail = Detail::Bird(self.bird()),
+            _ => return self,
+        }
         self.project_meal(age.map(u64::from));
         self
     }

@@ -17,10 +17,7 @@ fn pig_voice_and_coat_survive_saddle_changes_and_reload() {
                 let shown = view.iter().find(|e| e.id == id).unwrap();
                 assert_eq!(shown.fleece, code, "{name}, coat {coat}");
                 assert!(
-                    matches!(
-                        (saddled, shown.body),
-                        (true, Body::SaddledPig) | (false, Body::Creature(Pig))
-                    ),
+                    matches!(shown.body, Body::Creature(Pig)) && shown.saddled() == saddled,
                     "{name} {coat} saddled={saddled} tick={} shown={:?}",
                     g.life.time,
                     shown.body

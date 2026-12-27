@@ -157,7 +157,7 @@ fn only_the_riders_stick_can_override_the_nearby_bait() {
             }
             l.tick_players(&mut w, [(&other, &q), (&rider, &p)]);
             let pig = view(&l, id);
-            assert!(matches!(pig.body, Body::SaddledPig));
+            assert!(pig.saddled());
             assert_eq!(pig.fleece, 34);
             assert_eq!(pig.mob_signal(), MobSignal::Follow);
             if steering {
@@ -280,7 +280,7 @@ fn natural_and_forced_fuses_survive_reloads_without_early_damage_or_second_explo
             let (mut l, mut w) = arena();
             let id = add(&mut l, Creeper, 0, 0);
             if charged {
-                l.charged_creepers.insert(id);
+                l.creepers.entry(id).or_default().powered = true;
             }
             let (mut a, p) = player(17, 2);
             if forced {
@@ -295,7 +295,7 @@ fn natural_and_forced_fuses_survive_reloads_without_early_damage_or_second_explo
                 }
                 let e = view(&l, id);
                 assert_eq!(e.mob_signal(), MobSignal::Fuse(n));
-                assert_eq!(matches!(e.body, Body::ChargedCreeper), charged);
+                assert_eq!(e.powered(), charged);
                 if !forced {
                     angle(e.aim_yaw(), FRAC_PI_2);
                 }
@@ -304,7 +304,7 @@ fn natural_and_forced_fuses_survive_reloads_without_early_damage_or_second_explo
             }
             l.tick_players(&mut w, [(&a, &p)]);
             assert!(!l.entities.iter().any(|e| e.id == id));
-            assert!(!l.creeper_fuses.contains_key(&id));
+            assert!(l.charge(id).fuse_ticks == 0);
             reload(&mut l);
             l.tick_players(&mut w, [(&a, &p)]);
             assert!(!l.entities.iter().any(|e| e.id == id));
@@ -575,7 +575,7 @@ fn a_legacy_natural_charge_needs_its_original_player_to_finish() {
         let b = l.brains.get_mut(&id).unwrap();
         b.plan.focus = planned.map(Focus::Player);
         b.attention = None;
-        l.creeper_fuses.insert(id, 29);
+        l.creepers.entry(id).or_default().fuse_ticks = 29;
         reload(&mut l);
         let (a, mut p) = player(owner, 0);
         p.feet[0] += 6.9;

@@ -43,15 +43,18 @@ fn roster_only_reacts_to_known_transitions() {
         .into_iter()
         .map(Body::Creature)
         .chain(ALL.into_iter().map(Body::Young))
-        .chain([Body::ChargedCreeper, Body::SaddledPig])
+        .map(|body| (body, false))
+        .chain([(Body::Creature(Creeper), true), (Body::Creature(Pig), true)])
     {
+        let (body, special) = body;
         let kind = match body {
             Body::Creature(k) | Body::Young(k) => k,
-            Body::SaddledPig => Pig,
-            _ => Creeper,
+            _ => unreachable!(),
         };
         let mut scene = Nearby::default();
         let mut e = resident(body);
+        e.set_powered(special);
+        e.set_saddled(special);
         assert!(listen(&mut scene, &e, 0).is_none());
         e.health -= 1;
         let v = listen(&mut scene, &e, 1).unwrap();
@@ -611,8 +614,9 @@ fn before_the_first_step_new_and_restored_ignitions_are_distinct() {
         ..Default::default()
     };
     let view = VillageView::default();
-    for body in [Body::Creature(Creeper), Body::ChargedCreeper] {
-        let pod = resident(body);
+    for charged in [false, true] {
+        let mut pod = resident(Body::Creature(Creeper));
+        pod.set_powered(charged);
         for saved in [Rest, Fuse(0), Fuse(1), Fuse(17)] {
             audio.reset_wildlife();
             assert!(audio.needs_wildlife_origin());
@@ -671,7 +675,7 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
             );
             let mut e = l.visible(feet).remove(0);
             if charged {
-                e.body = Body::ChargedCreeper;
+                e.set_powered(true);
             }
             // Natural priming begins at zero. One pending growth sample
             // precedes the retreat. Wait for full deflation before return.

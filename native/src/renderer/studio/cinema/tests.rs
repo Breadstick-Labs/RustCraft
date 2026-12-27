@@ -548,11 +548,11 @@ pose second -1,0,-1
         match (n, pip.body) {
             (0 | 4, Body::Thrown { velocity, .. }) => assert_eq!(velocity, [1., 0., 0.]),
             (1 | 2, Body::Thrown { velocity, .. }) => assert_eq!(velocity, [0., 0., 0.5]),
-            (5, Body::Young(_))
-            | (6 | 7, Body::Creature(_))
-            | (8, Body::ChargedCreeper)
-            | (9, Body::SaddledPig)
-            | (10, Body::Drop(_)) => (),
+            (5, Body::Young(_)) | (6 | 7, Body::Creature(_)) | (10, Body::Drop(_)) => (),
+            (8, Body::Creature(rustcraft_survival::life::Creature::Creeper)) => {
+                assert!(pip.powered())
+            }
+            (9, Body::Creature(rustcraft_survival::life::Creature::Pig)) => assert!(pip.saddled()),
             _ => panic!("Unexpected actor at {n}: {pip:?}"),
         }
     }

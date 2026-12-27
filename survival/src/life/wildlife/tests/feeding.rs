@@ -447,7 +447,7 @@ fn removing_an_earlier_entity_during_the_same_step_preserves_both_parents() {
     ticks(&mut life, &mut w, point(10, 0), 49);
     let first = add(&mut life, Creature::Creeper, 10, 1);
     life.entities.rotate_right(1);
-    life.creeper_fuses.insert(first, 29);
+    life.creepers.entry(first).or_default().fuse_ticks = 29;
     life.tick(&mut w, &[point(10, 0)]);
     assert!(!life.entities.iter().any(|e| e.id == first));
     assert_eq!(life.environment.cooldown.len(), 2);

@@ -529,7 +529,7 @@ impl Life {
             .iter()
             .filter(|e| {
                 e.health > 0
-                    && matches!(e.body, Body::Creature(_) | Body::SaddledPig)
+                    && matches!(e.body, Body::Creature(_))
                     && self
                         .environment
                         .love
@@ -1045,7 +1045,7 @@ impl Actor {
                 return Some(Mooshroom);
             }
             Body::Young(k) | Body::Creature(k) => k,
-            Body::SaddledPig => Pig,
+
             _ => return None,
         };
         self.accepts(kind, item, bonded).then_some(kind)
@@ -1070,7 +1070,7 @@ impl Actor {
             let (kind, scale) = match e.body {
                 Body::Young(k) => (k, 0.58),
                 Body::Creature(k @ (Chicken | Pig | Wolf)) => (k, 1.),
-                Body::SaddledPig => (Pig, 1.),
+
                 _ => continue,
             };
             let (radius, height) = match kind {

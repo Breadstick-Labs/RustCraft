@@ -187,12 +187,10 @@ impl Exercise {
                     Self::Watch | Self::Sit | Self::Dance | Self::Flight | Self::Mimic
                 )
             }
-            Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
+            Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
                 matches!(self, Self::Watch | Self::Tempt | Self::Flee)
             }
-            Body::Creature(Creature::Creeper)
-            | Body::Young(Creature::Creeper)
-            | Body::ChargedCreeper => {
+            Body::Creature(Creature::Creeper) | Body::Young(Creature::Creeper) => {
                 matches!(self, Self::Watch | Self::Prime | Self::Cancel)
             }
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
