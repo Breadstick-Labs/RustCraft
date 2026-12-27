@@ -42,6 +42,8 @@ Use [Classic parts](../native/assets/mobs/classic/parts.csv) or [Storybook parts
 
 The loader starts with the built-in page, then applies base, mask and coat, in that order. Leave a file out to inherit its built-in appearance. On a tinted patch, paint shading in pale neutrals so the selected color still reads. Bluebell uses black on its mask beneath the colored flowers. Equipment has its own sheets for Armor, Equipment, Tack, TraderDrink, Weapons and WolfArmor. Active effects such as a hit flash, outline or enchantment remain part of the animation.
 
+For a sword hand, paint the fingers on the body sheet and the grip on the weapon sheet. When two surfaces share an exact depth, the renderer draws the body first, armor from head to feet, then the held item. A mount’s blanket or plate goes on before the saddle. Check the overlap on a moving frame as well as at rest.
+
 Keep each look in its own flat folder. Use the shipped spelling, case and dimensions. Only matching PNG files are accepted. Hidden files and `parts.csv` are ignored. Use regular files under 4 MiB each, at most 1024 pixels wide and high, with at most 512 directory entries and 32 MiB of PNG data. No links or subdirectories. Keep drawing projects and backups outside the folder.
 
 ### Locate a face

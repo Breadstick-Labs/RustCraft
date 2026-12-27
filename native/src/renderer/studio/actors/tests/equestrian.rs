@@ -256,8 +256,8 @@ fn nautilus_mounts_use_only_shell_armor_and_keep_their_coat() -> Result<()> {
                 look.rider = ridden.then_some(0);
                 let layers = CreatureModel::tack(kind, &look).collect::<Vec<_>>();
                 assert_eq!(layers.len(), 2);
-                assert_eq!(layers[0].tack_layer(), Some(0));
-                assert_eq!(layers[1].tack_layer(), Some(1 + u8::from(ridden)));
+                assert_eq!(layers[0].attachment_layer(), Some(0));
+                assert_eq!(layers[1].attachment_layer(), Some(1 + u8::from(ridden)));
                 for ornate in [false, true] {
                     for &layer in &layers {
                         let mut v = Vec::new();
@@ -362,8 +362,8 @@ fn donkey_and_mule_chests_layer_with_the_saddle_only_on_adults() -> Result<()> {
             look.rider = ridden.then_some(0);
             let layers = CreatureModel::tack(kind, &look).collect::<Vec<_>>();
             assert_eq!(layers.len(), 2);
-            assert_eq!(layers[0].tack_layer(), Some(0));
-            assert_eq!(layers[1].tack_layer(), Some(1 + u8::from(ridden)));
+            assert_eq!(layers[0].attachment_layer(), Some(0));
+            assert_eq!(layers[1].attachment_layer(), Some(1 + u8::from(ridden)));
             for ornate in [false, true] {
                 let mut v = Vec::new();
                 layers[0].append_with_style(&mut v, [0.; 3], ornate);
