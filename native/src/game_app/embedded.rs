@@ -33,10 +33,10 @@ impl Desktop {
                     return;
                 }
             };
-            if let Some(open) =
-                self.remote
-                    .pack
-                    .window_intent(&self.explorer, sample.command, sequence)
+            if let Some(open) = self
+                .remote
+                .pack
+                .intent(&self.explorer, sample.command, sequence)
             {
                 self.capture(ctx, !open);
             }
@@ -212,13 +212,16 @@ impl Desktop {
                 );
             }
         }
-        if self
-            .remote
-            .pack
-            .retire(&self.explorer, tick.effects.owner_resolution.through)
+        let reset = self.remote.owner_reset(tick.effects.owner_resolution.epoch);
+        if reset
+            || self
+                .remote
+                .pack
+                .retire(&self.explorer, tick.effects.owner_resolution.through)
         {
-            self.input
-                .discard_gestures(self.explorer.station == rustcraft_survival::life::Station::Pack);
+            self.input.discard_gestures(
+                !reset && self.explorer.station == rustcraft_survival::life::Station::Pack,
+            );
             self.palette.cancel_drag();
         }
         self.present_survival(ctx, before, alive, self.player.feet);

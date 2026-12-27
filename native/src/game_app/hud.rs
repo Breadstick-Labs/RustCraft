@@ -559,7 +559,7 @@ impl Desktop {
             chest,
         )
         .map(|cmd| {
-            if self.online.playing && !self.input.inventory_pending() {
+            if !self.input.inventory_pending() {
                 self.remote.pack.guard(&self.explorer, cmd)
             } else {
                 cmd
