@@ -19,7 +19,11 @@ def visible(effect, frame):
     if effect == "open":
         return frame["blue"] > 7000
     if effect == "close":
-        return frame["blue"] < 2000
+        # At 720p the upper 32 rows can be sky after removing the cube.
+        # Require the stone face too before accepting that much blue.
+        return frame["blue"] < 2000 or (
+            frame["blue"] <= 128 * 32 and frame["stone"] >= 4096
+        )
     raise ValueError(effect)
 
 
