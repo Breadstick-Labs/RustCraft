@@ -13,6 +13,70 @@ fn files(folder: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
 }
 
 #[test]
+fn a_duplicate_cargo_key_or_an_incomplete_current_profile_stops_before_writing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut slot, world) = Slot::create(dir.path(), "Parcels".into(), 57)?;
+    slot.info
+        .life
+        .entity([1., 80., 2.], Body::Creature(Creature::CopperGolem), 20);
+    slot.save(&world)?;
+    let path = slot.path.clone();
+    let file = path.join(Desktop::ROOT);
+    drop(slot);
+    let mut original: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    let info = &mut original["slot"];
+    info["explorer"]["ender"][0] = json!({"id":264, "meta":0, "count":8});
+    info["explorer"]["gear"]["levels"] = json!(12);
+    info["explorer"]["gear"]["offhand"] = json!({"id":264, "meta":0, "count":3});
+    info["explorer"]["bed"] = json!([50, 96, -20]);
+    let diamonds = &json!({"id":264, "meta":0, "count":3}).to_string();
+    let stone = &json!({"id":1, "meta":0, "count":1}).to_string();
+    let key = info["life"]["entities"][0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    info["life"]["copper_cargo"] = json!({(key.clone()):info["explorer"]["gear"]["offhand"]});
+    let reject = |record: &str| -> Result<()> {
+        fs::write(&file, record)?;
+        let before = files(&path)?;
+        for op in ["inspect", "dry-run", "verify", "upgrade"] {
+            assert!(Slot::maintain(op, &path, None).is_err(), "{op}");
+        }
+        assert!(Slot::open(path.clone()).is_err());
+        assert_eq!(files(&path)?, before);
+        Ok(())
+    };
+    for record in [&original, &original["slot"]] {
+        let body = record.to_string();
+        let one = format!(r#""{key}":{diamonds}"#);
+        assert!(body.contains(&one));
+        for (first, second) in [(diamonds, stone), (stone, diamonds)] {
+            let parcel = format!(r#""{key}":{first}"#);
+            fs::write(&file, body.replace(&one, &parcel))?;
+            Slot::maintain("verify", &path, None)?;
+            reject(&body.replace(&one, &format!(r#"{parcel},"{key}":{second}"#)))?;
+        }
+    }
+    for (section, field) in [
+        ("explorer", "ender"),
+        ("explorer", "gear"),
+        ("explorer", "bed"),
+        ("life", "environment"),
+        ("life", "machines"),
+        ("life", "fleet"),
+    ] {
+        let mut broken = original.clone();
+        broken["slot"][section]
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .unwrap();
+        reject(&broken.to_string())?;
+    }
+    Ok(())
+}
+
+#[test]
 fn only_matching_selected_layers_can_block_a_legacy_conversion() -> Result<()> {
     for (selected, active, lost) in [
         (None, Dimension::Overworld, Dimension::Nether),

@@ -337,6 +337,16 @@ mod tests {
                 record.schema = None;
             }
             let valid = serde_json::to_value(&record)?;
+            let duplicate = valid.to_string().replacen(
+                r#""life":{"#,
+                r#""life":{"names":{"1":"before","\u0031":"after"},"#,
+                1,
+            );
+            assert!(duplicate.contains("before"));
+            assert!(Record::read(duplicate.as_bytes()).is_err());
+            let archive = seal([header, duplicate.as_bytes()].concat())?;
+            assert!(import(destination.path(), &archive).is_err());
+            assert_eq!(fs::read_dir(destination.path())?.count(), 0);
             for fault in ["explorer", "life", "mode", "unknown"] {
                 let mut broken = valid.clone();
                 let info = &mut broken["info"];

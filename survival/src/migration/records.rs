@@ -41,6 +41,7 @@ pub fn validate_world<'a>(
 /// Applies to complete JSON checkpoints only. Wire messages, old positional
 /// records and partial headers have separate readers. Keep integers as u64.
 pub fn read_json<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> io::Result<T> {
+    super::fields::check(bytes)?;
     let mut decoder = serde_json::Deserializer::from_slice(bytes);
     let mut unknown = false;
     let record = serde_ignored::deserialize(&mut decoder, |_| unknown = true)?;
