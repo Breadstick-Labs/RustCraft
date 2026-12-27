@@ -170,32 +170,57 @@ pub(super) struct Bench {
     stage: Stage,
     size: [u32; 2],
     surface: Readback,
-    ctx: egui::Context,
+    icons: Option<egui::Context>,
     site: Option<structures::Site>,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        self.release_icons();
+    }
 }
 
 impl Bench {
     pub fn prepare(slot: &mut Option<Self>, state: RenderState, look: Look) -> &mut Self {
-        if slot.as_ref().is_none_or(|b| b.look != look) {
-            *slot = None;
-            let ctx = egui::Context::default();
-            let stage = Stage::new(&ctx, state, &Art::builtin(look));
+        let bench = slot.get_or_insert_with(|| {
+            let stage = Stage::scene(state, &Art::builtin(look));
             let size = [640, 480];
             let surface = Readback::new(&stage.state, size);
-            *slot = Some(Self {
+            Self {
                 look,
                 stage,
                 size,
                 surface,
-                ctx,
+                icons: None,
                 site: None,
-            });
+            }
+        });
+        if bench.look != look {
+            // Keep pipelines, the inspection world and readback surface.
+            // A page from the previous look cannot serve new thumbnails.
+            bench.release_icons();
+            bench
+                .stage
+                .gpu
+                .apply_art(&bench.stage.state.queue, &Art::builtin(look));
+            bench.look = look;
         }
-        slot.as_mut().unwrap()
+        bench
+    }
+
+    fn release_icons(&mut self) {
+        // The module worker owns one inspector context. Its shared renderer
+        // outlives the inspector when playback resumes, so free the pages too.
+        if let Some(ctx) = self.icons.take() {
+            let mut renderer = self.stage.state.renderer.write();
+            for (id, _) in ctx.tex_manager().read().allocated() {
+                renderer.free_texture(id);
+            }
+        }
     }
 
     pub async fn icons(
-        &self,
+        &mut self,
         catalog: &Catalog,
         states: bool,
         indices: Vec<u32>,
@@ -209,10 +234,15 @@ impl Bench {
                     .map(|(e, _)| e.map(|e| e.stack))
             })
             .collect::<Result<_>>()?;
+        let ctx = self.icons.get_or_insert_with(|| {
+            let ctx = egui::Context::default();
+            item_art::install(&ctx, &self.look.terrain());
+            ctx
+        });
         let state = &self.stage.state;
         let output = Readback::new(state, [32, 32 * indices.len() as u32]);
         let image = output
-            .paint_async(&self.ctx, state, |ctx| {
+            .paint_async(ctx, state, |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 for (i, stack) in stacks.iter().enumerate() {
                     let rect = egui::Rect::from_min_size(
@@ -245,6 +275,9 @@ impl Bench {
         } else {
             [640, 480]
         };
+        if o.actor.is_some() || o.structure.is_some() {
+            self.release_icons();
+        }
         let stage = &mut self.stage;
         if self.size != size {
             self.surface = Readback::new(&stage.state, size);

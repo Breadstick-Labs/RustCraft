@@ -1052,7 +1052,7 @@ pub(super) fn preview(
 ) -> Result<()> {
     let display = Display::parse(key, options)?;
     let state = export::headless(config)?;
-    let mut stage = Stage::new(&egui::Context::default(), state, art);
+    let mut stage = Stage::scene(state, art);
     save(&mut stage, display, path)
 }
 
