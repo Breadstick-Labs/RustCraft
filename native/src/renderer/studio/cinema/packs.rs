@@ -48,6 +48,7 @@ impl Script {
             if library.files.contains_key(name) {
                 let palette = Arc::make_mut(palette);
                 palette.mobs = current.mobs.clone();
+                palette.mob_cutouts = current.mob_cutouts;
                 palette.skins = current.skins.clone();
             }
         }
@@ -369,7 +370,10 @@ mod tests {
         library.load("spring", path.clone())?;
         let mut art = Art::default();
         Arc::make_mut(&mut art.mobs).get_pixel_mut(0, 1).0 = [23, 120, 84, 1];
+        art.mob_cutouts = true;
         let film = Script::compile_with_art(&text, &art, &library)?;
+        art.mob_cutouts = false;
+        assert!(film.palettes["spring"].mob_cutouts);
         assert!(Arc::ptr_eq(&film.palettes["spring"].mobs, &art.mobs));
         Arc::make_mut(&mut art.mobs).get_pixel_mut(0, 1).0 = [7, 44, 225, 1];
         assert_eq!(film.palettes["spring"].mobs[(0, 1)].0, [23, 120, 84, 1]);
