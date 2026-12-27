@@ -44,7 +44,8 @@ function pasture(info, { kind, id, health, meta = 0 }, variant = 'pair') {
   for (const side of variant === 'pair' ? [-1, 1] : [-1]) {
     const animal = ++life.next_id
     life.entities.push({
-      id: animal, at: [x + side, y, z - 2], age: 0, fleece: 0,
+      id: animal, at: [x + side, y, z - 2], age: 0, kit: 0,
+      form: kind === 'Sheep' ? { Wool: { dye: 0, shorn: false } } : 'Natural',
       body: variant === 'young' ? { Young: kind } : { Creature: kind },
       health: variant === 'hurt' ? 14 : health,
     })
