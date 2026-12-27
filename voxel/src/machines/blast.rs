@@ -2,6 +2,8 @@ use super::{Cell, Machines, offset, read};
 use crate::{Block, World};
 use std::collections::{BTreeMap, BTreeSet};
 mod exposure;
+#[cfg(test)]
+mod impacts;
 
 /// Terrain present at the moment of the burst. A wall demolished in this tick
 /// still shelters the entities on its far side from this particular burst.
@@ -338,6 +340,14 @@ fn sample_terrain(world: &mut World, p: Cell, loaded_only: bool) -> Block {
     }
 }
 
+// Keep terrain and body rays in separate caches. The burst can destroy
+// blocks between those phases, and later impacts need the original cover.
+fn nearby(origin: Cell, cell: Cell) -> Option<usize> {
+    let [x, y, z] =
+        std::array::from_fn(|i| cell[i].wrapping_sub(origin[i]).wrapping_add(8) as usize);
+    ((x | y | z) < 16).then(|| (y * 16 + z) * 16 + x)
+}
+
 impl Blast {
     fn original(&self, world: &mut World, p: Cell) -> Block {
         self.broken
@@ -357,6 +367,27 @@ impl Blast {
     /// Damage and impulse share one exposure test against the original
     /// cover. A defender can block the damage and still be thrown back.
     pub fn impact(&self, world: &mut World, feet: [f32; 3]) -> (u8, f32) {
+        self.impact_with(feet, |cell| self.original(world, cell).is_solid())
+    }
+
+    /// Resolve several bodies against one blast. Borrow the terrain for
+    /// the whole batch so a cached answer cannot outlive an edit. Fill
+    /// on first use to preserve generation order and cover behind walls.
+    pub fn impact_sampler(&self, world: &mut World) -> impl FnMut([f32; 3]) -> (u8, f32) {
+        let mut solid = [None; 16 * 16 * 16];
+        move |feet| {
+            self.impact_with(feet, |cell| {
+                let mut read = || self.original(world, cell).is_solid();
+                if let Some(i) = nearby(self.at, cell) {
+                    *solid[i].get_or_insert_with(read)
+                } else {
+                    read()
+                }
+            })
+        }
+    }
+
+    fn impact_with(&self, feet: [f32; 3], mut solid: impl FnMut(Cell) -> bool) -> (u8, f32) {
         let center = self.origin();
         let radius = self.power * 2.;
         let distance = (0..3)
@@ -380,7 +411,7 @@ impl Blast {
                         let cell = std::array::from_fn(|i| {
                             (center[i] + (point[i] - center[i]) * ratio).floor() as i32
                         });
-                        !self.original(world, cell).is_solid()
+                        !solid(cell)
                     });
                     exposed += u16::from(visible);
                 }
@@ -597,10 +628,8 @@ impl Machines {
         let mut cache = [None; 16 * 16 * 16];
         let mut lookup = |cell| sample_terrain(w, cell, fireball);
         let mut sample = |cell: Cell| {
-            let [x, y, z] =
-                std::array::from_fn(|i| cell[i].wrapping_sub(p[i]).wrapping_add(8) as usize);
-            if (x | y | z) < 16 {
-                *cache[(y * 16 + z) * 16 + x].get_or_insert_with(|| lookup(cell))
+            if let Some(i) = nearby(p, cell) {
+                *cache[i].get_or_insert_with(|| lookup(cell))
             } else {
                 lookup(cell)
             }
