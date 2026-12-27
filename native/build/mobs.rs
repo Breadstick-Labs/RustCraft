@@ -253,7 +253,7 @@ fn bake_one(source: &Path, out: &Path, name: &str) -> Result<(String, u32, Vec<S
     let mut index = String::new();
     let mut keys = Vec::new();
     let cutouts = sheets.iter().any(|s| s.key != "Dragon" && s.cutouts);
-    writeln!(index,"static {}: Catalog = Catalog {{ cutouts:{cutouts}, png:include_bytes!(\"{name}.png\"), slots:include_bytes!(\"{name}.bin\"), skins:&[",name.to_uppercase()).unwrap();
+    writeln!(index,"static {}: Catalog = Catalog {{ cutouts:{cutouts}, png:include_bytes!(\"{name}.png\"), slots:OnceLock::new(), compressed:include_bytes!(\"{name}.bin\"), skins:&[",name.to_uppercase()).unwrap();
     for sheet in sheets {
         let [u, v] = sheet.origin;
         let (width, height) = sheet.pixels.dimensions();
@@ -278,7 +278,13 @@ fn bake_one(source: &Path, out: &Path, name: &str) -> Result<(String, u32, Vec<S
         keys.push(sheet.key);
     }
     index.push_str("]};\n");
-    fs::write(out.join(format!("{name}.bin")), slots).map_err(|e| e.to_string())?;
+    // Static box records have long repeated fields. Keep them compressed in
+    // the executable and decode once per selected look.
+    use std::io::Write as _;
+    let output = fs::File::create(out.join(format!("{name}.bin"))).map_err(|e| e.to_string())?;
+    let mut compressed = flate2::write::ZlibEncoder::new(output, flate2::Compression::best());
+    compressed.write_all(&slots).map_err(|e| e.to_string())?;
+    compressed.finish().map_err(|e| e.to_string())?;
     use image::{
         ImageEncoder,
         codecs::png::{CompressionType, FilterType, PngEncoder},

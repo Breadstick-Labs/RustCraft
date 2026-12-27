@@ -19,7 +19,8 @@ pub(crate) struct Skin {
 pub(crate) struct Catalog {
     pub cutouts: bool,
     png: &'static [u8],
-    slots: &'static [u8],
+    slots: OnceLock<Box<[u8]>>,
+    compressed: &'static [u8],
     pub skins: &'static [Skin],
 }
 
@@ -37,12 +38,20 @@ impl Catalog {
             .map(|i| &self.skins[i])
     }
 
-    pub fn boxes(&self, name: &str) -> &'static [[u8; crate::avatars::rig::STRIDE]] {
+    pub fn boxes(&self, name: &str) -> &[[u8; crate::avatars::rig::STRIDE]] {
         let skin = self.skin(name).expect("baked skin");
         debug_assert!(
             skin.origin[0] + skin.size.0 <= 2048 && skin.origin[1] + skin.size.1 <= PAGE_HEIGHT
         );
-        self.slots[skin.slots.clone()].as_chunks().0
+        let slots = self.slots.get_or_init(|| {
+            use std::io::Read as _;
+            let mut decoder = flate2::read::ZlibDecoder::new(self.compressed);
+            let mut data = vec![0; self.skins.last().expect("baked skins").slots.end];
+            decoder.read_exact(&mut data).expect("baked box records");
+            assert_eq!(decoder.read(&mut [0]).expect("box checksum"), 0);
+            data.into_boxed_slice()
+        });
+        slots[skin.slots.clone()].as_chunks().0
     }
 }
 
