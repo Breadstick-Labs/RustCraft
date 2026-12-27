@@ -1,5 +1,7 @@
 # RustCraft Studio roadmap
 
+**1.6.0 update** · [Paint a RustCraft mob](mob-art.md) covers the editable Classic and Storybook sheets, local repaint folders, model conversion and actor comparisons. The proposals below describe the earlier 1.5.0 baseline. The current game accepts separate terrain PNGs and mob skin folders.
+
 In 1.5.0, you can [try a terrain pack](item-studio.md#test-a-terrain-pack), [inspect actors](item-studio.md#inspect-actors) and [stage a film](shot-scripting.md). This roadmap proposes what to build next.
 
 Build terrain painting and model comparisons in parallel. A creator should be able to repaint bark, replay the same log break and share a working pack. An artist should be able to compare every mob from a fixed camera before changing the game’s models. Bring the two workflows together once the first mob textures are ready.

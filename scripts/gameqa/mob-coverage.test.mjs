@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inspect, nominal, reconcile } from './mob-coverage.mjs'
+import { inspect, nominal, panel, reconcile } from './mob-coverage.mjs'
 
 test('the old square fringe fails even though its pixels fit the sheet', () => {
   const part = { units: [16, 4, 6], skin: 'Cow', size: [16, 16, 6], marks: '000000006200' }
@@ -30,4 +30,11 @@ test('reverse checks reject orphan sheets, missing command-only content or unlis
   assert.throws(() => reconcile(roster, { ...data, cages: { Foo: 'Missing' } }), /cage/)
   page.skins.Extra = 1
   assert.throws(() => reconcile(roster, data), /inventory/)
+})
+
+test('the adult shaggy fringe has a named 16 by 4 panel beneath its crown', () => {
+  const fringe = { size: [16, 4, 6], u: 0, v: 115 }
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(side => panel(fringe, side)), [
+    [22, 121], [0, 121], [22, 115], [6, 115], [6, 121], [28, 121],
+  ])
 })
