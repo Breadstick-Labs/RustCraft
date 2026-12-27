@@ -54,6 +54,10 @@ per WebSocket gameplay request and view, excluding login and framing.
 For WSS use the test hostname in place of the loopback URL. Set the optional environment variables per fresh Firefox run and unset them before the next one. The delay and pixel probes can be combined.
 
 - `TRACE_VERIFY=1` saves screenshots of one cycle. Keep these outside timing samples.
+- `TRACE_ACTIVATION=1` writes a separate `.activation.json` file with the
+  synchronous cost in milliseconds of the first audio context construction
+  and pointer lock request. Run this separately from normal trials. The
+  constructor may run during startup. The probe leaves playback untouched.
 - `TRACE_PIXELS=1` samples a 128 by 128 area on the rendered canvas on animation frames. After analyze.py run `python scripts/interaction/pixels.py target/browser.csv`. Thresholds assume this fixture, aim, daylight and 1280 by 720 viewport. The first of two consecutive matching samples indicates an observed change. Use `--inventory-only` for the pack overlay if dusk makes terrain thresholds invalid. Reading pixels adds overhead. The timestamp includes readback and sampling delay. Neither pixel sampling nor present timing measures monitor scanout.
 - `TRACE_STEP=1` taps W twice between the sixth and seventh edits.
 - `TRACE_JITTER=1` holds outgoing browser game messages in order for about 105 ms once between the sixth and seventh edits, then restores normal sends and waits before measuring again. The sidecar records the actual hold and count. Use only on the test endpoint.
