@@ -1793,21 +1793,23 @@ impl Actors {
         instance.previous
     }
 
+    pub(in crate::renderer) fn idle_mesh_bytes(&self) -> u64 {
+        self.creature_models
+            .values()
+            .filter(|h| h.instances.is_empty())
+            .map(Herd::bytes)
+            .sum()
+    }
+
     fn retain_models(&mut self) {
         // A wardrobe can cycle through thousands of valid trims. Cap
         // idle meshes, including spare capacities and both sides of a
         // wipe. Sweeping the idle set together preserves draw order
         // independently of the randomized hash iteration order.
         const IDLE_BYTES: u64 = 16 << 20;
-        let idle: u64 = self
-            .creature_models
-            .values()
-            .filter(|h| h.instances.is_empty())
-            .map(Herd::bytes)
-            .sum();
         // Dye and reef colors live on instances. Keep their canonical
         // shape warm when Studio scrubs across a cut or a herd returns.
-        if idle <= IDLE_BYTES {
+        if self.idle_mesh_bytes() <= IDLE_BYTES {
             return;
         }
         self.creature_models
