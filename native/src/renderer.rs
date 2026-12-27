@@ -223,15 +223,30 @@ impl TerrainGpu {
         self.bindings.terrain.clone()
     }
 
-    /// Returns true when terrain-derived thumbnails must also be rebuilt.
+    #[cfg(all(feature = "item-studio", any(test, target_arch = "wasm32")))]
     pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) -> bool {
-        self.actors.set_look(art.look == Look::Storybook);
-        self.upload_art(queue, art)
+        self.apply_edit(queue, art, None)
     }
 
-    fn upload_art(&mut self, queue: &wgpu::Queue, art: &Art) -> bool {
+    /// Returns true when the same edit must replace terrain-derived thumbnails.
+    pub(crate) fn apply_edit(
+        &mut self,
+        queue: &wgpu::Queue,
+        art: &Art,
+        prepared: Option<&crate::textures::TerrainUpdate>,
+    ) -> bool {
+        self.actors.set_look(art.look == Look::Storybook);
+        self.upload_art(queue, art, prepared)
+    }
+
+    fn upload_art(
+        &mut self,
+        queue: &wgpu::Queue,
+        art: &Art,
+        prepared: Option<&crate::textures::TerrainUpdate>,
+    ) -> bool {
         self.pipelines.mob_cutouts = art.mob_cutouts;
-        self.bindings.upload_art(queue, art)
+        self.bindings.upload_art(queue, art, prepared)
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {

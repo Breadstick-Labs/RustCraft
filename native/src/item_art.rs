@@ -702,28 +702,34 @@ pub(crate) struct PreparedIcons {
 }
 
 impl PreparedIcons {
-    fn new(pixels: &image::RgbaImage) -> Self {
+    pub(crate) fn new(pixels: &image::RgbaImage) -> Self {
         let (pages, visible) = icon_pixels(pixels);
         Self::from_pages(pages, visible)
     }
 
+    // Reuse the atlas allocation when premultiplying a complete RGBA8 page.
+    // An unusual spare capacity need not be a whole number of pixels.
+    fn page(image: image::RgbaImage) -> egui::ColorImage {
+        let size = [image.width() as usize, image.height() as usize];
+        let mut pixels = match bytemuck::allocation::try_cast_vec::<u8, Color32>(image.into_raw()) {
+            Ok(pixels) => pixels,
+            Err((_, raw)) => return egui::ColorImage::from_rgba_unmultiplied(size, &raw),
+        };
+        for pixel in &mut pixels {
+            let [r, g, b, a] = pixel.to_array();
+            if a != 255 {
+                *pixel = Color32::from_rgba_unmultiplied(r, g, b, a);
+            }
+        }
+        egui::ColorImage { size, pixels }
+    }
+
     fn from_pages(pages: Vec<image::RgbaImage>, visible: [bool; STATES]) -> Self {
-        let pages = pages
-            .into_iter()
-            .map(|pixels| {
-                let size = [pixels.width() as usize, pixels.height() as usize];
-                egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_raw())
-            })
-            .collect();
+        let pages = pages.into_iter().map(Self::page).collect();
         Self {
             pages,
             visible: Box::new(visible),
         }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn changed(previous: &image::RgbaImage, next: &image::RgbaImage) -> Option<Self> {
-        (previous != next).then(|| Self::new(next))
     }
 
     pub(crate) fn install(self, ctx: &egui::Context) {

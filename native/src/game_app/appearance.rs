@@ -5,7 +5,7 @@ use crate::{preferences::Preferences, renderer::TerrainGpu, skin::Wardrobe};
 use eframe::{egui, egui_wgpu::RenderState};
 use std::path::Path;
 
-pub(super) type Ready = (Art, Option<crate::item_art::PreparedIcons>);
+pub(super) type Ready = (Art, Option<crate::textures::TerrainUpdate>);
 
 // Keep the successfully published preference pair with the GPU. A
 // failed desktop repaint rolls back just these two settings.
@@ -174,8 +174,8 @@ impl Desktop {
             .terrain_snapshot();
         let job = move || {
             let art = prepare(&root, &prefs)?;
-            let icons = crate::item_art::PreparedIcons::changed(&before, &art.terrain);
-            Ok((art, icons))
+            let update = crate::textures::TerrainUpdate::changed(&before, &art.terrain);
+            Ok((art, update))
         };
         if let Err(err) = self.refresh.start(job) {
             self.publish_art(ctx, Err(err));
@@ -201,10 +201,11 @@ impl Desktop {
 
     fn publish_art(&mut self, ctx: &egui::Context, ready: Result<Ready, String>) {
         match ready {
-            Ok((art, icons)) => {
+            Ok((art, update)) => {
                 let mut renderer = self.renderer.renderer.write();
                 if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
-                    let terrain_changed = gpu.apply_art(&self.renderer.queue, &art);
+                    let terrain_changed =
+                        gpu.apply_edit(&self.renderer.queue, &art, update.as_ref());
                     let previous = renderer
                         .callback_resources
                         .insert(Installed::new(&self.prefs, String::new()));
@@ -224,8 +225,8 @@ impl Desktop {
                     }
                     drop(renderer);
                     if terrain_changed {
-                        if let Some(icons) = icons {
-                            icons.install(ctx);
+                        if let Some(update) = update {
+                            update.icons.install(ctx);
                         } else {
                             crate::item_art::install(ctx, &art.terrain);
                         }
