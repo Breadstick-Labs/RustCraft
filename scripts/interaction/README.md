@@ -64,6 +64,11 @@ Set `TRACE_CHROMIUM=1` to use it with a clean profile. On macOS install full
 Chromium and keep Metal enabled. The `.traffic.json` sidecar records byte counts
 per WebSocket gameplay request and view, excluding login and framing.
 
+The local timing server serves the Play shell, its font and the staged
+engine. Requests for the title artwork, music and favicon can return 404
+in this fixture. Run the site tests separately for full-page startup and
+asset coverage. A failed engine request invalidates the trial.
+
 For WSS use the test hostname in place of the loopback URL. Set the optional environment variables per fresh Firefox run and unset them before the next one. The delay and pixel probes can be combined.
 
 - `TRACE_VERIFY=1` saves screenshots of one cycle. Keep these outside timing samples.
@@ -184,9 +189,10 @@ To add latency after the sprint to the edge, repeat both orders with
 holds gameplay messages for half this interval per direction. The initial
 login, runway approach and rejoin run at normal speed. Delayed runs release
 the forward key on the client clock after resuming the builder's sends.
-The approach can finish one stride farther from the gap. In those runs
-the script adds one tick to its second sprint. The `sprintMs` field records
-the requested key hold, 125 or 175 ms. The test checks the added message
+The approach leaves two strides for release timing and checks that the aim
+hits the exposed face before either click. Each extra stride from the gap
+adds one tick to the second sprint. The `sprintMs` field records the
+requested key hold of 125, 175 or 225 ms. The test checks the added message
 waits separately from the gate that chooses the winner. Both clients must show
 temporary faces before release.
 Each right-click starts a local clock for these measurements.
