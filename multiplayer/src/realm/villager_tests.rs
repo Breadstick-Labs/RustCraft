@@ -192,7 +192,7 @@ async fn market(currency: u16) -> Result<()> {
     host.shutdown().await
 }
 
-fn merchant_counter(realm: &mut Realm, kind: Creature) -> u64 {
+fn market_window(realm: &mut Realm) {
     let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
     for x in -3..=3 {
         for z in -4..=3 {
@@ -217,10 +217,6 @@ fn merchant_counter(realm: &mut Realm, kind: Creature) -> u64 {
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
     life.set_world_time(2500);
-    life.entity([0.5, 116., -1.5], Body::Creature(kind), 20);
-    let e = life.entities.last().unwrap();
-
-    let id = e.id;
     for user in realm.online.values_mut() {
         user.relocate(if user.name == "Visitor" {
             [0.5, 116., 1.5]
@@ -228,7 +224,77 @@ fn merchant_counter(realm: &mut Realm, kind: Creature) -> u64 {
             [0.5, 116., 0.5]
         });
     }
-    id
+}
+
+fn merchant_counter(realm: &mut Realm, kind: Creature) -> u64 {
+    market_window(realm);
+    let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    life.entity([0.5, 116., -1.5], Body::Creature(kind), 20);
+    life.entities.last().unwrap().id
+}
+
+// Let the scheduler create the party, links and visitor clocks together.
+// Keep the two escorts beside the window and out of the buyers' sight line.
+fn escorted_counter(realm: &mut Realm) -> u64 {
+    use rustcraft_voxel::Column;
+    let mut world = World::new(7);
+    for x in -2..=1 {
+        for z in -1..=0 {
+            world.install(ChunkPos { x, z }, Column::empty_for(world.generator()));
+        }
+    }
+    for x in -24..=24 {
+        for z in -10..=10 {
+            world.set(x, 115, z, Block::Stone);
+        }
+    }
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    let life = &mut layer.life;
+    life.rules.spawn_animals = true;
+    life.rules.spawn_monsters = false;
+    life.time = 11_807_999;
+    life.tick(&mut world, &[[0.5, 116., 0.5]]);
+    let mut trader = None;
+    let mut sides = [-2, 2].into_iter();
+    for e in &mut life.entities {
+        match e.body {
+            Body::Creature(Creature::WanderingTrader) => {
+                trader = Some(e.id);
+                e.at = [0.5, 116., -1.5];
+            }
+            Body::Creature(Creature::TraderLlama) => {
+                let x = sides.next().unwrap();
+                e.at = [x as f32 + 0.5, 116., -1.5];
+            }
+            _ => {}
+        }
+    }
+    assert!(sides.next().is_none());
+    market_window(realm);
+    let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for x in [-2, 2] {
+        for (dx, dz) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+            world.set(x + dx, 116, -2 + dz, Block::Stone);
+        }
+        world.set(x, 118, -2, Block::Stone);
+    }
+    trader.unwrap()
+}
+
+fn check_escorts(frame: &Frame) {
+    let trader = frame.village.traders[0].id;
+    let [x, y, z] = frame.entities.iter().find(|e| e.id == trader).unwrap().at;
+    let llamas = frame
+        .entities
+        .iter()
+        .filter(|e| matches!(e.body, Body::Creature(Creature::TraderLlama)));
+    assert_eq!(llamas.count(), 2);
+    assert_eq!(frame.leads.len(), 2);
+    assert_ne!(frame.leads[0].from, frame.leads[1].from);
+    for link in &frame.leads {
+        assert!(!link.local && !link.knot);
+        assert_eq!(link.to, [x, y + 1.05, z]);
+    }
 }
 
 fn visitors(folder: &std::path::Path) -> Config {
@@ -251,7 +317,7 @@ async fn browsing_is_exclusive_and_relative_to_each_travellers_view() -> Result<
     let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
     let offer = host
         .with_realm(|realm| {
-            let id = merchant_counter(realm, Creature::WanderingTrader);
+            let id = escorted_counter(realm);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
             let view = life.village_view(e.at, 0, std::slice::from_ref(e));
@@ -273,10 +339,26 @@ async fn browsing_is_exclusive_and_relative_to_each_travellers_view() -> Result<
     let buy = Input { slot: 0, ..open };
     let request = |input| Request { input, chat: None };
     let check = |frame: &Frame, customer: Option<bool>, payment: Stack| {
+        check_escorts(frame);
         assert_eq!(frame.village.traders[0].browsing, customer);
         assert_eq!(frame.explorer.pack.items.belt[0], Some(payment));
     };
     check(&buyer.exchange(open).await?, Some(true), offer.cost);
+    // Both visitors remain in range while the first one studies the board.
+    // An open session must pause all three clocks, even without packets.
+    host.with_realm(|realm| {
+        let clocks = |r: &Realm| {
+            serde_json::to_value(&r.layers[&Dimension::Overworld].life).unwrap()
+                ["families"]["visitors"].clone()
+        };
+        let initial = clocks(realm);
+        assert_eq!(initial.as_object().unwrap().len(), 3);
+        for _ in 0..120 {
+            realm.step();
+        }
+        assert_eq!(clocks(realm), initial);
+    })
+    .await;
     check(
         &browser::exchange(&mut visitor, request(open)).await?,
         Some(false),
@@ -334,7 +416,7 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
     let (mut buyer, mut visitor) = connect(&host, dir.path()).await?;
     let (id, slot, offer) = host
         .with_realm(|realm| {
-            let id = merchant_counter(realm, Creature::WanderingTrader);
+            let id = escorted_counter(realm);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
             let view = life.village_view(e.at, 0, std::slice::from_ref(e));
@@ -364,6 +446,7 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
     };
     let request = |input| Request { input, chat: None };
     let check = |frame: &Frame, sales: u8, closed: bool| {
+        check_escorts(frame);
         let e = frame.entities.iter().find(|e| e.id == id).unwrap();
         let quote = frame.village.trader_offer(e, slot).unwrap();
         assert_eq!(quote.sold_out, closed);
@@ -426,6 +509,64 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
         paid[1],
         true,
     );
+    // Skip the rest of the visit, preserving the sold-out stock. Advance
+    // the two final ticks under the host lock so network delay cannot race expiry.
+    host.with_realm(|realm| {
+        let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+        let mut data = serde_json::to_value(&*life).unwrap();
+        let party = data["families"]["visitors"].as_object_mut().unwrap();
+        assert_eq!(party.len(), 3);
+        for (actor, timer) in party {
+            *timer = if actor == &id.to_string() { 2 } else { 1 }.into();
+        }
+        *life = serde_json::from_value(data).unwrap();
+        realm.step();
+        let life = &realm.layers[&Dimension::Overworld].life;
+        assert!(life.entities.iter().any(|e| e.id == id));
+        assert!(
+            !life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Creature(Creature::TraderLlama)))
+        );
+        assert!(
+            !life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(s) if s.id == 420))
+        );
+        realm.step();
+    })
+    .await;
+    for (frame, sales) in [
+        buyer.exchange(buy).await?,
+        browser::exchange(&mut visitor, request(buy)).await?,
+    ]
+    .into_iter()
+    .zip(paid)
+    {
+        assert_eq!(
+            frame.explorer.pack.items.belt[slot].unwrap().count,
+            64 - sales * offer.cost.count
+        );
+        assert!(frame.village.traders.is_empty());
+        assert!(frame.leads.is_empty());
+        let pack = &frame.explorer.pack.items;
+        assert!(
+            !pack
+                .belt
+                .iter()
+                .chain(&pack.bag)
+                .flatten()
+                .any(|s| s.id == 420)
+        );
+        assert!(
+            !frame
+                .entities
+                .iter()
+                .any(|e| e.id == id || matches!(e.body, Body::Drop(s) if s.id == 420))
+        );
+    }
     drop((buyer, visitor));
     host.shutdown().await
 }
