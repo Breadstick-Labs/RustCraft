@@ -52,7 +52,7 @@ fn harness_colors_use_one_hover_joint_and_lower_the_goggles_only_on_adults() -> 
             assert_eq!(parts.len(), 1);
             let part = parts[0];
             assert!(keys.insert(part));
-            assert_eq!(part.tack_layer(), Some(0));
+            assert_eq!(part.attachment_layer(), Some(0));
             let mut plain = 0;
             for ornate in [false, true] {
                 let mut v = Vec::new();

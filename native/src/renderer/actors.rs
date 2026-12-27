@@ -492,11 +492,38 @@ struct Herd {
     fit: spawners::Fit,
     count: u32,
     indexed: bool,
+    attachment: Option<u8>,
     instances: Vec<Instance>,
     range: Range<u32>,
 }
 
 impl Herd {
+    // Sword grips can share a depth sample with fingers, just as a
+    // bridle can share one with a coat. Resolve ties in wearing order
+    // in every process. Visit only occupied layers, without sorting or
+    // allocating a command list for bare herds.
+    fn draw_layers<'a>(
+        pass: &mut wgpu::RenderPass<'_>,
+        herds: impl Iterator<Item = &'a Self> + Clone,
+    ) {
+        let active = herds.filter(|herd| !herd.range.is_empty());
+        let mut pending = 0u8;
+        for herd in active.clone() {
+            if let Some(layer) = herd.attachment {
+                pending |= 1 << layer;
+            } else {
+                herd.draw(pass, herd.range.clone());
+            }
+        }
+        while pending != 0 {
+            let layer = pending.trailing_zeros() as u8;
+            pending &= pending - 1;
+            for herd in active.clone().filter(|h| h.attachment == Some(layer)) {
+                herd.draw(pass, herd.range.clone());
+            }
+        }
+    }
+
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
         pass.set_vertex_buffer(0, self.model.slice(..));
         if self.indexed {
@@ -528,6 +555,7 @@ impl Herd {
             alternate: None,
             count,
             indexed,
+            attachment: key.attachment_layer(),
             fit: spawners::Fit::new(mesh.iter().map(|v| v.pos)),
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Creature model"),
@@ -1900,44 +1928,11 @@ impl Actors {
 
     fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
-        let mut draw = |herd: &Herd| {
-            if !herd.range.is_empty() {
-                herd.draw(pass, herd.range.clone());
-            }
-        };
-        // A bridle and a knee guard can share a depth sample with the
-        // underlying coat. Submit clothing in wearing order on every
-        // process, even if cache entries were created in a different order.
-        let mut layered = false;
-        let mut body = |key: &CreatureModel, herd: &Herd| {
-            if key.tack_layer().is_some() {
-                layered |= !herd.range.is_empty();
-            } else {
-                draw(herd);
-            }
-        };
         #[cfg(feature = "item-studio")]
-        let order = self.capture_order.as_deref();
-        #[cfg(not(feature = "item-studio"))]
-        let order: Option<&[CreatureModel]> = None;
-        if let Some(keys) = order {
-            for key in keys {
-                body(key, &self.creature_models[key]);
-            }
-        } else {
-            for (key, herd) in &self.creature_models {
-                body(key, herd);
-            }
+        if let Some(keys) = &self.capture_order {
+            return Herd::draw_layers(pass, keys.iter().map(|key| &self.creature_models[key]));
         }
-        if layered {
-            for pass in 0..=2 {
-                for (key, herd) in &self.creature_models {
-                    if key.tack_layer() == Some(pass) {
-                        draw(herd);
-                    }
-                }
-            }
-        }
+        Herd::draw_layers(pass, self.creature_models.values());
     }
 
     // The cache contains one cast at a time. Keep movement history and

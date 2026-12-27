@@ -1110,7 +1110,7 @@ fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
                 };
                 let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
                 assert_eq!(layers.len(), 1);
-                assert_eq!(layers[0].tack_layer(), Some(0));
+                assert_eq!(layers[0].attachment_layer(), Some(0));
                 assert!(colors.insert(layers[0]));
                 let mut v = Vec::new();
                 layers[0].append_with_style(&mut v, [0.; 3], ornate);

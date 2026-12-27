@@ -190,8 +190,18 @@ impl CreatureModel {
         }
     }
 
-    pub fn tack_layer(self) -> Option<u8> {
+    /// Body meshes go first. Armor uses its four actual slots. A hand
+    /// piece follows them, including when its wearer is invisible.
+    pub fn attachment_layer(self) -> Option<u8> {
+        const HAND: u8 = 4;
         match self {
+            Self::WolfArmor { .. } => Some(0),
+            Self::Worn { slot, .. } => Some(slot),
+            Self::Equipment { id, .. } => {
+                let (base, _) = worn_piece(id);
+                Some(Stack::one(base).armor_slot().unwrap_or(HAND))
+            }
+            Self::Carried { .. } | Self::TraderDrink { .. } => Some(HAND),
             Self::Tack(
                 _,
                 Harness::Armor { .. }
@@ -1199,5 +1209,38 @@ fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn hands_keep_their_place_after_the_body_and_worn_armor() {
+    use CreatureModel::*;
+    let sword = Carried {
+        weapon: Weapon::GoldenSword,
+        shell: None,
+        young: false,
+        tall: false,
+    };
+    let grip = sword.attachment_layer();
+    assert_eq!(grip, Some(4));
+    assert_eq!(Adult(Creature::Pigman, 0).attachment_layer(), None);
+    assert_eq!(Adult(Creature::WitherSkeleton, 0).attachment_layer(), None);
+    assert_eq!(TraderDrink { milk: true }.attachment_layer(), grip);
+    assert_eq!(
+        CreatureModel::equipment(267, true, None, false).attachment_layer(),
+        grip
+    );
+    for slot in 0..4 {
+        let piece = Worn {
+            slot,
+            material: ArmorMaterial::Diamond,
+            trim: None,
+            young: false,
+            archer: false,
+            tall: false,
+        };
+        assert_eq!(piece.attachment_layer(), Some(slot));
+        let projected = CreatureModel::equipment(310 + u16::from(slot), false, None, false);
+        assert_eq!(projected.attachment_layer(), Some(slot));
     }
 }
