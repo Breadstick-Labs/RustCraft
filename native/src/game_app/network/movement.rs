@@ -91,7 +91,20 @@ impl Path {
     fn position(&self, now: Instant) -> Vec3 {
         let to = Vec3::from(self.to.feet);
         let correction = self.residual(now);
-        let ground = self.travel.position(now, to.xz() + correction.xz());
+        let mut goal = to.xz() + correction.xz();
+        // An optical turn can temporarily put the goal past the physical
+        // endpoint. Approach only the part that survives the next send,
+        // with a quarter tick for scheduling jitter. Otherwise the camera
+        // catches the retreating offset and steps back on the last draw.
+        let until = self.travel.at + TICK_DURATION + TICK_DURATION / 4;
+        let delta = goal - self.travel.from;
+        if now < until && self.travel.stride > 0. && delta.dot(correction.xz()) > 0. {
+            let next = to.xz() + self.residual(until).xz();
+            if (next - self.travel.from).dot(delta) > 0. {
+                goal = next;
+            }
+        }
+        let ground = self.travel.position(now, goal);
         Vec3::new(ground.x, self.height(now) + correction.y, ground.y)
     }
 }

@@ -998,5 +998,25 @@ fn reversing_after_a_fresh_forward_send_cannot_round_away_the_first_step() {
         let speed = (after - before) * hz as f32;
         assert!((1.5..=4.318).contains(&speed), "{hz} Hz, {speed} blocks/s");
         assert_eq!(motion.predicted_feet(), Some(physical));
+        let mut last = after;
+        let mut frame = 2;
+        for packet in 0..3 {
+            // A sender can wake slightly after the presentation deadline.
+            let next_send = turn + Duration::from_millis(56 * (packet + 1));
+            loop {
+                let at = turn + Duration::from_secs_f64(frame as f64 / f64::from(hz));
+                if at >= next_send {
+                    break;
+                }
+                let shown = motion.position(at).unwrap().z;
+                assert!(
+                    shown >= last - 0.0001,
+                    "{hz} Hz, packet {packet}, {last} -> {shown}"
+                );
+                last = shown;
+                frame += 1;
+            }
+            motion.sent(next_send, reverse, None, &actor, &mut world);
+        }
     }
 }
