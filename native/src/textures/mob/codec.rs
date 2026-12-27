@@ -54,12 +54,15 @@ pub fn compose(base: Rgba<u8>, layer: &str, source: Rgba<u8>) -> Result<Rgba<u8>
         "" if a == 0 => Ok(Rgba([0; 4])),
         "" if a == 255 => Ok(Rgba([r, g, b, op.max(FIXED)])),
         "" => Err("skin alpha must be 0 (cutout) or 255 (solid)"),
+        // A sparse mask can touch just one eye without turning the rest
+        // of a dyed coat into fixed paint. Opaque black resets a pixel.
+        ".mask" if a == 0 => Ok(base),
         ".mask" => {
-            if a != 0 && (a != 255 || !matches!(r, 0 | 255) || !matches!(g, 0 | 255) || b != 0) {
+            if a != 255 || !matches!(r, 0 | 255) || !matches!(g, 0 | 255) || b != 0 {
                 return Err("mask colors must be black, red, green, yellow or transparent");
             }
-            let mut code = if a > 0 && r > 0 { TINT } else { FIXED };
-            if a > 0 && g > 0 {
+            let mut code = if r > 0 { TINT } else { FIXED };
+            if g > 0 {
                 code |= LIGHT;
             }
             Ok(Rgba([x, y, z, if op == 0 { 0 } else { code }]))

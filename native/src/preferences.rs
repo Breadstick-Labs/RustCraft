@@ -533,10 +533,12 @@ impl Preferences {
         });
         ui.add_space(7.);
         if self.pack_notice.is_empty() {
+            let folder = format!("mobpacks/{}", self.look.name().to_ascii_lowercase());
             ui.colored_label(
                 crate::game_app::HINT,
-                "A PNG replaces only the terrain. Add it to texturepacks, then refresh.",
-            );
+                format!("Refresh packs reads terrain PNGs from texturepacks. Choose Done to reload mob PNGs from {folder}."),
+            )
+            .on_hover_text(root.join(folder).display().to_string());
         } else {
             ui.label(&self.pack_notice);
         }
