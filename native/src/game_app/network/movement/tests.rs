@@ -546,6 +546,54 @@ fn movement_checks_collisions_and_does_not_generate_missing_terrain() {
 }
 
 #[test]
+fn a_jump_and_release_against_a_wall_survive_a_burst_of_delayed_views() {
+    let (mut world, mut host, forward) = runway();
+    for y in 121..=124 {
+        world.set(8, y, 11, Block::Stone);
+    }
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    let mut views = VecDeque::new();
+    let mut peak = host.feet[1];
+    for step in 0..24 {
+        let now = start + TICK_DURATION * step;
+        // Both jump and movement are released before the first burst.
+        let input = Input {
+            jump: step == 1,
+            movement: if step < 3 { forward.movement } else { [0; 2] },
+            ..Default::default()
+        };
+        motion.live(now, input, &actor, &mut world);
+        motion.sent(now, input, None, &actor, &mut world);
+        input.step_player(&mut world, &mut host, &actor);
+        peak = peak.max(host.feet[1]);
+        assert_eq!(motion.predicted_feet(), Some(host.feet));
+        assert!(host.feet[2] >= 12.29);
+        assert!(motion.position(now + TICK_DURATION / 2).unwrap().z >= 12.29);
+        views.push_back((u64::from(step + 1), host));
+        if views.len() < 4 {
+            continue;
+        }
+        while let Some((tick, snapshot)) = views.pop_front() {
+            motion.receive(
+                now + TICK_DURATION,
+                tick,
+                snapshot,
+                views.len(),
+                &actor,
+                &mut world,
+            );
+            assert_eq!(motion.predicted_feet(), Some(host.feet));
+            assert!(motion.position(now + TICK_DURATION).unwrap().z >= 12.29);
+        }
+    }
+    assert!(peak > 122. && host.grounded());
+    assert!(motion.pending.is_empty() && motion.draft.is_none());
+}
+
+#[test]
 fn prediction_tracks_jump_and_landing_with_authoritative_velocity() {
     let (mut world, mut player, _) = runway();
     let actor = Explorer::default();
