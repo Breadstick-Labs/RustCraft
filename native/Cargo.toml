@@ -21,6 +21,7 @@ item-studio = ["rustcraft-survival/studio", "dep:futures-channel", "dep:pollster
 rustcraft-survival = {path = "../survival"}
 rustcraft-net = { path = "../multiplayer" }
 rustcraft-voxel = { path = "../voxel" }
+flate2 = "1"
 image = { version = "0.25.1", default-features = false, features = ["png"] }
 anyhow = "1"
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
@@ -45,7 +46,6 @@ tokio = {version = "1", features = ["rt-multi-thread","sync","time"]}
 directories = "6"
 rfd = "0.18"
 fs2 = "0.4"
-flate2 = "1"
 hex = "0.4"
 same-file = "1"
 semver = "1"
@@ -75,6 +75,7 @@ getrandom = {version = "0.4", features = ["wasm_js"]}
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+flate2 = "1"
 image = { version = "0.25.1", default-features = false, features = ["png"] }
 winresource = "0.1"
 
