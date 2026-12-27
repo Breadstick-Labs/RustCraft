@@ -840,8 +840,14 @@ impl Exhibit {
 }
 
 impl Stage {
-    fn new(ctx: &egui::Context, mut state: RenderState, art: &Art) -> Self {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn new(ctx: &egui::Context, state: RenderState, art: &Art) -> Self {
         item_art::install(ctx, &art.terrain);
+        Self::scene(state, art)
+    }
+
+    // A 3D preview needs neither a UI context nor the inventory icon pages.
+    fn scene(mut state: RenderState, art: &Art) -> Self {
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
         let mut gpu = TerrainGpu::new(&state, art);
         // Explorer previews use the local layer. Named riders use the

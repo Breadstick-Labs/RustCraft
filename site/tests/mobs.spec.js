@@ -96,6 +96,39 @@ test('painted hinges, fins, tentacles, stubble and dragon wings survive WebGPU s
   expect(errors).toEqual([])
 })
 
+test('item pages keep the selected look after a side trip to a moving animal', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_URL && !existsSync('dist/studio/engine/studio_bg.wasm'), 'No Studio bundle')
+  test.setTimeout(180000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/studio/')
+  await expect(page.locator('#png')).toBeEnabled({ timeout: 90000 })
+  async function inspect(panel, key, look) {
+    await page.locator('[aria-controls=' + panel + ']').click()
+    const view = page.locator('#' + panel)
+    await view.getByRole('searchbox').fill(key)
+    await expect(view.locator('[data-id=key]')).toHaveText(key)
+    await view.getByLabel('Look', { exact: true }).selectOption(look)
+    if (panel === 'actors') {
+      await view.getByRole('combobox', { name: 'Motion', exact: true }).selectOption('walk')
+      await view.getByLabel('Animation frame', { exact: true }).fill('7')
+    }
+    await expect(view.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+    return view.locator('canvas').evaluateAll(nodes => nodes.map(c => c.toDataURL()))
+  }
+  const a = await inspect('items', '1:0', 'classic')
+  const cow = await inspect('actors', 'mob:Cow', 'storybook')
+  const b = await inspect('items', '1:0', 'storybook')
+  expect(a).toHaveLength(2)
+  expect(b).toHaveLength(2)
+  for (const index of [0, 1]) expect(a[index] === b[index]).toBe(false)
+  const plain = await inspect('actors', 'mob:Cow', 'classic')
+  expect(plain[0] === cow[0]).toBe(false)
+  expect(await inspect('items', '1:0', 'classic')).toEqual(a)
+  expect(await inspect('actors', 'mob:Cow', 'storybook')).toEqual(cow)
+  expect(errors).toEqual([])
+})
+
 test('the offline face map finds the same named panels by pixel or keyboard', async ({ context, page }) => {
   const source = path => fileURLToPath(new URL('../../native/assets/mobs/' + path, import.meta.url))
   const traffic = [], errors = []

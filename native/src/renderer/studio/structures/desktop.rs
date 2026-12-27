@@ -291,7 +291,7 @@ pub(in crate::renderer::studio) fn capture(
         }
         _ => anyhow::bail!("Choose one view"),
     };
-    let mut stage = Stage::new(&egui::Context::default(), export::headless(config)?, art);
+    let mut stage = Stage::scene(export::headless(config)?, art);
     save(
         &mut stage,
         &mut Site::new(kind),
