@@ -143,7 +143,7 @@ fn mine_cell(input: Input) -> Option<[i32; 3]> {
 
 pub struct Pace {
     next: Instant,
-    moving: bool,
+    heading: Option<[i8; 2]>,
     sent: VecDeque<(Instant, u64)>,
     pub acknowledged: u64,
     limit: usize,
@@ -156,7 +156,7 @@ impl Pace {
     pub fn new(now: Instant) -> Self {
         Self {
             next: now,
-            moving: false,
+            heading: None,
             sent: VecDeque::new(),
             acknowledged: 0,
             limit: MAX_PENDING,
@@ -185,17 +185,25 @@ impl Pace {
         if now.saturating_duration_since(self.next) >= TICK_DURATION {
             self.next = now;
         }
-        let at = self.next.min(now);
         let input = sample.input;
-        let moving = input.movement != [0, 0] || input.jump || input.descend;
-        if moving || now < self.next {
+        let heading =
+            (input.movement != [0, 0] || input.jump || input.descend).then_some(input.movement);
+        // A late draw must not spend part of a new heading's first
+        // stride on the previous heading's clock. Otherwise even a tap
+        // shorter than a tick can send two movement samples.
+        let at = if heading.is_some() && heading != self.heading {
+            now
+        } else {
+            self.next.min(now)
+        };
+        if heading.is_some() || now < self.next {
             self.next = at;
-        } else if self.moving && self.sent.len() + 1 >= self.limit {
+        } else if self.heading.is_some() && self.sent.len() + 1 >= self.limit {
             // A full window can keep one stale input queued indefinitely.
             // After the stop, let one tick drain. A fresh press still wakes us.
             self.next = now + TICK_DURATION;
         }
-        self.moving = moving;
+        self.heading = heading;
         self.next += TICK_DURATION;
         self.sent.push_back((now, sample.sequence));
         Update::Sent(at, sample)
@@ -841,22 +849,70 @@ mod tests {
     }
 
     #[test]
-    fn a_browser_drawing_at_32_hz_still_sends_twenty_inputs_per_second() {
+    fn a_new_heading_never_inherits_an_overdue_repeat_deadline() {
         let start = Instant::now();
-        let mut pace = Pace::new(start);
-        let mut samples = 0;
-        for draw in 0..32 {
-            let now = start + Duration::from_secs_f64(draw as f64 / 32.);
-            if !pace.sent.is_empty() {
-                pace.acknowledge(now, None).unwrap();
-            }
-            if pace.deadline().is_some_and(|at| at <= now) {
-                send(&mut pace, now);
-                samples += 1;
+        for (jump, descend) in [(false, false), (true, false), (false, true)] {
+            let mut pace = Pace::new(start);
+            let mut controls = Controls::default();
+            let held = Input {
+                jump,
+                descend,
+                ..Default::default()
+            };
+            controls.push_frame(held, Some(jump), false);
+            pace.sent(start, controls.sample(start, start).unwrap());
+            pace.acknowledge(start + Duration::from_millis(10), None)
+                .unwrap();
+
+            // The browser drew late. A tap arrives after the previous
+            // sample was due. An old deadline could repeat it before key-up.
+            for axis in [1, -1] {
+                let deadline = pace.deadline().unwrap();
+                let now = deadline + Duration::from_millis(17);
+                let walk = Input {
+                    movement: [0, axis],
+                    ..held
+                };
+                assert!(controls.push(walk));
+                pace.sent(now, controls.sample(now, deadline).unwrap());
+                pace.acknowledge(now + Duration::from_millis(10), None)
+                    .unwrap();
+                assert!(!controls.push(walk));
+                let draw = now + Duration::from_millis(34);
+                assert!(controls.sample(draw, pace.deadline().unwrap()).is_none());
+                assert_eq!(pace.deadline(), Some(now + TICK_DURATION));
             }
         }
-        assert_eq!(samples, 20);
-        assert_eq!(pace.deadline(), Some(start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_browser_drawing_at_32_hz_still_sends_twenty_inputs_per_second() {
+        let start = Instant::now();
+        for movement in [[0, 0], [0, 1]] {
+            let mut pace = Pace::new(start);
+            let mut samples = 0;
+            for draw in 0..32 {
+                let now = start + Duration::from_secs_f64(draw as f64 / 32.);
+                if !pace.sent.is_empty() {
+                    pace.acknowledge(now, None).unwrap();
+                }
+                if pace.deadline().is_some_and(|at| at <= now) {
+                    pace.sent(
+                        now,
+                        SampledInput {
+                            input: Input {
+                                movement,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        },
+                    );
+                    samples += 1;
+                }
+            }
+            assert_eq!(samples, 20);
+            assert_eq!(pace.deadline(), Some(start + Duration::from_secs(1)));
+        }
     }
 
     #[test]
