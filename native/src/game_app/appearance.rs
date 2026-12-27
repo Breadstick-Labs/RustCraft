@@ -7,7 +7,27 @@ use std::path::Path;
 
 // Keep the successfully published preference pair with the GPU. A
 // failed desktop repaint rolls back just these two settings.
-struct Installed(Look, String);
+struct Installed {
+    look: Look,
+    terrain: String,
+    problem: String,
+}
+
+impl Installed {
+    fn new(prefs: &Preferences, problem: String) -> Self {
+        Self {
+            look: prefs.look,
+            terrain: prefs.texture_pack.clone(),
+            problem,
+        }
+    }
+
+    fn rollback(&mut self, prefs: &mut Preferences, message: &str) {
+        self.problem = format!("Kept the previous look. {message}");
+        prefs.look = self.look;
+        prefs.texture_pack.clone_from(&self.terrain);
+    }
+}
 
 fn prepare(root: &Path, prefs: &Preferences) -> Result<Art, String> {
     let art = if prefs.texture_pack.is_empty() {
@@ -65,7 +85,7 @@ pub(super) fn install(
         .renderer
         .write()
         .callback_resources
-        .insert(Installed(prefs.look, prefs.texture_pack.clone()));
+        .insert(Installed::new(prefs, error.clone()));
     let gpu = TerrainGpu::new(renderer, &art);
     let skin = crate::skin::load(root, &prefs.skin).unwrap_or_else(|err| {
         prefs.skin.clear();
@@ -167,9 +187,23 @@ impl Desktop {
                 let mut renderer = self.renderer.renderer.write();
                 if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
                     let terrain_changed = gpu.apply_art(&self.renderer.queue, &art);
-                    renderer
+                    let previous = renderer
                         .callback_resources
-                        .insert(Installed(self.prefs.look, self.prefs.texture_pack.clone()));
+                        .insert(Installed::new(&self.prefs, String::new()));
+                    // A retry only retires its own message. Save or connection
+                    // errors can arrive while the painter is still loading.
+                    if let Some(last) = previous.filter(|art| !art.problem.is_empty()) {
+                        if last.problem == self.error {
+                            self.error.clear();
+                        }
+                        if self
+                            .feedback
+                            .as_ref()
+                            .is_some_and(|(_, msg)| *msg == last.problem)
+                        {
+                            self.feedback = None;
+                        }
+                    }
                     drop(renderer);
                     if terrain_changed {
                         crate::item_art::install(ctx, &art.terrain);
@@ -177,16 +211,15 @@ impl Desktop {
                 }
             }
             Err(e) => {
-                self.error = format!("Kept the previous look. {e}");
-                if let Some(last) = self
-                    .renderer
-                    .renderer
-                    .read()
+                let mut renderer = self.renderer.renderer.write();
+                let last = renderer
                     .callback_resources
-                    .get::<Installed>()
-                {
-                    self.prefs.look = last.0;
-                    self.prefs.texture_pack.clone_from(&last.1);
+                    .get_mut::<Installed>()
+                    .expect("installed art");
+                last.rollback(&mut self.prefs, &e);
+                self.error.clone_from(&last.problem);
+                if self.menu == super::Menu::Play {
+                    self.feedback = Some((web_time::Instant::now(), self.error.clone()));
                 }
             }
         }
@@ -247,4 +280,22 @@ fn game_repaints_are_per_look_and_startup_keeps_the_valid_layer() {
         assert!(prefs.texture_pack.is_empty());
         prefs.texture_pack = "field.png".into();
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn failed_skin_edit_rolls_back_only_the_last_published_look_and_terrain() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut prefs = Preferences::load(dir.path());
+    prefs.look = Look::Storybook;
+    prefs.texture_pack = "first.png".into();
+    let mut last = Installed::new(&prefs, String::new());
+    prefs.look = Look::Classic;
+    prefs.texture_pack = "next.png".into();
+    prefs.music = 0.24;
+    last.rollback(&mut prefs, "Cow.mask.png is incomplete");
+    assert_eq!(prefs.look, Look::Storybook);
+    assert_eq!(prefs.texture_pack, "first.png");
+    assert_eq!(prefs.music, 0.24);
+    assert!(last.problem.contains("Cow.mask.png"));
 }
