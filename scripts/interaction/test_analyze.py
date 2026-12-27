@@ -13,7 +13,7 @@ from report import read_run, render
 class Trial(unittest.TestCase):
     def trace(
         self, offset=9000000, missing="", arrivals=True, action=3,
-        early=(), confirmed=False, coalesce=0, failures=False,
+        early=(), confirmed=False, coalesce=0, failures=False, path=None,
     ):
         host = []
         events = ["us,event,a,b", "1,ws,0,0", "2,ws,0,0"]
@@ -63,6 +63,8 @@ class Trial(unittest.TestCase):
             client.write_text(
                 "\n".join(e for e in events if not missing or missing not in e)
             )
+            if path:
+                Path(str(client) + ".path.json").write_text(json.dumps(path))
             return next(iter(analyze(client, server, keep_failures=failures)))
 
     def test_distinct_clocks_and_equal_timestamp_order(self):
@@ -72,6 +74,19 @@ class Trial(unittest.TestCase):
         self.assertEqual(result["server_backlog"], 15)
         self.assertEqual(result["path_residual"], 40)
         self.assertEqual(result["tick_work"], 0.15)
+
+    def test_ordered_delay_counts_one_reply_per_batch(self):
+        controls = {
+            "injected_us": [1000] * 6 + [1020],
+            "inbound_us": [2000] * 5 + [2020],
+            "simulated_rtt_ms": 3,
+        }
+        result = self.trace(coalesce=2, path=controls)
+        self.assertEqual(result["injected"], 3.04)
+        self.assertEqual(result["confirmation"], 112.1)
+        controls["inbound_us"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing artificial reply"):
+            self.trace(coalesce=2, path=controls)
 
     def test_standard_loop_keeps_unknowns(self):
         result = self.trace(arrivals=False)
