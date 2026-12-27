@@ -32,6 +32,9 @@ enum At {
     Pairs(&'static Value),
     Pair(&'static Value),
     Record(&'static Value),
+    // A nonempty payload can be guarded by [tag, record, ...]. Its typed
+    // decoder checks the tag and the relation to the remaining elements.
+    Guarded(&'static Value),
     Other,
 }
 
@@ -49,7 +52,10 @@ impl At {
             (Root | Slot, "other_life") => Parked,
             (Root | Slot, "explorer") => Record(&EXPLORER),
             (Root | Slot, "player") => Record(&PLAYER),
-            (Record(template), key) => template.get(key).map_or(Other, Record),
+            (Record(template), key @ ("alchemy" | "machines" | "fleet")) => {
+                template.get(key).map_or(Other, Guarded)
+            }
+            (Record(template) | Guarded(template), key) => template.get(key).map_or(Other, Record),
             _ => Other,
         }
     }
@@ -58,7 +64,7 @@ impl At {
         match self {
             Self::Roster => Self::Slot,
             Self::Pairs(row) => Self::Pair(row),
-            Self::Pair(row) if index == 1 => Self::Record(row),
+            Self::Pair(row) | Self::Guarded(row) if index == 1 => Self::Record(row),
             _ => Self::Other,
         }
     }
@@ -107,7 +113,7 @@ impl<'de> Visitor<'de> for Scan<'_> {
                 map.next_value_seed(Self { at, ..self })?;
             }
         }
-        if let At::Record(Value::Object(fields)) = self.at
+        if let At::Record(Value::Object(fields)) | At::Guarded(Value::Object(fields)) = self.at
             && self.missing.get().is_none()
             && let Some(key) = fields.keys().find(|key| !names.contains(key.as_str()))
         {
@@ -218,6 +224,33 @@ mod tests {
             let error = check(&bytes).unwrap_err();
             assert!(error.to_string().contains(key), "{path} {error}");
             root.pointer_mut(path).unwrap()[key] = value;
+        }
+    }
+
+    #[test]
+    fn tagged_records_still_require_their_contents_and_unique_keys() {
+        let mut root = json!({
+            "schema":{"data_version":super::super::CURRENT, "registry":super::super::REGISTRY},
+            "life": &*LIFE,
+        });
+        for (name, key) in [
+            ("alchemy", "bottles"),
+            ("machines", "nodes"),
+            ("fleet", "crafts"),
+        ] {
+            let payload = root["life"][name].take();
+            root["life"][name] = match name {
+                "alchemy" => json!(["projectile_contents", payload]),
+                _ => json!(["guarded_cargo", payload, [[264, 0]]]),
+            };
+            check(&serde_json::to_vec(&root).unwrap()).unwrap();
+            let mut broken = root.clone();
+            broken["life"][name][1]
+                .as_object_mut()
+                .unwrap()
+                .remove(key)
+                .unwrap();
+            assert!(check(&serde_json::to_vec(&broken).unwrap()).is_err());
         }
     }
 }
