@@ -1159,7 +1159,7 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
                     };
                     let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
                     assert_eq!(layers.len(), 1);
-                    assert_eq!(layers[0].custom_dye(), slot == TackSlot::Armor);
+                    assert_eq!(layers[0].batch(ornate).1 != 0, slot == TackSlot::Armor);
                     layers[0].append_with_style(&mut v, [0.; 3], ornate);
                     assert!(!v.is_empty());
                     assert!(
@@ -1203,6 +1203,43 @@ fn shorn_dye_survives_scrubbing_and_png_export_in_both_looks() -> Result<()> {
         let young = |code| preview("mob:Sheep", &format!("dye {code} young shorn side"));
         assert!(young(14)?.image(&mut stage)? == young(11)?.image(&mut stage)?);
         assert!(preview("mob:Sheep", "dye 11 walk side frame 7")?.image(&mut stage)? != blue);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn color_changes_and_inspector_cuts_reuse_the_same_live_gpu_meshes() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for (name, first, next) in [
+            ("mob:Sheep", "dye 14 shorn", "dye 11 shorn"),
+            (
+                "mob:Horse",
+                "saddle armor Leather tint 11ff80",
+                "saddle armor Leather tint d28456",
+            ),
+            (
+                "mob:TropicalFish",
+                "pattern Kob base 5 accent 2",
+                "pattern Kob base 14 accent 9",
+            ),
+        ] {
+            preview(name, first)?.stage(&mut stage);
+            let prior = stage.gpu.actors.active_meshes();
+            assert!(!prior.is_empty());
+            preview("mob:Cow", "")?.stage(&mut stage);
+            preview(name, next)?.stage(&mut stage);
+            let current = stage.gpu.actors.active_meshes();
+            assert_eq!(prior.len(), current.len());
+            assert!(
+                current.iter().all(|v| prior.contains(v)),
+                "{look:?} {name} rebuilt"
+            );
+        }
+        stage.state.queue.submit([]);
     }
     Ok(())
 }

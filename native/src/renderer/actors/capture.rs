@@ -137,8 +137,8 @@ impl Actors {
         for (_, model) in spawners::nearby(&frame) {
             self.herd(device, model);
         }
-        // A returning tropical pattern must rejoin the draw order on the
-        // same frame as in uninterrupted playback.
+        // Apply the same idle budget during a seek and continuous play.
+        // Evicted layers rejoin the cast in first-seen order.
         self.retain_models();
     }
 
