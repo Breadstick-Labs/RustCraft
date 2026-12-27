@@ -235,6 +235,26 @@ class Trial(unittest.TestCase):
                 "forward": 33, "backward": 4, "last_change_ms": 3., "observed_ms": 4.,
             })
 
+    def test_an_earlier_release_cannot_hide_a_correction_before_the_last_tap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,axis,2,0\n3,stride,2,80\n"
+                "4,present,0,0\n1000,axis,0,0\n1500,stride,1,71\n"
+                "2000,present,0,0\n3000,present,0,0\n4000,axis,1,0\n"
+                "4500,stride,1,40\n5000,axis,0,0\n6000,present,0,0\n"
+                "7000,jump,1,0\n8000,present,0,0\n"
+            )
+            route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
+            first, second = route["release_windows"]
+            self.assertEqual(first, {
+                "forward": 71, "backward": 0, "last_change_ms": 1., "observed_ms": 2.,
+            })
+            self.assertEqual(second, route["after_release"])
+            self.assertEqual(second, {
+                "forward": 0, "backward": 0, "last_change_ms": None, "observed_ms": 1.,
+            })
+
     def test_turn_and_jump_need_matching_camera_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "client.csv"
