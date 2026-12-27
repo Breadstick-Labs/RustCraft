@@ -148,13 +148,24 @@ fn one_swing_cannot_damage_an_entity_and_the_block_behind_it() {
         world.set(0, 114, -2, Block::Stone);
         life.entity([0.5, 113., -0.35], Body::Creature(Creature::Zombie), 20);
         actor.pack.items.belt[0] = Some(Stack::one(261));
-        for command in [Some(Command::Attack), None, Some(Command::Attack)] {
+        // A bow swung by hand deals 0.94 to a zombie. A second charged hit
+        // reveals the first wound even though the display rounds health up.
+        for (tick, command, health) in [
+            (0, Some(Command::Attack), 20),
+            (0, None, 20),
+            (0, Some(Command::Attack), 20),
+            (24, Some(Command::Attack), 19),
+        ] {
+            life.time = tick;
             let out = life.act(&mut world, &mut actor, aim(), true, command);
             assert!(out.changed.is_none());
             assert_eq!(actor.mining_cell(), None);
+            assert_eq!(life.entities[0].health, health);
+            assert_eq!(world.get(0, 114, -2), Block::Stone);
         }
-        assert_eq!(life.entities[0].health, 19);
         assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 0);
+        // Let immunity expire before checking occlusion.
+        life.time += 24;
         life.entities[0].at[2] = -2.45;
         life.act(&mut world, &mut actor, aim(), true, Some(Command::Attack));
         assert_eq!(life.entities[0].health, 19);
@@ -416,7 +427,14 @@ fn ore_lights_on_use_or_contact_without_blocking_placement_or_powering_a_wire() 
 
 #[test]
 fn successful_melee_spends_only_the_appropriate_cost_and_ignores_repeat_contact() {
-    for (id, cost) in [(292, 1), (258, 2), (267, 1), (359, 0), (261, 0)] {
+    // Health after one and two full hits, including the fraction carried by armor.
+    for (id, cost, first, second) in [
+        (292, 1, 20, 19),
+        (258, 2, 12, 3),
+        (267, 1, 15, 9),
+        (359, 0, 20, 19),
+        (261, 0, 20, 19),
+    ] {
         for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
             let mut life = Life::default();
             let mut actor = Explorer::default();
@@ -425,22 +443,18 @@ fn successful_melee_spends_only_the_appropriate_cost_and_ignores_repeat_contact(
             world.set(0, 114, -2, Block::Stone);
             life.entity([0.5, 113., -0.35], Body::Creature(Creature::Zombie), 20);
             actor.pack.items.belt[0] = Some(Stack::one(id));
-            life.act(&mut world, &mut actor, aim(), false, Some(Command::Attack));
-            let health = life.entities[0].health;
-            assert!(health < 20);
-            let expected = if mode == Mode::Creative { 0 } else { cost };
-            assert_eq!(
-                actor.pack.items.belt[0].unwrap().damage(),
-                expected,
-                "{id} {mode:?}"
-            );
-            life.act(&mut world, &mut actor, aim(), false, Some(Command::Attack));
-            assert_eq!(life.entities[0].health, health);
-            assert_eq!(
-                actor.pack.items.belt[0].unwrap().damage(),
-                expected,
-                "{id} {mode:?}"
-            );
+            let cost = if mode == Mode::Creative { 0 } else { cost };
+            for (tick, health, wear) in [(0, first, cost), (0, first, cost), (24, second, 2 * cost)]
+            {
+                life.time = tick;
+                life.act(&mut world, &mut actor, aim(), false, Some(Command::Attack));
+                assert_eq!(life.entities[0].health, health, "{id} {mode:?} tick {tick}");
+                assert_eq!(
+                    actor.pack.items.belt[0].unwrap().damage(),
+                    wear,
+                    "{id} {mode:?} tick {tick}"
+                );
+            }
         }
     }
 }
