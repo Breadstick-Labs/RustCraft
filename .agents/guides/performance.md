@@ -6,6 +6,7 @@
 
 - For a stutter at chunk boundaries, follow [streaming](../../native/src/streaming.rs) into [rendering](../../native/src/renderer.rs). Compare warmed motion, new terrain, the return route and edits. Check pending jobs, upload work and invalidated neighbors.
 - For crowd, flight or camera regressions, choose the matching [scripted route](../../native/src/benchmark.rs). For simulation throughput or server latency use the linked stress procedure. Keep world inputs and player counts fixed.
+- For browser terrain and pixel cost, follow [the matched fixtures](../../docs/v1/performance.md#compare-terrain-work-and-world-resolution). Use [profile-terrain.mjs](../../site/scripts/profile-terrain.mjs) on release bundles. Compare actual world pixels, travel, mesh readiness and edit-to-draw latency. A browser callback, GPU completion and the first changed pixel are separate milestones.
 - For changes to measurement code, first run `cargo test --locked --profile desktop -p rustcraft-native --bin rustcraft-native benchmark::`. The tests cover frame thresholds, motion, route behavior and reporting.
 
 ## Run one comparable native route
