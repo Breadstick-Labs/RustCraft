@@ -130,7 +130,8 @@ fn historical_defaults_do_not_hide_missing_mode_or_unknown_player_data() -> Resu
             );
         }
     }
-    // Genuine pre-dimension v3 had neither world rules nor player modes.
+    // Pre-dimension v3 had neither world rules nor player modes. Gear
+    // arrived with travel, and personal chests came even later.
     for field in ["mode", "other_life"] {
         state.as_object_mut().unwrap().remove(field);
     }
@@ -140,6 +141,14 @@ fn historical_defaults_do_not_hide_missing_mode_or_unknown_player_data() -> Resu
             .as_object_mut()
             .unwrap()
             .remove(field);
+    }
+    assert!(Checkpoint::decode(&json_root(&state)?).is_err());
+    for field in ["gear", "ender"] {
+        state["explorers"][0][1]
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .unwrap();
     }
     let old = Checkpoint::decode(&json_root(&state)?)?;
     assert_eq!(old.life.time, 23000);

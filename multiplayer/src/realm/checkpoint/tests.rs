@@ -196,6 +196,15 @@ fn a_missing_offline_inventory_or_ambiguous_cargo_cannot_be_committed() -> Resul
         }
         let body = header.to_string();
         Checkpoint::decode(&[&[version], body.as_bytes()].concat())?;
+        for field in ["gear", "bed"] {
+            let mut damaged = header.clone();
+            damaged["explorers"][0][1]
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .unwrap();
+            check(version, &damaged.to_string())?;
+        }
         let duplicate = body.replacen(
             r#""life":{"#,
             r#""life":{"copper_cargo":{"1":{"id":264,"meta":0,"count":3},"1":{"id":1,"meta":0,"count":1}},"#,

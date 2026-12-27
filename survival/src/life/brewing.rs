@@ -1,26 +1,10 @@
 //! The inventory and clock live at the cell. Window snapshots are read-only
 //! copies. Bottle state is public terrain, powder belongs to the open window.
 use super::*;
-use crate::alchemy::{BrewFuel, BrewingStand};
+use crate::alchemy::BrewFuel;
 use rustcraft_voxel::SOUND_WINDOW;
-use std::collections::BTreeSet;
 
 const MAX_EVENTS: usize = 64;
-type Cells = Vec<(Cell, BrewingStand)>;
-
-pub(super) fn restore<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Cells, D::Error> {
-    let stands = Cells::deserialize(de)?;
-    let mut cells = BTreeSet::new();
-    if stands
-        .iter()
-        .any(|(p, _)| !crate::life::saved_cell(p[1]) || !cells.insert(*p))
-    {
-        return Err(serde::de::Error::custom(
-            "invalid or duplicate brewing stand position",
-        ));
-    }
-    Ok(stands)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum StandSound {

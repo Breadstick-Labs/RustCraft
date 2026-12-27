@@ -62,12 +62,46 @@ pub fn read_json<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> io::Result<T> {
 pub struct ProfileFields {
     pub mode: Option<Mode>,
     owner: Option<u64>,
+    // A missing respawn field and a present null (no bed) are different.
+    #[serde(rename = "bed", deserialize_with = "IgnoredAny::deserialize")]
+    _bed: IgnoredAny,
+    gear: Option<TravelGear>,
+    ender: Option<IgnoredAny>,
     journey: Option<IgnoredAny>,
     journal: Option<IgnoredAny>,
     flying: Option<bool>,
 }
 
+// These fields shipped with travel. Later additions (offhand, absorption
+// and damage remainders) have their own defaults in historical readers.
+#[derive(Deserialize)]
+struct TravelGear {
+    #[serde(rename = "levels")]
+    _levels: IgnoredAny,
+    #[serde(rename = "progress")]
+    _progress: IgnoredAny,
+    #[serde(rename = "nonce")]
+    _nonce: IgnoredAny,
+    #[serde(rename = "offers")]
+    _offers: IgnoredAny,
+    #[serde(rename = "armor")]
+    _armor: IgnoredAny,
+    #[serde(rename = "effects")]
+    _effects: IgnoredAny,
+    #[serde(rename = "stand", deserialize_with = "IgnoredAny::deserialize")]
+    _stand: IgnoredAny,
+}
+
 impl ProfileFields {
+    /// LAN owners and guests always have private storage. Older private
+    /// and server containers can predate it even when travel is present.
+    pub fn require_ender(&self) -> io::Result<()> {
+        self.ender
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| super::invalid("Missing personal chest. Restore a complete backup."))
+    }
+
     pub fn check(&self, dimensions: bool, modes: bool) -> io::Result<()> {
         let complete = self.mode.is_some() && self.journal.is_some() && self.flying.is_some();
         let earlier = self.mode.is_none() && self.journal.is_none() && self.flying.is_none();
@@ -77,8 +111,9 @@ impl ProfileFields {
             ));
         }
         if dimensions != self.journey.is_some()
+            || dimensions != self.gear.is_some()
             || (dimensions && self.owner.is_none())
-            || (!dimensions && complete)
+            || (!dimensions && (complete || self.ender.is_some()))
         {
             return Err(super::invalid(
                 "Incomplete explorer identity or dimension. Restore a complete backup.",

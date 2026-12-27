@@ -18,6 +18,7 @@ pub struct Stack {
 // Stored stacks use explicit tags so unknown material cannot silently
 // disappear after loading. Network stacks use the three numeric fields.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StoredStack<M> {
     id: u16,
     meta: M,

@@ -27,6 +27,9 @@ impl Slot {
 pub struct Pack {
     pub items: Inventory,
     pub grid: CraftGrid,
+    // The first named packs already distinguished an empty hand (null)
+    // from a missing cursor record. A stack can be mid-transfer here.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub cursor: Option<Stack>,
 }
 

@@ -72,7 +72,37 @@ fn a_duplicate_cargo_key_or_an_incomplete_current_profile_stops_before_writing()
             .remove(field)
             .unwrap();
         reject(&broken.to_string())?;
+        if section == "explorer" {
+            reject(&broken["slot"].to_string())?;
+            let mut lan = broken.clone();
+            lan.as_object_mut().unwrap().remove("schema");
+            lan["version"] = json!(1);
+            lan["slot"].as_object_mut().unwrap().remove("cheats");
+            reject(&lan.to_string())?;
+        }
     }
+    let mut early = original["slot"].clone();
+    early.as_object_mut().unwrap().remove("cheats");
+    early["explorer"].as_object_mut().unwrap().remove("ender");
+    early["explorer"]["bed"] = Value::Null;
+    fs::write(&file, early.to_string())?;
+    Slot::maintain("verify", &path, None)?;
+    for (part, field) in [
+        ("pack", "cursor"),
+        ("gear", "levels"),
+        ("gear", "armor"),
+        ("gear", "stand"),
+    ] {
+        let mut incomplete = early.clone();
+        incomplete["explorer"][part]
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .unwrap();
+        reject(&incomplete.to_string())?;
+    }
+    early["explorer"].as_object_mut().unwrap().remove("bed");
+    reject(&early.to_string())?;
     Ok(())
 }
 

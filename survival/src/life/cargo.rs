@@ -78,25 +78,7 @@ pub(super) fn serialize_fleet<S: Serializer>(
 }
 
 pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Fleet, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stored {
-        Guarded((String, Fleet, Vec<(u16, u64)>)),
-        Original(Fleet),
-    }
-    let (mut fleet, tagged) = if de.is_human_readable() {
-        match Stored::deserialize(de)? {
-            Stored::Guarded((tag, fleet, ids)) => {
-                if tag != TAG || ids.is_empty() || ids != new_cargo(&fleet) {
-                    return Err(D::Error::custom("invalid cart cargo identities"));
-                }
-                (fleet, true)
-            }
-            Stored::Original(fleet) => (fleet, false),
-        }
-    } else {
-        (Fleet::deserialize(de)?, false)
-    };
+    let (mut fleet, tagged) = read_cargo(de, new_cargo)?;
     fleet
         .try_migrate_item_metadata(restore_cargo(tagged))
         .map_err(D::Error::custom)?;
@@ -108,45 +90,50 @@ pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Flee
     Ok(fleet)
 }
 
-pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, D::Error> {
-    struct Read;
-    impl<'de> Visitor<'de> for Read {
-        type Value = (Machines, bool);
+// Dispatch on the source shape without an untagged intermediate. Buffering
+// here hides unknown nested fields from the checkpoint reader and changes
+// integer map keys into strings (including the circuit due queue).
+fn read_cargo<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    de: D,
+    identities: fn(&T) -> Vec<(u16, u64)>,
+) -> Result<(T, bool), D::Error> {
+    struct Read<T>(fn(&T) -> Vec<(u16, u64)>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Read<T> {
+        type Value = (T, bool);
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("machines or tagged cargo with material identities")
+            f.write_str("a plain store or tagged cargo with material identities")
         }
-        // Forward maps without buffering the entire circuit or converting
-        // JSON object keys to strings (the due queue has numeric keys).
         fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-            Ok((
-                Machines::deserialize(MapAccessDeserializer::new(map))?,
-                false,
-            ))
+            Ok((T::deserialize(MapAccessDeserializer::new(map))?, false))
         }
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
             if seq.next_element::<String>()?.as_deref() != Some(TAG) {
                 return Err(A::Error::custom("unknown cargo tag"));
             }
-            let m = seq
+            let store = seq
                 .next_element()?
-                .ok_or_else(|| A::Error::custom("missing machines"))?;
+                .ok_or_else(|| A::Error::custom("missing cargo store"))?;
             let ids = seq
                 .next_element::<Vec<(u16, u64)>>()?
                 .ok_or_else(|| A::Error::custom("missing cargo identities"))?;
             if seq.next_element::<serde::de::IgnoredAny>()?.is_some()
                 || ids.is_empty()
-                || ids != identities(&m)
+                || ids != (self.0)(&store)
             {
-                return Err(A::Error::custom("invalid tagged machines"));
+                return Err(A::Error::custom("invalid tagged cargo identities"));
             }
-            Ok((m, true))
+            Ok((store, true))
         }
     }
-    let (mut m, tagged) = if de.is_human_readable() {
-        de.deserialize_any(Read)?
+    if de.is_human_readable() {
+        de.deserialize_any(Read(identities))
     } else {
-        (Machines::deserialize(de)?, false)
-    };
+        Ok((T::deserialize(de)?, false))
+    }
+}
+
+pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, D::Error> {
+    let (mut m, tagged) = read_cargo(de, identities)?;
     // Verify tag identities against the original cargo, but check wear
     // against the migrated values in both magazines and pending spills.
     m.try_migrate_item_metadata(restore_cargo(tagged))
@@ -169,6 +156,53 @@ mod tests {
         w.set(AT[0], AT[1], AT[2], Block::Dispenser);
         assert!(l.machines.load_dispenser(&mut w, AT, id, meta, 1));
         l
+    }
+
+    #[test]
+    fn repeated_dispenser_cells_and_unread_cart_fields_block_the_whole_checkpoint() {
+        use crate::migration::read_json;
+        use rustcraft_voxel::vehicles::VehicleKind;
+        use serde_json::{json, to_vec};
+
+        for (item, tagged) in [(264, false), (601, true)] {
+            let mut life = loaded(item, 0);
+            let mut world = World::new(222);
+            world.set(8, 115, 8, Block::Stone);
+            world.set(8, 116, 8, Block::Rail);
+            let cart = life
+                .fleet
+                .launch(
+                    &mut world,
+                    VehicleKind::ChestCart,
+                    [8, 116, 8],
+                    [1., 0., 0.],
+                )
+                .unwrap();
+            assert!(life.fleet.store(cart, item, 0, 1));
+            let base = to_value(&life).unwrap();
+            let check = |doc: &serde_json::Value| read_json::<Life>(&to_vec(doc).unwrap());
+            assert_eq!(to_value(check(&base).unwrap()).unwrap(), base);
+            assert_eq!(base["fleet"].is_array(), tagged);
+            assert_eq!(base["machines"].is_array(), tagged);
+            let guard = if tagged { "/1" } else { "" };
+            for part in ["", "/crafts/0", "/crafts/0/view"] {
+                let mut doc = base.clone();
+                doc.pointer_mut(&format!("/fleet{guard}{part}")).unwrap()["extra_occupants"] =
+                    json!([[264, 0, 3]]);
+                assert!(check(&doc).is_err(), "{tagged} {part}");
+            }
+            let path = format!("/machines{guard}/nodes");
+            let row = &base.pointer(&path).unwrap()[0];
+            let mut full = row.clone();
+            full[1]["magazine"] = to_value([(item, 0, 1); 3]).unwrap();
+            for (first, second) in [(row, &full), (&full, row)] {
+                let mut doc = base.clone();
+                *doc.pointer_mut(&path).unwrap() = json!([first, second]);
+                assert!(check(&doc).is_err());
+                doc.pointer_mut(&path).unwrap()[1][0] = json!([4, 114, -2]);
+                assert_eq!(check(&doc).unwrap().machines.stored_stacks().count(), 4);
+            }
+        }
     }
 
     #[test]

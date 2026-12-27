@@ -351,6 +351,7 @@ struct Vehicle {
     // Zero means cold or unprimed. Only a furnace can supply traction.
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
+    #[serde(deserialize_with = "Option::deserialize")]
     rider: Option<u64>,
     // Human-readable checkpoints append a separate passenger table.
     #[serde(skip)]
