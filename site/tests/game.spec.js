@@ -236,13 +236,14 @@ test('a portable v1 world keeps exact owner and banner values through import and
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  // Let the centered dialog measure its empty list before clicking Import.
+  // Playwright enables file interception asynchronously. Subscribe before
+  // hovering while the centered dialog measures the empty list. The game
+  // can open the picker synchronously on the first pointer release.
+  const chooser = page.waitForEvent('filechooser', { timeout: 5000 })
   await page.mouse.move(468, 340)
   await frames(page)
-  const [picker] = await Promise.all([
-    page.waitForEvent('filechooser', { timeout: 5000 }),
-    page.mouse.click(468, 340),
-  ])
+  await page.mouse.click(468, 340)
+  const picker = await chooser
   await picker.setFiles({ name: 'portal.rcworld', mimeType: 'application/octet-stream', buffer })
   await expect.poll(async () => (await savedRecords(page, 'worlds')).length).toBe(1)
   const imported = await savedWorld(page, true)
