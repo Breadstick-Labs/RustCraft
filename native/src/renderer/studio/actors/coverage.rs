@@ -179,6 +179,22 @@ fn contains(uv::Rect([x, y, w, h]): uv::Rect, [u, v]: [u16; 2]) -> bool {
     (x..x + w).contains(&u) && (y..y + h).contains(&v)
 }
 
+// Read final endpoints after attachment UVs and per-face reflections.
+// Rounding away the 1/16-texel guard recovers each integer panel edge.
+fn directed_panels(gpu: &[rig::SkinVertex; 36], origin: [u16; 2]) -> [[u16; 4]; 6] {
+    uv::Face::ALL.map(|face| {
+        let corner = |edge| {
+            let index = (0..6).find(|&i| face.corner(i) == [edge; 2]).unwrap();
+            let texel = gpu[face as usize * 6 + index].uv;
+            let [u, v] = texel.map(|n| ((u32::from(n) + 8) / 16) as u16);
+            [u - origin[0], v - origin[1]]
+        };
+        let [a, b] = corner(0);
+        let [c, d] = corner(1);
+        [a, b, c, d]
+    })
+}
+
 fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Value> {
     let ornate = look == Look::Storybook;
     let catalog = textures::mob::catalog(ornate);
@@ -221,9 +237,6 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
                 .ok()
                 .context("missing panel")?;
             let (origin, size) = uv::unpack(&slots[slot]);
-            if let Some(def) = first.imported {
-                directed.insert((name, key), def.faces);
-            }
             for (i, (vertex, ink)) in part.iter().zip(gpu).enumerate() {
                 ensure!(
                     vertex.tile == ink.motion && vertex.pos == ink.pos,
@@ -241,6 +254,11 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
                         .is_some_and(|p| catalog.cutouts || p[3] != 0),
                     "{name}: bad UV {u},{v}"
                 );
+            }
+            let panels = (first.imported.is_some() || part.iter().any(|point| point.mirror))
+                .then(|| directed_panels(gpu, origin));
+            if let Some(previous) = directed.insert((name, key), panels) {
+                ensure!(panels == previous, "{name}: inconsistent panel orientation");
             }
             let samples = seen.entry((name, key)).or_insert((extent, BTreeSet::new()));
             samples.1.insert(part[0].tile);
@@ -394,5 +412,21 @@ fn all_baked_regions_have_an_independent_render_consumer() -> Result<()> {
         "check Studio inventory"
     );
     ensure!(report["young"] == json!(expected), "check young forms");
+    // The Classic east flank and Storybook west cheek have independent
+    // mirrored panels. The opposite side still reads from left to right.
+    for (look, side) in [("classic", 1), ("storybook", 0)] {
+        let cow = report["looks"][look]["skins"]["Cow"].as_array().unwrap();
+        assert!(cow.iter().any(|row| {
+            let faces = &row[8];
+            let flipped = |i: usize| {
+                let edge = &faces[i];
+                edge[0]
+                    .as_u64()
+                    .zip(edge[2].as_u64())
+                    .is_some_and(|(a, b)| a > b)
+            };
+            flipped(side) && !flipped(1 - side)
+        }));
+    }
     Ok(())
 }

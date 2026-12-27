@@ -78,13 +78,13 @@ export function panel({ u, v, size: [w, , d] }, side) {
   return [u + x, v + y]
 }
 
-// The bridge may crop or reverse an individual face inside its assigned
+// The rig or bridge may reverse or crop a face inside its assigned
 // box net. Report the sampled rectangle rather than the entire allocation.
 export function sampled(part, side) {
   const [left, top] = panel(part, side)
   const [x, y] = axes[side]
   const { size, directed } = part
-  if (!directed) return { origin: [left, top], size }
+  if (!directed) return { origin: [left, top], size, mirror: part.skin === 'Dragon' ? 'n/a' : 'none' }
   const [a, b, c, d] = directed[side]
   const u = part.u + Math.min(a, c), v = part.v + Math.min(b, d)
   const w = Math.abs(c - a), h = Math.abs(d - b)
@@ -95,7 +95,8 @@ export function sampled(part, side) {
   const pixels = size.slice()
   pixels[x] = w
   pixels[y] = h
-  return { origin: [u, v], size: pixels }
+  const mirror = (a > c ? 'u' : '') + (b > d ? 'v' : '')
+  return { origin: [u, v], size: pixels, mirror: mirror || 'none' }
 }
 
 export function surfaces(look, page, csv) {
@@ -120,7 +121,7 @@ export function surfaces(look, page, csv) {
     for (const [i, part] of parts.entries()) {
       for (const [side, [x, y]] of axes.entries()) {
         if (skin === 'Dragon' && part.center[1] === 2 && side !== 4) continue
-        const { origin, size } = sampled(part, side)
+        const { origin, size, mirror } = sampled(part, side)
         const { u, v, stretch, reason } = inspect(part, x, y, target, size)
         counts[reason] = (counts[reason] ?? 0) + 1
         coverage[skin].faces++
@@ -128,7 +129,7 @@ export function surfaces(look, page, csv) {
           part.units[x], part.units[y], size[x], size[y],
           ...[u, v, stretch, gaps[i]].map(n => n.toFixed(4)), reason,
           part.family, JSON.stringify(part.sockets), part.pivots.map(p => p.join(' ')).join('|'),
-          part.motion.join('|'), ...origin].join(','))
+          part.motion.join('|'), ...origin, mirror].join(','))
       }
     }
   }
@@ -188,7 +189,7 @@ export async function main([studio, out, captures, extra]) {
   }
   equal(await studioHash(studio), binary, 'Studio changed during coverage')
   mkdirSync(out)
-  const csv = ['look,skin,part,joint,face,material,target_px_per_block,units_u,units_v,texels_u,texels_v,units_per_texel_u,units_per_texel_v,anisotropy,neighbor_density_ratio,class,family,sockets,pivots_32,motion_words,png_x,png_y']
+  const csv = ['look,skin,part,joint,face,material,target_px_per_block,units_u,units_v,texels_u,texels_v,units_per_texel_u,units_per_texel_v,anisotropy,neighbor_density_ratio,class,family,sockets,pivots_32,motion_words,png_x,png_y,mirror']
   let review = 0
   for (const [look, page] of Object.entries(data.looks)) {
     const { coverage, counts } = surfaces(look, page, csv)
