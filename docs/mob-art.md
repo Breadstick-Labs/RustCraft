@@ -1,13 +1,13 @@
 # Paint a RustCraft mob
 
-The desktop Studio archive and the source checkout contain the same editable artwork. The game, Studio and their browser builds carry both built-in looks, so a player can use either look offline once the game has loaded. Use a pixel editor and desktop Studio to try a local repaint.
+The desktop Studio archive and the source checkout contain the same editable artwork. The game, Studio and their browser builds carry both built-in looks, so a player can use either look offline once the game has loaded. Use a pixel editor and desktop Studio to try a local repaint. The original sheets, masks and model example ship under the [RustCraft license](../LICENSE).
 
 ## Put a bluebell on a cow
 
 1. In **Actors**, select **Classic** in **Look**. Search for `mob:Cow`, choose **Side**, then **Walk**. Pause on frame 7.
 2. Copy the folder `native/assets/mobs/examples/bluebell` to a writable location. Keep the two filenames [Cow.coat.png](../native/assets/mobs/examples/bluebell/Cow.coat.png) and [Cow.mask.png](../native/assets/mobs/examples/bluebell/Cow.mask.png). Choose **Mob skins → Open folder…** and select your copy. A blue flower now sits on the flank. Switch to **Young** to see it on the calf.
-3. Open `Cow.coat.png` in a pixel editor. At high zoom, replace the blue petals on both sides with orange. Keep the transparent pixels and original canvas size. Save, switch back to Studio and press **F5**.
-4. Change the petal tips to cream, save and press **F5** again. Check the other side and turn the actor through a full stride. Choose **Save PNG** for a clean frame. To compare with the unpainted cow, choose **Mob skins → Use built-in skins**.
+3. Open `Cow.coat.png` in a pixel editor. Replace all 32 light blue pixels (`#678de7`) with tangerine (`#f5842f`). Keep the transparent pixels and original canvas size. Save, switch back to Studio and press **F5**. Check for orange petals with dark blue edges on the cow and calf.
+4. Keep the orange petals and replace the 48 dark blue pixels (`#384aa9`) with cream (`#fff3bf`). Save and press **F5** again. Check the other side and turn the actor through a full stride. Choose **Save PNG** for a clean frame. To compare with the unpainted cow, choose **Mob skins → Use built-in skins**.
 5. For another species, copy its PNG from `native/assets/mobs/classic` or `native/assets/mobs/storybook` to an empty folder. Use the matching look and exact filename. You can also open the entire source folder for that look.
 
 Studio remembers one folder per look during the session. F5 refreshes open terrain and mob art together. A bad file leaves the last good set visible and reports the problem. Save all layers before refreshing. An active export finishes with the artwork it started with.
@@ -32,7 +32,7 @@ Use `actors list` for the live choices. **Shorn** lets you see the adult sheep�
 
 ## Read the sheets
 
-Use [Classic parts](../native/assets/mobs/classic/parts.csv) or [Storybook parts](../native/assets/mobs/storybook/parts.csv) with the matching PNG. Each row names one painted part. Several variants can use the same rectangle. Two variants at the same location can also have separate art. For example, the four `Cow,Bib_` rows in Classic cover the calf and adult flanks in two coats. The [manifest](../native/assets/mobs/manifest.json) groups sheets by their nominal pixels per block.
+Use [Classic parts](../native/assets/mobs/classic/parts.csv) or [Storybook parts](../native/assets/mobs/storybook/parts.csv) with the matching PNG. Each row names one painted part. Several variants can use the same rectangle. Two variants at the same location can also have separate art. For example, the four Classic Cow parts containing `Coat` cover the calf and adult flanks. Temperate and warm cows share one panel for each age. Cold cows use two panels of their own. The [manifest](../native/assets/mobs/manifest.json) groups sheets by their nominal pixels per block.
 
 | File | What to paint |
 | --- | --- |
@@ -45,6 +45,10 @@ The loader starts with the built-in page, then applies base, mask and coat, in t
 Keep each look in its own flat folder. Use the shipped spelling, case and dimensions. Only matching PNG files are accepted. Hidden files and `parts.csv` are ignored. Use regular files under 4 MiB each, at most 1024 pixels wide and high, with at most 512 directory entries and 32 MiB of PNG data. No links or subdirectories. Keep drawing projects and backups outside the folder.
 
 ### Locate a face
+
+Open the [offline face map](mob-face-map.html) from the extracted archive or checkout. Choose `classic/parts.csv` under **Part list** and `classic/Cow.png` under **Paint sheet**. Click the eye at (37,78) to highlight the front of `CowEyes_02`. To find the other side of a coat, type `AdultColdCoat` in **Find a part** and select **West**. The highlight runs from (84,43) to (99,52), including both endpoints. Open the example’s `Cow.coat.png` in the second picker to locate its flower on that same panel.
+
+The map reads local files without modifying or uploading them. You can use the part selector and face buttons with the keyboard. For cutouts, masks or overlapping details, inspect the same coordinates on each layer. For a cropped or mirrored attachment, the box marks the full panel available to the model.
 
 The PNG origin is the top left. Count pixels from zero, rightward and downward. Read `u,v,width,height,depth` as U, V, W, H and D. The net spans **2(W + D)** columns by **D + H** rows. In this table, each coordinate is an offset from (U,V).
 
@@ -63,11 +67,21 @@ For Storybook `Cow,Fringe_02`, the front starts at (6,121) and spans **16 × 4**
 
 For a Classic adult cow, copy [Cow.png](../native/assets/mobs/classic/Cow.png) into an empty folder. In `CowEyes_02`, the front panel runs from (36,75) to (43,82) inclusive. Keep the dark pupils at (36,78) and (43,78). Change only the cream highlights at (37,78) and (42,78) to pale gold, preserving full opacity. Open the folder, choose **Front**, then toggle **Young**. The calf still uses its own panel, `CowEyes_01`.
 
-To paint just the shaggy adult, start with the Bluebell folder. Work on both the coat and its mask. Erase everything outside the two `Bib_04` flank panels, columns 56–71 and 84–99 in rows 43–52. Draw a new mark in those panels on the coat. Paint opaque black below it on the mask to keep its color independent of the hide. Check `mob:Cow variant Cold side`, then `mob:Cow side` and `mob:Cow variant Cold young side`. Only the first cow should carry the mark. `Bib_02` is the cold calf. The other two panels, `Bib_01` and `Bib_03`, cover the ordinary calf and adult.
+To paint just the shaggy adult, start with the Bluebell folder. Work on both the coat and its mask. Erase everything outside the two `AdultColdCoat` flank panels, columns 56–71 and 84–99 in rows 43–52. Draw a new mark in those panels on the coat. Paint opaque black below it on the mask to keep its color independent of the hide. Check `mob:Cow variant Cold side`, then `mob:Cow side` and `mob:Cow variant Cold young side`. Only the first cow should carry the mark. `CalfColdCoat` is the cold calf. The other two panels, `CalfCoat` and `AdultCoat`, cover the ordinary calf and adult.
+
+### Map a variant in source
+
+For a warm pig, the two flank selectors are `Russet` for the adult and `RussetPiglet` for the piglet. Look for `AdultWarmCoat` or `PigletWarmCoat` on `Pig.png` in the face map. The ridden adult uses `SaddledPig.png`. Check the saddle fit with `preview mob:SaddledPig warm.png variant Warm side walk frame 7`. Try the same motion on `mob:Pig` with and without `young`.
+
+To give an existing form a separate set of panels in a source checkout, follow `flank` in `native/src/avatars/animals/pig.rs`. Give the form an unused marking value in `animals/coats.rs` and return it from the matching arm of the selector. Make a copy of the original coat row for each affected age, skin and look. Give it a unique part name and move the UV origin to a free area of the PNG. Enlarge the sheet and its mask together if needed. Copy the full box net before repainting.
+
+In `marks`, the six hexadecimal bytes select West, East, Bottom, Top, Front and Back, in order. Change only the bytes for the selected faces. For example, the adult warm flanks both use `5d` (93), and the piglet uses `5e` (94). Keep every address in use. Rebuild and run the coverage checks below. The renderer reads this choice from the existing creature form. A paint change needs no new saved identifier.
 
 ### Change a model
 
-The `cx,cy,cz` and `sx,sy,sz` columns identify center and size in a quantized rest grid of 32 units per block. Y points up. Typed motion profiles define the joint and socket. Keep the six marking bytes in `marks` intact when repainting. They distinguish surfaces with similar geometry. Keep the layout and model from the same release. For new geometry, update the part rows, artwork and model together in the checkout and rebuild.
+The `cx,cy,cz` and `sx,sy,sz` columns identify center and size in a quantized rest grid of 32 units per block. Y points up. East is +X and West is −X in the animal’s local coordinates. The front of an ordinary model faces −Z. These directions rotate with the body. The dragon uses its own +Z encounter coordinates.
+
+Typed motion profiles define the joint and socket. In the face map, try `AdultArm3Root`, `AdultArm3Elbow` and `AdultArm3Tip` on GlowSquid. Their paint stays together on the same arm as it sweeps. For a companion, compare `PupCollar` and `AdultCollar` on Wolf. For the goat, follow `ThroatRuff` and `BeardTip` through the head turn. Keep the six marking bytes in `marks` intact when repainting. They distinguish surfaces with similar geometry. Keep the layout and model from the same release. For new geometry, update the part rows, artwork and model together in the checkout and rebuild.
 
 ## Import a rigid Blockbench attachment offline
 
