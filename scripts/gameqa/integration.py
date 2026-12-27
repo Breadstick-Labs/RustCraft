@@ -234,6 +234,7 @@ JOURNEYS = {
     "wither_armor_opens_to_melee",
     "wither_skulls_and_the_last_attacker",
     "wither_dispenser_preserves_the_last_attacker",
+    "soul_fire_ignition_respects_its_base_after_restart",
     "contact_heat_spends_one_held_totem_before_any_death_or_drops",
     "contact_heat_restarts_inside_the_hurt_window_without_a_second_pulse",
     "contact_heat_cooks_the_drop_but_only_pays_for_a_recent_hit",
