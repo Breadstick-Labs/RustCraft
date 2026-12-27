@@ -1684,7 +1684,8 @@ impl Actors {
             None
         };
         #[cfg(not(feature = "item-studio"))]
-        let cached = None;
+        let pose = self.sample_creature(columns, frame, entity, key);
+        #[cfg(feature = "item-studio")]
         let pose = cached.unwrap_or_else(|| self.sample_creature(columns, frame, entity, key));
         #[cfg(feature = "item-studio")]
         if captured && cached.is_none() {
