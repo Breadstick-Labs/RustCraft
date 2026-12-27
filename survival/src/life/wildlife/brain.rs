@@ -1251,7 +1251,7 @@ impl Life {
             self.warn_pack(struck, Focus::Player(owner), origin);
             return;
         }
-        if struck.kind.zombie_family() {
+        if struck.kind.zombie_family() || struck.kind == Creature::Pigman {
             self.warn_zombies(struck, owner, origin);
             return;
         }
@@ -1283,7 +1283,6 @@ impl Life {
             return;
         }
         let (range, duration) = match struck.kind {
-            Creature::Pigman => (16., 600),
             Creature::Rabbit if struck.killer_rabbit() => (0., 200),
             Creature::Hoglin if struck.young => (0., 100),
             Creature::Hoglin => (16., 200),

@@ -7,7 +7,9 @@ fn the_pigman_group_retaliates_against_its_instigator_and_leaves_other_groups_ne
     let (mut life, mut w) = arena();
     let struck = add(&mut life, Pigman, 2, 0);
     let nearby = add(&mut life, Pigman, 5, 1);
-    let away = add(&mut life, Pigman, 22, 0);
+    let farther = add(&mut life, Pigman, 22, 0);
+    let away = add(&mut life, Pigman, 12, 0);
+    life.entities.last_mut().unwrap().at[1] += 11.;
     let (mut attacker, p) = player(44, 0);
     let (mut passerby, q) = player(51, 6);
     life.act(
@@ -29,7 +31,7 @@ fn the_pigman_group_retaliates_against_its_instigator_and_leaves_other_groups_ne
     }
     assert_eq!(passerby.vitals.health, 20);
     assert!(attacker.vitals.health < 20);
-    for id in [struck, nearby] {
+    for id in [struck, nearby, farther] {
         assert!(matches!(
             life.brains[&id].plan.focus,
             Some(Focus::Player(44))

@@ -1434,3 +1434,77 @@ fn zombie_releases_a_turtle_that_grows_up_or_reaches_water() {
         assert_eq!(mob(&l, prey).health, 20);
     }
 }
+
+#[test]
+fn pigman_calls_reach_only_unoccupied_kin_inside_the_box() {
+    for (body, v, r) in [
+        (Body::Creature(Pigman), -11.95, 0.3),
+        (Body::Young(Pigman), -10.98, 0.245),
+    ] {
+        let (mut l, _) = arena();
+        let source = add(&mut l, Pigman, 0, 0);
+        let mut witnesses = Vec::new();
+        for (x, y, z, hears) in [
+            (29., 0., 29., true),
+            (-35. - r + 0.001, 0., 0., true),
+            (-35. - r - 0.001, 0., 0., false),
+            (0., 0., 36. + r - 0.001, true),
+            (0., 0., 36. + r + 0.001, false),
+            (4., v + 0.001, 0., true),
+            (4., v - 0.001, 0., false),
+            (4., 10.999, 0., true),
+            (4., 11., 0., false),
+        ] {
+            l.entity([0.5 + x, Y as f32 + y, 0.5 + z], body, 20);
+            witnesses.push((l.entities.last().unwrap().id, hears));
+        }
+        let zombie = add(&mut l, Zombie, 1, 0);
+        l.alarm(source, 11, point(2, 0));
+        let owner = |l: &Life, id| l.brains.get(&id).and_then(|b| b.alarm).map(|a| a.owner);
+        assert_eq!(owner(&l, zombie), None);
+        for (id, hears) in witnesses {
+            assert_eq!(owner(&l, id), hears.then_some(11), "{body:?} {id}");
+        }
+        reload(&mut l);
+        let second = add(&mut l, Pigman, 1, 2);
+        l.alarm(second, 22, point(2, 0));
+        assert_eq!(owner(&l, second), Some(22));
+        assert_eq!(owner(&l, source), Some(11));
+        let bystander = add(&mut l, Pigman, 1, 3);
+        l.alarm(zombie, 33, point(2, 0));
+        assert_eq!(owner(&l, bystander), None);
+    }
+}
+
+#[test]
+fn pigman_forgiveness_pauses_only_while_its_attacker_is_in_view() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Pigman, 0, 0);
+    let (a, mut p) = player(7, 4);
+    let (other, q) = player(8, -4);
+    l.alarm(id, a.owner, p.feet);
+    let deadline = l.brains[&id].alarm.unwrap().until;
+    reload(&mut l);
+    l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
+    let paused = deadline + 1;
+    assert_eq!(l.brains[&id].alarm.unwrap().until, paused);
+    assert_eq!(l.environment.angry[&id], paused);
+    p.feet = point(40, 0);
+    l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
+    assert_eq!(l.brains[&id].alarm.unwrap().until, paused);
+    p.feet = point(4, 0);
+    for y in Y..=Y + 3 {
+        w.set(2, y, 0, Block::Stone);
+    }
+    reload(&mut l);
+    l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
+    assert_eq!(l.brains[&id].alarm.unwrap().until, paused);
+    l.time = paused - 1;
+    reload(&mut l);
+    for y in Y..=Y + 3 {
+        w.set(2, y, 0, Block::Air);
+    }
+    l.tick_players(&mut w, [(&a, &p), (&other, &q)]);
+    assert!(l.brains[&id].alarm.is_none());
+    assert!(l.brains[&id].plan.focus.is_none());
+}

@@ -149,3 +149,68 @@ fn pigman_alarm_requires_a_surviving_hit() {
         }
     }
 }
+
+#[test]
+fn pigman_witnesses_keep_watch_until_sight_is_lost() {
+    // The victim stays behind a waist-high wall. Only the witness at the
+    // end of the passage can reach the player when its gate opens.
+    for (end, covered, wait, attacks) in [
+        (28, false, 10, true),
+        (12, false, 620, true),
+        (28, false, 620, true),
+        (28, true, 100, true),
+        (28, true, 620, false),
+    ] {
+        let mut g = Game::new(95);
+        for x in 7..=end + 1 {
+            for z in 5..=9 {
+                for y in 115..=118 {
+                    g.world.set(x, y, z, Block::Stone);
+                }
+            }
+        }
+        for y in 116..=117 {
+            g.world.set(8, y, 6, Block::Air);
+            for x in 8..=end {
+                g.world.set(x, y, 8, Block::Air);
+            }
+        }
+        g.world.set(8, 117, 7, Block::Air);
+        g.world.set(end - 1, 116, 8, Block::Stone);
+        let body = Body::Creature(Creature::Pigman);
+        g.life.entity([8.5, 116., 6.5], body, 20);
+        g.life.entity([end as f32 + 0.5, 116., 8.5], body, 20);
+        g.actor.pack.items.belt[0] = stack(276, 1);
+        g.player.pitch = -0.25;
+        g.press(0, Command::Attack);
+        assert!((1..20).contains(&g.life.entities.iter().find(|e| e.id == 1).unwrap().health));
+        g.wait(6);
+        if covered {
+            g.world.set(end - 1, 117, 8, Block::Stone);
+        }
+        g.wait(wait / 2);
+        g.reload();
+        g.wait(wait / 2);
+        assert_eq!(g.actor.vitals.health, 20);
+        g.reload();
+        for y in 116..=117 {
+            g.world.set(end - 1, y, 8, Block::Air);
+        }
+        for _ in 0..160 {
+            g.wait(1);
+            if g.actor.vitals.health < 20 {
+                break;
+            }
+        }
+        let witness = g.life.entities.iter().find(|e| e.id == 2).unwrap();
+        assert_eq!(
+            g.actor.vitals.health < 20,
+            attacks,
+            "end={end} covered={covered} wait={wait} at={:?}",
+            witness.at
+        );
+        if attacks {
+            assert!(witness.at[0] < 10.);
+        }
+    }
+}

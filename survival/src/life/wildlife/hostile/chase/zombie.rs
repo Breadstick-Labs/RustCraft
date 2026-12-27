@@ -15,11 +15,14 @@ impl Entity {
     // A fatal blow cannot rally these groups. Pigmen share this rule
     // without joining the ordinary zombies' hunting or targeting logic.
     pub(in crate::life) fn needs_live_alarm(&self) -> bool {
-        self.zombie_family()
-            || matches!(
-                self.body,
-                Body::Creature(Creature::Pigman) | Body::Young(Creature::Pigman)
-            )
+        self.zombie_family() || self.pigman()
+    }
+
+    fn pigman(&self) -> bool {
+        matches!(
+            self.body,
+            Body::Creature(Creature::Pigman) | Body::Young(Creature::Pigman)
+        )
     }
 
     pub(in crate::life) fn zombie_family(&self) -> bool {
@@ -233,8 +236,15 @@ impl Life {
     ) {
         let now = self.time;
         let night = self.night();
+        // Pigmen use the same call box but never join a zombie horde.
+        let pigmen = caller.kind == Creature::Pigman;
         for e in &self.entities {
-            if e.health == 0 || !e.zombie_family() {
+            let ally = if pigmen {
+                e.pigman()
+            } else {
+                e.zombie_family()
+            };
+            if e.health == 0 || !ally {
                 continue;
             }
             let Some(me) = Mob::snapshot(e, &self.environment, night, now) else {
@@ -256,9 +266,10 @@ impl Life {
                 .brains
                 .entry(me.id)
                 .or_insert_with(|| Brain::new(me, now));
-            let until = if me.id == caller.id {
-                self.environment.angry.insert(me.id, now + 300);
-                now + 300
+            let until = if pigmen || me.id == caller.id {
+                let until = now + if pigmen { 600 } else { 300 };
+                self.environment.angry.insert(me.id, until);
+                until
             } else {
                 // Share one sighting, never queue another alarm from the
                 // helper. The normal pursuit expires or loses its owner.
@@ -282,6 +293,24 @@ impl Life {
 }
 
 impl Brain {
+    // Only a fresh sighting of the attacker pauses forgiveness. Investigating
+    // a last known position or seeing another player must still cost a tick.
+    pub(in crate::life::wildlife) fn hold_pigman_alarm(
+        &mut self,
+        s: &Senses,
+        angry: &mut BTreeMap<u64, u64>,
+    ) {
+        if let Some(alarm) = &mut self.alarm
+            && alarm.until > s.now
+            && self.pursuit.as_ref().is_some_and(|h| {
+                h.seen == s.now && h.locked > 0 && h.focus == Focus::Player(alarm.owner)
+            })
+        {
+            alarm.until = alarm.until.saturating_add(1);
+            angry.insert(s.me.id, alarm.until);
+        }
+    }
+
     pub(in crate::life::wildlife) fn quarry_report(&self) -> Option<(Focus, Point)> {
         self.pursuit.as_ref().map(|h| (h.focus, h.last))
     }
