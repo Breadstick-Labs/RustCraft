@@ -15,6 +15,7 @@ mod interaction;
 mod inventory;
 pub mod labels;
 pub mod life;
+pub mod migration;
 mod mining;
 pub mod orchard;
 pub mod placement;

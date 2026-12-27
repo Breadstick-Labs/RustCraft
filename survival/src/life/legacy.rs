@@ -1,14 +1,16 @@
 //! Positional save records for older worlds. Decode their frozen layouts before
 //! filling in the fields that were added to the live simulation.
 use super::{Body, Cell, Entity, Explorer, Life, Point, Station};
-use crate::{Furnace, Pack, Vitals};
+use super::{Creature, ShotKind};
+use crate::{CraftGrid, Furnace, Inventory, Pack, Stack, Vitals};
+use rustcraft_voxel::vehicles::VehicleKind;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub struct LegacyExplorer {
-    pack: Pack,
-    vitals: Vitals,
-    station: Station,
+    pack: OldPack,
+    vitals: crate::vitals::PositionalVitals,
+    station: OldStation,
     bed: Option<Cell>,
     progress: f32,
 }
@@ -16,9 +18,9 @@ impl From<LegacyExplorer> for Explorer {
     fn from(v: LegacyExplorer) -> Self {
         Self {
             attack_clock: super::AttackClock::Rejoining,
-            pack: v.pack,
-            vitals: v.vitals,
-            station: v.station,
+            pack: v.pack.into(),
+            vitals: Vitals::from(v.vitals),
+            station: v.station.into(),
             bed: v.bed,
             progress: v.progress,
             ..Default::default()
@@ -31,7 +33,7 @@ impl From<LegacyExplorer> for Explorer {
 struct LegacyEntity {
     id: u64,
     at: Point,
-    body: Body,
+    body: OldBody,
     health: u8,
     age: u32,
 }
@@ -41,7 +43,7 @@ impl From<LegacyEntity> for Entity {
         Self {
             id: old.id,
             at: old.at,
-            body: old.body,
+            body: old.body.into(),
             health: old.health.into(),
             age: old.age,
             kit: Default::default(),
@@ -54,7 +56,7 @@ impl From<LegacyEntity> for Entity {
 pub struct LegacyLife {
     time: u64,
     entities: Vec<LegacyEntity>,
-    furnaces: Vec<(Cell, Furnace)>,
+    furnaces: Vec<(Cell, OldFurnace)>,
     torches: std::collections::BTreeSet<Cell>,
     next_id: u64,
 }
@@ -63,7 +65,11 @@ impl From<LegacyLife> for Life {
         Self {
             time: v.time,
             entities: v.entities.into_iter().map(Entity::from).collect(),
-            furnaces: v.furnaces,
+            furnaces: v
+                .furnaces
+                .into_iter()
+                .map(|(at, f)| (at, f.into()))
+                .collect(),
             torches: v.torches,
             next_id: v.next_id,
             ..Self::legacy()
@@ -76,6 +82,318 @@ impl Life {
         Self {
             environment: crate::environment::Environment::legacy(),
             ..Self::default()
+        }
+    }
+}
+
+// Postcard v2 has no field names, lengths for tuples, or unknown-field escape.
+// Every tag below belongs to the reader, even when its live cousin has moved.
+#[derive(Deserialize)]
+#[serde(try_from = "(u16, u64, u8)")]
+struct OldStack(Stack);
+
+impl TryFrom<(u16, u64, u8)> for OldStack {
+    type Error = &'static str;
+    fn try_from((id, meta, count): (u16, u64, u8)) -> Result<Self, Self::Error> {
+        let stack = Stack {
+            id,
+            meta: Stack::restore_wear(id, meta, count),
+            count,
+        };
+        if !stack.valid() {
+            return Err("Invalid historical stack. Keep the original checkpoint for recovery.");
+        }
+        Ok(Self(stack))
+    }
+}
+
+impl From<OldStack> for Stack {
+    fn from(s: OldStack) -> Self {
+        s.0
+    }
+}
+
+#[derive(Deserialize)]
+struct OldPack {
+    belt: [Option<OldStack>; 9],
+    bag: [Option<OldStack>; 27],
+    grid: [Option<OldStack>; 9],
+    cursor: Option<OldStack>,
+}
+
+impl From<OldPack> for Pack {
+    fn from(p: OldPack) -> Self {
+        Self {
+            items: Inventory {
+                belt: p.belt.map(|s| s.map(Stack::from)),
+                bag: p.bag.map(|s| s.map(Stack::from)),
+            },
+            grid: CraftGrid {
+                slots: p.grid.map(|s| s.map(Stack::from)),
+            },
+            cursor: p.cursor.map(Stack::from),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct OldFurnace {
+    input: Option<OldStack>,
+    #[serde(deserialize_with = "fuel")]
+    fuel: Option<OldStack>,
+    output: Option<OldStack>,
+    burn_left: u16,
+    cook_ticks: u16,
+}
+
+fn fuel<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<OldStack>, D::Error> {
+    let fuel = Option::<OldStack>::deserialize(d)?;
+    if fuel
+        .as_ref()
+        .is_some_and(|s| s.0.id == 325 && s.0.count != 1)
+    {
+        return Err(serde::de::Error::custom(
+            "only one bucket fits in a furnace",
+        ));
+    }
+    Ok(fuel)
+}
+
+impl From<OldFurnace> for Furnace {
+    fn from(f: OldFurnace) -> Self {
+        Self {
+            input: f.input.map(Stack::from),
+            fuel: f.fuel.map(Stack::from),
+            output: f.output.map(Stack::from),
+            burn_left: f.burn_left,
+            cook_ticks: f.cook_ticks,
+        }
+    }
+}
+
+macro_rules! positional_tags {
+    ($old:ident => $live:ident { $($tag:ident),+ $(,)? }) => {
+        #[derive(Deserialize)]
+        enum $old { $($tag),+ }
+        impl From<$old> for $live {
+            fn from(value:$old)->Self {
+                match value { $($old::$tag => Self::$tag,)+ }
+            }
+        }
+    }
+}
+
+positional_tags!(OldCreature => Creature {
+    Zombie,
+    Sheep,
+    Cow,
+    Pig,
+    Chicken,
+    Mooshroom,
+    Spider,
+    Creeper,
+    Wolf,
+    Squid,
+    Villager,
+    SnowGolem,
+    Skeleton,
+    CaveSpider,
+    Silverfish,
+    Slime,
+    Enderman,
+    Blaze,
+    Ghast,
+    Pigman,
+    MagmaCube,
+    Horse,
+    TropicalFish,
+    Cod,
+    Salmon,
+    Pufferfish,
+    GlowSquid,
+    Bee,
+    Husk,
+    Stray,
+    Bogged,
+    Breeze,
+    HappyGhast,
+    Frog,
+    Sniffer,
+    Turtle,
+    Shulker,
+    Allay,
+    Armadillo,
+    Axolotl,
+    Bat,
+    Camel,
+    CamelHusk,
+    Cat,
+    CopperGolem,
+    Creaking,
+    Dolphin,
+    Donkey,
+    Drowned,
+    ElderGuardian,
+    Endermite,
+    Evoker,
+    Fox,
+    Frostbite,
+    Giant,
+    Goat,
+    Guardian,
+    Hoglin,
+    Illusioner,
+    IronGolem,
+    Llama,
+    Mule,
+    Nautilus,
+    Ocelot,
+    Panda,
+    Parched,
+    Parrot,
+    Phantom,
+    Piglin,
+    PiglinBrute,
+    Pillager,
+    PolarBear,
+    Rabbit,
+    Ravager,
+    SkeletonHorse,
+    Strider,
+    SulfurCube,
+    TraderLlama,
+    Vex,
+    Vindicator,
+    WanderingTrader,
+    Warden,
+    Witch,
+    Wither,
+    WitherSkeleton,
+    Zoglin,
+    ZombieHorse,
+    ZombieNautilus,
+});
+positional_tags!(OldShot => ShotKind {
+    IceBall, Trident, WindCharge, SmallFireball, Fireball, Potion, Skull,
+    BlueSkull, Fangs, DragonFireball, Spit
+});
+
+use crate::workshop::Kind;
+positional_tags!(OldWorkshop => Kind { Anvil, Grindstone, Smithing });
+
+#[derive(Deserialize)]
+enum OldVehicle {
+    Boat,
+    Cart,
+    ChestCart,
+    FurnaceCart,
+    HopperCart { enabled: bool },
+    ChestBoat(u16),
+    WoodBoat(u16),
+    TntCart,
+}
+
+impl From<OldVehicle> for VehicleKind {
+    fn from(v: OldVehicle) -> Self {
+        use OldVehicle::*;
+        match v {
+            Boat => Self::Boat,
+            Cart => Self::Cart,
+            ChestCart => Self::ChestCart,
+            FurnaceCart => Self::FurnaceCart,
+            HopperCart { enabled } => Self::HopperCart { enabled },
+            ChestBoat(i) => Self::ChestBoat(i),
+            WoodBoat(i) => Self::WoodBoat(i),
+            TntCart => Self::TntCart,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+enum OldBody {
+    Drop(OldStack),
+    Creature(OldCreature),
+    Young(OldCreature),
+    Missile { velocity: Point, arrow: bool },
+    Vehicle(OldVehicle, f32),
+    Thrown { velocity: Point, item: u16 },
+    SaddledPig,
+    ChargedCreeper,
+    FallingBlock { id: u16, descent: u16 },
+    PrimedTnt(u8),
+    ShulkerBullet { velocity: Point },
+    Shot { kind: OldShot, velocity: Point },
+}
+
+impl From<OldBody> for Body {
+    fn from(v: OldBody) -> Self {
+        use OldBody::*;
+        match v {
+            Drop(s) => Self::Drop(s.into()),
+            Creature(c) => Self::Creature(c.into()),
+            Young(c) => Self::Young(c.into()),
+            Missile { velocity, arrow } => Self::Missile { velocity, arrow },
+            Vehicle(k, y) => Self::Vehicle(k.into(), y),
+            Thrown { velocity, item } => Self::Thrown { velocity, item },
+            SaddledPig => Self::SaddledPig,
+            ChargedCreeper => Self::ChargedCreeper,
+            FallingBlock { id, descent } => Self::FallingBlock { id, descent },
+            PrimedTnt(t) => Self::PrimedTnt(t),
+            ShulkerBullet { velocity } => Self::ShulkerBullet { velocity },
+            Shot { kind, velocity } => Self::Shot {
+                kind: kind.into(),
+                velocity,
+            },
+        }
+    }
+}
+
+#[derive(Deserialize)]
+enum OldStation {
+    Closed,
+    Pack,
+    Table(Cell),
+    Furnace(Cell),
+    Chest(Cell),
+    Brew(Cell),
+    Enchant(Cell),
+    Sign(Cell),
+    Horse(u64),
+    Stonecutter(Cell),
+    Hopper(Cell),
+    HopperCart(u64),
+    Loom(Cell),
+    Cartography(Cell, Option<(u8, bool)>),
+    Workshop(Cell, OldWorkshop),
+    Dropper(Cell),
+    Crafter(Cell, u16),
+    Beacon(Cell),
+    ChestCart(u64),
+}
+
+impl From<OldStation> for Station {
+    fn from(v: OldStation) -> Self {
+        use OldStation::*;
+        match v {
+            Closed => Self::Closed,
+            Pack => Self::Pack,
+            Table(c) => Self::Table(c),
+            Furnace(c) => Self::Furnace(c),
+            Chest(c) => Self::Chest(c),
+            Brew(c) => Self::Brew(c),
+            Enchant(c) => Self::Enchant(c),
+            Sign(c) => Self::Sign(c),
+            Horse(id) => Self::Horse(id),
+            Stonecutter(c) => Self::Stonecutter(c),
+            Hopper(c) => Self::Hopper(c),
+            HopperCart(id) => Self::HopperCart(id),
+            Loom(c) => Self::Loom(c),
+            Cartography(c, m) => Self::Cartography(c, m),
+            Workshop(c, k) => Self::Workshop(c, k.into()),
+            Dropper(c) => Self::Dropper(c),
+            Crafter(c, m) => Self::Crafter(c, m),
+            Beacon(c) => Self::Beacon(c),
+            ChestCart(id) => Self::ChestCart(id),
         }
     }
 }

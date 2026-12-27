@@ -10,26 +10,42 @@ pub(crate) struct Sharing {
     pub guests: Guests,
 }
 
+use rustcraft_survival::migration::Schema;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SharedV1 {
+    version: u32,
+    slot: Info,
+    sharing: Sharing,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Envelope<I = Info, S = Sharing> {
+struct Envelope<I = Info, S = Option<Sharing>, D = Schema> {
     version: u32,
+    schema: D,
     slot: I,
     sharing: S,
 }
 
 #[derive(Deserialize)]
 struct Header {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "version")]
     version: Option<u32>,
-    #[serde(default)]
-    checkpoint: Option<bool>,
+}
+
+// Explicit null is corruption. Only a genuinely absent marker is legacy.
+fn version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    u32::deserialize(d).map(Some)
 }
 
 fn header(bytes: &[u8]) -> io::Result<Header> {
     let header = serde_json::from_slice::<Header>(bytes)?;
-    if header.version.is_some_and(|v| v != 1) {
-        return Err(io::Error::other("Unsupported shared world version"));
+    if !matches!(header.version, None | Some(1 | 2)) {
+        return Err(io::Error::other(
+            "Unsupported world version. Use a matching game build.",
+        ));
     }
     Ok(header)
 }
@@ -67,56 +83,77 @@ impl Sharing {
     }
 }
 
+pub(super) fn read(bytes: &[u8]) -> io::Result<(Info, Option<Schema>)> {
+    let (mut slot, sharing, schema) = match header(bytes)?.version {
+        None => (serde_json::from_slice::<Info>(bytes)?, None, None),
+        Some(1) => {
+            let old: SharedV1 = serde_json::from_slice(bytes)?;
+            debug_assert_eq!(old.version, 1);
+            (old.slot, Some(old.sharing), None)
+        }
+        Some(2) => {
+            let current: Envelope = serde_json::from_slice(bytes)?;
+            current.schema.validate()?;
+            (current.slot, current.sharing, Some(current.schema))
+        }
+        _ => unreachable!(),
+    };
+    if let Some(sharing) = sharing {
+        sharing.validate(&slot)?;
+        slot.sharing = Some(Box::new(sharing));
+    }
+    Ok((slot, schema))
+}
+
+#[cfg(test)]
 pub(super) fn decode(mut reader: impl io::Read) -> io::Result<Info> {
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes)?;
-    if header(&bytes)?.version.is_none() {
-        return Ok(serde_json::from_slice(&bytes)?);
-    }
-    let Envelope {
-        mut slot, sharing, ..
-    }: Envelope = serde_json::from_slice(&bytes)?;
-    sharing.validate(&slot)?;
-    slot.sharing = Some(Box::new(sharing));
-    Ok(slot)
+    Ok(read(&bytes)?.0)
 }
 
 pub(super) fn previous(bytes: &[u8]) -> io::Result<Option<bool>> {
-    let h = header(bytes)?;
-    if h.version.is_some() {
-        return Ok(decode(bytes)?.checkpoint);
+    let (info, schema) = read(bytes)?;
+    if schema.as_ref().map(|s| s.data_version) != Some(rustcraft_survival::migration::CURRENT) {
+        return Err(io::Error::other(
+            "Open this older world first to create its recovery copy.",
+        ));
     }
-    Ok(h.checkpoint)
+    Ok(info.checkpoint)
 }
 
-pub(super) fn publish(path: &Path, info: &Info) -> io::Result<()> {
+fn envelope<'a>(
+    info: &'a Info,
+    schema: &'a Schema,
+) -> io::Result<Envelope<&'a Info, Option<&'a Sharing>, &'a Schema>> {
     if let Some(sharing) = info.sharing.as_deref() {
         sharing.validate(info)?;
-        write_metadata(
-            path,
-            &Envelope {
-                version: 1,
-                slot: info,
-                sharing,
-            },
-        )
-    } else {
-        write_metadata(path, info)
     }
+    Ok(Envelope {
+        version: 2,
+        slot: info,
+        sharing: info.sharing.as_deref(),
+        schema,
+    })
+}
+
+pub(super) fn encode(info: &Info, schema: &Schema) -> io::Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&envelope(info, schema)?)?)
+}
+
+pub(super) fn publish(path: &Path, info: &Info, schema: &Schema) -> io::Result<()> {
+    write_metadata(path, &envelope(info, schema)?)
 }
 
 pub(super) fn rename(path: &Path, name: &str) -> io::Result<()> {
     let bytes = fs::read(path.join("player.json"))?;
+    read(&bytes)?;
     let mut raw: serde_json::Value = serde_json::from_slice(&bytes)?;
     let slot = if header(&bytes)?.version.is_some() {
-        decode(&bytes[..])?;
         &mut raw["slot"]
     } else {
         &mut raw
     };
-    if !slot["name"].is_string() {
-        return Err(io::Error::other("Invalid world metadata"));
-    }
     slot["name"] = name.into();
     write_metadata(path, &raw)
 }
@@ -285,8 +322,8 @@ mod tests {
         let source = slot.path.clone();
         let index = source.join("player.json");
         let old = fs::read(&index)?;
-        assert!(serde_json::from_slice::<Info>(&old).is_ok());
-        assert!(header(&old)?.version.is_none());
+        assert!(read(&old)?.0.sharing.is_none());
+        assert_eq!(header(&old)?.version, Some(2));
         slot.upgrade(&world, 162)?;
         assert!(Slot::open(source.clone()).is_err());
         let mut explorer = slot.info.explorer.clone();
@@ -305,7 +342,7 @@ mod tests {
         drop(slot);
         let upgraded = fs::read(&index)?;
         assert!(serde_json::from_slice::<Info>(&upgraded).is_err());
-        assert_eq!(header(&upgraded)?.version, Some(1));
+        assert_eq!(header(&upgraded)?.version, Some(2));
         Slot::rename(&source, "Renamed")?;
         let entries = list(dir.path())?;
         assert_eq!(entries.len(), 2);

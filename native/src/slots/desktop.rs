@@ -100,14 +100,14 @@ impl Slot {
             if path.is_symlink() || path.join("fallen").try_exists()? {
                 return Err(io::Error::other("Cannot replace a linked or fallen world."));
             }
-            let (target, _) = Self::open(path.clone())?;
+            let (target, _) = Self::inspect(path.clone())?;
             let modified = path.join("player.json").metadata()?.modified().ok();
             if target.info.name != name || modified != expected.modified {
                 return Err(io::Error::other(
                     "The destination changed. Check the world and try again.",
                 ));
             }
-            target._lock
+            target.session
         } else {
             fs::create_dir(&path)?;
             Self::lock(&path)?
@@ -118,11 +118,12 @@ impl Slot {
             sharing.host_id = uuid::Uuid::new_v4().to_string();
         }
         copy.path = path;
+        copy.writer = lock.reserve();
         copy.commit()?;
         self.path = copy.path;
         self.info.name = copy.info.name;
         self.info.sharing = copy.info.sharing;
-        self._lock = lock;
+        self.session = lock;
         Ok(())
     }
 }

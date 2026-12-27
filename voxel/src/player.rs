@@ -129,11 +129,16 @@ impl Default for Motion {
 impl Player {
     pub fn new(seed: u64) -> Self {
         let [x, y, z] = spawn(seed);
+        Self::from_pose([x as f32 + 0.5, y as f32, z as f32 + 0.5], 0.53, 0., 0)
+    }
+
+    /// Positional checkpoints stored only a pose and a selected slot.
+    pub fn from_pose(feet: [f32; 3], yaw: f32, pitch: f32, slot: usize) -> Self {
         Self {
-            feet: [x as f32 + 0.5, y as f32, z as f32 + 0.5],
-            yaw: 0.53,
-            pitch: 0.,
-            slot: 0,
+            feet,
+            yaw,
+            pitch,
+            slot,
             velocity: 0.,
             grounded: false,
             descent: Descent::default(),

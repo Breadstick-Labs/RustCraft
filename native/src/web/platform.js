@@ -2,6 +2,9 @@
 // Game state, rendering and the multiplayer protocol live in Rust.
 import { installTouch, showTouch, showChat, mouseMode, mobileLayout, manualInput, setController } from './touch.js'
 
+import { openDatabase, problem, saving, storage_error as databaseError } from './storage.js'
+export { saving, world_list_changed, problem } from './storage.js'
+
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
 const announcements = document.getElementById('game-activity')
@@ -231,9 +234,7 @@ export function screenshot() {
   a.click()
 }
 
-let db, pending = 0, error
-const saves = new Map()
-let selectedWorld, listChanged = false
+let error, selectedWorld
 
 export function download_world(bytes) {
   // Blob takes a copy before wasm-bindgen releases the borrowed buffer.
@@ -274,79 +275,11 @@ export function take_world_file() {
   return file
 }
 
-export function world_list_changed() {
-  const changed = listChanged
-  listChanged = false
-  return changed
-}
-
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('rustcraft', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('worlds', { keyPath: 'key' })
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => {
-      db = request.result
-      db.onversionchange = () => db.close()
-      const records = db.transaction('worlds').objectStore('worlds').getAll()
-      records.onerror = () => reject(records.error)
-      records.onsuccess = () => {
-        for (const record of records.result) saves.set(record.key, record)
-        resolve()
-      }
-    }
-  })
-}
-export function worlds() {
-  return JSON.stringify([...saves.values()].sort((a, b) => b.time - a.time)
-    .map(({key, name, details}) => [key, name, details]))
-}
-export function read_world(key) { return saves.get(key)?.data }
-export function saving() { return pending !== 0 }
 export function storage_error() {
   const result = error
   error = undefined
-  return result
+  return result ?? databaseError()
 }
-function commit(key, next) {
-  let transaction
-  try {
-    transaction = db.transaction('worlds', 'readwrite')
-  } catch {
-    error = 'World storage unavailable. Check your browser settings.'
-    return
-  }
-  ++pending
-  const store = transaction.objectStore('worlds')
-  const previous = store.get(key)
-  let conflict = false
-  previous.onsuccess = () => {
-    // Compare and replace inside a single transaction, even across tabs.
-    if (previous.result?.revision !== saves.get(key)?.revision) {
-      conflict = true
-      transaction.abort()
-    } else if (next) store.put(next)
-    else store.delete(key)
-  }
-  transaction.oncomplete = () => {
-    listChanged = true
-    if (next) saves.set(key, next)
-    else {
-      saves.delete(key)
-      try { localStorage.removeItem('rustcraft/' + key) } catch { /* Site storage was disabled. */ }
-    }
-    --pending
-  }
-  transaction.onabort = () => {
-    --pending
-    error = conflict ? 'This world changed in another tab. Reload before playing it again.'
-      : 'Could not save your world. Check free space and site storage permissions, then retry.'
-  }
-}
-export function commit_world(key, name, details, data) {
-  commit(key, {key, name, details, data, time: Date.now(), revision: crypto.randomUUID()})
-}
-export function delete_world(key) { commit(key, null) }
 
 export async function prepare() {
   await openDatabase()
@@ -458,7 +391,7 @@ export async function prepare() {
     }
   }, true)
   window.addEventListener('beforeunload', event => {
-    if (pending || unsavedCheckpoint || error) {
+    if (saving() || problem() || unsavedCheckpoint || error) {
       event.preventDefault()
       event.returnValue = true
     }

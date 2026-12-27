@@ -7,6 +7,37 @@ use std::{
     sync::Arc,
 };
 
+include!(concat!(env!("OUT_DIR"), "/saved_states.rs"));
+
+/// The persistent namespace is independent from runtime order and wire tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SavedState(u16);
+
+impl SavedState {
+    const BY_BLOCK: [Self; Block::ALL.len()] = {
+        assert!(BY_ID.len() == Block::ALL.len(), "register each saved pose");
+        assert!(BY_ID.len() <= u16::MAX as usize + 1);
+        let mut inverse = [Self(0); Block::ALL.len()];
+        let mut i = 0;
+        while i < BY_ID.len() {
+            inverse[BY_ID[i] as usize] = Self(i as u16);
+            i += 1;
+        }
+        inverse
+    };
+
+    fn encode(block: Block) -> Self {
+        Self::BY_BLOCK[block as usize]
+    }
+
+    fn decode(self) -> io::Result<Block> {
+        BY_ID
+            .get(usize::from(self.0))
+            .copied()
+            .ok_or_else(|| invalid("unknown voxel block"))
+    }
+}
+
 const MAGIC: &[u8; 8] = b"RCVOXEL\0";
 const FORMAT: u16 = 2;
 const WIDE: u16 = 3;
@@ -36,7 +67,13 @@ impl Snapshot {
     }
 
     /// Encode the same checksummed edits for a file or a browser database.
-    pub fn write_to(&self, mut out: impl Write) -> io::Result<()> {
+    pub fn write_to(&self, out: impl Write) -> io::Result<()> {
+        self.write_checked(out).map(drop)
+    }
+
+    /// Return the verified payload identity used to bind a root to its layers.
+    /// One pass, including when writing large edits in a background checkpoint.
+    pub fn write_checked(&self, mut out: impl Write) -> io::Result<[u8; 32]> {
         let mut digest = Sha256::new();
         let mut write = |bytes: &[u8]| -> io::Result<()> {
             digest.update(bytes);
@@ -59,10 +96,10 @@ impl Snapshot {
                 record[4..8].copy_from_slice(&pos.z.to_le_bytes());
                 if wide {
                     record[8..12].copy_from_slice(&index.to_le_bytes());
-                    record[12..14].copy_from_slice(&block.state_id().to_le_bytes());
+                    record[12..14].copy_from_slice(&SavedState::encode(*block).0.to_le_bytes());
                 } else {
                     record[8..10].copy_from_slice(&(*index as u16).to_le_bytes());
-                    record[10..12].copy_from_slice(&block.state_id().to_le_bytes());
+                    record[10..12].copy_from_slice(&SavedState::encode(*block).0.to_le_bytes());
                 }
                 used += width;
                 if used == BATCH * width {
@@ -74,23 +111,29 @@ impl Snapshot {
         if used > 0 {
             write(&buffer[..used])?;
         }
-        out.write_all(&digest.finalize())?;
-        out.flush()
+        let sum: [u8; 32] = digest.finalize().into();
+        out.write_all(&sum)?;
+        out.flush()?;
+        Ok(sum)
     }
 
     /// Atomically replace a world file. The directory is supplied by the caller.
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        self.save_checked(path).map(drop)
+    }
+
+    pub fn save_checked(&self, path: &Path) -> io::Result<[u8; 32]> {
         let directory = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let mut temp = tempfile::NamedTempFile::new_in(directory)?;
-        self.write_to(BufWriter::new(temp.as_file_mut()))?;
+        let sum = self.write_checked(BufWriter::new(temp.as_file_mut()))?;
         temp.as_file().sync_all()?;
         temp.persist(path)?;
         #[cfg(unix)]
         File::open(directory)?.sync_all()?;
-        Ok(())
+        Ok(sum)
     }
 }
 
@@ -99,18 +142,28 @@ fn invalid(reason: &'static str) -> io::Error {
 }
 
 pub(crate) fn load(path: &Path) -> io::Result<World> {
-    let file = File::open(path)?;
-    let size = file.metadata()?.len();
-    decode(BufReader::new(file), size)
+    World::load_checked(path).map(|(world, _)| world)
 }
 
 impl World {
+    /// Verify each file against its own checksum before using that checksum
+    /// to identify a checkpoint. A legacy interleaved file keeps its identity.
+    pub fn load_checked(path: &Path) -> io::Result<(World, [u8; 32])> {
+        let file = File::open(path)?;
+        let size = file.metadata()?.len();
+        decode(BufReader::new(file), size)
+    }
+
     pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        Self::from_bytes_checked(bytes).map(|(world, _)| world)
+    }
+
+    pub fn from_bytes_checked(bytes: &[u8]) -> io::Result<(World, [u8; 32])> {
         decode(bytes, bytes.len() as u64)
     }
 }
 
-fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
+fn decode(mut reader: impl Read, size: u64) -> io::Result<(World, [u8; 32])> {
     let mut header = [0u8; HEADER as usize];
     reader.read_exact(&mut header)?;
     let format = u16::from_le_bytes(header[8..10].try_into().unwrap());
@@ -178,8 +231,7 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
                 if format == 1 && state >= LEGACY_STATES {
                     return Err(invalid("unknown legacy block"));
                 }
-                let block =
-                    Block::from_state_id(state).ok_or_else(|| invalid("unknown voxel block"))?;
+                let block = SavedState(state).decode()?;
                 if index as usize >= WIDTH * WIDTH * generator.height()
                     || column.insert(index, block).is_some()
                 {
@@ -202,7 +254,7 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
     if digest.finalize()[..] != sum {
         return Err(invalid("voxel world checksum mismatch"));
     }
-    Ok(world)
+    Ok((world, sum))
 }
 
 #[test]
@@ -257,6 +309,45 @@ fn batched_records_keep_legacy_widths_interleaved_columns_and_duplicate_checks()
                 .unwrap()
                 .to_string()
                 .contains("duplicate")
+        );
+    }
+}
+
+#[test]
+fn every_saved_state_maps_to_the_same_historical_pose() {
+    use std::fmt::Write;
+    let mut names = String::new();
+    for (id, &block) in BY_ID.iter().enumerate() {
+        let code = SavedState(id as u16);
+        assert_eq!(code.decode().unwrap(), block);
+        assert_eq!(SavedState::encode(block), code);
+        writeln!(names, "{block:?}").unwrap();
+    }
+    // Names are tied to the table, even when Block::ALL has been reordered.
+    assert!(
+        names
+            .lines()
+            .eq(include_str!("../registry/states-v1.txt").lines())
+    );
+    // Append new rows after this prefix. A rename or swap requires a
+    // historical alias in the adapter, never a new expectation here.
+    let prefix = names.lines().take(11779).collect::<Vec<_>>().join("\n") + "\n";
+    assert_eq!(
+        format!("{:x}", Sha256::digest(prefix.as_bytes())),
+        "631854f0daa51d770bad863cfa1da87ffc8d4508000c21e36e2ff9e415a2b336"
+    );
+    for level in 0..=3 {
+        let block = Block::cauldron(level);
+        assert_eq!(
+            SavedState::encode(block).decode().unwrap().cauldron_level(),
+            Some(level)
+        );
+    }
+    for count in 1..=7 {
+        let block = Block::cake(count);
+        assert_eq!(
+            SavedState::encode(block).decode().unwrap().cake_slices(),
+            Some(count)
         );
     }
 }
