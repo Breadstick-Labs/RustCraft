@@ -116,6 +116,25 @@ Before publication, record the exact next action, integration base, worktrees an
 
 For a one-time migration from an older board, use the reviewed kit's `docs/runs.md`. Freeze the source, reconcile claims and compare the imported state and evidence before resuming a single writer. A transferred run already has a live owner in Factory. Never reimport its historical snapshot.
 
+## Start a versioned feature stack
+
+For any requested patch, minor or major target, use one native GitHub stack rooted at a version-only PR. If the target is missing for new release work, ask before choosing a version. Ordinary documentation and tooling changes can go directly to main.
+
+1. **Find the stack first.** Use `$breadstick-factory` and [verify the connection](#connect-once). Check the RustCraft **Game development** run, claims, open PRs, fetched main and stable tags. Resume the matching run and stack at their verified tip. If ownership conflicts, the version has shipped or the connection cannot be verified, pause coordinated work and report the blocker. Never start a second bump for the same target.
+2. **Plan the layers.** The coordinator records the target, main SHA and owner in the run's permitted records. Create the bump task first, then one task per feature layer in the same run. Use the [active writer](#choose-who-owns-assignments) and record prerequisites in order (hosted `after` dependencies). Keep private mappings local. Give each worker its exact parent branch and SHA.
+3. **Open the bottom first.** From clean, current main, initialize the [native stack](#deliver-a-native-stack) with the bump branch. Set only the root `[workspace.package].version` and refresh the corresponding workspace entries in Cargo.lock. Inspect the diff for unrelated dependency changes. Run `cargo metadata --locked --no-deps --format-version 1` and the [release checks](delivery.md). After independent review and testing, the authorized coordinator submits the bump alone and verifies its PR targets main.
+4. **Extend the same stack.** Use `gh stack add NEXT_BRANCH` from the current tip for each subsequent layer. Include feature code, tests and relevant changelog entries there. Keep the inherited version. Before submission, check that each parent-to-head diff contains only that layer's work. Submit through the existing stack and verify GitHub shows the intended chain.
+
+For example, with an illustrative target of 2.1.0, read each row as a PR from head into base.
+
+| PR title | Head | Base |
+| --- | --- | --- |
+| Bump version to 2.1.0 | `version/2.1.0` | `main` |
+| Feature work 1 | `feature/one` | `version/2.1.0` |
+| Feature work 2 | `feature/two` | `feature/one` |
+
+At each handoff, verify Factory reflects the task owner, stage, blockers and tested revision or private alias. Track each PR, base, head and CI result using the [monitoring steps below](#deliver-a-native-stack). Recheck the combined tip after every addition or restack. Keep the bump open with the stack. Landing it alone can trigger a release before the features arrive. Merge only with explicit authorization for the assembled stack.
+
 ## Deliver a native stack
 
 For local-only delivery, stop at the tested queue. For an authorized stack on `main`, use the [GitHub profile](../../.factory/github.json) with the [release checks](delivery.md). The coordinator owns integration and publication.

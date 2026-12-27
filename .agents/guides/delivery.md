@@ -2,6 +2,8 @@
 
 [Handbook](README.md) · [Contributing](../../CONTRIBUTING.md) · [Release runbook](../../docs/delivery.md) · [Breadstick Factory](factory.md)
 
+For versioned features, follow the [version-first procedure](factory.md#start-a-versioned-feature-stack) before creating a branch. Only the bump PR targets main.
+
 ## Protect work in progress
 
 - Check `git status --short --branch`, `git worktree list` and the assigned base SHA. Check the remote and open PRs before publishing. When resuming, reconcile existing claims and local commits first. A concurrent feature may own the same version or generated inputs.
