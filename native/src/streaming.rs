@@ -185,8 +185,20 @@ impl TerrainStream {
     }
     /// An old mesh stays resident while its replacement is being built.
     /// Only uploading the replacement clears the invalidation, even at seams.
-    pub(crate) fn mesh_current(&self, pos: ChunkPos) -> bool {
+    fn mesh_current(&self, pos: ChunkPos) -> bool {
         self.resident.contains_key(&pos) && !self.invalid.contains(&pos)
+    }
+    /// A predicted cube must not leave a hole while any footprint shared
+    /// with a neighbor is still visible at an earlier revision. The four
+    /// corners of the one-cell apron collapse to one column away from seams.
+    pub(crate) fn cell_current(&self, [x, _, z]: [i32; 3]) -> bool {
+        [x.saturating_sub(1), x.saturating_add(1)]
+            .into_iter()
+            .all(|cx| {
+                [z.saturating_sub(1), z.saturating_add(1)]
+                    .into_iter()
+                    .all(|cz| self.mesh_current(ChunkPos::at(cx, cz)))
+            })
     }
     /// The nine nearest columns surround the player even at a chunk corner.
     pub(crate) fn spawn_progress(&self) -> f32 {
@@ -585,6 +597,29 @@ mod tests {
         );
         assert_eq!(removed.len(), 2);
         assert!(stream.invalid.is_empty());
+    }
+
+    #[test]
+    fn a_confirmed_preview_waits_for_the_last_visible_side_of_its_seam() {
+        let mut stream = TerrainStream::new(1);
+        let cell = [-1, -30, 0];
+        let corner = ChunkPos::at(0, -1);
+        for p in [
+            ChunkPos::at(-1, 0),
+            ChunkPos::at(0, 0),
+            ChunkPos::at(-1, -1),
+        ] {
+            stream.resident.insert(p, 16);
+        }
+        assert!(!stream.cell_current(cell));
+        assert!(stream.cell_current([-2, -30, 1]));
+        stream.resident.insert(corner, 16);
+        assert!(stream.cell_current(cell));
+        stream.mark(corner);
+        assert!(stream.mesh_current(ChunkPos::at(-1, 0)));
+        assert!(!stream.cell_current(cell));
+        stream.invalid.remove(&corner);
+        assert!(stream.cell_current(cell));
     }
 
     #[test]
