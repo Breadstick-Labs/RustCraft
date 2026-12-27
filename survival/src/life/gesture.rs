@@ -153,7 +153,7 @@ impl Feedback {
             Ate(354, _) => None,
             Ate(_, _) => Some(ActionSound::Finish),
             Drank | FinishedBottle => Some(ActionSound::Gulp),
-            Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
+            Fed | FedSittingWolf | Healed | Grew | Taming => Some(ActionSound::Feed),
             Tamed | Born => Some(ActionSound::Bond),
             Milked => Some(ActionSound::FillMilk),
             StewReady => Some(ActionSound::FillBowl),

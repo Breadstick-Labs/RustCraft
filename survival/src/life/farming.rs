@@ -743,6 +743,17 @@ impl Life {
             // Repeated food on a full companion falls through to the order.
             self.command_pet(id);
         }
+        // Describe the resulting order. A seated wolf can accept food but
+        // cannot court. Only an actual serving should play the feeding cue.
+        let note = if kind == Creature::Wolf && self.environment.sitting.contains(&id) {
+            match note {
+                Feedback::Fed => Feedback::FedSittingWolf,
+                Feedback::Ready => Feedback::WolfFull,
+                _ => note,
+            }
+        } else {
+            note
+        };
         a.interaction.tell(note, self.time);
     }
 

@@ -106,7 +106,14 @@ mod families {
                     g.press(1, Command::Use);
                 }
                 for id in 1..=2 {
-                    feed(&mut g, id, 0.35);
+                    face_mount(&mut g, id, 0.35);
+                    g.press(0, Command::Use);
+                    let expected = if kind == Wolf && id as usize <= 2 - standing {
+                        Feedback::FedSittingWolf
+                    } else {
+                        Feedback::Fed
+                    };
+                    assert_eq!(g.notice(), Some(expected));
                 }
                 g.inventory(&[]);
                 g.reload();
