@@ -92,6 +92,8 @@ mod stand_tests;
 mod storage_tests;
 #[cfg(test)]
 mod stress;
+#[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+mod trace;
 #[cfg(test)]
 mod vessel_tests;
 #[cfg(test)]
@@ -541,6 +543,10 @@ impl<S> Simulation<S> {
         } else {
             preferred
         };
+        #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+        let trace_bridge = std::env::var_os("RUSTCRAFT_TRACE_BRIDGE").is_some()
+            && !self.offline.contains_key(&id)
+            && self.explorers.len() < 2;
         let actor = self.explorers.entry(id).or_default();
         actor.owner = owner;
         actor.mode = self.mode;
@@ -582,6 +588,10 @@ impl<S> Simulation<S> {
                 .validate_station(&mut layer.world, actor, player.feet);
         }
 
+        #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+        if trace_bridge {
+            trace::bridge(layer, &mut player, actor, self.online.is_empty());
+        }
         // Disposable diagnostic worlds only. Use an identical ray, tool and support
         // for each trial. Gameplay after joining follows the normal Survival rules.
         #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]

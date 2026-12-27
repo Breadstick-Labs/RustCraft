@@ -561,6 +561,8 @@ impl Desktop {
                 let tick = frame.tick;
                 #[cfg(feature = "interaction-trace")]
                 crate::interaction::mark("peers", frame.peers.len() as u64, tick);
+                #[cfg(all(feature = "interaction-trace", target_arch = "wasm32"))]
+                self.trial.observe_bridge(&frame);
                 self.apply_frame(ctx, *frame, pending, newest);
                 #[cfg(feature = "interaction-trace")]
                 crate::interaction::mark("applied", tick, pending as u64);

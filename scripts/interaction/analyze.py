@@ -148,6 +148,31 @@ class Window:
         return update, paint, present, mesh
 
 
+def verify_turn_hold(events, hold):
+    """Match the short tap pair to the gap before the withheld callback."""
+    views = events["ws"][2:]
+    before = hold["delivered"]
+    if not (0 < before <= len(views) - hold["replies"] and hold["replies"] > 1):
+        raise ValueError("Incomplete held reply burst")
+    window = Window(events, views[before - 1], views[before].order)
+    axes = list(window.matching("axis", window.press))
+    changes = [e for e in axes if e.a]
+    if [e.a for e in changes] != [1, 2] or axes[-1].a:
+        raise ValueError("Missing tap, turn or release before the first resumed view")
+    for change, stop in zip(changes, [changes[1].order, window.stop]):
+        held = Window(events, change, stop)
+        step = held.first("stride", a=change.a)
+        if not step or not held.first("present", step):
+            raise ValueError("Missing presented direction before the first resumed view")
+    # Motion can look responsive and still disappear behind a full send
+    # window. Match the actual direction on each request before the burst.
+    for index, axis in enumerate(axes):
+        stop = axes[index + 1].order if index + 1 < len(axes) else window.stop
+        sent = Window(events, axis, stop).first("send")
+        if not sent or sent.b != axis.a:
+            raise ValueError("Missing transmitted direction or release before the resumed view")
+
+
 def responses(events):
     """Expand ordered cumulative acknowledgements without inventing extra views."""
     rx, ws, ack = events["rx"], events["ws"][2:], events["ack"]
@@ -187,6 +212,9 @@ def analyze(client, server, *, keep_failures=False):
     packets = matched[0]
     if ev["age"] and len(ev["age"]) != len(ev["press"]):
         raise ValueError("Incomplete request or input event stream")
+    turn = Path(str(client) + ".turn.json")
+    if turn.is_file():
+        verify_turn_hold(ev, json.loads(turn.read_text()))
     sidecar = Path(str(client) + ".path.json")
     controls = json.loads(sidecar.read_text()) if sidecar.exists() else {}
     injected = controls.get("injected_us", [])
@@ -353,6 +381,8 @@ def walk_route(events, presents, start):
     if not first:
         return None
     stop = next((e.order for e in events["jump"] if e.order > first.order), math.inf)
+    release = axes[bisect_left(axes, stop, key=lambda e: e.order) - 1]
+    settling = {"forward": 0, "backward": 0, "last_change_ms": None}
     steps = events["stride"]
     index = bisect_right(steps, first.order, key=lambda e: e.order)
     active = None
@@ -363,7 +393,16 @@ def walk_route(events, presents, start):
         # A redrawn frame can contain several pose samples before it is
         # presented. Measure the net change over the completed interval.
         end = bisect_left(steps, frame.order, lo=index, key=lambda e: e.order)
-        delta = sum(e.b if e.a == 1 else -e.b for e in steps[index:end])
+        changes = steps[index:end]
+        delta = sum(e.b if e.a == 1 else -e.b for e in changes)
+        if not release.a and frame.order > release.order:
+            # A key can come up between draws. Do not charge a stride
+            # sampled before that release to the subsequent coast.
+            coast = sum(e.b if e.a == 1 else -e.b for e in changes if e.order > release.order)
+            settling["observed_ms"] = (frame.t - release.t) / 1000
+            if coast:
+                settling["forward" if coast > 0 else "backward"] += abs(coast)
+                settling["last_change_ms"] = settling["observed_ms"]
         index = end
         forward += max(0, delta)
         backward += max(0, -delta)
@@ -377,10 +416,13 @@ def walk_route(events, presents, start):
             elif active == control.order:
                 against += 1
                 largest_reverse = max(largest_reverse, abs(delta))
-    return {
+    route = {
         "forward": forward, "backward": backward, "peak": peak,
         "against_held_frames": against, "largest_opposing": largest_reverse,
     }
+    if "observed_ms" in settling:
+        route["after_release"] = settling
+    return route
 
 
 def performance(events, ticks, fps):

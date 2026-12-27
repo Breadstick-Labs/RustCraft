@@ -3,6 +3,7 @@ import { chromium, firefox } from '../../site/node_modules/playwright/index.mjs'
 import { createServer } from 'node:http'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
+import { delayMessages, observeGameplay } from './messages.mjs'
 
 const [address, out] = process.argv.slice(2)
 function setting(name, fallback, min, max) {
@@ -19,7 +20,12 @@ if (rtt && process.env.TRACE_DELAY_MS)
 const delay = rtt ? rtt / 2 : setting('TRACE_DELAY_MS', 0, 0, 500)
 const jitter = setting('TRACE_JITTER_MS', 0, 0, 500)
 const hold = setting('TRACE_HOLD_MS', process.env.TRACE_JITTER ? 105 : 0, 0, 200)
-if ((delay || jitter || hold) && !process.env.TRACE_PHYSICAL)
+const turn = setting('TRACE_TURN_HOLD_MS', 0, 0, 200)
+if (turn && (turn < 100 || !rtt || !process.env.TRACE_REVERSE || process.env.TRACE_BRIDGE))
+  throw Error('Use a 100–200 ms turn hold with TRACE_REVERSE=1 and TRACE_RTT_MS')
+if (process.env.TRACE_BRIDGE && (delay !== rtt / 2 || jitter || hold || rtt > 150))
+  throw Error('Use only TRACE_RTT_MS (0–150) for the bridge')
+if ((delay || jitter || hold) && !process.env.TRACE_PHYSICAL && !process.env.TRACE_BRIDGE)
   throw Error('Use TRACE_PHYSICAL=1 for controlled network trials')
 if (hold && (!halfway || hold < 100))
   throw Error('Hold 100–200 ms between at least two iterations')
@@ -81,19 +87,19 @@ try {
         headless: false,
         firefoxUserPrefs: { 'dom.webgpu.enabled': true },
       })
+  if (process.env.TRACE_BRIDGE) {
+    const { bridge } = await import('./bridge.mjs')
+    const url = 'http://127.0.0.1:' + server.address().port + '/play/index.html'
+    await bridge(browser, url, address, out, process.env.TRACE_BRIDGE, rtt)
+  } else await measure(browser)
+} finally {
+  await browser?.close()
+  server.close()
+}
+
+async function measure(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
-  const traffic = { requests: [], views: [] }
-  page.on('websocket', (socket) => {
-    // Count application payload bytes only. Exclude the proof, challenge
-    // and welcome. No message bodies or endpoint identifiers are recorded.
-    let sends = 0, receives = 0
-    socket.on('framesent', ({ payload }) => {
-      if (++sends > 1) traffic.requests.push(payload.length)
-    })
-    socket.on('framereceived', ({ payload }) => {
-      if (++receives > 2) traffic.views.push(payload.length)
-    })
-  })
+  const traffic = observeGameplay(page)
   page.on('pageerror', (e) => console.error(e.message.slice(0, 300)))
   page.on('console', (e) => {
     if (e.type() === 'error') console.error(e.text().slice(0, 300))
@@ -148,86 +154,7 @@ try {
       })
     })
   if (delay || jitter || hold)
-    await page.addInitScript(({ delay, jitter, hold, rtt }) => {
-      // The game installs one onmessage listener. Leave both login messages
-      // untouched. Hold gameplay views in order, even through a late wakeup.
-      window.received = []
-      if (rtt) {
-        const handler = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')
-        Object.defineProperty(WebSocket.prototype, 'onmessage', {
-          ...handler,
-          set(callback) {
-            if (!callback) return handler.set.call(this, callback)
-            let count = 0
-            const views = []
-            const drain = () => {
-              while (views.length) {
-                const [event, start] = views[0]
-                const now = performance.now()
-                const left = start + rtt / 2 - now
-                if (left > 0) {
-                  setTimeout(drain, Math.ceil(left))
-                  return
-                }
-                views.shift()
-                if (this.readyState !== WebSocket.OPEN || !handler.get.call(this)) continue
-                window.received.push(Math.round((now - start) * 1000))
-                callback.call(this, event)
-              }
-            }
-            return handler.set.call(this, (event) => {
-              if (++count <= 2) return callback.call(this, event)
-              if (views.length >= 64) throw Error('Reply probe overrun')
-              views.push([event, performance.now()])
-              if (views.length === 1) drain()
-            })
-          },
-        })
-      }
-      // Outbound delay. Preserve message order even when a later delay is shorter.
-      const send = WebSocket.prototype.send
-      const queue = []
-      let seq = -1, pause = 0
-      window.injected = []
-      window.holdOnce = () => {
-        window.holdTimes = [performance.now()]
-      }
-      function drain() {
-        while (queue.length) {
-          const [socket, bytes, start, due] = queue[0]
-          const now = performance.now()
-          if (due > now) {
-            setTimeout(drain, Math.ceil(due - now))
-            return
-          }
-          if (pause) {
-            window.holdTimes.push(now, queue.length)
-            pause = 0
-          }
-          send.call(socket, bytes)
-          window.injected.push(Math.round((now - start) * 1000))
-          queue.shift()
-        }
-      }
-      WebSocket.prototype.send = function (payload) {
-        // First send is the login proof. Never retain it or delay the handshake.
-        if (++seq === 0) return send.call(this, payload)
-        const now = performance.now()
-        if (window.holdTimes?.length === 1) {
-          window.holdTimes.push(now)
-          pause = now + hold
-        }
-        if (!delay && !jitter && !pause && !queue.length) {
-          window.injected.push(0)
-          return send.call(this, payload)
-        }
-        if (queue.length >= 64) throw Error('Delay probe overrun')
-        const extra = jitter * ((seq * 47 + 17) % 101) / 100
-        // Rust can reuse the wasm buffer as soon as this function returns.
-        queue.push([this, payload.slice(), now, Math.max(pause, now + delay + extra)])
-        if (queue.length === 1) drain()
-      }
-    }, { delay, jitter, hold, rtt })
+    await page.addInitScript(delayMessages, { delay, jitter, hold, rtt, turn })
   await page.goto(
     'http://127.0.0.1:' + server.address().port + '/play/index.html',
   )
@@ -236,7 +163,15 @@ try {
     browser.version(),
     await page.evaluate(async () => {
       const a = await navigator.gpu?.requestAdapter()
-      return [a?.info?.description, !!a]
+      // Some browsers return an empty adapter description. Keep the
+      // reported vendor and fallback status alongside the launch flags.
+      return {
+        available: !!a,
+        description: a?.info?.description,
+        vendor: a?.info?.vendor,
+        architecture: a?.info?.architecture,
+        fallback: a?.info?.isFallbackAdapter,
+      }
     }),
   )
   await page.waitForFunction(
@@ -378,12 +313,38 @@ try {
         // Exercise fresh starts, immediate reversals, short taps and releases
         // after every aimed edit. Keep the fixture facing north throughout.
         for (const ms of [205, 156, 34]) {
+          const held = turn && ms === 34
+          if (held) {
+            await page.evaluate(() => { window.turnHold = {} })
+            await page.waitForFunction(
+              () => window.turnHold.start !== undefined, null, { timeout: 3000 },
+            )
+          }
           for (const key of ['w', 's']) {
             await page.keyboard.down(key)
             await page.waitForTimeout(ms)
             await page.keyboard.up(key)
           }
+          // Both presses and releases must fit strictly within the
+          // additional reply hold. Count only views actually due.
+          const up = held && await page.evaluate(() => performance.now())
           await page.waitForTimeout(770)
+          if (held) {
+            const { start, end, replies, delivered } = await page.evaluate(() => window.turnHold)
+            if (!(start < up && up < end && end >= start + turn && replies > 1))
+              throw Error('The tap or reply burst missed its window')
+            await writeFile(out + '.turn.json', JSON.stringify({
+              delay_ms: end - start, released_ms: up - start, replies, delivered,
+            }), { flag: 'wx' })
+          }
+        }
+        for (const [key, held, rest] of [
+          ['Space', 54, 610], ['ArrowRight', 88, 130], ['ArrowLeft', 88, 540],
+        ]) {
+          await page.keyboard.down(key)
+          await page.waitForTimeout(held)
+          await page.keyboard.up(key)
+          await page.waitForTimeout(rest)
         }
       }
       if (process.env.TRACE_WALK && i === halfway) {
@@ -440,7 +401,4 @@ try {
         JSON.stringify(await page.evaluate(() => window.activation)), { flag: 'wx' })
     await writeFile(out + '.traffic.json', JSON.stringify(traffic), { flag: 'wx' })
   }
-} finally {
-  await browser?.close()
-  server.close()
 }
