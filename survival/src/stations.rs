@@ -197,7 +197,12 @@ impl Station {
             (Self::Loom(_), 4257..=4272, _) => Some(Slot::Grid(0)),
             (Self::Loom(_), _, _) if stack.dye_color().is_some() => Some(Slot::Grid(1)),
             (Self::Cartography(..), 358 | 339 | 102, 0) => Some(Slot::Grid(1)),
-            (Self::Cartography(..), 358, _) if stack.meta as u16 != 0 && stack.meta >> 16 <= 3 => {
+            (Self::Cartography(..), 358, _)
+                if matches!(
+                    stack.components(),
+                    Some(crate::Components::Map { sheet: 1.., .. })
+                ) =>
+            {
                 Some(Slot::Grid(0))
             }
             _ => None,

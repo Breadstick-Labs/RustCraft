@@ -73,7 +73,10 @@ fn six_single_items_keep_their_identity_and_ignore_wear_and_enchantments() {
         );
         assert!(enchant::roll(id, 30, 11).is_none());
         let mut inv = Inventory::default();
-        assert_eq!(inv.insert(Stack { count: 2, ..s }), None);
+        let pair = Stack { count: 2, ..s };
+        assert_eq!(inv.insert(pair), Some(pair));
+        assert_eq!(inv, Inventory::default());
+        assert_eq!(inv.insert_bulk(pair), None);
         assert_eq!(inv.belt[..2], [Some(s); 2]);
         wear_tool(&mut inv.belt[0], u16::MAX);
         assert_eq!(inv.belt[0], Some(s));

@@ -167,11 +167,7 @@ impl MarketOffer {
     /// the customer's belt and bag. Apply nothing until all goods fit.
     pub fn exchange(self, items: &Inventory, slot: usize) -> Option<Inventory> {
         let hand = (*items.belt.get(slot)?)?;
-        if self.sold_out
-            || !hand.valid()
-            || !hand.matches(self.cost)
-            || hand.count < self.cost.count
-        {
+        if self.sold_out || !hand.covers(self.cost) {
             return None;
         }
         let mut result = items.clone();

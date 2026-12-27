@@ -331,76 +331,8 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
 /// The first sparse block bank leaves the historical item and disc IDs intact.
 pub(crate) const FIRST_EXTENDED_BLOCK: u16 = 4096;
 
-/// Direct block identities only. Items such as doors and tripwire hooks
-/// have separate stacks even though using them can place a block.
-pub const fn is_block_id(id: u16) -> bool {
-    match id {
-        1..=138
-        | 140..=179
-        | 181..=201
-        | 203..=208
-        | 210
-        | 211
-        | 214..=229
-        | 235..=246
-        | 249..=254 => true,
-        4178
-        | 4229
-        | 4233
-        | 4253..=4255
-        | 4273
-        | 4274
-        | 4280
-        | 4283
-        | 4308
-        | 4367
-        | 4368
-        | 4371
-        | 4382
-        | 4386
-        | 4392
-        | 4393 => false,
-        FIRST_EXTENDED_BLOCK..=8191 => Block::from_launch_id(id).is_some(),
-        _ => false,
-    }
-}
-
-pub fn block(stack: Stack) -> Option<Block> {
-    let id = match stack.id {
-        // Legacy saves can contain these stacks, but only a machine
-        // may create the working parts of a piston.
-        34 | 36 => return None,
-        52 => return Some(Block::EmptySpawner),
-        59 | 295 => return Some(Block::Wheat0),
-        crate::alchemy::CARROT => return Some(Block::Carrots),
-        crate::orchard::POTATO if stack.valid() => return Some(Block::Potatoes),
-        crate::orchard::BEETROOT_SEEDS if stack.valid() => return Some(Block::Beetroots),
-        crate::orchard::PITCHER_POD if stack.valid() => return Some(Block::PitcherCrop),
-        crate::orchard::TORCHFLOWER_SEEDS if stack.valid() => return Some(Block::TorchflowerCrop),
-        crate::orchard::SWEET_BERRIES if stack.valid() => return Some(Block::SweetBerryBush),
-        crate::orchard::COCOA_BEANS if stack.valid() => return Some(Block::Cocoa),
-        361 => 104,
-        362 => 105,
-        372 => 115,
-        355 => 26,
-        331 => 55,
-        642 => 247,
-        653 if stack.valid() => 4308,
-        287 => 248,
-        356 => 93,
-        324 => 64,
-        330 => 71,
-        354 => 92,
-        379 => 117,
-        380 => 118,
-        338 => 83,
-        FIRST_EXTENDED_BLOCK.. if !stack.valid() => return None,
-        4257..=4272 | 4328 => return Block::from_launch_id(stack.id),
-        id if is_block_id(id) => id,
-        _ => return None,
-    };
-    Block::from_item(id, stack.meta)
-}
+mod material;
+pub use material::{MaterialKey, block, is_block_id, material, pick};
 
 pub(crate) fn placement_direction(block: Block, look: [f32; 3]) -> [f32; 3] {
     if block.automation().is_some() || block.jigsaw().is_some() {
@@ -579,54 +511,6 @@ pub(crate) fn detached(block: Block) -> Option<Stack> {
         stack.count = block.resin_faces().count_ones() as u8;
     }
     Some(stack)
-}
-
-pub fn pick(block: Block) -> Option<Stack> {
-    if Block::is_operator_item(block.launch_id()) || block.is_air() {
-        return None;
-    }
-    let block = block.potted_plant().unwrap_or(block);
-    let id = match block.launch_id() {
-        0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 => return None,
-        43 => 44,
-        63 | 68 => 323,
-        212 | 213 => 600,
-        26 => 355,
-        64 => 324,
-        71 => 330,
-        93 | 94 => 356,
-        55 => 331,
-        247 => 642,
-        4308 => 653,
-        248 => 287,
-        62 => 61,
-        74 => 73,
-        75 => 76,
-        92 => 354,
-        118 => 380,
-        4178 => 652,
-        4280 => 4279,
-        4283 => 4282,
-        117 => 379,
-        83 => 338,
-        59 => 295,
-        180 => crate::alchemy::CARROT,
-        4253 => crate::orchard::SWEET_BERRIES,
-        4254 => crate::orchard::COCOA_BEANS,
-        4255 => crate::orchard::POTATO,
-        4367 => crate::orchard::BEETROOT_SEEDS,
-        4368 => crate::orchard::PITCHER_POD,
-        4371 => crate::orchard::TORCHFLOWER_SEEDS,
-        104 | 4274 => 361,
-        105 | 4273 => 362,
-        115 => 372,
-        b => b,
-    };
-    crate::item(id)?;
-    Some(Stack {
-        meta: u64::from(block.variant()),
-        ..Stack::one(id)
-    })
 }
 
 #[test]

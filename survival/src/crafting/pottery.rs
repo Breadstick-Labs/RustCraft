@@ -4,7 +4,7 @@
 use crate::Stack;
 
 // Append only. The first six entries already have saved three-bit patterns.
-const MATERIALS: [u16; 10] = [336, 680, 681, 693, 694, 695, 696, 697, 698, 699];
+pub(super) const MATERIALS: [u16; 10] = [336, 680, 681, 693, 694, 695, 696, 697, 698, 699];
 const ORIGINAL: usize = 6;
 const PATTERN: u64 = 1 << 12;
 const EXTENDED: u64 = 1 << 20;

@@ -65,6 +65,7 @@ slot,id,meta,key,variant_name
 63,121,0,end_stone,
 64,110,0,mycelium,
 65,111,0,lily_pad,
+,31,0,ground_cover,
 66,31,1,grass_tuft,Grass tuft
 67,31,2,fern,Fern
 68,54,0,chest,

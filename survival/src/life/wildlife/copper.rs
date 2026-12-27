@@ -163,36 +163,6 @@ fn find_chest(w: &World, me: Mob, carrying: bool, route: &Route) -> Option<Cell>
         })
 }
 
-// Many legacy IDs combine separate item types. The catalog distinguishes
-// those types and also lists some component variants of a single type.
-fn sorts_with(a: Stack, b: Stack) -> bool {
-    if a.id != b.id {
-        return false;
-    }
-    match a.id {
-        373 => {
-            let form = |s| crate::alchemy::Formula::read(s).map(|(_, form)| form);
-            form(a) == form(b)
-        }
-        // Contents, instruments and poses keep the underlying item type.
-        crate::alchemy::LINGERING
-        | crate::alchemy::TIPPED
-        | crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
-        | 682
-        | 704
-        | 4257
-        | 4309..=4316
-        | 4390 => true,
-        id => {
-            let kind = |s: Stack| {
-                crate::creative::variant_key(id, s.meta)
-                    .or_else(|| crate::creative::variant_key(id, 0))
-            };
-            kind(a) == kind(b)
-        }
-    }
-}
-
 impl Life {
     pub fn copper_golem_cargo(&self, id: u64) -> Option<Stack> {
         self.copper_cargo.get(&id).copied()
@@ -444,7 +414,7 @@ impl Life {
         if let Some(mut held) = self.copper_golem_cargo(id) {
             if !slots
                 .clone()
-                .any(|(_, _, s)| s.is_some_and(|s| sorts_with(s, held)))
+                .any(|(_, _, s)| s.is_some_and(|s| s.sorts_with(held)))
                 && slots.clone().any(|(_, _, s)| s.is_some())
             {
                 return false;

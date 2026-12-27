@@ -37,9 +37,12 @@ const fn egg(meta: u16, kind: Creature, name: &'static str, spawner: Block) -> E
     }
 }
 
+/// Use a named default even if the selection order changes.
+pub const DEFAULT: Egg = egg(90, Creature::Pig, "Pig", Block::PigSpawner);
+
 /// Entries available through the Creative inventory and pick action.
 pub const EGGS: &[Egg] = &[
-    egg(90, Creature::Pig, "Pig", Block::PigSpawner),
+    DEFAULT,
     egg(91, Creature::Sheep, "Sheep", Block::SheepSpawner),
     egg(92, Creature::Cow, "Cow", Block::CowSpawner),
     egg(93, Creature::Chicken, "Chicken", Block::ChickenSpawner),

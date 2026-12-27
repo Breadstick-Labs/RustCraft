@@ -113,7 +113,7 @@ impl Offer {
         let currency = if emeralds { EMERALD } else { GOLD };
         let (cost, goods) = if hand.id == currency && hand.meta == 0 {
             (stack(currency, self.price), self.sells)
-        } else if hand.id == self.buys.id && hand.meta == self.buys.meta {
+        } else if hand.matches(self.buys) {
             (self.buys, Stack::one(currency))
         } else {
             return None;

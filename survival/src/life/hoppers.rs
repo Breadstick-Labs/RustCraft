@@ -76,11 +76,11 @@ fn offset(p: Cell, d: Cell) -> Cell {
 }
 
 fn limit(s: Stack) -> u8 {
-    crate::item(s.id).map_or(0, |def| def.limit)
+    s.stack_limit().unwrap_or(0)
 }
 
 fn open(slot: Option<Stack>, s: Stack, capacity: u8) -> bool {
-    capacity > 0 && slot.is_none_or(|v| v.matches(s) && v.count < capacity)
+    capacity > 0 && s.valid() && slot.is_none_or(|v| v.can_merge(s) && v.count < capacity)
 }
 
 // A hopper visits slots left to right. It does not skip an empty slot

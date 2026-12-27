@@ -490,6 +490,89 @@ fn an_authored_book_moves_with_a_packed_ender_chest_box_and_expires_with_it() {
 }
 
 #[test]
+fn nested_library_and_loaded_gear_have_one_owner_after_travel_and_two_restarts() {
+    let (mut home, mut world, mut offline) = setup(Block::ShulkerBox);
+    offline.owner = u64::MAX - 16;
+    offline.pack.items.belt[0] = Some(book(0));
+    home.act(
+        &mut world,
+        &mut offline,
+        AIM,
+        false,
+        Some(write(0, 0, 0, 'Ω')),
+    );
+    let authored = offline.pack.items.belt[0].take().unwrap();
+    let tag = home
+        .library
+        .engrave(&world, Stack::one(421), TagName::new("Honey").unwrap())
+        .unwrap();
+    let bucket = crate::fish::Fish::Cod.bucket(1).unwrap();
+    let specimen = home
+        .library
+        .seal_pond(&world, bucket, TagName::new("Minnow").unwrap())
+        .unwrap();
+    let mut bow = Stack {
+        meta: 464 | (23 << 13) | (3 << 58),
+        ..Stack::one(532)
+    };
+    bow.load_arrow(Stack::one(crate::alchemy::SPECTRAL));
+    let expected = [authored, tag, specimen, bow, Stack::ominous_banner()];
+    assert!(expected.iter().all(|s| s.valid()));
+    assert!(bow.meta > (1 << 53) && expected[4].meta > (1 << 53));
+    for (i, stack) in (0u8..).zip(expected) {
+        *home.storage_slot(P, i).unwrap() = Some(stack);
+    }
+    assert!(home.change(&mut world, P, Block::Air));
+    let Body::Drop(packed) = home.entities.pop().unwrap().body else {
+        panic!("expected a packed box");
+    };
+    offline.ender[3] = Some(packed);
+    let mut away = Life::default();
+    let audit = |l: &Life, n: &Life, player: &Explorer| {
+        Life::check_custody(
+            [(Dimension::Overworld, l), (Dimension::Nether, n)].into_iter(),
+            [player].into_iter(),
+        )
+    };
+    audit(&home, &away, &offline).unwrap();
+    away.bring_homes(home.take_homes(&offline));
+    offline.journey.teleported(Dimension::Nether);
+    for _ in 0..2 {
+        let bytes = serde_json::to_vec(&(&home, &away, &offline)).unwrap();
+        (home, away, offline) = serde_json::from_slice(&bytes).unwrap();
+        audit(&home, &away, &offline).unwrap();
+        assert_eq!(offline.owner, u64::MAX - 16);
+        assert_eq!(away.library.books[&authored.meta].pages, ["Ω"]);
+        assert_eq!(away.library.tag_name(tag), Some("Honey"));
+        assert_eq!(
+            away.library.pond(specimen).unwrap().name.to_string(),
+            "Minnow"
+        );
+        assert_eq!(away.library.pond(specimen).unwrap().bucket, bucket);
+        let slots = &away.shulkers.packed[&packed.meta];
+        assert_eq!(slots[..5], expected.map(Some));
+        assert_eq!(
+            slots[3].unwrap().loaded_arrow(),
+            Some(Stack::one(crate::alchemy::SPECTRAL))
+        );
+        for stolen in [authored, tag, specimen, packed] {
+            offline.pack.cursor = Some(stolen);
+            assert!(audit(&home, &away, &offline).is_err());
+            offline.pack.cursor = None;
+        }
+    }
+    home.bring_homes(away.take_homes(&offline));
+    offline.journey.teleported(Dimension::Overworld);
+    audit(&home, &away, &offline).unwrap();
+    assert_eq!(home.shulkers.packed[&packed.meta][..5], expected.map(Some));
+    home.discard_home(offline.ender[3].take().unwrap());
+    audit(&home, &away, &offline).unwrap();
+    assert!(home.library.pond(specimen).is_none());
+    assert!(home.library.tag_name(tag).is_none());
+    assert!(!home.library.books.contains_key(&authored.meta));
+}
+
+#[test]
 fn blank_lecterns_and_malformed_books_do_not_bypass_page_limits() {
     let (mut l, mut w, mut a) = setup(Block::Lectern);
     a.pack.items.belt[0] = Some(book(0));

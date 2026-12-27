@@ -1,9 +1,9 @@
 //! A stack's visible item facts, shared between inspection surfaces and
 //! accessibility. Never display raw metadata, which can be a private ticket.
 use crate::{
-    Stack,
+    Components, Stack,
     alchemy::{Dose, Effect, Formula},
-    creative, equipment, item,
+    equipment, item,
     life::{combat::weapon, equipment::Gear, horses::Armor},
 };
 use rustcraft_voxel::Block;
@@ -171,26 +171,50 @@ impl Description {
     }
 
     fn details(&mut self, s: Stack, view: View) {
-        if let Some(trim) = s.trim() {
-            self.line(Muted, "Upgrade:");
-            self.line(Bonus, " Tide Armor Trim");
-            self.line(Bonus, format!(" {} Material", trim.name()));
+        match s.components() {
+            Some(Components::Equipment(tool)) => {
+                if let Some(trim) = tool.trim {
+                    self.line(Muted, "Upgrade:");
+                    self.line(Bonus, " Tide Armor Trim");
+                    self.line(Bonus, format!(" {} Material", trim.name()));
+                }
+                if let Some(arrow) = tool.loaded_arrow {
+                    self.line(Muted, format!("Projectile: {}", title(arrow)));
+                }
+            }
+            Some(Components::Map { sheet, dimension }) if sheet != 0 || dimension.is_some() => {
+                self.line(Muted, format!("ID #{sheet}"));
+                if let Some(dim) = dimension {
+                    self.line(Muted, format!("{dim:?}"));
+                }
+            }
+            Some(Components::Omen(level)) => {
+                if let Some(rank) = omen_rank(u64::from(level)) {
+                    self.line(Bonus, format!("Bad Omen{rank} (100:00)"));
+                }
+            }
+            Some(Components::Stew(Some(effect))) if view.creative => {
+                self.effects(std::iter::once(effect))
+            }
+            Some(Components::Compass(Some((_, dim)))) if view.advanced => {
+                self.line(Muted, format!("Bound in the {dim:?}"));
+            }
+            Some(Components::Shulker(Some(_))) => {
+                self.line(Muted, "Contains items · Place and open to inspect")
+            }
+            Some(Components::Elixir(recipe, form)) => self.effects(recipe.doses(form)),
+            Some(Components::Hive {
+                residents, honey, ..
+            }) => {
+                self.line(Muted, format!("Bees: {residents} / 3"));
+                self.line(Muted, format!("Honey: {honey} / 5"));
+            }
+            _ => {}
         }
         match s.id {
             52 | 4318 => {
                 self.line(Muted, "Interact with Spawn Egg:");
                 self.line(Bonus, " Sets Mob Type");
-            }
-            532 => {
-                if let Some(arrow) = s.loaded_arrow() {
-                    self.line(Muted, format!("Projectile: {}", title(arrow)));
-                }
-            }
-            358 if s.meta != 0 => {
-                self.line(Muted, format!("ID #{}", s.meta as u16));
-                if let Some(dim) = s.map_dimension() {
-                    self.line(Muted, format!("{dim:?}"));
-                }
             }
             crate::trim::TIDE => {
                 self.line(Muted, "Smithing Template");
@@ -205,19 +229,6 @@ impl Description {
                 self.line(Bonus, " Diamond Equipment");
                 self.line(Muted, "Ingredients:");
                 self.line(Bonus, " Netherite Ingot");
-            }
-            677 => {
-                if let Some(rank) = omen_rank(s.meta) {
-                    self.line(Bonus, format!("Bad Omen{rank} (100:00)"));
-                }
-            }
-            682 if view.creative && s.stew_effect().is_some() => {
-                self.effects(s.stew_effect().into_iter())
-            }
-            692 if view.advanced => {
-                if let Some((_, dim)) = s.lodestone_binding() {
-                    self.line(Muted, format!("Bound in the {dim:?}"));
-                }
             }
             2256..=2269 => {
                 if let Some(track) = item(s.id).and_then(|def| def.name.strip_prefix("Music disc "))
@@ -235,17 +246,7 @@ impl Description {
             4399 | 4400 => self.line(Hint, "Creative operators · /test help"),
             id if Block::is_logic_item(id) => self.line(Hint, "Creative operators · /logic help"),
             id if Block::is_operator_item(id) => self.line(Hint, "Creative operators only"),
-            _ if s.is_shulker_box() && s.meta != 0 => {
-                self.line(Muted, "Contains items · Place and open to inspect")
-            }
             _ => {}
-        }
-        if let Some((recipe, form)) = Formula::read(s) {
-            self.effects(recipe.doses(form));
-        }
-        if let Some(count) = s.hive_bees() {
-            self.line(Muted, format!("Bees: {count} / 3"));
-            self.line(Muted, format!("Honey: {} / 5", s.meta & 7));
         }
         if let Some(detail) = crate::fish::Fish::bucket_detail(s) {
             self.line(Muted, detail);
@@ -345,22 +346,6 @@ fn title(s: Stack) -> String {
     super::variant_name(s)
 }
 
-fn key(s: Stack) -> Option<&'static str> {
-    let meta = if s.is_ominous_banner() {
-        1
-    } else if s.id == crate::fish::REEF_BUCKET {
-        // A fish's health occupies the high bits of a captured bucket.
-        s.meta & 4095
-    } else if let Some((recipe, form)) = Formula::read(s) {
-        recipe.stack(form).meta
-    } else {
-        s.meta
-    };
-    creative::variant_key(s.id, meta)
-        .or_else(|| creative::variant_key(s.id, 0))
-        .or_else(|| item(s.id).and_then(|def| def.item_key.or(def.block_key)))
-}
-
 /// Villager trades are single-line world prompts. Keep lot sizes and
 /// summarize the same equipment totals without expanding the HUD.
 pub fn trade_label(s: Stack) -> String {
@@ -390,7 +375,7 @@ pub fn describe(s: Stack, view: View) -> Description {
                 format!("Durability: {} / {}", wear.remaining, wear.total),
             );
         }
-        if let Some(key) = key(s) {
+        if let Some(key) = s.display_key() {
             tip.line(Technical, format!("rustcraft:{key}"));
         }
         tip.line(Technical, format!("Item ID {}", s.id));
@@ -404,6 +389,7 @@ mod tests {
     use crate::{
         ITEMS,
         alchemy::{Delivery, Grade, Kind},
+        creative,
     };
 
     #[test]
@@ -692,7 +678,7 @@ mod tests {
         for bees in 0..=3 {
             for honey in 0..=5 {
                 let stack = Stack {
-                    meta: bees * 8 + honey,
+                    meta: (if bees > 0 { 4 << 5 } else { 0 }) + bees * 8 + honey,
                     ..Stack::one(237)
                 };
                 let label = describe(stack, NORMAL);

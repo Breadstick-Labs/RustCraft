@@ -1,4 +1,4 @@
-use crate::{Ingredient, SMELTING, Stack, inventory::take_one, item};
+use crate::{Ingredient, SMELTING, Stack, inventory::take_one};
 use rustcraft_voxel::Block;
 use serde::{Deserialize, Serialize};
 
@@ -29,12 +29,12 @@ impl Furnace {
     /// Match the whole stack. Nether stems share their item ID with logs
     /// but do not make charcoal.
     fn recipe(mut stack: Stack) -> Option<&'static (Ingredient, Stack)> {
+        if !stack.valid() {
+            return None;
+        }
         // Wear and enchantments never change the equipment's metal. Check
         // the actual stack before looking up the undamaged recipe.
         if matches!(stack.id, 535..=537 | 725..=728) {
-            if !stack.valid() {
-                return None;
-            }
             stack.meta = 0;
         }
         SMELTING.iter().find(|(input, _)| input.accepts(stack))
@@ -133,9 +133,9 @@ impl Furnace {
     pub fn product_at(&self, block: Block) -> Option<Stack> {
         let product = Self::result_at(block, self.input?)?;
         if let Some(held) = self.output
-            && (!held.matches(product)
+            && (!held.can_merge(product)
                 || u16::from(held.count) + u16::from(product.count)
-                    > u16::from(item(product.id)?.limit))
+                    > u16::from(product.stack_limit()?))
         {
             return None;
         }

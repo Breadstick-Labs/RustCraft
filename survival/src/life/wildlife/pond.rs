@@ -310,12 +310,22 @@ struct Specimen {
 }
 
 impl Stack {
-    pub(crate) fn valid_pond_bucket(self) -> bool {
-        if self.is_named_pond() {
-            self.pond_ticket().is_some() && Specimen::read(self.pond_display()).is_some()
+    pub(crate) fn pond_component(self) -> Option<crate::Components> {
+        let (display, ticket) = if self.is_named_pond() {
+            (
+                self.pond_display(),
+                Some(crate::PayloadId::read(self.pond_ticket()?)?),
+            )
         } else {
-            Specimen::read(self).is_some()
-        }
+            (self, None)
+        };
+        let animal = Specimen::read(display)?;
+        Some(crate::Components::Pond {
+            coat: animal.coat,
+            young: matches!(animal.body, Body::Young(_)),
+            health: animal.health,
+            ticket,
+        })
     }
 }
 

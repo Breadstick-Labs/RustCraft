@@ -1,5 +1,5 @@
 //! Item names shared by the graphical and text inventories.
-use crate::{Stack, item};
+use crate::{Components, Stack, item};
 
 pub mod tooltip;
 pub use crate::Durability;
@@ -95,20 +95,23 @@ pub(crate) fn variant_name(s: Stack) -> String {
         return name.to_owned();
     }
     let base = item(s.id).map_or("?", |it| it.name);
-    if let Some(count) = s.hive_bees().filter(|_| s.meta != 0) {
-        return format!("{base} · Honey {}/5 · Bees {count}/3", s.meta & 7);
+    let components = s.components();
+    if let Some(Components::Hive {
+        residents, honey, ..
+    }) = components
+        && (residents != 0 || honey != 0)
+    {
+        return format!("{base} · Honey {honey}/5 · Bees {residents}/3");
     }
     if let Some([r, g, b]) = crate::life::horses::Armor::tint(s).or_else(|| s.wolf_tint()) {
         return format!("{base} #{r:02X}{g:02X}{b:02X}");
     }
-    if s.id == 524 && s.valid_pond_bucket() {
-        let coat = crate::life::Creature::Axolotl.coats()[(s.meta & 7) as usize];
-        let young = if s.meta >> 7 & 32767 != 0 {
-            "Young "
-        } else {
-            ""
-        };
-        return format!("Bucket of {young}{coat} Axolotl");
+    if s.id == 524
+        && let Some(Components::Pond { coat, young, .. }) = components
+    {
+        let coat = crate::life::Creature::Axolotl.coats()[usize::from(coat)];
+        let age = if young { "Young " } else { "" };
+        return format!("Bucket of {age}{coat} Axolotl");
     }
     if let Some(detail) = crate::fish::Fish::bucket_detail(s) {
         return if s.id == crate::fish::SALMON_BUCKET {
@@ -117,13 +120,10 @@ pub(crate) fn variant_name(s: Stack) -> String {
             format!("{detail} Bucket")
         };
     }
-    if s.id == 383 && s.meta == u64::from(crate::eggs::DRAGON) {
-        return format!("Ender Dragon {base}");
-    }
-    if s.id == 383
-        && let Some(egg) = crate::eggs::from_meta(s.meta)
-    {
-        return format!("{} {base}", egg.name);
+    match components {
+        Some(Components::DragonEgg) => return format!("Ender Dragon {base}"),
+        Some(Components::Egg(egg)) => return format!("{} {base}", egg.name),
+        _ => {}
     }
     if s.is_quarry() && s.meta != 0 {
         return "?".into();
@@ -134,8 +134,9 @@ pub(crate) fn variant_name(s: Stack) -> String {
 pub fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
         let base = item(s.id).map_or("?", |it| it.name);
-        let label = if s.id == 4390 && (1..=16).contains(&s.meta) {
-            format!("{base} {}", s.meta - 1)
+        let data = s.components();
+        let label = if let Some(Components::Light(Some(level))) = data {
+            format!("{base} {level}")
         } else if matches!(
             s.id,
             373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED
@@ -145,8 +146,12 @@ pub fn name(stack: Option<Stack>) -> String {
             // Single-line labels have no separate effect tooltip.
             tooltip::omen_rank(s.meta)
                 .map_or_else(|| "?".to_owned(), |rank| format!("{base}{rank}"))
-        } else if let Some(dimension) = s.map_dimension() {
-            format!("{base} · {dimension:?} #{}", s.meta as u16)
+        } else if let Some(Components::Map {
+            sheet,
+            dimension: Some(dimension),
+        }) = data
+        {
+            format!("{base} · {dimension:?} #{sheet}")
         } else if s.id == 403 {
             base.to_owned()
         } else if s.spells().0 != 0 {

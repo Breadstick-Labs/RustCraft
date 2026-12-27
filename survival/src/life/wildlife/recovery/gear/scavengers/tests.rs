@@ -504,8 +504,8 @@ fn observers_see_the_equipped_shape_and_shimmer_without_the_inventory() {
         mob,
         Stack {
             count: 7,
-            meta: 1 << 24,
-            ..Stack::one(4)
+            meta: 14,
+            ..Stack::one(35)
         }
     ));
     assert_eq!(view(&reload(&life)).equipment, [(id, 1, 0)]);

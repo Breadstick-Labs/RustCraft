@@ -242,10 +242,12 @@ fn slime_launch_survives_a_round_trip_and_clears_on_departure() -> Result<()> {
 }
 
 #[test]
-fn binary_cargo_restores_launch_wear_but_rejects_an_exhausted_shell() {
+fn only_legacy_saves_restore_launch_wear_and_neither_path_revives_spent_shells() {
     let enchantment = 1_u64 << 52;
     for (id, damage, expected) in [
+        (257, 249, Some(249)),
         (257, 250, Some(249)),
+        (257, 251, None),
         (588, 274, Some(274)),
         (588, 275, None),
         (588, 276, None),
@@ -261,12 +263,12 @@ fn binary_cargo_restores_launch_wear_but_rejects_an_exhausted_shell() {
             postcard::to_allocvec(&(s.id, s.meta, s.count)).unwrap()
         );
         let value = postcard::from_bytes::<Stack>(&data).ok();
-        assert_eq!(
-            value,
-            expected.map(|n| Stack {
-                meta: enchantment | n,
-                ..s
-            })
-        );
+        let legacy = serde_json::json!({"id": s.id, "meta": s.meta, "count": 1});
+        let repaired = expected.map(|n| Stack {
+            meta: enchantment | n,
+            ..s
+        });
+        assert_eq!(serde_json::from_value::<Stack>(legacy).ok(), repaired);
+        assert_eq!(value, repaired.filter(|v| *v == s));
     }
 }

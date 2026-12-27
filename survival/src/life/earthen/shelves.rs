@@ -44,7 +44,7 @@ impl Life {
             && shelf
                 .slots
                 .iter_mut()
-                .any(|slot| hoppers::insert(slot, s, crate::item(s.id).unwrap().limit))
+                .any(|slot| hoppers::insert(slot, s, s.stack_limit().unwrap_or(0)))
     }
 
     pub(super) fn shelf_take(

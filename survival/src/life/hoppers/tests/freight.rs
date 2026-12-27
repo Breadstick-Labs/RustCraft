@@ -380,12 +380,24 @@ fn a_pre_hopper_fleet_keeps_occupied_seats_loose_cargo_and_ids() {
     let mut saved = to_value(Life::default()).unwrap();
     saved["fleet"] = source.clone();
     let mut restored: Life = from_value(saved.clone()).unwrap();
-    assert_eq!(to_value(&restored).unwrap()["fleet"], source);
+    // Upgrading changes only the wear envelope. Keep the entire historical
+    // fleet, its riders, raw cargo, inactive fuel and next id identical as
+    // JSON values across subsequent saves.
+    let modern = json!(["equipment_cargo", source, []]);
+    assert_eq!(to_value(&restored).unwrap()["fleet"], modern);
+    restored = from_value(to_value(restored).unwrap()).unwrap();
     let view = restored.fleet.vehicle_chest_slots(4).unwrap();
     assert_eq!(view.len(), 27);
     assert_eq!(view[2], (373, 65535, 1));
     assert_eq!(view[26], (0, 0, 0));
-    assert_eq!(to_value(&restored).unwrap()["fleet"], source);
+    assert_eq!(to_value(&restored).unwrap()["fleet"], modern);
+    let mut spent = to_value(&restored).unwrap();
+    spent["fleet"][1]["crafts"][2]["cargo"][1][1] = json!(enchanted + 1);
+    assert!(from_value::<Life>(spent).is_err());
+    let mut legacy = saved.clone();
+    legacy["fleet"]["crafts"][2]["cargo"][1][1] = json!(enchanted + 1);
+    let recovered: Life = from_value(legacy).unwrap();
+    assert_eq!(to_value(&recovered).unwrap()["fleet"], modern);
     let mut edited = restored.clone();
     *edited.fleet.window_slot(4, 26).unwrap() = (407, 0, 1);
     let edited: Life = from_value(to_value(edited).unwrap()).unwrap();

@@ -3829,7 +3829,7 @@ impl Block {
         if variants.is_empty() {
             Self::from_launch_id(id)
         } else {
-            variants.get((metadata & 15) as usize).copied()
+            variants.get(usize::try_from(metadata).ok()?).copied()
         }
     }
     pub fn variant(self) -> u8 {

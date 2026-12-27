@@ -169,15 +169,33 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
     let left = after.village.patient(id).unwrap().remaining;
     assert!((1..first).contains(&left));
     let peer = exchange(&mut web, Input::default()).await?;
-    assert!(peer.village.patient(id).unwrap().remaining < left);
-    // Advance the full loaded countdown through the public world step.
-    host.with_realm(|realm| {
-        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
-        for _ in 0..left {
-            layer.life.tick(&mut layer.world, &[feet]);
+    let mut remaining = peer.village.patient(id).unwrap().remaining;
+    assert!(remaining < left);
+    // Run the entire countdown through the public world step. Give both
+    // clients regular turns, even on a debug build where several thousand
+    // ticks in one critical section can outlast the connection deadline.
+    loop {
+        let steps = remaining.min(256);
+        host.with_realm(|realm| {
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for _ in 0..steps {
+                layer.life.tick(&mut layer.world, &[feet]);
+            }
+        })
+        .await;
+        if steps == remaining {
+            break;
         }
-    })
-    .await;
+        let healer = native.exchange(hand).await?;
+        let witness = exchange(&mut web, Input::default()).await?;
+        let Some(patient) = witness.village.patient(id) else {
+            break;
+        };
+        let intermediate = healer.village.patient(id).unwrap().remaining;
+        assert!(intermediate < remaining && patient.remaining < intermediate);
+        assert_eq!(witness.explorer.pack.items.belt[0], Some(Stack::one(322)));
+        remaining = patient.remaining;
+    }
     let recovered = native.exchange(Input::default()).await?;
     let peer = exchange(&mut web, Input::default()).await?;
     for f in [&recovered, &peer] {

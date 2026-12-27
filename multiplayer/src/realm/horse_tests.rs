@@ -191,7 +191,7 @@ fn shared_cargo(kind: Creature) -> Result<()> {
         .as_mut()
         .unwrap()
         .count = 0;
-    assert!(decode(&malformed)?.is_none());
+    assert!(malformed.decode_scene().is_err());
     let mut malformed = frame(&host, &owner)?;
     malformed.player.feet[2] += 9.;
     assert!(decode(&malformed)?.is_none());
