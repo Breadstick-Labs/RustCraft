@@ -410,9 +410,11 @@ fn formulas(out: &Path, stacks: &BTreeMap<&str, Pair>) {
         !ids.is_empty() && total == ids.len() * 4,
         "Formula coverage of bottle and arrow variants"
     );
+    let codes: Vec<_> = codes.into_iter().collect();
     let gen_table = format!(
         "const TABLE: &[(Kind, Grade, u16, u8)] = &[\n{table}];\n\
          const BOTTLES: &[[u16; 2]] = &{ids:?};\n\
+         pub(crate) const BOTTLE_CODES: &[u16] = &{codes:?};\n\
          fn bottle(meta: u16) -> Option<(Formula, Delivery)> {{\n\
          match meta {{\n{reader}_ => None }}\n}}\n"
     );
