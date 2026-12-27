@@ -30,6 +30,8 @@ rustcraft-server --restore-from coast-original --world coast-recovered
 
 You can substitute the automatic recovery folder for `coast-original`. Starting the server normally also converts an older world before players join. On failure, check the reported path, ownership and free space. After an interrupted upgrade, verify the world again. The intact older root can be retried. A current root needs no further conversion.
 
+A player who last visited before inventories existed keeps their position and starts with an empty inventory. The upgrade records that empty profile once. A newer checkpoint must contain both records for each player. If the server reports an unmatched position, an unmatched inventory or a shared owner, keep the folder intact and restore a complete verified backup. Renaming a player cannot repair the association.
+
 If the server reports a missing or damaged host identity, recover `host.key` from the same world's verified backup. Without the original key, stop and keep the folder intact. A new key would change the identity trusted by returning players. Keep `join-code`, `operators.rcnet` and `cheats.rcnet` private and with the matching checkpoint when present.
 
 ### Desktop commands

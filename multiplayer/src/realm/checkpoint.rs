@@ -20,7 +20,7 @@ use rustcraft_voxel::{Generator, Snapshot, World, player::Player, seed_from_text
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
     sync::Arc,
@@ -203,6 +203,27 @@ impl Checkpoint {
             self.players.values().all(Player::valid),
             "Invalid saved player"
         );
+        // A position can predate inventories (v1). An inventory without
+        // its position would be stranded when that player joins again.
+        ensure!(
+            self.explorers
+                .keys()
+                .all(|id| self.players.contains_key(id)),
+            "Saved inventory has no matching player position. Restore the complete server checkpoint."
+        );
+        ensure!(
+            self.version < VERSION || self.explorers.len() == self.players.len(),
+            "Saved position has no matching inventory. Restore the complete server checkpoint."
+        );
+        // Zero is unassigned in old profiles. A live owner links the
+        // player to pets, equipment and queued events across all layers.
+        let mut owners = BTreeSet::new();
+        ensure!(
+            self.explorers
+                .values()
+                .all(|p| p.owner == 0 || owners.insert(p.owner)),
+            "Multiple saved players share one owner. Restore the complete server checkpoint."
+        );
         rustcraft_survival::migration::validate_world(
             Dimension::Overworld,
             &self.life,
@@ -287,6 +308,18 @@ impl Opened {
     fn read(folder: &Path, bytes: &[u8]) -> Result<Self> {
         let mut state = Checkpoint::decode(bytes)?;
         state.validate()?;
+        if state.version < VERSION {
+            // A v1 player may have stayed offline through v2 and v3. Record
+            // the same empty profile as a first join, without assigning an
+            // owner or moving the player. Later files require both records.
+            for &id in state.players.keys() {
+                state.explorers.entry(id).or_insert_with(|| {
+                    let mut player = Explorer::default();
+                    player.mode = state.mode;
+                    player
+                });
+            }
+        }
         state.check_layers(folder)?;
         let mut worlds = BTreeMap::new();
         let mut layers = Layers::new();
