@@ -24,6 +24,7 @@ fn views(scenario: Scenario) -> Result<Vec<Vec<u8>>> {
     let mut encode = Duration::ZERO;
     let mut decode = Duration::ZERO;
     let mut actors = 0;
+    let mut web = Sample::default();
     for n in 0..120 {
         if n == 50 {
             realm.leave(&guest);
@@ -52,6 +53,16 @@ fn views(scenario: Scenario) -> Result<Vec<Vec<u8>>> {
         assert_eq!(frame.tick, received.tick);
         assert_eq!(frame.peers.len(), received.peers.len());
         assert_eq!(frame.entities.len(), received.entities.len());
+        let now = Instant::now();
+        let packet = frame.web_packet()?;
+        web.encode += now.elapsed();
+        web.bytes += packet.len();
+        let now = Instant::now();
+        let wire = Frame::from_web_packet(&packet)?;
+        web.decode += now.elapsed();
+        assert_eq!(wire.tick, frame.tick);
+        assert_eq!(wire.entities.len(), frame.entities.len());
+        assert_eq!(wire.peers.len(), frame.peers.len());
         frames.push(bytes);
     }
     println!(
@@ -61,6 +72,12 @@ fn views(scenario: Scenario) -> Result<Vec<Vec<u8>>> {
         build.as_micros(),
         encode.as_micros(),
         decode.as_micros()
+    );
+    println!(
+        "{scenario:?} websocket_bytes={} encode_us={} decode_us={}",
+        web.bytes,
+        web.encode.as_micros(),
+        web.decode.as_micros()
     );
     Ok(frames)
 }

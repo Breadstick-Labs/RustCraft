@@ -33,7 +33,8 @@ pub use realm::{
 mod wire;
 pub use wire::{
     Arrival, Dimension, Edit, Frame, Hello, Input, InputBuffer, MAX_ACKNOWLEDGED, MAX_FRAME,
-    MAX_PEERS, PROTOCOL, Patch, Peer, Request, SKIN_BYTES, Scene, Welcome, web_proof,
+    MAX_PEERS, MAX_WEB_PACKET, PROTOCOL, Patch, Peer, Request, SKIN_BYTES, Scene, Welcome,
+    web_proof,
 };
 
 /// Maximum admitted players. A view's peer budget is independent

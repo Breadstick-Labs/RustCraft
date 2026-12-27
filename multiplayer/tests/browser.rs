@@ -98,8 +98,7 @@ async fn pipelined_quic_and_browser_clicks_keep_order_beside_an_agent() -> Resul
                 let msg = tokio::time::timeout(Duration::from_secs(8), web.next())
                     .await?
                     .context("missing browser reply")??;
-                Frame::from_scene(postcard::from_bytes(&msg.into_data())?)
-                    .context("invalid view")?
+                Frame::from_web_packet(&msg.into_data())?
             } else {
                 rx.receive().await?
             };
