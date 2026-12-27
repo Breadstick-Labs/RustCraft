@@ -78,19 +78,29 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
         let def = item(fields[0].parse().unwrap()).unwrap();
         assert!(def.wear > 0);
         entries += 1;
-        let spells = 0x321u64 << 13;
+        // The generic pattern sets armor and modern bow ranks on a bow.
+        // Use a prior-work tag and Unbreaking II in the old numeric layout.
+        let spells = if def.id == 261 {
+            (23u64 << 13) | (2u64 << 58)
+        } else {
+            0x321u64 << 13
+        };
         for (damage, restored) in [
             (0, 0),
             (def.wear - 1, def.wear - 1),
             (def.wear, def.wear - 1),
         ] {
-            let old = Stack {
-                id: def.id,
-                meta: spells | u64::from(damage),
-                count: 1,
-            };
-            let saved = serde_json::to_vec(&old).unwrap();
-            let decoded: Stack = serde_json::from_slice(&saved).unwrap();
+            let old = serde_json::json!({
+                "id": def.id, "meta": spells | u64::from(damage), "count": 1
+            });
+            let decoded: Stack = serde_json::from_value(old).unwrap();
+            assert_eq!((decoded.id, decoded.count), (def.id, 1));
+            if def.id == 261 {
+                assert_eq!(
+                    decoded.spells().names().collect::<Vec<_>>(),
+                    [("Unbreaking", 2)]
+                );
+            }
             assert_eq!(decoded.meta, spells | u64::from(restored));
             assert!(decoded.valid());
             let round_trip: Stack =
@@ -109,6 +119,7 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
         }
     }
     assert_eq!(entries, 49);
+
     for stack in [
         Stack::one(1),
         Stack {
@@ -128,6 +139,30 @@ fn legacy_loading_adjusts_only_the_exact_boundary_once() {
         wear_tool(&mut slot, u16::MAX);
         assert_eq!(slot, Some(stack));
     }
+}
+
+#[test]
+fn modern_bow_ranks_cannot_reclaim_the_legacy_last_point() {
+    let limit = u64::from(item(261).unwrap().wear);
+    for rank in [1 << 19, 1 << 22, 1 << 24, 1 << 25] {
+        let bow = Stack {
+            id: 261,
+            meta: rank | (limit - 1),
+            count: 1,
+        };
+        let mut tagged = serde_json::to_value(bow).unwrap();
+        assert_eq!(tagged["meta"]["material"], bow.meta);
+        assert_eq!(
+            serde_json::from_value::<Stack>(tagged.clone()).unwrap(),
+            bow
+        );
+        tagged["meta"]["material"] = (rank | limit).into();
+        assert!(serde_json::from_value::<Stack>(tagged).is_err());
+        let numeric = serde_json::json!({"id":261, "meta":rank | limit, "count":1});
+        assert!(serde_json::from_value::<Stack>(numeric).is_err());
+    }
+    let impossible = serde_json::json!({"id":261, "meta":0x321u64 << 13, "count":1});
+    assert!(serde_json::from_value::<Stack>(impossible).is_err());
 }
 
 #[test]
