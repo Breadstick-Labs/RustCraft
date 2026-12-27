@@ -216,18 +216,7 @@ impl Trace {
             row.sample.nearby_columns = metrics.nearby_columns;
             row.sample.nearby_meshes = metrics.nearby_meshes;
             // egui can run more than one layout pass between input samples.
-            let work = &mut row.sample.terrain;
-            let a = metrics.activity;
-            work.generated += a.generated;
-            work.restored += a.restored;
-            work.meshed += a.meshed;
-            work.discarded += a.discarded;
-            work.cancelled += a.cancelled;
-            work.queue_us += a.queue_us;
-            work.generation_us += a.generation_us;
-            work.mesh_light_us += a.mesh_light_us;
-            work.discarded_us += a.discarded_us;
-            work.upload_us += a.upload_us;
+            row.sample.terrain += metrics.activity;
             if let Some((old_eye, old_look)) = self.last {
                 *row.sample.camera_blocks.get_or_insert(0.) += eye.distance(old_eye);
                 let angle = look.cross(old_look).length().atan2(look.dot(old_look));

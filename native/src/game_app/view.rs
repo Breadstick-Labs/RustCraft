@@ -912,13 +912,25 @@ impl Desktop {
                 .callback_resources
                 .get_mut::<TerrainGpu>()
                 .expect("GPU initialized");
+            let measuring = self.benchmark.is_some();
             #[cfg(not(target_arch = "wasm32"))]
-            let stream_start = self.trace.as_ref().map(|_| std::time::Instant::now());
+            let measuring = measuring || self.trace.is_some();
+            let stream_start = measuring.then(web_time::Instant::now);
+            if self.benchmark.is_some() {
+                gpu.columns.measure();
+            }
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
             #[cfg(not(target_arch = "wasm32"))]
             if let (Some(trace), Some(start)) = (&mut self.trace, stream_start) {
                 trace.scene(start, eye, look, self.scene.metrics);
+            }
+            if let (Some(benchmark), Some(start)) = (&mut self.benchmark, stream_start) {
+                benchmark.observe_terrain(
+                    start.elapsed(),
+                    self.scene.mesh_current(ChunkPos::at(15, 8))
+                        && self.scene.mesh_current(ChunkPos::at(16, 8)),
+                );
             }
             let surroundings = gpu.precipitation(
                 &self.renderer,

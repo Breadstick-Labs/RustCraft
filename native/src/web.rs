@@ -65,11 +65,44 @@ pub fn set(key: &str, value: &str) -> io::Result<()> {
         })
 }
 
+#[wasm_bindgen(module = "/src/web/benchmark.js")]
+extern "C" {
+    fn benchmark_route() -> Option<String>;
+    pub(crate) fn benchmark_scale() -> u8;
+    pub(crate) fn benchmark_thermal() -> bool;
+    pub(crate) fn benchmark_report(report: &str);
+}
+
 #[wasm_bindgen]
 pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
     prepare().await?;
     let root = PathBuf::new();
-    let prefs = crate::preferences::Preferences::load(&root);
+    use crate::benchmark::{Presentation, Request, Route, Timing};
+    let route = match benchmark_route().as_deref() {
+        Some("camera") => Some(Route::Camera),
+        Some("land") => Some(Route::Land),
+        Some("water") => Some(Route::Water),
+        Some("cave") => Some(Route::Cave),
+        Some("pan") => Some(Route::Pan),
+        _ => None,
+    };
+    // Only synthetic routes can run from a URL. They have neither a live
+    // slot nor a writer and ignore the player's saved display preferences.
+    let prefs = if route.is_some() {
+        Default::default()
+    } else {
+        crate::preferences::Preferences::load(&root)
+    };
+    let request = route.map(|route| Request {
+        path: PathBuf::new(),
+        route,
+        presentation: Presentation {
+            timing: Timing::Gameplay,
+            frame_limit: 0,
+            queue_depth: None,
+        },
+    });
+    let done = request.as_ref().map(|_| std::sync::mpsc::channel().0);
     let options = eframe::WebOptions {
         depth_buffer: 24,
         ..Default::default()
@@ -80,7 +113,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
             options,
             Box::new(move |cc| {
                 Ok(Box::new(crate::game_app::Desktop::new(
-                    cc, root, prefs, false, None, None,
+                    cc, root, prefs, false, request, done,
                 )))
             }),
         )

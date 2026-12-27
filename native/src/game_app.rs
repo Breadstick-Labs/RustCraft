@@ -217,8 +217,11 @@ impl Desktop {
         {
             crate::benchmark::trail(&mut world, player.feet[1] as i32);
             player.feet = [4.5, player.feet[1], 8.5];
-        } else if benchmark.is_some() {
-            player.feet = crate::benchmark::FLIGHT_ORIGIN;
+        } else if let Some(benchmark) = &benchmark {
+            player.feet = benchmark.route.origin();
+            if benchmark.route == crate::benchmark::Route::Cave {
+                crate::benchmark::chamber(&mut world);
+            }
         } else {
             player.feet[1] += 8.;
         }

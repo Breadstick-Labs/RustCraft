@@ -5,10 +5,8 @@ use crate::benchmark::{FLIGHT_ORIGIN, Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
 use rustcraft_voxel::Block;
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::io;
+use web_time::{Duration, Instant};
 
 impl Desktop {
     /// Return true once the previous draw was measured and the next pose is ready.
@@ -29,6 +27,7 @@ impl Desktop {
             return false;
         };
         if self.benchmark_done.is_none() {
+            #[cfg(not(target_arch = "wasm32"))]
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return false;
         }
@@ -63,13 +62,23 @@ impl Desktop {
         let sim = self.measure_simulation(ctx, dt, route, movement);
         let actual = ctx.screen_rect().size() * ctx.pixels_per_point();
         let size = [actual.x.round() as u32, actual.y.round() as u32];
-        if size != target {
+        if !cfg!(target_arch = "wasm32") && size != target {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
                 egui::vec2(target[0] as f32, target[1] as f32) / ctx.pixels_per_point(),
             ));
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
+        benchmark.observe_gpu(
+            self.renderer
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<crate::renderer::TerrainGpu>()
+                .expect("GPU initialized")
+                .columns
+                .take_counters(),
+        );
         match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
             Ok(Some(pose)) => {
                 self.apply_pose(pose, route);
@@ -96,10 +105,19 @@ impl Desktop {
     }
 
     fn finish_benchmark(&mut self, ctx: &egui::Context, result: io::Result<()>) {
+        #[cfg(target_arch = "wasm32")]
+        if let Err(error) = &result {
+            crate::web::benchmark_report(
+                &serde_json::json!({"error": error.to_string()}).to_string(),
+            );
+        }
         if let Some(done) = self.benchmark_done.take() {
             let _ = done.send(result);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
     }
 
     fn measure_simulation(
@@ -139,7 +157,7 @@ impl Desktop {
 
     fn apply_pose(&mut self, pose: RoutePose, route: Route) {
         if route.camera_only() {
-            self.player.feet = FLIGHT_ORIGIN;
+            self.player.feet = route.origin();
             self.player.feet[0] = pose.x;
         }
         self.player.yaw = pose.yaw;

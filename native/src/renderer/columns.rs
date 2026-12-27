@@ -29,7 +29,20 @@ struct Column {
     light: ColumnLighting,
 }
 
+#[derive(Default, Clone, Copy)]
+pub(crate) struct TerrainCounters {
+    pub draws: usize,
+    pub quads: usize,
+    pub switches: usize,
+    pub binds: usize,
+    pub allocations: usize,
+    pub writes: usize,
+    pub bytes_written: usize,
+    pub capacity: usize,
+}
+
 pub(crate) struct Columns {
+    counters: Option<std::sync::Mutex<TerrainCounters>>,
     quad_indices: wgpu::Buffer,
     #[cfg(target_arch = "wasm32")]
     queue: wgpu::Queue,
@@ -47,6 +60,7 @@ impl Columns {
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
+            counters: None,
             quad_indices,
             #[cfg(target_arch = "wasm32")]
             queue: state.queue.clone(),
@@ -54,6 +68,29 @@ impl Columns {
             meshes: HashMap::new(),
             tall_overworld: false,
         }
+    }
+
+    // Enable only while benchmarking. The previous draw and this update
+    // share a counter until the benchmark consumes the sample.
+    pub fn measure(&mut self) {
+        self.counters.get_or_insert_with(Default::default);
+    }
+
+    pub fn take_counters(&mut self) -> TerrainCounters {
+        let counters = self
+            .counters
+            .as_mut()
+            .expect("measuring")
+            .get_mut()
+            .unwrap();
+        let capacity = counters.capacity;
+        std::mem::replace(
+            counters,
+            TerrainCounters {
+                capacity,
+                ..Default::default()
+            },
+        )
     }
 
     // Reuse the streamer's near-to-far order to reject occluded terrain early.
@@ -95,6 +132,14 @@ impl Columns {
             contents: &mesh.bytes,
             usage: wgpu::BufferUsages::VERTEX,
         });
+        self.remove(pos);
+        if let Some(stats) = &mut self.counters {
+            let stats = stats.get_mut().unwrap();
+            stats.allocations += 1;
+            stats.capacity += buffer.size() as usize;
+            stats.writes += 1;
+            stats.bytes_written += mesh.bytes.len();
+        }
         self.meshes.insert(
             pos,
             Column {
@@ -106,11 +151,16 @@ impl Columns {
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
-        self.meshes.remove(&pos);
+        if let Some(old) = self.meshes.remove(&pos)
+            && let Some(stats) = &mut self.counters
+        {
+            stats.get_mut().unwrap().capacity -= old.buffer.size() as usize;
+        }
     }
 
     pub fn clear(&mut self) {
         self.meshes.clear();
+        self.counters = None;
         self.order.clear();
         self.tall_overworld = false;
     }
@@ -154,6 +204,7 @@ impl Columns {
             indices: &self.quad_indices,
             columns: Default::default(),
         };
+        let mut stats = self.counters.as_ref().map(|s| s.lock().unwrap());
         let mut compact = None;
         for &pos in &self.order {
             let Some(column) = self.meshes.get(&pos) else {
@@ -173,6 +224,12 @@ impl Columns {
             let mut draw = |range: Range<u32>, rectangles| {
                 if range.is_empty() {
                     return;
+                }
+                if let Some(stats) = &mut stats {
+                    stats.draws += 1;
+                    stats.quads += range.len();
+                    stats.binds += 1 + usize::from(rectangles);
+                    stats.switches += usize::from(compact != Some(rectangles));
                 }
                 if compact != Some(rectangles) {
                     pass.set_pipeline(if rectangles {
@@ -210,6 +267,16 @@ impl Columns {
                 draw(range.start.max(draws.leading)..range.end.min(end), false);
                 draw(range.start.max(end)..range.end, true);
             });
+        }
+        if let Some(stats) = &mut stats {
+            stats.switches += usize::from(!water.columns.is_empty());
+            stats.draws += water.columns.len();
+            stats.binds += water.columns.len();
+            stats.quads += water
+                .columns
+                .iter()
+                .map(|(col, _)| col.draws.water as usize)
+                .sum::<usize>();
         }
         water
     }
