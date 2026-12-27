@@ -144,21 +144,20 @@ fn coverage(png: &RgbaImage, skin: &Skin, catalog: &Catalog) -> (bool, bool) {
     let (mut opaque, mut clear) = (false, false);
     for slot in catalog.boxes(skin.name) {
         let (origin, size) = uv::unpack(slot);
-        for face in uv::Face::ALL {
-            // A flexible sail uses just the front face of its net.
-            if skin.name == "Dragon" && slot[2] == 2 && face != uv::Face::Front {
-                continue;
-            }
-            let [x, y, width, height] = uv::net(origin, size, face).0;
-            for j in y..y + height {
-                for i in x..x + width {
-                    let p = (u32::from(i) - skin.origin[0], u32::from(j) - skin.origin[1]);
-                    let painted = png[p][3] != 0;
-                    opaque |= painted;
-                    clear |= !painted;
-                    if opaque && clear {
-                        return (true, true);
-                    }
+        let [u, v] = origin.map(u32::from);
+        let [w, h, d] = size.map(u32::from);
+        let sail = skin.name == "Dragon" && slot[2] == 2;
+        for y in 0..d + h {
+            for x in 0..2 * (w + d) {
+                if !codec::mapped([x, y], [w, h, d], sail) {
+                    continue;
+                }
+                let p = (u + x - skin.origin[0], v + y - skin.origin[1]);
+                let painted = png[p][3] != 0;
+                opaque |= painted;
+                clear |= !painted;
+                if opaque && clear {
+                    return (true, true);
                 }
             }
         }
@@ -204,6 +203,25 @@ mod tests {
         );
         assert!(codec::compose(blank, "", Rgba([0, 0, 0, 128])).is_err());
         assert!(codec::compose(blank, ".mask", Rgba([0, 128, 0, 255])).is_err());
+    }
+
+    #[test]
+    fn a_dab_on_the_unused_half_of_a_sail_cannot_hide_the_dragon() {
+        use crate::avatars::rig::uv;
+        for ornate in [false, true] {
+            let page = catalog(ornate);
+            let dragon = page.skin("Dragon").unwrap();
+            let slot = page.boxes("Dragon").iter().find(|s| s[2] == 2).unwrap();
+            let (origin, size) = uv::unpack(slot);
+            let [u, v, w, h] = uv::net(origin, size, uv::Face::Front).0.map(u32::from);
+            let [x, y] = [u - dragon.origin[0], v - dragon.origin[1]];
+            let mut paint = RgbaImage::new(dragon.size.0, dragon.size.1);
+            paint.put_pixel(x - 1, y, Rgba([255; 4]));
+            paint.put_pixel(x + w - 1, y, Rgba([255; 4]));
+            assert_eq!(coverage(&paint, dragon, page), (false, true));
+            paint.put_pixel(x, y + h - 1, Rgba([255; 4]));
+            assert_eq!(coverage(&paint, dragon, page), (true, true));
+        }
     }
 
     #[test]

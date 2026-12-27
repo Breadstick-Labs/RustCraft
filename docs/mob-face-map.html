@@ -33,6 +33,7 @@
   #paper { position:relative; margin:0 auto; background:repeating-conic-gradient(#283b41 0 25%,#34484d 0 50%) 0 / 18px 18px }
   #sheet { width:100%; height:100%; image-rendering:pixelated; display:block; cursor:crosshair }
   #highlight { position:absolute; pointer-events:none; outline:2px solid var(--gold); box-shadow:0 0 0 4px #111; outline-offset:1px }
+  #highlight.sail { background:linear-gradient(to bottom left, #101215bc 49.5%, var(--gold) 49.7% 50.3%, transparent 50.5%) }
   #example { width:min(90%,420px); margin:auto; padding:3rem 0 0; text-align:center }
   svg { width:100%; display:block; margin-bottom:1rem }
   #status { min-height:1.5em }
@@ -154,6 +155,7 @@ function showFace() {
   const part = parts.find(p => p.key === select.value)
   const box = part?.faces.find(f => f[0] === face)
   frame.hidden = !box
+  frame.classList.toggle('sail', part?.faces.length === 1)
   coords.textContent = 'No face selected'
   if (!box) return
   const [, x, y, w, h] = box
@@ -163,6 +165,7 @@ function showFace() {
   for (const button of byId('faces').querySelectorAll('button'))
     button.setAttribute('aria-pressed', String(button.textContent === face))
   coords.textContent = face + ' · (' + x + ', ' + y + ') to (' + (x+w-1) + ', ' + (y+h-1) + ') inclusive'
+  if (part.faces.length === 1) coords.textContent += ' · lower-left triangle'
   const r = frame.getBoundingClientRect(), view = viewport.getBoundingClientRect()
   if (r.left < view.left || r.right > view.right) viewport.scrollLeft += r.left-view.left-16
   if (r.top < view.top || r.bottom > view.bottom) viewport.scrollTop += r.top-view.top-16
@@ -207,6 +210,14 @@ sheet.onclick = e => {
   for (const p of parts) {
     const hit = p.faces.find(([,u,v,w,h]) => x >= u && x < u+w && y >= v && y < v+h)
     if (!hit) continue
+    if (p.faces.length === 1) {
+      // Match the two-sided sail and its inset sample corners in the baker.
+      const [,u,v,w,h] = hit
+      if (Math.max(0,(x-u)*16-1)*(h*16-2) >= ((y-v+1)*16-1)*(w*16-2)) {
+        byId('pointer').textContent = 'Outside the sail'
+        return
+      }
+    }
     filter.value = ''
     face = hit[0]
     filterParts(p.key)
