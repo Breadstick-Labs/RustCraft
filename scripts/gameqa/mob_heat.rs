@@ -207,3 +207,47 @@ fn contact_heat_leaves_a_warden_unharmed_and_unlit() {
         assert!(saved["burning"][id.to_string()].is_null(), "{block:?}");
     }
 }
+
+#[test]
+fn soul_fire_ignition_respects_its_base_after_restart() {
+    for id in [259, 385] {
+        for (base, top, lights) in [
+            (Block::SoulSand, 116.875, true),
+            (Block::SoulSoil, 117., true),
+            (Block::Slab, 116.5, false),
+        ] {
+            let mut g = Game::new(42);
+            g.world.set(8, 116, 6, base);
+            g.actor.pack.items.belt[0] = stack(id, 1);
+            g.player.pitch = (top - g.player.eye().y).atan2(2.);
+            g.reload();
+
+            // Both the recessed sand and the lower slab must be valid targets.
+            let held = g.actor.pack.items.belt[0];
+            let target = placement::target(&mut g.world, &g.player, held).unwrap();
+            let site = [8, 117, 6];
+            assert_eq!(target.hit, ([8, 116, 6], site), "{base:?}");
+            assert!(target.clear_of(&g.player));
+            let outcome = g.press(0, Command::Use);
+            assert_eq!(
+                outcome.changed,
+                lights.then_some(site),
+                "{base:?} with {id}"
+            );
+
+            g.reload();
+            g.wait(5);
+            assert_eq!(g.world.get(8, 116, 6), base);
+            let above = g.world.get(8, 117, 6);
+            assert_eq!(above, if lights { Block::SoulFire } else { Block::Air });
+            let left = g.actor.pack.items.belt[0];
+            if !lights {
+                assert_eq!(left, held);
+            } else if id == 259 {
+                assert_eq!(left.unwrap().damage(), 1);
+            } else {
+                assert_eq!(left, None);
+            }
+        }
+    }
+}

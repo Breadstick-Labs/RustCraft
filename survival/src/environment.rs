@@ -46,6 +46,10 @@ fn weather_surface(w: &mut World, x: i32, z: i32) -> Option<i32> {
         .map(|(h, _)| h)
 }
 
+fn soul_fire_base(b: Block) -> bool {
+    matches!(b, Block::SoulSand | Block::SoulSoil)
+}
+
 fn flammable(b: Block) -> bool {
     !b.is_waterlogged()
         && !b.nether_wood()
@@ -520,12 +524,7 @@ impl Environment {
         let old = get(w, p);
         let b = if b == Block::WetSponge && w.generator().is_nether() {
             Block::Sponge
-        } else if b == Block::Fire
-            && matches!(
-                get(w, add(p, [0, -1, 0])),
-                Block::SoulSoil | Block::SoulSand
-            )
-        {
+        } else if b == Block::Fire && soul_fire_base(get(w, add(p, [0, -1, 0]))) {
             Block::SoulFire
         } else if b.is_campfire() {
             b.with_campfire_signal(get(w, add(p, [0, -1, 0])).is_hay_bale())
@@ -1202,7 +1201,7 @@ impl Environment {
             self.absorb(w, t, p);
         }
         if block == Block::SoulFire {
-            if !matches!(get(w, down), Block::SoulSand | Block::SoulSoil) {
+            if !soul_fire_base(get(w, down)) {
                 self.set(w, t, p, Block::Air);
                 return;
             }
