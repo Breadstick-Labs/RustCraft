@@ -129,6 +129,7 @@ include!("mob_archery.rs");
 include!("mob_splash.rs");
 include!("mob_winter.rs");
 include!("mob_mounts.rs");
+include!("mob_mount_controls.rs");
 include!("mob_raids.rs");
 
 struct Game {
