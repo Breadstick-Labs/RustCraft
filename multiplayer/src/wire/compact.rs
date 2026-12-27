@@ -5,7 +5,7 @@ use lz4_flex::block;
 
 pub(super) const FLAG: u32 = 1 << 31;
 
-pub(super) fn pack(data: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn pack(data: &[u8]) -> Option<Vec<u8>> {
     // Small updates already fit in one datagram. Avoid growing noisy blocks.
     if data.len() < 1024 {
         return None;
@@ -14,7 +14,7 @@ pub(super) fn pack(data: &[u8]) -> Option<Vec<u8>> {
     (block.len() < data.len()).then_some(block)
 }
 
-pub(super) fn expand(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn expand(data: &[u8], limit: usize) -> Result<Vec<u8>> {
     let (size, input) = block::uncompressed_size(data)?;
     ensure!(size <= limit, "Expanded frame too large");
     let mut output = vec![0; size];

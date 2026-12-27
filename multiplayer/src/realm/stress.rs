@@ -13,6 +13,7 @@ use std::{
 
 mod builds;
 mod clients;
+mod delivery;
 mod digests;
 use builds::{Build, Scenario};
 
