@@ -112,13 +112,35 @@ pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<Arc<RgbaImage>
     debug_assert_eq!(scratch.width(), codec::SIDE);
     for ((_, order), (skin, path, name)) in files {
         let png = codec::read(&path, Some(skin.size)).map_err(|e| format!("{name}: {e}"))?;
-        if order == 0 && !png.pixels().any(|p| p[3] != 0) {
+        if order == 0 && !painted(&png, skin, catalog) {
             return Err(format!("{name}: empty skin"));
         }
         codec::apply(scratch, skin.origin, codec::MATERIALS[order], &png)
             .map_err(|e| format!("{name}: {e}"))?;
     }
     Ok(page)
+}
+
+// An isolated mark in the gutter of a sheet must not let an entirely
+// blank body replace the last good generation. Cutout parts are legal.
+#[cfg(not(target_arch = "wasm32"))]
+fn painted(png: &RgbaImage, skin: &Skin, catalog: &Catalog) -> bool {
+    use crate::avatars::rig::uv;
+    catalog.boxes(skin.name).iter().any(|slot| {
+        let (origin, size) = uv::unpack(slot);
+        uv::Face::ALL.into_iter().any(|face| {
+            // A flexible sail uses just the front face of its net.
+            if skin.name == "Dragon" && slot[2] == 2 && face != uv::Face::Front {
+                return false;
+            }
+            let [x, y, width, height] = uv::net(origin, size, face).0;
+            (y..y + height).any(|j| {
+                (x..x + width).any(|i| {
+                    png[(u32::from(i) - skin.origin[0], u32::from(j) - skin.origin[1])][3] != 0
+                })
+            })
+        })
+    })
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -134,6 +156,13 @@ mod tests {
         assert_eq!(fixed, Rgba([0, 0, 0, codec::FIXED]));
         let dye = codec::compose(fixed, ".mask", Rgba([255, 0, 0, 255])).unwrap();
         assert_eq!(dye[3], codec::TINT);
+        assert_eq!(codec::compose(dye, ".mask", blank).unwrap(), dye);
+        assert_eq!(
+            codec::compose(dye, ".mask", Rgba([0, 0, 0, 255])).unwrap(),
+            fixed
+        );
+        let emissive = codec::compose(dye, ".mask", Rgba([255, 255, 0, 255])).unwrap();
+        assert_eq!(emissive[3], codec::TINT | codec::LIGHT);
         assert_eq!(
             codec::compose(dye, ".coat", Rgba([255, 255, 255, 0])).unwrap(),
             dye
@@ -162,6 +191,45 @@ mod tests {
                 .join(dir);
             let loaded = custom(look, &path).unwrap();
             assert!(loaded.as_raw() == builtin(look).as_raw());
+        }
+    }
+
+    #[test]
+    fn rejected_files_cannot_hide_a_skin_or_escape_a_paint_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let file = folder.join("Cow.png");
+        let load = || custom(Look::Classic, folder).unwrap_err();
+        let (w, h) = catalog(false).skin("Cow").unwrap().size;
+        let mut gutter = RgbaImage::new(w, h);
+        gutter.put_pixel(0, 0, Rgba([255; 4]));
+        gutter.save(&file).unwrap();
+        assert!(load().contains("empty skin"));
+        std::fs::File::create(&file)
+            .unwrap()
+            .set_len(codec::MAX_BYTES + 1)
+            .unwrap();
+        assert!(load().contains("4 MiB"));
+        RgbaImage::new(codec::MAX_SKIN + 1, 1).save(&file).unwrap();
+        assert!(load().contains("Cow.png"));
+        std::fs::rename(&file, folder.join("Cow.glint.png")).unwrap();
+        assert!(load().contains("unknown material layer"));
+        std::fs::rename(folder.join("Cow.glint.png"), folder.join("Unlisted.png")).unwrap();
+        assert!(load().contains("unknown mob skin"));
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let external = outside.path().join("Other.png");
+            std::fs::rename(folder.join("Unlisted.png"), &external).unwrap();
+            std::os::unix::fs::symlink(&external, &file).unwrap();
+            assert!(load().contains("regular PNG"));
+            let alias = outside.path().join("alias");
+            std::os::unix::fs::symlink(folder, &alias).unwrap();
+            assert!(
+                custom(Look::Classic, &alias)
+                    .unwrap_err()
+                    .contains("directory")
+            );
         }
     }
 
