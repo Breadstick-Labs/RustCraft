@@ -9,7 +9,7 @@ use tokio::{
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
+    tungstenite::{Bytes, Message, client::IntoClientRequest},
 };
 
 pub(crate) type Browser = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -95,9 +95,17 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web: &mut WebSocketStream<S>,
     req: Request,
 ) -> Result<Frame> {
+    Frame::from_web_packet(&exchange_packet(web, req).await?)
+}
+
+pub(crate) async fn exchange_packet<S: AsyncRead + AsyncWrite + Unpin>(
+    web: &mut WebSocketStream<S>,
+    req: Request,
+) -> Result<Bytes> {
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
-    let msg = web.next().await.context("missing frame")??;
-    let data = msg.into_data();
-    Frame::from_web_packet(&data)
+    let Message::Binary(data) = web.next().await.context("missing frame")?? else {
+        anyhow::bail!("expected a binary game frame")
+    };
+    Ok(data)
 }

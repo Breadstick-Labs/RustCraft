@@ -194,4 +194,6 @@ The restored workshop test compares solo, WebSocket and native observations, inc
 RUSTCRAFT_WORKSHOP_BROWSER=1 cargo test --locked --profile desktop -p rustcraft-net --lib recovered_workshop
 ```
 
-For [load testing](v1/simulation-stress.md) use `scripts/stress-server.ps1`. For world upgrades use [the upgrade check](../scripts/check-world-upgrade.mjs) with the old server and matching client, the candidate server and matching client, and the source version family from `1.1` through `1.4`. It creates a temporary world, tests restoration and a restart, then checks the untouched original with its old client.
+Add `-- --nocapture` to see the simulation ticks Chromium received. The test decodes each WebSocket message with the game’s packet reader and compares the resulting world with the solo run at that tick. It must see both lit wire and falling blocks together and reach at least tick 100. For WSS, use the [local TLS test settings](integrated-server.md#build-and-test-the-production-browser-player).
+
+For [load testing](v1/simulation-stress.md) use `scripts/stress-server.ps1`. For world upgrades use [the upgrade check](../scripts/check-world-upgrade.mjs) with the old server and matching client, the candidate server and matching client, and the source version. Pass a family from `1.1` through `1.4` or an exact patch from `1.5.0` through `1.5.5`. The check creates a temporary world, tests restoration and a restart, then checks the untouched original with its old client.
