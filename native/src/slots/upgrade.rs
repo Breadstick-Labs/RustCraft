@@ -7,10 +7,34 @@ use rustcraft_survival::migration::{Plan, Source};
 
 struct Desktop;
 
+impl Desktop {
+    fn metadata(
+        path: &Path,
+        bytes: &[u8],
+    ) -> io::Result<(Info, Option<rustcraft_survival::migration::Schema>)> {
+        let (info, schema) = shared::read(bytes)?;
+        let active = info.explorer.journey.dimension;
+        rustcraft_net::recovery::check_legacy_layers(
+            schema.as_ref(),
+            active,
+            &info.other_life,
+            |dim| {
+                if dim == active {
+                    path.join(terrain_file(info.checkpoint))
+                } else {
+                    path.join(extra_file(info.checkpoint, dim))
+                }
+            },
+        )?;
+        info.check_marker(path.join("fallen").try_exists()?)?;
+        Ok((info, schema))
+    }
+}
+
 impl Format for Desktop {
     const ROOT: &'static str = "player.json";
     fn members(folder: &Path, root: &[u8]) -> Result<Vec<String>> {
-        let (info, _) = shared::read(root)?;
+        let (info, _) = Self::metadata(folder, root)?;
         let mut names = vec![terrain_file(info.checkpoint).to_owned()];
         for &dim in info.other_life.keys() {
             names.push(extra_file(info.checkpoint, dim));
@@ -35,11 +59,8 @@ struct Opened {
 
 impl Opened {
     fn read(path: &Path, bytes: &[u8]) -> io::Result<Self> {
-        let (mut info, schema) = shared::read(bytes)?;
-        info.check_animals()?;
-        if !info.player.valid() {
-            return Err(io::Error::other("Invalid saved player"));
-        }
+        let (mut info, schema) = Desktop::metadata(path, bytes)?;
+        info.validate()?;
         let (world, sum) = World::load_checked(&path.join(terrain_file(info.checkpoint)))?;
         let mut layers = BTreeMap::from([(info.explorer.journey.dimension, sum)]);
         let mut parked = BTreeMap::new();
@@ -81,6 +102,11 @@ impl Opened {
 
     fn recovery(&self, path: &Path, bytes: &[u8]) -> Result<(Recovery, PathBuf)> {
         let parent = path.parent().context("Missing worlds folder")?;
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
         let recovery = Recovery::capture::<Desktop>(path, bytes)?;
         // Outside the slot, so deleting a fallen world leaves recovery intact.
         let destination = recovery.destination(&parent.join("RustCraft Recovery"));
@@ -293,6 +319,9 @@ impl Slot {
         Ok(backups)
     }
 }
+
+#[cfg(test)]
+mod refusal;
 
 #[cfg(test)]
 mod tests {

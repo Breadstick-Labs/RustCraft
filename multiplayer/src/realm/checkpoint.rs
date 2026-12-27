@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
 use rustcraft_survival::{
     life::{Explorer, Life},
-    migration::{Layers, Plan, Schema, Source},
+    migration::{Layers, Plan, ProfileFields, Schema, Source, read_json},
     progress::Mode,
 };
 use rustcraft_voxel::{Generator, Snapshot, World, player::Player, seed_from_text};
@@ -118,11 +118,12 @@ struct Checkpoint {
 }
 
 impl Checkpoint {
-    fn check_custody(&self) -> std::io::Result<()> {
-        Life::check_custody(
-            std::iter::once((Dimension::Overworld, &self.life))
-                .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
-            self.explorers.values(),
+    fn check_layers(&self, folder: &Path) -> std::io::Result<()> {
+        crate::recovery::check_legacy_layers(
+            self.schema.as_ref(),
+            Dimension::Overworld,
+            &self.other_life,
+            |dim| world_file(folder, self.generation, dim),
         )
     }
 
@@ -175,11 +176,12 @@ impl Checkpoint {
                 })
             }
             Some(version @ (3 | VERSION)) => {
-                let state: Self = serde_json::from_slice(&bytes[1..])?;
+                let state: Self = read_json(&bytes[1..])?;
                 ensure!(
                     state.version == version && (version == VERSION) == state.schema.is_some(),
                     "Version markers disagree in level.rcnet. Restore a complete backup."
                 );
+                check_format(&bytes[1..], version == VERSION)?;
                 Ok(state)
             }
             _ => bail!("Unsupported game checkpoint. Use the matching server build."),
@@ -197,30 +199,57 @@ impl Checkpoint {
     }
 
     fn validate(&self) -> Result<()> {
-        self.check_custody()?;
         ensure!(
             self.players.values().all(Player::valid),
             "Invalid saved player"
         );
-        ensure!(
-            !self.other_life.contains_key(&Dimension::Overworld),
-            "Duplicate home dimension"
-        );
-        ensure!(
-            self.explorers
-                .values()
-                .all(|e| e.journey.dimension == Dimension::Overworld
-                    || self.other_life.contains_key(&e.journey.dimension)),
-            "Missing explorer dimension"
-        );
-        ensure!(
-            std::iter::once(&self.life)
-                .chain(self.other_life.values())
-                .all(|life| life.valid_horses() && life.valid_fish()),
-            "Invalid saved fish, horse or equipment"
-        );
+        rustcraft_survival::migration::validate_world(
+            Dimension::Overworld,
+            &self.life,
+            &self.other_life,
+            self.explorers.values(),
+        )?;
         Ok(())
     }
+}
+
+// Early JSON servers wrote single-layer checkpoints, then travel, then
+// modes. Server rules arrived later, so they always require all three.
+fn check_format(bytes: &[u8], current: bool) -> Result<()> {
+    use serde::de::IgnoredAny;
+    #[derive(Deserialize)]
+    struct Layer {
+        rules: Option<IgnoredAny>,
+    }
+    #[derive(Deserialize)]
+    struct Header {
+        mode: Option<Mode>,
+        other_life: Option<BTreeMap<Dimension, Layer>>,
+        life: Layer,
+        explorers: Vec<(IgnoredAny, ProfileFields)>,
+    }
+    let header: Header = serde_json::from_slice(bytes)?;
+    let dimensions = header.other_life.is_some();
+    let rules = header.life.rules.is_some();
+    ensure!(
+        (!current || rules)
+            && (!rules || header.mode.is_some())
+            && (header.mode.is_none() || dimensions)
+            && header
+                .other_life
+                .iter()
+                .flat_map(|v| v.values())
+                .all(|layer| layer.rules.is_some() == rules),
+        "Incomplete saved rules, mode or dimensions. Restore a complete backup."
+    );
+    for (_, explorer) in header.explorers {
+        explorer.check(dimensions, header.mode.is_some())?;
+        ensure!(
+            explorer.mode.is_some() == header.mode.is_some(),
+            "Incomplete server mode. Restore a complete backup."
+        );
+    }
+    Ok(())
 }
 
 // Existing saves use opposite suffixes for the Overworld and the extra dimensions.
@@ -258,6 +287,7 @@ impl Opened {
     fn read(folder: &Path, bytes: &[u8]) -> Result<Self> {
         let mut state = Checkpoint::decode(bytes)?;
         state.validate()?;
+        state.check_layers(folder)?;
         let mut worlds = BTreeMap::new();
         let mut layers = Layers::new();
         for dim in std::iter::once(Dimension::Overworld).chain(state.other_life.keys().copied()) {

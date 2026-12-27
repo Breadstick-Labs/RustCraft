@@ -5,6 +5,9 @@ use crate::travel::Dimension;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io};
 
+mod records;
+pub use records::{ProfileFields, read_json, validate_world};
+
 pub type Layers = BTreeMap<Dimension, [u8; 32]>;
 pub const CURRENT: u32 = 2;
 const REGISTRY: &str = "rustcraft:states-v1";
@@ -164,6 +167,10 @@ impl Plan {
 }
 
 impl Schema {
+    pub fn binds_layers(&self) -> bool {
+        self.data_version >= 2
+    }
+
     /// A cheap guard for metadata-only operations. Opening for play also
     /// validates every member and the exact set of layer identities.
     pub fn validate(&self) -> io::Result<()> {
@@ -178,7 +185,7 @@ impl Schema {
             ));
         }
 
-        if self.data_version == CURRENT && !self.layers.contains_key(&Dimension::Overworld) {
+        if self.binds_layers() && !self.layers.contains_key(&Dimension::Overworld) {
             return Err(invalid("Missing home terrain in checkpoint"));
         }
         Ok(())

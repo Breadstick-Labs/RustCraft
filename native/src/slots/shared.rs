@@ -10,7 +10,7 @@ pub(crate) struct Sharing {
     pub guests: Guests,
 }
 
-use rustcraft_survival::migration::Schema;
+use rustcraft_survival::migration::{ProfileFields, Schema, read_json};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +33,28 @@ struct Envelope<I = Info, S = Option<Sharing>, D = Schema> {
 struct Header {
     #[serde(default, deserialize_with = "version")]
     version: Option<u32>,
+    slot: Option<fields::Fields>,
+    #[serde(default, deserialize_with = "roster")]
+    sharing: Option<Option<Roster>>,
+}
+
+#[derive(Deserialize)]
+struct Roster {
+    guests: Members,
+}
+
+#[derive(Deserialize)]
+struct Members {
+    records: Vec<Member>,
+}
+
+#[derive(Deserialize)]
+struct Member {
+    explorer: ProfileFields,
+}
+
+fn roster<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Roster>>, D::Error> {
+    Option::deserialize(d).map(Some)
 }
 
 // Explicit null is corruption. Only a genuinely absent marker is legacy.
@@ -46,6 +68,22 @@ fn header(bytes: &[u8]) -> io::Result<Header> {
         return Err(io::Error::other(
             "Unsupported world version. Use a matching game build.",
         ));
+    }
+    if let Some(version) = header.version {
+        let missing =
+            || io::Error::other("Missing slot or sharing record. Restore a complete backup.");
+        header
+            .slot
+            .as_ref()
+            .ok_or_else(missing)?
+            .check(false, version == 2)?;
+        if let Some(sharing) = header.sharing.as_ref().ok_or_else(missing)? {
+            for guest in &sharing.guests.records {
+                guest.explorer.check(true, true)?;
+            }
+        }
+    } else {
+        serde_json::from_slice::<fields::Fields>(bytes)?.check(true, false)?;
     }
     Ok(header)
 }
@@ -85,14 +123,14 @@ impl Sharing {
 
 pub(super) fn read(bytes: &[u8]) -> io::Result<(Info, Option<Schema>)> {
     let (mut slot, sharing, schema) = match header(bytes)?.version {
-        None => (serde_json::from_slice::<Info>(bytes)?, None, None),
+        None => (read_json::<Info>(bytes)?, None, None),
         Some(1) => {
-            let old: SharedV1 = serde_json::from_slice(bytes)?;
+            let old: SharedV1 = read_json(bytes)?;
             debug_assert_eq!(old.version, 1);
             (old.slot, Some(old.sharing), None)
         }
         Some(2) => {
-            let current: Envelope = serde_json::from_slice(bytes)?;
+            let current: Envelope = read_json(bytes)?;
             current.schema.validate()?;
             (current.slot, current.sharing, Some(current.schema))
         }

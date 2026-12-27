@@ -26,6 +26,7 @@ use tempfile::NamedTempFile;
 mod browser;
 #[cfg(target_arch = "wasm32")]
 pub use browser::list;
+mod fields;
 #[cfg(not(target_arch = "wasm32"))]
 mod shared;
 pub(crate) mod transfer;
@@ -56,12 +57,30 @@ pub struct Info {
     pub player: Player,
 }
 impl Info {
+    fn check_marker(&self, fallen: bool) -> io::Result<()> {
+        if fallen && self.explorer.mode != rustcraft_survival::progress::Mode::Hardcore {
+            return Err(io::Error::other(
+                "The fallen marker conflicts with this world's mode. Restore a complete backup.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn allow_cheats(&self) -> bool {
         self.cheats
             .unwrap_or(self.explorer.mode == rustcraft_survival::progress::Mode::Creative)
     }
 
-    fn check_custody(&self) -> io::Result<()> {
+    // All writers must satisfy the same invariants as a subsequent open,
+    // including records in dimensions and inventories outside the camera.
+    fn validate(&self) -> io::Result<()> {
+        if !self.player.valid() || self.name.trim().is_empty() {
+            return Err(io::Error::other("Invalid player or world name."));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(sharing) = &self.sharing {
+            sharing.validate(self)?;
+        }
         let players = std::iter::once(&self.explorer);
         #[cfg(not(target_arch = "wasm32"))]
         let players = players.chain(
@@ -69,23 +88,12 @@ impl Info {
                 .iter()
                 .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
         );
-        rustcraft_survival::life::Life::check_custody(
-            std::iter::once((self.explorer.journey.dimension, &self.life))
-                .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
+        rustcraft_survival::migration::validate_world(
+            self.explorer.journey.dimension,
+            &self.life,
+            &self.other_life,
             players,
         )
-    }
-
-    fn check_animals(&self) -> io::Result<()> {
-        self.check_custody()?;
-        if std::iter::once(&self.life)
-            .chain(self.other_life.values())
-            .all(|life| life.valid_horses() && life.valid_fish())
-        {
-            Ok(())
-        } else {
-            Err(io::Error::other("Invalid saved fish, horse or equipment"))
-        }
     }
 }
 pub struct Slot {
@@ -821,6 +829,9 @@ mod modes {
         let file = path.join("player.json");
         let mut json: serde_json::Value = serde_json::from_reader(File::open(&file)?)?;
         json = json["slot"].take(); // Historical private root, before the envelope.
+        // Hosted rules and the cheats option both arrived after modes.
+        json.as_object_mut().unwrap().remove("cheats");
+        json["life"].as_object_mut().unwrap().remove("rules");
         let actor = json["explorer"].as_object_mut().unwrap();
         for name in ["mode", "journal", "flying", "rail_origin", "pig_peak"] {
             actor.remove(name);
@@ -861,8 +872,10 @@ impl Save {
     #[cfg(not(target_arch = "wasm32"))]
     fn commit_with(&mut self, mut before_write: impl FnMut() -> io::Result<()>) -> io::Result<()> {
         self.check_dimensions()?;
-        self.info.check_custody()?;
+        self.info.validate()?;
         self.writer.write(|_| {
+            self.info
+                .check_marker(self.path.join("fallen").try_exists()?)?;
             let index = self.path.join("player.json");
             let old = match fs::read(&index) {
                 Ok(bytes) => shared::previous(&bytes)?,

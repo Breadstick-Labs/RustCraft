@@ -2,6 +2,8 @@
 //! Terrain stays in place during conversion. Only the root changes. Recovery
 //! copies are independent files, never links to a rotating generation.
 use anyhow::{Context, Result, ensure};
+use rustcraft_survival::{life::Life, migration::Schema, travel::Dimension};
+use rustcraft_voxel::World;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,6 +18,45 @@ use std::{
 };
 
 const MANIFEST: &str = "rustcraft-backup.json";
+
+/// Before the layer manifest, a missing Life entry could turn edited
+/// terrain into a fresh world. Check only the selected generation. Travel
+/// can leave an old parked copy of the active world and replacing a slot
+/// can leave files from a different seed. Neither belongs to this root.
+pub fn check_legacy_layers(
+    schema: Option<&Schema>,
+    active: Dimension,
+    parked: &BTreeMap<Dimension, Life>,
+    file: impl Fn(Dimension) -> PathBuf,
+) -> io::Result<()> {
+    if schema.is_some_and(Schema::binds_layers) {
+        return Ok(());
+    }
+    for dim in [Dimension::Overworld, Dimension::Nether, Dimension::End] {
+        if dim == active || parked.contains_key(&dim) {
+            continue;
+        }
+        let candidate = file(dim);
+        match candidate.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+            Ok(meta) if meta.is_file() && dim != Dimension::Overworld => {
+                let layer = World::load(&candidate)?;
+                let home = World::load(&file(Dimension::Overworld))?;
+                if layer.seed() != home.seed()
+                    || layer.generator() != dim.generator_for(home.generator())
+                {
+                    continue;
+                }
+            }
+            Ok(_) => {}
+        }
+        return Err(io::Error::other(format!(
+            "Found {dim:?} terrain without its checkpoint record. Keep the original folder and restore a complete backup."
+        )));
+    }
+    Ok(())
+}
 
 /// Snapshots retain the exclusive lock through shutdown. Reserving a save
 /// on the tick thread never waits for disk. Only writers serialize, in

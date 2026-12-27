@@ -47,7 +47,8 @@ fn marker(key: &str) -> io::Result<bool> {
 
 impl Record {
     fn decode(path: &Path, data: &str) -> io::Result<Self> {
-        let record: Self = serde_json::from_str(data)?;
+        let record = Self::read(data.as_bytes())?;
+        record.info.check_marker(marker(&path.to_string_lossy())?)?;
         match world_format(&path.to_string_lossy()) {
             1 if record.schema.is_none() => Ok(record),
             2 if record.schema.is_some() => Ok(record),
@@ -69,13 +70,15 @@ impl Record {
         let key = path.to_string_lossy();
         let data = self.verified_json()?;
         let marker = marker(&key)?;
+        self.info.check_marker(marker)?;
         let sum = checksum(original, marker);
         upgrade_world(&key, &self.info.name, &self.details(), &data, &sum, marker);
         Ok(())
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
-        self.info.check_custody()?;
+        self.info.validate()?;
+        self.info.check_marker(marker(&path.to_string_lossy())?)?;
         commit_world(
             &path.to_string_lossy(),
             &self.info.name,
@@ -211,7 +214,8 @@ impl Slot {
             let bytes = transfer::recovery_archive(&copy.data, copy.marker)?;
             return transfer::download(&bytes);
         }
-        let mut record: Record = serde_json::from_str(&copy.data)?;
+        let mut record = Record::read(copy.data.as_bytes())?;
+        record.info.check_marker(copy.marker)?;
         let legacy = record.schema.is_none();
         record.prepare(Source::IndexedDb)?;
         let name = format!("{} (recovered)", record.info.name);
