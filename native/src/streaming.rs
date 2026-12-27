@@ -18,6 +18,7 @@ use web_time::Instant;
 mod replay;
 
 mod edits;
+mod enclosure;
 mod recent;
 mod sparse;
 
@@ -218,6 +219,7 @@ pub struct TerrainStream {
     order: Vec<ChunkPos>,
     radius: i32,
     settled: bool,
+    enclosure: Option<enclosure::Enclosure>,
     center: Option<ChunkPos>,
     next_ticket: u64,
     pub metrics: Metrics,
@@ -289,6 +291,7 @@ impl TerrainStream {
             order: vec![],
             radius: VIEW_DISTANCE,
             settled: false,
+            enclosure: None,
             center: None,
             next_ticket: 0,
             metrics: Metrics::default(),
@@ -303,6 +306,7 @@ impl TerrainStream {
             z: z.div_euclid(16),
         };
         self.settled = false;
+        self.enclosure = None;
         self.mark(p);
         let distance = |neighbor: ChunkPos| {
             let min_x = neighbor.x.saturating_mul(16);
@@ -345,6 +349,7 @@ impl TerrainStream {
     pub fn invalidate_column(&mut self, pos: ChunkPos) {
         self.sparse.edit = None;
         self.settled = false;
+        self.enclosure = None;
         self.mark(pos);
         for p in neighbors(pos) {
             self.mark(p);
@@ -364,6 +369,7 @@ impl TerrainStream {
         apply: &mut impl FnMut(MeshUpdate<'_>),
     ) {
         self.settled = false;
+        self.enclosure = None;
         // Adjacent views overlap heavily. Only cancel a whole queue when
         // even the two generation aprons are disjoint.
         if self
