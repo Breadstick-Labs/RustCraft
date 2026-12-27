@@ -37,15 +37,18 @@ const NETHERITE: Rgb = [88, 78, 94];
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
         // The four water breathing bottles end at 271. Slot 95 is the pig egg.
-        351 if s.meta == 15 => 272,
+        351 if s.is_variant("bone_meal") => 272,
         721 => 175,
         722 => 291,
-        344 if s.meta == 1 => 963,
-        344 if s.meta == 2 => 989,
-        351 => 160 + (s.meta as u32 & 15),
+        344 if s.is_variant("blue_egg") => 963,
+        344 if s.is_variant("brown_egg") => 989,
+        351 => 160 + u32::from(s.dye_color().unwrap_or_default()),
         // Keep the original red bed at 99. The other quilts occupy
         // 127..=141, after the last launch item (382).
-        355 if s.meta & 15 != 0 => 126 + (s.meta as u32 & 15),
+        355 => s
+            .bed_color()
+            .filter(|&color| color != 0)
+            .map_or(99, |color| 126 + u32::from(color)),
         373 if s.elixir_item() => elixirs::tile(s),
         373 => u16::try_from(s.meta).map_or(255, bottles::tile),
         580 | 581 => elixirs::tile(s),
@@ -53,7 +56,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         2267..=2269 => 682 + u32::from(s.id - 2267),
-        263 if s.meta & 1 != 0 => 203,
+        263 if s.is_variant("charcoal") => 203,
         386 => 973,
         403 => 1009,
         388 => 247, // No extended duration for instant splash damage.
@@ -654,7 +657,7 @@ fn draw(c: &mut Sprite, s: Stack) {
                 [148, 151, 147],
             ],
         ),
-        263 => materials::coal(c, s.meta & 1 != 0),
+        263 => materials::coal(c, s.is_variant("charcoal")),
         264 => materials::diamond(c),
         388 => materials::emerald(c),
         560 => materials::quartz(c),
@@ -871,12 +874,12 @@ fn draw(c: &mut Sprite, s: Stack) {
         347 => keepsakes::clock(c),
         348 => powders::glowstone(c),
         349 | 350 => food::fish(c, id == 350),
-        351 if s.meta == 15 => materials::bone_meal(c),
-        351 => materials::dye(c, s.meta),
+        351 if s.is_variant("bone_meal") => materials::bone_meal(c),
+        351 => materials::dye(c, u64::from(s.dye_color().unwrap_or_default())),
         721 => materials::dye(c, 15),
         353 => powders::sugar(c),
         354 => food::cake(c),
-        355 => fittings::bed(c, s.meta),
+        355 => fittings::bed(c, u64::from(s.bed_color().unwrap_or_default())),
         356 => fittings::repeater(c),
         357 => food::cookie(c),
         358 => keepsakes::map(c),

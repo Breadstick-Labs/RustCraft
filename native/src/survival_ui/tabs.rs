@@ -30,116 +30,16 @@ const TABS: [(Tab, &str, u16); 9] = [
 ];
 
 pub(super) fn category(stack: Stack) -> Tab {
-    let id = stack.id;
-    match id {
-        351 if stack.meta == 15 => Materials,
-        35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 | 721 | 4200..=4216 => Colors,
-        52 | 329 | 383 | 417..=420 | 512..=514 => Creatures,
-        6
-        | 18
-        | 19
-        | 30..=32
-        | 37..=40
-        | 79..=82
-        | 86
-        | 103
-        | 106
-        | 110
-        | 111
-        | 154..=158
-        | 295
-        | 296
-        | 338
-        | 361
-        | 362
-        | 372
-        | 658
-        | 4256
-        | 4187..=4199
-        | 4230..=4232
-        | 4234..=4239
-        | 4248
-        | 4249
-        | 4251
-        | 4252
-        | 4278
-        | 4279
-        | 4281
-        | 4282
-        | 4385
-        | 4387
-        | 4388 => Nature,
-        4288..=4290
-        | 23
-        | 25
-        | 27..=29
-        | 33
-        | 46
-        | 66
-        | 69
-        | 70
-        | 72
-        | 73
-        | 76
-        | 77
-        | 84
-        | 96
-        | 107
-        | 123
-        | 124
-        | 178
-        | 179
-        | 181
-        | 206..=208
-        | 210
-        | 228
-        | 229
-        | 328
-        | 331
-        | 342
-        | 343
-        | 407
-        | 356
-        | 2256..=2269
-        | 4246
-        | 4247
-        | 4250
-        | 4275..=4277
-        | 4284..=4287
-        | 4291..=4293
-        | 4377
-        | 4378 => Devices,
-        354 => Food,
-        _ if rustcraft_survival::life::consumable(id) => Food,
-        256..=259
-        | 261
-        | 262
-        | 267..=279
-        | 283..=286
-        | 290..=294
-        | 722
-        | 298..=317
-        | 325..=327
-        | 652
-        | 663..=671
-        | 332
-        | 333
-        | 345..=347
-        | 358
-        | 359
-        | 368
-        | 373
-        | 381
-        | 385
-        | 386
-        | 580..=582
-        | 588
-        | 705
-        | 723
-        | 724..=728 => Gear,
-        321 | 323 | 324 | 330 | 379 | 380 => Build,
-        _ if rustcraft_survival::placement::is_block_id(id) => Build,
-        _ => Materials,
+    use rustcraft_survival::creative::{self, Category};
+    match creative::category(stack) {
+        Category::Build => Build,
+        Category::Nature => Nature,
+        Category::Colors => Colors,
+        Category::Devices => Devices,
+        Category::Gear => Gear,
+        Category::Food => Food,
+        Category::Materials | Category::Auto => Materials,
+        Category::Creatures => Creatures,
     }
 }
 
@@ -254,4 +154,13 @@ fn tabs_partition_the_complete_catalog_without_moving_any_server_slot() {
     assert!(Gear.accepts(Stack::one(373)));
     assert!(Materials.accepts(Stack::one(662)));
     assert!((663..=671).all(|id| Gear.accepts(Stack::one(id))));
+}
+
+#[test]
+fn equipment_profiles_always_appear_under_equipment() {
+    for item in rustcraft_survival::ITEMS.iter().filter(|d| d.wear > 0) {
+        let stack = Stack::one(item.id);
+        assert!(Gear.accepts(stack), "{}", item.key.as_str());
+        assert!(!Materials.accepts(stack));
+    }
 }

@@ -1,6 +1,6 @@
 //! Compatibility is determined by what a number means. Labels, menu sorting,
 //! model choices and the release version have no bearing on decoding a packet.
-use crate::{ITEMS, RECIPE_KEYS, RECIPES, SMELTING, SMELTING_KEYS, creative, eggs, life::Creature};
+use crate::{ITEMS, RECIPES, SMELTING, SMELTING_KEYS, creative, eggs, life::Creature};
 use rustcraft_voxel::Block;
 use sha2::{Digest, Sha256};
 use std::{
@@ -24,21 +24,47 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
             b.variant(),
             u8::from(Block::from_launch_id(b.launch_id()) == Some(b))
         )?;
+        if let Some(stack) = crate::placement::pick(b) {
+            writeln!(out, "pick {} {} {}", b.state_id(), stack.id, stack.meta)?;
+        }
     }
     for item in ITEMS {
         writeln!(
             out,
-            "item {} {} {} {} {} {:?}",
+            "item {} {} {} {} {} {} {:?} {:?}",
             item.id,
+            item.key.as_str(),
             item.block_key.unwrap_or("-"),
             item.item_key.unwrap_or("-"),
             item.limit,
             item.wear,
-            item.equipment.kind
+            item.equipment.kind,
+            item.components,
+        )?;
+        let tool = item.equipment;
+        writeln!(
+            out,
+            "profile {} {} {} {} {} {} {} {} {}",
+            item.id,
+            item.fresh().meta,
+            item.fuel,
+            tool.tier,
+            tool.speed,
+            tool.block_cost,
+            tool.hit_cost,
+            tool.use_cost,
+            tool.armor
         )?;
     }
     for &(key, (id, meta)) in creative::VARIANTS {
         writeln!(out, "variant {key} {id} {meta}")?;
+        let stack = creative::resolve(id, meta);
+        if stack.meta != u64::from(meta) {
+            writeln!(out, "expansion {key} {}", stack.meta)?;
+        }
+        if let Some(fresh) = crate::placement::block(stack) {
+            writeln!(out, "place {key} {}", fresh.state_id())?;
+        }
     }
     for (index, &(id, meta)) in creative::PALETTE.iter().enumerate() {
         writeln!(
@@ -46,6 +72,11 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
             "slot {index} {id} {meta} {}",
             u8::from(creative::stack(index).is_some())
         )?;
+    }
+    for group in crate::INGREDIENT_GROUPS {
+        for &(id, meta) in group.members {
+            writeln!(out, "member {} {id} {meta}", group.key)?;
+        }
     }
     for &kind in Creature::ALL {
         writeln!(
@@ -71,18 +102,36 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
         )?;
     }
     writeln!(out, "encounter {} dragon", eggs::DRAGON)?;
-    for (index, (key, r)) in RECIPE_KEYS.iter().zip(RECIPES).enumerate() {
+    for (index, r) in RECIPES.iter().enumerate() {
+        let key = r.key.as_str();
         writeln!(
             out,
             "craft {index} {key} {} {} {}",
             r.output.id, r.output.meta, r.output.count
         )?;
+        writeln!(out, "shape {key} {} {}", r.width, r.height)?;
+        for (cell, &(id, meta)) in r.inputs.iter().enumerate() {
+            let input = r.example(cell);
+            let group = input.group().map_or("-", |g| g.key);
+            writeln!(
+                out,
+                "input {key} {cell} {id} {meta} {group} {}",
+                input.rule()
+            )?;
+        }
     }
-    for (index, (key, (_, result))) in SMELTING_KEYS.iter().zip(SMELTING).enumerate() {
+    for (index, (key, (source, result))) in SMELTING_KEYS.iter().zip(SMELTING).enumerate() {
         writeln!(
             out,
             "smelt {index} {key} {} {} {}",
             result.id, result.meta, result.count
+        )?;
+        writeln!(
+            out,
+            "heat {key} {} {} {}",
+            source.stack.id,
+            source.stack.meta,
+            source.rule()
         )?;
     }
     Ok(())
@@ -110,7 +159,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "5247ec78a720060d9a73e82ced83a401a9f5c02907dbbd68661b140a232dcb1f"
+            "8294f594a77d05264149cc82dbf3b03924f1c2578385aa10532de8c4f95803ee"
         );
     }
 
@@ -120,15 +169,30 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(wire_fingerprint(), <[u8; 32]>::from(Sha256::digest(&rows)));
         let rows = String::from_utf8(rows).unwrap();
-        let changed = rows
-            .replace("slot 73 35 0 ", "slot 73 35 1 ")
-            .replace("slot 74 35 1 ", "slot 74 35 0 ");
-        assert_eq!(rows.len(), changed.len());
-        assert_ne!(
-            wire_fingerprint(),
-            <[u8; 32]>::from(Sha256::digest(changed))
-        );
-        assert_eq!(RECIPE_KEYS.len(), RECIPES.len());
+        for (original, remapped) in [
+            ("slot 73 35 0 ", "slot 73 35 1 "),
+            ("profile 383 90 ", "profile 383 91 "),
+            ("shape CAMP002 3 3", "shape CAMP002 2 3"),
+            ("heat F01 4 0 ", "heat F01 5 0 "),
+            (
+                "expansion ominous_banner 7250917969934442969",
+                "expansion ominous_banner 7250917969934442968",
+            ),
+        ] {
+            let changed = rows.replace(original, remapped);
+            assert_eq!(rows.len(), changed.len());
+            assert_ne!(
+                wire_fingerprint(),
+                <[u8; 32]>::from(Sha256::digest(changed)),
+                "{original}"
+            );
+        }
+        for r in RECIPES {
+            assert!(std::ptr::eq(
+                crate::recipe_by_key(r.key.as_str()).unwrap(),
+                r
+            ));
+        }
         assert_eq!(SMELTING_KEYS.len(), SMELTING.len());
     }
 }

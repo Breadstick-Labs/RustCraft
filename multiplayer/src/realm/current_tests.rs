@@ -556,6 +556,16 @@ fn bulk_bucket_gifts_report_only_the_room_in_valid_stacks() -> Result<()> {
     assert!(r.give(player, Stack { meta: 1, ..item }).is_err());
     let inv = &r.explorers[&id].pack.items;
     assert!(inv.belt.iter().chain(&inv.bag).all(|v| *v == Some(full)));
+    let inv = &mut r.explorers.get_mut(&id).unwrap().pack.items;
+    inv.belt[..3].fill(None);
+    let (Action::Give(player, tack), _) = ops.run(None, "give Maker 512 4", 0)? else {
+        panic!()
+    };
+    assert_eq!(r.give(player, tack)?, "Gave 3 of item 512");
+    assert_eq!(
+        &r.explorers[&id].pack.items.belt[..3],
+        &[Some(Stack::one(512)); 3]
+    );
     Ok(())
 }
 

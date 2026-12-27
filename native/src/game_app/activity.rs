@@ -174,9 +174,7 @@ fn visitor_prompt(
         format!("{title} · {deal} · {press} to {action}")
     } else if offer.sold_out {
         format!("{title} · {get} sold out · Switch slots")
-    } else if hand.is_some_and(|s| {
-        s.id == offer.cost.id && s.meta == offer.cost.meta && s.count >= offer.cost.count
-    }) {
+    } else if hand.is_some_and(|s| s.covers(offer.cost)) {
         format!("{title} · {press} to trade {give} for {get}")
     } else {
         format!("{title} · Hold {give} for {get} · Switch slots for offers")
@@ -318,9 +316,7 @@ fn village_prompt(
                 label(ingredient)
             );
         }
-        if hand.is_some_and(|s| {
-            s.valid() && s.id == q.cost.id && s.meta == q.cost.meta && s.count >= q.cost.count
-        }) {
+        if hand.is_some_and(|s| s.covers(q.cost)) {
             return format!("{title} · Make room for {get}");
         }
         let hint = if q.cost.id == 388 {

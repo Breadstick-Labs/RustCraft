@@ -736,10 +736,7 @@ impl Life {
                         return true;
                     }
                     if item == 703 {
-                        a.pack.items.belt[slot] = Some(Stack {
-                            meta: hand.meta ^ hand.wolf_color_bits(),
-                            ..hand
-                        });
+                        a.pack.items.belt[slot] = Some(hand.without_wolf_tint());
                         return true;
                     }
                     if let Some(result) = hand.wash_banner() {

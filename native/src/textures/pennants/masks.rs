@@ -66,13 +66,14 @@ const fn masks() -> [u32; 512] {
 /// slot tell voxel.wgsl to expand its per-fess into two or three layers.
 /// Never pass the item-name bits into the base dye or a float vertex.
 pub(crate) fn packed(stack: Stack) -> u64 {
-    let bits = stack.meta & ((1 << 60) - 1);
-    if !stack.is_ominous_banner() {
-        return bits;
+    let mut layers = stack.banner_layers();
+    let mut bits = 0;
+    for (slot, (pattern, dye)) in layers.by_ref().take(6).enumerate() {
+        bits |= (u64::from(pattern) << 4 | u64::from(dye)) << (10 * slot);
     }
-    let pattern = match stack.banner_layers().count() {
-        7 => 33,
-        8 => 34,
+    let pattern = match layers.count() {
+        1 => 33,
+        2 => 34,
         _ => return bits,
     };
     (bits & ((1 << 54) - 1)) | (pattern << 54)

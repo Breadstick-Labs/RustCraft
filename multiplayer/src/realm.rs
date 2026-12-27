@@ -385,28 +385,10 @@ impl<S> Simulation<S> {
                     && self.explorers[&id].mode == rustcraft_survival::progress::Mode::Creative),
             "Logic blocks require Creative mode"
         );
-        ensure!(
-            !item.has_payload() && item.hive_bees().is_none_or(|_| item.valid()),
-            "Cannot create an occupied home by id"
-        );
-        // Commands count individual buckets, while each saved stack is capped.
-        let mut batch = item;
-        if item.id == 325 && item.count <= 64 {
-            batch.count = item
-                .count
-                .min(rustcraft_survival::item(item.id).unwrap().limit);
-        }
-        ensure!(batch.valid_for_transfer(), "Invalid item stack");
+        ensure!(item.grantable(), "Invalid item grant");
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
-        let mut given = 0;
-        while given < item.count {
-            batch.count = batch.count.min(item.count - given);
-            let remaining = actor.pack.items.insert(batch);
-            given += batch.count - remaining.map_or(0, |s| s.count);
-            if remaining.is_some() {
-                break;
-            }
-        }
+        let remaining = actor.pack.items.insert_bulk(item);
+        let given = item.count - remaining.map_or(0, |s| s.count);
         let key = if item.is_ominous_banner() {
             "4257:ominous".to_owned()
         } else if item.id == 383 {

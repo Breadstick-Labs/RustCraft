@@ -115,8 +115,14 @@ impl Stack {
         }
     }
 
-    fn previous_work(self) -> u8 {
+    pub(crate) fn previous_work(self) -> u8 {
         (self.work_tag() >> (self.work_shift() + 3)) as u8
+    }
+
+    fn record_work(&mut self, previous: u8) {
+        let shift = self.work_shift();
+        let tag = 7 | (u64::from((previous + 1).min(7)) << 3);
+        self.meta = (self.meta & !(63u64 << shift)) | tag << shift;
     }
 }
 
@@ -189,10 +195,7 @@ impl Explorer {
                     }
                     result.damage()
                 };
-                result.meta = u64::from(damage)
-                    | result.wolf_color_bits()
-                    | result.bolt_bits()
-                    | result.trim_bits();
+                result.reset_enchantments(damage);
             }
             Kind::Anvil => {
                 let a = first?;
@@ -219,7 +222,7 @@ impl Explorer {
                         return None;
                     }
                     used[1] = a.damage().div_ceil(unit).min(b.count.into()) as u8;
-                    result.meta -= u64::from(a.damage().min(unit * u16::from(used[1])));
+                    result.repair(unit * u16::from(used[1]));
                     levels = levels.saturating_add(used[1]);
                 } else if a.id == b.id {
                     let total = a.durability()?.total;
@@ -237,17 +240,12 @@ impl Explorer {
                         levels = levels.saturating_add(2)
                     }
                     work = work.max(b.previous_work());
-                    result.meta = u64::from(damage)
-                        | result.wolf_color_bits()
-                        | result.bolt_bits()
-                        | result.trim_bits();
+                    result.reset_enchantments(damage);
                     result.enchant(spells);
                 } else {
                     return None;
                 }
-                let shift = result.work_shift();
-                result.meta = (result.meta & !(63u64 << shift))
-                    | ((7 | (u64::from((work + 1).min(7)) << 3)) << shift);
+                result.record_work(work);
             }
         }
         let affordable =

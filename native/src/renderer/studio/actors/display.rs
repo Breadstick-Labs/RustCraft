@@ -541,7 +541,8 @@ impl Display {
                         .next()
                         .filter(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit()))
                         .context("use six RGB hex digits")?;
-                    tint = Some(u64::from_str_radix(value, 16)? + 1);
+                    let [_, r, g, b] = u32::from_str_radix(value, 16)?.to_be_bytes();
+                    tint = Some([r, g, b]);
                 }
                 "bonded" => appearance.push_str(" bonded"),
                 "collar" if display.collar.is_none() => {
@@ -664,20 +665,20 @@ impl Display {
             !display.walk || display.actor.walks(),
             "This form cannot walk"
         );
-        if let Some(piece) = &mut display.scutes {
+        if display.scutes.is_some() {
             ensure!(
                 matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf, fleece,young:false}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit)),
                 "Armor requires an adult bonded wolf"
             );
-            piece.meta |= tint.unwrap_or(0) << 13;
-        } else if let Some(meta) = tint {
-            display
-                .gear
-                .armor
+        }
+        if let Some(rgb) = tint {
+            let message = "tint requires leather horse armor or wolf armor";
+            let piece = display
+                .scutes
                 .as_mut()
-                .filter(|s| s.id == 512)
-                .context("tint requires leather horse armor or wolf armor")?
-                .meta = meta;
+                .or(display.gear.armor.as_mut())
+                .context(message)?;
+            *piece = piece.with_armor_tint(rgb).context(message)?;
         }
         ensure!(
             !display.goggles || display.gear.harness().is_some(),

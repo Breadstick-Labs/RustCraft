@@ -170,10 +170,7 @@ impl Life {
             }
             return true;
         };
-        if !hand.valid()
-            || hand.id != quote.cost.id
-            || hand.meta != quote.cost.meta
-            || hand.count < quote.cost.count
+        if !hand.covers(quote.cost)
             || self
                 .families
                 .markets

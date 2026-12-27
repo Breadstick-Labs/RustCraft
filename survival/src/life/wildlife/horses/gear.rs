@@ -84,16 +84,18 @@ impl Armor {
     /// Each occupied crafting slot supplies one pigment. A previous tint
     /// contributes once, independently of the number of past applications.
     pub fn dye(stack: Stack, pigments: &[[u8; 3]]) -> Option<Stack> {
-        if stack.id != Self::Leather as u16
-            || TackSlot::accepts(stack) != Some(TackSlot::Armor)
-            || !(1..=8).contains(&pigments.len())
-        {
+        if !(1..=8).contains(&pigments.len()) {
             return None;
         }
+        let previous = match stack.id {
+            703 => stack.wolf_tint(),
+            id if id == Self::Leather as u16 => Self::tint(stack),
+            _ => return None,
+        };
         let mut sum = [0u32; 3];
         let mut brightness = 0u32;
         let mut count = 0;
-        for color in pigments.iter().copied().chain(Self::tint(stack)) {
+        for color in pigments.iter().copied().chain(previous) {
             count += 1;
             brightness += u32::from(*color.iter().max().unwrap());
             for (s, c) in sum.iter_mut().zip(color) {
@@ -101,11 +103,7 @@ impl Armor {
             }
         }
         let denominator = count * (*sum.iter().max().unwrap()).max(1);
-        let [r, g, b] = sum.map(|s| ((s * brightness + denominator / 2) / denominator) as u8);
-        Some(Stack {
-            meta: 1 + u64::from(u32::from_be_bytes([0, r, g, b])),
-            ..stack
-        })
+        stack.with_armor_tint(sum.map(|s| ((s * brightness + denominator / 2) / denominator) as u8))
     }
 }
 

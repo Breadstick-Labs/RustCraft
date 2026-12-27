@@ -1,16 +1,69 @@
 use crate::{Inventory, Pack, RECIPES, Slot, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::LazyLock};
 
 #[cfg(test)]
 mod harness;
 pub(crate) mod horse_dye;
 mod pottery;
 
+/// Compiled from stable variant keys. Its first member is the guide example.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IngredientGroup {
+    pub key: &'static str,
+    pub(crate) members: &'static [(u16, u16)],
+    label: &'static str,
+}
+
+impl IngredientGroup {
+    /// Exact one-piece inputs, with menu aliases expanded. The first
+    /// variant is also the guide's illustrated example.
+    pub fn variants(&self) -> impl ExactSizeIterator<Item = Stack> + '_ {
+        self.members
+            .iter()
+            .map(|&(id, token)| crate::creative::resolve(id, token))
+    }
+
+    fn accepts(&self, stack: Stack) -> bool {
+        stack.count != 0 && self.variants().any(|s| stack.matches(s))
+    }
+
+    fn label(&self) -> String {
+        if !self.label.is_empty() {
+            return self.label.to_owned();
+        }
+        let mut names = self
+            .variants()
+            .map(|s| crate::labels::name(Some(s)))
+            .collect::<Vec<_>>();
+        let last = names.pop().expect("validated ingredient group");
+        format!("{} or {last}", names.join(", "))
+    }
+}
+
+include!(concat!(env!("OUT_DIR"), "/groups.rs"));
+
 pub struct Recipe {
+    pub key: RecipeKey,
+    pub(crate) groups: &'static [usize],
     pub width: u8,
     pub height: u8,
     pub inputs: &'static [(u16, i16)],
     pub output: Stack,
+}
+
+/// The source row survives reordering, a revised layout and a new output.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct RecipeKey(pub(crate) &'static str);
+
+impl RecipeKey {
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+pub fn recipe_by_key(key: &str) -> Option<&'static Recipe> {
+    RECIPES.iter().find(|recipe| recipe.key.as_str() == key)
 }
 
 /// The guide shows a valid example of the very same ingredient that the
@@ -26,18 +79,9 @@ enum Match {
     Exact,
     Any,
     OtherColor(u64),
-    Sandstone { cut: bool },
-    RedSandstone { cut: bool },
-    Quartz,
-    Purpur,
-    Sand,
-    Cobble,
+    Group(&'static IngredientGroup),
     MixedPlanks,
     Charcoal,
-    CampfireWood,
-    CoalOrCharcoal,
-    SoulFuel,
-    Logs,
     PotSide,
 }
 
@@ -67,31 +111,27 @@ impl Ingredient {
     }
 
     pub fn accepts(self, stack: Stack) -> bool {
+        self.matches(stack) && stack.valid()
+    }
+
+    pub(crate) fn rule(self) -> &'static str {
+        match self.kind {
+            Match::Exact => "exact",
+            Match::Any => "any",
+            Match::Charcoal => "overworld_wood",
+            Match::MixedPlanks => "mixed_planks",
+            Match::OtherColor(_) => "other_color",
+            Match::Group(_) => "group",
+            Match::PotSide => "pot_side",
+        }
+    }
+
+    fn matches(self, stack: Stack) -> bool {
         if self.kind == Match::PotSide {
             return pottery::accepts(stack);
         }
-        if self.kind == Match::Logs {
-            return stack.count > 0 && matches!(stack.id, 17 | 151..=153) && stack.meta < 12;
-        }
-        if self.kind == Match::CampfireWood {
-            return matches!(stack.id, 17 | 151..=153) && stack.meta < 12 && stack.count > 0;
-        }
-        if self.kind == Match::SoulFuel {
-            return matches!(stack.id, 88 | 4231) && stack.meta == 0 && stack.count > 0;
-        }
-        if let Match::Sandstone { cut } = self.kind {
-            return (matches!(stack.id, 24 | 132) || (cut && stack.id == 130))
-                && stack.count > 0
-                && stack.meta == 0;
-        }
-        if let Match::Sand | Match::Cobble | Match::Purpur = self.kind {
-            return stack.count > 0
-                && match self.kind {
-                    Match::Purpur => matches!((stack.id, stack.meta), (4148 | 4149, 0)),
-                    Match::Sand => matches!((stack.id, stack.meta), (12 | 163, 0)),
-                    Match::Cobble => matches!((stack.id, stack.meta), (4, 0) | (167, 1) | (174, 3)),
-                    _ => unreachable!(),
-                };
+        if let Match::Group(group) = self.kind {
+            return group.accepts(stack);
         }
         self.stack.id == stack.id
             && stack.count > 0
@@ -100,27 +140,21 @@ impl Ingredient {
                 Match::Any if matches!(self.stack.id, 5 | 138) => {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
-                Match::Any if matches!(self.stack.id, 344 | 346 | 722) => stack.valid(),
                 Match::Any => true,
-                Match::CoalOrCharcoal => stack.meta <= 1,
                 Match::Charcoal => stack.meta < 10,
                 Match::MixedPlanks => rustcraft_voxel::wood::get(stack.meta).is_some(),
-                Match::RedSandstone { cut } => {
-                    matches!(stack.meta, 1 | 2) || (cut && stack.meta == 3)
-                }
-                Match::Quartz => stack.meta <= 2,
-                Match::CampfireWood
-                | Match::SoulFuel
-                | Match::Sandstone { .. }
-                | Match::Logs
-                | Match::PotSide
-                | Match::Sand
-                | Match::Cobble
-                | Match::Purpur => {
-                    unreachable!()
-                }
-                Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
+                Match::OtherColor(output) => stack.meta < 16 && stack.meta != output,
+                Match::Group(_) | Match::PotSide => unreachable!(),
             }
+    }
+
+    /// All choices shown in the guide, in definition order.
+    pub fn group(self) -> Option<&'static IngredientGroup> {
+        if let Match::Group(group) = self.kind {
+            Some(group)
+        } else {
+            None
+        }
     }
 
     /// Distinct example boards in a diagram belong to one mixed requirement.
@@ -150,25 +184,9 @@ impl Ingredient {
 
     pub fn label(self) -> String {
         match self.kind {
-            Match::Sandstone { cut: false } => "Sandstone or Chiseled Sandstone".into(),
-            Match::Sandstone { cut: true } => {
-                "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
-            }
-            Match::CoalOrCharcoal => "Coal or Charcoal".into(),
-            Match::CampfireWood => "Any log, stem, wood or hyphae, including stripped".into(),
-            Match::SoulFuel => "Soul Sand or Soul Soil".into(),
+            Match::Group(group) => group.label(),
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
             Match::PotSide => "Brick or Pottery Sherd".into(),
-            Match::Logs => "Any log, stem, wood or hyphae (including stripped)".into(),
-            Match::Purpur => "Purpur Block or Purpur Pillar".into(),
-            Match::Quartz => "Block of Quartz, Chiseled Quartz Block or Quartz Pillar".into(),
-            Match::RedSandstone { cut: false } => "Red Sandstone or Chiseled Red Sandstone".into(),
-            Match::RedSandstone { cut: true } => {
-                "Red Sandstone, Cut Red Sandstone or Chiseled Red Sandstone".into()
-            }
-            Match::Sand => "Sand or Red Sand".into(),
-            Match::Cobble => "Cobblestone, Cobbled Deepslate or Blackstone".into(),
-            Match::Any if self.stack.id == 138 => "Any Wooden Slab".into(),
             Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
@@ -193,22 +211,19 @@ impl Ingredient {
 impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
         let mut input = Ingredient::new(id, meta);
+        for &index in self.groups {
+            let group = &INGREDIENT_GROUPS[index];
+            let (example, variant) = group.members[0];
+            if id == example {
+                input.kind = Match::Group(group);
+                input.stack = crate::creative::resolve(example, variant);
+                return input;
+            }
+        }
+        // Component-aware recipes and cross-cell constraints need predicates.
         match (self.output.id, self.output.meta, id) {
-            // A carrot on a stick consumes even a worn or enchanted rod.
             (643, 0, 346) => input.kind = Match::Any,
-            (4246 | 4247, 0, 17) => input.kind = Match::CampfireWood,
-            (385 | 4246, 0, 263) => input.kind = Match::CoalOrCharcoal,
-            (4247, 0, 88) => input.kind = Match::SoulFuel,
-            (44, 1, 24) => input.kind = Match::Sandstone { cut: false },
-            (140, 3, 24) => input.kind = Match::Sandstone { cut: true },
-            (164 | 165, 6, 162) => input.kind = Match::Quartz,
-            (164, 9, 163) => input.kind = Match::RedSandstone { cut: false },
-            (165, 8, 163) => input.kind = Match::RedSandstone { cut: true },
-            (4150 | 4151, 0, 4148) => input.kind = Match::Purpur,
             (4328, 0, 336) => input.kind = Match::PotSide,
-            (4295, 0, 17) => input.kind = Match::Logs,
-            (46, 0, 12) => input.kind = Match::Sand,
-            (61 | 272..=275 | 291 | 379, 0, 4) => input.kind = Match::Cobble,
             (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,
             _ => {}
         }
@@ -251,7 +266,7 @@ impl Recipe {
                     .inputs
                     .iter()
                     .enumerate()
-                    .position(|(i, &v)| !used[i] && self.ingredient(v).accepts(*s))
+                    .position(|(i, &v)| !used[i] && self.ingredient(v).matches(*s))
                 else {
                     return false;
                 };
@@ -270,7 +285,7 @@ impl Recipe {
                         } else {
                             (0, 0)
                         };
-                        s.map_or(ing.0 == 0, |stack| self.ingredient(ing).accepts(stack))
+                        s.map_or(ing.0 == 0, |stack| self.ingredient(ing).matches(stack))
                     }) {
                         return true;
                     }
@@ -279,6 +294,42 @@ impl Recipe {
         }
         false
     }
+}
+
+/// Index the exact same ingredient definitions that drive the guide. The
+/// shortest matching list is sufficient because every occupied cell must
+/// participate. Lists retain source priority for overlapping recipes.
+fn candidates(slots: &[Option<Stack>; 9]) -> impl Iterator<Item = &'static Recipe> {
+    type Index = BTreeMap<(usize, u16), Vec<usize>>;
+    static INDEX: LazyLock<Index> = LazyLock::new(|| {
+        let mut index = Index::new();
+        for (i, recipe) in RECIPES.iter().enumerate() {
+            let cells = recipe.inputs.iter().filter(|pair| pair.0 != 0).count();
+            let mut add = |id| {
+                let bucket = index.entry((cells, id)).or_default();
+                if bucket.last() != Some(&i) {
+                    bucket.push(i);
+                }
+            };
+            for &input in recipe.inputs.iter().filter(|pair| pair.0 != 0) {
+                match recipe.ingredient(input).kind {
+                    Match::Group(group) => group.members.iter().for_each(|&(id, _)| add(id)),
+                    Match::PotSide => pottery::MATERIALS.into_iter().for_each(&mut add),
+                    _ => add(input.0),
+                }
+            }
+        }
+        index
+    });
+    let cells = slots.iter().flatten().count();
+    slots
+        .iter()
+        .flatten()
+        .map(|s| INDEX.get(&(cells, s.id)).map_or(&[][..], Vec::as_slice))
+        .min_by_key(|rows| rows.len())
+        .unwrap_or_default()
+        .iter()
+        .map(|&index| &RECIPES[index])
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -301,6 +352,9 @@ pub(crate) fn container_item(ingredient: Stack) -> Option<Stack> {
 
 impl CraftGrid {
     pub fn result(&self, table: bool) -> Option<Stack> {
+        if self.slots.iter().flatten().any(|stack| !stack.valid()) {
+            return None;
+        }
         if !table && [2, 5, 6, 7, 8].iter().any(|&i| self.slots[i].is_some()) {
             return None;
         }
@@ -351,7 +405,7 @@ impl CraftGrid {
                 });
             }
         }
-        let recipe = RECIPES.iter().find(|r| r.fits(&self.slots))?;
+        let recipe = candidates(&self.slots).find(|r| r.fits(&self.slots))?;
         if recipe.output.id == 4328 {
             pottery::craft(&self.slots)
         } else {
