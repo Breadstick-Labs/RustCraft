@@ -202,6 +202,32 @@ impl PlayInput {
         self.next_action().0
     }
 
+    pub(super) fn inventory_pending(&self) -> bool {
+        !self.inventory.is_empty()
+    }
+
+    pub(super) fn discard_gestures(&mut self, still_open: bool) {
+        let close = still_open
+            && self
+                .inventory
+                .iter()
+                .any(|cmd| matches!(cmd, Command::Close));
+        self.reset_commands();
+        if close {
+            self.inventory_action(Command::Close);
+        }
+    }
+
+    // Do not reinterpret an unguarded gesture against an older window.
+    pub(super) fn needs_inventory_ack(&self) -> bool {
+        self.inventory.front().is_some_and(|cmd| {
+            !matches!(
+                cmd,
+                Command::PackClick { .. } | Command::Close | Command::Inventory
+            )
+        })
+    }
+
     pub fn inventory_action(&mut self, cmd: Command) {
         // A quick click-click or click-close sequence can straddle a single
         // world tick. Preserve its order on both local and remote hosts.

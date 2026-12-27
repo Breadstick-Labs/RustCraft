@@ -1,4 +1,4 @@
-use crate::{CraftGrid, Furnace, Inventory, Stack, item};
+use crate::{CraftGrid, Furnace, Inventory, Stack, item, life::Command};
 use serde::{Deserialize, Serialize};
 
 /// The host applies one click against the player's live inventory and the open station.
@@ -31,6 +31,38 @@ pub struct Pack {
 }
 
 impl Pack {
+    fn personal_slot(&self, slot: Slot) -> Option<&Option<Stack>> {
+        match slot {
+            Slot::Belt(i) => self.items.belt.get(usize::from(i)),
+            Slot::Bag(i) => self.items.bag.get(usize::from(i)),
+            _ => None,
+        }
+    }
+
+    /// Bind a personal pack click to the two stacks visible to its sender.
+    pub fn guarded_click(&self, slot: Slot, right: bool) -> Option<Command> {
+        Some(Command::PackClick {
+            slot,
+            right,
+            expected: *self.personal_slot(slot)?,
+            cursor: self.cursor,
+        })
+    }
+
+    pub(crate) fn matches_click(&self, cmd: Command) -> bool {
+        matches!(cmd, Command::PackClick { slot, expected, cursor, .. }
+            if self.cursor == cursor && self.personal_slot(slot) == Some(&expected))
+    }
+
+    /// Apply the ordinary transfer to live stacks only. A delayed or
+    /// rejected gesture cannot supply either of the transferred stacks.
+    pub fn apply_guarded_click(&mut self, cmd: Command) -> bool {
+        let Command::PackClick { slot, right, .. } = cmd else {
+            return false;
+        };
+        self.matches_click(cmd) && self.click(slot, right, false, None)
+    }
+
     pub(crate) fn craft_click(
         &mut self,
         slot: Slot,

@@ -540,7 +540,13 @@ impl Desktop {
         self.palette.shulker(matches!(self.explorer.station, Station::Chest(p) if self.world.loaded_block(p).is_some_and(Block::is_shulker_box)));
         let previous = self.palette.selected_cut(&self.explorer);
         self.palette.preview_belt = self.remote.placements.belt(&self.explorer.pack.items.belt);
-        if let Some(cmd) = crate::survival_ui::hud(
+        // Only the synchronous inventory draw sees projected stacks. Other
+        // gameplay, crafting and placement always read the replicated pack.
+        let mut preview = self.remote.pack.preview(&self.explorer);
+        if let Some(display) = &mut preview {
+            std::mem::swap(&mut self.explorer.pack, display);
+        }
+        let action = crate::survival_ui::hud(
             ctx,
             &self.explorer,
             &mut self.player.slot,
@@ -548,7 +554,18 @@ impl Desktop {
             &self.wardrobe,
             furnace,
             chest,
-        ) {
+        )
+        .map(|cmd| {
+            if self.online.playing && !self.input.inventory_pending() {
+                self.remote.pack.guard(&self.explorer, cmd)
+            } else {
+                cmd
+            }
+        });
+        if let Some(authority) = preview {
+            self.explorer.pack = authority;
+        }
+        if let Some(cmd) = action {
             self.input.inventory_action(cmd);
         }
         if self.gameplay_audio()

@@ -154,6 +154,96 @@ fn stack(id: u16, count: u8) -> Option<Stack> {
 }
 
 #[test]
+fn guarded_clicks_split_and_deposit_once_in_both_survival_modes() {
+    for mode in [Mode::Survival, Mode::Hardcore] {
+        let mut g = Session::open(None);
+        g.actor.mode = mode;
+        g.actor.pack.items.bag[3] = stack(3, 5);
+        let mut preview = g.actor.pack.clone();
+        let split = preview.guarded_click(Bag(3), true).unwrap();
+        assert!(preview.apply_guarded_click(split));
+        assert!(!preview.apply_guarded_click(split));
+        let deposit = preview.guarded_click(Belt(4), true).unwrap();
+        assert!(preview.apply_guarded_click(deposit));
+        assert!(!preview.apply_guarded_click(deposit));
+
+        for cmd in [split, split, deposit, deposit] {
+            g.run(cmd);
+        }
+        let pack = &g.actor.pack;
+        assert_eq!(pack.items.bag[3], stack(3, 2));
+        assert_eq!(pack.items.belt[4], stack(3, 1));
+        assert_eq!(pack.cursor, stack(3, 2));
+        assert_eq!(pack.items.bag, preview.items.bag);
+        assert_eq!(pack.items.belt, preview.items.belt);
+        assert_eq!(pack.cursor, preview.cursor);
+    }
+}
+
+#[test]
+fn guarded_clicks_reject_changed_stacks_and_non_personal_slots() {
+    let mut g = Session::open(None);
+    g.actor.pack.items.bag[3] = stack(3, 5);
+    let click = g.actor.pack.guarded_click(Bag(3), false).unwrap();
+    for (target, cursor) in [(stack(3, 4), None), (stack(3, 5), stack(1, 1))] {
+        g.actor.pack.items.bag[3] = target;
+        g.actor.pack.cursor = cursor;
+        assert!(!g.actor.pack.apply_guarded_click(click));
+        g.run(click);
+        assert_eq!(g.actor.pack.items.bag[3], target);
+        assert_eq!(g.actor.pack.cursor, cursor);
+    }
+
+    for slot in [
+        Belt(9),
+        Bag(27),
+        Grid(0),
+        CraftResult,
+        Chest(0),
+        Armor(0),
+        Offhand,
+    ] {
+        assert!(g.actor.pack.guarded_click(slot, false).is_none());
+    }
+    let forged = Command::PackClick {
+        slot: Grid(0),
+        right: false,
+        expected: None,
+        cursor: g.actor.pack.cursor,
+    };
+    assert!(!g.actor.pack.apply_guarded_click(forged));
+    g.run(forged);
+    assert_eq!(g.actor.pack.grid.slots[0], None);
+    assert_eq!(g.actor.pack.cursor, stack(1, 1));
+}
+
+#[test]
+fn a_guarded_personal_click_cannot_follow_the_player_into_another_window() {
+    let mut g = Session::open(None);
+    g.actor.pack.items.belt[2] = stack(3, 2);
+    let click = g.actor.pack.guarded_click(Belt(2), false).unwrap();
+    g.run(Command::Close);
+    g.run(click);
+    assert_eq!(g.actor.station, Station::Closed);
+    assert_eq!(g.actor.pack.items.belt[2], stack(3, 2));
+    assert_eq!(g.actor.pack.cursor, None);
+
+    let mut shared = Session::open(Some(Block::Chest));
+    shared.actor.pack.items.belt[2] = stack(3, 2);
+    shared.run(click);
+    assert_eq!(shared.actor.station, Station::Chest([0, 110, 0]));
+    assert_eq!(shared.actor.pack.items.belt[2], stack(3, 2));
+    assert_eq!(shared.actor.pack.cursor, None);
+
+    let mut creative = Session::open(None);
+    creative.actor.mode = Mode::Creative;
+    creative.actor.pack.items.belt[2] = stack(3, 2);
+    creative.run(click);
+    assert_eq!(creative.actor.pack.items.belt[2], stack(3, 2));
+    assert_eq!(creative.actor.pack.cursor, None);
+}
+
+#[test]
 fn full_pack_conserves_every_stack_across_chest_swaps_close_and_reload() {
     use rustcraft_survival::life::Body;
     let mut g = Session::open(Some(Block::Chest));
