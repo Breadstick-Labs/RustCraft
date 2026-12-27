@@ -844,6 +844,8 @@ impl<S> Simulation<S> {
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
+            grounded: p.player.grounded(),
+            mining_delay: explorer.mining_delay(),
             field_actions: p
                 .field_actions
                 .iter()

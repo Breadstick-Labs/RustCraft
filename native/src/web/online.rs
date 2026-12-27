@@ -193,7 +193,7 @@ impl Connection {
                     crate::interaction::mark("rx", frame.tick, 0);
                 }
                 let pending = pace.acknowledge_batch(self.last, None, frame.acknowledged)?;
-                Update::Frame(Box::new(frame), pending)
+                Update::Frame(Box::new(frame), pending, pace.acknowledged)
             }
         };
         Ok(Some(update))
@@ -310,10 +310,12 @@ impl Online {
         }
     }
 
-    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) {
-        if let Some(c) = &mut self.connection {
-            c.input.push_frame(input, jump_press, brushing);
-        }
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) -> u64 {
+        let Some(c) = &mut self.connection else {
+            return 0;
+        };
+        c.input.push_frame(input, jump_press, brushing);
+        c.input.sequence()
     }
     pub fn chat(&self, text: String) -> bool {
         let Some(c) = &self.connection else {

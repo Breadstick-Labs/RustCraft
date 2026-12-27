@@ -1104,13 +1104,15 @@ impl Desktop {
         target
     }
 
-    fn mining_progress(&self, target: Option<[i32; 3]>) -> f32 {
-        let cell = if self.online.playing {
-            self.remote.mining_cell
-        } else {
-            self.explorer.mining_cell()
-        };
-        if self.input.mine_held && target.is_some() && target == cell {
+    pub(super) fn mining_progress(&self, target: Option<[i32; 3]>) -> f32 {
+        if !self.input.mine_held || target.is_none() {
+            return 0.;
+        }
+        if self.online.playing {
+            self.remote
+                .mining_progress(target, self.explorer.progress)
+                .clamp(0., 1.)
+        } else if target == self.explorer.mining_cell() {
             self.explorer.progress.clamp(0., 1.)
         } else {
             0.

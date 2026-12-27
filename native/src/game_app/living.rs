@@ -194,8 +194,7 @@ impl Desktop {
     /// Trigger small chips and a quieter material tap only for a confirmed
     /// mining target. Use simulation ticks so frame rate cannot change cadence.
     pub(super) fn mining_feedback(&mut self, target: Option<[i32; 3]>) {
-        let Some(cell) = target.filter(|_| self.input.mine_held && self.explorer.progress > 0.)
-        else {
+        let Some(cell) = target.filter(|_| self.mining_progress(target) > 0.) else {
             self.input.last_dig = None;
             return;
         };
@@ -207,7 +206,7 @@ impl Desktop {
         {
             return;
         }
-        let eye = self.explorer.aiming_player(&self.player).eye();
+        let eye = self.aiming_view().eye();
         let dir = self.player.forward();
         let Some(d) = rustcraft_voxel::player::surface_distance(
             &mut self.world,

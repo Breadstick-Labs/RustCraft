@@ -163,9 +163,10 @@ impl Connection {
                                 .sample(now, now)
                                 .expect("current tick");
                             let input = sample.input;
+                            let sequence = sample.sequence;
                             events.send(Update::Sent(now, sample)).await?;
                             let frame = owner.exchange(input, outgoing.try_recv().ok()).await?;
-                            events.send(Update::Frame(Box::new(frame), 0)).await?;
+                            events.send(Update::Frame(Box::new(frame), 0, sequence)).await?;
                         }
                     }
                 };
@@ -208,7 +209,7 @@ impl Connection {
                         crate::interaction::mark("rx", frame.tick, requests.rtt().as_micros() as u64);
                     }
                     let pending = pace.acknowledge_batch(Instant::now(), Some(requests.rtt()), frame.acknowledged)?;
-                    events.send(Update::Frame(Box::new(frame), pending)).await?;
+                    events.send(Update::Frame(Box::new(frame), pending, pace.acknowledged)).await?;
                 }
                 #[allow(unreachable_code)]
                 anyhow::Ok(())
@@ -475,15 +476,13 @@ impl Online {
             .as_ref()
             .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
-    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) {
-        if let Some(c) = &self.connection
-            && c.input
-                .lock()
-                .expect("input mutex")
-                .push_frame(input, jump_press, brushing)
-        {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) -> u64 {
+        let Some(c) = &self.connection else { return 0 };
+        let mut controls = c.input.lock().expect("input mutex");
+        if controls.push_frame(input, jump_press, brushing) {
             c.changed.notify_one();
         }
+        controls.sequence()
     }
     fn invite_field(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
