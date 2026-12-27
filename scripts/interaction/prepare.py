@@ -1,9 +1,14 @@
 """Stage a separate instrumentation build. Never modify Cargo's registry or the release lockfile."""
 
+import argparse
 import os
 import shutil
 import tomllib
 from pathlib import Path
+
+args = argparse.ArgumentParser(description=__doc__)
+args.add_argument("--delays", action="store_true", help="Include isolated delay probes")
+options = args.parse_args()
 
 base = Path(__file__).resolve().parents[2]
 out = base / "target/interaction"
@@ -67,4 +72,8 @@ trace.write_text(
         'wgpu::SurfaceTexture::observe_present(||mark("present",0,0));',
     )
 )
+if options.delays:
+    from delays import instrument
+
+    instrument(out)
 print(out)

@@ -181,6 +181,20 @@ class Trial(unittest.TestCase):
             self.assertEqual(result["walk_to_present_ms"]["observed"]["n"], 1)
             self.assertEqual(result["walk_to_present_ms"]["observed"]["p50"], 8)
 
+    def test_peer_samples_follow_presented_draws(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,peer,22,484\n3,present,0,0\n"
+                "4,peer,87,1000\n5,present,0,0\n6,present,0,0\n"
+                "7,peer,0,243\n8,present,0,0\n9,peer,70,223\n"
+            )
+            result = performance(read_client(path), {}, 60)["peer_steps_milliblocks"]
+            self.assertEqual(result["samples"], 3)
+            self.assertEqual(result["intermediate"], 1)
+            self.assertEqual(result["moving"]["n"], 2)
+            self.assertEqual(result["moving"]["max"], 87)
+
     def test_statistics_and_report_safety(self):
         self.assertEqual(stats([1, 2, None, 3, 100]), {"n": 4, "p50": 2.5, "p95": 100, "max": 100})
         with tempfile.TemporaryDirectory() as tmp:

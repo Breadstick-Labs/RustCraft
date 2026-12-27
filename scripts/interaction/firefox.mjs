@@ -374,6 +374,18 @@ try {
     }
     await capture('removed')
     for (let i = 0; i < count; i++) {
+      if (process.env.TRACE_REVERSE && i === halfway) {
+        // Exercise fresh starts, immediate reversals, short taps and releases
+        // after every aimed edit. Keep the fixture facing north throughout.
+        for (const ms of [205, 156, 34]) {
+          for (const key of ['w', 's']) {
+            await page.keyboard.down(key)
+            await page.waitForTimeout(ms)
+            await page.keyboard.up(key)
+          }
+          await page.waitForTimeout(770)
+        }
+      }
       if (process.env.TRACE_WALK && i === halfway) {
         // A short walk on the fixture after all aimed edits. Compare E before and after.
         for (let step = 0; step < 3; step++) {

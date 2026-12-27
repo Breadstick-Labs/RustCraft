@@ -12,6 +12,8 @@ pub(super) struct Trial {
     index: u64,
     released: bool,
     finished: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    walk: usize,
 }
 fn edge(action: u64, pressed: bool) -> Event {
     if action <= 2 {
@@ -181,10 +183,14 @@ impl Desktop {
         if t < self.trial.ready_at.unwrap() {
             return;
         }
-        if self.trial.released {
+        if self.trial.released && self.trial.index < 48 {
             self.trial.index += 1;
         }
         if self.trial.index >= 48 {
+            #[cfg(not(target_arch = "wasm32"))]
+            if std::env::var_os("RUSTCRAFT_TRACE_WALK").is_some() && self.trial.walk(input, t) {
+                return;
+            }
             self.trial.finished = true;
             crate::interaction::finish();
             ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
@@ -195,5 +201,40 @@ impl Desktop {
         self.trial.released = false;
         mark("press", action, self.trial.index);
         input.events.push(edge(action, true));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Trial {
+    /// Match the browser route after completing the aimed edits.
+    fn walk(&mut self, input: &mut RawInput, now: u64) -> bool {
+        let key = |key, pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let Some(&duration) = [205, 156, 34].get(self.walk / 3) else {
+            return false;
+        };
+        let delay = match self.walk % 3 {
+            0 => {
+                input.events.push(key(Key::W, true));
+                duration
+            }
+            1 => {
+                input.events.push(key(Key::W, false));
+                input.events.push(key(Key::S, true));
+                duration
+            }
+            _ => {
+                input.events.push(key(Key::S, false));
+                770
+            }
+        };
+        self.walk += 1;
+        self.ready_at = Some(now + delay * 1_000);
+        true
     }
 }
