@@ -164,7 +164,7 @@ function actorControls(parent, actor) {
       if (goggles.checked && !goggles.disabled) args.push('goggles')
     }
     if (dye) {
-      dye.disabled = shorn.checked
+      dye.disabled = shorn.checked && !!young?.checked
       args.push('dye', String(dye.selectedIndex))
       if (shorn.checked) args.push('shorn')
       if (rainbow?.checked) args.push('jeb_')

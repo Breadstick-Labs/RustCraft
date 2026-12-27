@@ -41,7 +41,7 @@ try {
         }
     }
     # The farming guide embeds a field photo; ship it beside the guide.
-    $offlineAssets = @()
+    $offlineAssets = @('docs/mob-face-map.html')
     if ($guides -ccontains 'docs/farming.md') { $offlineAssets += 'docs/harvest.png' }
     # An explicit list keeps private drawings and editor backups out of
     # the archive. Match the repository layout so the offline bridge works
@@ -118,6 +118,7 @@ $launch from the extracted folder. Studio runs on its own.
    atlas or preview your own textures.
    For a painted cow, select Classic and search for mob:Cow. Choose
    Mob skins, then Open folder, and pick native/assets/mobs/examples/bluebell.
+   Open docs/mob-face-map.html in a browser to look up the paint panels.
    See docs/mob-art.md for editable sheets, F5 reload and the model bridge.
 6. Open Structures to orbit a site, cut through a roof or inspect a feature.
    Select Pieces and search for end_city/ship to see a single template.
