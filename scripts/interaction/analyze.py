@@ -382,7 +382,7 @@ def walk_route(events, presents, start):
         return None
     stop = next((e.order for e in events["jump"] if e.order > first.order), math.inf)
     release = axes[bisect_left(axes, stop, key=lambda e: e.order) - 1]
-    settling = {"forward": 0, "backward": 0, "last_change_ms": None}
+    release_windows = {}
     steps = events["stride"]
     index = bisect_right(steps, first.order, key=lambda e: e.order)
     active = None
@@ -395,11 +395,15 @@ def walk_route(events, presents, start):
         end = bisect_left(steps, frame.order, lo=index, key=lambda e: e.order)
         changes = steps[index:end]
         delta = sum(e.b if e.a == 1 else -e.b for e in changes)
-        if not release.a and frame.order > release.order:
+        control = axes[bisect_left(axes, frame.order, key=lambda e: e.order) - 1]
+        if not control.a:
+            settling = release_windows.setdefault(
+                control.order, {"forward": 0, "backward": 0, "last_change_ms": None},
+            )
             # A key can come up between draws. Do not charge a stride
             # sampled before that release to the subsequent coast.
-            coast = sum(e.b if e.a == 1 else -e.b for e in changes if e.order > release.order)
-            settling["observed_ms"] = (frame.t - release.t) / 1000
+            coast = sum(e.b if e.a == 1 else -e.b for e in changes if e.order > control.order)
+            settling["observed_ms"] = (frame.t - control.t) / 1000
             if coast:
                 settling["forward" if coast > 0 else "backward"] += abs(coast)
                 settling["last_change_ms"] = settling["observed_ms"]
@@ -407,7 +411,6 @@ def walk_route(events, presents, start):
         forward += max(0, delta)
         backward += max(0, -delta)
         peak = max(peak, abs(delta))
-        control = axes[bisect_left(axes, frame.order, key=lambda e: e.order) - 1]
         # Exclude the initial response delay and deliberate reversals.
         # Count motion against a held key only after it began to move us.
         if delta and control.a:
@@ -420,8 +423,10 @@ def walk_route(events, presents, start):
         "forward": forward, "backward": backward, "peak": peak,
         "against_held_frames": against, "largest_opposing": largest_reverse,
     }
-    if "observed_ms" in settling:
-        route["after_release"] = settling
+    if release_windows:
+        route["release_windows"] = list(release_windows.values())
+    if release.order in release_windows:
+        route["after_release"] = release_windows[release.order]
     return route
 
 
