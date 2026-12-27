@@ -1150,3 +1150,50 @@ fn reversing_after_a_fresh_forward_send_cannot_round_away_the_first_step() {
         }
     }
 }
+
+#[test]
+fn two_merged_reversals_after_a_missed_tick_cannot_drag_the_camera_back() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    walk.step_player(&mut world, &mut host, &actor);
+    let turn = start + TICK_DURATION;
+    let at = |us| turn + Duration::from_micros(us);
+    motion.receive(turn, 1, host, 0, &actor, &mut world);
+    let mut prev = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        16500, 33300, 50000, 66500, 83300, 99900, 116700, 133300, 149900, 166700,
+    ] {
+        let t = at(us);
+        if us == 50000 {
+            // The old direction ran once more while two reverse packets
+            // reached the host in a single later simulation tick.
+            walk.step_player(&mut world, &mut host, &actor);
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(t, 3, host, 0, &actor, &mut world);
+        }
+        if us == 116700 {
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(t, 4, host, 0, &actor, &mut world);
+        }
+        let shown = motion.position(t).unwrap().z;
+        assert!(
+            shown >= prev - 0.0001,
+            "at {us} us moved {} blocks against the held key",
+            prev - shown
+        );
+        prev = shown;
+        if [33300, 83300, 133300].contains(&us) {
+            motion.sent(t, reverse, None, &actor, &mut world);
+        }
+    }
+}
