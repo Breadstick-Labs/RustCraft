@@ -218,14 +218,15 @@ impl TerrainGpu {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
-    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) {
+    /// Returns true when terrain-derived thumbnails must also be rebuilt.
+    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) -> bool {
         self.actors.set_look(art.look == Look::Storybook);
-        self.upload_art(queue, art);
+        self.upload_art(queue, art)
     }
 
-    fn upload_art(&mut self, queue: &wgpu::Queue, art: &Art) {
+    fn upload_art(&mut self, queue: &wgpu::Queue, art: &Art) -> bool {
         self.pipelines.mob_cutouts = art.mob_cutouts;
-        self.bindings.upload_art(queue, art);
+        self.bindings.upload_art(queue, art)
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {

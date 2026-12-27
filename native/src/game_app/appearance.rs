@@ -164,13 +164,16 @@ impl Desktop {
     fn publish_art(&mut self, ctx: &egui::Context, ready: Result<Art, String>) {
         match ready {
             Ok(art) => {
-                crate::item_art::install(ctx, &art.terrain);
                 let mut renderer = self.renderer.renderer.write();
                 if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
-                    gpu.apply_art(&self.renderer.queue, &art);
+                    let terrain_changed = gpu.apply_art(&self.renderer.queue, &art);
                     renderer
                         .callback_resources
                         .insert(Installed(self.prefs.look, self.prefs.texture_pack.clone()));
+                    drop(renderer);
+                    if terrain_changed {
+                        crate::item_art::install(ctx, &art.terrain);
+                    }
                 }
             }
             Err(e) => {

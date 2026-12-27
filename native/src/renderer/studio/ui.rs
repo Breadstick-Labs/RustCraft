@@ -423,16 +423,18 @@ impl Studio {
                 let changed =
                     look != self.art.look || !std::sync::Arc::ptr_eq(&art.mobs, &self.art.mobs);
                 self.skin_dirs[look as usize] = art.skins.clone();
+                let terrain_changed = self.stage.gpu.apply_art(&self.stage.state.queue, &art);
                 self.art = art;
-                self.stage.gpu.apply_art(&self.stage.state.queue, &self.art);
-                item_art::install(ctx, &self.art.terrain);
-                self.atlas = source(ctx, "Terrain source", &self.art.terrain);
-                self.finishes = finish_sources(ctx, &self.art.terrain);
-                self.variants = source(
-                    ctx,
-                    "Variant art",
-                    &textures::variants::row(&self.art.terrain),
-                );
+                if terrain_changed {
+                    item_art::install(ctx, &self.art.terrain);
+                    self.atlas = source(ctx, "Terrain source", &self.art.terrain);
+                    self.finishes = finish_sources(ctx, &self.art.terrain);
+                    self.variants = source(
+                        ctx,
+                        "Variant art",
+                        &textures::variants::row(&self.art.terrain),
+                    );
+                }
                 self.pack = path;
                 if let Some(editor) = &mut self.editor {
                     editor.reload();
@@ -1915,6 +1917,7 @@ mod tests {
         let pose =
             actors::Display::parse("mob:Cow", &["walk".into(), "frame".into(), "11".into()])?;
         let classic = moving.image(&mut studio.stage)?;
+        let original_icons = studio.atlas.id();
         paint([252, 3, 4, 255])?;
         studio.terrain(&ctx, pack::Action::Skins(Some(dir.path().into())));
         assert!(moving.image(&mut studio.stage)? == classic);
@@ -1935,6 +1938,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &second));
         let blue = moving.image(&mut studio.stage)?;
         assert!(blue != classic && blue != red);
+        assert_eq!(studio.atlas.id(), original_icons);
         let differs = red
             .pixels()
             .zip(blue.pixels())
@@ -1979,6 +1983,7 @@ mod tests {
         settle(&mut studio, &ctx);
         let story = moving.image(&mut studio.stage)?;
         assert!(story != blue && story != classic);
+        assert_ne!(studio.atlas.id(), original_icons);
         studio.terrain(&ctx, pack::Action::Look(Look::Classic));
         settle(&mut studio, &ctx);
         assert!(moving.image(&mut studio.stage)? == blue);
@@ -1986,6 +1991,9 @@ mod tests {
         settle(&mut studio, &ctx);
         assert!(moving.image(&mut studio.stage)? == classic);
         assert!(moving.image(&mut exporter)? == red);
+        let retired = [Arc::downgrade(&first), Arc::downgrade(&second)];
+        drop((first, second, exporter));
+        assert!(retired.iter().all(|page| page.upgrade().is_none()));
         Ok(())
     }
 
