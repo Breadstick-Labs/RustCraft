@@ -2,6 +2,7 @@
 // a Worker which stops with several immutable job snapshots outstanding.
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
+import sharp from 'sharp'
 
 test.skip(!process.env.RUSTCRAFT_TEST_URL && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
 test.use({
@@ -66,7 +67,7 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
         }
       }
     }, failure)
-    await page.goto('/play/?benchmark=water&scale=75')
+    await page.goto('/play/?benchmark=water&scale=75&trace=1')
     if (failure === 'resume') {
       // Headless Chromium keeps every tab visible even through a CDP
       // freeze. Deliver the same visibility events as the solo save test.
@@ -87,6 +88,16 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
         }))
       }))
     }
+    // Sample the rendered lake after settlement. Avoid the reticle,
+    // hotbar and pointer hint. Keep a small image for paired review.
+    await page.waitForFunction(() => performance.getEntriesByName('rustcraft-settled').length,
+      null, { timeout: 140000 })
+    const screenshot = await page.screenshot({
+      clip: { x: 32, y: 120, width: 360, height: 240 },
+      path: test.info().outputPath('lake-' + failure + '.png'),
+    })
+    const stats = await sharp(screenshot).removeAlpha().stats()
+    expect(stats.entropy).toBeGreaterThan(2)
     const report = page.locator('#frame-report')
     await report.waitFor({ timeout: 160000 })
     const saved = page.waitForEvent('download')
@@ -115,3 +126,69 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
     expect(peak > 0).toBe(failure !== 'startup')
   })
 }
+
+test('changing worlds retires the old Worker even when its replies are late', async ({ page }) => {
+  test.setTimeout(180000)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    const Native = window.Worker
+    window.streams = []
+    window.Worker = class extends Native {
+      constructor(url, options) {
+        super(url, options)
+        if (options?.name !== 'RustCraft terrain') return
+        const track = this.track = { stopped: false, replies: 0 }
+        window.streams.push(track)
+        const title = window.streams.length === 1
+        let delayed = title
+        this.addEventListener('message', event => {
+          track.replies++
+          if (!delayed) return
+          event.stopImmediatePropagation()
+          // Deliver a reply to the old target after its scene was dropped.
+          window.lateTerrain = () => {
+            delayed = false
+            this.dispatchEvent(new MessageEvent('message', { data: event.data }))
+          }
+        })
+      }
+      terminate() {
+        if (this.track) this.track.stopped = true
+        super.terminate()
+      }
+    }
+  })
+  const screen = async name => {
+    await expect(page.locator('#world')).toHaveAttribute('data-screen', name, { timeout: 60000 })
+    await page.evaluate(() => new Promise(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }))
+  }
+  await page.goto('/play/')
+  await screen('title')
+  await page.waitForFunction(() => Boolean(window.lateTerrain))
+  await page.mouse.click(640, 306)
+  await screen('new')
+  await page.mouse.click(750, 512)
+  await page.waitForFunction(() => window.streams.length > 1)
+  expect(await page.evaluate(() => window.streams[0].stopped)).toBe(true)
+  await page.evaluate(() => window.lateTerrain())
+  await screen('solo')
+  await page.keyboard.press('Escape')
+  await screen('paused')
+  await page.mouse.click(640, 450)
+  await screen('title')
+  await page.mouse.click(640, 356)
+  await screen('load')
+  await page.mouse.click(552, 354)
+  await screen('solo')
+  const workers = await page.evaluate(() => window.streams)
+  expect(workers.length).toBeGreaterThanOrEqual(4)
+  expect(workers.filter(s => !s.stopped)).toEqual([workers.at(-1)])
+  expect(workers.at(-1).replies).toBeGreaterThan(10)
+  await page.keyboard.press('e')
+  await screen('inventory')
+  expect(errors).toEqual([])
+})

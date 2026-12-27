@@ -1,10 +1,18 @@
 // The native camera fixture also runs in a browser. Keep reports local.
 // The application does not open, create or save a slot on this route.
 let interrupted = false
+let traced = false
+
+// Optional marks share the browser's performance clock. Neither a mesh
+// publication nor a GPU submission is an on-screen presentation time.
+export function benchmark_mark(name) {
+  if (traced) performance.mark('rustcraft-' + name)
+}
 export function benchmark_route() {
   const route = new URLSearchParams(location.search).get('benchmark')
   if (route) {
     interrupted = document.hidden
+    traced = new URLSearchParams(location.search).get('trace') === '1'
     document.addEventListener('visibilitychange', () => { interrupted = true }, { once: true })
   }
   return route || undefined

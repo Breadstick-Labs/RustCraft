@@ -78,7 +78,7 @@ impl Workers {
     pub(super) fn submit(&mut self, job: Queued) {
         assert!(self.available());
         let start = Instant::now();
-        // Do not instantiate the engine a second time on the title screen.
+        // Start lazily. The title panorama and playable worlds have separate streams.
         // Try once per stream. After a failure replay pending jobs in order.
         if !self.started {
             self.started = true;

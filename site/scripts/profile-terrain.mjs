@@ -6,6 +6,10 @@ import assert from 'node:assert/strict'
 const origin = process.env.RUSTCRAFT_TEST_URL || 'http://127.0.0.1:8793'
 const runs = Number(process.env.RUSTCRAFT_SAMPLES || 3)
 assert(Number.isInteger(runs) && runs >= 1 && runs <= 10)
+// Test a presentation cap in isolation. A gated browser callback is a
+// pacing experiment. It does not emulate a mobile GPU or a phone display.
+const cap = Number(process.env.RUSTCRAFT_BENCHMARK_FPS || 0)
+assert([0, 30].includes(cap))
 const thermal = process.env.RUSTCRAFT_BENCHMARK_THERMAL === '1'
 const singleSample = process.env.RUSTCRAFT_SINGLE_SAMPLE === '1'
 const cases = process.argv.slice(2)
@@ -13,6 +17,8 @@ if (!cases.length) cases.push('land:100', 'land:75', 'land:50', 'water:100', 'wa
 for (const name of cases) assert.match(name, /^(land|water|cave|camera|pan):(50|75|100)$/)
 
 if (thermal) assert(runs === 1 && cases.length === 1 && /^(land|water):/.test(cases[0]))
+const pixelTrace = process.env.RUSTCRAFT_PIXEL_TRACE === '1'
+if (pixelTrace) assert(runs === 1 && cases.length === 1 && cases[0] === 'camera:100' && !singleSample && !cap)
 const browser = await chromium.launch({
   ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
   args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])],
@@ -21,6 +27,34 @@ const browser = await chromium.launch({
 async function measure(name, run) {
   const [route, scale] = name.split(':')
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 })
+  if (cap) await page.addInitScript(frames => {
+    const request = window.requestAnimationFrame.bind(window)
+    const cancel = window.cancelAnimationFrame.bind(window)
+    const pending = new Map()
+    const period = 1000 / frames
+    let next = 0, current = -1, serial = 0
+    window.requestAnimationFrame = callback => {
+      const handle = ++serial
+      function wait(time) {
+        if (time !== current && time + 0.5 < next) {
+          pending.set(handle, request(wait))
+          return
+        }
+        if (time !== current) {
+          current = time
+          next = Math.max(next + period, time + period - 0.5)
+        }
+        pending.delete(handle)
+        callback(time)
+      }
+      pending.set(handle, request(wait))
+      return handle
+    }
+    window.cancelAnimationFrame = handle => {
+      if (pending.has(handle)) cancel(pending.get(handle))
+      pending.delete(handle)
+    }
+  }, cap)
   // Keep this quality experiment out of both shipping shaders. Disable
   // only the two-tap ground filter. Fail if the shader under test changes.
   if (singleSample) await page.addInitScript(() => {
@@ -35,6 +69,8 @@ async function measure(name, run) {
       return create.call(this, { ...descriptor, code })
     }
   })
+  const trace = pixelTrace && await import('./pixel-trace.mjs')
+  if (trace) await trace.installTrace(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -45,7 +81,9 @@ async function measure(name, run) {
     url.searchParams.set('benchmark', route)
     url.searchParams.set('scale', scale)
     if (thermal) url.searchParams.set('thermal', '1')
+    if (trace) url.searchParams.set('trace', '1')
     await page.goto(url.href)
+    const pixels = trace ? await trace.tracePixels(page) : undefined
     const report = page.locator('#frame-report')
     await report.waitFor({ timeout: thermal ? 800_000 : 180_000 })
     const details = await page.evaluate(async () => {
@@ -83,7 +121,7 @@ async function measure(name, run) {
       }
       assert(result.stages.at(-1).observed_edits > 0)
     }
-    console.log(JSON.stringify({ run, singleSample, browser: browser.version(), ...details, ...result }))
+    console.log(JSON.stringify({ run, cap, singleSample, pixels, browser: browser.version(), ...details, ...result }))
   } finally {
     await page.close()
   }
