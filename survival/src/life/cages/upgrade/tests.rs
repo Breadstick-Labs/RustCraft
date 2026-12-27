@@ -137,15 +137,37 @@ fn assigned_cages_validate_the_species_and_reject_ambiguous_saves() {
         serde_json::from_str::<Countdown>("20").unwrap(),
         Countdown::Ordinary(20)
     ));
-    for cage in [
-        Block::TrialHuskSpawner,
-        Block::TrialStraySpawner,
-        Block::TrialBoggedSpawner,
-        Block::TrialBreezeSpawner,
+}
+
+#[test]
+fn chamber_presets_keep_their_pace_and_use_the_portable_species_egg() {
+    use Block::*;
+    use Creature::*;
+    // The old preview codes were not grantable egg metadata. The terrain
+    // selector still distinguishes slow and ordinary ranged profiles.
+    for (selector, old, kind, meta) in [
+        (TrialHuskSpawner, 128, Husk, 148),
+        (TrialStraySpawner, 129, Stray, 149),
+        (TrialSlowStraySpawner, 129, Stray, 149),
+        (TrialBoggedSpawner, 130, Bogged, 150),
+        (TrialSlowBoggedSpawner, 130, Bogged, 150),
+        (TrialBreezeSpawner, 131, Breeze, 161),
     ] {
-        let profile = crate::eggs::configured(cage).unwrap();
-        if let Some(entry) = crate::eggs::from_meta(profile.meta.into()) {
-            assert_eq!(entry.kind, profile.kind);
+        assert!(crate::eggs::from_meta(old).is_none());
+        let portable = crate::eggs::from_meta(meta).unwrap();
+        assert_eq!(portable.kind, kind);
+        assert_eq!(portable.preset, None);
+        let expected = crate::eggs::Egg {
+            preset: Some(selector),
+            ..portable
+        };
+        assert_eq!(crate::eggs::configured(selector), Some(expected));
+        for ominous in [false, true] {
+            for phase in 1..=5 {
+                let pose = selector.trial_pose(ominous, phase);
+                assert_eq!(pose.trial_state(), Some((selector, ominous, phase)));
+                assert_eq!(crate::eggs::configured(pose), Some(expected));
+            }
         }
     }
 }

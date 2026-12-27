@@ -263,7 +263,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "296839988a3553fc17df92a106bef8e7c8f3f0b455218fec70b907c2e75ddbf5"
+            "21d659976a99a66ae08309c2077fa6383e2783d15ebdbd4d0074b27c62e90ad6"
         );
     }
 
