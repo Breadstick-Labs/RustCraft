@@ -3364,6 +3364,9 @@ mod tests {
     #[test]
     fn catalog_covers_definitions_variants_and_brewing_once() {
         let entries = items();
+        for entry in &entries {
+            assert!(entry.stack.valid(), "Invalid catalog stack {}", entry.key);
+        }
         let keys: BTreeSet<_> = entries.iter().map(|e| (e.stack.id, e.stack.meta)).collect();
         assert_eq!(entries.len(), keys.len());
         for def in ITEMS {
@@ -3445,6 +3448,16 @@ mod tests {
                 let key = (board.item(), u64::from(board.kind));
                 assert!(keys.contains(&key));
                 assert_eq!(material_key(*b), key);
+            } else if b.launch_id() == 64 && b.variant() != 0 {
+                // A placed door uses a state family distinct from the
+                // portable wooden door. The old oak item has no variants.
+                let kind = u64::from(b.variant());
+                assert_eq!(material_key(*b), (324, kind));
+                assert!(keys.contains(&(324, kind)));
+                assert!(!keys.contains(&(64, kind)));
+                let held = placement::pick(*b).unwrap();
+                assert_eq!(item_art::material_stack(*b), held);
+                assert_eq!(placement::block(held).unwrap().variant(), b.variant());
             } else {
                 assert!(
                     keys.contains(&(b.launch_id(), u64::from(b.variant()))),
