@@ -575,8 +575,13 @@ fn rod_wear_and_ranks_across_hotbar_transfers() {
         ..Stack::one(346)
     };
     // A launch save could still have one use left at the old wear limit.
-    g.actor.pack.items.belt[0] = Some(rod(64));
+    // Reproduce the old numeric writer. The current writer explicitly
+    // tags equipment, so current spent tools must fail instead of reviving.
+    let mut launch = serde_json::to_value(&g.actor).unwrap();
+    launch["pack"]["items"]["belt"][0] = serde_json::json!({"id":346,"meta":64,"count":1});
+    g.actor = serde_json::from_value(launch).unwrap();
     g.reload();
+    assert!(serde_json::from_value::<Stack>(serde_json::to_value(rod(64)).unwrap()).is_err());
     let last = Some(rod(63));
     g.inventory(&[last]);
     g.press(0, Command::Inventory);
@@ -600,11 +605,12 @@ fn rod_wear_and_ranks_across_hotbar_transfers() {
     g.step(Some(Command::Click(Slot::Belt(0), false)));
     assert_eq!(g.actor.pack.cursor, last);
     g.step(Some(Command::Click(Slot::Belt(1), false)));
-    // A legitimate bulk pickup still splits into two one-rod slots.
-    assert_eq!(
-        g.actor.pack.items.insert(Stack { count: 2, ..rod(0) }),
-        None
-    );
+    // Two rods are an invalid transfer from one slot. Only an explicit
+    // grant may distribute that batch over two physical slots.
+    let batch = Stack { count: 2, ..rod(0) };
+    assert_eq!(g.actor.pack.items.insert(batch), Some(batch));
+    g.inventory(&[enchanted, last]);
+    assert_eq!(g.actor.pack.items.insert_bulk(batch), None);
     g.reload();
     g.inventory(&[enchanted, last, Some(rod(0)), Some(rod(0))]);
 }
