@@ -167,6 +167,17 @@ test('the offline face map finds the same named panels by pixel or keyboard', as
   await expect(page.locator('#highlight')).toHaveCSS('width', '256px')
   await expect(page.locator('#highlight')).toHaveCSS('height', '64px')
 
+  await skin.setInputFiles(source('storybook/Skeleton.png'))
+  await expect(page.locator('#title')).toHaveText('Skeleton.png')
+  await page.getByLabel('Zoom').selectOption('1')
+  await page.locator('#sheet').click({ position: { x: 210, y: 162 } })
+  await expect(part).toHaveValue('AdultBowWestHand')
+  await expect(coords).toHaveText('Front · (209, 161) to (213, 165) inclusive')
+  await part.selectOption('AdultMeleeWestHand')
+  await expect(coords).toHaveText('Front · (229, 161) to (233, 165) inclusive')
+  await part.selectOption('YoungBowWestHand')
+  await expect(coords).toHaveText('Front · (45, 173) to (49, 177) inclusive')
+
   await skin.setInputFiles(source('storybook/Dragon.png'))
   await expect(page.locator('#title')).toHaveText('Dragon.png')
   await page.getByLabel('Zoom').selectOption('1')

@@ -71,6 +71,10 @@ For a Classic adult cow, copy [Cow.png](../native/assets/mobs/classic/Cow.png) i
 
 To paint just the shaggy adult, start with the Bluebell folder. Work on both the coat and its mask. Erase everything outside the two `AdultColdCoat` flank panels, columns 56–71 and 84–99 in rows 43–52. Draw a new mark in those panels on the coat. Paint opaque black below it on the mask to keep its color independent of the hide. Check `mob:Cow variant Cold side`, then `mob:Cow side` and `mob:Cow variant Cold young side`. Only the first cow should carry the mark. `CalfColdCoat` is the cold calf. The other two panels, `CalfCoat` and `AdultCoat`, cover the ordinary calf and adult.
 
+### Follow an archer’s hand
+
+Open Storybook `Skeleton.png` with its part list. Select `AdultBowWestHand` to paint the hand on the string. Its front panel runs from (209,161) to (213,165). Use `AdultBowEastHand` for the grip. Select `AdultMeleeWestHand` for the same side without a bow. The smaller rig has separate panels such as `YoungBowWestHand`. Check the wrist against its wrap with `preview mob:Skeleton draw.png shoot side frame 29`.
+
 ### Map a variant in source
 
 For a warm pig, the two flank selectors are `Russet` for the adult and `RussetPiglet` for the piglet. Look for `AdultWarmCoat` or `PigletWarmCoat` on `Pig.png` in the face map. The ridden adult uses `SaddledPig.png`. Check the saddle fit with `preview mob:SaddledPig warm.png variant Warm side walk frame 7`. Try the same motion on `mob:Pig` with and without `young`.
