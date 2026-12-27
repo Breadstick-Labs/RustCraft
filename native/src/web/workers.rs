@@ -108,7 +108,7 @@ impl Workers {
     }
     pub(super) fn poll(&mut self) -> Option<ResultAndTime> {
         let next = self.pending.front()?;
-        if let Some(worker) = &self.active {
+        if let Some(worker) = &mut self.active {
             let start = Instant::now();
             let value = terrain_receive(&worker.handle);
             if value.is_undefined() {
@@ -119,6 +119,7 @@ impl Workers {
                 && let Some((finished, work_us)) =
                     packet::decode(next.serial, &next.job.2, &bytes.to_vec())
             {
+                worker.cache.received(next.serial, &finished);
                 let elapsed = next.job.0.elapsed().as_micros() as u64;
                 let time = WorkerTime {
                     work_us,
