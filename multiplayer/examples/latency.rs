@@ -13,7 +13,7 @@ use futures_util::{
     stream::{SplitSink, SplitStream},
 };
 use rustcraft_net::{
-    Arrival, Frame, Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome,
+    Arrival, Frame, Hello, Input, MAX_WEB_PACKET, PROTOCOL, Request, Welcome,
     agent::Action,
     client::{AgentClient, Client, Frames, Requests, Target},
     identity, web_proof,
@@ -67,13 +67,16 @@ enum Rx<'a> {
 }
 
 async fn read<T: serde::de::DeserializeOwned>(rx: &mut SplitStream<Socket>) -> Result<T> {
+    let bytes = binary(rx).await?;
+    let (data, rest) = postcard::take_from_bytes(&bytes)?;
+    ensure!(rest.is_empty(), "Trailing data");
+    Ok(data)
+}
+
+async fn binary(rx: &mut SplitStream<Socket>) -> Result<tokio_tungstenite::tungstenite::Bytes> {
     loop {
         match rx.next().await.context("WebSocket ended")?? {
-            Message::Binary(bytes) => {
-                let (data, rest) = postcard::take_from_bytes(&bytes)?;
-                ensure!(rest.is_empty(), "Trailing data");
-                return Ok(data);
-            }
+            Message::Binary(bytes) => return Ok(bytes),
             Message::Ping(_) | Message::Pong(_) => continue,
             _ => anyhow::bail!("Expected binary frame"),
         }
@@ -104,8 +107,8 @@ async fn web(options: &Options, profile: &std::path::Path) -> Result<()> {
         Box::new(tcp)
     };
     let cfg = WebSocketConfig::default()
-        .max_message_size(Some(MAX_FRAME))
-        .max_frame_size(Some(MAX_FRAME));
+        .max_message_size(Some(MAX_WEB_PACKET))
+        .max_frame_size(Some(MAX_WEB_PACKET));
     let (socket, _) = tokio_tungstenite::client_async_with_config(req, stream, Some(cfg)).await?;
     let (mut tx, mut rx) = socket.split();
     let nonce = read(&mut rx).await?;
@@ -142,7 +145,7 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
         let receive = async {
             match &mut rx {
                 Rx::Native(rx) => rx.receive().await,
-                Rx::Web(rx) => Frame::from_scene(read(rx).await?).context("Invalid frame"),
+                Rx::Web(rx) => Frame::from_web_packet(&binary(rx).await?),
             }
         };
         tokio::pin!(receive);

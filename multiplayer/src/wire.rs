@@ -1,4 +1,3 @@
-#[cfg(not(target_arch = "wasm32"))]
 use anyhow::{Result, ensure};
 #[cfg(not(target_arch = "wasm32"))]
 use quinn::{RecvStream, SendStream};
@@ -23,6 +22,8 @@ pub const SKIN_BYTES: usize = 64 * 64 * 4;
 /// Per-view budget shared with the client's GPU skin arrays.
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
+/// One codec tag plus a bounded snapshot, after the WebSocket login.
+pub const MAX_WEB_PACKET: usize = MAX_FRAME + 1;
 /// Maximum graphical inputs in flight, and thus in one ordered acknowledgement.
 pub const MAX_ACKNOWLEDGED: u8 = 8;
 pub use rustcraft_survival::travel::Dimension;
@@ -715,7 +716,6 @@ pub(crate) async fn read_packet<T: DeserializeOwned>(
     Ok(value)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod compact;
 
 /// Use a separate signing domain from the QUIC session exporter. Never sign

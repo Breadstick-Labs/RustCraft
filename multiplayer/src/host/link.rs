@@ -276,10 +276,12 @@ impl Drop for Frames {
 
 impl Frames {
     pub async fn send(&mut self, frame: wire::Frame, compact: bool) -> Result<()> {
-        let scene = frame.scene();
         match &mut self.writer {
-            Writer::Native(_connection, tx) => wire::send_packet(tx, &scene, compact).await,
-            Writer::Web(tx) => web_send(tx, &scene).await,
+            Writer::Native(_connection, tx) => wire::send_packet(tx, &frame.scene(), compact).await,
+            Writer::Web(tx) => {
+                tx.send(Message::Binary(frame.web_packet()?.into())).await?;
+                Ok(())
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
-use rustcraft_net::{Frame, Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome};
+use rustcraft_net::{Frame, Hello, Input, MAX_WEB_PACKET, PROTOCOL, Request, Welcome};
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
 use web_sys::{MessageEvent, WebSocket};
@@ -127,7 +127,7 @@ impl Connection {
                 .ok()
                 .filter(|b| {
                     let len = b.byte_length() as usize;
-                    len <= MAX_FRAME && buffered + len <= 2 * MAX_FRAME
+                    len <= MAX_WEB_PACKET && buffered + len <= 2 * MAX_WEB_PACKET
                 })
                 .map(|b| js_sys::Uint8Array::new(&b).to_vec())
                 .unwrap_or_default();
@@ -186,7 +186,7 @@ impl Connection {
                 Update::Welcome(arrival)
             }
             Phase::Play(pace) => {
-                let frame = Frame::from_scene(packet(&data)?).context("Invalid world view")?;
+                let frame = Frame::from_web_packet(&data)?;
                 #[cfg(feature = "interaction-trace")]
                 {
                     crate::interaction::mark("ack", frame.acknowledged.into(), 0);
