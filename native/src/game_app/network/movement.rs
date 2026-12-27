@@ -68,11 +68,15 @@ fn correction_seconds(delta: Vec3, stride: f32) -> f32 {
     if stride == 0. {
         return base;
     }
-    // Smoothstep peaks at 1.5 times its average speed. Give a correction
-    // opposing a turn enough time to stay within the sampled stride.
-    // Fix the duration on receipt so another turn can't retime it mid-step.
-    let horizontal = 1.5 * tick * delta.xz().length() / stride;
-    base.max(horizontal.min(MAX_RECOVERY_TICKS * tick))
+    // Smoothstep peaks at 1.5 times its average speed. A missed step
+    // followed by two merged turns can leave a two-stride offset. Keep
+    // half the walking speed available for the new heading while easing
+    // it out. Cap this allowance at six ticks (two strides at half
+    // speed) so a longer interruption still recovers at the usual rate.
+    let at_speed = 1.5 * tick * delta.xz().length() / stride;
+    let turning = (2. * at_speed).min(6. * tick);
+    base.max(turning)
+        .max(at_speed.min(MAX_RECOVERY_TICKS * tick))
 }
 
 impl Path {
