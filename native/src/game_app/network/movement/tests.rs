@@ -976,47 +976,49 @@ fn reversing_after_a_fresh_forward_send_cannot_round_away_the_first_step() {
         ..forward
     };
     for hz in [30, 60, 144, 200] {
-        let start = Instant::now();
-        let mut motion = Motion::default();
-        motion.receive(start, 0, host, 0, &actor, &mut world);
-        motion.sent(start, forward, None, &actor, &mut world);
-        let sent = start + TICK_DURATION;
-        motion.position(sent);
-        motion.sent(sent, forward, None, &actor, &mut world);
-        // An almost exact one-step lead leaves the displayed point less
-        // than a milliblock behind the predicted reversal destination.
-        let turn = sent + Duration::from_micros(100);
-        let before = motion.position(turn).unwrap().z;
-        motion.live(turn, reverse, &actor, &mut world);
-        motion.sent(turn, reverse, Some(turn), &actor, &mut world);
-        let physical = motion.predicted_feet().unwrap();
-        assert!((physical[2] - before).abs() < 0.001);
-        let after = motion
-            .position(turn + Duration::from_secs_f64(1. / f64::from(hz)))
-            .unwrap()
-            .z;
-        let speed = (after - before) * hz as f32;
-        assert!((1.5..=4.318).contains(&speed), "{hz} Hz, {speed} blocks/s");
-        assert_eq!(motion.predicted_feet(), Some(physical));
-        let mut last = after;
-        let mut frame = 2;
-        for packet in 0..3 {
-            // A sender can wake slightly after the presentation deadline.
-            let next_send = turn + Duration::from_millis(56 * (packet + 1));
-            loop {
-                let at = turn + Duration::from_secs_f64(frame as f64 / f64::from(hz));
-                if at >= next_send {
-                    break;
+        for gap in [50, 56, 67, 90, 100] {
+            let start = Instant::now();
+            let mut motion = Motion::default();
+            motion.receive(start, 0, host, 0, &actor, &mut world);
+            motion.sent(start, forward, None, &actor, &mut world);
+            let sent = start + TICK_DURATION;
+            motion.position(sent);
+            motion.sent(sent, forward, None, &actor, &mut world);
+            // An almost exact one-step lead leaves the displayed point less
+            // than a milliblock behind the predicted reversal destination.
+            let turn = sent + Duration::from_micros(100);
+            let before = motion.position(turn).unwrap().z;
+            motion.live(turn, reverse, &actor, &mut world);
+            motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+            let physical = motion.predicted_feet().unwrap();
+            assert!((physical[2] - before).abs() < 0.001);
+            let after = motion
+                .position(turn + Duration::from_secs_f64(1. / f64::from(hz)))
+                .unwrap()
+                .z;
+            let speed = (after - before) * hz as f32;
+            assert!((1.5..=4.318).contains(&speed), "{hz} Hz, {speed} blocks/s");
+            assert_eq!(motion.predicted_feet(), Some(physical));
+            let mut last = after;
+            let mut frame = 2;
+            for packet in 0..3 {
+                // Include a browser wakeup delayed by a complete send interval.
+                let next_send = turn + Duration::from_millis(gap * (packet + 1));
+                loop {
+                    let at = turn + Duration::from_secs_f64(frame as f64 / f64::from(hz));
+                    if at >= next_send {
+                        break;
+                    }
+                    let shown = motion.position(at).unwrap().z;
+                    assert!(
+                        shown >= last - 0.0001,
+                        "{hz} Hz, {gap} ms, packet {packet}, {last} -> {shown}"
+                    );
+                    last = shown;
+                    frame += 1;
                 }
-                let shown = motion.position(at).unwrap().z;
-                assert!(
-                    shown >= last - 0.0001,
-                    "{hz} Hz, packet {packet}, {last} -> {shown}"
-                );
-                last = shown;
-                frame += 1;
+                motion.sent(next_send, reverse, None, &actor, &mut world);
             }
-            motion.sent(next_send, reverse, None, &actor, &mut world);
         }
     }
 }
