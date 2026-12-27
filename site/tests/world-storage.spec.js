@@ -57,7 +57,7 @@ test('upgrade reads back both records, preserves u64 and refuses an old writer',
   await open(page, true)
   const before = await page.evaluate(() => {
     localStorage.setItem('rustcraft/legacy', 'fallen')
-    worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash')
+    worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', true)
     return [worlds.saving(), worlds.read_world('legacy'), worlds.recovery_list()]
   })
   expect(before).toEqual([true, old.data, '[]'])
@@ -148,7 +148,7 @@ test('two tabs cannot replace each other even if neither record has a revision',
       tx.oncomplete = () => {db.result.close(); resolve()}
     }
   }), old)
-  await page.evaluate(() => worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash'))
+  await page.evaluate(() => worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', false))
   expect(await saved(page)).toContain('another tab')
   expect(await records(page, 'recovery')).toHaveLength(0)
   expect((await records(page, 'worlds'))[0].data).toBe('older reader changed the payload')
@@ -166,13 +166,13 @@ for (const operation of ['add', 'put']) {
         request.addEventListener('success', () => this.transaction.abort())
         return request
       }
-      worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash')
+      worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', false)
     }, operation)
     expect(await saved(page)).toContain('free space')
     expect(await records(page, 'recovery')).toHaveLength(0)
     expect(await records(page, 'worlds')).toEqual([old])
     expect(await page.evaluate(() => worlds.read_world('legacy'))).toBe(old.data)
-    await page.evaluate(() => worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash'))
+    await page.evaluate(() => worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', false))
     expect(await saved(page)).toBeUndefined()
     expect(await records(page, 'recovery')).toHaveLength(1)
   })
@@ -190,7 +190,7 @@ test('an actual browser quota failure keeps the old checkpoint and clears the bu
   try {
     await page.evaluate(() => {
       const payload = Array.from({length: 50000}, () => crypto.randomUUID()).join('')
-      worlds.upgrade_world('legacy', 'Creek', 'Day 1', payload, 'hash')
+      worlds.upgrade_world('legacy', 'Creek', 'Day 1', payload, 'hash', false)
     })
     const error = await saved(page)
     expect(error).toContain('free space')
@@ -206,11 +206,45 @@ test('an actual browser quota failure keeps the old checkpoint and clears the bu
 test('a competing Hardcore marker change aborts both stores without clearing the marker', async ({page}) => {
   await open(page, true)
   await page.evaluate(() => {
-    worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash')
+    worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', false)
     localStorage.setItem('rustcraft/legacy', 'fallen')
   })
   expect(await saved(page)).toContain('another tab')
   expect(await records(page, 'recovery')).toHaveLength(0)
   expect(await records(page, 'worlds')).toEqual([old])
   expect(await page.evaluate(() => worlds.fallen('legacy'))).toBe(true)
+})
+
+test('a marker changed while hashing cannot publish an unverifiable backup', async ({page}) => {
+  await open(page, true)
+  await page.evaluate(() => {
+    localStorage.setItem('rustcraft/legacy', 'fallen')
+    worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', false)
+  })
+  expect(await saved(page)).toContain('another tab')
+  expect(await records(page, 'worlds')).toEqual([old])
+  expect(await records(page, 'recovery')).toEqual([])
+})
+
+test('an unreadable recovery row cannot restore a stale selection or break the world list', async ({page}) => {
+  await open(page, true)
+  await page.evaluate(() => worlds.upgrade_world('legacy', 'Creek', 'Day 1', 'current', 'hash', false))
+  expect(await saved(page)).toBeUndefined()
+  const id = await page.evaluate(() => JSON.parse(worlds.recovery_list())[0][0])
+  await page.evaluate(id => worlds.read_recovery(id), id)
+  expect(await saved(page)).toBeUndefined()
+  await page.evaluate(id => new Promise((resolve, reject) => {
+    const db = indexedDB.open('rustcraft')
+    db.onsuccess = () => {
+      const tx = db.result.transaction('recovery', 'readwrite')
+      tx.objectStore('recovery').put({ id: JSON.parse(id) })
+      tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => { db.result.close(); resolve() }
+    }
+    db.onerror = () => reject(db.error)
+  }), id)
+  await page.evaluate(id => worlds.read_recovery(id), id)
+  expect(await saved(page)).toContain('unavailable')
+  expect(await page.evaluate(() => worlds.take_recovery())).toBeUndefined()
+  expect((await records(page, 'worlds')).map(row => row.data)).toEqual(['current'])
 })
