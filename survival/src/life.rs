@@ -747,6 +747,7 @@ pub struct Life {
     defeated: Vec<(u64, Entity, Option<Point>)>,
     #[serde(skip)]
     defeated_patterns: std::collections::BTreeMap<u64, (u64, crate::fish::Pattern)>,
+    #[serde(deserialize_with = "station_table")]
     furnaces: Vec<(Cell, Furnace)>,
     #[serde(skip)]
     windows: storage::Windows,
@@ -816,7 +817,7 @@ pub struct Life {
     burning: std::collections::BTreeMap<u64, u64>,
     #[serde(default, with = "splash::save")]
     alchemy: splash::Alchemy,
-    #[serde(default, deserialize_with = "brewing::restore")]
+    #[serde(default, deserialize_with = "station_table")]
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
     #[serde(default, skip_serializing_if = "hoppers::Network::is_empty")]
     hoppers: hoppers::Network,
@@ -1026,6 +1027,24 @@ impl Explorer {
     pub fn mining_cell(&self) -> Option<[i32; 3]> {
         self.mining.map(|m| m.cell)
     }
+}
+
+// A station has one inventory at a given cell. Preserve row order for
+// simulation, but never let a lookup hide a second row at the same cell.
+fn station_table<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Vec<(Cell, T)>, D::Error> {
+    let rows = Vec::<(Cell, T)>::deserialize(de)?;
+    let mut cells = std::collections::BTreeSet::new();
+    if rows
+        .iter()
+        .any(|(p, _)| !saved_cell(p[1]) || !cells.insert(*p))
+    {
+        return Err(serde::de::Error::custom(
+            "invalid or duplicate station position",
+        ));
+    }
+    Ok(rows)
 }
 
 // Standalone save records and view snapshots have no dimension attached.

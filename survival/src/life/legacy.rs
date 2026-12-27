@@ -56,6 +56,7 @@ impl From<LegacyEntity> for Entity {
 pub struct LegacyLife {
     time: u64,
     entities: Vec<LegacyEntity>,
+    #[serde(deserialize_with = "super::station_table")]
     furnaces: Vec<(Cell, OldFurnace)>,
     torches: std::collections::BTreeSet<Cell>,
     next_id: u64,

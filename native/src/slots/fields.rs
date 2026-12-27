@@ -26,8 +26,16 @@ struct Layer {
     rules: Option<IgnoredAny>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Container {
+    Private,
+    Shared,
+    Portable,
+}
+
 impl Fields {
-    pub(super) fn check(&self, private_root: bool, current: bool) -> io::Result<()> {
+    pub(super) fn check(&self, container: Container, current: bool) -> io::Result<()> {
+        let private_root = container == Container::Private;
         let dimensions = self.other_life.is_some();
         let missing = || {
             io::Error::other("Incomplete world, settings or explorer. Restore a complete backup.")
@@ -46,6 +54,11 @@ impl Fields {
         }
         let life = self.life.as_ref().ok_or_else(missing)?;
         let explorer = self.explorer.as_ref().ok_or_else(missing)?;
+        // The first LAN format already stored personal chests. A portable
+        // recovery archive may instead wrap an older browser checkpoint.
+        if container == Container::Shared || self.cheats || current {
+            explorer.require_ender()?;
+        }
         let rules = life.rules.is_some();
         if ((!private_root || self.cheats) && (!dimensions || !rules))
             || self

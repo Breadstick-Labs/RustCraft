@@ -57,7 +57,9 @@ impl Record {
         }
         let record: Self = rustcraft_survival::migration::read_json(bytes)?;
         let header: Header = serde_json::from_slice(bytes)?;
-        header.info.check(false, record.schema.is_some())?;
+        header
+            .info
+            .check(fields::Container::Portable, record.schema.is_some())?;
         Ok(record)
     }
 

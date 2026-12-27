@@ -4,9 +4,12 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Furnace {
+    // Every writer includes all three slots, even when a slot is empty.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub input: Option<Stack>,
     #[serde(deserialize_with = "read_fuel")]
     pub fuel: Option<Stack>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub output: Option<Stack>,
     pub burn_left: u16,
     pub cook_ticks: u16,

@@ -76,14 +76,16 @@ fn header(bytes: &[u8]) -> io::Result<Header> {
             .slot
             .as_ref()
             .ok_or_else(missing)?
-            .check(false, version == 2)?;
+            .check(fields::Container::Shared, version == 2)?;
         if let Some(sharing) = header.sharing.as_ref().ok_or_else(missing)? {
             for guest in &sharing.guests.records {
                 guest.explorer.check(true, true)?;
+                guest.explorer.require_ender()?;
             }
         }
     } else {
-        serde_json::from_slice::<fields::Fields>(bytes)?.check(true, false)?;
+        serde_json::from_slice::<fields::Fields>(bytes)?
+            .check(fields::Container::Private, false)?;
     }
     Ok(header)
 }

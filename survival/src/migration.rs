@@ -209,6 +209,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_one_station_or_omen_can_claim_each_position_or_owner() {
+        use crate::life::Life;
+        use serde_json::{Value, json, to_vec};
+
+        let mut layer = serde_json::to_value(Life::default()).unwrap();
+        let station = json!([[31,91,31],{
+            "input":{"id":15,"meta":0,"count":1},
+            "fuel":{"id":263,"meta":0,"count":1},
+            "output":{"id":265,"meta":0,"count":1},
+            "burn_left":4,"cook_ticks":3
+        }]);
+        layer["furnaces"] = json!([station]);
+        layer["brewing"] = json!([[[4,80,7],{
+            "bottles":[null,null,{"id":373,"meta":0,"count":1}],
+            "ingredient":null,"remaining":0,"active_ingredient":null
+        }]]);
+        layer["relics"] = json!({"waves":[],"eggs":[],"claims":[],"vaults":[],"omens":{
+            "9":{"trial":true,"until":30000}
+        }});
+        let read = |v: &Value| read_json::<Life>(&to_vec(v).unwrap());
+        let converted = serde_json::to_value(read(&layer).unwrap()).unwrap();
+        assert_eq!(converted["relics"]["omens"]["9"]["trial_until"], 30000);
+        assert!(read(&converted).is_ok());
+        let mut conflict = layer.clone();
+        conflict["relics"]["omens"]["9"]["bad_until"] = json!([0, 0, 0, 0, 40000]);
+        conflict["relics"]["omens"]["9"]["trial_until"] = json!(0);
+        assert!(read(&conflict).is_err());
+        let mut extra = layer.clone();
+        extra["brewing"][0][1]["bottles"][2]["future"] = json!([264, 0, 1]);
+        assert!(read(&extra).is_err());
+        for (family, key) in [
+            ("furnaces", "input"),
+            ("furnaces", "fuel"),
+            ("furnaces", "output"),
+            ("brewing", "ingredient"),
+            ("brewing", "active_ingredient"),
+        ] {
+            let mut broken = layer.clone();
+            let slot = &mut broken[family][0][1];
+            slot.as_object_mut().unwrap().remove(key).unwrap();
+            assert!(read(&broken).is_err(), "{family} {key}");
+            broken[family][0][1][key] = Value::Null;
+            assert!(read(&broken).is_ok(), "{family} {key}");
+        }
+        layer["furnaces"] = json!([station, station]);
+        assert!(read(&layer).is_err());
+        layer["furnaces"][1][0] = json!([-31, 91, 31]);
+        assert!(read(&layer).is_ok());
+    }
+
+    #[test]
     fn only_absent_markers_are_legacy_and_layers_cannot_repeat() {
         #[derive(Deserialize)]
         struct Header {

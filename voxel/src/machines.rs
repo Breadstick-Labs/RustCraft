@@ -159,6 +159,7 @@ struct Node {
     detector_rise: Option<pressure::DetectorRise>,
     /// Simulation deadline and its payload. A weighted plate holds the
     /// number of bodies sampled together, an inverter or repeater its target.
+    #[serde(deserialize_with = "Option::deserialize")]
     pending: Option<(u64, u8)>,
     // A new pulse can arrive before the previous craft closes its mouth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,13 +342,16 @@ mod node_table {
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<HashMap<Cell, Node>, D::Error> {
         let entries = Vec::<(Cell, Node)>::deserialize(d)?;
-        if entries
-            .iter()
-            .any(|(_, node)| node.magazine.len() > DISPENSER_SLOTS)
-        {
-            return Err(serde::de::Error::custom("too many dispenser slots"));
+        let mut nodes = HashMap::with_capacity(entries.len());
+        for (cell, node) in entries {
+            if node.magazine.len() > DISPENSER_SLOTS {
+                return Err(serde::de::Error::custom("too many dispenser slots"));
+            }
+            if nodes.insert(cell, node).is_some() {
+                return Err(serde::de::Error::custom("duplicate machine position"));
+            }
         }
-        Ok(entries.into_iter().collect())
+        Ok(nodes)
     }
 }
 

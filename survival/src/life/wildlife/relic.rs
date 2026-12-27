@@ -74,7 +74,7 @@ struct Omen {
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 enum SavedOmen {
     Current {
         bad_until: [u64; 5],
