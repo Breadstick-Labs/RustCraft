@@ -110,7 +110,7 @@ fn layout(path: &Path) -> Result<BTreeMap<String, Vec<Part>>, String> {
     Ok(skins)
 }
 
-fn check(skin: &RgbaImage, parts: &[Part]) -> Result<bool, String> {
+fn check(skin: &RgbaImage, parts: &[Part], dragon: bool) -> Result<bool, String> {
     let mut cutouts = false;
     let (width, height) = skin.dimensions();
     let mut used = vec![false; (width * height) as usize];
@@ -127,13 +127,14 @@ fn check(skin: &RgbaImage, parts: &[Part]) -> Result<bool, String> {
         if right > width || bottom > height {
             return Err(format!("{} extends outside {width}×{height}", p.name));
         }
+        let sail = dragon && p.key.center[1] == 2;
         let mut covered = false;
         for j in y..bottom {
             for i in x..right {
                 if std::mem::replace(&mut used[(j * width + i) as usize], true) {
                     return Err(format!("overlap at ({i},{j}) in {}", p.name));
                 }
-                if j >= y + d || (x + d..x + d + w * 2).contains(&i) {
+                if codec::mapped([i - x, j - y], [w, h, d], sail) {
                     let opaque = skin[(i, j)][3] != 0;
                     covered |= opaque;
                     cutouts |= !opaque;
@@ -175,7 +176,7 @@ fn collect(source: &Path) -> Result<Vec<Sheet>, String> {
             expected.insert(path);
         }
         let pixels = pixels.unwrap();
-        let cutouts = check(&pixels, &parts).map_err(|e| format!("{key}: {e}"))?;
+        let cutouts = check(&pixels, &parts, key == "Dragon").map_err(|e| format!("{key}: {e}"))?;
         parts.sort_by_key(|p| p.key.bytes());
         if key == "Dragon" {
             for (i, p) in parts.iter().enumerate() {

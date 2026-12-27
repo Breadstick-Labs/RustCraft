@@ -167,6 +167,17 @@ test('the offline face map finds the same named panels by pixel or keyboard', as
   await expect(page.locator('#highlight')).toHaveCSS('width', '256px')
   await expect(page.locator('#highlight')).toHaveCSS('height', '64px')
 
+  await skin.setInputFiles(source('storybook/Dragon.png'))
+  await expect(page.locator('#title')).toHaveText('Dragon.png')
+  await page.getByLabel('Zoom').selectOption('1')
+  await page.locator('#sheet').click({ position: { x: 55, y: 57 } })
+  await expect(page.locator('#pointer')).toHaveText('Outside the sail')
+  await page.locator('#sheet').click({ position: { x: 46, y: 83 } })
+  await expect(part).toHaveValue('WingWestMembrane_01')
+  await expect(coords).toHaveText('Front · (43, 54) to (58, 86) inclusive · lower-left triangle')
+  await expect(page.locator('#highlight')).toHaveClass('sail')
+  await expect(page.locator('#faces button')).toHaveCount(1)
+
   await skin.setInputFiles({ name: 'Cow.png', mimeType: 'image/png', buffer: Buffer.from('incomplete') })
   await expect(page.locator('#status')).toContainText('PNG header')
   await expect(page.locator('#highlight')).toBeHidden()

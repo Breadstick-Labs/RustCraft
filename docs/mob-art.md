@@ -48,6 +48,8 @@ Keep each look in its own flat folder. Use the shipped spelling, case and dimens
 
 Open the [offline face map](mob-face-map.html) from the extracted archive or checkout. Choose `classic/parts.csv` under **Part list** and `classic/Cow.png` under **Paint sheet**. Click the eye at (37,78) to highlight the front of `CowEyes_02`. To find the other side of a coat, type `AdultColdCoat` in **Find a part** and select **West**. The highlight runs from (84,43) to (99,52), including both endpoints. Open the example’s `Cow.coat.png` in the second picker to locate its flower on that same panel.
 
+On Storybook `Dragon.png`, select `WingWestMembrane_01`. A two-sided sail uses only the **lower-left triangle** of its front panel. Keep marks below the diagonal. The shaded corner at (58,54) is outside the wing. The opposite corner at (43,86) is painted on both sides.
+
 The map reads local files without modifying or uploading them. You can use the part selector and face buttons with the keyboard. For cutouts, masks or overlapping details, inspect the same coordinates on each layer. For a cropped or mirrored attachment, the box marks the full panel available to the model.
 
 The PNG origin is the top left. Count pixels from zero, rightward and downward. Read `u,v,width,height,depth` as U, V, W, H and D. The net spans **2(W + D)** columns by **D + H** rows. In this table, each coordinate is an offset from (U,V).

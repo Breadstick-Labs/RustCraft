@@ -16,6 +16,24 @@ pub const TINT: u8 = 2;
 pub const LIGHT: u8 = 4;
 pub const MATERIALS: &[&str] = &["", ".mask", ".coat"];
 
+/// Which pixels inside this part's box net can reach its geometry?
+/// An ordinary cuboid skips only the two gutters next to the top faces.
+/// A dragon sail is two windings of the lower-left triangle on Front.
+pub fn mapped([x, y]: [u32; 2], [w, h, d]: [u32; 3], sail: bool) -> bool {
+    if !sail {
+        return y >= d || (d..d + 2 * w).contains(&x);
+    }
+    if y < d || !(d..d + w).contains(&x) {
+        return false;
+    }
+    // A texel has some area inside u ≤ v if its left edge precedes
+    // its bottom edge in normalized coordinates. Include the same
+    // 1/16-pixel guard as the two endpoints of Rect::texel.
+    let left = ((x - d) * 16).saturating_sub(1);
+    let bottom = (y - d + 1) * 16 - 1;
+    left * (16 * h - 2) < bottom * (16 * w - 2)
+}
+
 pub fn read(path: &Path, size: Option<(u32, u32)>) -> Result<RgbaImage, String> {
     let mut bytes = Vec::new();
     let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
