@@ -485,15 +485,25 @@ struct CreaturePose {
 
 struct Herd {
     #[cfg(feature = "item-studio")]
-    alternate: Option<(wgpu::Buffer, spawners::Fit, u32)>,
+    alternate: Option<(wgpu::Buffer, spawners::Fit, u32, bool)>,
     model: wgpu::Buffer,
     fit: spawners::Fit,
     count: u32,
+    indexed: bool,
     instances: Vec<Instance>,
     range: Range<u32>,
 }
 
 impl Herd {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
+        pass.set_vertex_buffer(0, self.model.slice(..));
+        if self.indexed {
+            pass.draw_indexed(0..self.count, 0, instances);
+        } else {
+            pass.draw(0..self.count, instances);
+        }
+    }
+
     fn bytes(&self) -> u64 {
         let mesh = self.model.size();
         #[cfg(feature = "item-studio")]
@@ -508,11 +518,14 @@ impl Herd {
     fn new(device: &wgpu::Device, key: CreatureModel, ornate: bool) -> Self {
         let mut points = Vec::new();
         key.build(&mut points, [0.; 3], ornate);
-        let mesh = avatars::rig::bake(key, ornate, &points);
+        let mut mesh = avatars::rig::bake(key, ornate, &points);
+        let count = mesh.len() as u32;
+        let indexed = avatars::rig::compact(&mut mesh);
         Self {
             #[cfg(feature = "item-studio")]
             alternate: None,
-            count: mesh.len() as u32,
+            count,
+            indexed,
             fit: spawners::Fit::new(mesh.iter().map(|v| v.pos)),
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Creature model"),
@@ -555,6 +568,7 @@ pub(super) struct Actors {
     arrows: Arrows,
     offsets: Vec<[f32; 4]>,
 
+    face_indices: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
     staging: Vec<Instance>,
     creature_models: HashMap<CreatureModel, Herd>,
@@ -662,6 +676,11 @@ impl Actors {
             arrows: Arrows::default(),
             offsets: Vec::new(),
             staging: Vec::with_capacity(INSTANCE_LIMIT),
+            face_indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Shared creature face indices"),
+                contents: bytemuck::cast_slice(&avatars::rig::face_indices()),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
                 size: (INSTANCE_LIMIT * std::mem::size_of::<Instance>()) as u64,
@@ -1847,7 +1866,7 @@ impl Actors {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {
-        pass.set_pipeline(&pipelines.creatures);
+        pass.set_pipeline(pipelines.creatures());
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
         self.draw_herds(pass);
         #[cfg(feature = "item-studio")]
@@ -1872,14 +1891,15 @@ impl Actors {
     }
 
     pub fn draw_contours(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
         self.contours.draw(&self.creature_models, pass, pipelines);
     }
 
     fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
         let mut draw = |herd: &Herd| {
             if !herd.range.is_empty() {
-                pass.set_vertex_buffer(0, herd.model.slice(..));
-                pass.draw(0..herd.count, herd.range.clone());
+                herd.draw(pass, herd.range.clone());
             }
         };
         // A bridle and a knee guard can share a depth sample with the

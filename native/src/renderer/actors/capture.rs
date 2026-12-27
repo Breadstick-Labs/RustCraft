@@ -162,14 +162,15 @@ impl Actors {
         if self.ornate != ornate {
             self.ornate = ornate;
             for (&key, herd) in &mut self.creature_models {
-                let (model, fit, count) = herd.alternate.take().unwrap_or_else(|| {
+                let (model, fit, count, indexed) = herd.alternate.take().unwrap_or_else(|| {
                     let fresh = Herd::new(device, key, ornate);
-                    (fresh.model, fresh.fit, fresh.count)
+                    (fresh.model, fresh.fit, fresh.count, fresh.indexed)
                 });
                 herd.alternate = Some((
                     std::mem::replace(&mut herd.model, model),
                     std::mem::replace(&mut herd.fit, fit),
                     std::mem::replace(&mut herd.count, count),
+                    std::mem::replace(&mut herd.indexed, indexed),
                 ));
                 herd.instances.clear();
             }

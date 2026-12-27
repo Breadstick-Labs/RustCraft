@@ -65,17 +65,32 @@ impl Mesh<'_> {
         debug_assert_eq!(self.part, u16::from_le_bytes([slot[0], slot[1]]) as usize);
         debug_assert_eq!(slot[2], shape as u8);
         debug_assert_eq!(slot[9], self.group);
-        let (origin, size) = uv::unpack(slot);
-        let start = self.points.len() - if matches!(shape, Shape::Sail) { 6 } else { 36 };
-        for (i, p) in self.points[start..].iter_mut().enumerate() {
-            let (face, corner) = shape.corner(i);
-            let [u, v] = uv::net(origin, size, face).texel(corner);
-            // Dynamic triangles use the same XYZ stream as encounter
-            // effects. Carry texel UV and negative directional shade in
-            // the old RGB lane. The tile still carries only light & motion.
-            p.color = [f32::from(u) / 16., f32::from(v) / 16., -p.color[0]];
-        }
     }
+}
+
+// The encounter moves every point, but topology and skin addresses are
+// immutable. Resolve the tapered faces and both sail windings once per look.
+// Repaints keep the same coordinates throughout their lifetime.
+fn coordinates(ornate: bool, slots: &[[u8; STRIDE]]) -> &'static [[f32; 2]] {
+    use std::sync::OnceLock;
+    static UVS: [OnceLock<Vec<[f32; 2]>>; 2] = [OnceLock::new(), OnceLock::new()];
+    UVS[usize::from(ornate)].get_or_init(|| {
+        let mut points = Vec::new();
+        for slot in slots {
+            let shape = [Shape::Box, Shape::Spar, Shape::Sail][usize::from(slot[2])];
+            let (origin, size) = uv::unpack(slot);
+            let count = if matches!(shape, Shape::Sail) { 6 } else { 36 };
+            for i in 0..count {
+                let (face, corner) = shape.corner(i);
+                points.push(
+                    uv::net(origin, size, face)
+                        .texel(corner)
+                        .map(|v| f32::from(v) / 16.),
+                );
+            }
+        }
+        points
+    })
 }
 
 fn block(v: &mut Mesh, at: [f32; 3], half: [f32; 3]) {
@@ -204,11 +219,13 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon, ornate: bool) {
     debug_assert_eq!(v.part, v.slots.len());
     let heading = Mat3::from_rotation_y(-dragon.heading());
     // Move U past the largest atlas width for the independent hurt layer.
-    let hurt = dragon.hurt_flash();
-    for vertex in &mut v.points[start..] {
-        if hurt {
-            vertex.color[0] += 4096.;
-        }
+    let hurt = if dragon.hurt_flash() { 4096. } else { 0. };
+    let texels = coordinates(ornate, slots);
+    debug_assert_eq!(v.points.len() - start, texels.len());
+    for (vertex, &[u, v]) in v.points[start..].iter_mut().zip(texels) {
+        // Share the encounter vertex stream by carrying UV and negative
+        // directional shade in RGB. The tile still carries light and motion.
+        vertex.color = [u + hurt, v, -vertex.color[0]];
         vertex.pos = (Vec3::from(dragon.position) + heading * Vec3::from(vertex.pos)).to_array();
     }
 }

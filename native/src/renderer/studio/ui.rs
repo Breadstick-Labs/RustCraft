@@ -1948,7 +1948,33 @@ mod tests {
         assert!(matches!(&studio.pack_message,Some(Err(e)) if e.contains("Cow.png")));
         assert!(Arc::ptr_eq(&studio.art.mobs, &second));
         assert!(moving.image(&mut studio.stage)? == blue);
+        // A cutout across the face and flanks must expose the exact
+        // background, including depth. Reverting it restores opaque drawing.
+        assert!(!studio.art.mob_cutouts);
+        image::RgbaImage::from_fn(cow.size.0, cow.size.1, |x, y| {
+            if (x + y) % 2 == 0 {
+                image::Rgba([7, 5, 254, 255])
+            } else {
+                image::Rgba([0; 4])
+            }
+        })
+        .save(&path)?;
+        studio.reload(&ctx);
+        settle(&mut studio, &ctx);
+        assert!(studio.art.mob_cutouts);
+        let perforated = moving.image(&mut studio.stage)?;
+        let background = blue[(0, 0)];
+        let clear = blue
+            .pixels()
+            .zip(perforated.pixels())
+            .filter(|(a, b)| **a != background && **b == background)
+            .count();
+        assert!(clear > 500, "only {clear} pixels exposed");
         paint([7, 5, 254, 255])?;
+        studio.reload(&ctx);
+        settle(&mut studio, &ctx);
+        assert!(!studio.art.mob_cutouts);
+        assert!(moving.image(&mut studio.stage)? == blue);
         studio.terrain(&ctx, pack::Action::Look(Look::Storybook));
         settle(&mut studio, &ctx);
         let story = moving.image(&mut studio.stage)?;

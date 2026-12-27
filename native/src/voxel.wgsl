@@ -1634,9 +1634,11 @@ fn creature_surface(
         let cart = (ride & 0xffffu) - 1u;
         world = ride_turn(grade(rotated + at, cart, 0u, 0u), cart) + (center - at);
     }
-    let face = (vertex / 6u) % 6u;
+    // Indexed cuboids and unindexed projectile triangles share shading.
+    let material = u32(round(ink.a * 255.));
+    let face = material >> 3u;
+    let pigment = material & 7u;
     let shade = select(0.84, 1., face == 3u);
-    let pigment = u32(round(ink.a * 255.));
     var out = surface(vertex, world, ink.rgb, 0u);
     // The palette uses one row of the same offline page. Continuous
     // leather and fleece colors are instance data, never mesh keys.
@@ -1658,8 +1660,10 @@ fn creature_surface(
         out.color = min(vec3(1.), dye * ink.r + vec3(ink.g)) * shade;
     } else if pigment == 4u || pigment == 5u {
         let slot = select(tint, tint >> 4u, pigment == 5u) & 15u;
-        let dye = textureLoad(coats, vec2<i32>(i32(slot), 0), 0).rgb;
-        out.color = min(vec3(1.), dye * (ink.r*2.)) * shade;
+        // Only tropical fish need this texture read. Keep the rest of
+        // the vertex pass independent of all fragment textures.
+        out.layers.x = 256u + slot;
+        out.color = vec3(ink.r * 2., shade, 0.);
     }
     out.light = lighting & 511u;
     let painted = texel.y != 0u;
@@ -2900,20 +2904,38 @@ fn glow_creature_material(s: Surface) -> @location(0) vec4<f32> {
     return vec4(1., 0.985, 0.91, s.ambient);
 }
 
+fn creature_ink(s: Surface) -> vec4f {
+    if (s.tile & 1u) == 0u { return vec4f(1.); }
+    return textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
+}
+
 @fragment
-fn creature_material(s: Surface) -> @location(0) vec4<f32> {
+fn creature_cutout_material(s: Surface) -> @location(0) vec4f {
+    let ink = creature_ink(s);
+    if ink.a == 0. { discard; }
+    return shade_creature(s, ink);
+}
+
+@fragment
+fn creature_material(s: Surface) -> @location(0) vec4f {
+    return shade_creature(s, creature_ink(s));
+}
+
+fn shade_creature(s: Surface, ink: vec4f) -> vec4f {
     let view = s.pos - camera.eye.xyz;
     let dist = length(view);
     let uv = floor(s.face_uv);
     var color = s.color;
     var luminous = false;
     if (s.tile & 1u) != 0u {
-        let ink = textureLoad(coats, vec2<i32>(uv), 0);
         let operation = u32(round(ink.a * 255.));
-        if operation == 0u { discard; }
         luminous = (operation & 4u) != 0u;
         let shade = select(0.84, 1., (s.tile & 4u) != 0u);
         let shell = (s.tile & 16u) != 0u;
+        if s.layers.x >= 256u {
+            let dye = textureLoad(coats, vec2<i32>(i32(s.layers.x & 15u), 0), 0).rgb;
+            color = min(vec3(1.), dye * color.r) * color.g;
+        }
         if (operation & 2u) == 0u {
             color = ink.rgb * shade;
         } else if shell {
@@ -2924,7 +2946,7 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
         } else {
             color *= ink.rgb;
         }
-        if !shell && s.layers.x != 0u { color *= vec3(0.17, 0.22, 0.24); }
+        if !shell && s.layers.x == 1u { color *= vec3(0.17, 0.22, 0.24); }
     }
     if s.layers.y != 0u {
         let effect = unpack4x8unorm(s.layers.y);

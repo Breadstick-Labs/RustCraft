@@ -17,6 +17,7 @@ pub(crate) struct Skin {
 }
 
 pub(crate) struct Catalog {
+    pub cutouts: bool,
     png: &'static [u8],
     slots: &'static [u8],
     pub skins: &'static [Skin],
@@ -60,7 +61,7 @@ pub(crate) fn builtin(look: Look) -> Arc<RgbaImage> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<Arc<RgbaImage>, String> {
+pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<(Arc<RgbaImage>, bool), String> {
     use std::{collections::BTreeMap, fs};
     let catalog = catalog(look == Look::Storybook);
     let metadata = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
@@ -107,40 +108,53 @@ pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<Arc<RgbaImage>
     if files.is_empty() {
         return Err("no mob PNGs in this directory".into());
     }
+    let mut cutouts = catalog.cutouts;
     let mut page = builtin(look);
     let scratch = Arc::make_mut(&mut page);
     debug_assert_eq!(scratch.width(), codec::SIDE);
     for ((_, order), (skin, path, name)) in files {
         let png = codec::read(&path, Some(skin.size)).map_err(|e| format!("{name}: {e}"))?;
-        if order == 0 && !painted(&png, skin, catalog) {
-            return Err(format!("{name}: empty skin"));
+        if order == 0 {
+            let (opaque, clear) = coverage(&png, skin, catalog);
+            if !opaque {
+                return Err(format!("{name}: empty skin"));
+            }
+            cutouts |= clear && skin.name != "Dragon";
         }
         codec::apply(scratch, skin.origin, codec::MATERIALS[order], &png)
             .map_err(|e| format!("{name}: {e}"))?;
     }
-    Ok(page)
+    Ok((page, cutouts))
 }
 
 // An isolated mark in the gutter of a sheet must not let an entirely
 // blank body replace the last good generation. Cutout parts are legal.
 #[cfg(not(target_arch = "wasm32"))]
-fn painted(png: &RgbaImage, skin: &Skin, catalog: &Catalog) -> bool {
+fn coverage(png: &RgbaImage, skin: &Skin, catalog: &Catalog) -> (bool, bool) {
     use crate::avatars::rig::uv;
-    catalog.boxes(skin.name).iter().any(|slot| {
+    let (mut opaque, mut clear) = (false, false);
+    for slot in catalog.boxes(skin.name) {
         let (origin, size) = uv::unpack(slot);
-        uv::Face::ALL.into_iter().any(|face| {
+        for face in uv::Face::ALL {
             // A flexible sail uses just the front face of its net.
             if skin.name == "Dragon" && slot[2] == 2 && face != uv::Face::Front {
-                return false;
+                continue;
             }
             let [x, y, width, height] = uv::net(origin, size, face).0;
-            (y..y + height).any(|j| {
-                (x..x + width).any(|i| {
-                    png[(u32::from(i) - skin.origin[0], u32::from(j) - skin.origin[1])][3] != 0
-                })
-            })
-        })
-    })
+            for j in y..y + height {
+                for i in x..x + width {
+                    let p = (u32::from(i) - skin.origin[0], u32::from(j) - skin.origin[1]);
+                    let painted = png[p][3] != 0;
+                    opaque |= painted;
+                    clear |= !painted;
+                    if opaque && clear {
+                        return (true, true);
+                    }
+                }
+            }
+        }
+    }
+    (opaque, clear)
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -189,7 +203,8 @@ mod tests {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("assets/mobs")
                 .join(dir);
-            let loaded = custom(look, &path).unwrap();
+            let (loaded, cutouts) = custom(look, &path).unwrap();
+            assert_eq!(cutouts, catalog(look == Look::Storybook).cutouts);
             assert!(loaded.as_raw() == builtin(look).as_raw());
         }
     }

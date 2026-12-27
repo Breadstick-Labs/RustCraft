@@ -304,17 +304,18 @@ fn the_tropical_cage_keeps_the_fallback_clownfish_without_an_instance_palette() 
         let preview = mesh(selected);
         let fit = Fit::new(preview.iter().map(|v| v.pos));
         assert_eq!(fit.preview(Vec3::ZERO, 7, 0xea).tint, 0);
-        assert!(preview.iter().all(|p| p.color[3] == 0));
+        assert!(preview.iter().all(|p| p.color[3] & 7 == 0));
         assert!(preview.iter().any(|p| p.color[..3] == [254, 137, 53]));
         assert!(preview.iter().any(|p| p.color[..3] == [242, 244, 238]));
         let (live, tint) = CreatureModel::Fish(Fish::Tropical(preset)).batch(ornate);
         assert_eq!(tint, 1);
         let live = mesh(live);
-        assert!(live.iter().any(|p| p.color[3] == 4));
-        assert!(live.iter().any(|p| p.color[3] == 5));
+        assert!(live.iter().any(|p| p.color[3] & 7 == 4));
+        assert!(live.iter().any(|p| p.color[3] & 7 == 5));
         assert_eq!(preview.len(), live.len());
         for (a, b) in preview.iter().zip(live) {
             assert_eq!((a.pos, a.motion, a.uv), (b.pos, b.motion, b.uv));
+            assert_eq!(a.color[3] >> 3, b.color[3] >> 3);
         }
     }
 }
