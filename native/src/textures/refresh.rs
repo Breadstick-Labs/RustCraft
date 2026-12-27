@@ -39,7 +39,7 @@ impl<T: Send + 'static> Refresh<T> {
         Ok(())
     }
 
-    /// A synchronous look change supersedes any in-flight request.
+    /// Reselecting the published look supersedes any in-flight request.
     #[cfg(any(test, feature = "item-studio"))]
     pub(crate) fn cancel(&mut self) {
         self.queued = None;
@@ -62,6 +62,8 @@ impl<T: Send + 'static> Refresh<T> {
             .join()
             .unwrap_or_else(|_| Err("Could not finish loading mob art".into()));
         if let Some(next) = self.queued.take() {
+            // Release any prepared icon pages before starting their replacement.
+            drop(result);
             return self.start(next).err().map(Err);
         }
         if self.obsolete {
@@ -108,5 +110,25 @@ mod tests {
         assert_eq!(wait(&mut queue), None);
         queue.start(|| Err("bad pixel".to_owned())).unwrap();
         assert_eq!(wait(&mut queue), Some(Err("bad pixel".to_owned())));
+    }
+
+    #[test]
+    fn a_queued_repaint_starts_after_the_previous_resources_are_released() {
+        use std::sync::Arc;
+        let mut queue = Refresh::default();
+        let stale = Arc::new(42);
+        let weak = Arc::downgrade(&stale);
+        queue.start(move || Ok(stale)).unwrap();
+        for _ in 0..32 {
+            queue.start(|| panic!("obsolete request ran")).unwrap();
+        }
+        queue
+            .start(move || {
+                assert!(weak.upgrade().is_none());
+                Ok(Arc::new(7))
+            })
+            .unwrap();
+        assert_eq!(wait(&mut queue), Some(Ok(Arc::new(7))));
+        assert!(!queue.pending());
     }
 }

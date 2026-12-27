@@ -74,9 +74,8 @@ pub(super) fn menu(ui: &mut egui::Ui, custom: bool, skins: bool, look: Look) -> 
         for choice in Look::ALL {
             if ui.selectable_label(choice == look, choice.name()).clicked() {
                 ui.close_menu();
-                if choice != look {
-                    action = Some(Action::Look(choice));
-                }
+                // Reselecting the active look can cancel a pending load.
+                action = Some(Action::Look(choice));
             }
         }
         if custom {

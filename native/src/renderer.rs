@@ -218,6 +218,11 @@ impl TerrainGpu {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn terrain_snapshot(&self) -> image::RgbaImage {
+        self.bindings.terrain.clone()
+    }
+
     /// Returns true when terrain-derived thumbnails must also be rebuilt.
     pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) -> bool {
         self.actors.set_look(art.look == Look::Storybook);
