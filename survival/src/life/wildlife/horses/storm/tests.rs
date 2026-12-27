@@ -357,14 +357,14 @@ fn death_or_peaceful_releases_one_usable_mount_and_never_steals_the_archers_seat
 }
 
 #[test]
-fn losing_a_mount_ends_the_ride_and_the_arrival_guard_without_duplication() {
+fn losing_a_mount_keeps_the_riders_arrival_deadline_without_duplication() {
     let (mut l, mut w, mount, rider) = one();
     l.tick(&mut w, &[[6.5, 109., 14.5]]);
-    assert!(l.creature_recovery.contains_key(&rider));
+    let guard = l.creature_recovery[&rider];
     let dead = l.entities.remove(0);
     assert_eq!(dead.id, mount);
     l.finish_creature(&mut w, dead, 0);
-    assert!(!l.creature_recovery.contains_key(&rider));
+    assert!(!l.creature_recovery.contains_key(&mount));
     assert!(!l.horses.contains_key(&mount));
     l = checkpoint(&l);
     for _ in 0..16 {
@@ -372,6 +372,15 @@ fn losing_a_mount_ends_the_ride_and_the_arrival_guard_without_duplication() {
     }
     assert_eq!(l.entities.iter().filter(|e| e.id == rider).count(), 1);
     assert_eq!(get(&l, rider).at[1], PLACE[1]);
+    assert_eq!(l.creature_recovery[&rider], guard);
+    assert_eq!(
+        combat::creature_hit(&mut l.creature_recovery, rider, 59, 3),
+        0
+    );
+    assert_eq!(
+        combat::creature_hit(&mut l.creature_recovery, rider, 60, 3),
+        3
+    );
 }
 
 #[test]
@@ -396,10 +405,31 @@ fn removing_either_entity_expires_the_pair_without_a_death_callback() {
         let removed = if remove_mount { mount } else { rider };
         l.entities.retain(|e| e.id != removed);
         assert!(l.sync_jockeys().is_empty());
-        assert!(!l.creature_recovery.contains_key(&rider));
+        assert!(!l.creature_recovery.contains_key(&removed));
+        assert_eq!(l.creature_recovery.contains_key(&rider), remove_mount);
         assert!(!l.horses.contains_key(&removed));
         let loaded = checkpoint(&l);
         assert_eq!(loaded.entities.len(), 1);
+    }
+}
+
+#[test]
+fn dismount_does_not_strip_protection_from_a_new_horse() {
+    for lose_rider in [false, true] {
+        let (mut l, _, mount, rider) = one();
+        l.protect_arrival(mount);
+        let arrivals = l.creature_recovery.clone();
+        l.time += 30;
+        if lose_rider {
+            l.entities.retain(|e| e.id != rider);
+            assert!(l.sync_jockeys().is_empty());
+        } else {
+            l.unseat_creature(rider);
+        }
+        let loaded = checkpoint(&l);
+        assert_eq!(loaded.horses[&mount].jockey, None);
+        assert_eq!(loaded.creature_recovery[&mount], arrivals[&mount]);
+        assert_eq!(loaded.creature_recovery.contains_key(&rider), !lose_rider);
     }
 }
 

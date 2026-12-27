@@ -185,3 +185,53 @@ fn storm_horsemen_resist_golems_and_wolves_until_the_sixtieth_tick() {
         }
     }
 }
+
+#[test]
+fn storm_horseman_keeps_the_arrival_deadline_after_losing_his_mount() {
+    for age in [59, 60] {
+        let (mut g, x, original) = summon_storm_horsemen();
+        let started = g.life.time;
+        let shown = g.life.visible(g.player.feet);
+        let horses = g.life.horse_view(g.player.feet, &shown, &g.actor, []);
+        let rider = horses.animal(original).unwrap().jockey.unwrap();
+
+        // A charged Smite strike can kill the original horse immediately.
+        // The newly arrived skeleton has its own protection.
+        let mut sword = Stack::one(276);
+        sword.enchant(
+            (0..4096)
+                .filter_map(|seed| rustcraft_survival::enchant::roll(276, 30, seed))
+                .find(|s| s.level(17) >= 4)
+                .unwrap(),
+        );
+        g.actor.pack.items.belt[0] = Some(sword);
+        g.wait(15);
+        let at = |g: &Game, id| g.life.entities.iter().find(|e| e.id == id).unwrap().at;
+        let [hx, hy, hz] = at(&g, original);
+        g.player.feet = [hx, hy, hz + 2.];
+        g.player.pitch = -0.65;
+        g.press(0, Command::Attack);
+        assert!(!g.life.entities.iter().any(|e| e.id == original));
+
+        // Stand clear of the archers while the sword recharges.
+        g.player.feet = [x as f32 + 32., 116., 6.5];
+        g.reload();
+        assert_eq!(g.world.get(x, 115, 6), Block::Stone);
+        g.wait(age - (g.life.time - started) - 1);
+        let hp = |g: &Game| {
+            g.life
+                .entities
+                .iter()
+                .find(|e| e.id == rider)
+                .unwrap()
+                .health
+        };
+        let [sx, sy, sz] = at(&g, rider);
+        g.player.feet = [sx, sy, sz + 1.5];
+        g.player.pitch = 0.;
+        assert_eq!(hp(&g), 20);
+        g.press(0, Command::Attack);
+        assert_eq!(g.life.time - started, age);
+        assert_eq!(hp(&g) < 20, age == 60, "arrival age {age}");
+    }
+}

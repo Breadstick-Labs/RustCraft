@@ -237,14 +237,9 @@ impl Life {
             }
             horse.jockey = None;
             let survivor = if dead == mount { rider } else { mount };
+            // Reconsider movement on foot. Storm protection belongs to each
+            // entity and keeps its original deadline when the pair separates.
             self.brains.remove(&survivor);
-            if self
-                .creature_recovery
-                .get(&survivor)
-                .is_some_and(|&(_, n)| n == u8::MAX)
-            {
-                self.creature_recovery.remove(&survivor);
-            }
             break;
         }
     }
