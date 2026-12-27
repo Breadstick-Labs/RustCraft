@@ -229,7 +229,7 @@ impl Pack {
             .iter_mut()
             .chain(std::iter::once(&mut self.cursor))
             .filter_map(Option::take)
-            .filter_map(|s| self.items.insert(s))
+            .filter_map(|s| self.items.reclaim(s))
             .collect()
     }
 

@@ -239,16 +239,15 @@ impl Stack {
         if data.payload().is_some() {
             return None;
         }
-        let reproducible =
-            matches!(
+        let reproducible = one == def.fresh()
+            || matches!(
                 data,
                 Components::Plain
                     | Components::Variant(_)
                     | Components::Wool(_)
                     | Components::BoneMeal
                     | Components::Dye(_)
-            ) || (matches!(data, Components::Equipment(_) | Components::Tack { .. })
-                && self.meta == 0);
+            );
         if self.count > def.limit && !reproducible {
             return None;
         }
@@ -748,6 +747,16 @@ impl Inventory {
             item(incoming.id).expect("decoded item").limit
         };
         self.distribute(incoming, limit)
+    }
+
+    /// Return an existing possession on close or pickup. A pre-alchemy
+    /// bottle can occupy one empty slot without becoming a usable item.
+    pub(crate) fn reclaim(&mut self, incoming: Stack) -> Option<Stack> {
+        if incoming.opaque_legacy_bottle() {
+            self.distribute(incoming, 1)
+        } else {
+            self.insert(incoming)
+        }
     }
 
     /// Issue a batch from a trusted source. A count of three saddles means

@@ -539,6 +539,51 @@ mod tests {
     }
 
     #[test]
+    fn dormant_bottles_spilled_from_a_dispenser_and_full_cart_stay_individual() {
+        use crate::life::{Explorer, mechanisms::cart_ignition::Hit};
+        use rustcraft_voxel::vehicles::VehicleKind;
+
+        let mut w = World::new(222);
+        let mut life = loaded(373, u64::MAX);
+        life.machines.reconcile_storage(AT, Block::Air);
+        let [x, y, z] = AT;
+        w.set(x, y - 1, z, Block::Stone);
+        w.set(x, y, z, Block::Rail);
+        let cart = life
+            .fleet
+            .launch(&mut w, VehicleKind::ChestCart, AT, [1., 0., 0.])
+            .unwrap();
+        for _ in 0..27 {
+            assert!(life.fleet.store(cart, 373, 65535, 1));
+        }
+        let mut life: Life = from_value(to_value(life).unwrap()).unwrap();
+        life.drop_machine_contents();
+        Hit::Damage(cart, 5).apply(&mut life, &mut w);
+        let mut life: Life = from_value(to_value(life).unwrap()).unwrap();
+        for e in &mut life.entities {
+            e.age = 40;
+        }
+        let mut player = Explorer::default();
+        for _ in 0..2 {
+            life.collect_drops(&mut player, AT.map(|v| v as f32 + 0.5));
+        }
+        let items = &player.pack.items;
+        let mut bottles: Vec<_> = items
+            .belt
+            .iter()
+            .chain(&items.bag)
+            .flatten()
+            .filter(|s| s.id == 373)
+            .map(|s| (s.meta, s.count))
+            .collect();
+        bottles.sort_unstable();
+        let mut expected = vec![(65535, 1); 27];
+        expected.push((u64::MAX, 1));
+        assert_eq!(bottles, expected);
+        assert!(life.entities.is_empty());
+    }
+
+    #[test]
     fn raw_stores_reject_exhausted_and_unknown_tagged_variants_even_after_a_spill() {
         use rustcraft_voxel::vehicles::VehicleKind;
         let efficiency = 1_u64 << 52;
