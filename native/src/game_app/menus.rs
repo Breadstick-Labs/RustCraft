@@ -62,6 +62,8 @@ pub(crate) fn mode_select(
 
 impl Desktop {
     pub(super) fn menu_escape(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_art(ctx);
         if !ctx.input(|i| super::input::just_pressed(i, Key::Escape)) {
             return;
         }

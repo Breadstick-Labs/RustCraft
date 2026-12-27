@@ -124,7 +124,37 @@ impl Desktop {
         }
         self.settings_open = false;
         self.prefs.apply_scale(ctx, false);
-        match prepare(&self.root, &self.prefs) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let root = self.root.clone();
+            let prefs = self.prefs.clone();
+            if let Err(err) = self.refresh.start(move || prepare(&root, &prefs)) {
+                self.publish_art(ctx, Err(err));
+            } else {
+                ctx.request_repaint();
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.publish_art(ctx, prepare(&self.root, &self.prefs));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn poll_art(&mut self, ctx: &egui::Context) {
+        // A second open panel may still be editing the next look. Its close
+        // will supersede the pending generation before it can be installed.
+        if self.settings_open {
+            return;
+        }
+        if let Some(ready) = self.refresh.poll() {
+            self.publish_art(ctx, ready);
+        }
+        if self.refresh.pending() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+    }
+
+    fn publish_art(&mut self, ctx: &egui::Context, ready: Result<Art, String>) {
+        match ready {
             Ok(art) => {
                 crate::item_art::install(ctx, &art.terrain);
                 let mut renderer = self.renderer.renderer.write();

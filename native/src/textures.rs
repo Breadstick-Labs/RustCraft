@@ -39,6 +39,10 @@ pub(crate) mod joinery;
 pub(crate) mod kilns;
 pub(crate) mod logic;
 mod look;
+#[cfg(not(target_arch = "wasm32"))]
+mod refresh;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use refresh::Refresh;
 pub(crate) mod lush;
 pub(crate) mod masonry;
 pub(crate) mod meadow;
