@@ -191,8 +191,8 @@ impl Desktop {
         }
     }
 
-    /// Trigger small chips and a quieter material tap only for a confirmed
-    /// mining target. Use simulation ticks so frame rate cannot change cadence.
+    /// Use the displayed crack target, including a valid local prediction.
+    /// Simulation ticks govern cadence so confirmation cannot double the tap.
     pub(super) fn mining_feedback(&mut self, target: Option<[i32; 3]>) {
         let Some(cell) = target.filter(|_| self.mining_progress(target) > 0.) else {
             self.input.last_dig = None;

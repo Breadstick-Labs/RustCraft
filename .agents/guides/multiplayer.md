@@ -1,6 +1,7 @@
 # Multiplayer
 
 Start with the [session map](../../docs/integrated-server.md#where-gameplay-runs).
+See [input and prediction](../../docs/multiplayer-interactions.md) for the interaction audit, ownership of effects and rollback rules.
 For admission, keys and permissions see [security](security.md). For a gameplay
 bug, identify who advances time and who writes the save before changing code.
 
