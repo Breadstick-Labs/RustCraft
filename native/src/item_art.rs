@@ -475,7 +475,7 @@ fn honey_inventory_faces_keep_the_full_amber_layer_in_both_looks() {
 
 struct Icons {
     pages: Vec<egui::TextureHandle>,
-    visible: [bool; STATES],
+    visible: Box<[bool; STATES]>,
 }
 
 // Face a flat cutout toward the viewer at slot size. Projecting a lily
@@ -694,30 +694,60 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STAT
     (pages, visible)
 }
 
-fn upload_pages(ctx: &egui::Context, pages: Vec<image::RgbaImage>) -> Vec<egui::TextureHandle> {
-    pages
-        .into_iter()
-        .map(|pixels| {
-            let size = [pixels.width() as usize, pixels.height() as usize];
-            ctx.load_texture(
-                "Inventory faces",
-                egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_raw()),
-                egui::TextureOptions::NEAREST,
+// Build the RGBA pages on the same bounded worker as a terrain edit.
+// The egui handles belong to the frame that installs the complete look.
+pub(crate) struct PreparedIcons {
+    pages: Vec<egui::ColorImage>,
+    visible: Box<[bool; STATES]>,
+}
+
+impl PreparedIcons {
+    fn new(pixels: &image::RgbaImage) -> Self {
+        let (pages, visible) = icon_pixels(pixels);
+        Self::from_pages(pages, visible)
+    }
+
+    fn from_pages(pages: Vec<image::RgbaImage>, visible: [bool; STATES]) -> Self {
+        let pages = pages
+            .into_iter()
+            .map(|pixels| {
+                let size = [pixels.width() as usize, pixels.height() as usize];
+                egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_raw())
+            })
+            .collect();
+        Self {
+            pages,
+            visible: Box::new(visible),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn changed(previous: &image::RgbaImage, next: &image::RgbaImage) -> Option<Self> {
+        (previous != next).then(|| Self::new(next))
+    }
+
+    pub(crate) fn install(self, ctx: &egui::Context) {
+        let visible = self.visible;
+        let pages = self
+            .pages
+            .into_iter()
+            .map(|pixels| {
+                ctx.load_texture("Inventory faces", pixels, egui::TextureOptions::NEAREST)
+            })
+            .collect();
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new("item-atlas"),
+                std::sync::Arc::new(Icons { pages, visible }),
             )
-        })
-        .collect()
+        });
+    }
 }
 
 pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
-    let (pixels, visible) = icon_pixels(pixels);
-    let pages = upload_pages(ctx, pixels);
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new("item-atlas"),
-            std::sync::Arc::new(Icons { pages, visible }),
-        )
-    });
+    PreparedIcons::new(pixels).install(ctx);
 }
+
 pub fn quad(mesh: &mut egui::Mesh, points: [egui::Pos2; 4], uv: Rect, shade: u8) {
     let base = mesh.vertices.len() as u32;
     for (pos, uv) in points.into_iter().zip([

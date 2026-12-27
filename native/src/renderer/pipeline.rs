@@ -23,7 +23,7 @@ pub(super) struct Bindings {
     skins: wgpu::Texture,
     coats: wgpu::Texture,
     // Repainting an eye must not rebuild terrain mips or every item icon.
-    terrain: image::RgbaImage,
+    pub(super) terrain: image::RgbaImage,
     previous: std::sync::Weak<image::RgbaImage>,
 }
 

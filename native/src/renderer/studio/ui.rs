@@ -121,6 +121,8 @@ impl LidPreview {
     }
 }
 
+type ReadyArt = (Art, Option<PathBuf>, Option<item_art::PreparedIcons>);
+
 pub(super) struct Studio {
     lid: LidPreview,
     stage: Stage,
@@ -137,7 +139,7 @@ pub(super) struct Studio {
     sprites: egui::TextureHandle,
     pack: Option<PathBuf>,
     skin_dirs: [Option<PathBuf>; 2],
-    repaint: textures::Refresh<(Art, Option<PathBuf>)>,
+    repaint: textures::Refresh<ReadyArt>,
     pack_message: Option<Result<String, String>>,
     items: Vec<Entry>,
     pot: Option<(usize, Entry)>,
@@ -368,6 +370,13 @@ impl Studio {
                 ctx.request_repaint();
                 return;
             }
+            pack::Action::Look(look) if look == self.art.look => {
+                if self.repaint.pending() {
+                    self.repaint.cancel();
+                    self.pack_message = Some(Ok(format!("Kept {}", look.name())));
+                }
+                return;
+            }
             pack::Action::Look(look) => (look, self.pack.clone()),
             pack::Action::Reload => {
                 refresh = true;
@@ -383,11 +392,12 @@ impl Studio {
         // An open PNG stays as last previewed when switching styles.
         // Keep the whole old generation visible during disk I/O.
         let current = self.art.clone();
-        let disk =
-            path.is_some() && !changed && !only_skins || skins.is_some() && (changed || refresh);
         let load = move || {
+            if only_skins {
+                return Ok((current.with_skins(skins)?, path, None));
+            }
             let terrain = match &path {
-                Some(_) if changed || only_skins => current.terrain,
+                Some(_) if changed => current.terrain.clone(),
                 Some(path) => textures::load_png(path).map_err(|e| e.to_string())?,
                 None => look.terrain(),
             };
@@ -396,15 +406,11 @@ impl Studio {
             } else {
                 Art { terrain, ..current }
             };
-            Ok((art, path))
+            let icons = item_art::PreparedIcons::changed(&current.terrain, &art.terrain);
+            Ok((art, path, icons))
         };
-        if disk {
-            self.pack_message = Some(self.repaint.start(load).map(|_| "Loading art…".into()));
-            ctx.request_repaint();
-        } else {
-            self.repaint.cancel();
-            self.publish(ctx, load());
-        }
+        self.pack_message = Some(self.repaint.start(load).map(|_| "Loading art…".into()));
+        ctx.request_repaint();
     }
 
     fn poll_art(&mut self, ctx: &egui::Context) {
@@ -416,9 +422,9 @@ impl Studio {
         }
     }
 
-    fn publish(&mut self, ctx: &egui::Context, result: Result<(Art, Option<PathBuf>), String>) {
+    fn publish(&mut self, ctx: &egui::Context, result: Result<ReadyArt, String>) {
         self.pack_message = Some(match result {
-            Ok((art, path)) => {
+            Ok((art, path, icons)) => {
                 let look = art.look;
                 let changed =
                     look != self.art.look || !std::sync::Arc::ptr_eq(&art.mobs, &self.art.mobs);
@@ -426,7 +432,7 @@ impl Studio {
                 let terrain_changed = self.stage.gpu.apply_art(&self.stage.state.queue, &art);
                 self.art = art;
                 if terrain_changed {
-                    item_art::install(ctx, &self.art.terrain);
+                    icons.expect("pages for changed terrain").install(ctx);
                     self.atlas = source(ctx, "Terrain source", &self.art.terrain);
                     self.finishes = finish_sources(ctx, &self.art.terrain);
                     self.variants = source(
@@ -1728,6 +1734,7 @@ mod tests {
         assert!(studio.focus_key("4328:4096").is_err());
         for look in Look::ALL {
             studio.terrain(&ctx, pack::Action::Look(look));
+            settle(&mut studio, &ctx);
             studio.preview(Preview::parse(std::ffi::OsStr::new("4328:6865"), &[]).unwrap())?;
             let mixed = model(&mut studio)?;
             let (index, design) = studio.pot.clone().unwrap();
@@ -1897,6 +1904,63 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    #[ignore = "needs a WGPU adapter"]
+    fn superseded_look_and_invalid_terrain_cannot_publish_outdated_icons() -> anyhow::Result<()> {
+        let ctx = egui::Context::default();
+        let state = export::headless(&WgpuConfiguration::default())?;
+        let mut studio = Studio::new(&ctx, state.clone(), &Art::default(), None);
+        let tile = export::Readback::new(&state, [48, 48]);
+        let icon = || {
+            let id = item_art::block_icon(&ctx, Block::Stone).unwrap().texture;
+            let pixels = tile
+                .paint(&ctx, &state, |ctx| {
+                    let p = ctx.layer_painter(egui::LayerId::background());
+                    item_art::icon(&p, ctx.screen_rect(), Stack::one(1));
+                })
+                .unwrap();
+            (id, pixels)
+        };
+        let initial = icon();
+        let atlas = studio.atlas.id();
+        let story = || pack::Action::Look(Look::Storybook);
+        let classic = || pack::Action::Look(Look::Classic);
+        let root = tempfile::tempdir()?;
+        let broken = || pack::Action::Open(root.path().join("unfinished.png"));
+
+        // No frame boundary between clicks. Reselecting Classic should
+        // discard the pending color grading and the replacement pages.
+        for _ in 0..12 {
+            studio.terrain(&ctx, story());
+        }
+        studio.terrain(&ctx, classic());
+        settle(&mut studio, &ctx);
+        assert_eq!(studio.atlas.id(), atlas);
+        assert!(icon() == initial);
+
+        // Both orderings matter. A late failure keeps the previous icon
+        // handles and an earlier one cannot poison the subsequent success.
+        studio.terrain(&ctx, story());
+        studio.terrain(&ctx, broken());
+        settle(&mut studio, &ctx);
+        assert!(matches!(&studio.pack_message, Some(Err(_))));
+        assert!(icon() == initial);
+        assert_eq!(studio.atlas.id(), atlas);
+        studio.terrain(&ctx, broken());
+        studio.terrain(&ctx, story());
+        settle(&mut studio, &ctx);
+        assert!(matches!(&studio.pack_message, Some(Ok(_))));
+        assert_eq!(studio.art.look, Look::Storybook);
+        let other = icon();
+        assert!(other.0 != initial.0 && other.1 != initial.1);
+        assert_ne!(studio.atlas.id(), atlas);
+        studio.terrain(&ctx, classic());
+        settle(&mut studio, &ctx);
+        assert_eq!(studio.art.look, Look::Classic);
+        assert!(icon().1 == initial.1);
+        Ok(())
     }
 
     #[test]
@@ -2310,9 +2374,20 @@ mod tests {
         assert_eq!(studio.atlas.id(), atlas);
         assert_eq!(studio.finishes[0].id(), finish);
         assert!(matches!(studio.pack_message, Some(Err(_))));
+        // A valid but identical PNG clears the error without churning
+        // inventory pages. A subsequent edit must replace both previews.
         pixels.save(&path).unwrap();
         press(&mut studio, Key::F5, egui::Modifiers::NONE);
         settle(&mut studio, &ctx);
+        assert_eq!(studio.atlas.id(), atlas);
+        assert_eq!(studio.finishes[0].id(), finish);
+        assert!(matches!(studio.pack_message, Some(Ok(_))));
+        let mut edited = pixels.clone();
+        edited[(48, 48)] = image::Rgba([182, 70, 213, 255]);
+        edited.save(&path).unwrap();
+        press(&mut studio, Key::F5, egui::Modifiers::NONE);
+        settle(&mut studio, &ctx);
+        assert_eq!(studio.art.terrain, edited);
         assert_ne!(studio.atlas.id(), atlas);
         assert_ne!(studio.finishes[0].id(), finish);
         assert!(matches!(studio.pack_message, Some(Ok(_))));
@@ -2328,12 +2403,15 @@ mod tests {
         assert_eq!(studio.pack.as_ref(), Some(&alternate));
         assert_eq!(studio.art.terrain, wood);
         studio.terrain(&ctx, pack::Action::Look(Look::Storybook));
+        settle(&mut studio, &ctx);
         assert!(studio.stage.gpu.actors.ornate);
         assert_eq!(studio.art.terrain, wood);
         studio.terrain(&ctx, pack::Action::Original);
+        settle(&mut studio, &ctx);
         assert!(studio.pack.is_none());
         assert_eq!(studio.art.terrain, Look::Storybook.terrain());
         studio.terrain(&ctx, pack::Action::Look(Look::Classic));
+        settle(&mut studio, &ctx);
         assert!(!studio.stage.gpu.actors.ornate);
         assert_eq!(studio.art.terrain, pixels);
     }

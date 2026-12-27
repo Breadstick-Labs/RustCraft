@@ -438,9 +438,11 @@ fn projected_faces_sample_the_compact_page_across_a_row_boundary() {
             }
         }
     }
-    let pages = upload_pages(&ctx, images);
+    PreparedIcons::from_pages(images, [true; STATES]).install(&ctx);
+    let icons = installed_icons(&ctx).unwrap();
+    let pages = &icons.pages;
     let output = ctx.run(Default::default(), |_| {});
-    let icon = BlockIcon::new(Block::Pumpkin, 16384 + 15, &pages);
+    let icon = BlockIcon::new(Block::Pumpkin, 16384 + 15, pages);
     assert_ne!(icon.texture, pages[0].id());
     let (_, upload) = output
         .textures_delta

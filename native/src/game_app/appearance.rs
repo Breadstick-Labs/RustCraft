@@ -5,6 +5,8 @@ use crate::{preferences::Preferences, renderer::TerrainGpu, skin::Wardrobe};
 use eframe::{egui, egui_wgpu::RenderState};
 use std::path::Path;
 
+pub(super) type Ready = (Art, Option<crate::item_art::PreparedIcons>);
+
 // Keep the successfully published preference pair with the GPU. A
 // failed desktop repaint rolls back just these two settings.
 struct Installed {
@@ -153,17 +155,33 @@ impl Desktop {
         self.settings_open = false;
         self.prefs.apply_scale(ctx, false);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let root = self.root.clone();
-            let prefs = self.prefs.clone();
-            if let Err(err) = self.refresh.start(move || prepare(&root, &prefs)) {
-                self.publish_art(ctx, Err(err));
-            } else {
-                ctx.request_repaint();
-            }
-        }
+        self.start_repaint(ctx);
         #[cfg(target_arch = "wasm32")]
-        self.publish_art(ctx, prepare(&self.root, &self.prefs));
+        self.publish_art(ctx, prepare(&self.root, &self.prefs).map(|art| (art, None)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_repaint(&mut self, ctx: &egui::Context) {
+        let root = self.root.clone();
+        let prefs = self.prefs.clone();
+        let before = self
+            .renderer
+            .renderer
+            .read()
+            .callback_resources
+            .get::<TerrainGpu>()
+            .expect("installed art")
+            .terrain_snapshot();
+        let job = move || {
+            let art = prepare(&root, &prefs)?;
+            let icons = crate::item_art::PreparedIcons::changed(&before, &art.terrain);
+            Ok((art, icons))
+        };
+        if let Err(err) = self.refresh.start(job) {
+            self.publish_art(ctx, Err(err));
+        } else {
+            ctx.request_repaint();
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -181,9 +199,9 @@ impl Desktop {
         }
     }
 
-    fn publish_art(&mut self, ctx: &egui::Context, ready: Result<Art, String>) {
+    fn publish_art(&mut self, ctx: &egui::Context, ready: Result<Ready, String>) {
         match ready {
-            Ok(art) => {
+            Ok((art, icons)) => {
                 let mut renderer = self.renderer.renderer.write();
                 if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
                     let terrain_changed = gpu.apply_art(&self.renderer.queue, &art);
@@ -206,7 +224,11 @@ impl Desktop {
                     }
                     drop(renderer);
                     if terrain_changed {
-                        crate::item_art::install(ctx, &art.terrain);
+                        if let Some(icons) = icons {
+                            icons.install(ctx);
+                        } else {
+                            crate::item_art::install(ctx, &art.terrain);
+                        }
                     }
                 }
             }

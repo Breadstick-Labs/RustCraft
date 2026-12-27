@@ -89,7 +89,7 @@ pub struct Desktop {
     prefs: crate::preferences::Preferences,
     wardrobe: crate::skin::Wardrobe,
     #[cfg(not(target_arch = "wasm32"))]
-    refresh: crate::textures::Refresh<crate::textures::Art>,
+    refresh: crate::textures::Refresh<appearance::Ready>,
     palette: crate::survival_ui::Palette,
     settings_open: bool,
     menu: Menu,
