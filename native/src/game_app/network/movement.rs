@@ -53,6 +53,7 @@ impl Travel {
 
 struct Path {
     travel: Travel,
+    stop: Option<Vec2>,
     drawn: Instant,
     at: Instant,
     from_y: f32,
@@ -80,6 +81,16 @@ fn correction_seconds(delta: Vec3, stride: f32) -> f32 {
 }
 
 impl Path {
+    fn resume(&mut self, now: Instant) {
+        if self.stop.is_some() {
+            self.travel.from = self.position(now).xz();
+            self.travel.at = now;
+            self.correction.x = 0.;
+            self.correction.z = 0.;
+            self.stop = None;
+        }
+    }
+
     fn residual(&self, now: Instant) -> Vec3 {
         let age = now.saturating_duration_since(self.corrected);
         let t = (age.as_secs_f32() / self.correction_seconds).min(1.);
@@ -108,7 +119,7 @@ impl Path {
                 goal = next;
             }
         }
-        let ground = self.travel.position(now, goal);
+        let ground = self.travel.position(now, self.stop.unwrap_or(goal));
         Vec3::new(ground.x, self.height(now) + correction.y, ground.y)
     }
 }
@@ -224,6 +235,25 @@ impl Motion {
         self.pending.push_back(Sample { input, expected });
     }
 
+    // When a stop follows a repeated control it can cancel that last
+    // stride in the host's input buffer. A fresh tap always survives.
+    fn before_repeat(&self, input: Input) -> Option<Vec2> {
+        if input.movement != [0, 0] {
+            return None;
+        }
+        let mut recent = self.pending.iter().rev();
+        let last = recent.next()?.input;
+        if last.movement == [0, 0] {
+            return None;
+        }
+        let (prior, base) = match recent.next() {
+            Some(sample) => (sample.input, sample.expected.as_ref()),
+            None => (self.held, self.host.as_ref()),
+        };
+        let feet = base?.feet;
+        same_controls(prior, last).then(|| Vec3::from(feet).xz())
+    }
+
     fn advance(
         &mut self,
         at: Instant,
@@ -232,6 +262,7 @@ impl Motion {
         actor: &Explorer,
         world: &mut World,
     ) -> Option<Player> {
+        let previous = self.before_repeat(input);
         self.path.as_mut().and_then(|path| {
             let next = preview(path.to, input, actor, world, self.pending.len())?;
             let old = Vec3::from(path.to.feet);
@@ -241,6 +272,26 @@ impl Motion {
             // the previous endpoint. Don't backdate motion into that draw.
             let earliest = path.drawn.max(path.travel.at);
             let at = at.max(earliest);
+            if stride > 0. || input.movement != [0, 0] {
+                path.resume(at);
+            } else if let Some(before) = previous
+                && path.travel.stride > 0.
+                && next.grounded()
+                && at.saturating_duration_since(path.at) < TICK_DURATION / 2
+            {
+                // A release in the first half of the repeat is more
+                // likely to share its tick. Stop at the preceding step
+                // or the point already shown. Keep physics unchanged.
+                let shown = path.position(at).xz();
+                let direction = goal - before;
+                if (goal - shown).dot(direction) > 0. {
+                    path.stop = Some(if (before - shown).dot(direction) > 0. {
+                        before
+                    } else {
+                        shown
+                    });
+                }
+            }
             if stride > 0. {
                 // A turn may have waited for a free slot. Begin at the key
                 // change, never before the latest draw. Spread a shortened
@@ -417,6 +468,7 @@ impl Motion {
                 from: from.xz(),
                 stride: from.xz().distance(to.xz()),
             },
+            stop: None,
             drawn: now,
             at: now,
             from_y: from.y,
@@ -449,6 +501,13 @@ impl Motion {
         } else if expected.is_none() && self.pending.iter().all(|s| s.expected.is_none()) {
             *path = reset(path.position(now));
         } else {
+            // Once all moving samples have been resolved, ease from the
+            // visible stop even if the host really took that extra step.
+            let stopped =
+                path.stop.is_some() && self.pending.iter().all(|s| s.input.movement == [0, 0]);
+            if stopped {
+                path.resume(now);
+            }
             if shift != Vec3::ZERO {
                 let mut remaining = path.residual(now) - shift;
                 if shift.xz() != Vec2::ZERO {
@@ -459,7 +518,7 @@ impl Motion {
                     // so a late reply never immediately reverses the camera.
                     // Otherwise use the new destination at the same speed.
                     let reversing = (old.xz() - shown).dot(to.xz() - shown) < 0.;
-                    if !reversing && path.travel.stride > 0. {
+                    if (stopped || !reversing) && path.travel.stride > 0. {
                         remaining = Vec3::Y * remaining.y;
                     }
                 }
