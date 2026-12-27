@@ -552,10 +552,32 @@ fn tame_heal_and_feed_are_distinct_visiting_and_owner_actions_even_when_hungry()
         assert_eq!(mob(&life, id).health, 40);
         assert!(life.environment.love.is_empty());
         point_use(&mut life, &mut w, &mut owner, &p);
-        assert_eq!(owner.interaction.message(life.time), Some(Feedback::Fed));
+        assert_eq!(
+            owner.interaction.message(life.time),
+            Some(Feedback::FedSittingWolf)
+        );
+        assert_eq!(
+            owner.interaction.last_sound,
+            Some((life.time, ActionSound::Feed))
+        );
         assert!(life.environment.sitting.contains(&id));
+        let until = life.environment.love[&id];
+        life.time += 1;
+        guest.pack.items.belt[0] = stack(366, 1);
+        point_use(&mut life, &mut w, &mut guest, &p);
+        assert_eq!(
+            guest.interaction.message(life.time),
+            Some(Feedback::WolfFull)
+        );
+        assert!(life.environment.sitting.contains(&id));
+        assert_eq!(guest.pack.items.belt[0], stack(366, 1));
+        assert_eq!(life.environment.love[&id], until);
         point_use(&mut life, &mut w, &mut owner, &p);
         assert_eq!(owner.interaction.message(life.time), Some(Feedback::Ready));
+        assert_eq!(
+            owner.interaction.last_sound,
+            Some((life.time - 1, ActionSound::Feed))
+        );
         assert!(!life.environment.sitting.contains(&id));
         assert_eq!(
             owner.pack.items.belt[0],
