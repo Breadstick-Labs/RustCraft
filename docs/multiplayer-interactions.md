@@ -101,6 +101,11 @@ or where it has already reached. A fresh tap still takes its step. A new
 direction resumes immediately. The host can still confirm an extra step,
 in which case the camera eases to the actual position.
 
+A late step can arrive after the camera reaches its predicted endpoint
+during a turn. The camera remembers the last stride and gives the new
+direction one tick before easing an opposing correction. When the physical
+endpoint is already half a stride ahead, the camera aims for it.
+
 ### Mining
 
 [Mining](../native/src/game_app/network/mining.rs) identifies a swing by cell,

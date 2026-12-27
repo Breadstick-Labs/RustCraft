@@ -1265,3 +1265,113 @@ fn a_new_press_resumes_from_a_pending_stop_before_the_reply() {
     let next = motion.position(turn + Duration::from_millis(16)).unwrap();
     assert!(next.z > stopped.z);
 }
+
+#[test]
+fn a_late_forward_tick_does_not_rewind_a_turn_at_its_endpoint() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let origin = Instant::now();
+    let t = |us| origin + Duration::from_micros(us);
+    motion.receive(origin, 0, host, 0, &actor, &mut world);
+    for (tick, send, ack) in [(1, 0, 33900), (2, 66600, 83500), (3, 100000, 133400)] {
+        let _ = motion.position(t(send));
+        motion.sent(t(send), walk, None, &actor, &mut world);
+        walk.step_player(&mut world, &mut host, &actor);
+        motion.receive(t(ack), tick, host, 0, &actor, &mut world);
+    }
+    let turn = t(150000);
+    let mut z = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        16600, 33200, 50000, 66600, 83300, 100000, 133500, 150000, 166800,
+    ] {
+        let at = turn + Duration::from_micros(us);
+        if us == 133500 {
+            // Two previous forward steps precede a coalesced reversal.
+            walk.step_player(&mut world, &mut host, &actor);
+            walk.step_player(&mut world, &mut host, &actor);
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 6, host, 0, &actor, &mut world);
+        }
+        let next = motion.position(at).unwrap().z;
+        assert!(next >= z - 0.0001, "{us}: {}", z - next);
+        z = next;
+        if us == 50000 || us == 133500 {
+            motion.sent(at, reverse, None, &actor, &mut world);
+        }
+    }
+}
+
+#[test]
+fn a_previous_held_step_cannot_pull_against_an_outstanding_reversal() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let origin = Instant::now();
+    motion.receive(origin, 0, host, 0, &actor, &mut world);
+    for us in [0, 66500, 116600, 150000] {
+        let at = origin + Duration::from_micros(us);
+        let _ = motion.position(at);
+        motion.sent(at, walk, None, &actor, &mut world);
+    }
+    let turn = origin + Duration::from_micros(164700);
+    let mut z = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        18600, 35300, 52000, 66800, 85300, 101900, 118800, 135300, 151700,
+    ] {
+        let at = turn + Duration::from_micros(us);
+        if us == 18600 {
+            walk.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 1, host, 4, &actor, &mut world);
+        } else if us == 118800 {
+            // The host repeated forward once. The next pair of forward
+            // samples is still awaiting a single combined receipt.
+            walk.step_player(&mut world, &mut host, &actor);
+            walk.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 3, host, 4, &actor, &mut world);
+        }
+        let next = motion.position(at).unwrap().z;
+        assert!(next >= z - 0.0001, "{us}: {}", z - next);
+        z = next;
+        if us == 52000 || us == 118800 {
+            motion.sent(at, reverse, None, &actor, &mut world);
+        }
+    }
+}
+
+#[test]
+fn release_preserves_the_last_draw_while_a_turn_is_still_in_flight() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    walk.step_player(&mut world, &mut host, &actor);
+    motion.receive(t(1), 1, host, 0, &actor, &mut world);
+    motion.position(t(1));
+    motion.live(t(1), reverse, &actor, &mut world);
+    motion.sent(t(1), reverse, Some(t(1)), &actor, &mut world);
+    motion.position(t(26));
+    motion.sent(t(26), reverse, None, &actor, &mut world);
+    let released = motion.position(t(77));
+    motion.sent(t(77), Input::default(), None, &actor, &mut world);
+    assert_eq!(motion.position(t(77)), released);
+}
