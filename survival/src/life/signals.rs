@@ -2,6 +2,7 @@
 //! shared clock for a flying shot is its own sampled flight time.
 use super::*;
 mod detail;
+mod packet;
 use detail::Detail;
 pub use detail::{AllayPose, GoatPose};
 

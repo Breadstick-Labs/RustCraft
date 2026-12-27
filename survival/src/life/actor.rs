@@ -18,6 +18,7 @@ pub struct Actor {
 /// Data for one visible actor, scoped to the current world. Targets,
 /// private possessions, birth records and growth clocks never cross here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct ActorView {
     pub(super) actor: Actor,
     pub(super) pose: Pose,
