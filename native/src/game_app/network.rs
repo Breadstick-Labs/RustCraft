@@ -359,9 +359,13 @@ impl Desktop {
         }
         let mut movement = frame.tap(input).unwrap_or(input);
         movement.jump |= jump_press == Some(true);
+        let now = Instant::now();
+        if jump_press.is_none() {
+            self.remote.motion.cancel_draft(now);
+        }
         self.remote
             .motion
-            .live(Instant::now(), movement, &self.explorer, &mut self.world);
+            .live(now, movement, &self.explorer, &mut self.world);
         self.predict_mining(input, sequence);
         if self
             .remote

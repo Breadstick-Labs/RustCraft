@@ -122,6 +122,11 @@ impl InputBuffer {
         !self.edges.is_empty()
     }
 
+    /// A direction pressed and released between samples still owns one step.
+    pub fn has_movement_tap(&self) -> bool {
+        self.latest.movement == [0, 0] && self.tap.is_some()
+    }
+
     pub(crate) fn control_transition(&self, input: Input) -> bool {
         let mine = |i: Input| match i.edit {
             Some(Edit::Mine(cell)) => Some(cell),
