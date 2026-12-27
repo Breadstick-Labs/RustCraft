@@ -106,7 +106,7 @@ class Window:
         confirmed = self.first("confirm", reply, code)
         terrain = effect in ("place", "gone")
         patch = self.first("patch", reply, int(effect == "place")) if terrain else None
-        if prediction and not (confirmed or patch):
+        if prediction and not confirmed:
             raise ValueError("unconfirmed prediction")
         update = self.first("applied", confirmed or patch) if confirmed or patch else applied
         if not update or update.order < applied.order:
@@ -124,7 +124,8 @@ class Window:
             # A preview may be separate geometry. Otherwise demand a matching
             # chunk upload, even if a local edit already changed targeting.
             preview = self.first("preview", prediction, code) if prediction else None
-            mesh = self.first("upload", prediction or patch)
+            # An unrelated column upload is not a preview of this edit.
+            mesh = self.first("upload", patch) if patch else None
             if preview and (not mesh or preview.order < mesh.order):
                 mesh = None
                 paint = self.first("paint", preview)
@@ -216,6 +217,13 @@ def analyze(client, server, *, keep_failures=False):
                     raise ValueError("prediction rolled back")
                 update, paint, present, mesh = window.visual(effect, applied, reply)
                 local = prediction or update
+                if prediction and effect == "place":
+                    patch = window.first("patch", reply, 1)
+                    uploaded = window.first("upload", patch) if patch else None
+                    if not uploaded:
+                        raise ValueError("missing replicated placement upload")
+                    row["replicated_upload_at"] = uploaded.t - origin
+                    row["replicated_upload_work"] = uploaded.b or None
                 row.update(
                     server_ticks=update.a - reply.a,
                     first_paint_after_apply=int(window.first("paint", update) == paint),

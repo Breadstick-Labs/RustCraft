@@ -4,6 +4,69 @@ use rustcraft_survival::Stack;
 use rustcraft_voxel::Block;
 
 #[test]
+fn simultaneous_placement_cannot_redirect_the_losing_click() -> Result<()> {
+    const PLAYERS: [Id; 2] = [[1; 32], [2; 32]];
+    const SITE: [i32; 3] = [0, 117, -2];
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    r.join(PLAYERS[0], "Farmer".into(), 2)?;
+    r.join(PLAYERS[1], "Visitor".into(), 2)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for z in -3..=3 {
+        layer.world.set(0, 115, z, Block::Stone);
+        for y in 116..=119 {
+            layer.world.set(0, y, z, Block::Air);
+        }
+    }
+    layer.world.set(0, 117, -3, Block::Stone);
+    let dirt = Stack::one(3);
+    for (id, z) in PLAYERS.into_iter().zip([1.5, 2.5]) {
+        let player = &mut r.online.get_mut(&id).unwrap().player;
+        player.relocate([0.5, 116., z]);
+        player.yaw = 0.;
+        player.pitch = 0.;
+        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(dirt);
+        let target = rustcraft_survival::placement::target(&mut layer.world, player, Some(dirt));
+        assert_eq!(target.map(|t| t.destination), Some(SITE));
+    }
+    for id in PLAYERS {
+        r.input(
+            &id,
+            Input {
+                edit: Some(Edit::Place(SITE)),
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+    }
+    // Both players have room for a second cube. After the first edit the
+    // other ray hits dirt and would otherwise place one block closer.
+    let tick = r.advance();
+    let mut changed = tick.actions.iter().filter(|a| a.changed.is_some());
+    let winner = changed.next().expect("one accepted placement");
+    assert_eq!(winner.changed, Some(SITE));
+    assert!(changed.next().is_none());
+    let world = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    assert_eq!(world.get(0, 117, -2), Block::Dirt);
+    assert_eq!(world.get(0, 117, -1), Block::Air);
+    for id in PLAYERS {
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        assert_eq!(
+            frame.explorer.pack.items.belt[0],
+            (id != winner.id).then_some(dirt)
+        );
+        assert_eq!(frame.placement_cell, (id == winner.id).then_some(SITE));
+        assert_eq!(
+            frame.placement,
+            (id == winner.id).then_some((frame.simulation_clock, Block::Dirt.state_id()))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn fertilizer_respects_the_chunk_seam_and_a_returning_visitor_gets_safe_footing() -> Result<()> {
     const A: Id = [1; 32];
     const B: Id = [2; 32];

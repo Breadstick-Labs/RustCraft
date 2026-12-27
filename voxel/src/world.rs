@@ -33,6 +33,9 @@ enum LightQuery {
 }
 
 pub struct World {
+    // Only the remote graphical client fills this small overlay. Exact
+    // terrain, light, replication, meshing and checkpoints never include it.
+    previews: Vec<([i32; 3], Block)>,
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
@@ -59,6 +62,7 @@ impl World {
     }
     pub fn with_generator(seed: u64, generator: crate::Generator) -> Self {
         Self {
+            previews: Vec::new(),
             seed,
             generator,
             edits: Arc::default(),
@@ -211,9 +215,28 @@ impl World {
         }
     }
 
+    /// Replace transient collision and targeting hints without dirtying terrain.
+    /// An authoritative non-air edit always wins, even before reconciliation.
+    pub fn preview_blocks(&mut self, blocks: &[([i32; 3], Block)]) {
+        self.previews.clear();
+        self.previews.extend_from_slice(blocks);
+    }
+
+    #[inline]
+    fn displayed(&self, cell: [i32; 3], block: Block) -> Block {
+        if !self.previews.is_empty()
+            && block == Block::Air
+            && let Some((_, b)) = self.previews.iter().find(|(at, _)| *at == cell)
+        {
+            return *b;
+        }
+        block
+    }
+
     /// Gameplay reads empty space for every kind of air.
     pub fn get(&mut self, x: i32, y: i32, z: i32) -> Block {
-        self.block_state([x, y, z]).effective()
+        let block = self.block_state([x, y, z]).effective();
+        self.displayed([x, y, z], block)
     }
 
     /// Exact stored state, loading valid columns on demand. Outside the
@@ -248,8 +271,12 @@ impl World {
         if !self.contains_y(y) {
             return Some(Block::Air);
         }
-        self.loaded(ChunkPos::at(x, z))
-            .map(|column| column.get_signed(local(x), y, local(z)).effective())
+        self.loaded(ChunkPos::at(x, z)).map(|column| {
+            self.displayed(
+                [x, y, z],
+                column.get_signed(local(x), y, local(z)).effective(),
+            )
+        })
     }
 
     /// Query before removal, while the source column is still live.
@@ -532,6 +559,35 @@ mod overlay;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn predicted_blocks_affect_rays_without_changing_edits_or_overriding_conflicts() {
+        use crate::player::Player;
+        let mut w = World::with_generator(7, crate::Generator::End);
+        let mut player = Player::new(7);
+        player.feet = [0.5, 100., 0.5];
+        player.pitch = 0.;
+        player.yaw = 0.;
+        let p = [0, 101, -2];
+        let pos = ChunkPos::at(0, -2);
+        assert_eq!(w.get(0, 101, -2), Block::Air);
+        let light = w.loaded_light_at(p, 15);
+        let count = w.column_edit_count(pos);
+        w.preview_blocks(&[(p, Block::Dirt)]);
+        assert_eq!(player.target(&mut w).unwrap().cell.to_array(), p);
+        assert_eq!(w.loaded_block(p), Some(Block::Dirt));
+        assert_eq!(w.block_state(p).effective(), Block::Air);
+        assert_eq!(w.column_edit_count(pos), count);
+        assert_eq!(w.loaded_light_at(p, 15), light);
+        w.preview_blocks(&[]);
+        assert_eq!(w.get(0, 101, -2), Block::Air);
+        w.preview_blocks(&[(p, Block::Dirt)]);
+        let index = (((101 - w.min_y()) as usize * WIDTH + local(-2)) * WIDTH) as u32;
+        assert!(w.apply_edits(pos, &[(index, Block::Stone)]));
+        assert_eq!(w.get(0, 101, -2), Block::Stone);
+        w.preview_blocks(&[]);
+        assert_eq!(w.get(0, 101, -2), Block::Stone);
+    }
 
     #[test]
     fn specialized_generated_furnaces_retain_their_kind_in_saved_columns() {

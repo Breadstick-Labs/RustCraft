@@ -154,7 +154,7 @@ struct Connected {
     player: Player,
     input: Input,
     inbox: std::sync::Mutex<Inbox>,
-    placement: Option<(u64, u16)>,
+    placement: Option<(u64, u16, [i32; 3])>,
     field_actions: Vec<(u64, FieldAction)>,
 }
 
@@ -817,6 +817,9 @@ impl<S> Simulation<S> {
                 open_chests.push(chest);
             }
         }
+        let placement = p.placement.filter(|(tick, _, _)| {
+            layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+        });
         Ok(Frame {
             acknowledged: 1,
             open_chests,
@@ -854,9 +857,8 @@ impl<S> Simulation<S> {
                     layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
                 })
                 .collect(),
-            placement: p.placement.filter(|(tick, _)| {
-                layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
-            }),
+            placement: placement.map(|(tick, state, _)| (tick, state)),
+            placement_cell: placement.map(|(_, _, cell)| cell),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),

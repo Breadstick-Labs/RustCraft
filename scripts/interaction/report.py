@@ -153,7 +153,7 @@ const metrics = {
   input:'Input sampling', pacing:'Wait to send', server_backlog:'Server queue', tick_wait:'Tick wait',
   tick_work:'Simulation work', view_write:'View and write', injected:'Artificial delay',
   path_residual:'Path residual', observed_residual:'Observed residual', transport_rtt:'QUIC RTT',
-  apply:'State application', mesh:'Mesh wait', mesh_upload:'Upload work', render:'Render'
+  apply:'State application', mesh:'Mesh wait', mesh_upload:'Upload work', replicated_upload_work:'Replicated mesh upload work', render:'Render'
 }
 const fmt = v => v == null ? '—' : Number(v.toFixed(3)).toString()
 function el(parent, tag, text, cls=''){
@@ -185,7 +185,8 @@ function details(row,run){
     ['Event (client clock)',row.event_at],['Sampled',row.sampled_at],['Sent',row.sent_at],
     ['Predicted',row.prediction],['Mesh upload',row.upload_at],['Presented',row.total],
     ['Canvas change',row.observed],['Reply received',row.press_to_reply],['First apply',row.applied_at],
-    ['Confirmed',row.confirmation],[row.rollback?'Rolled back':'Corrected',row.correction]
+    ['Confirmed',row.confirmation],['Replicated mesh uploaded',row.replicated_upload_at],
+    [row.rollback?'Rolled back':'Corrected',row.correction]
   ])
   group('Host timeline · separate clock',[
     ['Decoded',row.server_arrival],['Read',row.server_read],['Write finished',row.server_write]

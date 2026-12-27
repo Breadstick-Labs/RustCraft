@@ -1,6 +1,7 @@
 //! Bridge network frames to the desktop world and renderer.
 mod mining;
 mod movement;
+mod placement;
 
 use super::{Desktop, Menu, input};
 use crate::connection::Update;
@@ -40,6 +41,8 @@ fn stick_sectors_preserve_small_motion_and_diagonals() {
 pub(super) struct RemoteView {
     motion: movement::Motion,
     mining: mining::Mining,
+    pub(super) placements: placement::Placements,
+    peer_feet: Vec<[f32; 3]>,
     through: u64,
     last_tick: Option<u64>,
     pending_mine: Option<([i32; 3], Instant)>,
@@ -297,6 +300,7 @@ impl Desktop {
         crate::interaction::input("sample", input);
         let sequence = self.online.input(input, jump_press, self.input.brushing);
         self.predict_mining(input, sequence);
+        self.predict_placement(input, sequence);
         if let Some(live) = resume {
             self.online.input(live, jump_press.map(|_| false), false);
         }
@@ -526,8 +530,9 @@ impl Desktop {
                 self.prefs.sound,
             );
         }
+        let placed = confirmed_placement(frame.placement, since, self.life.time);
         if self.gameplay_audio()
-            && let Some(block) = confirmed_placement(frame.placement, since, self.life.time)
+            && let Some(block) = placed
         {
             self.audio.edit(true, block, self.prefs.sound);
         }
@@ -566,6 +571,23 @@ impl Desktop {
         }
         for patch in frame.patches {
             self.apply_patch(patch);
+        }
+        let receipt = frame
+            .placement
+            .zip(frame.placement_cell)
+            .zip(placed)
+            .map(|(((tick, _), cell), block)| (tick, cell, block));
+        self.remote.placements.reconcile(
+            &mut self.world,
+            self.remote.through,
+            receipt,
+            self.life.time,
+        );
+        if newest {
+            self.remote.peer_feet.clear();
+            self.remote
+                .peer_feet
+                .extend(frame.peers.iter().map(|p| p.feet));
         }
         // Sample each confirmed step after its terrain arrives. View prediction
         // and eased corrections must never count as additional distance.
@@ -682,12 +704,15 @@ impl Desktop {
                     self.remote.pending_mine = None;
                 }
             }
+            self.remote
+                .placements
+                .patch(pos, self.world.min_y(), &cells);
             self.scene.invalidate_patch(pos, &cells);
             #[cfg(feature = "interaction-trace")]
             if pos == ChunkPos::at(8, 5) {
                 crate::interaction::mark(
                     "patch",
-                    u64::from(self.world.get(8, 120, 5) == Block::Dirt),
+                    u64::from(self.world.block_state([8, 120, 5]) == Block::Dirt),
                     0,
                 );
             }

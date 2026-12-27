@@ -45,7 +45,11 @@ class Trial(unittest.TestCase):
             events.append(f"{t + 111100},rx,{i + 100},0")
             if confirmed and a:
                 events.append(f"{t + 111100},confirm,{a},0")
+            if a == 1:
+                events.append(f"{t + 111100},patch,1,0")
             events.append(f"{t + 111100},applied,{i + 100},0")
+            if a == 1:
+                events.append(f"{t + 111100},upload,0,120")
         events.extend(
             [
                 f"{t + 111100},ui,1,0",
@@ -89,7 +93,7 @@ class Trial(unittest.TestCase):
             self.trace(coalesce=9)
 
     def test_early_state_and_network_paths_are_independent(self):
-        for action, seen in [(3, "ui,1,0"), (4, "ui,0,0"), (1, "upload,0,120"), (2, "aim,1,1")]:
+        for action, seen in [(3, "ui,1,0"), (4, "ui,0,0"), (1, "preview,1,0"), (2, "aim,1,1")]:
             early = [f"predict,{action},0", seen, f"paint,{int(action == 2)},0", "present,0,0"]
             row = self.trace(action=action, early=early, confirmed=True)
             self.assertEqual((row["total"], row["prediction"], row["frames"]), (2, 2, 1))
@@ -97,7 +101,15 @@ class Trial(unittest.TestCase):
             self.assertEqual(row["confirmation"], 112.1)
             self.assertLess(row["after_apply"], 0)
             if action == 1:
-                self.assertEqual(row["mesh_upload"], 0.12)
+                self.assertEqual(row["replicated_upload_work"], 0.12)
+
+    def test_placement_requires_own_receipt_and_specific_preview(self):
+        early = ["predict,1,0", "upload,0,100", "paint,0,0", "present,0,0"]
+        with self.assertRaisesRegex(ValueError, "unconfirmed"):
+            self.trace(action=1, early=early)
+        row = self.trace(action=1, early=early, confirmed=True)
+        self.assertEqual(row["predicted"], 0)
+        self.assertGreaterEqual(row["total"], row["confirmation"])
 
     def test_animation_alone_and_wrong_target_do_not_count(self):
         for event in ("aim,0,1", "aim,1,1"):
