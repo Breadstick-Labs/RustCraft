@@ -16,11 +16,10 @@ mod trials;
 mod village;
 
 use super::{
-    Vertex, cuboid,
     paint::{self, Face},
+    rig::{Vertex, cuboid},
 };
 use glam::{EulerRot, Quat, Vec3};
-pub(super) use patterns::CLOTH;
 use patterns::Design;
 use rustcraft_survival::life::{Creature, Point};
 
@@ -101,7 +100,7 @@ pub(super) fn draw(
         // origin. The soles stay planted and the hips meet the pelvis.
         for v in &mut model.vertices[start..] {
             if matches!(v.tile & 255, HIP | 3) {
-                v.tile = (v.tile & !255) | (78 + (v.tile & 1));
+                v.tile = 78 + (v.tile & 1);
                 v.pos[1] *= 1.2;
             } else {
                 v.pos[1] += 4.;
@@ -229,11 +228,7 @@ impl Model<'_> {
 
     fn joint(&mut self, start: usize, tag: u32) {
         for v in &mut self.vertices[start..] {
-            v.tile = if v.tile == u32::MAX {
-                tag
-            } else {
-                (v.tile & !255) | tag
-            };
+            v.tile = tag;
         }
     }
 

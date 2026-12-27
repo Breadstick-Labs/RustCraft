@@ -43,6 +43,7 @@ pub(crate) mod lush;
 pub(crate) mod masonry;
 pub(crate) mod meadow;
 mod millwater;
+pub(crate) mod mob;
 mod nether;
 pub(crate) mod ocean;
 pub(crate) mod orchard;

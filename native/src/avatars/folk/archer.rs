@@ -10,8 +10,7 @@ pub(super) fn head(m: &mut Model<'_>, start: usize) {
     for v in &mut m.vertices[start..] {
         v.tile = match v.tile {
             paint::GLOW => HEAD + 1,
-            u32::MAX => HEAD,
-            tile => (tile & !255) | HEAD,
+            _ => HEAD,
         };
     }
 }
@@ -109,7 +108,9 @@ pub(super) fn equip(m: &mut Model<'_>, kind: Creature, ornate: bool, bow: bool) 
     // Use the projectile's actual shaft, vanes and point. Its local
     // origin is the nock. The shader hides it until the draw begins.
     let start = m.mark();
-    super::super::projectiles::archer_nock(m.vertices, ornate);
+    super::super::rig::projectile(m.vertices, |out| {
+        super::super::projectiles::archer_nock(out, ornate)
+    });
     m.joint(start, 73);
 }
 

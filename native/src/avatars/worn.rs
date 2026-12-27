@@ -37,7 +37,7 @@ pub(super) fn plate(
                 rustcraft_survival::alchemy::SHELL => [0.24, 0.62, 0.30],
                 _ => [0.98, 0.72, 0.21],
             };
-            super::cuboid(
+            super::emit_cuboid(
                 mesh,
                 [0.; 3],
                 0.,
@@ -55,7 +55,7 @@ pub(super) fn plate(
         Finish::Boot => [10., 8., 6., 6.],
     };
     let start = mesh.len();
-    super::cuboid(mesh, [0.; 3], 0., center, half, [1.; 3]);
+    super::emit_cuboid(mesh, [0.; 3], 0., center, half, [1.; 3]);
     let vertices = &mut mesh[start..];
     let [ox, oy] = [tile % 16, tile / 16].map(|n| (n * 16) as f32);
     for (i, face) in vertices.as_chunks_mut::<6>().0.iter_mut().enumerate() {
@@ -91,8 +91,8 @@ pub(super) fn plate(
     }
 }
 
-pub(super) fn inlay(
-    mesh: &mut Vec<Vertex>,
+pub(super) fn inlay<V: From<Vertex>>(
+    mesh: &mut Vec<V>,
     style: rustcraft_survival::trim::Trim,
     center: [f32; 3],
     half: [f32; 3],
@@ -114,7 +114,7 @@ pub(super) fn inlay(
             for (i, step) in [1., 0., -1., 0., 1.].into_iter().enumerate() {
                 let x = center[0] + (i as f32 - 2.) * width * 2.;
                 let y = center[1] + height + step * 0.56;
-                super::cuboid(
+                super::emit_cuboid(
                     mesh,
                     [0.; 3],
                     0.,
@@ -125,7 +125,7 @@ pub(super) fn inlay(
             }
         }
         Finish::Cap if half[1] < 2. => {
-            super::cuboid(
+            super::emit_cuboid(
                 mesh,
                 [0.; 3],
                 0.,

@@ -38,6 +38,22 @@ impl Library {
 pub(super) type Palettes = BTreeMap<String, Arc<Art>>;
 
 impl Script {
+    // A named terrain PNG changes only the ground. Use the actual immutable
+    // mob page selected for this take, even after the artist saves a new PNG.
+    // Built-in pack names deliberately switch the whole look.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn compile_with_art(text: &str, current: &Art, library: &Library) -> Result<Self> {
+        let mut script = Self::compile(text, current.look, library)?;
+        for (name, palette) in &mut script.palettes {
+            if library.files.contains_key(name) {
+                let palette = Arc::make_mut(palette);
+                palette.mobs = current.mobs.clone();
+                palette.skins = current.skins.clone();
+            }
+        }
+        Ok(script)
+    }
+
     pub fn compile(text: &str, look: Look, library: &Library) -> Result<Self> {
         let mut film = Self::parse(text)?;
         for shot in &film.shots {
@@ -58,10 +74,7 @@ impl Script {
                             };
                             format!("line {} ({}): missing texture pack '{name}'. {hint}", change.line, shot.name)
                         })?;
-                        Art {
-                            look,
-                            terrain: pixels.clone(),
-                        }
+                        Art::with_terrain(look, pixels.clone())
                     }
                 };
                 film.palettes.insert(name.clone(), Arc::new(art));
@@ -354,7 +367,12 @@ mod tests {
             assert!(library.load(name, path.clone()).is_err());
         }
         library.load("spring", path.clone())?;
-        let film = Script::compile(&text, Look::Classic, &library)?;
+        let mut art = Art::default();
+        Arc::make_mut(&mut art.mobs).get_pixel_mut(0, 1).0 = [23, 120, 84, 1];
+        let film = Script::compile_with_art(&text, &art, &library)?;
+        assert!(Arc::ptr_eq(&film.palettes["spring"].mobs, &art.mobs));
+        Arc::make_mut(&mut art.mobs).get_pixel_mut(0, 1).0 = [7, 44, 225, 1];
+        assert_eq!(film.palettes["spring"].mobs[(0, 1)].0, [23, 120, 84, 1]);
         Look::Classic.terrain().save(&path)?;
         library.load("spring", path)?;
         assert_eq!(film.palettes["spring"].look, Look::Classic);

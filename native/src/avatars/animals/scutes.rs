@@ -26,8 +26,22 @@ pub(in crate::avatars) fn draw(
     } else {
         [216, 144, 114]
     });
-    let shade = |q: u16| base.map(|x| (u16::from(x) * q / 100) as u8);
-    let glint = base.map(|x| x.saturating_add(if ornate { 47 } else { 35 }));
+    let plate = |rgb, factor, lift| {
+        if dye.is_some() {
+            Tint::Plate(rgb, factor, lift)
+        } else {
+            Tint::Solid(rgb)
+        }
+    };
+    let shade = |q: u16| {
+        plate(
+            base.map(|x| (u16::from(x) * q / 100) as u8),
+            (255 * q / 100) as u8,
+            0,
+        )
+    };
+    let lift = if ornate { 47 } else { 35 };
+    let glint = plate(base.map(|x| x.saturating_add(lift)), 255, lift);
     let seam = [74, 41, 44];
     let gold = [253, 204, 112];
 
@@ -41,7 +55,7 @@ pub(in crate::avatars) fn draw(
     animal.part(
         [-shoulder - 2, 15, ruff + 1],
         [shoulder + 2, crown + 1, -2],
-        base,
+        shade(100),
     );
     animal.part(
         [-shoulder - 1, crown + 1, ruff + 1],
@@ -65,7 +79,7 @@ pub(in crate::avatars) fn draw(
     animal.part(
         [-width - 1, edge - fall / 2, mid],
         [width + 1, top, back],
-        base,
+        shade(100),
     );
     animal.part(
         [-width - 1, top, mid],

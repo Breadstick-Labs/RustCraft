@@ -142,7 +142,7 @@ mod tests {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        editor.toolbar(ui, None, Look::Classic);
+                        editor.toolbar(ui, None, false, Look::Classic);
                     });
                 },
             )

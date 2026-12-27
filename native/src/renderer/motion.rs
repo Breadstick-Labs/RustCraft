@@ -146,6 +146,8 @@ pub(super) struct Instance {
     // Bit 31 selects the shorter riding rig.
     // Combat and attention already use every high bit of lighting.
     ride: u32,
+    // Packed skin tint, independent of pose, attachment and lighting.
+    pub tint: u32,
 }
 
 // RGB fits exactly in the 24 significant bits of one instance channel.
@@ -426,6 +428,7 @@ impl Instance {
             facing: [-s, c],
             look: [0.; 4],
             ride: 0,
+            tint: 0,
         }
     }
 
@@ -1254,6 +1257,7 @@ impl Motion {
             facing: heading.to_array(),
             look: [0.; 4],
             ride: 0,
+            tint: 0,
         };
         (motion, instance)
     }

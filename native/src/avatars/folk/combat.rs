@@ -11,14 +11,9 @@ const LEG: u32 = 123;
 const ARM: u32 = 125;
 pub(super) const GRIP: u32 = 127;
 
-// An atlas coordinate lives above the joint byte. Plain cuboids use the
-// max-value sentinel, so they must lose those upper bits when articulated.
+// The joint follows the limb, independently of its skin.
 fn attach(v: &mut Vertex, joint: u32) {
-    v.tile = if v.tile == u32::MAX {
-        joint
-    } else {
-        (v.tile & !255) | joint
-    };
+    v.tile = joint;
 }
 
 pub(super) fn reaching(vertices: &mut [Vertex], scale: f32, infected: bool, boar: bool) {
@@ -296,9 +291,9 @@ pub(in crate::avatars) fn grip(
     let wood = if ornate { 0x734129 } else { 0x885737 };
     match weapon {
         Bare => return,
-        Trident | IceBall => {
-            super::super::projectiles::in_hand(m.vertices, weapon == Trident, ornate)
-        }
+        Trident | IceBall => super::super::rig::projectile(m.vertices, |out| {
+            super::super::projectiles::in_hand(out, weapon == Trident, ornate)
+        }),
         w if w.spear() => {
             m.part([0, 0, -10], [2, 2, 47], wood);
             m.part([0, 0, -34], [3, 3, 4], 0x49404b);

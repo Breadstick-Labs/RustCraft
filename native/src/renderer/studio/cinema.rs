@@ -321,14 +321,14 @@ pub(super) fn run(
             manifest::compare(Path::new(base), Path::new(take), !opts.is_empty())
         }
         [mode, path] if mode == "check" => check(
-            &Script::compile(&Script::read(Path::new(path))?, art.look, library)?,
+            &Script::compile_with_art(&Script::read(Path::new(path))?, art, library)?,
             |_, _| Ok(()),
         ),
         [mode, path, output, opts @ ..]
             if mode == "movie" && (opts.is_empty() || matches!(opts,[opt] if opt=="--preview")) =>
         {
             recover_movies();
-            let script = Script::compile(&Script::read(Path::new(path))?, art.look, library)?;
+            let script = Script::compile_with_art(&Script::read(Path::new(path))?, art, library)?;
             let dest = movie::Destination::new(PathBuf::from(output), false)?;
             dest.validate(&script, !opts.is_empty())?;
             dest.record(
@@ -343,7 +343,7 @@ pub(super) fn run(
         }
         [mode, path, dir, rest @ ..] if mode == "film" => {
             let source = Script::read(Path::new(path))?;
-            let script = Script::compile(&source, art.look, library)?;
+            let script = Script::compile_with_art(&source, art, library)?;
             let selection = Selection::parse(rest)?;
             let _ = selection.frames(&script)?;
             let state = export::headless(&config)?;
@@ -463,6 +463,7 @@ fn record(
         }),
         script_sha256: hash(source.as_bytes()),
         terrain_sha256: hash(art.terrain.as_raw()),
+        mobs_sha256: Some(hash(art.mobs.as_raw())),
         packs: film
             .palettes
             .iter()
@@ -472,6 +473,7 @@ fn record(
                     manifest::Pack {
                         look: art.look,
                         terrain_sha256: hash(art.terrain.as_raw()),
+                        mobs_sha256: Some(hash(art.mobs.as_raw())),
                     },
                 )
             })

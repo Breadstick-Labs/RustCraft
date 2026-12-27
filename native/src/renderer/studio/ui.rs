@@ -136,6 +136,7 @@ pub(super) struct Studio {
     variants: egui::TextureHandle,
     sprites: egui::TextureHandle,
     pack: Option<PathBuf>,
+    skin_dirs: [Option<PathBuf>; 2],
     pack_message: Option<Result<String, String>>,
     items: Vec<Entry>,
     pot: Option<(usize, Entry)>,
@@ -193,6 +194,13 @@ impl Studio {
             finishes: finish_sources(ctx, pixels),
             variants: source(ctx, "Variant art", &textures::variants::row(pixels)),
             pack,
+            skin_dirs: Look::ALL.map(|look| {
+                if look == art.look {
+                    art.skins.clone()
+                } else {
+                    None
+                }
+            }),
             pack_message: None,
             states: catalog::states(&items),
             items,
@@ -333,13 +341,22 @@ impl Studio {
     }
 
     fn reload(&mut self, ctx: &egui::Context) {
-        if self.pack.is_some() {
+        if self.pack.is_some() || self.art.skins.is_some() {
             self.terrain(ctx, pack::Action::Reload);
         }
     }
 
     fn terrain(&mut self, ctx: &egui::Context, action: pack::Action) {
+        let mut skins = self.art.skins.clone();
+        let mut refresh = false;
+        let mut only_skins = false;
         let (look, path) = match action {
+            pack::Action::Skins(dir) => {
+                skins = dir;
+                only_skins = true;
+                refresh = true;
+                (self.art.look, self.pack.clone())
+            }
             pack::Action::Template(path) => {
                 self.pack_message = Some(
                     pack::template(&path, self.art.look)
@@ -350,7 +367,10 @@ impl Studio {
                 return;
             }
             pack::Action::Look(look) => (look, self.pack.clone()),
-            pack::Action::Reload => (self.art.look, self.pack.clone()),
+            pack::Action::Reload => {
+                refresh = true;
+                (self.art.look, self.pack.clone())
+            }
             pack::Action::Original => (self.art.look, None),
             pack::Action::Open(path) => (self.art.look, Some(path)),
         };
@@ -358,13 +378,26 @@ impl Studio {
         // Changing the cast keeps an open PNG exactly as last previewed,
         // including if an external editor has since removed the file.
         let result = match &path {
-            Some(_) if changed => Ok(self.art.terrain.clone()),
+            Some(_) if changed || only_skins => Ok(self.art.terrain.clone()),
             Some(path) => textures::load_png(path),
             None => Ok(look.terrain()),
         };
+        let result = result.map_err(|e| e.to_string()).and_then(|terrain| {
+            if changed {
+                Art::with_terrain(look, terrain).with_skins(self.skin_dirs[look as usize].clone())
+            } else if refresh {
+                Art::with_terrain(look, terrain).with_skins(skins)
+            } else {
+                Ok(Art {
+                    terrain,
+                    ..self.art.clone()
+                })
+            }
+        });
         self.pack_message = Some(match result {
-            Ok(terrain) => {
-                self.art = Art { look, terrain };
+            Ok(art) => {
+                self.skin_dirs[look as usize] = art.skins.clone();
+                self.art = art;
                 self.stage.gpu.apply_art(&self.stage.state.queue, &self.art);
                 item_art::install(ctx, &self.art.terrain);
                 self.atlas = source(ctx, "Terrain source", &self.art.terrain);
@@ -379,13 +412,15 @@ impl Studio {
                     editor.reload();
                 }
                 if let Some(bench) = &mut self.bench {
-                    bench.invalidate(&self.stage.state, changed);
+                    bench.invalidate(&self.stage.state, changed || refresh);
                 }
                 if let Some(sites) = &mut self.sites {
                     sites.invalidate();
                 }
                 self.rendered = None;
-                Ok(if self.pack.is_some() {
+                Ok(if self.art.skins.is_some() {
+                    format!("{} · custom mob skins", look.name())
+                } else if self.pack.is_some() {
                     format!("{} · custom terrain", look.name())
                 } else {
                     format!("Using {}", look.name())
@@ -429,7 +464,12 @@ impl Studio {
         ui.add_space(4.);
         ui.horizontal(|ui| {
             ui.heading(RichText::new("Studio").size(19.).strong());
-            if let Some(action) = pack::menu(ui, self.pack.is_some(), self.art.look) {
+            if let Some(action) = pack::menu(
+                ui,
+                self.pack.is_some(),
+                self.art.skins.is_some(),
+                self.art.look,
+            ) {
                 self.terrain(ui.ctx(), action);
             }
         });

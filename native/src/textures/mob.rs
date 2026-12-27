@@ -1,0 +1,206 @@
+//! One immutable, baked page per look. UVs address the same rectangle
+//! across all successful repaints and exports in that look.
+#[cfg(not(target_arch = "wasm32"))]
+mod codec;
+use super::Look;
+use image::RgbaImage;
+use std::{
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
+
+pub(crate) struct Skin {
+    pub name: &'static str,
+    pub origin: [u32; 2],
+    pub size: (u32, u32),
+    slots: Range<usize>,
+}
+
+pub(crate) struct Catalog {
+    png: &'static [u8],
+    slots: &'static [u8],
+    pub skins: &'static [Skin],
+}
+
+include!(concat!(env!("OUT_DIR"), "/mobs.rs"));
+
+pub(crate) fn catalog(ornate: bool) -> &'static Catalog {
+    if ornate { &STORYBOOK } else { &CLASSIC }
+}
+
+impl Catalog {
+    pub fn skin(&self, name: &str) -> Option<&Skin> {
+        self.skins
+            .binary_search_by_key(&name, |s| s.name)
+            .ok()
+            .map(|i| &self.skins[i])
+    }
+
+    pub fn boxes(&self, name: &str) -> &'static [[u8; crate::avatars::rig::STRIDE]] {
+        let skin = self.skin(name).expect("baked skin");
+        self.slots[skin.slots.clone()].as_chunks().0
+    }
+}
+
+pub(crate) fn builtin(look: Look) -> Arc<RgbaImage> {
+    static PAGES: [OnceLock<Arc<RgbaImage>>; 2] = [OnceLock::new(), OnceLock::new()];
+    let ornate = look == Look::Storybook;
+    PAGES[usize::from(ornate)]
+        .get_or_init(|| {
+            let raw = catalog(ornate).png;
+            let pixels = image::load_from_memory_with_format(raw, image::ImageFormat::Png)
+                .expect("baked mob PNG")
+                .into_rgba8();
+            Arc::new(pixels)
+        })
+        .clone()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<Arc<RgbaImage>, String> {
+    use std::{collections::BTreeMap, fs};
+    let catalog = catalog(look == Look::Storybook);
+    let metadata = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
+    if !metadata.is_dir() {
+        return Err("expected a mob skin directory".into());
+    }
+    let mut files = BTreeMap::new();
+    let mut bytes = 0;
+    for (i, entry) in fs::read_dir(dir).map_err(|e| e.to_string())?.enumerate() {
+        if i >= 512 {
+            return Err("expected at most 512 files in the skin directory".into());
+        }
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "expected UTF-8 file name")?;
+        // parts.csv is for the offline model baker. Opening a source
+        // directory reloads pixels only, never indices or executable data.
+        if name.starts_with('.') || name == "parts.csv" {
+            continue;
+        }
+        let stem = name
+            .strip_suffix(".png")
+            .ok_or_else(|| format!("{name}: expected .png"))?;
+        let key = stem.split('.').next().unwrap();
+        let layer = &stem[key.len()..];
+        let skin = catalog
+            .skin(key)
+            .ok_or_else(|| format!("{name}: unknown mob skin"))?;
+        let order = codec::MATERIALS
+            .iter()
+            .position(|&m| m == layer)
+            .ok_or_else(|| format!("{name}: unknown material layer"))?;
+        let len = fs::symlink_metadata(entry.path())
+            .map_err(|e| format!("{name}: {e}"))?
+            .len();
+        bytes += len.min(codec::MAX_BYTES + 1);
+        if bytes > 32 * 1024 * 1024 {
+            return Err("mob pack exceeds 32 MiB".into());
+        }
+        files.insert((skin.name, order), (skin, entry.path(), name));
+    }
+    if files.is_empty() {
+        return Err("no mob PNGs in this directory".into());
+    }
+    let mut page = builtin(look);
+    let scratch = Arc::make_mut(&mut page);
+    debug_assert_eq!(scratch.width(), codec::SIDE);
+    for ((_, order), (skin, path, name)) in files {
+        let png = codec::read(&path, Some(skin.size)).map_err(|e| format!("{name}: {e}"))?;
+        if order == 0 && !png.pixels().any(|p| p[3] != 0) {
+            return Err(format!("{name}: empty skin"));
+        }
+        codec::apply(scratch, skin.origin, codec::MATERIALS[order], &png)
+            .map_err(|e| format!("{name}: {e}"))?;
+    }
+    Ok(page)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::textures::Art;
+    use image::Rgba;
+
+    #[test]
+    fn masks_keep_coverage_dye_and_emission_independent() {
+        let blank = Rgba([0; 4]);
+        let fixed = codec::compose(blank, "", Rgba([0, 0, 0, 255])).unwrap();
+        assert_eq!(fixed, Rgba([0, 0, 0, codec::FIXED]));
+        let dye = codec::compose(fixed, ".mask", Rgba([255, 0, 0, 255])).unwrap();
+        assert_eq!(dye[3], codec::TINT);
+        assert_eq!(
+            codec::compose(dye, ".coat", Rgba([255, 255, 255, 0])).unwrap(),
+            dye
+        );
+        let white = codec::compose(dye, ".coat", Rgba([255; 4])).unwrap();
+        assert_eq!(white, Rgba([255, 255, 255, codec::TINT]));
+        let highlight = codec::compose(white, ".mask", Rgba([0, 255, 0, 255])).unwrap();
+        assert_eq!(
+            highlight,
+            Rgba([255, 255, 255, codec::FIXED | codec::LIGHT])
+        );
+        assert_eq!(codec::compose(highlight, "", blank).unwrap(), blank);
+        assert_eq!(
+            codec::compose(blank, ".coat", Rgba([255; 4])).unwrap(),
+            blank
+        );
+        assert!(codec::compose(blank, "", Rgba([0, 0, 0, 128])).is_err());
+        assert!(codec::compose(blank, ".mask", Rgba([0, 128, 0, 255])).is_err());
+    }
+
+    #[test]
+    fn opening_the_published_source_directory_matches_the_bake() {
+        for (look, dir) in [(Look::Classic, "classic"), (Look::Storybook, "storybook")] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("assets/mobs")
+                .join(dir);
+            let loaded = custom(look, &path).unwrap();
+            assert!(loaded.as_raw() == builtin(look).as_raw());
+        }
+    }
+
+    #[test]
+    fn snapshots_pin_both_edits_while_an_invalid_layer_rejects_the_whole_update() {
+        let dir = tempfile::tempdir().unwrap();
+        for look in Look::ALL {
+            let builtin = Art::builtin(look);
+            let catalog = catalog(look == Look::Storybook);
+            let cow = catalog.skin("Cow").unwrap();
+            let [x, y] = cow.origin;
+            let (w, h) = cow.size;
+            let load = || Art::builtin(look).with_skins(Some(dir.path().into()));
+            let paint = |rgb: [u8; 4]| {
+                RgbaImage::from_pixel(w, h, Rgba(rgb))
+                    .save(dir.path().join("Cow.png"))
+                    .unwrap()
+            };
+            paint([2, 17, 255, 255]);
+            let first = load().unwrap();
+            let export = first.clone();
+            assert!(Arc::ptr_eq(&first.mobs, &export.mobs));
+            paint([254, 0, 80, 255]);
+            let second = load().unwrap();
+            assert!(!Arc::ptr_eq(&first.mobs, &second.mobs));
+            let color = |page: &Art| &page.mobs[(x, y)].0[..3] == [2, 17, 255];
+            assert!(color(&export));
+            assert_eq!(&second.mobs[(x, y)].0[..3], &[254, 0, 80]);
+            assert_eq!(builtin.terrain, second.terrain);
+            let bad = dir.path().join("Goat.mask.png");
+            std::fs::write(&bad, b"bad image").unwrap();
+            paint([56, 92, 250, 255]);
+            let failed = load().unwrap_err();
+            assert!(failed.contains("Goat.mask.png"));
+            std::fs::remove_file(bad).unwrap();
+            assert_eq!(&second.mobs[(x, y)].0[..3], &[254, 0, 80]);
+            assert!(color(&export));
+            assert!(Arc::ptr_eq(&builtin.mobs, &Art::builtin(look).mobs));
+            RgbaImage::new(w + 1, h)
+                .save(dir.path().join("Cow.png"))
+                .unwrap();
+            assert!(load().unwrap_err().contains("expected"));
+        }
+    }
+}

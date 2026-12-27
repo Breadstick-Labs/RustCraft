@@ -72,7 +72,7 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     let toolbar = |e: &mut Editor| -> Result<image::RgbaImage> {
         export::Readback::new(&state, [1280, 72]).paint(&ctx, &state, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                e.toolbar(ui, None, Look::Classic);
+                e.toolbar(ui, None, false, Look::Classic);
             });
         })
     };

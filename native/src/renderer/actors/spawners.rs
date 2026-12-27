@@ -87,11 +87,11 @@ pub(super) struct Fit {
 }
 
 impl Fit {
-    pub(super) fn new(mesh: &[Vertex]) -> Self {
+    pub(super) fn new(mesh: impl Iterator<Item = [f32; 3]>) -> Self {
         let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
         for v in mesh {
-            lo = lo.min(v.pos.into());
-            hi = hi.max(v.pos.into());
+            lo = lo.min(v.into());
+            hi = hi.max(v.into());
         }
         let span = hi - lo;
         Self {
@@ -130,7 +130,7 @@ fn every_configured_model_spins_inside_the_cage_in_both_looks() {
             mesh.clear();
             preview_model(*egg).append_with_style(&mut mesh, [0.; 3], ornate);
             assert!(!mesh.is_empty());
-            let fit = Fit::new(&mesh);
+            let fit = Fit::new(mesh.iter().map(|v| v.pos));
             let first = fit.preview(center, 0, 0xea);
             assert_eq!(first.lighting, 0xea | 2048);
             for tick in [0, 10, 20, 30, 40, 80] {

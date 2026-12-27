@@ -185,10 +185,10 @@ impl Animal<'_> {
             .paint(Top, ShornBack)
             .paint(Front, ShornEnd)
             .paint(Back, ShornEnd);
-            if rainbow && !self.young {
-                self.section([-4.12, 15., -5.], [4.12, 16., -2.], Tint::Wool);
-                self.section([-4.12, 14., 4.], [4.12, 15., 6.], Tint::Wool);
-                self.section([-2., 17., 1.], [2., 18.12, 3.], Tint::Wool);
+            if let Some(tuft) = self.stubble(fleece) {
+                self.section([-4.12, 15., -5.], [4.12, 16., -2.], tuft);
+                self.section([-4.12, 14., 4.], [4.12, 15., 6.], tuft);
+                self.section([-2., 17., 1.], [2., 18.12, 3.], tuft);
             }
         }
         self.section([-3., chin, front], [3., crown, front + 8.], bone)
@@ -347,11 +347,7 @@ impl Animal<'_> {
 
     pub(super) fn joint(&mut self, first: usize, id: u32) {
         for v in &mut self.vertices[first..] {
-            v.tile = if v.tile == u32::MAX {
-                id
-            } else {
-                (v.tile & !255) | id
-            };
+            v.tile = id;
         }
     }
 

@@ -130,7 +130,7 @@ pub struct TerrainGpu {
 
 impl TerrainGpu {
     pub fn new(state: &RenderState, art: &Art) -> Self {
-        let (bindings, layout) = Bindings::new(state, &art.terrain);
+        let (bindings, layout) = Bindings::new(state, art);
         let (pipelines, contacts) = Pipelines::new(state, &layout);
         Self {
             clouds: Default::default(),
@@ -220,7 +220,7 @@ impl TerrainGpu {
 
     pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) {
         self.actors.set_look(art.look == Look::Storybook);
-        crate::textures::upload(queue, &self.bindings.atlas, &art.terrain);
+        self.bindings.upload_art(queue, art);
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {

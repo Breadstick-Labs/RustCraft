@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Pack {
     pub look: Look,
     pub terrain_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobs_sha256: Option<String>,
 }
 
 // The same physical adapter can run both arm64 and Intel builds. Transcendental
@@ -31,6 +33,8 @@ pub(super) struct Manifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packs: BTreeMap<String, Pack>,
     pub terrain_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobs_sha256: Option<String>,
     #[serde(default)]
     pub look: Look,
     pub size: [u32; 2],
@@ -106,10 +110,18 @@ impl Manifest {
             .flat_map(|s| s.packs.0.values().map(|p| p.name.as_str()))
             .filter(|&name| name != "current")
             .collect();
+        let digest = |v: &str| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit());
+        ensure!(
+            take.mobs_sha256.as_deref().is_none_or(digest),
+            "invalid mob skin hash"
+        );
         ensure!(
             take.packs.keys().map(String::as_str).eq(names)
-                && take.packs.values().all(|p| p.terrain_sha256.len() == 64
-                    && p.terrain_sha256.bytes().all(|b| b.is_ascii_hexdigit())),
+                && take
+                    .packs
+                    .values()
+                    .all(|p| digest(&p.terrain_sha256)
+                        && p.mobs_sha256.as_deref().is_none_or(digest)),
             "invalid named texture packs in {}",
             path.display()
         );
@@ -201,6 +213,15 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
             "named texture packs differ, compare with --art for an art review"
         );
         println!("Named texture packs changed");
+    }
+    if let (Some(left), Some(right)) = (&a.mobs_sha256, &b.mobs_sha256)
+        && left != right
+    {
+        ensure!(
+            art,
+            "mob skins differ, compare with --art for an art review"
+        );
+        println!("Mob skins changed");
     }
     if a.look != b.look {
         ensure!(

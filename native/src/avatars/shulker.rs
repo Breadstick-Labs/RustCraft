@@ -1,6 +1,6 @@
 //! Shell panels use the same side seam, pearl caps and dark lining as the
 //! corresponding storage box. Each cuboid stays in its own local texture space.
-use super::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid};
 use crate::textures::shulker::{FIRST, LINING};
 use glam::{Mat3, Vec3};
 use rustcraft_survival::life::ShulkerShell;
@@ -31,9 +31,11 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
                     ),
                 };
                 let fixed = |n: f32| 1 + (254. * n) as u32;
-                vertex.tile = (62 + u32::from(lid))
-                    | ((slot % 16 * 256 + fixed(u)) << 8)
-                    | ((slot / 16 * 256 + fixed(v)) << 20);
+                vertex.tile = 62 + u32::from(lid);
+                vertex.shell = [
+                    (slot % 16 * 256 + fixed(u)) as u16,
+                    (slot / 16 * 256 + fixed(v)) as u16,
+                ];
             }
         }
     }
@@ -113,7 +115,7 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
             assert!(model == CreatureModel::Adult(Creature::Shulker, face as u8 | open));
             for ornate in [false, true] {
                 let mut mesh = Vec::new();
-                model.append_with_style(&mut mesh, e.at, ornate);
+                model.build(&mut mesh, e.at, ornate);
                 let delta = if open != 0 { up } else { Vec3::ZERO };
                 let mut low = Vec3::splat(f32::INFINITY);
                 let mut high = -low;
@@ -124,10 +126,11 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
                     high = high.max(p);
                     match v.tile & 255 {
                         joint @ (62 | 63) => {
-                            let slot = ((v.tile >> 16) & 15) + (v.tile >> 28) * 16;
+                            let [u, t] = v.shell.map(u32::from);
+                            let slot = (u >> 8) + (t >> 8) * 16;
                             slots.insert(slot);
                             if slot == 0 {
-                                let y = (v.tile >> 24) & 15;
+                                let y = (t >> 4) & 15;
                                 assert!(if joint == 62 { y >= 8 } else { y <= 8 });
                             }
                         }

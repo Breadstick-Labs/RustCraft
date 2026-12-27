@@ -83,8 +83,58 @@ impl CreatureModel {
     pub(crate) const RIDDEN_SPIDER: Self = Self::Adult(Creature::Spider, 1);
 
     pub(crate) fn hinged(kind: Creature) -> bool {
-        // Entries following the original roster use mesh-local hinges.
-        (kind as usize) > (Creature::Shulker as usize) && !Self::soldier(kind)
+        // A hinge is an authored motion profile, independent of save order.
+        use Creature::*;
+        matches!(
+            kind,
+            Allay
+                | Armadillo
+                | Axolotl
+                | Bat
+                | Camel
+                | CamelHusk
+                | Cat
+                | CopperGolem
+                | Creaking
+                | Dolphin
+                | Donkey
+                | ElderGuardian
+                | Endermite
+                | Evoker
+                | Fox
+                | Giant
+                | Goat
+                | Guardian
+                | Hoglin
+                | Illusioner
+                | IronGolem
+                | Llama
+                | Mule
+                | Nautilus
+                | Ocelot
+                | Panda
+                | Parrot
+                | Phantom
+                | Piglin
+                | PiglinBrute
+                | Pillager
+                | PolarBear
+                | Rabbit
+                | Ravager
+                | SkeletonHorse
+                | Strider
+                | SulfurCube
+                | TraderLlama
+                | Vex
+                | Vindicator
+                | WanderingTrader
+                | Warden
+                | Witch
+                | Wither
+                | Zoglin
+                | ZombieHorse
+                | ZombieNautilus
+        )
     }
 
     // Share wearable meshes across all origins and professions. Keep the
@@ -398,7 +448,14 @@ impl CreatureModel {
         self.append_with_style(vertices, at, false);
     }
 
+    // The Studio framer and targeting tests need the envelope only.
     pub fn append_with_style(self, vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
+        let mut rig = Vec::new();
+        self.build(&mut rig, at, ornate);
+        vertices.extend(rig.into_iter().map(Vertex::from));
+    }
+
+    pub(crate) fn build(self, vertices: &mut Vec<super::rig::Vertex>, at: Point, ornate: bool) {
         use Creature::*;
         let mut collar = crate::item_art::DYES[14];
         let (kind, fleece, young) = match self {
