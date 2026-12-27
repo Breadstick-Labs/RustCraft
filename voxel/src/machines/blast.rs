@@ -370,6 +370,25 @@ impl Blast {
         self.impact_with(feet, |cell| self.original(world, cell).is_solid())
     }
 
+    /// Can testing a finite body position load a column? Keep testing even
+    /// destroyed bodies if the answer is uncertain. Recheck after unloading.
+    pub fn body_rays_may_generate(&self, world: &World) -> bool {
+        use crate::ChunkPos;
+        if self.loaded_only {
+            return false;
+        }
+        if !(self.power <= 4. && self.center.iter().all(|n| n.abs() <= 65_536.)) {
+            return true;
+        }
+        // Any point reached by a ray stays within the eight-block radius
+        // plus the 0.28 body offset horizontally. A whole extra block more
+        // than covers rounding at this coordinate scale.
+        let [x, _, z] = self.center.map(|v| v.floor() as i32);
+        let lo = ChunkPos::at(x - 9, z - 9);
+        let hi = ChunkPos::at(x + 9, z + 9);
+        (lo.z..=hi.z).any(|z| (lo.x..=hi.x).any(|x| world.loaded(ChunkPos { x, z }).is_none()))
+    }
+
     /// Resolve several bodies against one blast. Borrow the terrain for
     /// the whole batch so a cached answer cannot outlive an edit. Fill
     /// on first use to preserve generation order and cover behind walls.

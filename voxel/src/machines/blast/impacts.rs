@@ -82,3 +82,29 @@ fn cover_is_lazy_and_never_shared_with_the_next_burst() {
     assert!(blast.impact_sampler(&mut world)(feet).0 > 0);
     assert!(world.loaded(beyond).is_some());
 }
+
+#[test]
+fn unknown_exposure_never_assumes_residency() {
+    let mut world = field();
+    let mut blast = Blast {
+        at: [-1, 180, -2],
+        center: [-0.75, 180.5, -1.25],
+        power: 4.,
+        ..Default::default()
+    };
+    for x in -1..=0 {
+        for z in -1..=0 {
+            world.install(ChunkPos { x, z }, Column::empty());
+        }
+    }
+    assert!(!blast.body_rays_may_generate(&world));
+    blast.power = 6.;
+    assert!(blast.body_rays_may_generate(&world));
+    blast.power = 4.;
+    world.unload(ChunkPos::at(-8, -8));
+    assert!(blast.body_rays_may_generate(&world));
+    blast.center[0] = f32::MAX;
+    assert!(blast.body_rays_may_generate(&world));
+    blast.loaded_only = true;
+    assert!(!blast.body_rays_may_generate(&world));
+}
