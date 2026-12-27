@@ -514,6 +514,7 @@ def build_browser(folder, temp):
     run(folder, "bindgen", [
         "wasm-bindgen", target / "wasm32-unknown-unknown/release/rustcraft-native.wasm",
         "--target", "web", "--out-dir", play / "engine", "--out-name", "rustcraft", "--no-typescript",
+        "--remove-name-section",
     ], env={**os.environ, "PATH": tools})
     return public
 
