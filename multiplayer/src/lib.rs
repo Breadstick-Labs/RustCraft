@@ -32,8 +32,8 @@ pub use realm::{
 };
 mod wire;
 pub use wire::{
-    Arrival, Dimension, Edit, Frame, Hello, Input, InputBuffer, MAX_ACKNOWLEDGED, MAX_FRAME,
-    MAX_PEERS, MAX_WEB_PACKET, PROTOCOL, Patch, Peer, Placement, Request, Resolution, SKIN_BYTES,
+    Arrival, Dimension, Edit, EditReceipt, Frame, Hello, Input, InputBuffer, MAX_ACKNOWLEDGED,
+    MAX_FRAME, MAX_PEERS, MAX_WEB_PACKET, PROTOCOL, Patch, Peer, Request, Resolution, SKIN_BYTES,
     Scene, Welcome, web_proof,
 };
 

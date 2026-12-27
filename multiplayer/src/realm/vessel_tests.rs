@@ -304,7 +304,7 @@ fn use_is_not_a_placement_receipt_and_accepted_placements_are_private() -> Resul
     r.step();
     assert_eq!(read(&r, a)?.placement, None);
     let f = read(&r, b)?;
-    let expected = Some(crate::Placement {
+    let expected = Some(crate::EditReceipt {
         sequence: f.resolved.through,
         tick: f.simulation_clock,
         state: Block::Cobblestone.state_id(),

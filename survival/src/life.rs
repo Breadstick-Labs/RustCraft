@@ -848,6 +848,9 @@ pub enum FieldAction {
 
 #[derive(Default)]
 pub struct Outcome {
+    /// The material actually mined, including paired blocks where the
+    /// authoritative removal can be at a different cell from the hit.
+    pub mined: Option<(Cell, Block)>,
     pub thrust: Option<combat::spear::Thrust>,
     pub field_action: Option<FieldAction>,
     pub changed: Option<Cell>,

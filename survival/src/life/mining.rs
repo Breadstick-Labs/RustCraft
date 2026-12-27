@@ -230,6 +230,7 @@ impl Life {
                 )
             {
                 out.changed = Some(position);
+                out.mined = Some((position, mined_block));
                 if mined_block == Block::Ice {
                     out.field_action = Some(super::FieldAction::BreakIce(position));
                 }
@@ -370,6 +371,7 @@ impl Life {
             }
         }
         out.changed = Some(position);
+        out.mined = Some((position, mined_block));
         if rate.harvestable && !packed && !mined_block.bee_home() {
             if let Some(stack) = roll.product(mined_block, age, spells, portable) {
                 if let Some(pot) = pot {

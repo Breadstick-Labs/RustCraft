@@ -155,7 +155,7 @@ impl Baseline {
         layer: &Layer,
         dim: Dimension,
         c: ChunkPos,
-        placed: Option<[i32; 3]>,
+        owner_edit: Option<[i32; 3]>,
     ) -> Vec<Patch> {
         self.enter(dim);
         // A stationary recipient with no backlog need not rescan every
@@ -188,7 +188,7 @@ impl Baseline {
             let reserve = usize::from(local + column_limit <= CACHE_CELLS);
             dirty[reserve..].sort_by_key(|&(_, _, sent)| sent);
         }
-        let reserve = usize::from(placed.is_some());
+        let reserve = usize::from(owner_edit.is_some());
         let mut outstanding = dirty.len();
         let mut patches = Vec::new();
         let mut scanned = 0;
@@ -220,9 +220,9 @@ impl Baseline {
         }
         if outstanding == 0 {
             self.settled = Some((c, layer.revision));
-        } else if let Some(cell @ [x, y, z]) = placed {
+        } else if let Some(cell @ [x, y, z]) = owner_edit {
             // A tall build can consume a whole reply. Always include the
-            // owner's support, even across a seam, without starving another
+            // owner's edit, even across a seam, without starving another
             // column. It may already have changed again before this view.
             let pos = ChunkPos::at(x, z);
             if nearby(pos, c)

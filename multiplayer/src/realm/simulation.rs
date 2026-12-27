@@ -22,7 +22,7 @@ pub struct LocalEffects {
     pub shelf_bounce: Option<bool>,
     pub owner_hit: Option<([i32; 3], rustcraft_voxel::Block)>,
     pub owner_resolution: Resolution,
-    pub owner_placement: Option<crate::wire::Placement>,
+    pub owner_placement: Option<crate::wire::EditReceipt>,
 }
 pub struct PlayerView {
     pub id: Id,
@@ -358,15 +358,32 @@ impl<S> Simulation<S> {
                     });
                     p.field_actions.push((now, action));
                 }
+                if let Some((cell, block)) = outcome.mined {
+                    if let Some((_, effects)) = &mut local
+                        && id == session::OWNER
+                    {
+                        effects.owner_hit = Some((cell, block));
+                    }
+                    // Ice has its own field cue. Never emit two bursts.
+                    if outcome.field_action.is_none() {
+                        p.mined = Some(crate::wire::EditReceipt {
+                            sequence: inbox.pending.applied,
+                            tick: layer.life.time,
+                            state: block.state_id(),
+                            cell,
+                        });
+                    }
+                }
                 if let Some(pos) = outcome.changed {
-                    if outcome.field_action.is_none()
+                    if outcome.mined.is_none()
+                        && outcome.field_action.is_none()
                         && matches!(cmd, Some(Command::Use | Command::RepeatUse))
                         && target.is_some_and(|t| t.destination == pos)
                         && !actor.interaction.sounded_use(layer.life.time)
                     {
                         let block = layer.world.get(pos[0], pos[1], pos[2]);
                         if block != rustcraft_voxel::Block::Air {
-                            p.placement = Some(crate::wire::Placement {
+                            p.placement = Some(crate::wire::EditReceipt {
                                 sequence: inbox.pending.applied,
                                 tick: layer.life.time,
                                 state: block.state_id(),
