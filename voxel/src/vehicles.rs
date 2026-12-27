@@ -333,7 +333,7 @@ struct Vehicle {
     #[serde(skip)]
     turn: f32,
     #[serde(skip)]
-    paddles: u8,
+    paddles: Paddles,
     // A link is sampled each tick. The fall survives cutting it and saving.
     #[serde(skip)]
     sling: Option<Point>,
@@ -394,7 +394,7 @@ impl Vehicle {
     fn release_driver(&mut self) {
         self.mob_driver = false;
         self.oars = None;
-        self.paddles = 0;
+        self.paddles = Paddles::Idle;
         self.rider = self.passenger.take().map(|(id, time)| {
             self.last_ridden = time;
             id
@@ -402,24 +402,122 @@ impl Vehicle {
         self.push = [0.; 2];
     }
 }
+/// Studio can board the rear seat alone. A live crew boards front first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seats {
+    pub front: bool,
+    pub rear: bool,
+}
+impl Seats {
+    pub const FRONT: Self = Self {
+        front: true,
+        rear: false,
+    };
+    pub const BOTH: Self = Self {
+        front: true,
+        rear: true,
+    };
+    pub const REAR: Self = Self {
+        front: false,
+        rear: true,
+    };
+    pub fn count(self) -> u8 {
+        u8::from(self.front) + u8::from(self.rear)
+    }
+}
+
+/// Visible seat and drive information. Passenger identities and fuel stay
+/// with the host, including when a cart is paused in a distant chunk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RideState {
+    pub seats: Seats,
+    pub drive: Drive,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Drive {
+    #[default]
+    Idle,
+    Rowing(Paddles),
+    Powered,
+    Fuse {
+        flashes: u8,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Paddles {
+    #[default]
+    Idle,
+    Forward,
+    Left,
+    Right,
+    Reverse,
+}
+
+impl RideState {
+    pub fn staged(kind: VehicleKind, seats: Seats, moving: bool) -> Self {
+        let drive = if kind.boat() && seats.front {
+            Drive::Rowing(if moving {
+                Paddles::Forward
+            } else {
+                Paddles::Idle
+            })
+        } else {
+            Drive::Idle
+        };
+        Self { seats, drive }
+    }
+    pub fn powered(self) -> bool {
+        self.drive == Drive::Powered
+    }
+    pub fn paddles(self) -> Paddles {
+        if let Drive::Rowing(stroke) = self.drive {
+            stroke
+        } else {
+            Paddles::Idle
+        }
+    }
+    pub fn flashes(self) -> u8 {
+        if let Drive::Fuse { flashes } = self.drive {
+            flashes
+        } else {
+            0
+        }
+    }
+    pub fn valid(self, kind: VehicleKind) -> bool {
+        (!self.seats.rear || self.seats.front)
+            && usize::from(self.seats.count()) <= kind.seat_count()
+            && match self.drive {
+                Drive::Idle => true,
+                Drive::Powered => kind == VehicleKind::FurnaceCart,
+                Drive::Rowing(_) => kind.boat() && self.seats.front,
+                Drive::Fuse { flashes } => {
+                    kind == VehicleKind::TntCart && (1..=16).contains(&flashes)
+                }
+            }
+    }
+}
+
 impl Fleet {
-    pub fn occupied_views(&self) -> impl Iterator<Item = (VehicleView, u8)> + '_ {
+    pub fn occupied_views(&self) -> impl Iterator<Item = (VehicleView, RideState)> + '_ {
         self.crafts.iter().map(|v| {
-            (
-                v.view,
-                (u8::from(v.rider.is_some()) + u8::from(v.passenger.is_some()))
-                    | if v.view.kind.boat() && v.rider.is_some() {
-                        0x40 | v.paddles
-                    } else if v.powered_engine() {
-                        4
-                    } else if v.view.kind == VehicleKind::TntCart {
-                        // The low two bits always describe seats. Quantize the
-                        // 80-tick fuse to five-tick flash intervals.
-                        (v.fuel.div_ceil(5) as u8) << 2
-                    } else {
-                        0
-                    },
-            )
+            let seats = Seats {
+                front: v.rider.is_some(),
+                rear: v.passenger.is_some(),
+            };
+            let drive = if v.view.kind.boat() && v.rider.is_some() {
+                Drive::Rowing(v.paddles)
+            } else if v.powered_engine() {
+                Drive::Powered
+            } else if v.view.kind == VehicleKind::TntCart && v.fuel != 0 {
+                Drive::Fuse {
+                    flashes: v.fuel.div_ceil(5) as u8,
+                }
+            } else {
+                Drive::Idle
+            };
+            (v.view, RideState { seats, drive })
         })
     }
     pub fn views(&self) -> impl Iterator<Item = VehicleView> + '_ {
@@ -479,7 +577,7 @@ impl Fleet {
             push: [0.; 2],
             oars: None,
             turn: 0.,
-            paddles: 0,
+            paddles: Paddles::Idle,
             sling: None,
             aloft: false,
             submerged: 0,
@@ -651,7 +749,7 @@ impl Fleet {
         self.crafts.iter().any(|v| {
             v.rider == Some(ticket) && v.view.kind.boat()
                 // Host melee runs after controls but before the fleet tick.
-                && v.oars.map_or(v.paddles != 0, |axes| axes != [0.; 2])
+                && v.oars.map_or(v.paddles != Paddles::Idle, |axes| axes != [0.; 2])
         })
     }
     /// Keep the bow independent of camera yaw. Only the controlling seat

@@ -10,10 +10,6 @@ mod tests;
 
 const AIR: u16 = 4800;
 const MOISTURE: u16 = 2400;
-const WET: u8 = 1;
-const BREACH: u8 = 2;
-const PLAY: u8 = 4;
-const GUIDE: u8 = 8;
 const LIFT: f32 = 0.7;
 
 fn airborne_speed(velocity: f32) -> f32 {
@@ -35,7 +31,11 @@ impl crate::life::ActorView {
                 break;
             }
         }
-        self.fleece = if y >= 0.55 { BREACH } else { WET };
+        self.form = Form::Dolphin(form::Dolphin {
+            breaching: y >= 0.55,
+            wet: y < 0.55,
+            ..Default::default()
+        });
         y
     }
 }
@@ -300,11 +300,13 @@ impl Life {
         if wet_now && state.motion[1] <= 0. {
             state.jumping = false;
         }
-        e.fleece = meal
-            | (u8::from(wet_now) * WET)
-            | (u8::from(state.jumping) * BREACH)
-            | (u8::from(state.playing > 0) * PLAY)
-            | (u8::from(brain.plan.goal == Goal::Gather) * GUIDE);
+        e.form = Form::Dolphin(form::Dolphin {
+            fed: meal,
+            wet: wet_now,
+            breaching: state.jumping,
+            playing: state.playing > 0,
+            guiding: brain.plan.goal == Goal::Gather,
+        });
     }
 }
 

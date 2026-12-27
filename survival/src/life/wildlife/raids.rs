@@ -20,7 +20,7 @@ impl crate::life::Actor {
         matches!(
             self.body,
             Body::Creature(Creature::Vindicator | Creature::Pillager)
-        ) && self.fleece & 15 == 1
+        ) && self.form == Form::Captain
     }
 }
 

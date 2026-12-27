@@ -9,7 +9,7 @@ fn cast(l: &Life, id: u64) -> Option<(Point, Point)> {
         .unwrap();
     let wire: ActorView = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
     assert_eq!(wire.beam_line(), view.beam_line());
-    assert_eq!(mob(l, id).fleece, 0);
+    assert_eq!(mob(l, id).form, Form::Natural);
     assert_eq!(mob(l, id).as_view().beam_line(), None);
     wire.beam_line()
 }
@@ -155,7 +155,10 @@ fn real_arrow_draw_is_never_shortened_by_a_mirror_or_blind_spell() {
                 _ => None,
             };
             assert_eq!(e.spell(), spell, "{difficulty:?} t={t}");
-            assert_eq!(l.entities.iter().find(|v| v.id == id).unwrap().fleece, 0);
+            assert_eq!(
+                l.entities.iter().find(|v| v.id == id).unwrap().form,
+                Form::Natural
+            );
             if (first - 20..first).contains(&t) {
                 assert_eq!(e.mob_signal(), MobSignal::Draw((t + 20 - first) as u8));
             } else if (first..first + 8).contains(&t) {

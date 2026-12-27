@@ -7,7 +7,7 @@ fn all_imitation_calls_are_typed_and_projection_preserves_real_equipment() {
     let mut life = Life::default();
     let id = add(&mut life, Parrot, 0, 0);
     let e = &mut life.entities[0];
-    e.fleece = 4;
+    e.paint(4);
     e.kit = MobKit::default().with_left_handed(true);
     let kit = e.kit;
     assert_eq!(view(&life, id).parrot_imitation(), None);
@@ -25,7 +25,7 @@ fn all_imitation_calls_are_typed_and_projection_preserves_real_equipment() {
             assert_eq!(gliding.parrot_imitation(), Some(call));
             assert!(gliding.valid_pose());
             assert!(e.kit.left_handed());
-            assert_eq!(e.fleece, 4);
+            assert_eq!(e.form.coat(), 4);
             e.health = 0;
             assert_eq!(e.parrot_imitation(), None);
             assert_eq!(e.parrot_shoulder(), None);
@@ -62,7 +62,9 @@ fn mimicry_is_audible_through_walls_and_uses_snapshot_bounds_and_infection() {
         let id = add(&mut life, Parrot, 0, 0);
         add(&mut life, source, 4, 0);
         life.entities[1].at[0] = 0.5 + x;
-        life.entities[1].fleece = u8::from(infected);
+        if infected {
+            life.entities[1].form = Form::Infected(villagers::Outfit::from_code(1, false));
+        }
         outcome(&mut life, mix(id), 800, true);
         let start = life.time;
         listen(&mut life, &mut w);
@@ -149,7 +151,7 @@ fn ready(count: usize) -> (Life, World, Explorer, Player, Vec<u64>) {
         ids.push(id);
         l.environment.owner.insert(id, owner.owner);
         l.entities[i].health = 6;
-        l.entities[i].fleece = i as u8;
+        l.entities[i].paint(i as u8);
     }
     for _ in 0..100 {
         l.tick_players(&mut w, [(&owner, &p)]);
@@ -187,7 +189,7 @@ fn two_slots_prefer_left_and_survive_reload_and_visible_limit_for_both_clients()
             assert!(matching.next().is_none());
             assert_eq!(e.parrot_shoulder(), Some(i == 0));
             assert!(e.bonded());
-            assert_eq!(e.fleece, i as u8);
+            assert_eq!(e.form.coat(), i as u8);
             assert!(dist(e.parrot_carrier_position().unwrap(), p.feet) < 0.0001);
             assert!((e.aim_yaw().unwrap() - p.yaw).abs() < 0.04);
             assert!((e.aim_pitch().unwrap() - p.pitch).abs() < 0.04);
@@ -465,7 +467,7 @@ fn a_full_field_can_take_both_birds_back_without_retiring_or_cloning_them() {
         world.tick_players(&mut w, [(&owner, &p)]);
         for (i, &id) in ids.iter().enumerate() {
             assert_eq!(world.entities.iter().filter(|e| e.id == id).count(), 1);
-            assert_eq!(mob(&world, id).fleece, i as u8);
+            assert_eq!(mob(&world, id).form.coat(), i as u8);
             assert_eq!(world.environment.owner[&id], owner.owner);
             assert!(!world.wild_since.contains_key(&id));
         }

@@ -13,7 +13,7 @@ pub(super) fn append(dust: &mut Dust<'_>, frame: &ActorFrame<'_>) {
             return;
         }
         if !e.bee()
-            || e.fleece & 1 == 0
+            || !e.form.bee().nectar
             || frame.elixirs.is_some_and(|v| v.creature(e.id).invisible)
         {
             continue;

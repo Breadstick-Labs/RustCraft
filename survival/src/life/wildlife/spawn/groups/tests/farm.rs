@@ -110,7 +110,7 @@ fn only_later_herd_members_can_be_young_and_retain_their_coats_on_reload() {
             for e in &life.entities {
                 assert_eq!(e.health, kind.max_hp());
                 if kind != Sheep {
-                    assert_eq!(e.fleece & 15, coat);
+                    assert_eq!(e.form.coat(), coat);
                 }
                 if matches!(e.body, Body::Young(k) if k == kind) {
                     babies += 1;
@@ -120,7 +120,7 @@ fn only_later_herd_members_can_be_young_and_retain_their_coats_on_reload() {
                         let frame = restored.visible(players[0]);
                         let calf = frame.iter().find(|c| c.id == e.id).unwrap();
                         assert!(matches!(calf.body, Body::Young(k) if k == kind));
-                        assert_eq!(calf.fleece, e.fleece);
+                        assert_eq!(calf.form, e.form);
                     }
                 }
             }
@@ -159,7 +159,7 @@ fn check_calf_after_reload(life: &Life, kind: Creature, e: &Entity, players: [Po
         let visible = saved.visible(players[i]);
         let calf = visible.iter().find(|c| c.id == e.id).unwrap();
         assert!(matches!(calf.body, Body::Young(k) if k == kind));
-        assert_eq!(calf.fleece, e.fleece);
+        assert_eq!(calf.form, e.form);
         let view = saved.horse_view(players[i], &visible, &observers[i], [&observers[1 - i]]);
         assert!(view.valid(&visible, &observers[i], 1));
         assert_eq!(view.animal(e.id).unwrap().max_health, e.health);
@@ -197,12 +197,12 @@ fn pack_herds(kind: Creature, region: Habitat, percent: std::ops::RangeInclusive
         let group = &life.entities[start..];
         let leader = &group[0];
         assert!(matches!(leader.body, Body::Creature(k) if k == kind));
-        let coat = leader.fleece & 3;
+        let coat = leader.form.coat();
         coats[usize::from(coat)] = true;
-        new_coat |= neighbor && coat != life.entities[0].fleece & 3;
+        new_coat |= neighbor && coat != life.entities[0].form.coat();
         followers += group.len() - 1;
         for e in group {
-            assert_eq!(e.fleece & 3, coat);
+            assert_eq!(e.form.coat(), coat);
             differing_health |= e.health != leader.health;
             if matches!(e.body, Body::Young(k) if k == kind) {
                 young += 1;
@@ -264,7 +264,7 @@ fn a_sheep_cage_still_produces_adults_in_a_cold_pasture() {
     };
     assert!(matches!(first.body, Body::Creature(Sheep)));
     assert!(matches!(second.body, Body::Creature(Sheep)));
-    assert_eq!((first.fleece, second.fleece), (15, 7));
+    assert_eq!((first.form.coat(), second.form.coat()), (15, 7));
 }
 
 #[test]
@@ -276,11 +276,11 @@ fn natural_sheep_and_spawn_eggs_use_the_arrival_climate() {
         let mut counts = [0; 2];
         for draw in 0..1000 {
             life.admit_natural(&w, center(SITE), Sheep, draw);
-            counts[0] += usize::from(life.entities.pop().unwrap().fleece == common);
+            counts[0] += usize::from(life.entities.pop().unwrap().form.coat() == common);
             assert!(life.hatch_at(&mut w, egg, SITE, [0, 1, 0]));
             let hatched = life.entities.pop().unwrap();
             assert!(matches!(hatched.body, Body::Creature(Sheep)));
-            counts[1] += usize::from(hatched.fleece == common);
+            counts[1] += usize::from(hatched.form.coat() == common);
         }
         assert!(counts.into_iter().all(|n| (750..900).contains(&n)));
     }
@@ -292,15 +292,22 @@ fn historical_pastures_keep_existing_colors_and_skip_unloaded_neighbors() {
         let w = World::with_generator(64, generator);
         let mut life = Life::default();
         life.entity([2., 80., 1.], Body::Creature(Sheep), Sheep.max_hp());
-        life.entities[0].fleece = 13;
+        life.entities[0].paint(13);
         for draw in 0..200 {
             life.admit_natural(&w, [0.5, 80., 0.5], Sheep, draw);
         }
         assert_eq!(w.loaded_count(), 0);
         assert_eq!(w.habitat(0, 80, 0), Plains);
         let restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
-        assert_eq!(restored.entities[0].fleece, 13);
-        assert!(restored.entities.iter().filter(|e| e.fleece == 0).count() > 140);
+        assert_eq!(restored.entities[0].form.coat(), 13);
+        assert!(
+            restored
+                .entities
+                .iter()
+                .filter(|e| e.form.coat() == 0)
+                .count()
+                > 140
+        );
     }
 }
 
@@ -369,8 +376,8 @@ fn pasture_voices_vary_in_each_climate_for_adults_and_young() {
                 assert!(pack.place(&mut life, &mut w, &area));
                 for e in &life.entities {
                     let young = usize::from(matches!(e.body, Body::Young(_)));
-                    assert_eq!(e.fleece & 31, coat);
-                    observed[young][usize::from(e.fleece >> 5)] += 1;
+                    assert_eq!(e.form.coat(), coat);
+                    observed[young][usize::from(e.form.voice())] += 1;
                 }
                 if observed[0].iter().sum::<u32>() >= 800 {
                     break;
@@ -404,8 +411,8 @@ fn pasture_voices_vary_in_a_cage_without_changing_its_climate() {
             life.tick_spawners(&mut w, &observers);
             for e in life.entities.drain(..) {
                 assert!(matches!(e.body, Body::Creature(k) if k == kind));
-                assert_eq!(e.fleece & 31, 2);
-                voices[usize::from(e.fleece >> 5)] += 1;
+                assert_eq!(e.form.coat(), 2);
+                voices[usize::from(e.form.voice())] += 1;
             }
         }
         assert!(voices.iter().all(|&count| count > 0), "{kind:?} {voices:?}");

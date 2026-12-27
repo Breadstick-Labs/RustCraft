@@ -267,7 +267,10 @@ fn two_keepers_see_the_same_natural_colony_after_an_occupied_restart() -> Result
             .entities
             .iter()
             .filter(|e| e.bee())
-            .map(|e| (e.id, e.fleece, e.health))
+            .map(|e| {
+                let b = e.form.bee();
+                (e.id, (b.angry, b.foraging, b.nectar, b.spent), e.health)
+            })
             .collect();
         assert_eq!(occupants.len(), 3);
         if let Some(first) = previous.replace(occupants.clone()) {

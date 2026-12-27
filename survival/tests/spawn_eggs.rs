@@ -214,7 +214,7 @@ fn child_inherits_parent_dye_and_one_survival_egg_is_consumed() {
     let mut life = Life::default();
     let mut actor = Explorer::default();
     life.entity([0.5, 116., 0.5], Body::Creature(Creature::Sheep), 8);
-    life.entities[0].fleece = 7;
+    life.entities[0].paint(7);
     let target = Aim { hit: None, ..aim() };
     actor.pack.items.belt[0] = Some(egg(90));
     life.act(&mut w, &mut actor, target, false, Some(Command::Use));
@@ -230,7 +230,7 @@ fn child_inherits_parent_dye_and_one_survival_egg_is_consumed() {
         life.entities[1].body,
         Body::Young(Creature::Sheep)
     ));
-    assert_eq!(life.entities[1].fleece, 7);
+    assert_eq!(life.entities[1].form.coat(), 7);
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn apiary_egg_chooses_an_adult_in_open_air_and_a_child_at_either_age() {
             assert_eq!(l.entities.len(), 1 + usize::from(child));
             if child {
                 assert!(matches!(l.entities[1].body, Body::Young(Creature::Bee)));
-                assert_eq!((l.entities[1].health, l.entities[1].fleece), (10, 0));
+                assert_eq!((l.entities[1].health, l.entities[1].form.coat()), (10, 0));
                 assert_ne!(l.entities[1].id, l.entities[0].id);
             }
         }

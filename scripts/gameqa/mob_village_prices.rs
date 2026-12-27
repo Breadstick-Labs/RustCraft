@@ -14,7 +14,7 @@ fn village_price_of_flesh(g: &Game, id: u64, owner: u64) -> (u8, bool) {
     let e = g.life.entities.iter().find(|e| e.id == id).unwrap();
     let q = g
         .life
-        .village_view(g.player.feet, owner, &g.life.entities)
+        .village_view(g.player.feet, owner, &g.life.visible(g.player.feet))
         .market_offer(e, 0, stack(367, 1))
         .unwrap();
     assert_eq!(q.goods, Stack::one(388));

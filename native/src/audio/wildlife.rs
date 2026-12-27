@@ -2,7 +2,9 @@
 //! transient, keyed by resident ID, never by the order in a snapshot.
 use super::{Audio, Cue};
 use glam::Vec3;
-use rustcraft_survival::life::{ActorView, Body, Creature, Creature::*, recovery::VillageView};
+use rustcraft_survival::life::{
+    ActorView, Body, Creature, Creature::*, Form, GoatPose, recovery::VillageView,
+};
 use std::collections::HashMap;
 
 mod bank;
@@ -60,7 +62,11 @@ struct Track {
     stride: f32,
     idle: u64,
     treating: Option<bool>,
-    inflation: u8,
+    form: Form,
+    goat: GoatPose,
+    warning: bool,
+    holding: bool,
+    cracks: u8,
     saddled: bool,
     shake: Option<u8>,
     presence: perch::Presence,
@@ -116,7 +122,7 @@ impl Track {
         }
         if self.kind == Bee {
             self.stride = delta.x.hypot(delta.z) / ticks as f32;
-            if self.inflation & 8 != 0 {
+            if self.form.bee().foraging {
                 if now >= self.idle {
                     self.idle = now.saturating_add(40);
                     return Some(Sound::Pollinate);
@@ -124,7 +130,7 @@ impl Track {
                 return None;
             }
             if self.stride > 0. && self.stride <= 0.5 {
-                return Some(if self.inflation & 2 != 0 {
+                return Some(if self.form.bee().angry {
                     Sound::Alarm
                 } else {
                     Sound::Motion
@@ -157,7 +163,7 @@ impl Track {
             self.idle = self
                 .idle
                 .saturating_add(perch::pause(self.kind, id, self.idle));
-            if self.kind != Bat || self.inflation & 1 == 0 || roll.is_multiple_of(4) {
+            if self.kind != Bat || self.form != Form::Hanging || roll.is_multiple_of(4) {
                 return Some(Sound::Idle);
             }
         }
@@ -167,7 +173,7 @@ impl Track {
                 .movement(&mut self.stride, delta.length(), ticks as f32);
         }
         if self.kind == Bat {
-            if self.inflation & 1 != 0 || delta.length_squared() < 0.0001 {
+            if self.form == Form::Hanging || delta.length_squared() < 0.0001 {
                 self.stride = 0.;
             } else {
                 self.stride += ticks as f32;
@@ -182,7 +188,7 @@ impl Track {
         // Measure a swimmer in three dimensions, including the ascent.
         // A dry slide, breach or large correction resets the stroke.
         if self.kind == Dolphin {
-            if self.inflation & 1 == 0 || delta.length() > 0.5 * ticks as f32 {
+            if !self.form.dolphin().wet || delta.length() > 0.5 * ticks as f32 {
                 self.stride = 0.;
             } else {
                 self.stride += delta.length();
@@ -352,7 +358,7 @@ impl Nearby {
                     yaw,
                     at: e.at,
                 };
-                for (_, feet) in crate::machine_art::occupied_seats(view, e.fleece) {
+                for (_, feet) in crate::machine_art::occupied_seats(view, e.ride().seats) {
                     self.seats.insert(feet.map(f32::to_bits));
                 }
             }
@@ -389,7 +395,7 @@ impl Nearby {
                 } => (Evoker, false),
                 _ => continue,
             };
-            if kind == Bee && e.fleece & !15 != 0 {
+            if kind == Bee && !e.valid_form() {
                 continue;
             }
             let at = Vec3::from(e.at);
@@ -409,7 +415,11 @@ impl Nearby {
                 presence: perch::Presence::new(kind, e, now),
                 treating,
                 signal: Default::default(),
-                inflation: e.fleece,
+                form: e.form,
+                goat: e.goat_pose(),
+                warning: e.bear_warning(),
+                holding: e.allay().holding,
+                cracks: e.iron_cracks(),
                 kind,
                 at,
                 tick: now,
@@ -445,7 +455,7 @@ impl Nearby {
                     && track.kind == kind
                     && now > track.tick
                     && e.health < track.health
-                    && e.fleece & 3 > track.inflation & 3 =>
+                    && e.iron_cracks() > track.cracks =>
                 {
                     Some(Sound::Action(calls::Action::Crack))
                 }
@@ -465,7 +475,7 @@ impl Nearby {
                     && e.health >= track.health
                     && track.tick != now =>
                 {
-                    calls::change(kind, track.inflation, e.fleece)
+                    calls::change(track, e)
                         .filter(|sound| !young || *sound != Sound::Action(calls::Action::SnapHorn))
                 }
                 _ if kind == Pig
@@ -488,10 +498,10 @@ impl Nearby {
                 }
                 _ if track.kind == Bee && kind == Bee && track.tick != now => {
                     // A first frame with the stinger missing is silent.
-                    if track.inflation & 4 == 0 && e.fleece & 4 != 0 {
+                    if !track.form.bee().spent && e.form.bee().spent {
                         Some(Sound::Sting)
                     } else {
-                        if track.inflation & 8 == 0 && e.fleece & 8 != 0 {
+                        if !track.form.bee().foraging && e.form.bee().foraging {
                             track.idle = now;
                         }
                         None
@@ -509,9 +519,9 @@ impl Nearby {
                 }
                 _ if track.kind == Pufferfish
                     && kind == Pufferfish
-                    && track.inflation != e.fleece =>
+                    && track.form.puff() != e.form.puff() =>
                 {
-                    Some(if track.inflation < e.fleece {
+                    Some(if (track.form.puff() as u8) < e.form.puff() as u8 {
                         Sound::Inflate
                     } else {
                         Sound::Deflate
@@ -524,7 +534,11 @@ impl Nearby {
                 _ => None,
             };
             track.treating = treating;
-            let previous_coat = std::mem::replace(&mut track.inflation, e.fleece);
+            let previous_form = std::mem::replace(&mut track.form, e.form);
+            track.goat = e.goat_pose();
+            track.warning = e.bear_warning();
+            track.holding = e.allay().holding;
+            track.cracks = e.iron_cracks();
             track.saddled = saddled;
             track.shake = e.wolf_shake();
             if track.kind != kind {
@@ -549,7 +563,8 @@ impl Nearby {
                     || e.goat_crouching()
                     || e.playing_dead()
                     || e.villager_sleeping()
-                    || kind == Armadillo && e.fleece & 3 != 0)
+                    || kind == Armadillo
+                        && e.form.armor().roll != rustcraft_survival::life::form::Roll::Open)
                     && matches!(sound, Sound::Idle | Sound::Motion))
             });
             use rustcraft_survival::life::{
@@ -611,7 +626,7 @@ impl Nearby {
                         // A courier can collect and return in one tick, or
                         // send one from a larger stack. Neither changes
                         // the public "has cargo" bit.
-                        (Allay, _) if e.fleece & 1 != 0 && heard != Some(Sound::Hurt) => {
+                        (Allay, _) if e.allay().holding && heard != Some(Sound::Hurt) => {
                             Some(Sound::Action(calls::Action::Deliver))
                         }
                         (Dolphin | Wolf | IronGolem | Goat, _) if heard != Some(Sound::Hurt) => {
@@ -642,7 +657,7 @@ impl Nearby {
                 _ => None,
             };
             let contact = if matches!(kind, Slime | MagmaCube | SulfurCube) {
-                cube::event(e, kind, previous_coat, old, elapsed)
+                cube::event(e, kind, previous_form, old, elapsed)
             } else {
                 None
             };
@@ -738,21 +753,22 @@ impl Nearby {
             };
             let mut seed = perch::inflection(kind, e, young, draw(e.id, event));
             if kind == Goat {
-                seed = (seed & !(1 << 30)) | (u32::from(e.fleece & 32) << 25);
+                seed = (seed & !(1 << 30)) | (u32::from(e.form.voice()) << 30);
             }
             if kind == Wolf {
                 seed = companions::wolf_voice(e, young, seed);
             }
             if matches!(kind, Allay | Dolphin) && sound == Sound::Idle {
-                seed = (seed & 0x7fff_ffff) | (u32::from(e.fleece & 1) << 31);
+                seed = (seed & 0x7fff_ffff)
+                    | (u32::from(e.allay().holding || e.form.dolphin().wet) << 31);
             }
             if voice::pasture_call(kind, young, sound) {
-                seed = (seed & 0x7fff_ffff) | (u32::from(kind.voice(e.fleece)) << 31);
+                seed = (seed & 0x7fff_ffff) | (u32::from(e.form.voice()) << 31);
             }
             if kind == Pig {
                 // The top two bits select a call bank, independently of
                 // the coat. Steps, tack and piglet calls are shared.
-                let bank = match (young, sound, e.fleece >> 5) {
+                let bank = match (young, sound, e.form.voice()) {
                     (false, Sound::Idle | Sound::Eat | Sound::Lost | Sound::Hurt, code @ 1..=2) => {
                         code
                     }
@@ -838,7 +854,9 @@ fn seated_passengers_keep_their_voices_without_walking() {
         };
         life.entities[0].at = view.seat(1).unwrap();
         life.entities[1].at = at;
-        life.entities[1].fleece = if tick < 18 { 0x72 } else { 0x71 };
+        use rustcraft_voxel::vehicles::{RideState, Seats, VehicleKind};
+        let seats = if tick < 18 { Seats::BOTH } else { Seats::FRONT };
+        life.entities[1].set_ride(RideState::staged(VehicleKind::Boat, seats, true));
         if tick == 12 {
             life.entities[0].health -= 1;
         }

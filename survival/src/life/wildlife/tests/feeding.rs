@@ -132,8 +132,11 @@ fn a_held_feed_never_uses_the_background_even_after_turning_or_loading() {
             for save in [false, true] {
                 let mut life = empty.clone();
                 let sheep = add(&mut life, Creature::Sheep, 0, -2);
-                life.environment.shorn.insert(sheep);
-                life.entities[0].fleece = 16;
+                life.entities
+                    .iter_mut()
+                    .find(|e| e.id == sheep)
+                    .unwrap()
+                    .set_shorn(true);
                 let (mut farmer, mut p) = player(11, 0);
                 farmer.mode = mode;
                 p.pitch = if behind == Block::Bed { -0.45 } else { -0.4 };
@@ -273,7 +276,7 @@ fn a_juvenile_in_front_receives_the_food_once_and_does_not_pair() {
     let adult = add(&mut life, Creature::Sheep, 0, -3);
     life.entity(point(0, -2), Body::Young(Creature::Sheep), 6);
     let child = life.entities[1].id;
-    life.entities[1].fleece = 13;
+    life.entities[1].paint(13);
     p.yaw = 0.;
     p.pitch = -0.46;
     actor.pack.items.belt[0] = stack(124, 3);
@@ -296,7 +299,7 @@ fn a_juvenile_in_front_receives_the_food_once_and_does_not_pair() {
         Body::Creature(Creature::Sheep)
     ));
     assert_eq!(mob(&life, child).health, 6);
-    assert_eq!(mob(&life, child).fleece, 13);
+    assert_eq!(mob(&life, child).form.coat(), 13);
 }
 
 #[test]
@@ -311,8 +314,11 @@ fn two_feeders_get_one_safe_birth_after_an_approach_across_a_save() {
     }
     let left = add(&mut life, Creature::Sheep, 0, -2);
     let right = add(&mut life, Creature::Sheep, 8, -2);
-    life.entities[0].fleece = 22;
-    life.entities[1].fleece = 14;
+    life.entities[0].form = Form::Wool {
+        dye: 6,
+        shorn: true,
+    };
+    life.entities[1].paint(14);
     first.pack.items.belt[0] = stack(124, 2);
     second.pack.items.belt[0] = stack(296, 2);
     point_use(&mut life, &mut w, &mut first, &p);
@@ -344,7 +350,7 @@ fn two_feeders_get_one_safe_birth_after_an_approach_across_a_save() {
     }
     let child = &life.entities[2];
     assert!(matches!(child.body, Body::Young(Creature::Sheep)));
-    assert!(matches!(child.fleece, 6 | 14));
+    assert!(matches!(child.form.coat(), 6 | 14));
     assert_eq!(child.at[1], Y as f32);
     assert_eq!(child.age, 0);
     assert!(dist(mob(&life, left).at, mob(&life, right).at) <= 2.25);
@@ -447,7 +453,8 @@ fn removing_an_earlier_entity_during_the_same_step_preserves_both_parents() {
     ticks(&mut life, &mut w, point(10, 0), 49);
     let first = add(&mut life, Creature::Creeper, 10, 1);
     life.entities.rotate_right(1);
-    life.creepers.entry(first).or_default().fuse_ticks = 29;
+    life.legacy_fuses.insert(first, 29);
+    life.prepare_creepers(true).unwrap();
     life.tick(&mut w, &[point(10, 0)]);
     assert!(!life.entities.iter().any(|e| e.id == first));
     assert_eq!(life.environment.cooldown.len(), 2);

@@ -13,7 +13,9 @@ pub const COD_BUCKET: u16 = 520;
 pub const SALMON_BUCKET: u16 = 521;
 pub const PUFFER_BUCKET: u16 = 522;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[repr(u8)]
 pub enum Size {
     #[default]
@@ -42,7 +44,9 @@ impl Size {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[repr(u8)]
 pub enum Puff {
     #[default]

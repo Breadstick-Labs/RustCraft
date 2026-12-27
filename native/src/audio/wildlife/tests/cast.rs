@@ -2,9 +2,20 @@ use super::super::cast::Cast;
 use super::*;
 use rustcraft_survival::life::MobSignal::{self, Draw, Rest, Strike};
 
-fn action(kind: Creature, code: u8, pose: MobSignal) -> ActorView {
+use rustcraft_survival::life::Spell;
+#[derive(Copy, Clone)]
+enum Cue {
+    Idle,
+    Beam,
+    Spell(Spell),
+}
+fn action(kind: Creature, cue: Cue, pose: MobSignal) -> ActorView {
     let mut e = resident(Body::Creature(kind)).with_mob_pose(pose, 0., 0., false);
-    e.fleece = code;
+    match cue {
+        Cue::Idle => {}
+        Cue::Beam => e.set_beam_length(6.),
+        Cue::Spell(cast) => e.set_spell(Some(cast)),
+    }
     e
 }
 
@@ -12,16 +23,26 @@ fn action(kind: Creature, code: u8, pose: MobSignal) -> ActorView {
 fn preparation_is_not_a_release_and_uninterrupted_spells_fire_only_once() {
     use Cast::*;
     for (kind, code, start, fire) in [
-        (Guardian, 48, Some(Lock), None),
-        (ElderGuardian, 48, Some(Lock), None),
-        (Warden, 48, Some(Charge), Some(Boom)),
-        (Warden, 0, None, None),
-        (Evoker, 1, Some(Gather), Some(Raise)),
-        (Evoker, 2, Some(Gather), Some(Raise)),
-        (Evoker, 3, Some(Gather), Some(Charm)),
-        (Illusioner, 4, Some(Gather), Some(Charm)),
-        (Illusioner, 5, Some(Gather), Some(Charm)),
-        (Wither, 0, None, Some(Skull)),
+        (Guardian, Cue::Beam, Some(Lock), None),
+        (ElderGuardian, Cue::Beam, Some(Lock), None),
+        (Warden, Cue::Beam, Some(Charge), Some(Boom)),
+        (Warden, Cue::Idle, None, None),
+        (Evoker, Cue::Spell(Spell::Summon), Some(Gather), Some(Raise)),
+        (Evoker, Cue::Spell(Spell::Fangs), Some(Gather), Some(Raise)),
+        (Evoker, Cue::Spell(Spell::Dye), Some(Gather), Some(Charm)),
+        (
+            Illusioner,
+            Cue::Spell(Spell::Mirror),
+            Some(Gather),
+            Some(Charm),
+        ),
+        (
+            Illusioner,
+            Cue::Spell(Spell::Blind),
+            Some(Gather),
+            Some(Charm),
+        ),
+        (Wither, Cue::Idle, None, Some(Skull)),
     ] {
         for gap in 1..=8 {
             let mut scene = Nearby::default();
@@ -51,13 +72,16 @@ fn a_mirror_cast_and_the_next_bowshot_have_different_cues() {
     let mut scene = Nearby::default();
     let mut run =
         |t, code, pose| listen(&mut scene, &action(Illusioner, code, pose), t).map(|v| v.sound);
-    assert_eq!(run(1, 4, Draw(16)), None);
-    assert_eq!(run(3, 4, Strike(0)), Some(Sound::Cast(Cast::Charm)));
-    assert_eq!(run(7, 0, Draw(0)), None);
-    assert_eq!(run(14, 0, Draw(7)), None);
-    assert_eq!(run(21, 0, Draw(14)), None);
-    assert_eq!(run(27, 0, Strike(0)), Some(Sound::Release));
-    assert_eq!(run(29, 0, Strike(2)), None);
+    assert_eq!(run(1, Cue::Spell(Spell::Mirror), Draw(16)), None);
+    assert_eq!(
+        run(3, Cue::Spell(Spell::Mirror), Strike(0)),
+        Some(Sound::Cast(Cast::Charm))
+    );
+    assert_eq!(run(7, Cue::Idle, Draw(0)), None);
+    assert_eq!(run(14, Cue::Idle, Draw(7)), None);
+    assert_eq!(run(21, Cue::Idle, Draw(14)), None);
+    assert_eq!(run(27, Cue::Idle, Strike(0)), Some(Sound::Release));
+    assert_eq!(run(29, Cue::Idle, Strike(2)), None);
 }
 
 #[cfg(feature = "item-studio")]
@@ -132,7 +156,7 @@ fn crossbow_load_clicks_follow_progress_and_never_repeat_during_the_hold() {
             let mut scene = Nearby::default();
             let mut cues = vec![];
             for t in (0..=55).step_by(hop) {
-                let e = action(kind, 0, Draw((t.min(25) * 4 / 5) as u8));
+                let e = action(kind, Cue::Idle, Draw((t.min(25) * 4 / 5) as u8));
                 if let Some(v) = listen(&mut scene, &e, t) {
                     cues.push((t, v.sound));
                 }
@@ -150,7 +174,7 @@ fn crossbow_load_clicks_follow_progress_and_never_repeat_during_the_hold() {
         }
 
         let mut scene = Nearby::default();
-        let mut step = |n, t| listen(&mut scene, &action(kind, 0, n), t).map(|v| v.sound);
+        let mut step = |n, t| listen(&mut scene, &action(kind, Cue::Idle, n), t).map(|v| v.sound);
         assert_eq!(step(Draw(20), 0), None);
         assert_eq!(step(Draw(20), 4), None);
         assert_eq!(step(Rest, 5), None);
@@ -171,7 +195,7 @@ fn crossbow_load_clicks_follow_progress_and_never_repeat_during_the_hold() {
         assert_eq!(step(Draw(11), 74), None);
         assert_eq!(step(Strike(1), 110), None);
 
-        let mut unarmed = action(kind, 0, Draw(20));
+        let mut unarmed = action(kind, Cue::Idle, Draw(20));
         unarmed.kit = unarmed
             .kit
             .with_weapon(rustcraft_survival::life::Weapon::Bare);
@@ -183,7 +207,8 @@ fn crossbow_load_clicks_follow_progress_and_never_repeat_during_the_hold() {
 fn an_air_attack_can_be_interrupted_after_the_warning() {
     for (kind, alert) in [(Ghast, Cast::Warn), (Breeze, Cast::Inhale)] {
         let mut scene = Nearby::default();
-        let mut step = |pose, t| listen(&mut scene, &action(kind, 0, pose), t).map(|v| v.sound);
+        let mut step =
+            |pose, t| listen(&mut scene, &action(kind, Cue::Idle, pose), t).map(|v| v.sound);
         assert_eq!(step(Draw(13), 0), None);
         assert_eq!(step(Rest, 1), None);
         assert_eq!(step(Draw(0), 3), Some(Sound::Cast(alert)));

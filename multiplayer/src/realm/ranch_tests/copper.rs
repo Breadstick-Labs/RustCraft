@@ -9,7 +9,7 @@ fn copper_two_wax_requests_and_one_statue_match_for_both_guests_after_restart() 
     let mut views = join(&mut game)?;
     let id = pen(&mut game, Creature::CopperGolem, Block::Stone);
     let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
-    layer.life.entities.last_mut().unwrap().fleece = 2;
+    layer.life.entities.last_mut().unwrap().set_patina(2);
     compete(&mut game, Stack::one(603))?;
     for (player, view) in &mut views {
         let f = frame(&game, player, view)?;
@@ -50,7 +50,7 @@ fn copper_two_wax_requests_and_one_statue_match_for_both_guests_after_restart() 
             let f = game.frame(guest, view)?;
             let scene = Frame::from_scene(f.decode_scene()?).unwrap();
             let golem = scene.entities.iter().find(|e| e.id == id);
-            assert_eq!(golem.map(|e| e.fleece), stage);
+            assert_eq!(golem.map(|e| e.form.coat()), stage);
             let statues: Vec<_> = f
                 .patches
                 .iter()
@@ -115,7 +115,7 @@ fn lantern_cast_shows_both_visitors_the_same_seal_and_stage_after_restart() -> R
             let f = game.frame(guest, view)?;
             let scene = Frame::from_scene(f.decode_scene()?).unwrap();
             let golem = scene.entities.iter().find(|e| e.id == id).unwrap();
-            assert_eq!(golem.fleece, 2);
+            assert_eq!(golem.form.coat(), 2);
             let chests: Vec<_> = scene
                 .patches
                 .iter()

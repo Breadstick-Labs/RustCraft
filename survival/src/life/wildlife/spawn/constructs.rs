@@ -149,14 +149,17 @@ impl Life {
         else {
             return false;
         };
-        let mut appearance = 0;
+        let mut form = Form::Natural;
         let mut origin = base;
         let replacement = if kind == CopperGolem {
             let Some(finish) = at(w, base).patina() else {
                 return false;
             };
             // Only the chest inherits the seal. The new golem starts weathering.
-            appearance = finish.stage;
+            form = Form::Copper {
+                stage: finish.stage,
+                carrying: false,
+            };
             origin = p;
             let Some(chest) = Block::CopperChest.with_patina(finish) else {
                 return false;
@@ -165,7 +168,7 @@ impl Life {
         } else {
             // Only iron golems built from blocks are immune to player provocation.
             if kind == IronGolem {
-                appearance = 16;
+                form = Form::Constructed;
             }
             Block::Air
         };
@@ -184,7 +187,7 @@ impl Life {
         let mut feet = center(origin);
         feet[1] = origin[1] as f32 + 0.05;
         self.spawn_creature(feet, kind);
-        self.entities.last_mut().unwrap().fleece = appearance;
+        self.entities.last_mut().unwrap().form = form;
         true
     }
 }

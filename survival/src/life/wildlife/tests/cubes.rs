@@ -248,7 +248,7 @@ fn wild_frogs_need_light_and_habitat_and_keep_their_coats() {
         assert!((2..=5).contains(&life.entities.len()), "{biome:?}");
         for e in resume(&life).entities {
             assert!(matches!(e.body, Body::Creature(Frog)));
-            assert_eq!(e.fleece, variant);
+            assert_eq!(e.form.coat(), variant);
             assert_eq!(
                 e.at[1],
                 y as f32 + if ground == Block::Mud { 0.875 } else { 1. }
@@ -287,7 +287,7 @@ fn frog_maturation_selects_the_froglight_and_only_one_survival_pickup() {
         let mut source = resume(&life);
         let frog = &source.entities[0];
         assert!(matches!(frog.body, Body::Creature(Frog)));
-        assert_eq!(frog.fleece, coat);
+        assert_eq!(frog.form.coat(), coat);
         // Lure the frog through the active field without moving it by hand.
         let (mut traveler, mut p) = player(1, x);
         p.feet = point(x, z + 4);
@@ -314,7 +314,7 @@ fn frog_maturation_selects_the_froglight_and_only_one_survival_pickup() {
         assert_eq!(cell(feet), destination);
         life.bring_gate_frogs(moved, feet);
         let mut life = resume(&life);
-        assert_eq!(life.entities[0].fleece, coat);
+        assert_eq!(life.entities[0].form.coat(), coat);
         let [x, y, z] = feet;
         life.entity([x, y, z + 1.], Body::Young(MagmaCube), 2);
         ticks(&mut life, &mut nether, feet, 40);
@@ -416,7 +416,7 @@ fn tadpoles_take_the_local_coat_on_the_day_boundary() {
         let l = resume(&l);
         let adult = mob(&l, id);
         assert!(matches!(adult.body, Body::Creature(Frog)));
-        assert_eq!((adult.fleece, adult.health), (coat, 10), "{biome:?}");
+        assert_eq!((adult.form.coat(), adult.health), (coat, 10), "{biome:?}");
     }
 }
 
@@ -428,7 +428,7 @@ fn frog_tongues_damage_small_cubes_before_a_single_coat_specific_meal() {
             for (size, wall) in [(1, false), (2, false), (1, true)] {
                 let mut l = base.clone();
                 let frog = add(&mut l, Frog, 0, 0);
-                l.entities[0].fleece = coat;
+                l.entities[0].paint(coat);
                 let cube = add(&mut l, kind, 2, 0);
                 assert!(l.entities[1].set_cube_size(size));
                 l.entities[1].health = 25;

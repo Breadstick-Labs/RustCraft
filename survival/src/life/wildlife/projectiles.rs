@@ -73,7 +73,7 @@ impl Brain {
                         self.release = Some((s.now, above(other.at, other.eye_height() - 1.62)));
                         self.next_attack = s.now + 20;
                         if me.kind == Panda {
-                            self.finish_panda_bite(me.appearance);
+                            self.finish_panda_bite(me.form.coat());
                         }
                     }
                     return;
@@ -490,7 +490,7 @@ impl Life {
                     cart_hits.push(cart_ignition::Hit::arrow(
                         view,
                         velocity,
-                        e.fleece != 0,
+                        e.form.fire_ticks() != 0,
                         flight.bow.damage(velocity, false, 0),
                     ));
                 } else {
@@ -599,7 +599,14 @@ impl Life {
                     self.arrow_flights.insert(e.id, flight);
                 }
                 Some(BodyHit::Creature(id)) => {
-                    hits.push((id, arrow, shot, flight, velocity, arrow && e.fleece != 0));
+                    hits.push((
+                        id,
+                        arrow,
+                        shot,
+                        flight,
+                        velocity,
+                        arrow && e.form.fire_ticks() != 0,
+                    ));
                     e.health = 0;
                 }
                 None if wall.is_some() => {
@@ -1000,9 +1007,9 @@ impl Life {
                                 e.body,
                                 Body::Creature(Creature::Sheep) | Body::Young(Creature::Sheep)
                             )
-                            && e.fleece & 15 == 11
+                            && e.form.coat() == 11
                     }) {
-                        e.fleece = (e.fleece & !15) | 14;
+                        e.paint(14);
                     }
                 }
                 Action::Mirror(id) => self.alchemy.apply_coating(
@@ -1120,7 +1127,7 @@ impl Life {
                     );
                     if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
                         e.health = Creature::Wither.max_hp();
-                        e.fleece = 0;
+                        e.form = Form::Natural;
                     }
                 }
                 Action::Sunder(point, blue) => self.sunder(w, point, blue),

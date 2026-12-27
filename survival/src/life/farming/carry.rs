@@ -1,9 +1,8 @@
 use super::*;
 
-/// The projected material of a sulfur cube's body item. Values 0..=12
-/// occupy the low nibble only when bit 4 is set. The actual stack stays
+/// The material carried by a sulfur cube. The actual stack stays
 /// with Families and cannot be recreated by painting an entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Swallowed {
     Stone,
@@ -106,19 +105,14 @@ impl Swallowed {
     }
 }
 
-impl Creature {
-    pub fn swallowed(self, fleece: u8) -> Option<Swallowed> {
+impl Swallowed {
+    pub const ALL: [Self; 13] = {
         use Swallowed::*;
-        if self != Creature::SulfurCube || fleece & 16 == 0 {
-            return None;
-        }
         [
             Stone, Wood, Earth, Metal, Coral, Wool, PackedIce, Mushroom, Honeycomb, SoulSand, Tnt,
             Magma, BlueIce,
         ]
-        .get(usize::from(fleece & 15))
-        .copied()
-    }
+    };
 }
 
 pub(in crate::life) const POPPY: Stack = Stack {
@@ -180,7 +174,7 @@ impl Life {
         let (id, at) = (e.id, e.at);
         self.families.equip_cube(id, item, group);
         self.wild_since.remove(&id);
-        self.entities[index].fleece = (e.fleece & !31) | 16 | group as u8;
+        self.entities[index].form = Form::Sulfur(group);
         if let Some(old) = old {
             self.drop_stack(at, old);
         }

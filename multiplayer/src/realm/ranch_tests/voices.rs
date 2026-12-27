@@ -14,8 +14,8 @@ fn pasture_voices_reach_both_observers_before_and_after_growth() -> Result<()> {
             e.body = Body::Young(kind);
             e.health = if kind == Creature::Cow { 10 } else { 4 };
             e.at = [x, 116., -1. - 2. * f32::from(bank)];
-            e.fleece = 2 | (bank << 5);
-            births.push((id, kind, e.fleece));
+            e.form = rustcraft_survival::life::Form::breed(kind, 2, bank);
+            births.push((id, kind, e.form));
         }
     }
     let life = &mut game.layers.get_mut(&Dimension::Overworld).unwrap().life;
@@ -40,7 +40,7 @@ fn pasture_voices_reach_both_observers_before_and_after_growth() -> Result<()> {
             let scene = Frame::from_scene(f.decode_scene()?).unwrap();
             for &(animal, kind, expected) in &births {
                 let e = scene.entities.iter().find(|e| e.id == animal).unwrap();
-                assert_eq!(e.fleece, expected);
+                assert_eq!(e.form, expected);
                 assert_eq!(matches!(e.body, Body::Young(k) if k == kind), step < 2);
                 assert_eq!(matches!(e.body, Body::Creature(k) if k == kind), step >= 2);
             }

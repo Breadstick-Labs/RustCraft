@@ -190,7 +190,7 @@ fn a_player_in_an_unedited_cave_can_find_bats_in_legacy_and_signed_terrain() {
         assert!((1..=4).contains(&n), "{generator:?} {n}");
         for e in bats(&l) {
             assert_eq!(e.health, 6);
-            assert_eq!(e.fleece, 0);
+            assert_eq!(e.form, Form::Natural);
             assert_eq!(e.at[1] < 0., level < 0.);
             assert!(dist(e.at, feet) > 24. * 24.);
             assert!(covered(&mut w, cell(e.at)));

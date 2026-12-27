@@ -806,7 +806,9 @@ impl Motion {
         use rustcraft_survival::life::Creature::{Hoglin, PiglinBrute, Skeleton};
         let changing = match e.body {
             Body::Creature(Hoglin | Piglin | PiglinBrute | Skeleton)
-            | Body::Young(Hoglin | Piglin | PiglinBrute) => e.fleece & 1 != 0,
+            | Body::Young(Hoglin | Piglin | PiglinBrute) => {
+                e.form == rustcraft_survival::life::Form::Transforming
+            }
             _ => e.undead_shaking(),
         };
         let exposed = e.health > 0 && changing;
@@ -822,7 +824,7 @@ impl Motion {
         if let Body::Creature(k) | Body::Young(k) = e.body
             && matches!(k, Slime | MagmaCube | SulfurCube)
         {
-            let active = e.health != 0 && k.swallowed(e.fleece).is_none();
+            let active = e.health != 0 && e.form.swallowed().is_none();
             let old = prior
                 .filter(|_| active)
                 .map_or_else(Spring::default, |(m, _)| m.spring);
@@ -890,7 +892,7 @@ impl Motion {
             // gift its current pose and let established arms lift over five
             // ticks. A strike immediately claims both shoulders.
             let offer = if e.health > 0
-                && e.fleece & 4 != 0
+                && e.offering_flower()
                 && !matches!(e.mob_signal(), MobSignal::Strike(_))
             {
                 let t = (tick % 70) as f32 / 70.;
@@ -930,7 +932,7 @@ impl Motion {
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
                 use rustcraft_survival::life::{Creature, species::Movement};
                 let gait = match k {
-                    Creature::Wither if e.health > 0 && e.fleece != 0 => 8,
+                    Creature::Wither if e.health > 0 && e.form.spawn_ticks() != 0 => 8,
                     Creature::Wither if e.health > 0 && e.health <= 150 => 9,
                     Creature::Creaking if !e.creaking_awake() => 10,
                     Creature::Creaking if e.creaking_frozen() => 11,
@@ -955,13 +957,22 @@ impl Motion {
                         // direction of the player's face or the next waypoint.
                         // Return to level gradually at the waterline.
                         let from = prior.map_or(0., |(m, _)| m.phase);
-                        let limit = if e.fleece & 2 != 0 { 1.12 } else { 0.57 };
+                        let limit = if e.form.dolphin().breaching {
+                            1.12
+                        } else {
+                            0.57
+                        };
                         let target = if distance > 0.001 && e.health != 0 {
                             travel.y.atan2(horizontal.max(0.011)).clamp(-limit, limit)
                         } else {
                             0.
                         };
-                        let step = elapsed * if e.fleece & 2 != 0 { 0.43 } else { 0.19 };
+                        let step = elapsed
+                            * if e.form.dolphin().breaching {
+                                0.43
+                            } else {
+                                0.19
+                            };
                         self.phase = from + (target - from).clamp(-step, step);
                         instance.look[3] = from;
                         instance.stride = self.phase;
@@ -1719,7 +1730,11 @@ fn observation_stops_the_stride_but_leaves_the_crown_free_to_turn() {
             false,
         );
         e.at[2] = z;
-        e.fleece = state;
+        e.form = rustcraft_survival::life::Form::Creaking {
+            rooted: state == 1,
+            still: state == 6,
+            awake: state == 4 || state == 6,
+        };
         let (mut m, mut i) = Motion::sample(prior, e.at, 10, tick, 142);
         i.react(&e);
         m.watch(&mut i, prior.as_ref(), &e, tick);
@@ -1881,7 +1896,7 @@ fn boar_strike_and_conversion_tremor_leave_navigation_unaffected() {
             for t in 0..=10 {
                 let mut e = actor.clone();
                 if t < 10 {
-                    e.fleece = 1;
+                    e.form = rustcraft_survival::life::Form::Transforming;
                     if matches!(kind, Hoglin | Zoglin) {
                         e = e.with_mob_pose(Strike(t as u8), 0., 0., false);
                     }
@@ -1930,7 +1945,15 @@ fn undead_tremor_respects_villager_outfits_and_stops_after_conversion() {
         let mut prior = None;
         let mut extent = 0_f32;
         for t in 0..=10 {
-            actor.fleece = if t < 10 { code } else { 0 };
+            actor.form = if t >= 10 {
+                rustcraft_survival::life::Form::Natural
+            } else if kind == Zombie && code < 128 {
+                rustcraft_survival::life::Form::Infected(
+                    rustcraft_survival::life::villagers::Outfit::from_code(code, false),
+                )
+            } else {
+                rustcraft_survival::life::Form::Transforming
+            };
             let (mut m, mut i) = Motion::sample(prior, actor.at, 10, t, 141);
             i.react(&actor);
             m.watch(&mut i, prior.as_ref(), &actor, t);
@@ -2300,7 +2323,8 @@ fn only_cube_contacts_drive_the_spring_across_repeats_gaps_and_warps() {
         assert!(sample(&land, 12, Some(rest)).1.stride < 0.);
         if kind == SulfurCube {
             let mut full = actor.clone();
-            full.fleece = 16 + 10;
+            full.form =
+                rustcraft_survival::life::Form::Sulfur(rustcraft_survival::life::Swallowed::Tnt);
             full = full
                 .with_mob_pose(MobSignal::Fuse(27), 0., 0., false)
                 .with_cube_pulse(Jump(0));

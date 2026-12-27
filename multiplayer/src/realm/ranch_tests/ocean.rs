@@ -139,7 +139,7 @@ fn nautilus_jockey_keeps_both_ids_the_trident_and_the_shell_for_both_viewers() -
     let life = &mut layer.life;
     let body = life.entities.last_mut().unwrap();
     body.health = 15;
-    body.fleece = 1;
+    body.paint(1);
     let [x, y, z] = body.at;
     life.entity([x, y + 0.4375, z], Body::Creature(Creature::Drowned), 20);
     let e = life.entities.last_mut().unwrap();
@@ -163,7 +163,7 @@ fn nautilus_jockey_keeps_both_ids_the_trident_and_the_shell_for_both_viewers() -
             assert_eq!(full.horses.jockeys, [pair]);
             let mount = full.entities.iter().find(|e| e.id == mount).unwrap();
             let spear = full.entities.iter().find(|e| e.id == rider).unwrap();
-            assert_eq!(mount.fleece, 1);
+            assert_eq!(mount.form.coat(), 1);
             assert!(!mount.bonded());
             assert!(spear.carries_shell());
             assert_eq!(spear.weapon(), Weapon::Trident);

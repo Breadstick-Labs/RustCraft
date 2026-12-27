@@ -246,7 +246,7 @@ impl GateGuests {
             let Some(at) = dest.guest_landing(world, &field, players, mob) else {
                 continue;
             };
-            let Some(next) = dest.next_id.checked_add(1) else {
+            let Some(next) = dest.next_handle() else {
                 break;
             };
             let new = next.max(id);
@@ -256,7 +256,9 @@ impl GateGuests {
             let mut guest = source.entities.remove(index);
             guest.relocate(self.source, new);
             guest.at = at;
-            guest.fleece &= !1;
+            if guest.form == Form::Transforming {
+                guest.set_transforming(false);
+            }
             dest.gate_delay.insert(new, RETURN_DELAY);
             dest.next_id = new;
             dest.entities.push(guest);

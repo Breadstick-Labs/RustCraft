@@ -328,7 +328,7 @@ fn rabbit_birth_can_choose_the_local_coat_instead_of_either_parent() {
         [1, 3]
     };
     for (index, coat) in coats.into_iter().enumerate() {
-        prepared.entities[index].fleece = coat;
+        prepared.entities[index].paint(coat);
         prepared
             .environment
             .love
@@ -357,12 +357,15 @@ fn rabbit_birth_can_choose_the_local_coat_instead_of_either_parent() {
         assert!(
             life.visible(point(12, 0))
                 .iter()
-                .any(|e| e.id == child.id && e.fleece == child.fleece)
+                .any(|e| e.id == child.id && e.form.coat() == child.form.coat())
         );
-        let class = coats.iter().position(|c| *c == child.fleece).unwrap_or(2);
+        let class = coats
+            .iter()
+            .position(|c| *c == child.form.coat())
+            .unwrap_or(2);
         if class == 2 {
             assert_eq!(
-                child.fleece,
+                child.form.coat(),
                 spawn::regional_coat(Rabbit, habitat, mix(seed ^ tick) / 40)
             );
         }

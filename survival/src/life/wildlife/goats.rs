@@ -151,7 +151,7 @@ fn hard_surface(b: Block) -> bool {
 }
 
 fn snap(w: &World, e: &mut Entity, me: Mob, line: Point, actions: &mut Vec<Action>) {
-    if me.young || e.fleece & 3 == 3 {
+    if me.young || e.form.horns() == form::Horns::None {
         return;
     }
     let front = advance(e.at, line, me.radius() + 0.2);
@@ -162,19 +162,19 @@ fn snap(w: &World, e: &mut Entity, me: Mob, line: Point, actions: &mut Vec<Actio
         return;
     }
     // Both horns from the same adult have the same voice.
-    let call = usize::from(e.fleece & 32 != 0) * 4 + (mix(e.id) & 3) as usize;
-    let side = if e.fleece & 3 == 0 {
-        1 + ((mix(e.id) >> 8) & 1) as u8
-    } else {
-        3
+    let call = usize::from(e.form.voice() != 0) * 4 + (mix(e.id) & 3) as usize;
+    let horns = match e.form.horns() {
+        form::Horns::Both if mix(e.id) & 256 == 0 => form::Horns::Left,
+        form::Horns::Both => form::Horns::Right,
+        _ => form::Horns::None,
     };
-    e.fleece |= side;
+    e.set_horns(horns);
     actions.push(Action::Drop(e.at, GoatHorn::ALL[call].stack()));
 }
 
 impl Brain {
     fn finish_run(&mut self, e: &Entity, now: u64, completed: bool) {
-        let (min, span) = if e.fleece & 32 != 0 {
+        let (min, span) = if e.form.voice() != 0 {
             (100, 201)
         } else {
             (600, 5401)

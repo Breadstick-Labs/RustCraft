@@ -43,7 +43,7 @@ fn boss_eggs_require_a_grant_and_keep_the_summoning_ritual_separate() {
     assert_eq!(g.life.entities.len(), 1);
     let e = &g.life.entities[0];
     assert!(matches!(e.body, Body::Creature(Creature::Wither)));
-    assert_eq!((e.health, e.fleece), (300, 0));
+    assert_eq!((e.health, e.form.spawn_ticks()), (300, 0));
 }
 #[test]
 fn boss_eggs_keep_the_cage_assignment_through_pig_changes() {

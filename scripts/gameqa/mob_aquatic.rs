@@ -39,7 +39,7 @@ fn aquatic_named_buckets_wait_for_room_after_restart() {
                 assert!(matches!(e.body, Body::Young(Creature::Frog)));
                 assert_eq!(serde_json::to_value(e).unwrap()["age"], 200 + lived);
             } else if plain.id == 524 {
-                assert_eq!(e.fleece & 15, (plain.meta & 7) as u8);
+                assert_eq!(e.form.coat(), (plain.meta & 7) as u8);
                 if lived < left {
                     assert!(matches!(e.body, Body::Young(Creature::Axolotl)));
                     assert_eq!(

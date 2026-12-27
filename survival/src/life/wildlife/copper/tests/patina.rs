@@ -24,14 +24,14 @@ fn weather_deadlines_belong_to_one_issued_golem_and_survive_cold_reentry() {
     life.time = first - 1;
     let mut life = reload(&life);
     life.weather_golems(&mut w);
-    assert_eq!(life.entities[0].fleece, 0);
+    assert_eq!(life.entities[0].form.coat(), 0);
     life.time = first + 552_000;
     let mut cold = World::new(726);
     life.weather_golems(&mut cold);
     assert_eq!(cold.loaded_count(), 0);
-    assert_eq!(life.entities[0].fleece, 0);
+    assert_eq!(life.entities[0].form.coat(), 0);
     life.weather_golems(&mut w);
-    assert_eq!(life.entities[0].fleece, 1);
+    assert_eq!(life.entities[0].form.coat(), 1);
     let Patina::Due(next) = life.copper_weather[&1] else {
         panic!()
     };
@@ -39,7 +39,7 @@ fn weather_deadlines_belong_to_one_issued_golem_and_survive_cold_reentry() {
     life = reload(&life);
     life.time += 1;
     life.weather_golems(&mut w);
-    assert_eq!(life.entities[0].fleece, 2);
+    assert_eq!(life.entities[0].form.coat(), 2);
     assert!(admits_save(&life));
     let mut rejected = life.clone();
     rejected
@@ -50,6 +50,8 @@ fn weather_deadlines_belong_to_one_issued_golem_and_survive_cold_reentry() {
     rejected.copper_weather.insert(2, Patina::Waxed);
     assert!(!admits_save(&reload(&rejected)));
     life.entities[0].body = Body::Creature(Creature::Cow);
+    assert!(serde_json::from_value::<Life>(serde_json::to_value(&life).unwrap()).is_err());
+    life.entities[0].form = Form::Natural;
     assert!(!admits_save(&reload(&life)));
 }
 
@@ -59,7 +61,10 @@ fn lightning_strips_one_stage_only_on_unwaxed_golems_without_taking_the_poppy() 
         for wax in [false, true] {
             let mut w = yard();
             let mut life = carrier();
-            life.entities[0].fleece = 16 | stage;
+            life.entities[0].form = Form::Copper {
+                stage,
+                carrying: true,
+            };
             life.families.carried.insert(1, farming::POPPY);
             let old = if wax {
                 Patina::Waxed
@@ -71,8 +76,11 @@ fn lightning_strips_one_stage_only_on_unwaxed_golems_without_taking_the_poppy() 
             life.strike_creatures(&mut w, crate::environment::Lightning { at: FEET, tick: 0 });
             assert_eq!(life.entities[0].health, 7);
             assert_eq!(
-                life.entities[0].fleece,
-                16 | if wax { stage } else { stage.saturating_sub(1) }
+                life.entities[0].form,
+                Form::Copper {
+                    stage: if wax { stage } else { stage.saturating_sub(1) },
+                    carrying: true
+                }
             );
             assert_eq!(
                 life.copper_weather.get(&1).copied(),
@@ -93,7 +101,7 @@ fn only_active_bare_oxidized_golems_with_air_at_their_feet_can_turn() {
                 w.set(-1, Y + 1, 0, Block::Stone);
                 let mut life = carrier();
                 life.time = WIN;
-                life.entities[0].fleece = stage;
+                life.entities[0].set_patina(stage);
                 if wax {
                     life.copper_weather.insert(1, Patina::Waxed);
                 }
@@ -104,7 +112,7 @@ fn only_active_bare_oxidized_golems_with_air_at_their_feet_can_turn() {
                     assert_eq!(w.get(-1, Y, 0).copper_statue().unwrap().pose, 2);
                 } else {
                     assert_eq!(w.get(-1, Y, 0), block);
-                    assert_eq!(life.entities[0].fleece, stage);
+                    assert_eq!(life.entities[0].form.coat(), stage);
                 }
             }
         }
@@ -116,7 +124,10 @@ fn statue_releases_cargo_and_flower_once_and_reanimation_remembers_the_name() {
     let mut w = yard();
     let mut life = carrier();
     life.time = WIN - 1;
-    life.entities[0].fleece = 3 | 16;
+    life.entities[0].form = Form::Copper {
+        stage: 3,
+        carrying: true,
+    };
     let parcel = Stack {
         count: 16,
         ..Stack::one(265)
@@ -173,7 +184,10 @@ fn a_cold_footprint_does_not_warm_its_neighbor_or_settle_forged_gifts() {
         let mut life = carrier();
         let mut w = yard();
         life.entities[0].at[0] = -0.05;
-        life.entities[0].fleece = 3 | 16;
+        life.entities[0].form = Form::Copper {
+            stage: 3,
+            carrying: true,
+        };
         if let Some(fake) = fake {
             life.families.carried.insert(1, fake);
         }
@@ -196,7 +210,7 @@ fn all_four_poses_can_be_rolled_and_a_new_block_does_not_inherit_a_name() {
     let mut poses = BTreeSet::new();
     let mut w = yard();
     let mut life = carrier();
-    life.entities[0].fleece = 3;
+    life.entities[0].set_patina(3);
     life.names.insert(1, "Ember".into());
     for t in 1..=8192 {
         life.time = t;
@@ -214,7 +228,7 @@ fn all_four_poses_can_be_rolled_and_a_new_block_does_not_inherit_a_name() {
                 break;
             }
             life = carrier();
-            life.entities[0].fleece = 3;
+            life.entities[0].set_patina(3);
             life.names.insert(1, "Ember".into());
             w = yard();
         }

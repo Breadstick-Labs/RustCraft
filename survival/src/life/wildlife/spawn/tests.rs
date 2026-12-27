@@ -606,10 +606,10 @@ fn fox_finds_come_from_a_real_saved_stack_and_drop_once() {
             let mut life: Life =
                 serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
             let fox = life.entities[0].clone();
-            assert_eq!(fox.fleece, snow);
+            assert_eq!(fox.form.coat(), snow);
             assert_eq!(life.carried(&fox), found);
             let view = life.visible(fox.at).remove(0);
-            assert_eq!(view.fleece & 31, snow);
+            assert_eq!(view.form.coat(), snow);
             assert_eq!(view.fox_find(), found.map(|s| s.id));
             life.creature_loot(&fox, 3);
             // Views cannot pay loot. Replaying the original death is also idempotent.
@@ -636,7 +636,7 @@ fn fox_finds_come_from_a_real_saved_stack_and_drop_once() {
 fn fox_find_ignores_illegal_goods_and_young_or_forged_carriers() {
     let mut life = Life::default();
     life.entity([0.; 3], Body::Creature(Creature::Fox), 10);
-    life.entities[0].fleece = 0xe1;
+    life.entities[0].paint(1);
     let id = life.entities[0].id;
     for stack in [
         Stack::one(264),

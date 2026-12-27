@@ -1,5 +1,5 @@
-//! Passive cave residents. The transmitted appearance byte is the dark
-//! timer with a separate ink flag. Air, falling and origin stay on the host.
+//! Passive cave residents. Only darkness and ink are visible. Air, falling
+//! and origin stay on the host.
 use super::*;
 use Creature::GlowSquid;
 use brain::Focus;
@@ -10,7 +10,6 @@ pub(super) use habitat::dark_water;
 mod tests;
 
 const DARK: u8 = 100;
-const INK: u8 = 128;
 
 pub(super) fn size(young: bool) -> f32 {
     if young { 0.5 } else { 0.8 }
@@ -36,28 +35,35 @@ impl crate::life::Actor {
     }
 
     pub fn dark_ticks(&self) -> u8 {
-        if self.glow_squid() {
-            self.fleece & !INK
+        if !self.glow_squid() {
+            return 0;
+        }
+        if let Form::GlowSquid { dark_ticks, .. } = self.form {
+            dark_ticks
         } else {
             0
         }
     }
 
-    /// Only a recent attack emits ink. Losing air or burning can darken
-    /// the mantle, but neither creates a bogus player sound.
+    /// Physical injury emits ink. Air loss can darken the mantle without a sound.
     pub fn ink_age(&self) -> Option<u8> {
-        if matches!(
-            self.body,
-            Body::Creature(Creature::Squid) | Body::Young(Creature::Squid)
-        ) {
-            return self.fleece.checked_sub(1).filter(|&t| t < 20);
+        if !self.glow_squid() {
+            return None;
         }
-        (self.glow_squid() && self.fleece & INK != 0)
-            .then(|| DARK.saturating_sub(self.dark_ticks()))
+        match self.form {
+            Form::GlowSquid {
+                dark_ticks,
+                ink: true,
+            } => Some(DARK.saturating_sub(dark_ticks)),
+            _ => None,
+        }
     }
 
     pub(in crate::life) fn squirt(&mut self) {
-        self.fleece = INK | DARK;
+        self.form = Form::GlowSquid {
+            dark_ticks: DARK,
+            ink: true,
+        };
     }
 
     pub(super) fn valid_glow(&self) -> bool {
@@ -95,12 +101,16 @@ impl Swimmer {
     pub(super) fn step(&mut self, w: &mut World, e: &mut Entity, seated: bool) {
         let dark = e.dark_ticks();
         if e.health < self.health && dark < DARK {
-            e.fleece = DARK;
+            e.form = Form::GlowSquid {
+                dark_ticks: DARK,
+                ink: false,
+            };
         } else if dark != 0 {
-            e.fleece -= 1;
-            if dark <= DARK - 19 {
-                e.fleece &= !INK;
-            }
+            let ink = dark > DARK - 19 && e.ink_age().is_some();
+            e.form = Form::GlowSquid {
+                dark_ticks: dark - 1,
+                ink,
+            };
         }
         let me = Mob::unowned(GlowSquid, e.at, matches!(e.body, Body::Young(_)));
         let before = e.health;
@@ -108,7 +118,10 @@ impl Swimmer {
             self.fall = 0.;
         } else {
             if e.health < before {
-                e.fleece = DARK;
+                e.form = Form::GlowSquid {
+                    dark_ticks: DARK,
+                    ink: false,
+                };
             }
             if seated || e.health == 0 {
                 self.fall = 0.;
@@ -131,7 +144,10 @@ impl Swimmer {
                     };
                     if damage > 0 {
                         e.health = e.health.saturating_sub(damage.into());
-                        e.fleece = DARK;
+                        e.form = Form::GlowSquid {
+                            dark_ticks: DARK,
+                            ink: false,
+                        };
                     }
                 }
                 self.fall = 0.;

@@ -81,15 +81,20 @@ fn the_poppy_and_material_are_visible_without_changing_ownership() -> Result<()>
                 let (life, _) = actor.at_origin(64, 0);
                 let e = &life.entities[0];
                 if kind == Creature::SulfurCube {
-                    let item = kind.swallowed(e.fleece);
+                    let item = e.form.swallowed();
                     assert_eq!(
                         item.map(|s| format!("carrying {s:?}")).unwrap_or_default(),
                         option
                     );
                 } else {
-                    assert_eq!(e.fleece & 15, 2);
+                    assert_eq!(
+                        e.form,
+                        Form::Copper {
+                            stage: 2,
+                            carrying: !option.is_empty()
+                        }
+                    );
                 }
-                assert_eq!(e.fleece & 16 != 0, !option.is_empty());
                 assert!(!kind.bondable());
                 let mut mesh = vec![];
                 crate::avatars::append_entity(&mut mesh, e, ornate);

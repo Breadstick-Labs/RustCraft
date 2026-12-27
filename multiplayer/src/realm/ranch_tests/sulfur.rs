@@ -37,10 +37,7 @@ fn sulfur_cube_preserves_one_exact_block_across_a_host_restart_and_competing_she
             let raw = game.frame(id, view)?;
             let f = Frame::from_scene(raw.decode_scene()?).expect("valid cube scene");
             let e = f.entities.iter().find(|e| e.id == cube).unwrap();
-            assert_eq!(
-                Creature::SulfurCube.swallowed(e.fleece),
-                (turn < 2).then_some(Swallowed::Wool)
-            );
+            assert_eq!(e.form.swallowed(), (turn < 2).then_some(Swallowed::Wool));
             if turn < 2 {
                 check_cost(&f, id, Mode::Survival, block);
             } else {

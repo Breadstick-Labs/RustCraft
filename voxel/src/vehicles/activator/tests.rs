@@ -250,18 +250,18 @@ fn furnace_visual_tracks_actual_burn_time_even_after_derailing() {
     let id = f
         .launch(&mut w, VehicleKind::FurnaceCart, [0, 115, 0], [1., 0., 0.])
         .unwrap();
-    let flags = |f: &Fleet| f.occupied_views().next().unwrap().1;
-    assert_eq!(flags(&f), 0);
+    let powered = |f: &Fleet| f.occupied_views().next().unwrap().1.powered();
+    assert!(!powered(&f));
     assert!(f.fuel(id, [1., 0., 0.]));
-    assert_eq!(flags(&f), 4);
+    assert!(powered(&f));
     f.crafts[0].fuel = 2;
     f.tick(&mut w, &mut m, &[], 1);
     assert_eq!(f.crafts[0].fuel, 2);
     f.tick(&mut w, &mut m, &[[0., 115., 3.]], 2);
-    assert_eq!(flags(&f), 4);
+    assert!(powered(&f));
     w.set(0, 115, 0, Block::Air);
     f.tick(&mut w, &mut m, &[[0., 115., 3.]], 3);
-    assert_eq!(flags(&f), 0);
+    assert!(!powered(&f));
 }
 
 #[test]

@@ -124,7 +124,13 @@ fn apiary_sting_distinguishes_players_from_creatures() {
     assert_eq!(f.attacker(), Some(owner));
     l.sting_attacker(&mut w, id, owner);
     assert_eq!(l.entities[0].health, 18);
-    assert_eq!(l.entities[1].fleece, SPENT);
+    assert_eq!(
+        l.entities[1].form.bee(),
+        form::Bee {
+            spent: true,
+            ..Default::default()
+        }
+    );
 }
 
 use crate::alchemy::{Dose, Effect};
@@ -157,7 +163,7 @@ fn waiting(n: usize) -> (Life, World, Vec<u64>) {
         let f = l.apiary.flight.get_mut(&e.id).unwrap();
         f.nectar = true;
         f.home = Some(HOME);
-        e.fleece = f.appearance();
+        e.form = Form::Bee(f.appearance());
         l.environment.cooldown.insert(e.id, l.time + 195);
         l.alchemy.sting(
             e.id,
@@ -372,7 +378,7 @@ fn apiary_skeleton_arrows_survive_reload_respect_original_targets_and_forget_dea
                 source.health = 0;
                 l.finish_creature(&mut w, source, 0);
                 assert!(l.apiary.flight.values().all(|f| f.attacker().is_none()));
-                assert!(bees(&l).all(|e| e.fleece & ANGRY == 0));
+                assert!(bees(&l).all(|e| !e.form.bee().angry));
             }
             "lethal" => {
                 assert_eq!(target.health, 0);
@@ -404,10 +410,22 @@ fn apiary_finds_flowers_works_and_makes_repeated_renewable_comb() {
         step(&mut l, &mut w);
     }
     assert_eq!(l.apiary.flight[&bee].hover, 400);
-    assert_eq!(l.entities[0].fleece & NECTAR, 0);
-    assert_eq!(l.entities[0].fleece, FORAGING);
+    assert!(!l.entities[0].form.bee().nectar);
+    assert_eq!(
+        l.entities[0].form.bee(),
+        form::Bee {
+            foraging: true,
+            ..Default::default()
+        }
+    );
     step(&mut l, &mut w);
-    assert_eq!(l.entities[0].fleece, NECTAR);
+    assert_eq!(
+        l.entities[0].form.bee(),
+        form::Bee {
+            nectar: true,
+            ..Default::default()
+        }
+    );
     for _ in 0..48 {
         step(&mut l, &mut w);
         if l.bee_count(HOME) != 0 {
@@ -445,7 +463,7 @@ fn apiary_finds_flowers_works_and_makes_repeated_renewable_comb() {
             }],
             "harvest {harvest}"
         );
-        assert!(bees(&l).all(|e| e.fleece == 0));
+        assert!(bees(&l).all(|e| e.form.bee() == form::Bee::default()));
     }
 }
 
@@ -468,7 +486,7 @@ fn apiary_pursuit_alone_allows_rest_but_a_landed_sting_wakes_the_sleeper() {
     l.entity(above(feet, 1.), Body::Creature(Creature::Bee), 10);
     assert!(l.safe_to_rest(bed, a.mode));
     l.bee_alarm(feet, a.owner);
-    assert_eq!(l.entities[0].fleece & ANGRY, ANGRY);
+    assert!(l.entities[0].form.bee().angry);
     let id = l.entities[0].id;
     let aim = Aim {
         feet,
@@ -739,19 +757,19 @@ fn apiary_sleeping_bees_forget_removed_monsters_before_save() {
     l.bee_alarm(far, shooter);
     let valid = |life: &Life| Life::valid_apiaries([(Dimension::Overworld, life)], []);
     assert!(valid(&l));
-    assert!(bees(&l).all(|e| e.fleece & ANGRY != 0));
+    assert!(bees(&l).all(|e| e.form.bee().angry));
 
     // Neither bee takes a turn. The target remains valid until it despawns.
     l.tick(&mut w, &[]);
     assert!(valid(&l));
-    assert!(bees(&l).all(|e| e.fleece & ANGRY != 0));
+    assert!(bees(&l).all(|e| e.form.bee().angry));
     l.rules.difficulty = Difficulty::Peaceful;
     l.tick(&mut w, &[]);
     assert!(!l.entities.iter().any(|e| e.id == shooter));
     assert!(valid(&l), "sleeping bee still targets a removed monster");
     let restored: Life = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
     assert!(valid(&restored));
-    let angry: Vec<_> = bees(&restored).map(|e| e.fleece & ANGRY != 0).collect();
+    let angry: Vec<_> = bees(&restored).map(|e| e.form.bee().angry).collect();
     assert_eq!(angry, [false, true]);
 }
 
@@ -764,14 +782,14 @@ fn apiary_void_loss_retires_the_attack_without_loot() {
     l.entity(above(NEAR, 1.), Body::Creature(Creature::Bee), 10);
     l.alarmed_by_mob(NEAR, l.entities[0].id);
     assert!(l.valid_attackers());
-    assert!(bees(&l).any(|e| e.fleece & ANGRY != 0));
+    assert!(bees(&l).any(|e| e.form.bee().angry));
     l.entities[0].at[1] = w.min_y() as f32 - 65.;
     l.entities[0].health = 0;
     l.wildlife_step(&mut w, &[]);
     assert!(l.valid_attackers(), "void death left a stale attack");
     assert_eq!(l.entities.len(), 1);
     assert!(l.entities[0].bee());
-    assert_eq!(l.entities[0].fleece & ANGRY, 0);
+    assert!(!l.entities[0].form.bee().angry);
 }
 
 #[test]
@@ -823,7 +841,7 @@ fn apiary_loaded_siblings_finish_rest_and_work_once_each() {
         for e in &mut l.entities {
             let f = l.apiary.flight.get_mut(&e.id).unwrap();
             f.nectar = nectar;
-            e.fleece = f.appearance();
+            e.form = Form::Bee(f.appearance());
         }
         l.admit_bees(&mut w, ids.into_iter().map(|id| (id, HOME)).collect());
         assert_eq!(l.bee_count(HOME), 3);

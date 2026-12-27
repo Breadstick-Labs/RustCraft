@@ -163,7 +163,7 @@ impl Life {
                     self.burning.remove(&id);
                     self.brains.remove(&id);
                     self.alchemy.clear_witch(id);
-                    entity.fleece = 0;
+                    entity.form = Form::Natural;
                     entity.age = 0;
                     entity.body = Body::Creature(Witch);
                     entity.health = Witch.max_hp();
@@ -174,15 +174,17 @@ impl Life {
             }
             if kind == CopperGolem
                 && !young
-                && entity.fleece & 3 != 0
+                && entity.form.coat() != 0
                 && self.copper_weather.get(&id) != Some(&Patina::Waxed)
             {
-                entity.fleece -= 1;
+                let stage = entity.form.coat();
+                entity.set_patina(stage - 1);
                 self.copper_weather.remove(&id);
             }
             if kind == Mooshroom {
                 // Change only the coat. A separate fire can still hurt it.
-                entity.fleece ^= 1;
+                let coat = entity.form.coat();
+                entity.paint(1 - coat);
                 continue;
             }
             if kind == SulfurCube
@@ -212,7 +214,7 @@ impl Life {
                 self.creature_recovery.remove(&id);
                 self.brains.remove(&id);
                 self.alchemy.infect(id);
-                entity.fleece = 0;
+                entity.form = Form::Natural;
                 entity.body = if young {
                     Body::Young(Pigman)
                 } else {
@@ -354,7 +356,6 @@ impl Life {
         self.environment.angry.remove(&id);
         self.environment.owner.remove(&id);
         self.environment.sitting.remove(&id);
-        self.environment.shorn.remove(&id);
         self.families.forget(id);
         self.careers.remove(&id);
         self.creature_recovery.remove(&id);
@@ -417,7 +418,7 @@ impl Life {
         }
         // Marked cubes start a half block up, a quarter parent-width
         // either side of center. Preserve the old split for unmarked saves.
-        let legacy = parent.fleece & 3 == 0;
+        let legacy = parent.form == Form::Natural;
         let step = if legacy {
             child.radius() + 0.02
         } else {

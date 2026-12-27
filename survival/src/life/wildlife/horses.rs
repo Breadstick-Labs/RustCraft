@@ -268,7 +268,7 @@ impl Horse {
         [Self::CAMEL, Self::STRIDER, Self::HAPPY_GHAST].contains(&self.traits)
     }
 
-    fn tame(&self) -> bool {
+    pub(in crate::life) fn tame(&self) -> bool {
         self.tamer.is_some() || self.needs_no_training()
     }
 

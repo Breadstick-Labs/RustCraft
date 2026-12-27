@@ -1,3 +1,4 @@
+use rustcraft_survival::life::form::Roll;
 fn armadillo_enclosure(young: bool) -> Game {
     let mut g = Game::new(198);
     g.life.set_world_time(15000);
@@ -52,7 +53,7 @@ fn armadillo_brush_distinguishes_both_ages_before_and_after_a_scare() {
             if n == 2 {
                 g.press(3, Command::Attack);
                 assert_eq!(g.life.entities[0].health, 11);
-                assert_eq!(g.life.entities[0].fleece & 3, 1);
+                assert_eq!(g.life.entities[0].form.armor().roll, Roll::Closing);
                 g.wait(13);
                 g.press(1, Command::Use);
                 assert_eq!(g.actor.pack.items.belt[1], stack(375, 1));
@@ -66,8 +67,11 @@ fn armadillo_brush_distinguishes_both_ages_before_and_after_a_scare() {
                 g.actor.pack.items.belt[0].map(|s| s.damage()),
                 (wear < 64).then_some(wear)
             );
-            assert_eq!(g.life.entities[0].fleece & 8 != 0, !young);
-            assert_eq!(g.life.entities[0].fleece & 3, if n == 1 { 0 } else { 2 });
+            assert_eq!(g.life.entities[0].form.armor().brushed, !young);
+            assert_eq!(
+                g.life.entities[0].form.armor().roll,
+                if n == 1 { Roll::Open } else { Roll::Closed }
+            );
         }
     }
 }
@@ -80,17 +84,26 @@ fn armadillo_defense_reduces_the_second_swing_then_opens_after_quiet() {
         g.player.slot = 2;
         g.wait(24);
         resume_watch(&mut g);
-        assert_eq!(g.life.entities[0].fleece & 3, 2);
+        assert_eq!(g.life.entities[0].form.armor().roll, Roll::Closed);
         // Rejoining starts a fresh weapon cooldown even when saved ready.
         g.wait(15);
         g.press(2, Command::Attack);
         assert_eq!(g.life.entities[0].health, 9);
-        assert_eq!(g.life.entities[0].fleece & 64, 64);
+        assert!(g.life.entities[0].form.armor().deflected);
         g.player.feet = [8.5, 116., 15.5];
-        for (span, posture) in [(49, 2), (1, 3), (29, 3), (1, 0)] {
+        for (span, posture) in [
+            (49, Roll::Closed),
+            (1, Roll::Opening),
+            (29, Roll::Opening),
+            (1, Roll::Open),
+        ] {
             g.wait(span);
             resume_watch(&mut g);
-            assert_eq!(g.life.entities[0].fleece & 3, posture, "{young} {span}");
+            assert_eq!(
+                g.life.entities[0].form.armor().roll,
+                posture,
+                "{young} {span}"
+            );
             assert_eq!(g.life.entities[0].health, 9);
         }
     }

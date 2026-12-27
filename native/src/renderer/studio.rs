@@ -924,7 +924,7 @@ impl Stage {
                 31,
                 FEET.to_array(),
                 Body::Drop(stack),
-                0,
+                rustcraft_survival::life::Form::Natural,
             ));
         }
         // The terrain reserves cells for signs. The board, post and
@@ -993,7 +993,7 @@ impl Stage {
         if !showcase
             || !subjects
                 .iter()
-                .any(|e| matches!(e.body, Body::Vehicle(..)) && e.fleece & 3 != 0)
+                .any(|e| matches!(e.body, Body::Vehicle(..)) && e.ride().seats.count() != 0)
         {
             framing.riders = [0; 2];
         }

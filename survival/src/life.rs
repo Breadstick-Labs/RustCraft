@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 mod activity;
 mod actor;
+pub mod form;
+pub use form::Form;
 mod creepers;
 pub use actor::{Actor, ActorView};
 mod identity;
@@ -48,7 +50,8 @@ mod shulkers;
 mod signals;
 pub mod species;
 pub use signals::{
-    BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, MobSignal, PandaPose, ParrotCall, Spell,
+    AllayPose, BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, GoatPose, MobSignal, PandaPose,
+    ParrotCall, Spell,
 };
 pub mod equipment;
 mod farming;
@@ -449,7 +452,7 @@ pub enum ShotKind {
     Spit,
 }
 /// A resident's growth clock and birth key belong only to the simulation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Entity {
     #[serde(flatten)]
     actor: Actor,
@@ -478,7 +481,7 @@ impl Entity {
 
 impl Actor {
     pub fn valid_egg_color(&self) -> bool {
-        !matches!(self.body, Body::Thrown { item: 344, .. }) || self.fleece <= 2
+        !matches!(self.body, Body::Thrown { item: 344, .. }) || self.form.egg_color() <= 2
     }
 }
 
@@ -1217,7 +1220,7 @@ impl Life {
     pub fn entity(&mut self, at: Point, body: Body, health: u16) {
         if matches!(body, Body::Creature(Creature::Bat)) {
             self.append_entity(at, body, health.min(Creature::Bat.max_hp()));
-            self.entities.last_mut().unwrap().fleece = wildlife::bat::HANGING;
+            self.entities.last_mut().unwrap().form = Form::Hanging;
             return;
         }
         if matches!(
@@ -1267,7 +1270,7 @@ impl Life {
     }
 
     fn append_entity(&mut self, at: Point, body: Body, health: u16) {
-        self.next_id = self.next_id.wrapping_add(1);
+        self.next_id = self.next_handle().expect("validated actor counter");
         // Apply carried goods or genes only after the animal receives
         // its ID. Ignore records left for unallocated IDs in older saves.
         match body {
@@ -1340,7 +1343,10 @@ impl Life {
             .filter(move |(at, _, _)| dist(*at, feet) < Self::VIEW_RADIUS_SQUARED)
             .enumerate()
             .map(|(index, (at, body, variant))| {
-                let mut view = ActorView::staged(u64::MAX - index as u64, at, body, variant);
+                let mut view = ActorView::staged(u64::MAX - index as u64, at, body, Form::Natural);
+                if matches!(view.body, Body::FallingBlock { .. }) {
+                    view.set_falling_variant(variant);
+                }
                 view.health = 1;
                 view
             });
@@ -1364,21 +1370,6 @@ impl Life {
             .filter(move |(_, e)| dist(e.at, feet) < Self::VIEW_RADIUS_SQUARED)
             .map(move |(until, resident)| {
                 let mut e = resident.as_view();
-                if matches!(e.body, Body::Creature(Creature::Sheep))
-                    && self.environment.shorn.contains(&e.id)
-                {
-                    // Older saves can have the shearing record without the
-                    // appearance byte. Both peers must see the missing coat.
-                    e.fleece |= 16;
-                }
-                if matches!(e.body, Body::Creature(Creature::Allay)) && e.health > 0 {
-                    e.fleece = self.allay_flags(e.id);
-                }
-                // Live flame duration is private. Only lodged arrows use the
-                // snapshot marker, assigned separately below.
-                if e.arrow_sample().is_some() {
-                    e.fleece = 0;
-                }
                 self.signal_view(&mut e, resident.age, until.map(|dead| dead.until));
                 if until.is_some_and(|dead| dead.powered) {
                     e.set_powered(true);
@@ -1411,8 +1402,13 @@ impl Life {
                     .occupied_views()
                     .filter(move |(v, _)| dist(v.at, feet) < Self::VIEW_RADIUS_SQUARED)
                     .map(|(v, occupied)| {
-                        let mut view =
-                            ActorView::staged(v.id, v.at, Body::Vehicle(v.kind, v.yaw), occupied);
+                        let mut view = ActorView::staged(
+                            v.id,
+                            v.at,
+                            Body::Vehicle(v.kind, v.yaw),
+                            Form::Natural,
+                        );
+                        view.set_ride(occupied);
                         view.health = 1;
                         view
                     }),
@@ -1433,7 +1429,7 @@ impl Life {
                 0
             }
             Body::Creature(Creature::Parrot) if e.parrot_shoulder().is_some() => 0,
-            Body::Vehicle(..) if e.fleece & 3 != 0 => 0,
+            Body::Vehicle(..) if e.ride().seats.count() != 0 => 0,
             Body::Creature(_) | Body::Young(_) if self.passengers.contains_key(&e.id) => 0,
             Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
             Body::Creature(Creature::SkeletonHorse)
@@ -2431,7 +2427,7 @@ impl Life {
                                 }
                             }
                         }
-                        let lit = e.fleece != 0
+                        let lit = e.form.fire_ticks() != 0
                             && matches!(
                                 e.body,
                                 Body::Missile { arrow: true, .. } | Body::Thrown { item: 262, .. }

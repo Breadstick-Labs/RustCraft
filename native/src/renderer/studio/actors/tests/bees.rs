@@ -15,13 +15,13 @@ fn apiary_studio_quotes_each_age_appearance_and_held_hover_phase() -> Result<()>
     let mut keys = HashSet::new();
     for young in [false, true] {
         let form = if young { "young" } else { "" };
-        for (fleece, display) in [
-            (0, ""),
-            (1, "nectar"),
-            (2, "angry"),
-            (3, "nectar angry"),
-            (4, "spent"),
-            (5, "nectar spent"),
+        for display in [
+            "",
+            "nectar",
+            "angry",
+            "nectar angry",
+            "spent",
+            "nectar spent",
         ] {
             let options = format!("{display} {form} hover frame 19");
             let show = preview("mob:Bee", &options)?;
@@ -29,7 +29,15 @@ fn apiary_studio_quotes_each_age_appearance_and_held_hover_phase() -> Result<()>
             assert!(show.fixed_angle());
             let (life, _) = show.actor.at_origin(19, show.frame);
             let e = &life.entities[0];
-            assert_eq!(e.fleece, fleece);
+            assert_eq!(
+                e.form,
+                Form::Bee(form::Bee {
+                    nectar: display.contains("nectar"),
+                    angry: display.contains("angry"),
+                    spent: display.contains("spent"),
+                    foraging: false,
+                })
+            );
             assert!(e.bee());
             assert_eq!(matches!(e.body, Body::Young(_)), young);
             assert!(keys.insert(CreatureModel::of(e).unwrap()));

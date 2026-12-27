@@ -280,8 +280,9 @@ impl Life {
         }
         self.throw_item(at, direction, stack.id, owner);
         if stack.id == 344 {
-            // The saved and replicated appearance byte defaults to a regular egg.
-            self.entities.last_mut().unwrap().fleece = stack.meta as u8;
+            self.entities.last_mut().unwrap().form = Form::Egg {
+                color: stack.meta as u8,
+            };
         }
         true
     }
@@ -1431,7 +1432,7 @@ impl Life {
                     let hit = cart_ignition::Hit::arrow(
                         view,
                         velocity,
-                        projectile.fleece != 0,
+                        projectile.form.fire_ticks() != 0,
                         arrow_damage,
                     );
                     cart_hits.push((start, dest, hit));
@@ -1658,7 +1659,7 @@ impl Life {
             impacts.push((
                 projectile.id,
                 item,
-                projectile.fleece,
+                projectile.form,
                 projectile.age,
                 start,
                 dest,
@@ -1705,7 +1706,7 @@ impl Life {
         for (
             id,
             item,
-            appearance,
+            payload,
             age,
             start,
             dest,
@@ -1858,7 +1859,7 @@ impl Life {
                         }
                         if item == 262
                             && landed
-                            && appearance > 0
+                            && payload.fire_ticks() > 0
                             && !kind.fireproof()
                             && !self.tridents.contains_key(&id)
                         {
@@ -2018,7 +2019,7 @@ impl Life {
                 self.alchemy.bottles.remove(&id);
             }
             if (hit || blocked) && item == 344 {
-                self.hatch_egg(w, id, appearance, start, dest);
+                self.hatch_egg(w, id, payload.egg_color(), start, dest);
             }
         }
     }

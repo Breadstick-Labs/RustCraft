@@ -1,6 +1,10 @@
 fn wither_state(g: &Game) -> Option<(u64, u16, u8)> {
     g.life.visible(g.player.feet).iter().find_map(|e| {
-        matches!(e.body, Body::Creature(Creature::Wither)).then_some((e.id, e.health, e.fleece))
+        matches!(e.body, Body::Creature(Creature::Wither)).then_some((
+            e.id,
+            e.health,
+            e.form.spawn_ticks(),
+        ))
     })
 }
 

@@ -182,7 +182,7 @@ impl Life {
                             self.entity(r.feet, Body::Creature(Creature::Slime), 4);
                             // The regular splitting cube has a one-block
                             // footprint. Mark these for the lower HP cap.
-                            self.entities.last_mut().unwrap().fleece = 2;
+                            self.entities.last_mut().unwrap().form = Form::Cube { units: 2 };
                         }
                     }
                 }

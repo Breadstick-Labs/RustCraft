@@ -490,11 +490,11 @@ impl Brain {
         Some(if rising { Jump(age) } else { Land(age) })
     }
 
-    pub(in crate::life) fn squid_ink(&self, now: u64) -> u8 {
+    pub(in crate::life) fn squid_ink(&self, now: u64) -> Option<u8> {
         self.alarm
             .and_then(|a| now.checked_sub(a.until.saturating_sub(40)))
             .filter(|&age| age < 20)
-            .map_or(0, |n| n as u8 + 1)
+            .map(|n| n as u8)
     }
 
     pub(in crate::life) fn heading(&self, from: Point) -> Point {
@@ -868,7 +868,7 @@ impl Brain {
             self.egg_wait -= 1;
             if self.egg_wait == 0 {
                 let egg = Stack {
-                    meta: u64::from(family::egg_variant(e.fleece & 15)),
+                    meta: u64::from(family::egg_variant(e.form.coat())),
                     ..Stack::one(344)
                 };
                 actions.push(Action::Drop(e.at, egg));
@@ -1063,7 +1063,9 @@ impl Brain {
             arrows::flight::scaled(self.hit_strength(e, recovery), difficulty)
         } else {
             match self.kind {
-                Creature::IronGolem if difficulty != Difficulty::Peaceful && e.fleece & 16 == 0 => {
+                Creature::IronGolem
+                    if difficulty != Difficulty::Peaceful && e.form != Form::Constructed =>
+                {
                     Mob::guard_power(e.id, now, difficulty)
                 }
                 Creature::Panda if difficulty != Difficulty::Peaceful => {
@@ -1132,7 +1134,7 @@ impl Brain {
         self.strike = Some((now, feet));
         self.next_attack = now + 20;
         if self.kind == Creature::Panda {
-            self.finish_panda_bite(e.fleece);
+            self.finish_panda_bite(e.form.coat());
         }
         if matches!(
             self.kind,
@@ -1278,7 +1280,7 @@ impl Life {
         }
         if struck.kind == Creature::Bat {
             if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
-                e.fleece = 0;
+                e.form = Form::Natural;
             }
             return;
         }

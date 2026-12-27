@@ -19,7 +19,9 @@ impl crate::life::ActorView {
             yaw,
             at: self.at,
         };
-        kind.boat() && self.fleece & 0x38 != 0 && view.seat(0) == Some(feet)
+        kind.boat()
+            && self.ride().paddles() != rustcraft_voxel::vehicles::Paddles::Idle
+            && view.seat(0) == Some(feet)
     }
 }
 

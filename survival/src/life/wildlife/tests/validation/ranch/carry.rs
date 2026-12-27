@@ -49,9 +49,11 @@ fn each_display_material_returns_the_original_block_only_once() {
         l = reload(&l);
         let e = mob(&l, id);
         assert_eq!(l.carried(e), Some(stack));
-        assert_eq!(e.fleece, 16 + n as u8);
-        assert_eq!(SulfurCube.swallowed(e.fleece), Some(group));
-        assert_eq!(CopperGolem.swallowed(e.fleece), None);
+        assert_eq!(group as usize, n);
+        assert_eq!(e.form.swallowed(), Some(group));
+        let mut wrong = e.clone();
+        wrong.body = Body::Creature(CopperGolem);
+        assert!(!wrong.valid_form());
         let mut death = l.clone();
         death.creature_loot(e, 3);
         death.creature_loot(e, 3);
@@ -60,7 +62,7 @@ fn each_display_material_returns_the_original_block_only_once() {
         press(&mut l, &mut w, &mut a, &p, Use);
         press(&mut l, &mut w, &mut a, &p, Use);
         assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
-        assert_eq!(mob(&l, id).fleece, 0);
+        assert_eq!(mob(&l, id).form, Form::Natural);
         assert!(l.families.carried.is_empty());
         let e = mob(&l, id).clone();
         l.creature_loot(&e, 0);
@@ -79,7 +81,7 @@ fn replacement_releases_one_item_and_empty_or_forged_cubes_yield_nothing() {
             .contains_key("carried")
     );
     l = reload(&l);
-    l.entities[0].fleece = 16;
+    l.entities[0].form = Form::Sulfur(crate::life::Swallowed::Stone);
     assert!(!l.shear_outlet(&mut w, [0, Y, -2]));
     for s in [
         item(12, 0),
@@ -143,7 +145,7 @@ fn only_an_uninterrupted_daytime_offer_equips_a_poppy() {
     let (mut base, mut w) = arena();
     let iron = add(&mut base, IronGolem, 3, -2);
     let copper = add(&mut base, CopperGolem, 0, -2);
-    base.entities[1].fleece = 2;
+    base.entities[1].set_patina(2);
     base.time = (0..)
         .find(|time| mix(w.seed() ^ iron.rotate_left(31) ^ time).is_multiple_of(8000))
         .unwrap();
@@ -182,7 +184,13 @@ fn only_an_uninterrupted_daytime_offer_equips_a_poppy() {
         let expected = (block == "none").then_some(item(poppy.launch_id(), poppy.variant().into()));
         assert_eq!(l.carried(mob(&l, copper)), expected, "{block}");
         if let Some(expected) = expected {
-            assert_eq!(mob(&l, copper).fleece, 18);
+            assert_eq!(
+                mob(&l, copper).form,
+                Form::Copper {
+                    stage: 2,
+                    carrying: true
+                }
+            );
             let mut second = l.clone();
             second.creature_loot(mob(&l, copper), 2);
             let loot = drops(&second);
@@ -196,7 +204,13 @@ fn only_an_uninterrupted_daytime_offer_equips_a_poppy() {
             p.pitch = -0.53;
             a.pack.items.belt[0] = Some(Stack::one(359));
             press(&mut l, &mut w, &mut a, &p, Use);
-            assert_eq!(mob(&l, copper).fleece, 2);
+            assert_eq!(
+                mob(&l, copper).form,
+                Form::Copper {
+                    stage: 2,
+                    carrying: false
+                }
+            );
             assert_eq!(drops(&l), [expected]);
             assert!(!l.shear_outlet(&mut w, [0, Y, -2]));
         }

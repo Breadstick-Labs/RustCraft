@@ -851,7 +851,7 @@ impl Life {
         }
         if kind == Creature::Mooshroom
             && !young
-            && e.fleece & 1 != 0
+            && e.form.coat() == 1
             && let Some(stew) = a.pack.items.belt[slot]
                 .filter(|s| s.id == held && s.valid())
                 .and_then(stew_from_flower)
@@ -923,13 +923,11 @@ impl Life {
             }
             let notice = if young && !dyeing {
                 Feedback::NeedsAdult
-            } else if kind == Creature::Sheep
-                && (e.fleece & 16 != 0 || self.environment.shorn.contains(&e.id))
-            {
+            } else if kind == Creature::Sheep && e.form.shorn() {
                 Feedback::NeedsGrass
             } else if kind == Creature::Cow && held != 325 {
                 Feedback::NeedsMooshroom
-            } else if dye.is_some_and(|color| e.fleece == 15 - color) {
+            } else if dye.is_some_and(|color| e.form.coat() == 15 - color) {
                 Feedback::SameDye
             } else if self.harvest_animal(a, slot, i, kind, held) {
                 a.journal.use_item(held);
@@ -996,7 +994,7 @@ impl Life {
                 let Some(dye) = tool.dye_color() else {
                     return false;
                 };
-                self.entities[i].fleece = 15 - dye;
+                self.entities[i].paint(15 - dye);
                 if !creative {
                     consume(&mut a.pack.items.belt[slot]);
                 }
@@ -1040,7 +1038,7 @@ impl Actor {
         let kind = match self.body {
             Body::Creature(HappyGhast) => return None,
             Body::Creature(Mooshroom)
-                if self.fleece & 1 != 0 && stew_from_flower(item).is_some() =>
+                if self.form.coat() == 1 && stew_from_flower(item).is_some() =>
             {
                 return Some(Mooshroom);
             }

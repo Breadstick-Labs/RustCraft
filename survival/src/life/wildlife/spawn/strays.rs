@@ -5,7 +5,7 @@ use super::*;
 use Creature::{Cat, Witch};
 use rustcraft_voxel::structures::{Kind, Site, sites_in};
 
-pub(super) fn coat(draw: u64, hut: bool, full: bool) -> u8 {
+pub(super) fn coat(draw: u64, hut: bool, full: bool) -> Form {
     let color = if hut {
         1
     } else if full {
@@ -14,7 +14,7 @@ pub(super) fn coat(draw: u64, hut: bool, full: bool) -> u8 {
         let k = (draw % 10) as u8;
         k + u8::from(k >= 1)
     };
-    color | (((mix(draw ^ 0x8ff2_4d6b) & 1) as u8) << 5)
+    Form::breed(Cat, color, (mix(draw ^ 0x8ff2_4d6b) & 1) as u8)
 }
 
 fn candidate(players: &[Point], draw: u64) -> Cell {
@@ -98,7 +98,7 @@ impl Life {
         let full = (self.world_time() / DAY).is_multiple_of(8);
         self.spawn_creature(pos, Cat);
         let e = self.entities.last_mut().unwrap();
-        e.fleece = coat(mix(draw ^ 2), persistent, full);
+        e.form = coat(mix(draw ^ 2), persistent, full);
         if !persistent {
             self.wild_since.insert(e.id, self.time);
         }
@@ -146,7 +146,7 @@ impl Life {
                     self.sentries.occupied.insert(slot);
                     self.spawn_creature(pos, kind);
                     if kind == Cat {
-                        self.entities.last_mut().unwrap().fleece = coat(
+                        self.entities.last_mut().unwrap().form = coat(
                             mix(w.seed() ^ a as u64 ^ (c as u64).rotate_left(32)),
                             true,
                             false,

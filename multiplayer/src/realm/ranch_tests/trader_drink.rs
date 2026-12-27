@@ -46,13 +46,17 @@ fn trader_drink_and_concealment_match_across_two_rejoining_views() -> Result<()>
                 }
                 assert!(snapshot.village.trader_offer(e, 0).is_some());
                 let mut invalid = f.decode_scene()?;
-                invalid
+                let trader = invalid
                     .frame
                     .entities
                     .iter_mut()
                     .find(|e| e.id == id)
-                    .unwrap()
-                    .fleece = if tick == 32 { 1 } else { 2 };
+                    .unwrap();
+                if tick == 32 {
+                    trader.set_milk(true);
+                } else {
+                    trader.form = rustcraft_survival::life::Form::Hanging;
+                }
                 assert!(Frame::from_scene(invalid).is_none());
             }
         }

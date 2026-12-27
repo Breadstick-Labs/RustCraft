@@ -45,9 +45,9 @@ fn cargo_and_tack_after_reload() {
         assert!(g.actor.mount.is_some());
         for _ in 0..600 {
             mount_step(&mut g, 1, None);
-            let view = g
-                .life
-                .horse_view(g.player.feet, &g.life.entities, &g.actor, []);
+            let view =
+                g.life
+                    .horse_view(g.player.feet, &g.life.visible(g.player.feet), &g.actor, []);
             if view.animal(id).unwrap().tame {
                 break;
             }

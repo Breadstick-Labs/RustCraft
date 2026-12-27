@@ -128,7 +128,12 @@ mod tests {
                 assert_eq!(j.rider, rider.id);
                 assert!(!l.wild_since.contains_key(&j.mount));
                 assert_eq!(
-                    l.entities.iter().find(|e| e.id == j.mount).unwrap().fleece,
+                    l.entities
+                        .iter()
+                        .find(|e| e.id == j.mount)
+                        .unwrap()
+                        .form
+                        .coat(),
                     0
                 );
             }
@@ -296,7 +301,7 @@ mod tests {
             assert_eq!(matches!(l.entities[0].body, Body::Young(Drowned)), young);
             assert_eq!(l.jockeys.len(), usize::from(mount));
             if mount {
-                assert_eq!(l.entities[1].fleece, 1);
+                assert_eq!(l.entities[1].form.coat(), 1);
             }
         }
     }

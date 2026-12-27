@@ -141,8 +141,8 @@ async fn market(currency: u16) -> Result<()> {
     let farmer = worker(&frame);
     let peer = browser_frame(&mut visitor, false).await?;
     assert_eq!(
-        (worker(&peer).id, worker(&peer).fleece),
-        (farmer.id, farmer.fleece)
+        (worker(&peer).id, worker(&peer).form),
+        (farmer.id, farmer.form)
     );
     let buy = Input {
         command: Some(Command::Use),
@@ -770,12 +770,15 @@ async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> R
             2 => items.push(items[0]),
             3 => e.health = 0,
             4 => e.body = Body::Drop(one),
-            5 => e.fleece &= !1,
-            6 => e.fleece |= 128,
+            5 => e.set_allay(Default::default()),
+            6 => e.form = rustcraft_survival::life::Form::Captain,
             7 => items.clear(),
             _ => {
                 items.clear();
-                e.fleece = 2;
+                e.set_allay(rustcraft_survival::life::AllayPose {
+                    delivering: true,
+                    ..Default::default()
+                });
             }
         }
         assert!(Frame::from_scene(scene).is_none(), "{defect}");

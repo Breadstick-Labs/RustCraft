@@ -68,7 +68,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
         Body::Thrown { item, velocity } => (
             match item {
                 262 => Model::Arrow,
-                344 => match e.fleece {
+                344 => match e.form.egg_color() {
                     1 => Model::BlueEgg,
                     2 => Model::BrownEgg,
                     _ => Model::Egg,
@@ -1305,7 +1305,7 @@ mod tests {
         life.throw_item([0.; 3], [0., 0., -1.], 344, None);
         let shot = &mut life.visible([0.; 3])[0];
         for meta in 0..=2 {
-            shot.fleece = meta;
+            shot.form = rustcraft_survival::life::Form::Egg { color: meta };
             let [u, v] = item_art::sprite_origin(Stack {
                 meta: meta.into(),
                 ..Stack::one(344)

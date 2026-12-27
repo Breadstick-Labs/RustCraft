@@ -105,13 +105,15 @@ impl Brain {
         let me = s.me;
         let now = s.now;
         let rest = Plan::wait(Goal::Rest, me.at);
-        if e.fleece != 0 {
-            if e.fleece == 1 {
+        let ticks = e.form.spawn_ticks();
+        if ticks != 0 {
+            if ticks == 1 {
                 // Keep immunity through the blast. Resolution drops the shield.
                 actions.push(Action::Awaken(e.id, cell(above(me.at, me.eye_height()))));
             } else {
-                e.fleece -= 1;
-                if e.fleece.is_multiple_of(10) {
+                let spawn_ticks = ticks - 1;
+                e.form = Form::Wither { spawn_ticks };
+                if spawn_ticks.is_multiple_of(10) {
                     e.health = e.health.saturating_add(10).min(Wither.max_hp());
                 }
             }

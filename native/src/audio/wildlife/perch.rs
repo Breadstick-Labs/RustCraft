@@ -149,7 +149,7 @@ pub(super) fn inflection(kind: Creature, e: &ActorView, young: bool, seed: u32) 
     match kind {
         Cat => {
             (seed & 0x1fff_ffff)
-                | (u32::from(!young && Cat.voice(e.fleece) == 1) << 31)
+                | (u32::from(!young && e.form.voice() == 1) << 31)
                 | (u32::from(e.bonded()) << 30)
                 | (u32::from(e.cat_courting()) << 29)
         }

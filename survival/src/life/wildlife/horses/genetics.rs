@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Color {
     White,
@@ -24,7 +24,7 @@ impl Color {
     ];
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Marking {
     Plain,
@@ -45,7 +45,7 @@ impl Marking {
 }
 
 /// Stable dense numbering for the appearance byte, independent of age and tack.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Coat {
     pub color: Color,
     pub marking: Marking,

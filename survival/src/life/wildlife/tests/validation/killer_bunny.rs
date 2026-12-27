@@ -9,7 +9,7 @@ fn rabbit(life: &mut Life, young: bool, coat: u8) -> u64 {
         Body::Creature(Rabbit)
     };
     life.entity(point(0, 0), body, 3);
-    life.entities.last_mut().unwrap().fleece = coat;
+    life.entities.last_mut().unwrap().paint(coat);
     life.next_id
 }
 
@@ -52,7 +52,7 @@ fn summon_requires_creative_an_open_top_and_room_for_one_rabbit() {
     assert_eq!(restored.entities.len(), 1);
     let e = &restored.entities[0];
     assert!(matches!(e.body, Body::Creature(Rabbit)));
-    assert_eq!((e.at, e.health, e.fleece), (point(0, -2), 3, 7));
+    assert_eq!((e.at, e.health, e.form.coat()), (point(0, -2), 3, 7));
     assert_eq!(restored.name_for(e.id), Some("The Killer Bunny"));
 }
 
@@ -93,9 +93,9 @@ fn attack_damage_and_armor_depend_on_the_underlying_coat_at_both_ages() {
                 life.tick_players(&mut w, [(&a, &p)]);
                 life.tick_avatar(&mut w, &mut a, &mut p, false);
                 assert_eq!(a.vitals.health, 20 - loss);
-                assert_eq!(mob(&life, id).fleece, coat);
+                assert_eq!(mob(&life, id).form.coat(), coat);
                 assert_eq!(
-                    life.visible(p.feet)[0].fleece,
+                    life.visible(p.feet)[0].form.coat(),
                     if name == "Toast" { 6 } else { coat }
                 );
             }
@@ -176,7 +176,7 @@ fn an_inherited_killer_coat_survives_growth_but_never_appears_regionally() {
     let (mut life, mut w) = arena();
     for x in 0..=1 {
         let id = add(&mut life, Rabbit, x, 0);
-        life.entities.last_mut().unwrap().fleece = 7;
+        life.entities.last_mut().unwrap().paint(7);
         life.names.insert(id, "Toast".into());
         life.environment.love.insert(id, 600);
     }
@@ -187,13 +187,13 @@ fn an_inherited_killer_coat_survives_growth_but_never_appears_regionally() {
         .iter_mut()
         .find(|e| matches!(e.body, Body::Young(Rabbit)))
         .unwrap();
-    assert_eq!((kit.fleece, kit.health), (7, 3));
+    assert_eq!((kit.form.coat(), kit.health), (7, 3));
     kit.age = Rabbit.growth_ticks() - 1;
     let id = kit.id;
     assert_eq!(life.name_for(id), Some("The Killer Bunny"));
     life.tick(&mut w, &[point(22, 0)]);
     let adult = mob(&life, id);
     assert!(matches!(adult.body, Body::Creature(Rabbit)));
-    assert_eq!((adult.fleece, adult.health), (7, 3));
+    assert_eq!((adult.form.coat(), adult.health), (7, 3));
     assert_eq!(life.name_for(id), Some("The Killer Bunny"));
 }

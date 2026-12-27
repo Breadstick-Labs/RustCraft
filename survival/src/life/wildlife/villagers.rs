@@ -1,5 +1,5 @@
 //! Residents keep their birthplace while moving between settlements. The
-//! existing entity appearance byte carries their public look and sold-out
+//! public form carries their outfit and sold-out
 //! flag, while the host owns the exact remaining stock and workstation.
 use super::*;
 use rustcraft_voxel::climate::Biome;
@@ -80,7 +80,7 @@ impl Origin {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Outfit {
     pub origin: Origin,
     pub profession: Profession,
@@ -128,14 +128,28 @@ impl crate::life::Actor {
             Body::Young(Creature::Villager) => true,
             _ => return None,
         };
-        Some(Outfit::from_code(self.fleece, young))
+        let outfit = match self.form {
+            Form::Natural => Outfit::newcomer(Origin::Plains),
+            Form::Villager { outfit, .. } => outfit,
+            _ => return None,
+        };
+        Some(if young {
+            Outfit::newcomer(outfit.origin)
+        } else {
+            outfit
+        })
     }
 
     pub fn sold_out(&self) -> bool {
-        self.fleece & EXHAUSTED != 0
-            && self
-                .villager()
-                .is_some_and(|r| r.profession.offer().is_some())
+        matches!(
+            self.form,
+            Form::Villager {
+                exhausted: true,
+                ..
+            }
+        ) && self
+            .villager()
+            .is_some_and(|r| r.profession.offer().is_some())
     }
 }
 
@@ -146,5 +160,8 @@ pub(super) fn arrival(w: &World, e: &mut Entity, natural: bool) {
     if natural && mix(w.seed() ^ e.id.rotate_left(17)).is_multiple_of(10) {
         look.profession = Profession::Nitwit;
     }
-    e.fleece = look.code();
+    e.form = Form::Villager {
+        outfit: look,
+        exhausted: false,
+    };
 }

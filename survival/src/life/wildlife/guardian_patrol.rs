@@ -7,7 +7,7 @@ use brain::{Alarm, Focus};
 
 impl Mob {
     pub(super) fn built_guardian(self) -> bool {
-        self.kind == IronGolem && self.appearance & 16 != 0
+        self.kind == IronGolem && self.form == Form::Constructed
     }
 
     fn guarded_threat(self) -> bool {

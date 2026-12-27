@@ -64,13 +64,18 @@ mod bee_family {
                 g.life
                     .entities
                     .iter()
-                    .filter(|e| e.bee() && e.fleece & 8 != 0)
+                    .filter(|e| e.bee() && e.form.bee().foraging)
                     .count(),
                 3
             );
             assert_eq!(g.world.get(x, y - 1, z + 4), Block::wheat(0));
             g.wait(100);
-            assert!(g.life.entities.iter().any(|e| e.bee() && e.fleece & 1 != 0));
+            assert!(
+                g.life
+                    .entities
+                    .iter()
+                    .any(|e| e.bee() && e.form.bee().nectar)
+            );
             assert_eq!(g.world.get(x, y - 1, z + 4), Block::wheat(1));
             assert_eq!(g.world.get(x - 2, y - 1, z + 4), Block::wheat(0));
             g.wait(400);
@@ -101,13 +106,19 @@ mod bee_family {
             assert_eq!(g.world.get(x, y, z).honey(), Some(0));
             assert_eq!(g.life.bee_count(NEST), if lit { 3 } else { 0 });
             assert_eq!(
-                g.life.entities.iter().any(|e| e.bee() && e.fleece & 2 != 0),
+                g.life
+                    .entities
+                    .iter()
+                    .any(|e| e.bee() && e.form.bee().angry),
                 !lit
             );
             g.wait(80);
             assert_eq!(g.actor.vitals.health < 20, !lit);
             assert_eq!(
-                g.life.entities.iter().any(|e| e.bee() && e.fleece & 4 != 0),
+                g.life
+                    .entities
+                    .iter()
+                    .any(|e| e.bee() && e.form.bee().spent),
                 !lit
             );
         }

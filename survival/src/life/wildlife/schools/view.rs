@@ -14,7 +14,7 @@ impl FishView {
         if let Fish::Tropical(t) = fish {
             self.patterns.push((id, t.pattern));
         }
-        let mut view = ActorView::staged(id, at, Body::Creature(fish.kind()), fish.appearance());
+        let mut view = ActorView::staged(id, at, Body::Creature(fish.kind()), fish.into());
         view.health = 3;
         view
     }
@@ -33,7 +33,7 @@ impl FishView {
         } else {
             Pattern::default()
         };
-        Fish::from_parts(kind, e.fleece, pattern)
+        Fish::from_parts(kind, e.form.fish_colors(), pattern)
     }
 
     pub fn valid(&self, entities: &[ActorView]) -> bool {

@@ -8,7 +8,7 @@ fn lightning_at(g: &mut Game, at: [i32; 3]) {
     assert_eq!(g.life.environment.lightning.unwrap().tick, g.life.time);
 }
 
-fn storm_resident(g: &Game) -> &rustcraft_survival::life::ActorView {
+fn storm_resident(g: &Game) -> &rustcraft_survival::life::Entity {
     let mut residents =
         g.life.entities.iter().filter(|e| {
             e.villager().is_some() || matches!(e.body, Body::Creature(Creature::Witch))
@@ -43,7 +43,7 @@ fn lightning_tests_a_childs_original_width_and_leaves_one_adult_witch() {
         assert_eq!(e.id, id);
         if hit && difficulty == Normal {
             assert!(matches!(e.body, Body::Creature(Creature::Witch)));
-            assert_eq!((e.health, e.fleece), (26, 0));
+            assert_eq!((e.health, e.form), (26, Form::Natural));
         } else {
             assert!(matches!(e.body, Body::Young(Creature::Villager)));
             assert_eq!(e.health, if hit { 15 } else { 20 });
@@ -102,9 +102,9 @@ fn lightning_releases_only_the_converted_sellers_composter() {
             applicant.villager().unwrap().profession,
             if converted { Farmer } else { Unemployed }
         );
-        let view = g
-            .life
-            .village_view(g.player.feet, g.actor.owner, &g.life.entities);
+        let view =
+            g.life
+                .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet));
         assert_eq!(view.farmers.len(), 1);
         assert_eq!(view.farmers[0].id, if converted { other } else { id });
         g.inventory(&[stack(388, 1)]);

@@ -7,15 +7,15 @@ fn pig_voice_and_coat_survive_saddle_changes_and_reload() {
             let mut g = Game::new(31);
             g.life.entity([8.5, 116., 6.5], Body::Creature(Pig), 10);
             let id = g.life.entities[0].id;
-            let code = ((voice as u8) << 5) | coat;
-            g.life.entities[0].fleece = code;
+            let code = Form::breed(Pig, coat, voice as u8);
+            g.life.entities[0].form = code;
             let check = |g: &Game, saddled: bool| {
                 let pig = g.life.entities.iter().find(|e| e.id == id).unwrap();
-                assert_eq!(pig.fleece, code, "{name}, coat {coat}");
+                assert_eq!(pig.form, code, "{name}, coat {coat}");
                 assert!(matches!(pig.body, Body::Creature(Pig)));
                 let view = g.life.visible(g.player.feet);
                 let shown = view.iter().find(|e| e.id == id).unwrap();
-                assert_eq!(shown.fleece, code, "{name}, coat {coat}");
+                assert_eq!(shown.form, code, "{name}, coat {coat}");
                 assert!(
                     matches!(shown.body, Body::Creature(Pig)) && shown.saddled() == saddled,
                     "{name} {coat} saddled={saddled} tick={} shown={:?}",

@@ -217,7 +217,7 @@ fn two_players_dyeing_a_lamb_pay_once_and_keep_the_color_after_restart() -> Resu
         let life = &mut game.layers.get_mut(&Dimension::Overworld).unwrap().life;
         let e = life.entities.last_mut().unwrap();
         e.body = Body::Young(Creature::Sheep);
-        e.fleece = 14;
+        e.paint(14);
         e.at[2] = -2.25;
         let white = Stack::dye(15).unwrap();
         compete(&mut game, white)?;
@@ -235,7 +235,7 @@ fn two_players_dyeing_a_lamb_pay_once_and_keep_the_color_after_restart() -> Resu
                 let f = frame(&game, id, view)?;
                 let sheep = f.entities.iter().find(|e| e.id == lamb).unwrap();
                 assert!(matches!(sheep.body, Body::Young(Creature::Sheep)));
-                assert_eq!(sheep.fleece, 0);
+                assert_eq!(sheep.form.coat(), 0);
                 check_cost(&f, id, mode, white);
                 check_sound(&f, id, (!restored).then_some(ActionSound::Brush));
             }
@@ -297,12 +297,12 @@ fn two_shear_attempts_share_one_harvest_and_never_reach_the_block_behind() -> Re
     use Creature::*;
     for mode in [Mode::Survival, Mode::Creative] {
         for behind in [Block::FenceGate, Block::Dispenser] {
-            for (species, after, fleece, product) in [
+            for (species, after, dye, product) in [
                 (Pig, Pig, 0, Stack::one(329)),
                 (
                     Sheep,
                     Sheep,
-                    30,
+                    14,
                     Stack {
                         id: 35,
                         meta: 14,
@@ -339,7 +339,12 @@ fn two_shear_attempts_share_one_harvest_and_never_reach_the_block_behind() -> Re
                     for (id, view) in &mut views {
                         let f = frame(&game, id, view)?;
                         assert_eq!(
-                            f.entities.iter().find(|e| e.id == animal).unwrap().fleece,
+                            f.entities
+                                .iter()
+                                .find(|e| e.id == animal)
+                                .unwrap()
+                                .form
+                                .coat(),
                             14
                         );
                         check_cost(&f, id, mode, red);
@@ -366,7 +371,8 @@ fn two_shear_attempts_share_one_harvest_and_never_reach_the_block_behind() -> Re
                         let mob = f.entities.iter().find(|e| e.id == animal).unwrap();
                         assert!(matches!(mob.body, Body::Creature(k) if k == after));
                         assert_eq!(mob.health, if species == Sheep { 8 } else { 10 });
-                        assert_eq!(mob.fleece, fleece);
+                        assert_eq!(mob.form.coat(), dye);
+                        assert_eq!(mob.form.shorn(), species == Sheep);
                         assert_eq!(drops(&f), [product]);
                         check_cost(&f, id, mode, last);
                         check_sound(&f, id, (!restored).then_some(ActionSound::Shear));
@@ -522,12 +528,12 @@ fn thrown_egg_and_chick_match_on_both_clients_across_restart() -> Result<()> {
                 .iter()
                 .position(|e| matches!(e.body, Body::Thrown { item: 344, .. }))
                 .unwrap();
-            assert_eq!(f.entities[shot].fleece, meta as u8);
+            assert_eq!(f.entities[shot].form.egg_color(), meta as u8);
             if *id == FIRST {
                 assert_eq!(f.explorer.pack.items.belt[0], Some(egg));
             }
             let mut malformed = host.decode_scene()?;
-            malformed.frame.entities[shot].fleece = 3;
+            malformed.frame.entities[shot].form = rustcraft_survival::life::Form::Egg { color: 3 };
             assert!(Frame::from_scene(malformed).is_none());
         }
         game.checkpoint().write()?;
@@ -549,7 +555,7 @@ fn thrown_egg_and_chick_match_on_both_clients_across_restart() -> Result<()> {
                 .entities
                 .iter()
                 .filter(|e| matches!(e.body, Body::Young(Creature::Chicken)))
-                .map(|e| e.fleece & 15)
+                .map(|e| e.form.coat())
                 .collect();
             assert_eq!(chicks, [coat], "tick {} egg {meta}", f.simulation_clock);
             if *id == FIRST {
@@ -625,7 +631,7 @@ fn regional_rabbit_birth_matches_for_both_feeders_after_restart() -> Result<()> 
     let life = &mut game.layers.get_mut(&Dimension::Overworld).unwrap().life;
     life.entities.last_mut().unwrap().health = 3;
     life.entity([1.5, 116., -1.5], Body::Creature(Creature::Rabbit), 3);
-    life.entities.last_mut().unwrap().fleece = 2;
+    life.entities.last_mut().unwrap().paint(2);
     for (id, x) in [(FIRST, 0.5), (SECOND, 1.5)] {
         game.online
             .get_mut(&id)
@@ -666,8 +672,8 @@ fn regional_rabbit_birth_matches_for_both_feeders_after_restart() -> Result<()> 
                 .iter()
                 .find(|e| matches!(e.body, Body::Young(Creature::Rabbit)))
                 .unwrap();
-            assert!(!matches!(kit.fleece, 0 | 2));
-            let seen = (kit.id, kit.fleece, kit.at);
+            assert!(!matches!(kit.form.coat(), 0 | 2));
+            let seen = (kit.id, kit.form.coat(), kit.at);
             assert_eq!(*expected.get_or_insert(seen), seen);
         }
     }
@@ -740,7 +746,7 @@ fn both_viewers_see_toast_and_the_same_undercoat_after_renaming() -> Result<()> 
     let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
     let rabbit = layer.life.entities.last_mut().unwrap();
     rabbit.health = 3;
-    rabbit.fleece = 2;
+    rabbit.paint(2);
     name_animal(&mut game, &mut views[0].1, id, "Toast")?;
     for (step, name, coat) in [(0, "Toast", 6), (1, "Toast", 6), (2, "toast", 2)] {
         if step == 1 {
@@ -754,7 +760,10 @@ fn both_viewers_see_toast_and_the_same_undercoat_after_renaming() -> Result<()> 
         for (who, view) in &mut views {
             let f = Frame::from_scene(game.frame(who, view)?.decode_scene()?).unwrap();
             assert_eq!(f.village.name_for(id), Some(name));
-            assert_eq!(f.entities.iter().find(|e| e.id == id).unwrap().fleece, coat);
+            assert_eq!(
+                f.entities.iter().find(|e| e.id == id).unwrap().form.coat(),
+                coat
+            );
         }
     }
     Ok(())
@@ -767,7 +776,7 @@ fn rainbow_wool_clock_and_tag_reach_both_players_across_restart() -> Result<()> 
     let mut views = join(&mut game)?;
     let id = pen(&mut game, Creature::Sheep, Block::Air);
     let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
-    layer.life.entities.last_mut().unwrap().fleece = 14;
+    layer.life.entities.last_mut().unwrap().paint(14);
     name_animal(&mut game, &mut views[0].1, id, "jeb_")?;
     let mut clock = None;
     for (restart, shorn) in [(false, false), (false, true), (true, true)] {
@@ -787,7 +796,10 @@ fn rainbow_wool_clock_and_tag_reach_both_players_across_restart() -> Result<()> 
             let f = Frame::from_scene(packet.decode_scene()?).unwrap();
             assert_eq!(f.village.name_for(id), Some("jeb_"));
             let sheep = f.entities.iter().find(|e| e.id == id).unwrap();
-            assert_eq!(sheep.fleece, if shorn { 30 } else { 14 });
+            assert_eq!(
+                sheep.form,
+                rustcraft_survival::life::Form::Wool { dye: 14, shorn }
+            );
             let seen = sheep.rainbow_wool_tick().unwrap();
             assert_eq!(*clock.get_or_insert(seen), seen);
         }
@@ -853,7 +865,7 @@ fn the_command_only_rabbit_is_shared_and_keeps_its_attack_after_restart() -> Res
             assert_eq!(rabbits.clone().count(), 2);
             let killer = rabbits.find(|e| e.id != ordinary).unwrap();
             assert_eq!(*expected.get_or_insert(killer.id), killer.id);
-            assert_eq!((killer.health, killer.fleece), (3, 7));
+            assert_eq!((killer.health, killer.form.coat()), (3, 7));
             assert_eq!(f.village.name_for(killer.id), Some("The Killer Bunny"));
         }
     }
@@ -884,8 +896,8 @@ fn both_observers_keep_each_authored_goat_kids_horns_after_restart() -> Result<(
             10,
         );
         let kid = life.entities.last_mut().unwrap();
-        kid.fleece = horns | (horns % 2) << 5;
-        expected.push((kid.id, kid.fleece));
+        kid.form = rustcraft_survival::life::Form::breed(Creature::Goat, horns, horns % 2);
+        expected.push((kid.id, kid.form));
     }
     for restart in [false, true] {
         if restart {
@@ -900,7 +912,7 @@ fn both_observers_keep_each_authored_goat_kids_horns_after_restart() -> Result<(
             for &(kid, horns) in &expected {
                 let e = f.entities.iter().find(|e| e.id == kid).unwrap();
                 assert!(matches!(e.body, Body::Young(Creature::Goat)));
-                assert_eq!(e.fleece & !24, horns);
+                assert_eq!(e.form, horns);
             }
             assert!(
                 f.entities
@@ -1013,7 +1025,9 @@ fn curing_a_seated_patient_preserves_both_peer_views_and_private_gratitude() -> 
     life.entities.last_mut().unwrap().health = 4;
     life.entity([0.5, 116.575, -1.5], Body::Young(Creature::Zombie), 20);
     let child = life.entities.last_mut().unwrap();
-    child.fleece = 1;
+    child.form = rustcraft_survival::life::Form::Infected(
+        rustcraft_survival::life::villagers::Outfit::from_code(1, true),
+    );
     assert!(child.zombie_villager().is_some());
     let rider = child.id;
     let pair = Jockey { mount, rider };
@@ -1085,14 +1099,14 @@ fn both_observers_see_one_named_amphibian_after_restarting_with_its_bucket() -> 
         let e = layer.life.entities.last_mut().unwrap();
         e.body = body;
         e.health = hp;
-        e.fleece = coat;
+        e.paint(coat);
         name_animal(&mut game, &mut views[0].1, old, "Ripple")?;
         let young = matches!(body, Body::Young(_));
         for (who, view) in &mut views {
             let f = Frame::from_scene(game.frame(who, view)?.decode_scene()?).unwrap();
             assert_eq!(f.village.name_for(old), Some("Ripple"), "{body:?}");
             let e = f.entities.iter().find(|e| e.id == old).unwrap();
-            assert_eq!((e.health, e.fleece), (hp, coat));
+            assert_eq!((e.health, e.form.coat()), (hp, coat));
             if young {
                 let resident = game.layers[&Dimension::Overworld]
                     .life
@@ -1170,7 +1184,7 @@ fn both_observers_see_one_named_amphibian_after_restarting_with_its_bucket() -> 
             assert!(
                 matches!((body,e.body), (Body::Young(a), Body::Young(b)) | (Body::Creature(a),Body::Creature(b)) if a==b)
             );
-            assert_eq!((e.health, e.fleece), (hp, coat));
+            assert_eq!((e.health, e.form.coat()), (hp, coat));
             if young {
                 // Only the capture tick advanced age after the name was applied.
                 let resident = game.layers[&Dimension::Overworld]

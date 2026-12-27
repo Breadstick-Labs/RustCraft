@@ -118,7 +118,7 @@ impl Brain {
         }
         me.id = entity.id;
         if me.kind == Creature::Bat {
-            entity.fleece = 0;
+            entity.form = Form::Natural;
         }
         let [x, y, z] = me.at;
         entity.knockback(w, [x + push[0], y, z + push[1]], terminal);

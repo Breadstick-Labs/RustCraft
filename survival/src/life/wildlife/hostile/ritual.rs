@@ -162,7 +162,7 @@ impl Brain {
             }
             s.closest(16., |m| {
                 m.kind == Sheep
-                    && m.appearance & 15 == 11
+                    && m.form.coat() == 11
                     && (rules.mob_griefing || r.focus == Some(Focus::Creature(m.id)))
             })
             .map(Mark::creature)

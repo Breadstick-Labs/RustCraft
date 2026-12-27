@@ -13,9 +13,9 @@ mod sulfur;
 mod wolf_armor;
 
 // The regional coat follows one parent. Voice is chosen separately.
-pub(super) fn piglet(left: u8, right: u8, roll: u64) -> u8 {
-    let coat = if roll & 1 == 0 { left } else { right };
-    (coat & 15) | ((((roll >> 1) % 3) as u8) << 5)
+pub(super) fn piglet(left: Form, right: Form, roll: u64) -> Form {
+    let parent = if roll & 1 == 0 { left } else { right };
+    Form::breed(Creature::Pig, parent.coat(), ((roll >> 1) % 3) as u8)
 }
 
 const COURTSHIP_TICKS: u8 = 50;
@@ -175,7 +175,7 @@ fn mix_wool(a: u8, b: u8, roll: u64) -> u8 {
         (6, 10) => 2,
         (11, 13) => 9,
         (11, 14) => 10,
-        _ => parent & 15,
+        _ => parent,
     }
 }
 
@@ -185,35 +185,49 @@ pub(super) fn offspring_coat(
     w: &World,
     kind: Creature,
     parent: &Entity,
-    other: u8,
+    other: Form,
     roll: u64,
-) -> u8 {
+) -> Form {
     if kind == Creature::Rabbit && (roll >> 1).is_multiple_of(20) {
         let [x, y, z] = cell(parent.at);
-        spawn::regional_coat(kind, w.habitat(x, y, z), roll / 40)
+        Form::breed(
+            kind,
+            spawn::regional_coat(kind, w.habitat(x, y, z), roll / 40),
+            0,
+        )
     } else {
-        family_coat(kind, parent.fleece, other, roll)
+        family_coat(kind, parent.form, other, roll)
     }
 }
 
-fn family_coat(kind: Creature, left: u8, right: u8, roll: u64) -> u8 {
+fn family_coat(kind: Creature, left: Form, right: Form, roll: u64) -> Form {
     use Creature::*;
     let parent = if roll & 1 == 0 { left } else { right };
-    match kind {
-        Pig => piglet(left, right, roll),
-        Sheep => mix_wool(left & 15, right & 15, roll),
+    let coat = match kind {
+        Pig => return piglet(left, right, roll),
+        Sheep => mix_wool(left.coat(), right.coat(), roll),
         Axolotl if (roll >> 1).is_multiple_of(1200) => 4,
-        Axolotl | Chicken | Cow | Fox | Rabbit => parent & 15,
-        Cat | Wolf => (parent & 15) | (((roll >> 1) % kind.voices().len() as u64) as u8) << 5,
-        Llama | TraderLlama => parent & 3,
-        // A mutation can only reverse a shared mushroom coat.
-        Mooshroom if (left ^ right) & 1 == 0 && roll.is_multiple_of(1024) => (parent ^ 1) & 1,
-        Mooshroom => parent & 1,
+        Axolotl | Chicken | Cow | Fox | Rabbit | Llama | TraderLlama => parent.coat(),
+        Cat | Wolf => {
+            return Form::breed(
+                kind,
+                parent.coat(),
+                ((roll >> 1) % kind.voices().len() as u64) as u8,
+            );
+        }
+        Mooshroom if left.coat() == right.coat() && roll.is_multiple_of(1024) => 1 - parent.coat(),
+        Mooshroom => parent.coat(),
         // Horn loss is not inherited.
-        Goat if (roll >> 1).is_multiple_of(50) => 32,
-        Goat => parent & 32,
-        _ => 0,
-    }
+        Goat => {
+            return Form::breed(
+                kind,
+                0,
+                u8::from((roll >> 1).is_multiple_of(50) || parent.voice() != 0),
+            );
+        }
+        _ => return Form::Natural,
+    };
+    Form::breed(kind, coat, 0)
 }
 
 // Warm (1) lays brown (2), cold (2) lays blue (1). The same swap
@@ -233,7 +247,7 @@ impl Life {
             Body::Young(Creature::Chicken),
             Creature::Chicken.max_hp(),
         );
-        self.entities.last_mut().unwrap().fleece = egg_variant(meta);
+        self.entities.last_mut().unwrap().paint(egg_variant(meta));
     }
 
     pub(in crate::life) fn hatch_egg(
@@ -672,14 +686,11 @@ impl Life {
                 None
             };
             let genes = (kind == Creature::Panda).then(|| self.families.cub(a, b, roll));
-            let fleece = if kind == Creature::Horse {
-                let (Some(left), Some(right)) = (
-                    horses::Coat::from_code(a.fleece),
-                    horses::Coat::from_code(b.fleece),
-                ) else {
+            let form = if kind == Creature::Horse {
+                let (Some(left), Some(right)) = (a.form.horse(), b.form.horse()) else {
                     continue;
                 };
-                left.foal(right, roll).code()
+                Form::Horse(left.foal(right, roll))
             } else if kind == Creature::Villager {
                 // A pair fed directly can still wait for a bed. A completed
                 // attempt using stored food spends both meals even if full.
@@ -710,9 +721,12 @@ impl Life {
                     }
                     continue;
                 }
-                outfit
+                Form::Villager {
+                    outfit,
+                    exhausted: false,
+                }
             } else {
-                offspring_coat(w, kind, a, b.fleece, roll)
+                offspring_coat(w, kind, a, b.form, roll)
             };
             // A frog or returning turtle carries the clutch until it finds
             // a bank. Earlier turtle worlds still require immediate space.
@@ -751,8 +765,8 @@ impl Life {
                 continue;
             }
             if let Some(animal) = foal {
-                self.equine_arrival(at, Body::Young(kind), fleece, animal);
-            } else if kind == Creature::Rabbit && fleece == rabbits::KILLER {
+                self.equine_arrival(at, Body::Young(kind), form, animal);
+            } else if kind == Creature::Rabbit && form.coat() == rabbits::KILLER {
                 self.killer_rabbit_arrival(at, true);
             } else {
                 let health = if kind == Creature::Wolf {
@@ -762,7 +776,7 @@ impl Life {
                 };
                 self.entity(at, Body::Young(kind), health);
                 let child = self.entities.last_mut().unwrap();
-                child.fleece = fleece;
+                child.form = form;
                 if let Some(genes) = genes {
                     self.families.newborn_panda(child, genes);
                 }
@@ -803,15 +817,26 @@ impl Life {
 
 #[cfg(test)]
 mod coats {
-    use super::{Creature::*, family_coat};
+    use super::{Creature::*, Form, family_coat};
+    fn coat(kind: super::Creature, color: u8) -> Form {
+        Form::breed(kind, color, 0)
+    }
+    fn shorn(dye: u8) -> Form {
+        Form::Wool { dye, shorn: true }
+    }
 
     #[test]
     fn wolf_pups_use_both_coats_and_all_voices_independently() {
         let voices = Wolf.voices().len();
         for roll in 0..2 * voices {
-            let pup = family_coat(Wolf, 1 | 16 | 96, 8 | 16 | 96, roll as u64);
-            assert_eq!(pup & 31, if roll % 2 == 0 { 1 } else { 8 });
-            assert_eq!(usize::from(pup >> 5), roll / 2);
+            let pup = family_coat(
+                Wolf,
+                Form::breed(Wolf, 1, 3),
+                Form::breed(Wolf, 8, 3),
+                roll as u64,
+            );
+            assert_eq!(pup.coat(), if roll % 2 == 0 { 1 } else { 8 });
+            assert_eq!(usize::from(pup.voice()), roll / 2);
         }
     }
     #[test]
@@ -824,7 +849,8 @@ mod coats {
                 expected[4] += 2;
                 let mut count = [0; 5];
                 for roll in 0..2400 {
-                    count[family_coat(Axolotl, left, right, roll) as usize] += 1;
+                    count[family_coat(Axolotl, coat(Axolotl, left), coat(Axolotl, right), roll)
+                        .coat() as usize] += 1;
                 }
                 assert_eq!(count, expected, "parents {left}, {right}");
             }
@@ -845,33 +871,62 @@ mod coats {
             (14, 11, 10),
         ] {
             for roll in [0, 1] {
-                assert_eq!(family_coat(Sheep, a | 16, b, roll), result);
-                assert_eq!(family_coat(Sheep, b, a, roll), result);
+                assert_eq!(
+                    family_coat(Sheep, shorn(a), coat(Sheep, b), roll).coat(),
+                    result
+                );
+                assert_eq!(
+                    family_coat(Sheep, coat(Sheep, b), coat(Sheep, a), roll).coat(),
+                    result
+                );
             }
         }
-        assert_eq!(family_coat(Sheep, 16 | 6, 14, 0), 6);
-        assert_eq!(family_coat(Sheep, 16 | 6, 14, 1), 14);
+        assert_eq!(family_coat(Sheep, shorn(6), coat(Sheep, 14), 0).coat(), 6);
+        assert_eq!(family_coat(Sheep, shorn(6), coat(Sheep, 14), 1).coat(), 14);
     }
 
     #[test]
     fn mutations_respect_mushroom_coats() {
         for coat in 0..=1 {
             let changes = (0..1024)
-                .filter(|&roll| family_coat(Mooshroom, coat, coat, roll) != coat)
+                .filter(|&roll| {
+                    family_coat(
+                        Mooshroom,
+                        Form::breed(Mooshroom, coat, 0),
+                        Form::breed(Mooshroom, coat, 0),
+                        roll,
+                    )
+                    .coat()
+                        != coat
+                })
                 .count();
             assert_eq!(changes, 1);
-            assert_eq!(family_coat(Mooshroom, coat, 1 - coat, 0), coat);
+            assert_eq!(
+                family_coat(
+                    Mooshroom,
+                    Form::breed(Mooshroom, coat, 0),
+                    Form::breed(Mooshroom, 1 - coat, 0),
+                    0
+                )
+                .coat(),
+                coat
+            );
         }
     }
 
     #[test]
     fn goat_offspring_keep_both_horns_and_use_both_parents_voice() {
-        for (left, right, expected) in [(0, 0, 2), (0, 32, 51), (32, 0, 51), (32, 32, 100)] {
+        for (left, right, expected) in [(0, 0, 2), (0, 1, 51), (1, 0, 51), (1, 1, 100)] {
             let mut screaming = 0;
             for roll in 0..100 {
-                let coat = family_coat(Goat, left | 1, right | 3, roll);
-                assert_eq!(coat & !32, 0, "lost horns or pose inherited");
-                screaming += usize::from(coat == 32);
+                let coat = family_coat(
+                    Goat,
+                    Form::breed(Goat, 1, left),
+                    Form::breed(Goat, 3, right),
+                    roll,
+                );
+                assert_eq!(coat.coat(), 0, "lost horns or pose inherited");
+                screaming += usize::from(coat.voice());
             }
             assert_eq!(screaming, expected, "parent voices {left}, {right}");
         }

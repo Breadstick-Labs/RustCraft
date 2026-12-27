@@ -11,7 +11,7 @@ fn lambs_keep_their_new_color_through_growth_and_first_shearing() {
             let mut saved = serde_json::to_value(&g.life).unwrap();
             saved["entities"][0]["age"] = 23_994.into();
             g.life = serde_json::from_value(saved).unwrap();
-            g.life.entities[0].fleece = 15 - wool;
+            g.life.entities[0].paint(15 - wool);
             let mut item = Stack::dye(15 - wool).unwrap();
             item.count = 2;
             g.actor.pack.items.belt[0] = Some(item);
@@ -25,7 +25,8 @@ fn lambs_keep_their_new_color_through_growth_and_first_shearing() {
                 face_mount(g, id, 0.47);
                 g.press(slot, Command::Use);
             };
-            let check = |g: &Game, young: bool, expected| {
+            let check = |g: &Game, young: bool, dye, shorn| {
+                let expected = Form::Wool { dye, shorn };
                 let e = g.life.entities.iter().find(|e| e.id == id).unwrap();
                 let verify = |b: Body| match b {
                     Body::Young(Creature::Sheep) => assert!(young),
@@ -33,7 +34,7 @@ fn lambs_keep_their_new_color_through_growth_and_first_shearing() {
                     _ => panic!("lost sheep"),
                 };
                 verify(e.body);
-                assert_eq!((e.fleece, e.health), (expected, 8));
+                assert_eq!((e.form, e.health), (expected, 8));
                 for observer in [g.player.feet, [7.5, 116., 5.5]] {
                     let visible = g
                         .life
@@ -42,14 +43,14 @@ fn lambs_keep_their_new_color_through_growth_and_first_shearing() {
                         .find(|e| e.id == id)
                         .unwrap();
                     verify(visible.body);
-                    assert_eq!(visible.fleece, expected);
+                    assert_eq!(visible.form, expected);
                 }
             };
 
             use_on(&mut g, 1);
             assert_eq!(g.notice(), Some(Feedback::NeedsAdult));
             assert_eq!(g.actor.pack.items.belt[1], Some(Stack::one(359)));
-            check(&g, true, 15 - wool);
+            check(&g, true, 15 - wool, false);
             use_on(&mut g, 0);
             assert_eq!(g.notice(), Some(Feedback::Dyed));
             if mode == Mode::Survival {
@@ -57,25 +58,25 @@ fn lambs_keep_their_new_color_through_growth_and_first_shearing() {
             }
             assert_eq!(g.actor.pack.items.belt[0], Some(item));
             g.reload();
-            check(&g, true, wool);
+            check(&g, true, wool, false);
             use_on(&mut g, 0);
             assert_eq!(g.notice(), Some(Feedback::SameDye));
             assert_eq!(g.actor.pack.items.belt[0], Some(item));
             use_on(&mut g, 2);
             assert_eq!(g.actor.pack.items.belt[2], meal);
-            check(&g, true, wool);
+            check(&g, true, wool, false);
             g.wait(1);
-            check(&g, true, wool);
+            check(&g, true, wool, false);
             g.reload();
             g.wait(1);
-            check(&g, false, wool);
+            check(&g, false, wool, false);
             use_on(&mut g, 1);
             assert_eq!(g.notice(), Some(Feedback::Sheared));
             assert_eq!(
                 g.actor.pack.items.belt[1].unwrap().damage(),
                 u16::from(mode == Mode::Survival)
             );
-            check(&g, false, wool | 16);
+            check(&g, false, wool, true);
             let drops = |g: &Game| {
                 g.life
                     .entities
@@ -97,7 +98,7 @@ fn lambs_keep_their_new_color_through_growth_and_first_shearing() {
             assert_eq!(g.notice(), Some(Feedback::NeedsGrass));
             assert_eq!(g.actor.pack.items.belt[0], Stack::dye(wool));
             assert_eq!(drops(&g), first);
-            check(&g, false, wool | 16);
+            check(&g, false, wool, true);
         }
     }
 }

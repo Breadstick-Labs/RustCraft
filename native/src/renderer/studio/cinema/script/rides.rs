@@ -179,14 +179,9 @@ impl Shot {
                 changed.insert(v);
             }
             for v in changed {
-                let state = match (
-                    occupied.contains_key(&(v, 0)),
-                    occupied.contains_key(&(v, 1)),
-                ) {
-                    (false, false) => 0,
-                    (true, false) => 1,
-                    (true, true) => 2,
-                    (false, true) => 3,
+                let state = rustcraft_voxel::vehicles::Seats {
+                    front: occupied.contains_key(&(v, 0)),
+                    rear: occupied.contains_key(&(v, 1)),
                 };
                 self.cast[v].seats.add(frame, state)?;
             }

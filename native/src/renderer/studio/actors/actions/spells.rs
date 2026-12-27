@@ -72,7 +72,18 @@ pub(in super::super) fn mirrors(cast: &Cast) -> ElixirView {
 }
 
 fn shot(cast: &mut Cast, id: u64, at: Vec3, body: Body, yaw: u8, age: u32) {
-    let mut s = ActorView::staged(id, at.into(), body, yaw);
+    let form = if matches!(
+        body,
+        Body::Shot {
+            kind: rustcraft_survival::life::ShotKind::Fangs,
+            ..
+        }
+    ) {
+        rustcraft_survival::life::Form::Fangs { yaw }
+    } else {
+        rustcraft_survival::life::Form::Natural
+    };
+    let mut s = ActorView::staged(id, at.into(), body, form);
     for _ in 0..age {
         s.stage_bow_step();
     }
@@ -94,17 +105,19 @@ pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, cast: &mut Cast
     let rise = 1.62 - k.species().dimensions(false)[2];
     if matches!(k, Evoker | Illusioner) {
         use rustcraft_survival::life::Spell;
-        e.fleece = (if k == Evoker {
-            Spell::Fangs
-        } else {
-            Spell::Mirror
-        }) as u8;
+        e.set_spell(
+            matches!(signal, Draw(_) | Strike(_)).then_some(if k == Evoker {
+                Spell::Fangs
+            } else {
+                Spell::Mirror
+            }),
+        );
     } else if matches!(k, Guardian | ElderGuardian | Warden) {
-        e.fleece = if matches!(signal, Draw(_) | Strike(_)) {
-            (rise.hypot(distance) * 8.).round() as u8
+        e.set_beam_length(if matches!(signal, Draw(_) | Strike(_)) {
+            rise.hypot(distance)
         } else {
-            0
-        };
+            0.
+        });
     } else if k == Wither {
         e.health = 300;
     }

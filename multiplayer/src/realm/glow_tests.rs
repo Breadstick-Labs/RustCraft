@@ -115,11 +115,11 @@ fn glow_squid_and_configured_cage_survive_reload_and_reject_invalid_fish_views()
     f.cages.push(f.cages[0]);
     assert!(!CageView::valid(&f.cages));
     f.cages.pop();
-    f.entities
-        .iter_mut()
-        .find(|e| e.glow_squid())
-        .unwrap()
-        .fleece = 255;
+    f.entities.iter_mut().find(|e| e.glow_squid()).unwrap().form =
+        rustcraft_survival::life::Form::GlowSquid {
+            dark_ticks: 127,
+            ink: true,
+        };
     assert!(!f.fish.valid(&f.entities));
     Ok(())
 }

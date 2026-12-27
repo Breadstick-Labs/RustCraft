@@ -103,7 +103,12 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
         .enumerate()
     {
         for open in [0, 8] {
-            e.fleece = face as u8 | open | 0xf0;
+            e.form =
+                rustcraft_survival::life::Form::Shulker(rustcraft_survival::life::ShulkerShell {
+                    face: face as u8,
+                    open: open != 0,
+                    dye: None,
+                });
             let model = CreatureModel::of(e).unwrap();
             assert!(model == CreatureModel::Adult(Creature::Shulker, face as u8 | open));
             for ornate in [false, true] {

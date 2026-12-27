@@ -158,7 +158,7 @@ pub(super) fn vitality_cap(
     owners: &BTreeMap<u64, u64>,
     mounts: &BTreeMap<u64, horses::Horse>,
 ) -> u16 {
-    if e.fleece & 3 != 0
+    if matches!(e.form, Form::Cube { .. })
         && let Some(size) = e.cube_size()
     {
         return u16::from(size).pow(2);

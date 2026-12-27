@@ -127,11 +127,12 @@ fn choose(w: &mut World, me: Mob, draw: u64) -> Option<Arc> {
 }
 
 impl Brain {
-    pub(in crate::life) fn goat_pose(&self) -> u8 {
+    pub(in crate::life) fn goat_pose(&self) -> crate::life::GoatPose {
+        use crate::life::GoatPose;
         match self.goat.as_deref() {
-            Some(Run::Jump(arc)) if arc.step > CROUCH => 16,
-            Some(Run::Jump(_)) => 8,
-            _ => 0,
+            Some(Run::Jump(arc)) if arc.step > CROUCH => GoatPose::Airborne,
+            Some(Run::Jump(_)) => GoatPose::Crouching,
+            _ => GoatPose::Standing,
         }
     }
 
@@ -185,22 +186,6 @@ impl Brain {
         }
         self.goat = Some(Box::new(Run::Jump(arc)));
         true
-    }
-}
-
-impl crate::life::Actor {
-    /// The 40-tick crouch that precedes a long jump, separate from a ram.
-    pub fn goat_crouching(&self) -> bool {
-        matches!(
-            self.body,
-            Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
-        ) && self.fleece & 24 == 8
-    }
-    pub fn goat_airborne(&self) -> bool {
-        matches!(
-            self.body,
-            Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
-        ) && self.fleece & 24 == 16
     }
 }
 

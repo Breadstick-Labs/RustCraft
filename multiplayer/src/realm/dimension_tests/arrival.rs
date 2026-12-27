@@ -406,7 +406,7 @@ fn frog_gate_opposite_crossings_move_each_frog_once_across_restart() -> Result<(
     for (id, dim) in travelers {
         let life = &mut realm.layers.get_mut(&dim).unwrap().life;
         life.entity([1.5, 99., 0.5], Body::Creature(Creature::Frog), 7);
-        life.entities.last_mut().unwrap().fleece = id[0];
+        life.entities.last_mut().unwrap().paint(id[0]);
     }
     realm.step();
     realm.checkpoint().write()?;
@@ -423,7 +423,7 @@ fn frog_gate_opposite_crossings_move_each_frog_once_across_restart() -> Result<(
             .collect();
         assert_eq!(frogs.len(), 1);
         assert_eq!(
-            (frogs[0].at, frogs[0].health, frogs[0].fleece),
+            (frogs[0].at, frogs[0].health, frogs[0].form.coat()),
             (resumed.player.feet, 7, id[0])
         );
     }
@@ -973,7 +973,7 @@ fn nether_guests_follow_opposing_travelers_once_and_keep_their_ids_after_restart
         let guest = guests[0];
         assert_eq!(brute(guest.body), brute(kind));
         assert_eq!(guest.health, 7);
-        assert_eq!(guest.fleece & 1, 0);
+        assert_eq!(guest.form, rustcraft_survival::life::Form::Natural);
         assert_ne!(guest.at, realm.online[&id].player.feet);
         arrivals.push((id, dest, guest.id, guest.at, guest.body));
     }

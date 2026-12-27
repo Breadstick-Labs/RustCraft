@@ -95,7 +95,7 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
             l.set_world_time(14500);
             l.entity([0.5, 116., -1.5], Body::Creature(Creature::Zombie), 20);
             let patient = l.entities.last_mut().unwrap();
-            patient.fleece = outfit.code();
+            patient.form = rustcraft_survival::life::Form::Infected(outfit);
             patient.id
         })
         .await;

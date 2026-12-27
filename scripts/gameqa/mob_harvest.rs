@@ -42,7 +42,10 @@ fn covered_campfire_controls_the_honey_alarm() {
                     "{fire:?} {cover:?} {next:?} {lit} {tool}"
                 );
                 assert_eq!(
-                    g.life.entities.iter().any(|e| e.bee() && e.fleece & 2 != 0),
+                    g.life
+                        .entities
+                        .iter()
+                        .any(|e| e.bee() && e.form.bee().angry),
                     alarm,
                     "{fire:?} {cover:?} {next:?} {lit} {tool}"
                 );
@@ -63,5 +66,5 @@ fn harvesting_a_vacant_hive_leaves_a_nearby_forager_alone() {
     assert_eq!(g.actor.pack.items.belt[0], stack(620, 1));
     g.reload();
     let bee = g.life.entities.iter().find(|e| e.bee()).unwrap();
-    assert_eq!(bee.fleece & 2, 0);
+    assert!(!bee.form.bee().angry);
 }

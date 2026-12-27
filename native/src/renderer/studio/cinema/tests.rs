@@ -1,4 +1,5 @@
 use super::*;
+use rustcraft_survival::life::Form;
 use std::ffi::OsString;
 
 const BASIC: &str =
@@ -398,9 +399,18 @@ pose foal 1,0,0
             assert_eq!(fern.id, 1);
             assert_eq!(fern.health, 10);
             match frame {
-                7 => assert_ne!(Some(fern.fleece), coat),
-                8 => assert_eq!(fern.fleece, 3),
-                _ => assert_eq!(fern.fleece, *coat.get_or_insert(fern.fleece)),
+                7 => assert_ne!(fern.form.horse(), coat),
+                8 => assert_eq!(
+                    fern.form,
+                    Form::Wool {
+                        dye: 3,
+                        shorn: false
+                    }
+                ),
+                _ => assert_eq!(
+                    fern.form.horse().unwrap(),
+                    *coat.get_or_insert(fern.form.horse().unwrap())
+                ),
             }
         }
         assert!(serde_json::to_value(&scene.life)?.get("horses").is_none());
@@ -433,7 +443,7 @@ at 9 recast opal young GlowSquid
         };
         assert_eq!((opal.id, reef.id), (1, 2));
         assert!(matches!(reef.body, Body::Creature(Squid)));
-        assert_eq!((reef.fleece, reef.ink_age()), (0, None));
+        assert_eq!((reef.form, reef.ink_age()), (Form::Natural, None));
         assert!(matches!(
             (frame, opal.body),
             (0..5, Body::Creature(GlowSquid)) | (5.., Body::Young(GlowSquid))
@@ -492,7 +502,13 @@ at 8 recast fern mob Sheep dye 14
         let b = step(&film, shot, &mut replay, frame)?;
         assert_eq!(a.digest, b.digest);
         let e = &scene.entities[0];
-        assert_eq!(e.fleece, if (4..8).contains(&frame) { 30 } else { 14 });
+        assert_eq!(
+            e.form,
+            Form::Wool {
+                dye: 14,
+                shorn: (4..8).contains(&frame)
+            }
+        );
         assert_eq!(
             e.rainbow_wool_tick(),
             (frame < 8).then_some(frame * 20 / film.fps)
@@ -538,11 +554,17 @@ pose second -1,0,-1
         let pip = &cast[0];
         assert_eq!(pip.id, 1);
         assert_eq!(
-            pip.fleece,
+            pip.form,
             match n {
-                6 => 30,
-                7 => 3,
-                _ => 0,
+                6 => Form::Wool {
+                    dye: 14,
+                    shorn: true
+                },
+                7 => Form::Wool {
+                    dye: 3,
+                    shorn: false
+                },
+                _ => Form::Natural,
             }
         );
         match (n, pip.body) {
@@ -1502,8 +1524,18 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
                     .map(|p| p.feet)
                     .unwrap_or_else(|| life.entities[1].at);
                 assert_eq!(Some(feet), view.seat(seat));
-                assert_eq!(hull.fleece & 3, if seat == 0 { 1 } else { 3 });
-                assert_eq!(hull.fleece & 0x30 != 0, kind.boat() && seat == 0);
+                assert_eq!(
+                    hull.ride().seats,
+                    if seat == 0 {
+                        rustcraft_voxel::vehicles::Seats::FRONT
+                    } else {
+                        rustcraft_voxel::vehicles::Seats::REAR
+                    }
+                );
+                assert_eq!(
+                    hull.ride().paddles() == rustcraft_voxel::vehicles::Paddles::Forward,
+                    kind.boat() && seat == 0
+                );
             }
         }
     }

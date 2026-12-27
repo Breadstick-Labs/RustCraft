@@ -277,7 +277,7 @@ fn weather_lightning_tools_and_buckets_leave_pose_and_facing_alone() {
                     Body::Creature(rustcraft_survival::life::Creature::CopperGolem)
                 ));
                 assert_eq!(life.entities[0].at, [15.5, 116., 0.5]);
-                assert_eq!(life.entities[0].fleece, 0);
+                assert_eq!(life.entities[0].form.coat(), 0);
                 continue;
             }
             assert_eq!(

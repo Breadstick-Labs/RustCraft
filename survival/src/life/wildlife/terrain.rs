@@ -266,7 +266,7 @@ impl Mob {
             return (side * 0.5, side);
         }
         if self.kind.fish() {
-            return schools::dimensions(self.kind, self.appearance);
+            return schools::dimensions(self.kind, self.form);
         }
         let kind = if self.infected {
             Creature::Villager
@@ -420,7 +420,7 @@ impl crate::life::Actor {
         };
         Some(Mob {
             infected: self.zombie_villager().is_some(),
-            appearance: self.fleece,
+            form: self.form,
             ..Mob::unowned(kind, self.at, young)
         })
     }

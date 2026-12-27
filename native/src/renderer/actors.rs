@@ -268,20 +268,26 @@ fn flames(v: &mut Vec<Vertex>, e: &ActorView, yaw: f32) {
 
 #[test]
 fn fleeing_adds_no_marker_and_flames_follow_only_the_burning_view() {
-    let mob = ActorView::staged(1, [0.; 3], Body::Creature(Creature::Sheep), 0).with_mob_pose(
-        MobSignal::Flee,
-        0.,
-        0.,
-        false,
-    );
+    let mob = ActorView::staged(
+        1,
+        [0.; 3],
+        Body::Creature(Creature::Sheep),
+        rustcraft_survival::life::Form::Natural,
+    )
+    .with_mob_pose(MobSignal::Flee, 0., 0., false);
     assert_eq!(mob.mob_signal(), MobSignal::Flee);
     let mut vertices = Vec::new();
     reaction_details(&mut vertices, &mob);
     flames(&mut vertices, &mob, 0.);
     assert!(vertices.is_empty());
 
-    let mut mob = ActorView::staged(2, [0.; 3], Body::Creature(Creature::Skeleton), 0)
-        .with_mob_pose(MobSignal::Draw(4), 0., 0., true);
+    let mut mob = ActorView::staged(
+        2,
+        [0.; 3],
+        Body::Creature(Creature::Skeleton),
+        rustcraft_survival::life::Form::Natural,
+    )
+    .with_mob_pose(MobSignal::Draw(4), 0., 0., true);
     assert_eq!(mob.mob_signal(), MobSignal::Draw(4));
     assert!(mob.aim_yaw().is_some());
     let height = mob.flame_bounds().unwrap().1;
@@ -1017,7 +1023,7 @@ impl Actors {
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
                 let held = frame.village.and_then(|view| match entity.body {
-                    Body::Creature(Creature::Allay) if entity.fleece & 1 != 0 => {
+                    Body::Creature(Creature::Allay) if entity.allay().holding => {
                         view.allay_item(entity.id)
                     }
                     // Natural adult finds already have a model on the head joint.
@@ -1158,8 +1164,7 @@ impl Actors {
                 );
                 self.cart_smoke.emit(entity, frame.tick);
                 if matches!(kind, rustcraft_voxel::vehicles::VehicleKind::TntCart)
-                    && entity.fleece != 0
-                    && entity.fleece & 4 != 0
+                    && entity.ride().flashes() % 2 == 1
                 {
                     crate::avatars::cuboid(
                         vertices,

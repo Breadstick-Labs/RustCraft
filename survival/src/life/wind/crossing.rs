@@ -164,7 +164,10 @@ impl WindPassage {
         {
             at[normal] = field[0][normal] as f32 + 0.5;
         }
-        if life.next_id == u64::MAX || life.entities.iter().any(|e| e.id == life.next_id + 1) {
+        let Some(next) = life.next_handle() else {
+            return;
+        };
+        if life.entities.iter().any(|e| e.id == next) {
             return;
         }
         life.entity(

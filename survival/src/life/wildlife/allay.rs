@@ -149,12 +149,20 @@ impl Life {
         self.families.allays.get(&id)?.hand.map(|h| h.1)
     }
 
-    /// View-only bits on a living Allay: holding, carrying, dancing,
-    /// ready to duplicate. The underlying appearance remains unmodified.
-    pub(in crate::life) fn allay_flags(&self, id: u64) -> u8 {
-        self.families.allays.get(&id).map_or(8, |c| {
-            c.rhythm.flags() | u8::from(c.hand.is_some()) | (u8::from(c.cargo.is_some()) << 1)
-        })
+    pub(in crate::life) fn allay_pose(&self, id: u64) -> crate::life::AllayPose {
+        use crate::life::AllayPose;
+        self.families.allays.get(&id).map_or(
+            AllayPose {
+                ready: true,
+                ..Default::default()
+            },
+            |c| AllayPose {
+                holding: c.hand.is_some(),
+                delivering: c.cargo.is_some(),
+                dancing: c.rhythm.dancing(),
+                ready: c.rhythm.ready(),
+            },
+        )
     }
 
     pub(super) fn spill_allay(&mut self, e: &Entity) {

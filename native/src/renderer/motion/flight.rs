@@ -18,7 +18,8 @@ impl Motion {
         elapsed: f32,
         kind: Creature,
     ) -> u32 {
-        let active = e.health > 0 && e.fleece & 1 != 0;
+        let active = e.health > 0
+            && (e.form == rustcraft_survival::life::Form::Hanging || e.allay().holding);
         let target = if active { 1_f32 } else { 0. };
         let from = prior.map_or(target, |(m, _)| m.phase);
         let step = elapsed * 0.2;
@@ -33,7 +34,7 @@ impl Motion {
         // Leave the path heading alone. Interpolate through the seam,
         // including a skipped packet or an early stop during a turn.
         let previous = prior.map_or(0, |(_, g)| g.beat);
-        let beat = if e.health > 0 && e.fleece & 4 != 0 {
+        let beat = if e.health > 0 && e.allay().dancing {
             (previous + elapsed as u8) % 55
         } else {
             0
@@ -161,7 +162,12 @@ fn a_courier_lifts_the_sample_and_spins_without_changing_course() {
     let mut prior = None;
     let mut old = Vec2::Y;
     for tick in (0..12).chain([11, 12, 14, 15, 17, 55, 56, 57, 58, 59, 60, 62, 64]) {
-        e.fleece = if tick == 0 || tick > 59 { 0 } else { 5 };
+        let holding = (1..=59).contains(&tick);
+        e.set_allay(rustcraft_survival::life::AllayPose {
+            holding,
+            dancing: holding,
+            ..Default::default()
+        });
         let (mut m, mut i) = Motion::sample(prior, e.at, 20, tick, 107);
         i.react(&e);
         m.watch(&mut i, prior.as_ref(), &e, tick);
@@ -184,7 +190,7 @@ fn a_courier_lifts_the_sample_and_spins_without_changing_course() {
             let expected = spin(tick as u8);
             assert!(old.distance(Vec2::new(expected.sin(), expected.cos())) < 0.0001);
         }
-        if e.fleece != 0 {
+        if e.allay().holding {
             for stack in [
                 Stack::one(264),
                 Stack::one(1),
@@ -222,7 +228,11 @@ fn roost_grips_and_releases_without_restarting_on_a_repeated_tick() {
         (6, 1, 1.),
         (19, 0, 0.),
     ] {
-        e.fleece = state;
+        e.form = if state == 1 {
+            rustcraft_survival::life::Form::Hanging
+        } else {
+            rustcraft_survival::life::Form::Natural
+        };
         let (mut m, mut i) = Motion::sample(prior, e.at, 6, tick, 131);
         m.watch(&mut i, prior.as_ref(), &e, tick);
         assert_eq!(i.lighting >> 22 & 31, 21);

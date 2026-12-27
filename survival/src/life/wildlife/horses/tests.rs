@@ -1,5 +1,5 @@
 use super::*;
-use crate::life::Point;
+use crate::life::{Body, Life, Point};
 use rustcraft_voxel::{Block, World};
 
 mod motion;
@@ -20,6 +20,22 @@ fn tame() -> Horse {
 
 fn save(horse: &Horse) -> Horse {
     serde_json::from_slice(&serde_json::to_vec(horse).unwrap()).unwrap()
+}
+
+#[test]
+fn a_trained_pack_animal_and_its_preview_share_a_bond_without_naming_the_tamer() {
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Donkey), 25);
+    let id = life.entities[0].id;
+    life.horses.insert(id, wild());
+    assert!(!life.visible([0.; 3])[0].bonded());
+    life.horses.insert(id, tame());
+    let saved = serde_json::to_vec(&life).unwrap();
+    let restored: Life = serde_json::from_slice(&saved).unwrap();
+    let visitor = restored.visible([0.; 3]);
+    assert!(visitor[0].bonded());
+    assert!(!visitor[0].seated());
+    assert!(!serde_json::to_string(&visitor).unwrap().contains("tamer"));
 }
 
 #[test]

@@ -30,12 +30,6 @@ pub(in crate::life) fn eyeblossom_poison(
     }
 }
 
-const NECTAR: u8 = 1;
-const ANGRY: u8 = 2;
-const SPENT: u8 = 4;
-// Only the bee family reads this bit. It never changes the cached model.
-const FORAGING: u8 = 8;
-
 // The same integer can name an explorer and a creature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Target {
@@ -68,11 +62,13 @@ impl Forager {
         }
     }
 
-    fn appearance(&self) -> u8 {
-        (u8::from(self.nectar) * NECTAR)
-            | (u8::from(self.pursuit.is_some()) * ANGRY)
-            | (u8::from(self.spent != 0) * SPENT)
-            | (u8::from(self.hover != 0) * FORAGING)
+    fn appearance(&self) -> form::Bee {
+        form::Bee {
+            nectar: self.nectar,
+            angry: self.pursuit.is_some(),
+            spent: self.spent != 0,
+            foraging: self.hover != 0,
+        }
     }
 
     pub(in crate::life) fn valid(&self, e: &Entity) -> bool {
@@ -86,7 +82,7 @@ impl Forager {
             && self
                 .pursuit
                 .is_none_or(|(_, timer)| (1..=780).contains(&timer) && self.spent == 0)
-            && self.appearance() == e.fleece
+            && self.appearance() == e.form.bee()
             && self.search <= 20
             && self.retry <= 20
             && [self.home, self.flower, self.avoid]
@@ -129,7 +125,7 @@ impl Life {
             let seconds = 20 + (mix(self.time.rotate_left(19) ^ e.id) % 20) as u16;
             flight.pursuit = Some((attacker, seconds * 20));
             flight.hover = 0;
-            e.fleece = flight.appearance();
+            e.form = Form::Bee(flight.appearance());
         }
     }
 
@@ -152,7 +148,7 @@ impl Life {
             nectar: r.nectar,
             ..Forager::new(r.health)
         };
-        e.fleece = flight.appearance();
+        e.form = Form::Bee(flight.appearance());
         e.age = r.age;
         if let Some(ticks) = r.wither_ticks {
             self.flowers.mobs.expose(e.id, self.time, u64::from(ticks));
@@ -293,7 +289,7 @@ impl Life {
             .alchemy
             .terrain_speed(at(w, cell(e.at)), e, Creature::Bee);
         e.at = f.steer(w, s, plan, speed);
-        e.fleece = f.appearance();
+        e.form = Form::Bee(f.appearance());
         brain.plan = plan;
         if plan.goal == Goal::Shelter
             && let Some(p) = f.home

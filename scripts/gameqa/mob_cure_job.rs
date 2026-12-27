@@ -6,12 +6,12 @@ fn cure_job_patient(
 ) -> u64 {
     g.life.entity(at, body, 20);
     let e = g.life.entities.last_mut().unwrap();
-    e.fleece = look.code();
+    e.form = Form::Infected(look);
     assert_eq!(e.zombie_villager(), Some(look));
     e.id
 }
 
-fn cure_job_entity(g: &Game, id: u64) -> &rustcraft_survival::life::ActorView {
+fn cure_job_entity(g: &Game, id: u64) -> &rustcraft_survival::life::Entity {
     g.life.entities.iter().find(|e| e.id == id).unwrap()
 }
 
@@ -155,7 +155,7 @@ fn cure_job_a_village_patient_waits_for_a_real_workstation() {
     g.press(1, Command::Use);
     let status = |g: &Game| {
         *g.life
-            .village_view(g.player.feet, g.actor.owner, &g.life.entities)
+            .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet))
             .patient(id)
             .unwrap()
     };

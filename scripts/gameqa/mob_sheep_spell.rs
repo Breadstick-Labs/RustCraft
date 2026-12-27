@@ -20,7 +20,7 @@ fn evoker_sheep_spells_check_protection_when_the_cast_begins() {
                 Body::Creature(Creature::Sheep)
             };
             g.life.entity([7.5, 116., 6.5], sheep, 8);
-            g.life.entities[1].fleece = color;
+            g.life.entities[1].paint(color);
             let casting = |g: &Game| {
                 g.life
                     .visible(at)
@@ -36,21 +36,21 @@ fn evoker_sheep_spells_check_protection_when_the_cast_begins() {
             assert_eq!(g.life.rules.mob_griefing, after);
             g.wait(19);
             assert_eq!(casting(&g), began || (after && color == 11));
-            assert_eq!(g.life.entities[1].fleece & 15, color);
+            assert_eq!(g.life.entities[1].form.coat(), color);
             g.wait(1);
             assert_eq!(
-                g.life.entities[1].fleece & 15,
+                g.life.entities[1].form.coat(),
                 if began { 14 } else { color }
             );
             if !allowed && after && color == 11 {
                 g.wait(19);
-                assert_eq!(g.life.entities[1].fleece & 15, color);
+                assert_eq!(g.life.entities[1].form.coat(), color);
                 g.wait(1);
             }
             g.reload();
             let changed = color == 11 && (allowed || after);
             assert_eq!(
-                g.life.entities[1].fleece & 15,
+                g.life.entities[1].form.coat(),
                 if changed { 14 } else { color }
             );
         }

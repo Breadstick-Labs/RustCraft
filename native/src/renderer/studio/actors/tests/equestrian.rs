@@ -10,7 +10,7 @@ fn horse_coat_markings_and_barding_survive_scrubbing_and_appearance_parsing() ->
                 let shown = preview("mob:Horse", &options)?;
                 let (life, _) = shown.actor.at_origin(34, shown.frame);
                 let e = &life.entities[0];
-                assert_eq!(horse::names(e.fleece), [color, marking]);
+                assert_eq!(horse::names(e.form.horse().unwrap()), [color, marking]);
                 assert!(bodies.insert(CreatureModel::of(e).unwrap()));
                 assert!(
                     shown
@@ -239,7 +239,7 @@ fn nautilus_mounts_use_only_shell_armor_and_keep_their_coat() -> Result<()> {
             let e = &mut life.entities[0];
             d.companion(e);
             assert!(e.bonded());
-            assert_eq!(e.fleece & 15, u8::from(kind == Creature::ZombieNautilus));
+            assert_eq!(e.form.coat(), u8::from(kind == Creature::ZombieNautilus));
             let mut look = Appearance {
                 id: e.id,
                 tame: true,

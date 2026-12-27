@@ -376,7 +376,9 @@ impl Brain {
         self.barrage = None;
         self.bow = None;
         if matches!(me.kind, Spider | CaveSpider)
-            && let Some(m) = s.visible_mob(w, 6., |m| m.kind == Armadillo && m.appearance & 3 == 0)
+            && let Some(m) = s.visible_mob(w, 6., |m| {
+                m.kind == Armadillo && m.form.armor().roll == form::Roll::Open
+            })
         {
             self.pursuit = None;
             return Plan::escape(me, m.at, 0.19);

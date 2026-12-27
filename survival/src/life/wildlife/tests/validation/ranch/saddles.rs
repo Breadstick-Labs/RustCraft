@@ -7,7 +7,7 @@ fn hand_shears_drop_one_saddle_even_with_a_full_pack() {
         let mut l = empty.clone();
         let (mut a, p) = farmer(mode);
         let id = add(&mut l, Pig, 0, -2);
-        l.entities[0].fleece = 34;
+        l.entities[0].form = Form::breed(Pig, 2, 1);
         l.saddles.insert(id, None);
         l = reload(&l);
         assert!(!l.shear_outlet(&mut w, [0, Y, -2]));
@@ -24,11 +24,9 @@ fn hand_shears_drop_one_saddle_even_with_a_full_pack() {
             assert_eq!(a.journal.used[&359], 1);
             assert!(!l.saddles.contains_key(&id));
             assert_eq!(drops(&l), [Stack::one(329)]);
-            assert!(
-                l.visible(p.feet)
-                    .iter()
-                    .any(|e| e.id == id && matches!(e.body, Body::Creature(Pig)) && e.fleece == 34)
-            );
+            assert!(l.visible(p.feet).iter().any(|e| e.id == id
+                && matches!(e.body, Body::Creature(Pig))
+                && e.form == Form::breed(Pig, 2, 1)));
             l = reload(&l);
             a = saved(&a);
         }

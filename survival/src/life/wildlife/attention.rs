@@ -13,6 +13,10 @@ pub(super) struct Attention {
     ready: [u64; 2],
     pace: f32,
     pursuit: Option<Focus>,
+    // A charge can remain suspended until its observer returns. Only
+    // that observer may resume it, even if a second player is closer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    confirm_pursuit: bool,
     swelling: bool,
     #[serde(default)]
     resume: u64,
@@ -61,6 +65,36 @@ pub(super) fn nearest(
                 .total_cmp(&dist(me.at, b.feet))
                 .then(a.owner.cmp(&b.owner))
         })
+}
+
+impl Life {
+    /// Early saves kept a timer and a plan without a dedicated fuse target.
+    /// Bind the plan once, before a later goal or a new player can replace it.
+    pub(in crate::life) fn restore_fuse_targets(&mut self) {
+        let night = self.night();
+        for e in &self.entities {
+            let Some(charge) = self.creepers.get(&e.id) else {
+                continue;
+            };
+            if charge.ignited || charge.fuse_ticks == 0 {
+                continue;
+            }
+            let Some(me) = Mob::snapshot(e, &self.environment, night, self.time) else {
+                continue;
+            };
+            let brain = self
+                .brains
+                .entry(e.id)
+                .or_insert_with(|| Brain::new(me, self.time));
+            if brain.attention.is_none() {
+                brain.attention = Some(Box::new(Attention {
+                    pursuit: brain.plan.focus,
+                    confirm_pursuit: true,
+                    ..Attention::default()
+                }));
+            }
+        }
+    }
 }
 
 impl Attention {
@@ -501,15 +535,14 @@ impl Brain {
         ignited: bool,
         fuse: &mut u8,
     ) -> bool {
-        let legacy = self.attention.is_none() && *fuse > 0;
         let mut a = self.attention.take().unwrap_or_default();
+        let confirm = std::mem::take(&mut a.confirm_pursuit);
         let me = s.me;
         let now = s.now;
-        if legacy && !ignited {
-            // Old saves had a timer and a plan, but no dedicated fuse target.
-            // A named player must match the old plan. Position-only worlds
-            // can resume an anonymous charge inside the start radius.
-            a.pursuit = self.plan.focus.or_else(|| {
+        if confirm && !ignited {
+            // An anonymous charge can only resume in the position-only
+            // simulation, inside the ordinary start radius.
+            a.pursuit = a.pursuit.or_else(|| {
                 s.players
                     .iter()
                     .find(|p| p.position_only && dist(p.feet, me.at) < 9.)
@@ -530,7 +563,7 @@ impl Brain {
         }
         let previous = a
             .pursuit
-            .filter(|_| legacy || self.last_seen.is_some_and(|(_, until)| until >= now))
+            .filter(|_| confirm || self.last_seen.is_some_and(|(_, until)| until >= now))
             .and_then(|id| Mark::present(s, id));
         let current = previous.filter(|m| dist(me.at, m.feet) <= REACH * REACH);
         let target = current

@@ -56,10 +56,10 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
     let feet = located.expect("natural horse herd");
     let herd: Vec<_> = state.entities.iter().filter(|e| is_horse(e)).collect();
     assert!((2..=6).contains(&herd.len()));
-    let color = herd[0].fleece % 7;
+    let color = herd[0].form.horse().unwrap().color;
     for e in &herd {
         let [x, y, z] = crate::life::cell(e.at);
-        assert_eq!(e.fleece % 7, color);
+        assert_eq!(e.form.horse().unwrap().color, color);
         assert_eq!(world.get(x, y - 1, z), Block::Grass);
         assert_eq!(world.surface(x, z).biome, Biome::Plains);
         assert_eq!(e.health, state.horses[&e.id].traits.health);

@@ -129,16 +129,16 @@ fn nether_guests_change_only_after_crossing() {
     let before = named(&outside);
     assert!(matches!(before.body, Body::Creature(Creature::Piglin)));
     assert_eq!(
-        (before.id, before.health, before.fleece & 1),
-        (guest.id, 7, 1)
+        (before.id, before.health, before.form),
+        (guest.id, 7, Form::Transforming)
     );
     outside.wait(1);
     outside.reload();
     let after = named(&outside);
     assert!(matches!(after.body, Body::Creature(Creature::Pigman)));
     assert_eq!(
-        (after.id, after.health, after.fleece & 1, after.weapon()),
-        (guest.id, 20, 0, Weapon::Crossbow)
+        (after.id, after.health, after.form, after.weapon()),
+        (guest.id, 20, Form::Natural, Weapon::Crossbow)
     );
     g.reload();
     g.wait(301);
@@ -341,7 +341,7 @@ fn nether_guests_wait_for_a_ready_partner() {
     assert!(!outside.life.entities.iter().any(|e| e.id == id));
     assert_eq!(home.life.entities.len(), 1);
     home.reload();
-    assert_eq!(home.life.entities[0].fleece & 1, 0);
+    assert_eq!(home.life.entities[0].form, Form::Natural);
     check_market_hands(&home, id, true, false);
     home.actor.gear.armor[0] = stack(314, 1);
     home.wait(60);

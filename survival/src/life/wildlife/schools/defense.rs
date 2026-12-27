@@ -27,10 +27,10 @@ fn threat(m: Mob) -> bool {
         && !(m.kind == Frog && m.young)
 }
 
-fn dose(level: u8) -> Dose {
+fn dose(level: Puff) -> Dose {
     Dose {
         effect: Effect::Poison,
-        ticks: u16::from(level) * 60,
+        ticks: u16::from(level as u8) * 60,
         amplifier: 0,
         splash: false,
     }
@@ -68,9 +68,9 @@ impl Swimmer {
         } else {
             0
         };
-        e.fleece = self.puff() as u8;
-        me.appearance = e.fleece;
-        if e.fleece == 0 {
+        e.form = Form::Puffer(self.puff());
+        me.form = e.form;
+        if e.form.puff() == Puff::Calm {
             return;
         }
         for target in s.neighbors().filter(|m| threat(*m)) {
@@ -94,7 +94,7 @@ pub(in crate::life) fn touch(
     feet: Point,
     difficulty: Difficulty,
 ) {
-    if !matches!(e.fleece, 1 | 2)
+    if e.form.puff() == Puff::Calm
         || difficulty == Difficulty::Peaceful
         || actor.mode == crate::progress::Mode::Creative
     {
@@ -106,14 +106,14 @@ pub(in crate::life) fn touch(
     {
         return;
     }
-    let damage = match (e.fleece, difficulty) {
-        (1, Difficulty::Hard) => 3,
-        (1, _) => 2,
+    let damage = match (e.form.puff(), difficulty) {
+        (Puff::Warning, Difficulty::Hard) => 3,
+        (Puff::Warning, _) => 2,
         (_, Difficulty::Hard) => 5,
         _ => 3,
     };
     if actor.apply_hit(damage, 0, true) {
-        actor.apply(dose(e.fleece));
+        actor.apply(dose(e.form.puff()));
     }
 }
 
@@ -132,7 +132,7 @@ impl Life {
             &mut self.creature_recovery,
             id,
             self.time,
-            1 + source.appearance,
+            1 + source.form.puff() as u8,
         );
         if damage == 0 {
             return;
@@ -140,7 +140,7 @@ impl Life {
         let (damage, _) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
         rescue::hands!(self).injure(e, damage, &mut self.alchemy);
         if crate::life::splash::conditions::accepts(target.kind, Effect::Poison) {
-            self.alchemy.sting(id, dose(source.appearance));
+            self.alchemy.sting(id, dose(source.form.puff()));
         }
         // Defenders that can strike another creature retaliate, without
         // turning a passing fish into a permanent chase target.

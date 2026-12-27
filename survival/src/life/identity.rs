@@ -43,6 +43,15 @@ fn damaged(dimension: Dimension, handle: u64, why: &str) -> io::Error {
 }
 
 impl Life {
+    // Moving blocks take transient handles from the top of the space.
+    // Keep a full 32-bit candidate index separate from resident births.
+    // Neither profile IDs nor cargo payloads use this namespace.
+    const FRAME_HANDLES: u64 = 1 << 32;
+
+    pub(super) fn next_handle(&self) -> Option<u64> {
+        self.next_id.checked_add(1)
+    }
+
     /// A living resident, perched bird and embedded projectile share the
     /// same handle namespace even when only one is in the active list.
     pub(super) fn saved_actors(&self) -> impl Iterator<Item = &Entity> {
@@ -63,6 +72,13 @@ impl Life {
             .collect();
         let mut keys = BTreeSet::new();
         for (dim, life) in layers {
+            if life.next_id > u64::MAX - Self::FRAME_HANDLES {
+                return Err(damaged(
+                    dim,
+                    life.next_id,
+                    "actor counter enters the moving block range",
+                ));
+            }
             life.check_charges()?;
             let mut actors = BTreeMap::new();
             for e in life.saved_actors() {
@@ -70,7 +86,8 @@ impl Life {
                 if e.id == 0 || e.id > life.next_id || actors.insert(Handle(e.id), e).is_some() {
                     return Err(error("duplicate or unissued local handle"));
                 }
-                if !e.at.iter().all(|v| v.is_finite())
+                if !e.valid_form()
+                    || !e.at.iter().all(|v| v.is_finite())
                     || matches!(
                         e.body,
                         Body::Vehicle(..) | Body::PrimedTnt(_) | Body::FallingBlock { .. }
@@ -161,6 +178,25 @@ mod tests {
             serial: 1,
         });
         assert!(two_layers(&a, &b).is_err());
+    }
+
+    #[test]
+    fn large_birth_handles_round_trip_without_reusing_the_frame_namespace() {
+        let mut life = Life {
+            next_id: (1 << 53) + 8,
+            ..Life::default()
+        };
+        life.entity([0.; 3], Body::Creature(Creature::Pig), 10);
+        let saved = serde_json::to_vec(&life).unwrap();
+        let mut read: Life = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(read.entities[0].identity(Overworld).serial, (1 << 53) + 9);
+        let other = Life::default();
+        two_layers(&read, &other).unwrap();
+        for bad in [u64::MAX - 16, u64::MAX] {
+            read.next_id = bad;
+            assert!(two_layers(&read, &other).is_err());
+        }
+        assert!(read.next_handle().is_none());
     }
 
     #[test]

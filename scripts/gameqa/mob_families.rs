@@ -214,7 +214,7 @@ mod families {
                 };
                 g.life.entity([8.5, 116., 6.5], body, 1);
                 if kind == Sheep {
-                    g.life.entities[0].fleece = 4;
+                    g.life.entities[0].paint(4);
                 }
                 g.actor.pack.items.belt[0] = stack(276, 1);
                 g.reload();

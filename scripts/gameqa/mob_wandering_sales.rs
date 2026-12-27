@@ -95,7 +95,7 @@ fn wandering_sales_save_only_the_stock() {
     g.player.pitch = -0.22;
     let board = |g: &Game| {
         g.life
-            .village_view(g.player.feet, g.actor.owner, &g.life.entities)
+            .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet))
     };
     let (slot, offer) = (4..=8)
         .map(|s| (s, board(&g).trader_offer(&g.life.entities[0], s).unwrap()))

@@ -100,7 +100,7 @@ fn skeletons_change_in_powder_snow_with_full_health_and_their_current_kit() {
             assert!(matches!(e.body, Body::Creature(k) if k == kind), "{t}");
             assert_eq!(l.brains[&id].kind, kind);
             assert_eq!(e.health, if t < 443 { 11 } else { Stray.max_hp() });
-            assert_eq!(e.fleece & 1 != 0, (142..443).contains(&t), "{t}");
+            assert_eq!(e.form == Form::Transforming, (142..443).contains(&t), "{t}");
             if t >= 442 {
                 assert_eq!(e.kit, kit);
                 assert_eq!(e.weapon(), kit.weapon(Skeleton));
@@ -145,7 +145,7 @@ fn leaving_powder_snow_and_equipping_leather_have_distinct_deadlines() {
             let e = &l.entities[0];
             assert_eq!(matches!(e.body, Body::Creature(Stray)), t == 885, "{t}");
             assert_eq!(
-                e.fleece & 1 != 0,
+                e.form == Form::Transforming,
                 (142..443).contains(&t) || (584..885).contains(&t),
                 "{t}"
             );

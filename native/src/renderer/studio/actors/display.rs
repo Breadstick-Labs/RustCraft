@@ -126,15 +126,10 @@ impl Exercise {
             return false;
         };
         if matches!(self, Self::Hop | Self::Ignite) {
-            let Mob::Creature {
-                kind,
-                young,
-                fleece,
-            } = mob
-            else {
+            let Mob::Creature { kind, young, look } = mob else {
                 return false;
             };
-            let material = kind.swallowed(fleece);
+            let material = look.form.swallowed();
             return if self == Self::Hop {
                 matches!(
                     kind,
@@ -217,11 +212,7 @@ impl Exercise {
                     10..=15 | 30..=35 => 15 - n % 20,
                     _ => 0,
                 };
-                actor.fleece = if f >= 18 {
-                    up | (u8::from(n < 6) << 3)
-                } else {
-                    0
-                };
+                actor.set_bear_pose(if f >= 18 { up } else { 0 }, f >= 18 && n < 6);
                 let signal = match f {
                     28..=35 | 48..=55 => Strike((f - 28) % 20),
                     9..=61 => Follow,
@@ -230,7 +221,7 @@ impl Exercise {
                 (signal, 0.13 * phase.sin(), -0.07)
             }
             Self::Offer => {
-                actor.fleece = (actor.fleece & 3) | (u8::from((10..65).contains(&f)) << 2);
+                actor.set_offering_flower((10..65).contains(&f));
                 (Rest, -0.27, -0.24)
             }
             Self::Lift => {
@@ -242,7 +233,10 @@ impl Exercise {
                 (signal, 0.10 * phase.sin(), -0.16)
             }
             Self::Deliver => {
-                actor.fleece = u8::from((10..68).contains(&frame));
+                actor.set_allay(AllayPose {
+                    holding: (10..68).contains(&frame),
+                    ..Default::default()
+                });
                 (Follow, 0.32 * phase.sin(), -0.18 * phase.cos())
             }
             Self::Flight | Self::Mimic | Self::Dance
@@ -271,18 +265,28 @@ impl Exercise {
                 )
             }
             Self::Dance => {
-                actor.fleece = 1 | (u8::from((10..65).contains(&frame)) << 2);
+                actor.set_allay(AllayPose {
+                    holding: true,
+                    dancing: (10..65).contains(&frame),
+                    ..Default::default()
+                });
                 (Rest, 0.25 * phase.sin(), 0.28 * (3. * phase).cos())
             }
             Self::Breach => (Rest, 0., 0.),
             Self::Curl => {
-                actor.fleece = match frame % 140 {
-                    10..=20 => 1,
-                    49..=56 => 6,
-                    21..=100 => 2,
-                    101..=130 => 3,
-                    _ => 0,
+                use form::Roll;
+                let phase_tick = frame % 140;
+                let roll = match phase_tick {
+                    10..=20 => Roll::Closing,
+                    21..=100 => Roll::Closed,
+                    101..=130 => Roll::Opening,
+                    _ => Roll::Open,
                 };
+                actor.form = Form::Armadillo(form::Armadillo {
+                    roll,
+                    peeking: (49..=56).contains(&phase_tick),
+                    ..Default::default()
+                });
                 (Rest, 0.26 * phase.sin(), 0.1)
             }
             Self::Pounce | Self::Hiss | Self::Nap => {
@@ -331,12 +335,11 @@ impl Exercise {
                 (Rest, 0., 0.)
             }
             Self::Leap => {
-                actor.fleece &= !24;
-                actor.fleece |= match f {
-                    8..=47 => 8,
-                    48..=62 => 16,
-                    _ => 0,
-                };
+                actor.set_goat_pose(match f {
+                    8..=47 => GoatPose::Crouching,
+                    48..=62 => GoatPose::Airborne,
+                    _ => GoatPose::Standing,
+                });
                 (Rest, 0., if f < 48 { -0.18 } else { 0.07 })
             }
             Self::Ram
@@ -354,7 +357,10 @@ impl Exercise {
                 (signal, 0., -0.09)
             }
             Self::Ram => {
-                actor.fleece = 1;
+                actor.form = Form::Dolphin(form::Dolphin {
+                    wet: true,
+                    ..Default::default()
+                });
                 let signal = match f {
                     10..=29 => Follow,
                     30..=37 => rustcraft_survival::life::MobSignal::Strike(f - 30),
@@ -363,7 +369,11 @@ impl Exercise {
                 (signal, 0.13 * phase.sin(), 0.06)
             }
             Self::Roost => {
-                actor.fleece = u8::from((14..60).contains(&frame));
+                actor.form = if (14..60).contains(&frame) {
+                    Form::Hanging
+                } else {
+                    Form::Natural
+                };
                 (Rest, 0.42 * phase.sin(), 0.)
             }
             Self::Feign => {
@@ -629,10 +639,10 @@ impl Display {
             let accepts = match display.actor {
                 Actor::Mob(Mob::Creature {
                     kind: kind @ (Creature::Wolf | Creature::Cat),
-                    fleece,
+                    look,
                     ..
                 }) => {
-                    fleece & 16 != 0
+                    look.bonded()
                         || display.exercise == Some(Exercise::Sit)
                         || (kind == Creature::Cat && display.exercise == Some(Exercise::Nap))
                 }
@@ -665,7 +675,7 @@ impl Display {
         );
         if display.scutes.is_some() {
             ensure!(
-                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf, fleece,young:false}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit)),
+                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf, look,young:false}) if look.bonded() || display.exercise==Some(Exercise::Sit)),
                 "Armor requires an adult bonded wolf"
             );
         }
@@ -1033,18 +1043,18 @@ impl Display {
         let origin = FEET + Vec3::Y * lift(lo);
         // Keep the adult framing when changing size or removing wool. Fitting
         // the child separately would enlarge it until it looked like the adult.
-        if let Actor::Mob(Mob::Creature {
-            kind,
-            young,
-            fleece,
-        }) = self.actor
+        if let Actor::Mob(Mob::Creature { kind, young, look }) = self.actor
             && (young
-                || kind == Creature::Sheep && fleece & 16 != 0
+                || kind == Creature::Sheep && look.form.shorn()
                 || matches!(kind, Creature::Slime | Creature::MagmaCube))
         {
             let mut adult = cast.entities[0].clone();
             adult.body = Body::Creature(kind);
-            adult.fleece = u8::from(self.actor.infected());
+            adult.form = if self.actor.infected() {
+                Form::Infected(Outfit::newcomer(Origin::Plains))
+            } else {
+                Form::Natural
+            };
             if matches!(kind, Creature::Slime | Creature::MagmaCube) {
                 adult.set_cube_size(4);
             }

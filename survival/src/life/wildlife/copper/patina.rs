@@ -55,8 +55,9 @@ impl Life {
         } else if crate::equipment(held.id).kind == crate::EquipmentKind::Axe {
             let action = if waxed {
                 FieldAction::RemoveWax
-            } else if e.fleece & 3 != 0 {
-                e.fleece -= 1;
+            } else if e.form.coat() != 0 {
+                let stage = e.form.coat();
+                e.set_patina(stage - 1);
                 FieldAction::Scrape
             } else {
                 return Some(Outcome::default());
@@ -97,7 +98,7 @@ impl Life {
             if state == Some(Patina::Waxed) {
                 continue;
             }
-            if e.fleece & 3 < 3 {
+            if e.form.coat() < 3 {
                 // Re-entry can find a missed deadline. Advance at most once
                 // per active tick, preserving elapsed time past that deadline.
                 match state {
@@ -106,8 +107,9 @@ impl Life {
                             .insert(id, next(w.seed(), id, self.time));
                     }
                     Some(Patina::Due(t)) if self.time >= t => {
-                        e.fleece += 1;
-                        if e.fleece & 3 == 3 {
+                        let stage = e.form.coat();
+                        e.set_patina(stage + 1);
+                        if e.form.coat() == 3 {
                             self.copper_weather.remove(&id);
                         } else {
                             self.copper_weather.insert(id, next(w.seed(), id, t));

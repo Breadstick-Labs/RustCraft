@@ -50,7 +50,7 @@ mod mount_controls {
     fn freed_nautilus_outlasts_a_released_lead() {
         let links = |g: &Game| {
             g.life
-                .lead_views(&g.life.entities, &g.actor, g.player.feet, [])
+                .lead_views(&g.life.visible(g.player.feet), &g.actor, g.player.feet, [])
         };
         let mut occupied = wild_pair();
         face_mount(&mut occupied, 1, 0.15);
@@ -282,7 +282,7 @@ mod mount_controls {
                 } else {
                     assert!(matches!(e.body, Body::Creature(k) if k == kind));
                 }
-                assert_eq!(e.fleece & 3, coat);
+                assert_eq!(e.form.coat(), coat);
                 assert_eq!(cap(&g, e.id), e.health);
             }
         }

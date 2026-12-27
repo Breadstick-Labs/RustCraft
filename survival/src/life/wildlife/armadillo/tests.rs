@@ -50,13 +50,13 @@ fn the_runner_freezes_both_ages_until_a_complete_opening_after_reload() {
             step(&mut l, &mut w, &p);
             p.startling = false;
             let expected = match t {
-                0..=10 => ROLLING,
-                11..=49 => CLOSED,
-                50..=79 => OPENING,
-                _ => 0,
+                0..=10 => Roll::Closing,
+                11..=49 => Roll::Closed,
+                50..=79 => Roll::Opening,
+                _ => Roll::Open,
             };
-            assert_eq!(l.entities[0].fleece & 3, expected, "{t}");
-            if expected != 0 {
+            assert_eq!(l.entities[0].form.armor().roll, expected, "{t}");
+            if expected != Roll::Open {
                 assert_eq!(l.entities[0].at, HOME);
             }
             if matches!(t, 3 | 21 | 55) {
@@ -78,7 +78,7 @@ fn reduced_hits_keep_half_points_across_restart() {
             l.alarm(id, 9, HOME);
             assert!(l.entities[0].rolled_up());
             assert_eq!(
-                l.entities[0].fleece & REDUCED != 0,
+                l.entities[0].form.armor().deflected,
                 l.entities[0].health < 9 || raw != 3
             );
             l = load(&l);
@@ -114,7 +114,7 @@ fn brushing_an_adult_works_four_times_even_when_closed_and_never_on_a_baby() {
                 })
                 .sum::<u16>();
             assert_eq!(count, if young { 0 } else { n });
-            assert_eq!(l.entities[0].fleece & BRUSH != 0, !young);
+            assert_eq!(l.entities[0].form.armor().brushed, !young);
             l = load(&l);
         }
     }
@@ -177,7 +177,7 @@ fn shedding_is_an_active_timer_only_paid_for_adults() {
         assert_eq!(count(&l), 0);
         step(&mut l, &mut w, &p);
         assert_eq!(count(&l), usize::from(!young));
-        assert_eq!(l.entities[0].fleece & SHED != 0, !young);
+        assert_eq!(l.entities[0].form.armor().shed, !young);
         if young {
             l.entities[0].body = Body::Creature(Armadillo);
             step(&mut l, &mut w, &p);
@@ -186,7 +186,7 @@ fn shedding_is_an_active_timer_only_paid_for_adults() {
         l = load(&l);
         for t in 1..=9 {
             step(&mut l, &mut w, &p);
-            assert_eq!(l.entities[0].fleece & SHED != 0, t < 8);
+            assert_eq!(l.entities[0].form.armor().shed, t < 8);
             assert_eq!(count(&l), 1);
         }
     }
@@ -290,7 +290,7 @@ fn spider_eye_is_accepted_only_when_open_and_unlocks_the_meal_pulse() {
             p.startling = false;
             for t in 1..=9 {
                 step(&mut l, &mut w, &p);
-                assert_eq!(l.entities[0].fleece & 32 != 0, !rolled && t <= 8);
+                assert_eq!(l.entities[0].form.armor().fed, !rolled && t <= 8);
             }
         }
     }
@@ -348,10 +348,10 @@ fn repeated_threats_allow_peeks_then_opening_can_be_cancelled() {
     let mut first = None;
     for t in 0..=460 {
         step(&mut l, &mut w, &p);
-        if l.entities[0].fleece & PEEK != 0 {
+        if l.entities[0].form.armor().peeking {
             first.get_or_insert(t);
-            assert_eq!(l.entities[0].fleece & 3, CLOSED);
-            assert_eq!(l.visible(HOME)[0].fleece, l.entities[0].fleece);
+            assert_eq!(l.entities[0].form.armor().roll, Roll::Closed);
+            assert_eq!(l.visible(HOME)[0].form, l.entities[0].form);
         }
     }
     assert!((160..=460).contains(&first.unwrap()));
@@ -359,10 +359,10 @@ fn repeated_threats_allow_peeks_then_opening_can_be_cancelled() {
     for _ in 0..59 {
         step(&mut l, &mut w, &p);
     }
-    assert_eq!(l.entities[0].fleece & 3, OPENING);
+    assert_eq!(l.entities[0].form.armor().roll, Roll::Opening);
     p.startling = true;
     step(&mut l, &mut w, &p);
-    assert_eq!(l.entities[0].fleece & 3, CLOSED);
+    assert_eq!(l.entities[0].form.armor().roll, Roll::Closed);
 }
 
 #[test]

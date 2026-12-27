@@ -341,7 +341,7 @@ impl Life {
             // A resident in an older save may already be roaming. Check
             // the nearby posts immediately, before that walk carries them
             // out of range during the first second back in the village.
-            let newcomer = self.entities[index].fleece == 0;
+            let newcomer = self.entities[index].form == Form::Natural;
             if newcomer {
                 arrival(w, &mut self.entities[index], false);
             }
@@ -435,7 +435,10 @@ impl Life {
                 career.last_supply = Some(period);
                 cleric = (look.profession == Profession::Cleric).then_some(site);
             }
-            e.fleece = look.code() | if career.used >= STOCK { EXHAUSTED } else { 0 };
+            e.form = Form::Villager {
+                outfit: look,
+                exhausted: career.used >= STOCK,
+            };
             if let Some(site) = cleric {
                 self.stand_sound(site, crate::life::StandSound::Cleric);
             }
@@ -677,8 +680,10 @@ impl Life {
             career.fill_order(i)
         } else {
             career.record(cost);
-            if career.used == STOCK {
-                self.entities[index].fleece |= EXHAUSTED;
+            if career.used == STOCK
+                && let Form::Villager { exhausted, .. } = &mut self.entities[index].form
+            {
+                *exhausted = true;
             }
             career.advance(cost.id)
         };

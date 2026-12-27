@@ -71,8 +71,11 @@ fn armadillo_age_and_brush_response_match_on_both_clients_after_a_restart() -> R
                     | (Body::Young(Creature::Armadillo), true)
             ));
             assert_eq!(shell.health, 11);
-            assert_eq!(shell.fleece & 3, 2);
-            assert_eq!(shell.fleece & 8 != 0, !young);
+            assert_eq!(
+                shell.form.armor().roll,
+                rustcraft_survival::life::form::Roll::Closed
+            );
+            assert_eq!(shell.form.armor().brushed, !young);
             assert_eq!(
                 scene
                     .entities

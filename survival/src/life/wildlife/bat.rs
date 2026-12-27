@@ -2,7 +2,6 @@
 use super::*;
 use rustcraft_voxel::shape;
 
-pub(in crate::life) const HANGING: u8 = 1;
 const GRAVITY: f32 = 0.08;
 const LIFT_DRAG: f32 = 0.98 * 0.6;
 
@@ -105,7 +104,7 @@ impl Brain {
     pub(super) fn ambient_step(&mut self, w: &mut World, e: &mut Entity, s: &Senses, speed: f32) {
         let me = s.me;
         let draw = s.draw(w);
-        let hanging = e.fleece & HANGING != 0;
+        let hanging = e.form == Form::Hanging;
         let hurt = self.alarm.take().is_some();
         if me.kind == Creature::Bat
             && !hurt
@@ -123,11 +122,11 @@ impl Brain {
                 self.plan = Plan::wait(Goal::Rest, [at[0] + dx, at[1], at[2] + dz]);
             }
             e.at = at;
-            e.fleece = HANGING;
+            e.form = Form::Hanging;
             self.navigation = Default::default();
             return;
         }
-        e.fleece = 0;
+        e.form = Form::Natural;
         if hanging {
             self.plan = Plan::wait(Goal::Rest, e.at);
             self.navigation = Default::default();

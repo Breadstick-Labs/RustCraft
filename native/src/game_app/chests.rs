@@ -141,8 +141,18 @@ mod tests {
         use rustcraft_survival::life::Creature;
         use rustcraft_voxel::vehicles::VehicleKind;
         let mut actors = vec![
-            ActorView::staged(7, [2.; 3], Body::Creature(Creature::Cow), 0),
-            ActorView::staged(7, [4.; 3], Body::Vehicle(VehicleKind::ChestCart, 0.), 0),
+            ActorView::staged(
+                7,
+                [2.; 3],
+                Body::Creature(Creature::Cow),
+                rustcraft_survival::life::Form::Natural,
+            ),
+            ActorView::staged(
+                7,
+                [4.; 3],
+                Body::Vehicle(VehicleKind::ChestCart, 0.),
+                rustcraft_survival::life::Form::Natural,
+            ),
         ];
         let mut lids = Lids::default();
         let mut cues = Vec::new();

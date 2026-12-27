@@ -1084,11 +1084,13 @@ mod tests {
         life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
         let e = &mut life.entities[0];
         e.id = 19;
-        e.fleece = Outfit {
-            origin: Origin::Plains,
-            profession: Profession::Armorer,
-        }
-        .code();
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit: Outfit {
+                origin: Origin::Plains,
+                profession: Profession::Armorer,
+            },
+            exhausted: false,
+        };
         for (sneak, compact) in [("Down", true), ("R3", false), ("Z", false)] {
             let show = |sneaking, count, sold_out: u16, expanded_armorer| {
                 let view = VillageView {
@@ -1144,11 +1146,13 @@ mod tests {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
         let e = &mut life.entities[0];
-        e.fleece = Outfit {
-            origin: Origin::Plains,
-            profession: Profession::Librarian,
-        }
-        .code();
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit: Outfit {
+                origin: Origin::Plains,
+                profession: Profession::Librarian,
+            },
+            exhausted: false,
+        };
         let view = VillageView {
             farmers: vec![
                 serde_json::from_value(serde_json::json!({"id":e.id,"level":1,"sold_out":0}))
@@ -1196,11 +1200,13 @@ mod tests {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
         let e = &mut life.entities[0];
-        e.fleece = Outfit {
-            origin: Origin::Plains,
-            profession: Profession::Fisherman,
-        }
-        .code();
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit: Outfit {
+                origin: Origin::Plains,
+                profession: Profession::Fisherman,
+            },
+            exhausted: false,
+        };
         let mut view = VillageView::default();
         let pay = Some(Stack::one(388));
         let slot = (1..100)
@@ -1488,11 +1494,10 @@ mod tests {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::Zombie), 20);
         let e = &mut life.entities[0];
-        e.fleece = Outfit {
+        e.form = rustcraft_survival::life::Form::Infected(Outfit {
             origin: Origin::Swamp,
             profession: Profession::Armorer,
-        }
-        .code();
+        });
         let mut village = VillageView::default();
         let apple = Some(Stack::one(322));
         fn hint(
@@ -1516,6 +1521,10 @@ mod tests {
         assert!(hint(e, apple, &village).ends_with("Tap Use to cure"));
         village.patients[0].remaining = 2001;
         assert!(hint(e, apple, &village).ends_with("Curing · 101s"));
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit: e.zombie_villager().unwrap(),
+            exhausted: false,
+        };
         e.body = Body::Creature(Creature::Villager);
         village.patients.clear();
         let hand = Some(Stack {
@@ -1537,11 +1546,13 @@ mod tests {
         let mut life = Life::default();
         for _ in 0..32 {
             life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
-            life.entities.last_mut().unwrap().fleece = Outfit {
-                origin: Origin::Desert,
-                profession: Profession::Mason,
-            }
-            .code();
+            life.entities.last_mut().unwrap().form = rustcraft_survival::life::Form::Villager {
+                outfit: Outfit {
+                    origin: Origin::Desert,
+                    profession: Profession::Mason,
+                },
+                exhausted: false,
+            };
         }
         let mut state = serde_json::to_value(&life).unwrap();
         for e in &life.entities {
@@ -1591,11 +1602,13 @@ mod tests {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
         let e = &mut life.entities[0];
-        e.fleece = Outfit {
-            origin: Origin::Plains,
-            profession: Profession::Farmer,
-        }
-        .code();
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit: Outfit {
+                origin: Origin::Plains,
+                profession: Profession::Farmer,
+            },
+            exhausted: false,
+        };
         let view = |sold_out: u16| {
             let mut v = VillageView::default();
             v.farmers.push(
@@ -1636,11 +1649,13 @@ mod tests {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
         let e = &mut life.entities[0];
-        e.fleece = Outfit {
-            origin: Origin::Desert,
-            profession: Profession::Farmer,
-        }
-        .code();
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit: Outfit {
+                origin: Origin::Desert,
+                profession: Profession::Farmer,
+            },
+            exhausted: false,
+        };
         let coins = Some(Stack::one(371));
         let hint = preview(
             e,
@@ -1728,7 +1743,11 @@ mod tests {
             )
             .contains("Trade in Survival")
         );
-        e.fleece |= 128;
+        let outfit = e.villager().unwrap();
+        e.form = rustcraft_survival::life::Form::Villager {
+            outfit,
+            exhausted: true,
+        };
         assert!(
             preview(
                 e,

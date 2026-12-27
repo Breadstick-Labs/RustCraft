@@ -125,7 +125,8 @@ pub(super) fn stage(
         at: FEET.to_array(),
         yaw: 0.,
     };
-    let mut state = 0x40;
+    use rustcraft_voxel::vehicles::{RideState, Seats};
+    let mut seats = Seats::default();
     for (i, &choice) in controls.riders.iter().enumerate() {
         if !allowed(kind, i, choice) {
             continue;
@@ -147,27 +148,28 @@ pub(super) fn stage(
             }
             Mob(spec, young) => {
                 let mob = actors::Mob::parse(spec, young).expect("tested rider preset");
-                subjects.push(ActorView::staged(id, feet, mob.body(), mob.fleece()));
+                let mut actor = ActorView::staged(
+                    id,
+                    feet,
+                    mob.body(),
+                    rustcraft_survival::life::Form::Natural,
+                );
+                mob.configure(&mut actor, 0);
+                subjects.push(actor);
             }
         }
-        state = if i == 0 {
-            0x41
-        } else if state == 0x41 {
-            0x42
+        if i == 0 {
+            seats.front = true;
         } else {
-            0x43
-        };
+            seats.rear = true;
+        }
     }
-    if controls.rowing && kind.boat() && matches!(state, 0x41 | 0x42) {
-        state |= 0x30;
-    }
-    subjects.insert(
-        0,
-        ActorView::staged(
-            view.id,
-            view.at,
-            Body::Vehicle(kind, view.yaw),
-            state | 0x80,
-        ),
+    let mut hull = ActorView::staged(
+        view.id,
+        view.at,
+        Body::Vehicle(kind, view.yaw),
+        rustcraft_survival::life::Form::Natural,
     );
+    hull.stage_ride(RideState::staged(kind, seats, controls.rowing));
+    subjects.insert(0, hull);
 }

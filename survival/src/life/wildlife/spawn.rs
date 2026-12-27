@@ -86,7 +86,7 @@ impl Life {
             // Wild pack animals vary in health. Their speed and jump start
             // at fixed values until breeding passes on the parents' traits.
             let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
-            self.equine_arrival(at, Body::Creature(kind), 0, animal);
+            self.equine_arrival(at, Body::Creature(kind), Form::Natural, animal);
         } else if matches!(kind, Creature::Slime | Creature::MagmaCube) {
             self.cube_arrival(self.wild_cube(kind, at, roll));
         } else {
@@ -140,7 +140,7 @@ impl Life {
             .count()
     }
 
-    pub(super) fn spawn_with_fleece(
+    pub(super) fn spawn_regional(
         &mut self,
         pos: Point,
         kind: Creature,
@@ -160,7 +160,10 @@ impl Life {
         }
         if kind == Creature::Sheep {
             let draw = mix(h ^ self.next_id.rotate_left(19));
-            self.entities.last_mut().unwrap().fleece = regional::wool(region, draw);
+            self.entities
+                .last_mut()
+                .unwrap()
+                .paint(regional::wool(region, draw));
         }
     }
 
@@ -172,13 +175,13 @@ impl Life {
         roll: u64,
         region: rustcraft_voxel::climate::Habitat,
     ) {
-        self.spawn_with_fleece(pos, kind, roll, region);
+        self.spawn_regional(pos, kind, roll, region);
         let draw = mix(roll ^ self.next_id.rotate_left(19));
         match kind {
             Creature::Cat => {
                 let full = (self.world_time() / DAY).is_multiple_of(8);
                 let hut = strays::workroom(w, cell(pos)).is_some();
-                self.entities.last_mut().unwrap().fleece = strays::coat(draw, hut, full);
+                self.entities.last_mut().unwrap().form = strays::coat(draw, hut, full);
             }
             Creature::Cow
             | Creature::Chicken

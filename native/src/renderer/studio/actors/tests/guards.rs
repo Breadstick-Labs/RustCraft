@@ -18,7 +18,11 @@ fn watchman_shows_only_the_cracks_and_poppy_and_replays_ten_tick_lifts() -> Resu
                 let code = stage as u8 | (u8::from(bloom) << 2);
                 let model = CreatureModel::of(&e).unwrap();
                 assert!(model == CreatureModel::Adult(Creature::IronGolem, code));
-                e.fleece |= 16;
+                assert_eq!(e.offering_flower(), bloom);
+                e.set_offering_flower(!bloom);
+                assert_eq!(e.iron_cracks(), stage as u8);
+                assert!(CreatureModel::of(&e) != Some(model));
+                e.set_offering_flower(bloom);
                 assert!(CreatureModel::of(&e) == Some(model));
                 if matches!(f, 9 | 10 | 33 | 37 | 38 | 64 | 65) {
                     for ornate in [false, true] {
@@ -96,7 +100,7 @@ fn goats_lower_the_whole_skull_and_keep_their_horns_during_the_jump() -> Result<
         let jump = option.ends_with("leap");
         for frame in (0..80).rev() {
             let mut e = d.actor.at_origin(13, 0).0.entities.remove(0);
-            e.fleece = if young { 32 } else { 33 };
+            e.form = Form::breed(Creature::Goat, u8::from(!young), 1);
             d.exercise.unwrap().pose(frame, &mut e);
             let expected = match frame {
                 10..=29 if !jump => MobSignal::Draw((frame - 10) as u8),
@@ -107,7 +111,7 @@ fn goats_lower_the_whole_skull_and_keep_their_horns_during_the_jump() -> Result<
             assert_eq!(e.mob_signal(), expected);
             assert_eq!(e.goat_crouching(), jump && (8..=47).contains(&frame));
             assert_eq!(e.goat_airborne(), jump && (48..=62).contains(&frame));
-            assert_ne!(e.fleece & 32, 0);
+            assert_eq!(e.form.voice(), 1);
             let mesh = if young {
                 CreatureModel::Young(Creature::Goat, 0)
             } else {
@@ -150,7 +154,13 @@ fn young_goat_horn_variants_survive_studio_leaps_and_charges() -> Result<()> {
                 d.exercise.unwrap().pose(frame, &mut e);
                 let model = CreatureModel::of(&e).unwrap();
                 assert!(model == CreatureModel::Young(Creature::Goat, horns as u8));
-                assert_eq!(e.fleece & !24, 32 | horns as u8);
+                assert_eq!(
+                    e.form,
+                    Form::Goat {
+                        horns: form::Horns::ALL[horns],
+                        screaming: true
+                    }
+                );
                 assert_eq!(e.goat_airborne(), exercise == "leap" && frame == 55);
                 assert_eq!(
                     e.mob_signal() == MobSignal::Draw(20),

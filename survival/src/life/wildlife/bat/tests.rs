@@ -25,7 +25,7 @@ fn a_lantern_moth_follows_light_without_hanging_and_resumes_mid_flight() {
         step(&mut l, &mut w, &players);
         step(&mut copy, &mut w, &players);
         assert_eq!(l.entities[0].at, copy.entities[0].at);
-        assert_eq!(l.entities[0].fleece, 0);
+        assert_eq!(l.entities[0].form, Form::Natural);
     }
 }
 
@@ -73,7 +73,7 @@ fn hanging_needs_a_conductor_and_wakes_when_it_is_broken() {
         l.spawn_creature(HOME, Bat);
         step(&mut l, &mut w, &[Observer::at(FAR)]);
         let e = &l.visible(FAR)[0];
-        assert_eq!(e.fleece, u8::from(hangs), "{roof:?}");
+        assert_eq!(e.form == Form::Hanging, hangs, "{roof:?}");
         if hangs {
             assert!((e.at[1] + 0.9 - 111.).abs() < 0.0001);
             assert_eq!(e.mob_signal(), MobSignal::Rest);
@@ -94,7 +94,7 @@ fn hanging_needs_a_conductor_and_wakes_when_it_is_broken() {
             assert!(turned);
             w.set(6, 111, 6, Block::Air);
             step(&mut l, &mut w, &[Observer::at(FAR)]);
-            assert_eq!(l.visible(FAR)[0].fleece, 0);
+            assert_eq!(l.visible(FAR)[0].form, Form::Natural);
         }
     }
 }
@@ -120,14 +120,14 @@ fn waking_checks_visibility_and_all_players_including_creative() {
         visitor.vulnerable = false;
         step(&mut trial, &mut w, &[Observer::at(FAR), visitor]);
         assert_eq!(
-            trial.entities[0].fleece == 0,
+            trial.entities[0].form == Form::Natural,
             wakes,
             "{distance} {visibility} {wall}"
         );
     }
     l.alarm(l.entities[0].id, 7, FAR);
     step(&mut l, &mut w, &[Observer::at(FAR)]);
-    assert_eq!(l.entities[0].fleece, 0);
+    assert_eq!(l.entities[0].form, Form::Natural);
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn a_flier_finds_a_new_perch_but_not_a_glass_lid() {
     }
     for _ in 0..400 {
         step(&mut glass, &mut w, &far);
-        assert_eq!(glass.entities[0].fleece, 0);
+        assert_eq!(glass.entities[0].form, Form::Natural);
     }
     for x in 0..16 {
         for z in 0..16 {
@@ -217,11 +217,11 @@ fn a_flier_finds_a_new_perch_but_not_a_glass_lid() {
     }
     for _ in 0..1500 {
         step(&mut l, &mut w, &far);
-        if l.entities[0].fleece == 1 {
+        if l.entities[0].form == Form::Hanging {
             break;
         }
     }
-    assert_eq!(l.entities[0].fleece, 1);
+    assert_eq!(l.entities[0].form, Form::Hanging);
     assert_eq!(w.block_state(ROOF), Block::Stone);
 }
 
@@ -232,7 +232,7 @@ fn a_real_hit_wakes_a_sleeper_without_arming_the_flock() {
     l.spawn_creature([11.5, 110., 6.5], Bat);
     let players = [Observer::at([6.5, 110., 14.5])];
     step(&mut l, &mut w, &players);
-    assert!(l.entities.iter().all(|e| e.fleece == 1));
+    assert!(l.entities.iter().all(|e| e.form == Form::Hanging));
     let aim = Aim {
         feet: [4.5, 110., 6.5],
         direction: [1., 0., 0.],
@@ -242,11 +242,11 @@ fn a_real_hit_wakes_a_sleeper_without_arming_the_flock() {
     };
     let mut actor = Explorer::default();
     assert!(l.attack(&mut w, aim, 0, &mut actor, 0));
-    assert_eq!(l.entities[0].fleece, 0);
+    assert_eq!(l.entities[0].form, Form::Natural);
     assert!((1..6).contains(&l.entities[0].health));
     let victim = l.entities[0].id;
     l = checkpoint(&l);
-    assert_eq!(l.entities[0].fleece, 0);
+    assert_eq!(l.entities[0].form, Form::Natural);
     let mut seen = false;
     for _ in 0..20 {
         step(&mut l, &mut w, &players);
@@ -255,7 +255,7 @@ fn a_real_hit_wakes_a_sleeper_without_arming_the_flock() {
         assert!(view.iter().all(|e| e.mob_signal() == MobSignal::Rest));
         assert!(
             view.iter()
-                .any(|e| e.id != victim && e.fleece == 1 && e.health == 6)
+                .any(|e| e.id != victim && e.form == Form::Hanging && e.health == 6)
         );
         seen |= view.iter().any(|e| e.id == victim && e.at[0] > HOME[0]);
     }

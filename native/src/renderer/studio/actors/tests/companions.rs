@@ -92,18 +92,24 @@ fn couriers_and_cave_bats_replay_their_own_exercises_both_ways() -> Result<()> {
         let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
         for f in (0..80).chain((0..80).rev()) {
             d.exercise.unwrap().pose(f, &mut e);
-            let expected = match key {
-                "deliver" => u8::from((10..68).contains(&f)),
-                "dance" => {
-                    if (10..65).contains(&f) {
-                        5
-                    } else {
-                        1
+            match key {
+                "deliver" => assert_eq!(
+                    e.allay(),
+                    AllayPose {
+                        holding: (10..68).contains(&f),
+                        ..Default::default()
                     }
-                }
-                _ => u8::from((14..60).contains(&f)),
-            };
-            assert_eq!(e.fleece, expected);
+                ),
+                "dance" => assert_eq!(
+                    e.allay(),
+                    AllayPose {
+                        holding: true,
+                        dancing: (10..65).contains(&f),
+                        ..Default::default()
+                    }
+                ),
+                _ => assert_eq!(e.form == Form::Hanging, (14..60).contains(&f)),
+            }
             assert_eq!(d.approach(f, false), 0.);
         }
         let other = if name == "Allay" {
@@ -122,21 +128,29 @@ fn rehearsals_share_armor_and_postures_with_living_animals() -> Result<()> {
         let d = preview("mob:Armadillo", &format!("{young} curl frame 105"))?;
         let mut e = d.actor.at_origin(73, 0).0.entities.remove(0);
         assert_eq!(d.frames(), 140);
-        for (f, flags) in [
-            (0, 0),
-            (10, 1),
-            (20, 1),
-            (21, 2),
-            (49, 6),
-            (57, 2),
-            (100, 2),
-            (101, 3),
-            (130, 3),
-            (131, 0),
-            (50, 6),
+        use form::Roll::*;
+        for (f, roll, peeking) in [
+            (0, Open, false),
+            (10, Closing, false),
+            (20, Closing, false),
+            (21, Closed, false),
+            (49, Closed, true),
+            (57, Closed, false),
+            (100, Closed, false),
+            (101, Opening, false),
+            (130, Opening, false),
+            (131, Open, false),
+            (50, Closed, true),
         ] {
             d.exercise.unwrap().pose(f, &mut e);
-            assert_eq!(e.fleece, flags);
+            assert_eq!(
+                e.form.armor(),
+                form::Armadillo {
+                    roll,
+                    peeking,
+                    ..Default::default()
+                }
+            );
             assert_eq!(d.approach(f, false), 0.);
         }
         for action in ["beg", "shake", "bite"] {
@@ -249,9 +263,9 @@ fn parrot_flight_dance_and_calls_use_the_five_live_coats() -> Result<()> {
                 0, 7, 8, 10, 11, 12, 18, 19, 20, 45, 46, 53, 54, 61, 62, 64, 65, 79,
             ] {
                 let mut e = d.actor.at_origin(15, 0).0.entities.remove(0);
-                let before = e.fleece;
+                let before = e.form;
                 d.exercise.unwrap().pose(f, &mut e);
-                assert_eq!(e.fleece, before);
+                assert_eq!(e.form, before);
                 assert_eq!(
                     e.parrot_flying(),
                     exercise == "flight" && (8..62).contains(&f)

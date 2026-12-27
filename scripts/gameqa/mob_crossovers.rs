@@ -30,7 +30,7 @@ fn mule_crosses_keep_one_unclaimed_foal_after_a_restart() {
             for _ in 0..600 {
                 mount_step(&mut g, 1, None);
                 if g.life
-                    .horse_view(g.player.feet, &g.life.entities, &g.actor, [])
+                    .horse_view(g.player.feet, &g.life.visible(g.player.feet), &g.actor, [])
                     .animal(id)
                     .unwrap()
                     .tame

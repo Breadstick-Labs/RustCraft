@@ -19,7 +19,7 @@ fn village_trade_stall(post: Block) -> Game {
 fn village_sale(g: &Game, slot: usize) -> Option<rustcraft_survival::life::villagers::MarketOffer> {
     let e = &g.life.entities[0];
     g.life
-        .village_view(g.player.feet, g.actor.owner, &g.life.entities)
+        .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet))
         .market_offer(e, slot, stack(388, 1))
 }
 

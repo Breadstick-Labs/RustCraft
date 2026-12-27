@@ -73,11 +73,10 @@ fn egg_protection_keeps_undead_from_seeking_the_clutch() {
                 };
                 g.life.entity([8.5, 116., 11.5], body, 20);
                 if infected {
-                    g.life.entities[0].fleece = Outfit {
+                    g.life.entities[0].form = Form::Infected(Outfit {
                         origin: Origin::Desert,
                         profession: Profession::Unemployed,
-                    }
-                    .code();
+                    });
                 }
                 g.reload();
                 assert_eq!(g.life.entities[0].zombie_villager().is_some(), infected);

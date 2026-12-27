@@ -201,7 +201,7 @@ fn legacy_hand_data_defaults_and_malformed_resonance_is_rejected() {
     let legacy = serde_json::json!({"hand":null,"cargo":null});
     let c: Courier = serde_json::from_value(legacy).unwrap();
     assert!(c.valid());
-    assert_eq!(c.rhythm.flags(), 8);
+    assert!(c.rhythm.ready() && !c.rhythm.dancing());
     for (key, value) in [
         ("cooldown", serde_json::json!(6001)),
         ("note", serde_json::json!([[0, 100, 0], 601])),

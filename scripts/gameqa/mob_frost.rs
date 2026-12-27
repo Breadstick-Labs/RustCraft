@@ -36,7 +36,7 @@ fn frost_named_archer_restarts_after_last_moment_rescue() {
             let archer = visible.iter().find(|e| e.id == id).unwrap();
             assert!(matches!(archer.body, Body::Creature(k) if k==kind));
             assert_eq!(archer.health, if kind == Creature::Stray { 20 } else { 11 });
-            assert_eq!(archer.fleece & 1 != 0, shaking);
+            assert_eq!(archer.form == Form::Transforming, shaking);
             assert_eq!(archer.at.map(|v| v.floor() as i32), [8, 116, 6]);
             assert_eq!(archer.kit, kit);
             assert_eq!(archer.weapon(), Weapon::Bow);
@@ -241,8 +241,8 @@ fn frost_sheared_bogged_keeps_its_poison_but_cannot_pay_twice() {
                 .into_iter()
                 .find(|e| e.id == id)
                 .unwrap()
-                .fleece
-                & 1
+                .form
+                .shorn() as u8
         };
         g.wait(2);
         assert_eq!(coat(&g), 0);

@@ -1,6 +1,6 @@
 //! Visible state for solo and multiplayer. Riders are indexes
 //! in this frame only. Owners, temper, genetics and future rolls stay private.
-use super::{Coat, Tack};
+use super::Tack;
 use crate::life::{
     Body, Cell, Creature, Entity, Explorer, Jockey, Life, Point, Ride, wildlife::Goal,
 };
@@ -85,7 +85,7 @@ impl HorseView {
             let Some(kind) = visible_mount(e, e.bonded()) else {
                 continue;
             };
-            if kind == Creature::Horse && Coat::from_code(e.fleece).is_none() {
+            if kind == Creature::Horse && e.form.horse().is_none() {
                 return false;
             }
             if e.health == 0 {
