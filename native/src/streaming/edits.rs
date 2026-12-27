@@ -16,13 +16,14 @@ impl TerrainStream {
         // simulation's edits. An arrival can also build an entire gate.
         let mut cells = SmallVec::<[([i32; 2], ChunkPos); SPARSE]>::new();
         let mut dense = tick.effects.arrival;
+        let actions = tick
+            .actions
+            .iter()
+            .filter(|action| action.dimension == dimension)
+            .filter_map(|action| action.changed);
+        let changed = tick.effects.changed_cells.iter().copied().chain(actions);
         if !dense {
-            let actions = tick
-                .actions
-                .iter()
-                .filter(|action| action.dimension == dimension)
-                .filter_map(|action| action.changed);
-            for [x, _, z] in tick.effects.changed_cells.iter().copied().chain(actions) {
+            for [x, _, z] in changed.clone() {
                 if cells.len() == SPARSE {
                     dense = true;
                     break;
@@ -50,27 +51,34 @@ impl TerrainStream {
                 self.invalidate_column(change.chunk);
             }
         }
+        if dense {
+            self.dense_seams(changed.map(|[x, _, z]| [x, z]));
+        }
     }
 
     pub(crate) fn invalidate_patch(&mut self, pos: ChunkPos, cells: &[(u32, Block)]) {
-        if cells.len() > SPARSE {
-            self.invalidate_column(pos);
-            return;
-        }
         // Cell indices are Y/Z/X, including in signed-height saves.
-        let mut offsets = SmallVec::<[usize; SPARSE]>::new();
-        offsets.extend(cells.iter().map(|&(i, _)| i as usize % (WIDTH * WIDTH)));
-        offsets.sort_unstable();
-        offsets.dedup();
-        for i in offsets {
-            self.invalidate(
+        let changed = cells.iter().map(|&(i, _)| {
+            let i = i as usize % (WIDTH * WIDTH);
+            [
                 pos.x
                     .saturating_mul(WIDTH as i32)
                     .saturating_add((i % WIDTH) as i32),
                 pos.z
                     .saturating_mul(WIDTH as i32)
                     .saturating_add((i / WIDTH) as i32),
-            );
+            ]
+        });
+        if cells.len() > SPARSE {
+            self.invalidate_column(pos);
+            self.dense_seams(changed);
+            return;
+        }
+        let mut offsets: SmallVec<[_; SPARSE]> = changed.collect();
+        offsets.sort_unstable();
+        offsets.dedup();
+        for [x, z] in offsets {
+            self.invalidate(x, z);
         }
     }
 }
@@ -139,6 +147,31 @@ mod tests {
         let mut unknown = resident(pos);
         unknown.invalidate_tick(&tick, dim);
         assert_eq!(unknown.invalid.len(), 9);
+    }
+
+    #[test]
+    fn tall_wall_edits_keep_the_same_shared_edge_locally_and_remotely() {
+        let pos = ChunkPos::at(15, 8);
+        let dimension = Dimension::Overworld;
+        let mut tick = Tick::default();
+        tick.changes.push(Change {
+            dimension,
+            chunk: pos,
+        });
+        let cells: Vec<_> = (110..130)
+            .map(|y| {
+                tick.effects.changed_cells.push([15, y, 8]);
+                ((y * 256 + 8 * 16 + 15) as u32, Block::Glass)
+            })
+            .collect();
+        let mut local = resident(pos);
+        local.invalidate_tick(&tick, dimension);
+        let mut remote = resident(pos);
+        remote.invalidate_patch(pos, &cells);
+        assert_eq!(local.seam.as_slice(), &[pos, ChunkPos::at(16, 8)]);
+        assert_eq!(local.seam, remote.seam);
+        assert_eq!(local.invalid, remote.invalid);
+        assert_eq!(local.invalid.len(), 9);
     }
 
     #[test]
