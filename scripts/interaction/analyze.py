@@ -321,6 +321,31 @@ def _request(window, row, origin, packets, ticks, arrivals, replies, injected):
     return reply, applied
 
 
+def outstanding(events, start):
+    """Depth at each send attempt, before any later frame can retire it."""
+    replies = responses(events)
+    depths = []
+    for i, request in enumerate(events["send"]):
+        if request.order <= start:
+            continue
+        first = bisect_left(replies, request.order, key=lambda row: row[0].order)
+        depth = i + 1 - first
+        if not 1 <= depth <= 8:
+            raise ValueError("Request outside the bounded send window")
+        # Include the reply to a previous request. One batch can retire
+        # several at once. The last visit may have no measurable recovery.
+        wait = (replies[first][0].t - request.t) / 1000 if first < len(replies) else None
+        depths.append((depth, wait))
+    if not depths:
+        return None
+    peak = max(depth for depth, _ in depths)
+    waits = [wait for depth, wait in depths if depth == peak]
+    return {
+        "peak": peak, "visits": len(waits), "next_reply_ms": stats(waits),
+        "unobserved": waits.count(None),
+    }
+
+
 def walk_route(events, presents, start):
     """Observed camera displacement on the straight, north-facing route."""
     axes = [e for e in events["axis"] if e.order > start]
@@ -331,7 +356,7 @@ def walk_route(events, presents, start):
     steps = events["stride"]
     index = bisect_right(steps, first.order, key=lambda e: e.order)
     active = None
-    forward = backward = against = peak = 0
+    forward = backward = against = largest_reverse = peak = 0
     for frame in presents:
         if frame.order <= first.order or frame.order >= stop:
             continue
@@ -351,9 +376,10 @@ def walk_route(events, presents, start):
                 active = control.order
             elif active == control.order:
                 against += 1
+                largest_reverse = max(largest_reverse, abs(delta))
     return {
         "forward": forward, "backward": backward, "peak": peak,
-        "against_held_frames": against,
+        "against_held_frames": against, "largest_opposing": largest_reverse,
     }
 
 
@@ -371,6 +397,7 @@ def performance(events, ticks, fps):
             return None
         shown = []
         sampled = []
+        draws = []
         for i, change in enumerate(changes):
             end = changes[i + 1].order if i + 1 < len(changes) else math.inf
             response = next(
@@ -381,10 +408,14 @@ def performance(events, ticks, fps):
                 frame = next((p for p in presents if response.order < p.order < end), None)
                 if frame:
                     sampled.append((frame.t - change.t) / 1000)
+                    draws.append(sum(change.order < p.order <= frame.order for p in presents))
                     # Browser controls carry physical press age in column b.
                     # Desktop injection and older captures use zero.
                     shown.append((frame.t - change.t + change.b) / 1000)
-        return {"requested": len(changes), "observed": stats(shown), "sampled": stats(sampled)}
+        return {
+            "requested": len(changes), "observed": stats(shown),
+            "sampled": stats(sampled), "presents": stats(draws),
+        }
 
     def timed(series, budget):
         result = stats(series)
@@ -423,9 +454,18 @@ def performance(events, ticks, fps):
             "last": pending[-1].b,
             "below_first_peak_ms": (below.t - peak.t) / 1000 if below else None,
         }
+    offered = outstanding(events, start)
+    if offered:
+        summary["outstanding_at_send"] = offered
     route = walk_route(events, presents, start)
     if route:
         summary["walk_route_milliblocks"] = route
+        moving = next(e.order for e in events["axis"] if e.order > start and e.a)
+        errors = [e.a for e in events["reconcile"] if e.order > moving]
+        if errors:
+            summary["movement_phase_error_milliblocks"] = {
+                **stats(errors), "nonzero": sum(v > 0 for v in errors),
+            }
     if matches:
         summary["matched_error_milliblocks"] = {**stats(matches), "nonzero": sum(v > 0 for v in matches)}
     for name, control, response in (
