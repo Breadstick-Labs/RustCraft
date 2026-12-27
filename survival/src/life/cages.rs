@@ -28,9 +28,9 @@ impl SpawnSpec {
     fn egg(self) -> Option<Egg> {
         match self {
             Self::Adult(kind) => kind.egg(),
-            Self::Young(Creature::Frog) => eggs::from_meta(172),
+            Self::Young(Creature::Frog) => Some(eggs::TADPOLE),
             Self::Young(_) | Self::Dragon => None,
-            Self::ZombieVillager => eggs::from_meta(27),
+            Self::ZombieVillager => Some(eggs::ZOMBIE_VILLAGER),
         }
     }
 

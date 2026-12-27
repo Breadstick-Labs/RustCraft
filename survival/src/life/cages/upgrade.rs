@@ -148,7 +148,7 @@ impl Life {
             let record = match count {
                 Countdown::Ordinary(ticks) => {
                     let egg = if recovery && block == Block::ZombieSpawner {
-                        eggs::from_meta(27)
+                        Some(eggs::ZOMBIE_VILLAGER)
                     } else if !recovery {
                         eggs::configured(block)
                     } else {

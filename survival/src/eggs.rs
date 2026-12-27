@@ -23,10 +23,10 @@ pub struct Egg {
 
 impl Egg {
     pub const fn tadpole(self) -> bool {
-        self.meta == 172
+        self.meta == TADPOLE.meta
     }
     pub const fn infected(self) -> bool {
-        self.meta == 27
+        self.meta == ZOMBIE_VILLAGER.meta
     }
     pub fn chamber(self) -> bool {
         self.preset.is_some_and(Block::trial_spawner)
@@ -54,26 +54,20 @@ pub const WITHER: Egg = Creature::Wither.egg().unwrap();
 /// Dragons are encounter entities, outside the ordinary Creature roster.
 pub const DRAGON: u16 = 191;
 
-const FORMS: &[(usize, Egg)] = &[
-    (
-        21,
-        Egg {
-            meta: 27,
-            kind: Creature::Zombie,
-            name: "Zombie Villager",
-            preset: None,
-        },
-    ),
-    (
-        69,
-        Egg {
-            meta: 172,
-            kind: Creature::Frog,
-            name: "Tadpole",
-            preset: None,
-        },
-    ),
-];
+pub(crate) const ZOMBIE_VILLAGER: Egg = Egg {
+    meta: 27,
+    kind: Creature::Zombie,
+    name: "Zombie Villager",
+    preset: None,
+};
+pub(crate) const TADPOLE: Egg = Egg {
+    meta: 172,
+    kind: Creature::Frog,
+    name: "Tadpole",
+    preset: None,
+};
+
+const FORMS: &[(usize, Egg)] = &[(21, ZOMBIE_VILLAGER), (69, TADPOLE)];
 
 const fn count(command: bool) -> usize {
     let mut len = if command { 0 } else { FORMS.len() };
@@ -137,8 +131,35 @@ pub fn command_only(meta: u64) -> bool {
     meta == u64::from(DRAGON) || COMMAND.iter().any(|e| u64::from(e.meta) == meta)
 }
 
+// The same inventory gives the command parser, hand, dispenser and cage
+// one lookup. It never truncates a component before testing its range.
+static BY_META: std::sync::LazyLock<Vec<Option<&'static Egg>>> = std::sync::LazyLock::new(|| {
+    let last = all().map(|egg| egg.meta).max().unwrap_or(0);
+    let mut index = vec![None; usize::from(last) + 1];
+    for egg in all() {
+        assert!(egg.meta != 0 && egg.meta != DRAGON);
+        assert!(index[usize::from(egg.meta)].replace(egg).is_none());
+    }
+    index
+});
+
 pub fn from_meta(meta: u64) -> Option<Egg> {
-    all().copied().find(|egg| u64::from(egg.meta) == meta)
+    BY_META.get(usize::try_from(meta).ok()?)?.copied()
+}
+
+#[test]
+fn every_creative_and_command_egg_has_a_unique_code_and_no_wide_alias() {
+    for meta in 0..=u16::MAX {
+        let egg = all().find(|e| e.meta == meta).copied();
+        assert_eq!(from_meta(u64::from(meta)), egg);
+        assert_eq!(valid(u64::from(meta)), egg.is_some() || meta == DRAGON);
+    }
+    for egg in all() {
+        for high in [1 << 16, 1 << 32, 1 << 63] {
+            let wide = high | u64::from(egg.meta);
+            assert!(from_meta(wide).is_none() && !valid(wide));
+        }
+    }
 }
 
 /// Only historical and generated selectors need a table. In particular
