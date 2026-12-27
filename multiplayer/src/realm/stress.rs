@@ -144,6 +144,7 @@ pub(super) struct Trial {
     build: Build,
     samples: Vec<Duration>,
     wake_delays: Vec<Duration>,
+    ready: Vec<Instant>,
     captures: Vec<Duration>,
     first: Option<Instant>,
     wall: Duration,
@@ -221,6 +222,7 @@ impl Realm {
             build,
             samples: vec![],
             wake_delays: vec![],
+            ready: vec![],
             captures: vec![],
             first: None,
             wall: Duration::ZERO,
@@ -246,6 +248,9 @@ impl Realm {
                 self.layers.get_mut(&Dimension::Overworld).unwrap(),
                 t.samples.len(),
             );
+            // The host broadcasts the tick immediately after this hook.
+            // Keep these in order, independently of sorted work samples.
+            t.ready.push(Instant::now());
         } else {
             t.drain.insert(
                 self.tick,

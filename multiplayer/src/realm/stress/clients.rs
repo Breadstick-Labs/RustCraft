@@ -85,6 +85,67 @@ impl Responses {
     }
 }
 
+// Each observer sends only after receiving its preceding reply. A tick
+// that takes longer than the previous one can widen that interval even
+// at 20 TPS. Compare matching samples, never subtract independent p99s.
+fn paired_intervals<'a>(
+    ready: &[Instant],
+    clients: impl Iterator<Item = (&'a [Duration], u64)>,
+) -> serde_json::Value {
+    if ready.len() < 2 {
+        return serde_json::Value::Null;
+    }
+    let limit = Duration::from_millis(75);
+    let mut intervals: Vec<_> = ready.windows(2).map(|p| p[1] - p[0]).collect();
+    let (mut sum, mut peak) = (Duration::ZERO, Duration::ZERO);
+    let (mut pairs, mut excluded, mut late, mut both) = (0, 0, 0, 0);
+    for (samples, skipped) in clients {
+        if skipped != 0 || samples.len() != ready.len() {
+            excluded += 1;
+            continue;
+        }
+        // No preceding measured tick for the first exchange.
+        for (&elapsed, &interval) in samples[1..].iter().zip(&intervals) {
+            let difference = elapsed.abs_diff(interval);
+            pairs += 1;
+            sum += difference;
+            peak = peak.max(difference);
+            if elapsed > limit {
+                late += 1;
+                if interval > limit {
+                    both += 1;
+                }
+            }
+        }
+    }
+    let millis = |value: Duration| value.as_micros() as f64 / 1000.;
+    serde_json::json!({
+        "excluded_clients":excluded, "host_ready":timing(&mut intervals),
+        "paired_exchanges":pairs, "mean_absolute_ms":sum.checked_div(pairs).map(millis),
+        "max_absolute_ms":(pairs != 0).then(|| millis(peak)),
+        "exchange_over_75_ms":late, "both_over_75_ms":both,
+    })
+}
+
+#[test]
+fn interval_pairs_ignore_the_first_exchange_and_never_align_a_skipped_tick() {
+    let start = Instant::now();
+    let ms = Duration::from_millis;
+    let ready = [start, start + ms(80), start + ms(130)];
+    let samples = [ms(500), ms(81), ms(82)];
+    let clients = [(samples.as_slice(), 0), (&samples[..2], 1)];
+    let report = paired_intervals(&ready, clients.into_iter());
+    assert_eq!(report["excluded_clients"], 1);
+    assert_eq!(report["exchange_over_75_ms"], 2);
+    assert_eq!(report["both_over_75_ms"], 1);
+    assert_eq!(report["paired_exchanges"], 2);
+    assert_eq!(report["mean_absolute_ms"], 16.5);
+    assert_eq!(report["max_absolute_ms"], 32.);
+    let empty = paired_intervals(&ready, clients.into_iter().skip(1));
+    assert!(empty["mean_absolute_ms"].is_null());
+    assert!(empty["max_absolute_ms"].is_null());
+}
+
 #[test]
 fn a_small_slow_transport_cannot_pass_on_pooled_percentiles() {
     let mut samples = Responses {
@@ -395,6 +456,12 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     assert_eq!(reopened.offline.len(), count);
     let layer = reopened.layers.get_mut(&Dimension::Overworld).unwrap();
     let tps = (ticks - 1) as f64 / trial.wall.as_secs_f64();
+    let intervals = paired_intervals(
+        &trial.ready,
+        observers
+            .iter()
+            .map(|o| (o.exchanges.as_slice(), o.skipped)),
+    );
     let server = timing(&mut trial.samples);
     let wake_delay = timing(&mut trial.wake_delays);
     let capture = (!trial.captures.is_empty()).then(|| timing(&mut trial.captures));
@@ -407,7 +474,7 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     let smooth = server.over_50_ms == 0 && responsive && tps >= 19.5 && drain <= 5;
     let result = serde_json::json!({
         "scenario":scenario,"clients":count,"web_clients":players.web,"scale":trial.build.scale,"seed":SEED,"work":trial.build.work,"tick":server,
-        "wake_delay":wake_delay, "checkpoint_capture":capture,
+        "wake_delay":wake_delay, "checkpoint_capture":capture, "intervals":intervals,
         "tps":(tps*100.).round()/100., "exchange":latency,"smooth":smooth,
         "max_skipped":observers.iter().map(|o| o.skipped).max(),
         "max_drain_ticks":drain,
