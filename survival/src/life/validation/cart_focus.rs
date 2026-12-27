@@ -171,6 +171,29 @@ fn creative_cart_refuses_invalid_ink_without_opening_the_table() {
 }
 
 #[test]
+fn a_malformed_hand_cannot_board_or_activate_the_block_behind_a_cart() {
+    for mode in [Mode::Survival, Mode::Creative] {
+        let (mut w, mut life, _, player) = setup(VehicleKind::Cart, Block::CraftingTable);
+        let mut actor = Explorer {
+            owner: 9,
+            mode,
+            ..Default::default()
+        };
+        let bad = Stack {
+            meta: 16,
+            ..Stack::one(35)
+        };
+        actor.pack.items.belt[0] = Some(bad);
+        for cmd in [Command::Use, Command::RepeatUse] {
+            press(&mut w, &mut life, &mut actor, &player, cmd, Some(BACK));
+            assert!(actor.mount.is_none() && actor.placing.is_none());
+            assert_eq!(actor.station, Station::Closed);
+            assert_eq!(actor.pack.items.belt[0], Some(bad));
+        }
+    }
+}
+
+#[test]
 fn invalid_top_stack_stays_in_the_cart_and_blocks_the_table_behind_it() {
     let (mut w, mut l, id, p) = setup(VehicleKind::ChestCart, Block::CraftingTable);
     let mut a = Explorer::default();
