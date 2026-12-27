@@ -93,10 +93,10 @@ impl Path {
         let correction = self.residual(now);
         let mut goal = to.xz() + correction.xz();
         // An optical turn can temporarily put the goal past the physical
-        // endpoint. Approach only the part that survives the next send,
-        // with a quarter tick for scheduling jitter. Otherwise the camera
+        // endpoint. A browser wakeup can miss an entire send interval.
+        // Aim for the offset surviving two ticks. Otherwise the camera
         // catches the retreating offset and steps back on the last draw.
-        let until = self.travel.at + TICK_DURATION + TICK_DURATION / 4;
+        let until = self.travel.at + TICK_DURATION * 2;
         let delta = goal - self.travel.from;
         if now < until && self.travel.stride > 0. && delta.dot(correction.xz()) > 0. {
             let next = to.xz() + self.residual(until).xz();
@@ -248,7 +248,9 @@ impl Motion {
                         let offset = from + delta * 0.5 - goal;
                         let stride = stride * 0.5;
                         path.correction = Vec3::new(offset.x, residual.y, offset.y);
-                        path.corrected = start;
+                        // Spend the first stride turning away from the
+                        // old heading before easing back to the actual step.
+                        path.corrected = start + TICK_DURATION;
                         path.correction_seconds = correction_seconds(path.correction, stride);
                         stride / ticks
                     } else {
