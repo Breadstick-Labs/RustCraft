@@ -164,6 +164,56 @@ fn corrupt_or_unrecognized_checkpoints_do_not_open() {
 }
 
 #[test]
+fn a_missing_offline_inventory_or_ambiguous_cargo_cannot_be_committed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let folder = dir.path().join("harbor");
+    let mut realm = Realm::open(&folder, "Harbor", None)?;
+    let id = [17; 32];
+    realm.join(id, "Harbor".into(), 2)?;
+    realm.explorers.get_mut(&id).unwrap().gear.levels = 12;
+    realm.checkpoint().write()?;
+    drop(realm);
+    let file = folder.join("level.rcnet");
+    let original = fs::read(&file)?;
+    let mut header: serde_json::Value = serde_json::from_slice(&original[1..])?;
+    let check = |version: u8, data: &str| -> Result<()> {
+        let bytes = [&[version], data.as_bytes()].concat();
+        fs::write(&file, &bytes)?;
+        assert!(Checkpoint::decode(&bytes).is_err());
+        assert!(Realm::open(&folder, "Harbor", None).is_err());
+        assert_eq!(fs::read(&file)?, bytes);
+        Ok(())
+    };
+    let profile = &mut header["explorers"][0][1];
+    let gear = profile.as_object_mut().unwrap().remove("gear").unwrap();
+    assert_eq!(gear["levels"], 12);
+    check(super::VERSION, &header.to_string())?;
+    header["explorers"][0][1]["gear"] = gear;
+    for version in [super::VERSION, 3] {
+        if version == 3 {
+            header.as_object_mut().unwrap().remove("schema");
+            header["version"] = version.into();
+        }
+        let body = header.to_string();
+        Checkpoint::decode(&[&[version], body.as_bytes()].concat())?;
+        let duplicate = body.replacen(
+            r#""life":{"#,
+            r#""life":{"copper_cargo":{"1":{"id":264,"meta":0,"count":3},"1":{"id":1,"meta":0,"count":1}},"#,
+            1,
+        );
+        check(version, &duplicate)?;
+    }
+    fs::write(&file, original)?;
+    assert_eq!(
+        Realm::open(&folder, "Harbor", None)?.explorers[&id]
+            .gear
+            .levels,
+        12
+    );
+    Ok(())
+}
+
+#[test]
 fn only_legacy_bows_get_the_old_final_use_on_restore() -> Result<()> {
     use rustcraft_survival::Stack;
     for tag in [0u64, 1 << 58, 1 << 19, 1 << 22, 1 << 24, 1 << 25] {

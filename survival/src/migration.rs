@@ -5,6 +5,7 @@ use crate::travel::Dimension;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io};
 
+mod fields;
 mod records;
 pub use records::{ProfileFields, read_json, validate_world};
 
