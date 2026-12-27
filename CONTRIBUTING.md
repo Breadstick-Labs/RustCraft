@@ -51,9 +51,9 @@ For interactive design work run `node "$gpu" hold standalone browser my-agent` i
 
 For a backlog or milestone, use [Breadstick Factory](https://factory.breadsticklabs.com/) with the [RustCraft workflow](factory.yaml). You can work on ordinary patches without a Factory account.
 
-1. Open **Settings → Agent keys → Connect a platform → Codex** and verify the account, project and factory. The [coordination guide](.agents/guides/factory.md) covers hosted assignments, the optional skill and working offline.
-2. Start a fresh session. Try “Use the RustCraft connection. Find the current run, show blocked work and tell me which decisions need me. Make no changes.”
-3. For an approved assignment, use the existing run and current owner. Keep review and test evidence for the exact revision. Check delivery separately. A transferred run stays under hosted control.
+1. Start a fresh session in this checkout. The [Breadstick Factory skill](.agents/skills/breadstick-factory/SKILL.md) ships with the repo. Try “$breadstick-factory Plan a RustCraft website change. Read the site guide and propose checks. Keep the plan here.”
+2. To inspect or coordinate live work, [connect the agent](.agents/guides/factory.md#connect-once). Try “$breadstick-factory Verify the RustCraft connection and show outstanding decisions. Make no changes.”
+3. Give each new feature or release its own run. For existing work, keep the run and current owner. Use independent review and testing for the same revision. Check delivery separately.
 
 Use a RustCraft-scoped connection to share approved status summaries. Keep briefs, worktree details, test evidence and keys private. GitHub issue tracking, publishing PRs and merging each need their own authorization.
 

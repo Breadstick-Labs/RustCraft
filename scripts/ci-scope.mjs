@@ -13,11 +13,12 @@ export function dependencyKey(lock) {
 
 // These paths affect neither the shipped game nor the deployed site.
 // Keep the scope detector and its regression tests independently maintainable.
-const factory = ['factory.yaml', '.factory/github.json', '.factory/.gitignore']
-// Diffs from earlier releases include the deletion of the retired coordinator.
-const retired = ['.agents/skills/software-factory/**', 'site/tests/software-factory.test.mjs']
+const factory = [
+  'factory.yaml', '.factory/github.json', '.factory/.gitignore',
+  '.agents/skills/breadstick-factory/SKILL.md', '.agents/skills/breadstick-factory/agents/openai.yaml',
+]
 const support = ['CONTRIBUTING.md', '.agents/guides/*.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
-const tooling = [...factory, ...retired, 'scripts/gameqa/**']
+const tooling = [...factory, 'scripts/gameqa/**']
 const outsideTooling = [...tooling, ...support].map(path => ':(exclude)' + path)
 const maintenance = [
   ...tooling, ...support, '.github/workflows/ci.yml',

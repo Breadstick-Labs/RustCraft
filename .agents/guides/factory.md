@@ -18,15 +18,22 @@ Read the project instructions and [contributor requirements](../../CONTRIBUTING.
 
 ## Connect once
 
-In [Factory](https://factory.breadsticklabs.com/) open **Settings → Agent keys → Connect a platform → Codex**. Use a separate RustCraft reporting connection for each authorized worker. Keep keys in the client’s secret store. The shared skill is optional. For private aliases or local work, obtain a reviewed agent kit from the operator and install it outside the checkout. The examples use Node.js 24.16+ and Factory 0.14 or newer.
+Open a new session at the repository root. Use the [bundled skill](../skills/breadstick-factory/SKILL.md) by name. No additional skill installation is needed. For a first check, ask “$breadstick-factory Read the RustCraft workflow and [site guide](site.md). Plan a download page improvement and stop before editing or reporting.” The skill supplies instructions. It contains no credentials.
 
-Start a fresh session and ask “Use the RustCraft connection. Verify the account, project and factory, then show the current assignments. Make no changes.” Use `factory_status` with `{"factoryId":"rustcraft","compact":true}` and compare `catalog_get` with [factory.yaml](../../factory.yaml). Only an authorized operator should publish a workflow.
+For live work, select the RustCraft project and **Game development** factory in [Factory](https://factory.breadsticklabs.com/). Open **Settings → Agent keys → Connect a platform**. Choose read access for inspection. Use a separate, single-factory reporting key for each authorized worker that needs to change assignments.
+
+- **Codex on your computer** — Choose **Codex** and configure the RustCraft MCP connection. In a fresh session, ask “$breadstick-factory Verify the RustCraft connection. Show current assignments without changing them.” Check `factory_status` with `{"factoryId":"rustcraft","compact":true}` and compare `catalog_get` with [factory.yaml](../../factory.yaml).
+- **Codex Cloud** — Choose **Codex Cloud**. The Mac connection stays on the Mac. For a connected task, configure the generated HTTP secret in the cloud environment for the exact Factory hostname. Run the generated read-only check in a fresh task before reporting. Never put a key in the prompt, repository or setup script. For an unconnected preview, keep all work in the cloud checkout and skip hosted assignments.
+
+Stop hosted work if the account, project or factory does not match. Only an authorized operator should publish a workflow. Start a new run for a new goal after checking for overlapping work. Resume an existing assignment by its run ID and owner.
+
+For private aliases or offline coordination, install the reviewed agent kit outside the checkout. The examples use Node.js 24.16+ and Factory 0.15.0. To refresh the skill, verify the release archive checksum, then replace only `SKILL.md` and `agents/openai.yaml` from its `.agents/skills/breadstick-factory/` directory together. Keep RustCraft rules in this handbook and [factory.yaml](../../factory.yaml).
 
 ## Run hosted work
 
 1. Find the existing run ID. For a transferred run, `runs_list` shows a historical checkpoint with phase `hosted`. Use `tasks_list` and `work_status` with the full run ID for current work. Follow pagination. Check `task_guidance`, supervision, version, prerequisites, resources and actual ownership before any change. For `work.managed` use the paired writer. For `work.hosted` the paired writer is permanently retired.
 2. For an authorized new hosted run, use a common run ID and `coordination` on `task_create`. Register dependencies first. Declare shared locks in `resources`. Review every shared field with the operator. Keep protected work anonymous. Never duplicate an existing board.
-3. Resume an existing claim with the same owner. Use `task_claim` for an untimed assignment. For authorized, interruptible work, request a lease using `work_next` with both `taskId` and `expectedVersion`. An untargeted poll can recover other expired assignments, so reserve it for runs authorized for automatic recovery. Send `work_heartbeat` for real activity. Stop before expiry or if renewal is uncertain. Verify the old worker has stopped before manual recovery. An idle progress clock alone never permits takeover.
+3. Resume an existing claim with the same owner. Use `task_claim` for an untimed assignment. For authorized, interruptible work, request a lease using `work_next` with both `taskId` and `expectedVersion`. An untargeted poll can recover other expired assignments, so reserve it for runs authorized for automatic recovery. Check in with `work_heartbeat` at the start of actual work and by each `nextHeartbeatAt`. Use the kit's supervisor for interruptible long commands as described in the [skill](../skills/breadstick-factory/SKILL.md#run-hosted-work). Stop before expiry or if renewal is uncertain. Verify the old worker has stopped before manual recovery. An idle progress clock alone never permits takeover.
 4. Use separate worktrees. Record the revision and evidence privately. A different reviewer and an independent tester must verify the implementation revision. Use the declared transitions from implementation to review to test. Return defects to implementation. The final `pr` stage means local acceptance. Check actual publication, CI and delivery separately.
 
 On an authorized device with the private map, set `connection`, `remote` and `card` to the selected profile, full hosted run ID and local card ID. These commands read current state.
@@ -107,21 +114,7 @@ For hosted work, return to [live assignments](#run-hosted-work). The rest of thi
 
 Before publication, record the exact next action, integration base, worktrees and pending changes with `rustcraft_run checkpoint "$next"`. Use `rustcraft_run pause "$next"` at a planned stop. On restart use the same coordinator checkout, restore the shell variables, inspect `rustcraft_run status`, and reconcile claims, local changes, GitHub heads and existing proof before `rustcraft_run resume`. Recheck any old CI verdict on the actual heads.
 
-For an older board, keep the original checkout intact. Set `run` to the original ID. Inspect before copying.
-
-```sh
-legacy=".worktrees/factory/$run"
-rustcraft_run inspect-legacy "$legacy"
-```
-
-Coordinate with the prior owner. At a natural stop, reconcile every worktree and reservation, finish or release all claims, and pause the old run with its original tools. Ensure no writer or GPU job is still active for this run. Repeat the inspection. Resolve every discrepancy before copying.
-
-```sh
-rustcraft_run import-legacy "$legacy"
-rustcraft_run status
-```
-
-Keep the source frozen. Compare counts, stages, history, revision receipts, pending work, tracker and stack against the private checkpoint. Preserve all external proof. If verification fails, leave the new run paused and return control to the original owner. After a successful handoff, resume in only one place.
+For a one-time migration from an older board, use the reviewed kit's `docs/runs.md`. Freeze the source, reconcile claims and compare the imported state and evidence before resuming a single writer. A transferred run already has a live owner in Factory. Never reimport its historical snapshot.
 
 ## Deliver a native stack
 
