@@ -1901,6 +1901,63 @@ mod tests {
 
     #[test]
     #[ignore = "needs a WGPU adapter"]
+    fn bluebell_folder_reloads_two_edits_on_a_walking_cow_and_calf() -> anyhow::Result<()> {
+        let ctx = egui::Context::default();
+        let state = export::headless(&WgpuConfiguration::default())?;
+        let mut studio = Studio::new(&ctx, state, &Art::default(), None);
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Cow.coat.png");
+        let coat = include_bytes!("../../../assets/mobs/examples/bluebell/Cow.coat.png");
+        let mut ink = image::load_from_memory(coat)?.into_rgba8();
+        std::fs::write(&path, coat)?;
+        std::fs::write(
+            dir.path().join("Cow.mask.png"),
+            include_bytes!("../../../assets/mobs/examples/bluebell/Cow.mask.png"),
+        )?;
+        let mut args = vec!["side".into(), "walk".into(), "frame".into(), "7".into()];
+        let cow = actors::Display::parse("mob:Cow", &args)?;
+        args.push("young".into());
+        let calf = actors::Display::parse("mob:Cow", &args)?;
+        studio.terrain(&ctx, pack::Action::Skins(Some(dir.path().into())));
+        settle(&mut studio, &ctx);
+        assert!(matches!(studio.pack_message, Some(Ok(_))));
+        let mut before = [
+            cow.image(&mut studio.stage)?,
+            calf.image(&mut studio.stage)?,
+        ];
+        // Match the two consecutive color replacements in the artist guide.
+        for (from, to, expected) in [
+            ([0x67, 0x8d, 0xe7], [0xf5, 0x84, 0x2f], 32),
+            ([0x38, 0x4a, 0xa9], [0xff, 0xf3, 0xbf], 48),
+        ] {
+            let mut count = 0;
+            for pixel in ink.pixels_mut() {
+                if pixel[3] == 255 && pixel.0[..3] == from {
+                    pixel.0[..3].copy_from_slice(&to);
+                    count += 1;
+                }
+            }
+            assert_eq!(count, expected);
+            ink.save(&path)?;
+            studio.reload(&ctx);
+            settle(&mut studio, &ctx);
+            assert!(matches!(studio.pack_message, Some(Ok(_))));
+            for (pose, prev) in [cow, calf].into_iter().zip(&mut before) {
+                let image = pose.image(&mut studio.stage)?;
+                let petals = prev
+                    .pixels()
+                    .zip(image.pixels())
+                    .filter(|(a, b)| a[2] > a[0] && b[0] > b[2] && b[0] > a[0])
+                    .count();
+                assert!(petals > 10, "only {petals} visible petals on {pose:?}");
+                *prev = image;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "needs a WGPU adapter"]
     fn repeated_mob_repaints_publish_whole_frames_and_keep_export_pixels() -> anyhow::Result<()> {
         use std::sync::Arc;
         let ctx = egui::Context::default();
