@@ -29,9 +29,9 @@ fn delay_probe(kind: &str, ms: u64) {
     )
     insert(
         "multiplayer/src/host/session.rs",
-        "let (_, edge) = simulation.submit(id, packet.request.input)?;",
-        """let (_, edge) = simulation.submit(id, packet.request.input)?;
-        if matches!(packet.request.input.command, Some(rustcraft_survival::life::Command::Inventory)) {
+        "let (_, edge) = simulation.submit(id, input)?;",
+        """let (_, edge) = simulation.submit(id, input)?;
+        if matches!(input.command, Some(rustcraft_survival::life::Command::Inventory)) {
             super::DELAY_PROBE.store(true, std::sync::atomic::Ordering::Relaxed);
         }""",
     )

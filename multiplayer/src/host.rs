@@ -354,6 +354,8 @@ impl WorldTask {
                         #[cfg(feature = "interaction-trace")]
                         let wake = stamp();
                         let mut state = state.write().await;
+                        #[cfg(test)]
+                        let locked = std::time::Instant::now();
                         #[cfg(feature = "interaction-trace")]
                         let step_start = stamp();
                         if state.stop_requested {
@@ -361,6 +363,8 @@ impl WorldTask {
                         }
                         state.reap_owner(&occupancy);
                         state.step();
+                        #[cfg(test)]
+                        let advanced = std::time::Instant::now();
                         #[cfg(feature = "interaction-trace")]
                         let step_end = stamp();
                         ticks += 1;
@@ -384,7 +388,7 @@ impl WorldTask {
                             saving = Some(tokio::task::spawn_blocking(move || checkpoint.write()));
                         }
                         #[cfg(test)]
-                        state.realm.record_tick(started, _scheduled.into_std(), capture);
+                        state.realm.record_tick([started, locked, advanced], _scheduled.into_std(), capture);
                         tick.send_replace(ticks);
                         #[cfg(feature = "interaction-trace")]
                         if !state.connections.is_empty() {

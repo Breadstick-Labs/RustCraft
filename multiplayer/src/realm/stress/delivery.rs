@@ -37,7 +37,7 @@ fn views(scenario: Scenario) -> Result<Vec<Vec<u8>>> {
         }
         let start = Instant::now();
         realm.step();
-        realm.record_tick(start, start, None);
+        realm.record_tick([start; 3], start, None);
         let now = Instant::now();
         let frame = realm.frame(&id, &mut baseline)?;
         build += now.elapsed();
