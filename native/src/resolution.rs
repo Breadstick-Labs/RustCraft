@@ -1,5 +1,7 @@
 //! Optional lower-resolution world pass. UI and text always use the native
 //! framebuffer. Full size renders directly, with no intermediate allocation.
+pub(crate) mod auto;
+
 pub const SCALES: [u8; 3] = [50, 75, 100];
 
 pub fn valid(percent: u8) -> u8 {
