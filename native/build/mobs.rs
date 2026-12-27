@@ -110,7 +110,8 @@ fn layout(path: &Path) -> Result<BTreeMap<String, Vec<Part>>, String> {
     Ok(skins)
 }
 
-fn check(skin: &RgbaImage, parts: &[Part]) -> Result<(), String> {
+fn check(skin: &RgbaImage, parts: &[Part]) -> Result<bool, String> {
+    let mut cutouts = false;
     let (width, height) = skin.dimensions();
     let mut used = vec![false; (width * height) as usize];
     let mut names = BTreeSet::new();
@@ -133,7 +134,9 @@ fn check(skin: &RgbaImage, parts: &[Part]) -> Result<(), String> {
                     return Err(format!("overlap at ({i},{j}) in {}", p.name));
                 }
                 if j >= y + d || (x + d..x + d + w * 2).contains(&i) {
-                    covered |= skin[(i, j)][3] != 0;
+                    let opaque = skin[(i, j)][3] != 0;
+                    covered |= opaque;
+                    cutouts |= !opaque;
                 }
             }
         }
@@ -141,10 +144,11 @@ fn check(skin: &RgbaImage, parts: &[Part]) -> Result<(), String> {
             return Err(format!("{} is fully transparent", p.name));
         }
     }
-    Ok(())
+    Ok(cutouts)
 }
 
 struct Sheet {
+    cutouts: bool,
     key: String,
     parts: Vec<Part>,
     pixels: RgbaImage,
@@ -171,7 +175,7 @@ fn collect(source: &Path) -> Result<Vec<Sheet>, String> {
             expected.insert(path);
         }
         let pixels = pixels.unwrap();
-        check(&pixels, &parts).map_err(|e| format!("{key}: {e}"))?;
+        let cutouts = check(&pixels, &parts).map_err(|e| format!("{key}: {e}"))?;
         parts.sort_by_key(|p| p.key.bytes());
         if key == "Dragon" {
             for (i, p) in parts.iter().enumerate() {
@@ -190,6 +194,7 @@ fn collect(source: &Path) -> Result<Vec<Sheet>, String> {
             }
         }
         sheets.push(Sheet {
+            cutouts,
             key,
             parts,
             pixels,
@@ -247,7 +252,8 @@ fn bake_one(source: &Path, out: &Path, name: &str) -> Result<(String, u32, Vec<S
     let mut slots = Vec::new();
     let mut index = String::new();
     let mut keys = Vec::new();
-    writeln!(index,"static {}: Catalog = Catalog {{ png:include_bytes!(\"{name}.png\"), slots:include_bytes!(\"{name}.bin\"), skins:&[",name.to_uppercase()).unwrap();
+    let cutouts = sheets.iter().any(|s| s.key != "Dragon" && s.cutouts);
+    writeln!(index,"static {}: Catalog = Catalog {{ cutouts:{cutouts}, png:include_bytes!(\"{name}.png\"), slots:include_bytes!(\"{name}.bin\"), skins:&[",name.to_uppercase()).unwrap();
     for sheet in sheets {
         let [u, v] = sheet.origin;
         let (width, height) = sheet.pixels.dimensions();

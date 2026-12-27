@@ -406,7 +406,7 @@ impl Model {
             let mut pass = target.begin(&mut encoder);
             pass.set_bind_group(0, &gpu.bindings.group, &[]);
             if !self.cages.is_empty() {
-                pass.set_pipeline(&gpu.pipelines.creatures);
+                pass.set_pipeline(gpu.pipelines.creatures());
                 gpu.actors
                     .draw_structure_cages(&mut pass, state, &self.columns, &self.cages);
             }

@@ -37,6 +37,7 @@ pub struct Art {
     pub look: Look,
     pub terrain: RgbaImage,
     pub mobs: std::sync::Arc<RgbaImage>,
+    pub(crate) mob_cutouts: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub skins: Option<std::path::PathBuf>,
 }
@@ -51,6 +52,7 @@ impl Art {
             look,
             terrain,
             mobs: super::mob::builtin(look),
+            mob_cutouts: super::mob::catalog(look == Look::Storybook).cutouts,
             #[cfg(not(target_arch = "wasm32"))]
             skins: None,
         }
@@ -59,10 +61,11 @@ impl Art {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_skins(mut self, path: Option<std::path::PathBuf>) -> Result<Self, String> {
         if let Some(dir) = &path {
-            self.mobs = super::mob::custom(self.look, dir)
+            (self.mobs, self.mob_cutouts) = super::mob::custom(self.look, dir)
                 .map_err(|e| format!("{}: {e}", dir.display()))?;
         } else {
             self.mobs = super::mob::builtin(self.look);
+            self.mob_cutouts = super::mob::catalog(self.look == Look::Storybook).cutouts;
         }
         self.skins = path;
         Ok(self)

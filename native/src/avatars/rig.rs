@@ -61,7 +61,7 @@ impl From<Vertex> for Point {
 }
 
 /// Byte offsets shared with renderer/pipeline.rs and voxel.wgsl.
-///  0..12 XYZ in blocks. 12..16 RGB8 and color operation.
+///  0..12 XYZ in blocks. 12..16 RGB8 and packed face (high 5 bits) plus pigment (low 3).
 /// 16..20 Motion code + 24 bits of joint-local data.
 /// 20..24 Independent UV pair in 1/16ths of a texel.
 /// No change to the terrain, actor or first-person hand layouts.
@@ -155,7 +155,8 @@ pub(crate) fn bake(model: CreatureModel, ornate: bool, points: &[Vertex]) -> Vec
     let mut rest = points;
     while let Some(first) = rest.first() {
         if first.projectile {
-            vertices.push(SkinVertex::new(*first, [0; 2]));
+            let face = uv::Face::ALL[vertices.len() / 6 % 6];
+            vertices.push(SkinVertex::new(*first, [0; 2], face));
             rest = &rest[1..];
             continue;
         }
@@ -179,18 +180,46 @@ pub(crate) fn bake(model: CreatureModel, ornate: bool, points: &[Vertex]) -> Vec
                     Some(def) => def.texel(face, origin, corner),
                     None => rect.texel(corner),
                 };
-                vertices.push(SkinVertex::new(source, texel));
+                vertices.push(SkinVertex::new(source, texel, face));
             }
         }
     }
     vertices
 }
 
+// All models on a page share a small, immutable index buffer. Keep
+// arbitrary projectile triangles unindexed, as well as any future mesh
+// with a discontinuity across the diagonal or above this capacity.
+const MAX_FACES: u16 = 4096;
+
+pub(crate) fn face_indices() -> Vec<u16> {
+    (0..MAX_FACES)
+        .flat_map(|face| [0, 1, 2, 0, 2, 3].map(|n| face * 4 + n))
+        .collect()
+}
+
+pub(crate) fn compact(mesh: &mut Vec<SkinVertex>) -> bool {
+    let (faces, tail) = mesh.as_chunks::<6>();
+    if !tail.is_empty()
+        || faces.len() > usize::from(MAX_FACES)
+        || !faces.iter().all(|f| f[0] == f[3] && f[2] == f[4])
+    {
+        return false;
+    }
+    let count = faces.len();
+    for i in 0..count {
+        mesh.copy_within(i * 6..i * 6 + 3, i * 4);
+        mesh[i * 4 + 3] = mesh[i * 6 + 5];
+    }
+    mesh.truncate(count * 4);
+    true
+}
+
 impl SkinVertex {
-    fn new(vertex: Vertex, uv: [u16; 2]) -> Self {
+    fn new(vertex: Vertex, uv: [u16; 2], face: uv::Face) -> Self {
         let channel = |v: f32| (v * 255.).round() as u8;
         let [r, g, b] = vertex.color;
-        let color = if vertex.shell != [0; 2] {
+        let mut color = if vertex.shell != [0; 2] {
             let [x, y] = vertex.shell;
             [x as u8, y as u8, ((x >> 8) | ((y >> 8) << 4)) as u8, 0]
         } else if r < 0. {
@@ -202,6 +231,7 @@ impl SkinVertex {
                 Pigment::Reef { accent, factor } => [factor, 0, 0, 4 + u8::from(accent)],
             }
         };
+        color[3] |= (face as u8) << 3;
         Self {
             pos: vertex.pos,
             color,

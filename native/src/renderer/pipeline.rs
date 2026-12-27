@@ -345,7 +345,9 @@ pub(super) struct Pipelines {
     pub beam: wgpu::RenderPipeline,
     pub chips: wgpu::RenderPipeline,
     pub hand: wgpu::RenderPipeline,
-    pub creatures: wgpu::RenderPipeline,
+    creatures: wgpu::RenderPipeline,
+    pub mob_cutouts: bool,
+    cutouts: std::sync::OnceLock<wgpu::RenderPipeline>,
     pub sky: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
     pub particles: wgpu::RenderPipeline,
@@ -355,7 +357,11 @@ pub(super) struct Pipelines {
 }
 
 impl Pipelines {
-    pub fn new(state: &RenderState, layout: &wgpu::BindGroupLayout) -> (Self, Contacts) {
+    pub fn new(
+        state: &RenderState,
+        layout: &wgpu::BindGroupLayout,
+        mob_cutouts: bool,
+    ) -> (Self, Contacts) {
         let device = &state.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Voxel landscape"),
@@ -433,6 +439,8 @@ impl Pipelines {
             chips: build("chip", &chip_layout),
             hand: build("hand", vertex_layout),
             creatures: build("creature", &creature_layout),
+            mob_cutouts,
+            cutouts: Default::default(),
             sky: build("sky_vertex", &[]),
             clouds: build("cloud_vertex", &cloud_layout),
             particles: build("particle_vertex", &particle_layout),
@@ -494,7 +502,11 @@ impl Program {
                 layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some(entry),
+                    entry_point: Some(if entry == "creature_cutout" {
+                        "creature"
+                    } else {
+                        entry
+                    }),
                     buffers,
                     compilation_options: Default::default(),
                 },
@@ -508,6 +520,7 @@ impl Program {
                         "hand" => "hand_material",
                         "beam" => "beam_material",
                         "creature" => "creature_material",
+                        "creature_cutout" => "creature_cutout_material",
                         "glow_actor" => "glow_material",
                         "glow_creature" => "glow_creature_material",
                         _ => "material",
@@ -551,6 +564,18 @@ pub(super) struct GlowPipelines {
 }
 
 impl Pipelines {
+    // A discard in the shader prevents early depth tests even on a fully
+    // opaque page. Compile the second pipeline only when a painted panel
+    // actually contains a cutout. Its vertex, light and color paths match.
+    pub fn creatures(&self) -> &wgpu::RenderPipeline {
+        if self.mob_cutouts {
+            self.cutouts
+                .get_or_init(|| self.program.build("creature_cutout", &Program::models()))
+        } else {
+            &self.creatures
+        }
+    }
+
     // Most sessions never hit anything with a spectral arrow.
     pub fn glow(&self) -> &GlowPipelines {
         self.glow.get_or_init(|| {

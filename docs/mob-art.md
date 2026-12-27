@@ -107,7 +107,7 @@ Each ordinary model uses two buffers and twelve vertex attributes. The vertex la
 | Buffer | Byte offset | Meaning |
 | --- | --- | --- |
 | Vertex | 0 | Three 32-bit position values in blocks |
-| Vertex | 12 | Four normalized bytes for color or shading parameters and a pigment code |
+| Vertex | 12 | Three normalized color or shading bytes. The fourth byte holds the face index above a three-bit pigment code |
 | Vertex | 16 | Joint byte plus 24 motion bits for a pivot, tail hinge or arm socket |
 | Vertex | 20 | Two unsigned 16-bit texel coordinates in sixteenths of a pixel |
 | Instance | 0–59 | Current and previous pose, lighting, heading and attachment data |
@@ -115,4 +115,8 @@ Each ordinary model uses two buffers and twelve vertex attributes. The vertex la
 
 A single extra instance word costs 2,048 bytes for 512 bodies. A static per-color mesh would multiply the stored geometry. A separate palette table for arbitrary leather dyes would still need an instance index, along with an upload whenever the palette changed. The packed word permits one shared mesh across those dyes. Tropical fish reuse the palette in the top row of the same 2048-wide RGBA page. Fixed-point UVs have a sixteenth-pixel edge guard. Point reads preserve small markings and avoid sampling a neighboring panel.
 
-The moving dragon stays on the dynamic mesh path. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.
+During mesh upload the renderer checks both triangles of every face. Where the diagonal corners agree, it stores four vertices per face and reuses the same six indices, preserving winding. This costs 96 vertex bytes per face, down from 168. One 48 KiB index buffer serves up to 4,096 faces per mesh. Larger meshes and arbitrary triangles with distinct corners keep their full vertex streams. Both paths carry explicit face shading through color, depth and outline passes.
+
+The baker and the desktop loader check opacity inside mapped panels, ignoring empty gutters. Only pages with actual cutouts need the alternate fragment pipeline. Repainted pages keep the same vertex addresses. The renderer retains up to 16 MiB of idle meshes between wardrobe changes and keeps visible actors and active outlines alive.
+
+The moving dragon stays on the dynamic mesh path. Its skin coordinates are resolved once per look. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.

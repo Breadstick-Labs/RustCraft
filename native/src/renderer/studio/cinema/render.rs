@@ -152,7 +152,7 @@ impl Renderer {
         check()?;
         let (device, queue) = (&self.state.device, &self.state.queue);
         if !Arc::ptr_eq(&self.active, &art) {
-            self.gpu.bindings.upload_art(queue, &art);
+            self.gpu.upload_art(queue, &art);
             self.active = art;
         }
         if build_cast {

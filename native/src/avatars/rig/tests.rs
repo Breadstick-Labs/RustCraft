@@ -194,3 +194,33 @@ fn goat_horns_have_a_solid_inset_at_the_skull_in_both_looks() {
         }
     }
 }
+
+#[test]
+fn indexed_faces_reconstruct_every_triangle_and_keep_discontinuous_projectiles() {
+    let indices = face_indices();
+    let mut indexed = 0;
+    let mut triangles = 0;
+    for ornate in [false, true] {
+        for key in roster::inventory() {
+            let (key, _) = key.batch(ornate);
+            let mut points = vec![];
+            key.build(&mut points, [0.; 3], ornate);
+            let mesh = bake(key, ornate, &points);
+            if mesh.is_empty() {
+                continue;
+            }
+            let mut packed = mesh.clone();
+            if compact(&mut packed) {
+                indexed += 1;
+                assert_eq!(packed.len() * 3, mesh.len() * 2);
+                for (&index, vertex) in indices.iter().zip(&mesh) {
+                    assert!(packed[usize::from(index)] == *vertex);
+                }
+            } else {
+                triangles += 1;
+                assert!(mesh == packed);
+            }
+        }
+    }
+    assert!(indexed > 500 && triangles > 0);
+}
