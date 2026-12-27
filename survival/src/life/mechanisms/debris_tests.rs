@@ -300,3 +300,57 @@ fn grazing_a_two_part_fixture_breaks_exactly_one_matching_pair() {
     assert_eq!(w.block_state(ORIGIN), Block::Obsidian);
     assert!(drops(&l).is_empty());
 }
+
+#[test]
+fn destroyed_drops_preserve_blast_terrain_generation_at_a_cold_seam() {
+    use rustcraft_voxel::{ChunkPos, Column, machines::Blast};
+    for (resident, restricted, shielded) in [
+        (false, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, false, false),
+    ] {
+        let mut world = World::new(64);
+        let mut life = Life::default();
+        let beyond = ChunkPos::at(17, 4);
+        let blast = Blast {
+            at: [14, 180, 4],
+            center: [14.5, 180.5, 4.5],
+            power: 4.,
+            loaded_only: restricted,
+            ..Default::default()
+        };
+        if resident {
+            for x in 0..=1 {
+                for z in -1..=0 {
+                    world.install(ChunkPos { x, z }, Column::empty());
+                }
+            }
+        } else {
+            world.install(ChunkPos::at(14, 4), Column::empty());
+        }
+        if shielded {
+            for y in 180..=181 {
+                world.set(15, y, 4, Block::Obsidian);
+            }
+        }
+        assert_eq!(
+            blast.body_rays_may_generate(&world),
+            !resident && !restricted
+        );
+        life.drop_stack([17.5, 180., 4.5], Stack::one(3));
+        life.entities[0].health = 0;
+        life.drop_stack([13.5, 180., 4.5], Stack::one(3));
+        life.drop_stack([13.5, 180., 4.5], Stack::one(689));
+        life.drop_stack([4.5, 180., 4.5], Stack::one(3));
+        life.apply_blast(&mut world, blast);
+        assert_eq!(
+            world.loaded(beyond).is_some(),
+            resident || (!restricted && !shielded)
+        );
+        assert_eq!(
+            life.entities.iter().map(|e| e.health).collect::<Vec<_>>(),
+            [0, 0, 1, 1]
+        );
+    }
+}

@@ -1038,6 +1038,7 @@ impl Life {
         self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
         let seed = w.seed();
+        let may_generate = blast.body_rays_may_generate(w);
         let mut impact = blast.impact_sampler(w);
         for entity in &mut self.entities {
             // A pending shot represents a contact already decided during this
@@ -1054,6 +1055,17 @@ impl Life {
             if let BlastSource::Wither { direct: hit, .. } = source
                 && (hit == Some(BodyHit::Creature(entity.id))
                     || matches!(entity.body, Body::Creature(Creature::Wither)))
+            {
+                continue;
+            }
+            // A drop destroyed by an earlier explosion in this tick still
+            // occupies its slot until cleanup. Its only possible remaining
+            // effect here is generating terrain along an exposure ray.
+            if entity.health == 0
+                && matches!(entity.body, Body::Drop(_))
+                && !may_generate
+                && entity.at.iter().all(|n| n.is_finite())
+                && !self.horses.contains_key(&entity.id)
             {
                 continue;
             }
@@ -1076,6 +1088,9 @@ impl Life {
                 .horses
                 .get_mut(&entity.id)
                 .map_or(damage, |h| h.physical_damage(damage));
+            if damage == 0 {
+                continue;
+            }
             let before = entity.health;
             let (damage, landed) = self
                 .alchemy
