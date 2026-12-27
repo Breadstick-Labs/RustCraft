@@ -310,6 +310,12 @@ impl Online {
         }
     }
 
+    pub fn reset_input(&mut self, neutral: Input) {
+        if let Some(c) = &mut self.connection {
+            c.input.reset(neutral);
+        }
+    }
+
     pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) -> u64 {
         let Some(c) = &mut self.connection else {
             return 0;

@@ -21,6 +21,8 @@ pub struct LocalEffects {
     pub changed_cells: Vec<[i32; 3]>,
     pub shelf_bounce: Option<bool>,
     pub owner_hit: Option<([i32; 3], rustcraft_voxel::Block)>,
+    pub owner_resolution: Resolution,
+    pub owner_placement: Option<crate::wire::Placement>,
 }
 pub struct PlayerView {
     pub id: Id,
@@ -107,6 +109,14 @@ impl<S> Simulation<S> {
             |action| tick.actions.push(action),
         );
         tick.tick = self.tick;
+        if streamed.is_some()
+            && let Some(owner) = self.online.get(&session::OWNER)
+        {
+            tick.effects.owner_resolution = owner.resolved;
+            tick.effects.owner_placement = owner
+                .placement
+                .filter(|p| p.sequence == owner.resolved.through);
+        }
         tick.changes.sort_unstable();
         tick.changes.dedup();
         tick.players = self
@@ -159,6 +169,10 @@ impl<S> Simulation<S> {
                     Default::default()
                 };
                 p.input = inbox.pending.sample_for_tick();
+                if p.resolved.through != inbox.pending.applied {
+                    p.resolved.through = inbox.pending.applied;
+                    p.resolved.sampled_at = self.tick;
+                }
                 // Expire held controls, but keep simulating gravity between requests.
                 if self.tick.saturating_sub(inbox.input_at) > 5 {
                     p.input = p.input.released();
@@ -352,7 +366,12 @@ impl<S> Simulation<S> {
                     {
                         let block = layer.world.get(pos[0], pos[1], pos[2]);
                         if block != rustcraft_voxel::Block::Air {
-                            p.placement = Some((layer.life.time, block.state_id(), pos));
+                            p.placement = Some(crate::wire::Placement {
+                                sequence: inbox.pending.applied,
+                                tick: layer.life.time,
+                                state: block.state_id(),
+                                cell: pos,
+                            });
                         }
                     }
                     change(Change {
@@ -375,6 +394,10 @@ impl<S> Simulation<S> {
                 if let Some(feet) = outcome.teleport {
                     if matches!(cmd, Some(Command::Respawn)) {
                         p.player = Player::in_world(&layer.world);
+                        p.relocate(feet);
+                    } else if actor.mount.is_none() && !matches!(cmd, Some(Command::Dismount)) {
+                        // A short teleport is just as discontinuous as a
+                        // long one. Following a moving seat is continuous.
                         p.relocate(feet);
                     } else {
                         p.player.relocate(feet);
@@ -472,10 +495,11 @@ impl<S> Simulation<S> {
             );
             for id in ids {
                 let actor = self.explorers.get_mut(id).expect("connected explorer");
-                let player = &mut self.online.get_mut(id).unwrap().player;
+                let connected = self.online.get_mut(id).unwrap();
                 if let Some(feet) = actor.take_wake_position() {
-                    player.relocate(feet);
+                    connected.relocate(feet);
                 }
+                let player = &mut connected.player;
                 // A queued action can use an older slot. Reconcile the displayed
                 // hand after restoring the latest input and spending contact wear.
                 actor.sync_weapon(layer.life.time, player.slot);
@@ -494,6 +518,12 @@ impl<S> Simulation<S> {
                 layer
                     .life
                     .validate_station(&mut layer.world, actor, player.feet);
+                let dead = actor.vitals.health == 0;
+                if connected.mount != actor.mount || connected.dead != dead {
+                    connected.mount = actor.mount;
+                    connected.dead = dead;
+                    connected.reset_inputs();
+                }
             }
             let cells = layer.life.take_changes();
             for &[x, _, z] in &cells {

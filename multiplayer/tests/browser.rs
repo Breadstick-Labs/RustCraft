@@ -103,8 +103,10 @@ async fn pipelined_quic_and_browser_clicks_keep_order_beside_an_agent() -> Resul
                 rx.receive().await?
             };
             assert!(frame.tick > previous);
+            assert!((previous + 1..=frame.tick).contains(&frame.resolved.sampled_at));
             previous = frame.tick;
             covered += frame.acknowledged;
+            assert_eq!(frame.resolved.through, u64::from(covered));
             assert!(covered <= 8);
             assert_eq!(frame.player.yaw, f32::from(covered) / 8.);
             let pack = matches!(frame.explorer.station, Station::Pack);

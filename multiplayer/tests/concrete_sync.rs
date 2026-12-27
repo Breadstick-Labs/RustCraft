@@ -125,7 +125,7 @@ async fn pigments_survive_host_flight_placement_water_and_restart() -> Result<()
             .await?;
         assert_eq!(placed.explorer.pack.items.belt[0], Some(chosen));
         let initial = Block::from_item(id, meta.into()).unwrap();
-        assert_eq!(placed.placement.map(|(_, id)| id), Some(initial.state_id()));
+        assert_eq!(placed.placed().map(|p| p.state), Some(initial.state_id()));
         let result = if x == 2 {
             initial.hardened().unwrap()
         } else {
@@ -228,7 +228,7 @@ async fn waterlogged_panes_sync_both_materials_and_keep_the_source_across_a_rest
                 ..face(&arrival.player, p, 0.)
             })
             .await?;
-        assert_eq!(view.placement.map(|(_, sid)| sid), Some(wet.state_id()));
+        assert_eq!(view.placed().map(|p| p.state), Some(wet.state_id()));
         let view = peer
             .exchange(Input {
                 command: Some(Command::PickBlock),
@@ -339,7 +339,7 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
                     .await?;
                 assert_eq!(view.explorer.pack.items.belt[0], Some(chosen));
                 assert_eq!(
-                    view.placement.map(|(_, sid)| sid),
+                    view.placed().map(|p| p.state),
                     Some(block.state_id()),
                     "{block:?}"
                 );
@@ -424,7 +424,7 @@ async fn masonry_picks_across_a_seam_and_loose_bricks_survive_restart() -> Resul
                 ..face(&arrival.player, p, 0.)
             })
             .await?;
-        assert_eq!(placed.placement.map(|(_, id)| id), Some(block.state_id()));
+        assert_eq!(placed.placed().map(|p| p.state), Some(block.state_id()));
         let view = peer
             .exchange(Input {
                 command: Some(Command::PickBlock),
@@ -502,7 +502,7 @@ async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Resu
         })
         .await?;
     assert_eq!(
-        plant.placement.map(|(_, id)| id),
+        plant.placed().map(|p| p.state),
         Some(Block::Sapling.state_id()),
         "{:?}",
         plant.player.feet
@@ -672,7 +672,7 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
                 })
                 .await?;
             assert_eq!(
-                frame.placement.map(|(_, id)| id),
+                frame.placed().map(|p| p.state),
                 Some(expected.state_id()),
                 "{expected:?}"
             );
@@ -725,7 +725,7 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
             })
             .await?;
         assert_eq!(
-            frame.placement.map(|(_, id)| id),
+            frame.placed().map(|p| p.state),
             Some(expected.state_id()),
             "{expected:?}"
         );
@@ -852,7 +852,7 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
             })
             .await?;
         assert_eq!(
-            frame.placement.map(|(_, id)| id),
+            frame.placed().map(|p| p.state),
             Some(expected.state_id()),
             "{expected:?}"
         );
@@ -901,7 +901,7 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
             })
             .await?;
         assert_eq!(
-            frame.placement.map(|(_, id)| id),
+            frame.placed().map(|p| p.state),
             Some(expected.state_id()),
             "{expected:?}"
         );

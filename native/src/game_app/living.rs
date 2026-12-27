@@ -1,5 +1,5 @@
 //! Present the results of an authoritative tick.
-use super::{Desktop, Menu, input};
+use super::{Desktop, Menu};
 use crate::renderer::TerrainGpu;
 use eframe::egui;
 use rustcraft_survival::life::{Collection, FieldAction, Ride};
@@ -257,8 +257,9 @@ impl Desktop {
             self.menu = Menu::Fallen;
             self.capture(ctx, false);
         }
-        if before != input::locked(&self.explorer) {
-            self.capture(ctx, !input::locked(&self.explorer));
+        let locked = self.controls_locked();
+        if before != locked {
+            self.capture(ctx, !locked);
         }
         self.encounter = self
             .life
@@ -273,6 +274,7 @@ impl Desktop {
         let mut peers = self.embedded.as_mut().expect("active slot").take_peers();
         #[cfg(target_arch = "wasm32")]
         let mut peers = Vec::new();
+        self.remote.observe_feet(&peers);
         self.action_sounds(previous, &peers, true);
         if self.gameplay_audio() {
             self.audio.brewing(

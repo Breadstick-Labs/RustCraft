@@ -18,6 +18,8 @@ const AIM: Aim = Aim {
 
 fn snapshot(actor: &Explorer, now: u64) -> Peer {
     Peer {
+        session: 0,
+        epoch: 0,
         gesture: actor.interaction.gesture(now),
         held: actor.pack.items.belt[0],
         feet: AIM.feet,

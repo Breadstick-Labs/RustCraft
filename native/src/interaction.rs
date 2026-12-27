@@ -53,3 +53,64 @@ pub fn finish() {
     #[cfg(target_arch = "wasm32")]
     js_sys::Reflect::set(&js_sys::global(), &"rustcraftTrace".into(), &out.into()).unwrap();
 }
+
+/// Relative motion on the trace fixture's straight, north-facing route.
+/// Neither world coordinates nor identity leave the client.
+#[derive(Default)]
+pub struct Walk {
+    axis: u64,
+    last: Option<glam::Vec3>,
+}
+
+fn direction(step: f32) -> u64 {
+    if step > 0. {
+        1
+    } else if step < 0. {
+        2
+    } else {
+        0
+    }
+}
+
+impl Walk {
+    pub fn control(&mut self, input: Input) {
+        let axis = direction(input.movement[1].into());
+        if axis != self.axis {
+            self.axis = axis;
+            mark("axis", axis, 0);
+        }
+    }
+
+    pub fn draw(&mut self, position: glam::Vec3) {
+        if let Some(previous) = self.last.replace(position) {
+            let distance = previous.z - position.z;
+            if distance.abs() >= 0.0005 {
+                mark(
+                    "stride",
+                    direction(distance),
+                    (distance.abs() * 1000.).round() as u64,
+                );
+            }
+        }
+    }
+}
+
+/// Compare consecutive draw samples on the peer fixture. Keep identity
+/// and positions in memory. The trace records only stride and blend.
+pub fn peer(id: Option<(u64, u64)>, from: [f32; 3], to: [f32; 3], blend: f32) {
+    use glam::Vec3;
+    type Sample = ((u64, u64), Vec3);
+    static LAST: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    let Some(id) = id else {
+        *last = None;
+        return;
+    };
+    let position = Vec3::from(from).lerp(to.into(), blend);
+    if let Some((previous, at)) = last.replace((id, position))
+        && previous == id
+    {
+        let distance = (position.distance(at) * 1000.).round() as u64;
+        mark("peer", distance, (blend * 1000.).round() as u64);
+    }
+}

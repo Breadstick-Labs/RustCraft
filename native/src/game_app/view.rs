@@ -669,6 +669,8 @@ impl Desktop {
 
     pub(super) fn self_avatar(&self) -> Option<Peer> {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
+            session: 0,
+            epoch: 0,
             gesture: self.displayed_interaction().gesture(self.life.time),
             name: String::new(),
             skin: None,
@@ -925,7 +927,7 @@ impl Desktop {
             );
             gpu.lids = self.lids.blocks();
             gpu.vehicle_lids(self.lids.vehicles());
-            let previews = self.remote.placements.visible(&mut self.world, &self.scene);
+            let previews = self.remote.visible_previews(&mut self.world, &self.scene);
             gpu.indicators(&self.renderer, &self.world, eye, indicator, previews);
             #[cfg(feature = "interaction-trace")]
             if previews.contains(&([8, 120, 5], rustcraft_voxel::Block::Dirt)) {
@@ -963,7 +965,7 @@ impl Desktop {
         let aimed = (matches!(self.menu, Menu::Play)
             && !self.explorer.interaction.resting()
             && matches!(self.explorer.station, Station::Closed))
-        .then(|| self.aimed_block_at(sample))
+        .then(|| self.aimed_block())
         .flatten();
         let target = aimed.map(|hit| hit.hit.0).filter(|&cell| {
             self.world.loaded_block(cell).is_none_or(|b| {
@@ -1121,15 +1123,12 @@ impl Desktop {
         if !self.input.mine_held || target.is_none() {
             return 0.;
         }
-        if self.online.playing {
-            self.remote
-                .mining_progress(target, self.explorer.progress)
-                .clamp(0., 1.)
-        } else if target == self.explorer.mining_cell() {
-            self.explorer.progress.clamp(0., 1.)
-        } else {
-            0.
+        if !self.online.playing && target == self.explorer.mining_cell() {
+            return self.explorer.progress.clamp(0., 1.);
         }
+        self.remote
+            .mining_progress(target, self.explorer.progress)
+            .clamp(0., 1.)
     }
 }
 

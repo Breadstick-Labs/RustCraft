@@ -138,6 +138,8 @@ mod tests {
             let stack = Stack::one(id);
             let hand = Equip::default().view(Some(stack), None, 0., Vec2::ZERO, 16. / 9., None);
             let mut peer = rustcraft_net::Peer {
+                session: 0,
+                epoch: 0,
                 gesture: Default::default(),
                 held: Some(stack),
                 feet: [3., 19., -1.],

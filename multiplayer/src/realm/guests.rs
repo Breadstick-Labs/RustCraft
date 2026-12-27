@@ -593,3 +593,46 @@ fn large_world_admission_is_independent_of_the_visible_roster() -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn peer_skin_delivery_recovers_from_departure_rejoin_and_lost_baseline() -> Result<()> {
+    let mut sim = Simulation::new(91, rustcraft_voxel::Generator::CURRENT, Mode::Creative)?;
+    let (_, mut view) = sim.join(OWNER, "Owner".into(), 2)?;
+    let key = [7; 32];
+    sim.admit_guest(key, "Guest".into(), 2)?;
+    let skin = vec![7; crate::SKIN_BYTES];
+    sim.set_skin(key, skin.clone());
+    let first = sim.frame(&OWNER, &mut view)?.peers.pop().unwrap();
+    assert_eq!(first.skin.as_deref(), Some(skin.as_slice()));
+    assert!(
+        sim.frame(&OWNER, &mut view)?.peers[0]
+            .skin
+            .as_ref()
+            .unwrap()
+            .is_empty()
+    );
+
+    // The renderer has already retired this slot. A later occupant needs
+    // a complete first sample, even if the visible skin did not change.
+    sim.online.get_mut(&key).unwrap().player.feet[0] += 512.;
+    assert!(sim.frame(&OWNER, &mut view)?.peers.is_empty());
+    sim.teleport_to(key, OWNER)?;
+    let returned = sim.frame(&OWNER, &mut view)?.peers.pop().unwrap();
+    assert_eq!(returned.session, first.session);
+    assert_ne!(returned.epoch, first.epoch);
+    assert_eq!(returned.skin.map(|s| s.len()), Some(crate::SKIN_BYTES));
+
+    // No observer frame occurs between disconnect and reconnect.
+    sim.leave(&key);
+    sim.admit_guest(key, "Guest".into(), 2)?;
+    sim.set_skin(key, skin);
+    let rejoined = sim.frame(&OWNER, &mut view)?.peers.pop().unwrap();
+    assert_ne!(rejoined.session, first.session);
+    assert_eq!(rejoined.skin.map(|s| s.len()), Some(crate::SKIN_BYTES));
+    view = Baseline::default();
+    let restored = sim.frame(&OWNER, &mut view)?.peers.pop().unwrap();
+    assert_eq!(restored.session, rejoined.session);
+    assert_eq!(restored.skin.map(|s| s.len()), Some(crate::SKIN_BYTES));
+    Ok(())
+}

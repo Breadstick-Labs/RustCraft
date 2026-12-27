@@ -141,7 +141,7 @@ async fn colored_pairs_and_picked_items_reach_a_peer_and_survive_restart() -> Re
         assert_eq!(view.explorer.pack.items.belt[0], Some(item));
         apply(&mut local, view);
         let base = check(&mut local, y, item);
-        assert_eq!(placed.placement.map(|(_, id)| id), Some(base.state_id()));
+        assert_eq!(placed.placed().map(|p| p.state), Some(base.state_id()));
         if meta == 15 {
             break;
         }

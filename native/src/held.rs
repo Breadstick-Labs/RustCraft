@@ -719,6 +719,8 @@ mod tests {
             |vertices: Vec<Vertex>| vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>();
         let attached = |held, crouch| {
             let peer = rustcraft_net::Peer {
+                session: 0,
+                epoch: 0,
                 gesture: Default::default(),
                 held,
                 feet: [0.; 3],
@@ -1130,6 +1132,8 @@ mod tests {
 
             for swing in [0, 4] {
                 let peer = rustcraft_net::Peer {
+                    session: 0,
+                    epoch: 0,
                     gesture: Default::default(),
                     held,
                     feet: [0.; 3],
@@ -1323,6 +1327,8 @@ mod tests {
         }
         for pitch in [-0.9, 0., 0.9] {
             let mut peer = rustcraft_net::Peer {
+                session: 0,
+                epoch: 0,
                 gesture: Default::default(),
                 held,
                 feet: [0.; 3],
@@ -1890,6 +1896,8 @@ mod tests {
             for pitch in [-0.7, 0., 0.7] {
                 for tick in [8, 12, 16, 20, 24] {
                     let peer = rustcraft_net::Peer {
+                        session: 0,
+                        epoch: 0,
                         gesture: rustcraft_survival::life::Gesture {
                             meal_tick: Some(tick),
                             ..Default::default()
@@ -2033,6 +2041,8 @@ mod tests {
     fn third_person_objects_are_visible_in_front_of_the_fist() {
         for id in [38, 44, 50, 102, 260, 264, 278] {
             let peer = rustcraft_net::Peer {
+                session: 0,
+                epoch: 0,
                 gesture: Default::default(),
                 held: Some(Stack::one(id)),
                 feet: [0.; 3],
