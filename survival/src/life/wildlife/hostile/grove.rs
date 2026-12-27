@@ -18,7 +18,7 @@ pub(in crate::life::wildlife) struct Grove {
     gaze: Option<Point>,
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub(in crate::life::wildlife) fn pause_creaking(&mut self) {
         self.fleece &= ROOTED;
     }

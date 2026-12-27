@@ -4,14 +4,23 @@ use super::*;
 use crate::travel::{Dimension, Travel};
 
 #[must_use = "restore the frogs at the confirmed gate"]
-pub struct MovingFrogs(Vec<Frog>);
+pub struct MovingFrogs {
+    from: Dimension,
+    travelers: Vec<Frog>,
+}
 
 struct Frog {
     entity: Entity,
-    timers: GateTimers,
+    state: GateState,
 }
 
-pub(super) struct GateTimers {
+/// Connections to the old terrain and targets stay in that layer.
+/// Ownership, names, damage credit and remaining durations move together.
+pub(super) struct GateState {
+    name: Option<String>,
+    wild: bool,
+    wound: Option<(u64, u8)>,
+    last_hit: Option<u64>,
     love: u64,
     feeder: Option<u64>,
     cooldown: u64,
@@ -39,11 +48,19 @@ pub(super) fn departure_field(
     rustcraft_voxel::portals::active_field_at(w, travel.from)
 }
 
-impl GateTimers {
+impl GateState {
     pub(super) fn take(src: &mut Life, id: u64) -> Self {
         let now = src.time;
         let remaining = |until: Option<u64>| until.unwrap_or_default().saturating_sub(now);
         Self {
+            name: src.names.remove(&id),
+            wild: src.wild_since.remove(&id).is_some(),
+            wound: src
+                .creature_recovery
+                .remove(&id)
+                .filter(|&(last, amount)| combat::recovering(now, last, amount))
+                .map(|(last, amount)| (now.wrapping_sub(last), amount)),
+            last_hit: src.recent_hits.take_age(id, now),
             love: remaining(src.environment.love.remove(&id)),
             feeder: src.families.forget(id),
             cooldown: remaining(src.environment.cooldown.remove(&id)),
@@ -58,6 +75,20 @@ impl GateTimers {
     }
 
     pub(super) fn resume(self, dest: &mut Life, id: u64) {
+        if let Some(name) = self.name {
+            dest.names.insert(id, name);
+        } else if self.wild {
+            // An arrival is a new proximity sample in the destination.
+            dest.wild_since.insert(id, dest.time);
+        }
+        if let Some((elapsed, amount)) = self.wound {
+            dest.creature_recovery
+                .insert(id, (dest.time.wrapping_sub(elapsed), amount));
+        }
+        if let Some(elapsed) = self.last_hit {
+            dest.recent_hits
+                .remember(id, dest.time.wrapping_sub(elapsed));
+        }
         if self.love > 0 {
             dest.environment
                 .love
@@ -108,33 +139,40 @@ impl Life {
                 e.health > 0
                     && matches!(e.body, Body::Creature(Creature::Frog))
                     && field.contains(&cell(e.at))
+                    && !self.passengers.contains_key(&e.id)
+                    && !self
+                        .leads
+                        .iter()
+                        .any(|link| link.holds(e.id) || link.resident_holder() == Some(e.id))
             })
             .collect();
         for entity in departing {
             let id = entity.id;
             self.brains.remove(&id);
-            self.creature_recovery.remove(&id);
             self.forget_attacker(id);
             frogs.push(Frog {
                 entity,
-                timers: GateTimers::take(self, id),
+                state: GateState::take(self, id),
             });
         }
-        (!frogs.is_empty()).then_some(MovingFrogs(frogs))
+        (!frogs.is_empty()).then_some(MovingFrogs {
+            from: Dimension::of(w),
+            travelers: frogs,
+        })
     }
 
     pub fn bring_gate_frogs(&mut self, frogs: MovingFrogs, feet: Point) {
-        for frog in frogs.0 {
+        for frog in frogs.travelers {
             // Entity IDs and clocks are local to each dimension. Never
             // reuse an ID already issued here, even for a departed animal.
             let mut entity = frog.entity;
             let id = entity.id.max(self.next_id.wrapping_add(1));
             self.next_id = id;
             self.alchemy.clear_powder(id);
-            entity.id = id;
+            entity.relocate(frogs.from, id);
             entity.at = feet;
             self.entities.push(entity);
-            frog.timers.resume(self, id);
+            frog.state.resume(self, id);
         }
     }
 }
@@ -172,6 +210,66 @@ mod tests {
         world.set(1, 98, 2, Block::Air);
         assert!(source.take_gate_frogs(&mut world, &actor, trip).is_none());
         assert_eq!(source.entities.len(), 1);
+    }
+
+    #[test]
+    fn named_traveler_returns_after_a_restart_without_stealing_a_local_identity() {
+        let mut a = Life::default();
+        let mut b = Life::default();
+        let mut home = World::new(12);
+        let mut away = World::with_generator(12, rustcraft_voxel::Generator::Nether);
+        let entry = portals::build_gate(&mut home, [1, 99, 2]);
+        let exit = portals::build_gate(&mut away, [1, 65, 2]);
+        a.next_id = 9_007_199_254_740_994;
+        b.next_id = a.next_id;
+        a.entity(center(entry), Body::Creature(Creature::Frog), 7);
+        b.entity(center(exit), Body::Creature(Creature::Pig), 8);
+        let old = a.next_id;
+        let key = a.entities[0].identity(Dimension::Overworld);
+        a.names.insert(old, "Skipper".into());
+        b.names.insert(old, "Fern".into());
+        b.saddles.insert(old, Some((33, 0)));
+        a.time = 850;
+        a.creature_recovery.insert(old, (846, 3));
+        let mut owner = Explorer::default();
+        owner.journey.dimension = Dimension::Nether;
+        let trip = Travel {
+            from: entry,
+            dest: Dimension::Nether,
+            return_home: false,
+        };
+        let moving = a.take_gate_frogs(&mut home, &owner, trip).unwrap();
+        b.bring_gate_frogs(moving, center(exit));
+        assert_eq!(a.name_for(old), None);
+        a.entity(center(entry), Body::Creature(Creature::Pig), 10);
+        a.names.insert(a.next_id, "Rill".into());
+        for _ in 0..2 {
+            let bytes = serde_json::to_vec(&(&a, &b)).unwrap();
+            (a, b) = serde_json::from_slice(&bytes).unwrap();
+            Life::check_actors([(Dimension::Nether, &b), (Dimension::Overworld, &a)].into_iter())
+                .unwrap();
+            assert_eq!(b.entities[1].identity(Dimension::Nether), key);
+            assert_eq!(b.name_for(old + 1), Some("Skipper"));
+            assert_eq!(b.time.wrapping_sub(b.creature_recovery[&(old + 1)].0), 4);
+            assert_eq!(b.name_for(old), Some("Fern"));
+            assert_eq!(b.saddles[&old], Some((33, 0)));
+        }
+        owner.journey.dimension = Dimension::Overworld;
+        let trip = Travel {
+            from: exit,
+            dest: Dimension::Overworld,
+            return_home: false,
+        };
+        let moving = b.take_gate_frogs(&mut away, &owner, trip).unwrap();
+        a.bring_gate_frogs(moving, center(entry));
+        assert_eq!(a.entities[1].identity(Dimension::Overworld), key);
+        assert_eq!(a.name_for(old + 2), Some("Skipper"));
+        assert_eq!(a.name_for(old + 1), Some("Rill"));
+        assert_eq!(b.name_for(old), Some("Fern"));
+        assert_eq!(b.name_for(old + 1), None);
+        assert_eq!(a.creature_recovery[&(old + 2)], (846, 3));
+        Life::check_actors([(Dimension::Overworld, &a), (Dimension::Nether, &b)].into_iter())
+            .unwrap();
     }
 
     #[test]

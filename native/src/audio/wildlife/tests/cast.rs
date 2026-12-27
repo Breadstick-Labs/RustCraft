@@ -2,7 +2,7 @@ use super::super::cast::Cast;
 use super::*;
 use rustcraft_survival::life::MobSignal::{self, Draw, Rest, Strike};
 
-fn action(kind: Creature, code: u8, pose: MobSignal) -> Entity {
+fn action(kind: Creature, code: u8, pose: MobSignal) -> ActorView {
     let mut e = resident(Body::Creature(kind)).with_mob_pose(pose, 0., 0., false);
     e.fleece = code;
     e

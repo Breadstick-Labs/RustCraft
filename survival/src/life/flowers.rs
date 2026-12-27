@@ -365,11 +365,14 @@ mod tests {
         assert!(matches!(
             l.entities.as_slice(),
             [Entity {
-                body: Body::Drop(Stack {
-                    id: 653,
-                    count: 1..=3,
-                    meta: 0
-                }),
+                actor: Actor {
+                    body: Body::Drop(Stack {
+                        id: 653,
+                        count: 1..=3,
+                        meta: 0
+                    }),
+                    ..
+                },
                 ..
             }]
         ));

@@ -16,7 +16,10 @@ pub struct Effort {
 impl Life {
     /// Refresh the temporary support surface from authoritative or visible bodies.
     /// The surface cannot outlive the next frame, teleport, or save.
-    pub fn refresh_deck(player: &mut Player, entities: &[super::Entity]) {
+    pub fn refresh_deck(
+        player: &mut Player,
+        entities: &[impl std::ops::Deref<Target = super::Actor>],
+    ) {
         use super::{Body, Creature, horses};
         let [x, y, z] = player.feet;
         let height = horses::seat(Creature::HappyGhast);

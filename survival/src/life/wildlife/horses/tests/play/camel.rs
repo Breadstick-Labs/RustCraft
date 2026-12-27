@@ -23,7 +23,7 @@ fn two_tame_seats_before_and_after_saddling_with_only_one_driver() {
             let (mut a, mut b) = pair();
             l.entity(PLACE, Body::Creature(k), 32);
             let id = l.entities[0].id;
-            let look = l.horse_view(FEET, &l.entities, &a, [&b]);
+            let look = l.horse_view(FEET, &l.resident_views(), &a, [&b]);
             assert!(
                 look.animal(id)
                     .is_some_and(|m| m.tame && m.max_health == 32)

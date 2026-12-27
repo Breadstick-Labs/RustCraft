@@ -1,5 +1,5 @@
 //! A shore changes the visible hide, never a saved coat or a saddle.
-use super::{Body, Creature::Strider, CreatureModel, Entity};
+use super::{ActorView, Body, Creature::Strider, CreatureModel};
 use rustcraft_voxel::{Block, World};
 
 fn dry(world: &World, [x, y, z]: [f32; 3]) -> bool {
@@ -19,8 +19,8 @@ fn dry(world: &World, [x, y, z]: [f32; 3]) -> bool {
 pub(super) fn chill(
     model: &mut CreatureModel,
     world: &World,
-    animal: &Entity,
-    mount: Option<&Entity>,
+    animal: &ActorView,
+    mount: Option<&ActorView>,
 ) -> bool {
     let (CreatureModel::Adult(Strider, code) | CreatureModel::Young(Strider, code)) = model else {
         return false;
@@ -45,10 +45,10 @@ pub(super) fn shiver(tick: u64, id: u64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustcraft_survival::life::{Creature::Pigman, Jockey, Life, horses::HorseView};
+    use rustcraft_survival::life::{Creature::Pigman, Jockey, horses::HorseView};
 
-    fn animal(body: Body) -> Entity {
-        let mut life = Life::default();
+    fn animal(body: Body) -> ActorView {
+        let mut life = crate::avatars::Cast::default();
         life.entity([8.5, 116., 6.5], body, 20);
         life.entities.pop().unwrap()
     }

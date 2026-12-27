@@ -10,6 +10,10 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod actor;
+pub use actor::{Actor, ActorView};
+mod identity;
+pub use identity::ActorKey;
 mod apiary;
 mod rescue;
 pub use apiary::MovingHomes;
@@ -445,16 +449,13 @@ pub enum ShotKind {
     DragonFireball,
     Spit,
 }
+/// A resident's growth clock and birth key belong only to the simulation.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
-    #[serde(default)]
-    pub kit: MobKit,
-    #[serde(default)]
-    pub fleece: u8,
-    pub id: u64,
-    pub at: Point,
-    pub body: Body,
-    pub health: u16,
+    #[serde(flatten)]
+    actor: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    birth: Option<ActorKey>,
     age: u32,
 }
 
@@ -474,7 +475,9 @@ impl Entity {
         }
         Ok(())
     }
+}
 
+impl Actor {
     pub fn valid_egg_color(&self) -> bool {
         !matches!(self.body, Body::Thrown { item: 344, .. }) || self.fleece <= 2
     }
@@ -489,23 +492,6 @@ fn restore_entities<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entity
         }
     }
     Ok(entities)
-}
-
-#[cfg(feature = "studio")]
-impl Entity {
-    /// A shot supplies its own stable identities and appearances. Staging
-    /// a new frame must not register animals in the simulation.
-    pub fn staged(id: u64, at: Point, body: Body, fleece: u8) -> Self {
-        Self {
-            id,
-            at,
-            body,
-            kit: MobKit::default(),
-            fleece,
-            health: 10,
-            age: 0,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -638,7 +624,7 @@ pub struct Life {
     pickups: pickups::Motions,
     #[serde(skip)]
     pub(crate) receipts: collection::Receipts,
-    // Private, authoritative state. Only Entity snapshots travel on the wire.
+    // Private, authoritative state. Only ActorView travels on the wire.
     #[serde(default)]
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
     #[serde(default, skip_serializing_if = "wildlife::Horde::empty")]
@@ -1302,12 +1288,8 @@ impl Life {
             self.alchemy.clear_witch(self.next_id);
         }
         self.entities.push(Entity {
-            id: self.next_id,
-            kit: Default::default(),
-            fleece: 0,
-            at,
-            body,
-            health,
+            actor: Actor::new(self.next_id, at, body, health),
+            birth: None,
             age: 0,
         });
     }
@@ -1317,7 +1299,7 @@ impl Life {
     pub const VIEW_LIMIT: usize = 512;
     const VIEW_RADIUS_SQUARED: f32 = 96. * 96.;
 
-    fn view_candidates(&self, feet: Point) -> impl Iterator<Item = Entity> + '_ {
+    fn view_candidates(&self, feet: Point) -> impl Iterator<Item = ActorView> + '_ {
         // A removed block must not vanish mid-fall or mid-countdown when
         // a busy farm has already filled the snapshot with loose items.
         let moving = self
@@ -1340,15 +1322,10 @@ impl Life {
             )
             .filter(move |(at, _, _)| dist(*at, feet) < Self::VIEW_RADIUS_SQUARED)
             .enumerate()
-            .map(|(index, (at, body, variant))| Entity {
-                // The existing appearance byte carries the pigment in flight.
-                kit: Default::default(),
-                fleece: variant,
-                id: u64::MAX - index as u64,
-                at,
-                body,
-                health: 1,
-                age: 0,
+            .map(|(index, (at, body, variant))| {
+                let mut view = ActorView::staged(u64::MAX - index as u64, at, body, variant);
+                view.health = 1;
+                view
             });
         let residents = self
             .entities
@@ -1365,7 +1342,7 @@ impl Life {
             .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
             .filter(move |(_, e)| dist(e.at, feet) < Self::VIEW_RADIUS_SQUARED)
             .map(move |(until, resident)| {
-                let mut e = resident.clone();
+                let mut e = resident.as_view();
                 if matches!(e.body, Body::Creature(Creature::Pig))
                     && self.saddles.contains_key(&e.id)
                 {
@@ -1387,7 +1364,7 @@ impl Life {
                 if e.arrow_sample().is_some() {
                     e.fleece = 0;
                 }
-                self.signal_view(&mut e, until);
+                self.signal_view(&mut e, resident.age, until);
                 e
             })
             .chain(self.shoulder_views(feet))
@@ -1415,21 +1392,17 @@ impl Life {
                 self.fleet
                     .occupied_views()
                     .filter(move |(v, _)| dist(v.at, feet) < Self::VIEW_RADIUS_SQUARED)
-                    .map(|(v, occupied)| Entity {
-                        // Body-specific visual data, like wool colour on sheep.
-                        kit: Default::default(),
-                        fleece: occupied,
-                        id: v.id,
-                        at: v.at,
-                        body: Body::Vehicle(v.kind, v.yaw),
-                        health: 1,
-                        age: 0,
+                    .map(|(v, occupied)| {
+                        let mut view =
+                            ActorView::staged(v.id, v.at, Body::Vehicle(v.kind, v.yaw), occupied);
+                        view.health = 1;
+                        view
                     }),
             );
         moving.chain(residents)
     }
 
-    fn view_priority(&self, feet: Point, e: &Entity) -> (u8, u32, u64, bool) {
+    fn view_priority(&self, feet: Point, e: &ActorView) -> (u8, u32, u64, bool) {
         let d = dist(e.at, feet);
         let class = match e.body {
             // A mount and its rider travel in the same snapshot.
@@ -1507,11 +1480,11 @@ impl Life {
         )
     }
 
-    pub fn visible(&self, feet: Point) -> Vec<Entity> {
+    pub fn visible(&self, feet: Point) -> Vec<ActorView> {
         self.visible_for(feet, &Station::Closed)
     }
 
-    pub fn visible_for(&self, feet: Point, station: &Station) -> Vec<Entity> {
+    pub fn visible_for(&self, feet: Point, station: &Station) -> Vec<ActorView> {
         // Keep the ordinary frame in insertion order. On overflow, protect
         // moving blocks, attacks in progress and bodies within reach.
         // Prefer living actors to excess loot even outside interaction
@@ -1519,7 +1492,7 @@ impl Life {
         const LIMIT: usize = Life::VIEW_LIMIT;
         // Keep the inventory's vehicle or mount visible to its viewer.
         // Vehicle and creature IDs are separate namespaces.
-        let priority = |e: &Entity| {
+        let priority = |e: &ActorView| {
             let selected = matches!(station, Station::HopperCart(id) | Station::ChestCart(id) if *id == e.id)
                 && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots())
                 || matches!(station, Station::Horse(id) if *id == e.id)
@@ -2871,14 +2844,14 @@ impl Life {
             );
         } else if charge.is_none() && impact && knock > 0 {
             let extra = f32::from(knock) * push;
-            e.knockback(
+            e.actor.knockback(
                 w,
                 [
-                    e.at[0] + aim.direction[0] * extra,
-                    e.at[1],
-                    e.at[2] + aim.direction[2] * extra,
+                    e.actor.at[0] + aim.direction[0] * extra,
+                    e.actor.at[1],
+                    e.actor.at[2] + aim.direction[2] * extra,
                 ],
-                damage >= e.health,
+                damage >= e.actor.health,
             );
         }
         if spells.level(20) > 0

@@ -612,7 +612,8 @@ fn fox_finds_come_from_a_real_saved_stack_and_drop_once() {
             assert_eq!(view.fleece & 31, snow);
             assert_eq!(view.fox_find(), found.map(|s| s.id));
             life.creature_loot(&fox, 3);
-            life.creature_loot(&view, 3);
+            // Views cannot pay loot. Replaying the original death is also idempotent.
+            life.creature_loot(&fox, 3);
             assert!(life.carried(&fox).is_none());
             let drops: Vec<_> = life
                 .entities

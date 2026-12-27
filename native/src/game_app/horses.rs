@@ -178,18 +178,24 @@ impl Desktop {
         touch: bool,
         pad: bool,
     ) -> Option<(String, Option<f32>)> {
-        let horse = |e: &rustcraft_survival::life::Entity| {
+        let horse = |e: &rustcraft_survival::life::ActorView| {
             matches!(
                 e.body,
                 Body::Creature(kind) | Body::Young(kind) if kind.tack_mount()
             )
         };
         let e = match self.explorer.mount {
-            Some(Ride::Horse(id)) => self.life.entities.iter().find(|e| e.id == id && horse(e))?,
-            None if self.life.entities.iter().any(horse) => {
+            Some(Ride::Horse(id)) => self.subjects.iter().find(|e| e.id == id && horse(e))?,
+            None if self.subjects.iter().any(horse) => {
                 let mut p = self.player;
                 p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
-                self.life.horse_target(&mut self.world, &p, target)?
+                rustcraft_survival::life::ActorView::nearest(
+                    &self.subjects,
+                    &mut self.world,
+                    &p,
+                    target,
+                )
+                .filter(|e| e.mount_kind().is_some())?
             }
             _ => return None,
         };

@@ -1,7 +1,7 @@
 //! Short, non-looping warnings. The authoritative pose starts a warning,
 //! but only a witnessed release can trigger the impact. The mixer never
 //! schedules a future hit that would survive interruption or scene reset.
-use super::{Creature::*, Entity, sample_clip};
+use super::{ActorView, Creature::*, sample_clip};
 use rustcraft_survival::life::{Body, MobSignal, Spell, Weapon};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -21,7 +21,7 @@ pub(super) enum Cast {
     Boom,
 }
 
-pub(super) fn event(e: &Entity, old: MobSignal, elapsed: u64) -> Option<Cast> {
+pub(super) fn event(e: &ActorView, old: MobSignal, elapsed: u64) -> Option<Cast> {
     use MobSignal::{Draw, Strike};
     if elapsed == 0 || e.health == 0 {
         return None;

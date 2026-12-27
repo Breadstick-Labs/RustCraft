@@ -81,7 +81,7 @@ fn real_hit_reflects_from_solid_wall_and_a_false_badge_does_not_protect() {
         let view = l.visible(p.feet).into_iter().find(|e| e.id == id).unwrap();
         heard |= matches!(view.cube_pulse(), Some(crate::life::CubePulse::Land(0)));
         assert_eq!(view.fleece & 31, 17);
-        assert!(mob(&l, id).cube_pulse().is_none());
+        assert!(mob(&l, id).as_view().cube_pulse().is_none());
     }
     assert!(heard);
     assert!(mob(&l, id).at[2] > -1.5);
@@ -115,8 +115,8 @@ fn armed_tnt_blocks_all_transfers_then_detonates_once_after_active_ticks() {
     ticks(&mut l, &mut w, point(500, 0), 120);
     assert_eq!(l.families.primer[&id], 80);
     ticks(&mut l, &mut w, point(0, 5), 79);
-    let mut view = mob(&l, id).clone();
-    l.signal_view(&mut view, None);
+    let mut view = mob(&l, id).as_view();
+    l.signal_view(&mut view, mob(&l, id).age, None);
     assert_eq!(view.mob_signal(), MobSignal::Fuse(29));
     assert_eq!(l.families.primer[&id], 1);
     l = reload(&l);

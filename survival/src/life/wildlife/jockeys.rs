@@ -17,7 +17,7 @@ pub struct Jockey {
     pub rider: u64,
 }
 
-fn chicken_rider(e: &Entity) -> bool {
+fn chicken_rider(e: &Actor) -> bool {
     let kind = match e.body {
         Body::Young(kind @ (Zombie | Husk | Drowned | Pigman | Frostbite)) => kind,
         // An infected passenger can be cured and grow up in the same seat.
@@ -27,12 +27,12 @@ fn chicken_rider(e: &Entity) -> bool {
     (1..=kind.max_hp()).contains(&e.health)
 }
 
-fn chicken(e: &Entity) -> bool {
+fn chicken(e: &Actor) -> bool {
     (1..=Chicken.max_hp()).contains(&e.health)
         && matches!(e.body, Body::Creature(Chicken) | Body::Young(Chicken))
 }
 
-fn passenger(mount: Mob, rider: &Entity) -> bool {
+fn passenger(mount: Mob, rider: &Actor) -> bool {
     match mount.kind {
         Chicken => chicken_rider(rider),
         // Exposure may finish independently for each member. Conversion
@@ -83,7 +83,7 @@ fn passenger(mount: Mob, rider: &Entity) -> bool {
     }
 }
 
-fn vehicle(e: &Entity) -> Option<Mob> {
+fn vehicle(e: &Actor) -> Option<Mob> {
     match e.body {
         Body::Creature(ZombieNautilus)
             if (1..=ZombieNautilus.max_hp()).contains(&e.health) && e.fleece & !16 <= 1 =>
@@ -158,7 +158,7 @@ pub(super) fn seat(mount: Mob, rider: Mob) -> Point {
     above(mount.at, height + lift)
 }
 
-fn unique(entities: &[Entity], id: u64) -> Option<&Entity> {
+fn unique<T: std::ops::Deref<Target = Actor>>(entities: &[T], id: u64) -> Option<&T> {
     let mut found = entities
         .iter()
         .filter(|e| e.id == id && !matches!(e.body, Body::Vehicle(..)));
@@ -171,18 +171,18 @@ impl Jockey {
         id == self.mount || id == self.rider
     }
 
-    pub(super) fn requires_saddle(self, entities: &[Entity]) -> bool {
+    pub(super) fn requires_saddle(self, entities: &[impl std::ops::Deref<Target = Actor>]) -> bool {
         unique(entities, self.mount).is_some_and(|e| matches!(e.body, Body::Creature(Strider)))
             && unique(entities, self.rider)
                 .is_some_and(|e| matches!(e.body, Body::Creature(Pigman) | Body::Young(Pigman)))
     }
 
-    pub(super) fn linked(self, entities: &[Entity]) -> bool {
+    pub(super) fn linked(self, entities: &[impl std::ops::Deref<Target = Actor>]) -> bool {
         self.linked_at(entities, 0)
     }
 
-    fn linked_at(self, entities: &[Entity], level: usize) -> bool {
-        let Some(mount) = unique(entities, self.mount).and_then(vehicle) else {
+    fn linked_at(self, entities: &[impl std::ops::Deref<Target = Actor>], level: usize) -> bool {
+        let Some(mount) = unique(entities, self.mount).and_then(|e| vehicle(e)) else {
             return false;
         };
         let Some(rider) = unique(entities, self.rider).filter(|e| passenger(mount, e)) else {
@@ -199,9 +199,9 @@ impl Jockey {
 
     // A driver supplies the heading for the rear seat. Frames do not carry
     // the vehicle yaw, so check the radius here and exact direction on disk.
-    fn behind_driver(self, entities: &[Entity]) -> bool {
+    fn behind_driver(self, entities: &[impl std::ops::Deref<Target = Actor>]) -> bool {
         let Some(m) = unique(entities, self.mount)
-            .and_then(vehicle)
+            .and_then(|e| vehicle(e))
             .filter(|m| m.kind == CamelHusk)
         else {
             return false;
@@ -225,7 +225,7 @@ impl Jockey {
 
     pub(super) fn valid(
         links: &[Self],
-        entities: &[Entity],
+        entities: &[impl std::ops::Deref<Target = Actor>],
         taken: &mut BTreeSet<u64>,
         driven: impl Fn(u64) -> bool,
     ) -> bool {
@@ -262,7 +262,7 @@ impl Jockey {
 
     pub(super) fn visible(
         links: &[Self],
-        entities: &[Entity],
+        entities: &[impl std::ops::Deref<Target = Actor>],
         driven: impl Fn(u64) -> bool,
     ) -> Vec<Self> {
         let mut shown = Vec::new();
@@ -289,7 +289,7 @@ impl Jockey {
 
 impl Life {
     // Tamed horses allow a lead with a mob passenger. Occupied shells never do.
-    pub(in crate::life) fn leashable_seat(&self, mount: &Entity) -> bool {
+    pub(in crate::life) fn leashable_seat(&self, mount: &Actor) -> bool {
         matches!(mount.body, Body::Creature(ZombieHorse))
             && self
                 .horses
@@ -347,7 +347,7 @@ impl Life {
             .recovery
             .jockey_chickens
             .iter()
-            .all(|&id| id <= self.next_id && unique(&self.entities, id).is_some_and(chicken))
+            .all(|&id| id <= self.next_id && unique(&self.entities, id).is_some_and(|e| chicken(e)))
     }
 
     pub(in crate::life) fn jockey_chicken(&self, id: u64) -> bool {
@@ -403,7 +403,7 @@ impl Life {
 
     /// Keep this query available after removing a victim and until its
     /// rewards are resolved, even if the mount fell in the same step.
-    pub(in crate::life) fn jockey_vehicle(&self, rider: &Entity) -> Option<Creature> {
+    pub(in crate::life) fn jockey_vehicle(&self, rider: &Actor) -> Option<Creature> {
         if let Some(j) = self.jockeys.iter().find(|j| j.rider == rider.id) {
             return Some(if self.jockey_chicken(j.mount) {
                 Chicken
@@ -477,7 +477,7 @@ impl Life {
             .map(|p| p[1]);
         self.jockeys.retain(|link| !link.contains(id));
         if let Some(j) = promotion
-            && let Some(mount) = unique(&self.entities, j.mount).and_then(vehicle)
+            && let Some(mount) = unique(&self.entities, j.mount).and_then(|e| vehicle(e))
             && let Some(e) = self.entities.iter_mut().find(|e| e.id == j.rider)
             && let Some(rider) = e.collision_body()
         {

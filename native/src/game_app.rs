@@ -112,6 +112,9 @@ pub struct Desktop {
     saves: session::Saves,
     player: Player,
     life: Life,
+    // The last published bodies drive both presentation and HUD picking.
+    // A guest never turns server views into local simulation residents.
+    subjects: Vec<rustcraft_survival::life::ActorView>,
     explorer: Explorer,
     input: input::PlayInput,
     controller: gamepad::Controller,
@@ -262,6 +265,7 @@ impl Desktop {
             saves: Default::default(),
             player,
             life: Default::default(),
+            subjects: Vec::new(),
             explorer,
             input: Default::default(),
             controller: Default::default(),
@@ -508,7 +512,7 @@ impl eframe::App for Desktop {
                 &self.life,
                 &self.explorer,
                 &self.player,
-                self.online.playing,
+                self.online.playing.then_some(&self.subjects),
             )
         } else {
             ""

@@ -4,7 +4,7 @@
 use super::{Audio, Cue};
 use rustcraft_survival::{
     Stack,
-    life::{Cell, DAY, Entity, Explorer, Station, villagers::Profession},
+    life::{ActorView, Cell, DAY, Explorer, Station, villagers::Profession},
     stonecutting::choices,
 };
 use rustcraft_voxel::{SOUND_WINDOW, World};
@@ -93,7 +93,7 @@ impl Audio {
     }
     pub fn mason_work(
         &mut self,
-        entities: &[Entity],
+        entities: &[ActorView],
         world: &World,
         tick: u64,
         time: u64,

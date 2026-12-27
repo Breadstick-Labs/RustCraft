@@ -36,7 +36,7 @@ fn choices(id: u64) -> u8 {
 }
 
 impl MasonOrders {
-    pub fn valid(self, entities: &[Entity]) -> bool {
+    pub fn valid(self, entities: &[crate::life::ActorView]) -> bool {
         self.open != 0
             && self.open & !choices(self.id) == 0
             && entities.iter().any(|e| {

@@ -9,7 +9,7 @@ pub(super) use travel::March;
 #[cfg(test)]
 mod tests;
 
-impl Entity {
+impl crate::life::Actor {
     pub fn patrol_captain(&self) -> bool {
         matches!(self.body, Body::Creature(Creature::Pillager)) && self.fleece & 15 == 1
     }

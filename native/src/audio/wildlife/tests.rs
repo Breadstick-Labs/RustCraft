@@ -19,13 +19,13 @@ const ALL: [Creature; 35] = [
     Sniffer, Turtle, Shulker,
 ];
 
-fn resident(body: Body) -> Entity {
+fn resident(body: Body) -> ActorView {
     let mut life = Life::default();
     life.entity([0.; 3], body, 4);
-    life.entities.pop().unwrap()
+    life.visible([0.; 3]).pop().unwrap()
 }
 
-fn listen(scene: &mut Nearby, e: &Entity, tick: u64) -> Option<Voice> {
+fn listen(scene: &mut Nearby, e: &ActorView, tick: u64) -> Option<Voice> {
     scene
         .sample(
             std::slice::from_ref(e),
@@ -97,10 +97,11 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         for tick in 181..201 {
             match kind {
                 Slime | MagmaCube => {
-                    e.fleece = 0;
-                    if tick == 181 {
-                        e = e.with_cube_pulse(rustcraft_survival::life::CubePulse::Jump(0));
-                    }
+                    // A repeated age zero describes a fresh jump. Advance
+                    // the cue until the ordinary idle pose takes over.
+                    e = e.with_cube_pulse(rustcraft_survival::life::CubePulse::Jump(
+                        (tick - 181) as u8,
+                    ));
                 }
                 Squid => e.at[1] += 0.1,
                 _ => e.at[0] += 0.1,
@@ -263,7 +264,7 @@ fn solo_and_sparse_peer_views_hear_the_same_live_health_edges() {
             local.push(v.sound);
         }
         if tick % 2 == 0 {
-            let view: Vec<Entity> =
+            let view: Vec<ActorView> =
                 serde_json::from_slice(&serde_json::to_vec(&entities).unwrap()).unwrap();
             if let Some((v, _)) = peer.sample(&view, l.time, p.feet, 1., &VillageView::default()) {
                 remote.push(v.sound);
@@ -412,7 +413,7 @@ fn treatment_and_recovery_sound_once_without_echoes_after_rejoin_or_reload() {
     let mut e = resident(Body::Creature(Zombie));
     e.fleece = 1;
     let mut view = VillageView::default();
-    let hear = |audio: &mut Audio, e: &Entity, tick, volume, view: &VillageView| {
+    let hear = |audio: &mut Audio, e: &ActorView, tick, volume, view: &VillageView| {
         audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], volume, view)
     };
     view.patients.push(Patient {
@@ -547,7 +548,7 @@ fn apiary_live_sting_and_flower_cues_do_not_replay_on_join_or_after_a_gap() {
     let mut cow = resident(Body::Creature(Cow));
     cow.id = e.id + 1;
     e.fleece = 255;
-    let both = |e: &Entity, cow: &Entity, t, scene: &mut Nearby| {
+    let both = |e: &ActorView, cow: &ActorView, t, scene: &mut Nearby| {
         scene.sample(
             &[(*e).clone(), (*cow).clone()],
             t,
@@ -653,7 +654,7 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
         // Establish contact before the advance that ignites the fuse.
         assert!(
             scene
-                .sample(&l.entities, 0, feet, 1., &VillageView::default())
+                .sample(&l.visible(feet), 0, feet, 1., &VillageView::default())
                 .is_none()
         );
         for tick in 1..=10 {

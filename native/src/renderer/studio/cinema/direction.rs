@@ -20,6 +20,7 @@ pub(super) struct Scene {
     pub order: Vec<ChunkPos>,
     pub peers: Vec<Peer>,
     pub life: Life,
+    pub entities: Vec<rustcraft_survival::life::ActorView>,
     pub encounter: rustcraft_survival::encounter::View,
     pub courting: Vec<u64>,
     pub fish: rustcraft_survival::life::schools::FishView,
@@ -75,6 +76,7 @@ impl Scene {
             order: vec![],
             peers: vec![],
             life: Life::default(),
+            entities: Vec::new(),
             encounter: Default::default(),
             courting: vec![],
             fish: Default::default(),
@@ -86,7 +88,7 @@ impl Scene {
                 .cast
                 .iter()
                 .scan(0u64, |id, role| {
-                    *id += u64::from(matches!(role.part, Part::Entity(_)));
+                    *id += u64::from(matches!(role.part, Part::ActorView(_)));
                     Some(*id)
                 })
                 .collect(),
@@ -412,7 +414,7 @@ impl Scene {
                 &frame.cameras,
                 &self.peers,
                 &self.viewer,
-                &self.life.entities,
+                &self.entities,
                 &self.courting,
             ),
         )?;
@@ -452,7 +454,7 @@ impl Scene {
     ) -> Result<()> {
         self.peers.clear();
         self.viewer = None;
-        self.life.entities.clear();
+        self.entities.clear();
         self.encounter.dragon = None;
         self.encounter.eyes.clear();
         self.courting.clear();
@@ -486,7 +488,7 @@ impl Scene {
             // disagree by an entire float step on distant sets.
             let position = if let Some((hull, seat)) = role.ride(frame) {
                 let binding = (self.entity_ids[hull], seat);
-                if matches!(role.part, Part::Entity(_)) {
+                if matches!(role.part, Part::ActorView(_)) {
                     self.seats.mobs.insert(id, binding);
                 } else if !pov {
                     self.seats.players.insert(self.peers.len(), binding);
@@ -536,7 +538,7 @@ impl Scene {
                         self.peers.push(peer);
                     }
                 }
-                Part::Entity(ref track) => {
+                Part::ActorView(ref track) => {
                     let (start, model) = track.at(frame).unwrap();
 
                     let hearts = matches!(role.hearts.at(frame), Some((_, true)));
@@ -578,9 +580,7 @@ impl Scene {
                         }
                         Model::Creature(actors::Mob::Fish(fish)) => {
                             ensure!(!hearts, "Fish cannot court");
-                            self.life
-                                .entities
-                                .push(self.fish.staged(fish, id, position));
+                            self.entities.push(self.fish.staged(fish, id, position));
                             continue;
                         }
                         Model::Creature(mob) => (mob.body(), 0),
@@ -609,11 +609,11 @@ impl Scene {
                     };
                     // Hidden actors keep their identity across arrivals and exits.
                     let mut entity =
-                        rustcraft_survival::life::Entity::staged(id, position, body, fleece);
+                        rustcraft_survival::life::ActorView::staged(id, position, body, fleece);
                     if let Model::Creature(mob) = *model {
                         mob.configure(&mut entity, tick(frame, fps) as u32);
                     }
-                    self.life.entities.push(entity);
+                    self.entities.push(entity);
                     if hearts {
                         ensure!(
                             matches!(body, Body::Creature(_)),

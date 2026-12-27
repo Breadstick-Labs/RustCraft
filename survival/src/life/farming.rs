@@ -521,7 +521,7 @@ impl Life {
 
     /// Expose only a public courtship cue for visible animals. Feeding
     /// credits, owners and the two parents' timers stay on the host.
-    pub fn courting_animals(&self, visible: &[Entity]) -> Vec<u64> {
+    pub fn courting_animals(&self, visible: &[crate::life::ActorView]) -> Vec<u64> {
         if self.environment.love.is_empty() {
             return Vec::new();
         }
@@ -560,9 +560,7 @@ impl Life {
         target: Option<Cell>,
         item: Stack,
     ) -> Option<Creature> {
-        use Creature::*;
-        let flower = stew_from_flower(item).is_some();
-        if !item.valid() || (!flower && !Creature::ALL.iter().any(|k| k.accepts_food_stack(item))) {
+        if !Actor::food_offer(item) {
             return None;
         }
         let i = self.nearest_animal(
@@ -572,20 +570,13 @@ impl Life {
             player.forward().to_array(),
             target,
         )?;
-        let kind = match self.entities[i].body {
-            Body::Creature(HappyGhast) => return None,
-            Body::Creature(Mooshroom) if flower && self.entities[i].fleece & 1 != 0 => {
-                return Some(Mooshroom);
-            }
-            Body::Young(k) | Body::Creature(k) => k,
-            Body::SaddledPig => Creature::Pig,
-            _ => return None,
-        };
-        self.animal_accepts(i, kind, item).then_some(kind)
+        let e = &self.entities[i];
+        e.meal_hint(item, self.environment.owner.contains_key(&e.id))
     }
 
     fn animal_accepts(&self, i: usize, kind: Creature, item: Stack) -> bool {
-        kind.accepts_food_stack(item) && (!kind.nautilus() || self.nautilus_accepts(i, item.id))
+        let e = &self.entities[i];
+        e.accepts(kind, item, self.environment.owner.contains_key(&e.id))
     }
 
     /// Pick the nearest body before considering the held item. A different
@@ -616,60 +607,7 @@ impl Life {
         direction: Point,
         hit: Option<Cell>,
     ) -> Option<usize> {
-        let limit = hit
-            .and_then(|cell| rustcraft_voxel::player::surface_distance(w, cell, eye, direction))
-            .unwrap_or(4.)
-            .min(4.);
-        let mut closest = self.creature_target(eye, direction, limit);
-        // Short animals have a raised head above their ordinary body
-        // bounds. Include it for care, along with the smaller young models.
-        for (index, e) in self.entities.iter().enumerate() {
-            use Creature::*;
-            let (kind, scale) = match e.body {
-                Body::Young(k) => (k, 0.58),
-                Body::Creature(k @ (Chicken | Pig | Wolf)) => (k, 1.),
-                Body::SaddledPig => (Pig, 1.),
-                _ => continue,
-            };
-            let (radius, height) = match kind {
-                Chicken => (0.25, 0.75),
-                Wolf => (0.4, 1.15),
-                Pig => (0.45, 1.1),
-                Cow | Sheep | Mooshroom => (0.45, 1.4),
-                _ => continue,
-            };
-            if e.health == 0 {
-                continue;
-            }
-            let mut distance = combat::contact(
-                eye,
-                direction,
-                e.at,
-                radius * scale + 0.1,
-                height * scale + 0.1,
-            );
-            if matches!(e.body, Body::Young(_)) {
-                // The renderer turns each animal independently. Extend the
-                // usual box only where its moving parts can project past it.
-                let bands: &[(f32, f32, f32)] = match kind {
-                    Chicken => &[(0.30, 0.35, 0.25)],             // beak
-                    _ => &[(0., 0.39, 0.40), (0.38, 0.68, 0.45)], // legs and head
-                };
-                for &(bottom, top, reach) in bands {
-                    let mut base = e.at;
-                    base[1] += bottom;
-                    if let Some(d) = turned_part(eye, direction, base, reach, top - bottom) {
-                        distance = Some(distance.map_or(d, |old| old.min(d)));
-                    }
-                }
-            }
-            if let Some(d) = distance
-                && d < closest.map_or(limit, |(_, distance)| distance)
-            {
-                closest = Some((index, d));
-            }
-        }
-        let (index, _) = closest?;
+        let index = Actor::near(&self.entities, w, eye, direction, hit)?;
         // Even in packed pens the host must not spend food on a hidden animal.
         if self.entities.len()
             + self.lodged_arrows.len()
@@ -683,7 +621,7 @@ impl Life {
         }
         // One membership check only needs the number of bodies ahead of
         // this one. Use the frame's ordering without allocating or sorting it.
-        let target = self.view_priority(feet, &self.entities[index]);
+        let target = self.view_priority(feet, &self.entities[index].as_view());
         self.view_candidates(feet)
             .filter(|e| self.view_priority(feet, e) < target)
             .nth(Self::VIEW_LIMIT - 1)
@@ -1082,6 +1020,133 @@ impl Life {
             _ => return false,
         }
         true
+    }
+}
+
+impl Actor {
+    fn food_offer(item: Stack) -> bool {
+        item.valid()
+            && (stew_from_flower(item).is_some()
+                || Creature::ALL.iter().any(|k| k.accepts_food_stack(item)))
+    }
+
+    fn accepts(&self, kind: Creature, item: Stack, bonded: bool) -> bool {
+        kind.accepts_food_stack(item)
+            && (!kind.nautilus() || self.nautilus_accepts(item.id, bonded))
+    }
+
+    fn meal_hint(&self, item: Stack, bonded: bool) -> Option<Creature> {
+        use Creature::*;
+        let kind = match self.body {
+            Body::Creature(HappyGhast) => return None,
+            Body::Creature(Mooshroom)
+                if self.fleece & 1 != 0 && stew_from_flower(item).is_some() =>
+            {
+                return Some(Mooshroom);
+            }
+            Body::Young(k) | Body::Creature(k) => k,
+            Body::SaddledPig => Pig,
+            _ => return None,
+        };
+        self.accepts(kind, item, bonded).then_some(kind)
+    }
+
+    fn near(
+        entities: &[impl std::ops::Deref<Target = Self>],
+        w: &mut World,
+        eye: Point,
+        direction: Point,
+        hit: Option<Cell>,
+    ) -> Option<usize> {
+        let limit = hit
+            .and_then(|cell| rustcraft_voxel::player::surface_distance(w, cell, eye, direction))
+            .unwrap_or(4.)
+            .min(4.);
+        let mut closest = Self::ray(entities, eye, direction, limit, None);
+        // Short animals have a raised head above their ordinary body
+        // bounds. Include it for care, along with the smaller young models.
+        for (index, e) in entities.iter().enumerate() {
+            use Creature::*;
+            let (kind, scale) = match e.body {
+                Body::Young(k) => (k, 0.58),
+                Body::Creature(k @ (Chicken | Pig | Wolf)) => (k, 1.),
+                Body::SaddledPig => (Pig, 1.),
+                _ => continue,
+            };
+            let (radius, height) = match kind {
+                Chicken => (0.25, 0.75),
+                Wolf => (0.4, 1.15),
+                Pig => (0.45, 1.1),
+                Cow | Sheep | Mooshroom => (0.45, 1.4),
+                _ => continue,
+            };
+            if e.health == 0 {
+                continue;
+            }
+            let mut distance = combat::contact(
+                eye,
+                direction,
+                e.at,
+                radius * scale + 0.1,
+                height * scale + 0.1,
+            );
+            if matches!(e.body, Body::Young(_)) {
+                // The renderer turns each animal independently. Extend the
+                // usual box only where its moving parts can project past it.
+                let bands: &[(f32, f32, f32)] = match kind {
+                    Chicken => &[(0.30, 0.35, 0.25)],             // beak
+                    _ => &[(0., 0.39, 0.40), (0.38, 0.68, 0.45)], // legs and head
+                };
+                for &(bottom, top, reach) in bands {
+                    let mut base = e.at;
+                    base[1] += bottom;
+                    if let Some(d) = turned_part(eye, direction, base, reach, top - bottom) {
+                        distance = Some(distance.map_or(d, |old| old.min(d)));
+                    }
+                }
+            }
+            if let Some(d) = distance
+                && d < closest.map_or(limit, |(_, distance)| distance)
+            {
+                closest = Some((index, d));
+            }
+        }
+        let (index, _) = closest?;
+        Some(index)
+    }
+}
+
+impl ActorView {
+    pub fn feeding_target(
+        entities: &[Self],
+        w: &mut World,
+        player: &rustcraft_voxel::player::Player,
+        hit: Option<Cell>,
+        item: Stack,
+    ) -> Option<Creature> {
+        if !Actor::food_offer(item) {
+            return None;
+        }
+        let subject = Self::nearest(entities, w, player, hit)?;
+        subject.meal_hint(item, subject.bonded())
+    }
+
+    /// Pick a body before testing what it offers. Neither a player name
+    /// nor a type filter can punch through the animal in front.
+    pub fn nearest<'a>(
+        entities: &'a [Self],
+        w: &mut World,
+        player: &rustcraft_voxel::player::Player,
+        hit: Option<Cell>,
+    ) -> Option<&'a Self> {
+        let i = Actor::near(
+            entities,
+            w,
+            player.eye().to_array(),
+            player.forward().to_array(),
+            hit,
+        )?;
+        entities.get(i)
     }
 }
 

@@ -111,9 +111,9 @@ pub(in super::super) fn bounds(actor: Actor) -> (Vec3, f32) {
     }
 }
 
-pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
+pub(super) fn enact(actor: Actor, signal: MobSignal, cast: &mut Cast) {
     let k = caster(actor).unwrap();
-    let e = &mut life.entities[0];
+    let e = &mut cast.entities[0];
     let young = matches!(e.body, Body::Young(_));
     let pitch = (1.62 - k.species().dimensions(young)[2]).atan2(6.);
     *e = e.clone().with_mob_pose(signal, 0., pitch, false);
@@ -188,10 +188,10 @@ pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
     };
     if age <= last {
         // Stable IDs allow the same sub-tick interpolation after a scrub.
-        let mut shot = rustcraft_survival::life::Entity::staged(e.id + 1, start.into(), body, 0);
+        let mut shot = rustcraft_survival::life::ActorView::staged(e.id + 1, start.into(), body, 0);
         for _ in 0..age {
             shot.stage_bow_step();
         }
-        life.entities.push(shot);
+        cast.entities.push(shot);
     }
 }

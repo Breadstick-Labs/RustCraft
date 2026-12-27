@@ -585,7 +585,7 @@ fn jumper(l: &mut Life, w: &mut World, young: bool, rise: i32) -> u64 {
     id
 }
 
-fn jumper_view(l: &Life, id: u64) -> Entity {
+fn jumper_view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)

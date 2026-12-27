@@ -71,7 +71,7 @@ fn only_views_advance_the_contact_clock_and_flight_stays_fixed() {
     for elapsed in 0..=270 {
         let still = &life.lodged_arrows[0].arrow;
         assert_eq!(still.fleece, 0);
-        assert_eq!(still.arrow_impact_age(), None);
+        assert_eq!(still.as_view().arrow_impact_age(), None);
         let shot = life.visible(FEET).into_iter().find(|e| e.id == id).unwrap();
         assert_eq!(shot.arrow_sample(), Some(flight));
         assert_eq!(shot.arrow_impact_age(), Some(elapsed.min(254) as u8));

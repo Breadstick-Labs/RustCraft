@@ -453,7 +453,7 @@ async fn assigned_cage_batch(eggs: &[(u64, Creature)], trial: bool) -> Result<()
                 ..Default::default()
             })
             .await?;
-        let moth = |e: &rustcraft_survival::life::Entity| {
+        let moth = |e: &rustcraft_survival::life::ActorView| {
             matches!(e.body, Body::Creature(Creature::LanternMoth))
         };
         assert!(born.explorer.pack.items.belt[0].is_none());

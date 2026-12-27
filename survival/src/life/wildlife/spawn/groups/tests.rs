@@ -218,7 +218,7 @@ fn natural_loadout_rolls_once_and_survives_a_checkpoint() {
         life.admit_natural(&w, [seed as f32 * 3., 52., 0.], Drowned, seed);
     }
     assert!(life.entities.iter().any(|e| e.weapon() == Weapon::Trident));
-    assert!(life.entities.iter().any(Entity::carries_shell));
+    assert!(life.entities.iter().any(|e| e.carries_shell()));
     assert!(
         life.entities
             .iter()

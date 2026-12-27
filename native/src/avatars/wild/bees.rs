@@ -109,11 +109,11 @@ pub(in crate::avatars) fn bee(
 #[test]
 fn apiary_body_size_distinct_states_and_joint_namespace_are_stable() {
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::{Body, Life};
+    use rustcraft_survival::life::Body;
     use std::collections::BTreeSet;
 
     for young in [false, true] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity(
             [0.; 3],
             if young {

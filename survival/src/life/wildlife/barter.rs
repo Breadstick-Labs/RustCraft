@@ -44,7 +44,7 @@ impl Brain {
         )
     }
 
-    pub(in crate::life) fn show_barter(&self, e: &mut Entity) {
+    pub(in crate::life) fn show_barter(&self, e: &mut ActorView) {
         let Some(state) = self.barter else { return };
         if e.kit.has_shell() || state.looking == 0 && !state.kept {
             return;

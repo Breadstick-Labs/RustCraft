@@ -2,12 +2,13 @@
 //! Keep the creature and all its possessions in the source until it fits.
 use super::*;
 use crate::travel::{Dimension, Travel};
-use frog_gates::{GateTimers, departure_field};
+use frog_gates::{GateState, departure_field};
 use terrain::TerrainRead::Loaded;
 
 const RETURN_DELAY: u16 = 300;
 
 pub struct GateGuests {
+    source: Dimension,
     dest: Dimension,
     from: Cell,
     ids: Vec<u64>,
@@ -114,6 +115,7 @@ impl Life {
                 group.ids.push(id);
             } else {
                 groups.push(GateGuests {
+                    source: Dimension::of(w),
                     dest,
                     from,
                     ids: vec![id],
@@ -139,6 +141,7 @@ impl Life {
             .map(|e| e.id)
             .collect();
         (!ids.is_empty()).then_some(GateGuests {
+            source: Dimension::of(w),
             dest: travel.dest,
             from: travel.from,
             ids,
@@ -251,7 +254,7 @@ impl GateGuests {
                 continue;
             }
             let mut guest = source.entities.remove(index);
-            guest.id = new;
+            guest.relocate(self.source, new);
             guest.at = at;
             guest.fleece &= !1;
             dest.gate_delay.insert(new, RETURN_DELAY);
@@ -276,29 +279,12 @@ impl GateGuests {
             if let Some(wound) = source.alchemy.armor_wounds.remove(&id) {
                 dest.alchemy.armor_wounds.insert(new, wound);
             }
-            GateTimers::take(source, id).resume(dest, new);
-            if let Some((hit, amount)) = source.creature_recovery.remove(&id) {
-                let elapsed = source.time.wrapping_sub(hit);
-                if elapsed < combat::HURT_TICKS {
-                    dest.creature_recovery
-                        .insert(new, (dest.time.wrapping_sub(elapsed), amount));
-                }
-            }
-            if let Some(elapsed) = source.recent_hits.take_age(id, source.time) {
-                dest.recent_hits
-                    .remember(new, dest.time.wrapping_sub(elapsed));
-            }
-            if let Some(name) = source.names.remove(&id) {
-                dest.names.insert(new, name);
-            }
+            GateState::take(source, id).resume(dest, new);
             if let Some(wear) = source.helmet_wear.remove(&id) {
                 dest.helmet_wear.insert(new, wear);
             }
             if source.sentries.residents.remove(&id) {
                 dest.sentries.residents.insert(new);
-            }
-            if source.wild_since.remove(&id).is_some() {
-                dest.wild_since.insert(new, dest.time);
             }
             source.recovery.transfer_gear(id, &mut dest.recovery, new);
         }

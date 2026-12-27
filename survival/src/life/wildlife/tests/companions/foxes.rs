@@ -362,7 +362,7 @@ fn fox_den_interruptions_include_animals_and_visitors_behind_a_wall() {
             }
         }
         assert!(view(&l, id).fox_sleeping());
-        assert!(!mob(&l, id).fox_sleeping());
+        assert!(!mob(&l, id).as_view().fox_sleeping());
         match case {
             "tame" | "wolf" => {
                 let dog = add(&mut l, Wolf, 2, 0);

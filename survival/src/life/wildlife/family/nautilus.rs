@@ -9,14 +9,15 @@ impl Creature {
     }
 }
 
-impl Life {
-    pub(in crate::life) fn nautilus_accepts(&self, index: usize, held: u16) -> bool {
-        let e = &self.entities[index];
+impl Actor {
+    pub(in crate::life) fn nautilus_accepts(&self, held: u16, bonded: bool) -> bool {
         matches!(held, fish::PUFFER | fish::PUFFER_BUCKET)
-            || matches!(e.body, Body::Young(_))
-            || self.environment.owner.contains_key(&e.id)
+            || matches!(self.body, Body::Young(_))
+            || bonded
     }
+}
 
+impl Life {
     // Eligible juveniles and healthy adults use the common growth,
     // cooldown and feeding path. Taming and healing each take one meal.
     pub(in crate::life) fn nautilus_meal(

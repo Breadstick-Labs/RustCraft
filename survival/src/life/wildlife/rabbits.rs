@@ -7,7 +7,7 @@ use rustcraft_voxel::machines::PressureBody;
 pub(super) const KILLER: u8 = 7;
 pub(super) const DAMAGE: u8 = 8;
 
-impl Entity {
+impl crate::life::Actor {
     pub(super) fn killer_rabbit(&self) -> bool {
         matches!(
             self.body,

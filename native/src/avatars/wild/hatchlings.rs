@@ -334,8 +334,8 @@ fn sniffer(m: &mut Model, young: bool, ornate: bool) {
 #[test]
 fn frog_variants_have_distinct_cached_coats_only_after_maturation() {
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::{Body, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::Body;
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Frog), 10);
     let frog = &mut life.entities[0];
     for ornate in [false, true] {

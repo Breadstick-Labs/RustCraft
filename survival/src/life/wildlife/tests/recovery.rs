@@ -50,7 +50,7 @@ fn bottle(l: &mut Life, at: Point, meta: u16) {
 }
 
 fn snapshot(l: &Life, id: u64) -> crate::life::recovery::Patient {
-    *l.village_view(point(0, 2), 0, &l.entities)
+    *l.village_view(point(0, 2), 0, &l.resident_views())
         .patient(id)
         .unwrap()
 }
@@ -84,7 +84,7 @@ fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
         l.tend_patients(&w, &[(0, resident)]);
     }
     assert!(mob(&l, id).villager().is_some());
-    let view = l.village_view(point(0, 1), a.owner, &l.entities);
+    let view = l.village_view(point(0, 1), a.owner, &l.resident_views());
     assert_eq!(view.name_for(id), Some("Ari"));
     assert_eq!(view.grateful, [id]);
 }
@@ -148,12 +148,28 @@ fn untreated_splash_expiry_occlusion_and_competing_rescues_use_one_plain_apple()
     let e = mob(&l, id);
     assert!(e.villager().is_some());
     assert_eq!(l.recovery.attack(&l.alchemy, id, 3), 3);
-    assert!(l.village_view(e.at, 42, &l.entities).grateful.contains(&id));
-    assert!(l.village_view(e.at, 17, &l.entities).grateful.is_empty());
-    assert!(l.village_view(e.at, 42, &l.entities).dizzy.contains(&id));
+    assert!(
+        l.village_view(e.at, 42, &l.resident_views())
+            .grateful
+            .contains(&id)
+    );
+    assert!(
+        l.village_view(e.at, 17, &l.resident_views())
+            .grateful
+            .is_empty()
+    );
+    assert!(
+        l.village_view(e.at, 42, &l.resident_views())
+            .dizzy
+            .contains(&id)
+    );
     let pos = e.at;
     l.time += 200;
-    assert!(l.village_view(pos, 42, &l.entities).dizzy.is_empty());
+    assert!(
+        l.village_view(pos, 42, &l.resident_views())
+            .dizzy
+            .is_empty()
+    );
 }
 
 #[test]
@@ -192,7 +208,7 @@ fn brewed_weakness_projectile_works_in_creative_and_does_not_kill_the_patient() 
     l.tick(&mut w, &[point(0, 2)]);
     assert!(l.entities.is_empty());
     assert!(
-        l.village_view(point(0, 2), 0, &l.entities)
+        l.village_view(point(0, 2), 0, &l.resident_views())
             .patients
             .is_empty()
     );
@@ -462,7 +478,7 @@ mod validation {
                 assert_eq!(e.age, 0);
                 assert!(l.defeated.is_empty());
                 assert_eq!(l.entities.len(), 1);
-                let rescued = l.village_view(point(0, 1), a.owner, &l.entities);
+                let rescued = l.village_view(point(0, 1), a.owner, &l.resident_views());
                 assert_eq!(rescued.grateful, [id]);
                 assert_eq!(rescued.dizzy, [id]);
                 let recovered = e.villager().unwrap();

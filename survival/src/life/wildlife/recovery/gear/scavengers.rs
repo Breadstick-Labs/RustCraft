@@ -24,7 +24,7 @@ fn eligible(kind: Creature) -> bool {
 impl VillageView {
     /// Check the sparse cosmetic hints against the same bounded set the
     /// renderer sees. A hint may never replace a weapon or invent armor.
-    pub fn equipment_matches(&self, entities: &[Entity]) -> bool {
+    pub fn equipment_matches(&self, entities: &[crate::life::ActorView]) -> bool {
         // Vehicle IDs come from a different counter and can legitimately
         // coincide with the ID of a wearer in the very same view.
         let carrier = |id| {

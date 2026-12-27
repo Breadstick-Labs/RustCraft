@@ -139,7 +139,7 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
 #[test]
 fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
     for body in [Body::Creature(Sheep), Body::Young(Sheep)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 8);
         let e = &mut life.entities[0];
         for shorn in [false, true] {
@@ -294,7 +294,7 @@ fn classic_shearing_removes_hood_and_cuffs_without_moving_the_animal() {
 fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
     for ornate in [false, true] {
         for body in [Body::Creature(Pig), Body::SaddledPig, Body::Young(Pig)] {
-            let mut life = Life::default();
+            let mut life = crate::avatars::Cast::default();
             life.entity([0.; 3], body, 10);
             let e = life.entities.first_mut().unwrap();
             let mut shapes = std::collections::HashSet::new();
@@ -350,7 +350,7 @@ fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
                         "{kind:?} {code} young={young} ornate={ornate}"
                     );
                     for voice in 0..kind.voices().len().max(1) as u8 {
-                        let mut life = Life::default();
+                        let mut life = crate::avatars::Cast::default();
                         life.entity(
                             [0.; 3],
                             if young {

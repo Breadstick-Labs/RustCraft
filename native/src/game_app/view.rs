@@ -13,7 +13,7 @@ use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
 #[cfg(test)]
 use rustcraft_survival::life::ElixirView;
-use rustcraft_survival::life::{Activity, Entity, Station, meal_ticks};
+use rustcraft_survival::life::{Activity, ActorView, Station, meal_ticks};
 use rustcraft_voxel::ChunkPos;
 
 // The draw radius is horizontal. A flight at build height must still see
@@ -514,6 +514,7 @@ impl Desktop {
         self.audio.reset_masons();
         self.previous_feet = None;
         self.preview_feet = None;
+        self.subjects.clear();
         self.remote = Default::default();
         self.world.preview_blocks(&[]);
         self.stride = Default::default();
@@ -529,7 +530,7 @@ impl Desktop {
             .clear();
     }
 
-    pub(super) fn wildlife_sounds(&mut self, entities: &[Entity]) {
+    pub(super) fn wildlife_sounds(&mut self, entities: &[ActorView]) {
         if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
             let local;
             let village = if self.online.playing {
@@ -577,7 +578,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
+    pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[ActorView]) {
         let (local, ropes, patients, mounts, shoal, effects);
         let local_racks;
         let campfires = if self.online.playing {

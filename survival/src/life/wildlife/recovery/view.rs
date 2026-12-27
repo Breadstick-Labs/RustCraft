@@ -93,7 +93,7 @@ impl VillageView {
 
     /// Zero-based hotbar slots 0–1 are purchases, 2–3 specialty sales and
     /// 4–8 common sales. A missing visitor row never implies fresh stock.
-    pub fn trader_offer(&self, e: &Entity, slot: usize) -> Option<TraderOffer> {
+    pub fn trader_offer(&self, e: &crate::life::Actor, slot: usize) -> Option<TraderOffer> {
         if e.health == 0 || !matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
             return None;
         }
@@ -103,7 +103,7 @@ impl VillageView {
 
     pub fn market_offer(
         &self,
-        e: &Entity,
+        e: &crate::life::Actor,
         slot: usize,
         hand: Option<Stack>,
     ) -> Option<villagers::MarketOffer> {
@@ -114,14 +114,14 @@ impl VillageView {
     /// in the last physical slot. All other quotes stay put.
     pub fn market_offer_with_stance(
         &self,
-        e: &Entity,
+        e: &crate::life::Actor,
         slot: usize,
         hand: Option<Stack>,
         sneaking: bool,
     ) -> Option<villagers::MarketOffer> {
         let i = self.farmers.binary_search_by_key(&e.id, |t| t.id).ok()?;
         let stock = self.farmers[i];
-        if !stock.valid(std::slice::from_ref(e)) {
+        if !stock.matches_trader(e) {
             return None;
         }
         stock
@@ -212,7 +212,12 @@ impl VillageView {
 }
 
 impl Life {
-    pub fn village_view(&self, _feet: Point, owner: u64, entities: &[Entity]) -> VillageView {
+    pub fn village_view(
+        &self,
+        _feet: Point,
+        owner: u64,
+        entities: &[crate::life::ActorView],
+    ) -> VillageView {
         let mut view = VillageView {
             hero_level: self.relics.hero_level(owner),
             ..VillageView::default()

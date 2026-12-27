@@ -391,7 +391,9 @@ fn cat_collar_and_voice_survive_every_view_pose_and_real_kit_does_not_change() {
         ] {
             let mut frame = view(&life, id).with_feline_pose(pose);
             assert_eq!(frame.feline_pose(), pose);
-            assert_eq!(frame.fleece, 10 | 16 | 2 << 5);
+            assert!(frame.bonded());
+            assert_eq!(frame.fleece, 10 | 2 << 5);
+            assert_eq!(frame.fleece, mob(&life, id).fleece);
             assert_eq!(frame.collar_dye(), Some(dye));
             assert_eq!(MobKit::try_from(u32::from(frame.kit)).unwrap(), frame.kit);
             frame.health = 0;

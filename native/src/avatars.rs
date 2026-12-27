@@ -14,6 +14,24 @@ mod wild;
 mod worn;
 
 pub use creatures::CreatureModel;
+use rustcraft_survival::life::{ActorView, Body};
+
+/// A turntable needs subjects and a light clock, never a simulation,
+/// resident allocator, spawn rolls or the actor's AI.
+#[derive(Default)]
+pub(crate) struct Cast {
+    pub(crate) entities: Vec<ActorView>,
+    #[cfg(all(test, feature = "item-studio"))]
+    pub(crate) time: u64,
+}
+
+impl Cast {
+    pub(crate) fn entity(&mut self, at: [f32; 3], body: Body, health: u16) {
+        let mut subject = ActorView::staged(self.entities.len() as u64 + 1, at, body, 0);
+        subject.health = health;
+        self.entities.push(subject);
+    }
+}
 
 use crate::terrain::{BRIGHT, Vertex};
 use glam::Vec3;
@@ -710,7 +728,7 @@ pub(crate) fn cuboid(
 
 pub fn append_entity(
     vertices: &mut Vec<Vertex>,
-    e: &rustcraft_survival::life::Entity,
+    e: &rustcraft_survival::life::ActorView,
     ornate: bool,
 ) {
     use rustcraft_survival::life::Body;
@@ -753,7 +771,7 @@ pub fn append_entity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustcraft_survival::life::{Body, Creature, Entity};
+    use rustcraft_survival::life::{ActorView, Body, Creature};
     use std::collections::HashMap;
 
     #[test]
@@ -797,11 +815,13 @@ mod tests {
 
     #[test]
     fn shared_creature_models_preserve_shape_and_fleece() {
-        let mut e: Entity = serde_json::from_value(serde_json::json!({
-            "body": {"Creature":"Sheep"}, "id": 1, "health": 8,
-            "at": [0., 0., 0.], "age": 0
-        }))
-        .unwrap();
+        let mut e = ActorView::staged(
+            1,
+            [0.; 3],
+            rustcraft_survival::life::Body::Creature(rustcraft_survival::life::Creature::Sheep),
+            0,
+        );
+        e.health = 8;
         let mut models = HashMap::<CreatureModel, Vec<Vertex>>::new();
         for body in [
             Body::Creature(Creature::Sheep),

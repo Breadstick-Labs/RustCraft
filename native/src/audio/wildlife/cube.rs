@@ -1,6 +1,6 @@
 //! One live transition per impulse. A push by itself is silent. The
 //! impact plays at the new contact, even after a missed snapshot.
-use super::{Creature, Creature::*, Entity, Sound, Voice, sample_clip};
+use super::{ActorView, Creature, Creature::*, Sound, Voice, sample_clip};
 use rustcraft_survival::life::{CubePulse, MobSignal};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -12,12 +12,12 @@ pub(super) enum Contact {
     Expel,
 }
 
-pub(super) fn level(e: &Entity, young: bool) -> f32 {
+pub(super) fn level(e: &ActorView, young: bool) -> f32 {
     0.4 * f32::from(e.cube_size().unwrap_or(if young { 1 } else { 2 }))
 }
 
 pub(super) fn event(
-    e: &Entity,
+    e: &ActorView,
     kind: Creature,
     before: u8,
     old: MobSignal,

@@ -118,6 +118,19 @@ impl Reader<'_> {
 }
 
 impl Life {
+    /// Bare terrain has no saved players or encounter state. Refuse active
+    /// waves and assigned trials whose choices would otherwise be lost on
+    /// the first tick. Generated selectors need no extra records.
+    pub fn from_terrain(world: &World) -> io::Result<Self> {
+        let mut life = if world.generator().legacy_overworld() {
+            Self::legacy()
+        } else {
+            Self::default()
+        };
+        life.prepare_cages(world, false)?;
+        Ok(life)
+    }
+
     fn join_cages(&mut self, terrain: &mut Reader<'_>) -> io::Result<()> {
         let mut insert = |p, record: Cage, block| {
             if record.valid_carrier(block) && self.cages.insert(p, record).is_none() {

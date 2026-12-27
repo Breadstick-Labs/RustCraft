@@ -60,7 +60,7 @@ fn bear(l: &mut Life, x: i32, z: i32, cub: bool) -> u64 {
     e.id
 }
 
-fn seen(l: &Life, id: u64) -> Entity {
+fn seen(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)

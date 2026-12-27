@@ -370,13 +370,9 @@ fn adult_hoglin_loot_cooks_without_changing_yield() {
         assert!(seen[2..=4 + usize::from(level)].iter().all(|&x| x));
         assert!(leather[..=1 + usize::from(level)].iter().all(|&x| x));
     }
-    life.creature_loot(
-        &Entity {
-            body: Body::Young(Hoglin),
-            ..e
-        },
-        3,
-    );
+    let mut baby = e;
+    baby.body = Body::Young(Hoglin);
+    life.creature_loot(&baby, 3);
     assert!(life.entities.is_empty());
 }
 

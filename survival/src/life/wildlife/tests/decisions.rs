@@ -99,7 +99,7 @@ fn shade_stops_renewal_and_water_quenches_the_single_fire_clock() {
     w.set(x, y, z, Block::Water);
     life.tick(&mut w, &[viewer]);
     assert!(!life.burning.contains_key(&id));
-    assert!(!life.visible(viewer).iter().any(Entity::on_fire));
+    assert!(!life.visible(viewer).iter().any(|e| e.on_fire()));
 }
 
 #[test]

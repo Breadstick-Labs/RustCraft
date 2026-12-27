@@ -1,7 +1,7 @@
 //! Two live viewers interact with one animal through the host's ordinary ray.
 use super::*;
 use crate::Frame;
-use rustcraft_survival::life::{Body, Creature, Entity};
+use rustcraft_survival::life::{ActorView, Body, Creature};
 
 fn pen(r: &mut Realm, kind: Creature, health: u16) -> u64 {
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
@@ -25,7 +25,7 @@ fn offer(r: &mut Realm, who: Id) -> Result<()> {
     )
 }
 
-fn animal(frame: &Frame, id: u64) -> &Entity {
+fn animal(frame: &Frame, id: u64) -> &ActorView {
     frame.entities.iter().find(|e| e.id == id).unwrap()
 }
 

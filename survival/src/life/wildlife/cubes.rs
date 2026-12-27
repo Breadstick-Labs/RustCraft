@@ -30,7 +30,7 @@ fn marker(size: u8) -> Option<u8> {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     /// Side length in units of the smallest cube (0.52 blocks).
     pub fn cube_size(&self) -> Option<u8> {
         let (kind, young) = match self.body {

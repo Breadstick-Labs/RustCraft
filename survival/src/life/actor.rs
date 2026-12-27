@@ -1,0 +1,167 @@
+//! A body and its physical state are shared by simulation and presentation.
+//! Only the authority owns a resident. A snapshot cannot advance its clocks.
+use super::{Body, Entity, MobKit, Point, signals::Pose};
+use serde::{Deserialize, Serialize};
+use std::ops::{Deref, DerefMut};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Actor {
+    pub id: u64,
+    pub at: Point,
+    pub body: Body,
+    pub health: u16,
+    #[serde(default)]
+    pub kit: MobKit,
+    #[serde(default)]
+    pub fleece: u8,
+}
+
+/// Data for one visible actor, scoped to the current world. Targets,
+/// private possessions, birth records and growth clocks never cross here.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActorView {
+    pub(super) actor: Actor,
+    pub(super) pose: Pose,
+    pub(super) flight: u32,
+}
+
+impl Actor {
+    pub(super) fn new(id: u64, at: Point, body: Body, health: u16) -> Self {
+        Self {
+            id,
+            at,
+            body,
+            health,
+            kit: MobKit::default(),
+            fleece: 0,
+        }
+    }
+}
+
+impl Entity {
+    pub(super) fn as_view(&self) -> ActorView {
+        ActorView {
+            actor: self.actor,
+            pose: Pose::default(),
+            flight: self.projectile_sample().map_or(0, |(_, ticks)| ticks),
+        }
+    }
+}
+
+impl ActorView {
+    /// Create a display subject without allocating a saved identity.
+    pub fn staged(id: u64, at: Point, body: Body, fleece: u8) -> Self {
+        Self {
+            actor: Actor {
+                fleece,
+                ..Actor::new(id, at, body, 10)
+            },
+            pose: Pose::default(),
+            flight: 0,
+        }
+    }
+}
+
+impl Deref for Entity {
+    type Target = Actor;
+    fn deref(&self) -> &Actor {
+        &self.actor
+    }
+}
+impl DerefMut for Entity {
+    fn deref_mut(&mut self) -> &mut Actor {
+        &mut self.actor
+    }
+}
+impl Deref for ActorView {
+    type Target = Actor;
+    fn deref(&self) -> &Actor {
+        &self.actor
+    }
+}
+impl DerefMut for ActorView {
+    fn deref_mut(&mut self) -> &mut Actor {
+        &mut self.actor
+    }
+}
+
+#[cfg(test)]
+impl super::Life {
+    // Preserve input order and every resident, including deliberately
+    // duplicated or malformed entries in validation fixtures.
+    pub(super) fn resident_views(&self) -> Vec<ActorView> {
+        self.entities
+            .iter()
+            .map(|e| {
+                let mut view = e.as_view();
+                self.signal_view(&mut view, e.age, None);
+                view
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::life::{ArmorMaterial, Creature, Life, MobSignal, ParrotCall};
+    use crate::travel::Dimension;
+    use serde_json::json;
+
+    #[test]
+    fn a_public_pose_has_no_birth_clock_or_wearable_side_effects() {
+        let mut life = Life::default();
+        life.entity([2., 3., 5.], Body::Creature(Creature::Parrot), 6);
+        let bird = &mut life.entities[0];
+        let handle = u64::MAX - 4;
+        bird.relocate(Dimension::Nether, handle);
+        bird.age = 0xc700_0171;
+        bird.kit = MobKit::default().with_armor(2, ArmorMaterial::Netherite);
+        let saved = json!(bird);
+        let view = bird
+            .as_view()
+            .with_mob_pose(MobSignal::Rest, 1., -0.4, false)
+            .with_companion_pose(true, false)
+            .with_parrot_pose(false, Some(true), Some(ParrotCall::EnderDragon));
+        let data = json!(view);
+        for key in ["age", "birth", "owner", "brains"] {
+            assert!(data.get(key).is_none() && data["actor"].get(key).is_none());
+        }
+        assert_eq!(data["actor"]["id"], handle);
+        let received: ActorView = serde_json::from_value(data.clone()).unwrap();
+        assert!(received.valid_pose());
+        assert_eq!(received.kit, bird.kit);
+        assert_eq!(received.parrot_shoulder(), Some(true));
+        assert_eq!(received.parrot_imitation(), Some(ParrotCall::EnderDragon));
+        assert_eq!(json!(bird), saved);
+        assert!(serde_json::from_value::<Entity>(data).is_err());
+        assert!(serde_json::from_value::<ActorView>(saved).is_err());
+    }
+
+    #[test]
+    fn wrong_species_or_out_of_range_cues_cannot_be_presented() {
+        let mut view = ActorView::staged(5, [0.; 3], Body::Young(Creature::Sheep), 0);
+        view.set_rainbow_wool(Some(399));
+        assert_eq!(view.kit, MobKit::default());
+        assert!(view.valid_pose());
+        let mut value = json!(view);
+        value["pose"]["detail"]["Rainbow"] = json!(400);
+        assert!(
+            !serde_json::from_value::<ActorView>(value)
+                .unwrap()
+                .valid_pose()
+        );
+        view.body = Body::Creature(Creature::Wolf);
+        assert!(!view.valid_pose());
+        view = view
+            .with_companion_pose(true, false)
+            .with_wolf_pose(false, Some(23), false, true)
+            .with_collar_dye(9);
+        assert!(view.valid_pose() && view.wolf_wet() && view.wolf_begging());
+        assert_eq!(view.wolf_shake(), Some(23));
+        assert_eq!(view.collar_dye(), Some(9));
+        assert_eq!(view.kit, MobKit::default());
+        view.flight = 1;
+        assert!(!view.valid_pose());
+    }
+}

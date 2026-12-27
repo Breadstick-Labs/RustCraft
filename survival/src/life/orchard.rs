@@ -500,10 +500,8 @@ fn poisonous_meals_and_burning_zombies_keep_independent_rolls() {
             && s.id == POTATO
         {
             count += 1;
-            let husk = Entity {
-                body: Body::Creature(Creature::Husk),
-                ..*e
-            };
+            let mut husk = e.clone();
+            husk.body = Body::Creature(Creature::Husk);
             assert_eq!(
                 loot::zombie_rare(&husk, t, 0, &l.burning),
                 Some((e.at, Stack::one(POTATO)))

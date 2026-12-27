@@ -6,7 +6,7 @@ impl Motion {
     pub(super) fn parrot(
         &mut self,
         instance: &mut Instance,
-        e: &Entity,
+        e: &ActorView,
         prior: Option<Gaze>,
         elapsed: u8,
         tick: u64,
@@ -52,8 +52,8 @@ impl Motion {
 
 #[test]
 fn bank_and_fold_do_not_restart_when_the_view_is_resampled() {
-    use rustcraft_survival::life::{Creature::Parrot, Life, MobSignal, ParrotCall};
-    let mut l = Life::default();
+    use rustcraft_survival::life::{Creature::Parrot, MobSignal, ParrotCall};
+    let mut l = crate::avatars::Cast::default();
     l.entity([0.; 3], Body::Creature(Parrot), 6);
     let base = l.entities.pop().unwrap();
     let mut prior = None;

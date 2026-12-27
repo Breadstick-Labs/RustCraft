@@ -7,10 +7,10 @@ fn cast(l: &Life, id: u64) -> Option<(Point, Point)> {
         .into_iter()
         .find(|e| e.id == id)
         .unwrap();
-    let wire: Entity = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+    let wire: ActorView = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
     assert_eq!(wire.beam_line(), view.beam_line());
     assert_eq!(mob(l, id).fleece, 0);
-    assert_eq!(mob(l, id).beam_line(), None);
+    assert_eq!(mob(l, id).as_view().beam_line(), None);
     wire.beam_line()
 }
 

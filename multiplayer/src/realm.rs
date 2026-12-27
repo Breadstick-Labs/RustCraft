@@ -1,7 +1,9 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use rustcraft_survival::life::{Aim, Command, Entity, Explorer, FieldAction, Life, Ride, Station};
+use rustcraft_survival::life::{
+    ActorView, Aim, Command, Explorer, FieldAction, Life, Ride, Station,
+};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -125,7 +127,7 @@ struct Location {
 type Viewpoint = (Dimension, [u32; 3]);
 struct Population {
     locations: Vec<Location>,
-    views: BTreeMap<Viewpoint, OnceLock<Vec<Entity>>>,
+    views: BTreeMap<Viewpoint, OnceLock<Vec<ActorView>>>,
 }
 
 impl Population {

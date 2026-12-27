@@ -374,7 +374,7 @@ impl Mob {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     /// Resistance scales attack impulses before the collision sweep.
     /// Mechanical pushes and route clearance still use the full body.
     pub(in crate::life) fn knockback(&mut self, w: &mut World, target: Point, terminal: bool) {
@@ -459,7 +459,9 @@ impl Entity {
             _ => self.collision_body().map_or(1., |m| m.eye_height()),
         }
     }
+}
 
+impl ActorView {
     /// Bounds of visible flames, including young and variant bodies.
     pub fn flame_bounds(&self) -> Option<(f32, f32)> {
         if !self.on_fire() {
@@ -470,7 +472,9 @@ impl Entity {
         }
         self.collision_body().map(|m| (m.radius(), m.height()))
     }
+}
 
+impl Actor {
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {
         use rustcraft_voxel::machines::PressureBody;
         let Some(mob) = self.collision_body() else {

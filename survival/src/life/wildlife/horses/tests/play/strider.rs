@@ -126,9 +126,9 @@ fn occupied_seat_blocks_equipment_changes_and_unsafe_dismounts() {
         assert!(b.mount.is_none());
         assert_eq!(l.horse_tack(id).unwrap().saddle, Some(Stack::one(329)));
     }
-    let frame = l.horse_view(FEET, &l.entities, &b, [&a]);
+    let frame = l.horse_view(FEET, &l.resident_views(), &b, [&a]);
     assert_eq!(frame.animal(id).unwrap().rider, Some(1));
-    assert!(frame.valid(&l.entities, &b, 1));
+    assert!(frame.valid(&l.resident_views(), &b, 1));
     for x in -2..3 {
         for z in -3..2 {
             w.set(x, 108, z, Block::Lava);
@@ -172,10 +172,10 @@ fn baby_and_unsaddled_mounts_refuse_boarding_and_tack_has_no_inventory() {
     w.set(0, 111, -1, Block::Air);
     l.act(&mut w, &mut a, aim(FEET, PLACE), false, use_item);
     assert_eq!(a.mount, Some(Ride::Horse(id)));
-    let mut view = l.horse_view(FEET, &l.entities, &a, []);
-    assert!(view.valid(&l.entities, &a, 0));
+    let mut view = l.horse_view(FEET, &l.resident_views(), &a, []);
+    assert!(view.valid(&l.resident_views(), &a, 0));
     view.animals[0].tack.saddle = None;
-    assert!(!view.valid(&l.entities, &a, 0));
+    assert!(!view.valid(&l.resident_views(), &a, 0));
     l.horses.get_mut(&id).unwrap().tack.saddle = None;
     assert!(!l.valid_horses());
     l.horses.get_mut(&id).unwrap().tack.saddle = Some(Stack::one(329));

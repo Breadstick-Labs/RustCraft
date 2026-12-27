@@ -31,7 +31,7 @@ use eframe::{
 };
 use glam::{Mat4, Vec3};
 use rustcraft_net::Peer;
-use rustcraft_survival::{encounter::View, furnishings::Furnishings, life::Entity};
+use rustcraft_survival::{encounter::View, furnishings::Furnishings, life::ActorView};
 use rustcraft_voxel::{Block, World};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
@@ -50,7 +50,7 @@ pub struct ActorFrame<'a> {
     #[cfg(feature = "item-studio")]
     pub shot_seats: Option<&'a ShotSeats>,
     pub peers: &'a [Peer],
-    pub entities: &'a [Entity],
+    pub entities: &'a [ActorView],
     pub campfires: &'a [([i32; 3], [Option<rustcraft_survival::Stack>; 4])],
     pub courting: &'a [u64],
     pub leads: &'a [rustcraft_survival::life::LeadView],

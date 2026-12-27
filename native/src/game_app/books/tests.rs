@@ -434,8 +434,17 @@ fn only_a_blank_book_at_an_open_quill_request_defers_writing() {
     player.pitch = -0.22;
     let mut actor = Explorer::default();
     actor.pack.items.belt[0] = Some(Stack::one(386));
-    let mut accepts =
-        |p: &Player, a: &Explorer, n| buys_quill(&life, &mut world, p, a, None, Some(&stock(n)));
+    let mut accepts = |p: &Player, a: &Explorer, n| {
+        buys_quill(
+            &life,
+            &life.visible(p.feet),
+            &mut world,
+            p,
+            a,
+            None,
+            Some(&stock(n)),
+        )
+    };
     assert!(accepts(&player, &actor, 0));
     assert!(!accepts(&player, &actor, 1 << 9));
     player.sneaking = true;

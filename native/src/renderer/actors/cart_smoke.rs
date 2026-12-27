@@ -1,6 +1,6 @@
 //! Puffs stay at their emission point when a cart turns, stops or despawns.
 //! Use the simulation tick, so peer refreshes can't emit extra particles.
-use super::{Body, Entity, Vertex};
+use super::{ActorView, Body, Vertex};
 use crate::avatars::cuboid;
 use rustcraft_voxel::vehicles::VehicleKind;
 
@@ -18,7 +18,7 @@ struct Puff {
 }
 
 impl Smoke {
-    pub(super) fn emit(&mut self, e: &Entity, tick: u64) {
+    pub(super) fn emit(&mut self, e: &ActorView, tick: u64) {
         let Body::Vehicle(kind, _) = e.body else {
             return;
         };
@@ -79,8 +79,7 @@ impl Smoke {
 
 #[test]
 fn cart_smoke_is_tick_based_and_stays_behind_a_moving_engine() {
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     let mut trail = Smoke::default();
     let mut mesh = vec![];
     for kind in [VehicleKind::FurnaceCart, VehicleKind::TntCart] {

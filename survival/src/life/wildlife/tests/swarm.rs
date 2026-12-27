@@ -20,8 +20,8 @@ fn approach_damage_repeats_and_reload_include_the_range_edge() {
                 }
                 l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
             }
-            let mut view = mob(&l, id).clone();
-            l.signal_view(&mut view, None);
+            let mut view = mob(&l, id).as_view();
+            l.signal_view(&mut view, mob(&l, id).age, None);
             let expected = hits.first().map_or(MobSignal::Follow, |t| {
                 if tick - t < 8 {
                     MobSignal::Strike((tick - t) as u8)

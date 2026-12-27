@@ -274,6 +274,7 @@ impl Life {
         mut layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
         players: impl Iterator<Item = &'a Explorer> + Clone,
     ) -> std::io::Result<()> {
+        Self::check_actors(layers.clone())?;
         // Check before writing a new checkpoint, including the raw tuples
         // held in vehicles and magazines. A legacy bottle remains inert.
         let inventory = players.clone().flat_map(possessions);

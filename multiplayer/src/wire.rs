@@ -427,7 +427,7 @@ pub struct Frame {
     pub peers: Vec<Peer>,
     pub patches: Vec<Patch>,
     pub explorer: rustcraft_survival::life::Explorer,
-    pub entities: Vec<rustcraft_survival::life::Entity>,
+    pub entities: Vec<rustcraft_survival::life::ActorView>,
     /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
     pub courting: Vec<u64>,
     pub clock: u64,
@@ -520,7 +520,11 @@ impl Frame {
                 })
             })
             || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
-                if !e.valid_egg_color() || !e.valid_gold_pose() || !e.valid_enderman_hand() {
+                if !e.valid_pose()
+                    || !e.valid_egg_color()
+                    || !e.valid_gold_pose()
+                    || !e.valid_enderman_hand()
+                {
                     return true;
                 }
                 if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {

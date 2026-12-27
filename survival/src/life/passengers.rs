@@ -6,7 +6,7 @@ use rustcraft_voxel::{
     vehicles::{CART_HALF_WIDTH, VehicleKind, VehicleView},
 };
 
-impl Entity {
+impl crate::life::ActorView {
     /// A peer has a snapshot rather than a local Fleet. Only the front
     /// seat owns the oars, including reverse thrust without a stroke.
     pub fn rowing_at(&self, feet: Point) -> bool {

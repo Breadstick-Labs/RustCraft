@@ -6,7 +6,7 @@ fn reload(l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
 
-fn view(l: &Life, id: u64) -> Entity {
+fn view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)
@@ -387,7 +387,7 @@ fn visit() -> (Life, World, u64, u64, u64) {
 fn natural_escorts_link_only_their_trader_and_each_broken_lead_drops_once() {
     let (mut l, mut w, trader, a, b) = visit();
     let viewer = Explorer::default();
-    let views = l.lead_views(&l.entities, &viewer, point(0, 0), []);
+    let views = l.lead_views(&l.resident_views(), &viewer, point(0, 0), []);
     assert_eq!(views.len(), 2);
     assert!(
         views
@@ -395,7 +395,7 @@ fn natural_escorts_link_only_their_trader_and_each_broken_lead_drops_once() {
             .all(|v| !v.knot && !v.local && v.to == above(mob(&l, trader).at, 1.05))
     );
     let without: Vec<_> = l
-        .entities
+        .resident_views()
         .iter()
         .filter(|e| e.id != trader)
         .cloned()
@@ -429,7 +429,7 @@ fn a_successful_sale_pauses_the_escort_once_but_repeated_failed_uses_do_not() {
     let start = l.families.visitors.clone();
     for _ in 0..2 {
         let quote = l
-            .village_view(action.feet, visitor.owner, &l.entities)
+            .village_view(action.feet, visitor.owner, &l.resident_views())
             .trader_offer(mob(&l, trader), 0)
             .unwrap();
         assert!(!quote.sold_out);
@@ -441,7 +441,7 @@ fn a_successful_sale_pauses_the_escort_once_but_repeated_failed_uses_do_not() {
     assert_eq!(l.families.visitors, start);
     for _ in 0..4 {
         let quote = l
-            .village_view(action.feet, visitor.owner, &l.entities)
+            .village_view(action.feet, visitor.owner, &l.resident_views())
             .trader_offer(mob(&l, trader), 0)
             .unwrap();
         assert!(quote.sold_out);

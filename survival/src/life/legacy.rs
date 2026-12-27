@@ -41,13 +41,9 @@ struct LegacyEntity {
 impl From<LegacyEntity> for Entity {
     fn from(old: LegacyEntity) -> Self {
         Self {
-            id: old.id,
-            at: old.at,
-            body: old.body.into(),
-            health: old.health.into(),
+            actor: super::Actor::new(old.id, old.at, old.body.into(), old.health.into()),
+            birth: None,
             age: old.age,
-            kit: Default::default(),
-            fleece: 0,
         }
     }
 }

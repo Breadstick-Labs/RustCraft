@@ -99,7 +99,7 @@ impl ElixirView {
             .map_or(Status::default(), |i| self.creatures[i].1)
     }
 
-    pub fn valid(&self, entities: &[Entity], peer_count: usize, tick: u64) -> bool {
+    pub fn valid(&self, entities: &[crate::life::ActorView], peer_count: usize, tick: u64) -> bool {
         if self.frost > 140
             || self.darkness > 260
             || self.blindness > 400
@@ -200,7 +200,7 @@ impl Life {
     pub fn elixir_view<'a>(
         &self,
         feet: Point,
-        entities: &[Entity],
+        entities: &[crate::life::ActorView],
         viewer: &Explorer,
         peers: impl IntoIterator<Item = &'a Explorer>,
     ) -> ElixirView {

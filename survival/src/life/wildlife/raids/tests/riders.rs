@@ -23,9 +23,9 @@ pub(super) fn assert_formation(l: &Life, round: u8) {
     assert_eq!(l.jockeys.len(), expected.len(), "wave {round}");
     assert!(l.valid_horses());
     let viewer = Explorer::default();
-    let view = l.horse_view(WATCH, &l.entities, &viewer, []);
+    let view = l.horse_view(WATCH, &l.resident_views(), &viewer, []);
     assert_eq!(view.jockeys, l.jockeys);
-    assert!(view.valid(&l.entities, &viewer, 0));
+    assert!(view.valid(&l.resident_views(), &viewer, 0));
     for (&link, kind) in l.jockeys.iter().zip(expected) {
         let m = actor(l, link.mount);
         let r = actor(l, link.rider);
@@ -161,7 +161,7 @@ fn partial_frames_and_invalid_ravager_links_are_rejected() {
     assert_formation(&l, 7);
     let viewer = Explorer::default();
     for &j in &l.jockeys {
-        let pair = [actor(&l, j.mount).clone(), actor(&l, j.rider).clone()];
+        let pair = [actor(&l, j.mount).as_view(), actor(&l, j.rider).as_view()];
         let view = l.horse_view(WATCH, &pair, &viewer, []);
         assert_eq!(view.jockeys, [j]);
         for remaining in pair.as_chunks::<1>().0 {
@@ -193,7 +193,7 @@ fn partial_frames_and_invalid_ravager_links_are_rejected() {
             assert!(!bad.valid_horses());
             let mut frame = view.clone();
             frame.jockeys = bad.jockeys.clone();
-            assert!(!frame.valid(&bad.entities, &viewer, 0));
+            assert!(!frame.valid(&bad.resident_views(), &viewer, 0));
         }
     }
 }

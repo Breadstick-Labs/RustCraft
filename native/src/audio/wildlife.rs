@@ -2,7 +2,7 @@
 //! transient, keyed by resident ID, never by the order in a snapshot.
 use super::{Audio, Cue};
 use glam::Vec3;
-use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::VillageView};
+use rustcraft_survival::life::{ActorView, Body, Creature, Creature::*, recovery::VillageView};
 use std::collections::HashMap;
 
 mod bank;
@@ -244,7 +244,7 @@ impl Audio {
     /// Call after wildlife so the interior layer shares wheel speeds.
     pub fn ride_sounds(
         &mut self,
-        entities: &[Entity],
+        entities: &[ActorView],
         now: u64,
         feet: [f32; 3],
         eye: Option<Vec3>,
@@ -277,7 +277,7 @@ impl Audio {
 
     pub fn wildlife(
         &mut self,
-        entities: &[Entity],
+        entities: &[ActorView],
         now: u64,
         feet: [f32; 3],
         volume: f32,
@@ -309,7 +309,7 @@ impl Audio {
 impl Nearby {
     fn sample(
         &mut self,
-        entities: &[Entity],
+        entities: &[ActorView],
         now: u64,
         feet: [f32; 3],
         volume: f32,
@@ -824,9 +824,8 @@ impl Nearby {
 
 #[test]
 fn seated_passengers_keep_their_voices_without_walking() {
-    use rustcraft_survival::life::Life;
     use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Chicken), 4);
     life.entity([0.; 3], Body::Vehicle(VehicleKind::Boat, 1.35), 1);
     let mut scene = Nearby::default();

@@ -1,12 +1,12 @@
-//! Pose information belongs to the visible copy only. On the wire the age
-//! word is used by projectiles, but has no client-side clock semantics for
-//! creatures. Tag those views so old snapshots read as neutral. Never alter
-//! growth, saved ages, coats, or the schema of a scene.
+//! The host projects intent and posture into a client snapshot. The only
+//! shared clock for a flying shot is its own sampled flight time.
 use super::*;
+mod detail;
+use detail::Detail;
 
 /// Host-timed poses carried on the visible copy. A roll has sixteen
 /// two-tick samples and a sneeze has six successive poses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PandaPose {
     OnBack,
     Hiding,
@@ -14,20 +14,9 @@ pub enum PandaPose {
     Rolling(u8),
 }
 
-impl PandaPose {
-    fn bits(self) -> u32 {
-        match self {
-            Self::OnBack => 1,
-            Self::Hiding => 2,
-            Self::Sneezing(n) => 3 + u32::from(n.min(5)),
-            Self::Rolling(n) => 9 + u32::from(n.min(15)),
-        }
-    }
-}
-
 /// A parrot can mimic some creatures, the dragon, and an infected villager.
 /// The latter two do not have independent creature IDs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParrotCall {
     Mob(Creature),
     EnderDragon,
@@ -93,7 +82,7 @@ impl ParrotCall {
     }
 }
 
-impl Entity {
+impl ActorView {
     /// Number of sixths through a polar bear's rise onto its hind legs.
     pub fn bear_stance(&self) -> u8 {
         if self.health > 0 && matches!(self.body, Body::Creature(Creature::PolarBear)) {
@@ -109,80 +98,10 @@ impl Entity {
             && matches!(self.body, Body::Creature(Creature::PolarBear))
             && self.fleece & 8 != 0
     }
-    // The armor fields are free for parrots. These bits carry only an
-    // attachment side and momentary activity, never an owner's identity.
-    fn parrot_pose(&self) -> u32 {
-        if self.health != 0 && self.bond_kind() == Some(Creature::Parrot) {
-            (u32::from(self.kit) >> 6) & 511
-        } else {
-            0
-        }
-    }
-
-    pub fn parrot_dancing(&self) -> bool {
-        self.parrot_pose() & 1 != 0
-    }
-
-    /// Both side bits together denote a free, airborne bird. This lets a
-    /// horizontal glide remain distinct from walking or riding a shoulder.
-    pub fn parrot_flying(&self) -> bool {
-        self.parrot_pose() & 6 == 6
-    }
-
-    #[must_use]
-    pub fn with_parrot_flight(mut self) -> Self {
-        self.project_flight();
-        self
-    }
-
-    fn project_flight(&mut self) {
-        if self.bond_kind() == Some(Creature::Parrot) && self.parrot_shoulder().is_none() {
-            self.kit =
-                MobKit::try_from(u32::from(self.kit) | (6 << 6)).expect("flight fits parrot pose");
-        }
-    }
-
-    /// True for the wearer's left shoulder, false for the right.
-    pub fn parrot_shoulder(&self) -> Option<bool> {
-        match (self.parrot_pose() >> 1) & 3 {
-            1 => Some(true),
-            2 => Some(false),
-            _ => None,
-        }
-    }
-
-    /// The call is held for eight ticks. Observe the onset once.
-    pub fn parrot_imitation(&self) -> Option<ParrotCall> {
-        ParrotCall::decode((self.parrot_pose() >> 3) as u8)
-    }
-
-    pub fn with_parrot_pose(
-        mut self,
-        dancing: bool,
-        left: Option<bool>,
-        mimic: Option<ParrotCall>,
-    ) -> Self {
-        self.project_parrot(dancing, left, mimic);
-        self
-    }
-
-    fn project_parrot(&mut self, dancing: bool, left: Option<bool>, mimic: Option<ParrotCall>) {
-        if self.bond_kind() != Some(Creature::Parrot) {
-            return;
-        }
-        let state = match left {
-            Some(true) => 2,
-            Some(false) => 4,
-            None => u32::from(dancing),
-        };
-        let call = u32::from(mimic.and_then(ParrotCall::index).unwrap_or(0));
-        let bits = (u32::from(self.kit) & !(511 << 6)) | ((state | (call << 3)) << 6);
-        self.kit = MobKit::try_from(bits).expect("parrot pose fits unused armor bits");
-    }
 }
 
 /// Body posture independent of head direction, orders and attack phase.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FelinePose {
     #[default]
     Idle,
@@ -193,7 +112,7 @@ pub enum FelinePose {
     Hiss,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MobSignal {
     #[default]
     Rest,
@@ -209,7 +128,7 @@ pub enum MobSignal {
 
 /// Read the jump and landing edges from the host. A short age window
 /// covers skipped snapshots without replaying a hop on joining or loading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CubePulse {
     Jump(u8),
     Land(u8),
@@ -229,7 +148,7 @@ impl MobSignal {
     }
 }
 
-impl Entity {
+impl ActorView {
     fn hopping_cube(&self) -> bool {
         use Creature::*;
         matches!(
@@ -248,30 +167,16 @@ impl Entity {
     }
 
     pub fn cube_pulse(&self) -> Option<CubePulse> {
-        if self.rigid_cube() {
-            return match self.fleece >> 5 {
-                n @ 4..=6 => Some(CubePulse::Land(n - 4)),
-                _ => None,
-            };
-        }
-        if !self.hopping_cube() {
-            return None;
-        }
-        match self.fleece >> 5 {
-            n @ 1..=3 => Some(CubePulse::Jump(n - 1)),
-            n @ 4..=6 => Some(CubePulse::Land(n - 4)),
+        match self.pose.detail {
+            Detail::Pulse(pulse) => Some(pulse),
             _ => None,
         }
     }
 
     fn set_cube_pulse(&mut self, pulse: Option<CubePulse>) {
-        let code = match pulse {
-            Some(CubePulse::Jump(age @ 0..=2)) => 1 + age,
-            Some(CubePulse::Land(age @ 0..=2)) => 4 + age,
-            _ => 0,
-        };
-        // The low bits retain the exact size or mineral appearance.
-        self.fleece = (self.fleece & 31) | (code << 5);
+        self.pose.detail = pulse
+            .filter(|p| p.age() < 3)
+            .map_or(Detail::None, Detail::Pulse);
     }
 
     /// Stage the same brief cue in a preview. Full cubes stay rigid.
@@ -308,23 +213,43 @@ pub enum Spell {
 
 pub const DEATH_TICKS: u8 = 20;
 pub const BOW_DRAW_TICKS: u8 = 20;
-const TAG: u32 = 0xc700_0000;
 
-// The high bit of the view-only pose byte is independent of the pose.
-// Keep the tag, yaw and countdown intact even for a burning archer.
-const ON_FIRE: u32 = 1 << 15;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Posture {
+    #[default]
+    Normal,
+    Asleep,
+    Sitting,
+    Seated,
+    Panda(PandaPose),
+}
 
-// Signed pitch normally spans -63..63. Reserve the unused -64 for a
-// fuse or ridden pig with no heading (for example after explicit ignition).
-const NO_HEADING: u32 = 64;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Pose {
+    signal: MobSignal,
+    posture: Posture,
+    detail: Detail,
+    bonded: bool,
+    heading: Option<Heading>,
+    burning: bool,
+}
 
-// The timer is otherwise unused on Rest and Affection. Preserve the
-// separate "watching" state and the full signed pitch of a seated pet.
-const VILLAGER_ASLEEP: u32 = 26;
-const FOX_ASLEEP: u32 = 27;
-const FOX_SITTING: u32 = 28;
-const SEATED: u32 = 29;
-const SEATED_WATCH: u32 = 30;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Heading {
+    yaw: u8,
+    pitch: i8,
+}
+
+impl Heading {
+    fn sample((yaw, pitch): (f32, f32)) -> Self {
+        Self {
+            yaw: (yaw * 256. / std::f32::consts::TAU).round() as i32 as u8,
+            pitch: (pitch * 63. / std::f32::consts::FRAC_PI_2)
+                .round()
+                .clamp(-63., 63.) as i8,
+        }
+    }
+}
 
 impl Creature {
     pub(super) fn companion(self) -> bool {
@@ -332,39 +257,28 @@ impl Creature {
     }
 }
 
-impl Entity {
-    /// Only a named sheep's visible copy carries this one-based clock.
-    /// Keep its dyed coat, shorn bit and saved growth separate.
+impl ActorView {
+    /// One 16-color cycle lasts 400 ticks, independent of the growth clock.
     pub fn rainbow_wool_tick(&self) -> Option<u32> {
-        if !matches!(
-            self.body,
-            Body::Creature(Creature::Sheep) | Body::Young(Creature::Sheep)
-        ) {
-            return None;
+        match self.pose.detail {
+            Detail::Rainbow(t) => Some(u32::from(t)),
+            _ => None,
         }
-        ((u32::from(self.kit) >> 6) & 511)
-            .checked_sub(1)
-            .filter(|&t| t < 400)
     }
 
     pub fn set_rainbow_wool(&mut self, tick: Option<u32>) {
-        if !matches!(
+        if matches!(
             self.body,
             Body::Creature(Creature::Sheep) | Body::Young(Creature::Sheep)
         ) {
-            return;
+            self.pose.detail = tick.map_or(Detail::None, |t| Detail::Rainbow((t % 400) as u16));
         }
-        // The view's age field carries its pose. Sheep have no armor,
-        // leaving nine display bits free for the 16 x 25 tick cycle.
-        let code = tick.map_or(0, |t| 1 + t % 400);
-        let bits = (u32::from(self.kit) & !(511 << 6)) | (code << 6);
-        self.kit = MobKit::try_from(bits).expect("wool clock fits unused armor bits");
     }
 
     /// A projecting host marks only the live view, never the saved coat.
     pub fn playing_dead(&self) -> bool {
         self.health > 0
-            && self.fleece & 16 != 0
+            && self.pose.detail == Detail::Feint
             && matches!(
                 self.body,
                 Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl)
@@ -378,7 +292,11 @@ impl Entity {
             self.body,
             Body::Creature(Creature::Axolotl) | Body::Young(Creature::Axolotl)
         ) {
-            self.fleece = (self.fleece & !16) | (u8::from(resting && self.health > 0) << 4);
+            self.pose.detail = if resting && self.health > 0 {
+                Detail::Feint
+            } else {
+                Detail::None
+            };
         }
     }
 
@@ -397,220 +315,65 @@ impl Entity {
     /// The public appearance never includes the identity of a trusted
     /// player. For a fox or ocelot this denotes trust, not command rights.
     pub fn bonded(&self) -> bool {
-        self.fleece & 16 != 0 && self.bond_kind().is_some()
-    }
-
-    /// Only the visible copy carries a food request or a recent bite.
-    /// The offer's player and the courtship timer remain host-only.
-    pub fn cat_begging(&self) -> bool {
-        self.health != 0
-            && self.bond_kind() == Some(Creature::Cat)
-            && u32::from(self.kit) & (1 << 9) != 0
-    }
-
-    pub fn cat_courting(&self) -> bool {
-        self.health != 0
-            && self.bond_kind() == Some(Creature::Cat)
-            && u32::from(self.kit) & (1 << 10) != 0
-    }
-
-    pub fn pet_meal_age(&self) -> Option<u8> {
-        if self.health == 0 {
-            return None;
-        }
-        let shift = match self.bond_kind()? {
-            Creature::Cat => 11,
-            Creature::Parrot => 15,
-            _ => return None,
-        };
-        (((u32::from(self.kit) >> shift) & 7) as u8).checked_sub(1)
-    }
-
-    /// On a defeated parrot only, the meal counter times the cookie's
-    /// poison particles. A prior seed offering never produces this effect.
-    pub fn parrot_poison_age(&self) -> Option<u8> {
-        if self.health != 0 || self.bond_kind() != Some(Creature::Parrot) {
-            return None;
-        }
-        (((u32::from(self.kit) >> 15) & 7) as u8).checked_sub(1)
-    }
-
-    fn project_meal(&mut self, shift: u32, age: Option<u64>) {
-        let bite = age.filter(|&t| t < 7).map_or(0, |t| t as u32 + 1);
-        let bits = (u32::from(self.kit) & !(7 << shift)) | (bite << shift);
-        self.kit = MobKit::try_from(bits).expect("meal fits unused armor bits");
-    }
-
-    /// Felines use bits 6..9 of the view's unused armor area.
-    pub fn feline_pose(&self) -> FelinePose {
-        use FelinePose::*;
-        if self.health == 0 || !matches!(self.bond_kind(), Some(Creature::Cat | Creature::Ocelot)) {
-            return Idle;
-        }
-        match u32::from(self.kit) >> 6 & 7 {
-            1 => Stalk,
-            2 => Sprint,
-            3 => Lying,
-            4 => Relax,
-            5 => Hiss,
-            _ => Idle,
-        }
-    }
-
-    pub fn with_feline_pose(mut self, pose: FelinePose) -> Self {
-        self.project_feline(pose);
-        self
-    }
-
-    fn project_feline(&mut self, pose: FelinePose) {
-        if matches!(self.bond_kind(), Some(Creature::Cat | Creature::Ocelot)) {
-            let bits = (u32::from(self.kit) & !(7 << 6)) | (pose as u32) << 6;
-            self.kit = MobKit::try_from(bits).expect("feline pose fits unused armor bits");
-        }
-    }
-
-    // Wolves use a separate body-armor item. On their presentation copy,
-    // the two unused armor slots and two low leg bits carry the pose.
-    // The collar remains in bits 14..18 and the coat and voice in fleece.
-    fn wolf_pose(&self) -> u8 {
-        if self.health > 0 && self.bond_kind() == Some(Creature::Wolf) {
-            (u32::from(self.kit) >> 6) as u8
-        } else {
-            0
-        }
-    }
-
-    pub fn wolf_wet(&self) -> bool {
-        self.wolf_pose() & 63 != 0
-    }
-
-    /// Elapsed shake ticks, from 0 through 40. The fur stays wet throughout.
-    pub fn wolf_shake(&self) -> Option<u8> {
-        (self.wolf_pose() & 63).checked_sub(2).filter(|n| *n <= 40)
-    }
-
-    pub fn wolf_angry(&self) -> bool {
-        self.wolf_pose() & 64 != 0
-    }
-
-    pub fn wolf_begging(&self) -> bool {
-        self.wolf_pose() & 128 != 0
-    }
-
-    /// For staging a public view. Do not apply to authoritative inventory.
-    #[must_use]
-    pub fn with_wolf_pose(
-        mut self,
-        wet: bool,
-        shake: Option<u8>,
-        angry: bool,
-        begging: bool,
-    ) -> Self {
-        self.project_wolf(wet, shake, angry, begging);
-        self
-    }
-
-    fn project_wolf(&mut self, wet: bool, shake: Option<u8>, angry: bool, begging: bool) {
-        if self.bond_kind() != Some(Creature::Wolf) {
-            return;
-        }
-        let damp = shake.map_or(u8::from(wet), |n| 2 + n.min(40));
-        let pose = damp | (u8::from(angry) << 6) | (u8::from(begging) << 7);
-        let bits = (u32::from(self.kit) & !(255 << 6)) | (u32::from(pose) << 6);
-        self.kit = MobKit::try_from(bits).expect("wolf pose fits unused armor bits");
-    }
-
-    /// The view reserves the four highest legal kit bits for a collar
-    /// where leg and foot armor are impossible. Empty means red (dye 1).
-    pub fn collar_dye(&self) -> Option<u8> {
-        (self.bonded() && matches!(self.bond_kind(), Some(Creature::Cat | Creature::Wolf)))
-            .then(|| ((u32::from(self.kit) >> 14) as u8) ^ 1)
-    }
-
-    /// Stage only on a presentation copy. The host keeps genuine equipment
-    /// separate from the saved, per-pet dye.
-    #[must_use]
-    pub fn with_collar_dye(mut self, dye: u8) -> Self {
-        if dye < 16 && self.collar_dye().is_some() {
-            self.project_collar(dye);
-        }
-        self
-    }
-
-    fn project_collar(&mut self, dye: u8) {
-        let bits = (u32::from(self.kit) & !(15 << 14)) | (u32::from((dye & 15) ^ 1) << 14);
-        self.kit = MobKit::try_from(bits).expect("collar changes only valid armor bits");
+        self.pose.bonded && self.bond_kind().is_some()
     }
 
     pub fn panda_pose(&self) -> Option<PandaPose> {
-        if self.health == 0
-            || self.age & 0xff00_0700 != TAG
-            || !matches!(
+        if self.health > 0
+            && matches!(
                 self.body,
                 Body::Creature(Creature::Panda) | Body::Young(Creature::Panda)
             )
+            && let Posture::Panda(pose) = self.pose.posture
         {
-            return None;
+            return Some(pose);
         }
-        match self.age as u8 & 31 {
-            1 => Some(PandaPose::OnBack),
-            2 => Some(PandaPose::Hiding),
-            n @ 3..=8 => Some(PandaPose::Sneezing(n - 3)),
-            n @ 9..=24 => Some(PandaPose::Rolling(n - 9)),
-            _ => None,
-        }
+        None
     }
 
-    /// Only the visible copy carries the sleep pose. Using the bed can
-    /// wake a villager without moving them off the pillow.
     pub fn villager_sleeping(&self) -> bool {
-        self.health > 0 && self.age & !ON_FIRE == TAG | VILLAGER_ASLEEP && self.villager().is_some()
+        self.health > 0 && self.pose.posture == Posture::Asleep && self.villager().is_some()
     }
 
-    fn fox_rest(&self, pose: u32) -> bool {
+    fn fox_rest(&self, pose: Posture) -> bool {
         self.health > 0
             && matches!(
                 self.body,
                 Body::Young(Creature::Fox) | Body::Creature(Creature::Fox)
             )
-            && self.age & 0xff00_071f == TAG | pose
+            && self.pose.posture == pose
     }
 
     pub fn fox_sleeping(&self) -> bool {
-        self.fox_rest(FOX_ASLEEP)
+        self.fox_rest(Posture::Asleep)
     }
 
     pub fn fox_sitting(&self) -> bool {
-        self.fox_rest(FOX_SITTING)
+        self.fox_rest(Posture::Sitting)
     }
 
     pub fn seated(&self) -> bool {
         self.health > 0
-            && self.age >> 24 == TAG >> 24
             && self.bonded()
             && self.bond_kind().is_some_and(Creature::companion)
             && matches!(self.mob_signal(), MobSignal::Rest | MobSignal::Affection)
-            && matches!(self.age & 31, SEATED | SEATED_WATCH)
+            && self.pose.posture == Posture::Seated
     }
 
-    /// Stage a view after setting the underlying mob pose.
     #[must_use]
     pub fn with_companion_pose(mut self, bonded: bool, seated: bool) -> Self {
         if let Some(k) = self.bond_kind() {
-            let watching = self.watching();
-            self.fleece = (self.fleece & !16) | (u8::from(bonded) << 4);
+            self.pose.bonded = bonded;
+            if !bonded {
+                self.clear_collar();
+            }
             if k.companion() && matches!(self.mob_signal(), MobSignal::Rest | MobSignal::Affection)
             {
-                if self.age >> 24 != TAG >> 24 {
-                    self.set_pose(MobSignal::Rest, None, false);
-                }
-                let n = match (bonded && seated, watching) {
-                    (true, true) => SEATED_WATCH,
-                    (true, false) => SEATED,
-                    (false, true) => 31,
-                    (false, false) => 0,
+                self.pose.posture = if bonded && seated {
+                    Posture::Seated
+                } else {
+                    Posture::Normal
                 };
-                self.age = (self.age & !31) | n;
             }
         }
         self
@@ -634,8 +397,7 @@ impl Entity {
     }
 
     pub fn on_fire(&self) -> bool {
-        self.age >> 24 == TAG >> 24
-            && self.age & ON_FIRE != 0
+        self.pose.burning
             && self.health > 0
             && matches!(
                 self.body,
@@ -651,95 +413,61 @@ impl Entity {
     }
 
     pub fn mob_signal(&self) -> MobSignal {
-        if self.age >> 24 != TAG >> 24
-            || !matches!(
-                self.body,
-                Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-            )
-        {
-            return MobSignal::Rest;
-        }
-        let n = self.age as u8 & 31;
-        match (self.age >> 8) as u8 & 7 {
-            1 if n <= 30 => MobSignal::Fuse(n),
-            2 if n < match self.body {
-                Body::Creature(kind) | Body::Young(kind) => kind.strike_ticks(),
-                _ => 8,
-            } =>
-            {
-                MobSignal::Strike(n)
+        self.pose.signal
+    }
+
+    pub fn valid_pose(&self) -> bool {
+        self.at.iter().all(|p| p.is_finite())
+            && self
+                .pose
+                .heading
+                .is_none_or(|h| h.pitch.unsigned_abs() <= 63)
+            && (!self.pose.bonded || self.bond_kind().is_some())
+            && self.valid_detail()
+            && self.valid_signal(self.pose.signal)
+            && (self.flight == 0 || self.projectile_sample().is_some())
+            && match self.pose.posture {
+                Posture::Normal => true,
+                Posture::Panda(pose) => {
+                    self.panda_pose().is_some()
+                        && match pose {
+                            PandaPose::Sneezing(n) => n < 6,
+                            PandaPose::Rolling(n) => n < 16,
+                            _ => true,
+                        }
+                }
+                Posture::Asleep => self.fox_sleeping() || self.villager_sleeping(),
+                Posture::Sitting => self.fox_sitting(),
+                Posture::Seated => self.seated(),
             }
-            3 if n <= BOW_DRAW_TICKS => MobSignal::Draw(n),
-            4 => MobSignal::Follow,
-            5 => MobSignal::Flee,
-            6 if n < DEATH_TICKS => MobSignal::Defeat(n),
-            7 if matches!(
-                self.body,
-                Body::Creature(Creature::Witch | Creature::WanderingTrader)
-                    | Body::Young(Creature::Witch)
-            ) =>
-            {
-                MobSignal::Drink(n)
-            }
-            7 => MobSignal::Affection,
-            _ => MobSignal::Rest,
+    }
+
+    fn valid_signal(&self, signal: MobSignal) -> bool {
+        let limit = match self.body {
+            Body::Creature(k) | Body::Young(k) => k.strike_ticks(),
+            Body::SaddledPig | Body::ChargedCreeper => 8,
+            _ => return signal == MobSignal::Rest,
+        };
+        match signal {
+            MobSignal::Fuse(n) => n <= 30,
+            MobSignal::Strike(n) => n < limit,
+            MobSignal::Draw(n) => n <= BOW_DRAW_TICKS,
+            MobSignal::Defeat(n) => n < DEATH_TICKS,
+            MobSignal::Drink(n) => n < 32,
+            _ => true,
         }
-    }
-
-    fn optional_heading(&self, signal: MobSignal) -> bool {
-        matches!(
-            (signal, &self.body),
-            (
-                MobSignal::Fuse(_),
-                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
-            ) | (MobSignal::Follow | MobSignal::Flee, Body::SaddledPig)
-                | (
-                    MobSignal::Drink(_),
-                    Body::Creature(Creature::Witch | Creature::WanderingTrader)
-                        | Body::Young(Creature::Witch)
-                )
-        )
-    }
-
-    fn pitch_bits(&self) -> u32 {
-        (self.age >> 11 & 15) << 3 | (self.age >> 5 & 7)
-    }
-
-    fn watching(&self) -> bool {
-        let signal = self.mob_signal();
-        if self.optional_heading(signal) {
-            return self.pitch_bits() != NO_HEADING;
-        }
-        // Resting actors can watch someone without following or attacking.
-        matches!(
-            signal,
-            MobSignal::Strike(_) | MobSignal::Draw(_) | MobSignal::Follow
-        ) || matches!(
-            (signal, &self.body),
-            (
-                MobSignal::Flee,
-                Body::Creature(Creature::Pig | Creature::Phantom) | Body::Young(Creature::Pig)
-            )
-        ) || (self.seated() && self.age & 31 == SEATED_WATCH)
-            || (self.age & 0xff00_071f == TAG | 31
-                && matches!(
-                    self.body,
-                    Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-                ))
     }
 
     pub fn aim_yaw(&self) -> Option<f32> {
-        self.watching()
-            .then(|| f32::from((self.age >> 16) as u8) * std::f32::consts::TAU / 256.)
+        self.pose
+            .heading
+            .map(|h| f32::from(h.yaw) * std::f32::consts::TAU / 256.)
     }
 
-    /// Radians above the horizon. Split the signed seven-bit angle across
-    /// spare bits in the pose and timer so existing level poses still work.
     pub fn aim_pitch(&self) -> Option<f32> {
-        self.watching().then(|| {
-            let bits = self.pitch_bits() as i8;
-            f32::from((bits << 1) >> 1) * std::f32::consts::FRAC_PI_2 / 63.
-        })
+        self.pose
+            .heading
+            .map(|h| f32::from(h.pitch) * std::f32::consts::FRAC_PI_2 / 63.)
     }
 
     /// The visible copy of a guardian or warden uses its otherwise unused
@@ -790,39 +518,41 @@ impl Entity {
     }
 
     fn set_pose(&mut self, signal: MobSignal, aim: Option<(f32, f32)>, burning: bool) {
-        let code: u16 = match signal {
-            MobSignal::Fuse(n) => 0x100 + u16::from(n.min(31)),
-            MobSignal::Strike(n) => 0x200 + u16::from(n.min(31)),
-            MobSignal::Draw(n) => 0x300 + u16::from(n.min(31)),
-            MobSignal::Follow => 0x400,
-            MobSignal::Flee => 0x500,
-            MobSignal::Defeat(n) => 0x600 + u16::from(n.min(31)),
-            MobSignal::Affection => 0x700,
-            MobSignal::Drink(n) => 0x700 + u16::from(n.min(31)),
-            MobSignal::Rest if aim.is_some() => 31,
-            MobSignal::Rest => 0,
-        };
-        let (yaw, pitch) = aim.unwrap_or_default();
-        let angle = (yaw * 256. / std::f32::consts::TAU).round() as i32 as u8;
-        let pitch = if aim.is_none() && self.optional_heading(signal) {
-            NO_HEADING
+        let signal = if self.valid_signal(signal) {
+            signal
         } else {
-            ((pitch * 63. / std::f32::consts::FRAC_PI_2)
-                .round()
-                .clamp(-63., 63.) as i8) as u32
-                & 127
+            MobSignal::Rest
         };
-        self.age = TAG
-            | (if burning { ON_FIRE } else { 0 })
-            | (u32::from(angle) << 16)
-            | ((pitch >> 3) << 11)
-            | ((pitch & 7) << 5)
-            | u32::from(code);
+        let directed = match signal {
+            MobSignal::Defeat(_) | MobSignal::Affection => false,
+            MobSignal::Fuse(_) => matches!(
+                self.body,
+                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
+            ),
+            MobSignal::Flee => matches!(
+                self.body,
+                Body::Creature(Creature::Pig | Creature::Phantom)
+                    | Body::Young(Creature::Pig)
+                    | Body::SaddledPig
+            ),
+            _ => true,
+        };
+        self.pose = Pose {
+            signal,
+            posture: Posture::Normal,
+            detail: self.pose.detail,
+            bonded: self.pose.bonded,
+            heading: aim.filter(|_| directed).map(Heading::sample),
+            burning,
+        };
     }
 }
 
 impl Life {
-    pub(super) fn signal_view(&self, e: &mut Entity, defeated_until: Option<u64>) {
+    pub(super) fn signal_view(&self, e: &mut ActorView, age: u32, defeated_until: Option<u64>) {
+        // An idle frame clears a previous rest, meal or attack even when
+        // there is no active brain signal to project below.
+        e.pose = Pose::default();
         if !matches!(
             e.body,
             Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
@@ -879,7 +609,7 @@ impl Life {
             let age = if self.flowers.locked(e.id) {
                 self.time as u32
             } else {
-                e.age
+                age
             };
             e.set_rainbow_wool((self.name_for(e.id) == Some("jeb_")).then_some(age));
         }
@@ -900,16 +630,13 @@ impl Life {
             e.fleece = 0;
         }
         let brain = self.brains.get(&e.id);
-        if e.health > 0 && e.villager().is_some() {
-            if brain.is_some_and(|b| b.sleeping_at_pillow(e.at)) {
-                e.set_pose(MobSignal::Rest, None, burning);
-                e.age |= VILLAGER_ASLEEP;
-                return;
-            }
-            // An old age counter might itself match the reserved view code.
-            if e.villager_sleeping() {
-                e.set_pose(MobSignal::Rest, None, burning);
-            }
+        if e.health > 0
+            && e.villager().is_some()
+            && brain.is_some_and(|b| b.sleeping_at_pillow(e.at))
+        {
+            e.set_pose(MobSignal::Rest, None, burning);
+            e.pose.posture = Posture::Asleep;
+            return;
         }
         if e.health > 0
             && defeated_until.is_none()
@@ -942,17 +669,13 @@ impl Life {
             } else {
                 self.environment.owner.contains_key(&e.id)
             };
-            e.fleece = (e.fleece & !16) | (u8::from(bonded) << 4);
+            e.pose.bonded = bonded;
             if kind == Creature::Wolf {
                 let (wet, shake, angry, begging) =
                     brain.map(|b| b.wolf_pose(self.time)).unwrap_or_default();
                 e.project_wolf(wet, shake, angry, begging);
             } else if kind == Creature::Fox {
-                let find = self
-                    .carried(e)
-                    .and_then(Entity::fox_find_index)
-                    .unwrap_or(0);
-                e.fleece = (e.fleece & 31) | (find << 5);
+                e.project_fox_find(self.carried(e));
             } else if kind == Creature::Parrot {
                 let (dancing, left, call) =
                     brain.map(|b| b.parrot_pose(self.time)).unwrap_or_default();
@@ -975,19 +698,16 @@ impl Life {
                         .love
                         .get(&e.id)
                         .is_some_and(|t| *t > self.time);
-                    let bits = (u32::from(e.kit) & !(3 << 9))
-                        | (u32::from(begging) << 9)
-                        | (u32::from(courting) << 10);
-                    e.kit = MobKit::try_from(bits).expect("cat vocal state fits unused armor bits");
-                    e.project_meal(11, age);
+                    e.project_request(begging, courting);
+                    e.project_meal(age);
                 } else if e.health == 0 {
                     let poison = self
                         .parrot_losses
                         .get(&e.id)
                         .map(|(t, _)| self.time.wrapping_sub(*t));
-                    e.project_meal(15, poison);
+                    e.project_meal(poison);
                 } else {
-                    e.project_meal(15, age);
+                    e.project_meal(age);
                 }
             }
             if bonded && matches!(kind, Creature::Wolf | Creature::Cat) {
@@ -1086,34 +806,46 @@ impl Life {
         if signal == MobSignal::Rest
             && let Some(pose) = brain.and_then(wildlife::Brain::panda_pose)
         {
-            e.age = (e.age & !31) | pose.bits();
+            e.pose.posture = Posture::Panda(pose);
         } else if signal == MobSignal::Rest
             && let Some(asleep) = brain.and_then(wildlife::Brain::fox_rest)
         {
-            e.age = (e.age & !31) | if asleep { FOX_ASLEEP } else { FOX_SITTING };
+            e.pose.posture = if asleep {
+                Posture::Asleep
+            } else {
+                Posture::Sitting
+            };
         } else if seated && matches!(signal, MobSignal::Rest | MobSignal::Affection) {
-            e.age = (e.age & !31) | if aim.is_some() { SEATED_WATCH } else { SEATED };
+            e.pose.posture = Posture::Seated;
         }
     }
 }
 
-// A fox has no voice variants. Its visible copy can show the find in
-// the three voice bits. Only the host's saved stack can pay a drop.
-const FOX_FINDS: [u16; 7] = [388, 344, 586, 415, 296, 334, 288];
+impl Stack {
+    /// The seven natural finds with a dedicated muzzle attachment.
+    pub const FOX_FINDS: [u16; 7] = [388, 344, 586, 415, 296, 334, 288];
 
-impl Entity {
-    pub(in crate::life) fn fox_find_index(item: Stack) -> Option<u8> {
-        FOX_FINDS
-            .iter()
-            .position(|&id| Stack::one(id) == item)
-            .map(|i| i as u8 + 1)
+    pub(in crate::life) fn fox_treasure(self) -> bool {
+        Self::FOX_FINDS.contains(&self.id) && Stack::one(self.id) == self
     }
-    pub fn fox_find(&self) -> Option<u16> {
-        if !matches!(self.body, Body::Creature(Creature::Fox)) {
-            return None;
+}
+
+impl ActorView {
+    /// Only an adult's natural find has a built-in muzzle attachment.
+    /// Picked-up food and weapons are ordinary held items in the loadout.
+    pub fn project_fox_find(&mut self, item: Option<Stack>) {
+        if matches!(self.body, Body::Creature(Creature::Fox)) {
+            self.pose.detail = item
+                .filter(|s| s.fox_treasure())
+                .map_or(Detail::None, |s| Detail::Find(s.id));
         }
-        let i = (self.fleece >> 5).checked_sub(1)?;
-        FOX_FINDS.get(i as usize).copied()
+    }
+
+    pub fn fox_find(&self) -> Option<u16> {
+        match (self.body, self.pose.detail) {
+            (Body::Creature(Creature::Fox), Detail::Find(item)) => Some(item),
+            _ => None,
+        }
     }
 }
 
@@ -1130,26 +862,28 @@ mod tests {
         ] {
             let mut life = Life::default();
             life.entity([0.; 3], body, 20);
-            for bits in [0, ON_FIRE] {
-                let timer = TAG | VILLAGER_ASLEEP | bits;
+            // These old ages used to collide with a sleeping, burning view.
+            for timer in [0xc700_001a, 0xc700_801a, u32::MAX] {
                 life.entities[0].age = timer;
-                let mut e = life.entities[0].clone();
+                let mut e = life.entities[0].as_view();
+                assert!(!e.villager_sleeping() && !e.on_fire());
+                e.pose.posture = Posture::Asleep;
                 assert!(e.villager_sleeping());
-                assert_eq!(e.on_fire(), bits != 0);
+                assert!(!e.on_fire());
                 assert_eq!(e.mob_signal(), MobSignal::Rest);
                 assert_eq!(e.aim_yaw(), None);
                 assert_eq!(e.aim_pitch(), None);
                 assert!(!e.seated() && !e.fox_sleeping());
                 let mut awake = e.clone();
-                life.signal_view(&mut awake, None);
+                life.signal_view(&mut awake, timer, None);
                 assert!(!awake.villager_sleeping());
                 assert_eq!(life.entities[0].age, timer);
                 e.body = Body::Creature(Creature::Fox);
-                assert!(!e.villager_sleeping() && !e.fox_sleeping());
+                assert!(!e.villager_sleeping() && e.fox_sleeping());
                 e.body = body;
                 e.health = 0;
                 assert!(!e.villager_sleeping());
-                life.signal_view(&mut e, Some(DEATH_TICKS.into()));
+                life.signal_view(&mut e, timer, Some(DEATH_TICKS.into()));
                 assert_eq!(e.mob_signal(), MobSignal::Defeat(0));
             }
         }
@@ -1170,7 +904,7 @@ mod tests {
             Pig,
         ] {
             life.entity([0.; 3], Body::Creature(kind), kind.max_hp());
-            let mut pet = life.entities.last().unwrap().clone();
+            let mut pet = life.entities.last().unwrap().as_view();
             pet.fleece = 0b1110_0101;
             for signal in [
                 MobSignal::Rest,
@@ -1190,12 +924,13 @@ mod tests {
                 assert_eq!(seated.aim_yaw(), view.aim_yaw());
                 assert_eq!(seated.aim_pitch(), view.aim_pitch());
                 assert!(seated.on_fire());
-                assert_eq!(seated.fleece & !16, pet.fleece);
+                assert_eq!(seated.fleece, pet.fleece);
+                assert_eq!(seated.kit, pet.kit);
                 assert_eq!(seated.bonded(), kind != Pig);
                 let can_sit = matches!(kind, Wolf | Cat | Parrot)
                     && matches!(signal, MobSignal::Rest | MobSignal::Affection);
                 assert_eq!(seated.seated(), can_sit);
-                assert_eq!(seated.with_companion_pose(false, false).age, view.age);
+                assert_eq!(seated.with_companion_pose(false, false).pose, view.pose);
             }
             let blank = pet.with_companion_pose(true, true);
             assert!(blank.aim_yaw().is_none() && blank.aim_pitch().is_none());
@@ -1242,7 +977,7 @@ mod tests {
     fn a_missing_heading_does_not_steal_a_valid_angle_or_a_fuse_tick() {
         let mut l = Life::default();
         l.entity([0.; 3], Body::Creature(Creature::Creeper), 20);
-        let mut e = l.entities[0].clone();
+        let mut e = l.entities[0].as_view();
         for (body, signal) in (0..32)
             .map(|age| (Body::Creature(Creature::Witch), MobSignal::Drink(age)))
             .chain([
@@ -1276,14 +1011,13 @@ mod tests {
             e.set_pose(MobSignal::Fuse(t), None, true);
             assert_eq!(e.mob_signal(), MobSignal::Fuse(t));
             assert_eq!(e.aim_yaw(), None);
-            // Older fuse packets have zeroes in the pitch and yaw fields.
-            e.age = 0xc700_8100 | u32::from(t);
+            e.set_pose(MobSignal::Fuse(t), Some((0., 0.)), true);
             assert_eq!(e.mob_signal(), MobSignal::Fuse(t));
             assert_eq!(e.aim_yaw(), Some(0.));
             assert_eq!(e.aim_pitch(), Some(0.));
             assert!(e.on_fire());
         }
-        e.age = 0;
+        e.pose = Pose::default();
         assert_eq!(e.mob_signal(), MobSignal::Rest);
         assert_eq!(e.aim_yaw(), None);
     }
@@ -1302,14 +1036,14 @@ mod tests {
                 l.entity([0.; 3], body, 20);
                 let e = l.entities.last_mut().unwrap();
                 e.fleece = 1;
-                let flight = e.clone().with_mob_pose(MobSignal::Flee, 0.4, -0.8, false);
+                let flight = e.as_view().with_mob_pose(MobSignal::Flee, 0.4, -0.8, false);
                 assert_eq!(
                     flight.aim_yaw().is_some(),
                     matches!(e.body, Body::Creature(Creature::Phantom))
                 );
                 for age in 0..32 {
                     let view = e
-                        .clone()
+                        .as_view()
                         .with_mob_pose(MobSignal::Strike(age), 0.4, -0.8, true);
                     assert!(view.on_fire());
                     assert_eq!(view.fleece, 1);
@@ -1341,7 +1075,7 @@ mod tests {
                     MobSignal::Fuse(30),
                     MobSignal::Defeat(19),
                 ]) {
-                    let e = original.clone().with_mob_pose(signal, -0.7, p, burning);
+                    let e = original.as_view().with_mob_pose(signal, -0.7, p, burning);
                     assert_eq!(e.on_fire(), burning);
                     assert_eq!(e.mob_signal(), signal);
                     if matches!(signal, MobSignal::Fuse(_) | MobSignal::Defeat(_)) {
@@ -1354,8 +1088,9 @@ mod tests {
             }
         }
         assert_eq!(original.age, 0);
-        let mut legacy = original.clone();
-        legacy.age = 0xc700_8304;
+        let mut legacy = original
+            .as_view()
+            .with_mob_pose(MobSignal::Draw(4), 0., 0., true);
         assert_eq!(legacy.aim_pitch(), Some(0.));
         assert_eq!(legacy.mob_signal(), MobSignal::Draw(4));
         legacy.set_pose(MobSignal::Rest, None, true);
@@ -1365,7 +1100,7 @@ mod tests {
             item: 262,
             velocity: [1., 0., 0.],
         };
-        legacy.age = 8;
+        legacy.flight = 8;
         assert_eq!(
             legacy
                 .with_mob_pose(MobSignal::Draw(20), 0., 0., false)

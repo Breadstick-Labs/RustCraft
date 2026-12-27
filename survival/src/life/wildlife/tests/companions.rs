@@ -26,9 +26,9 @@ fn outcome(life: &mut Life, id: u64, odds: u64, success: bool) {
     }
 }
 
-fn view(life: &Life, id: u64) -> Entity {
-    let mut entity = mob(life, id).clone();
-    life.signal_view(&mut entity, None);
+fn view(life: &Life, id: u64) -> ActorView {
+    let mut entity = mob(life, id).as_view();
+    life.signal_view(&mut entity, mob(life, id).age, None);
     entity
 }
 
@@ -120,7 +120,9 @@ fn collar_dyes_roundtrip_in_views_without_equipping_host_or_letting_guests_comma
             let mut projected = view(&life, id);
             projected.kit = MobKit::try_from(u32::from(projected.kit)).unwrap();
             assert_eq!(projected.collar_dye(), Some(meta));
-            assert_eq!(projected.fleece, 0xf3);
+            assert_eq!(projected.fleece, 0xe3);
+            assert_eq!(projected.kit, kit);
+            assert!(projected.bonded());
             assert!(!projected.seated());
             assert_eq!(mob(&life, id).kit, kit);
             assert_eq!(mob(&life, id).physical_damage(12), damage);

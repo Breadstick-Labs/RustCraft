@@ -126,7 +126,9 @@ fn poses_do_not_alias_voice_coat_collar_gear_or_other_pets() {
             let mut copy = view(&life, id).with_wolf_pose(false, Some(elapsed), true, true);
             copy.kit = MobKit::try_from(u32::from(copy.kit)).unwrap();
             assert_eq!(copy.collar_dye(), Some(dye));
-            assert_eq!(copy.fleece, (7 << 5) | 16 | 8);
+            assert!(copy.bonded());
+            assert_eq!(copy.fleece, (7 << 5) | 8);
+            assert_eq!(copy.fleece, mob(&life, id).fleece);
             assert_eq!(copy.wolf_shake(), Some(elapsed));
             assert!(copy.wolf_wet() && copy.wolf_angry() && copy.wolf_begging());
         }

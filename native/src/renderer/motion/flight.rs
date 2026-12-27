@@ -13,7 +13,7 @@ impl Motion {
     pub(super) fn flight(
         &mut self,
         instance: &mut Instance,
-        e: &Entity,
+        e: &ActorView,
         prior: Option<(&Self, Gaze)>,
         elapsed: f32,
         kind: Creature,
@@ -155,7 +155,7 @@ fn fox_item_moves_with_the_head_and_scales_with_age() {
 
 #[test]
 fn a_courier_lifts_the_sample_and_spins_without_changing_course() {
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([2., 6., -8.], Body::Creature(Creature::Allay), 20);
     let mut e = life.entities.pop().unwrap();
     let mut prior = None;
@@ -209,7 +209,7 @@ fn a_courier_lifts_the_sample_and_spins_without_changing_course() {
 
 #[test]
 fn roost_grips_and_releases_without_restarting_on_a_repeated_tick() {
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Bat), 6);
     let mut e = life.entities.pop().unwrap();
     let mut prior = None;
@@ -234,7 +234,7 @@ fn roost_grips_and_releases_without_restarting_on_a_repeated_tick() {
 #[test]
 fn a_dolphin_tracks_the_arc_then_levels_out_without_pitching_across_a_cut() {
     for young in [false, true] {
-        let mut life = rustcraft_survival::life::Life::default();
+        let mut life = crate::avatars::Cast::default();
         let k = Creature::Dolphin;
         life.entity(
             [0.; 3],

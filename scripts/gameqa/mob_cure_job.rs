@@ -11,7 +11,7 @@ fn cure_job_patient(
     e.id
 }
 
-fn cure_job_entity(g: &Game, id: u64) -> &rustcraft_survival::life::Entity {
+fn cure_job_entity(g: &Game, id: u64) -> &rustcraft_survival::life::ActorView {
     g.life.entities.iter().find(|e| e.id == id).unwrap()
 }
 

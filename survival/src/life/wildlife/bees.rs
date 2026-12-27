@@ -96,7 +96,7 @@ impl Forager {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn bee(&self) -> bool {
         matches!(
             self.body,

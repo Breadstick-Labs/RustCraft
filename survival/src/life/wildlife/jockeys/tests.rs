@@ -354,9 +354,9 @@ fn legacy_saves_and_partial_views_have_no_links_and_bad_pairs_are_rejected() {
     assert!(load(&old).jockeys.is_empty());
     let (mut l, j) = pair(&mut w, Some(false));
     let viewer = Explorer::default();
-    let frame = l.horse_view(SITE, &l.entities, &viewer, []);
-    assert!(frame.valid(&l.entities, &viewer, 0));
-    for remaining in l.entities.as_chunks::<1>().0 {
+    let frame = l.horse_view(SITE, &l.resident_views(), &viewer, []);
+    assert!(frame.valid(&l.resident_views(), &viewer, 0));
+    for remaining in l.resident_views().as_chunks::<1>().0 {
         let view = l.horse_view(SITE, remaining, &viewer, []);
         assert!(view.jockeys.is_empty());
         assert!(view.valid(remaining, &viewer, 0));
@@ -379,7 +379,7 @@ fn legacy_saves_and_partial_views_have_no_links_and_bad_pairs_are_rejected() {
         let mut broken = frame.clone();
         broken.jockeys = bad.jockeys.clone();
         assert!(!bad.valid_horses());
-        assert!(!broken.valid(&bad.entities, &viewer, 0));
+        assert!(!broken.valid(&bad.resident_views(), &viewer, 0));
     }
     let mut bad = l.clone();
     bad.recovery.jockey_chickens.clear();

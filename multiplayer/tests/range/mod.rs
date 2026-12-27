@@ -5,7 +5,7 @@ use rustcraft_net::{
     Frame,
     host::{Config, RunningHost},
 };
-use rustcraft_survival::life::{Body, Creature, Entity, Life};
+use rustcraft_survival::life::{ActorView, Body, Creature, Life};
 use rustcraft_voxel::{Block, World};
 use std::{fs, path::Path};
 
@@ -55,14 +55,14 @@ pub async fn skeleton(folder: &Path) -> Result<Config> {
     Ok(config)
 }
 
-pub fn archer(f: &Frame) -> &Entity {
+pub fn archer(f: &Frame) -> &ActorView {
     f.entities
         .iter()
         .find(|e| matches!(e.body, Body::Creature(Creature::Skeleton)))
         .expect("one visible skeleton")
 }
 
-pub fn shot(f: &Frame) -> Option<&Entity> {
+pub fn shot(f: &Frame) -> Option<&ActorView> {
     let mut arrows = f
         .entities
         .iter()
