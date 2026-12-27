@@ -1159,8 +1159,11 @@ fn creature_surface(
             let swung = archer_tilt(pos - hip, 1.08);
             local = archer_turn(hip + archer_turn(swung, side * 0.86), legs);
         } else {
+            // Mounted archers store saddle bearings in stride. Only the legs
+            // use them. Feeding them into the walk cycle stretches both arms.
+            let gait = select(stride, 0., stride >= 1.);
             var posed = archer(bow_input(pos / size, joint, left), joint,
-                               select(pose, 0u, casting), stride, pull, pitch, chant, release_y);
+                               select(pose, 0u, casting), gait, pull, pitch, chant, release_y);
             posed.x = select(posed.x, -posed.x, left);
             local = size * archer_turn(posed, look.x * (1. - blend));
         }
