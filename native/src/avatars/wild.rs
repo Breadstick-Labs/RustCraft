@@ -75,6 +75,28 @@ pub(super) fn draw(
     }
 }
 
+// The rider folds at the hip, above the small gap between a spider's
+// head and abdomen. Arch the thorax under that pivot so the archer can
+// turn without lifting off the shell or sinking the bow into the ground.
+pub(super) fn arched_back(vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
+    let mut m = Model {
+        vertices,
+        at,
+        unit: 1. / 32.,
+    };
+    let (shell, coat) = if ornate {
+        ([91, 58, 56], Coat::OrbStripe)
+    } else {
+        ([85, 60, 55], Coat::Fleck)
+    };
+    m.block([0, 16, 1], [14, 12, 13], shell);
+    m.wrap(coat);
+    m.paint(Face::Top, coat);
+    m.block([0, 23, 0], [11, 7, 9], shell);
+    m.wrap(coat);
+    m.paint(Face::Top, if ornate { Coat::Rosette } else { coat });
+}
+
 type Rgb = [u8; 3];
 type Grid = [i16; 3];
 

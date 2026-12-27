@@ -79,6 +79,9 @@ pub enum CreatureModel {
 }
 
 impl CreatureModel {
+    // A live passenger changes the back's silhouette, not the saved hide.
+    pub(crate) const RIDDEN_SPIDER: Self = Self::Adult(Creature::Spider, 1);
+
     pub(crate) fn hinged(kind: Creature) -> bool {
         // Entries following the original roster use mesh-local hinges.
         (kind as usize) > (Creature::Shulker as usize) && !Self::soldier(kind)
@@ -512,6 +515,9 @@ impl CreatureModel {
             Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
             | Spider | Squid => {
                 wild::draw(vertices, at, kind, self == Self::ChargedCreeper, ornate);
+                if self == Self::RIDDEN_SPIDER {
+                    wild::arched_back(vertices, at, ornate);
+                }
             }
         }
         if young || matches!(kind, Slime | MagmaCube) {

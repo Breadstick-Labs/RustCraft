@@ -19,6 +19,7 @@ mod rides;
 mod shelves;
 mod signals;
 mod spawners;
+mod spider;
 mod strider;
 use web_time::Instant;
 
@@ -1363,6 +1364,9 @@ impl Actors {
                 | Body::Young(Creature::HappyGhast | Creature::Squid)
         ) {
             instance.pulse(frame.tick, entity.id, false);
+        }
+        if spider::carrying_archer(entity, frame.horses, frame.entities) {
+            key = CreatureModel::RIDDEN_SPIDER;
         }
         let mount = jockey_mount(entity, frame.horses, frame.entities);
         let chilled = strider::chill(&mut key, frame.world, entity, mount);
