@@ -20,6 +20,7 @@ mod replay;
 mod edits;
 mod enclosure;
 mod recent;
+mod seams;
 mod sparse;
 
 pub const VIEW_DISTANCE: i32 = 8;
@@ -212,8 +213,8 @@ pub struct TerrainStream {
     invalid: HashSet<ChunkPos>,
     // One local edit can change the geometry of up to four resident columns.
     // Keep their old meshes visible until all sides of the seam are ready.
-    seam: Vec<ChunkPos>,
-    deferred_seams: std::collections::VecDeque<smallvec::SmallVec<[ChunkPos; 4]>>,
+    seam: seams::Batch,
+    groups: seams::Groups,
     staged: Vec<ReadyMesh>,
     resident: HashMap<ChunkPos, usize>,
     order: Vec<ChunkPos>,
@@ -255,13 +256,9 @@ impl TerrainStream {
     /// with a neighbor is still visible at an earlier revision. The four
     /// corners of the one-cell apron collapse to one column away from seams.
     pub(crate) fn cell_current(&self, [x, _, z]: [i32; 3]) -> bool {
-        [x.saturating_sub(1), x.saturating_add(1)]
-            .into_iter()
-            .all(|cx| {
-                [z.saturating_sub(1), z.saturating_add(1)]
-                    .into_iter()
-                    .all(|cz| self.mesh_current(ChunkPos::at(cx, cz)))
-            })
+        seams::Footprint::at(x, z)
+            .columns()
+            .all(|p| self.mesh_current(p))
     }
     /// The nine nearest columns surround the player even at a chunk corner.
     pub(crate) fn spawn_progress(&self) -> f32 {
@@ -284,8 +281,8 @@ impl TerrainStream {
             running: Default::default(),
             pending_mesh: Default::default(),
             invalid: Default::default(),
-            seam: vec![],
-            deferred_seams: Default::default(),
+            seam: Default::default(),
+            groups: Default::default(),
             staged: vec![],
             resident: Default::default(),
             order: vec![],
@@ -315,34 +312,13 @@ impl TerrainStream {
             let dz = z.abs_diff(z.clamp(min_z, min_z.saturating_add(15)));
             (dx, dz)
         };
-        let mut contact = smallvec::SmallVec::<[ChunkPos; 4]>::new();
-        if self.resident.contains_key(&p) {
-            contact.push(p);
-        }
         for neighbor in neighbors(p) {
             let (dx, dz) = distance(neighbor);
             if dx.saturating_add(dz) <= 16 {
                 self.mark(neighbor);
             }
-            if dx <= 1 && dz <= 1 && self.resident.contains_key(&neighbor) {
-                contact.push(neighbor);
-            }
         }
-        if contact.len() >= 2 {
-            // A tick may touch several corners. Publish every affected
-            // side together when the union fits one atomic upload. Keep
-            // the original batch live if a larger change runs past the
-            // per-frame cap. Additional independent groups wait their turn.
-            contact.retain(|p| {
-                !self.seam.contains(p) && !self.deferred_seams.iter().any(|s| s.contains(p))
-            });
-            if self.seam.len() + contact.len() <= MAX_UPLOADS {
-                self.seam.extend(contact);
-                self.seam.sort_unstable();
-            } else if contact.len() > 1 {
-                self.deferred_seams.push_back(contact);
-            }
-        }
+        self.queue_seam(seams::Footprint::at(x, z));
     }
     /// Network edits can touch any corner of the column. Both light and
     /// corner shading can reach a diagonal neighbor.
@@ -406,16 +382,7 @@ impl TerrainStream {
         self.pending_mesh
             .retain(|&p, _| near(p, center, self.radius));
         self.invalid.retain(|&p| near(p, center, self.radius));
-        if self.seam.iter().any(|p| !self.resident.contains_key(p)) {
-            self.seam.clear();
-            for mesh in self.staged.drain(..) {
-                self.pending_mesh.remove(&mesh.pos);
-            }
-        }
-        self.deferred_seams.retain_mut(|seam| {
-            seam.retain(|p| self.resident.contains_key(p));
-            seam.len() >= 2
-        });
+        self.keep_visible_seams();
         self.recent.recenter(world, center, retain);
         let evict: Vec<_> = world
             .loaded_positions()
@@ -528,6 +495,7 @@ impl TerrainStream {
                         // Keep the ticket so another edit can cancel this snapshot.
                         self.staged.push(mesh);
                         if self.staged.len() == self.seam.len() {
+                            self.groups.published(self.seam.len());
                             self.seam.clear();
                             self.staged.drain(..).for_each(upload);
                         }
@@ -537,10 +505,8 @@ impl TerrainStream {
                 }
             }
         }
-        if self.seam.is_empty()
-            && let Some(group) = self.deferred_seams.pop_front()
-        {
-            self.seam.extend(group);
+        if self.seam.is_empty() {
+            self.select_seam();
         }
         let mut deferred = false;
         let mut batch = Request::new();
@@ -582,7 +548,7 @@ impl TerrainStream {
                 || self.pending_mesh.contains_key(&p)
                 || (self.resident.contains_key(&p) && !self.invalid.contains(&p))
                 || self.running.contains(&p)
-                || self.deferred_seams.iter().any(|s| s.contains(&p))
+                || (!self.seam.contains(&p) && self.groups.contains(p))
             {
                 continue;
             }
@@ -805,12 +771,40 @@ mod tests {
     }
 
     #[test]
+    fn a_tall_network_edit_keeps_the_two_faces_together() {
+        let west = ChunkPos::at(15, 8);
+        check_seam_upload([west, ChunkPos::at(16, 8)], |world, stream| {
+            let cells: Vec<_> = (110..130)
+                .map(|y| {
+                    (
+                        ((y - world.min_y()) * 256 + 8 * 16 + 15) as u32,
+                        rustcraft_voxel::Block::Glass,
+                    )
+                })
+                .collect();
+            assert!(world.apply_edits(west, &cells));
+            stream.invalidate_patch(west, &cells);
+        });
+    }
+
+    #[test]
+    fn a_distant_edit_cannot_split_two_overlapping_corners() {
+        // The edit at x=16 needs two columns already shared with x=0.
+        // They fit together in six uploads, but all three edits need ten.
+        check_corner_batches([-64, 0, 16]);
+    }
+
+    #[test]
     fn a_third_disjoint_corner_waits_for_a_separate_upload_budget() {
+        check_corner_batches([0, 32, 64]);
+    }
+
+    fn check_corner_batches(xs: [i32; 3]) {
         let mut stream = TerrainStream::new(1);
         let mut world = World::new(64);
         let center = ChunkPos::at(0, 0);
         stream.recenter(&mut world, center, &mut |_| {});
-        let corners = [0, 32, 64].map(|x| {
+        let corners = xs.map(|x| {
             [
                 ChunkPos::at(x, 0),
                 ChunkPos::at(x - 1, 0),
@@ -824,7 +818,7 @@ mod tests {
                 world.column(q);
             }
         }
-        for x in [0, 32, 64] {
+        for x in xs {
             world.set(x, 137, 0, rustcraft_voxel::Block::GlassPane);
             stream.invalidate(x, 0);
         }
