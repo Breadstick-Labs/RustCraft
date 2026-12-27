@@ -40,6 +40,42 @@ fn crystal(
     }
 }
 
+pub(super) fn rescue(out: &mut Vec<Vertex>, feet: [f32; 3], progress: f32) {
+    // Two interleaved trails. Reconstruct from age alone so a late frame
+    // joins the burst in flight without replaying its beginning.
+    for i in 0..24 {
+        let t = progress + (i % 6) as f32 * 0.055;
+        let angle = TAU * (i as f32 / 24. + t * 0.32);
+        let radius = 0.38 + 0.48 * (1. - (1. - progress).powi(3));
+        let pos = Vec3::from(feet)
+            + Vec3::new(angle.cos() * radius, 0.18 + t * 2.1, angle.sin() * radius);
+        let tint = if i % 2 == 0 {
+            Vec3::new(1., 0.76, 0.24)
+        } else {
+            Vec3::new(0.15, 0.98, 0.64)
+        };
+        crystal(out, pos, 0.043 * (1. - progress), 1.7, tint, true);
+    }
+}
+
+#[test]
+fn rescue_sparks_are_bounded_and_repeatable() {
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    for t in [0., 0.25, 0.75, 0.975] {
+        a.clear();
+        b.clear();
+        rescue(&mut a, [0.; 3], t);
+        rescue(&mut b, [0.; 3], t);
+        assert_eq!(a.len(), 24 * 24);
+        for (x, y) in a.iter().zip(&b) {
+            assert_eq!(x.pos, y.pos);
+            let [dx, dy, dz] = x.pos;
+            assert!(dx.hypot(dz) < 1. && (0.0..3.).contains(&dy));
+        }
+    }
+}
+
 pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32; 3]) {
     let at = Vec3::from(e.at);
     if e.health == 0 || at.distance_squared(eye.into()) > 64. * 64. {

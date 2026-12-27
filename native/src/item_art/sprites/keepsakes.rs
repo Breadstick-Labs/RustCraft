@@ -118,7 +118,11 @@ pub(super) fn compass(c: &mut Sprite) {
 }
 
 pub(super) fn disc(c: &mut Sprite, id: u16) {
-    let label = DYES[usize::from(id % 16)];
+    let label = match id {
+        2268 => [88, 205, 230],
+        2269 => [170, 50, 23],
+        _ => DYES[usize::from(id % 16)],
+    };
     c.stamp(
         [1, 1],
         &[
@@ -182,9 +186,18 @@ pub(super) fn disc(c: &mut Sprite, id: u16) {
         2266 => [
             b"......", b".0..0.", b".0..0.", b".0..0.", b".0..0.", b"......",
         ],
+        2267 => [
+            b".0000.", b".0..0.", b"......", b"......", b".0..0.", b".0000.",
+        ],
+        2268 => [
+            b"..00..", b".0..0.", b"0....0", b"0....0", b"0....0", b".0000.",
+        ],
+        2269 => [
+            b".0..0.", b"0.00.0", b"......", b".0..0.", b"..00..", b"......",
+        ],
         _ => unreachable!(),
     };
-    let ink = if matches!(id, 2258 | 2263 | 2265 | 2266) {
+    let ink = if matches!(id, 2258 | 2263 | 2265..=2267 | 2269) {
         [255, 244, 209]
     } else {
         shade(label, 105)
@@ -195,7 +208,7 @@ pub(super) fn disc(c: &mut Sprite, id: u16) {
 #[test]
 fn record_labels_survive_a_two_tone_display() {
     let mut labels = std::collections::HashSet::new();
-    for id in 2256..=2266 {
+    for id in rustcraft_survival::furnishings::Record::DISCS {
         let [x, y] = origin(Stack::one(id));
         let pixels = std::array::from_fn::<_, 36, _>(|i| {
             let (u, v) = (i as u32 % 6, i as u32 / 6);

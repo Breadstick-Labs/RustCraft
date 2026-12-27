@@ -42,7 +42,7 @@ fn drops(l: &Life) -> Vec<(Point, Stack)> {
 #[test]
 fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
     for (material, id) in [(Block::Dirt, 3), (Block::Stone, 4)] {
-        for power in [3, 4, 6] {
+        for (power, airborne) in [(3, false), (4, false), (6, false), (3, true), (6, true)] {
             let (mut life, mut w) = platform(material);
             if power == 4 {
                 w.set(8, 180, 8, Block::Tnt);
@@ -60,6 +60,11 @@ fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
             assert!(drops(&life).is_empty());
             let (mut life, mut w) = reload(&life, &w);
             for _ in 0..70 {
+                // Keep coverage of larger midair craters alongside the much
+                // smaller ones made with the fuse at the surface.
+                if airborne && life.creeper_fuses.values().any(|&ticks| ticks == 29) {
+                    life.entities[0].at[1] += 0.5;
+                }
                 life.tick(&mut w, &[OBSERVER]);
                 if !life.blasts.is_empty() {
                     break;
@@ -70,7 +75,12 @@ fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
             };
             assert_eq!(blast.power, power as f32);
             let broken = blast.broken.len();
-            assert!(broken > 10);
+            let ground_stone = material == Block::Stone && !airborne && power != 4;
+            if ground_stone {
+                assert_eq!(broken, if power == 3 { 1 } else { 9 });
+            } else {
+                assert!(broken > 10);
+            }
             let items = drops(&life);
             let mut total = 0;
             for &(at, stack) in &items {
@@ -79,11 +89,14 @@ fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
                 assert!((1..=16).contains(&stack.count));
                 total += usize::from(stack.count);
             }
-            assert!(
-                total > 0,
-                "{material:?} power {power} removed {broken} blocks without drops"
-            );
-            assert_eq!(total == broken, power == 4);
+            assert!(total <= broken);
+            if !ground_stone {
+                assert!(
+                    total > 0,
+                    "{material:?} power {power} removed {broken} blocks without drops"
+                );
+                assert_eq!(total == broken, power == 4);
+            }
             // Checkpoint in the crater, then visit every pile twice.
             let (mut life, mut w) = reload(&life, &w);
             assert_eq!(drops(&life), items);
@@ -125,7 +138,10 @@ fn decay_is_per_unit_and_selected_by_source_not_power() {
             BlastSource::Tnt,
             BlastSource::BlockOrMob,
             BlastSource::Charged(7),
-            BlastSource::Skull(None),
+            BlastSource::Wither {
+                direct: None,
+                shooter: None,
+            },
         ]
         .into_iter()
         .enumerate()

@@ -346,7 +346,7 @@ impl Entry {
     }
 
     pub(super) fn has_set(&self) -> bool {
-        matches!(self.stack.id, 298..=317 | 668..=671)
+        matches!(self.stack.id, 298..=317 | 668..=671 | 725..=728)
     }
 
     // Preserve the damage used by existing review sheets. The last
@@ -1423,6 +1423,7 @@ pub(super) fn items() -> Vec<Entry> {
             let name = labels::name(Some(stack));
             let compact = match id {
                 662 => Some("Netherite Upgrade Template".to_owned()),
+                729 => Some("Tide Armor Trim Template".to_owned()),
                 4309..=4316 => Some(
                     name.replace(" Copper Golem Statue", " Statue")
                         .replace(" (", " · ")
@@ -1825,7 +1826,8 @@ mod tests {
         assert_eq!(find("sprite:22"), ["278:0"]);
         assert_eq!(find("sprite:151"), ["302:0", "303:0", "304:0", "305:0"]);
         let materials: BTreeSet<_> = entries.iter().filter_map(|e| e.tiles.worn).collect();
-        assert_eq!(materials.len(), 7);
+        assert_eq!(materials.len(), 8);
+        assert_eq!(find("sprite:690"), ["725:0", "726:0", "727:0", "728:0"]);
         assert_eq!(find("sprite:984"), ["668:0", "669:0", "670:0", "671:0"]);
         assert_eq!(find("sprite:526"), ["588:0"]);
         assert!(

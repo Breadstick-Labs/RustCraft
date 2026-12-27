@@ -181,8 +181,59 @@ pub(super) fn spiral(m: &mut Model) {
         m.part(fin, [x, 4, z - 5], [3, 5, 3], shade(mantle, 36));
     }
     if m.bonded {
-        m.part(BODY, [0, 19, 1], [19, 23, 4], EARTH);
-        m.part(BODY, [0, 30, 1], [13, 4, 13], 0xaa4738);
-        m.part(BODY, [0, 17, -9], [5, 4, 3], HONEY);
+        m.part(BODY, [0, 16, -10], [13, 2, 2], 0xaa4738);
+        m.part(BODY, [0, 16, -11], [4, 3, 2], HONEY);
+        m.pair(BODY, [10, 14, -8], [2, 3, 2], HONEY);
+    }
+}
+
+pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
+    use super::super::creatures::Harness;
+    match layer {
+        Harness::Armor { material, dye } => {
+            let (plate, backing, edge) = super::super::horse::colors(material, dye);
+            // Segmented rim around the spiral. Leave room along the top
+            // for both the coral crest and an independently fitted saddle.
+            m.part(BODY, [0, 20, 14], [18, 12, 4], backing);
+            m.part(BODY, [0, 20, 16], [16, 10, 2], plate);
+            for (y, z, h, d) in [
+                (27, 3, 5, 17),
+                (19, 12, 12, 4),
+                (12, 3, 4, 17),
+                (19, -6, 12, 5),
+            ] {
+                m.pair(BODY, [11, y, z], [3, h, d], plate);
+            }
+            m.pair(BODY, [12, 19, 3], [2, 5, 5], edge);
+            m.pair(BODY, [13, 19, 3], [1, 3, 3], plate);
+            m.part(BODY, [0, 21, -9], [18, 6, 3], plate);
+            m.part(BODY, [0, 18, -11], [17, 1, 2], edge);
+            if m.ornate {
+                for y in [12, 27] {
+                    for z in [-4, 3, 10] {
+                        m.pair(BODY, [13, y, z], [2, 2, 2], edge);
+                    }
+                }
+            }
+        }
+        Harness::Saddle { ridden } => {
+            let leather = 0x7b402c;
+            m.part(BODY, [0, 32, 1], [16, 6, 12], EARTH);
+            m.part(BODY, [0, 36, 1], [18, 4, 14], leather);
+            m.part(BODY, [0, 38, 7], [17, 4, 3], 0xad6052);
+            m.part(BODY, [0, 38, -5], [13, 3, 2], 0xc68e57);
+            for z in [-2, 7] {
+                m.pair(BODY, [10, 32, z], [7, 4, 2], EARTH);
+                m.pair(BODY, [14, 24, z], [2, 16, 2], leather);
+                m.pair(BODY, [14, 19, z], [3, 3, 3], HONEY);
+            }
+            let foot = if ridden { 25 } else { 21 };
+            m.pair(BODY, [14, foot, -2], [5, 1, 5], IRON);
+            if m.ornate {
+                m.part(BODY, [0, 38, 1], [14, 1, 9], 0x572935);
+                m.pair(BODY, [7, 36, 8], [2, 2, 1], HONEY);
+            }
+        }
+        Harness::Carpet(_) | Harness::Chest | Harness::Flight { .. } => {}
     }
 }

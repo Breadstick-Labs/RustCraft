@@ -4,6 +4,15 @@ use super::*;
 use brain::Focus;
 
 impl Life {
+    pub(super) fn bond_to(&mut self, id: u64, a: &mut Explorer) {
+        if a.owner == 0 {
+            a.owner = mix(self.time ^ id ^ 49311).max(1);
+            self.families.assign_solo_owner(a.owner);
+            self.recovery.assign_solo_owner(a.owner);
+        }
+        self.environment.owner.insert(id, a.owner);
+    }
+
     fn interrupt_companion(&mut self, id: u64) {
         if let Some(b) = self.brains.get_mut(&id)
             && b.kind == Creature::Wolf
@@ -27,6 +36,24 @@ impl Life {
         }
         // Discard the old pursuit before another contact can land.
         self.interrupt_companion(id);
+    }
+
+    pub(in crate::life) fn notify_parrot_loss(&mut self, a: &mut Explorer) {
+        let mut lost = false;
+        for (tick, owner) in self.parrot_losses.values_mut() {
+            if *owner == Some(a.owner) && self.time.wrapping_sub(*tick) <= 1 {
+                *owner = None;
+                lost = true;
+            }
+        }
+        if lost
+            && matches!(
+                a.interaction.message(self.time),
+                None | Some(Feedback::Hold | Feedback::Tamed | Feedback::Taming | Feedback::Fed)
+            )
+        {
+            a.interaction.tell(Feedback::ParrotLost, self.time);
+        }
     }
 
     pub(in crate::life) fn companion_use(
@@ -61,7 +88,17 @@ impl Life {
         if kind == Parrot && held == 357 {
             consume(&mut a.pack.items.belt[slot]);
             a.journal.use_item(held);
+            // This interaction is a lethal player hit. The ordinary death pass
+            // consumes credit and pays the drops and experience exactly once.
+            a.journal.kills = a.journal.kills.saturating_add(1);
+            self.recent_hits.remember(id, self.time);
+            self.flowers.rose_mobs.remove(&id);
+            self.machines
+                .vibrate_from(w, cell(e.at), self.time, 15, Some(a.owner));
             self.entities[index].health = 0;
+            self.parrot_losses
+                .insert(id, (self.time, self.environment.owner.get(&id).copied()));
+            self.notify_parrot_loss(a);
             return true;
         }
         if kind == Ocelot
@@ -107,15 +144,10 @@ impl Life {
             if kind == Ocelot {
                 self.families.trust.insert(id, [a.owner; 2]);
             } else {
-                if a.owner == 0 {
-                    a.owner = mix(self.time ^ id ^ 49311).max(1);
-                    self.families.assign_solo_owner(a.owner);
-                    self.recovery.assign_solo_owner(a.owner);
-                }
+                self.bond_to(id, a);
                 if kind == Wolf {
                     self.entities[index].health = TAMED_WOLF_HEALTH;
                 }
-                self.environment.owner.insert(id, a.owner);
                 if kind != Parrot
                     && !(kind == Wolf && terrain::water(at(w, cell(self.entities[index].at))))
                 {

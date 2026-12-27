@@ -400,3 +400,50 @@ fn typing_and_escape_never_move_attack_change_slots_or_drop_items_after_close() 
     assert_eq!(frame.walk, glam::Vec2::ZERO);
     assert!(input.next_command().is_none());
 }
+
+#[test]
+fn only_a_blank_book_at_an_open_quill_request_defers_writing() {
+    use rustcraft_survival::life::{
+        Body, Creature,
+        recovery::VillageView,
+        villagers::{Origin, Outfit, Profession},
+    };
+    let mut world = World::new(39);
+    for z in 6..=8 {
+        for y in 116..=117 {
+            world.set(8, y, z, Block::Air);
+        }
+    }
+    let mut life = Life::default();
+    life.entity([8.5, 116., 6.5], Body::Creature(Creature::Villager), 20);
+    life.entities[0].fleece = Outfit {
+        origin: Origin::Plains,
+        profession: Profession::Librarian,
+    }
+    .code();
+    let stock = |sold_out: u16| VillageView {
+        farmers: vec![
+            serde_json::from_value(serde_json::json!({"id":1,"level":4,"sold_out":sold_out}))
+                .unwrap(),
+        ],
+        ..Default::default()
+    };
+    let mut player = Player::new(39);
+    player.feet = [8.5, 116., 8.5];
+    player.yaw = 0.;
+    player.pitch = -0.22;
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(386));
+    let mut accepts =
+        |p: &Player, a: &Explorer, n| buys_quill(&life, &mut world, p, a, None, Some(&stock(n)));
+    assert!(accepts(&player, &actor, 0));
+    assert!(!accepts(&player, &actor, 1 << 9));
+    player.sneaking = true;
+    assert!(!accepts(&player, &actor, 0));
+    player.sneaking = false;
+    actor.pack.items.belt[0].as_mut().unwrap().meta = 4;
+    assert!(!accepts(&player, &actor, 0));
+    actor.pack.items.belt[0] = Some(Stack::one(386));
+    player.yaw = std::f32::consts::PI;
+    assert!(!accepts(&player, &actor, 0));
+}

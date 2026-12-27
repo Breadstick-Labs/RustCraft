@@ -1,5 +1,4 @@
-//! Carry fractions across hits in this integer-health simulation. A layer
-//! of leather or active fire resets cold buildup, not the potion timer.
+//! Equipment effects, exposure and compatibility with legacy damage fractions.
 use super::*;
 use crate::alchemy::SHELL;
 
@@ -103,15 +102,17 @@ pub(in crate::life) fn resist(damage: u8, amplifier: u8, credit: &mut u8) -> u8 
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(try_from = "SavedAbsorption")]
 pub(super) struct Absorption {
-    points: u8,
+    points: f32,
     ticks: u16,
     regular_ticks: u16,
 }
 
+const RESCUE_FLAG: u16 = 1 << 15;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedAbsorption {
-    points: u8,
+    points: f32,
     ticks: u16,
     #[serde(default)]
     regular_ticks: u16,
@@ -126,8 +127,19 @@ impl TryFrom<SavedAbsorption> for Absorption {
             ticks,
             regular_ticks,
         } = saved;
-        let cap = if ticks > 0 { 16 } else { 4 };
-        if points > cap || !(1..=2400).contains(&ticks.max(regular_ticks)) {
+        let strong = ticks & !RESCUE_FLAG;
+        let rescue = ticks & RESCUE_FLAG != 0;
+        let cap = if rescue {
+            8.
+        } else if strong > 0 {
+            16.
+        } else {
+            4.
+        };
+        if !(0.0..=cap).contains(&points)
+            || !(1..=2400).contains(&strong.max(regular_ticks))
+            || (rescue && !(1..=100).contains(&strong))
+        {
             return Err("invalid absorption");
         }
         Ok(Self {
@@ -142,23 +154,43 @@ impl Gear {
     pub(in crate::life) fn golden_hearts(&mut self, enchanted: bool) {
         let a = self.absorption.get_or_insert_default();
         if enchanted {
-            a.points = 16;
+            a.points = 16.;
             a.ticks = 2400;
             a.regular_ticks = 0;
         } else {
-            a.points = a.points.max(4);
+            a.points = a.points.max(4.);
             a.regular_ticks = 2400;
         }
     }
 
+    pub(in crate::life) fn rescue_hearts(&mut self) {
+        self.absorption = Some(Absorption {
+            points: 8.,
+            ticks: 100 | RESCUE_FLAG,
+            regular_ticks: 0,
+        });
+    }
+
+    pub fn absorption_level(&self) -> u8 {
+        self.absorption.map_or(0, |a| {
+            if a.ticks & RESCUE_FLAG != 0 {
+                2
+            } else if a.ticks > 0 {
+                4
+            } else {
+                1
+            }
+        })
+    }
+
     pub fn absorption(&self) -> u8 {
-        self.absorption.map_or(0, |a| a.points)
+        self.absorption.map_or(0, |a| a.points.ceil() as u8)
     }
 
     pub fn absorption_ticks(&self) -> u16 {
         self.absorption.map_or(0, |a| {
             if a.ticks > 0 {
-                a.ticks
+                a.ticks & !RESCUE_FLAG
             } else {
                 a.regular_ticks
             }
@@ -166,30 +198,43 @@ impl Gear {
     }
 
     pub(in crate::life) fn absorption_label(&self) -> &'static str {
-        if self.absorption.is_some_and(|a| a.ticks > 0) {
-            "Absorption IV"
-        } else {
-            "Absorption"
+        match self.absorption_level() {
+            4 => "Absorption IV",
+            2 => "Absorption II",
+            _ => "Absorption",
         }
     }
 
-    pub(in crate::life) fn spend_absorption(&mut self, damage: u8) -> u8 {
+    pub(in crate::life) fn spend_absorption(&mut self, damage: f32) -> f32 {
         let Some(a) = &mut self.absorption else {
             return damage;
         };
-        let paid = damage.min(a.points);
-        a.points -= paid;
-        damage - paid
+        if a.points == 0. || damage == 0. {
+            return damage;
+        }
+        // A run of resisted pulses should spend exactly two or four points
+        // every five hits. Snap roundoff at each whole point before a tiny
+        // remainder can become either a visible heart or a health charge.
+        let mut remaining = a.points - damage;
+        let whole = remaining.round();
+        if (remaining - whole).abs() <= 32. * f32::EPSILON {
+            remaining = whole;
+        }
+        a.points = remaining.max(0.);
+        (-remaining).max(0.)
     }
 
     pub(super) fn age(&mut self) {
         if let Some(a) = &mut self.absorption {
             a.ticks = a.ticks.saturating_sub(1);
+            if a.ticks == RESCUE_FLAG {
+                a.ticks = 0;
+            }
             a.regular_ticks = a.regular_ticks.saturating_sub(1);
             if a.ticks == 0 {
-                a.points = a.points.min(4);
+                a.points = a.points.min(4.);
             }
-            if a.points == 0 || (a.ticks == 0 && a.regular_ticks == 0) {
+            if a.points == 0. || (a.ticks == 0 && a.regular_ticks == 0) {
                 self.absorption = None;
             }
         }
@@ -272,11 +317,14 @@ impl Gear {
         }
     }
 
-    pub(super) fn resistance(&mut self, damage: u8) -> u8 {
+    pub(in crate::life) fn resistance(&mut self, damage: f32) -> f32 {
+        if damage == 0. {
+            return 0.;
+        }
+        let saved = std::mem::take(&mut self.remainders.resistance);
         if let Some(level) = self.active(Effect::Resistance) {
-            resist(damage, level, &mut self.remainders.resistance)
+            (damage * f32::from(4u8.saturating_sub(level)) + f32::from(saved)) / 5.
         } else {
-            self.remainders.resistance = 0;
             damage
         }
     }
@@ -329,6 +377,34 @@ mod absorption_tests {
     }
 
     #[test]
+    fn resisted_pulses_exhaust_only_the_paid_golden_hearts_across_reload() {
+        let mut a = Explorer::default();
+        for (enchanted, pool) in [(false, 4u8), (true, 16)] {
+            for fifths in 1..=4u8 {
+                a.gear.golden_hearts(enchanted);
+                let cost = f32::from(fifths) / 5.;
+                let mut credit = pool * 5;
+                while credit >= fifths {
+                    assert_eq!(a.gear.spend_absorption(cost), 0.);
+                    credit -= fifths;
+                    assert_eq!(a.gear.absorption(), credit.div_ceil(5));
+                    if credit < 5 {
+                        a = from_value(to_value(a).unwrap()).unwrap();
+                    }
+                }
+                let spill = a.gear.spend_absorption(cost);
+                assert!((spill - f32::from(fifths - credit) / 5.).abs() < 1e-6);
+                assert_eq!(a.gear.absorption(), 0);
+            }
+        }
+
+        a.gear.golden_hearts(false);
+        assert_eq!(a.gear.spend_absorption(3.999), 0.);
+        assert_eq!(a.gear.absorption(), 1);
+        assert!((a.gear.spend_absorption(1.) - 0.999).abs() < 1e-6);
+    }
+
+    #[test]
     fn starvation_spends_absorption_before_health_and_bypasses_resistance() {
         for (difficulty, floor) in [
             (Difficulty::Normal, 1),
@@ -362,16 +438,59 @@ mod absorption_tests {
     }
 
     #[test]
+    fn fractional_armor_hits_reload_and_spill_only_the_uncovered_part() {
+        for hearts in [0., 0.25] {
+            let mut a = Explorer::default();
+            a.vitals.food = 17;
+            a.gear.armor = [310, 311, 312, 313].map(|id| Some(Stack::one(id)));
+            if hearts > 0. {
+                a.gear.rescue_hearts();
+                a.gear.spend_absorption(8. - hearts);
+            }
+            for turn in 1..=5 {
+                a.hurt(1, 0, true);
+                a.hurt(1, 0, true);
+                a = from_value(to_value(&a).unwrap()).unwrap();
+                let spent = 0.21 * f32::from(turn);
+                let hp = 20. - (spent - hearts).max(0.);
+                assert!((a.vitals.exact_health() - hp).abs() < 1e-5);
+                assert_eq!(a.vitals.health, hp.ceil() as u8);
+                let cost = to_value(&a.vitals).unwrap()["exhaustion"].as_f64().unwrap();
+                let count = turn - u8::from(hearts > 0.);
+                assert!((cost - 0.1 * f64::from(count)).abs() < 1e-5);
+                for _ in 0..10 {
+                    a.vitals
+                        .tick(crate::Difficulty::Normal, false, false, false, false);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_armor_debt_from_old_saves_is_spent_once() {
+        let mut a = Explorer::default();
+        let mut gear = to_value(&a.gear).unwrap();
+        gear["armor_remainder"] = json!(12);
+        a.gear = from_value(gear).unwrap();
+        a.hurt(1, 0, true);
+        assert!((a.vitals.exact_health() - 18.52).abs() < 1e-5);
+        assert_eq!(to_value(&a.gear).unwrap()["armor_remainder"], 0);
+        let mut a: Explorer = from_value(to_value(a).unwrap()).unwrap();
+        a.hurt(2, 0, true);
+        assert!((a.vitals.exact_health() - 17.52).abs() < 1e-5);
+    }
+
+    #[test]
     fn absorption_is_spent_after_resistance_and_never_refills_on_reload() {
         let mut a = fortified();
         a.hurt(5, 0, false);
         assert_eq!((a.vitals.health, a.gear.absorption()), (20, 12));
         a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
         assert_eq!(a.gear.absorption(), 12);
-        assert_eq!(a.gear.spend_absorption(15), 3);
+        assert_eq!(a.gear.spend_absorption(15.), 3.);
         a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
         assert_eq!(a.gear.absorption(), 0);
-        assert_eq!(a.gear.spend_absorption(1), 1);
+        assert_eq!(a.gear.spend_absorption(1.), 1.);
         a.gear.golden_hearts(true);
         assert_eq!(a.gear.absorption(), 16);
         a.pack.items.belt[0] = Some(Stack::one(335));
@@ -392,7 +511,7 @@ mod absorption_tests {
         a.pack.items.belt[0] = Some(Stack::one(322));
         a.consume_meal(0, 322, 64);
         assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (4, 9));
-        a.gear.spend_absorption(1);
+        a.gear.spend_absorption(1.);
         a.gear = from_value(to_value(&a.gear).unwrap()).unwrap();
         for _ in 0..9 {
             a.gear.age();
@@ -401,7 +520,7 @@ mod absorption_tests {
         assert!(a.condition_label().unwrap().contains("Absorption 120s"));
         a.gear.golden_hearts(false);
         assert_eq!((a.gear.absorption(), a.gear.absorption_ticks()), (4, 2400));
-        a.gear.spend_absorption(4);
+        a.gear.spend_absorption(4.);
         a.gear.age();
         assert_eq!(a.gear.absorption_ticks(), 0);
         for invalid in [[5, 0, 10], [1, 0, 2401], [0, 0, 0]] {

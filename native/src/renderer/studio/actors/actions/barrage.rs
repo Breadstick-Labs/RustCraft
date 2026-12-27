@@ -86,7 +86,7 @@ pub(super) fn pose(actor: Actor, frame: u32) -> MobSignal {
 }
 
 fn axis(fleece: u8) -> Vec3 {
-    match fleece & 7 {
+    match ShulkerShell::decode(fleece).face {
         1 => -Vec3::Y,
         2 => Vec3::Z,
         3 => -Vec3::Z,
@@ -118,7 +118,9 @@ pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
     let pitch = (1.62 - k.species().dimensions(young)[2]).atan2(6.);
     *e = e.clone().with_mob_pose(signal, 0., pitch, false);
     if k == Shulker && matches!(signal, Draw(_) | Strike(_)) {
-        e.fleece |= 8;
+        let mut shell = ShulkerShell::decode(e.fleece);
+        shell.open = true;
+        e.fleece = shell.encode();
     }
     let Strike(age) = signal else { return };
     let at = Vec3::from(e.at);

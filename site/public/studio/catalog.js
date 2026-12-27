@@ -61,13 +61,19 @@ function actorControls(parent, actor) {
     scuteTint.value = '#2c9b9d'
   }
   const saddle = actor.saddle && field(parent, 'Saddle')
+  const packChest = actor.chest && field(parent, 'Pack chest')
+  const harness = gear('Harness', actor.harness)
+  const goggles = actor.goggles && field(parent, 'Lower goggles')
+  const offhand = actor.shell && field(parent, 'Nautilus shell')
   const tint = actor.armor && field(parent, 'Leather dye')
   if (tint) {
     tint.type = 'color'
     tint.value = '#9f5734'
   }
   const shorn = actor.fleece && field(parent, 'Shorn')
+  const rainbow = actor.rainbow_frames && field(parent, 'Rainbow (jeb_)')
   const dye = actor.fleece && field(parent, 'Wool', actor.colors)
+  const shell = actor.shell_dyes && field(parent, 'Shell', ['Undyed', ...actor.shell_dyes])
   const preset = actor.presets && field(parent, 'Preset', [...actor.presets, 'Custom'])
   const pattern = choice('Pattern', actor.patterns)
   const base = pattern && field(parent, 'Base', actor.colors)
@@ -81,7 +87,7 @@ function actorControls(parent, actor) {
     // Young piglins cannot equip the adult kit. Preserve it for switching back.
     const youngPiglin = actor.name === 'Piglin' && young.checked
     if (left) left.disabled = youngPiglin
-    for (const key of ['shoot', 'volley', 'drink', 'cast', 'ram', 'melee', 'thrust']) {
+    for (const key of ['shoot', 'volley', 'drink', 'cast', 'ram', 'rear', 'melee', 'thrust']) {
       if (!actor[key]) continue
       const action = motion.querySelector('[value=' + key + ']')
       const canSpit = key === 'volley' && ['Llama', 'TraderLlama'].includes(actor.name)
@@ -110,6 +116,7 @@ function actorControls(parent, actor) {
     }
     const args = [motion.value, scenery.value].filter(Boolean)
     if (left?.checked && !left.disabled) args.push('left')
+    if (offhand?.checked) args.push('shell')
     if (young?.checked) args.push('young')
     if (bonded) {
       const sit = motion.value === 'sit'
@@ -128,6 +135,7 @@ function actorControls(parent, actor) {
       if (!scuteTint.parentElement.hidden) args.push('tint', scuteTint.value.slice(1))
     }
     if (appearance?.value) args.push(...appearance.value.split(' '))
+    if (shell && shell.selectedIndex > 0) args.push('dye', String(shell.selectedIndex - 1))
     for (const [key, control] of Object.entries(selects)) {
       if (!control) continue
       control.disabled = !!young?.checked && (key === 'job' || key === 'armor' || key === 'carrying' || key === 'carpet' ||
@@ -141,21 +149,32 @@ function actorControls(parent, actor) {
       tint.parentElement.hidden = selects.armor.disabled || selects.armor.value !== 'Leather'
       if (!tint.parentElement.hidden) args.push('tint', tint.value.slice(1))
     }
-    if (saddle) {
-      saddle.disabled = !!young?.checked
-      if (saddle.checked && !saddle.disabled) args.push('saddle')
+    for (const [control, key] of [[saddle, 'saddle'], [packChest, 'chest']]) {
+      if (!control) continue
+      control.disabled = !!young?.checked
+      if (control.checked && !control.disabled) args.push(key)
+    }
+    if (harness) {
+      harness.disabled = !!young?.checked
+      if (!harness.disabled && harness.value) args.push('harness', String(harness.selectedIndex - 1))
+    }
+    if (goggles) {
+      goggles.disabled = harness.disabled || !harness.value
+      if (!harness.value) goggles.checked = false
+      if (goggles.checked && !goggles.disabled) args.push('goggles')
     }
     if (dye) {
       dye.disabled = shorn.checked
       args.push('dye', String(dye.selectedIndex))
       if (shorn.checked) args.push('shorn')
+      if (rainbow?.checked) args.push('jeb_')
     }
     if (preset) {
       for (const control of [pattern, base, accent]) control.disabled = preset.value !== 'Custom'
       if (pattern.disabled) args.push('preset', preset.value)
       else args.push('pattern', pattern.value, 'base', String(base.selectedIndex), 'accent', String(accent.selectedIndex))
     }
-    const length = actor[motion.value + '_frames'] ?? actor.frames
+    const length = rainbow?.checked ? actor.rainbow_frames : (actor[motion.value + '_frames'] ?? actor.frames)
     return { actor: actor.key, args, length }
   }
 }

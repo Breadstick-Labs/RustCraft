@@ -8,6 +8,8 @@ pub(super) struct Vibration {
     distance_squared: u32,
     frequency: u8,
     player: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<u64>,
 }
 
 impl World {
@@ -74,6 +76,31 @@ impl Machines {
 
     /// Frequencies 1 through 15 are game events, not audible device sounds.
     pub fn vibrate(&mut self, w: &mut World, source: Cell, time: u64, frequency: u8, player: bool) {
+        self.send_vibration(w, source, time, frequency, player, None);
+    }
+
+    /// Preserve the actor through flight, resonance and sensor delay. Older
+    /// events can still run a device but cannot implicate a nearby player.
+    pub fn vibrate_from(
+        &mut self,
+        w: &mut World,
+        source: Cell,
+        time: u64,
+        frequency: u8,
+        owner: Option<u64>,
+    ) {
+        self.send_vibration(w, source, time, frequency, owner.is_some(), owner);
+    }
+
+    fn send_vibration(
+        &mut self,
+        w: &mut World,
+        source: Cell,
+        time: u64,
+        frequency: u8,
+        player: bool,
+        owner: Option<u64>,
+    ) {
         if !(1..=15).contains(&frequency) {
             return;
         }
@@ -120,15 +147,42 @@ impl Machines {
                 distance_squared,
                 frequency,
                 player,
+                owner,
             }));
             self.arm(p, time + (distance as u64).max(1), strength);
         }
     }
 
     pub fn sculk_step(&mut self, w: &mut World, p: Cell, time: u64) {
+        self.start_shriek(w, p, time, 0);
+    }
+
+    /// Called before the first phase or water change hides the terrain origin.
+    /// A placed block, including one in exactly the same cell, has an edit.
+    pub fn retain_shrieker(&mut self, w: &World, p: Cell) -> Option<u8> {
+        let block = w.loaded_block(p)?;
+        if block.launch_id() != 4333 {
+            return None;
+        }
+        if w.edited_block(p).is_none() {
+            self.nodes
+                .entry(p)
+                .or_insert_with(|| Node::new(block))
+                .warning
+                .get_or_insert(0);
+        }
+        self.nodes.get(&p).and_then(|n| n.warning)
+    }
+
+    pub fn start_shriek(&mut self, w: &mut World, p: Cell, time: u64, rank: u8) {
         let block = read(w, p);
         if block.launch_id() == 4333 && !block.sculk_active() {
-            self.nodes.entry(p).or_insert_with(|| Node::new(block));
+            self.retain_shrieker(w, p);
+            let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
+            if let Some(level) = &mut n.warning {
+                *level = rank.min(4);
+            }
+            n.vibration = None;
             self.shriek(w, p, block, time);
         }
     }
@@ -164,8 +218,19 @@ impl Machines {
             return;
         };
         n.pending = None;
-        if b.launch_id() == 4333 && !b.sculk_active() {
-            self.shriek(w, p, b, time);
+        if b.launch_id() == 4333 {
+            let owner = n.vibration.take().and_then(|v| v.owner);
+            if b.sculk_active() {
+                if let Some(rank @ 1..=4) = n.warning {
+                    n.warning = Some(0);
+                    self.effects.push(Effect::FinishShriek { at: p, rank });
+                }
+                self.write(w, p, b.sculk_phase(0));
+            } else if let Some(owner) = owner {
+                self.effects.push(Effect::RelayShriek { at: p, owner });
+            } else {
+                self.sculk_step(w, p, time);
+            }
             return;
         }
         if let Some(event) = n.vibration.take() {
@@ -180,7 +245,7 @@ impl Machines {
             for d in NEIGHBORS {
                 let q = offset(p, d, 1);
                 if w.loaded_block(q) == Some(Block::AmethystBlock) {
-                    self.vibrate(w, q, time, event.frequency, event.player);
+                    self.send_vibration(w, q, time, event.frequency, event.player, event.owner);
                 }
             }
             self.arm(p, time + if b.launch_id() == 4329 { 10 } else { 30 }, 0);
@@ -198,6 +263,7 @@ impl Machines {
                     {
                         let n = self.nodes.entry(q).or_insert_with(|| Node::new(shriek));
                         if n.pending.is_none() {
+                            n.vibration = Some(event.clone());
                             self.arm(q, time + u64::from(d.isqrt()), 0);
                         }
                     }

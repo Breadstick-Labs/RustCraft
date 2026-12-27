@@ -261,7 +261,9 @@ impl Desktop {
         if before != input::locked(&self.explorer) {
             self.capture(ctx, !input::locked(&self.explorer));
         }
-        self.encounter = self.life.encounter.view(self.player.feet);
+        self.encounter = self
+            .life
+            .encounter_view(&self.world, self.player.feet, &self.explorer);
         self.furnishings = self.life.furnishing_view(&self.world, p, &self.explorer);
         let previous = self.life.time.saturating_sub(1);
         self.collections(

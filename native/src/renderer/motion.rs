@@ -2,11 +2,12 @@
 //! geometry across instances. Loose items only need the previous position.
 mod feline;
 mod flight;
+mod panda;
 mod plumage;
 mod shell;
 mod wolf;
 use glam::{Vec2, Vec3};
-use rustcraft_survival::life::{Body, Entity};
+use rustcraft_survival::life::{Body, Creature, Entity};
 use std::collections::HashMap;
 
 /// Keep arrows separate from the short-distance walk and pickup filters.
@@ -141,9 +142,25 @@ pub(super) struct Instance {
     facing: [f32; 2],
     // Previous relative yaw, previous/current pitch and previous pull.
     look: [f32; 4],
-    // One-based hull index. Bit 31 selects the shorter village rig.
+    // One-based hull index. Bit 30 pins a sleeper to the mattress.
+    // Bit 31 selects the shorter riding rig.
     // Combat and attention already use every high bit of lighting.
     ride: u32,
+}
+
+// RGB fits exactly in the 24 significant bits of one instance channel.
+// The GPU interpolates between neighboring ticks for smoother motion.
+fn wool_color(tick: u32) -> f32 {
+    let dyes = &crate::item_art::DYES;
+    let i = (tick / 25) as usize;
+    let t = tick % 25;
+    let mut bytes = [0; 4];
+    for (channel, result) in bytes[..3].iter_mut().enumerate() {
+        let from = u32::from(dyes[i][channel]);
+        let to = u32::from(dyes[(i + 1) % dyes.len()][channel]);
+        *result = ((from * (25 - t) + to * t) / 25) as u8;
+    }
+    u32::from_le_bytes(bytes) as f32
 }
 
 impl Instance {
@@ -192,10 +209,19 @@ impl Instance {
         })
     }
 
+    #[cfg(all(test, feature = "item-studio"))]
+    pub fn crawl_step(&self) -> (f32, f32) {
+        (self.look[3], self.stride)
+    }
+
     // Bits 14..=23 are free outside horse motion. Keep bit 13 intact
     // for glow squid. The pose is per instance, never a mesh cache key.
     pub fn react(&mut self, e: &Entity) {
         use rustcraft_survival::life::{Creature, MobSignal::*};
+        if let Some(tick) = e.rainbow_wool_tick() {
+            self.look[1] = wool_color((tick + 399) % 400);
+            self.look[2] = wool_color(tick);
+        }
         if let Some(yaw) = e.aim_yaw() {
             self.facing = [yaw.sin(), yaw.cos()];
         }
@@ -232,6 +258,40 @@ impl Instance {
         self.lighting |= mode << 14 | u32::from(n) << 17;
     }
 
+    // Match the sleeping player's rotation. Lighting and glint remain
+    // independent. The host chose the bed, the client only needs its turn.
+    pub fn rest_on_bed(&mut self, e: &Entity, world: &rustcraft_voxel::World) -> bool {
+        if !e.villager_sleeping() {
+            return false;
+        }
+        let head = e.at.map(|v| v.floor() as i32);
+        let Some(bed) = world.loaded_block(head) else {
+            return false;
+        };
+        self.facing = if bed == rustcraft_voxel::Block::Bed {
+            [0., -1.]
+        } else if bed.is_bed_head()
+            && !bed.is_straw_bed()
+            && let Some(turn) = bed.bed_turn()
+        {
+            // Local +Z now points from the feet to the head.
+            [[0., -1.], [-1., 0.], [0., 1.], [1., 0.]][turn]
+        } else {
+            return false;
+        };
+        self.previous = self.at;
+        self.stride = 0.;
+        self.ride |= 1 << 30;
+        true
+    }
+
+    /// Mark an armor mesh or the weapon joints on a shared body. The low
+    /// bits still address the hull, and bit 31 still selects the small rig.
+    pub fn enchanted(mut self, hand: bool, tick: u64) -> Self {
+        self.ride |= (if hand { 1 } else { 2 }) << 28 | (tick as u32 & 63) << 16;
+        self
+    }
+
     /// Patient gear predates the typed kit and has its own bounded slot.
     /// A previously unknown item may still be carried as a parcel.
     pub fn patient_tool(&mut self) {
@@ -244,6 +304,33 @@ impl Instance {
         self.facing = Vec2::from_angle(radians)
             .rotate(Vec2::from(self.facing))
             .to_array();
+    }
+
+    // A zero hull index selects the creature seat. Keep the rider's own
+    // scale and follow the mount's interpolation, including after recoil.
+    pub fn sit_on_mob(
+        &mut self,
+        rider: &Body,
+        mount: &Entity,
+        previous: Option<Motion>,
+        tick: u64,
+    ) {
+        use Creature::{Hoglin, Piglin, Pigman, Zoglin};
+        let (_, sample) = Motion::sample(previous, mount.at, mount.health, tick, 0);
+        self.previous = sample.previous;
+        for i in 0..3 {
+            self.previous[i] += self.at[i] - mount.at[i];
+        }
+        if matches!(rider, Body::Young(Pigman))
+            && matches!(mount.body, Body::Young(Hoglin | Zoglin | Piglin | Pigman))
+        {
+            // Nursery seats support the feet. Folding the converted soldier's
+            // legs around the hip would lift both soles off the rider below.
+            self.look[3] = 0.;
+            self.stride = 0.;
+        } else {
+            self.ride = 1 << 31;
+        }
     }
 
     // The hull supplies motion. The passenger retains its own pose.
@@ -407,6 +494,7 @@ struct Gaze {
     pitch: f32,
     pace: f32,
     fuse: u8,
+    sleeping_fox: bool,
     beat: u8,
     tick: u64,
 }
@@ -423,6 +511,7 @@ impl Gaze {
 
 #[derive(Clone, Copy, Default)]
 struct HorseGait {
+    kind: Option<Creature>,
     start: Option<Vec3>,
     graze: f32,
     lift: f32,
@@ -543,7 +632,9 @@ impl Motion {
             || matches!(e.mob_signal(), Strike(_)) && prior.is_some_and(|(p, _)| p.throwing);
         let style = match weapon {
             Weapon::Bare => 0u32,
-            Weapon::Crossbow => 5,
+            // During inspection the weapon rides on the primary wrist,
+            // leaving the off hand free instead of driving both arms.
+            Weapon::Crossbow if !e.kit.inspecting_gold() => 5,
             w if w.spear() => 2,
             Weapon::Trident => 3,
             Weapon::IceBall if self.throwing || !matches!(e.mob_signal(), Strike(_)) => 4,
@@ -592,7 +683,7 @@ impl Motion {
         // Turn the shoulders under the hands before loading, including
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
-            Blaze, Breeze, Cat, Dolphin, ElderGuardian, Ghast, Goat, Guardian, Llama, Ocelot,
+            Blaze, Breeze, Cat, Dolphin, ElderGuardian, Fox, Ghast, Goat, Guardian, Llama, Ocelot,
             Piglin, Pillager, SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
         };
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
@@ -617,7 +708,7 @@ impl Motion {
         // A perch follows its carrier's gaze through strafing and reversals.
         let sighted = (armed
             || caster
-            || (matches!(e.body, Body::Creature(Goat) | Body::Young(Goat))
+            || (matches!(e.body, Body::Creature(Goat | Fox) | Body::Young(Goat | Fox))
                 && matches!(e.mob_signal(), MobSignal::Draw(_))))
             && e.aim_yaw().is_some()
             && matches!(
@@ -650,6 +741,7 @@ impl Motion {
                 (distance * 18.).min(1.)
             },
             beat: 0,
+            sleeping_fox: e.fox_sleeping(),
             fuse: match e.mob_signal() {
                 MobSignal::Fuse(n) => n,
                 _ => 0,
@@ -712,14 +804,13 @@ impl Motion {
         instance.look = [delta, last.pack(), gaze.pack(), phase];
         // Apply exposure tremor to the visible pose only. Using it as a
         // heading sample would turn the animal or steer the next attack.
-        use rustcraft_survival::life::Creature::{Hoglin, PiglinBrute};
-        let exposed = e.health > 0
-            && e.fleece & 1 != 0
-            && matches!(
-                e.body,
-                Body::Creature(Hoglin | Piglin | PiglinBrute)
-                    | Body::Young(Hoglin | Piglin | PiglinBrute)
-            );
+        use rustcraft_survival::life::Creature::{Hoglin, PiglinBrute, Skeleton};
+        let changing = match e.body {
+            Body::Creature(Hoglin | Piglin | PiglinBrute | Skeleton)
+            | Body::Young(Hoglin | Piglin | PiglinBrute) => e.fleece & 1 != 0,
+            _ => e.undead_shaking(),
+        };
+        let exposed = e.health > 0 && changing;
         instance.facing = if exposed {
             let phase = (tick as f64 + (e.id % 4096) as f64) * 3.25;
             let tremor = (0.4 * std::f32::consts::PI).to_radians() * phase.cos() as f32;
@@ -845,7 +936,20 @@ impl Motion {
                     Creature::Creaking if !e.creaking_awake() => 10,
                     Creature::Creaking if e.creaking_frozen() => 11,
                     Creature::Creaking => 12,
+                    // Rest carries no clock on boars. Distinguish two folded
+                    // stances without allocating a new rig or a mesh cache key.
+                    Creature::Fox if e.fox_sleeping() || e.fox_sitting() => {
+                        let pose = if e.fox_sleeping() { 27 } else { 29 };
+                        instance.lighting |= pose << 17;
+                        13
+                    }
+                    // Gait 13 has no draw phase on boars. Foxes use that
+                    // combination only during the crouch, arc and landing.
+                    Creature::Fox if matches!(e.mob_signal(), MobSignal::Draw(_)) => 13,
                     Creature::Hoglin | Creature::Zoglin => 13,
+                    Creature::Panda => {
+                        self.panda(instance, e, prior.map(|(_, g)| g), elapsed as u8)
+                    }
                     Creature::Armadillo => self.shell(instance, e, prior, elapsed as u8),
                     Creature::Dolphin => {
                         // The spine follows the observed slope, not the
@@ -899,11 +1003,22 @@ impl Motion {
         Some(self.horse.start?.lerp(self.at.into(), blend))
     }
 
+    pub fn mount_kind(&self) -> Option<Creature> {
+        self.horse.kind
+    }
+
     /// Riders, including the first-person eye, follow exactly the displayed
     /// animal. A replacement peer or teleport cannot carry a stale offset.
     pub fn seat_offset(&self, feet: [f32; 3], blend: f32) -> Option<Vec3> {
+        let kind = self.horse.kind?;
+        if kind.camel() || kind == Creature::HappyGhast {
+            // The host has already offset each seat along the body. Apply
+            // just the body interpolation or the two players collapse together.
+            let offset = self.displayed_horse(blend)? - Vec3::from(self.at);
+            return (offset.length_squared() <= 4.).then_some(offset);
+        }
         let offset = self.displayed_horse(blend)?
-            + Vec3::Y * rustcraft_survival::life::horses::SEAT
+            + Vec3::Y * rustcraft_survival::life::horses::seat(kind)
             - Vec3::from(feet);
         (offset.length_squared() <= 4.).then_some(offset)
     }
@@ -940,7 +1055,7 @@ impl Motion {
         let pace = (distance * 3.).min(1.);
         pose.pace += (pace - pose.pace).clamp(-0.35, 0.5);
         self.horse = pose;
-        self.mount_anchor(instance, previous, rider_yaw, blend);
+        self.mount_anchor(Creature::Horse, instance, previous, rider_yaw, blend);
         // Light, hurt, age and preview occupy bits 0..11. Horse layers
         // share one snapshot of the gait and a single facing direction.
         let encode = |v: f32| (v * 63.).round() as u32;
@@ -963,7 +1078,7 @@ impl Motion {
         let (mut movement, mut horse) =
             Self::sample(previous.copied(), mount.at, mount.health, tick, 0);
         movement.watch(&mut horse, previous, mount, tick);
-        movement.mount_anchor(&mut horse, previous, None, blend);
+        movement.mount_anchor(Creature::SkeletonHorse, &mut horse, previous, None, blend);
         rider.previous = horse.previous;
         rider.previous[1] += rustcraft_survival::life::horses::JOCKEY_SEAT;
         let yaw = horse.facing[0].atan2(horse.facing[1]);
@@ -975,6 +1090,7 @@ impl Motion {
     // Share the saddle anchor without overwriting their joint signals.
     pub fn mount_anchor(
         &mut self,
+        kind: Creature,
         instance: &mut Instance,
         previous: Option<&Self>,
         rider_yaw: Option<f32>,
@@ -992,6 +1108,7 @@ impl Motion {
             .unwrap_or_else(|| self.at.into());
         instance.previous = start.to_array();
         self.horse.start = Some(start);
+        self.horse.kind = Some(kind);
     }
 
     pub fn pickup(previous: Option<Self>, at: [f32; 3]) -> (Self, [f32; 3]) {
@@ -1005,7 +1122,8 @@ impl Motion {
     // turn it toward that displacement. Only the lid and head move.
     pub fn shulker(&mut self, instance: &mut Instance, previous: Option<&Self>, state: u8) {
         const STEPS: u8 = 5;
-        let target = if state & 8 != 0 { STEPS } else { 0 };
+        let shell = rustcraft_survival::life::ShulkerShell::decode(state);
+        let target = if shell.open { STEPS } else { 0 };
         let last = previous
             .filter(|p| p.at == self.at)
             .and_then(|p| p.lid)
@@ -1020,7 +1138,16 @@ impl Motion {
         instance.facing =
             [last, next].map(|n| (f32::from(n) - f32::from(target)) / f32::from(STEPS));
         // Signed cardinal index in voxel.wgsl::shell_axis.
-        instance.stride = [2., 3., 4., 5., 0., 1., 2., 2.][usize::from(state & 7)];
+        instance.stride = [2., 3., 4., 5., 0., 1.][usize::from(shell.face)];
+    }
+
+    /// Keep contact and lift a quarter-cycle apart. Recover the distance
+    /// from the sampled feet so stops and teleports plant all the feet.
+    pub fn crawl(&self, instance: &mut Instance) {
+        let delta = Vec3::from(instance.at) - Vec3::from(instance.previous);
+        let travel = Vec2::new(delta.x, delta.z).length();
+        instance.look[3] = self.phase - travel * 6.;
+        instance.stride = travel * 6.;
     }
 
     pub fn sample(
@@ -1088,6 +1215,33 @@ impl Motion {
             ride: 0,
         };
         (motion, instance)
+    }
+}
+
+#[test]
+fn rainbow_wool_packs_adjacent_ticks_through_the_wrap() {
+    use rustcraft_survival::life::{Creature, Life};
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Sheep), 8);
+    let e = &mut life.entities[0];
+    let mut previous = None;
+    for t in 0..=400 {
+        e.set_rainbow_wool(Some(t));
+        let (_, mut instance) = Motion::sample(None, [0.; 3], 8, t.into(), 511);
+        instance.react(e);
+        if let Some(before) = previous {
+            assert_eq!(instance.look[1], before);
+        }
+        previous = Some(instance.look[2]);
+        let color = (instance.look[2] as u32).to_le_bytes();
+        let from = crate::item_art::DYES[(t as usize / 25) % 16];
+        let to = crate::item_art::DYES[(t as usize / 25 + 1) % 16];
+        for c in 0..3 {
+            let expected = f32::from(from[c])
+                + (f32::from(to[c]) - f32::from(from[c])) * (t % 25) as f32 / 25.;
+            assert!((expected - f32::from(color[c])).abs() < 1.);
+        }
+        assert_eq!(instance.lighting, 511);
     }
 }
 
@@ -1232,6 +1386,7 @@ fn gallop_shares_the_seat_at_late_and_early_replies_without_stealing_light_bits(
         id: 8,
         tame: true,
         tack: Default::default(),
+        cargo_slots: 0,
         max_health: 27,
         charge: 0,
         grazing: true,
@@ -1380,7 +1535,13 @@ fn storm_archer_legs_share_the_saddle_but_not_the_bow_heading() {
         rider.at[1] += JOCKEY_SEAT;
         let (mut h, mut horse) = Motion::sample(animal, mount.at, mount.health, tick, 80);
         h.watch(&mut horse, animal.as_ref(), &mount, tick);
-        h.mount_anchor(&mut horse, animal.as_ref(), None, 0.37);
+        h.mount_anchor(
+            Creature::SkeletonHorse,
+            &mut horse,
+            animal.as_ref(),
+            None,
+            0.37,
+        );
         let (mut m, mut i) = Motion::sample(bow, rider.at, rider.health, tick, 61);
         m.archer(&mut i, bow.as_ref(), &rider, tick);
         assert!(i.stride.abs() <= 0.45);
@@ -1569,6 +1730,140 @@ fn observation_stops_the_stride_but_leaves_the_crown_free_to_turn() {
 }
 
 #[test]
+fn sleepers_face_up_with_their_heads_on_the_pillow_in_both_sizes() {
+    use rustcraft_survival::life::{Creature::Villager, Life};
+    use rustcraft_voxel::{Block, World};
+    for body in [Body::Creature(Villager), Body::Young(Villager)] {
+        for bed in [
+            Block::BedHeadNorth,
+            Block::BedHeadWest,
+            Block::WhiteBedHeadSouth,
+            Block::BedHeadEast,
+            Block::Bed,
+        ] {
+            let mut world = World::new(7);
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            life.rules.advance_time = false;
+            life.time = 99;
+            life.set_world_time(15000);
+            let head = [8, 116, 6];
+            let (foot, block) = bed.bed_partner(head).unwrap_or((head, bed));
+            for [x, y, z] in [head, foot, [7, 116, 5]] {
+                world.set(x, y - 1, z, Block::Stone);
+            }
+            world.set(8, 116, 6, bed);
+            world.set(foot[0], foot[1], foot[2], block);
+            let at = [7.5, 116., 5.5];
+            life.entity(at, body, 20);
+            let listener = [8.5, 116., 11.5];
+            life.tick(&mut world, &[listener]);
+            let sleeper = life.visible(listener).pop().unwrap();
+            assert!(sleeper.villager_sleeping(), "{body:?}, {bed:?}");
+            let (_, initial) = Motion::sample(None, sleeper.at, 20, 100, 511);
+            let mut i = initial;
+            i.previous = at;
+            assert!(i.rest_on_bed(&sleeper, &world));
+            assert_eq!(i.previous, sleeper.at);
+            assert_eq!(i.ride, 1 << 30);
+            assert_eq!(i.lighting, 511);
+            let heading = if foot == head {
+                [0., -1.]
+            } else {
+                [(foot[0] - head[0]) as f32, (head[2] - foot[2]) as f32]
+            };
+            assert_eq!(i.facing, heading);
+            let mut fresh = initial;
+            assert!(!fresh.rest_on_bed(&sleeper, &World::new(7)));
+            life.set_world_time(5000);
+            life.tick(&mut world, &[listener]);
+            let awake = life.visible(listener).pop().unwrap();
+            assert!(!fresh.rest_on_bed(&awake, &world));
+            assert_eq!(fresh.ride, 0);
+        }
+    }
+}
+
+#[test]
+fn fox_den_poses_reuse_the_rest_clock_and_clear_on_waking() {
+    use rustcraft_survival::life::{Creature::Fox, Life, MobSignal::Rest};
+    fn den_pose(body: Body, roof: bool) -> Entity {
+        use rustcraft_voxel::{Block, World};
+
+        // The shaded fox falls asleep on tick one. The exposed fox sits
+        // on that same tick. Sample both through the normal visible frame.
+        let mut w = World::new(if roof { 15 } else { 85 });
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        life.set_world_time(6000);
+        let at = [8.5, 116., 6.5];
+        w.set(8, 115, 6, Block::Stone);
+        if roof {
+            w.set(8, 118, 6, Block::Stone);
+        }
+        life.entity(at, body, 10);
+        life.tick(&mut w, &[[26.5, 116., 6.5]]);
+        let fox = life.visible(at).pop().unwrap();
+        assert_eq!((fox.fox_sleeping(), fox.fox_sitting()), (roof, !roof));
+        fox
+    }
+
+    for body in [Body::Creature(Fox), Body::Young(Fox)] {
+        let sleeping = den_pose(body, true);
+        let sitting = den_pose(body, false);
+        let awake = sitting.clone().with_mob_pose(Rest, 0., 0., false);
+        let mut prior = None;
+        for (t, e, phase) in [(1, sleeping, 27), (2, sitting, 29), (3, awake, 0)] {
+            let (mut m, mut i) = Motion::sample(prior, e.at, 10, t, 141);
+            i.react(&e);
+            m.watch(&mut i, prior.as_ref(), &e, t);
+            assert_eq!(
+                i.lighting >> 26 & 1,
+                u32::from(matches!(body, Body::Young(_)))
+            );
+            assert_eq!(i.lighting >> 22 & 15, if phase == 0 { 0 } else { 13 });
+            assert_eq!(i.lighting >> 14 & 7, 0);
+            assert_eq!(i.lighting >> 17 & 31, phase);
+            assert_eq!(m.gaze.unwrap().sleeping_fox, phase == 27);
+            prior = Some(m);
+        }
+    }
+}
+
+#[test]
+fn fox_pounce_and_faceplant_leave_the_walking_rig_free() {
+    use rustcraft_survival::life::{Creature::Fox, Life, MobSignal::*};
+    for body in [Body::Creature(Fox), Body::Young(Fox)] {
+        let mut life = Life::default();
+        life.entity([0.; 3], body, 10);
+        let actor = life.entities.pop().unwrap();
+        let mut prior = None;
+        for t in 0..=21 {
+            let signal = if t == 21 { Follow } else { Draw(t as u8) };
+            let e = actor.clone().with_mob_pose(signal, 1.1, 0., false);
+            let (mut m, mut i) = Motion::sample(prior, e.at, 10, t, 141);
+            i.react(&e);
+            m.watch(&mut i, prior.as_ref(), &e, t);
+            assert_eq!(
+                i.lighting >> 26 & 1,
+                u32::from(matches!(body, Body::Young(_)))
+            );
+            if t < 21 {
+                assert_eq!(i.lighting >> 22 & 15, 13);
+                assert_eq!(i.lighting >> 14 & 7, 3);
+                assert_eq!(i.lighting >> 17 & 31, t as u32);
+                assert!((m.heading.x - 1.1_f32.sin()).abs() < 0.03);
+            } else {
+                assert_eq!(i.lighting >> 22 & 15, 0);
+            }
+            prior = Some(m);
+        }
+    }
+}
+
+#[test]
 fn boar_strike_and_conversion_tremor_leave_navigation_unaffected() {
     use rustcraft_survival::life::{Creature::*, Life, MobSignal::*};
     for kind in [Hoglin, Zoglin, Piglin, PiglinBrute, Pigman, Pig] {
@@ -1607,6 +1902,41 @@ fn boar_strike_and_conversion_tremor_leave_navigation_unaffected() {
                 assert_eq!(extent, 0.);
             }
         }
+    }
+}
+
+#[test]
+fn undead_tremor_respects_villager_outfits_and_stops_after_conversion() {
+    use rustcraft_survival::life::{Creature::*, Life};
+    for (kind, code, shaking) in [
+        (Zombie, 1, false),
+        (Zombie, 105, false),
+        (Zombie, 128, true),
+        (Husk, 128, true),
+        (Drowned, 128, true),
+        (Frostbite, 128, true),
+        (Skeleton, 1, true),
+        (Stray, 1, false),
+        (Pigman, 128, false),
+    ] {
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(kind), 10);
+        let mut actor = life.entities.pop().unwrap();
+        let mut prior = None;
+        let mut extent = 0_f32;
+        for t in 0..=10 {
+            actor.fleece = if t < 10 { code } else { 0 };
+            let (mut m, mut i) = Motion::sample(prior, actor.at, 10, t, 141);
+            i.react(&actor);
+            m.watch(&mut i, prior.as_ref(), &actor, t);
+            assert_eq!(m.heading, Vec2::Y);
+            if t == 10 {
+                assert_eq!(i.facing, Vec2::Y.to_array());
+            }
+            extent = extent.max(i.facing[0].abs());
+            prior = Some(m);
+        }
+        assert_eq!(extent > 0., shaking, "{kind:?} {code}");
     }
 }
 
@@ -1824,6 +2154,25 @@ fn ice_snow_spit_and_three_pronged_shots_follow_their_own_integration_order() {
 }
 
 #[test]
+fn piglin_barter_frees_the_offhand_then_restores_the_crossbow_pose() {
+    use rustcraft_survival::life::{Life, MobKit};
+    let mut life = Life::default();
+    life.entity([0.; 3], Body::Creature(Creature::Piglin), 16);
+    let mut e = life.entities.pop().unwrap();
+    let mut previous = None;
+    for (tick, pose) in [0u32, 1, 0].into_iter().enumerate() {
+        e.kit = MobKit::try_from(pose << 19).unwrap().with_left_handed(true);
+        let tick = tick as u64;
+        let (mut motion, mut i) = Motion::sample(previous, e.at, 12, tick, 0x188);
+        motion.soldier(&mut i, previous.as_ref(), &e, tick);
+        assert_eq!(i.lighting & 511, 0x188);
+        assert_eq!((i.lighting >> 22) & 1, 1);
+        assert_eq!((i.lighting >> 24) & 7, if pose == 1 { 1 } else { 5 });
+        previous = Some(motion);
+    }
+}
+
+#[test]
 fn loaded_raiders_turn_over_strafing_feet_without_losing_pose_or_lighting() {
     use rustcraft_survival::life::{Creature::*, Life, MobSignal::*, Weapon};
     for kind in [Pillager, Piglin, Witch, Ghast, Blaze, Breeze] {
@@ -1989,6 +2338,226 @@ fn axolotl_roll_reverses_from_the_current_sample_and_rejoins_at_rest() {
 }
 
 #[test]
+fn ravager_rider_keeps_the_rear_offset_while_the_mount_steps() {
+    use rustcraft_survival::life::{Creature::Ravager, Life};
+    let mut life = Life::default();
+    let prior = [4., 65., 4.];
+    let at = [5., 66., 4.5];
+    life.entity(at, Body::Creature(Ravager), 100);
+    let (previous, _) = Motion::sample(None, prior, 100, 1, 0);
+    let end = [at[0], at[1] + 1.6625, at[2] - 0.0625];
+    let (_, mut rider) = Motion::sample(None, end, 24, 2, 0);
+    rider.sit_on_mob(
+        &Body::Creature(Creature::Pillager),
+        &life.entities[0],
+        Some(previous),
+        2,
+    );
+    assert_eq!(
+        rider.previous,
+        [prior[0], prior[1] + 1.6625, prior[2] - 0.0625]
+    );
+    assert_eq!(rider.ride, 1 << 31);
+    assert_eq!(rider.at, end);
+}
+
+#[test]
+fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
+    use super::actors::jockey_mount;
+    use crate::avatars::CreatureModel;
+    use rustcraft_survival::life::{Creature::*, Jockey, Life, horses::HorseView};
+
+    let prior = [4., 65., 4.];
+    let (previous, _) = Motion::sample(None, prior, 40, 1, 0);
+    for host in [Hoglin, Zoglin, Piglin, Pigman] {
+        let heights = if matches!(host, Piglin | Pigman) {
+            &[0.7925, 1.585][..]
+        } else {
+            &[0.6875, 1.48, 2.2725][..]
+        };
+        for (at, hp) in [([5., 65., 4.5], 40), ([6.4, 65., 4.], 38)] {
+            let mut life = Life::default();
+            life.entity(
+                at,
+                Body::Young(host),
+                if matches!(host, Piglin | Pigman) {
+                    16
+                } else {
+                    hp
+                },
+            );
+            let mut view = HorseView::default();
+            for (i, &height) in heights.iter().enumerate() {
+                let end = [at[0], at[1] + height, at[2]];
+                life.entity(end, Body::Young(Piglin), 16);
+                view.jockeys.push(Jockey {
+                    mount: life.entities[0].id,
+                    rider: life.entities[i + 1].id,
+                });
+            }
+            for i in 1..=heights.len() {
+                for kind in [Piglin, Pigman] {
+                    life.entities[i].body = Body::Young(kind);
+                    let rider = &life.entities[i];
+                    let mount = jockey_mount(rider, Some(&view), &life.entities).unwrap();
+                    assert_eq!(mount.id, life.entities[0].id);
+                    for history in [Some(previous), None] {
+                        let (_, mut instance) = Motion::sample(None, rider.at, rider.health, 2, 0);
+                        instance.sit_on_mob(&rider.body, mount, history, 2);
+                        let start = if history.is_some() { prior } else { at };
+                        assert_eq!(instance.previous, [start[0], rider.at[1], start[2]]);
+                        assert_eq!(instance.ride, if kind == Pigman { 0 } else { 1 << 31 });
+                        assert_eq!(instance.at, rider.at);
+                    }
+                    // Conversion switches from hinged to soldier joints.
+                    let legs = if kind == Pigman { [123, 124] } else { [98, 99] };
+                    for ornate in [false, true] {
+                        let mut mesh = Vec::new();
+                        CreatureModel::of(rider)
+                            .unwrap()
+                            .append_with_style(&mut mesh, rider.at, ornate);
+                        for leg in legs {
+                            assert!(mesh.iter().any(|v| v.tile & 255 == leg));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nursery_conversion_keeps_feet_and_boots_planted_in_both_looks() {
+    use crate::avatars::CreatureModel;
+    use rustcraft_survival::life::{ArmorMaterial, Creature::*, Life, Weapon};
+
+    let mut life = Life::default();
+    life.entity([4., 65., 4.], Body::Young(Zoglin), 40);
+    life.entity([4., 65.6875, 4.], Body::Young(Pigman), 20);
+    let mut rider = life.entities.pop().unwrap();
+    rider.kit = rider
+        .kit
+        .with_weapon(Weapon::GoldenSword)
+        .with_armor(3, ArmorMaterial::Gold);
+    let (mut prior, mut first) = Motion::sample(None, rider.at, rider.health, 1, 0);
+    prior.soldier(&mut first, None, &rider, 1);
+    prior.phase = 0.25;
+    rider.at[0] += 0.2;
+    let (mut motion, mut instance) =
+        Motion::sample(Some(prior), rider.at, rider.health, 2, 1 << 10);
+    motion.soldier(&mut instance, Some(&prior), &rider, 2);
+    assert!(instance.stride > instance.look[3] && instance.look[3] > 0.);
+    let before = instance;
+    let mount = &mut life.entities[0];
+    mount.at[0] = rider.at[0];
+    instance.sit_on_mob(&rider.body, mount, None, 2);
+    // In the soldier rig the two phase endpoints drive leg swing, and
+    // the seated bit folds legs 123/124 up around the hip.
+    assert_eq!((instance.look[3], instance.stride), (0., 0.));
+    assert_eq!(&instance.look[..3], &before.look[..3]);
+    assert_eq!(instance.lighting, before.lighting);
+    for hand in [false, true] {
+        let layer = instance.enchanted(hand, 2);
+        assert_eq!(layer.ride & 0x8000_ffff, 0);
+        assert_eq!(layer.position(), rider.at);
+    }
+    let layers = CreatureModel::loadout(&rider, [0; 5]);
+    for ornate in [false, true] {
+        let mut held = Vec::new();
+        layers[0]
+            .unwrap()
+            .append_with_style(&mut held, rider.at, ornate);
+        assert!(held.iter().any(|v| v.tile & 255 == 127));
+        for model in [CreatureModel::of(&rider), layers[4]] {
+            let mut mesh = Vec::new();
+            model
+                .unwrap()
+                .append_with_style(&mut mesh, rider.at, ornate);
+            for leg in [123, 124] {
+                let foot = mesh
+                    .iter()
+                    .filter(|v| v.tile & 255 == leg)
+                    .map(|v| v.pos[1])
+                    .fold(f32::INFINITY, f32::min);
+                assert!((foot - rider.at[1]).abs() < 1e-4);
+            }
+        }
+    }
+    for host in [
+        Body::Young(Chicken),
+        Body::Creature(Chicken),
+        Body::Creature(Strider),
+    ] {
+        mount.body = host;
+        let mut other = before;
+        other.sit_on_mob(&rider.body, mount, None, 2);
+        assert_eq!(other.ride, 1 << 31);
+    }
+}
+
+#[test]
+fn nursery_seats_require_a_live_linked_rider_and_visible_juvenile_host() {
+    use super::actors::jockey_mount;
+    use rustcraft_survival::life::{Creature::*, Jockey, Life, horses::HorseView};
+
+    let mut life = Life::default();
+    life.entity([4., 65., 4.], Body::Young(Zoglin), 40);
+    life.entity([4., 65.6875, 4.], Body::Young(Pigman), 20);
+    let mut rider = life.entities.pop().unwrap();
+    let mut view = HorseView::default();
+    assert!(jockey_mount(&rider, Some(&view), &life.entities).is_none());
+    view.jockeys.push(Jockey {
+        mount: life.entities[0].id,
+        rider: rider.id,
+    });
+    assert!(jockey_mount(&rider, None, &life.entities).is_none());
+    assert!(jockey_mount(&rider, Some(&view), &[]).is_none());
+    assert!(jockey_mount(&rider, Some(&view), &life.entities).is_some());
+    rider.health = 0;
+    assert!(jockey_mount(&rider, Some(&view), &life.entities).is_none());
+    rider.health = 20;
+    view.jockeys[0].rider += 1;
+    assert!(jockey_mount(&rider, Some(&view), &life.entities).is_none());
+    view.jockeys[0].rider = rider.id;
+    view.jockeys[0].mount += 1;
+    assert!(jockey_mount(&rider, Some(&view), &life.entities).is_none());
+    view.jockeys[0].mount = life.entities[0].id;
+    for body in [
+        Body::Creature(Hoglin),
+        Body::Creature(Zoglin),
+        Body::Creature(Piglin),
+        Body::Creature(Pigman),
+        Body::Young(Pig),
+    ] {
+        life.entities[0].body = body;
+        assert!(jockey_mount(&rider, Some(&view), &life.entities).is_none());
+    }
+}
+
+#[test]
+fn chicken_passenger_shares_the_mounts_recoil_without_a_vehicle_index() {
+    use rustcraft_survival::life::{Creature::Chicken, Life};
+    let mut life = Life::default();
+    let prior = [4., 65., 4.];
+    let at = [6.4, 65., 4.];
+    life.entity(at, Body::Creature(Chicken), 2);
+    let (previous, _) = Motion::sample(None, prior, 4, 1, 0);
+    for offset in [0.1875, 0.5125, 0.575] {
+        let end = [at[0], at[1] + offset, at[2]];
+        let (_, mut rider) = Motion::sample(None, end, 20, 2, 0);
+        rider.sit_on_mob(
+            &Body::Young(Creature::Zombie),
+            &life.entities[0],
+            Some(previous),
+            2,
+        );
+        assert_eq!(rider.previous, [prior[0], end[1], prior[2]]);
+        assert_eq!(rider.ride, 1 << 31);
+        assert_eq!(rider.at, end);
+    }
+}
+
+#[test]
 fn seated_creatures_face_out_at_the_stern_and_leave_the_walk_cycle_on_land() {
     use rustcraft_survival::life::{Creature::*, Life};
     use rustcraft_voxel::vehicles::{VehicleKind, VehicleView};
@@ -2038,6 +2607,91 @@ fn seated_creatures_face_out_at_the_stern_and_leave_the_walk_cycle_on_land() {
                 assert_eq!(on_land.lighting, 77);
                 assert_eq!(on_land.stride, 0.);
             }
+        }
+    }
+}
+
+#[test]
+fn harness_preserves_four_seats_and_the_drivers_turn_during_interpolation() {
+    let mut previous = None;
+    for t in 0..4 {
+        let at = [0., 60. + t as f32 * 0.2, -(t as f32)];
+        let yaw = t as f32 * 0.3;
+        let (mut motion, mut draw) = Motion::sample(previous, at, 15, t, 0);
+        motion.mount_anchor(
+            Creature::HappyGhast,
+            &mut draw,
+            previous.as_ref(),
+            Some(yaw),
+            1.,
+        );
+        assert_eq!(draw.facing, [yaw.sin(), yaw.cos()]);
+        for blend in [0., 0.4, 1.] {
+            let body = Vec3::from(draw.previous).lerp(at.into(), blend);
+            for i in 0..4 {
+                let (s, c) = (yaw + i as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+                let offset = Vec3::new(s * 1.7, 4., -c * 1.7);
+                let feet = Vec3::from(at) + offset;
+                let actual = feet + motion.seat_offset(feet.into(), blend).unwrap();
+                assert!(actual.abs_diff_eq(body + offset, 1e-5));
+            }
+        }
+        previous = Some(motion);
+    }
+}
+
+#[test]
+fn camel_eyes_stay_in_different_seats_during_interpolation() {
+    for kind in [Creature::Camel, Creature::CamelHusk] {
+        let mut previous = None;
+        for t in 0..4 {
+            let at = [0., 60. + t as f32 * 0.2, -(t as f32)];
+            let (mut motion, mut draw) = Motion::sample(previous, at, 15, t, 0);
+            motion.mount_anchor(kind, &mut draw, previous.as_ref(), Some(0.), 1.);
+            for blend in [0., 0.4, 1.] {
+                for dz in [-0.5, 0.7] {
+                    let feet = [at[0], at[1] + 1.4, at[2] + dz];
+                    let actual = Vec3::from(feet) + motion.seat_offset(feet, blend).unwrap();
+                    let body = Vec3::from(draw.previous).lerp(at.into(), blend);
+                    assert!(actual.abs_diff_eq(body + Vec3::new(0., 1.4, dz), 1e-5));
+                }
+            }
+            previous = Some(motion);
+        }
+    }
+}
+
+#[test]
+fn nautilus_eye_follows_the_shell_at_its_own_seat_height() {
+    for kind in [Creature::Nautilus, Creature::ZombieNautilus] {
+        let mut previous = None;
+        for i in 0..4 {
+            let at = [0., 60. + i as f32 * 0.3, -(i as f32)];
+            let (mut motion, mut draw) = Motion::sample(previous, at, 15, i, 0);
+            motion.mount_anchor(kind, &mut draw, previous.as_ref(), Some(0.), 1.);
+            let feet = [at[0], at[1] + 1.1375, at[2]];
+            for blend in [0., 0.4, 1.] {
+                let actual = Vec3::from(feet) + motion.seat_offset(feet, blend).unwrap();
+                let shell = Vec3::from(draw.previous).lerp(at.into(), blend);
+                assert!(actual.abs_diff_eq(shell + Vec3::Y * 1.1375, 1e-5));
+            }
+            previous = Some(motion);
+        }
+    }
+}
+
+#[test]
+fn enchanted_instances_preserve_the_seat_and_do_not_change_the_body() {
+    let mut body = Instance::preview(Vec3::ZERO, Vec3::ZERO, 1., 0., 15);
+    for ride in [0, 1, 512, 1 << 31, (1 << 31) | 511] {
+        body.ride = ride;
+        for hand in [false, true] {
+            let layer = body.enchanted(hand, 127);
+            assert_eq!(layer.ride & 0x8000_ffff, ride);
+            assert_eq!(layer.ride >> 28 & 3, if hand { 1 } else { 2 });
+            assert_eq!(layer.ride >> 16 & 63, 63);
+            assert_eq!(layer.lighting, body.lighting);
+            assert_eq!(body.ride, ride);
         }
     }
 }

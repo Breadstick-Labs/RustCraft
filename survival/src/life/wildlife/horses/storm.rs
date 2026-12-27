@@ -108,14 +108,22 @@ impl Life {
         );
     }
 
-    fn spawn_jockey(&mut self, id: u64, at: Point) {
+    fn spawn_jockey(&mut self, id: u64, at: Point, world_seed: u64) {
         self.entity(
             above(at, JOCKEY_SEAT),
             Body::Creature(Skeleton),
             Skeleton.max_hp(),
         );
+        // Roll ordinary skeleton armor and pickup permission first. Only an
+        // empty helmet slot receives iron, then both required items get magic.
+        let seed = mix(world_seed ^ self.time.rotate_left(17) ^ self.next_id.rotate_left(31));
+        self.equip_raider(seed, Skeleton);
         let rider = self.entities.last_mut().unwrap();
-        rider.kit = rider.kit.with_armor(0, ArmorMaterial::Iron);
+        if rider.kit.armor(0) == ArmorMaterial::None {
+            rider.kit = rider.kit.with_armor(0, ArmorMaterial::Iron);
+        }
+        self.recovery
+            .enchant_horseman(rider, seed, self.rules.difficulty, self.time);
         self.protect_arrival(self.next_id);
         let horse = self.horses.get_mut(&id).unwrap();
         horse.trap_age = None;
@@ -137,7 +145,8 @@ impl Life {
             });
             self.families.flash = Some(self.time);
         }
-        self.spawn_jockey(id, at);
+        let world_seed = w.seed();
+        self.spawn_jockey(id, at, world_seed);
         // Prefer distinct, supported sites. In tight terrain the riders
         // start together rather than materialising behind a wall.
         const RING: [[f32; 2]; 8] = [
@@ -167,7 +176,7 @@ impl Life {
             self.horses
                 .insert(horse, Horse::stock(SkeletonHorse, horse));
             self.protect_arrival(horse);
-            self.spawn_jockey(horse, point);
+            self.spawn_jockey(horse, point, world_seed);
         }
     }
 
@@ -218,7 +227,7 @@ impl Life {
         }
     }
 
-    pub(in crate::life::wildlife) fn release_jockey(&mut self, dead: u64) {
+    pub(in crate::life) fn release_jockey(&mut self, dead: u64) {
         for (&mount, horse) in &mut self.horses {
             let Some(rider) = horse.jockey else {
                 continue;
@@ -228,14 +237,9 @@ impl Life {
             }
             horse.jockey = None;
             let survivor = if dead == mount { rider } else { mount };
+            // Reconsider movement on foot. Storm protection belongs to each
+            // entity and keeps its original deadline when the pair separates.
             self.brains.remove(&survivor);
-            if self
-                .creature_recovery
-                .get(&survivor)
-                .is_some_and(|&(_, n)| n == u8::MAX)
-            {
-                self.creature_recovery.remove(&survivor);
-            }
             break;
         }
     }
@@ -277,6 +281,7 @@ impl Life {
                 self.creature_recovery.remove(&dead);
             }
         }
+        self.sync_passenger_mobs(&mut seats);
         seats
     }
 }

@@ -295,3 +295,59 @@ fn parrot_flight_dance_and_calls_use_the_five_live_coats() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn parrot_flight_stays_inside_the_studio_frame() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state.clone(), &Art::default());
+    let output = export::Readback::new(&state, [384, 288]);
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for coat in Creature::Parrot.coats_at(false) {
+            for bonded in ["", "bonded"] {
+                for angle in ["iso", "side"] {
+                    let mut show = preview(
+                        "mob:Parrot",
+                        &format!("variant {coat} {bonded} flight {angle}"),
+                    )?;
+                    for frame in 0..show.frames() {
+                        show.frame = frame;
+                        let model = show.stage(&mut stage);
+                        let image =
+                            output.scene(&state, |target| model.draw(&mut stage, target, show))?;
+                        if *coat == "Green"
+                            && bonded == "bonded"
+                            && [0, 28, 79].contains(&frame)
+                            && let Some(dir) = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS")
+                        {
+                            image.save(
+                                std::path::Path::new(&dir)
+                                    .join(format!("parrot-{look:?}-{angle}-{frame}.png")),
+                            )?;
+                        }
+                        let bg = image[(0, 0)];
+                        let mut visible = 0;
+                        for (x, y, pixel) in image.enumerate_pixels() {
+                            if *pixel != bg {
+                                assert!(
+                                    x > 0
+                                        && y > 0
+                                        && x + 1 < image.width()
+                                        && y + 1 < image.height(),
+                                    "{look:?} {coat} {bonded} {angle} frame {frame} clipped at {x},{y}"
+                                );
+                                visible += 1;
+                            }
+                        }
+                        assert!(
+                            visible > 100,
+                            "{look:?} {coat} {bonded} {angle} frame {frame} missing"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

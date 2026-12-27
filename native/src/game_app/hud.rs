@@ -4,10 +4,59 @@ use eframe::egui::{self, Color32};
 use rustcraft_survival::{
     Stack,
     dragon::{Dragon, Phase},
+    encounter::RaidView,
     labels,
     life::{Command, Station},
 };
 use rustcraft_voxel::Block;
+
+fn rescue_icon(screen: egui::Rect, progress: f32) -> egui::Rect {
+    let unit = screen.width().min(screen.height());
+    let appear = (progress * 7.).min(1.);
+    let leave = ((1. - progress) * 4.).min(1.);
+    let scale = (0.3 + 0.7 * appear) * leave;
+    let center = screen.center() + egui::vec2(0., -(0.11 + 0.09 * appear + 0.07 * progress)) * unit;
+    egui::Rect::from_center_size(center, egui::Vec2::splat(0.18 * unit * scale))
+}
+
+// Keep the target visible throughout the burst, including on narrow screens.
+fn rescue(ctx: &egui::Context, progress: f32) {
+    let paint = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("rescue"),
+    ));
+    let icon = rescue_icon(ctx.screen_rect(), progress);
+    let center = icon.center();
+    for i in 0..16 {
+        let angle = i as f32 * std::f32::consts::TAU / 16. + progress * 0.9;
+        let (color, reach) = if i % 2 == 0 {
+            (Color32::from_rgb(255, 222, 114), 0.75)
+        } else {
+            (Color32::from_rgb(90, 238, 193), 0.60)
+        };
+        let distance = icon.width() * (reach + 0.19 * progress);
+        let point = center + egui::Vec2::angled(angle) * distance;
+        let size = icon.width() * 0.037 * (1. - progress);
+        paint.rect_filled(
+            egui::Rect::from_center_size(point, egui::Vec2::splat(size)),
+            0.,
+            color,
+        );
+    }
+    crate::item_art::icon(&paint, icon, Stack::one(705));
+}
+
+#[test]
+fn rescue_stays_clear_of_crosshairs() {
+    for (w, h) in [(320., 480.), (480., 320.), (1280., 720.), (2560., 1080.)] {
+        let screen = egui::Rect::from_min_size(egui::pos2(15., 12.), egui::vec2(w, h));
+        for tick in 0..40 {
+            let icon = rescue_icon(screen, tick as f32 / 40.);
+            assert!(screen.contains_rect(icon));
+            assert!(icon.bottom() < screen.center().y - 16.);
+        }
+    }
+}
 
 // Stepped eye sockets leave the crosshair and action target clear.
 // A narrow amber bevel separates the cut rind from the dark interior.
@@ -73,6 +122,74 @@ fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
                     .text("Ender Dragon"),
             );
         });
+}
+
+const RAID_FILL: Color32 = Color32::from_rgb(227, 75, 60);
+
+fn paint_raid(ui: &mut egui::Ui, raid: RaidView) {
+    let width = ui.available_width().clamp(32., 280.);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 30.), egui::Sense::hover());
+    let canvas = ui.painter();
+    canvas.rect_filled(rect, 3., Color32::from_rgba_unmultiplied(22, 16, 24, 218));
+    let label = match raid {
+        RaidView::Ongoing(_) => "Raid",
+        RaidView::TwoLeft(_) => "Raid · 2 raiders left",
+        RaidView::OneLeft(_) => "Raid · 1 raider left",
+        RaidView::Victory => "Raid · Victory",
+        RaidView::Defeat(_) => "Raid · Defeat",
+    };
+    canvas.text(
+        rect.center_top() + egui::vec2(0., 10.),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(14.),
+        Color32::from_rgb(255, 241, 216),
+    );
+    let stride = (width - 8.) / 10.;
+    let fill = raid.fraction() * 10.;
+    for i in 0..10 {
+        let pos = rect.left_bottom() + egui::vec2(5. + i as f32 * stride, -10.);
+        let cell = egui::Rect::from_min_size(pos, egui::vec2(stride - 2., 6.));
+        canvas.rect_filled(cell, 0., Color32::from_rgb(86, 37, 45));
+        let part = (fill - i as f32).clamp(0., 1.);
+        if part > 0. {
+            canvas.rect_filled(
+                egui::Rect::from_min_size(pos, egui::vec2(cell.width() * part, cell.height())),
+                0.,
+                RAID_FILL,
+            );
+        }
+    }
+}
+
+#[test]
+fn raid_meter_draws_the_remaining_count_and_final_outcome_on_a_small_display() {
+    let ctx = egui::Context::default();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(240., 144.));
+    for (raid, label, segments) in [
+        (RaidView::Ongoing(u16::MAX), "Raid", 10),
+        (RaidView::TwoLeft(32767), "Raid · 2 raiders left", 5),
+        (RaidView::OneLeft(1), "Raid · 1 raider left", 1),
+        (RaidView::Victory, "Raid · Victory", 0),
+        (RaidView::Defeat(16384), "Raid · Defeat", 3),
+    ] {
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| paint_raid(ui, raid));
+            },
+        );
+        assert!(output.shapes.iter().any(|s|
+            matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label && screen.contains_rect(t.visual_bounding_rect()))
+        ));
+        let filled = output.shapes.iter().filter(|s|
+            matches!(&s.shape, egui::Shape::Rect(r) if r.fill == RAID_FILL && screen.contains_rect(r.rect))
+        ).count();
+        assert_eq!(filled, segments);
+    }
 }
 
 #[derive(Default)]
@@ -159,12 +276,42 @@ impl Desktop {
                 );
             }
         }
-        boss_bar(ctx, self.encounter.dragon.as_ref());
+        if !self.hide_hud
+            && self.explorer.vitals.health > 0
+            && let Some(progress) = self
+                .explorer
+                .interaction
+                .gesture(self.life.time)
+                .rescue_progress(self.life.time)
+        {
+            rescue(ctx, progress);
+        }
         if self.hide_hud
             && matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
         {
             return;
+        }
+        let active = self
+            .encounter
+            .dragon
+            .iter()
+            .chain(&self.encounter.summons)
+            .find(|d| d.phase != Phase::Finished);
+        boss_bar(ctx, active);
+        if let Some(raid) = self.encounter.raid {
+            let dragon = active.is_some();
+            let top = 18.;
+            #[cfg(target_arch = "wasm32")]
+            let top = crate::web::hud_top(ctx, top, None);
+            let offset = if dragon { 26. } else { 0. };
+            egui::Area::new("raid-health".into())
+                .anchor(egui::Align2::CENTER_TOP, [0., top + offset])
+                .interactable(false)
+                .show(ctx, |ui| {
+                    ui.set_width((ctx.screen_rect().width() - 24.).clamp(32., 280.));
+                    paint_raid(ui, raid);
+                });
         }
         if let Station::Sign(p) = self.explorer.station {
             let hanging = self
@@ -271,7 +418,7 @@ impl Desktop {
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
-                .filter(|held| matches!(held.id, 259 | 318) && block == Block::Tnt);
+                .filter(|held| matches!(held.id, 259 | 318 | 385) && block == Block::Tnt);
             let name = self.aimed_name();
             if let Some(name) = name {
                 target_label(&paint, None, name.to_owned(), clue, feedback, false);
@@ -288,7 +435,7 @@ impl Desktop {
                     self.prefs.use_hint(crate::survival_ui::touch())
                 );
                 let hint = if held.id == 318 {
-                    "TNT needs Flint and Steel"
+                    "Use Flint and Steel or a Fire Charge"
                 } else {
                     light.as_str()
                 };
@@ -315,13 +462,17 @@ impl Desktop {
             let left = c + egui::vec2(-10., (area.height() / 72.).clamp(6., 14.) + 6.);
             let right = left + egui::vec2(20., 0.);
             paint.line_segment([left, right], (3., Color32::BLACK));
-            let (width, color) = match charge {
+            use rustcraft_survival::life::combat::spear;
+            let (width, color) = match spear::hand_pose(charge) {
                 0 => (20., Color32::LIGHT_BLUE),
-                22.. => (
+                spear::FIRST_TIRED..=spear::LAST_TIRED => (14., Color32::from_rgb(255, 169, 64)),
+                spear::DISENGAGED => (7., Color32::LIGHT_RED),
+                spear::EXPIRED.. => (0., Color32::GRAY),
+                22..=26 => (
                     20. * rustcraft_survival::life::combat::guard_lift(Some(charge)),
                     Color32::LIGHT_BLUE,
                 ),
-                21.. => (20., Color32::GOLD),
+                21 => (20., Color32::GOLD),
                 draw => (f32::from(draw - 1), Color32::WHITE),
             };
             paint.line_segment([left, left + egui::vec2(width, 0.)], (2., color));
@@ -340,9 +491,10 @@ impl Desktop {
                 self.life
                     .entities
                     .iter()
-                    .find(|e| e.id == id)
-                    .and_then(|e| match e.body {
-                        rustcraft_survival::life::Body::Creature(kind) if kind.horse_mount() => {
+                    .find_map(|e| match e.body {
+                        rustcraft_survival::life::Body::Creature(kind)
+                            if e.id == id && kind.tack_station() =>
+                        {
                             Some(kind)
                         }
                         _ => None,
@@ -602,6 +754,7 @@ pub(super) fn target_rect(
                 .any(|panel| r.intersects(panel))
                 || [
                     "end-dragon-health",
+                    "raid-health",
                     "placed sign text",
                     "player_feedback",
                     "survival_belt",

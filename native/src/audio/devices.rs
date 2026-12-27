@@ -119,6 +119,8 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
         SculkSensor(false) => (514., -347., 124, 0.24),
         SculkShriek => (291., 356., 4500, 0.29),
         SculkBloom => (121., 179., 364, 0.49),
+        FoxSniff => (980., 520., 194, 0.94),
+        FoxSpit => (445., -310., 110, 0.71),
         // The same armature latches in either direction. Its short
         // brass tick opens into a glassy note when the lens lights.
         CopperBulb(true) => (556., 164., 143, 0.18),
@@ -220,7 +222,9 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
                     + strike * (1.65 * (n - filtered) + (phase * 3.71).sin())
                     + 0.32 * (phase * 1.97).sin();
             }
-            let envelope = if ms >= 150 {
+            let envelope = if e.sound == DeviceSound::FoxSniff {
+                (0.5 * TAU * u).sin().powi(2)
+            } else if ms >= 150 {
                 let click = (u - 0.76).max(0.);
                 0.33 + 0.55 * (-12. * u).exp() + 56. * click * (-31. * click).exp()
             } else {
@@ -337,6 +341,8 @@ mod tests {
             SculkSensor(false),
             SculkShriek,
             SculkBloom,
+            FoxSniff,
+            FoxSpit,
             CopperBulb(true),
             CopperBulb(false),
             CopperHinge {

@@ -398,6 +398,8 @@ fn a_warm_ocean_pod_always_has_an_adult_and_may_include_a_calf() {
     assert!(!life.try_group(&mut w, p, Dolphin, 0));
     let mut calves = 0;
     let mut pairs = 0;
+    let mut singles = 0;
+    let mut calf_draw = None;
     for draw in 0..192 {
         let mut l = Life::default();
         if l.try_group(&mut w, p, Dolphin, draw * 97) {
@@ -408,11 +410,43 @@ fn a_warm_ocean_pod_always_has_an_adult_and_may_include_a_calf() {
                 if matches!(l.entities[1].body, Body::Young(Dolphin)) {
                     calves += 1;
                     assert!(l.wild_since.contains_key(&l.entities[1].id));
+                    if calf_draw.is_none() {
+                        calf_draw = Some(draw * 97);
+                        let pos = l.entities[1].at;
+                        let mut occupied = Life::default();
+                        occupied.entity(
+                            [pos[0], pos[1] + 0.5, pos[2]],
+                            Body::Creature(Dolphin),
+                            10,
+                        );
+                        assert!(occupied.spawn_room(&mut w, Mob::unowned(Dolphin, pos, true)));
+                        assert!(!occupied.spawn_room(&mut w, Mob::unowned(Dolphin, pos, false)));
+                        assert!(occupied.try_group(&mut w, p, Dolphin, draw * 97));
+                        assert!(occupied.entities.iter().all(|e| e.at != pos));
+                        let saved: Life =
+                            serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+                        for eye in [saved.entities[0].at, saved.entities[1].at] {
+                            let visible = saved.visible(eye);
+                            let calf = visible.iter().find(|e| e.id == l.entities[1].id).unwrap();
+                            assert_eq!(calf.at, l.entities[1].at);
+                            assert!(matches!(calf.body, Body::Young(Dolphin)));
+                            let body = calf.collision_body().unwrap();
+                            assert!((body.radius() * 2. - 0.585).abs() < 1e-5);
+                            assert!((body.height() - 0.39).abs() < 1e-5);
+                        }
+                    }
                 }
+            } else {
+                singles += 1;
             }
         }
     }
+    assert!(singles > 0);
     assert!(calves > 0 && calves < pairs, "{calves}/{pairs}");
+    w.set(p[0], p[1], p[2], Block::Stone);
+    let mut blocked = Life::default();
+    assert!(!blocked.try_group(&mut w, p, Dolphin, calf_draw.unwrap()));
+    assert!(blocked.entities.is_empty());
     assert!(!Life::default().try_group(&mut w, [938, 55, 6324], Dolphin, 1));
     for y in 48..=65 {
         w.set(894, y, -3649, Block::Water);
@@ -654,7 +688,7 @@ fn a_melee_foe_can_be_bitten_but_a_barrier_blocks_contact() {
         l.creature_strike(&w, l.entities[0].id, attacker);
         assert_eq!(pod(&mut l).target, Some(Focus::Creature(attacker.id)));
         step(&mut l, &mut w);
-        assert_eq!(l.entities[1].health, if wall { 20 } else { 17 });
+        assert_eq!(l.entities[1].health, if wall { 20 } else { 18 });
     }
 }
 

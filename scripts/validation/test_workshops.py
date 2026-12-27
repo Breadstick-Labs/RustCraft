@@ -42,6 +42,10 @@ class Workshops(unittest.TestCase):
         xp["418:0"] = xp["4"] | {"output": "371:0"}
         xp["513:0"] = xp["4"] | {"output": "606:0"}
         xp["722"] = xp["4"] | {"output": "606:0"}
+        for source, nugget in [(526, 606), (527, 452), (528, 371),
+                               (535, 606), (536, 452), (537, 371),
+                               (725, 606), (726, 606), (727, 606), (728, 606)]:
+            xp[f"{source}:0"] = xp["4"] | {"output": f"{nugget}:0"}
         for source, product, rate in [
                 (411, "412:0", "319"), (423, "424:0", "319"),
                 (645, "266:0", "14"), (646, "265:0", "15"), (650, "651:0", "4"),
@@ -73,8 +77,8 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=15876, prior_ticks=199, rejected=0 if free else 15753,
-                             kept=618 if free else 123, reset=15258 if free else 0)
+            swaps[op] = dict(pairs=18496, prior_ticks=199, rejected=0 if free else 18373,
+                             kept=628 if free else 123, reset=17868 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
@@ -90,6 +94,14 @@ class Workshops(unittest.TestCase):
                            (xp["4232:0"], "first_xp")]:
             with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
                 workshops.validate_furnace_credit(cases)
+        for source in (526, 527, 528, 535, 536, 537, 725, 726, 727, 728):
+            key = f"{source}:0"
+            with self.subTest(key=key):
+                with patch.dict(xp[key], total_xp=3), self.assertRaisesRegex(ValueError, "total_xp"):
+                    workshops.validate_furnace_credit(cases)
+                with patch.dict(xp), self.assertRaisesRegex(ValueError, key):
+                    del xp[key]
+                    workshops.validate_furnace_credit(cases)
         del grabs["right/64"]
         with self.assertRaisesRegex(ValueError, "right/64"):
             workshops.validate_furnace_credit(cases)

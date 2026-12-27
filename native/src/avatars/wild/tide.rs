@@ -65,6 +65,7 @@ pub(super) fn squid(m: &mut Model) {
             ([2, 12, 5], [2, 5, 7], [3, 2, 12]),
         ];
         for (i, (base, elbow, tip)) in arms.into_iter().enumerate() {
+            let arm = m.vertices.len();
             let mirror = |[x, y, z]: super::Grid| [x * s, y, z];
             let elbow = mirror(elbow);
             let tip = mirror(tip);
@@ -78,6 +79,9 @@ pub(super) fn squid(m: &mut Model) {
             if i != 2 {
                 m.block(tip, [2, 2, 2], reef);
             }
+            // The rear socket straddles the center line. Give both
+            // segments and the painted tip the same side explicitly.
+            m.joint(arm, 233 + 4 * u32::from(s > 0) + i as u32);
         }
     }
 }

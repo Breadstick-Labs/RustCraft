@@ -40,7 +40,10 @@ _TESTS = {
         "shorn_sheep_need_a_complete_graze_and_keep_their_dye",
         "a_wounded_tame_wolf_accepts_visitors_food_but_obeys_only_its_owner",
         "saddles_are_recovered_once_when_a_pig_is_lost",
-    )),
+    )) + (
+        "life::wildlife::tests::recovery::validation::"
+        "recovery_discriminates_age_and_job_for_every_origin_and_body_before_and_after_cure",
+    ),
 }
 PROFILES = (*_TESTS, "full")
 
@@ -184,8 +187,9 @@ def _meal_outcomes(cases):
 
 def _mobs(cases):
     require("mob groups", cases.keys(), ["registry", "mob", "loot", "sight", "health",
-                                        "family", "cooked", "encounter", "husbandry"])
+                                        "family", "cooked", "encounter", "husbandry", "villager_cure"])
     require("husbandry", cases["husbandry"].keys(), "wolf saddle sheep/Grass sheep/Stone".split())
+    validation.fauna.validate_cures(cases)
     validation.validate_families(cases["family"])
     validation.validate_species(cases, validation.rows(validation.CATALOG / "world-registry.csv"))
     _mob_outcomes(cases)
@@ -220,7 +224,7 @@ def _mob_outcomes(cases):
         expect(cases["sight"][key], f"sight/{key}", target_behind_stone=False,
                target_after_removal=key in hunters,
                target_in_daylight=key in hunters and key not in ("Spider", "CaveSpider"),
-               lost_health_in_sun_on_land=int(key in ("Zombie", "Skeleton", "Squid", "Bogged", "Stray")))
+               lost_health_in_sun_on_land=int(key in ("Zombie", "Skeleton", "Bogged", "Stray")))
     for key, row in cases["loot"].items():
         if not isinstance(row.get("bounds"), dict) or not isinstance(row.get("items"), list):
             raise ValueError(f"loot/{key} missing drop outcomes")
@@ -238,7 +242,7 @@ def _mob_outcomes(cases):
         colors = (0, 32, 64) if kind == "Pig" else (14,) if kind == "Sheep" else (0,)
         if type(row.get("fleece")) is not int or row["fleece"] not in colors:
             raise ValueError(f"family/{key} invalid offspring color")
-    expect(cases["encounter"]["Dragon"], "encounter/Dragon", health=200, crystals=10, rewards=[[200, 20000]])
+    expect(cases["encounter"]["Dragon"], "encounter/Dragon", health=200, crystals=10, rewards=[[200, 12000]])
     expect(cases["husbandry"]["wolf"], "husbandry/wolf", tamed_health=40, guest_heal=16)
     expect(cases["husbandry"]["saddle"], "husbandry/saddle", recovered=1)
     for floor in ("Grass", "Stone"):

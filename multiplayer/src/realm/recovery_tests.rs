@@ -135,6 +135,12 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
     assert!(rival.village.patient(id).unwrap().remaining < first);
     let received = Frame::from_scene(rival.decode_scene()?).unwrap();
     assert_eq!(received.village, rival.village);
+    for row in [(u64::MAX, 666, 0), (id, 666, 0)] {
+        let mut forged = rival.decode_scene()?;
+        forged.frame.village.equipment = vec![row];
+        assert!(forged.frame.village.valid());
+        assert!(Frame::from_scene(forged).is_none());
+    }
     assert_eq!(
         received
             .entities
@@ -224,5 +230,265 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
     assert_eq!(inventory.belt[2].unwrap().meta, 27);
     assert_eq!(inventory.bag[0].unwrap().meta, 54);
     drop(web);
+    host.shutdown().await
+}
+
+#[tokio::test]
+async fn both_transports_follow_same_block_cage_changes_and_a_host_restart() -> Result<()> {
+    let eggs = [
+        (132, Creature::Armadillo),
+        (133, Creature::Ocelot),
+        (134, Creature::PolarBear),
+        (142, Creature::Piglin),
+        (143, Creature::PiglinBrute),
+        (144, Creature::Hoglin),
+        (145, Creature::Zoglin),
+        (146, Creature::WitherSkeleton),
+        (147, Creature::Strider),
+        (148, Creature::Husk),
+        (149, Creature::Stray),
+        (150, Creature::Bogged),
+        (151, Creature::Parched),
+        (152, Creature::Frostbite),
+        (153, Creature::Drowned),
+        (154, Creature::Phantom),
+        (155, Creature::Pillager),
+        (156, Creature::Vindicator),
+        (157, Creature::Evoker),
+        (158, Creature::Ravager),
+        (159, Creature::Witch),
+        (160, Creature::Vex),
+        (161, Creature::Breeze),
+        (162, Creature::CopperGolem),
+        (163, Creature::IronGolem),
+        (164, Creature::Creaking),
+        (165, Creature::SulfurCube),
+        (166, Creature::Allay),
+        (167, Creature::Sniffer),
+        (168, Creature::Warden),
+        (169, Creature::Endermite),
+        (170, Creature::Shulker),
+        (171, Creature::Frog),
+        (172, Creature::Frog),
+        (173, Creature::Turtle),
+        (174, Creature::Axolotl),
+        (175, Creature::Dolphin),
+        (176, Creature::Nautilus),
+        (177, Creature::ZombieNautilus),
+        (178, Creature::Guardian),
+        (179, Creature::ElderGuardian),
+        (180, Creature::Donkey),
+        (181, Creature::Mule),
+        (182, Creature::Llama),
+        (183, Creature::TraderLlama),
+        (184, Creature::WanderingTrader),
+        (185, Creature::Camel),
+        (186, Creature::CamelHusk),
+        (187, Creature::SkeletonHorse),
+        (188, Creature::ZombieHorse),
+        (189, Creature::HappyGhast),
+        (190, Creature::Wither),
+    ];
+    for batch in eggs.chunks(9) {
+        assigned_cage_batch(batch).await?;
+    }
+    Ok(())
+}
+
+async fn assigned_cage_batch(eggs: &[(u64, Creature)]) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let course = dir.path().join("field.rcvox");
+    World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
+    let config = Config {
+        bind: "127.0.0.1:0".parse()?,
+        seed: "64".into(),
+        folder: dir.path().join("field"),
+        import: Some(course),
+        capacity: 3,
+        code: String::new(),
+        name: "Field".into(),
+        lan: false,
+    };
+    let cage = [0, 116, -2];
+    let (host, mut native, mut web) = clients(config.clone(), dir.path()).await?;
+    host.with_realm(|realm| {
+        for (id, user) in &mut realm.online {
+            user.relocate(if user.name == "Healer" {
+                [0.5, 116., 0.5]
+            } else {
+                [2.5, 116., 0.5]
+            });
+            let hand = &mut realm.explorers.get_mut(id).unwrap().pack.items;
+            *hand = Default::default();
+            for (slot, (meta, _)) in eggs.iter().copied().enumerate() {
+                hand.belt[slot] = Some(Stack {
+                    meta,
+                    ..Stack::one(383)
+                });
+            }
+        }
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.life.rules.spawn_animals = false;
+        layer.life.rules.spawn_monsters = false;
+        for x in -3..=4 {
+            for z in -4..=3 {
+                layer.world.set(x, 115, z, Block::Grass);
+                for y in 116..=120 {
+                    layer.world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        layer
+            .world
+            .set(cage[0], cage[1], cage[2], Block::EmptySpawner);
+    })
+    .await;
+    for (slot, (meta, species)) in eggs.iter().copied().enumerate() {
+        let action = Input {
+            slot: slot as u8,
+            pitch: -0.5,
+            command: Some(Command::Use),
+            ..Default::default()
+        };
+        let first = native.exchange(action).await?;
+        assert!(first.explorer.pack.items.belt[slot].is_none());
+        let peer = exchange(&mut web, Input::default()).await?;
+        for f in [&first, &peer] {
+            let assigned = f.village.assigned_egg(cage).unwrap();
+            assert_eq!((u64::from(assigned.meta), assigned.kind), (meta, species));
+            assert_eq!(f.village.assigned_cages.len(), 1);
+            assert_eq!(
+                Frame::from_scene(f.decode_scene()?).unwrap().village,
+                f.village
+            );
+        }
+        for rows in [
+            vec![(cage, 90)],
+            vec![(cage, 132), (cage, 133)],
+            vec![(cage, u16::MAX)],
+        ] {
+            let mut forged = peer.decode_scene()?;
+            forged.frame.village.assigned_cages = rows;
+            assert!(Frame::from_scene(forged).is_none());
+        }
+    }
+    drop((native, web));
+    host.shutdown().await?;
+    let (host, mut native, mut web) = clients(config, dir.path()).await?;
+    for frame in [
+        native.exchange(Input::default()).await?,
+        exchange(&mut web, Input::default()).await?,
+    ] {
+        assert_eq!(
+            u64::from(frame.village.assigned_egg(cage).unwrap().meta),
+            eggs.last().unwrap().0
+        );
+    }
+    drop((native, web));
+    host.shutdown().await
+}
+
+#[tokio::test]
+async fn summoned_dragon_and_cage_cross_both_transports_and_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let course = dir.path().join("field.rcvox");
+    World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
+    let config = Config {
+        bind: "127.0.0.1:0".parse()?,
+        seed: "64".into(),
+        folder: dir.path().join("field"),
+        import: Some(course),
+        capacity: 3,
+        code: String::new(),
+        name: "Field".into(),
+        lan: false,
+    };
+    let cage = [0, 116, -2];
+    let (host, mut native, mut web) = clients(config.clone(), dir.path()).await?;
+    host.with_realm(|realm| {
+        for (id, user) in &mut realm.online {
+            user.relocate(if user.name == "Healer" {
+                [0.5, 116., 0.5]
+            } else {
+                [2.5, 116., 0.5]
+            });
+            let hand = &mut realm.explorers.get_mut(id).unwrap().pack.items;
+            *hand = Default::default();
+            hand.belt[0] = Some(Stack {
+                meta: 191,
+                count: 2,
+                ..Stack::one(383)
+            });
+        }
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.life.rules.spawn_animals = false;
+        layer.life.rules.spawn_monsters = true;
+        for x in -3..=4 {
+            for z in -4..=3 {
+                layer.world.set(x, 115, z, Block::Grass);
+                for y in 116..=120 {
+                    layer.world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        layer
+            .world
+            .set(cage[0], cage[1], cage[2], Block::EmptySpawner);
+    })
+    .await;
+    let first = native
+        .exchange(Input {
+            pitch: -0.5,
+            command: Some(Command::Use),
+            ..Default::default()
+        })
+        .await?;
+    assert!(first.village.dragon_cage(cage));
+    assert!(first.encounter.summons.is_empty());
+    assert_eq!(first.explorer.pack.items.belt[0].unwrap().count, 1);
+    // The other player occupies the first landing cell. Aim at the
+    // opposite side for a clear shot without moving either observer.
+    let blocked = native
+        .exchange(Input {
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: -0.6,
+            command: Some(Command::Use),
+            ..Default::default()
+        })
+        .await?;
+    assert!(blocked.encounter.summons.is_empty());
+    assert_eq!(blocked.explorer.pack.items.belt[0].unwrap().count, 1);
+    let after = native
+        .exchange(Input {
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -0.6,
+            command: Some(Command::Use),
+            ..Default::default()
+        })
+        .await?;
+    let check = |frame: &Frame| -> Result<()> {
+        assert!(frame.encounter.dragon.is_none());
+        assert!(frame.village.dragon_cage(cage));
+        assert!(frame.village.assigned_egg(cage).is_none());
+        assert!(!frame.encounter.summons.is_empty());
+        assert_eq!(frame.encounter.summons[0].health, 200);
+        let scene = Frame::from_scene(frame.decode_scene()?).unwrap();
+        assert!(scene.village.dragon_cage(cage));
+        assert_eq!(scene.encounter.summons.len(), frame.encounter.summons.len());
+        Ok(())
+    };
+    assert!(after.explorer.pack.items.belt[0].is_none());
+    check(&after)?;
+    check(&exchange(&mut web, Input::default()).await?)?;
+    drop((native, web));
+    host.shutdown().await?;
+    let (host, mut native, mut web) = clients(config, dir.path()).await?;
+    for frame in [
+        native.exchange(Input::default()).await?,
+        exchange(&mut web, Input::default()).await?,
+    ] {
+        check(&frame)?;
+    }
+    drop((native, web));
     host.shutdown().await
 }

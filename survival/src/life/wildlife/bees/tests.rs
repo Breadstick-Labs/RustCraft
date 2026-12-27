@@ -187,7 +187,7 @@ fn apiary_capacity_refusal_preserves_every_live_attribute_and_consumes_no_dose()
 }
 
 #[test]
-fn apiary_effects_age_in_flight_then_pause_through_work_storage_and_blocked_exit() {
+fn apiary_effects_pause_but_young_grow_through_work_and_blocked_exit() {
     for (silk, creative) in [(false, false), (true, false), (false, true)] {
         let (mut l, mut w, ids) = waiting(1);
         l.admit_bees(&mut w, vec![(ids[0], HOME)]);
@@ -257,11 +257,12 @@ fn apiary_effects_age_in_flight_then_pause_through_work_storage_and_blocked_exit
             assert_eq!(at(&mut w, HOME).honey(), Some(0));
         }
         w.set(x, y, z, Block::Air);
+        l.time = 2405;
         l.tick_homes(&mut w, &[NEAR]);
         let e = bees(&l).next().unwrap().clone();
         assert_ne!(e.id, ids[0]);
-        assert_eq!((e.age, e.health), (77, 8));
-        assert_eq!(l.environment.cooldown[&e.id] - l.time, 195);
+        assert_eq!((e.age, e.health), (77 + 2404, 8));
+        assert!(!l.environment.cooldown.contains_key(&e.id));
         assert_eq!(l.alchemy.active(e.id, Effect::Poison).unwrap().ticks, 85);
         assert!(matches!(at(&mut w, HOME).honey(), Some(1 | 2)));
         l.alchemy.finish_step(&l.entities, l.time);
@@ -279,7 +280,7 @@ fn apiary_effects_age_in_flight_then_pause_through_work_storage_and_blocked_exit
 #[test]
 fn apiary_skeleton_arrows_survive_reload_respect_original_targets_and_forget_dead_sources() {
     for case in [
-        "hit", "old", "block", "creeper", "player", "killed", "lethal",
+        "hit", "old", "block", "creeper", "player", "killed", "lethal", "cold",
     ] {
         let mut w = World::new(72);
         let mut l = Life::default();
@@ -333,7 +334,28 @@ fn apiary_skeleton_arrows_survive_reload_respect_original_targets_and_forget_dea
             l.finish_creature(&mut w, source, 0);
             assert!(l.apiary.shooters.is_empty());
         }
+        // The first step crosses z=0. A restored arrow can bring back
+        // its own column, but only a streamed destination can receive it.
+        let destination = rustcraft_voxel::ChunkPos::at(0, 0);
+        let origin = rustcraft_voxel::ChunkPos::at(0, -1);
+        if case != "cold" {
+            w.column(destination);
+        }
+        if matches!(case, "hit" | "cold") {
+            assert!(w.loaded(origin).is_none());
+            assert_eq!(
+                l.arrow_flights[&shot].source,
+                Some((shooter, Creature::Skeleton))
+            );
+        }
         l.step_missiles(&mut w, &players);
+        assert!(w.loaded(origin).is_some());
+        if case == "cold" {
+            assert!(w.loaded(destination).is_none());
+            assert!(!l.arrow_flights.contains_key(&shot));
+            assert!(!l.apiary.shooters.contains_key(&shot));
+            assert_eq!(l.entities.last().unwrap().health, 0);
+        }
         l.clean_attackers();
         assert!(l.valid_attackers());
         let target = l.entities.iter().find(|e| e.id == bee).unwrap();
@@ -373,6 +395,7 @@ fn apiary_finds_flowers_works_and_makes_repeated_renewable_comb() {
     let mut w = World::new(48);
     let mut l = Life::default();
     assert!(l.change(&mut w, HOME, Block::Beehive));
+    w.get(-1, 113, 15); // Stream the doorway across the chunk boundary.
     w.set(-1, 112, 19, Block::Grass);
     w.set(-1, 113, 19, Block::Flower);
     l.entity([-0.5, 113.54, 19.5], Body::Creature(Creature::Bee), 10);
@@ -494,6 +517,7 @@ fn apiary_sting_needs_a_landed_hit_and_respects_each_difficulty() {
         let f = l.apiary.flight.get_mut(&id).unwrap();
         let e = &mut l.entities[0];
         a.weapon = Some(combat::WeaponUse {
+            offhand: false,
             item: 267,
             slot: 0,
             since: 0,
@@ -599,7 +623,7 @@ fn apiary_freezes_night_rain_and_cold_then_releases_once() {
     l.admit_bees(&mut w, vec![(ids[0], HOME)]);
     l.tick_homes(&mut w, &[]);
     l.tick_homes(&mut w, &[[1000., 114., -500.]]);
-    assert_eq!(l.apiary.homes[&HOME].residents[0].remaining, 2400);
+    assert_eq!(l.apiary.homes[&HOME].residents[0].remaining, 2402);
     l.apiary.homes.get_mut(&HOME).unwrap().residents[0].remaining = 1;
     l.set_world_time(18000);
     l.tick_homes(&mut w, &[NEAR]);
@@ -610,6 +634,9 @@ fn apiary_freezes_night_rain_and_cold_then_releases_once() {
     assert_eq!(l.bee_count(HOME), 1);
     l.environment.weather = crate::environment::Weather::Clear;
     l.tick_homes(&mut w, &[NEAR]);
+    assert!(w.loaded_block([-1, 113, 15]).is_none());
+    assert_eq!(l.bee_count(HOME), 1);
+    w.get(-1, 113, 15);
     l.tick_homes(&mut w, &[NEAR]);
     assert_eq!(l.bee_count(HOME), 0);
     assert_eq!(bees(&l).count(), 1);
@@ -662,6 +689,8 @@ fn apiary_pollination_needs_nectar_home_and_reach_and_caps_at_ten() {
         sunny: true,
         sitting: false,
         ridden: false,
+        jockey_chicken: false,
+        seats: &crate::life::wildlife::NO_SEATS,
         work: None,
         mate: None,
     };
@@ -761,7 +790,11 @@ fn small_flower_age_lock_follows_bee_across_home_and_id_change() {
     assert!(!l.flowers.locked(ids[0]));
     assert!(l.flowers.mobs.empty());
     assert!(l.flowers.fed_bees.is_empty());
-    l.time += 2400;
+    for _ in 0..2400 {
+        l.time += 1;
+        l.tick_homes(&mut w, &[NEAR]);
+    }
+    assert_eq!(l.apiary.homes[&HOME].residents[0].age, 0);
     let mut l: Life = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
     let r = l
         .apiary
@@ -777,4 +810,43 @@ fn small_flower_age_lock_follows_bee_across_home_and_id_change() {
     assert_eq!(l.flowers.mobs.suspend(l.entities[0].id, l.time), Some(20));
     assert_eq!(l.flowers.fed_bees[&l.entities[0].id], 39);
     assert!(!l.flowers.tick_mob(l.entities[0].id, l.time, false, true));
+}
+
+#[test]
+fn apiary_loaded_siblings_finish_rest_and_work_once_each() {
+    for (nectar, duration) in [(false, 602), (true, 2402)] {
+        let (mut l, mut w, ids) = waiting(3);
+        w.get(-1, 113, 15);
+        l.entities[1].age = 23999;
+        l.entities[2].body = Body::Creature(Creature::Bee);
+        l.environment.cooldown.insert(ids[2], 6000);
+        for e in &mut l.entities {
+            let f = l.apiary.flight.get_mut(&e.id).unwrap();
+            f.nectar = nectar;
+            e.fleece = f.appearance();
+        }
+        l.admit_bees(&mut w, ids.into_iter().map(|id| (id, HOME)).collect());
+        assert_eq!(l.bee_count(HOME), 3);
+        for t in 1..duration {
+            l.time = t;
+            l.tick_homes(&mut w, &[NEAR, NEAR]);
+            if t == 300 {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            }
+            assert_eq!(l.bee_count(HOME), 3, "{t} nectar={nectar}");
+        }
+        assert_eq!(at(&mut w, HOME).honey(), Some(0));
+        l.time = duration;
+        l.tick_homes(&mut w, &[NEAR, NEAR]);
+        assert_eq!(l.bee_count(HOME), 0);
+        assert_eq!(bees(&l).count(), 3);
+        assert_eq!(
+            bees(&l)
+                .filter(|e| matches!(e.body, Body::Young(Creature::Bee)))
+                .count(),
+            1
+        );
+        assert_eq!(l.environment.cooldown[&l.entities[2].id], 6000);
+        assert_eq!(at(&mut w, HOME).honey(), Some(u8::from(nectar)));
+    }
 }

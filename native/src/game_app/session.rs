@@ -133,7 +133,9 @@ impl Desktop {
                 return;
             }
         };
-        self.encounter = self.life.encounter.view(self.player.feet);
+        self.encounter = self
+            .life
+            .encounter_view(&world, self.player.feet, &self.explorer);
         self.journal.seen_goals = self.explorer.journal.bits();
         self.confirm_delete = false;
         self.input.reset_commands();

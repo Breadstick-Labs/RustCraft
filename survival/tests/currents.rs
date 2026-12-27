@@ -236,3 +236,44 @@ fn currents_player_ignites_extinguishes_and_buckets_the_live_state() {
         assert_eq!(actor.pack.items.belt[0], Some(Stack::one(326)));
     }
 }
+
+#[test]
+fn currents_only_soul_bases_light_soul_fire_and_blocked_uses_preserve_the_igniter() {
+    use rustcraft_survival::life::{Aim, Command, Explorer, Life};
+    for id in [259, 385] {
+        for (base, above, result) in [
+            (SoulSand, Air, Some(SoulFire)),
+            (SoulSoil, Air, Some(SoulFire)),
+            (Stone, Air, Some(Fire)),
+            (Slab, Air, None),
+            (SoulSand, Water, None),
+        ] {
+            let mut world = World::with_generator(42, Generator::TallEnd);
+            let mut actor = Explorer::default();
+            let mut life = Life::default();
+            let p = [8, 180, 8];
+            world.set(8, 179, 8, base);
+            world.set(8, 180, 8, above);
+            actor.pack.items.belt[0] = Some(Stack::one(id));
+            let aim = Aim {
+                feet: [8.5, 180., 10.5],
+                direction: [0., -0.5, -0.866],
+                slot: 0,
+                hit: Some(([8, 179, 8], p)),
+                can_place: true,
+            };
+            let out = life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+            assert_eq!(out.changed, result.map(|_| p), "{id} on {base:?}/{above:?}");
+            assert_eq!(world.get(8, 180, 8), result.unwrap_or(above));
+            assert_eq!(world.get(8, 179, 8), base);
+            let hand = actor.pack.items.belt[0];
+            if result.is_none() {
+                assert_eq!(hand, Some(Stack::one(id)));
+            } else if id == 259 {
+                assert_eq!(hand.unwrap().damage(), 1);
+            } else {
+                assert_eq!(hand, None);
+            }
+        }
+    }
+}

@@ -315,3 +315,95 @@ fn a_full_dispenser_can_spill_to_the_only_open_side() {
         center([8, 116, 9])
     );
 }
+
+#[test]
+fn a_single_assigned_egg_in_the_dispenser_hatches_only_once() {
+    for egg in crate::eggs::all().filter(|egg| egg.shared_cage()) {
+        let mut w = World::new(915);
+        let mut l = Life {
+            time: 10,
+            ..Life::default()
+        };
+        let device = [15, 110, 15];
+        let lever = [15, 111, 15];
+        for (p, b) in [(device, Block::Dispenser), (lever, Block::Lever)] {
+            w.set(p[0], p[1], p[2], b);
+            l.machines.edit(&mut w, p, [0., 0., -1.], [0, -1, 0]);
+        }
+        for x in 12..=18 {
+            for z in 11..=17 {
+                w.set(x, 109, z, Block::Stone);
+            }
+        }
+        assert!(
+            l.machines
+                .load_dispenser(&mut w, device, 383, egg.meta.into(), 1)
+        );
+        for _ in 0..3 {
+            l.machines.interact(&mut w, lever, 0);
+            for _ in 0..5 {
+                l.tick(&mut w, &[[15.5, 110., 18.5]]);
+            }
+            assert_eq!(l.entities.len(), 1, "{}", egg.name);
+            match l.entities[0].body {
+                Body::Young(k)
+                    if matches!(
+                        k,
+                        Creature::Piglin
+                            | Creature::Hoglin
+                            | Creature::Zoglin
+                            | Creature::Husk
+                            | Creature::Frostbite
+                            | Creature::Drowned
+                    ) =>
+                {
+                    assert_eq!(k, egg.kind);
+                    assert_eq!(l.entities[0].health, k.max_hp());
+                }
+                Body::Young(Creature::Frog) => {
+                    assert!(egg.tadpole());
+                    assert_eq!(l.entities[0].health, 6);
+                }
+                Body::Creature(k) => {
+                    assert!(!egg.tadpole());
+                    assert_eq!(k, egg.kind);
+                }
+                _ => panic!("wrong dispenser hatch for {}", egg.name),
+            }
+            l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn summoned_dragon_is_dispensed_once_without_starting_a_fight() {
+    let mut w = World::new(915);
+    let mut l = Life {
+        time: 10,
+        ..Life::default()
+    };
+    let device = [15, 110, 15];
+    let lever = [15, 111, 15];
+    for (p, b) in [(device, Block::Dispenser), (lever, Block::Lever)] {
+        w.set(p[0], p[1], p[2], b);
+        l.machines.edit(&mut w, p, [0., 0., -1.], [0, -1, 0]);
+    }
+    for x in 12..=18 {
+        for z in 11..=17 {
+            w.set(x, 109, z, Block::Stone);
+        }
+    }
+    assert!(
+        l.machines
+            .load_dispenser(&mut w, device, 383, crate::eggs::DRAGON.into(), 1)
+    );
+    for _ in 0..3 {
+        l.machines.interact(&mut w, lever, 0);
+        for _ in 0..5 {
+            l.tick(&mut w, &[[15.5, 110., 18.5]]);
+        }
+        assert!(l.encounter.dragon.is_none());
+        assert_eq!(l.encounter.summons.len(), 1);
+        assert_eq!(l.encounter.summons[0].crystals, 0);
+    }
+}

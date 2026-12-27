@@ -25,6 +25,22 @@ impl Armor {
         Self::ALL.into_iter().find(|&kind| kind as u16 == id)
     }
 
+    pub fn nautilus(id: u16) -> Option<Self> {
+        match id {
+            526 => Some(Self::Copper),
+            527 => Some(Self::Iron),
+            528 => Some(Self::Golden),
+            529 => Some(Self::Diamond),
+            530 => Some(Self::Netherite),
+            _ => None,
+        }
+    }
+
+    /// Both sets share defenses, but their items fit different bodies.
+    pub fn of(id: u16) -> Option<Self> {
+        Self::from_item(id).or_else(|| Self::nautilus(id))
+    }
+
     pub fn points(self) -> u8 {
         match self {
             Self::Leather => 3,
@@ -106,24 +122,40 @@ impl TackSlot {
     }
 
     pub fn accepts_for(kind: Creature, stack: Stack) -> Option<Self> {
+        if kind == Creature::HappyGhast {
+            return harness_color(stack).map(|_| Self::Armor);
+        }
         if Self::can_decorate(kind) {
             return carpet_color(stack).map(|_| Self::Armor);
         }
-        Self::accepts(stack).filter(|slot| slot.allowed(kind))
+        Self::accepts(stack).filter(|slot| {
+            slot.allowed(kind)
+                && (*slot != Self::Armor || kind.nautilus() == Armor::nautilus(stack.id).is_some())
+        })
     }
 
     // The payload alone is sufficient to validate a stored slot. A live
     // exchange must additionally check the actual kind via accepts_for.
     pub(super) fn payload(stack: Stack) -> Option<Self> {
-        Self::accepts(stack).or_else(|| carpet_color(stack).map(|_| Self::Armor))
+        Self::accepts(stack).or_else(|| {
+            carpet_color(stack)
+                .or_else(|| harness_color(stack))
+                .map(|_| Self::Armor)
+        })
     }
 
     pub fn allowed(self, kind: Creature) -> bool {
         match self {
             Self::Saddle => {
-                kind.horse_mount() && !matches!(kind, Creature::Llama | Creature::TraderLlama)
+                kind.tack_mount()
+                    && !matches!(
+                        kind,
+                        Creature::Llama | Creature::TraderLlama | Creature::HappyGhast
+                    )
             }
-            Self::Armor => matches!(kind, Creature::Horse | Creature::ZombieHorse),
+            Self::Armor => {
+                kind.nautilus() || matches!(kind, Creature::Horse | Creature::ZombieHorse)
+            }
         }
     }
 
@@ -134,10 +166,14 @@ impl TackSlot {
         if stack.id == 329 {
             return (stack.meta == 0).then_some(Self::Saddle);
         }
-        let material = Armor::from_item(stack.id)?;
+        let material = Armor::of(stack.id)?;
         (stack.meta == 0 || (material == Armor::Leather && stack.meta <= 0x100_0000))
             .then_some(Self::Armor)
     }
+}
+
+fn harness_color(stack: Stack) -> Option<u8> {
+    (stack.id == 708 && stack.count == 1 && stack.meta < 16).then_some(stack.meta as u8)
 }
 
 fn carpet_color(stack: Stack) -> Option<u8> {
@@ -151,6 +187,10 @@ pub struct Tack {
 }
 
 impl Tack {
+    pub fn harness(self) -> Option<u8> {
+        harness_color(self.armor?)
+    }
+
     pub fn carpet(self) -> Option<u8> {
         carpet_color(self.armor?)
     }
@@ -176,8 +216,20 @@ impl Tack {
         }
     }
 
+    pub(in crate::life) fn knockback_scale(self) -> f32 {
+        if self
+            .armor
+            .is_some_and(|s| Armor::nautilus(s.id) == Some(Armor::Netherite))
+        {
+            // The shell itself already reduces impulses to 70%.
+            0.6 / 0.7
+        } else {
+            self.material().map_or(1., Armor::knockback_scale)
+        }
+    }
+
     pub fn material(self) -> Option<Armor> {
-        Armor::from_item(self.armor?.id)
+        Armor::of(self.armor?.id)
     }
 
     /// Exchange exactly what was displayed. A second player taking or
@@ -200,5 +252,74 @@ impl Tack {
         };
         std::mem::swap(target, cursor);
         true
+    }
+}
+
+#[cfg(test)]
+mod ocean {
+    use super::*;
+
+    #[test]
+    fn nautilus_plates_use_distinct_nonstackable_items_in_the_body_slot() {
+        let pieces = crate::creative::search("Nautilus Armor").collect::<Vec<_>>();
+        assert_eq!(pieces.len(), 5);
+        for (id, name, material) in [
+            (526, "Copper", Armor::Copper),
+            (527, "Iron", Armor::Iron),
+            (528, "Golden", Armor::Golden),
+            (529, "Diamond", Armor::Diamond),
+            (530, "Netherite", Armor::Netherite),
+        ] {
+            let stack = Stack::one(id);
+            let item = crate::item(id).unwrap();
+            assert_eq!((item.limit, item.wear, item.fuel), (1, 0, 0));
+            assert_eq!(item.name, format!("{name} Nautilus Armor"));
+            assert!(pieces.iter().any(|(_, s, _)| *s == stack));
+            assert!(stack.valid());
+            assert!(stack.valid_for_transfer());
+            assert!(stack.requires_block_palette());
+            assert_eq!(
+                Tack {
+                    saddle: None,
+                    armor: Some(stack)
+                }
+                .material(),
+                Some(material)
+            );
+            for kind in [Creature::Nautilus, Creature::ZombieNautilus] {
+                assert_eq!(TackSlot::accepts_for(kind, stack), Some(TackSlot::Armor));
+                assert_eq!(
+                    TackSlot::accepts_for(kind, Stack::one(329)),
+                    Some(TackSlot::Saddle)
+                );
+                assert_eq!(
+                    TackSlot::accepts_for(kind, Stack::one(material as u16)),
+                    None
+                );
+                for forged in [
+                    Stack { count: 2, ..stack },
+                    Stack { meta: 1, ..stack },
+                    Stack {
+                        meta: u64::MAX,
+                        ..stack
+                    },
+                ] {
+                    assert!(!forged.valid());
+                    assert!(!forged.valid_for_transfer());
+                    let mut bag = crate::Inventory::default();
+                    assert_eq!(bag.insert(forged), Some(forged));
+                    assert_eq!(bag, crate::Inventory::default());
+                    assert_eq!(TackSlot::accepts_for(kind, forged), None);
+                }
+            }
+            for other in [
+                Creature::Horse,
+                Creature::ZombieHorse,
+                Creature::Llama,
+                Creature::Pig,
+            ] {
+                assert_eq!(TackSlot::accepts_for(other, stack), None);
+            }
+        }
     }
 }

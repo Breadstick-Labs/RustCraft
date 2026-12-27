@@ -81,20 +81,27 @@ mod animals;
 mod archery;
 mod attention;
 mod barrage;
+mod barter;
 mod beam_view;
 mod body_motion;
 mod chase;
+mod chicken_eggs;
 mod companions;
 mod constructs;
 mod cubes;
 mod decisions;
 mod ecology;
+mod endermen;
+mod endermites;
 mod feeding;
 mod goats;
+mod griefing;
 mod grove;
+mod heat;
 mod hops;
 mod losses;
 mod monsters;
+mod panda;
 mod polar;
 mod simulation;
 mod sizes;
@@ -172,7 +179,14 @@ fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
     }
 }
 
+mod fangs;
+mod harvest;
+mod mouth;
+mod records;
 mod recovery;
+mod sunlight;
+mod trader_drink;
+mod transformation;
 mod villager_cases;
 
 #[test]
@@ -198,15 +212,34 @@ fn sulfur_spring_renews_mob_nausea_and_raises_creatures_and_drops() {
 }
 
 #[test]
-fn dripstone_landings_hurt_ground_creatures_and_contained_lava_burns_a_chick() {
-    let (mut life, mut w) = arena();
+fn dripstone_landings_hurt_ground_creatures_and_contained_lava_is_lethal_to_a_chick() {
+    let (life, mut w) = arena();
     let feet = [0.5, Y as f32 + 0.3125, 0.5];
     w.set(0, Y, 0, Block::LavaCauldron);
-    life.entity(feet, Body::Young(Creature::Chicken), 4);
-    let id = life.next_id;
-    life.tick(&mut w, &[point(5, 0)]);
-    assert!(life.burning.contains_key(&id));
-    assert_eq!(w.get(0, Y, 0), Block::LavaCauldron);
+    for protected in [false, true] {
+        let mut l = life.clone();
+        l.entity(feet, Body::Young(Creature::Chicken), 4);
+        let id = l.next_id;
+        if protected {
+            l.alchemy.apply_coating(
+                id,
+                Creature::Chicken,
+                crate::alchemy::Dose {
+                    effect: crate::alchemy::Effect::FireResistance,
+                    ticks: 200,
+                    amplifier: 0,
+                    splash: false,
+                },
+            );
+        }
+        l.tick(&mut w, &[point(5, 0)]);
+        assert_eq!(
+            l.entities.iter().find(|e| e.id == id).map(|e| e.health),
+            protected.then_some(4)
+        );
+        assert!(!l.burning.contains_key(&id));
+        assert_eq!(w.get(0, Y, 0), Block::LavaCauldron);
+    }
     w.set(3, Y, 0, Block::PointedDripstone);
     let mut nav = navigation::Navigation::default();
     for (kind, expected) in [(Creature::Pig, Some(7)), (Creature::Chicken, None)] {

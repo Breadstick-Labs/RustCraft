@@ -1202,3 +1202,52 @@ fn touch_use_keeps_the_stance_at_the_press() {
         assert!(s.input.next_command().is_none());
     }
 }
+
+#[test]
+fn armorer_click_and_touch_choose_by_press_stance_with_or_without_offhand() {
+    for at_press in [false, true] {
+        for touch in [false, true] {
+            for offhand in [false, true] {
+                let mut s = Session::with_stack(388, 30);
+                s.explorer.pack.items.belt.swap(0, 8);
+                s.explorer.gear.offhand = offhand.then_some(Stack::one(536));
+                let shift = |held| egui::Modifiers {
+                    shift: held,
+                    ..Default::default()
+                };
+                let mut frame = egui::RawInput::default();
+                if touch {
+                    let mut touches = [(Binding::Use, true), (Binding::Sneak, true)];
+                    if at_press {
+                        touches.reverse();
+                    }
+                    s.input.touch.extend(touches);
+                    s.input.touch.push((Binding::Use, false));
+                } else {
+                    let mut click = secondary(true);
+                    if let egui::Event::PointerButton { modifiers, .. } = &mut click {
+                        *modifiers = shift(at_press);
+                    }
+                    frame.modifiers = shift(!at_press);
+                    frame.events = vec![click, secondary(false)];
+                }
+                s.ctx.begin_pass(frame);
+                let _ = s.ctx.input(|i| {
+                    s.input
+                        .sample(i, &Preferences::default(), &mut s.explorer, 8)
+                });
+                let _ = s.ctx.end_pass();
+                let (command, sneak) = s.input.next_action();
+                assert!(matches!(command, Some(Command::Use)));
+                assert_eq!(sneak, at_press);
+                if offhand {
+                    assert!(matches!(
+                        s.input.next_command(),
+                        Some(Command::ReleaseWeapon)
+                    ));
+                }
+                assert!(s.input.next_command().is_none());
+            }
+        }
+    }
+}

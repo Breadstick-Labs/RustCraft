@@ -53,6 +53,11 @@ fn leg([x, y, z]: Grid) -> Joint {
 fn arm([x, y, z]: Grid) -> Joint {
     Joint(100 + u8::from(x < 0), [x, y, z])
 }
+// This vertex follows the same pivot as the right arm (100), but the
+// enchantment sheen must not spill onto bare skin or sleeves.
+fn blade(pivot: Grid) -> Joint {
+    Joint(253, pivot)
+}
 fn wing([x, y, z]: Grid) -> Joint {
     Joint(102 + u8::from(x > 0), [x, y, z])
 }
@@ -154,7 +159,7 @@ pub(super) fn draw(
     let [r, g, b] = collar;
     m.collar = u32::from_be_bytes([0, r, g, b]);
     match kind {
-        Cat | Ocelot | Fox => burrows::stalk(&mut m),
+        Cat | Ocelot | Fox => burrows::stalk(&mut m, code >> 5),
         Armadillo | Rabbit | Endermite => burrows::dig(&mut m),
         Panda => burrows::panda(&mut m),
         PolarBear => polar::bear(&mut m),
@@ -203,6 +208,11 @@ fn rig(
     }
 }
 
+pub(super) fn trader_drink(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, milk: bool) {
+    let mut m = rig(vertices, at, WanderingTrader, 0, false, ornate);
+    night::drink(&mut m, milk);
+}
+
 pub(super) fn tack(
     vertices: &mut Vec<Vertex>,
     at: Point,
@@ -210,5 +220,10 @@ pub(super) fn tack(
     ornate: bool,
     layer: super::creatures::Harness,
 ) {
-    graze::tack(&mut rig(vertices, at, kind, 0, false, ornate), layer)
+    let mut model = rig(vertices, at, kind, 0, false, ornate);
+    if kind.nautilus() {
+        deep::tack(&mut model, layer);
+    } else {
+        graze::tack(&mut model, layer);
+    }
 }

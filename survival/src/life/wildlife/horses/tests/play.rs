@@ -314,7 +314,12 @@ fn an_untracked_crowd_cannot_spend_a_saddle_or_mount_an_invisible_horse() {
 }
 
 mod birth;
+mod cargo;
 mod equines;
 
+mod camel;
+mod flight;
+mod harness;
 mod pasture;
+mod strider;
 mod tack;

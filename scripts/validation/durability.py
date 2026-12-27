@@ -21,9 +21,13 @@ def budgets():
     for material, factor in enumerate((5, 15, 15, 33, 7)):
         for slot, base in enumerate((11, 16, 15, 13)):
             result[str(298 + 4 * material + slot)] = base * factor
-    result.update({"259": 64, "261": 384, "346": 64, "359": 238, "588": 275, "643": 25})
+    result.update({"259": 64, "261": 384, "346": 64, "359": 238, "588": 275, "643": 25, "707": 100})
+    result.update({"531": 250, "532": 465})
+    for item, points in enumerate((59, 131, 190, 250, 32, 1561, 2031), start=533):
+        result[str(item)] = points
     for slot, base in enumerate((11, 16, 15, 13)):
         result[str(668 + slot)] = base * 37
+        result[str(725 + slot)] = base * 11
     result.update({"678": 500, "679": 64, "700": 336, "703": 64})
     return result
 

@@ -12,6 +12,19 @@ pub(crate) use slot::paint_slot;
 mod sprites;
 pub(crate) use sprites::{dyed_tack, open_bottle, pigment, solution};
 
+/// Facets shared by the forged point on the inventory icon and in hand.
+pub(crate) fn spear_head(id: u16) -> [[u8; 3]; 3] {
+    match id {
+        533 => [[100, 53, 26], [168, 100, 48], [235, 175, 96]],
+        534 => [[63, 61, 70], [119, 114, 110], [188, 186, 170]],
+        535 => [[123, 58, 42], [203, 100, 54], [255, 180, 120]],
+        536 => [[85, 105, 120], [171, 198, 207], [250, 255, 248]],
+        537 => [[164, 74, 24], [246, 177, 30], [255, 249, 157]],
+        538 => [[23, 106, 124], [44, 192, 174], [174, 255, 233]],
+        _ => [[40, 31, 47], [89, 78, 98], [182, 152, 174]],
+    }
+}
+
 // Grow downward only. Each row keeps all 16 historical tile addresses,
 // and the 1 MiB RGBA sheet stays below the mobile texture limits.
 pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1024];
@@ -94,6 +107,7 @@ pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
 pub(crate) fn armor_tile(id: u16) -> Option<u32> {
     match id {
         668..=671 => Some(984),
+        725..=728 => Some(690),
         298..=317 => Some(150 + u32::from((id - 298) / 4)),
         rustcraft_survival::alchemy::SHELL => Some(526),
         _ => None,
@@ -1258,7 +1272,7 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         block(&Canvas { p, r }, s);
         return;
     }
-    if let Some(image) = dyed_tack(s) {
+    if let Some(image) = sprites::trimmed_armor(s).or_else(|| dyed_tack(s)) {
         // At most one piece per slot. Painting runs directly avoids a new
         // texture allocation for every one of the possible leather colors.
         let cell = r.size() / 16.;

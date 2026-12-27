@@ -1,6 +1,7 @@
 //! Use the same crosshair, held stack and block ray as both graphical clients.
 use super::*;
 use crate::progress::Mode;
+mod nautilus;
 mod nursery;
 mod validation;
 

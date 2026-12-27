@@ -4,6 +4,7 @@ use Creature::*;
 
 mod birds;
 mod cats;
+mod foxes;
 mod wolf;
 
 fn reload(life: &Life) -> Life {

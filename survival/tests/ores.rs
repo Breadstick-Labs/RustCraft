@@ -317,11 +317,18 @@ fn redstone_lights_on_fresh_attack_between_mining_samples() {
     let mut actor = Explorer::default();
     world.set(4, 114, 4, Block::DeepslateRedstoneOre);
     life.entity([4.5, 113., 5.5], Body::Creature(Creature::Zombie), 20);
-    life.act(&mut world, &mut actor, AIM, false, Some(Command::Attack));
-    assert!(life.entities[0].health < 20);
-    assert_eq!(world.get(4, 114, 4), Block::DeepslateRedstoneOre);
+    // Two fresh punches must land on the zombie, not the ore. Its innate
+    // armor keeps the first wound below one displayed health point.
+    for (tick, health) in [(0, 20), (24, 19)] {
+        life.time = tick;
+        life.act(&mut world, &mut actor, AIM, false, Some(Command::Attack));
+        assert_eq!(life.entities[0].health, health);
+        assert_eq!(world.get(4, 114, 4), Block::DeepslateRedstoneOre);
+    }
 
-    let mut life = Life::default();
+    life.entities[0].at[0] += 2.;
+    life.time += 24;
     life.act(&mut world, &mut actor, AIM, false, Some(Command::Attack));
     assert_eq!(world.get(4, 114, 4), Block::DeepslateGlowingOre);
+    assert_eq!(life.entities[0].health, 19);
 }

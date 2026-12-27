@@ -94,7 +94,9 @@ impl Explorer {
             && !sneak
             && self.mount.is_none()
             && !self.flying
-            && self.weapon.is_none()
+            && self
+                .weapon
+                .is_none_or(|h| combat::spear::profile(h.item).is_some())
             && !self.interaction.eating()
             && !self.interaction.resting()
             && self.vitals.sprint_allowed()
@@ -102,6 +104,34 @@ impl Explorer {
     }
 }
 impl Life {
+    pub(super) fn boost_pig(&mut self, a: &mut Explorer, slot: usize) -> bool {
+        let Some(Ride::Pig(id)) = a.mount else {
+            return false;
+        };
+        let main = &mut a.pack.items.belt[slot];
+        let hand = if main.is_some_and(|s| s.id == 643) {
+            main
+        } else {
+            &mut a.gear.offhand
+        };
+        if !hand.is_some_and(|s| s.id == 643 && s.valid())
+            || a.interaction.resting()
+            || self.arrivals.contains_key(&a.owner)
+            || !matches!(self.saddles.get(&id), Some(Some((owner,_))) if *owner == a.owner)
+        {
+            return false;
+        }
+        if let Some(brain) = self.brains.get_mut(&id)
+            && brain.start_boost(id, self.time)
+        {
+            if a.mode != crate::progress::Mode::Creative {
+                crate::equipment::use_steering_rod(hand, self.time);
+            }
+            a.journal.use_item(643);
+        }
+        true
+    }
+
     pub(super) fn field_action(
         &mut self,
         w: &mut World,
@@ -185,29 +215,7 @@ impl Life {
                 }
             }
             Command::Use if id == 643 => {
-                if let Some(Ride::Pig(pig)) = a.mount
-                    && self
-                        .saddles
-                        .get(&pig)
-                        .is_some_and(|s| s.is_some_and(|(owner, _)| owner == a.owner))
-                    && let Some(brain) = self.brains.get_mut(&pig)
-                    && self.time >= brain.boost_until
-                    && (free
-                        || held
-                            .and_then(|s| s.durability())
-                            .is_some_and(|d| d.remaining >= 7))
-                {
-                    brain.boost_start = Some(self.time);
-                    brain.boost_until =
-                        self.time + 140 + crate::environment::mix(pig ^ self.time) % 841;
-                    if !free {
-                        let slot = &mut a.pack.items.belt[aim.slot];
-                        wear_tool(slot, 7);
-                        if slot.is_none() {
-                            *slot = Some(Stack::one(346));
-                        }
-                    }
-                }
+                self.boost_pig(a, aim.slot);
             }
             Command::Use if id == 346 => {
                 if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
@@ -322,7 +330,7 @@ impl Life {
                 } else if let Some(remaining) = at(w, h).cake_slices() {
                     let cake = at(w, h);
                     let candle = cake.cake_candle();
-                    let ignition = candle.filter(|_| id == 259);
+                    let ignition = candle.filter(|_| ignition::igniter(id));
                     // Secondary use gives the held item priority. Flint and
                     // steel acts on the wick itself, even while sneaking.
                     if player.is_some_and(|p| p.sneaking) && held.is_some() && ignition.is_none() {
@@ -357,10 +365,7 @@ impl Life {
                             && held.is_some_and(Stack::valid)
                             && self.change(w, h, Block::candle_cake(wax, true).unwrap())
                         {
-                            if !free {
-                                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
-                            }
-                            a.journal.use_item(id);
+                            a.finish_ignition(aim.slot, self.time);
                             self.machines.vibrate(w, h, self.time, 11, true);
                             out.changed = Some(h);
                         }
@@ -381,9 +386,11 @@ impl Life {
                         }
                         let before = a.vitals.food;
                         a.vitals.eat_meal(2, 0.1, free);
-                        self.machines.vibrate(w, h, self.time, 8, true);
+                        self.machines
+                            .vibrate_from(w, h, self.time, 8, Some(a.owner));
                         if remaining == 1 {
-                            self.machines.vibrate(w, h, self.time, 12, true);
+                            self.machines
+                                .vibrate_from(w, h, self.time, 12, Some(a.owner));
                         }
                         a.interaction
                             .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
@@ -392,7 +399,7 @@ impl Life {
                 } else if at(w, h) == Block::Jukebox {
                     if let Some(record) = self.furnishings.records.remove(&h) {
                         self.drop_stack(center(h), Stack::one(record.disc));
-                    } else if (2256..=2266).contains(&id) {
+                    } else if Record::DISCS.contains(&id) {
                         self.furnishings.records.insert(
                             h,
                             Record {

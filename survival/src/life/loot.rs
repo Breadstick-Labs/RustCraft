@@ -1,9 +1,106 @@
 use super::*;
 use crate::environment::mix;
 
+pub(super) mod gear;
+
+// A fatal hit sweeps the body immediately. Keep the cell where the hit
+// landed until the death is settled in this action or world step.
+#[derive(Clone, Debug, Default)]
+pub(super) struct CaptainImpacts(std::collections::BTreeMap<u64, Cell>);
+
+impl CaptainImpacts {
+    pub(super) fn record(&mut self, e: &Entity, before_push: Point) {
+        if e.health == 0 && e.patrol_captain() && cell(before_push) != cell(e.at) {
+            self.0.entry(e.id).or_insert_with(|| cell(before_push));
+        }
+    }
+}
+
+/// Environmental deaths can still earn player drops and experience for
+/// five seconds. Direct kills pay on impact, so remove their pending credit.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct RecentHits(std::collections::BTreeMap<u64, u64>);
+
+impl RecentHits {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn struck(&mut self, victim: &Entity, now: u64) {
+        if victim.health == 0 {
+            self.forget(victim.id);
+        } else {
+            self.remember(victim.id, now);
+        }
+    }
+
+    pub(super) fn remember(&mut self, id: u64, now: u64) {
+        self.0.insert(id, now);
+    }
+
+    pub(super) fn expire(&mut self, now: u64) {
+        self.0.retain(|_, hit| now.wrapping_sub(*hit) <= 100);
+    }
+
+    // A player remains the preferred attacker on tick 100, even though the
+    // payout window (take_age) has already closed.
+    pub(super) fn player_priority(&self, id: u64, now: u64) -> bool {
+        self.0
+            .get(&id)
+            .is_some_and(|hit| now.wrapping_sub(*hit) <= 100)
+    }
+
+    pub(super) fn forget(&mut self, id: u64) {
+        self.0.remove(&id);
+    }
+
+    pub(super) fn take(&mut self, id: u64, now: u64) -> bool {
+        self.take_age(id, now).is_some()
+    }
+
+    pub(super) fn take_age(&mut self, id: u64, now: u64) -> Option<u64> {
+        let age = now.wrapping_sub(self.0.remove(&id)?);
+        (age < 100).then_some(age)
+    }
+}
+
+/// Independent item draws keep cooked and raw yields paired. The enchanted
+/// bonus rounds a uniform draw, giving each endpoint half the interior mass.
+struct Rolls {
+    seed: u64,
+    level: u8,
+}
+
+impl Rolls {
+    fn new(e: &Entity, time: u64, looting: u8) -> Self {
+        Self {
+            seed: mix(time ^ e.id.rotate_left(21)),
+            level: looting.min(3),
+        }
+    }
+
+    fn draw(&self, salt: u64, choices: u8) -> u8 {
+        (mix(self.seed ^ salt) % u64::from(choices)) as u8
+    }
+
+    fn bonus(&self, id: u16) -> u8 {
+        match self.level {
+            0 => 0,
+            level => self.draw(u64::from(id) | 1 << 32, 2 * level).div_ceil(2),
+        }
+    }
+
+    /// These draws run from a negative minimum through one. Zero and
+    /// negative results both leave an empty stack before Looting adds to it.
+    fn rare_unit(&self, id: u16, choices: u8) -> u8 {
+        u8::from(self.draw(id.into(), choices) == choices - 1) + self.bonus(id)
+    }
+}
+
 /// Player and tamed-wolf kills only. The rare drop has three equally
 /// likely choices. Reserve disjoint shares without changing old carrot rolls.
-pub(super) fn vegetable_loot(
+pub(super) fn zombie_rare(
     e: &Entity,
     time: u64,
     looting: u8,
@@ -18,6 +115,8 @@ pub(super) fn vegetable_loot(
     let share = 5 + 2 * u64::from(looting.min(3));
     let id = if ticket < share {
         crate::alchemy::CARROT
+    } else if ticket < 2 * share {
+        265
     } else if ticket >= 600 - share {
         if burning.get(&e.id).is_some_and(|until| *until > time) {
             crate::orchard::BAKED_POTATO
@@ -36,6 +135,72 @@ pub(super) fn player_drop(
     looting: u8,
     burning: &std::collections::BTreeMap<u64, u64>,
 ) -> Option<(Point, Stack)> {
+    use Creature::*;
+    if let Body::Creature(kind @ (Stray | Bogged | Parched)) = e.body {
+        use crate::alchemy::{Delivery, Formula, Grade, Kind, TIPPED};
+        let rolls = Rolls::new(e, time, looting);
+        // The enchanted count is capped at one, even at Looting III.
+        if rolls.rare_unit(TIPPED, 2) == 0 {
+            return None;
+        }
+        let kind = match kind {
+            Stray => Kind::Slowness,
+            Bogged => Kind::Poison,
+            _ => Kind::Weakness,
+        };
+        return Some((
+            e.at,
+            Formula::find(kind, Grade::Base)?.stack(Delivery::Tipped),
+        ));
+    }
+    if let Body::Creature(kind @ (Drowned | Pigman)) | Body::Young(kind @ (Drowned | Pigman)) =
+        e.body
+    {
+        let rolls = Rolls::new(e, time, looting);
+        let (id, chance) = if kind == Drowned {
+            (605, 22 + 4 * rolls.level)
+        } else {
+            (266, 5 + 2 * rolls.level)
+        };
+        return (rolls.draw(id.into(), 200) < chance).then_some((e.at, Stack::one(id)));
+    }
+    if let Body::Creature(
+        kind @ (Spider | CaveSpider | Blaze | Breeze | Phantom | Vindicator | Evoker | Nautilus
+        | ZombieNautilus),
+    ) = e.body
+    {
+        use crate::alchemy::{BREEZE_ROD, MEMBRANE};
+        let rolls = Rolls::new(e, time, looting);
+        let (id, count) = match kind {
+            Blaze => (369, rolls.rare_unit(369, 2)),
+            Breeze => (
+                BREEZE_ROD,
+                1 + rolls.draw(BREEZE_ROD.into(), 2) + rolls.level + rolls.bonus(BREEZE_ROD),
+            ),
+            Phantom => (MEMBRANE, rolls.rare_unit(MEMBRANE, 2)),
+            Vindicator | Evoker => (388, rolls.rare_unit(388, 2)),
+            Nautilus => (691, u8::from(rolls.draw(691, 100) < 5 + rolls.level)),
+            ZombieNautilus => (367, rolls.draw(367, 4) + rolls.bonus(367)),
+            _ => (375, rolls.rare_unit(375, 3)),
+        };
+        return (count > 0).then_some((e.at, Stack { id, count, meta: 0 }));
+    }
+    if matches!(e.body, Body::Creature(Guardian | ElderGuardian)) {
+        let rolls = Rolls::new(e, time, looting);
+        if rolls.draw(0xf157, 200) >= 5 + 2 * rolls.level {
+            return None;
+        }
+        let hot = burning.get(&e.id).is_some_and(|until| *until > time);
+        let id = match rolls.draw(0xf158, 100) {
+            0..=59 if hot => 350,
+            0..=59 => 349,
+            60..=84 if hot => crate::fish::COOKED_SALMON,
+            60..=84 => crate::fish::RAW_SALMON,
+            85..=86 => crate::fish::REEF,
+            _ => crate::fish::PUFFER,
+        };
+        return Some((e.at, Stack::one(id)));
+    }
     if matches!(e.body, Body::Creature(Creature::Rabbit)) {
         let chance = 10 + u64::from(looting.min(3)) * 3;
         return (mix(time ^ e.id.rotate_left(21) ^ 586) % 100 < chance)
@@ -45,12 +210,87 @@ pub(super) fn player_drop(
         let ticket = mix(time ^ e.id.rotate_left(21) ^ 4325) % 200;
         return (ticket < 5 + u64::from(looting.min(3)) * 2).then_some((e.at, Stack::one(4325)));
     }
-    vegetable_loot(e, time, looting, burning)
+    zombie_rare(e, time, looting, burning)
+}
+
+/// Roll the guaranteed and rare rewards independently of the equipment
+/// slots, before releasing the victim's burning state.
+pub(super) fn credited_drops(
+    e: &Entity,
+    time: u64,
+    looting: u8,
+    burning: &std::collections::BTreeMap<u64, u64>,
+) -> [Option<(Point, Stack)>; 7] {
+    let sponge = matches!(e.body, Body::Creature(Creature::ElderGuardian))
+        .then_some((e.at, Stack::one(4232)));
+    let [hand, head, chest, legs, feet] = gear::equipped(e, time, looting);
+    [
+        sponge,
+        player_drop(e, time, looting, burning),
+        hand,
+        head,
+        chest,
+        legs,
+        feet,
+    ]
+}
+
+pub(super) fn rewards(
+    e: &Entity,
+    time: u64,
+    looting: u8,
+    burning: &std::collections::BTreeMap<u64, u64>,
+    brain: Option<&wildlife::Brain>,
+    recovery: &wildlife::recovery::Recovery,
+    jockeys: &[Jockey],
+) -> [Option<(Point, Stack)>; 7] {
+    let mut drops = credited_drops(e, time, looting, burning);
+    if matches!(e.body, Body::Creature(Creature::WanderingTrader))
+        && let Some(item) = brain.and_then(wildlife::Brain::trader_hand)
+        && gear::drops(mix(e.id.rotate_left(37) ^ time), looting)
+    {
+        drops[2] = Some((e.at, item));
+    }
+    // The guaranteed reward slot is independent of rare ingredients and gear.
+    // Inspect the live seat before death releases either body.
+    if matches!(e.body, Body::Young(Creature::Zombie))
+        && e.zombie_villager().is_none()
+        && jockeys
+            .iter()
+            .any(|seat| seat.rider == e.id && recovery.jockey_chickens.contains(&seat.mount))
+    {
+        drops[0] = Some((e.at, Stack::one(crate::furnishings::Record::LAVA_CHICKEN)));
+    }
+    for (i, drop) in drops[2..].iter_mut().enumerate() {
+        if recovery.acquired_slot(e.id, i) {
+            *drop = None;
+        } else if let Some((_, stack)) = drop {
+            recovery.restore_enchantments(e.id, i, stack);
+        }
+    }
+    if let Some((_, tool)) = &mut drops[2]
+        && tool.id == 532
+        && brain.is_some_and(wildlife::Brain::crossbow_loaded)
+    {
+        tool.load_arrow(Stack::one(262));
+    }
+    drops
 }
 
 impl Life {
     pub(super) fn player_loot(&mut self, e: &Entity, looting: u8) {
-        if let Some((at, stack)) = player_drop(e, self.time, looting, &self.burning) {
+        for (at, stack) in rewards(
+            e,
+            self.time,
+            looting,
+            &self.burning,
+            self.brains.get(&e.id),
+            &self.recovery,
+            &self.jockeys,
+        )
+        .into_iter()
+        .flatten()
+        {
             self.drop_stack(at, stack);
         }
     }
@@ -61,6 +301,10 @@ impl Life {
             self.families.eject(e.id);
             self.drop_stack(e.at, stack);
         }
+        if let Some(item) = e.enderman_block().and_then(crate::placement::pick) {
+            self.drop_stack(e.at, item);
+        }
+        self.return_unspent_gold(e);
         self.families.pickup_delay.remove(&e.id);
         self.forget_attacker(e.id);
         if e.bee() {
@@ -71,15 +315,23 @@ impl Life {
             .burning
             .remove(&e.id)
             .is_some_and(|until| until > self.time);
-        let entropy = mix(self.time ^ e.id.rotate_left(21));
-        // Give each item its own draw. A second drop or a cooked variant
-        // must not change how many units of another item the player gets.
-        let roll = |salt: u64, choices: u8| (mix(entropy ^ salt) % u64::from(choices)) as u8;
-        // Round the bonus to a whole unit. Give each interior quantity
-        // two tickets and each endpoint one, preserving the mean and cap.
-        let bonus = |id: u16| match looting.min(3) {
-            0 => 0,
-            level => roll(u64::from(id) | 1 << 32, 2 * level).div_ceil(2),
+        let rolls = Rolls::new(e, self.time, looting);
+        let roll = |salt, choices| rolls.draw(salt, choices);
+        let bonus = |id| rolls.bonus(id);
+        // The seat link survives until this victim's loot is resolved, including
+        // when both bodies fell in the same tick. A chicken does not qualify.
+        let mounted = match e.body {
+            Body::Creature(Zombie) | Body::Young(Zombie)
+                if self.jockey_vehicle(e) == Some(ZombieHorse) =>
+            {
+                Some(40u16)
+            }
+            Body::Creature(Husk) | Body::Young(Husk)
+                if self.jockey_vehicle(e) == Some(CamelHusk) =>
+            {
+                Some(586)
+            }
+            _ => None,
         };
         let mut give = |id: u16, count: u8| {
             if count > 0 {
@@ -97,17 +349,63 @@ impl Life {
                     _ => give(334, roll(334, 3) + bonus(334)),
                 }
                 if let Some(horse) = self.horses.remove(&e.id) {
+                    if !horse.cargo.is_empty() {
+                        self.drop_stack(e.at, Stack::one(54));
+                        for stack in horse.cargo.into_iter().flatten() {
+                            self.drop_stack(e.at, stack);
+                        }
+                    }
                     for stack in [horse.tack.saddle, horse.tack.armor].into_iter().flatten() {
                         self.drop_stack(e.at, stack);
                     }
                 }
             }
             Body::Creature(Wither) => give(689, 1),
+            Body::Creature(Evoker) => give(super::rescue::TOTEM, 1),
+            Body::Creature(Ravager) => give(329, 1),
+            Body::Creature(Pillager | Vindicator) if e.raid_captain() => {
+                self.drop_stack(e.at, Stack::ominous_banner());
+                let site = self
+                    .captain_impacts
+                    .0
+                    .remove(&e.id)
+                    .unwrap_or_else(|| cell(e.at));
+                if e.patrol_captain() && !self.raids.covers(site) {
+                    self.drop_stack(
+                        e.at,
+                        Stack {
+                            meta: u64::from(roll(677, 5)),
+                            ..Stack::one(677)
+                        },
+                    );
+                }
+            }
+            Body::Creature(Warden) => give(4331, 1),
+            Body::Creature(Panda) => give(203, 1),
+            Body::Creature(Strider) => give(287, 2 + roll(287, 4) + bonus(287)),
+            Body::Creature(Zoglin) | Body::Young(Zoglin) => {
+                give(367, 1 + roll(367, 3) + bonus(367))
+            }
+            Body::Creature(CamelHusk) => give(367, 2 + roll(367, 2) + bonus(367)),
+            Body::Creature(Witch) => {
+                give(331, 4 + roll(331, 5) + bonus(331));
+                // Sticks have twice the weight. A repeated ingredient still
+                // rolls its own base count and Looting bonus each time.
+                const INGREDIENTS: [u16; 7] = [348, 353, 375, 374, 289, 280, 280];
+                for i in 0..=roll(0x7100, 3) {
+                    let draw = Rolls {
+                        seed: mix(rolls.seed ^ (0x7101 + u64::from(i))),
+                        level: rolls.level,
+                    };
+                    let id = INGREDIENTS[usize::from(draw.draw(0, 7))];
+                    give(id, draw.draw(id.into(), 3) + draw.bonus(id));
+                }
+            }
             Body::Creature(WitherSkeleton) => {
-                give(263, (roll(263, 3) + bonus(263)).saturating_sub(1));
+                give(263, rolls.rare_unit(263, 3));
                 give(352, roll(352, 3) + bonus(352));
             }
-            Body::Creature(Skeleton) => {
+            Body::Creature(Skeleton | Stray | Bogged | Parched) => {
                 for id in [262, 352] {
                     give(id, roll(id.into(), 3) + bonus(id));
                 }
@@ -134,6 +432,13 @@ impl Life {
                     if burning { 364 } else { 363 },
                     1 + roll(363, 3) + bonus(363),
                 );
+            }
+            Body::Creature(Hoglin) => {
+                give(
+                    if burning { 320 } else { 319 },
+                    2 + roll(319, 3) + bonus(319),
+                );
+                give(334, roll(334, 2) + bonus(334));
             }
             Body::Creature(Pig) => {
                 give(
@@ -166,19 +471,30 @@ impl Life {
             Body::Creature(Cat) => give(287, roll(287, 3)),
             Body::Creature(Spider | CaveSpider) => {
                 give(287, roll(287, 3) + bonus(287));
-                give(375, roll(375, 3).saturating_sub(1) + bonus(375));
             }
             Body::Creature(Ghast) => {
                 give(370, roll(370, 2) + bonus(370));
                 give(289, roll(289, 3) + bonus(289));
             }
-            Body::Creature(Pigman) => {
+            Body::Creature(Pigman) | Body::Young(Pigman) => {
                 give(367, roll(367, 2) + bonus(367));
                 give(371, roll(371, 2) + bonus(371));
             }
             Body::Creature(Creeper) => give(289, roll(289, 3) + bonus(289)),
-            Body::Creature(Zombie) | Body::Young(Zombie) => give(367, roll(367, 3) + bonus(367)),
-            Body::Creature(Blaze) => give(369, roll(369, 2) + bonus(369)),
+            Body::Creature(kind @ (Zombie | Husk | Drowned | Frostbite))
+            | Body::Young(kind @ (Zombie | Husk | Drowned | Frostbite)) => {
+                give(367, roll(367, 3) + bonus(367));
+                if let Some(id) = mounted {
+                    give(id, roll(id.into(), 2) + bonus(id));
+                }
+                if e.carries_shell() {
+                    give(691, 1);
+                }
+                if kind == Frostbite {
+                    let ice = crate::alchemy::ICE_BALL;
+                    give(ice, roll(ice.into(), 4) + bonus(ice));
+                }
+            }
             Body::Creature(Enderman) => give(368, roll(368, 2) + bonus(368)),
             // Keep the existing squid draw. A sac now needs one crafting step
             // before it becomes black dye, without changing its quantity.
@@ -189,6 +505,18 @@ impl Life {
             Body::Creature(Turtle) => give(4282, roll(4282, 3) + bonus(4282)),
             Body::Creature(Dolphin) => {
                 give(if burning { 350 } else { 349 }, roll(349, 2) + bonus(349))
+            }
+            Body::Creature(kind @ (Guardian | ElderGuardian)) => {
+                if kind == ElderGuardian && roll(0x71de, 5) == 0 {
+                    give(crate::trim::TIDE, 1);
+                }
+                give(648, roll(648, 3) + bonus(648));
+                // Either two crystal tickets, one empty ticket, or cod.
+                match roll(0x6a4d, if kind == ElderGuardian { 6 } else { 5 }) {
+                    0 | 1 => give(649, 1 + bonus(649)),
+                    2 => (),
+                    _ => give(if burning { 350 } else { 349 }, 1 + bonus(349)),
+                }
             }
             Body::Creature(kind @ (Cod | Salmon | TropicalFish | Pufferfish)) => {
                 let item = match kind {
@@ -227,9 +555,8 @@ impl Life {
             Body::Creature(CopperGolem) => give(605, 1 + roll(605, 3) + bonus(605)),
             Body::Creature(SnowGolem) => give(332, roll(332, 16)),
             Body::Young(Slime) => give(341, roll(341, 3) + bonus(341)),
-            Body::Young(MagmaCube) if e.fleece & 3 == 0 => give(378, 1 + bonus(378)),
-            Body::Creature(MagmaCube) if e.fleece & 3 != 0 => {
-                give(378, (roll(378, 4) + bonus(378)).saturating_sub(2))
+            Body::Creature(MagmaCube) if e.cube_size() > Some(1) => {
+                give(378, rolls.rare_unit(378, 4))
             }
             Body::Creature(Wolf | Villager | Silverfish | Slime | MagmaCube) | Body::Young(_) => (),
             _ => (),

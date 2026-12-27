@@ -188,8 +188,19 @@ impl Life {
         })
     }
 
-    pub(in crate::life) fn cat_gift(&mut self, w: &World, owner: u64, head: Cell, foot: Cell) {
+    pub(in crate::life) fn cat_gift(
+        &mut self,
+        w: &World,
+        owner: u64,
+        head: Cell,
+        foot: Cell,
+        night: bool,
+    ) {
         let mut first = None;
+        let mut trapped = Vec::new();
+        // Measure from the sleeping owner's position, not their feet before bed entry.
+        let [x, y, z] = head;
+        let pillow = [x as f32 + 0.5, y as f32 + 0.6875, z as f32 + 0.5];
         for e in &self.entities {
             if e.health == 0
                 || !matches!(
@@ -199,6 +210,16 @@ impl Life {
                 || self.environment.owner.get(&e.id) != Some(&owner)
                 || self.environment.sitting.contains(&e.id)
             {
+                continue;
+            }
+            if let Some(&ticket) = self.passengers.get(&e.id) {
+                if night
+                    && dist(e.at, pillow) <= 100.
+                    && self.fleet.rider_position(ticket) == Some(e.at)
+                    && w.loaded_block(cell(e.at)).is_some()
+                {
+                    trapped.push((e.id, e.at));
+                }
                 continue;
             }
             let Some(b) = self.brains.get_mut(&e.id) else {
@@ -223,7 +244,12 @@ impl Life {
                 first = Some((e.id, e.at));
             }
         }
-        if let Some((id, point)) = first {
+        // A settled companion owns the only roll, even when it brings nothing.
+        // Otherwise each standing passenger has an independent chance.
+        if first.is_some() {
+            trapped.clear();
+        }
+        for (id, point) in first.into_iter().chain(trapped) {
             let draw = mix(w.seed() ^ mix(id) ^ self.time);
             if draw % 10 < 7 {
                 self.drop_stack(point, Stack::one(gift(draw / 10)));

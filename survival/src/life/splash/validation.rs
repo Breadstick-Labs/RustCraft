@@ -13,6 +13,7 @@ mod impact;
 mod motion;
 mod reactions;
 mod shell;
+mod witch;
 
 const AIM: Aim = Aim {
     feet: [0.5, 112., 0.5],
@@ -336,9 +337,12 @@ fn splash_uses_nearest_body_surface_and_clips_short_effects_without_changing_the
             ..Default::default()
         };
         state.sprays = vec![Spray {
-            at: [0.3 + distance, 1.8, 0.],
+            // Measure from the nearest surface of the bottle.
+            at: [0.3 + 0.125 + distance, 1.8, 0.],
+            margin: 0.,
             formula: f,
             owner: Some(9),
+            witch: None,
         }];
         state.live_actor(&mut a, [0.; 3], false);
         assert!(a.gear.effects.is_empty());
@@ -411,9 +415,9 @@ fn shoot(w: &mut World, l: &mut Life, ammo: Stack, creative: bool) -> u64 {
         direction: [1., 0., 0.],
         ..AIM
     };
-    assert!(l.wield(&mut a, aim, Some(Command::Use)));
+    assert!(l.wield(&mut a, aim, Some(Command::Use), [0.; 3]));
     l.time += 20;
-    assert!(l.wield(&mut a, aim, Some(Command::ReleaseWeapon)));
+    assert!(l.wield(&mut a, aim, Some(Command::ReleaseWeapon), [0.; 3]));
     assert_eq!(
         a.pack.items.bag[0].unwrap().count,
         if creative { 2 } else { 1 }
@@ -561,7 +565,10 @@ fn arrows_affect_mobs_without_changing_instant_inversion_or_cure_immunity() {
             }
             let physical = l.creature_recovery[&victim].1;
             let undead = kind == Creature::Pigman;
-            let mut health = hp - u16::from(physical);
+            // The pigman has two points of inherent defense. All
+            // of these arrow strengths leave part of one point unpaid.
+            assert!(physical > 0 && physical < 63);
+            let mut health = hp - u16::from(physical) + u16::from(undead);
             for d in coating::doses(ammo) {
                 match d.effect {
                     Effect::Healing | Effect::Harming => {

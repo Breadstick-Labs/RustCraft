@@ -39,10 +39,19 @@ fn approach_damage_repeats_and_reload_include_the_range_edge() {
 }
 
 #[test]
-fn no_hidden_target_and_no_contact_through_thin_cover() {
+fn idle_silverfish_can_burrow_behind_cover() {
+    let (mut l, mut w, id, a, p) = behind_cover();
+    for _ in 0..20 {
+        l.tick_players(&mut w, [(&a, &p)]);
+    }
+    assert_eq!(w.get(0, Y - 1, 0), Block::InfestedStone);
+    assert!(l.entities.iter().all(|e| e.id != id));
+}
+
+fn behind_cover() -> (Life, World, u64, Explorer, Player) {
     let (mut l, mut w) = arena();
     let id = add(&mut l, Silverfish, 0, 0);
-    let (mut a, mut p) = player(7, 16);
+    let (a, mut p) = player(7, 16);
     p.feet[0] += 0.1;
     l.tick_players(&mut w, [(&a, &p)]);
     assert!(l.brains[&id].plan.focus.is_none());
@@ -52,6 +61,14 @@ fn no_hidden_target_and_no_contact_through_thin_cover() {
             w.set(3, y, x, Block::Stone);
         }
     }
+    (l, w, id, a, p)
+}
+
+#[test]
+fn no_hidden_target_and_no_contact_through_thin_cover() {
+    let (mut l, mut w, id, mut a, mut p) = behind_cover();
+    // Keep the idle mob above ground until the player steps into view.
+    l.rules.mob_griefing = false;
     for _ in 0..20 {
         l.tick_players(&mut w, [(&a, &p)]);
         assert!(l.brains[&id].plan.focus.is_none());

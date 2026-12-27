@@ -10,7 +10,8 @@ use rustcraft_voxel::{Block, World};
 use std::{fs, path::Path};
 
 pub async fn skeleton(folder: &Path) -> Result<Config> {
-    let seed = 64;
+    // The skeleton spots the player on spawn and its first shot lands.
+    let seed = 1093;
     let [x, y, z] = rustcraft_voxel::spawn(seed);
     let mut world = World::new(seed);
     for i in x - 12..=x + 12 {

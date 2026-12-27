@@ -3,17 +3,14 @@ use crate::environment::mix;
 use rustcraft_voxel::player::standing_on;
 
 impl Life {
-    pub(super) fn finish_chorus(
-        &mut self,
+    pub(super) fn chorus_destination(
+        &self,
         w: &mut World,
-        a: &mut Explorer,
         feet: Point,
+        owner: u64,
     ) -> Option<Point> {
-        if !a.fruit_cooldown.start() {
-            return None;
-        }
         let mut destination = None;
-        let mut seed = mix(w.seed() ^ self.time.rotate_left(33) ^ a.owner.rotate_left(19));
+        let mut seed = mix(w.seed() ^ self.time.rotate_left(33) ^ owner.rotate_left(19));
         let mut offset = || {
             seed = mix(seed.wrapping_add(1));
             (seed >> 40) as f32 / 1_048_576. - 8.
@@ -31,6 +28,19 @@ impl Life {
                 break;
             }
         }
+        destination
+    }
+
+    pub(super) fn finish_chorus(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        feet: Point,
+    ) -> Option<Point> {
+        if !a.fruit_cooldown.start() {
+            return None;
+        }
+        let mut destination = self.chorus_destination(w, feet, a.owner);
         if let Some(ride) = a.mount {
             // A seat may fit beneath a roof too low for a standing rider.
             // With no safe exit, keep the ticket but still spend the fruit.

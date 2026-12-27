@@ -10,6 +10,13 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
     let mut world = World::new(79);
     let mut state = Life::default();
     let mut located = None;
+    // Donkeys on the same plain also have birth records.
+    let is_horse = |e: &crate::life::Entity| {
+        matches!(
+            e.body,
+            Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+        )
+    };
     for z in -8..=8 {
         for x in -8..=8 {
             let (x, z) = (x * 56, z * 56);
@@ -32,7 +39,7 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
                 state.time = t * 400;
                 state.set_world_time(6000);
                 state.spawn_near(&mut world, &[feet]);
-                if !state.horses.is_empty() {
+                if state.entities.iter().any(is_horse) {
                     located = Some(feet);
                     break;
                 }
@@ -47,11 +54,7 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
         }
     }
     let feet = located.expect("natural horse herd");
-    let herd: Vec<_> = state
-        .entities
-        .iter()
-        .filter(|e| state.horses.contains_key(&e.id))
-        .collect();
+    let herd: Vec<_> = state.entities.iter().filter(|e| is_horse(e)).collect();
     assert!((2..=6).contains(&herd.len()));
     let color = herd[0].fleece % 7;
     for e in &herd {
@@ -63,7 +66,7 @@ fn an_ordinary_sunlit_plain_gets_one_complete_matching_herd() {
         let body = Mob::unowned(Creature::Horse, e.at, false);
         assert!(herd.iter().all(|m|m.id==e.id || !body.overlaps(Mob::unowned(Creature::Horse,m.at,false))));
     }
-    let count = herd.len();
+    let count = state.horses.len();
     // Revisiting the same loaded columns does not regenerate herds.
     for roll in 1..=19 {
         state.time = roll * 20;

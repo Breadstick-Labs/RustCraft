@@ -19,7 +19,6 @@ fn preset(name: &str) -> String {
 }
 
 pub(super) fn properties(fish: Fish, row: &mut serde_json::Value) {
-    row["swim"] = json!(true);
     match fish {
         Fish::Cod => (),
         Fish::Salmon(_) => row["sizes"] = json!(Size::ALL.map(|x| format!("{x:?}"))),

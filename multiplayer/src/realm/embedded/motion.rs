@@ -195,6 +195,60 @@ fn visible_steps_commit_in_order_and_a_late_tap_survives_once() -> anyhow::Resul
 }
 
 #[test]
+fn a_queued_spear_action_cannot_leave_a_pose_on_the_new_slot() -> anyhow::Result<()> {
+    use super::SlotState;
+    use rustcraft_survival::{
+        Stack,
+        life::{Command, Life},
+        progress::Mode,
+    };
+    use rustcraft_voxel::{Block, Generator};
+    for edge in [
+        Command::Attack,
+        Command::RepeatUse,
+        Command::Toss,
+        Command::ReleaseWeapon,
+    ] {
+        let mut slot = SlotState {
+            player: &mut Player::new(77),
+            explorer: &mut Explorer::default(),
+            life: &mut Life::default(),
+            world: &mut World::with_generator(77, Generator::Void),
+            parked: &mut Default::default(),
+            other_life: &mut Default::default(),
+        };
+        slot.world.set(7, 111, 4, Block::Stone);
+        slot.player.relocate([7.5, 112., 4.5]);
+        slot.explorer.mode = Mode::Creative;
+        slot.explorer.pack.items.belt[0] = Some(Stack::one(536));
+        let mut driver = slot.open()?;
+        for t in 0..63 {
+            driver.submit(Input {
+                command: (t == 0).then_some(Command::Use),
+                ..Default::default()
+            })?;
+            slot.advance(&mut driver);
+        }
+        assert!(slot.explorer.charging_spear(0));
+        assert!(slot.explorer.main_pose().is_some());
+        driver.submit(Input {
+            command: Some(edge),
+            ..Default::default()
+        })?;
+        driver.submit(Input {
+            slot: 1,
+            ..Default::default()
+        })?;
+        slot.advance(&mut driver);
+        assert_eq!(slot.player.slot, 1);
+        assert!(slot.explorer.pack.items.belt[1].is_none());
+        assert_eq!(slot.explorer.main_pose(), None);
+        assert!(!slot.explorer.charging_spear(0));
+    }
+    Ok(())
+}
+
+#[test]
 fn idle_draws_do_not_feed_old_hotbar_edges_back_into_the_session() -> anyhow::Result<()> {
     use super::SlotState;
     use rustcraft_survival::{

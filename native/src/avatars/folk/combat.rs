@@ -97,7 +97,7 @@ fn finish(mesh: &mut [Vertex], at: Point, young: bool, tall: bool) {
 pub(in crate::avatars) fn guard(
     vertices: &mut Vec<Vertex>,
     at: Point,
-    (slot, metal): (u8, ArmorMaterial),
+    (slot, metal, trim): (u8, ArmorMaterial, Option<rustcraft_survival::trim::Trim>),
     young: bool,
     archer: bool,
     tall: bool,
@@ -181,7 +181,91 @@ pub(in crate::avatars) fn guard(
         }
         _ => unreachable!("armor slot"),
     }
+    if let Some(style) = trim {
+        use super::super::worn::Finish;
+        match slot {
+            0 => m.inlay(
+                style,
+                [0, 59, -1],
+                [12, 1, 13],
+                Finish::Cap,
+                if archer { archer::HEAD } else { HEAD },
+            ),
+            1 => m.inlay(
+                style,
+                [0, 33, 0],
+                [9, 8, 8],
+                Finish::Torso,
+                if archer { archer::CHEST } else { TORSO },
+            ),
+            _ => {
+                for (leg, x) in [(0, -4), (1, 4)] {
+                    let tag = if archer { 78 + leg } else { LEG + leg };
+                    if slot == 2 {
+                        m.inlay(style, [x, 16, 0], [4, 5, 6], Finish::Leg, tag);
+                    } else {
+                        m.inlay(style, [x, 6, -1], [4, 5, 8], Finish::Boot, tag);
+                    }
+                }
+            }
+        }
+    }
     finish(&mut vertices[start..], at, young, tall);
+}
+
+// The caller scales the complete young boar around its feet.
+pub(super) fn ingot(vertices: &mut Vec<Vertex>, at: Point, left: bool, ornate: bool) {
+    let start = vertices.len();
+    let mut m = Model {
+        vertices,
+        seam: 0.018,
+    };
+    let x = if left { 11 } else { -11 };
+    m.part([x, 18, -4], [10, 3, 6], 0xf5ad24)
+        .part([x, 20, -4], [8, 1, 4], 0xffed77)
+        .part([x, 18, -7], [8, 2, 1], 0xffcf38);
+    if ornate {
+        m.part([x - 2, 19, -7], [3, 1, 2], 0xfffaad);
+    }
+    m.joint(start, ARM + u32::from(left));
+    finish(&mut vertices[start..], at, false, false);
+}
+
+/// The offhand stays on its arm throughout a throw. Only the main grip
+/// disappears when the spear leaves the hand.
+pub(in crate::avatars) fn shell(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    left_handed: bool,
+    young: bool,
+    ornate: bool,
+) {
+    let start = vertices.len();
+    let mut m = Model {
+        vertices,
+        seam: 0.018,
+    };
+    let x = if left_handed { -11 } else { 11 };
+    let (ivory, band, lip) = if ornate {
+        (0xffdfa9, 0x9d492f, 0xef9374)
+    } else {
+        (0xffedcb, 0xad5c44, 0xe5a686)
+    };
+    m.part([x, 20, -5], [10, 8, 6], ivory)
+        .part([x, 20, -5], [8, 10, 5], ivory)
+        .part([x + 3, 17, -6], [6, 5, 6], lip)
+        .part([x + 3, 17, -9], [4, 3, 1], 0x673f36)
+        .part([x + 3, 21, -8], [2, 4, 1], band)
+        .part([x, 23, -8], [6, 2, 1], band)
+        .part([x - 3, 20, -8], [2, 6, 1], band)
+        .part([x - 1, 18, -8], [4, 2, 1], band)
+        .part([x, 20, -8], [2, 2, 1], band);
+    if ornate {
+        m.part([x - 1, 24, -5], [2, 2, 5], lip)
+            .part([x - 4, 22, -5], [2, 2, 6], lip);
+    }
+    m.joint(start, ARM + u32::from(!left_handed));
+    finish(&mut vertices[start..], at, young, false);
 }
 
 pub(in crate::avatars) fn grip(
@@ -224,11 +308,18 @@ pub(in crate::avatars) fn grip(
                 m.part([0, 0, 12], [3, 3, 3], metal);
             }
         }
-        FishingRod => {
+        FishingRod | FungusRod => {
             m.part([0, 0, -12], [2, 2, 31], wood);
-            m.part([0, -2, -5], [4, 4, 4], metal);
             m.part([0, -5, -27], [1, 10, 1], 0xe8decb);
-            m.part([0, -10, -27], [3, 3, 3], 0xc43c43);
+            if weapon == FungusRod {
+                m.part([0, -10, -27], [4, 2, 4], 0x199d96);
+                m.part([0, -12, -27], [7, 2, 5], 0x086860);
+                m.part([2, -11, -24], [2, 2, 1], 0xf6803c);
+                m.part([0, -15, -27], [2, 4, 2], 0x926380);
+            } else {
+                m.part([0, -2, -5], [4, 4, 4], metal);
+                m.part([0, -10, -27], [3, 3, 3], 0xc43c43);
+            }
         }
         Bow | Crossbow => {
             m.part([0, 0, -3], [4, 3, 16], wood);

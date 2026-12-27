@@ -12,6 +12,17 @@ pub struct Egg {
 }
 
 impl Egg {
+    /// Additional species share the base pig cage. Their saved egg number
+    /// distinguishes them from a plain pig without adding voxel states.
+    pub fn shared_cage(self) -> bool {
+        self.spawner == Block::PigSpawner && self.kind != Creature::Pig
+    }
+
+    /// A tadpole has its own item and spawner identity until it grows into a frog.
+    pub const fn tadpole(self) -> bool {
+        self.meta == 172
+    }
+
     pub const fn infected(self) -> bool {
         self.meta == 27
     }
@@ -26,6 +37,7 @@ const fn egg(meta: u16, kind: Creature, name: &'static str, spawner: Block) -> E
     }
 }
 
+/// Entries available through the Creative inventory and pick action.
 pub const EGGS: &[Egg] = &[
     egg(90, Creature::Pig, "Pig", Block::PigSpawner),
     egg(91, Creature::Sheep, "Sheep", Block::SheepSpawner),
@@ -96,10 +108,132 @@ pub const EGGS: &[Egg] = &[
     egg(124, Creature::Pufferfish, "Pufferfish", Block::SquidSpawner),
     egg(125, Creature::GlowSquid, "Glow Squid", Block::SquidSpawner),
     egg(127, Creature::Bee, "Bee", Block::BeeSpawner),
+    egg(132, Creature::Armadillo, "Armadillo", Block::PigSpawner),
+    egg(133, Creature::Ocelot, "Ocelot", Block::PigSpawner),
+    egg(134, Creature::PolarBear, "Polar Bear", Block::PigSpawner),
+    egg(135, Creature::Rabbit, "Rabbit", Block::PigSpawner),
+    egg(136, Creature::Cat, "Cat", Block::PigSpawner),
+    egg(137, Creature::Parrot, "Parrot", Block::PigSpawner),
+    egg(138, Creature::Goat, "Goat", Block::PigSpawner),
+    egg(139, Creature::Bat, "Bat", Block::PigSpawner),
+    egg(140, Creature::Fox, "Fox", Block::PigSpawner),
+    egg(141, Creature::Panda, "Panda", Block::PigSpawner),
+    egg(142, Creature::Piglin, "Piglin", Block::PigSpawner),
+    egg(
+        143,
+        Creature::PiglinBrute,
+        "Piglin Brute",
+        Block::PigSpawner,
+    ),
+    egg(144, Creature::Hoglin, "Hoglin", Block::PigSpawner),
+    egg(145, Creature::Zoglin, "Zoglin", Block::PigSpawner),
+    egg(
+        146,
+        Creature::WitherSkeleton,
+        "Wither Skeleton",
+        Block::PigSpawner,
+    ),
+    egg(147, Creature::Strider, "Strider", Block::PigSpawner),
+    egg(148, Creature::Husk, "Husk", Block::PigSpawner),
+    egg(149, Creature::Stray, "Stray", Block::PigSpawner),
+    egg(150, Creature::Bogged, "Bogged", Block::PigSpawner),
+    egg(151, Creature::Parched, "Parched", Block::PigSpawner),
+    egg(152, Creature::Frostbite, "Frostbite", Block::PigSpawner),
+    egg(153, Creature::Drowned, "Drowned", Block::PigSpawner),
+    egg(154, Creature::Phantom, "Phantom", Block::PigSpawner),
+    egg(155, Creature::Pillager, "Pillager", Block::PigSpawner),
+    egg(156, Creature::Vindicator, "Vindicator", Block::PigSpawner),
+    egg(157, Creature::Evoker, "Evoker", Block::PigSpawner),
+    egg(158, Creature::Ravager, "Ravager", Block::PigSpawner),
+    egg(159, Creature::Witch, "Witch", Block::PigSpawner),
+    egg(160, Creature::Vex, "Vex", Block::PigSpawner),
+    egg(161, Creature::Breeze, "Breeze", Block::PigSpawner),
+    egg(
+        162,
+        Creature::CopperGolem,
+        "Copper Golem",
+        Block::PigSpawner,
+    ),
+    egg(163, Creature::IronGolem, "Iron Golem", Block::PigSpawner),
+    egg(164, Creature::Creaking, "Creaking", Block::PigSpawner),
+    egg(165, Creature::SulfurCube, "Sulfur Cube", Block::PigSpawner),
+    egg(166, Creature::Allay, "Allay", Block::PigSpawner),
+    egg(167, Creature::Sniffer, "Sniffer", Block::PigSpawner),
+    egg(168, Creature::Warden, "Warden", Block::PigSpawner),
+    egg(169, Creature::Endermite, "Endermite", Block::PigSpawner),
+    egg(170, Creature::Shulker, "Shulker", Block::PigSpawner),
+    egg(171, Creature::Frog, "Frog", Block::PigSpawner),
+    egg(172, Creature::Frog, "Tadpole", Block::PigSpawner),
+    egg(173, Creature::Turtle, "Turtle", Block::PigSpawner),
+    egg(174, Creature::Axolotl, "Axolotl", Block::PigSpawner),
+    egg(175, Creature::Dolphin, "Dolphin", Block::PigSpawner),
+    egg(176, Creature::Nautilus, "Nautilus", Block::PigSpawner),
+    egg(
+        177,
+        Creature::ZombieNautilus,
+        "Zombie Nautilus",
+        Block::PigSpawner,
+    ),
+    egg(178, Creature::Guardian, "Guardian", Block::PigSpawner),
+    egg(
+        179,
+        Creature::ElderGuardian,
+        "Elder Guardian",
+        Block::PigSpawner,
+    ),
+    egg(180, Creature::Donkey, "Donkey", Block::PigSpawner),
+    egg(181, Creature::Mule, "Mule", Block::PigSpawner),
+    egg(182, Creature::Llama, "Llama", Block::PigSpawner),
+    egg(
+        183,
+        Creature::TraderLlama,
+        "Trader Llama",
+        Block::PigSpawner,
+    ),
+    egg(
+        184,
+        Creature::WanderingTrader,
+        "Wandering Trader",
+        Block::PigSpawner,
+    ),
+    egg(185, Creature::Camel, "Camel", Block::PigSpawner),
+    egg(186, Creature::CamelHusk, "Camel Husk", Block::PigSpawner),
+    egg(
+        187,
+        Creature::SkeletonHorse,
+        "Skeleton Horse",
+        Block::PigSpawner,
+    ),
+    egg(
+        188,
+        Creature::ZombieHorse,
+        "Zombie Horse",
+        Block::PigSpawner,
+    ),
+    egg(189, Creature::HappyGhast, "Happy Ghast", Block::PigSpawner),
 ];
 
+/// Boss eggs have working item identities, but are absent from both
+/// Creative tabs and pick. Only a command can introduce the first stack.
+pub const WITHER: Egg = egg(190, Creature::Wither, "Wither", Block::PigSpawner);
+
+pub fn all() -> impl Iterator<Item = &'static Egg> {
+    EGGS.iter().chain([&WITHER])
+}
+
+/// Dragons are encounter entities, outside the ordinary Creature roster.
+pub const DRAGON: u16 = 191;
+
+pub fn valid(meta: u64) -> bool {
+    meta == u64::from(DRAGON) || from_meta(meta).is_some()
+}
+
+pub fn command_only(meta: u64) -> bool {
+    meta == u64::from(WITHER.meta) || meta == u64::from(DRAGON)
+}
+
 pub fn from_meta(meta: u64) -> Option<Egg> {
-    EGGS.iter().copied().find(|egg| u64::from(egg.meta) == meta)
+    all().copied().find(|egg| u64::from(egg.meta) == meta)
 }
 
 pub fn configured(block: Block) -> Option<Egg> {

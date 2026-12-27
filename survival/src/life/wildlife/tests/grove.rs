@@ -2,6 +2,8 @@ use super::*;
 use Creature::Creaking;
 use std::f32::consts::FRAC_PI_2;
 
+mod custody;
+
 fn reload(l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
@@ -25,6 +27,8 @@ fn activation_tests_three_height_samples_cover_and_an_exclusive_twelve_block_lim
         (6., 0., -70., 0, true),
         (6., 0., -75., 0, false),
         (6., 0., 0., 1, true),
+        (6., 0., 0., 2, false),
+        (11.999, 0., 0., 2, true),
         (6., 0., 0., 3, false),
     ] {
         let (mut l, mut w) = arena();

@@ -70,8 +70,13 @@ pub(crate) fn paint_slot(
                 ),
             );
         }
-    } else if let Slot::Armor(i) = index {
-        crate::item_art::icon(painter, rect.shrink(5.), Stack::one(306 + u16::from(i)));
+    } else if matches!(index, Slot::Armor(_) | Slot::Offhand) {
+        let placeholder = if let Slot::Armor(i) = index {
+            306 + u16::from(i)
+        } else {
+            700
+        };
+        crate::item_art::icon(painter, rect.shrink(5.), Stack::one(placeholder));
         painter.rect_filled(
             rect.shrink(2.),
             0.,

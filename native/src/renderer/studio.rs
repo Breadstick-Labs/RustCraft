@@ -38,7 +38,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | structures [list | pieces | substitutions | data INDEX FILE.json | piece NAME PALETTE FILE.json] | preview structure:NAME FILE.png [global|outside|inside|special] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [coat NAME] [marking NAME] [saddle] [armor MATERIAL] [tint RRGGBB] [size NAME] [puff STAGE] [preset NAME | pattern NAME [base 0-15] [accent 0-15]] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame N]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | structures [list | pieces | substitutions | data INDEX FILE.json | piece NAME PALETTE FILE.json] | preview structure:NAME FILE.png [global|outside|inside|special] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [coat NAME] [marking NAME] [saddle] [armor MATERIAL] [tint RRGGBB] [size NAME] [puff STAGE] [preset NAME | pattern NAME [base 0-15] [accent 0-15]] [dye 0-15] [shorn] [jeb_] [walk] [front|side|back|iso] [night] [field] [frame N]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -1178,6 +1178,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
         } else {
             (6. * (1. - controls.swing)).round() as u8
         },
+        offhand_spear: None,
         weapon_pose: controls.pose,
         sneak: false,
         skin: None,

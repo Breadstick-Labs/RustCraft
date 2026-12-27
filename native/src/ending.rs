@@ -146,6 +146,42 @@ fn reward(v: &mut Vec<Vertex>, at: [f32; 3]) {
     }
 }
 
+pub(crate) fn cage_dragon(v: &mut Vec<Vertex>, center: Vec3, tick: u64, ornate: bool) {
+    let mut model = Dragon::new(0);
+    model.position = [0.; 3];
+    let i = v.len();
+    dragon::append(v, &model, ornate);
+    let turn = glam::Quat::from_rotation_y((tick % 100) as f32 * std::f32::consts::TAU / 100.);
+    for vertex in &mut v[i..] {
+        vertex.pos = (center + turn * Vec3::from(vertex.pos) * 0.036).to_array();
+    }
+}
+
+#[test]
+fn summoned_dragon_fits_a_cage_and_renders_outside_the_end() {
+    for ornate in [true, false] {
+        let mut v = Vec::new();
+        for tick in 0..100 {
+            v.clear();
+            cage_dragon(&mut v, Vec3::ZERO, tick, ornate);
+            assert!(
+                !v.is_empty()
+                    && v.iter()
+                        .all(|p| Vec3::from(p.pos).abs().max_element() < 0.5)
+            );
+        }
+        let mut d = Dragon::new(44);
+        d.crystals = 0;
+        let view = View {
+            summons: vec![d],
+            ..View::default()
+        };
+        v.clear();
+        mesh_with_style(&mut v, &view, 44, ornate);
+        assert!(!v.is_empty());
+    }
+}
+
 pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool) {
     for &p in &view.eyes {
         projectiles::eye(v, p, false, ornate);
@@ -161,10 +197,27 @@ pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool
     for &p in &view.rewards {
         reward(v, p);
     }
+    for d in &view.summons {
+        dragon::append(v, d, ornate);
+    }
     let Some(d) = &view.dragon else { return };
+    let beam = |v: &mut Vec<Vertex>, from: [f32; 3], to: [f32; 3]| {
+        let start = v.len();
+        spar(v, Vec3::from(from), Vec3::from(to), 0.12, [0.54, 0.98, 1.]);
+        projectiles::luminous(&mut v[start..]);
+    };
+    for p in d.summoning_crystals() {
+        crystal(v, p, d.wing_phase() * 0.16, ornate);
+        if let Some(target) = d.ritual_target(seed) {
+            beam(v, p, target);
+        }
+    }
     for (i, p) in Dragon::crystal_positions(seed).into_iter().enumerate() {
         if d.crystals & (1 << i) != 0 {
             crystal(v, p, d.wing_phase() * 0.16, ornate);
+            if d.restoring_spike(i) {
+                beam(v, p, [0., 128., 0.]);
+            }
         }
     }
     if d.phase == Phase::Finished {
@@ -172,15 +225,7 @@ pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool
     }
     dragon::append(v, d, ornate);
     if let Some(c) = d.beam(seed) {
-        let start = v.len();
-        spar(
-            v,
-            Vec3::from(c),
-            Vec3::from(d.position),
-            0.12,
-            [0.54, 0.98, 1.],
-        );
-        projectiles::luminous(&mut v[start..]);
+        beam(v, c, d.position);
     }
 }
 
@@ -220,6 +265,40 @@ pub fn credits(ctx: &egui::Context) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragon_refight_fourth_crystal_lights_the_sky_in_both_looks() {
+        let mut d = Dragon::new(19);
+        d.phase = Phase::Finished;
+        d.health = 0;
+        d.crystals = 0;
+        for ornate in [false, true] {
+            for active in [false, true] {
+                let mut saved = serde_json::to_value(&d).unwrap();
+                saved["rematch"] = serde_json::json!({
+                    "center":[0,65,0], "victories":1, "broken":0, "elapsed":0,
+                    "offsets":[0,0,0,active.then_some(0)]
+                });
+                let view = View {
+                    dragon: Some(serde_json::from_value(saved).unwrap()),
+                    ..Default::default()
+                };
+                let mut v = Vec::new();
+                mesh_with_style(&mut v, &view, 19, ornate);
+                assert!(!v.is_empty());
+                assert_eq!(
+                    v.iter().filter(|p| p.pos[1] > 127.).count(),
+                    if active { 4 * 18 } else { 0 }
+                );
+                for point in view.dragon.unwrap().summoning_crystals() {
+                    assert!(
+                        v.iter()
+                            .any(|p| Vec3::from(p.pos).distance_squared(Vec3::from(point)) < 1.2)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn vertical_beams_and_rotating_crystals_have_visible_outward_faces() {

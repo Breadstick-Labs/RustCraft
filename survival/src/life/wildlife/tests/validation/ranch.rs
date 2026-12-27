@@ -8,8 +8,13 @@ mod bucket;
 mod carry;
 mod flight;
 mod harvest;
+mod juveniles;
 mod meals;
+mod mooshroom;
 mod pond;
+mod rainbow;
+mod saddles;
+mod toast;
 
 fn farmer(mode: Mode) -> (Explorer, Player) {
     let (mut a, mut p) = player(7, 0);
@@ -259,10 +264,12 @@ fn conversion_keeps_the_injured_animal_but_cancels_its_courtship_cue() {
 }
 
 #[test]
-fn a_rejected_harvest_cannot_open_a_gate_or_stock_a_device_behind_the_animal() {
+fn animal_interactions_cannot_open_a_gate_or_stock_a_device_behind_the_animal() {
     let (empty, mut w) = arena();
     for (body, id, meta) in [
         (Body::Young(Sheep), 351, 1),
+        (Body::Young(Sheep), 721, 0),
+        (Body::Young(Sheep), 351, 257),
         (Body::Young(Sheep), 351, 15),
         (Body::Young(Sheep), 359, 0),
         (Body::Young(Cow), 325, 0),
@@ -292,10 +299,17 @@ fn a_rejected_harvest_cannot_open_a_gate_or_stock_a_device_behind_the_animal() {
             if id == 351 && meta == 15 {
                 assert!(a.interaction.notice.is_none());
             }
-            assert_eq!(a.pack.items.belt[0], tool, "{body:?}, {id}");
-            assert!(a.journal.used.is_empty());
             assert_eq!(l.entities.len(), 1);
-            assert_eq!(l.entities[0].fleece, 0);
+            if id == 351 && meta == 1 {
+                // Only red dye can change the lamb's white coat here.
+                assert_eq!(a.pack.items.belt[0], None);
+                assert_eq!(a.journal.used[&id], 1);
+                assert_eq!(l.entities[0].fleece, 14);
+            } else {
+                assert_eq!(a.pack.items.belt[0], tool, "{body:?}, {id}");
+                assert!(a.journal.used.is_empty());
+                assert_eq!(l.entities[0].fleece, 0);
+            }
             assert!(!w.get(0, Y, -3).is_open_gate());
             w.set(0, Y, -3, Block::Air);
             l.machines.edit(&mut w, behind, [0.; 3], [0, -1, 0]);

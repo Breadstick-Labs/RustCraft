@@ -59,6 +59,93 @@ impl Session {
             .act(&mut self.world, &mut self.actor, self.aim, false, Some(cmd));
     }
 }
+#[test]
+fn offhand_is_private_to_the_pack_and_survives_reload() {
+    let mut g = Session::open(None);
+    let shield = Some(Stack::one(700));
+    g.actor.pack.items.belt[3] = shield;
+    g.run(Command::SwapBelt(Offhand, 3));
+    assert_eq!(g.actor.pack.items.belt[3], None);
+    assert_eq!(g.actor.gear.offhand, shield);
+    let mut saved = serde_json::to_value(&g.actor).unwrap();
+    g.actor = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(g.actor.gear.offhand, shield);
+    saved["gear"]["offhand"]["count"] = 2.into();
+    assert!(serde_json::from_value::<Explorer>(saved.clone()).is_err());
+    saved["gear"].as_object_mut().unwrap().remove("offhand");
+    let legacy: Explorer = serde_json::from_value(saved).unwrap();
+    assert_eq!(legacy.gear.offhand, None);
+
+    g.run(Command::Click(Offhand, false));
+    assert_eq!(g.actor.pack.cursor, shield);
+    g.run(Command::Click(Belt(2), false));
+    g.actor.pack.cursor = stack(4, 3);
+    g.run(Command::Click(Offhand, true));
+    assert_eq!(g.actor.gear.offhand, Some(Stack::one(4)));
+    assert_eq!(g.actor.pack.cursor, stack(4, 2));
+    g.run(Command::Click(Offhand, false));
+    assert_eq!(g.actor.gear.offhand, stack(4, 3));
+    g.run(Command::QuickMove(Offhand));
+    assert_eq!(g.actor.gear.offhand, None);
+
+    let mut chest = Session::open(Some(Block::Chest));
+    chest.actor.gear.offhand = shield;
+    for cmd in [
+        Command::Click(Offhand, false),
+        Command::SwapBelt(Offhand, 0),
+        Command::MoveStack(Offhand, Chest(0)),
+        Command::QuickMove(Offhand),
+    ] {
+        chest.run(cmd);
+        assert_eq!(chest.actor.gear.offhand, shield);
+        assert_eq!(chest.actor.pack.cursor, None);
+        assert_eq!(chest.actor.pack.items.belt[0], None);
+    }
+}
+
+#[test]
+fn legacy_pack_entries_cannot_make_the_offhand_unreadable() {
+    for bad in [
+        Stack {
+            meta: 999,
+            ..Stack::one(258)
+        },
+        Stack {
+            count: 0,
+            ..Stack::one(4)
+        },
+        Stack {
+            count: 65,
+            ..Stack::one(4)
+        },
+    ] {
+        assert!(!bad.valid());
+        for original in [None, Some(Stack::one(700))] {
+            let mut g = Session::open(None);
+            g.actor.gear.offhand = original;
+            g.actor.pack.items.belt[2] = Some(bad);
+            g.actor = serde_json::from_value(serde_json::to_value(&g.actor).unwrap()).unwrap();
+            for cmd in [
+                Command::SwapBelt(Offhand, 2),
+                Command::MoveStack(Belt(2), Offhand),
+                Command::MoveStack(Offhand, Belt(2)),
+            ] {
+                g.run(cmd);
+                assert_eq!(g.actor.gear.offhand, original);
+                assert_eq!(g.actor.pack.items.belt[2], Some(bad));
+            }
+            g.actor.pack.cursor = g.actor.pack.items.belt[2].take();
+            for right in [true, false] {
+                g.run(Command::Click(Offhand, right));
+                assert_eq!(g.actor.gear.offhand, original);
+                assert_eq!(g.actor.pack.cursor, Some(bad));
+            }
+            g.actor = serde_json::from_value(serde_json::to_value(&g.actor).unwrap()).unwrap();
+            assert_eq!(g.actor.gear.offhand, original);
+        }
+    }
+}
+
 fn stack(id: u16, count: u8) -> Option<Stack> {
     Some(Stack {
         count,

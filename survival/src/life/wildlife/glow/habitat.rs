@@ -107,8 +107,8 @@ impl Life {
             {
                 continue;
             }
-            let young = mix(draw ^ 0xa9ed_6a11).is_multiple_of(20);
-            if self.spawn_room(w, Mob::unowned(GlowSquid, at, young)) {
+            if self.spawn_room(w, Mob::unowned(GlowSquid, at, false)) {
+                let young = made != 0 && mix(draw ^ 0xa9ed_6a11).is_multiple_of(20);
                 let body = if young {
                     Body::Young(GlowSquid)
                 } else {

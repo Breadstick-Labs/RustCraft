@@ -67,6 +67,75 @@ fn two_visitors_cannot_duplicate_tack_or_reach_through_stone() {
 }
 
 #[test]
+fn guests_see_the_same_equipment_and_death_returns_each_piece_once() {
+    use Creature::{Donkey, Mule, SkeletonHorse, ZombieHorse};
+
+    let saddle = Stack::one(329);
+    let plate = Armor::dye(Stack::one(512), &[[0x34, 0x20, 0x7f]]).unwrap();
+    for kind in [Creature::Horse, Donkey, Mule, SkeletonHorse, ZombieHorse] {
+        let (mut l, mut w, mut owner) = yard();
+        let mut guest = Explorer {
+            owner: 2,
+            ..Default::default()
+        };
+        l.entity(PLACE, Body::Creature(kind), kind.max_hp());
+        let id = l.next_id;
+        l.horses
+            .entry(id)
+            .or_insert_with(|| Horse::stock(kind, id))
+            .tamer = Some(owner.owner);
+        owner.pack.items.belt[0] = Some(saddle);
+        l.act(
+            &mut w,
+            &mut owner,
+            aim(FEET, PLACE),
+            false,
+            Some(Command::Use),
+        );
+        assert_eq!(owner.pack.items.belt[0], None);
+
+        open(&mut l, &mut w, &mut guest, id);
+        let armor = matches!(kind, Creature::Horse | ZombieHorse).then_some(plate);
+        guest.pack.cursor = Some(plate);
+        let equip = Command::HorseSlot {
+            id,
+            slot: TackSlot::Armor,
+            expected: None,
+        };
+        w.set(0, 110, 1, Block::Stone);
+        l.act(&mut w, &mut guest, aim(FEET, PLACE), false, Some(equip));
+        assert_eq!(guest.station, Station::Closed);
+        assert_eq!(guest.pack.items.belt[0], Some(plate));
+        assert_eq!(l.horse_tack(id).unwrap().armor, None);
+        w.set(0, 110, 1, Block::Air);
+        open(&mut l, &mut w, &mut guest, id);
+        guest.pack.cursor = guest.pack.items.belt[0].take();
+        l.act(&mut w, &mut guest, aim(FEET, PLACE), false, Some(equip));
+        assert_eq!(guest.pack.cursor, armor.is_none().then_some(plate));
+
+        (l, guest) = checkpoint(&l, &guest);
+        assert!(l.valid_horses());
+        let visible = l.visible(FEET);
+        for (viewer, peer) in [(&owner, &guest), (&guest, &owner)] {
+            let view = l.horse_view(FEET, &visible, viewer, [peer]);
+            assert!(view.valid(&visible, viewer, 1));
+            let tack = view.animal(id).unwrap().tack;
+            assert_eq!((tack.saddle, tack.armor), (Some(saddle), armor));
+        }
+        l.entities.iter_mut().find(|e| e.id == id).unwrap().health = 0;
+        l.tick(&mut w, &[FEET]);
+        (l, guest) = checkpoint(&l, &guest);
+        l.tick(&mut w, &[FEET]);
+        assert!(!l.horses.contains_key(&id));
+        assert_eq!(drops(&l, saddle), 1);
+        assert_eq!(
+            drops(&l, plate) + usize::from(guest.pack.cursor == Some(plate)),
+            1
+        );
+    }
+}
+
+#[test]
 fn shearing_keeps_the_tint_and_uses_one_point_per_return_in_finite_play() {
     for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
         let (mut l, mut w, mut a) = yard();

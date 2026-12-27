@@ -2,6 +2,7 @@ use super::*;
 mod bees;
 mod companions;
 mod cubes;
+mod gallery;
 mod glow;
 mod guards;
 mod hatchlings;
@@ -15,13 +16,16 @@ fn variants() -> Vec<Actor> {
     for actor in Actor::all() {
         if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
             if kind == Creature::Shulker {
-                for face in 0..6 {
-                    for fleece in [face, face | 8] {
-                        actors.push(Actor::Mob(Mob::Creature {
-                            kind,
-                            young: false,
-                            fleece,
-                        }));
+                for dye in std::iter::once(None).chain((0..16).map(Some)) {
+                    for face in 0..6 {
+                        for open in [false, true] {
+                            let fleece = ShulkerShell { face, open, dye }.encode();
+                            actors.push(Actor::Mob(Mob::Creature {
+                                kind,
+                                young: false,
+                                fleece,
+                            }));
+                        }
                     }
                 }
                 continue;
@@ -50,6 +54,15 @@ fn variants() -> Vec<Actor> {
                         }
                     }
                     continue;
+                }
+                if kind == Creature::Sheep {
+                    for fleece in [32, 48] {
+                        actors.push(Actor::Mob(Mob::Creature {
+                            kind,
+                            young,
+                            fleece,
+                        }));
+                    }
                 }
                 let colors = match kind {
                     Creature::Bee => 6,
@@ -118,7 +131,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
         }
     }
     assert_eq!(keys.len(), 111);
-    assert_eq!(variants().len(), 727);
+    assert_eq!(variants().len(), 925);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -156,7 +169,42 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (707, 18));
+    for kind in [Creature::Pillager, Creature::Vindicator] {
+        for rank in [0, 1] {
+            assert!(models.contains(&CreatureModel::Adult(kind, rank)));
+        }
+    }
+    assert_eq!((models.len(), projectiles.len()), (905, 18));
+    Ok(())
+}
+
+#[test]
+fn rainbow_wool_scrubs_the_whole_cycle_and_exports_the_physical_dye() -> Result<()> {
+    let catalog = listing();
+    let row = catalog["mobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Sheep")
+        .unwrap();
+    assert_eq!(row["rainbow_frames"], 400);
+    for age in ["", "young"] {
+        for frame in [399, 0, 125, 399] {
+            let display = preview(
+                "mob:Sheep",
+                &format!("{age} dye 14 shorn jeb_ frame {frame}"),
+            )?;
+            assert_eq!(display.frames(), 400);
+            let life = display.actor.at_origin(3, frame).0;
+            assert_eq!(life.entities[0].fleece, 30);
+            assert_eq!(life.entities[0].rainbow_wool_tick(), Some(frame));
+            assert!(display.actor.snippet().contains("Sheep dye 14 shorn jeb_"));
+        }
+    }
+    for bad in ["frame 399", "jeb_ frame 400", "jeb_ jeb_", "Jeb_"] {
+        assert!(preview("mob:Sheep", bad).is_err());
+    }
+    assert!(preview("mob:Cow", "jeb_").is_err());
     Ok(())
 }
 
@@ -171,8 +219,28 @@ fn shulker_previews_round_trip_the_attachment_and_opening() -> Result<()> {
         .unwrap();
     assert_eq!(row["young"], false);
     assert_eq!(row["appearances"].as_array().unwrap().len(), 12);
+    assert_eq!(row["shell_dyes"].as_array().unwrap().len(), 16);
     for (face, support) in SUPPORTS.iter().enumerate() {
         for option in ["", " open"] {
+            for dye in 0..16 {
+                let spec = format!("{support}{option} dye {dye}");
+                let display = preview("mob:Shulker", &spec)?;
+                let life = display.actor.at_origin(3, 0).0;
+                assert_eq!(
+                    ShulkerShell::decode(life.entities[0].fleece),
+                    ShulkerShell {
+                        face: face as u8,
+                        open: !option.is_empty(),
+                        dye: Some(dye)
+                    }
+                );
+                assert!(
+                    display
+                        .actor
+                        .snippet()
+                        .starts_with(&format!("mob fern Shulker {spec}\n"))
+                );
+            }
             let display = preview("mob:Shulker", &format!("{support}{option}"))?;
             let life = display.actor.at_origin(3, 0).0;
             assert_eq!(
@@ -187,7 +255,17 @@ fn shulker_previews_round_trip_the_attachment_and_opening() -> Result<()> {
             );
         }
     }
-    for bad in ["young", "open open", "west north", "top", "walk", "dye 2"] {
+    for bad in [
+        "young",
+        "open open",
+        "west north",
+        "top",
+        "walk",
+        "dye 16",
+        "dye -1",
+        "dye 0 dye 2",
+        "dye",
+    ] {
         assert!(preview("mob:Shulker", bad).is_err());
     }
     let shot = preview("projectile:ShulkerBullet", "frame 7")?;
@@ -276,6 +354,72 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
         ("mob:Sheep", "frame 1 frame 2"),
     ] {
         assert!(preview(key, options).is_err(), "{key} {options}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn drowned_shell_remains_visible_through_a_throw_in_both_looks() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let output = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS");
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for age in ["", "young"] {
+            for arm in ["", "left"] {
+                for pose in ["weapon Bare", "throw frame 12", "throw frame 34"] {
+                    let options = format!("{age} {arm} {pose} front");
+                    let plain = preview("mob:Drowned", &options)?.image(&mut stage)?;
+                    let shell =
+                        preview("mob:Drowned", &format!("{options} shell"))?.image(&mut stage)?;
+                    let changed = plain
+                        .pixels()
+                        .zip(shell.pixels())
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    assert!(
+                        changed > 30,
+                        "missing shell on {look:?} {options}: {changed} pixels"
+                    );
+                    if let Some(dir) = &output {
+                        shell.save(std::path::Path::new(dir).join(format!(
+                            "{look:?}-Drowned-{}.png",
+                            options.replace(' ', "-")
+                        )))?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble_in_both_looks() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for form in ["", "young", "shorn", "young shorn"] {
+            let mut display = preview("mob:Sheep", &format!("{form} jeb_ dye 14 side"))?;
+            let white = display.image(&mut stage)?;
+            display.frame = 375;
+            let black = display.image(&mut stage)?;
+            let changed = white
+                .pixels()
+                .zip(black.pixels())
+                .filter(|(a, b)| a[0].saturating_sub(b[0]) > 30)
+                .count();
+            if form == "young shorn" {
+                assert_eq!(white, black);
+            } else {
+                assert!(changed > 40, "{look:?} {form}: {changed} lighter pixels");
+            }
+            display.frame = 0;
+            assert!(display.image(&mut stage)? == white);
+        }
     }
     Ok(())
 }
@@ -774,7 +918,8 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
                     "{origin:?} {profession:?}"
                 );
                 mesh.clear();
-                CreatureModel::equipment(306, young).append_with_style(&mut mesh, [0.; 3], ornate);
+                CreatureModel::equipment(306, young, None, false)
+                    .append_with_style(&mut mesh, [0.; 3], ornate);
                 assert!(mesh.iter().any(|v| v.pos[1] * scale > 57.));
             }
         }
@@ -992,6 +1137,7 @@ fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
                     id: 1,
                     tame: true,
                     tack: d.gear,
+                    cargo_slots: 0,
                     max_health: kind.species().health,
                     grazing: false,
                     airborne: false,
@@ -1042,6 +1188,7 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
                         id: 1,
                         tame: true,
                         tack: d.gear,
+                        cargo_slots: 0,
                         max_health: kind.species().health,
                         grazing: false,
                         airborne: false,

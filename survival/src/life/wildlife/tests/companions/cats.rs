@@ -26,6 +26,9 @@ fn wildlife_stalks_only_eligible_visible_prey_and_abandons_a_submerged_hatchling
     let (base, mut w) = arena();
     for (kind, prey) in [(Cat, Rabbit), (Ocelot, Chicken)] {
         for (victim, young, at, hunts) in [
+            (prey, false, 14.99, true),
+            (prey, false, 15.01, true),
+            (prey, false, 15.99, true),
             (prey, false, 16., true),
             (prey, false, 16.01, false),
             (Turtle, true, 6., true),
@@ -60,6 +63,14 @@ fn wildlife_stalks_only_eligible_visible_prey_and_abandons_a_submerged_hatchling
                 assert_ne!(life.brains[&id].plan.goal, Goal::Pursue);
                 w.set(6, Y, 0, Block::Air);
             } else {
+                assert_eq!(
+                    view(&life, id).feline_pose(),
+                    if at < 15. {
+                        FelinePose::Stalk
+                    } else {
+                        FelinePose::Idle
+                    }
+                );
                 w.set(2, Y, 0, Block::Stone);
                 life.tick(&mut w, &[point(0, -5)]);
                 assert_ne!(life.brains[&id].plan.goal, Goal::Pursue);
@@ -155,6 +166,104 @@ fn flee_and_temptation_are_bounded_and_trust_does_not_make_a_pet() {
 }
 
 #[test]
+fn an_ocelot_trust_roll_requires_a_close_approach_to_the_same_holder() {
+    let (base, mut w) = arena();
+    for (range, approached, swap, accepted) in [
+        (2.9_f32, false, false, false),
+        (2.9, true, true, false),
+        (3.1, true, false, false),
+        (2.9, true, false, true),
+    ] {
+        let mut life = base.clone();
+        let id = add(&mut life, Ocelot, 0, -2);
+        let (mut actor, mut p) = player(74, 0);
+        let (mut guest, _) = player(75, 0);
+        p.feet[2] = point(0, -2)[2] + range;
+        p.yaw = 0.;
+        p.pitch = (0.35 - 1.62_f32).atan2(range);
+        let fish = Stack::one(349);
+        actor.pack.items.belt[0] = Some(fish);
+        if approached {
+            life.tick_players(&mut w, [(&actor, &p)]);
+            assert_eq!(life.brains[&id].plan.focus, Some(brain::Focus::Player(74)));
+            life.entities[0].at = point(0, -2);
+        }
+        if swap {
+            guest.pack.items.belt[0] = actor.pack.items.belt[0].take();
+        }
+        let hand = if swap { &mut guest } else { &mut actor };
+        outcome(&mut life, id, 3, true);
+        life.act(
+            &mut w,
+            hand,
+            Aim {
+                feet: p.feet,
+                direction: p.forward().to_array(),
+                ..aim(0.)
+            },
+            false,
+            Some(Command::Use),
+        );
+        assert!(hand.pack.items.belt[0].is_none());
+        assert_eq!(life.families.trust.contains_key(&id), accepted);
+        assert_eq!(life.environment.love.contains_key(&id), !accepted);
+        assert!(life.environment.owner.is_empty());
+    }
+}
+
+#[test]
+fn ocelots_can_court_after_the_main_hand_fish_is_switched_out() {
+    let (base, mut w) = arena();
+    for trusted in [false, true] {
+        let mut life = base.clone();
+        let a = add(&mut life, Ocelot, -1, -2);
+        let b = add(&mut life, Ocelot, 1, -2);
+        let (mut actor, p) = player(74, 0);
+        actor.mode = Mode::Creative;
+        if trusted {
+            for id in [a, b] {
+                life.families.trust.insert(id, [74; 2]);
+            }
+        }
+        for (index, id) in [a, b].into_iter().enumerate() {
+            actor.pack.items.belt[0] = Some(Stack::one(349));
+            life.environment.cooldown.insert(id, life.time + 1);
+            assert!(life.pet_use(&mut actor, 0, index, 349));
+            assert!(actor.pack.items.belt[0].is_some());
+            life.environment.cooldown.remove(&id);
+            assert!(life.pet_use(&mut actor, 0, index, 349));
+            assert!(actor.pack.items.belt[0].is_none());
+            assert!(life.environment.love.contains_key(&id));
+        }
+        life = reload(&life);
+        actor.pack.items.belt[0] = Some(Stack::one(349));
+        for _ in 0..60 {
+            life.tick_players(&mut w, [(&actor, &p)]);
+        }
+        assert_eq!(life.entities.len(), 2);
+        assert!(
+            [a, b]
+                .into_iter()
+                .all(|id| life.brains[&id].plan.goal == Goal::Follow)
+        );
+        actor.pack.items.belt[0] = Some(Stack::one(280));
+        for _ in 0..75 {
+            life.tick_players(&mut w, [(&actor, &p)]);
+        }
+        assert_eq!(
+            life.entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Young(Ocelot)))
+                .count(),
+            1
+        );
+        assert!(life.environment.cooldown.contains_key(&a));
+        assert!(life.environment.cooldown.contains_key(&b));
+        assert_eq!(life.families.trust.len(), 2 * usize::from(trusted));
+    }
+}
+
+#[test]
 fn primed_creeper_stays_primed_but_idle_one_moves_away_from_either_feline() {
     let (base, mut w) = arena();
     for kind in [Cat, Ocelot] {
@@ -172,6 +281,39 @@ fn primed_creeper_stays_primed_but_idle_one_moves_away_from_either_feline() {
             } else {
                 assert_eq!(life.brains[&id].plan.goal, Goal::Flee);
                 assert!(mob(&life, id).at[0] > 0.5);
+            }
+        }
+    }
+}
+
+#[test]
+fn feline_claws_reach_through_a_fence_gate_or_door_only_at_contact() {
+    let (base, mut w) = arena();
+    for (kind, prey) in [(Cat, Rabbit), (Ocelot, Chicken)] {
+        for (barrier, strike) in [
+            (Block::Air, true),
+            (Block::Fence, true),
+            (Block::FenceGate, true),
+            (Block::WoodDoorEast, true),
+            (Block::Stone, false),
+        ] {
+            for (gap, contact) in [(1.1_f32, true), (1.3, false)] {
+                let mut life = base.clone();
+                let hunter = add(&mut life, kind, 0, 0);
+                let victim = add(&mut life, prey, 0, 0);
+                life.entities[0].at[0] = 0.95;
+                life.entities[1].at[0] = 0.95 + gap;
+                w.set(1, Y, 0, barrier);
+                life.tick(&mut w, &[point(0, -5)]);
+                assert_eq!(
+                    view(&life, hunter).mob_signal() == MobSignal::Strike(0),
+                    contact && strike,
+                    "{kind:?}, {barrier:?}, {gap}"
+                );
+                assert_eq!(
+                    mob(&life, victim).health,
+                    if contact && strike { 17 } else { 20 }
+                );
             }
         }
     }
@@ -467,14 +609,14 @@ fn only_cats_hiss_during_an_actual_phantom_dive() {
         }
         add(&mut life, Phantom, 4, 0);
         life.entities[1].at[1] += 4.;
-        for t in 1..=18 {
+        for t in 1..=20 {
             life.tick_players(&mut w, [(&actor, &p)]);
-            if t == 11 {
+            if matches!(t, 11 | 14) {
                 life = reload(&life);
             }
             assert_eq!(
                 view(&life, id).feline_pose() == FelinePose::Hiss,
-                kind == Cat && (10..18).contains(&t),
+                kind == Cat && (12..20).contains(&t),
                 "{kind:?} {t}"
             );
         }
@@ -512,3 +654,5 @@ fn an_unlit_creeper_only_avoids_live_visible_felines_through_six_blocks() {
         }
     }
 }
+
+mod morning;

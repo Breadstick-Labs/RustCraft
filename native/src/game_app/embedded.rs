@@ -196,7 +196,7 @@ impl Desktop {
 
 #[test]
 fn one_second_of_draws_and_a_stall_use_the_same_capped_clock() {
-    for fps in [30, 60, 144] {
+    for fps in [30, 60, 120, 144] {
         let mut time = 0.;
         let count: u32 = (0..fps).map(|_| ticks(&mut time, 1. / fps as f32)).sum();
         assert_eq!(count, 20, "{fps}");
@@ -269,7 +269,7 @@ fn offline_owner_reopens_on_the_same_slot_and_clock() -> anyhow::Result<()> {
 fn compare_local_ticks() -> anyhow::Result<()> {
     use crate::slots::Slot;
     use std::time::Instant;
-    for fps in [30, 60, 144] {
+    for fps in [30, 60, 120, 144] {
         let root = tempfile::tempdir()?;
         let (mut slot, mut world) = Slot::create(root.path(), "Timing".into(), 77)?;
         let mut actor = slot.info.explorer.clone();

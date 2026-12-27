@@ -38,6 +38,38 @@ enum Step {
     Submit(Command),
 }
 
+// Let Use reach the server when a villager is offering an emerald for
+// this blank book. Sneak + Use always keeps the writing gesture.
+fn buys_quill(
+    life: &rustcraft_survival::life::Life,
+    world: &mut rustcraft_voxel::World,
+    player: &rustcraft_voxel::player::Player,
+    actor: &rustcraft_survival::life::Explorer,
+    target: Option<Cell>,
+    remote: Option<&rustcraft_survival::life::recovery::VillageView>,
+) -> bool {
+    let held = actor.pack.items.belt[player.slot];
+    if held != Some(Stack::one(386))
+        || player.sneaking
+        || actor.mode == rustcraft_survival::progress::Mode::Creative
+        || !actor.journey.emerald_market(world.generator())
+    {
+        return false;
+    }
+    let Some(e) = life.villager_target(world, player, target) else {
+        return false;
+    };
+    let local;
+    let view = if let Some(view) = remote {
+        view
+    } else {
+        local = life.village_view(player.feet, actor.owner, std::slice::from_ref(e));
+        &local
+    };
+    view.market_offer(e, player.slot, held)
+        .is_some_and(|q| !q.sold_out && q.cost == Stack::one(386))
+}
+
 impl Desktop {
     fn book_view(&self) -> Cow<'_, BookView> {
         if self.online.playing {
@@ -71,6 +103,19 @@ impl Desktop {
             let cell @ [x, y, z] = h.hit.0;
             (cell, self.world.get(x, y, z))
         });
+        if held.is_some_and(|s| s.id == 386) {
+            let p = self.aiming_view();
+            if buys_quill(
+                &self.life,
+                &mut self.world,
+                &p,
+                &self.explorer,
+                target.map(|t| t.0),
+                self.online.playing.then_some(&self.remote.village),
+            ) {
+                return false;
+            }
+        }
         let Some(book) = Book::open(slot, held, target, self.player.sneaking, &self.book_view())
         else {
             return false;

@@ -98,6 +98,9 @@ fn small_flower_stacks_are_distinct_from_legacy_rose() {
 #[test]
 fn golden_dandelion_requires_a_dandelion_and_eight_nuggets() {
     let mut grid = CraftGrid::default();
+    grid.slots[0] = Some(Stack::one(371));
+    grid.slots[4] = Some(Stack::one(37));
+    assert_ne!(grid.result(true), Some(flower(4)));
     grid.slots.fill(Some(Stack::one(371)));
     grid.slots[4] = Some(Stack::one(38));
     assert_ne!(grid.result(true), Some(flower(4)));

@@ -64,6 +64,7 @@ pub(super) fn spider(m: &mut Model, cave: bool) {
     for s in [-1, 1] {
         let mirror = |[x, y, z]: super::Grid| [x * s, y, z];
         for (root, knee, ankle, toe) in legs {
+            let start = m.vertices.len();
             let (knee, ankle) = (mirror(knee), mirror(ankle));
             m.taper([4 * s, 7, root], knee, [3.6, 2.1], shell);
             let leg = if cave {
@@ -78,6 +79,7 @@ pub(super) fn spider(m: &mut Model, cave: bool) {
                 Some(leg),
             );
             m.block(knee, [3, 3, 3], joint);
+            m.joint(start, 222 + u32::from(matches!(root, -2 | 4) == (s > 0)));
         }
         m.glow([2 * s, 9, -11], [3, 3, 2], shadow);
         m.paint(Face::Front, if cave { Coat::Emerald } else { Coat::Garnet });

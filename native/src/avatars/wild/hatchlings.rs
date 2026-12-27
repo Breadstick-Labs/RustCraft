@@ -48,6 +48,65 @@ fn joint(m: &mut Model, start: usize, id: u32) {
     }
 }
 
+// A webbing belt, two over-the-crown straps and raised or lowered goggles.
+// All pieces share the brow's hover joint. The streamers stay free.
+pub(in crate::avatars) fn harness(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    color: u8,
+    ridden: bool,
+    ornate: bool,
+) {
+    let mut m = Model {
+        vertices,
+        at,
+        unit: 4. / 64.,
+    };
+    let start = m.vertices.len();
+    let fabric = crate::item_art::DYES[usize::from(color)];
+    let piping = fabric.map(|v| v.saturating_sub(32));
+    let leather = [87, 54, 43];
+    let brass = [244, 184, 87];
+    let y = if ridden { 40 } else { 54 };
+    m.block([0, 54, 31], [64, 8, 3], fabric);
+    m.block([0, 54, -31], [64, 8, 3], fabric);
+    for s in [-1, 1] {
+        m.block([33 * s, 54, 0], [3, 8, 64], fabric);
+        m.block([33 * s, 49, 0], [3, 2, 64], piping);
+        m.block([23 * s, 64, 0], [7, 3, 64], fabric);
+        for z in [-31, 31] {
+            m.block([23 * s, 61, z], [7, 6, 3], fabric);
+            m.block([23 * s, 37, z], [7, 26, 3], fabric);
+        }
+        m.block([23 * s, 30, -33], [9, 7, 2], leather);
+        m.block([23 * s, 30, -34], [7, 5, 1], brass);
+        m.block([23 * s, 30, -35], [4, 2, 1], piping);
+        // Side rivets and links connect the lenses in both positions.
+        m.block([35 * s, 54, -13], [3, 10, 10], leather);
+        m.block([37 * s, 54, -13], [2, 6, 6], brass);
+        if ridden {
+            m.block([35 * s, 45, -13], [2, 10, 5], leather);
+            m.block([35 * s, y, -22], [2, 4, 22], leather);
+        }
+        m.block([29 * s, y, -34], [13, 5, 3], leather);
+        m.block([13 * s, y, -34], [22, 14, 3], leather);
+        m.block([13 * s, y, -36], [19, 11, 2], brass);
+        m.block([13 * s, y, -37], [16, 8, 1], [41, 84, 107]);
+        m.block([13 * s - 4, y + 2, -38], [5, 2, 1], [186, 238, 242]);
+        if ornate {
+            m.block([13 * s + 4, y - 2, -38], [5, 1, 1], [86, 160, 181]);
+            for z in [-26, 0, 16, 26] {
+                m.block([35 * s, 54, z], [1, 2, 3], brass);
+            }
+            for z in [-24, -12, 0, 12, 24] {
+                m.block([23 * s, 66, z], [3, 1, 2], piping);
+            }
+        }
+    }
+    m.block([0, y, -34], [4, 4, 3], leather);
+    joint(&mut m, start, 52);
+}
+
 fn cloud(m: &mut Model, young: bool, ornate: bool) {
     let start = m.vertices.len();
     let snow = if ornate {

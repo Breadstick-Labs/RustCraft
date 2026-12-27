@@ -364,7 +364,7 @@ impl Life {
                 wither_ticks: self.flowers.mobs.suspend(id, self.time),
                 fed_ticks: self.flowers.fed_bees.remove(&id),
                 nectar: f.nectar,
-                remaining: apiary::WORK,
+                remaining: if f.nectar { apiary::WORK } else { apiary::REST },
                 flower: f.flower,
                 cooldown,
                 effects,

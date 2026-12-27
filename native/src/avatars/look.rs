@@ -23,8 +23,10 @@ impl Look {
             self.body = head;
             return head;
         };
-        let using_hands =
-            peer.swing > 0 || peer.weapon_pose.is_some() || peer.gesture.meal_tick.is_some();
+        let using_hands = peer.swing > 0
+            || peer.weapon_pose.is_some()
+            || peer.offhand_spear.is_some_and(|s| s.pose.is_some())
+            || peer.gesture.meal_tick.is_some();
         if head != self.head || moving || using_hands {
             self.last_turn = tick;
         }
@@ -66,6 +68,7 @@ mod tests {
             pitch: 0.,
             yaw: 0.,
             held: None,
+            offhand_spear: None,
             weapon_pose: None,
             armor: [0; 4],
         }

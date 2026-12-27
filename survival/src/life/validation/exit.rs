@@ -69,7 +69,7 @@ fn the_exit_has_a_floor_clearance_and_one_egg_without_overwriting_construction()
             restore(&mut world);
             let tick = dragon.tick(&mut world, &[]);
             let (p, xp) = tick.experience.expect("the one-time reward");
-            assert_eq!(xp, 20000);
+            assert_eq!(xp, 12_000);
             let [u, h, v] = cell(p);
             let y = h - 1;
             assert_eq!(dragon.phase, Phase::Finished);
@@ -235,3 +235,5 @@ fn later_visits_can_finish_the_journal_without_showing_the_ending_twice() {
         }
     }
 }
+
+mod refight;

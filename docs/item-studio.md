@@ -156,7 +156,7 @@ The catalog contains **92 mob entries** and **19 projectile entries**. Some entr
 | Glow squid | Two ages. The three lighting and ink choices share those models. |
 | Bee | 12 across two ages, calm, angry and spent appearances with and without nectar. |
 | Slimes and magma cubes | Use **Small** for the smallest body and **Variant** for the larger sizes. |
-| Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
+| Sheep | Two sizes, 16 dyes and two fleece states. **Rainbow (jeb_)** cycles the visible wool colors while preserving the dye. |
 | Fish | Four species. Tropical fish have 22 named presets within 3,072 pattern and color combinations. |
 | **Saddled Pig** and **Charged Creeper** | Two special adult forms |
 | **Ender Dragon** | One flying model. Scrub the wings independently of the game’s encounter. |
@@ -177,9 +177,11 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio --look storybook preview mob:Wolf wolf-book.png iso
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
+./rustcraft-studio preview mob:Sheep rainbow.png dye 14 jeb_ side frame 275
 ./rustcraft-studio preview mob:SaddledPig saddle.png walk field front frame 10
 ./rustcraft-studio preview mob:Horse foal.png young coat Creamy marking Dots side
 ./rustcraft-studio preview mob:Llama pack.png carpet 9 walk side frame 7
+./rustcraft-studio preview mob:HappyGhast flight.png harness 9 goggles hover frame 7
 ./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
 ./rustcraft-studio preview mob:ChargedCreeper charged.png night field prime frame 39
 ./rustcraft-studio preview mob:Pig watch.png watch front frame 20
@@ -196,7 +198,9 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview projectile:Egg egg.png side
 ```
 
-`actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
+`actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15`, `shorn` and `jeb_`. The last option fixes the camera and cycles the wool through all 16 colors over frames 0–399. Shorn adults keep small colored patches. In the game, name the sheep exactly `jeb_` to see this effect.
+
+Select an adult **Happy Ghast** and choose **Harness** and **Lower goggles** to inspect the flight gear. Use `harness 0` through `harness 15` on the command line. Add `goggles` to show the lenses lowered as they are during a ride.
 
 Select an adult **Llama** or **Trader Llama** and choose **Carpet** to compare the sixteen colors. The preview command accepts `carpet 0` through `carpet 15`. In the world, use a carpet on a tame adult or sneak and use it to open the gear slot. A carpet adds no armor.
 

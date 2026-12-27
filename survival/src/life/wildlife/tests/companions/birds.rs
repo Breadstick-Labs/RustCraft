@@ -1,5 +1,7 @@
 use super::*;
 
+mod parrot;
+
 #[test]
 fn all_imitation_calls_are_typed_and_projection_preserves_real_equipment() {
     let mut life = Life::default();
@@ -206,6 +208,9 @@ fn attachment_validation_rejects_duplicate_slots_ids_and_coexisting_world_bodies
         let bad: Life = serde_json::from_value(bad).unwrap();
         assert!(!bad.valid_shoulders(), "{key}");
     }
+    let mut pose = saved;
+    pose["families"]["shoulders"][0]["bird"]["kit"] = (1 << 20).into();
+    assert!(serde_json::from_value::<Life>(pose).is_err());
     let mut bad = l.clone();
     bad.passengers.insert(ids[0], 71);
     assert!(!bad.valid_shoulders());

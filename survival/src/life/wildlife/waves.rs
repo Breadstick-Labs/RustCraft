@@ -2,39 +2,182 @@
 //! even if the caster dies, and can never follow a defender around a corner.
 use super::*;
 use Creature::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
+
+mod ravage;
+mod teeth;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Tooth {
     at: Point,
     yaw: u8,
     due: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caster: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Impact {
+    Roar,
+    Fangs,
+    Orphan,
+}
+
+impl Impact {
+    fn damage(self, difficulty: Difficulty) -> u8 {
+        match self {
+            Self::Orphan => 6,
+            _ => arrows::flight::scaled(6, difficulty),
+        }
+    }
+}
+
+// Fangs and a roar can reach a player together. The shield only
+// intercepts the roar, and the shove persists even on a block.
+#[derive(Clone, Debug, Default)]
+struct Contact {
+    time: u64,
+    fangs: u8,
+    roar: Option<Point>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Waves {
     queued: Vec<Tooth>,
+    // Only the server needs the caster, from eruption until impact.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    casters: BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fallen: BTreeMap<u64, u64>,
     #[serde(skip)]
-    contacts: BTreeMap<u64, (u64, Creature, Point)>,
+    contacts: BTreeMap<u64, Contact>,
     #[serde(skip)]
     roars: Vec<Point>,
 }
 
 fn catches(origin: Point, feet: Point, radius: f32, height: f32) -> bool {
-    feet[1] < origin[1] + 0.8
+    // The player's half width is just over .3. Keep the last fraction
+    // when expanding the jaws or the .75 corner drops out of the box.
+    let offset = (origin[0] - feet[0]).abs().max((origin[2] - feet[2]).abs());
+    feet[1] <= origin[1] + 0.8
         && origin[1] < feet[1] + height
-        && (origin[0] - feet[0]).abs().max((origin[2] - feet[2]).abs()) < radius + 0.45
+        && f64::from(offset) < f64::from(radius) + 0.45
+}
+
+fn in_roar(origin: Point, feet: Point, radius: f32, height: f32) -> bool {
+    let [width, tall, _] = Ravager.species().dimensions(false);
+    // Inflate the beast's whole box. Intervening walls do not shield it.
+    feet[1] <= origin[1] + tall + 4.
+        && feet[1] + height > origin[1] - 4.
+        && (feet[0] - origin[0]).abs().max((feet[2] - origin[2]).abs()) < width * 0.5 + 4. + radius
+}
+
+fn shove(from: Point, to: Point, recoil: f32) -> Point {
+    let dx = to[0] - from[0];
+    let dz = to[2] - from[2];
+    let scale = 4. / (dx * dx + dz * dz).max(0.001) + recoil / dx.hypot(dz).max(0.001);
+    [dx * scale, 0.2, dz * scale]
+}
+
+// Player launches travel over the normal motion channel in blocks per second.
+fn launch([x, y, z]: Point) -> Point {
+    [
+        (x * 20.).clamp(-20., 20.),
+        y * 20.,
+        (z * 20.).clamp(-20., 20.),
+    ]
+}
+
+impl Brain {
+    pub(super) fn guarded_bite(&mut self, e: &Entity, feet: Point, now: u64) -> Point {
+        if mix(e.id ^ now) & 1 == 1 {
+            return launch(shove(e.at, feet, 0.));
+        }
+        self.ravager_recovery = Some(79);
+        let dx = feet[0] - e.at[0];
+        let dz = feet[2] - e.at[2];
+        let separation = 0.05 / dx.hypot(dz).max(0.001);
+        launch([dx * separation, 0., dz * separation])
+    }
+
+    pub(super) fn stun_recoil(&self, w: &mut World, e: &mut Entity, me: Mob) {
+        let (Some(left @ 73..=78), Some((_, defender))) = (self.ravager_recovery, self.release)
+        else {
+            return;
+        };
+        // Contact settles after movement. Pay the initial separation on
+        // the next step, then apply drag after the landing.
+        let distance = if left == 78 {
+            0.05 * (1. + 0.91)
+        } else {
+            0.05 * 0.91 * 0.91 * 0.546f32.powi(i32::from(77 - left))
+        };
+        let [x, y, z] = e.at;
+        let dx = x - defender[0];
+        let dz = z - defender[2];
+        let scale = distance / dx.hypot(dz).max(0.001);
+        let next = [x + dx * scale, y, z + dz * scale];
+        if terrain::fits_read(w, me, next, terrain::TerrainRead::Loaded) {
+            e.at = next;
+        }
+    }
+
+    pub(super) fn ravager_stopped(&mut self, s: &Senses, actions: &mut Vec<Action>) -> bool {
+        // Older saves kept only the deadline for ending a stun.
+        let legacy = self.wake_at.take().and_then(|end| end.checked_sub(s.now));
+        let Some(ticks) = self
+            .ravager_recovery
+            .or_else(|| legacy.map(|t| t.min(39) as u8 + 40))
+        else {
+            // A normal bite delays another attack without stopping pursuit.
+            // Rebase the deadline after time spent outside active range.
+            if let Some(ticks) = self.ravager_bite {
+                let left = ticks.min(29).saturating_sub(1);
+                self.ravager_bite = (left > 0).then_some(left);
+                self.next_attack = s.now.saturating_add(u64::from(left));
+            }
+            return false;
+        };
+        self.ravager_bite = None;
+        // The bite consumes the first stun tick. Count only active steps.
+        // With the bite at 1, start roaring at 40, hit at 50, resume
+        // movement after 60 and allow the next bite at 80.
+        let left = ticks.min(79).saturating_sub(1);
+        self.ravager_recovery = (left > 0).then_some(left);
+        self.next_attack = s.now + u64::from(left);
+        if left == 30 {
+            self.release = Some((s.now, self.plan.destination));
+            actions.push(Action::Roar(s.me.at));
+        }
+        if left < 20 {
+            return false;
+        }
+        self.pursuit = None;
+        true
+    }
 }
 
 impl Waves {
     pub(in crate::life) fn empty(&self) -> bool {
-        self.queued.is_empty()
+        self.queued.is_empty() && self.casters.is_empty() && self.fallen.is_empty()
+    }
+    pub(super) fn fallen_evoker(&mut self, id: u64, until: u64) {
+        // The defeat animation itself is omitted from a save, but its
+        // remaining lifetime still governs spell damage and allegiance.
+        self.fallen.insert(id, until);
     }
     pub(super) fn roar(&mut self, at: Point) {
         self.roars.push(at);
     }
-    pub(super) fn fangs(&mut self, w: &mut World, now: u64, origin: Point, target: Point) {
+    pub(super) fn fangs(
+        &mut self,
+        w: &World,
+        now: u64,
+        origin: Point,
+        target: Point,
+        caster: Option<u64>,
+    ) {
         let dir = (target[0] - origin[0]).atan2(origin[2] - target[2]);
         let floor = origin[1].min(target[1]);
         let high = origin[1].max(target[1]) + 1.;
@@ -44,12 +187,13 @@ impl Waves {
                 high,
                 origin[2] - radius * angle.cos(),
             ];
-            if let Some(y) = terrain::surface(w, p, 0.001, floor, high) {
+            if let Some(y) = teeth::floor(w, p, floor) {
                 p[1] = y;
                 self.queued.push(Tooth {
                     at: p,
                     yaw: (angle.rem_euclid(TAU) * (256. / TAU)).round() as u16 as u8,
                     due: now + delay,
+                    caster,
                 });
             }
         };
@@ -69,17 +213,37 @@ impl Waves {
     pub(in crate::life) fn touch(
         &mut self,
         a: &mut Explorer,
+        feet: Point,
         now: u64,
         difficulty: Difficulty,
     ) -> Option<Point> {
-        let (time, source, origin) = self.contacts.remove(&a.owner)?;
-        if time != now || a.mode == crate::progress::Mode::Creative {
+        let contact = self.contacts.remove(&a.owner)?;
+        if contact.time != now || a.mode == crate::progress::Mode::Creative {
             return None;
         }
-        let before = a.vitals.health;
-        a.hurt(arrows::flight::scaled(6, difficulty), 0, source == Ravager);
-        a.vitals.fatal(crate::vitals::FatalHit::Mob(source));
-        (source == Ravager && before > a.vitals.health).then_some(origin)
+        // Match creature resolution order. Hurt recovery admits only the
+        // excess of a stronger second hit, before physical mitigation.
+        if contact.fangs != 0 {
+            a.hurt(contact.fangs, 0, false);
+            if a.vitals.health == 0 {
+                a.vitals.fatal(crate::vitals::FatalHit::Mob(Evoker));
+                return None;
+            }
+        }
+        let origin = contact.roar?;
+        let damage = Impact::Roar.damage(difficulty);
+        if a.guard_hit(now, std::array::from_fn(|i| feet[i] - origin[i]), damage) {
+            return Some(launch(shove(origin, feet, 0.)));
+        }
+        let before = a.vitals.exact_health();
+        a.hurt(damage, 0, true);
+        a.vitals.fatal(crate::vitals::FatalHit::Mob(Ravager));
+        let recoil = if before > a.vitals.exact_health() {
+            0.4
+        } else {
+            0.
+        };
+        Some(launch(shove(origin, feet, recoil)))
     }
 }
 impl Life {
@@ -90,6 +254,10 @@ impl Life {
         if peaceful {
             self.waves = Default::default();
         }
+        self.waves.fallen.retain(|_, until| {
+            (1..=u64::from(DEATH_TICKS)).contains(&until.saturating_sub(self.time))
+        });
+        let owners = std::mem::take(&mut self.waves.casters);
         for e in &mut self.entities {
             if matches!(
                 e.body,
@@ -100,19 +268,24 @@ impl Life {
             ) {
                 if peaceful || e.age >= 22 {
                     e.health = 0;
-                } else if e.age == 8 && e.health > 0 {
-                    impacts.push((e.at, Evoker));
+                } else if e.health > 0 && e.age <= 8 {
+                    let owner = owners.get(&e.id).copied();
+                    if e.age == 8 {
+                        impacts.push((e.at, owner));
+                    } else if let Some(id) = owner {
+                        self.waves.casters.insert(e.id, id);
+                    }
                 }
             }
         }
         let mut due = Vec::new();
         self.waves.queued.retain(|f| {
             if f.due == self.time {
-                due.push((f.at, f.yaw));
+                due.push((f.at, f.yaw, f.caster));
             }
             f.due > self.time
         });
-        for (at, yaw) in due {
+        for (at, yaw, caster) in due {
             self.entity(
                 at,
                 Body::Shot {
@@ -122,12 +295,34 @@ impl Life {
                 1,
             );
             self.entities.last_mut().unwrap().fleece = yaw;
+            if let Some(id) = caster {
+                self.waves.casters.insert(self.next_id, id);
+            }
         }
-        impacts.extend(self.waves.roars.drain(..).map(|p| (p, Ravager)));
-        for (at, source) in impacts {
+        let mut evokers = BTreeSet::new();
+        if !impacts.is_empty() {
+            evokers.extend(self.waves.fallen.keys().copied());
+            for e in &self.entities {
+                if matches!(e.body, Body::Creature(Evoker)) {
+                    evokers.insert(e.id);
+                }
+            }
+        }
+        let bites = impacts.into_iter().map(|(at, caster)| {
+            // Old saves omitted the caster. Preserve their difficulty scaling.
+            let source = if caster.is_some_and(|id| !evokers.contains(&id)) {
+                Impact::Orphan
+            } else {
+                Impact::Fangs
+            };
+            (at, source)
+        });
+        let roars = self.waves.roars.drain(..).map(|p| (p, Impact::Roar));
+        for (at, source) in bites.chain(roars) {
+            let roar = source == Impact::Roar;
             let hit = |feet: Point, radius, height| {
-                if source == Ravager {
-                    dist(at, feet) < 16.
+                if roar {
+                    in_roar(at, feet, radius, height)
                 } else {
                     catches(at, feet, radius, height)
                 }
@@ -136,84 +331,88 @@ impl Life {
                 .iter()
                 .filter(|p| p.active && p.vulnerable && hit(p.feet, 0.3, 1.8))
             {
-                self.waves.contacts.insert(p.owner, (self.time, source, at));
+                let contact = self.waves.contacts.entry(p.owner).or_default();
+                contact.time = self.time;
+                if roar {
+                    contact.roar = Some(at);
+                } else {
+                    contact.fangs = contact.fangs.max(source.damage(self.rules.difficulty));
+                }
             }
             for e in &mut self.entities {
                 let Some(m) = e.collision_body() else {
                     continue;
                 };
                 if e.health == 0
-                    || matches!(
-                        m.kind,
-                        Ravager | Evoker | Illusioner | Vex | Vindicator | Pillager | Witch
-                    )
+                    || (roar && m.kind == Ravager)
                     || !hit(e.at, m.radius(), m.height())
                 {
                     continue;
                 }
-                let base = combat::creature_hit(&mut self.creature_recovery, e.id, self.time, 6);
-                let damage = if source == Ravager {
-                    self.alchemy.damage(e, e.physical_damage(base))
-                } else {
-                    self.alchemy.unarmored_damage(e, base)
-                };
-                e.health = e.health.saturating_sub(damage);
+                let illager = matches!(m.kind, Evoker | Illusioner | Vindicator | Pillager);
+                if source == Impact::Fangs
+                    && (illager
+                        || (m.kind == Vex
+                            && self
+                                .brains
+                                .get(&e.id)
+                                .and_then(Brain::vex_owner)
+                                .is_some_and(|id| evokers.contains(&id))))
+                {
+                    continue;
+                }
+                let mut landed = false;
+                if !roar || !illager {
+                    let base =
+                        combat::creature_hit(&mut self.creature_recovery, e.id, self.time, 6);
+                    let damage = if roar {
+                        let (damage, hit) = self.alchemy.physical_hit(e, base, &mut self.recovery);
+                        landed = hit;
+                        damage
+                    } else {
+                        self.alchemy.magical_hit(e, base).unwrap_or(0)
+                    };
+                    rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+                }
+                if roar
+                    && e.health > 0
+                    && m.kind != Shulker
+                    && !e.creaking_frozen()
+                    && !self.jockeys.iter().any(|j| j.rider == e.id)
+                {
+                    let extra = if landed && m.kind != IronGolem {
+                        0.4
+                    } else {
+                        0.
+                    };
+                    let [x, y, z] = shove(at, e.at, extra);
+                    let brain = self
+                        .brains
+                        .entry(e.id)
+                        .or_insert_with(|| Brain::new(Mob { id: e.id, ..m }, self.time));
+                    brain.navigation.recoil = Some([x.clamp(-1.5, 1.5), y, z.clamp(-1.5, 1.5)]);
+                }
             }
         }
     }
-    pub(super) fn summon(&mut self, w: &mut World, source: Mob, focus: brain::Focus) {
-        let nearby = self
-            .entities
-            .iter()
-            .filter(|e| {
-                matches!(e.body, Body::Creature(Vex))
-                    && e.health > 0
-                    && dist(source.at, e.at) <= 16. * 16.
-            })
-            .count();
-        let mut need = 3.min(8usize.saturating_sub(nearby));
-        let seed = mix(self.next_id ^ source.id.rotate_left(19) ^ self.time);
-        for offset in 0..25 {
-            if need == 0 {
-                break;
-            }
-            // Walk a permutation of the twenty-five candidate cells, skipping
-            // blocked ones without aborting or overlapping other arrivals.
-            let cell = (seed % 25 + offset * 7) % 25;
-            let seed = mix(seed ^ offset);
-            let [x, y, z] = source.at;
-            let at = [
-                x + (cell % 5) as f32 - 2.,
-                y + 1.,
-                z + (cell / 5) as f32 - 2.,
-            ];
-            if !terrain::fits(w, Mob::unowned(Vex, at, false), at)
-                || self.entities.iter().any(|e| {
-                    e.health > 0 && matches!(e.body, Body::Creature(Vex)) && dist(e.at, at) < 0.25
-                })
-            {
-                continue;
-            }
-            need -= 1;
+    pub(super) fn summon(&mut self, w: &World, source: Mob) {
+        // Admission happened when the caster began the spell. Vexes phase
+        // through blocks, so each can arrive inside stone or share a cell.
+        let [x, y, z] = source.at.map(f32::floor);
+        let draw = mix(w.seed() ^ source.id.rotate_left(31) ^ self.time);
+        for i in 0..3 {
+            let seed = mix(draw ^ i);
+            let offset = |n: u64| (n % 5) as f32 - 2. + 0.5;
+            let at = [x + offset(seed), y + 1., z + offset(seed / 5)];
             self.entity(at, Body::Creature(Vex), Vex.max_hp());
+            self.equip_raider(seed, Vex);
             let id = self.next_id;
             let me = Mob {
                 id,
                 ..Mob::unowned(Vex, at, false)
             };
             let mut brain = Brain::new(me, self.time);
-            brain.home = source.at;
-            brain.wake_at = Some(self.time + 20 * (30 + (seed >> 16) % 90));
-            match focus {
-                brain::Focus::Player(owner) => {
-                    brain.alarm = Some(brain::Alarm {
-                        owner,
-                        origin: at,
-                        until: self.time + 300,
-                    })
-                }
-                brain::Focus::Creature(target) => brain.defend = Some((target, self.time + 300)),
-            }
+            brain.bind_vex(source.id, 20 * (30 + ((seed >> 16) % 90) as u16));
             self.brains.insert(id, brain);
         }
     }

@@ -87,7 +87,9 @@ impl Rhythm {
             }
         }
         self.note = self.note.and_then(|(p, ticks)| {
-            if w.loaded_block(p) != Some(Block::NoteBlock)
+            // The destination may stream in after the courier on reload.
+            // Only a resident column can show that the block was broken.
+            if w.loaded_block(p).is_some_and(|b| b != Block::NoteBlock)
                 || dist(midpoint(p), midpoint(cell(at))) >= 1024. * 1024.
             {
                 return None;

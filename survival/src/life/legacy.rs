@@ -15,6 +15,7 @@ pub struct LegacyExplorer {
 impl From<LegacyExplorer> for Explorer {
     fn from(v: LegacyExplorer) -> Self {
         Self {
+            attack_clock: super::AttackClock::Rejoining,
             pack: v.pack,
             vitals: v.vitals,
             station: v.station,

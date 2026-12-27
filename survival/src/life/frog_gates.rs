@@ -1,4 +1,4 @@
-//! Only living adult frogs sharing a player's active Nether field cross.
+//! Check a player crossing and suspend creature timers during the handoff.
 //! This handoff is consumed within a tick, before saves or views are built.
 use super::*;
 use crate::travel::{Dimension, Travel};
@@ -8,12 +8,87 @@ pub struct MovingFrogs(Vec<Frog>);
 
 struct Frog {
     entity: Entity,
+    timers: GateTimers,
+}
+
+pub(super) struct GateTimers {
     love: u64,
     feeder: Option<u64>,
     cooldown: u64,
     burning: u64,
-    wither: Option<u8>,
+    wither: [u16; 3],
     effects: splash::Suspended,
+}
+
+pub(super) fn departure_field(
+    w: &mut World,
+    actor: &Explorer,
+    travel: Travel,
+) -> Option<[Cell; 6]> {
+    use Dimension::{Nether, Overworld};
+    if travel.return_home
+        || actor.vitals.health == 0
+        || actor.journey.dimension != travel.dest
+        || !matches!(
+            (Dimension::of(w), travel.dest),
+            (Overworld, Nether) | (Nether, Overworld)
+        )
+    {
+        return None;
+    }
+    rustcraft_voxel::portals::active_field_at(w, travel.from)
+}
+
+impl GateTimers {
+    pub(super) fn take(src: &mut Life, id: u64) -> Self {
+        let now = src.time;
+        let remaining = |until: Option<u64>| until.unwrap_or_default().saturating_sub(now);
+        Self {
+            love: remaining(src.environment.love.remove(&id)),
+            feeder: src.families.forget(id),
+            cooldown: remaining(src.environment.cooldown.remove(&id)),
+            burning: remaining(src.burning.remove(&id)),
+            wither: [
+                src.flowers.mobs.pause(id, now),
+                src.flowers.struck_mobs.pause(id, now),
+                src.flowers.skull_mobs.pause(id, now),
+            ],
+            effects: src.alchemy.suspend_creature(id),
+        }
+    }
+
+    pub(super) fn resume(self, dest: &mut Life, id: u64) {
+        if self.love > 0 {
+            dest.environment
+                .love
+                .insert(id, dest.time.saturating_add(self.love));
+            if let Some(owner) = self.feeder {
+                dest.families.fed(id, owner);
+            }
+        }
+        if self.cooldown > 0 {
+            dest.environment
+                .cooldown
+                .insert(id, dest.time.saturating_add(self.cooldown));
+        }
+        if self.burning > 0 {
+            dest.burning
+                .insert(id, dest.time.saturating_add(self.burning));
+        }
+        for (timer, ticks) in [
+            &mut dest.flowers.mobs,
+            &mut dest.flowers.struck_mobs,
+            &mut dest.flowers.skull_mobs,
+        ]
+        .into_iter()
+        .zip(self.wither)
+        {
+            if ticks != 0 {
+                timer.expose(id, dest.time, u64::from(ticks));
+            }
+        }
+        dest.alchemy.resume_creature(id, self.effects);
+    }
 }
 
 impl Life {
@@ -25,42 +100,25 @@ impl Life {
         actor: &Explorer,
         travel: Travel,
     ) -> Option<MovingFrogs> {
-        use Dimension::{Nether, Overworld};
-        if travel.return_home
-            || actor.vitals.health == 0
-            || actor.journey.dimension != travel.dest
-            || !matches!(
-                (Dimension::of(w), travel.dest),
-                (Overworld, Nether) | (Nether, Overworld)
-            )
-        {
-            return None;
-        }
-        let field = rustcraft_voxel::portals::active_field_at(w, travel.from)?;
-        let now = self.time;
-        let remaining = |until: Option<u64>| until.unwrap_or_default().saturating_sub(now);
+        let field = departure_field(w, actor, travel)?;
         let mut frogs = Vec::new();
-        for entity in self.entities.extract_if(.., |e| {
-            e.health > 0
-                && matches!(e.body, Body::Creature(Creature::Frog))
-                && field.contains(&cell(e.at))
-        }) {
+        let departing: Vec<_> = self
+            .entities
+            .extract_if(.., |e| {
+                e.health > 0
+                    && matches!(e.body, Body::Creature(Creature::Frog))
+                    && field.contains(&cell(e.at))
+            })
+            .collect();
+        for entity in departing {
             let id = entity.id;
-            // Navigation and pair commitments refer to the old layer.
             self.brains.remove(&id);
             self.creature_recovery.remove(&id);
+            self.forget_attacker(id);
             frogs.push(Frog {
                 entity,
-                love: remaining(self.environment.love.remove(&id)),
-                feeder: self.families.forget(id),
-                cooldown: remaining(self.environment.cooldown.remove(&id)),
-                burning: remaining(self.burning.remove(&id)),
-                wither: self.flowers.mobs.suspend(id, now),
-                effects: self.alchemy.suspend_creature(id),
+                timers: GateTimers::take(self, id),
             });
-        }
-        for frog in &frogs {
-            self.forget_attacker(frog.entity.id);
         }
         (!frogs.is_empty()).then_some(MovingFrogs(frogs))
     }
@@ -72,30 +130,11 @@ impl Life {
             let mut entity = frog.entity;
             let id = entity.id.max(self.next_id.wrapping_add(1));
             self.next_id = id;
+            self.alchemy.clear_powder(id);
             entity.id = id;
             entity.at = feet;
             self.entities.push(entity);
-            if frog.love > 0 {
-                self.environment
-                    .love
-                    .insert(id, self.time.saturating_add(frog.love));
-                if let Some(owner) = frog.feeder {
-                    self.families.fed(id, owner);
-                }
-            }
-            if frog.cooldown > 0 {
-                self.environment
-                    .cooldown
-                    .insert(id, self.time.saturating_add(frog.cooldown));
-            }
-            if frog.burning > 0 {
-                self.burning
-                    .insert(id, self.time.saturating_add(frog.burning));
-            }
-            if let Some(ticks) = frog.wither {
-                self.flowers.mobs.expose(id, self.time, u64::from(ticks));
-            }
-            self.alchemy.resume_creature(id, frog.effects);
+            frog.timers.resume(self, id);
         }
     }
 }
@@ -138,6 +177,7 @@ mod tests {
     #[test]
     fn frog_gates_move_only_live_adults_in_the_same_field_and_rebase_timers() {
         use Creature::{Cow, Frog};
+        use serde_json::{from_value, json, to_value};
         let mut world = World::new(17);
         let mut source = Life {
             time: 500,
@@ -181,6 +221,12 @@ mod tests {
         };
         let feet = [0.5, 40., 0.5];
         dest.entity(feet, Body::Creature(Cow), 5);
+        // The cow has a live clock. An edited save also names both
+        // future arrivals, one with a remapped ID and one unchanged.
+        dest.alchemy.powder_phase.extend([(1, 9), (2, 20), (7, 30)]);
+        let mut saved = to_value(&dest).unwrap();
+        saved["alchemy"][1]["powder"] = json!({"1": 9, "2": 140, "7": 118});
+        let mut dest: Life = from_value(saved).unwrap();
         let frogs = source.take_gate_frogs(&mut world, &actor, trip).unwrap();
         assert!(source.take_gate_frogs(&mut world, &actor, trip).is_none());
         assert_eq!(
@@ -195,6 +241,11 @@ mod tests {
         assert_eq!(
             dest.entities.iter().map(|e| e.id).collect::<Vec<_>>(),
             [1, 2, 7, 8]
+        );
+        assert_eq!(dest.alchemy.powder_phase, [(1, 9)].into());
+        assert_eq!(
+            to_value(&dest).unwrap()["alchemy"][1]["powder"],
+            json!({"1": 9})
         );
         let moved = &dest.entities[1];
         assert_eq!(

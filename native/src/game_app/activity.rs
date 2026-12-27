@@ -139,6 +139,7 @@ fn clear_hint(area: Rect, panel: Rect, (top, bottom): (f32, f32)) -> f32 {
 
 fn visitor_prompt(
     quote: Option<rustcraft_survival::life::recovery::TraderOffer>,
+    browsing: Option<bool>,
     slot: usize,
     hand: Option<Stack>,
     mode: Mode,
@@ -151,10 +152,27 @@ fn visitor_prompt(
     let Some(offer) = quote else {
         return "Wandering Trader".to_owned();
     };
-    let title = format!("Trader · Slot {}/9", slot + 1);
+    let status = match browsing {
+        None => "Trader",
+        Some(true) => "Browsing",
+        Some(false) => return "Wandering Trader · Trading with another player".to_owned(),
+    };
+    let title = format!("{status} · Slot {}/9", slot + 1);
     let give = name(Some(offer.cost));
     let get = name(Some(offer.goods));
-    if offer.sold_out {
+    if hand.is_none() {
+        let action = if browsing.is_some() {
+            "close"
+        } else {
+            "browse"
+        };
+        let deal = if offer.sold_out {
+            format!("{get} sold out")
+        } else {
+            format!("{give} for {get}")
+        };
+        format!("{title} · {deal} · {press} to {action}")
+    } else if offer.sold_out {
         format!("{title} · {get} sold out · Switch slots")
     } else if hand.is_some_and(|s| {
         s.id == offer.cost.id && s.meta == offer.cost.meta && s.count >= offer.cost.count
@@ -169,14 +187,14 @@ fn village_prompt(
     e: &rustcraft_survival::life::Entity,
     (items, slot): (&rustcraft_survival::Inventory, usize),
     mode: Mode,
-    press: &str,
+    (press, sneak, sneaking): (&str, &str, bool),
     village: &rustcraft_survival::life::recovery::VillageView,
     emeralds: bool,
     compact: bool,
 ) -> String {
     use rustcraft_survival::{labels, life::Body};
-    let label = |s| {
-        if compact {
+    let label = |s: Stack| {
+        if compact && s.id != 403 {
             labels::name(Some(s))
         } else {
             labels::tooltip::trade_label(s)
@@ -223,9 +241,42 @@ fn village_prompt(
         return format!("{title} · Trade in Survival");
     }
     if emeralds && let Some(q) = village.market_offer(e, slot, hand) {
+        if slot == 8
+            && hand.is_some_and(|s| s.id == 388)
+            && let Some(tenth) = village.market_offer_with_stance(e, slot, hand, true)
+            && tenth != q
+        {
+            let (page, selected) = if sneaking {
+                ("10/10", tenth)
+            } else {
+                ("9/10", q)
+            };
+            let action = if selected.sold_out {
+                "Sold out"
+            } else if selected.exchange(items, slot).is_some() {
+                press
+            } else {
+                "Blocked"
+            };
+            let price = label(selected.cost);
+            let piece = label(selected.goods);
+            let change = if sneaking {
+                "Stand for 9".to_owned()
+            } else if sneak == "Unbound" {
+                "Bind Sneak for 10".to_owned()
+            } else {
+                format!("{sneak} for 10")
+            };
+            let line = format!("{page} · {action} · {price} → {piece} · {change}");
+            return if compact {
+                line
+            } else {
+                format!("{title} · Sale {line}")
+            };
+        }
         let title = format!("{title} · Slot {}/9", slot + 1);
         let give = match q.ingredient {
-            Some(fish) => format!("{} + {}", label(q.cost), label(fish)),
+            Some(ingredient) => format!("{} + {}", label(q.cost), label(ingredient)),
             None => label(q.cost),
         };
         let get = label(if q.goods.id == 682 {
@@ -256,10 +307,15 @@ fn village_prompt(
             };
             return format!("{title} · {press} to trade {give} for {get} · {hint}");
         }
-        if let Some(fish) = q.ingredient {
+        if let Some(ingredient) = q.ingredient {
+            let payment = if q.cost.count == 1 {
+                "an emerald".to_owned()
+            } else {
+                label(q.cost)
+            };
             return format!(
-                "{title} · Hold an emerald and carry {} for {get} · Leave room",
-                label(fish)
+                "{title} · Hold {payment} and carry {} for {get} · Leave room",
+                label(ingredient)
             );
         }
         if hand.is_some_and(|s| {
@@ -288,7 +344,7 @@ fn village_prompt(
     else {
         return format!("{title} · Sold out · Restocks at work");
     };
-    let offer = offer.quote(grateful);
+    let offer = offer.discounted(grateful, village.hero_level);
     if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s, emeralds)) {
         if compact {
             return format!("{press} · {} → {}", label(cost), label(goods));
@@ -397,6 +453,7 @@ fn notice_text(note: Feedback) -> &'static str {
         BedSite => "Beds need two clear spaces on level ground",
         AimBed => "Aim a little higher at the mattress",
         AnchorSet => "Respawn set at Nether anchor",
+        ParrotLost => "Your parrot died after eating a cookie",
         AnchorMissing => "Anchor missing, empty or blocked · Returned to world spawn",
         BedBlocked => "Bed is missing a half or there’s no room to wake",
         TooFar => "Move closer to the bed",
@@ -729,6 +786,13 @@ impl Desktop {
         } else {
             self.prefs.use_hint(touch)
         };
+        let sneak = if touch {
+            "Down"
+        } else if gamepad {
+            self.prefs.controller.sneak_button()
+        } else {
+            self.prefs.hint(crate::preferences::Binding::Sneak)
+        };
         let shortcut = self
             .prefs
             .button(crate::preferences::Binding::Eat)
@@ -850,6 +914,10 @@ impl Desktop {
             if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
                 visitor_prompt(
                     view.trader_offer(e, self.player.slot),
+                    view.traders
+                        .iter()
+                        .find(|t| t.id == e.id)
+                        .and_then(|t| t.browsing),
                     self.player.slot,
                     stack,
                     self.explorer.mode,
@@ -860,7 +928,15 @@ impl Desktop {
                     e,
                     (&self.explorer.pack.items, self.player.slot),
                     self.explorer.mode,
-                    press,
+                    (
+                        press,
+                        sneak,
+                        if self.explorer.mount.is_none() && !self.explorer.flying {
+                            self.input.descend
+                        } else {
+                            self.player.sneaking
+                        },
+                    ),
                     view,
                     self.explorer.journey.emerald_market(self.world.generator()),
                     compact.is_some_and(|gap| gap * paint.ctx().zoom_factor() < 240.),
@@ -899,14 +975,7 @@ impl Desktop {
         {
             alternative(hint)
         } else if craft && !stack.is_some_and(consumable_stack) {
-            let leave = if touch {
-                "Down"
-            } else if super::pad_ui::navigation(paint.ctx()).active {
-                self.prefs.controller.sneak_button()
-            } else {
-                self.prefs.hint(crate::preferences::Binding::Sneak)
-            };
-            format!("{leave} to dismount")
+            format!("{sneak} to dismount")
         } else {
             let s = stack?;
             let id = s.id;
@@ -991,7 +1060,128 @@ mod tests {
     ) -> String {
         let mut items = rustcraft_survival::Inventory::default();
         items.belt[slot] = hand;
-        village_prompt(e, (&items, slot), mode, press, view, emeralds, false)
+        village_prompt(
+            e,
+            (&items, slot),
+            mode,
+            (press, "Shift", false),
+            view,
+            emeralds,
+            false,
+        )
+    }
+
+    #[test]
+    fn armorer_prompt_identifies_the_selected_sale_even_when_blocked_or_sold() {
+        use rustcraft_survival::life::{
+            Body, Creature, Life,
+            recovery::VillageView,
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
+        let e = &mut life.entities[0];
+        e.id = 19;
+        e.fleece = Outfit {
+            origin: Origin::Plains,
+            profession: Profession::Armorer,
+        }
+        .code();
+        for (sneak, compact) in [("Down", true), ("R3", false), ("Z", false)] {
+            let show = |sneaking, count, sold_out: u16, expanded_armorer| {
+                let view = VillageView {
+                    farmers: vec![serde_json::from_value(serde_json::json!({
+                        "id":e.id,"level":5,"sold_out":sold_out,"expanded_armorer":expanded_armorer
+                    })).unwrap()],
+                    ..Default::default()
+                };
+                let mut items = rustcraft_survival::Inventory::default();
+                items.belt[8] = Some(Stack {
+                    count,
+                    ..Stack::one(388)
+                });
+                village_prompt(
+                    e,
+                    (&items, 8),
+                    Mode::Survival,
+                    ("Tap Use", sneak, sneaking),
+                    &view,
+                    true,
+                    compact,
+                )
+            };
+            let normal = show(false, 30, 0, true);
+            assert!(
+                normal.contains("9/10 · Tap Use")
+                    && normal.contains("Diamond Helmet")
+                    && normal.contains(&format!("{sneak} for 10")),
+                "{normal}"
+            );
+            let tenth = show(true, 30, 0, true);
+            assert!(
+                tenth.contains("10/10 · Tap Use")
+                    && tenth.contains("Diamond Chestplate")
+                    && tenth.contains("×30")
+                    && tenth.contains("Stand for 9"),
+                "{tenth}"
+            );
+            let short = show(true, 29, 0, true);
+            assert!(short.contains("10/10 · Blocked") && !short.contains("Tap Use"));
+            assert!(show(true, 30, 512, true).contains("10/10 · Sold out"));
+            assert!(!show(true, 30, 0, false).contains("/10"));
+        }
+    }
+
+    #[test]
+    fn lectern_prompts_identify_the_enchantment_and_both_inputs() {
+        use rustcraft_survival::life::{
+            Body, Creature, Life,
+            recovery::VillageView,
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
+        let e = &mut life.entities[0];
+        e.fleece = Outfit {
+            origin: Origin::Plains,
+            profession: Profession::Librarian,
+        }
+        .code();
+        let view = VillageView {
+            farmers: vec![
+                serde_json::from_value(serde_json::json!({"id":e.id,"level":1,"sold_out":0}))
+                    .unwrap(),
+            ],
+            ..Default::default()
+        };
+        let offer = view.market_offer(e, 0, Some(Stack::one(388))).unwrap();
+        assert_eq!(offer.goods.id, 403);
+        let mut items = rustcraft_survival::Inventory::default();
+        items.belt[0] = Some(offer.cost);
+        for has_book in [false, true] {
+            items.bag[0] = has_book.then_some(Stack::one(340));
+            for compact in [false, true] {
+                let text = village_prompt(
+                    e,
+                    (&items, 0),
+                    Mode::Survival,
+                    ("Tap Use", "Down", false),
+                    &view,
+                    true,
+                    compact,
+                );
+                assert!(
+                    text.contains(&format!("Emerald ×{}", offer.cost.count)),
+                    "{text}"
+                );
+                assert!(
+                    text.contains("Book")
+                        && text.contains(offer.goods.spells().names().next().unwrap().0),
+                    "{text}"
+                );
+                assert_eq!(text.contains("Tap Use"), has_book, "{text}");
+            }
+        }
     }
 
     #[test]
@@ -1029,7 +1219,7 @@ mod tests {
                 e,
                 (items, slot),
                 Mode::Survival,
-                "Tap Use",
+                ("Tap Use", "Down", false),
                 &view,
                 true,
                 false,
@@ -1050,7 +1240,7 @@ mod tests {
                 e,
                 (inventory, slot),
                 Mode::Survival,
-                "Tap Use",
+                ("Tap Use", "Down", false),
                 &view,
                 true,
                 true,
@@ -1084,7 +1274,7 @@ mod tests {
                 e,
                 (&pack, slot),
                 Mode::Survival,
-                "Tap Use",
+                ("Tap Use", "Down", false),
                 &view,
                 true,
                 true,
@@ -1106,7 +1296,7 @@ mod tests {
                 e,
                 (&items, slot),
                 Mode::Survival,
-                "Tap Use",
+                ("Tap Use", "Down", false),
                 &VillageView::default(),
                 emeralds,
                 true,
@@ -1227,13 +1417,27 @@ mod tests {
         let e = &life.entities[0];
         let mut view = life.village_view([0.; 3], 0, &life.entities);
         for slot in 0..9 {
-            let show = |q, hand| visitor_prompt(q, slot, hand, Mode::Survival, "Tap Use");
+            let show = |q, hand| visitor_prompt(q, None, slot, hand, Mode::Survival, "Tap Use");
             let quote = view.trader_offer(e, slot).unwrap();
             let cost = quote.cost;
             let paid = show(Some(quote), Some(cost));
             assert!(paid.contains("Tap Use") && paid.contains(&format!("Slot {}/9", slot + 1)));
-            let need = show(Some(quote), None);
-            for text in [&paid, &need] {
+            let empty = show(Some(quote), None);
+            assert!(empty.contains("Tap Use to browse"));
+            let browsing =
+                visitor_prompt(Some(quote), Some(true), slot, None, Mode::Survival, "Use");
+            assert!(browsing.contains("Browsing") && browsing.contains("Use to close"));
+            let busy = visitor_prompt(
+                Some(quote),
+                Some(false),
+                slot,
+                Some(cost),
+                Mode::Survival,
+                "Use",
+            );
+            assert!(busy.contains("another player") && !busy.contains("Use"));
+            let need = show(Some(quote), Some(Stack::one(264)));
+            for text in [&paid, &need, &empty, &browsing] {
                 assert!(
                     text.contains(&name(Some(cost))) && text.contains(&name(Some(quote.goods)))
                 );
@@ -1266,7 +1470,7 @@ mod tests {
             assert!(closed.contains("sold out") && !closed.contains("Tap Use"));
             assert_eq!(show(None, None), "Wandering Trader");
             assert_eq!(
-                visitor_prompt(Some(quote), slot, Some(cost), Mode::Creative, "Use"),
+                visitor_prompt(Some(quote), None, slot, Some(cost), Mode::Creative, "Use"),
                 "Wandering Trader · Trade in Survival"
             );
         }
@@ -1478,6 +1682,14 @@ mod tests {
             count: 20,
             ..Stack::one(296)
         });
+        let rewarded = rustcraft_survival::life::recovery::VillageView {
+            hero_level: 5,
+            ..Default::default()
+        };
+        assert_eq!(
+            preview(e, wheat, Mode::Survival, "Tap Use", &rewarded, true, 0),
+            "Desert · Farmer · Tap Use to trade Wheat ×9 for Emerald"
+        );
         assert_eq!(
             preview(
                 e,

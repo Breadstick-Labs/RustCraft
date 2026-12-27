@@ -1,28 +1,62 @@
 use super::*;
+use std::collections::BTreeMap;
 
 const RADIUS: i32 = 8;
 
 pub(super) fn bed(w: &World, head: Cell) -> bool {
-    let Some(block) = w.loaded_block(head) else {
-        return false;
+    w.loaded_block(head)
+        .is_some_and(|block| bed_site(w, head, block, None).is_some())
+}
+
+// A pending raid may see only the foot of a bed. Recover the matching
+// head coordinate for distance and competition, never for normal housing.
+pub(in crate::life::wildlife) fn bed_site(
+    w: &World,
+    p: Cell,
+    block: Block,
+    pending: Option<&BTreeMap<Cell, Block>>,
+) -> Option<Cell> {
+    let read = |p| {
+        w.loaded_block(p).or_else(|| {
+            let sites = pending?;
+            w.edited_block(p)
+                .map(Block::effective)
+                .or_else(|| sites.get(&p).copied())
+        })
     };
-    let foot = if block == Block::Bed {
-        head
-    } else if !block.is_straw_bed()
-        && block.is_bed_head()
-        && let Some((foot, other)) = block.bed_partner(head)
-        && w.loaded_block(foot) == Some(other)
-    {
-        foot
-    } else {
-        return false;
-    };
-    [head, foot].into_iter().all(|[x, y, z]| {
+    let clear = |[x, y, z]: Cell| {
         y > w.min_y()
             && y + 2 < w.max_y()
-            && w.loaded_block([x, y - 1, z]).is_some_and(|b| b.is_solid())
-            && (1..=2).all(|dy| w.loaded_block([x, y + dy, z]) == Some(Block::Air))
-    })
+            && read([x, y - 1, z]).map_or(pending.is_some(), |b| b.is_solid())
+            && (1..=2).all(|dy| read([x, y + dy, z]).map_or(pending.is_some(), |b| b == Block::Air))
+    };
+    if block == Block::Bed {
+        return clear(p).then_some(p);
+    }
+    if block.is_straw_bed()
+        || !block.is_bed()
+        || (!block.is_bed_head() && pending.is_none())
+        || [p[0], p[2]]
+            .into_iter()
+            .any(|v| matches!(v, i32::MAX | i32::MIN))
+    {
+        return None;
+    }
+    let (other, expected) = block.bed_partner(p)?;
+    let head = if block.is_bed_head() {
+        if !read(other).map_or(pending.is_some(), |b| b == expected) {
+            return None;
+        }
+        p
+    } else {
+        // Known heads are checked directly. A missing or mismatched one
+        // is also conclusive when its block is loaded or explicitly edited.
+        if read(other).is_some() {
+            return None;
+        }
+        other
+    };
+    (clear(p) && clear(other)).then_some(head)
 }
 
 impl Life {

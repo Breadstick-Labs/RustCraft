@@ -36,6 +36,15 @@ fn defeat(l: &mut Life, w: &mut World, actor: &mut Explorer, id: u64) {
         assert!(l.attack(w, aim(), 663, actor, i));
     }
     assert!(!l.entities.iter().any(|e| e.id == id));
+    // Each sword kill pays immediately. Check and collect its rods so
+    // the separate, delayed trial reward still has to appear exactly once.
+    let loot = drops(l);
+    assert_eq!(loot.len(), 1);
+    assert_eq!(loot[0].id, crate::alchemy::BREEZE_ROD);
+    assert!((1..=2).contains(&loot[0].count));
+    assert!(actor.pack.items.insert(loot[0]).is_none());
+    l.entities
+        .retain(|e| !matches!(e.body, Body::Drop(s) if s == loot[0]));
 }
 
 #[test]

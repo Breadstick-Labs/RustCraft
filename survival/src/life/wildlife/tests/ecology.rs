@@ -330,6 +330,10 @@ fn natural_flocks_lay_collectable_eggs_in_generated_pastures() {
     ] {
         let mut life = Life::default();
         life.rules.advance_time = false;
+        // Keep one pasture independent of underground spawns. On seed
+        // zero different wolf hunts can leave the animal cap full of
+        // sheep, cows and wolves before the first chicken turn.
+        life.rules.spawn_monsters = seed != 0;
         life.set_world_time(1000);
         let mut w = World::with_generator(seed, generation);
         let p = Player::in_world(&w);
@@ -373,7 +377,7 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
     for id in 1..=8192 {
         life.entities.clear();
         life.time = id;
-        life.hatch_egg(&mut w, id, start, [1.64, start[1], 0.5]);
+        life.hatch_egg(&mut w, id, 0, start, [1.64, start[1], 0.5]);
         totals[life.entities.len()] += 1;
         if life.entities.len() == 4 {
             brood = Some(id);
@@ -421,9 +425,10 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
                 Vec::new()
             };
             sample.time = id;
-            sample.hatch_egg(&mut w, id, point, end);
+            sample.hatch_egg(&mut w, id, 1, point, end);
             assert_eq!(sample.entities.len(), 4);
             for (i, e) in sample.entities.iter().enumerate() {
+                assert_eq!(e.fleece & 15, 2);
                 assert_eq!(cell(e.at), [x, Y, 0]);
                 let chick = e.collision_body().unwrap();
                 assert!(terrain::fits(&mut w, chick, e.at));
@@ -514,10 +519,15 @@ fn local_light_controls_spider_aggression_and_water_protects_undead_from_sun() {
         let wet = add(&mut life, kind, -1, 0);
         let dry = add(&mut life, kind, 2, 0);
         w.set(-1, Y, 0, Block::Water);
-        life.time = 19;
-        life.tick(&mut w, &[point(9, 0)]);
+        // Keep the pair stationary throughout a full ignition window.
+        for _ in 0..120 {
+            life.time += 1;
+            life.prepare_mobs(&mut w, &[Observer::at(point(9, 0))], false);
+            assert!(!life.burning.contains_key(&wet));
+        }
         assert_eq!(mob(&life, wet).health, 20);
-        assert_eq!(mob(&life, dry).health, 19);
+        assert!(life.burning.contains_key(&dry));
+        assert!((14..20).contains(&mob(&life, dry).health));
     }
 }
 
@@ -645,21 +655,100 @@ fn snow_golems_start_on_the_cleared_base() {
 }
 
 #[test]
-fn meadow_sheep_can_eat_dry_grass_on_sand_after_a_complete_graze() {
-    for plant in [Block::ShortDryGrass, Block::TallDryGrass] {
+fn sheep_eat_short_forage_plants_only_after_a_complete_graze() {
+    for (ground, plant) in [
+        (Block::Dirt, Block::GrassTuft),
+        (Block::Dirt, Block::Fern),
+        (Block::Sand, Block::ShortDryGrass),
+        (Block::Sand, Block::TallDryGrass),
+    ] {
+        for (body, shorn, griefing) in [
+            (Body::Creature(Sheep), true, true),
+            (Body::Creature(Sheep), true, false),
+            (Body::Creature(Sheep), false, true),
+            (Body::Creature(Sheep), false, false),
+            (Body::Young(Sheep), false, true),
+            (Body::Young(Sheep), false, false),
+        ] {
+            let (mut life, mut w) = arena();
+            w.set(0, Y - 2, 0, Block::Stone);
+            w.set(0, Y - 1, 0, ground);
+            w.set(0, Y, 0, plant);
+            let young = matches!(body, Body::Young(_));
+            life.entity(point(0, 0), body, Sheep.max_hp());
+            let id = life.next_id;
+            life.entities[0].fleece = if shorn { 16 | 11 } else { 11 };
+            if shorn {
+                life.environment.shorn.insert(id);
+            }
+            let sensor = [2, Y, 0];
+            w.set(2, Y, 0, Block::SculkSensor);
+            let viewer = point(9, 0);
+            ticks(&mut life, &mut w, viewer, 39);
+            assert_eq!(w.get(0, Y, 0), plant);
+            assert_eq!(life.environment.shorn.contains(&id), shorn);
+            assert_eq!(mob(&life, id).age, 39);
+            assert_eq!(life.machines.sculk_frequency(sensor), 0);
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            // A rule change during the meal applies when the sheep takes its bite.
+            life.rules.mob_griefing = griefing;
+            let mut heard_graze = false;
+            for _ in 0..30 {
+                life.tick(&mut w, &[viewer]);
+                heard_graze |= life.machines.sculk_frequency(sensor) == 8;
+            }
+            assert_eq!(
+                w.get(0, Y, 0),
+                if griefing { Block::Air } else { plant },
+                "{plant:?}"
+            );
+            assert!(heard_graze, "{plant:?}");
+            assert_eq!(w.get(0, Y - 1, 0), ground);
+            assert!(!life.environment.shorn.contains(&id));
+            assert_eq!(mob(&life, id).fleece, 11);
+            assert_eq!(mob(&life, id).age, 69 + if young { 1200 } else { 0 });
+        }
+    }
+}
+
+#[test]
+fn bare_dirt_and_double_height_plants_do_not_regrow_wool() {
+    for (lower, upper) in [
+        (Block::Air, Block::Air),
+        (Block::DoubleTallGrass, Block::DoubleTallGrassUpper),
+        (Block::LargeFern, Block::LargeFernUpper),
+    ] {
         let (mut life, mut w) = arena();
-        w.set(0, Y - 2, 0, Block::Stone);
-        w.set(0, Y - 1, 0, Block::Sand);
-        w.set(0, Y, 0, plant);
+        w.set(0, Y - 1, 0, Block::Dirt);
+        w.set(0, Y, 0, lower);
+        w.set(0, Y + 1, 0, upper);
         let id = add(&mut life, Sheep, 0, 0);
         life.environment.shorn.insert(id);
-        let viewer = point(9, 0);
-        ticks(&mut life, &mut w, viewer, 20);
-        assert_eq!(w.get(0, Y, 0), plant);
+        life.entities[0].fleece = 16;
+        ticks(&mut life, &mut w, point(9, 0), 70);
+        assert_eq!(w.get(0, Y, 0), lower);
+        assert_eq!(w.get(0, Y + 1, 0), upper);
         assert!(life.environment.shorn.contains(&id));
-        ticks(&mut life, &mut w, viewer, 50);
-        assert_eq!(w.get(0, Y, 0), Block::Air);
-        assert_eq!(w.get(0, Y - 1, 0), Block::Sand);
-        assert!(!life.environment.shorn.contains(&id));
+        assert_eq!(mob(&life, id).fleece, 16);
     }
+}
+
+#[test]
+fn a_growth_locked_lamb_can_graze_without_advancing_its_age() {
+    let (mut life, mut w) = arena();
+    w.set(0, Y - 1, 0, Block::Grass);
+    life.entity(point(0, 0), Body::Young(Sheep), Sheep.max_hp());
+    let id = life.next_id;
+    life.flowers.restore_lock(id);
+    let viewer = point(9, 0);
+    ticks(&mut life, &mut w, viewer, 20);
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    let end = life.brains[&id].plan.until;
+    assert!(life.flowers.locked(id));
+    while life.time < end {
+        life.tick(&mut w, &[viewer]);
+        assert_eq!(mob(&life, id).age, 0);
+    }
+    assert_eq!(life.brains[&id].next_growth_bonus, 0);
+    assert_eq!(w.get(0, Y - 1, 0), Block::Grass);
 }

@@ -10,6 +10,13 @@ mod pasture;
 
 const RATE: f32 = 24_000.;
 
+// Calves keep their herd voice at a higher pitch. Both chicken
+// variants peep alike until adulthood. Footsteps are always shared.
+pub(super) fn pasture_call(kind: Creature, young: bool, sound: Sound) -> bool {
+    (kind == Cow || kind == Chicken && !young)
+        && matches!(sound, Sound::Idle | Sound::Hurt | Sound::Lost)
+}
+
 struct Band {
     input: f32,
     feedback: f32,
@@ -88,6 +95,11 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     if matches!(kind, Pig | Creeper) {
         return pasture::render(voice, gain);
     }
+    // Remove the selector before drawing pitch, pace and breath noise.
+    let alternate_call = pasture_call(kind, young, sound) && seed >> 31 != 0;
+    if alternate_call {
+        seed &= 0x7fff_ffff;
+    }
     let tuning = 1. + 0.094 * noise(&mut seed);
     let pitch = tuning * if young { 1.39 } else { 1. };
     let pace = (1. + 0.105 * noise(&mut seed)) * if young { 0.81 } else { 1. };
@@ -98,10 +110,12 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     // Duration, pitch contour, cavities and breath component.
     let (ms, [start, top, end], [chest, nose], air) = match kind {
         Horse => (908., [183., 692., 181.], [631., 1640.], 0.125),
+        Cow if alternate_call => (752., [61., 92., 57.], [281., 686.], 0.14),
         Cow => (915., [78., 132., 89.], [365., 853.], 0.07),
         Mooshroom => (735., [107., 148., 75.], [425., 685.], 0.17),
         Sheep => (690., [244., 278., 192.], [869., 1650.], 0.085),
         Chicken if young => (270., [1120., 1470., 900.], [1550., 3000.], 0.08),
+        Chicken if alternate_call => (382., [512., 606., 417.], [1310., 2240.], 0.22),
         Chicken => (300., [387., 451., 355.], [1040., 1780.], 0.32),
         Wolf => (286., [121., 352., 145.], [680., 1330.], 0.58),
         Villager => (465., [133., 159., 184.], [305., 1060.], 0.11),

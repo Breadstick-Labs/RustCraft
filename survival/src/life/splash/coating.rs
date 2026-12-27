@@ -21,15 +21,13 @@ pub(in crate::life) fn doses(item: Stack) -> impl Iterator<Item = Dose> {
 impl Explorer {
     // Check the same slots in the same order when drawing and firing.
     pub(in crate::life) fn arrow_slot(&mut self) -> Option<&mut Option<Stack>> {
-        self.pack
-            .items
-            .belt
-            .iter_mut()
+        std::iter::once(&mut self.gear.offhand)
+            .chain(&mut self.pack.items.belt)
             .chain(&mut self.pack.items.bag)
             .find(|slot| slot.is_some_and(|s| matches!(s.id, 262 | TIPPED | SPECTRAL) && s.valid()))
     }
 
-    pub(in crate::life) fn ammunition(&mut self) -> Option<Stack> {
+    pub(in crate::life) fn ammunition(&mut self, infinity: bool) -> Option<Stack> {
         let creative = self.mode == Mode::Creative;
         let source = self.arrow_slot();
         if creative {
@@ -39,21 +37,26 @@ impl Explorer {
                     .map_or_else(|| Stack::one(262), |s| Stack { count: 1, ..s }),
             );
         }
-        crate::inventory::take_one(source?)
+        let source = source?;
+        if infinity && source.is_some_and(|s| s.id == 262) {
+            return Some(Stack::one(262));
+        }
+        crate::inventory::take_one(source)
     }
 
-    pub(in crate::life) fn arrow_hit(&mut self, physical: u8, coating: Option<Stack>) {
+    pub(in crate::life) fn arrow_hit(&mut self, physical: u8, coating: Option<Stack>) -> bool {
         if self.vitals.health == 0 || self.mode == Mode::Creative {
-            return;
+            return false;
         }
-        self.hurt(physical, 4, true);
-        if let Some(item) = coating {
+        let landed = self.apply_hit(physical, 4, true);
+        if landed && let Some(item) = coating {
             // Hurt recovery applies only the excess if the magical hit
             // exceeds the physical one in the same tick.
             for dose in doses(item) {
                 self.apply(dose);
             }
         }
+        landed
     }
 }
 
@@ -97,8 +100,8 @@ impl Alchemy {
                     if (dose.effect == Effect::Harming) ^ undead {
                         return 6 << dose.amplifier;
                     }
-                    if victim.health > 0 && victim.health < cap {
-                        victim.health = victim.health.saturating_add(4 << dose.amplifier).min(cap);
+                    if victim.health > 0 {
+                        self.potion_heal(victim, 4 << dose.amplifier, cap);
                     }
                 }
                 _ if victim.health > 0 && super::conditions::accepts(kind, dose.effect) => {

@@ -5,6 +5,8 @@ mod barrage;
 pub(super) use barrage::Barrage;
 mod chase;
 mod grove;
+mod piglins;
+pub(super) use piglins::Instinct;
 mod swoop;
 pub(super) use swoop::Swoop;
 mod tusks;
@@ -14,7 +16,7 @@ mod ritual;
 mod wither;
 pub(super) use wither::Crown;
 mod spells;
-pub(super) use archery::Bow;
+pub(super) use archery::{ArcherWalk, Bow};
 use brain::{Alarm, Focus};
 pub(super) use chase::Pursuit;
 pub(super) use ritual::Ritual;
@@ -231,7 +233,7 @@ impl Brain {
             let (dx, dz) = angle.sin_cos();
             let x = (around[0] + dx * radius).floor() + 0.5;
             let z = (around[2] + dz * radius).floor() + 0.5;
-            if self.kind.companion() && w.loaded_block(cell([x, around[1], z])).is_none() {
+            if w.loaded_block(cell([x, around[1], z])).is_none() {
                 continue;
             }
             if let Some(dest) = landing(w, me, [x, around[1], z], 3., 2.)

@@ -1,13 +1,19 @@
 use super::{Cell, Machines, offset, read};
 use crate::{Block, World};
 use std::collections::{BTreeMap, BTreeSet};
+mod exposure;
 
 /// Terrain present at the moment of the burst. A wall demolished in this tick
 /// still shelters the entities on its far side from this particular burst.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Blast {
     pub at: Cell,
+    /// Entity bursts need not be centered in their event cell.
+    pub center: [f32; 3],
     pub power: f32,
+    /// Keep exposure and follow-up edits within streamed terrain when
+    /// the original burst was restricted to loaded columns.
+    pub loaded_only: bool,
     pub broken: BTreeMap<Cell, Block>,
     /// Original structure cells only. Their inventories may still be lazy.
     pub site_chests: BTreeMap<Cell, crate::ChestSource>,
@@ -15,6 +21,8 @@ pub struct Blast {
     pub site_banners: BTreeMap<Cell, crate::BannerDesign>,
     /// Unvisited colonies have no resident record until first activation.
     pub wild_nests: BTreeSet<Cell>,
+    /// Natural warnings must finish even when the burst cancels the timer.
+    pub interrupted_shrieks: Vec<(Cell, u8)>,
 }
 
 /// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
@@ -322,9 +330,24 @@ fn masonry_resists_blasts_according_to_its_finish() {
     }
 }
 
+fn sample_terrain(world: &mut World, p: Cell, loaded_only: bool) -> Block {
+    if loaded_only {
+        world.loaded_block(p).unwrap_or(Block::Bedrock)
+    } else {
+        read(world, p)
+    }
+}
+
 impl Blast {
+    fn original(&self, world: &mut World, p: Cell) -> Block {
+        self.broken
+            .get(&p)
+            .copied()
+            .unwrap_or_else(|| sample_terrain(world, p, self.loaded_only))
+    }
+
     pub fn origin(&self) -> [f32; 3] {
-        self.at.map(|c| c as f32 + 0.5)
+        self.center
     }
 
     pub fn damage(&self, world: &mut World, feet: [f32; 3]) -> u8 {
@@ -357,12 +380,7 @@ impl Blast {
                         let cell = std::array::from_fn(|i| {
                             (center[i] + (point[i] - center[i]) * ratio).floor() as i32
                         });
-                        !self
-                            .broken
-                            .get(&cell)
-                            .copied()
-                            .unwrap_or_else(|| read(world, cell))
-                            .is_solid()
+                        !self.original(world, cell).is_solid()
                     });
                     exposed += u16::from(visible);
                 }
@@ -491,11 +509,45 @@ fn empty_upper_half_preserves_chain_timing_and_actor_exposure() {
     assert_eq!(m.fuses[&(57 + 10 + final_rng % 20)][0], tnt);
 }
 
+enum Terrain<'a> {
+    Ordinary,
+    ProtectTracks,
+    Fireball(&'a mut BTreeSet<Cell>),
+}
+
 impl Machines {
     /// Sample the surface of the launch simulation's 16³ direction cube.
     /// All rays see the original terrain before any affected block is changed.
     pub fn detonate(&mut self, w: &mut World, p: Cell, power: u8, time: u64) -> Blast {
-        self.burst(w, p, f32::from(power), time, false)
+        self.burst(
+            w,
+            p,
+            p.map(|n| n as f32 + 0.5),
+            f32::from(power),
+            time,
+            Terrain::Ordinary,
+        )
+    }
+
+    /// Keep the block used for event routing and randomness, but cast
+    /// terrain rays and measure exposure from the entity itself.
+    pub fn detonate_at(&mut self, w: &mut World, point: [f32; 3], power: u8, time: u64) -> Blast {
+        let p = point.map(|n| n.floor() as i32);
+        self.burst(w, p, point, f32::from(power), time, Terrain::Ordinary)
+    }
+
+    /// A large fireball can light air reached by its blast, including cells
+    /// emptied by the blast itself. Keep the exact impact face for the rays.
+    pub fn detonate_fireball(
+        &mut self,
+        w: &mut World,
+        point: [f32; 3],
+        time: u64,
+    ) -> (Blast, BTreeSet<Cell>) {
+        let mut reached = BTreeSet::new();
+        let p = point.map(|n| n.floor() as i32);
+        let blast = self.burst(w, p, point, 1., time, Terrain::Fireball(&mut reached));
+        (blast, reached)
     }
 
     pub fn detonate_cart(
@@ -504,17 +556,31 @@ impl Machines {
         burst: crate::vehicles::CartBurst,
         time: u64,
     ) -> Blast {
-        self.burst(w, burst.at, burst.power, time, burst.primed)
+        self.burst(
+            w,
+            burst.at,
+            burst.at.map(|n| n as f32 + 0.5),
+            burst.power,
+            time,
+            if burst.primed {
+                Terrain::ProtectTracks
+            } else {
+                Terrain::Ordinary
+            },
+        )
     }
 
     fn burst(
         &mut self,
         w: &mut World,
         p: Cell,
+        origin: [f32; 3],
         power: f32,
         time: u64,
-        protect_tracks: bool,
+        mut terrain: Terrain<'_>,
     ) -> Blast {
+        let protect_tracks = matches!(terrain, Terrain::ProtectTracks);
+        let fireball = matches!(terrain, Terrain::Fireball(_));
         let mut broken = BTreeMap::new();
         let mut rng =
             w.seed() ^ time ^ (p[0] as u64).rotate_left(17) ^ (p[2] as u64).rotate_left(41);
@@ -522,21 +588,24 @@ impl Machines {
         // rays revisit the same cells before this burst writes anything.
         // Fill lazily to avoid generating terrain behind a wall. Stronger
         // bursts and large-coordinate rounding can go beyond the cache.
-        let empty = [
-            empty_half(w, p, power.ceil() as u8, false),
-            empty_half(w, p, power.ceil() as u8, true),
-        ];
+        // The empty-half bound assumes a half-cell margin on every side.
+        let empty = if !fireball && origin == p.map(|n| n as f32 + 0.5) {
+            [false, true].map(|up| empty_half(w, p, power.ceil() as u8, up))
+        } else {
+            [false; 2]
+        };
         let mut cache = [None; 16 * 16 * 16];
+        let mut lookup = |cell| sample_terrain(w, cell, fireball);
         let mut sample = |cell: Cell| {
             let [x, y, z] =
                 std::array::from_fn(|i| cell[i].wrapping_sub(p[i]).wrapping_add(8) as usize);
             if (x | y | z) < 16 {
-                *cache[(y * 16 + z) * 16 + x].get_or_insert_with(|| read(w, cell))
+                *cache[(y * 16 + z) * 16 + x].get_or_insert_with(|| lookup(cell))
             } else {
-                read(w, cell)
+                lookup(cell)
             }
         };
-        let center = glam::Vec3A::from_array(p.map(|n| n as f32 + 0.5));
+        let center = glam::Vec3A::from_array(origin);
         for &step in STEPS.iter() {
             let mut pos = center;
             rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -564,6 +633,11 @@ impl Machines {
                         broken.insert(cell, block);
                     }
                 }
+                if energy > 0.
+                    && let Terrain::Fireball(reached) = &mut terrain
+                {
+                    reached.insert(cell);
+                }
                 energy -= 0.225;
                 pos += step;
             }
@@ -586,6 +660,7 @@ impl Machines {
         let mut site_pots = BTreeSet::new();
         let mut site_chests = BTreeMap::new();
         let mut wild_nests = BTreeSet::new();
+        let mut interrupted_shrieks = Vec::new();
         for (&cell, &block) in &broken {
             if (block.is_chest() || block.is_barrel())
                 && let Some(source) = w.chest_source(cell)
@@ -603,6 +678,12 @@ impl Machines {
             if block == Block::BeeNestSouth && w.edited_block(cell).is_none() {
                 wild_nests.insert(cell);
             }
+            if block.launch_id() == 4333
+                && block.sculk_active()
+                && let Some(rank @ 1..=4) = self.nodes.get(&cell).and_then(|n| n.warning)
+            {
+                interrupted_shrieks.push((cell, rank));
+            }
             self.write(w, cell, Block::Air);
             self.edit(w, cell, [0., 0., 1.], [0, -1, 0]);
             if block == Block::Tnt {
@@ -615,12 +696,15 @@ impl Machines {
         }
         Blast {
             at: p,
+            center: origin,
+            loaded_only: fireball,
             power,
             broken,
             site_chests,
             site_pots,
             site_banners,
             wild_nests,
+            interrupted_shrieks,
         }
     }
 }
@@ -856,4 +940,84 @@ fn infested_masonry_preserves_host_geometry_but_has_low_blast_resistance_and_har
         }
     }
     assert_eq!(count, 9);
+}
+
+#[test]
+fn large_fireball_rays_keep_the_impact_face_and_respect_loaded_columns() {
+    use crate::{ChunkPos, Column};
+    let mut m = Machines::default();
+    let mut w = World::new(3);
+    let near = ChunkPos::at(15, 7);
+    let far = ChunkPos::at(16, 7);
+    w.install(near, Column::empty());
+    let face = [15., 116.5, 7.5];
+    let contact = [15, 116, 7];
+    w.set(15, 116, 7, Block::Stone);
+    let (blast, reached) = m.detonate_fireball(&mut w, face, 1);
+    assert_eq!(blast.origin(), face);
+    assert_eq!(blast.power, 1.);
+    assert!(blast.broken.is_empty() && reached.is_empty());
+
+    let (blast, reached) = m.detonate_fireball(&mut w, [15.99, 117., 7.5], 2);
+    assert!(blast.broken.is_empty());
+    assert!(reached.contains(&[15, 117, 7]));
+    assert!(reached.iter().all(|p| p[0] < 16));
+    assert!(w.loaded(far).is_none());
+
+    w.install(far, Column::empty());
+    w.set(16, 117, 7, Block::Glass);
+    let (blast, reached) = m.detonate_fireball(&mut w, [15.99, 117., 7.5], 2);
+    assert!(reached.contains(&[16, 117, 7]));
+    assert_eq!(blast.broken[&[16, 117, 7]], Block::Glass);
+    assert_eq!(w.get(16, 117, 7), Block::Air);
+    assert_eq!(w.get(15, 116, 7), Block::Stone);
+    assert!(!reached.contains(&contact));
+}
+
+#[test]
+fn fireball_body_samples_do_not_generate_adjacent_cover() {
+    use crate::{ChunkPos, Column};
+
+    // The entity is in the last loaded column, but part of its body crosses
+    // the seam. Unavailable samples should count as covered.
+    for player in [false, true] {
+        let exposure = |neighbor: Option<Block>, fireball: bool| {
+            let mut w = World::new(3);
+            let edge = ChunkPos::at(16, 7);
+            w.install(ChunkPos::at(15, 7), Column::empty());
+            if let Some(b) = neighbor {
+                w.install(edge, Column::empty());
+                for y in 116..=118 {
+                    for z in 7..=9 {
+                        w.set(16, y, z, b);
+                    }
+                }
+            }
+            let center = [15.9, 116.5, 7.5];
+            let mut machines = Machines::default();
+            let burst = if fireball {
+                machines.detonate_fireball(&mut w, center, 1).0
+            } else {
+                machines.detonate_at(&mut w, center, 1, 1)
+            };
+            let feet = [15.95, 116., 8.75];
+            let impact = if player {
+                burst.player_impact(&mut w, feet)
+            } else {
+                burst.impact(&mut w, feet)
+            };
+            assert_eq!(
+                w.loaded(edge).is_some(),
+                neighbor.is_some() || !fireball,
+                "player={player}, neighbor={neighbor:?}, fireball={fireball}"
+            );
+            impact
+        };
+        let edge = exposure(None, true);
+        let clear = exposure(Some(Block::Air), true);
+        assert_eq!(edge, exposure(Some(Block::Bedrock), true));
+        assert!(edge.1 > 0. && edge.1 < clear.1);
+        assert_eq!(clear, exposure(Some(Block::Air), false));
+        exposure(None, false);
+    }
 }

@@ -215,3 +215,64 @@ fn apiary_sounds_round_trip_and_reject_invalid_tags() -> Result<()> {
     assert!(postcard::from_bytes::<DeviceSound>(&[25, 255, 1]).is_err());
     Ok(())
 }
+
+#[test]
+fn two_keepers_see_the_same_natural_colony_after_an_occupied_restart() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let home = [-118, 102, 162];
+    let [x, y, z] = home;
+    let keepers = [([91; 32], "Keeper"), ([92; 32], "Visitor")];
+    let join = |r: &mut Realm| -> Result<()> {
+        for (id, name) in keepers {
+            r.join(id, name.into(), 2)?;
+            r.online
+                .get_mut(&id)
+                .unwrap()
+                .relocate([-115.5, 101., 165.5]);
+        }
+        Ok(())
+    };
+    let mut r = Realm::open(root.path(), "3905553", None)?;
+    join(&mut r)?;
+    let dim = Dimension::Overworld;
+    let layer = r.layers.get_mut(&dim).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    layer.life.set_world_time(18000);
+    assert_eq!(layer.world.get(x, y, z), Block::BeeNestSouth);
+    layer.world.set(x + 2, y - 2, z + 3, Block::Stone);
+    for dy in -1..=1 {
+        layer.world.set(x + 2, y + dy, z + 3, Block::Air);
+    }
+    layer.world.set(x, y, z + 1, Block::Air);
+    for _ in 0..603 {
+        r.step();
+    }
+    assert_eq!(r.layers[&dim].life.bee_count(home), 3);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(root.path(), "0", None)?;
+    join(&mut r)?;
+    let layer = r.layers.get_mut(&dim).unwrap();
+    assert_eq!(layer.life.bee_count(home), 3);
+    assert_eq!(layer.world.get(x, y, z), Block::BeeNestSouth);
+    layer.life.set_world_time(1000);
+    r.step();
+    assert_eq!(r.layers[&dim].life.bee_count(home), 0);
+    let mut previous = None;
+    for (id, _) in keepers {
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        let frame = super::hopper_tests::decode(&frame)?.unwrap();
+        let occupants: std::collections::BTreeSet<_> = frame
+            .entities
+            .iter()
+            .filter(|e| e.bee())
+            .map(|e| (e.id, e.fleece, e.health))
+            .collect();
+        assert_eq!(occupants.len(), 3);
+        if let Some(first) = previous.replace(occupants.clone()) {
+            assert_eq!(first, occupants);
+        }
+    }
+    Ok(())
+}

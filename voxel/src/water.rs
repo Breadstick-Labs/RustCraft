@@ -250,9 +250,13 @@ pub struct Contact {
 
 impl World {
     /// Surface Y for a position inside a known water cell.
-    pub fn water_surface(&mut self, [x, y, z]: [f32; 3]) -> f32 {
+    pub fn water_surface(&mut self, at: [f32; 3]) -> f32 {
+        Self::surface_at(at, |[x, y, z]| self.get(x, y, z))
+    }
+
+    fn surface_at([x, y, z]: [f32; 3], read: impl FnMut([i32; 3]) -> Block) -> f32 {
         let cell = [x, y, z].map(|f| f.floor() as i32);
-        let h = corners(cell, |[x, y, z]| self.get(x, y, z));
+        let h = corners(cell, read);
         y.floor() + height(h, x - x.floor(), z - z.floor())
     }
 
@@ -261,16 +265,26 @@ impl World {
         self.sample_medium(at).0
     }
 
-    fn sample_medium(&mut self, [x, y, z]: [f32; 3]) -> (Block, Option<f32>) {
+    /// Sample the same surface and waterlogged geometry at a loaded boundary,
+    /// treating missing neighbors as solid.
+    pub fn loaded_medium(&self, at: [f32; 3]) -> Block {
+        Self::medium_at(at, |p| self.loaded_block(p).unwrap_or(Block::Stone)).0
+    }
+
+    fn sample_medium(&mut self, at: [f32; 3]) -> (Block, Option<f32>) {
+        Self::medium_at(at, |[x, y, z]| self.get(x, y, z))
+    }
+
+    fn medium_at(
+        [x, y, z]: [f32; 3],
+        mut read: impl FnMut([i32; 3]) -> Block,
+    ) -> (Block, Option<f32>) {
         let cell = [x, y, z].map(|f| f.floor() as i32);
-        let block = self.get(cell[0], cell[1], cell[2]);
+        let block = read(cell);
         if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229 | 4275 | 254))
             && block.is_waterlogged()
         {
-            let solid =
-                crate::shape::resolve(block, cell, block.launch_id() == 213, |[x, y, z]| {
-                    self.get(x, y, z)
-                });
+            let solid = crate::shape::resolve(block, cell, block.launch_id() == 213, &mut read);
             let local = [x, y, z].map(|n| ((n - n.floor()) * 16.) as u8);
             if solid
                 .parts()
@@ -283,7 +297,7 @@ impl World {
         if let Some(stair) = block.stair()
             && stair.wet
         {
-            let around = crate::shape::horizontal(cell, |[x, y, z]| self.get(x, y, z));
+            let around = crate::shape::horizontal(cell, &mut read);
             let octant = usize::from(x - x.floor() >= 0.5)
                 + 2 * usize::from(z - z.floor() >= 0.5)
                 + 4 * usize::from(y - y.floor() >= 0.5);
@@ -304,7 +318,7 @@ impl World {
         if !b.is_water() || y - y.floor() < 1. / 64. {
             return (b, None);
         }
-        let surface = self.water_surface([x, y, z]);
+        let surface = Self::surface_at([x, y, z], read);
         if y < surface {
             (b, Some(surface))
         } else {
@@ -426,6 +440,8 @@ mod tests {
                 let foot = [x, h - 0.001, -0.5];
                 let air = [x, h + 0.001, -0.5];
                 assert!(w.medium(foot).is_water());
+                assert_eq!(w.loaded_medium(foot), w.medium(foot));
+                assert_eq!(w.loaded_medium(air), w.medium(air));
                 assert_eq!(w.water_contact(foot, 0.25).unwrap().surface, Some(h));
                 assert_eq!(w.water_current(foot, 0.25), Some([1., 0., 0.]));
                 assert_eq!(w.medium(air), Block::Air);
@@ -443,6 +459,8 @@ mod tests {
         let at = |y| [-0.375, y, -0.625];
         w.set(-1, 110, -1, Block::WetSlab);
         assert!(w.water_contact(at(110.25), 0.25).is_none());
+        assert_eq!(w.loaded_medium(at(110.25)), w.medium(at(110.25)));
+        assert_eq!(w.loaded_medium(at(110.75)), w.medium(at(110.75)));
         let wet = w.water_contact(at(110.75), 0.25).unwrap();
         assert_eq!(wet.surface, Some(110. + SOURCE_HEIGHT));
 

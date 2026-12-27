@@ -63,6 +63,7 @@ impl Wardrobe {
             armor,
             held,
             swing: 0,
+            offhand_spear: None,
             weapon_pose: None,
             sneak: false,
         };

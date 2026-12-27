@@ -20,11 +20,11 @@ impl Audio {
         let mut bonds = [0_f32; rustcraft_voxel::SOUND_WINDOW as usize];
         for (gesture, delta) in events {
             let distance = delta.length();
-            if let Some((tick, ActionSound::Bond)) = gesture.sound {
-                if let Some((_, level)) = gesture.audible(previous, now, distance) {
-                    let loudest = &mut bonds[(now - tick) as usize];
-                    *loudest = loudest.max(level);
-                }
+            if let Some((tick, ActionSound::Bond)) = gesture.sound
+                && let Some((ActionSound::Bond, level)) = gesture.audible(previous, now, distance)
+            {
+                let loudest = &mut bonds[(now - tick) as usize];
+                *loudest = loudest.max(level);
             } else if delta.x == 0. && delta.z == 0. {
                 self.gesture(gesture, previous, now, distance, gain);
             } else if gain.is_finite()
@@ -76,6 +76,8 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         PourWater => 0.36,
         Brush => 0.19,
         Shear => 0.24,
+        FlintAndSteel => 0.23,
+        FireCharge => 0.44,
         ShieldBlock => {
             let speed = 0.94 + 0.12 * (tone.variant.wrapping_mul(113) & 255) as f32 / 255.;
             return super::wildlife::sample_clip(
@@ -85,6 +87,8 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
             );
         }
         ShieldBreak => 0.39,
+        Rescue => 0.79,
+        Lunge => 0.29,
         GoatHorn(horn) => {
             use rustcraft_survival::life::GoatHorn::*;
             // Each horn has one recognizable call, independent of the
@@ -181,6 +185,22 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                     grain * (envelope(t, 0.132) + 1.35 * envelope(s, 0.156)) + 0.32 * snip
                 }
                 ShieldBlock | GoatHorn(_) => unreachable!("sampled before the envelope"),
+                Lunge => {
+                    // Air rushing past the shaft, followed by a quieter tail.
+                    let swell = (t * 23.).min(1.) * envelope(t, duration);
+                    (1.5 * grain + low) * swell * detune + low * envelope(t - 0.075, 0.21)
+                }
+                FlintAndSteel => {
+                    let spark = (TAU * 2430. * detune * t).sin();
+                    (noise - smooth + 0.38 * spark) * envelope(t, 0.051)
+                        + grain * envelope(t - 0.034, 0.19)
+                }
+                FireCharge => {
+                    // A sharp crack, then a low rush of expanding flame.
+                    let burst = (TAU * detune * t * (144. - 132. * t)).sin();
+                    grain * envelope(t, 0.072)
+                        + (low * 1.65 + 0.41 * burst) * envelope(t - 0.012, 0.42)
+                }
                 ShieldBreak => {
                     let wood = (TAU * t * detune * 152.).sin() * envelope(t, 0.114);
                     let rim = (TAU * t * detune * 1123.).sin() * envelope(t, 0.225);
@@ -189,6 +209,14 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                         hit += (noise - low) * 0.66 * envelope(t - delay, 0.18);
                     }
                     hit
+                }
+                Rescue => {
+                    // Short pressure pulse, then a rising sweep of airy glass.
+                    let pulse = (TAU * detune * t * (185. - 372. * t)).sin();
+                    let sweep = (TAU * detune * t * (603. + 625. * t)).sin();
+                    let air = 1.3 * low + 0.6 * grain;
+                    (0.8 * pulse + grain) * envelope(t, 0.14)
+                        + (air + 0.43 * sweep) * envelope(t - 0.055, 0.735)
                 }
                 Bond => {
                     let second = (t - 0.105).max(0.);
@@ -224,6 +252,9 @@ mod tests {
             PourWater,
             ShieldBlock,
             ShieldBreak,
+            FlintAndSteel,
+            FireCharge,
+            Rescue,
         ] {
             let samples = |gain, variant| {
                 super::super::render(Tone {

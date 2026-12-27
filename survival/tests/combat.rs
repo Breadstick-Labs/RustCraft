@@ -53,3 +53,25 @@ fn tougher_equipment_reduces_heavy_contact_damage_and_impulse() {
         assert_eq!(player.gear.knockback_scale(), scale);
     }
 }
+
+#[test]
+fn heavy_blasts_and_projectiles_pierce_armor_according_to_toughness() {
+    // A 20-point hit leaves 5, 15 or 16 effective defense points.
+    for (first, loss) in [(306, 16), (310, 8), (668, 7)] {
+        for protection in [0, 3, 4] {
+            let mut player = Explorer::default();
+            player.gear.armor = std::array::from_fn(|i| Some(Stack::one(first + i as u16)));
+            player.hurt(20, protection, true);
+            assert_eq!(20 - player.vitals.health, loss, "{first} / {protection}");
+            player.hurt(20, protection, true);
+            assert_eq!(20 - player.vitals.health, loss);
+            assert!(
+                player
+                    .gear
+                    .armor
+                    .into_iter()
+                    .all(|piece| piece.unwrap().damage() == 5)
+            );
+        }
+    }
+}

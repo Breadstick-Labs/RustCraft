@@ -151,7 +151,7 @@ impl Life {
 
     fn return_to_wharf(&mut self, w: &mut World, a: &mut Explorer, feet: Point, out: &mut Outcome) {
         if let Some(destination) = landing(w) {
-            self.depart(a, feet);
+            self.depart_in(w, a, feet);
             a.last_height = None;
             a.falling = false;
             out.teleport = Some(destination);

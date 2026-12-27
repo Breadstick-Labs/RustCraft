@@ -138,6 +138,16 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                 "bed" => {
                     actor.journey.teleported(Dimension::Nether);
                     let pos = [0, 116, -2];
+                    // An exposed player and an isolated chamber keep the
+                    // blast lethal and the drops limited to the inventory.
+                    for x in -1..=1 {
+                        for y in 115..=118 {
+                            for z in -3..=1 {
+                                let wall = x != 0 || y == 115 || y == 118 || z == -3 || z == 1;
+                                w.set(x, y, z, if wall { Block::Obsidian } else { Block::Air });
+                            }
+                        }
+                    }
                     w.set(0, 116, -2, Block::Bed);
                     let aim = Aim {
                         hit: Some((pos, [0, 117, -2])),
@@ -164,12 +174,9 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                         &mut w,
                         Blast {
                             at: cell(AIM.feet),
+                            center: AIM.feet,
                             power: 3.,
-                            broken: Default::default(),
-                            site_chests: Default::default(),
-                            site_pots: Default::default(),
-                            site_banners: Default::default(),
-                            wild_nests: Default::default(),
+                            ..Default::default()
                         },
                     );
                     life.tick_actor(&mut w, &mut actor, AIM.feet, false);
@@ -426,12 +433,9 @@ fn an_uncredited_death_on_the_last_burn_tick_keeps_the_saddle_and_cooked_drop_on
         &mut w,
         Blast {
             at: cell(AIM.feet),
+            center: AIM.feet,
             power: 3.,
-            broken: Default::default(),
-            site_chests: Default::default(),
-            site_pots: Default::default(),
-            site_banners: Default::default(),
-            wild_nests: Default::default(),
+            ..Default::default()
         },
     );
     assert_eq!(life.entities[0].health, 0);
@@ -476,7 +480,48 @@ fn creative_actions_cannot_enter_the_death_screen_before_maintenance() {
 }
 
 #[test]
-fn resistance_covers_the_last_tick_and_clears_existing_burns() {
+fn pearl_arrival_uses_fall_enchantments_and_resistance_without_armor_wear() {
+    for (spell, resist, hp) in [
+        (None, false, 15.),
+        (Some(2), false, 17.4),
+        (Some(0), false, 15.8),
+        (None, true, 17.),
+    ] {
+        let mut life = Life::default();
+        let mut w = World::new(4);
+        let mut a = Explorer::default();
+        let mut boots = Stack::one(313);
+        if let Some(id) = spell {
+            let mut spells = boots.spells();
+            spells.add(id, 4);
+            boots.enchant(spells);
+        }
+        a.gear.armor[3] = Some(boots);
+        if resist {
+            a.gear.absorb(
+                crate::alchemy::Dose {
+                    effect: Effect::Resistance,
+                    ticks: 100,
+                    amplifier: 1,
+                    splash: false,
+                },
+                true,
+            );
+        }
+        life.arrivals.insert(a.owner, AIM.feet);
+        let out = life.act(&mut w, &mut a, AIM, false, None);
+        assert_eq!(out.teleport, Some(AIM.feet));
+        assert!(
+            (a.vitals.exact_health() - hp).abs() < 1e-4,
+            "{spell:?} {resist}"
+        );
+        assert_eq!(a.gear.armor[3], Some(boots));
+        assert_eq!(serde_json::to_value(&a.vitals).unwrap()["exhaustion"], 0.);
+    }
+}
+
+#[test]
+fn fire_resistance_protects_through_the_last_tick_without_quenching_existing_burns() {
     let mut life = Life::default();
     let mut w = World::new(4);
     w.set(0, 115, 0, Block::Stone);
@@ -492,7 +537,7 @@ fn resistance_covers_the_last_tick_and_clears_existing_burns() {
     life = reload(&life);
     life.tick(&mut w, &[AIM.feet]);
     assert_eq!(life.entities[0].health, 20);
-    assert!(!life.burning.contains_key(&id));
+    assert_eq!(life.burning.get(&id), Some(&70));
     // Isolate the impact from the zombie's own pending melee strike.
     let mut life = Life::default();
     let mut a = Explorer::default();
@@ -507,7 +552,7 @@ fn resistance_covers_the_last_tick_and_clears_existing_burns() {
         owner: None,
     });
     life.tick_actor(&mut w, &mut a, AIM.feet, false);
-    assert_eq!((a.vitals.health, a.vitals.fire_ticks), (20, 0));
+    assert_eq!((a.vitals.health, a.vitals.fire_ticks), (20, 19));
     assert!(a.gear.effects.is_empty());
     life.tick_actor(&mut w, &mut a, AIM.feet, false);
     assert_eq!((a.vitals.health, a.vitals.fire_ticks), (16, 80));

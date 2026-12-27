@@ -2,6 +2,39 @@
 //! as the other item icons. Light comes from the upper left.
 use super::*;
 
+pub(super) fn fire_charge(c: &mut Sprite) {
+    // A glowing seam winds between flakes of dark volcanic crust.
+    c.stamp(
+        [1, 1],
+        &[
+            b".....3110.....",
+            b"...322014531..",
+            b"..32543045721.",
+            b".247765555401.",
+            b".365566431220.",
+            b"25522176300110",
+            b"13010157543310",
+            b"12001467765410",
+            b"03134654126540",
+            b".054551001353.",
+            b".043200100141.",
+            b"..1100345310..",
+            b"...00345410...",
+            b".....0000.....",
+        ],
+        &[
+            [34, 29, 37],
+            [62, 50, 56],
+            [94, 80, 82],
+            [162, 58, 36],
+            [226, 74, 19],
+            [255, 147, 26],
+            [255, 210, 60],
+            [255, 247, 170],
+        ],
+    );
+}
+
 pub(super) fn lead(c: &mut Sprite) {
     // A cinched running loop with the free length trailing below it.
     c.stamp(
@@ -723,7 +756,7 @@ pub(super) fn ball(c: &mut Sprite, id: u16) {
     }
 }
 
-pub(super) fn egg(c: &mut Sprite) {
+pub(super) fn egg(c: &mut Sprite, meta: u64) {
     c.stamp(
         [3, 1],
         &[
@@ -742,13 +775,29 @@ pub(super) fn egg(c: &mut Sprite) {
             b"..111100..",
             b"....00....",
         ],
-        &[
-            [138, 97, 69],
-            [196, 154, 106],
-            [231, 206, 162],
-            [250, 229, 186],
-            [255, 251, 224],
-        ],
+        match meta {
+            1 => &[
+                [45, 84, 116],
+                [71, 133, 166],
+                [127, 190, 204],
+                [176, 223, 225],
+                [222, 247, 241],
+            ],
+            2 => &[
+                [96, 50, 36],
+                [145, 76, 45],
+                [181, 106, 64],
+                [216, 143, 89],
+                [249, 192, 131],
+            ],
+            _ => &[
+                [138, 97, 69],
+                [196, 154, 106],
+                [231, 206, 162],
+                [250, 229, 186],
+                [255, 251, 224],
+            ],
+        },
     );
 }
 
@@ -870,4 +919,147 @@ fn dye_heaps_have_distinct_profiles_on_a_shallow_tray() {
         });
         assert!(profiles.insert(profile), "dye {meta}");
     }
+}
+
+pub(super) fn wind_charge(c: &mut Sprite) {
+    c.stamp(
+        [1, 1],
+        &[
+            b".....45531....",
+            b"...566666421..",
+            b"..66322346631.",
+            b".562....14662.",
+            b".52..554..3530",
+            b"46..6556422530",
+            b"66.66.22544530",
+            b"56263.0433320.",
+            b"46344333110.1.",
+            b".5621110...32.",
+            b".4662.....551.",
+            b"..3664455541..",
+            b"...24444431...",
+            b".....1220.....",
+        ],
+        &[
+            [42, 62, 103],
+            [66, 93, 151],
+            [91, 127, 187],
+            [129, 166, 220],
+            [163, 204, 235],
+            [204, 243, 255],
+            [247, 255, 255],
+        ],
+    );
+}
+
+#[test]
+fn wind_charge_has_its_own_sprite_across_all_menu_and_armor_variants() {
+    check_unique_sprite(Stack::one(723), 275);
+}
+
+#[test]
+fn end_crystal_has_its_own_sprite_across_all_menu_and_armor_variants() {
+    check_unique_sprite(Stack::one(724), 527);
+}
+
+#[cfg(test)]
+fn check_unique_sprite(stack: Stack, tile_index: u32) {
+    use rustcraft_survival::{ITEMS, creative};
+
+    let [x, y] = origin(stack);
+    assert_eq!([x, y], [tile_index % 16 * 16, tile_index / 16 * 16]);
+    for stack in ITEMS
+        .iter()
+        .filter(|it| sprite_item(it.id))
+        .map(|it| Stack::one(it.id))
+        .chain(creative::search("").map(|(_, s, _)| s))
+        .filter(|s| sprite_item(s.id) && s.id != stack.id)
+    {
+        assert_ne!(origin(stack), [x, y], "{stack:?}");
+    }
+    for tile in ITEMS.iter().filter_map(|it| armor_tile(it.id)) {
+        assert_ne!(tile, tile_index);
+    }
+    let atlas = sheet();
+    let mut expected = image::RgbaImage::new(x + 16, y + 16);
+    rasterize(&mut expected, stack);
+    let mut filled = 0;
+    for i in 0..256 {
+        let p = (x + i % 16, y + i / 16);
+        assert_eq!(expected[p], atlas[p]);
+        filled += usize::from(atlas[p].0[3] > 0);
+    }
+    assert!(filled > 100);
+}
+
+pub(super) fn end_crystal(c: &mut Sprite) {
+    c.stamp(
+        [1, 1],
+        &[
+            b"......33......",
+            b"....332233....",
+            b"..332....132..",
+            b"332...76...122",
+            b"2312.7866.1221",
+            b"2..27885521..1",
+            b"2..6688554...1",
+            b"2..5587544...1",
+            b".2..55744...1.",
+            b"..22.541..11..",
+            b"....221111....",
+            b"...01122110...",
+            b".022222111110.",
+            b".000000000000.",
+        ],
+        &[
+            [47, 36, 68],
+            [87, 116, 151],
+            [149, 212, 228],
+            [222, 255, 255],
+            [123, 40, 150],
+            [201, 39, 163],
+            [250, 89, 195],
+            [255, 158, 222],
+            [255, 245, 249],
+        ],
+    );
+}
+
+// Etched basalt with stepped surf, a teal inlay and a copper rim.
+pub(super) fn tide(c: &mut Sprite) {
+    c.stamp(
+        [2, 1],
+        &[
+            b"..78888777..",
+            b".8233333327.",
+            b"823222221127",
+            b"823111111217",
+            b"822166611117",
+            b"821651466117",
+            b"816511115618",
+            b"815414411518",
+            b"821166561117",
+            b"821541145117",
+            b"821111111127",
+            b".7212221127.",
+            b".0711111170.",
+            b"..00000000..",
+        ],
+        &[
+            [27, 37, 49],
+            [43, 58, 67],
+            [62, 80, 89],
+            [109, 134, 135],
+            [14, 124, 140],
+            [39, 199, 191],
+            [156, 255, 226],
+            [155, 82, 59],
+            [247, 163, 99],
+        ],
+    );
+}
+
+#[test]
+fn tide_template_has_its_own_tile() {
+    check_unique_sprite(Stack::one(729), 689);
 }

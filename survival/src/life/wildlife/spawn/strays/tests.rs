@@ -20,7 +20,7 @@ fn a_live_hut_has_two_distinct_persistent_residents_and_honors_both_switches() {
         l.hut_residents(&mut w, a, &[a, b]);
         assert_eq!(w.loaded_count(), 0);
         w.column(ChunkPos::at(x, z));
-        assert_eq!(hut(&w, ChunkPos::at(x, z)), Some(p));
+        assert_eq!(workroom(&w, p), Some(p));
         let cat = center_at([x + 1, y, z]);
         l.rules.spawn_monsters = false;
         l.hut_residents(&mut w, a, &[cat, b]);
@@ -322,15 +322,39 @@ fn a_periodic_visit_cannot_steal_a_marker_or_replace_a_nearby_pet() {
         .unwrap();
     l.environment.owner.insert(pet.id, 17);
     pet.at = center_at([x, y, z + 16]);
+    pet.at[2] += 0.79;
     l.stray_cat(&mut w, &players);
     assert_eq!(l.cats_here(site, 48.), 1);
     l.entities
         .iter_mut()
         .find(|e| matches!(e.body, Body::Creature(Cat)))
         .unwrap()
-        .at[2] += 1.;
+        .at[2] += 0.02;
     l.stray_cat(&mut w, &players);
     assert_eq!(l.cats_here(site, 48.), 2);
     assert_eq!(l.entities.last().unwrap().fleece & 31, 1);
     assert!(l.wild_since.is_empty());
+}
+
+#[test]
+fn a_hut_egg_uses_the_workroom_before_the_moon_without_claiming_a_resident() {
+    for (seed, [x, y, z]) in [(3_905_553, [-2024, 67, -408]), (64, [-2968, 66, 1048])] {
+        let mut w = World::with_generator(seed, Generator::Watersheds);
+        w.column(ChunkPos::at(x, z));
+        for day in [0, 1] {
+            let mut voices = BTreeSet::new();
+            for draw in 0..16 {
+                let mut life = Life::default();
+                life.set_world_time(day * DAY + 6000);
+                let slot = [x, y, z];
+                life.spawn_hatchling(&w, Mob::unowned(Cat, center_at(slot), false), draw);
+                assert_eq!(life.entities[0].fleece & 31, 1, "{slot:?} day {day}");
+                voices.insert(life.entities[0].fleece);
+                assert!(life.sentries.occupied.is_empty());
+                assert!(life.wild_since.is_empty());
+            }
+            assert_eq!(voices, BTreeSet::from([1, 33]));
+        }
+        assert_eq!(w.loaded_count(), 1);
+    }
 }

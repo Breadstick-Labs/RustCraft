@@ -53,6 +53,7 @@ impl Creature {
                 "Killer",
             ],
             ZombieNautilus => &["Regular", "Coral"],
+            Pillager | Vindicator => &["Regular", "Captain"],
             SnowGolem | Bogged => &["Normal", "Sheared"],
             Slime => &["Large", "SemiLarge", "Medium"],
             MagmaCube => &["Big", "Medium"],
@@ -100,7 +101,12 @@ impl Creature {
     }
 
     pub fn coats_at(self, young: bool) -> &'static [&'static str] {
-        if young && matches!(self, Self::Frog | Self::Slime | Self::MagmaCube) {
+        if young
+            && matches!(
+                self,
+                Self::Frog | Self::Slime | Self::MagmaCube | Self::Pillager | Self::Vindicator
+            )
+        {
             &[]
         } else {
             self.coats()

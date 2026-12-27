@@ -132,6 +132,8 @@ Use a unique single-word name or a full identity key from `/list`. Use the key f
 
 RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
 
+A Creative owner with cheats or a Creative operator can aim at the top of a clear, flat block and run `/logic summon rabbit killer`. Animal spawning must be enabled. The Killer Bunny hunts wolves and attacks Survival players outside Peaceful. The hostile coat can pass to offspring. Naming a rabbit `Toast` changes only its appearance.
+
 The [Java 26.4.1 command inventory](https://github.com/Breadstick-Labs/RustCraft/issues/2786#issuecomment-8012129557) covers 98 registered commands and five aliases. Later work covers [selectors and coordinates](https://github.com/Breadstick-Labs/RustCraft/issues/2789), [item and block arguments](https://github.com/Breadstick-Labs/RustCraft/issues/2790), [world and player commands](https://github.com/Breadstick-Labs/RustCraft/issues/2791), [execution contexts](https://github.com/Breadstick-Labs/RustCraft/issues/2792), [data and scores](https://github.com/Breadstick-Labs/RustCraft/issues/2793), [presentation](https://github.com/Breadstick-Labs/RustCraft/issues/2794) and [administration](https://github.com/Breadstick-Labs/RustCraft/issues/2795).
 
 ### Compose ports and files

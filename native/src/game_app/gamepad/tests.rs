@@ -224,3 +224,36 @@ fn native_button_repeats_do_not_restart_use_after_remapping() {
     assert_eq!(poll(&[(A, false)]), (0, 0, 0));
     assert_eq!(poll(&[(A, true), (A, false)]), (LT, 0, LT));
 }
+
+#[test]
+fn armorer_trigger_keeps_press_stance_and_switching_slots_cancels_it() {
+    let ctx = egui::Context::default();
+    let prefs = Preferences::default();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[8] = Some(Stack::one(388));
+    let mut sample = |input: &mut input::PlayInput, pressed, sneak| {
+        input.pad = Frame {
+            pressed,
+            released: pressed,
+            sneak,
+            ..Default::default()
+        };
+        ctx.begin_pass(Default::default());
+        let result = ctx.input(|i| input.sample(i, &prefs, &mut actor, 8));
+        let _ = ctx.end_pass();
+        result
+    };
+    for stance in [false, true] {
+        let mut controls = input::PlayInput::default();
+        sample(&mut controls, LT, stance);
+        sample(&mut controls, 0, !stance);
+        let (command, sneak) = controls.next_action();
+        assert!(matches!(command, Some(Command::Use)));
+        assert_eq!(stance, sneak);
+        assert_eq!(controls.descend, !stance);
+        assert!(controls.next_command().is_none());
+        sample(&mut controls, LT, stance);
+        assert_eq!(sample(&mut controls, LB, !stance).slot, Some(7));
+        assert!(controls.next_command().is_none());
+    }
+}

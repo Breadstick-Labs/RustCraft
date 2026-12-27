@@ -176,3 +176,106 @@ fn dance_stops_on_damage_distance_or_ejection_and_ordinary_shards_remain_samples
     assert_eq!(l.allay_flags(id), 9);
     assert_eq!(guest.pack.items.belt[0], Some(Stack::one(655)));
 }
+
+#[test]
+fn allay_hears_the_nearest_unblocked_chime_at_emission_across_a_seam() {
+    let source = [16, 101, -2];
+    let closer = [12, 101, -2];
+    for (range, travel) in [(15.99, 15), (16., 16), (16.01, 0)] {
+        for order in [vec![source], vec![source, closer], vec![closer, source]] {
+            for damped in [false, true] {
+                let (mut l, mut w, id) = pen();
+                l.entities[0].at = [16.5 - range, 101.14, -1.5];
+                w.set(16, 101, -2, Block::NoteBlock);
+                w.set(16, 102, -2, Block::Air);
+                w.set(12, 101, -2, Block::NoteBlock);
+                w.set(
+                    15,
+                    101,
+                    -2,
+                    if damped {
+                        Block::from_launch_id(35).unwrap()
+                    } else {
+                        Block::Stone
+                    },
+                );
+                for &p in &order {
+                    l.play_note(&mut w, p, 5);
+                }
+                let (arrival, target) = if order.len() > 1 {
+                    (if range < 16. { 11 } else { 12 }, [12.5, 102.5, -1.5])
+                } else {
+                    (if damped { 0 } else { travel }, [16.5, 102.5, -1.5])
+                };
+                l = save(&l);
+                for turn in 1..=17 {
+                    visit(&mut l, &mut w, 7, HOME);
+                    if turn == 1 && order.len() == 1 && arrival > 0 {
+                        // A later strike must not overtake one already in flight.
+                        l.play_note(&mut w, closer, 9);
+                    }
+                    assert_eq!(
+                        l.families.allays[&id].rhythm.depot(),
+                        (arrival > 0 && turn >= arrival).then_some(target),
+                        "{range} {order:?} {damped} turn {turn}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn allay_keeps_the_route_and_cargo_while_only_the_depot_column_is_absent() {
+    let note = [16, 101, -2];
+    let target = [16.5, 102.5, -1.5];
+    let pos = rustcraft_voxel::ChunkPos::at(16, -2);
+    for removed in [false, true] {
+        let (mut l, mut w, id) = pen();
+        let item = Stack::one(1);
+        give(&mut l, item);
+        for x in 13..=17 {
+            for y in 100..=105 {
+                w.set(x, y, -2, Block::Air);
+            }
+        }
+        w.set(16, 101, -2, Block::NoteBlock);
+        let home = [14.5, 100., -1.5];
+        l.entities[0].at = [14.5, 101.14, -1.5];
+        l.play_note(&mut w, note, 5);
+        visit(&mut l, &mut w, 7, home);
+        l = save(&l);
+        l.families.allays.get_mut(&id).unwrap().cargo = Some(item);
+        w.unload(pos);
+        for _ in 0..3 {
+            visit(&mut l, &mut w, 7, home);
+            let c = &l.families.allays[&id];
+            assert_eq!(c.rhythm.depot(), Some(target));
+            assert_eq!(c.cargo, Some(item));
+            assert!(w.loaded(pos).is_none());
+        }
+        l = save(&l);
+        w.set(
+            16,
+            101,
+            -2,
+            if removed {
+                Block::Air
+            } else {
+                Block::NoteBlock
+            },
+        );
+        visit(&mut l, &mut w, 7, home);
+        let c = &l.families.allays[&id];
+        assert_eq!(c.rhythm.depot(), (!removed).then_some(target));
+        assert_eq!(c.cargo, None);
+        assert_eq!(l.brains[&id].plan.destination == target, !removed);
+        assert_eq!(
+            l.entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s==item))
+                .count(),
+            1
+        );
+    }
+}

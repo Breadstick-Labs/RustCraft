@@ -163,6 +163,8 @@ fn sense<'a>(me: Mob, others: &'a [(usize, Mob)], now: u64) -> Senses<'a> {
         sunny: false,
         sitting: false,
         ridden: false,
+        jockey_chicken: false,
+        seats: &crate::life::wildlife::NO_SEATS,
         work: None,
         mate: None,
     }

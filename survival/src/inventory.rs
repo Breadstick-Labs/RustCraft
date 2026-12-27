@@ -1,5 +1,5 @@
 use crate::{
-    enchant::{FROST_WALKER, LUCK_OF_THE_SEA, LURE},
+    enchant::{FROST_WALKER, LUCK_OF_THE_SEA, LUNGE, LURE, SOUL_SPEED},
     item,
     life::horses::{Armor, TackSlot},
     placement::FIRST_EXTENDED_BLOCK,
@@ -125,7 +125,8 @@ impl<'de> Deserialize<'de> for Stack {
             return Err(D::Error::custom("Invalid horse item"));
         }
         if (matches!(meta, Data::Material(_)) && !stack.guarded_material())
-            || ((human && stack.guarded_material() || stack.current_material()) && !stack.valid())
+            || ((human && stack.guarded_material() || stack.current_material() || stack.id == 261)
+                && !stack.valid())
         {
             return Err(D::Error::custom("Invalid material stack"));
         }
@@ -146,7 +147,43 @@ impl<'de> Deserialize<'de> for Stack {
     }
 }
 
+// Keep the display fields in their legacy positions. The upper bits
+// identify the host's record without exceeding JSON's exact integer range.
+const POND_TICKET_FLAG: u64 = 1 << 52;
+const POND_DISPLAY_BITS: u32 = 22;
+const POND_DISPLAY_MASK: u64 = (1 << POND_DISPLAY_BITS) - 1;
+pub(crate) const POND_TICKET_LIMIT: u64 = POND_TICKET_FLAG >> POND_DISPLAY_BITS;
+
 impl Stack {
+    pub(crate) fn is_named_pond(self) -> bool {
+        matches!(
+            self.id,
+            crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET | 524 | 525
+        ) && self.meta & POND_TICKET_FLAG != 0
+    }
+
+    pub(crate) fn pond_ticket(self) -> Option<u64> {
+        if !self.is_named_pond() || self.count != 1 || self.meta >= POND_TICKET_FLAG * 2 {
+            return None;
+        }
+        let ticket = (self.meta ^ POND_TICKET_FLAG) >> POND_DISPLAY_BITS;
+        (ticket >= 4 && ticket & 3 != 3).then_some(ticket)
+    }
+
+    pub(crate) fn pond_display(self) -> Self {
+        Self {
+            meta: self.meta & POND_DISPLAY_MASK,
+            ..self
+        }
+    }
+
+    pub(crate) fn with_pond_ticket(self, ticket: u64) -> Self {
+        Self {
+            meta: self.pond_display().meta | POND_TICKET_FLAG | ticket << POND_DISPLAY_BITS,
+            ..self
+        }
+    }
+
     /// Check metadata on compound items before moving them between slots.
     /// Basic materials may arrive in bulk and split across several stacks.
     pub fn valid_for_transfer(self) -> bool {
@@ -156,7 +193,11 @@ impl Stack {
             return Self { count: 1, ..self }.valid();
         }
         (self.id != 329 || self.meta == 0)
-            && (!(self.current_material() || self.work_tag() != 0) || self.valid())
+            && (!(self.current_material()
+                || self.work_tag() != 0
+                || self.is_named_pond()
+                || self.id == 261)
+                || self.valid())
     }
 
     // Only the launch tools and armor ever had a usable point at maximum
@@ -164,10 +205,14 @@ impl Stack {
     pub(crate) fn restore_wear(id: u16, meta: u64, count: u8) -> u64 {
         if count == 1
             && meta != 0
+            // These bow ranks did not exist in the old inclusive wear format.
+            && !(id == 261 && meta & (127 << 19) != 0)
             && matches!(id, 256..=259 | 261 | 267..=279 | 283..=286 | 290..=294 | 298..=317 | 346 | 359 | 643)
             && let Some(def) = item(id)
             && def.wear > 0
             && meta & 8191 == u64::from(def.wear)
+            // Armor trim was introduced after saves switched to exclusive wear.
+            && (Self { id, meta, count }).trim_bits() == 0
         {
             meta - 1
         } else {
@@ -218,10 +263,14 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=525 | 644..=671 | 675..=704 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | 722 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 385 | 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=539 | 644..=671 | 675..=705 | 707 | 708 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | 722..=728 | 2267..=2269 | FIRST_EXTENDED_BLOCK..)
             // Legacy cart identity lists omit single empty buckets.
             || self.id == 325 && (self.count != 1 || self.meta != 0)
-            || self.frost_walker_boots() != 0
+            || self.id == 344 && self.meta != 0
+            || self.id == 261 && self.meta & (127 << 19) != 0
+            || self.boot_tag() != 0
+            || self.trim_bits() != 0
+            || self.id == crate::trim::TIDE
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -240,10 +289,13 @@ impl Stack {
     pub fn has_payload(self) -> bool {
         (self.is_shulker_box() || self.id == 421) && self.meta != 0
             || self.hive_bees().is_some_and(|n| n > 0)
+            || self.is_named_pond()
     }
 
     pub(crate) fn creative_copyable(self) -> bool {
-        !self.has_payload() && !rustcraft_voxel::Block::is_operator_item(self.id)
+        !self.has_payload()
+            && !rustcraft_voxel::Block::is_operator_item(self.id)
+            && !(self.id == 383 && crate::eggs::command_only(self.meta))
     }
 
     pub fn hive_bees(self) -> Option<u8> {
@@ -311,7 +363,7 @@ impl Stack {
     }
 
     fn horse_item(self) -> bool {
-        self.id == 383 && self.meta == 100 || Armor::from_item(self.id).is_some()
+        self.id == 383 && self.meta == 100 || Armor::of(self.id).is_some()
     }
     pub const fn one(id: u16) -> Self {
         Self {
@@ -351,7 +403,7 @@ impl Stack {
     fn data_item(self) -> bool {
         matches!(
             self.id,
-            373 | 386 | 421 | 523
+            344 | 373 | 386 | 421 | 523
                 ..=525
                     | 677
                     | 682
@@ -364,21 +416,33 @@ impl Stack {
             || self.is_banner()
             || self.is_shulker_box()
             || self.hive_bees().is_some()
-            || Armor::from_item(self.id).is_some()
+            || Armor::of(self.id).is_some()
     }
 
-    /// Even netherite boots have fewer than 512 uses. Tags 101 and 110
-    /// in wear bits 10..12 were invalid for every historical pair of boots.
-    /// Leave the other 51 bits (including prior work) in their old positions.
-    pub const fn frost_walker_boots(self) -> u8 {
-        if matches!(self.id, 301 | 305 | 309 | 313 | 317 | 671) {
-            match (self.meta >> 10) & 7 {
-                5 => 1,
-                6 => 2,
-                _ => 0,
-            }
+    // Every pair of boots has fewer than 512 uses. Keep all nine wear
+    // bits and the old Frost Walker tags (10, 12) intact. Tags 1..9 are
+    // three Soul Speed ranks, each with Frost Walker absent, I or II.
+    const fn boot_tag(self) -> u8 {
+        if matches!(self.id, 301 | 305 | 309 | 313 | 317 | 671 | 728) {
+            ((self.meta >> 9) & 15) as u8
         } else {
             0
+        }
+    }
+
+    pub const fn frost_walker_boots(self) -> u8 {
+        match self.boot_tag() {
+            10 => 1,
+            12 => 2,
+            tag @ 1..=9 => (tag - 1) % 3,
+            _ => 0,
+        }
+    }
+
+    pub const fn soul_speed_boots(self) -> u8 {
+        match self.boot_tag() {
+            tag @ 1..=9 => 1 + (tag - 1) / 3,
+            _ => 0,
         }
     }
 
@@ -420,12 +484,24 @@ impl Stack {
             spells = crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag())
                 .unwrap_or_default();
         } else {
-            spells.0 = (self.meta ^ self.work_tag()) >> 13;
+            spells.0 = (self.meta ^ self.work_tag() ^ self.bolt_bits() ^ self.trim_bits()) >> 13;
+            if self.id == 261 {
+                let bow = (self.meta >> 19) & 127;
+                spells.0 &= !(127 << 6);
+                spells.add_bow_ranks(bow);
+            } else if (533..=539).contains(&self.id) {
+                // The three Feather Falling bits are unused on spears. Keep
+                // the adjacent six prior-work bits and all wear bits intact.
+                let rank = spells.level(2);
+                spells.0 &= !(7 << 6);
+                spells.add(LUNGE, rank);
+            }
             spells.add(FROST_WALKER, self.frost_walker_boots());
             if let ranks @ 1.. = self.fishing_ranks() {
                 spells.add(LUCK_OF_THE_SEA, ranks & 3);
                 spells.add(LURE, ranks >> 2);
             }
+            spells.add(SOUL_SPEED, self.soul_speed_boots());
         }
         spells
     }
@@ -433,12 +509,10 @@ impl Stack {
         if self.id == 403 || self.data_item() {
             return 0;
         }
-        let mask = if self.fishing_ranks() != 0 {
-            63
-        } else if self.frost_walker_boots() == 0 {
-            8191
-        } else {
-            1023
+        let mask = match self.boot_tag() {
+            1..=10 | 12 => 511,
+            _ if self.fishing_ranks() != 0 => 63,
+            _ => 8191,
         };
         (self.meta & mask) as u16
     }
@@ -446,7 +520,6 @@ impl Stack {
         if self.id == 703 || self.data_item() {
             return;
         }
-        let rank = spells.level(FROST_WALKER);
         if self.id == 403 {
             if let Some(data) = spells.book_data() {
                 self.meta = self.work_tag() | data;
@@ -455,9 +528,23 @@ impl Stack {
         }
         // Shifting the original 51 spell bits into place discards extended
         // ranks. Store them only on the appropriate item.
-        self.meta = self.work_tag() | u64::from(self.damage()) | (spells.0 << 13);
-        if matches!(rank, 1 | 2) && self.armor_slot() == Some(3) {
-            self.meta |= u64::from(4 + rank) << 10;
+        self.meta = self.work_tag()
+            | self.bolt_bits()
+            | self.trim_bits()
+            | u64::from(self.damage())
+            | (spells.0 << 13);
+        if self.id == 261 {
+            self.meta = (self.meta & !(127 << 19)) | (spells.bow_ranks() << 19);
+        } else if (533..=539).contains(&self.id) {
+            self.meta = (self.meta & !(7 << 19)) | (u64::from(spells.level(LUNGE)) << 19);
+        }
+        if self.armor_slot() == Some(3) {
+            let tag = match (spells.level(SOUL_SPEED), spells.level(FROST_WALKER)) {
+                (0, frost @ 1..=2) => 8 + 2 * frost,
+                (soul @ 1..=3, frost @ 0..=2) => 1 + 3 * (soul - 1) + frost,
+                _ => 0,
+            };
+            self.meta |= u64::from(tag) << 9;
         } else if self.id == 346 {
             let ranks = spells.level(LUCK_OF_THE_SEA).min(3) | (spells.level(LURE).min(3) << 2);
             if ranks != 0 {
@@ -491,21 +578,30 @@ impl Stack {
     }
 
     pub fn valid(self) -> bool {
-        item(self.id).is_some_and(|d| {
-            self.count > 0 && self.count <= d.limit && (d.wear == 0 || self.damage() < d.wear)
-        }) && (Armor::from_item(self.id).is_none()
-            || TackSlot::accepts(self) == Some(TackSlot::Armor))
+        (self.trim_bits() == 0 || self.trim().is_some())
+            && item(self.id).is_some_and(|d| {
+                self.count > 0 && self.count <= d.limit && (d.wear == 0 || self.damage() < d.wear)
+            })
+            && (Armor::of(self.id).is_none() || TackSlot::accepts(self) == Some(TackSlot::Armor))
             && match self.id {
                 373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
                     crate::alchemy::Formula::read(self).is_some()
                 }
                 329 => self == Self::one(329),
+                344 => self.meta <= 2,
+                crate::trim::TIDE | 385 | 723 | 724 | 2267..=2269 => self.meta == 0,
+                677 => self.omen_amplifier().is_some(),
                 704 => self.meta < 8,
+                708 => self.meta < 16,
                 703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
                 403 => {
                     crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag()).is_some()
                 }
                 523 => self.sulfur_cube().is_some(),
+                532 => self.valid_crossbow(),
+                261 => self.spells().valid_bow(),
+                533..=539 => self.spells().valid_spear(),
+                725..=728 => self.spells().valid_armor(self.id - 725),
                 524 | 525 => self.valid_pond_bucket(),
                 692 => self.meta == 0 || self.lodestone_binding().is_some(),
                 386 | 421 => {
@@ -536,13 +632,13 @@ impl Stack {
                 | crate::orchard::PUMPKIN_PIE
                 | 701
                 | 702
+                | 705
                 | WHITE_DYE
                 | 620
                 | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
                 | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
                 4257..=4272 => self.valid_layers(),
                 4328 => self.pot_sides().is_some(),
-                677 => self.meta <= 4,
                 682 => self.meta == 0 || self.stew_effect().is_some(),
                 FIRST_EXTENDED_BLOCK.. => {
                     self.extended_block()
@@ -550,7 +646,7 @@ impl Stack {
                 }
                 _ => true,
             }
-            && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
+            && (self.id != 383 || crate::eggs::valid(self.meta))
             && self.hive_bees().is_none_or(|n| {
                 (n == 0 || self.count == 1)
                     && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()
@@ -563,7 +659,7 @@ impl Stack {
             && (!matches!(
                 self.id,
                 crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
-            ) || crate::fish::Fish::release(self, 0).is_some())
+            ) || crate::fish::Fish::valid_bucket(self))
             && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=229 | 241 | 250 | 254 | 323 | 324 | 600)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }

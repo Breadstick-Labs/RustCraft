@@ -121,6 +121,8 @@ async fn emerald_home_and_nether_return_require_matching_clients() -> Result<()>
         24,             // pre-preview graphics
         24 | (1 << 31), // pre-preview text
         PROTOCOL - 1,
+        crate::wire::COMPACT_PROTOCOL - 1,
+        crate::wire::AGENT_PROTOCOL - 1,
         PROTOCOL + 1,
         PROTOCOL ^ (1 << 8), // different block count
         PROTOCOL | (1 << 27),
