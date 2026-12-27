@@ -3292,15 +3292,9 @@ impl Life {
             a.reset_mining();
             return Outcome::default();
         }
-        // An invalid hand must not turn a refused placement into a
-        // successful secondary action, such as opening the target hopper.
-        if matches!(cmd, Some(Command::Use | Command::RepeatUse))
-            && a.pack.items.belt[aim.slot].is_some_and(|s| !s.valid())
-        {
-            a.placing = None;
-            return Outcome::default();
-        }
-        if let Some(out) = self.horse_action(w, a, aim, player, cmd) {
+        let invalid_use = matches!(cmd, Some(Command::Use | Command::RepeatUse))
+            && a.pack.items.belt[aim.slot].is_some_and(|s| !s.valid());
+        if !invalid_use && let Some(out) = self.horse_action(w, a, aim, player, cmd) {
             return out;
         }
         // Active paddles occupy the driver's hands. Coasting and a rear
@@ -3328,6 +3322,16 @@ impl Life {
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
+        // Opening foreground freight is independent of the hand. A bad
+        // stack can never feed a mob, place a block or open a block behind it.
+        if invalid_use {
+            a.placing = None;
+            if active && matches!(cmd, Some(Command::Use)) && !self.arrivals.contains_key(&a.owner)
+            {
+                return self.vehicle_use(w, a, aim, player).unwrap_or_default();
+            }
+            return Outcome::default();
+        }
         if let Some(
             command @ (Command::WriteBook { .. }
             | Command::TurnPage { .. }
