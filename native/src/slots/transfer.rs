@@ -50,9 +50,20 @@ pub(super) struct Prepared {
 }
 
 impl Record {
+    pub(super) fn read(bytes: &[u8]) -> io::Result<Self> {
+        #[derive(Deserialize)]
+        struct Header {
+            info: fields::Fields,
+        }
+        let record: Self = rustcraft_survival::migration::read_json(bytes)?;
+        let header: Header = serde_json::from_slice(bytes)?;
+        header.info.check(false, record.schema.is_some())?;
+        Ok(record)
+    }
+
     pub(super) fn capture(save: &Save) -> io::Result<Self> {
         save.check_dimensions()?;
-        save.info.check_custody()?;
+        save.info.validate()?;
         let mut layers = Layers::new();
         let mut others = BTreeMap::new();
         for (dim, snapshot) in &save.others {
@@ -74,10 +85,7 @@ impl Record {
     /// Validate in Rust, where every u64 is exact. Keep the original base64
     /// during conversion, including legacy widths and interleaved edits.
     pub(super) fn prepare(&mut self, origin: Source<'_>) -> io::Result<Prepared> {
-        self.info.check_animals()?;
-        if !self.info.player.valid() || self.info.name.trim().is_empty() {
-            return Err(io::Error::other("Invalid player or world name."));
-        }
+        self.info.validate()?;
         let (world, sum) = decode(&self.terrain)?;
         let mut layers = Layers::from([(self.info.explorer.journey.dimension, sum)]);
         let mut parked = BTreeMap::new();
@@ -99,7 +107,7 @@ impl Record {
 
     pub(super) fn verified_json(&self) -> io::Result<String> {
         let data = serde_json::to_string(self)?;
-        let mut round_trip: Self = serde_json::from_str(&data)?;
+        let mut round_trip = Self::read(data.as_bytes())?;
         if round_trip.prepare(Source::IndexedDb)?.migrated
             || serde_json::to_string(&round_trip)? != data
         {
@@ -138,10 +146,11 @@ fn seal(mut bytes: Vec<u8>) -> io::Result<Vec<u8>> {
 /// format. Do not round a seed or run current serializers on old payloads.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) fn recovery_archive(data: &str, fallen: bool) -> io::Result<Vec<u8>> {
-    let mut record: Record = serde_json::from_str(data)?;
+    let mut record = Record::read(data.as_bytes())?;
     let mut bytes = if record.schema.is_none() { V1 } else { HEADER }.to_vec();
     record.prepare(Source::IndexedDb)?;
-    if fallen && record.info.explorer.mode == rustcraft_survival::progress::Mode::Hardcore {
+    record.info.check_marker(fallen)?;
+    if fallen {
         // Portable files have no localStorage marker. As with direct export,
         // carry death in the player's health without reviving the explorer.
         let mut document: serde_json::Value = serde_json::from_str(data)?;
@@ -175,7 +184,7 @@ fn import(folder: &Path, bytes: &[u8]) -> io::Result<()> {
     if &Sha256::digest(body)[..] != digest {
         return Err(io::Error::other("Damaged world file. Export a fresh copy."));
     }
-    let record: Record = serde_json::from_slice(&body[HEADER.len()..])?;
+    let record = Record::read(&body[HEADER.len()..])?;
     if bytes.starts_with(HEADER) != record.schema.is_some() {
         return Err(io::Error::other("World archive version markers disagree."));
     }
@@ -314,6 +323,41 @@ mod tests {
             false,
             Some(Command::Click(rustcraft_survival::Slot::Chest(0), false)),
         );
+    }
+
+    #[test]
+    fn valid_digest_cannot_authorize_an_incomplete_profile_or_unknown_components() -> io::Result<()>
+    {
+        let tmp = tempfile::tempdir()?;
+        let (slot, world) = Slot::create(tmp.path(), "Lake".into(), 77)?;
+        let mut record = Record::capture(&slot.snapshot(&world))?;
+        let destination = tempfile::tempdir()?;
+        for header in [HEADER, V1] {
+            if header == V1 {
+                record.schema = None;
+            }
+            let valid = serde_json::to_value(&record)?;
+            for fault in ["explorer", "life", "mode", "unknown"] {
+                let mut broken = valid.clone();
+                let info = &mut broken["info"];
+                match fault {
+                    "unknown" => info["explorer"]["vitals"]["future"] = u64::MAX.into(),
+                    "mode" => {
+                        info["explorer"].as_object_mut().unwrap().remove("mode");
+                    }
+                    key => {
+                        info.as_object_mut().unwrap().remove(key);
+                    }
+                }
+                let data = serde_json::to_string(&broken)?;
+                assert!(Record::read(data.as_bytes()).is_err(), "{fault}");
+                let archive = seal([header, data.as_bytes()].concat())?;
+                assert!(import(destination.path(), &archive).is_err());
+                assert_eq!(fs::read_dir(destination.path())?.count(), 0);
+            }
+            assert!(recovery_archive(&serde_json::to_string(&valid)?, true).is_err());
+        }
+        Ok(())
     }
 
     #[test]

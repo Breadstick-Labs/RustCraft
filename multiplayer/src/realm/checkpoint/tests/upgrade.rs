@@ -16,6 +16,137 @@ use std::{
 
 const V2: &[u8] = include_bytes!("../../../../tests/fixtures/inhabited-v2.rcnet");
 
+fn json_root(state: &serde_json::Value) -> Result<Vec<u8>> {
+    let mut bytes = vec![state["version"].as_u64().unwrap() as u8];
+    serde_json::to_writer(&mut bytes, state)?;
+    Ok(bytes)
+}
+
+#[test]
+fn selected_parked_terrain_cannot_be_left_out_of_recovery_or_regenerated() -> Result<()> {
+    for generation in [false, true] {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path().join("server");
+        let export = tmp.path().join("export");
+        let mut world = Realm::open(&folder, "Harbour", None)?;
+        HostKey::open(&folder)?;
+        world
+            .layers
+            .get_mut(&Dimension::Nether)
+            .unwrap()
+            .world
+            .set(-17, 80, 0, Block::Glass);
+        world.checkpoint().write()?;
+        if !generation {
+            world.checkpoint().write()?;
+        }
+        drop(world);
+        let root = folder.join(INDEX);
+        let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&root)?[1..])?;
+        assert_eq!(state["generation"], generation);
+        state["version"] = 3.into();
+        state.as_object_mut().unwrap().remove("schema");
+        let intact = json_root(&state)?;
+        let path = world_file(&folder, generation, Dimension::Nether);
+        let before = fs::read(&path)?;
+        assert_eq!(World::load(&path)?.get(-17, 80, 0), Block::Glass);
+        state["other_life"]
+            .as_object_mut()
+            .unwrap()
+            .remove("Nether");
+        let missing = json_root(&state)?;
+        fs::write(&root, &missing)?;
+        for action in [
+            WorldAction::Inspect,
+            WorldAction::Verify,
+            WorldAction::DryRun,
+            WorldAction::Upgrade,
+        ] {
+            assert!(
+                world_action(&folder, action)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Nether")
+            );
+        }
+        assert!(Realm::open(&folder, "other", None).is_err());
+        assert!(backup::backup_world(&folder, &export).is_err());
+        assert!(!export.exists());
+        assert_eq!(fs::read(&root)?, missing);
+        assert_eq!(fs::read(&path)?, before);
+        assert!(fs::read_dir(&folder)?.all(|item| !item.unwrap().file_type().unwrap().is_dir()));
+        fs::write(&root, intact)?;
+        backup::backup_world(&folder, &export)?;
+        assert_eq!(
+            fs::read(world_file(&export, generation, Dimension::Nether))?,
+            before
+        );
+        for _ in 0..2 {
+            let mut reopened = Realm::open(&folder, "other", None)?;
+            assert_eq!(
+                reopened
+                    .layers
+                    .get_mut(&Dimension::Nether)
+                    .unwrap()
+                    .world
+                    .get(-17, 80, 0),
+                Block::Glass
+            );
+            reopened.checkpoint().write()?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn historical_defaults_do_not_hide_missing_mode_or_unknown_player_data() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("server");
+    seed(&folder)?;
+    world_action(&folder, WorldAction::Upgrade)?;
+    let mut state: serde_json::Value = serde_json::from_slice(&fs::read(folder.join(INDEX))?[1..])?;
+    for version in [VERSION, 3] {
+        state["version"] = version.into();
+        if version == 3 {
+            state.as_object_mut().unwrap().remove("schema");
+        }
+        Checkpoint::decode(&json_root(&state)?)?;
+        for field in ["mode", "other_life"] {
+            let mut broken = state.clone();
+            broken.as_object_mut().unwrap().remove(field);
+            assert!(Checkpoint::decode(&json_root(&broken)?).is_err(), "{field}");
+        }
+        for pointer in [
+            "/life",
+            "/explorers/0/1",
+            "/players/0/1",
+            "/explorers/0/1/pack",
+        ] {
+            let mut broken = state.clone();
+            broken.pointer_mut(pointer).unwrap()["unknown"] = u64::MAX.into();
+            assert!(
+                Checkpoint::decode(&json_root(&broken)?).is_err(),
+                "{pointer}"
+            );
+        }
+    }
+    // Genuine pre-dimension v3 had neither world rules nor player modes.
+    for field in ["mode", "other_life"] {
+        state.as_object_mut().unwrap().remove(field);
+    }
+    state["life"].as_object_mut().unwrap().remove("rules");
+    for field in ["mode", "journal", "flying", "owner", "journey"] {
+        state["explorers"][0][1]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+    }
+    let old = Checkpoint::decode(&json_root(&state)?)?;
+    assert_eq!(old.life.time, 23000);
+    assert_eq!(old.tick, 88);
+    Ok(())
+}
+
 #[test]
 fn historical_postcard_fixture_has_not_been_recreated() {
     use sha2::{Digest, Sha256};

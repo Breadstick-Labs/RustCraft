@@ -255,6 +255,43 @@ test('a portable v1 world imports and downloads with an exact large owner and no
   await download.saveAs(test.info().outputPath('portal-v2.rcworld'))
 })
 
+test('a conflicting Hardcore marker blocks browser conversion before publication', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  expect(JSON.parse(data).info.explorer.mode).toBe('Survival')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'Portal')
+  const before = await savedRecords(page, 'worlds')
+  const key = 'rustcraft/' + before[0].key
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.evaluate(key => {
+    localStorage.setItem(key, 'fallen')
+    const get = Storage.prototype.getItem
+    Storage.prototype.getItem = function (name) {
+      if (this === localStorage && name === key) window.markerChecked = true
+      return get.call(this, name)
+    }
+  }, key)
+  await page.mouse.click(552, 370)
+  await page.waitForFunction(() => window.markerChecked)
+  await frames(page, 8)
+  await screen(page, 'load')
+  expect(await savedRecords(page, 'worlds')).toEqual(before)
+  expect(await savedRecords(page, 'recovery')).toEqual([])
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe('fallen')
+  // Undo only the injected fault. The same checkpoint must remain playable.
+  await page.evaluate(key => localStorage.removeItem(key), key)
+  await reopenWorld(page)
+  await frames(page, 16)
+  await saveAndLeave(page)
+  expect((await savedWorld(page)).info.explorer.journey.dimension).toBe('End')
+  expect(await savedRecords(page, 'recovery')).toHaveLength(1)
+})
+
 test('an aborted upgrade cannot enter play or advance the portal before retry', async ({ page }) => {
   test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
   const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')

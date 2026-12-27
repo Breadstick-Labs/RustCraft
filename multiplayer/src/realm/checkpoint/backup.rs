@@ -25,6 +25,7 @@ impl Format for Server {
     const ROOT: &'static str = INDEX;
     fn members(folder: &Path, root: &[u8]) -> Result<Vec<String>> {
         let state = Checkpoint::decode(root)?;
+        state.check_layers(folder)?;
         let mut names = vec!["host.key".to_owned()];
         for dim in std::iter::once(Dimension::Overworld).chain(state.other_life.keys().copied()) {
             let path = world_file(Path::new(""), state.generation, dim);
