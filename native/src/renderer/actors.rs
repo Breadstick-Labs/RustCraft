@@ -19,6 +19,8 @@ mod rides;
 mod shelves;
 mod signals;
 mod spawners;
+#[cfg(all(feature = "item-studio", any(test, not(target_arch = "wasm32"))))]
+pub(super) use spawners::preview_model;
 mod spider;
 mod strider;
 use web_time::Instant;

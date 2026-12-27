@@ -17,7 +17,7 @@ fn model(spec: SpawnSpec) -> Option<CreatureModel> {
 }
 
 #[cfg(any(test, feature = "item-studio"))]
-fn preview_model(egg: rustcraft_survival::eggs::Egg) -> CreatureModel {
+pub(in crate::renderer) fn preview_model(egg: rustcraft_survival::eggs::Egg) -> CreatureModel {
     model(SpawnSpec::from_egg(egg)).expect("ordinary mob egg")
 }
 

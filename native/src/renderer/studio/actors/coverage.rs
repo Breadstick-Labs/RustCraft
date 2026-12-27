@@ -5,6 +5,7 @@ use crate::avatars::{
     CreatureModel as Model,
     rig::{self, BoxKey, joints, uv},
 };
+use crate::renderer::actors::preview_model;
 use rustcraft_survival::eggs;
 use rustcraft_voxel::Block;
 use serde_json::{Value, json};
@@ -103,14 +104,6 @@ pub(super) fn variants() -> Vec<Actor> {
     actors
 }
 
-fn cage(egg: &eggs::Egg) -> Model {
-    if egg.tadpole() || egg.spawner == Block::TrialBabyZombieSpawner {
-        Model::Young(egg.kind, 0)
-    } else {
-        Model::Adult(egg.kind, u8::from(egg.infected()))
-    }
-}
-
 pub(in crate::renderer::studio) fn report() -> Result<Value> {
     let game = Creature::ALL
         .iter()
@@ -154,7 +147,7 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     );
     let mut eggs = Vec::new();
     for egg in eggs::all() {
-        let model = cage(egg);
+        let model = preview_model(*egg);
         models.push(model);
         eggs.push(json!({"id":egg.meta,"skin":model.skin(),"young":egg.tadpole(),"command":eggs::command_only(egg.meta.into())}));
     }
@@ -162,7 +155,7 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     let mut cages = BTreeMap::new();
     for &block in Block::ALL {
         if let Some(config) = eggs::configured(block) {
-            let model = cage(&config);
+            let model = preview_model(config);
             cages.insert(format!("{:?}", config.spawner), model.skin());
             models.push(model);
         }
@@ -179,12 +172,20 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     )
 }
 
+// Check actual panel membership independently of the skin alpha. A
+// transparent point may be an intentional cutout, but a sample in the
+// gutter or a neighboring face is always wrong.
+fn contains(uv::Rect([x, y, w, h]): uv::Rect, [u, v]: [u16; 2]) -> bool {
+    (x..x + w).contains(&u) && (y..y + h).contains(&v)
+}
+
 fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Value> {
     let ornate = look == Look::Storybook;
     let catalog = textures::mob::catalog(ornate);
     let page = textures::mob::builtin(look);
     let mut unique = HashSet::new();
     let mut seen = BTreeMap::new();
+    let mut directed = BTreeMap::new();
     let mut source = Vec::new();
     let mut vertex_count = 0u64;
     for &model in models {
@@ -214,15 +215,31 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
             let key = BoxKey::of(part).bytes();
             let extent = uv::extent(part).map(|v| (v * 32000.).round() as u32);
             ensure!(!extent.contains(&0), "{name}: degenerate physical box");
-            for (vertex, ink) in part.iter().zip(gpu) {
+            let slots = catalog.boxes(name);
+            let slot = slots
+                .binary_search_by(|s| s[..16].cmp(&key))
+                .ok()
+                .context("missing panel")?;
+            let (origin, size) = uv::unpack(&slots[slot]);
+            if let Some(def) = first.imported {
+                directed.insert((name, key), def.faces);
+            }
+            for (i, (vertex, ink)) in part.iter().zip(gpu).enumerate() {
                 ensure!(
                     vertex.tile == ink.motion && vertex.pos == ink.pos,
                     "{name}: UV disturbed motion"
                 );
-                let [x, y] = ink.uv.map(|v| u32::from(v) / 16);
+                let point = ink.uv.map(|v| v / 16);
+                let face = uv::Face::ALL[i / 6];
                 ensure!(
-                    page.get_pixel_checked(x, y).is_some_and(|v| v[3] != 0),
-                    "{name}: bad UV {x},{y}"
+                    ink.color[3] >> 3 == face as u8 && contains(uv::net(origin, size, face), point),
+                    "{name}: wrong panel for {face:?} at {point:?}"
+                );
+                let [u, v] = point.map(u32::from);
+                ensure!(
+                    page.get_pixel_checked(u, v)
+                        .is_some_and(|p| catalog.cutouts || p[3] != 0),
+                    "{name}: bad UV {u},{v}"
                 );
             }
             let samples = seen.entry((name, key)).or_insert((extent, BTreeSet::new()));
@@ -240,14 +257,16 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
         let n = if slot[2] == 2 { 6 } else { 36 };
         let (points, tail) = rest.split_at_checked(n).context("missing dragon surface")?;
         rest = tail;
+        let (origin, size) = uv::unpack(slot);
         for vertex in points {
             let [u, v, shade] = vertex.color;
             ensure!(
                 shade < 0.
-                    && page
-                        .get_pixel_checked(u as u32, v as u32)
-                        .is_some_and(|v| v[3] != 0),
-                "missing dragon ink"
+                    && uv::Face::ALL.into_iter().any(|face| {
+                        (slot[2] != 2 || face == uv::Face::Front)
+                            && contains(uv::net(origin, size, face), [u as u16, v as u16])
+                    }),
+                "dragon sampled outside a mapped face"
             );
         }
         let point = |i: usize| Vec3::from(points[i].pos);
@@ -320,7 +339,8 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
                 family,
                 sockets,
                 pivots,
-                motions
+                motions,
+                directed.get(&(skin.name, key))
             ]));
         }
         ensure!(!boxes.is_empty(), "{} has no mapped parts", skin.name);
@@ -356,17 +376,23 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
 #[test]
 fn all_baked_regions_have_an_independent_render_consumer() -> Result<()> {
     let report = report()?;
+    let mut expected = Creature::ALL
+        .iter()
+        .copied()
+        .filter(|&kind| young_form(kind) && fish::standard(kind).is_none())
+        .map(|kind| kind.symbol())
+        .collect::<BTreeSet<_>>();
+    if young_form(Creature::Zombie) {
+        expected.insert("ZombieVillager");
+    }
     ensure!(
-        report["game"].as_array().unwrap().len() == 88,
+        report["game"].as_array().unwrap().len() == Creature::ALL.len(),
         "check game inventory"
     );
     ensure!(
-        report["live"].as_object().unwrap().len() == 92,
+        report["live"].as_object().unwrap().len() == Creature::ALL.len() + 4,
         "check Studio inventory"
     );
-    ensure!(
-        report["young"].as_array().unwrap().len() == 59,
-        "check young forms"
-    );
+    ensure!(report["young"] == json!(expected), "check young forms");
     Ok(())
 }

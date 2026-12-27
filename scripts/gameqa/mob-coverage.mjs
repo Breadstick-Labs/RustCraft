@@ -37,8 +37,9 @@ function load(look) {
   return index
 }
 
-export function inspect(part, x, y, target) {
-  const { units, size, marks, skin } = part
+export function inspect(part, x, y, target, dimensions = part.size) {
+  const { units, marks, skin } = part
+  const size = dimensions
   const u = units[x] / size[x]
   const v = units[y] / size[y]
   if (![u, v].every(n => Number.isFinite(n) && n > 0)) throw Error('Degenerate face in ' + part.part)
@@ -77,13 +78,33 @@ export function panel({ u, v, size: [w, , d] }, side) {
   return [u + x, v + y]
 }
 
+// The bridge may crop or reverse an individual face inside its assigned
+// box net. Report the sampled rectangle rather than the entire allocation.
+export function sampled(part, side) {
+  const [left, top] = panel(part, side)
+  const [x, y] = axes[side]
+  const { size, directed } = part
+  if (!directed) return { origin: [left, top], size }
+  const [a, b, c, d] = directed[side]
+  const u = part.u + Math.min(a, c), v = part.v + Math.min(b, d)
+  const w = Math.abs(c - a), h = Math.abs(d - b)
+  if (![u, v, w, h].every(Number.isInteger) || !w || !h ||
+      u < left || v < top || u + w > left + size[x] || v + h > top + size[y]) {
+    throw Error('Directed UV leaves its panel on ' + part.part)
+  }
+  const pixels = size.slice()
+  pixels[x] = w
+  pixels[y] = h
+  return { origin: [u, v], size: pixels }
+}
+
 export function surfaces(look, page, csv) {
   const index = load(look)
   const counts = {}
   const coverage = {}
   for (const [skin, mapping] of Object.entries(page.skins)) {
     const target = nominal(skin, look === 'storybook')
-    const parts = mapping.map(([u, v, size, extent, family, sockets, pivots, motion]) => {
+    const parts = mapping.map(([u, v, size, extent, family, sockets, pivots, motion, directed]) => {
       const key = [skin, u, v].join(',')
       const part = index.get(key)
       if (!part) throw Error('Missing source part ' + key)
@@ -92,21 +113,22 @@ export function surfaces(look, page, csv) {
       const units = extent.map(n => n / 1000)
       const density = 32 * Math.max(...size) / Math.max(...units)
       if (!family || !sockets || motion.some(m => (m & 255) !== part.joint)) throw Error('Stale joint ' + key)
-      return { ...part, units, density, family, sockets, pivots, motion }
+      return { ...part, units, density, family, sockets, pivots, motion, directed }
     })
     const gaps = neighbors(parts)
     coverage[skin] = { parts: parts.length, target, faces: 0 }
     for (const [i, part] of parts.entries()) {
       for (const [side, [x, y]] of axes.entries()) {
         if (skin === 'Dragon' && part.center[1] === 2 && side !== 4) continue
-        const { u, v, stretch, reason } = inspect(part, x, y, target)
+        const { origin, size } = sampled(part, side)
+        const { u, v, stretch, reason } = inspect(part, x, y, target, size)
         counts[reason] = (counts[reason] ?? 0) + 1
         coverage[skin].faces++
         csv.push([look, skin, part.part, part.joint, sides[side], part.mode, target,
-          part.units[x], part.units[y], part.size[x], part.size[y],
+          part.units[x], part.units[y], size[x], size[y],
           ...[u, v, stretch, gaps[i]].map(n => n.toFixed(4)), reason,
           part.family, JSON.stringify(part.sockets), part.pivots.map(p => p.join(' ')).join('|'),
-          part.motion.join('|'), ...panel(part, side)].join(','))
+          part.motion.join('|'), ...origin].join(','))
       }
     }
   }

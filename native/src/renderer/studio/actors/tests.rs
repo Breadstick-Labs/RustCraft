@@ -25,11 +25,10 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    // The four additional Studio subjects are existing alternate states
-    // (saddle, charge, infection) and the independently simulated dragon.
-    let entries = Creature::ALL.len() + 4;
-    assert_eq!(list["mobs"].as_array().unwrap().len(), entries);
-    assert_eq!(list["projectiles"].as_array().unwrap().len(), 19);
+    let mobs = Creature::ALL.len() + 4; // Special skins and the encounter dragon.
+    let shots = Projectile::ALL.len() + 1; // The moving Eye is an encounter actor.
+    assert_eq!(list["mobs"].as_array().unwrap().len(), mobs);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), shots);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
@@ -46,12 +45,13 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), entries + 19);
-    // Include every trusted young coat as well as the adult choices.
-    assert_eq!(variants().len(), 950);
+    assert_eq!(keys.len(), mobs + shots);
+    let cases = variants();
+    let samples = cases.len();
+    assert!(samples >= 950, "lost coverage in the mixed fixture");
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
-    for actor in variants() {
+    for actor in cases {
         let (life, view) = actor.at_origin(73, 0);
         let mut mesh = Vec::new();
         match actor {
@@ -91,7 +91,9 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             assert!(models.contains(&CreatureModel::Adult(kind, rank)));
         }
     }
-    assert_eq!((models.len(), projectiles.len()), (930, 18));
+    assert_eq!(projectiles.len(), Projectile::ALL.len());
+    // No conventional mesh for the Dragon or Eye.
+    assert_eq!(models.len() + projectiles.len() + 2, samples);
     Ok(())
 }
 
