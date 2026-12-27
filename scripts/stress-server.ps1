@@ -36,8 +36,15 @@ $expected = switch ($Scenario) {
     default { 1 }
 }
 
+# The separate two-worker comparison also records Mixed.json. It cannot
+# share a replay directory with the normal four-worker Mixed scenario.
+$selection = @('--exact')
+if ($Scenario -in 'All', 'Server') {
+    $selection = @('--skip', 'realm::stress::server_mixed_two_workers')
+}
 $phases = @([pscustomobject]@{
     Arguments = @('-p', 'rustcraft-net', '--lib', "realm::stress::$filter")
+    Selection = $selection
     Expected = $expected
 })
 if ($ReplayTerrain) {
@@ -45,7 +52,8 @@ if ($ReplayTerrain) {
         throw '-ReplayTerrain needs an in-process host. Select All, Server or a build name.'
     }
     $phases += [pscustomobject]@{
-        Arguments = @('-p', 'rustcraft-native', 'streaming::replay::recorded_patches')
+        Arguments = @('-p', 'rustcraft-native', '--bin', 'rustcraft-native', 'streaming::replay::recorded_patches')
+        Selection = @('--exact')
         Expected = if ($Scenario -in 'All', 'Server') { 7 } else { 1 }
     }
 }
@@ -77,7 +85,8 @@ try {
         foreach ($phase in $phases) {
             $seen = 0
             $cargoArgs = $phase.Arguments
-            cargo test --locked --profile $Profile @cargoArgs -- --ignored --nocapture --test-threads=1 |
+            $testArgs = $phase.Selection
+            cargo test --locked --profile $Profile @cargoArgs -- --ignored @testArgs --nocapture --test-threads=1 |
                 ForEach-Object {
                     if ($_ -match 'STRESS (\{.*\})$') {
                         $sample = $Matches[1] | ConvertFrom-Json -AsHashtable
