@@ -224,7 +224,23 @@ impl Motion {
                 let from = path.position(start).xz();
                 let stride = if turned.is_some() {
                     let ticks = 1. + (at - start).div_duration_f32(TICK_DURATION);
-                    stride.min(from.distance(goal) / ticks)
+                    let delta = goal - old.xz();
+                    let residual = path.residual(start);
+                    let remaining = goal + residual.xz() - from;
+                    if remaining.dot(delta) < stride * stride * 0.5 {
+                        // With a one-step lead the new endpoint can fall
+                        // exactly on the camera. Reserve half a stride for
+                        // the visible turn, even if only a fraction of a
+                        // milliblock remains. The physical endpoint stays put.
+                        let offset = from + delta * 0.5 - goal;
+                        let stride = stride * 0.5;
+                        path.correction = Vec3::new(offset.x, residual.y, offset.y);
+                        path.corrected = start;
+                        path.correction_seconds = correction_seconds(path.correction, stride);
+                        stride / ticks
+                    } else {
+                        stride.min(remaining.length() / ticks)
+                    }
                 } else {
                     stride
                 };

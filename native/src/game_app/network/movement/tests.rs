@@ -914,3 +914,89 @@ fn a_latched_tap_matches_the_step_between_a_late_send_and_a_late_read() {
     assert!(motion.retire(20, 1, &actor, &mut world).is_none());
     assert!(motion.pending.is_empty());
 }
+
+#[test]
+fn a_reversal_turns_on_the_next_draw_even_when_the_old_path_is_two_samples_ahead() {
+    for hz in [30, 60, 144] {
+        let (mut world, mut host, forward) = runway();
+        let reverse = Input {
+            movement: [0, -1],
+            ..forward
+        };
+        let actor = Explorer::default();
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        for ms in [0, 7] {
+            motion.sent(
+                start + Duration::from_millis(ms),
+                forward,
+                None,
+                &actor,
+                &mut world,
+            );
+        }
+        let turn = start + Duration::from_millis(14);
+        let before = motion.position(turn).unwrap();
+        motion.live(turn, reverse, &actor, &mut world);
+        motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+
+        // Two forward samples followed by one back still have a physical
+        // destination north of the displayed point. The view turns south.
+        let physical = motion.predicted_feet().unwrap();
+        assert!(physical[2] < before.z);
+        let at = turn + Duration::from_secs_f64(1. / f64::from(hz));
+        let after = motion.position(at).unwrap();
+        assert!(after.z > before.z, "{hz}");
+        assert!(after.z - before.z <= 4.318 / hz as f32);
+        assert_eq!(motion.predicted_feet(), Some(physical));
+
+        // The host folds the first two samples. The reverse then retires
+        // normally, without any additional movement from the camera turn.
+        forward.step_player(&mut world, &mut host, &actor);
+        motion.receive(at, 1, host, 1, &actor, &mut world);
+        reverse.step_player(&mut world, &mut host, &actor);
+        motion.receive(at + TICK_DURATION, 2, host, 0, &actor, &mut world);
+        assert_eq!(
+            motion
+                .position(at + Duration::from_secs(1))
+                .unwrap()
+                .to_array(),
+            host.feet
+        );
+    }
+}
+
+#[test]
+fn reversing_after_a_fresh_forward_send_cannot_round_away_the_first_step() {
+    let (mut world, host, forward) = runway();
+    let actor = Explorer::default();
+    let reverse = Input {
+        movement: [0, -1],
+        ..forward
+    };
+    for hz in [30, 60, 144, 200] {
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        motion.sent(start, forward, None, &actor, &mut world);
+        let sent = start + TICK_DURATION;
+        motion.position(sent);
+        motion.sent(sent, forward, None, &actor, &mut world);
+        // An almost exact one-step lead leaves the displayed point less
+        // than a milliblock behind the predicted reversal destination.
+        let turn = sent + Duration::from_micros(100);
+        let before = motion.position(turn).unwrap().z;
+        motion.live(turn, reverse, &actor, &mut world);
+        motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+        let physical = motion.predicted_feet().unwrap();
+        assert!((physical[2] - before).abs() < 0.001);
+        let after = motion
+            .position(turn + Duration::from_secs_f64(1. / f64::from(hz)))
+            .unwrap()
+            .z;
+        let speed = (after - before) * hz as f32;
+        assert!((1.5..=4.318).contains(&speed), "{hz} Hz, {speed} blocks/s");
+        assert_eq!(motion.predicted_feet(), Some(physical));
+    }
+}
