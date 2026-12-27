@@ -36,6 +36,23 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
             if (mode === 'startup') throw new DOMException('No worker', 'NotSupportedError')
           }
           super(url, options)
+          if (terrain && mode === 'resume') {
+            // Keep real replies out of the page's queue until two live
+            // frames after resume. Otherwise a ready result can mask a
+            // watchdog that incorrectly counts time in the background.
+            const backlog = []
+            let pause = true
+            this.addEventListener('message', event => {
+              if (!pause) return
+              event.stopImmediatePropagation()
+              backlog.push(event.data)
+              window.heldTerrain = backlog.length
+            })
+            window.resumeTerrain = () => {
+              pause = false
+              for (const data of backlog) this.dispatchEvent(new MessageEvent('message', { data }))
+            }
+          }
           if (terrain && ['mid-job', 'corrupt', 'silent'].includes(mode)) {
             let messages = 0
             this.addEventListener('message', event => {
@@ -51,14 +68,24 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
     }, failure)
     await page.goto('/play/?benchmark=water&scale=75')
     if (failure === 'resume') {
-      // Suspend the actual page for longer than the Worker watchdog. A
-      // visibility transition must not waste the first frame on a replay.
+      // Headless Chromium keeps every tab visible even through a CDP
+      // freeze. Deliver the same visibility events as the solo save test.
+      // Hold real Worker replies beyond the watchdog's five seconds.
       await page.locator('#world[data-screen=solo]').waitFor()
-      const session = await page.context().newCDPSession(page)
-      await session.send('Page.setWebLifecycleState', { state: 'frozen' })
+      await page.waitForFunction(() => window.heldTerrain > 0)
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
       await new Promise(resolve => setTimeout(resolve, 5500))
-      await session.send('Page.setWebLifecycleState', { state: 'active' })
-      await session.detach()
+      await page.evaluate(() => new Promise(resolve => {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.resumeTerrain()
+          resolve()
+        }))
+      }))
     }
     const report = page.locator('#frame-report')
     await report.waitFor({ timeout: 160000 })
@@ -70,6 +97,7 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
     const result = JSON.parse(Buffer.concat(chunks))
     expect(errors).toEqual([])
     expect(result.error).toBeUndefined()
+    expect(result.interrupted).toBe(failure === 'resume')
     expect(result.world_resolution_percent).toBe(75)
     expect(result.world_pixels).toEqual([641, 360])
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences'))))
