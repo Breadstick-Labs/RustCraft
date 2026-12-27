@@ -1074,6 +1074,42 @@ fn squid_arm(pos: vec3f, socket: vec3f, radial: vec2f, opening: f32) -> vec3f {
                 pos.z + radial.y * shift);
 }
 
+// Motion profile boundaries are checked against avatars/rig/joints.rs.
+const RIG_STRIDE = vec2(0u, 25u);
+const RIG_MOUNT = vec2(26u, 32u);
+const RIG_SWIMMER = vec2(40u, 43u);
+const RIG_GLOW_SQUID = vec2(44u, 47u);
+const RIG_BEE = vec2(48u, 51u);
+const RIG_BALLOON = vec2(52u, 53u);
+const RIG_PADDLE = vec2(54u, 55u);
+const RIG_SNIFFER = vec2(56u, 58u);
+const RIG_HOP = vec2(59u, 61u);
+const RIG_SHULKER = vec2(62u, 64u);
+const RIG_BOW = vec2(65u, 79u);
+const RIG_WATCH = vec2(80u, 95u);
+const RIG_HINGE = vec2(96u, 119u);
+const RIG_MELEE = vec2(120u, 127u);
+const RIG_RAIDER = vec2(128u, 139u);
+const RIG_ELEMENTAL = vec2(140u, 159u);
+const RIG_CUBE = vec2(160u, 167u);
+const RIG_WOLF = vec2(168u, 174u);
+const RIG_SNOW = vec2(175u, 179u);
+const RIG_WOLF_REST = vec2(180u, 181u);
+const RIG_FELINE = vec2(182u, 192u);
+const RIG_PARROT = vec2(193u, 201u);
+const RIG_IRON_GUARD = vec2(202u, 208u);
+const RIG_POLAR = vec2(209u, 215u);
+const RIG_GOAT = vec2(216u, 221u);
+const RIG_CRAWL = vec2(222u, 224u);
+const RIG_SQUID = vec2(225u, 240u);
+const RIG_BLADE = vec2(253u, 253u);
+const RIG_GLOW = vec2(254u, 254u);
+const RIG_FIXED = vec2(255u, 255u);
+
+fn in_joint_range(joint: u32, codes: vec2<u32>) -> bool {
+    return joint >= codes.x && joint <= codes.y;
+}
+
 fn creature_surface(
     vertex: u32,
     pos: vec3<f32>,
@@ -1089,31 +1125,31 @@ fn creature_surface(
     texel: vec2<u32>,
     tint: u32,
 ) -> Surface {
-    let blade = (part & 255u) == 253u;
-    let joint = select(part & 255u, 100u, blade);
-    let elemental = joint >= 140u && joint <= 159u;
-    let raiding = joint >= 128u && joint <= 139u;
+    let blade = (part & 255u) == RIG_BLADE.x;
+    let joint = select(part & 255u, RIG_HINGE.x + 4u, blade);
+    let elemental = in_joint_range(joint, RIG_ELEMENTAL);
+    let raiding = in_joint_range(joint, RIG_RAIDER);
     let crossbow = ((lighting >> 24u) & 7u) == 5u;
     let repeater = raiding && crossbow;
     let shoulder = crossbow && (joint == 125u || joint == 126u);
-    let rigid = joint >= 96u && joint <= 119u;
-    let feline = joint >= 182u && joint <= 192u;
-    let parrot = joint >= 193u && joint <= 201u;
-    let iron_guard = joint >= 202u && joint <= 208u;
-    let caprine = joint >= 216u && joint <= 221u;
-    let polar = joint >= 209u && joint <= 215u;
-    let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
+    let rigid = in_joint_range(joint, RIG_HINGE);
+    let feline = in_joint_range(joint, RIG_FELINE);
+    let parrot = in_joint_range(joint, RIG_PARROT);
+    let iron_guard = in_joint_range(joint, RIG_IRON_GUARD);
+    let caprine = in_joint_range(joint, RIG_GOAT);
+    let polar = in_joint_range(joint, RIG_POLAR);
+    let cube = (in_joint_range(joint, RIG_CUBE)) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
-    let mantle = joint >= 44u && joint <= 47u;
+    let mantle = in_joint_range(joint, RIG_GLOW_SQUID);
     let tentacle = joint == 45u || joint == 47u;
     // Chicken jockeys have a riding pose and no vehicle buffer entry.
     let in_hull = (ride & 0xffffu) != 0u;
     let seated = (ride & 0x8000ffffu) != 0u;
     let half_size = (ride & 0x80000000u) != 0u;
     let pig = (joint >= 80u && joint <= 85u) || joint == 93u || joint == 95u;
-    let combat = joint >= 120u && joint <= 127u;
-    let bow = joint >= 65u && joint <= 79u;
+    let combat = in_joint_range(joint, RIG_MELEE);
+    let bow = in_joint_range(joint, RIG_BOW);
     let size = select(1., select(0.58, 0.5, pig || combat || bow || half_size), (lighting & 1024u) != 0u);
     let pose = select((lighting >> 14u) & 7u, 0u, (lighting & 4096u) != 0u);
     let progress = f32((lighting >> 17u) & 31u);
@@ -1244,7 +1280,7 @@ fn creature_surface(
             let hip = vec3(0., 0.74 * scale, 0.);
             local = hip + archer_tilt(pos - hip, 1.35);
         }
-    } else if joint >= 222u && joint <= 224u {
+    } else if in_joint_range(joint, RIG_CRAWL) {
         // Adjacent legs on the same side alternate. Both halves of a
         // bent leg share one displacement, fading to zero at the hip.
         let step = look.w + stride * camera.range_data.y;
@@ -1260,7 +1296,7 @@ fn creature_surface(
             local.z += 0.079 * swing * cos(step);
             local.y += 0.053 * max(0., swing * sin(step));
         }
-    } else if joint >= 175u && joint <= 179u {
+    } else if in_joint_range(joint, RIG_SNOW) {
         // Both snow rigs throw from the right with a counterbalancing
         // left branch. The carved head and glowing eyes turn together.
         let blend = camera.range_data.y;
@@ -1286,7 +1322,7 @@ fn creature_surface(
             q = root + archer_turn(raised, swing);
         }
         local = archer_turn(q, look.x * (1. - blend));
-    } else if (joint >= 168u && joint <= 174u) || joint == 180u || joint == 181u {
+    } else if (in_joint_range(joint, RIG_WOLF)) || in_joint_range(joint, RIG_WOLF_REST) {
         // The muzzle, ears and face inlays share one poll. Distinct grids
         // retain the neck and brush pivots for each coat and age.
         let blend = camera.range_data.y;
@@ -1331,7 +1367,7 @@ fn creature_surface(
             q.z += 0.64 * (0.25 - abs(t - 0.5)) * amount;
         }
         local = size * archer_turn(q, look.x * (1. - blend));
-    } else if joint >= 80u && joint <= 95u {
+    } else if in_joint_range(joint, RIG_WATCH) {
         let blend = camera.range_data.y;
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
         let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
@@ -1387,7 +1423,7 @@ fn creature_surface(
         let shift = mix(facing.x, facing.y, camera.range_data.y);
         let reach = select(1., 0.5, joint == 64u);
         if joint != 62u { local += shell_axis(u32(stride)) * (reach * shift); }
-    } else if joint >= 40u && joint <= 43u {
+    } else if in_joint_range(joint, RIG_SWIMMER) {
         // Rigid motion keeps the colored markings attached to the flanks.
         // Only the fork bends at its species-specific pivot.
         let phase = stride + (camera.range_data.y - 1.) * 0.31415927;
@@ -1408,7 +1444,7 @@ fn creature_surface(
             local.z += 0.022 * cos(phase + flipper * 0.64);
             local.y += 0.028 * sin(phase + flipper * 0.64);
         }
-    } else if joint >= 48u && joint <= 51u {
+    } else if in_joint_range(joint, RIG_BEE) {
         // Each pair of wings sweeps as a rigid fan around its roots.
         // Seven cycles per second, with smooth sub-tick interpolation.
         let phase = stride + (camera.range_data.y - 1.) * 0.31415927;
@@ -1444,7 +1480,7 @@ fn creature_surface(
         let paddle = select(-1., 1., joint == 55u) * select(-1., 1., pos.z < 0.);
         local.z += paddle * stride * 0.7 * max(0., abs(pos.x) - 10. * unit);
         local.y += max(0., stride * paddle) * unit;
-    } else if joint >= 56u && joint <= 58u {
+    } else if in_joint_range(joint, RIG_SNIFFER) {
         // Two tripods alternate beneath the sniffer. Its nose dips
         // slightly at both ends of the stride.
         let unit = select(1.75, 0.875, size < 1.) / 28.;
@@ -1455,7 +1491,7 @@ fn creature_surface(
             local.z += step * 1.625 * unit;
             local.y += max(0., step) * 3. * unit;
         }
-    } else if joint >= 59u && joint <= 61u {
+    } else if in_joint_range(joint, RIG_HOP) {
         // Extend both hind legs on the upstroke. The forefeet reach
         // forward and return together on landing.
         let lift = abs(stride);
@@ -1465,10 +1501,10 @@ fn creature_surface(
             local.x += select(-0.02, 0.02, joint == 61u) * lift;
             local.y -= lift * 0.06;
         }
-    } else if joint >= 225u && joint <= 240u {
+    } else if in_joint_range(joint, RIG_SQUID) {
         // Each style has four mirrored pairs. Storybook's bent arms
         // already fan out at rest, so they need a smaller sweep.
-        let arm = joint - 225u;
+        let arm = joint - RIG_SQUID.x;
         let ornate = arm >= 8u;
         let pair = arm & 3u;
         var sockets = array<vec2f, 8>(
@@ -1658,14 +1694,14 @@ fn creature_surface(
     if joint == 107u && !ember {
         out.layers.x = 1u;
     }
-    let self_lit = ember || joint == 177u || (joint >= 160u && joint <= 167u && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let self_lit = ember || joint == 177u || (in_joint_range(joint, RIG_CUBE) && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == RIG_GLOW.x || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);
     if face == 2u { out.ambient = 0.68; }
     // Wet fur darkens the painted markings and the undercoat together.
-    if ((joint >= 168u && joint <= 174u) || joint == 181u) && (lighting & 8192u) != 0u {
+    if ((in_joint_range(joint, RIG_WOLF)) || joint == 181u) && (lighting & 8192u) != 0u {
         let dry = clamp((f32((lighting >> 22u) / 23u) - 1.) / 40., 0., 1.);
         out.ambient *= mix(0.5, 1., dry);
     }

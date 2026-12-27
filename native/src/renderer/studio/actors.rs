@@ -4,6 +4,10 @@
 mod actions;
 #[cfg(not(target_arch = "wasm32"))]
 mod bench;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+mod coverage;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use coverage::report;
 mod display;
 mod fish;
 mod horse;

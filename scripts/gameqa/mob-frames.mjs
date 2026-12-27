@@ -1,5 +1,7 @@
 // Studio is the source of inspection keys. Capture/compare use the existing
 // strict PNG decoder and 32-frame cap so all images can be checked offline.
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -37,6 +39,12 @@ export function verifyBatch(batch, manifest, look) {
   }
 }
 
+export async function studioHash(path) {
+  const hash = createHash('sha256')
+  for await (const data of createReadStream(path)) hash.update(data)
+  return hash.digest('hex')
+}
+
 export async function main([action, ...args]) {
   const capture = action === 'capture' && args.length === 2
   if (!capture && (action !== 'compare' || args.length !== 3)) {
@@ -44,9 +52,10 @@ export async function main([action, ...args]) {
   }
   const [source, candidate] = args
   const out = args.at(-1)
-  let batches
+  let batches, binary
   if (capture) {
     if (!/^\d+$/.test(process.env.RUSTCRAFT_GPU_TICKET)) throw Error('Use the shared GPU queue')
+    binary = await studioHash(source)
     const list = spawnSync(source, ['actors', 'list'], { encoding: 'utf8', timeout: 60000 })
     if (list.status !== 0) throw Error('Studio actors list failed')
     batches = cases(JSON.parse(list.stdout).mobs)
@@ -76,6 +85,10 @@ export async function main([action, ...args]) {
       console.log(JSON.stringify(result))
       if (result.exitCode === 2 || (capture && result.exitCode)) return code
     }
+  }
+  if (capture) {
+    if (binary !== await studioHash(source)) throw Error('Studio changed during capture')
+    writeFileSync(join(out, 'studio.sha256'), binary + '\n', { flag: 'wx' })
   }
   writeFileSync(join(out, 'roster.json'), JSON.stringify(batches, null, 2) + '\n', { flag: 'wx' })
   console.log(JSON.stringify({ action, counts, ok: code === 0 }))

@@ -10,110 +10,7 @@ mod spells;
 use crate::avatars::CreatureModel;
 use std::collections::HashSet;
 
-// Include every renderer cache key even when two bodies have identical art.
-fn variants() -> Vec<Actor> {
-    let mut actors = Vec::new();
-    for actor in Actor::all() {
-        let Actor::Mob(Mob::Creature { kind, look, .. }) = actor else {
-            actors.push(actor);
-            continue;
-        };
-        for young in [false, true] {
-            if young && (look.adult_only() || !young_form(kind)) {
-                continue;
-            }
-            let mut add = |look| actors.push(Actor::Mob(Mob::Creature { kind, young, look }));
-            if forms::applies(kind) {
-                for coat in 0..kind.coats_at(young).len().max(1) as u8 {
-                    if !young {
-                        for i in 0..forms::carrying(kind).len() {
-                            add(Appearance::choose(
-                                kind,
-                                young,
-                                coat,
-                                0,
-                                Some(i as u8),
-                                false,
-                            ));
-                        }
-                    }
-                    for bonded in [false, true] {
-                        if bonded && !kind.bondable_at(young) {
-                            continue;
-                        }
-                        let mut choice = Appearance::choose(kind, young, coat, 0, None, bonded);
-                        if look.adult_only() {
-                            choice.preset = look.preset;
-                        }
-                        add(choice);
-                    }
-                }
-                continue;
-            }
-            match kind {
-                Creature::Shulker => {
-                    for dye in std::iter::once(None).chain((0..16).map(Some)) {
-                        for face in 0..6 {
-                            for open in [false, true] {
-                                add(Appearance::single(Form::Shulker(ShulkerShell {
-                                    face,
-                                    open,
-                                    dye,
-                                })));
-                            }
-                        }
-                    }
-                }
-                Creature::Sheep => {
-                    for shorn in [false, true] {
-                        add(Appearance {
-                            form: Form::Wool { dye: 0, shorn },
-                            preset: Preset::Rainbow,
-                        });
-                        for dye in 0..16 {
-                            add(Appearance::single(Form::Wool { dye, shorn }));
-                        }
-                    }
-                }
-                Creature::Bee => {
-                    for (angry, spent) in [(false, false), (true, false), (false, true)] {
-                        for nectar in [false, true] {
-                            add(Appearance::single(Form::Bee(form::Bee {
-                                nectar,
-                                angry,
-                                spent,
-                                foraging: false,
-                            })));
-                        }
-                    }
-                }
-                Creature::Horse => {
-                    for i in 0..35 {
-                        let coat = rustcraft_survival::life::horses::Coat::from_code(i).unwrap();
-                        add(Appearance::single(Form::Horse(coat)));
-                    }
-                }
-                Creature::Villager | Creature::Zombie
-                    if kind == Creature::Villager || actor.infected() =>
-                {
-                    for i in 1..=if young { 7 } else { 105 } {
-                        let outfit = Outfit::from_code(i, young);
-                        add(Appearance::single(if actor.infected() {
-                            Form::Infected(outfit)
-                        } else {
-                            Form::Villager {
-                                outfit,
-                                exhausted: false,
-                            }
-                        }));
-                    }
-                }
-                _ => add(look),
-            }
-        }
-    }
-    actors
-}
+use super::coverage::variants;
 
 fn preview(key: &str, options: &str) -> Result<Display> {
     Display::parse(
@@ -1272,6 +1169,40 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn shorn_dye_survives_scrubbing_and_png_export_in_both_looks() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let output = tempfile::tempdir()?;
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        let shorn = |dye, frame| {
+            preview(
+                "mob:Sheep",
+                &format!("dye {dye} shorn walk side frame {frame}"),
+            )
+        };
+        let red = shorn(14, 7)?.image(&mut stage)?;
+        let blue = shorn(11, 7)?.image(&mut stage)?;
+        let changed = red
+            .pixels()
+            .zip(blue.pixels())
+            .filter(|(r, b)| r[0] > b[0] && r[2] < b[2])
+            .count();
+        assert!(changed > 40, "{look:?}: {changed} changed fibers");
+        assert!(shorn(14, 16)?.image(&mut stage)? != red);
+        assert!(shorn(14, 7)?.image(&mut stage)? == red);
+        let file = output.path().join(format!("{look:?}.png"));
+        save(&mut stage, shorn(11, 7)?, &file)?;
+        assert!(image::open(file)?.to_rgba8() == blue);
+        let young = |code| preview("mob:Sheep", &format!("dye {code} young shorn side"));
+        assert!(young(14)?.image(&mut stage)? == young(11)?.image(&mut stage)?);
+        assert!(preview("mob:Sheep", "dye 11 walk side frame 7")?.image(&mut stage)? != blue);
     }
     Ok(())
 }

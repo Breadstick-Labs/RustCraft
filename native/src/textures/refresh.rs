@@ -40,6 +40,7 @@ impl<T: Send + 'static> Refresh<T> {
     }
 
     /// A synchronous look change supersedes any in-flight request.
+    #[cfg(any(test, feature = "item-studio"))]
     pub(crate) fn cancel(&mut self) {
         self.queued = None;
         self.obsolete = true;

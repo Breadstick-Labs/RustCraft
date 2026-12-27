@@ -295,6 +295,7 @@ pub fn bake() -> Result<(), String> {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let (classic, h1, a) = bake_one(source, &out, "classic")?;
     let (storybook, h2, b) = bake_one(source, &out, "storybook")?;
+    validate_manifest(source, &a)?;
     if a != b {
         return Err("Classic and Storybook differ in skin inventory".into());
     }
@@ -306,4 +307,67 @@ pub fn bake() -> Result<(), String> {
         ),
     )
     .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    schema: u32,
+    units_per_block: u32,
+    uv_fraction: u32,
+    page_width: u32,
+    looks: Vec<String>,
+    layers: Vec<String>,
+    families: Vec<Family>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Family {
+    classic: u8,
+    storybook: u8,
+    skins: Vec<String>,
+}
+
+fn validate_manifest(source: &Path, inventory: &[String]) -> Result<(), String> {
+    let path = source.join("manifest.json");
+    let text = fs::read(&path).map_err(|e| e.to_string())?;
+    let manifest: Manifest =
+        serde_json::from_slice(&text).map_err(|e| format!("manifest.json: {e}"))?;
+    if manifest.schema != 1
+        || manifest.units_per_block != 32
+        || manifest.uv_fraction != 16
+        || manifest.page_width != codec::SIDE
+        || manifest.looks != ["classic", "storybook"]
+        || manifest.layers.as_slice() != codec::MATERIALS
+    {
+        return Err(
+            "unsupported mob manifest, expected schema 1, 32 units per block and 1/16 texels"
+                .into(),
+        );
+    }
+    let mut skins = BTreeSet::new();
+    for family in manifest.families {
+        if !(1..=64).contains(&family.classic)
+            || !(1..=64).contains(&family.storybook)
+            || family.skins.is_empty()
+        {
+            return Err(
+                "each mob family needs skins and a density of 1..64 texels per block".into(),
+            );
+        }
+        for name in family.skins {
+            if !skins.insert(name.clone()) {
+                return Err(format!("duplicate mob skin {name}"));
+            }
+        }
+    }
+    let source = inventory.iter().cloned().collect::<BTreeSet<_>>();
+    if skins != source {
+        return Err(format!(
+            "mob skin inventory differs from manifest: {:?}",
+            skins.symmetric_difference(&source).collect::<Vec<_>>()
+        ));
+    }
+    Ok(())
 }

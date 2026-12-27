@@ -1,0 +1,372 @@
+//! Reconcile gameplay selectors and Studio recipes with actual baked
+//! box addresses. Verification of rendered frames is reported separately.
+use super::*;
+use crate::avatars::{
+    CreatureModel as Model,
+    rig::{self, BoxKey, joints, uv},
+};
+use rustcraft_survival::eggs;
+use rustcraft_voxel::Block;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+// Include every renderer cache key even when two bodies have identical art.
+pub(super) fn variants() -> Vec<Actor> {
+    let mut actors = Vec::new();
+    for actor in Actor::all() {
+        if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
+            if kind == Creature::Shulker {
+                for dye in std::iter::once(None).chain((0..16).map(Some)) {
+                    for face in 0..6 {
+                        for open in [false, true] {
+                            let fleece = ShulkerShell { face, open, dye }.encode();
+                            actors.push(Actor::Mob(Mob::Creature {
+                                kind,
+                                young: false,
+                                fleece,
+                            }));
+                        }
+                    }
+                }
+                continue;
+            }
+            for young in [false, true] {
+                if young && !young_form(kind) {
+                    continue;
+                }
+                if forms::applies(kind) {
+                    for c in 0..kind.coats_at(young).len().max(1) as u8 {
+                        if !young {
+                            for i in 0..forms::carrying(kind).len() {
+                                actors.push(Actor::Mob(Mob::Creature {
+                                    kind,
+                                    young,
+                                    fleece: c | 16 | i as u8,
+                                }));
+                            }
+                        }
+                        for bond in 0..=u8::from(kind.bondable() && !young) {
+                            actors.push(Actor::Mob(Mob::Creature {
+                                kind,
+                                young,
+                                fleece: c | bond << 4,
+                            }));
+                        }
+                    }
+                    continue;
+                }
+                if kind == Creature::Sheep {
+                    for fleece in [32, 48] {
+                        actors.push(Actor::Mob(Mob::Creature {
+                            kind,
+                            young,
+                            fleece,
+                        }));
+                    }
+                }
+                let colors = match kind {
+                    Creature::Bee => 6,
+                    Creature::Sheep => 32,
+                    Creature::Horse => 35,
+                    Creature::Zombie if actor.infected() => {
+                        if young {
+                            7
+                        } else {
+                            105
+                        }
+                    }
+                    Creature::Villager if young => 7,
+                    Creature::Villager => 105,
+                    _ => 1,
+                };
+                for fleece in 0..colors {
+                    actors.push(Actor::Mob(Mob::Creature {
+                        kind,
+                        young,
+                        // Zero and one both mean the default Plains resident.
+                        fleece: if actor.infected() || kind == Creature::Villager && fleece != 0 {
+                            fleece + 1
+                        } else {
+                            fleece
+                        },
+                    }));
+                }
+            }
+        } else if let Actor::Mob(Mob::SaddledPig(_)) = actor {
+            for coat in 0..Creature::Pig.coats().len() as u8 {
+                actors.push(Actor::Mob(Mob::SaddledPig(coat)));
+            }
+        } else {
+            actors.push(actor);
+        }
+    }
+    actors
+}
+
+fn cage(egg: &eggs::Egg) -> Model {
+    if egg.tadpole() || egg.spawner == Block::TrialBabyZombieSpawner {
+        Model::Young(egg.kind, 0)
+    } else {
+        Model::Adult(egg.kind, u8::from(egg.infected()))
+    }
+}
+
+pub(in crate::renderer::studio) fn report() -> Result<Value> {
+    let game = Creature::ALL
+        .iter()
+        .map(|kind| kind.symbol())
+        .collect::<BTreeSet<_>>();
+    ensure!(game.len() == Creature::ALL.len(), "ambiguous game symbols");
+    let mut expected = game.clone();
+    expected.extend(["SaddledPig", "ChargedCreeper", "ZombieVillager", "Dragon"]);
+    let mut studio = BTreeSet::new();
+    let mut young = BTreeSet::new();
+    for actor in Actor::all().filter(|a| a.is_mob()) {
+        ensure!(studio.insert(actor.name()), "duplicate {}", actor.key());
+        if let Actor::Mob(Mob::Creature { kind, .. }) = actor
+            && young_form(kind)
+        {
+            young.insert(actor.name());
+        }
+    }
+    ensure!(
+        expected == studio,
+        "game/Studio roster mismatch: {:?}",
+        expected.symmetric_difference(&studio).collect::<Vec<_>>()
+    );
+    let mut models = rig::roster::inventory();
+    let mut live = BTreeMap::new();
+    for actor in variants().into_iter().filter(|a| a.is_mob()) {
+        let (life, encounter) = actor.at_origin(73, 0);
+        let name = actor.name();
+        if matches!(actor, Actor::Dragon) {
+            ensure!(encounter.dragon.is_some(), "missing encounter dragon");
+        } else {
+            let body = Model::of(&life.entities[0]).context("missing live model")?;
+            ensure!(body.skin() == name, "{} resolved to {}", name, body.skin());
+            models.push(body);
+        }
+        *live.entry(name).or_insert(0u32) += 1;
+    }
+    ensure!(
+        studio.iter().copied().eq(live.keys().copied()),
+        "live selector inventory differs"
+    );
+    let mut eggs = Vec::new();
+    for egg in eggs::all() {
+        let model = cage(egg);
+        models.push(model);
+        eggs.push(json!({"id":egg.meta,"skin":model.skin(),"young":egg.tadpole(),"command":eggs::command_only(egg.meta.into())}));
+    }
+    eggs.push(json!({"id":eggs::DRAGON,"skin":"Dragon","young":false,"command":eggs::command_only(eggs::DRAGON.into())}));
+    let mut cages = BTreeMap::new();
+    for &block in Block::ALL {
+        if let Some(config) = eggs::configured(block) {
+            let model = cage(&config);
+            cages.insert(format!("{:?}", config.spawner), model.skin());
+            models.push(model);
+        }
+    }
+    let mut looks = BTreeMap::new();
+    for look in Look::ALL {
+        looks.insert(
+            look.name().to_ascii_lowercase(),
+            measure(&models, look, &studio)?,
+        );
+    }
+    Ok(
+        json!({"format":1,"game":game,"young":young,"live":live,"eggs":eggs,"cages":cages,"looks":looks}),
+    )
+}
+
+fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Value> {
+    let ornate = look == Look::Storybook;
+    let catalog = textures::mob::catalog(ornate);
+    let page = textures::mob::builtin(look);
+    let mut unique = HashSet::new();
+    let mut seen = BTreeMap::new();
+    let mut source = Vec::new();
+    let mut vertex_count = 0u64;
+    for &model in models {
+        let (model, _) = model.batch(ornate);
+        if !unique.insert(model) {
+            continue;
+        }
+        source.clear();
+        model.build(&mut source, [0.; 3], ornate);
+        let vertices = rig::bake(model, ornate, &source);
+        vertex_count += vertices.len() as u64;
+        let mut rest = source.as_slice();
+        let mut painted = vertices.as_slice();
+        let name = model.skin();
+        while let Some(first) = rest.first() {
+            if first.projectile {
+                rest = &rest[1..];
+                painted = &painted[1..];
+                continue;
+            }
+            let (part, tail) = rest.split_first_chunk::<36>().context("incomplete box")?;
+            let (gpu, remaining) = painted
+                .split_first_chunk::<36>()
+                .context("incomplete UV box")?;
+            rest = tail;
+            painted = remaining;
+            let key = BoxKey::of(part).bytes();
+            let extent = uv::extent(part).map(|v| (v * 32000.).round() as u32);
+            ensure!(!extent.contains(&0), "{name}: degenerate physical box");
+            for (vertex, ink) in part.iter().zip(gpu) {
+                ensure!(
+                    vertex.tile == ink.motion && vertex.pos == ink.pos,
+                    "{name}: UV disturbed motion"
+                );
+                let [x, y] = ink.uv.map(|v| u32::from(v) / 16);
+                ensure!(
+                    page.get_pixel_checked(x, y).is_some_and(|v| v[3] != 0),
+                    "{name}: bad UV {x},{y}"
+                );
+            }
+            let samples = seen.entry((name, key)).or_insert((extent, BTreeSet::new()));
+            samples.1.insert(part[0].tile);
+        }
+    }
+
+    let (_, view) = Actor::Dragon.at_origin(73, 0);
+    let mut dragon = Vec::new();
+    crate::ending::mesh_with_style(&mut dragon, &view, 73, ornate);
+    let mut preview = Vec::new();
+    crate::ending::cage_dragon(&mut preview, Vec3::ZERO, 63, ornate);
+    let mut rest = dragon.as_slice();
+    for slot in catalog.boxes("Dragon") {
+        let n = if slot[2] == 2 { 6 } else { 36 };
+        let (points, tail) = rest.split_at_checked(n).context("missing dragon surface")?;
+        rest = tail;
+        for vertex in points {
+            let [u, v, shade] = vertex.color;
+            ensure!(
+                shade < 0.
+                    && page
+                        .get_pixel_checked(u as u32, v as u32)
+                        .is_some_and(|v| v[3] != 0),
+                "missing dragon ink"
+            );
+        }
+        let point = |i: usize| Vec3::from(points[i].pos);
+        let span = |i, j| point(i).distance(point(j));
+        let extent = match slot[2] {
+            0 => [span(1, 6), span(0, 1), span(5, 0)],
+            1 => {
+                let width = (span(0, 1) + span(2, 5)) * 0.5;
+                [
+                    width,
+                    point(0)
+                        .midpoint(point(13))
+                        .distance(point(5).midpoint(point(14))),
+                    width,
+                ]
+            }
+            _ => {
+                let width = span(1, 2);
+                let area = (point(1) - point(0)).cross(point(2) - point(0)).length();
+                [width, area / width, 1. / 32.]
+            }
+        };
+        ensure!(
+            extent.iter().all(|s| s.is_finite() && *s > 0.),
+            "degenerate dragon part"
+        );
+        seen.insert(
+            ("Dragon", slot[..16].try_into().unwrap()),
+            (extent.map(|v| (v * 32000.).round() as u32), BTreeSet::new()),
+        );
+    }
+    ensure!(
+        dragon.len() - rest.len() == preview.len(),
+        "dragon preview topology differs"
+    );
+    let mut skins = BTreeMap::new();
+    for skin in catalog.skins {
+        let [x, y] = skin.origin;
+        let mut boxes = Vec::new();
+        for slot in catalog.boxes(skin.name) {
+            let (origin, size) = uv::unpack(slot);
+            let key: [u8; 16] = slot[..16].try_into().unwrap();
+            let (extent, motions) = seen
+                .remove(&(skin.name, key))
+                .with_context(|| format!("{}: unused box {key:?}", skin.name))?;
+            let (family, sockets) = if skin.name == "Dragon" {
+                ("DRAGON", "chain / wing / sail")
+            } else {
+                let band = joints::family(key[9]).context("unassigned motion")?;
+                (band.name, band.sockets)
+            };
+            // Packed hinge pivots are in the same 1/32 grid as the part
+            // dimensions. Keep every observed socket if variants share ink.
+            let pivots = motions
+                .iter()
+                .filter_map(|motion| {
+                    let [joint, x, y, z] = motion.to_le_bytes();
+                    matches!(joint, 96..=119 | 182..=221 | 253).then_some([
+                        i16::from(x as i8),
+                        i16::from(y) * 2,
+                        i16::from(z as i8),
+                    ])
+                })
+                .collect::<Vec<_>>();
+            boxes.push(json!([
+                u32::from(origin[0]) - x,
+                u32::from(origin[1]) - y,
+                size,
+                extent,
+                family,
+                sockets,
+                pivots,
+                motions
+            ]));
+        }
+        ensure!(!boxes.is_empty(), "{} has no mapped parts", skin.name);
+        skins.insert(skin.name, boxes);
+    }
+    ensure!(seen.is_empty(), "live parts missing from catalog");
+    for &key in studio {
+        ensure!(skins.contains_key(key), "{key}: missing skin");
+    }
+    let extra = skins
+        .keys()
+        .copied()
+        .filter(|k| !studio.contains(k))
+        .collect::<BTreeSet<_>>();
+    ensure!(
+        extra
+            == BTreeSet::from([
+                "Armor",
+                "Equipment",
+                "Tack",
+                "TraderDrink",
+                "Weapons",
+                "WolfArmor"
+            ]),
+        "unexpected gear inventory {extra:?}"
+    );
+    Ok(
+        json!({"status":"converted","atlas":[page.width(),page.height()],"shapes":unique.len(),"vertices":vertex_count,
+        "encounterVertices":preview.len(),"gear":extra,"skins":skins}),
+    )
+}
+
+#[test]
+fn all_baked_regions_have_an_independent_render_consumer() -> Result<()> {
+    let report = report()?;
+    ensure!(
+        report["game"].as_array().unwrap().len() == 88,
+        "check game inventory"
+    );
+    ensure!(
+        report["live"].as_object().unwrap().len() == 92,
+        "check Studio inventory"
+    );
+    ensure!(
+        report["young"].as_array().unwrap().len() == 59,
+        "check young forms"
+    );
+    Ok(())
+}
