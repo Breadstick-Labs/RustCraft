@@ -830,6 +830,7 @@ impl<S> Simulation<S> {
             campfires: layer.life.campfire_view(p.player.feet),
             elixirs,
             brewing: layer.life.brewing_view(&explorer, p.player.feet),
+            cages: layer.life.cage_views(&layer.world, p.player.feet),
             fish: layer.life.fish_view(p.player.feet, &entities),
             horses: layer
                 .life

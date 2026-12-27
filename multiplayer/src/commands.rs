@@ -272,7 +272,7 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
                         || (stack.id == 383
                             && eggs::command_only(stack.meta)
                             && item == format!("383:{}", stack.meta)),
-                    "Use ID 4389–4391 or 4394–4400, a light level like 4390:8, or a boss egg like 383:190"
+                    "Use ID 4389–4391 or 4394–4400, a light level like 4390:8, or a special egg like 383:192"
                 );
                 *token = count;
                 ensure!(

@@ -263,7 +263,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "0df8c2758e376bf4ba1622e939a0dc6a5e598cee3f8f0b921651e9cb3f04298e"
+            "296839988a3553fc17df92a106bef8e7c8f3f0b455218fec70b907c2e75ddbf5"
         );
     }
 
@@ -274,6 +274,8 @@ mod tests {
         assert_eq!(wire_fingerprint(), <[u8; 32]>::from(Sha256::digest(&rows)));
         let rows = String::from_utf8(rows).unwrap();
         for (original, remapped) in [
+            ("species 88 lantern_moth", "species 89 lantern_moth"),
+            ("egg 192 lantern_moth", "egg 193 lantern_moth"),
             ("slot 73 35 0 ", "slot 73 35 1 "),
             ("rank 34 58 3", "rank 34 58 4"),
             ("formula 373 8261 22", "formula 373 8261 24"),

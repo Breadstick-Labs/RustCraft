@@ -57,6 +57,7 @@ pub struct ActorFrame<'a> {
     pub elixirs: Option<&'a rustcraft_survival::life::ElixirView>,
     pub fish: Option<&'a rustcraft_survival::life::schools::FishView>,
     pub horses: Option<&'a rustcraft_survival::life::horses::HorseView>,
+    pub cages: std::borrow::Cow<'a, [rustcraft_survival::life::CageView]>,
     pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
     pub notes: &'a [rustcraft_voxel::machines::Note],
     pub listener: [f32; 3],

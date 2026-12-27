@@ -640,6 +640,11 @@ impl Desktop {
                 entities,
                 courting,
                 leads,
+                cages: if self.online.playing {
+                    self.remote.cages.as_slice().into()
+                } else {
+                    self.life.cage_views(&self.world, self.player.feet).into()
+                },
                 village: Some(village),
                 horses: Some(horses),
                 fish: Some(fish),

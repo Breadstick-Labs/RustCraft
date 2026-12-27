@@ -55,6 +55,7 @@ fn actors_with_mounts(
         &state.device,
         &state.queue,
         ActorFrame {
+            cages: Default::default(),
             local_craft: false,
             #[cfg(feature = "item-studio")]
             shot_seats: None,

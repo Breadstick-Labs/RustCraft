@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 35;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 36;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -401,6 +401,7 @@ pub struct Frame {
     pub acknowledged: u8,
     pub collections: Vec<rustcraft_survival::life::Collection>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
+    pub cages: Vec<rustcraft_survival::life::CageView>,
     pub village: rustcraft_survival::life::recovery::VillageView,
     pub horses: rustcraft_survival::life::horses::HorseView,
     pub fish: rustcraft_survival::life::schools::FishView,
@@ -488,6 +489,7 @@ impl Frame {
             || frame.peers.len() > MAX_PEERS
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
+            || !rustcraft_survival::life::CageView::valid(&frame.cages)
             || !frame.village.valid()
             || !frame.village.equipment_matches(&frame.entities)
             || !frame.village.names.iter().all(|(id, _)| {

@@ -1,11 +1,10 @@
 use super::*;
 
 // Only tropical patterns need a side channel. Never expose timers or the
-// persistence flag, and only include the cages in the active viewing area.
+// persistence flag.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FishView {
     pub patterns: Vec<(u64, Pattern)>,
-    pub cages: Vec<(Cell, u16)>,
 }
 
 impl FishView {
@@ -43,20 +42,9 @@ impl FishView {
         Fish::from_parts(kind, e.fleece, pattern)
     }
 
-    pub fn cage(&self, p: Cell) -> Option<crate::eggs::Egg> {
-        let i = self.cages.binary_search_by_key(&p, |m| m.0).ok()?;
-        crate::eggs::from_meta(self.cages[i].1.into()).filter(|egg| egg.kind.aquatic_cage())
-    }
-
     pub fn valid(&self, entities: &[Entity]) -> bool {
         if entities.len() > Life::VIEW_LIMIT
             || self.patterns.len() > entities.len()
-            || self.cages.len() > Life::VIEW_LIMIT
-            || self.cages.windows(2).any(|v| v[0].0 >= v[1].0)
-            || self
-                .cages
-                .iter()
-                .any(|&(p, _)| !crate::life::saved_cell(p[1]) || self.cage(p).is_none())
             || self.patterns.windows(2).any(|v| v[0].0 >= v[1].0)
         {
             return false;
@@ -88,19 +76,8 @@ impl FishView {
 }
 
 impl Life {
-    pub fn fish_view(&self, feet: Point, entities: &[Entity]) -> FishView {
+    pub fn fish_view(&self, _feet: Point, entities: &[Entity]) -> FishView {
         let mut view = FishView::default();
-        let x = cell(feet)[0];
-        view.cages.extend(
-            self.spawner_ticks
-                .range(
-                    [x.saturating_sub(17), i32::MIN, i32::MIN]
-                        ..=[x.saturating_add(17), i32::MAX, i32::MAX],
-                )
-                .filter(|&(&p, _)| super::super::spawners::in_range(p, feet))
-                .filter_map(|(&p, count)| count.fish().map(|egg| (p, egg.meta)))
-                .take(Self::VIEW_LIMIT),
-        );
         if !self.swimmers.is_empty() || !self.defeated_patterns.is_empty() {
             for e in entities.iter().take(Self::VIEW_LIMIT) {
                 // Vehicle and falling-block views can have independent ID spaces.

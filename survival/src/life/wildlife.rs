@@ -79,7 +79,6 @@ pub(super) use brain::Brain;
 use brain::{Goal, Plan};
 pub(super) use family::Families;
 use projectiles::Action;
-pub(super) use spawners::Countdown;
 use terrain::{above, clear_line};
 
 const ACTIVE_RADIUS: f32 = 64.;
@@ -1169,7 +1168,8 @@ impl Life {
                         terrain::floor_here(w, here).is_none_or(|y| (y - e.at[1]).abs() > 0.001);
                 }
             }
-            if matches!(me.kind, Creature::Bat | Creature::Vex)
+            if me.kind.ambient_flyer()
+                || me.kind == Creature::Vex
                 || me.kind == Creature::Parrot && brain.in_flight()
             {
                 if me.owner.is_some() && me.kind == Creature::Parrot && e.at != me.at {
@@ -1358,18 +1358,8 @@ impl Life {
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();
-            self.spawner_ticks.retain(|&p, timer| {
-                let cage = match timer {
-                    Countdown::Horse { .. } => Block::CowSpawner,
-                    Countdown::Fish { .. } => Block::SquidSpawner,
-                    Countdown::Assigned { .. } => Block::PigSpawner,
-                    Countdown::Ordinary(_) => return true,
-                };
-                w.loaded_block(p).is_none_or(|b| b == cage)
-            });
-            self.recovery
-                .cages
-                .retain(|&p| w.loaded_block(p).is_none_or(|b| b == Block::ZombieSpawner));
+            self.cages
+                .retain(|&p, record| w.loaded_cell(p).is_none_or(|b| record.matches(b)));
         }
     }
 
@@ -1432,7 +1422,7 @@ impl Life {
                     | Body::Missile { .. }
                     | Body::Shot { .. }
                     | Body::ShulkerBullet { .. }
-                    | Body::Creature(Creature::Bat)
+                    | Body::Creature(Creature::Bat | Creature::LanternMoth)
             ) {
                 self.environment
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());

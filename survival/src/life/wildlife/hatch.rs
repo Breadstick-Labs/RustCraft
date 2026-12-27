@@ -9,7 +9,7 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
-    if egg.spawner == Block::TrialSlimeSpawner {
+    if egg.preset == Some(Block::TrialSlimeSpawner) {
         // Both trial modes favor medium slimes 3:1 over size three.
         let units = if mix(roll).is_multiple_of(4) { 3 } else { 2 };
         return Mob::sized_cube(kind, feet, units);
@@ -17,7 +17,7 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
     if matches!(kind, Creature::Slime | Creature::MagmaCube) {
         return life.wild_cube(kind, feet, roll);
     }
-    let small = egg.tadpole() || egg.spawner == Block::TrialBabyZombieSpawner;
+    let small = egg.tadpole() || egg.preset == Some(Block::TrialBabyZombieSpawner);
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
         mob.appearance = fish.appearance();
@@ -312,41 +312,24 @@ impl Life {
         }
         let block = at(w, hit);
         if block.launch_id() == 52 {
-            if dragon {
-                if self.dragon_cage(hit, block)
-                    || (block != Block::PigSpawner && !self.change(w, hit, Block::PigSpawner))
-                {
-                    return;
-                }
-                self.spawner_ticks.insert(
-                    hit,
-                    Countdown::Assigned {
-                        egg: crate::eggs::DRAGON,
-                        ticks: 20,
-                    },
-                );
-                self.recovery.cages.remove(&hit);
-            } else if let Some(egg) = egg {
-                if block == egg.spawner {
-                    if self
-                        .configured_egg(hit, block)
-                        .is_some_and(|current| current.meta == egg.meta)
-                    {
-                        return;
-                    }
-                    self.spawner_ticks.remove(&hit);
-                } else if !self.change(w, hit, egg.spawner) {
-                    return;
-                }
-                if egg.shared_cage() || egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
-                    self.spawner_ticks.insert(hit, Countdown::for_egg(egg, 20));
-                }
-                if egg.infected() {
-                    self.recovery.cages.insert(hit);
-                } else {
-                    self.recovery.cages.remove(&hit);
-                }
+            let occupant = egg.map_or(SpawnSpec::Dragon, SpawnSpec::from_egg);
+            // Chamber presets can share a species but use special birth
+            // rules. A regular egg replaces those rules as well as the timer.
+            if !block.trial_spawner()
+                && self.cage_choice(w, hit, block, 0).is_some_and(|choice| {
+                    !matches!(choice, cages::Choice::Site(_)) && choice.occupant() == occupant
+                })
+                || block != Block::EmptySpawner && !self.change(w, hit, Block::EmptySpawner)
+            {
+                return;
             }
+            self.cages.insert(
+                hit,
+                cages::Cage::Timed {
+                    occupant,
+                    ticks: 20,
+                },
+            );
             out.changed = Some(hit);
         } else {
             let face = std::array::from_fn(|i| p[i].saturating_sub(hit[i]));

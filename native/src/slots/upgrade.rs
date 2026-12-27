@@ -75,13 +75,12 @@ impl Opened {
             layers.insert(dim, sum);
             parked.insert(dim, layer);
         }
-        Slot::resume_dimensions(&mut info, &world, &parked)?;
         let source = match &schema {
             Some(value) => Source::Versioned(value),
             None if info.sharing.is_some() => Source::SharedV1,
             None => Source::Private,
         };
-        let plan = Plan::build(source, layers)?;
+        let plan = Slot::prepare_checkpoint(&mut info, &world, &parked, source, layers)?;
         Ok(Self {
             info,
             world,

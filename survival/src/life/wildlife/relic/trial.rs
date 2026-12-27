@@ -15,6 +15,23 @@ pub(super) struct Wave {
 }
 
 impl Relics {
+    pub(in crate::life) fn wave_cells(&self) -> impl Iterator<Item = Cell> + '_ {
+        self.waves.keys().copied()
+    }
+
+    pub(in crate::life) fn wave_matches(&self, cell: Cell, phase: u8) -> bool {
+        match (phase, self.waves.get(&cell)) {
+            (0 | 1, None) => true,
+            (2..=4, Some(wave)) => {
+                !wave.players.is_empty()
+                    && wave.living.len() <= wave.spawned
+                    && (phase == 2 || wave.living.is_empty())
+            }
+            (5, Some(wave)) => wave.players.is_empty() && wave.living.is_empty(),
+            _ => false,
+        }
+    }
+
     pub(in crate::life::wildlife) fn trial_member(&self, id: u64) -> bool {
         self.waves.values().any(|wave| wave.living.contains(&id))
     }

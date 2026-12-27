@@ -318,7 +318,7 @@ fn a_full_dispenser_can_spill_to_the_only_open_side() {
 
 #[test]
 fn a_single_assigned_egg_in_the_dispenser_hatches_only_once() {
-    for egg in crate::eggs::all().filter(|egg| egg.shared_cage()) {
+    for egg in crate::eggs::all().filter(|egg| egg.meta >= 132) {
         let mut w = World::new(915);
         let mut l = Life {
             time: 10,

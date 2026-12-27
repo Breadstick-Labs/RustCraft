@@ -52,6 +52,7 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
         ZombieHorse   => (599, [68, 112, 80]),
         HappyGhast    => (600, [228, 232, 225]),
         Wither => (601, [51,49,58]),
+        LanternMoth => (603, [59,102,123]),
         Giant | Illusioner => (255, [0; 3]),
         Armadillo   => (310, [184, 105, 71]),
         Ocelot      => (311, [238, 172, 68]),
@@ -113,7 +114,7 @@ fn profile(kind: Creature) -> (usize, &'static [usize]) {
     match kind {
         Bee => (2, &[2, 3, 4, 4, 4, 4, 4, 5, 5, 5, 4, 3]),
         Chicken | CaveSpider | Silverfish | Armadillo | Ocelot | Rabbit | Cat | Parrot | Bat
-        | Endermite | Allay => (4, &[1, 2, 3, 3, 4, 4, 4, 3, 2]),
+        | Endermite | Allay | LanternMoth => (4, &[1, 2, 3, 3, 4, 4, 4, 3, 2]),
         Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube | PolarBear | Panda
         | Hoglin | Zoglin | Ravager | IronGolem | Sniffer | Warden | Donkey | Mule | Camel
         | CamelHusk | HappyGhast | SkeletonHorse | ZombieHorse | Llama | TraderLlama => {
@@ -395,6 +396,13 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
             (4..=5, 6..=8) | (6, 6..=7) | (7, 9) => [40, 47, 50],
             (_, 11..=12) => [43, 49, 50],
             (7, 10) => [172, 101, 98],
+            _ => base,
+        },
+        LanternMoth => match (side, y) {
+            (3..=5, 6..=7) | (4, 8..=9) => [99, 160, 174],
+            (6..=7, 5) | (5, 8) => [32, 42, 56],
+            (5..=6, 9) | (6..=7, 10..=11) => [255, 210, 79],
+            (3..=4, 10) | (5, 11) => [222, 115, 79],
             _ => base,
         },
         Bat => match (side, y) {
@@ -770,7 +778,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         draw(&mut c, egg.meta.into());
         let i = match egg.kind {
             Chicken | CaveSpider | Silverfish | Armadillo | Ocelot | Rabbit | Cat | Parrot
-            | Bat | Endermite | Allay => 0,
+            | Bat | Endermite | Allay | LanternMoth => 0,
             Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube | PolarBear | Panda
             | Hoglin | Zoglin | Ravager | IronGolem | Sniffer | Warden | Donkey | Mule | Camel
             | CamelHusk | HappyGhast | SkeletonHorse | ZombieHorse | Llama | TraderLlama => 2,
@@ -807,7 +815,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [11, 53, 24]);
+    assert_eq!(sizes, [12, 53, 24]);
 }
 
 #[test]

@@ -18,8 +18,12 @@ mod trial;
 pub(in crate::life) struct Relics {
     #[serde(with = "crate::environment::entries")]
     waves: BTreeMap<Cell, trial::Wave>,
-    #[serde(with = "crate::environment::entries")]
-    eggs: BTreeMap<Cell, u16>,
+    #[serde(
+        default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub(in crate::life) eggs: BTreeMap<Cell, u16>,
     #[serde(with = "crate::environment::entries")]
     claims: BTreeMap<Cell, VecDeque<u64>>,
     #[serde(with = "crate::environment::entries")]
@@ -188,10 +192,6 @@ impl Relics {
         }
     }
 
-    pub(super) fn custom_egg(&self, p: Cell) -> Option<Egg> {
-        eggs::from_meta(u64::from(*self.eggs.get(&p)?))
-    }
-
     fn claimed(&self, p: Cell, owner: u64) -> bool {
         self.claims
             .get(&p)
@@ -286,7 +286,12 @@ impl Life {
             if next != block && !self.change(w, p, next) {
                 return true;
             }
-            self.relics.eggs.insert(p, egg.meta);
+            self.cages.insert(
+                p,
+                cages::Cage::Trial {
+                    occupant: SpawnSpec::from_egg(egg),
+                },
+            );
         } else {
             return true;
         }

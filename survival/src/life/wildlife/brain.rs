@@ -306,7 +306,7 @@ impl Brain {
         if self.fox_rest().is_some() {
             return Some((MobSignal::Rest, self.plan.destination));
         }
-        if self.kind == Creature::Bat {
+        if self.kind.ambient_flyer() {
             // Bat waypoints refer to the body. The shared aim projection
             // expects the feet of a standing player.
             return Some((MobSignal::Rest, above(self.plan.destination, 0.45 - 1.62)));
@@ -618,8 +618,8 @@ impl Brain {
     ) {
         use Creature::*;
         let difficulty = rules.difficulty;
-        if self.kind == Bat {
-            self.bat_step(w, e, s, speed);
+        if self.kind.ambient_flyer() {
+            self.ambient_step(w, e, s, speed);
             return;
         }
         if self.kind == Villager && self.sleeping_at.is_some() {
@@ -772,7 +772,7 @@ impl Brain {
                 Silverfish => self.skitter(w, s),
                 Slime | MagmaCube => self.cube_plan(w, s),
                 Giant => Plan::wait(Goal::Rest, s.me.at),
-                Allay | Axolotl | Bat | Dolphin => self.plan,
+                Allay | Axolotl | Bat | Dolphin | LanternMoth => self.plan,
                 ZombieNautilus => self.squid(w, s),
                 Nautilus => s
                     .mate

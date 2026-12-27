@@ -1049,6 +1049,9 @@ impl Stage {
             &state.device,
             &state.queue,
             ActorFrame {
+                cages: life
+                    .cage_views(&self.world, [8.5, y as f32 + 0.5, 8.5])
+                    .into(),
                 local_craft: false,
                 #[cfg(feature = "item-studio")]
                 shot_seats: None,

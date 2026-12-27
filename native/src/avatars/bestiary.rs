@@ -8,6 +8,7 @@ mod forge;
 mod graze;
 mod halls;
 mod high;
+mod lantern_moth;
 mod night;
 mod plumage;
 mod polar;
@@ -173,6 +174,7 @@ pub(super) fn draw(
         Allay | Vex => high::wisp(&mut m),
         Parrot => plumage::parrot(&mut m),
         Bat | Phantom => high::soar(&mut m),
+        LanternMoth => lantern_moth::draw(&mut m),
         Wither => high::storm(&mut m),
         IronGolem => forge::watchman(&mut m),
         CopperGolem | Creaking | Warden => halls::sentinel(&mut m),
