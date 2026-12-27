@@ -9,6 +9,11 @@ use rustcraft_survival::{
 
 type Belt = [Option<Stack>; 9];
 
+pub(super) fn confirmed(receipt: rustcraft_net::EditReceipt) -> Option<(u64, Cell, Block)> {
+    let block = Block::from_state_id(receipt.state)?;
+    Some((receipt.tick, receipt.cell, block))
+}
+
 struct Attempt {
     sequence: u64,
     cell: Cell,
@@ -22,6 +27,9 @@ struct Attempt {
 #[derive(Default)]
 pub(in crate::game_app) struct Placements {
     attempts: Vec<Attempt>,
+    // Confirmed cubes can still need temporary geometry until publication.
+    // They carry no reservation and never enter World::preview_blocks.
+    draw_only: Vec<(Cell, Block)>,
     cubes: Vec<(Cell, Block)>,
 }
 
@@ -95,7 +103,9 @@ impl Placements {
         support: Option<Cell>,
         cost: Option<(usize, Stack)>,
     ) -> bool {
-        if self.attempts.len() >= crate::connection::MAX_PENDING
+        // The caller has already verified that this cell is air again.
+        self.draw_only.retain(|&(at, _)| at != cell);
+        if self.attempts.len() + self.draw_only.len() >= crate::connection::MAX_PENDING
             || self.attempts.iter().any(|p| p.cell == cell)
         {
             return false;
@@ -130,6 +140,14 @@ impl Placements {
         world.preview_blocks(&self.cubes);
     }
 
+    pub(super) fn suspend(&mut self, world: &mut World) {
+        // Private pause and LAN chat cancel pending controls. Geometry
+        // covering already committed terrain still belongs to this scene.
+        self.attempts.clear();
+        self.cubes.clear();
+        world.preview_blocks(&[]);
+    }
+
     pub(super) fn patch(&mut self, pos: ChunkPos, min_y: i32, cells: &[(u32, Block)]) {
         for p in &mut self.attempts {
             let [x, y, z] = p.cell;
@@ -142,6 +160,17 @@ impl Placements {
         }
     }
 
+    // Keep the exact same material while its mesh is pending. A break,
+    // replacement or unload must remove the temporary faces immediately.
+    fn discard_changed(&mut self, world: &World) -> bool {
+        let len = self.draw_only.len();
+        self.draw_only
+            .retain(|&(cell, block)| world.loaded_cell(cell).map(Block::effective) == Some(block));
+        len != self.draw_only.len()
+    }
+
+    // Only a change to support invalidates motion. Losing a reservation
+    // to the same confirmed cube still leaves the player standing on it.
     pub(super) fn reconcile(
         &mut self,
         world: &mut World,
@@ -150,26 +179,16 @@ impl Placements {
         now: u64,
         belt: &Belt,
     ) -> bool {
-        let len = self.attempts.len();
-        if len == 0 {
-            return false;
+        self.cubes.clear();
+        let mut lost_support = self.discard_changed(world);
+        if self.attempts.is_empty() {
+            return lost_support;
         }
         // Rebuild in press order, without consulting the previous overlay.
         // A refused parent invalidates its children, not unrelated actions.
         let mut available = *belt;
-        self.cubes.clear();
         self.attempts.retain_mut(|p| {
             let exact = world.loaded_cell(p.cell).map(Block::effective);
-            if through < p.sequence {
-                // A dense older snapshot may repeat the original empty cell.
-                p.patched = false;
-                if !p.supported(world, &self.cubes)
-                    || exact != Some(Block::Air)
-                    || !p.debit(&mut available)
-                {
-                    return false;
-                }
-            }
             if p.accepted.is_none() && through >= p.sequence {
                 p.cost = None;
                 let accepted = receipt.filter(|&(_, cell, block)| {
@@ -187,40 +206,48 @@ impl Placements {
                         0,
                     );
                 }
-                let Some((tick, _, _)) = accepted else {
-                    return false;
-                };
-                p.accepted = Some(tick);
+                p.accepted = accepted.map(|(tick, _, _)| tick);
             }
-            p.patched |= exact == Some(p.block);
-            // Once patched, the overlay is strictly a visual bridge. Its
-            // lifetime depends on terrain publication, never audio age.
-            let waiting = p.accepted.is_none_or(|tick| now.saturating_sub(tick) < 40);
-            if exact == Some(p.block) || (!p.patched && waiting && exact == Some(Block::Air)) {
+            if exact == Some(p.block) {
+                // Whether we won or another player got there first, real
+                // terrain now supplies collision. Release our reservation.
+                self.draw_only.push((p.cell, p.block));
+                return false;
+            }
+            let waiting = if exact != Some(Block::Air) {
+                false
+            } else if through < p.sequence {
+                // A dense older snapshot may repeat the original empty cell.
+                p.patched = false;
+                p.supported(world, &self.cubes) && p.debit(&mut available)
+            } else {
+                // A late receipt can precede its patch. Never cover an
+                // explicit removal, or wait indefinitely for a missing cell.
+                !p.patched && p.accepted.is_some_and(|tick| now.saturating_sub(tick) < 40)
+            };
+            if waiting {
                 self.cubes.push((p.cell, p.block));
                 return true;
             }
+            lost_support = true;
             false
         });
         world.preview_blocks(&self.cubes);
-        len != self.attempts.len()
+        lost_support
     }
 
-    fn retire(&mut self, world: &mut World, scene: &crate::scene::Scene) -> bool {
+    fn retire(&mut self, world: &mut World, current: impl Fn(Cell) -> bool) -> bool {
+        self.cubes.clear();
         let len = self.attempts.len();
-        if len == 0 {
+        if len == 0 && self.draw_only.is_empty() {
             return false;
         }
-        let mut lost_support = false;
-        self.cubes.clear();
+        let mut lost_support = self.discard_changed(world);
         self.attempts.retain(|p| {
-            if world.loaded_cell(p.cell).is_none()
+            if world.loaded_cell(p.cell).map(Block::effective) != Some(Block::Air)
                 || (p.accepted.is_none() && !p.supported(world, &self.cubes))
             {
                 lost_support = true;
-                return false;
-            }
-            if p.patched && scene.cell_current(p.cell) {
                 return false;
             }
             self.cubes.push((p.cell, p.block));
@@ -229,6 +256,8 @@ impl Placements {
         if len != self.attempts.len() {
             world.preview_blocks(&self.cubes);
         }
+        self.draw_only.retain(|&(cell, _)| !current(cell));
+        self.cubes.extend_from_slice(&self.draw_only);
         lost_support
     }
 }
@@ -257,7 +286,7 @@ impl super::RemoteView {
         self.placements.reconcile(
             world,
             result.through,
-            placed.and_then(|p| Block::from_state_id(p.state).map(|b| (p.tick, p.cell, b))),
+            placed.and_then(confirmed),
             now,
             &actor.pack.items.belt,
         );
@@ -268,7 +297,10 @@ impl super::RemoteView {
         world: &mut World,
         scene: &crate::scene::Scene,
     ) -> &[(Cell, Block)] {
-        if self.placements.retire(world, scene) {
+        if self
+            .placements
+            .retire(world, |cell| scene.cell_current(cell))
+        {
             // Terrain can evict a column between two network updates.
             self.motion.correct();
             self.offset = Default::default();
@@ -419,6 +451,129 @@ mod tests {
     }
 
     #[test]
+    fn a_peers_identical_block_covers_only_the_mesh_gap_and_never_restores_collision() {
+        for through in [1, 2] {
+            for next in [
+                None,
+                Some(Block::Air),
+                Some(Block::Stone),
+                Some(Block::Dirt),
+            ] {
+                let mut w = world();
+                let mut p = Placements::default();
+                let mut belt = [None; 9];
+                belt[0] = Some(Stack::one(3));
+                assert!(p.reserve(2, A, Block::Dirt, None, Some((0, Stack::one(3)))));
+                p.sync(&mut w);
+                assert_eq!(p.belt(&belt).unwrap()[0], None);
+                w.set(A[0], A[1], A[2], Block::Dirt);
+                assert!(!p.reconcile(&mut w, through, None, 3, &belt));
+                assert!(p.belt(&belt).is_none());
+                assert!(p.attempts.is_empty());
+                assert!(!p.retire(&mut w, |_| false));
+                assert_eq!(p.cubes, [(A, Block::Dirt)]);
+                // The target changes before the old mesh job completes.
+                if let Some(block) = next {
+                    w.set(A[0], A[1], A[2], block);
+                } else {
+                    w.unload(ChunkPos::at(A[0], A[2]));
+                }
+                assert_eq!(w.loaded_block(A), next);
+                // In the unchanged case a matching mesh ends the cover.
+                assert_eq!(
+                    p.retire(&mut w, |_| next == Some(Block::Dirt)),
+                    next != Some(Block::Dirt)
+                );
+                assert!(p.cubes.is_empty() && p.draw_only.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn losing_to_identical_support_keeps_the_next_cube_but_a_hole_removes_both() {
+        let mut w = world();
+        let mut p = Placements::default();
+        let mut belt = [None; 9];
+        let stack = Stack {
+            count: 2,
+            ..Stack::one(3)
+        };
+        belt[0] = Some(stack);
+        let cost = Some((0, stack));
+        assert!(p.reserve(1, A, Block::Dirt, None, cost));
+        assert!(p.reserve(2, B, Block::Dirt, Some(A), cost));
+        p.sync(&mut w);
+        w.set(A[0], A[1], A[2], Block::Dirt);
+        assert!(!p.reconcile(&mut w, 1, None, 4, &belt));
+        assert_eq!(p.belt(&belt).unwrap()[0], Some(Stack::one(3)));
+        assert!(!p.retire(&mut w, |_| false));
+        assert_eq!(p.cubes.len(), 2);
+        // Before the new mesh arrives the server removes the support.
+        // There may be no further movement reply before this draw.
+        w.set(A[0], A[1], A[2], Block::Air);
+        assert_eq!(w.loaded_block(A), Some(Block::Air));
+        assert!(p.retire(&mut w, |_| false));
+        assert!(p.cubes.is_empty() && p.draw_only.is_empty());
+        assert_eq!(w.loaded_block(B), Some(Block::Air));
+        assert!(p.belt(&belt).is_none());
+    }
+
+    #[test]
+    fn matching_visuals_share_the_limit_and_release_their_slots_on_publication() {
+        let mut w = world();
+        let mut p = Placements::default();
+        for i in 0..crate::connection::MAX_PENDING {
+            let cell = [i as i32, 100, 0];
+            assert!(p.reserve(i as u64 + 1, cell, Block::Dirt, None, None));
+            w.set(cell[0], cell[1], cell[2], Block::Dirt);
+        }
+        assert!(!p.reconcile(&mut w, 0, None, 1, &[None; 9]));
+        assert!(p.attempts.is_empty());
+        assert_eq!(p.draw_only.len(), crate::connection::MAX_PENDING);
+        assert!(!p.reserve(9, B, Block::Dirt, None, None));
+        assert!(!p.retire(&mut w, |cell| cell == A));
+        assert!(p.reserve(9, B, Block::Dirt, None, None));
+        assert!(!p.reserve(10, [1, 100, 1], Block::Dirt, None, None));
+    }
+
+    #[test]
+    fn opening_a_local_menu_cancels_only_uncommitted_placements() {
+        let mut w = world();
+        let mut remote = super::super::RemoteView::default();
+        assert!(remote.placements.reserve(1, A, Block::Dirt, None, None));
+        assert!(remote.placements.reserve(2, B, Block::Dirt, Some(A), None));
+        w.set(A[0], A[1], A[2], Block::Dirt);
+        assert!(
+            !remote
+                .placements
+                .reconcile(&mut w, 1, Some((2, A, Block::Dirt)), 2, &[None; 9])
+        );
+        assert_eq!(w.loaded_block(B), Some(Block::Dirt));
+        remote.cancel_local(&mut w);
+        assert_eq!(w.loaded_block(B), Some(Block::Air));
+        assert!(!remote.placements.retire(&mut w, |_| false));
+        assert_eq!(remote.placements.cubes, [(A, Block::Dirt)]);
+        assert!(!remote.placements.retire(&mut w, |_| true));
+        assert!(remote.placements.cubes.is_empty());
+    }
+
+    #[test]
+    fn a_new_body_at_the_same_place_never_inherits_an_unpublished_peer_cube() {
+        let mut w = world();
+        let mut remote = super::super::RemoteView::default();
+        assert!(remote.placements.reserve(2, A, Block::Dirt, None, None));
+        remote.placements.sync(&mut w);
+        w.set(A[0], A[1], A[2], Block::Dirt);
+        remote.placements.reconcile(&mut w, 2, None, 2, &[None; 9]);
+        assert_eq!(remote.placements.draw_only, [(A, Block::Dirt)]);
+        assert!(remote.owner_reset(1));
+        assert!(remote.placements.draw_only.is_empty());
+        assert!(remote.placements.cubes.is_empty());
+        w.set(A[0], A[1], A[2], Block::Air);
+        assert_eq!(w.loaded_block(A), Some(Block::Air));
+    }
+
+    #[test]
     fn accepted_preview_bridges_delayed_patch_without_spending_twice() {
         let belt = [None; 9];
         let mut w = world();
@@ -475,7 +630,7 @@ mod tests {
         p.sync(&mut w);
         assert_eq!(w.loaded_block(B), Some(Block::Dirt));
         w.unload(ChunkPos::at(-1, 0));
-        assert!(p.retire(&mut w, &Default::default()));
+        assert!(p.retire(&mut w, |_| false));
         assert!(p.cubes.is_empty());
         assert_eq!(w.loaded_block(B), Some(Block::Air));
     }
@@ -486,12 +641,16 @@ mod tests {
         let mut p = Placements::default();
         assert!(p.reserve(2, A, Block::Dirt, None, None));
         w.set(A[0], A[1], A[2], Block::Dirt);
-        p.reconcile(&mut w, 2, Some((1, A, Block::Dirt)), 50, &[None; 9]);
-        assert!(p.attempts[0].patched);
+        assert!(!p.reconcile(&mut w, 2, Some((1, A, Block::Dirt)), 50, &[None; 9]));
+        assert!(p.attempts.is_empty());
+        assert!(!p.retire(&mut w, |_| false));
         assert_eq!(p.cubes, [(A, Block::Dirt)]);
         assert!(!p.reconcile(&mut w, 3, None, 200, &[None; 9]));
         w.set(A[0], A[1], A[2], Block::Air);
+        assert_eq!(w.loaded_block(A), Some(Block::Air));
         assert!(p.reconcile(&mut w, 4, None, 201, &[None; 9]));
+        assert!(p.cubes.is_empty());
+        assert!(!p.retire(&mut w, |_| false));
         assert!(p.cubes.is_empty());
     }
 
@@ -552,7 +711,8 @@ mod tests {
             slot.life.time,
             slot.explorer,
         );
-        assert!(remote.placements.attempts[0].patched);
+        assert!(remote.placements.attempts.is_empty());
+        assert_eq!(remote.placements.draw_only, [(destination, Block::Dirt)]);
         let retry = slot.advance(&mut driver);
         assert_eq!(retry.effects.owner_resolution.through, next);
         assert!(retry.effects.owner_placement.is_none());

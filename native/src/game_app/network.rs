@@ -74,10 +74,9 @@ impl RemoteView {
     }
 
     pub(super) fn cancel_local(&mut self, world: &mut World) {
-        self.placements = Default::default();
+        self.placements.suspend(world);
         self.pack = Default::default();
         self.mining = Default::default();
-        world.preview_blocks(&[]);
     }
 
     pub(super) fn mining_progress(&self, target: Option<[i32; 3]>, confirmed: f32) -> f32 {
@@ -609,6 +608,9 @@ impl Desktop {
 
     fn apply_frame(&mut self, ctx: &egui::Context, mut frame: Frame, pending: usize, newest: bool) {
         self.record_peer_probe(&frame);
+        // Only the current action's result can confirm a prediction. Old
+        // sound cues and another player's matching patch are independent.
+        let receipt = frame.placed().and_then(placement::confirmed);
         frame.explorer.interaction = frame.interaction;
         if self
             .remote
@@ -726,13 +728,6 @@ impl Desktop {
             }
             self.break_effect(cell, block);
         }
-        // Delivery counts retire transport samples. Only this exact
-        // action's simulation result can confirm the preview. The audio
-        // window and any equal-looking peer patch are independent.
-        let receipt = frame
-            .placement
-            .filter(|p| p.sequence == frame.resolved.through)
-            .and_then(|p| Block::from_state_id(p.state).map(|block| (p.tick, p.cell, block)));
         if self.remote.placements.reconcile(
             &mut self.world,
             self.remote.through,
