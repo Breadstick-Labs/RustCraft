@@ -1,8 +1,10 @@
 //! Server and solo mining share progress, tool wear and drop rules.
-use super::{Aim, Block, Cell, Explorer, Life, Outcome, Stack, World, at, center};
+use super::{Aim, Block, Cell, Explorer, Life, Outcome, Player, Stack, World, at, center};
 use crate::{
+    Equipment,
+    enchant::Enchantments,
     equipment::spend_tool_points,
-    mining::{HarvestRoll, digging_with},
+    mining::{Digging, HarvestRoll, digging_with},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -17,10 +19,99 @@ pub(super) struct Mining {
     fraction: u32,
 }
 
+struct Swing {
+    rate: Digging,
+    profile: Equipment,
+    spells: Enchantments,
+    step: u32,
+    thousandths: u32,
+    threshold: u32,
+}
+
 impl Explorer {
     pub(super) fn reset_mining(&mut self) {
         self.mining = None;
         self.progress = 0.;
+    }
+
+    /// Host ticks remaining before another held swing can advance.
+    pub fn mining_delay(&self) -> u8 {
+        self.break_delay
+    }
+
+    fn underwater_penalty(&self, world: &mut World, eye: super::Point) -> bool {
+        let affinity = self.gear.armor[0].is_some_and(|s| {
+            crate::equipment(s.id).armor_slot() == Some(0) && s.spells().level(6) != 0
+        });
+        !affinity && world.medium(eye).is_water()
+    }
+
+    fn digging_swing(
+        &self,
+        block: Block,
+        held: Option<Stack>,
+        underwater: bool,
+        grounded: bool,
+        fatigue: bool,
+    ) -> Option<Swing> {
+        let profile = crate::equipment(held.map_or(0, |s| s.id));
+        let spells = held
+            .filter(|_| profile.block_cost != 0)
+            .map_or(Default::default(), Stack::spells);
+        let rate = digging_with(block, profile, spells.level(32), underwater, grounded)?;
+        // Fifths preserve partial swings across Haste changes. Keep thousandths
+        // of those units so even slow tools make progress under fatigue.
+        let haste = self
+            .gear
+            .active(crate::alchemy::Effect::Haste)
+            .map_or(0, |n| u32::from(n.min(1)) + 1);
+        let step = rate.per_tick * (5 + haste);
+        let threshold = rate.threshold() * 5;
+        let thousandths = step * if fatigue && threshold > 0 { 27 } else { 1000 };
+        Some(Swing {
+            rate,
+            profile,
+            spells,
+            step,
+            thousandths,
+            threshold,
+        })
+    }
+
+    /// Visual work per tick for a previously validated ray. Only the host
+    /// resolves paired cells, instant destruction and operator permissions.
+    pub fn mining_increment(
+        &self,
+        world: &mut World,
+        player: &Player,
+        cell: Cell,
+        grounded: bool,
+        fatigue: bool,
+    ) -> Option<f32> {
+        let held = *self.pack.items.belt.get(player.slot)?;
+        let face = world.loaded_block(cell)?;
+        if self.mode == crate::progress::Mode::Creative
+            || self.offhand_spear().is_some()
+            || held.is_some_and(|s| !s.valid() || super::combat::spear::profile(s.id).is_some())
+            || face.launch_id() == 4390
+            || face.is_piston_head()
+            || face.is_upper_door()
+            || face.is_hall_fixture()
+            || Block::is_logic_item(face.launch_id())
+        {
+            return None;
+        }
+        let swing = self.digging_swing(
+            face.furnace_state(false),
+            held,
+            self.underwater_penalty(world, player.eye().to_array()),
+            grounded,
+            fatigue,
+        )?;
+        if swing.threshold == 0 || swing.thousandths / 1000 >= swing.threshold {
+            return None;
+        }
+        Some(swing.thousandths as f32 / 1000. / swing.threshold as f32)
     }
 }
 
@@ -151,20 +242,25 @@ impl Life {
         let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
             p.eye().to_array()
         });
-        let affinity = actor.gear.armor[0].is_some_and(|s| {
-            crate::equipment(s.id).armor_slot() == Some(0) && s.spells().level(6) != 0
-        });
-        let underwater = !affinity && world.medium(eye).is_water();
-        let profile = crate::equipment(tool_id);
-        let wear = profile.block_cost;
-        let spells = held
-            .filter(|_| wear != 0)
-            .map_or(Default::default(), Stack::spells);
-        let Some(rate) = digging_with(mined_block, profile, spells.level(32), underwater, grounded)
+        let Some(Swing {
+            rate,
+            profile,
+            spells,
+            step,
+            thousandths,
+            threshold,
+        }) = actor.digging_swing(
+            mined_block,
+            held,
+            actor.underwater_penalty(world, eye),
+            grounded,
+            self.mining_fatigue(actor.owner) > 0,
+        )
         else {
             actor.reset_mining();
             return;
         };
+        let wear = profile.block_cost;
         let material = if face.is_piston_head() {
             mined_block
         } else {
@@ -189,21 +285,9 @@ impl Life {
         {
             *mining = start;
         }
-        // Fifths of a work unit preserve partial swings across Haste changes.
-        let haste = actor
-            .gear
-            .active(crate::alchemy::Effect::Haste)
-            .map_or(0, |n| u32::from(n.min(1)) + 1);
-        let step = rate.per_tick * (5 + haste);
-        // Keep fractional work so slow tools still progress at 2.7%.
-        if self.mining_fatigue(actor.owner) > 0 && rate.threshold() > 0 {
-            let scaled = step * 27 + mining.fraction;
-            mining.fraction = scaled % 1000;
-            mining.work += scaled / 1000;
-        } else {
-            mining.work += step;
-        }
-        let threshold = rate.threshold() * 5;
+        let scaled = thousandths + mining.fraction;
+        mining.fraction = scaled % 1000;
+        mining.work += scaled / 1000;
         if mining.work < threshold {
             actor.progress = mining.work as f32 / threshold as f32;
             if let Some(lit) = mined_block.light_redstone_ore() {

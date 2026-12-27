@@ -186,6 +186,7 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
                 SampledInput {
                     input,
                     turned: None,
+                    sequence: sent as u64 + 1,
                 },
             );
             pending.push_back((now, pending.len() + 1));

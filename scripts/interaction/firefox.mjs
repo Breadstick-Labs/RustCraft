@@ -176,13 +176,16 @@ try {
         let start = performance.now(),
           index = -1
         window.pixelTrace = ['index,begin_ms,end_ms,brown,dark,blue,stone']
-        let previous
+        const history = []
         const press = (e) => {
           if (e.type === 'keydown' && (e.code !== 'KeyE' || e.repeat)) return
           index++
           start = e.timeStamp
           // Prediction may already be visible in the first post-event sample.
-          if (previous && previous[1] <= start) {
+          // A readback may finish during event dispatch. Only a frame
+          // fully sampled before the event can establish its baseline.
+          const previous = history.findLast((frame) => frame[1] < start)
+          if (previous) {
             const [begin, end, ...colors] = previous
             window.pixelTrace.push([index, begin - start, end - start, ...colors].join(','))
           }
@@ -224,7 +227,8 @@ try {
               stone++
           }
           const end = performance.now()
-          previous = [begin, end, brown, dark, blue, stone]
+          history.push([begin, end, brown, dark, blue, stone])
+          if (history.length > 8) history.shift()
           window.pixelTrace.push(
             [
               index,
@@ -240,6 +244,8 @@ try {
         }
         requestAnimationFrame(sample)
       })
+    if (process.env.TRACE_PIXELS)
+      await page.waitForFunction(() => window.pixelTrace.length >= 4)
     const capture = async (key) => {
       if (verify) await page.screenshot({ path: out + '.' + key + '.png' })
     }

@@ -1,4 +1,5 @@
 //! Bridge network frames to the desktop world and renderer.
+mod mining;
 mod movement;
 
 use super::{Desktop, Menu, input};
@@ -38,6 +39,9 @@ fn stick_sectors_preserve_small_motion_and_diagonals() {
 #[derive(Default)]
 pub(super) struct RemoteView {
     motion: movement::Motion,
+    mining: mining::Mining,
+    through: u64,
+    last_tick: Option<u64>,
     pending_mine: Option<([i32; 3], Instant)>,
     action_clock: Option<u64>,
     pub names: Vec<String>,
@@ -57,6 +61,16 @@ pub(super) struct RemoteView {
 }
 
 impl RemoteView {
+    pub(super) fn mining_progress(&self, target: Option<[i32; 3]>, confirmed: f32) -> f32 {
+        self.mining.progress(target).unwrap_or_else(|| {
+            if target == self.mining_cell {
+                confirmed
+            } else {
+                0.
+            }
+        })
+    }
+
     fn previous_action_tick(&mut self, now: u64) -> u64 {
         // The first snapshot establishes a baseline. Overlapping or older
         // replies cannot advance a cue twice. A new scene gets a fresh clock.
@@ -281,7 +295,8 @@ impl Desktop {
         }
         #[cfg(feature = "interaction-trace")]
         crate::interaction::input("sample", input);
-        self.online.input(input, jump_press, self.input.brushing);
+        let sequence = self.online.input(input, jump_press, self.input.brushing);
+        self.predict_mining(input, sequence);
         if let Some(live) = resume {
             self.online.input(live, jump_press.map(|_| false), false);
         }
@@ -398,11 +413,18 @@ impl Desktop {
                 &self.explorer,
                 &mut self.world,
             ),
-            Update::Frame(frame, pending) => {
+            Update::Frame(frame, pending, through) => {
+                if self.remote.last_tick.is_some_and(|t| frame.tick < t)
+                    || through < self.remote.through
+                {
+                    return;
+                }
                 if self.world.generator() != frame.generator {
                     self.world = World::with_generator(self.world.seed(), frame.generator);
                     self.reset_scene();
                 }
+                self.remote.through = through;
+                self.remote.last_tick = Some(frame.tick);
                 self.chat.receive(&frame.chat);
                 #[cfg(feature = "interaction-trace")]
                 let tick = frame.tick;
@@ -569,7 +591,19 @@ impl Desktop {
                 self.break_effect(cell, before);
             }
         }
-        self.mining_feedback(self.remote.mining_cell);
+        self.remote.mining.grounded = frame.grounded;
+        let material = self
+            .remote
+            .mining
+            .cell()
+            .and_then(|cell| self.world.loaded_block(cell));
+        self.remote.mining.reconcile(
+            self.remote.through,
+            frame.mining_cell,
+            self.explorer.progress,
+            material,
+            frame.mining_delay,
+        );
         if newest
             && !self
                 .remote

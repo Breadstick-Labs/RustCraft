@@ -7,7 +7,7 @@ use web_time::{Duration, Instant};
 pub enum Update {
     Welcome(Arrival),
     Sent(Instant, SampledInput),
-    Frame(Box<Frame>, usize),
+    Frame(Box<Frame>, usize, u64),
     #[cfg(not(target_arch = "wasm32"))]
     Info(String),
     Closed(String),
@@ -21,6 +21,7 @@ pub const MAX_PENDING: usize = rustcraft_net::MAX_ACKNOWLEDGED as usize;
 pub struct SampledInput {
     pub input: Input,
     pub turned: Option<Instant>,
+    pub sequence: u64,
 }
 
 /// Movement changes can wake the sender between ticks. Keep action edges
@@ -75,6 +76,10 @@ impl Controls {
         wake || !already_urgent && self.urgent()
     }
 
+    pub fn sequence(&self) -> u64 {
+        self.input.latest_sequence()
+    }
+
     pub fn urgent(&self) -> bool {
         self.input.has_edges() || self.sent_mining != self.mining
     }
@@ -102,6 +107,7 @@ impl Controls {
                 ..input
             },
             turned: self.turned.take(),
+            sequence: self.input.sampled_sequence(),
         })
     }
 }
@@ -116,7 +122,8 @@ fn mine_cell(input: Input) -> Option<[i32; 3]> {
 pub struct Pace {
     next: Instant,
     moving: bool,
-    sent: VecDeque<Instant>,
+    sent: VecDeque<(Instant, u64)>,
+    pub acknowledged: u64,
     limit: usize,
     late: usize,
     last_frame: Option<Instant>,
@@ -129,6 +136,7 @@ impl Pace {
             next: now,
             moving: false,
             sent: VecDeque::new(),
+            acknowledged: 0,
             limit: MAX_PENDING,
             late: 0,
             last_frame: None,
@@ -158,7 +166,7 @@ impl Pace {
         }
         self.moving = moving;
         self.next += TICK_DURATION;
-        self.sent.push_back(now);
+        self.sent.push_back((now, sample.sequence));
         Update::Sent(at, sample)
     }
 
@@ -178,11 +186,12 @@ impl Pace {
         if self.sent.len() >= self.limit {
             self.next = self.next.max(now);
         }
-        let sent = self
+        let (sent, sequence) = self
             .sent
             .drain(..count)
             .next_back()
             .expect("validated batch");
+        self.acknowledged = sequence;
         // Budget for transit, waiting for a host tick and one sample of
         // jitter. QUIC measures transit separately, so a host-side backlog
         // can't keep a formerly slow connection's window inflated.
@@ -460,6 +469,29 @@ mod tests {
             assert!(changed.command.is_none());
         }
         assert!(c.sample(now, next).is_none());
+    }
+
+    #[test]
+    fn retire_only_the_input_sequences_sent_in_this_batch() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut c = Controls::default();
+        for slot in [1, 1, 1, 2, 3] {
+            c.push(Input {
+                slot,
+                ..Default::default()
+            });
+        }
+        assert_eq!(c.sequence(), 5);
+        for expected in [1, 4, 5] {
+            let sample = c.sample(now, now).unwrap();
+            assert_eq!(sample.sequence, expected);
+            pace.sent(now, sample);
+        }
+        assert_eq!(pace.acknowledge_batch(now, None, 2).unwrap(), 1);
+        assert_eq!(pace.acknowledged, 4);
+        assert_eq!(pace.acknowledge_batch(now, None, 1).unwrap(), 0);
+        assert_eq!(pace.acknowledged, 5);
     }
 
     fn send(pace: &mut Pace, now: Instant) {

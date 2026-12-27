@@ -11,6 +11,7 @@ mod height;
 mod liquids;
 mod maps;
 mod metabolism;
+mod mining_preview;
 mod notes;
 mod passage;
 mod pressure;
