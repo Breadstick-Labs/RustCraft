@@ -104,3 +104,48 @@ fn piglin_hunts_flee_visible_undead_and_only_lit_soul_campfires() {
         }
     }
 }
+
+#[test]
+fn pigman_alarm_requires_a_surviving_hit() {
+    use Creature::Pigman;
+    for victim in [Body::Creature(Pigman), Body::Young(Pigman)] {
+        for bow in [false, true] {
+            for hp in [1, 20] {
+                let mut g = Game::new(95);
+                let young = matches!(victim, Body::Young(_));
+                if bow {
+                    g.actor.pack.items.belt[0] = stack(261, 1);
+                    g.actor.gear.offhand = Some(Stack::one(262));
+                    g.press(0, Command::Use);
+                    g.wait(9);
+                } else {
+                    g.actor.pack.items.belt[0] = stack(276, 1);
+                }
+                g.life.entity([8.5, 116., 6.5], victim, hp);
+                g.life.entity([11.5, 116., 8.5], Body::Creature(Pigman), 20);
+                g.player.pitch = if young { -0.52 } else { -0.25 };
+                if bow {
+                    g.press(0, Command::ReleaseWeapon);
+                    g.reload();
+                    g.wait(3);
+                } else {
+                    g.press(0, Command::Attack);
+                }
+                let left = g.life.entities.iter().find(|e| e.id == 1).map(|e| e.health);
+                assert!(
+                    matches!((hp, left), (1, None) | (20, Some(1..=19))),
+                    "{victim:?} bow={bow} hp={hp} left={left:?}"
+                );
+                g.reload();
+                g.wait(36);
+                let witness = g.life.entities.iter().find(|e| e.id == 2).unwrap();
+                assert_eq!(
+                    witness.at[0] < 9.5,
+                    hp == 20,
+                    "{victim:?} bow={bow} hp={hp}"
+                );
+                assert_eq!(g.actor.vitals.health < 20, hp == 20);
+            }
+        }
+    }
+}

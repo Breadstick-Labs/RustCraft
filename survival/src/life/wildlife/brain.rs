@@ -1217,7 +1217,7 @@ impl Life {
         let Some(struck) = self
             .entities
             .iter()
-            .find(|e| e.id == id && (e.health > 0 || !e.zombie_family()))
+            .find(|e| e.id == id && (e.health > 0 || !e.needs_live_alarm()))
             .and_then(|e| Mob::snapshot(e, &self.environment, night, now))
         else {
             return;

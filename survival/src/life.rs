@@ -2858,7 +2858,7 @@ impl Life {
         }
         if !self.entities[i].bee()
             && !self.entities[i].armadillo()
-            && !self.entities[i].zombie_family()
+            && !self.entities[i].needs_live_alarm()
             && !matches!(
                 self.entities[i].body,
                 Body::Creature(Creature::Dolphin | Creature::Piglin | Creature::PiglinBrute)
@@ -3038,7 +3038,7 @@ impl Life {
             let point = e.at;
             self.bee_alarm(point, actor.owner);
         } else if e.armadillo()
-            || (e.zombie_family()
+            || (e.needs_live_alarm()
                 || matches!(
                     e.body,
                     Body::Creature(Creature::Dolphin | Creature::Piglin | Creature::PiglinBrute)

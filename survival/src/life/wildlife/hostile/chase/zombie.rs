@@ -12,6 +12,16 @@ impl Creature {
 }
 
 impl Entity {
+    // A fatal blow cannot rally these groups. Pigmen share this rule
+    // without joining the ordinary zombies' hunting or targeting logic.
+    pub(in crate::life) fn needs_live_alarm(&self) -> bool {
+        self.zombie_family()
+            || matches!(
+                self.body,
+                Body::Creature(Creature::Pigman) | Body::Young(Creature::Pigman)
+            )
+    }
+
     pub(in crate::life) fn zombie_family(&self) -> bool {
         matches!(self.body, Body::Creature(kind) | Body::Young(kind) if kind.zombie_family())
     }

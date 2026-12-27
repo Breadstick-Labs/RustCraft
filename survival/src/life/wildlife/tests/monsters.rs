@@ -337,6 +337,20 @@ fn player_projectiles_alert_the_nearby_group_as_well_as_the_individual() {
 }
 
 #[test]
+fn a_fatal_arrow_does_not_alert_other_pigmen() {
+    for victim in [Body::Creature(Pigman), Body::Young(Pigman)] {
+        let (mut life, mut w) = arena();
+        life.entity(point(3, 0), victim, 1);
+        let pack = add(&mut life, Pigman, 6, 1);
+        let (actor, p) = player(51, 0);
+        life.launch_projectile(above(p.feet, 0.65), [2.9, 0., 0.], 262, Some(actor.owner));
+        life.tick_players(&mut w, [(&actor, &p)]);
+        assert!(!life.entities.iter().any(|e| e.id == 1));
+        assert!(life.brains[&pack].plan.focus.is_none());
+    }
+}
+
+#[test]
 fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
     for charged in [false, true] {
         let (mut life, mut w) = arena();
