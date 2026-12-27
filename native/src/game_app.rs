@@ -88,6 +88,8 @@ pub struct Desktop {
     trace: Option<trace::Trace>,
     prefs: crate::preferences::Preferences,
     wardrobe: crate::skin::Wardrobe,
+    #[cfg(not(target_arch = "wasm32"))]
+    refresh: crate::textures::Refresh<crate::textures::Art>,
     palette: crate::survival_ui::Palette,
     settings_open: bool,
     menu: Menu,
@@ -237,6 +239,8 @@ impl Desktop {
             root,
             prefs,
             wardrobe,
+            #[cfg(not(target_arch = "wasm32"))]
+            refresh: Default::default(),
             palette: Default::default(),
             settings_open: false,
             menu: if benchmark.is_some() {

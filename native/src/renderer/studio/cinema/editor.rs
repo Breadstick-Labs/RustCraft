@@ -443,7 +443,9 @@ impl Editor {
             self.playing = false;
             return tab;
         }
-        if self.apply {
+        // F5 may prepare a newer generation during export. Keep the
+        // original worker and its frozen pages until that job completes.
+        if self.apply && !self.working() {
             self.compile(ctx, state, art);
         }
         egui::TopBottomPanel::bottom("script status")
