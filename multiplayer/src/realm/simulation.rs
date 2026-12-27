@@ -170,6 +170,7 @@ impl<S> Simulation<S> {
                 };
                 p.input = inbox.pending.sample_for_tick();
                 if p.resolved.through != inbox.pending.applied {
+                    p.blocking = None;
                     p.resolved.through = inbox.pending.applied;
                     p.resolved.sampled_at = self.tick;
                 }
@@ -313,6 +314,15 @@ impl<S> Simulation<S> {
                         || actor.pack.items.belt[p.player.slot]
                             .and_then(rustcraft_survival::placement::block)
                             .is_some());
+                if stale
+                    && let (Some(Edit::Place(cell)), Some((surface, _))) = (edit, hit)
+                    && cell == surface
+                {
+                    // The ray hit the requested cube itself. Send its real
+                    // state with the rejection, even behind dense columns.
+                    // A hint alone cannot select the priority patch.
+                    p.blocking = Some(surface);
+                }
                 let cmd = p
                     .input
                     .command
