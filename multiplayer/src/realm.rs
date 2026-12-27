@@ -555,6 +555,30 @@ impl<S> Simulation<S> {
                 .validate_station(&mut layer.world, actor, player.feet);
         }
 
+        // Disposable diagnostic worlds only. Use an identical ray, tool and support
+        // for each trial. Gameplay after joining follows the normal Survival rules.
+        #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+        if std::env::var_os("RUSTCRAFT_TRACE_FIXTURE").is_some() && self.online.is_empty() {
+            use rustcraft_voxel::Block;
+            player.relocate([8.5, 119., 8.5]);
+            player.pitch = 0.;
+            player.yaw = 0.;
+            player.slot = 0;
+            actor.pack.items.belt[0] = Some(rustcraft_survival::Stack {
+                id: 3,
+                meta: 0,
+                count: 64,
+            });
+            for z in 4..=8 {
+                layer.world.set(8, 118, z, Block::Stone);
+                for y in 119..=122 {
+                    layer.world.set(8, y, z, Block::Air);
+                }
+            }
+            layer.world.set(8, 120, 4, Block::Stone);
+            layer.revision += 1;
+            layer.revisions.insert(ChunkPos::at(8, 4), layer.revision);
+        }
         self.locations.take();
         self.online
             .insert(id, Connected::new(name, player, self.tick));

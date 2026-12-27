@@ -407,6 +407,14 @@ impl TerrainStream {
                         self.resident.insert(mesh.pos, size);
                         let start = Instant::now();
                         apply(MeshUpdate::Upload(mesh.pos, &mesh.quads, mesh.light));
+                        #[cfg(feature = "interaction-trace")]
+                        if mesh.pos == ChunkPos::at(8, 5) {
+                            crate::interaction::mark(
+                                "upload",
+                                0,
+                                start.elapsed().as_micros() as u64,
+                            );
+                        }
                         activity.upload_us += start.elapsed().as_micros() as u64;
                         bytes += size;
                         uploads += 1;

@@ -110,6 +110,8 @@ impl Connection {
         let inbox = Rc::new(RefCell::new(VecDeque::new()));
         let queue = inbox.clone();
         let callback = Closure::new(move |event: MessageEvent| {
+            #[cfg(feature = "interaction-trace")]
+            crate::interaction::mark("ws", 0, 0);
             let mut queue = queue.borrow_mut();
             if queue.len() >= MAX_PENDING {
                 queue.clear();
@@ -185,6 +187,8 @@ impl Connection {
             }
             Phase::Play(pace) => {
                 let frame = Frame::from_scene(packet(&data)?).context("Invalid world view")?;
+                #[cfg(feature = "interaction-trace")]
+                crate::interaction::mark("rx", frame.tick, 0);
                 Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
             }
         };
@@ -201,6 +205,8 @@ impl Connection {
             && let Some(deadline) = pace.deadline()
             && let Some(sample) = self.input.sample(now, deadline)
         {
+            #[cfg(feature = "interaction-trace")]
+            crate::interaction::input("send", sample.input);
             let packet = postcard::to_allocvec(&Request {
                 input: sample.input,
                 chat: self.chat.borrow_mut().pop_front(),
@@ -256,6 +262,11 @@ impl Online {
             code: String::new(),
             connection: None,
         }
+    }
+    #[cfg(feature = "interaction-trace")]
+    pub fn trace_join(&mut self, address: String) {
+        self.address = address;
+        self.connection = Some(Connection::connect(self).expect("trace endpoint"));
     }
     pub fn show(&mut self) {
         self.open = true;

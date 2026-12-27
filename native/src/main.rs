@@ -17,6 +17,8 @@ mod field_art;
 mod folders;
 mod game_app;
 mod held;
+#[cfg(feature = "interaction-trace")]
+mod interaction;
 mod item_art;
 mod lake;
 mod machine_art;

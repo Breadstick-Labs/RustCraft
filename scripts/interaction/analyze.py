@@ -1,0 +1,349 @@
+"""Join a single graphical connection to the diagnostic server's monotonic timeline."""
+
+import argparse
+import csv
+import json
+import math
+import statistics
+from bisect import bisect_left, bisect_right
+from collections import defaultdict, namedtuple
+from pathlib import Path
+
+Event = namedtuple("Event", "t kind a b order")
+Packet = namedtuple(
+    "Packet", "session seq tick start read queued clock changed locked view end"
+)
+
+
+def read_server(path):
+    packets = defaultdict(dict)
+    arrivals = {}
+    ticks = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.startswith("RCT,"):
+            continue
+        _, kind, *fields = line.split(",")
+        if kind == "tick":
+            clock, *times = map(int, fields)
+            ticks[clock] = times
+        elif kind == "arrival":
+            session, seq, at = map(int, fields)
+            arrivals[(session, seq)] = at
+        elif kind == "req":
+            p = Packet(*map(int, fields))
+            packets[p.session][p.seq] = p
+    return packets, ticks, arrivals
+
+
+def read_client(path):
+    events = defaultdict(list)
+    with path.open(encoding="utf-8-sig") as f:
+        for order, row in enumerate(csv.DictReader(f)):
+            e = Event(int(row["us"]), row["event"], int(row["a"]), int(row["b"]), order)
+            events[e.kind].append(e)
+    return events
+
+
+EFFECTS = {1: ("place",), 2: ("crack", "gone"), 3: ("open",), 4: ("close",)}
+COUNTERS = {
+    "index", "effect", "request", "tick", "depth", "server_ticks",
+    "neutral_before_sample", "first_paint_after_apply", "frames", "predicted",
+    "failure", "rollback", "ack_count",
+}
+
+
+def stats(values):
+    """Median, nearest-rank p95 and maximum over observations, never blanks."""
+    samples = sorted(v for v in values if v is not None)
+    if not samples:
+        return None
+    return {
+        "n": len(samples),
+        "p50": statistics.median(samples),
+        "p95": samples[math.ceil(0.95 * len(samples)) - 1],
+        "max": samples[-1],
+    }
+
+
+def milliseconds(row):
+    return {
+        k: round(v / 1000, 3) if v is not None and k not in COUNTERS else v
+        for k, v in row.items()
+    }
+
+
+class Window:
+    """One non-overlapping fixture action. Order disambiguates equal clocks."""
+
+    def __init__(self, events, start, stop):
+        self.events = events
+        self.press = start
+        self.stop = stop
+
+    def matching(self, kind, after, a=None):
+        events = self.events[kind]
+        start = bisect_right(events, after.order, key=lambda e: e.order)
+        for i in range(start, len(events)):
+            e = events[i]
+            if e.order >= self.stop:
+                break
+            if a is None or e.a == a:
+                yield e
+
+    def first(self, kind, after=None, a=None):
+        return next(self.matching(kind, after or self.press, a), None)
+
+    def before(self, kind, event):
+        events = self.events[kind]
+        i = bisect_left(events, event.order, key=lambda e: e.order)
+        return events[i - 1] if i else None
+
+    def visual(self, effect, applied, reply):
+        # For predicted attempts, require separate proof of the intended local
+        # result and acknowledgement. A hand animation cannot satisfy either.
+        code = 5 if effect == "gone" else self.press.a
+        prediction = self.first("predict", a=code)
+        confirmed = self.first("confirm", reply, code)
+        terrain = effect in ("place", "gone")
+        patch = self.first("patch", reply, int(effect == "place")) if terrain else None
+        if prediction and not (confirmed or patch):
+            raise ValueError("unconfirmed prediction")
+        update = self.first("applied", confirmed or patch) if confirmed or patch else applied
+        if not update or update.order < applied.order:
+            raise ValueError("missing authoritative update")
+        local = prediction or update
+        mesh = None
+        if effect == "crack":
+            paint = self.first("paint", a=1)
+            aim = self.before("aim", paint) if paint else None
+            if not aim or aim.a != 1 or aim.order <= self.press.order:
+                raise ValueError("mining did not target the fixture")
+        elif terrain:
+            if not patch and not prediction:
+                raise ValueError("missing terrain change")
+            # A preview may be separate geometry. Otherwise demand a matching
+            # chunk upload, even if a local edit already changed targeting.
+            preview = self.first("preview", prediction, code) if prediction else None
+            mesh = self.first("upload", prediction or patch)
+            if preview and (not mesh or preview.order < mesh.order):
+                mesh = None
+                paint = self.first("paint", preview)
+            else:
+                paint = self.first("paint", mesh) if mesh else None
+        else:
+            expected = int(effect == "open")
+            prev = self.before("ui", self.press)
+            if prev and prev.a == expected:
+                raise ValueError("pack already in requested state")
+            ui = self.first("ui", a=expected)
+            paint = self.first("paint", ui) if ui else None
+            if paint and (ui.order < local.order or self.before("ui", paint).a != expected):
+                raise ValueError("unverified pack transition")
+        if not paint or paint.order < local.order:
+            raise ValueError("missing render evidence")
+        present = self.first("present", paint)
+        if not present:
+            raise ValueError("missing presentation")
+        return update, paint, present, mesh
+
+
+def responses(events):
+    """Expand ordered cumulative acknowledgements without inventing extra views."""
+    rx, ws, ack = events["rx"], events["ws"][2:], events["ack"]
+    if (events["ws"] and len(ws) < len(rx)) or (ack and len(ack) != len(rx)):
+        raise ValueError("Incomplete response stream")
+    replies = []
+    for i, reply in enumerate(rx):
+        count = ack[i].a if ack else 1
+        if ack and not (
+            1 <= count <= 8
+            and (rx[i - 1].order if i else -1) < ack[i].order < reply.order
+        ):
+            raise ValueError("Invalid acknowledgement")
+        arrival = ws[i] if ws else reply
+        replies.extend([(reply, arrival, count)] * count)
+    if len(replies) > len(events["send"]) or any(
+        send.order >= arrival.order
+        for send, (_, arrival, _) in zip(events["send"], replies)
+    ):
+        raise ValueError("Acknowledged an unsent request")
+    return replies
+
+
+def analyze(client, server, *, keep_failures=False):
+    """Yield one record per intended effect. Only verified rows have a total."""
+    sessions, ticks, arrivals = read_server(server)
+    ev = read_client(client)
+    replies = responses(ev)
+    if not ev["present"] or not ev["press"] or len(replies) <= 5:
+        raise ValueError("Incomplete capture or missing presentation hook")
+    matched = [
+        s for s in sessions.values()
+        if all(i in s and s[i].tick == r.a for i, (r, _, _) in enumerate(replies))
+    ]
+    if len(matched) != 1:
+        raise ValueError("Missing or ambiguous connection. Capture a single server lifetime.")
+    packets = matched[0]
+    if ev["age"] and len(ev["age"]) != len(ev["press"]):
+        raise ValueError("Incomplete request or input event stream")
+    sidecar = Path(str(client) + ".path.json")
+    injected = json.loads(sidecar.read_text())["injected_us"] if sidecar.exists() else []
+    if sidecar.exists() and len(injected) < len(replies):
+        raise ValueError("Missing artificial delay samples")
+    for i, press in enumerate(ev["press"]):
+        end = (
+            ev["press"][i + 1].order if i + 1 < len(ev["press"])
+            else ev["present"][-1].order + 1
+        )
+        window = Window(ev, press, end)
+        age = ev["age"][i].a if ev["age"] else 0
+        origin = press.t - age
+        for effect in EFFECTS[press.a]:
+            code = 5 if effect == "gone" else press.a
+            prediction = window.first("predict", a=code)
+            rollback = window.first("rollback", a=code)
+            correction = rollback or window.first("correct", a=code)
+            row = {
+                "index": i, "effect": effect, "failure": "",
+                "event_at": origin, "event_queue": age,
+                "prediction": prediction.t - origin if prediction else None,
+                "correction": correction.t - origin if correction else None,
+                "rollback": int(bool(rollback)),
+            }
+            try:
+                reply, applied = _request(window, row, origin, packets, ticks, arrivals, replies, injected)
+                if rollback:
+                    raise ValueError("prediction rolled back")
+                update, paint, present, mesh = window.visual(effect, applied, reply)
+                local = prediction or update
+                row.update(
+                    server_ticks=update.a - reply.a,
+                    first_paint_after_apply=int(window.first("paint", update) == paint),
+                    extra_updates=update.t - applied.t,
+                    mesh=mesh.t - local.t if mesh else 0,
+                    mesh_upload=mesh.b if mesh and mesh.b else None,
+                    upload_at=mesh.t - origin if mesh else None,
+                    render=present.t - (mesh or local).t,
+                    total=present.t - origin,
+                    confirmation=update.t - origin,
+                    after_apply=present.t - update.t,
+                    predicted=int(bool(prediction) and paint.order < update.order),
+                    frames=sum(e.order <= present.order for e in window.matching("present", press)),
+                )
+            except ValueError as exc:
+                if not keep_failures:
+                    raise ValueError(f"{effect} {i}: {exc}") from exc
+                row["failure"] = str(exc)
+            yield milliseconds(row)
+
+
+def _request(window, row, origin, packets, ticks, arrivals, replies, injected):
+    press = window.press
+    send = window.events["send"]
+    sample = window.first("sample", a=press.a)
+    req = window.first("send", a=press.a)
+    if not sample or not req:
+        raise ValueError("missing sampled or transmitted input")
+    j = bisect_left(send, req.order, key=lambda e: e.order)
+    if j >= len(replies) or req.order < sample.order:
+        raise ValueError("missing ordered response")
+    reply, received, count = replies[j]
+    applied = window.first("applied", reply, reply.a)
+    if applied is None:
+        raise ValueError("missing applied response")
+    p = packets[j]
+    wake, step, done, notify = ticks[p.clock]
+    receipt = arrivals.get((p.session, p.seq))
+    arrival = received.t
+    if not (
+        p.read <= p.queued <= p.changed <= p.locked <= p.view <= p.end
+        and req.t <= arrival <= reply.t
+        and (receipt is None or receipt <= p.read)
+    ):
+        raise ValueError("inconsistent packet timeline")
+    swing = next((e for e in window.matching("aim", press) if e.b), None)
+    handpaint = window.first("paint", swing) if swing else None
+    handframe = window.first("present", handpaint) if handpaint else None
+    # Never subtract a host timestamp from a client timestamp. Client markers
+    # are relative to the input event, host markers to the first read start.
+    server_origin = packets[0].start
+    synthetic = injected[j] if injected else None
+    residual = arrival - req.t - (p.end - receipt) if receipt is not None else None
+    row.update(
+        request=j,
+        tick=reply.a,
+        depth=j - bisect_left(replies, req.order, key=lambda item: item[0].order) + 1,
+        ack_count=count,
+        server_arrival=receipt - server_origin if receipt is not None else None,
+        server_read=p.read - server_origin,
+        server_write=p.end - server_origin,
+        server_backlog=p.read - receipt if receipt is not None else None,
+        path_residual=residual,
+        injected=synthetic,
+        observed_residual=residual - (synthetic or 0) if residual is not None else None,
+        transport_rtt=reply.b or None,
+        swing=handframe.t - origin if handframe else None,
+        read_wait=p.read - p.start,
+        server_lock=p.locked - p.changed,
+        tick_work=done - step,
+        timer_to_lock=step - wake,
+        step_to_notify=notify - done,
+        neutral_before_sample=int(any(e.order < sample.order for e in window.matching("send", press, 0))),
+        input=sample.t - press.t,
+        pacing=req.t - sample.t,
+        path_and_backlog=arrival - req.t - (p.end - p.read),
+        enqueue=p.queued - p.read,
+        tick_wait=p.changed - p.queued,
+        view_write=p.end - p.changed,
+        browser_delivery=reply.t - arrival,
+        apply=applied.t - reply.t,
+        sampled_at=sample.t - origin,
+        sent_at=req.t - origin,
+        press_to_reply=reply.t - origin,
+        applied_at=applied.t - origin,
+    )
+    return reply, applied
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("server", type=Path)
+    args.add_argument("clients", type=Path, nargs="+")
+    args.add_argument("--expect", type=int, help="Expected trials per effect")
+    opts = args.parse_args()
+    failed = False
+    for client in opts.clients:
+        results = list(analyze(client, opts.server, keep_failures=True))
+        if opts.expect:
+            for name in ("place", "crack", "gone", "open", "close"):
+                count = sum(row["effect"] == name for row in results)
+                if count > opts.expect:
+                    raise ValueError(f"{name}: unexpected extra inputs")
+                results.extend(
+                    {"effect": name, "failure": "missing input", "index": None}
+                    for _ in range(opts.expect - count)
+                )
+        with client.with_suffix(".actions.csv").open("w", newline="") as f:
+            fields = dict.fromkeys(k for r in results for k in r)
+            writer = csv.DictWriter(f, fieldnames=list(fields))
+            writer.writeheader()
+            writer.writerows(results)
+        print(client.name)
+        for effect in ("place", "crack", "gone", "open", "close"):
+            subset = [r for r in results if r["effect"] == effect]
+            valid = [r for r in subset if not r["failure"]]
+            misses = len(subset) - len(valid)
+            failed |= bool(misses)
+            print(effect, len(valid), "failures", misses)
+            for k in ("total", "frames", "prediction", "confirmation", "server_backlog",
+                      "path_residual", "injected", "observed_residual", "transport_rtt",
+                      "pacing", "tick_wait", "tick_work", "mesh", "render"):
+                summary = stats(r[k] for r in valid)
+                if summary:
+                    print(" ", k, summary)
+    if failed:
+        raise SystemExit("Incomplete or rejected interactions. See failure column.")
+
+
+if __name__ == "__main__":
+    main()

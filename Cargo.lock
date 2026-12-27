@@ -3111,6 +3111,8 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+ "web-time",
+ "webpki-roots",
 ]
 
 [[package]]

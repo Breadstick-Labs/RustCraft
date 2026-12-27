@@ -12,6 +12,10 @@ path = "src/bin/server.rs"
 name = "rustcraft-agent"
 path = "src/bin/agent.rs"
 
+[features]
+interaction-trace = []
+interaction-arrivals = ["interaction-trace"]
+
 [dependencies]
 anyhow = "1"
 glam = "0.29"
@@ -43,3 +47,5 @@ futures-util = { version = "0.3", features = ["sink"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 base64 = "0.22"
+web-time = "1"
+webpki-roots = "1"

@@ -966,6 +966,14 @@ impl Desktop {
         if target.is_some() {
             self.input.continue_swing();
         }
+        #[cfg(feature = "interaction-trace")]
+        if self.online.playing {
+            crate::interaction::mark(
+                "aim",
+                u64::from(target == Some([8, 120, 5])),
+                u64::from(self.input.swing_progress() < 1.),
+            );
+        }
         let hand = (self.view_mode == ViewMode::FirstPerson
             && !self.explorer.interaction.resting()
             && !self.hide_hud

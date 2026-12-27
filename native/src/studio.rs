@@ -9,6 +9,9 @@
 #[cfg(target_arch = "wasm32")]
 fn main() {}
 
+#[cfg(feature = "interaction-trace")]
+mod interaction;
+
 include!("studio_engine.rs");
 
 #[cfg(not(target_arch = "wasm32"))]
