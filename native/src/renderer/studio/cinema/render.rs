@@ -86,6 +86,13 @@ impl Renderer {
 
     fn actors<'a>(scene: &'a Scene, frame: &Frame) -> ActorFrame<'a> {
         ActorFrame {
+            cages: scene
+                .life
+                .studio_cages(
+                    &scene.world,
+                    (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
+                )
+                .into(),
             local_craft: false,
             #[cfg(feature = "item-studio")]
             shot_seats: Some(&scene.seats),

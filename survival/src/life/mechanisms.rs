@@ -1146,9 +1146,8 @@ impl Life {
             if matches!(block.launch_id(), 4318 | 4319) {
                 self.relics.forget(p);
             }
-            if block.configured_spawner() {
-                self.spawner_ticks.remove(&p);
-                self.recovery.cages.remove(&p);
+            if matches!(block.launch_id(), 52 | 4318) {
+                self.cages.remove(&p);
             }
             if super::storage::has_station_data(block) {
                 self.reconcile_cell(w, p);

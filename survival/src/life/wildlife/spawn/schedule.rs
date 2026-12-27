@@ -319,11 +319,7 @@ impl Life {
             if (n / players.len() as u64).is_multiple_of(3)
                 && (!overworld || y <= 48 || y < w.surface(x, z).height - 5)
             {
-                self.spawn_from_cage(
-                    w,
-                    feet,
-                    mix(w.seed().wrapping_add(n.wrapping_mul(6364136223846793005))),
-                );
+                self.spawn_from_cage(w, feet, cages::site_draw(w, n));
             }
         }
         let area = Area::new(w, players);

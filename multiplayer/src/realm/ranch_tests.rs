@@ -954,11 +954,7 @@ fn chicken_jockey_scene_round_trips_two_observers_and_one_host_restart() -> Resu
             ));
             let full = Frame::from_scene(scene).expect("valid seat");
             assert_eq!(full.horses.jockeys, [pair]);
-            let legacy = postcard::to_allocvec(&(
-                &full.horses.cages,
-                &full.horses.animals,
-                &full.horses.rear,
-            ))?;
+            let legacy = postcard::to_allocvec(&(&full.horses.animals, &full.horses.rear))?;
             let current = postcard::to_allocvec(&full.horses)?;
             assert_eq!(current.len() - legacy.len(), 3);
             for broken in [
@@ -1062,7 +1058,7 @@ fn curing_a_seated_patient_preserves_both_peer_views_and_private_gratitude() -> 
 fn jockey_links_use_one_count_and_two_variable_width_entity_ids() -> Result<()> {
     use rustcraft_survival::life::{Jockey, horses::HorseView};
     let mut view = HorseView::default();
-    let old = postcard::to_allocvec(&(&view.cages, &view.animals, &view.rear))?.len();
+    let old = postcard::to_allocvec(&(&view.animals, &view.rear))?.len();
     assert_eq!(postcard::to_allocvec(&view)?.len() - old, 1);
     view.jockeys.push(Jockey {
         mount: u64::MAX - 1,

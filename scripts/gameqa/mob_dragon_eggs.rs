@@ -55,7 +55,7 @@ fn summoned_dragon_cage_never_turns_into_a_pig_after_reload() {
         assert_eq!(g.press(0, Command::Use).changed, Some(p));
         g.reload();
         let b = g.world.get(10, 116, 8);
-        assert_eq!(b, Block::PigSpawner);
+        assert_eq!(b, Block::EmptySpawner);
         assert_eq!(
             g.life.configured_egg(p, b).map(|e| e.kind),
             (meta == 90).then_some(Creature::Pig)

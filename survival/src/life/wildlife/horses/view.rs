@@ -2,15 +2,13 @@
 //! in this frame only. Owners, temper, genetics and future rolls stay private.
 use super::{Coat, Tack};
 use crate::life::{
-    Body, Cell, Creature, Entity, Explorer, Jockey, Life, Point, Ride, cell,
-    wildlife::{Countdown, Goal},
+    Body, Cell, Creature, Entity, Explorer, Jockey, Life, Point, Ride, wildlife::Goal,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HorseView {
-    pub cages: Vec<Cell>,
     pub animals: Vec<Appearance>,
     /// Non-horse pairs with both IDs visible in this frame.
     pub jockeys: Vec<Jockey>,
@@ -65,13 +63,10 @@ impl HorseView {
     }
 
     pub fn valid(&self, entities: &[Entity], viewer: &Explorer, peers: usize) -> bool {
-        if self.cages.len() > Life::VIEW_LIMIT
-            || self.animals.len() > Life::VIEW_LIMIT
+        if self.animals.len() > Life::VIEW_LIMIT
             || self.rear.len() > 3 * self.animals.len()
             || self.rear.windows(2).any(|w| w[0].0 > w[1].0)
             || entities.len() > Life::VIEW_LIMIT
-            || self.cages.windows(2).any(|p| p[0] >= p[1])
-            || self.cages.iter().any(|p| !crate::life::saved_cell(p[1]))
             || self.animals.windows(2).any(|p| p[0].id >= p[1].id)
         {
             return false;
@@ -210,23 +205,12 @@ impl Life {
 
     pub fn horse_view<'a>(
         &self,
-        feet: Point,
+        _feet: Point,
         entities: &[Entity],
         viewer: &'a Explorer,
         peers: impl IntoIterator<Item = &'a Explorer>,
     ) -> HorseView {
         let mut view = HorseView::default();
-        let x = cell(feet)[0];
-        view.cages.extend(
-            self.spawner_ticks
-                .range(
-                    [x.saturating_sub(17), i32::MIN, i32::MIN]
-                        ..=[x.saturating_add(17), i32::MAX, i32::MAX],
-                )
-                .filter_map(|(&p, count)| matches!(count, Countdown::Horse { .. }).then_some(p))
-                .filter(|&p| super::super::spawners::in_range(p, feet))
-                .take(Self::VIEW_LIMIT),
-        );
         let riders = std::iter::once(viewer)
             .chain(peers)
             .enumerate()

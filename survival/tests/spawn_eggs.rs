@@ -84,7 +84,7 @@ fn a_fresh_use_hatches_the_selected_species_without_throwing_a_chicken_egg() {
     assert_eq!(actor.pack.items.belt[0], None);
 }
 
-use rustcraft_survival::eggs::{EGGS, configured, from_meta};
+use rustcraft_survival::eggs::{EGGS, from_meta};
 
 #[test]
 fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
@@ -97,13 +97,7 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
         assert!(ids.insert(species.meta));
         let held = egg(species.meta.into());
         assert!(held.valid());
-        if species.kind.fish() || species.kind == Creature::GlowSquid {
-            assert_eq!(configured(species.spawner).unwrap().kind, Creature::Squid);
-        } else if species.shared_cage() {
-            assert_eq!(configured(species.spawner).unwrap().kind, Creature::Pig);
-        } else if species.kind != Creature::Horse {
-            assert_eq!(configured(species.spawner).unwrap().kind, species.kind);
-        }
+        assert!(species.preset.is_none());
         assert_eq!(from_meta(held.meta).unwrap().kind, species.kind);
         assert_eq!(
             labels::name(Some(held)),
@@ -141,14 +135,18 @@ fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
             let out = life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
             assert!(life.entities.is_empty());
             assert_eq!(out.changed, Some([0, 115, 0]));
-            assert_eq!(w.get(0, 115, 0), species.spawner);
             assert_eq!(
-                life.configured_egg([0, 115, 0], species.spawner)
+                life.cage_views(&w, aim().feet)[0].occupant,
+                rustcraft_survival::life::SpawnSpec::from_egg(*species)
+            );
+            assert_eq!(w.get(0, 115, 0), Block::EmptySpawner);
+            assert_eq!(
+                life.configured_egg([0, 115, 0], Block::EmptySpawner)
                     .unwrap()
                     .meta,
                 species.meta
             );
-            assert_eq!(placement::pick(species.spawner), Some(Stack::one(52)));
+            assert_eq!(placement::pick(Block::EmptySpawner), Some(Stack::one(52)));
             assert_eq!(actor.pack.items.belt[0], None, "{}", species.name);
         }
         w.set(0, 115, 0, Block::Stone);
@@ -322,6 +320,24 @@ fn real_rays_prefer_a_reachable_wall_then_fall_back_to_fluid_sources() {
 }
 
 #[test]
+fn ordinary_egg_replaces_chamber_rules_once_even_when_the_species_agrees() {
+    let mut w = World::new(64);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    w.set(0, 115, 0, Block::TrialSlowSkeletonSpawner);
+    for changed in [true, false] {
+        actor.pack.items.belt[0] = Some(egg(51));
+        let out = life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+        assert_eq!(out.changed.is_some(), changed);
+        assert_eq!(actor.pack.items.belt[0].is_none(), changed);
+        let block = w.get(0, 115, 0);
+        let occupant = life.configured_egg([0, 115, 0], block).unwrap();
+        assert_eq!(occupant.kind, Creature::Skeleton);
+        assert!(!occupant.chamber());
+    }
+}
+
+#[test]
 fn silk_touch_destroys_cages_and_releases_xp_without_dropping_a_spawn_source() {
     let mut w = World::new(64);
     let mut pick = Stack::one(278);
@@ -476,7 +492,7 @@ fn matching_land_animal_eggs_produce_offspring_and_never_consume_a_mismatch() {
             w.set(x, 115, z, Block::Grass);
         }
     }
-    for entry in EGGS.iter().filter(|e| e.shared_cage()) {
+    for entry in EGGS.iter().filter(|e| e.meta >= 132) {
         let mut life = Life::default();
         let mut actor = Explorer::default();
         life.entity([0.5, 116., 0.5], Body::Creature(entry.kind), 6);

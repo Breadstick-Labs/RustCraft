@@ -370,7 +370,11 @@ fn configured_cages_are_scoped_to_new_worlds_and_their_canonical_sites() {
             let mut saved = World::with_generator(sample.seed, old);
             let [x, y, z] = std::array::from_fn(|i| sample.origin[i] + local[i]);
             let original = saved.get(x, y, z);
-            assert!(!original.indexed_device(), "{kind:?} {original:?}");
+            assert_eq!(
+                original.indexed_device(),
+                original == Spawner,
+                "{kind:?} {original:?}"
+            );
             if let Some((selector, _, _)) = block.trial_state() {
                 let mut tall = World::with_generator(sample.seed, Generator::Tall);
                 assert_eq!(tall.get(x, y, z), selector);

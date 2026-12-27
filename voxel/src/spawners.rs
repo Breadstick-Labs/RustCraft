@@ -64,6 +64,15 @@ impl crate::Column {
 }
 
 impl World {
+    /// Check a candidate checkpoint without visiting new columns. On a fresh
+    /// decode this index contains every saved override for a cage or vault.
+    pub fn indexed_devices(&self) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {
+        self.spawners
+            .0
+            .iter()
+            .flat_map(|(&pos, entries)| self.device_cells(pos, entries))
+    }
+
     /// Visit just the surrounding nine columns. The caller checks precise
     /// distance to the player's feet for activation or display.
     pub fn spawners_near(&self, feet: [f32; 3]) -> impl Iterator<Item = ([i32; 3], Block)> + '_ {

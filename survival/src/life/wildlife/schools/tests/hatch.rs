@@ -79,15 +79,21 @@ fn same_block_cage_swaps_eggs_and_clears_the_saved_species_on_removal() {
             assert_eq!(actor.pack.items.belt[0], repeat.then_some(egg));
             life = reload(&life);
             assert_eq!(
-                life.configured_egg(WATER, Block::SquidSpawner)
+                life.configured_egg(WATER, world.block_state(WATER))
                     .unwrap()
                     .kind,
                 kind
             );
             let local = life.fish_view(FEET, &[]);
             assert!(local.valid(&[]));
-            assert_eq!(local.cage(WATER).unwrap().kind, kind);
-            assert!(life.fish_view([21., 116., 0.], &[]).cages.is_empty());
+            assert_eq!(
+                life.cage_views(&world, FEET)[0]
+                    .occupant
+                    .creature()
+                    .unwrap(),
+                kind
+            );
+            assert!(life.cage_views(&world, [21., 116., 0.]).is_empty());
         }
     }
     assert!(life.change(&mut world, WATER, Block::Air));
@@ -99,7 +105,10 @@ fn same_block_cage_swaps_eggs_and_clears_the_saved_species_on_removal() {
             .kind,
         Creature::Squid
     );
-    assert!(life.fish_view(FEET, &[]).cages.is_empty());
+    assert_eq!(
+        life.cage_views(&world, FEET)[0].occupant,
+        SpawnSpec::Adult(Creature::Squid)
+    );
 }
 
 #[test]

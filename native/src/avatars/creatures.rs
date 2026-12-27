@@ -465,13 +465,13 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
-            Allay | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat | CopperGolem
-            | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker | Fox | Giant
-            | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule | Nautilus
-            | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager | PolarBear
-            | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama | Vex
-            | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin | ZombieHorse
-            | ZombieNautilus => {
+            Allay | Armadillo | Axolotl | Bat | LanternMoth | Camel | CamelHusk | Cat
+            | CopperGolem | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker
+            | Fox | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule
+            | Nautilus | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager
+            | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
+            | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
+            | ZombieHorse | ZombieNautilus => {
                 return super::bestiary::draw(vertices, at, kind, fleece, young, ornate, collar);
             }
             HappyGhast | Frog | Turtle | Sniffer => {

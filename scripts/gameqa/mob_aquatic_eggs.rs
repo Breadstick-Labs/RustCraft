@@ -73,7 +73,7 @@ fn aquatic_eggs_distinguish_a_tadpole_cage_from_an_adult_frog() {
         assert!(g.actor.pack.items.belt[0].is_none());
         g.reload();
         let block = g.world.get(p[0], p[1], p[2]);
-        assert_eq!(block, Block::PigSpawner);
+        assert_eq!(block, Block::EmptySpawner);
         let assigned = g.life.configured_egg(p, block).unwrap();
         assert_eq!(u64::from(assigned.meta), meta);
         assert_eq!(

@@ -4,7 +4,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
-use rustcraft_survival::migration::{Layers, Plan, Schema, Source};
+use rustcraft_survival::migration::{Layers, Schema, Source};
 
 const V1: &[u8] = b"RCWORLD\x01";
 const HEADER: &[u8] = b"RCWORLD\x02";
@@ -96,9 +96,8 @@ impl Record {
             parked.insert(dim, layer);
             layers.insert(dim, sum);
         }
-        Slot::resume_dimensions(&mut self.info, &world, &parked)?;
         let source = self.schema.as_ref().map_or(origin, Source::Versioned);
-        let plan = Plan::build(source, layers)?;
+        let plan = Slot::prepare_checkpoint(&mut self.info, &world, &parked, source, layers)?;
         self.schema = Some(plan.schema);
         Ok(Prepared {
             world,

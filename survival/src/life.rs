@@ -20,7 +20,9 @@ mod mob_kit;
 pub use mob_kit::{ArmorMaterial, MobKit, Weapon};
 mod brewing;
 pub use brewing::{BrewingView, StandSound};
+mod cages;
 mod campfires;
+pub use cages::{CageView, SpawnSpec};
 mod cargo;
 mod channels;
 mod chorus;
@@ -394,97 +396,7 @@ pub struct Explorer {
     #[serde(default)]
     pub weapon_pose: Option<u8>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Creature {
-    Zombie,
-    Sheep,
-    Cow,
-    Pig,
-    Chicken,
-    Mooshroom,
-    Spider,
-    Creeper,
-    Wolf,
-    Squid,
-    Villager,
-    SnowGolem,
-    Skeleton,
-    CaveSpider,
-    Silverfish,
-    Slime,
-    Enderman,
-    Blaze,
-    Ghast,
-    Pigman,
-    MagmaCube,
-    Horse,
-    TropicalFish,
-    Cod,
-    Salmon,
-    Pufferfish,
-    GlowSquid,
-    Bee,
-    Husk,
-    Stray,
-    Bogged,
-    Breeze,
-    HappyGhast,
-    Frog,
-    Sniffer,
-    Turtle,
-    Shulker,
-    Allay,
-    Armadillo,
-    Axolotl,
-    Bat,
-    Camel,
-    CamelHusk,
-    Cat,
-    CopperGolem,
-    Creaking,
-    Dolphin,
-    Donkey,
-    Drowned,
-    ElderGuardian,
-    Endermite,
-    Evoker,
-    Fox,
-    Frostbite,
-    Giant,
-    Goat,
-    Guardian,
-    Hoglin,
-    Illusioner,
-    IronGolem,
-    Llama,
-    Mule,
-    Nautilus,
-    Ocelot,
-    Panda,
-    Parched,
-    Parrot,
-    Phantom,
-    Piglin,
-    PiglinBrute,
-    Pillager,
-    PolarBear,
-    Rabbit,
-    Ravager,
-    SkeletonHorse,
-    Strider,
-    SulfurCube,
-    TraderLlama,
-    Vex,
-    Vindicator,
-    WanderingTrader,
-    Warden,
-    Witch,
-    Wither,
-    WitherSkeleton,
-    Zoglin,
-    ZombieHorse,
-    ZombieNautilus,
-}
+pub use species::Creature;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
     Drop(Stack),
@@ -840,14 +752,19 @@ pub struct Life {
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
     furnace_xp: std::collections::BTreeMap<Cell, u16>,
-    // Only the host owns countdowns. The occupant is part of the voxel
-    // state so ordinary world saves and late join patches carry it too.
     #[serde(
         default,
         with = "crate::environment::entries",
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
-    spawner_ticks: std::collections::BTreeMap<Cell, wildlife::Countdown>,
+    cages: std::collections::BTreeMap<Cell, cages::Cage>,
+    // Only populated while reading the pre-1.6 cage vocabulary.
+    #[serde(
+        default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    spawner_ticks: std::collections::BTreeMap<Cell, cages::Countdown>,
     #[serde(
         default,
         with = "crate::environment::entries",
@@ -1188,9 +1105,8 @@ impl Life {
         if old.brush_host().is_some() || b.brush_host().is_some() {
             self.excavations.remove(&p);
         }
-        if old.configured_spawner() {
-            self.spawner_ticks.remove(&p);
-            self.recovery.cages.remove(&p);
+        if matches!(old.launch_id(), 52 | 4318) {
+            self.cages.remove(&p);
         }
         if old == Block::EndPortalFrame || b == Block::EndPortalFrame {
             self.forget_frame(p);

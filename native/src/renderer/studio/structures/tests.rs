@@ -320,7 +320,7 @@ fn configured_structure_cages_show_their_creatures_through_the_bars() -> Result<
         let cages = &mut site.model.as_mut().unwrap().cages;
         assert_eq!(cages.len(), 1);
         assert_eq!(cages[0].0, Vec3::new(-16.5, 67.5, 5.5));
-        assert_eq!(cages[0].1.spawner, b);
+        assert_eq!(cages[0].1.preset, Some(b));
         cages.clear();
         let empty = image.scene(&state, |target| site.draw(&mut stage, target, camera))?;
         let changed = visible
@@ -409,6 +409,7 @@ fn check_game_cage(
             &state.device,
             &state.queue,
             ActorFrame {
+                cages: life.cage_views(world, eye.into()).into(),
                 local_craft: false,
                 #[cfg(feature = "item-studio")]
                 shot_seats: None,
@@ -483,8 +484,8 @@ fn relic_cutaways_retain_the_configured_variant_until_the_wave_ends() {
         let b = cage.trial_pose(true, phase);
         let site = cage_site(b);
         if matches!(phase, 1 | 2) {
-            assert_eq!(site.cages[0].1.spawner, cage);
-            assert_eq!(displayed_egg(b).unwrap().spawner, cage);
+            assert_eq!(site.cages[0].1.preset, Some(cage));
+            assert_eq!(displayed_egg(b).unwrap().preset, Some(cage));
         } else {
             assert_eq!(site.cages.len(), 1);
             assert!(displayed_egg(b).is_none());

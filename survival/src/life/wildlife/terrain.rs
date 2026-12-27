@@ -217,6 +217,7 @@ impl Mob {
                 self.kind,
                 Creature::Guardian
                     | Creature::Bat
+                    | Creature::LanternMoth
                     | Creature::Dolphin
                     | Creature::Armadillo
                     | Creature::Allay

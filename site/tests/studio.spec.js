@@ -747,9 +747,9 @@ at 15 lid 0 0 0 close
     const filter = actors.getByLabel('Catalog filter')
     const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
     const snapshot = () => actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 111')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 112')
     await filter.selectOption('mobs')
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 92')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 93')
     for (const [name, frames] of [['Guardian', 100], ['ElderGuardian', 80], ['Warden', 102],
       ['Evoker', 100], ['Illusioner', 80], ['Wither', 40]]) {
       await search.fill('mob:' + name)

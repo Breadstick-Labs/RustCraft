@@ -1178,6 +1178,7 @@ impl Display {
                     &stage.state.device,
                     &stage.state.queue,
                     ActorFrame {
+                        cages: Default::default(),
                         local_craft: false,
                         #[cfg(feature = "item-studio")]
                         shot_seats: None,

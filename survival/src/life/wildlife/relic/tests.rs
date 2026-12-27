@@ -220,6 +220,45 @@ fn relic_trial_counts_only_registered_players_and_its_own_mobs() {
 }
 
 #[test]
+fn two_observers_follow_a_custom_trial_without_polling_a_terrain_change() {
+    use crate::life::{CageView, SpawnSpec};
+    let (mut life, mut world, mut visitor) = (Life::default(), World::new(64), player(33));
+    assert!(life.change(&mut world, P, Block::TrialSpawner));
+    assert!(life.cage_views(&world, FEET).is_empty());
+    let second = [7.5, FEET[1], 10.5];
+    for (code, kind) in [
+        (51, Creature::Skeleton),
+        (168, Creature::Warden),
+        (51, Creature::Skeleton),
+    ] {
+        visitor.pack.items.belt[0] = Stack::checked(383, code, 1);
+        life.act(&mut world, &mut visitor, aim(), false, Some(Command::Use));
+        assert!(visitor.pack.items.belt[0].is_none());
+        assert_eq!(at(&mut world, P), Block::EmptySpawner.trial_pose(false, 1));
+        let before = serde_json::to_vec(&life).unwrap();
+        for feet in [FEET, second, FEET] {
+            assert_eq!(
+                life.cage_views(&world, feet),
+                [CageView {
+                    cell: P,
+                    occupant: SpawnSpec::Adult(kind)
+                }]
+            );
+        }
+        assert_eq!(serde_json::to_vec(&life).unwrap(), before);
+        reload(&mut life, &mut world);
+        assert_eq!(
+            life.cage_views(&world, second)[0].occupant,
+            SpawnSpec::Adult(kind)
+        );
+    }
+    assert!(life.cage_views(&world, [100., 116., 8.]).is_empty());
+    assert!(life.change(&mut world, P, Block::Air));
+    assert!(life.change(&mut world, P, Block::TrialSpawner));
+    assert!(life.cage_views(&world, second).is_empty());
+}
+
+#[test]
 fn relic_egg_and_bottle_choose_occupant_and_ominous_state() {
     let (mut l, mut w, mut a) = (Life::default(), World::new(64), player(33));
     assert!(l.change(&mut w, P, Block::TrialSpawner));
@@ -244,6 +283,15 @@ fn relic_egg_and_bottle_choose_occupant_and_ominous_state() {
         step(&mut l, &mut w, &[observer(33)]),
         Block::EmptySpawner.trial_pose(true, 2)
     );
+    assert_eq!(
+        l.cage_views(&w, FEET),
+        [CageView {
+            cell: P,
+            occupant: SpawnSpec::Adult(Creature::Skeleton)
+        }]
+    );
+    reload(&mut l, &mut w);
+    l.prepare_cages(&w, false).unwrap();
     for _ in 0..40 {
         step(&mut l, &mut w, &[]);
     }
@@ -252,7 +300,7 @@ fn relic_egg_and_bottle_choose_occupant_and_ominous_state() {
         Body::Creature(Creature::Skeleton)
     ));
     assert!(l.change(&mut w, P, Block::Air));
-    assert!(l.relics.eggs.is_empty() && l.relics.waves.is_empty());
+    assert!(l.cages.is_empty() && l.relics.waves.is_empty());
 }
 
 #[test]
@@ -328,7 +376,7 @@ fn relic_all_chamber_profiles_keep_the_original_egg_and_interval() {
         );
         assert_eq!(l.take_changes(), [P]);
         let active = at(&mut w, P);
-        assert_eq!(eggs::configured(active).unwrap().spawner, selector);
+        assert_eq!(eggs::configured(active).unwrap().preset, Some(selector));
         l.time += if slow { 158 } else { 18 };
         step(&mut l, &mut w, &[]);
         assert!(l.entities.is_empty());

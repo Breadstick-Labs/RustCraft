@@ -346,7 +346,7 @@ impl Model {
             .iter()
             .filter_map(|&([x, y, z], egg)| {
                 let cell = [x, sample.origin[1] + y, z];
-                (displayed_egg(world.loaded_block(cell)?)?.spawner == egg.spawner)
+                (displayed_egg(world.loaded_block(cell)?)?.preset == egg.preset)
                     .then(|| (Vec3::from(cell.map(|n| n as f32 + 0.5)), egg))
             })
             .collect();

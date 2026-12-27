@@ -243,8 +243,8 @@ fn cage_reconfiguration_between_equal_block_ids_survives_reload_and_clears_on_re
         ..aim(0.)
     };
     for meta in [27, 27, 54, 27] {
-        let old = l.configured_egg(p, Block::ZombieSpawner).unwrap();
-        l.spawner_ticks.insert(p, Countdown::Ordinary(13));
+        let old = l.configured_egg(p, w.block_state(p)).unwrap();
+        l.cages.insert(p, cages::Cage::timed(old, 13));
         let hand = Stack {
             meta,
             ..Stack::one(383)
@@ -253,25 +253,31 @@ fn cage_reconfiguration_between_equal_block_ids_survives_reload_and_clears_on_re
         l.act(&mut w, &mut a, aim, false, Some(Command::Use));
         let unchanged = meta == u64::from(old.meta);
         assert_eq!(a.pack.items.belt[0].is_some(), unchanged);
-        assert_eq!(l.spawner_ticks.contains_key(&p), unchanged);
+        assert_eq!(l.cages[&p].ticks(), if unchanged { 13 } else { 20 });
         l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
         assert_eq!(
-            u64::from(l.configured_egg(p, Block::ZombieSpawner).unwrap().meta),
+            u64::from(l.configured_egg(p, w.block_state(p)).unwrap().meta),
             meta
         );
         assert_eq!(
-            l.village_view(aim.feet, 0, &[]).cages.contains(&p),
+            l.cage_views(&w, aim.feet)[0].occupant == SpawnSpec::ZombieVillager,
             meta == 27
         );
-        assert!(l.village_view(point(19, 0), 0, &[]).cages.is_empty());
+        assert!(l.cage_views(&w, point(19, 0)).is_empty());
     }
     assert!(l.change(&mut w, p, Block::Air));
     assert!(l.change(&mut w, p, Block::ZombieSpawner));
-    assert_eq!(l.configured_egg(p, Block::ZombieSpawner).unwrap().meta, 54);
-    l.recovery.cages.insert(p);
+    assert_eq!(l.configured_egg(p, w.block_state(p)).unwrap().meta, 54);
+    l.cages.insert(
+        p,
+        cages::Cage::Timed {
+            occupant: SpawnSpec::ZombieVillager,
+            ticks: 13,
+        },
+    );
     let blast = l.machines.detonate(&mut w, p, 4, l.time);
     l.apply_blast(&mut w, blast);
-    assert!(l.recovery.cages.is_empty());
+    assert!(l.cages.is_empty());
 }
 
 #[test]

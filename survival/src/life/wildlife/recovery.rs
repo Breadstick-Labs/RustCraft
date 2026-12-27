@@ -27,6 +27,7 @@ pub(in crate::life) struct Recovery {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     opinions: BTreeMap<u64, BTreeMap<u64, reputation::Opinion>>,
     dizzy: BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(in crate::life) cages: BTreeSet<Cell>,
 }
 

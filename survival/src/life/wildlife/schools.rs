@@ -179,10 +179,7 @@ impl Life {
         seen.len() == self.swimmers.len() + self.glow_squids.len()
             && self.swimmers.len() <= Self::VIEW_LIMIT
             && self.glow_squids.len() <= Self::VIEW_LIMIT
-            && self.spawner_ticks.iter().all(|(p, count)| {
-                !matches!(count, Countdown::Fish { .. } | Countdown::Assigned { .. })
-                    || crate::life::saved_cell(p[1])
-            })
+            && self.cages.keys().all(|p| crate::life::saved_cell(p[1]))
     }
 
     pub(in crate::life) fn capture_fish(

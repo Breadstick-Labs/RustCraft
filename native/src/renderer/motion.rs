@@ -972,6 +972,12 @@ impl Motion {
                     Creature::Vex => 4,
                     // Neither species has a juvenile form. Use the high
                     // gait bit to select their own articulated rigs.
+                    Creature::LanternMoth => {
+                        self.phase = 0.;
+                        instance.look[3] = 0.;
+                        instance.stride = 0.;
+                        21
+                    }
                     Creature::Allay | Creature::Bat => self.flight(instance, e, prior, elapsed, k),
                     Creature::Phantom => 5,
                     Creature::Axolotl => {

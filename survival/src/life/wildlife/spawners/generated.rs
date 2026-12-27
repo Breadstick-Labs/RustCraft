@@ -48,7 +48,8 @@ fn structure_eggs_survive_streaming_and_respect_replacements() {
                 WoodlandMansion => egg.kind == Creature::Spider,
                 BastionRemnant => egg.kind == Creature::MagmaCube,
                 TrialChambers =>
-                    b.trial_state() == Some((egg.spawner, false, 1)) && egg.spawner.trial_spawner(),
+                    b.trial_state() == Some((egg.preset.unwrap(), false, 1))
+                        && egg.preset.unwrap().trial_spawner(),
                 _ => false,
             });
             w.install(pos, g.column(view.seed, pos));
@@ -69,7 +70,7 @@ fn structure_eggs_survive_streaming_and_respect_replacements() {
                 assert_eq!(w.get(x, y, z), replacement);
                 assert_eq!(
                     occupants(&w, p),
-                    if replacement == Block::PigSpawner {
+                    if replacement.launch_id() == 52 {
                         vec![replacement]
                     } else {
                         vec![]
@@ -126,18 +127,18 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
             life.tick(&mut w, &[feet, feet]);
         }
         for (p, _) in &eggs {
-            assert_eq!(life.spawner_ticks[p].ticks(), 1, "{kind:?} {p:?}");
+            assert_eq!(life.cages[p].ticks(), 1, "{kind:?} {p:?}");
         }
         let mut data = vec![];
         w.snapshot().write_to(&mut data).unwrap();
         let mut w = World::from_bytes(&data).unwrap();
         let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
         for &([x, y, z], egg) in &eggs {
-            assert_eq!(w.get(x, y, z), egg.spawner);
+            assert_eq!(w.get(x, y, z), egg.preset.unwrap());
         }
         for _ in 0..80 {
             life.tick(&mut w, &[feet]);
-            if eggs.iter().all(|(p, _)| life.spawner_ticks[p].ticks() > 0) {
+            if eggs.iter().all(|(p, _)| life.cages[p].ticks() > 0) {
                 break;
             }
         }
@@ -150,10 +151,10 @@ fn generated_cages_spawn_the_displayed_creature_in_the_game_loop() {
             println!(
                 "{kind:?} {p:?} {} {matches} entities, cooldown {}",
                 egg.name,
-                life.spawner_ticks[p].ticks()
+                life.cages[p].ticks()
             );
             assert!(
-                matches > 0 && life.spawner_ticks[p].ticks() > 0,
+                matches > 0 && life.cages[p].ticks() > 0,
                 "{kind:?} {p:?} {egg:?}"
             );
         }
@@ -179,7 +180,7 @@ fn run_deep_chamber(mut w: World) {
     assert_eq!(w.get(104, -36, 200), cage.trial_pose(false, 1));
     life.tick(&mut w, &[feet]);
     assert_eq!(occupants(&w, p), [cage.trial_pose(false, 2)]);
-    assert!(!life.spawner_ticks.contains_key(&p));
+    assert!(!life.cages.contains_key(&p));
     let mut data = vec![];
     w.snapshot().write_to(&mut data).unwrap();
     let mut w = World::from_bytes(&data).unwrap();
@@ -257,7 +258,7 @@ fn all_trial_pieces_hatch_their_configured_species() {
             if mob.kind == Creature::Zombie {
                 assert_eq!(mob.young, species == "baby_zombie");
             }
-            assert_eq!(egg.spawner, selector);
+            assert_eq!(egg.preset.unwrap(), selector);
             assert!(mob.kind.monster());
         });
     }

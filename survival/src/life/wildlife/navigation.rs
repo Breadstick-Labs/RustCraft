@@ -126,7 +126,7 @@ impl Brain {
         if me.kind.fish()
             || me.kind == Creature::HappyGhast
             || me.kind == Creature::Parrot
-            || me.kind == Creature::Bat
+            || me.kind.ambient_flyer()
             || me.kind == Creature::Frog && me.young
             || me.kind == Creature::Bee
             || me.terrain_read().get(w, cell(me.at)).is_some_and(water)

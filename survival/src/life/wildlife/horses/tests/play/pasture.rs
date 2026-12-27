@@ -1,7 +1,7 @@
 use super::*;
 use crate::life::{
-    Cell,
-    wildlife::{Countdown, Mob, Observer},
+    CageView, Cell, SpawnSpec, cages,
+    wildlife::{Mob, Observer},
 };
 use rustcraft_voxel::climate::Biome;
 
@@ -106,17 +106,31 @@ fn typed_cage_survives_save_and_cannot_mistake_a_later_cow_or_removed_cage() {
     };
     assert_eq!(set(&mut l, &mut w, &mut a, 100), Some(p));
     assert!(a.pack.items.belt[0].is_none());
-    let view = l.horse_view(FEET, &[], &a, []);
-    assert_eq!(view.cages, [p]);
+    assert_eq!(
+        l.cage_views(&w, FEET),
+        [CageView {
+            cell: p,
+            occupant: SpawnSpec::Adult(Creature::Horse)
+        }]
+    );
     assert!(matches!(
-        l.spawner_ticks[&p],
-        Countdown::Horse { horse: 20 }
+        l.cages[&p],
+        cages::Cage::Timed {
+            occupant: SpawnSpec::Adult(Creature::Horse),
+            ticks: 20
+        }
     ));
     for _ in 0..19 {
         l.tick_spawners(&mut w, &[Observer::at(FEET); 2]);
     }
     (l, a) = checkpoint(&l, &a);
-    assert!(matches!(l.spawner_ticks[&p], Countdown::Horse { horse: 1 }));
+    assert!(matches!(
+        l.cages[&p],
+        cages::Cage::Timed {
+            occupant: SpawnSpec::Adult(Creature::Horse),
+            ticks: 1
+        }
+    ));
     assert_eq!(set(&mut l, &mut w, &mut a, 100), None);
     assert!(a.pack.items.belt[0].is_some());
     l.set_world_time(6000);
@@ -133,13 +147,13 @@ fn typed_cage_survives_save_and_cannot_mistake_a_later_cow_or_removed_cage() {
     l.horses.clear();
     assert_eq!(set(&mut l, &mut w, &mut a, 92), Some(p));
     assert_eq!(
-        l.configured_egg(p, Block::CowSpawner).unwrap().kind,
+        l.configured_egg(p, w.block_state(p)).unwrap().kind,
         Creature::Cow
     );
     assert_eq!(set(&mut l, &mut w, &mut a, 100), Some(p));
     assert!(l.change(&mut w, p, Block::Air));
-    assert!(l.spawner_ticks.is_empty());
-    assert!(l.horse_view(FEET, &[], &a, []).cages.is_empty());
+    assert!(l.cages.is_empty());
+    assert!(l.cage_views(&w, FEET).is_empty());
 }
 
 #[test]

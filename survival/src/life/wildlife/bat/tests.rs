@@ -5,6 +5,30 @@ const HOME: Point = [6.5, 110., 6.5];
 const FAR: Point = [14.5, 110., 6.5];
 const ROOF: Cell = [6, 111, 6];
 
+#[test]
+fn a_lantern_moth_follows_light_without_hanging_and_resumes_mid_flight() {
+    let (_, mut w) = room(Block::Stone);
+    let mut l = Life::default();
+    l.spawn_creature(HOME, Creature::LanternMoth);
+    let me = Mob::unowned(Creature::LanternMoth, HOME, false);
+    assert!(lamp(&w, me, 0).is_none());
+    w.set(8, 111, 6, Block::Glowstone);
+    assert_eq!(lamp(&w, me, 0), Some([9.35, 112.1, 6.5]));
+    let players = [Observer::at(FAR)];
+    for _ in 0..10 {
+        step(&mut l, &mut w, &players);
+    }
+    let light = [8.5, 111.5, 6.5];
+    assert!(dist(l.entities[0].at, light) < dist(HOME, light));
+    let mut copy: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    for _ in 0..100 {
+        step(&mut l, &mut w, &players);
+        step(&mut copy, &mut w, &players);
+        assert_eq!(l.entities[0].at, copy.entities[0].at);
+        assert_eq!(l.entities[0].fleece, 0);
+    }
+}
+
 fn room(roof: Block) -> (Life, World) {
     let mut l = Life::default();
     l.rules.spawn_monsters = false;

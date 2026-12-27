@@ -348,7 +348,13 @@ impl Opened {
             None if state.version == 3 => Source::ServerJsonV3,
             None => Source::ServerPostcard,
         };
-        let plan = Plan::build(source, layers)?;
+        let members = std::iter::once((Dimension::Overworld, home, &mut state.life)).chain(
+            state
+                .other_life
+                .iter_mut()
+                .map(|(&dim, life)| (dim, &worlds[&dim], life)),
+        );
+        let plan = Plan::prepare(source, layers, members)?;
         state.schema = Some(plan.schema);
         state.version = VERSION;
         Ok(Self {

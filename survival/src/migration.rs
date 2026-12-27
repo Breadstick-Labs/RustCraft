@@ -1,7 +1,8 @@
 //! A single logical format shared by desktop, IndexedDB and the server.
 //! A container adapter must identify its source before entering this module.
 //! The independent terrain codec retains RCVOXEL 1–3 and its saved state map.
-use crate::travel::Dimension;
+use crate::{life::Life, travel::Dimension};
+use rustcraft_voxel::World;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io};
 
@@ -10,7 +11,8 @@ mod records;
 pub use records::{ProfileFields, read_json, validate_world};
 
 pub type Layers = BTreeMap<Dimension, [u8; 32]>;
-pub const CURRENT: u32 = 2;
+pub const CURRENT: u32 = 3;
+const ACTORS: &str = "bind-actors-and-cages";
 const REGISTRY: &str = "rustcraft:states-v1";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +108,19 @@ const STEPS: &[Step] = &[
             Ok(())
         },
     },
+    Step {
+        id: ACTORS,
+        from: 2,
+        to: 3,
+        apply: |out, layers| {
+            if out.layers != *layers {
+                return Err(invalid(
+                    "Terrain belongs to a different checkpoint. Restore the complete backup.",
+                ));
+            }
+            Ok(())
+        },
+    },
 ];
 
 fn check_steps(steps: &[Step]) -> io::Result<()> {
@@ -134,7 +149,7 @@ pub struct Plan {
 impl Plan {
     /// Pure, deterministic dry run. Call only with the dimensions actually
     /// opened and checked by the terrain reader, never with a directory scan.
-    pub fn build(source: Source<'_>, layers: Layers) -> io::Result<Self> {
+    fn build(source: Source<'_>, layers: Layers) -> io::Result<Self> {
         check_steps(STEPS)?;
         if !layers.contains_key(&Dimension::Overworld) {
             return Err(invalid(
@@ -164,6 +179,33 @@ impl Plan {
             ));
         }
         Ok(Self { schema, applied })
+    }
+
+    /// Work only on an unopened candidate. A failed join discards it before
+    /// any recovery, publication, ticking or initialization of new dimensions.
+    pub fn prepare<'a>(
+        source: Source<'_>,
+        layers: Layers,
+        members: impl IntoIterator<Item = (Dimension, &'a World, &'a mut Life)>,
+    ) -> io::Result<Self> {
+        let plan = Self::build(source, layers)?;
+        let legacy = plan.applied.contains(&ACTORS);
+        let mut seen = std::collections::BTreeSet::new();
+        for (dimension, terrain, life) in members {
+            if !plan.schema.layers.contains_key(&dimension) || !seen.insert(dimension) {
+                return Err(invalid("Mismatched simulation and terrain dimensions"));
+            }
+            life.prepare_cages(terrain, legacy).map_err(|err| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{dimension:?} checkpoint. {err}"),
+                )
+            })?;
+        }
+        if seen.len() != plan.schema.layers.len() {
+            return Err(invalid("Missing simulation for a visited dimension"));
+        }
+        Ok(plan)
     }
 }
 
@@ -286,13 +328,21 @@ mod tests {
         let p = Plan::build(Source::Private, layers.clone()).unwrap();
         assert_eq!(
             p.applied,
-            ["name-saved-state-map", "bind-visited-dimensions"]
+            ["name-saved-state-map", "bind-visited-dimensions", ACTORS]
         );
         let mut v1 = p.schema.clone();
         v1.data_version = 1;
         v1.layers.clear();
         let from_one = Plan::build(Source::Versioned(&v1), layers.clone()).unwrap();
-        assert_eq!(from_one.applied, ["bind-visited-dimensions"]);
+        assert_eq!(from_one.applied, ["bind-visited-dimensions", ACTORS]);
+        let mut v2 = p.schema.clone();
+        v2.data_version = 2;
+        assert_eq!(
+            Plan::build(Source::Versioned(&v2), layers.clone())
+                .unwrap()
+                .applied,
+            [ACTORS]
+        );
         assert_eq!(from_one.schema, p.schema);
         assert_eq!(p.schema, Schema::current(layers.clone()).unwrap());
         assert!(

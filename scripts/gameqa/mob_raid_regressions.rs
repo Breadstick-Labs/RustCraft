@@ -254,7 +254,7 @@ fn raid_regression_cage_switches_families_and_ignores_duplicate_eggs() {
         g.reload();
         let block = g.world.get(10, 116, 8);
         if meta == 191 {
-            assert_eq!(block, Block::PigSpawner);
+            assert_eq!(block, Block::EmptySpawner);
             assert!(g.life.configured_egg(pos, block).is_none());
         } else {
             assert_eq!(

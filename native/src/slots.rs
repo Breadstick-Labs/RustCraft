@@ -234,6 +234,23 @@ impl Slot {
         }
     }
 
+    fn prepare_checkpoint(
+        info: &mut Info,
+        world: &World,
+        parked: &BTreeMap<Dimension, World>,
+        source: rustcraft_survival::migration::Source<'_>,
+        layers: rustcraft_survival::migration::Layers,
+    ) -> io::Result<rustcraft_survival::migration::Plan> {
+        Self::resume_dimensions(info, world, parked)?;
+        let members = std::iter::once((info.explorer.journey.dimension, world, &mut info.life))
+            .chain(
+                info.other_life
+                    .iter_mut()
+                    .map(|(&dim, life)| (dim, &parked[&dim], life)),
+            );
+        rustcraft_survival::migration::Plan::prepare(source, layers, members)
+    }
+
     fn resume_dimensions(
         info: &mut Info,
         world: &World,

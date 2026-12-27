@@ -134,8 +134,15 @@ async fn hosts_share_egg_identity_changes_live_hatches_and_cages_after_restart()
             .await?;
         assert_eq!(view.peers[0].held, Some(remaining));
         assert_eq!(view.explorer.pack.items.belt[0], Some(Stack::one(52)));
+        let expected = EGGS.iter().find(|egg| egg.meta == meta).unwrap();
+        let occupant = rustcraft_survival::life::SpawnSpec::from_egg(*expected);
+        assert_eq!(result.cages, view.cages);
+        assert_eq!(
+            view.cages,
+            [rustcraft_survival::life::CageView { cell: p, occupant }]
+        );
         apply(&mut local, view);
-        let configured = EGGS.iter().find(|egg| egg.meta == meta).unwrap().spawner;
+        let configured = Block::EmptySpawner;
         assert_eq!(local.get(0, y, -2), configured);
         assert_eq!(
             local
@@ -178,8 +185,9 @@ async fn hosts_share_egg_identity_changes_live_hatches_and_cages_after_restart()
     let mut restored = World::with_generator(welcome.seed, welcome.generator);
     let view = builder.exchange(Input::default()).await?;
     assert_eq!(view.explorer.pack.items.belt[0], last);
+    assert_eq!(view.cages[0].occupant.creature(), Some(Creature::Sheep));
     apply(&mut restored, view);
-    assert_eq!(restored.get(0, y, -2), Block::SheepSpawner);
+    assert_eq!(restored.get(0, y, -2), Block::EmptySpawner);
     let mut additional = false;
     for _ in 0..60 {
         let view = builder.exchange(Input::default()).await?;

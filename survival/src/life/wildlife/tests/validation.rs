@@ -136,7 +136,7 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         // Pack animals use the cap on the inherited health trait.
         Creaking => return (None, 1, &[]),
         Rabbit => return (None, 3, &[(411, 1, 1), (415, 0, 1)]),
-        Bat => return (None, 6, &[]),
+        Bat | LanternMoth => return (None, 6, &[]),
         Parrot => return (None, 6, &[(288, 1, 2)]),
         Endermite | SulfurCube => return (None, 8, &[]),
         Dolphin => return (None, 10, &[(349, 0, 1)]),

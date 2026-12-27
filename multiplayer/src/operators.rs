@@ -709,6 +709,7 @@ mod tests {
             ("383:100", 100),
             ("383:190", 190),
             ("383:191", 191),
+            ("383:192", 192),
         ] {
             let (Action::Give(recipient, stack), _) =
                 ops.run(None, &format!("give Pat {token} 64"), 0)?
