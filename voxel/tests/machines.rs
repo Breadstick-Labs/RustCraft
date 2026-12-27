@@ -35,6 +35,26 @@ fn dust_repeater_sticky_door_crosses_chunk_seam_and_retracts() {
     assert_eq!(w.get(19, y, 1), Block::Air);
 }
 #[test]
+fn a_diagonal_lever_wakes_the_piston_from_either_side_of_the_corner() {
+    // The control is above its support. Depending on the axis, the
+    // supporting block can be the first or second route to the piston.
+    for [x, z] in [[14, 0], [15, 1], [15, -1]] {
+        let (mut w, mut m) = (World::new(64), Machines::default());
+        let lever = [x, 119, z];
+        place(&mut w, &mut m, [15, 118, 0], Block::Piston);
+        place(&mut w, &mut m, [x, 118, z], Block::Stone);
+        place(&mut w, &mut m, lever, Block::Lever);
+        m.tick(&mut w, 0);
+        assert_eq!(w.get(16, 118, 0), Block::Air);
+        assert!(m.interact(&mut w, lever, 1));
+        m.tick(&mut w, 1);
+        assert_eq!(w.get(16, 118, 0), Block::PistonHeadEast, "{lever:?}");
+        assert!(m.interact(&mut w, lever, 2));
+        m.tick(&mut w, 2);
+        assert_eq!(w.get(16, 118, 0), Block::Air);
+    }
+}
+#[test]
 fn piston_rejects_thirteen_blocks_and_obsidian_without_partial_edits() {
     for (count, block) in [(13, Block::Stone), (1, Block::Obsidian), (12, Block::Stone)] {
         let (mut w, mut m) = (World::new(15), Machines::default());
