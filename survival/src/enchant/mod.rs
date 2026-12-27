@@ -360,6 +360,10 @@ pub(crate) fn stored_ranks() -> impl Iterator<Item = (u8, usize, u8)> {
         .map(|(offset, (id, _))| (id, 13 + 3 * offset, MAX_RANK[usize::from(id)]))
 }
 
+pub(crate) fn ranks() -> impl Iterator<Item = (u8, u8)> {
+    spells().flat_map(|(id, _)| (1..=MAX_RANK[usize::from(id)]).map(move |rank| (id, rank)))
+}
+
 impl Enchantments {
     /// The offer table decides where a rank fits. Loot and books also
     /// supply Unbreaking and the two additional boot enchantments.
