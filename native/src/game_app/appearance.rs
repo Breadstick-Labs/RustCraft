@@ -32,13 +32,7 @@ fn prepare(root: &Path, prefs: &Preferences) -> Result<Art, String> {
     Ok(art)
 }
 
-pub(super) fn install(
-    ctx: &egui::Context,
-    root: &Path,
-    prefs: &mut Preferences,
-    renderer: &RenderState,
-    smoke: bool,
-) -> (Wardrobe, String) {
+fn startup_art(root: &Path, prefs: &mut Preferences) -> (Art, String) {
     let mut error = String::new();
     let art = prepare(root, prefs).unwrap_or_else(|e| {
         error = e;
@@ -49,9 +43,23 @@ pub(super) fn install(
                 return Art::with_terrain(prefs.look, terrain);
             }
             prefs.texture_pack.clear();
+            // The terrain failed before any local skins could be read.
+            // Retry those independently against the built-in terrain.
+            return prepare(root, prefs).unwrap_or_else(|_| Art::builtin(prefs.look));
         }
         Art::builtin(prefs.look)
     });
+    (art, error)
+}
+
+pub(super) fn install(
+    ctx: &egui::Context,
+    root: &Path,
+    prefs: &mut Preferences,
+    renderer: &RenderState,
+    smoke: bool,
+) -> (Wardrobe, String) {
+    let (art, mut error) = startup_art(root, prefs);
     crate::item_art::install(ctx, &art.terrain);
     renderer
         .renderer
@@ -181,5 +189,59 @@ impl Desktop {
         }
 
         self.save_preferences();
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn game_repaints_are_per_look_and_startup_keeps_the_valid_layer() {
+    use image::{Rgba, RgbaImage};
+    use std::{fs, sync::Arc};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("texturepacks")).unwrap();
+    let terrain = root.join("texturepacks/field.png");
+    let field = Rgba([92, 16, 213, 255]);
+    RgbaImage::from_pixel(256, 384, field)
+        .save(&terrain)
+        .unwrap();
+    let mut prefs = Preferences::load(root);
+    prefs.texture_pack = "field.png".into();
+    for look in Look::ALL {
+        prefs.look = look;
+        let folder = root.join("mobpacks").join(look.name().to_ascii_lowercase());
+        fs::create_dir_all(&folder).unwrap();
+        let cow = crate::textures::mob::catalog(look == Look::Storybook)
+            .skin("Cow")
+            .unwrap();
+        let file = folder.join("Cow.png");
+        let paint = |value| {
+            RgbaImage::from_pixel(cow.size.0, cow.size.1, Rgba([value, 0, 0, 255]))
+                .save(&file)
+                .unwrap()
+        };
+        let at = (cow.origin[0], cow.origin[1]);
+        paint(90u8);
+        let first = prepare(root, &prefs).unwrap();
+        paint(127);
+        let second = prepare(root, &prefs).unwrap();
+        assert_eq!((first.mobs[at][0], second.mobs[at][0]), (90, 127));
+        assert_eq!(second.terrain[(0, 0)], field);
+        assert!(second.skins.as_deref() == Some(folder.as_path()));
+
+        fs::write(&file, b"still saving").unwrap();
+        assert!(prepare(root, &prefs).is_err());
+        let (safe, error) = startup_art(root, &mut prefs);
+        assert!(error.contains("Cow.png"));
+        assert!(Arc::ptr_eq(&safe.mobs, &Art::builtin(look).mobs));
+        assert_eq!(safe.terrain[(0, 0)], field);
+        paint(190);
+        prefs.texture_pack = "missing.png".into();
+        let (safe, error) = startup_art(root, &mut prefs);
+        assert!(!error.is_empty());
+        assert_eq!(safe.mobs[at][0], 190);
+        assert!(safe.terrain == look.terrain());
+        assert!(prefs.texture_pack.is_empty());
+        prefs.texture_pack = "field.png".into();
     }
 }
