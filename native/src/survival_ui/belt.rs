@@ -16,6 +16,7 @@ pub(super) fn draw(
     actor: &Explorer,
     active: usize,
     actions: &mut sweep::Grid,
+    preview: Option<&[Option<super::Stack>; 9]>,
 ) {
     let side = slot_size(ctx.screen_rect().size());
     // Give short, wide touch displays finger-sized slots. The palette has
@@ -88,7 +89,12 @@ pub(super) fn draw(
                 if hovered {
                     p.rect_filled(rect.shrink(rim / 2.), 0., Color32::from_white_alpha(48));
                 }
-                paint_slot(p, rect, index, *stack);
+                // Only the in-world count is speculative. Clicks and
+                // transfers always reference the authoritative stack.
+                let shown = preview
+                    .filter(|_| !interactive)
+                    .map_or(*stack, |belt| belt[i]);
+                paint_slot(p, rect, index, shown);
                 if interactive {
                     actions
                         .slots

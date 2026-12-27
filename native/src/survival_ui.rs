@@ -254,6 +254,7 @@ struct PalettePress {
 #[derive(Default)]
 pub struct Palette {
     pub crafting_requested: bool,
+    pub(crate) preview_belt: Option<[Option<Stack>; 9]>,
     press: Option<PalettePress>,
     query: String,
     tab: tabs::Tab,
@@ -640,7 +641,13 @@ pub fn hud(
         return None;
     }
     if matches!(actor.station, Station::Closed) || catalog_open {
-        belt::draw(ctx, actor, *active, &mut belt);
+        belt::draw(
+            ctx,
+            actor,
+            *active,
+            &mut belt,
+            palette.preview_belt.as_ref(),
+        );
     }
     if actor.vitals.health == 0 {
         let mut cmd = None;

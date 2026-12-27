@@ -246,6 +246,7 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
     realm.join(id, "Player".into(), 2)?;
     let mut frame = realm.frame(&id, &mut Baseline::default())?;
     frame.placement = Some((1, Block::HayBlockX.state_id()));
+    frame.placement_cell = Some([1, 2, 3]);
     frame.field_actions = vec![
         (1, FieldAction::Strip),
         (2, FieldAction::Scrape),
@@ -292,6 +293,7 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
         .collect();
     let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
     assert_eq!(copy.placement, frame.placement);
+    assert_eq!(copy.placement_cell, frame.placement_cell);
     assert_eq!(copy.field_actions, frame.field_actions);
     assert_eq!(copy.devices, frame.devices);
     assert_eq!(postcard::to_allocvec(&DeviceSound::SculkBloom)?, [35]);

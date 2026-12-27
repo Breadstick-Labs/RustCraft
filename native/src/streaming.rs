@@ -183,6 +183,11 @@ impl TerrainStream {
     pub(crate) fn draw_order(&self) -> &[ChunkPos] {
         &self.order
     }
+    /// An old mesh stays resident while its replacement is being built.
+    /// Only uploading the replacement clears the invalidation, even at seams.
+    pub(crate) fn mesh_current(&self, pos: ChunkPos) -> bool {
+        self.resident.contains_key(&pos) && !self.invalid.contains(&pos)
+    }
     /// The nine nearest columns surround the player even at a chunk corner.
     pub(crate) fn spawn_progress(&self) -> f32 {
         self.nearby_meshes() as f32 / 9.
@@ -619,7 +624,9 @@ mod tests {
             ChunkPos { x: -1, z: -1 },
         ];
         for p in seam {
+            assert!(!stream.mesh_current(p));
             stream.resident.insert(p, 64);
+            assert!(stream.mesh_current(p));
             for q in neighbors(p) {
                 world.column(q);
             }
@@ -627,6 +634,7 @@ mod tests {
         edit(&mut world, &mut stream);
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
+            assert!(seam.iter().all(|&p| !stream.mesh_current(p)));
             let mut updated = HashSet::new();
             stream.advance(&mut world, center, |change| {
                 if let MeshUpdate::Upload(pos, ..) = change
@@ -639,6 +647,7 @@ mod tests {
             });
             if !updated.is_empty() {
                 assert_eq!(updated, HashSet::from(seam));
+                assert!(seam.iter().all(|&p| stream.mesh_current(p)));
                 break;
             }
             assert!(Instant::now() < deadline);

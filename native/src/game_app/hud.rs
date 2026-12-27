@@ -539,6 +539,7 @@ impl Desktop {
         );
         self.palette.shulker(matches!(self.explorer.station, Station::Chest(p) if self.world.loaded_block(p).is_some_and(Block::is_shulker_box)));
         let previous = self.palette.selected_cut(&self.explorer);
+        self.palette.preview_belt = self.remote.placements.belt(&self.explorer.pack.items.belt);
         if let Some(cmd) = crate::survival_ui::hud(
             ctx,
             &self.explorer,

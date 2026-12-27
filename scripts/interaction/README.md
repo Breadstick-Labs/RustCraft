@@ -66,8 +66,8 @@ The analyzer joins each ordered send to its response and checks the complete tic
 
 ## Compare predicted and authoritative effects
 
-Use `TRACE_COUNT` for 1–12 cycles. With physical input, put a single
-`TRACE_HOLD_MS` of 100–200 ms between halves, or run separate trials with
+Use `TRACE_COUNT` for 1â€“12 cycles. With physical input, put a single
+`TRACE_HOLD_MS` of 100â€“200 ms between halves, or run separate trials with
 `TRACE_DELAY_MS` and `TRACE_JITTER_MS` for added outbound delay and deterministic
 variation. The probe copies and sends game messages in order. The sidecar measures
 actual time held per message. None of those settings measures an RTT. The residual
@@ -90,9 +90,14 @@ when charting a partial run.
 One `ack` immediately before `rx` gives the number of ordered requests covered
 by this frame. Legacy traces imply one. A fixture `predict` marks a successful
 local change. The code identifies placed dirt (1), a crack on that dirt (2),
-pack open (3), closed (4) or disappearance (5). A matching `confirm` during
-application or a matching terrain patch supplies the authoritative timestamp.
-A `correct` marker records adjustment and `rollback` rejects the sample.
-Confirmation can follow presentation. A swing alone cannot pass. A terrain
-preview needs a matching draw or upload before presentation. Mesh upload
-duration is blank for older captures that only recorded the upload boundary.
+pack open (3), closed (4) or disappearance (5). Each prediction needs a matching
+`confirm` during application. For placement the receipt must belong to this
+player and match the requested cell and material. A `correct` marker records
+adjustment and `rollback` rejects the sample.
+
+Confirmation can follow presentation. A swing alone cannot pass. Predicted
+placement requires a matching `preview` draw before early presentation. The
+analyzer also verifies the terrain patch and subsequent chunk upload. The
+report shows that upload separately as `replicated_upload_at` and records its
+duration in `replicated_upload_work`. Older captures may lack upload duration.
+For unpredicted edits the patch supplies the authoritative timestamp.

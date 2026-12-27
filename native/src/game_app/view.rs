@@ -515,6 +515,7 @@ impl Desktop {
         self.previous_feet = None;
         self.preview_feet = None;
         self.remote = Default::default();
+        self.world.preview_blocks(&[]);
         self.stride = Default::default();
         self.fov = Default::default();
         self.equip = Default::default();
@@ -885,7 +886,8 @@ impl Desktop {
         let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
         self.update_lids();
-        let hand = self.explorer.pack.items.belt[self.player.slot];
+        let belt = &self.explorer.pack.items.belt;
+        let hand = self.remote.placements.belt(belt).as_ref().unwrap_or(belt)[self.player.slot];
         let indicator = crate::renderer::indicators::held(self.explorer.mode, hand);
         // Remote clocks are snapshot-based. Keep streak motion smooth
         // between packets. Local weather pauses with the simulation.
@@ -917,7 +919,12 @@ impl Desktop {
             );
             gpu.lids = self.lids.blocks();
             gpu.vehicle_lids(self.lids.vehicles());
-            gpu.indicators(&self.renderer, &self.world, eye, indicator);
+            let previews = self.remote.placements.visible(&mut self.world, &self.scene);
+            gpu.indicators(&self.renderer, &self.world, eye, indicator, previews);
+            #[cfg(feature = "interaction-trace")]
+            if previews.contains(&([8, 120, 5], rustcraft_voxel::Block::Dirt)) {
+                crate::interaction::mark("preview", 1, 0);
+            }
             gpu.face_boards(
                 &self.renderer.device,
                 &self.renderer.queue,
@@ -982,7 +989,7 @@ impl Desktop {
             && !super::input::locked(&self.explorer))
         .then(|| {
             let hand = self.equip.view(
-                self.explorer.pack.items.belt[self.player.slot],
+                hand,
                 self.explorer.main_pose(),
                 if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
                     0.27

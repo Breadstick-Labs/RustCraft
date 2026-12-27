@@ -1,8 +1,9 @@
-//! Camera-facing guide marks live outside the chunk cache. Changing tools
-//! or leaving Creative clears them on the next frame, without remeshing.
+//! Guide marks and pending placements live outside the chunk cache.
+//! Both can disappear on the next frame without remeshing.
 use super::{RenderState, TerrainGpu, Vec3, World};
-use crate::terrain::{BRIGHT, MINIATURE, Vertex, face_tile};
+use crate::terrain::{BRIGHT, MINIATURE, Vertex, color, face_index, face_tile};
 use rustcraft_survival::{Stack, progress::Mode};
+use rustcraft_voxel::Block;
 
 pub(crate) fn held(mode: Mode, stack: Option<Stack>) -> Option<u16> {
     stack
@@ -117,6 +118,43 @@ fn marks(vertices: &mut Vec<Vertex>, world: &World, eye: Vec3, id: u16) {
     }
 }
 
+// Only full opaque cubes are eligible. Keep the world texture projection
+// and crack shader, and sample light outside each face as terrain does.
+fn placement(
+    vertices: &mut Vec<Vertex>,
+    cell: [i32; 3],
+    block: Block,
+    sample: impl Fn([f32; 3]) -> Option<u8>,
+) {
+    let start = vertices.len();
+    let at = cell.map(|n| n as f32);
+    crate::avatars::cuboid(vertices, at, 0., [0.5; 3], [0.5; 3], [1.; 3]);
+    for (i, face) in vertices[start..]
+        .as_chunks_mut::<6>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let axis = i / 2;
+        let positive = i % 2 == 1;
+        let tile = face_tile(block, face_index(block, axis, positive));
+        let tint = color(block, axis, positive);
+        let mut outside = at;
+        outside[axis] += if positive { 1. } else { -1. };
+        // A neighboring column may still be loading at a seam.
+        let light = sample(outside)
+            .or_else(|| sample(at))
+            .map(|level| (level & 0xf0) | (level & 15).max(block.emission()));
+        for v in face {
+            v.color = tint;
+            v.tile = tile | BRIGHT;
+            if let Some(level) = light {
+                v.light(level);
+            }
+        }
+    }
+}
+
 impl TerrainGpu {
     pub(crate) fn indicators(
         &mut self,
@@ -124,10 +162,14 @@ impl TerrainGpu {
         world: &World,
         eye: Vec3,
         tool: Option<u16>,
+        previews: &[([i32; 3], Block)],
     ) {
         self.marks.clear();
         if let Some(id) = tool {
             marks(&mut self.marks, world, eye, id);
+        }
+        for &(cell, block) in previews {
+            placement(&mut self.marks, cell, block, |p| self.columns.sample(p));
         }
         super::upload_mesh(
             &mut self.indicators,
@@ -135,6 +177,36 @@ impl TerrainGpu {
             &state.device,
             &state.queue,
         );
+    }
+}
+
+#[test]
+fn placements_have_world_textures_full_cell_bounds_and_outward_lit_faces() {
+    let mut vertices = Vec::new();
+    for (cell, block) in [([8, 120, 5], Block::Dirt), ([-1, -12, 16], Block::Grass)] {
+        let at = Vec3::from(cell.map(|n| n as f32));
+        let start = vertices.len();
+        placement(&mut vertices, cell, block, |p| {
+            Some(if p[1] > at.y { 0xf0 } else { 0x53 })
+        });
+        assert_eq!(vertices.len() - start, 36);
+        for (i, triangle) in vertices[start..].as_chunks::<3>().0.iter().enumerate() {
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(triangle[i].pos) - at);
+            let axis = i / 4;
+            let positive = i % 4 >= 2;
+            let mut normal = Vec3::ZERO;
+            normal[axis] = if positive { 1. } else { -1. };
+            assert_eq!((b - a).cross(c - a), normal);
+            let tile = face_tile(block, face_index(block, axis, positive));
+            let light: u32 = if normal == Vec3::Y { 0xf0 } else { 0x53 };
+            for v in triangle {
+                let corner = Vec3::from(v.pos) - at;
+                assert!(corner.to_array().iter().all(|&n| n == 0. || n == 1.));
+                assert_eq!(corner[axis], if positive { 1. } else { 0. });
+                assert_eq!(v.color, color(block, axis, positive));
+                assert_eq!(v.tile, tile | (light << 9));
+            }
+        }
     }
 }
 

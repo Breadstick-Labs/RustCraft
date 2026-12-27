@@ -1043,6 +1043,7 @@ impl Stage {
             &self.world,
             eye,
             indicator.filter(|id| matches!(id, 4389..=4391)),
+            &[],
         );
         gpu.update_actors(
             &state.device,

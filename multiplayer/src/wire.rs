@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 33;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 34;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -413,6 +413,8 @@ pub struct Frame {
     pub mining_delay: u8,
     /// Most recent accepted placement by this client (simulation tick, block state).
     pub placement: Option<(u64, u16)>,
+    /// The same owner receipt includes the actual destination, never just a hint.
+    pub placement_cell: Option<[i32; 3]>,
     /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
     pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,

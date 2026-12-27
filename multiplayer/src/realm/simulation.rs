@@ -290,9 +290,15 @@ impl<S> Simulation<S> {
                 // In transit the host ray can cross onto a different block
                 // before the click arrives. A rejected placement hint must
                 // not turn into a Use on the newly targeted block.
-                let stale = matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
-                    && matches!(edit, Some(Edit::Place(_)))
-                    && !place;
+                // A peer may also have filled the requested cell earlier
+                // in this very tick. Do not silently spend a block on the
+                // new near face. Direct use and tool commands keep their ray.
+                let stale = matches!(edit, Some(Edit::Place(_)))
+                    && !place
+                    && (matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
+                        || actor.pack.items.belt[p.player.slot]
+                            .and_then(rustcraft_survival::placement::block)
+                            .is_some());
                 let cmd = p
                     .input
                     .command
@@ -346,7 +352,7 @@ impl<S> Simulation<S> {
                     {
                         let block = layer.world.get(pos[0], pos[1], pos[2]);
                         if block != rustcraft_voxel::Block::Air {
-                            p.placement = Some((layer.life.time, block.state_id()));
+                            p.placement = Some((layer.life.time, block.state_id(), pos));
                         }
                     }
                     change(Change {
