@@ -8,7 +8,7 @@ mod recovery;
 
 use super::{
     BrowserConfig, GameHost, HostState,
-    link::{Link, Packet},
+    link::{InputClosed, Link, Packet},
 };
 use crate::{
     identity,
@@ -236,18 +236,22 @@ async fn play(
         let mut inputs = Inputs::new(packets);
         #[cfg(feature = "interaction-trace")]
         let session_id = rand::random::<u32>();
-        loop {
-            inputs.begin().await?;
-            let frame =
-                exchange(&state, id, &session, &mut tick, &mut baseline, &mut inputs).await?;
-            #[cfg(feature = "interaction-trace")]
-            let (tick_id, view) = (frame.tick, super::stamp());
-            time::timeout(WRITE_TIMEOUT, writer.send(frame, compact)).await??;
-            #[cfg(feature = "interaction-trace")]
-            inputs
-                .meter
-                .report(session_id, &mut seq, inputs.count, tick_id, view);
+        let result = async {
+            loop {
+                inputs.begin().await?;
+                let frame =
+                    exchange(&state, id, &session, &mut tick, &mut baseline, &mut inputs).await?;
+                #[cfg(feature = "interaction-trace")]
+                let (tick_id, view) = (frame.tick, super::stamp());
+                time::timeout(WRITE_TIMEOUT, writer.send(frame, compact)).await??;
+                #[cfg(feature = "interaction-trace")]
+                inputs
+                    .meter
+                    .report(session_id, &mut seq, inputs.count, tick_id, view);
+            }
         }
+        .await;
+        time::timeout(WRITE_TIMEOUT, writer.finish(result)).await?
     };
     let result = tokio::select! {
         _ = kicked.changed() => Ok(()),
@@ -307,7 +311,7 @@ impl Inputs {
             self.start = super::stamp();
         }
         let incoming = self.incoming.as_mut().expect("remote input");
-        self.next = Some(incoming.recv().await.context("Game stream ended")?);
+        self.next = Some(incoming.recv().await.context(InputClosed)?);
         #[cfg(feature = "interaction-trace")]
         {
             self.read = super::stamp();
