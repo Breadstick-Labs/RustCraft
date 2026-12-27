@@ -13,7 +13,7 @@ For world-specific bugs, back up your save before testing. Mention whether a fre
 ## Submit a pull request
 
 1. For larger changes, discuss the approach in an issue first. Check [help wanted](https://github.com/Breadstick-Labs/RustCraft/labels/help%20wanted) for ideas.
-2. Fork the repository and create a branch from the latest `main`. Follow the [README](README.md) for platform setup.
+2. Fork the repository and branch from the latest `main` for standalone work. For a versioned feature, [find or start its Factory run and stack](.agents/guides/factory.md#start-a-versioned-feature-stack) before branching. Follow the [README](README.md) for platform setup.
 3. Keep the patch focused. Add a regression test for a fix where practical. Leave local saves, logs and generated builds out of commits.
 4. Start with the [focused checks](#check-game-changes) for the affected area. For Rust changes, also run these checks with the pinned toolchain from the repository root.
 
@@ -27,7 +27,7 @@ For the website, run `npm ci` and `npm run check` inside `site/` with Node 24. F
 
 CI requires a higher workspace version for game changes. Coordinate the version with maintainers and keep Cargo.toml and Cargo.lock in sync. Community forms and guides can ship independently.
 
-Open a pull request against `main`. Link the issue, describe what you tested and flag any checks you couldn't run. For changes to saves or multiplayer, explain how you checked existing worlds or client and server compatibility.
+Target `main` for standalone PRs and the version-only bottom PR. Each feature PR targets the preceding branch in its stack. Link the issue, describe what you tested and flag any checks you couldn't run. For changes to saves or multiplayer, explain how you checked existing worlds or client and server compatibility.
 
 ## Check game changes
 
