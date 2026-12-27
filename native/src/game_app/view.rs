@@ -1072,7 +1072,7 @@ impl Desktop {
             player_offset,
             clouds: self.prefs.clouds,
             medium,
-            resolution: self.prefs.world_resolution,
+            resolution: self.world_scale.percent,
             benchmark_drawn: {
                 let receipt = self.benchmark.as_ref().map(|b| b.drawn.clone());
                 #[cfg(not(target_arch = "wasm32"))]

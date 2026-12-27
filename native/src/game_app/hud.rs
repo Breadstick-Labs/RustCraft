@@ -590,9 +590,15 @@ impl Desktop {
                     let display = ctx.screen_rect().size() * ctx.pixels_per_point();
                     let [w, h] = crate::resolution::pixels(
                         [display.x.round() as u32, display.y.round() as u32],
-                        self.prefs.world_resolution,
+                        self.world_scale.percent,
                     );
                     panel().show(ui, |ui| {
+                        if !self.world_scale.reason.is_empty() {
+                            ui.small(format!(
+                                "Auto {}% ({})",
+                                self.world_scale.percent, self.world_scale.reason
+                            ));
+                        }
                         ui.add(egui::Label::new(egui::RichText::new(format!(
                             "{}\n{w}×{h} | {} jobs | {} columns\n{} meshes | {:.1} MiB\nXYZ  {:.1}  {:.1}  {:.1}",
                             if self.frame_stats.summary.is_empty() { "Measuring FPS…" } else { &self.frame_stats.summary },

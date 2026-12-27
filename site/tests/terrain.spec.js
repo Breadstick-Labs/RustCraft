@@ -192,3 +192,54 @@ test('changing worlds retires the old Worker even when its replies are late', as
   await screen('inventory')
   expect(errors).toEqual([])
 })
+
+test.describe('touch display', () => {
+  test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 3 })
+
+  test('Auto scales only the world and leaves the ninth slot reachable across rotation', async ({ page }) => {
+    test.setTimeout(180000)
+    await page.setViewportSize({ width: 810, height: 304 })
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.addInitScript(() => {
+      localStorage.setItem('rustcraft/preferences', JSON.stringify({
+        world_resolution: 50, automatic_world_resolution: true, view_chunks: 4,
+      }))
+      // Observe real GPU allocations independently of Rust's reported size.
+      window.worldSizes = []
+      const make = GPUDevice.prototype.createTexture
+      GPUDevice.prototype.createTexture = function (desc) {
+        const texture = make.call(this, desc)
+        if (desc.label === 'World color') window.worldSizes.push([texture.width, texture.height])
+        return texture
+      }
+    })
+    const canvas = page.locator('#world')
+    async function screen(name) {
+      await expect(canvas).toHaveAttribute('data-screen', name, { timeout: 60000 })
+      await page.evaluate(() => new Promise(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      }))
+    }
+    await page.goto('/play/')
+    await screen('title')
+    await page.touchscreen.tap(405, 107)
+    await screen('new')
+    await page.touchscreen.tap(493, 220)
+    await screen('solo')
+
+    for (const [width, height] of [[810, 304], [390, 700]]) {
+      await page.setViewportSize({ width, height })
+      await expect(canvas).toHaveJSProperty('width', width * 3)
+      await expect(canvas).toHaveJSProperty('height', height * 3)
+      const size = [width, height].map(n => Math.ceil(n * 3 * 0.75))
+      await expect.poll(() => page.evaluate(() => window.worldSizes)).toContainEqual(size)
+      const slot = page.getByRole('button', { name: 'Hotbar slot 9' })
+      await expect(slot).toBeInViewport({ ratio: 0.99 })
+      await slot.tap()
+    }
+    const prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
+    expect(prefs).toMatchObject({ world_resolution: 50, automatic_world_resolution: true })
+    expect(errors).toEqual([])
+  })
+})
