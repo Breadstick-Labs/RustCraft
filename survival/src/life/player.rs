@@ -185,21 +185,15 @@ impl Life {
         ];
         let riding_shell = matches!(actor.mount, Some(Ride::Horse(id))
             if self.mounted_at(id, actor.owner).is_some_and(|(kind, _)| kind.nautilus()));
-        let (body, head) = if riding_shell {
-            (
-                rustcraft_voxel::player::Contact::loaded(world, feet),
-                world.loaded_medium(eye),
-            )
+        let body = if riding_shell {
+            rustcraft_voxel::player::Contact::loaded(world, feet)
         } else {
-            (
-                rustcraft_voxel::player::Contact::player(world, feet, actor.swimming_pose),
-                world.medium(eye),
-            )
+            rustcraft_voxel::player::Contact::player(world, feet, actor.swimming_pose)
         };
         let wet = body.water || motion.wet;
-        let head_wet = head.is_water();
-        let submerged = head_wet
-            && !super::at(world, cell(eye)).is_bubble_column()
+        let head = world.loaded_water_at_eye(eye);
+        let head_wet = head.is_some();
+        let submerged = head.is_some_and(|b| !b.is_bubble_column())
             && actor
                 .gear
                 .active(crate::alchemy::Effect::WaterBreathing)

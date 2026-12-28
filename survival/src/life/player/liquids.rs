@@ -126,6 +126,48 @@ fn only_a_submerged_sprint_can_start_a_dive_and_the_new_eye_controls_breathing()
 }
 
 #[test]
+fn breathing_and_starting_a_dive_use_the_depth_in_the_eye_cell() {
+    let mut pool = Pool::new(Water, 2, [6.5, FLOOR, 8.5]);
+    // The tip slopes down toward air. The eye crosses the same one-unit
+    // depth on both sides even while the rendered surface stays above or below.
+    for z in 7..=9 {
+        pool.w.set(5, Y + 2, z, Block::WaterFlow6);
+        pool.w.set(6, Y + 2, z, Block::WaterFlow7);
+    }
+    let top = FLOOR + 2. + 1. / 9.;
+    for (x, view_wet) in [(6.32, true), (6.68, false)] {
+        for (offset, wet) in [(1. / 512., false), (0., true), (-1. / 512., true)] {
+            for (sneak, swim) in [(false, false), (true, false), (false, true)] {
+                let player = &mut pool.player;
+                player.relocate([x, 0., 8.5]);
+                player.sneaking = sneak;
+                player.swimming = swim;
+                player.feet[1] = top + offset - player.eye().y;
+                assert_eq!(player.eye().y, top + offset);
+                assert_eq!(
+                    pool.w.loaded_medium(player.eye().into()).is_water(),
+                    view_wet
+                );
+
+                pool.actor.vitals.air = 100;
+                pool.life
+                    .tick_avatar(&mut pool.w, &mut pool.actor, player, false);
+                assert_eq!(
+                    pool.actor.vitals.air,
+                    if wet { 99 } else { 104 },
+                    "{x} {offset} {sneak} {swim}"
+                );
+                if !sneak && !swim {
+                    pool.actor
+                        .move_player(&mut pool.w, player, [0., 1.], false, false, true);
+                    assert_eq!(player.swimming, wet, "{x} {offset}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_swimmer_can_stop_under_a_low_ceiling_and_leave_after_the_water_drains() {
     let mut pool = Pool::new(Water, 1, [4.5, FLOOR, 8.5]);
     for x in 3..=5 {

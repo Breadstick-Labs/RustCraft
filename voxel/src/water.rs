@@ -285,7 +285,7 @@ impl World {
         y.floor() + height(h, x - x.floor(), z - z.floor())
     }
 
-    /// Air above a shallow stream must not cause fog, drowning or swimming.
+    /// Use the same triangles as the mesh for the view and currents.
     pub fn medium(&mut self, at: [f32; 3]) -> Block {
         self.sample_medium(at).0
     }
@@ -294,6 +294,29 @@ impl World {
     /// treating missing neighbors as solid.
     pub fn loaded_medium(&self, at: [f32; 3]) -> Block {
         Self::medium_at(at, |p| self.loaded_block(p).unwrap_or(Block::Stone)).0
+    }
+
+    /// Breathing and starting a dive use the water in the eye's own cell.
+    /// The boundary is inclusive. Even a fall reaches only 8/9 unless
+    /// there is more water directly above. Preserve the host for bubbles.
+    pub fn loaded_water_at_eye(&self, eye: [f32; 3]) -> Option<Block> {
+        let [x, y, z] = eye.map(|c| c.floor() as i32);
+        let block = self.loaded_block([x, y, z])?;
+        let fluid = block.fluid()?;
+        if fluid.kind != crate::FluidKind::Water {
+            return None;
+        }
+        if eye[1] > y as f32 + fluid.own_height() {
+            self.loaded_block([x, y + 1, z])?.water_level()?;
+        }
+        if !block.is_water()
+            && Self::in_waterlogged_solid(block, [x, y, z], eye, |p| {
+                self.loaded_block(p).unwrap_or(Block::Stone)
+            })
+        {
+            return None;
+        }
+        Some(block)
     }
 
     fn sample_medium(&mut self, at: [f32; 3]) -> (Block, Option<f32>) {
@@ -306,37 +329,7 @@ impl World {
     ) -> (Block, Option<f32>) {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = read(cell);
-        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229 | 4275 | 254))
-            && block.is_waterlogged()
-        {
-            let solid = crate::shape::resolve(block, cell, block.launch_id() == 213, &mut read);
-            let local = [x, y, z].map(|n| ((n - n.floor()) * 16.) as u8);
-            if solid
-                .parts()
-                .iter()
-                .any(|b| (0..3).all(|i| (b.min[i]..b.max[i]).contains(&local[i])))
-            {
-                return (block.with_waterlogged(false), None);
-            }
-        }
-        if let Some(stair) = block.stair()
-            && stair.wet
-        {
-            let around = crate::shape::horizontal(cell, &mut read);
-            let octant = usize::from(x - x.floor() >= 0.5)
-                + 2 * usize::from(z - z.floor() >= 0.5)
-                + 4 * usize::from(y - y.floor() >= 0.5);
-            if stair.octants(around) & (1 << octant) != 0 {
-                return (block.with_waterlogged(false), None);
-            }
-        }
-        if block.is_waterlogged()
-            && if y - y.floor() < 0.5 {
-                block.is_lower_slab()
-            } else {
-                block.is_upper_slab()
-            }
-        {
+        if Self::in_waterlogged_solid(block, cell, [x, y, z], &mut read) {
             return (block.with_waterlogged(false), None);
         }
         let b = block.water_material();
@@ -349,6 +342,44 @@ impl World {
         } else {
             (Block::Air, None)
         }
+    }
+
+    fn in_waterlogged_solid(
+        block: Block,
+        cell: [i32; 3],
+        [x, y, z]: [f32; 3],
+        mut read: impl FnMut([i32; 3]) -> Block,
+    ) -> bool {
+        if (block.is_wall() || matches!(block.launch_id(), 85 | 96 | 213 | 214 | 229 | 4275 | 254))
+            && block.is_waterlogged()
+        {
+            let solid = crate::shape::resolve(block, cell, block.launch_id() == 213, &mut read);
+            let local = [x, y, z].map(|n| ((n - n.floor()) * 16.) as u8);
+            if solid
+                .parts()
+                .iter()
+                .any(|b| (0..3).all(|i| (b.min[i]..b.max[i]).contains(&local[i])))
+            {
+                return true;
+            }
+        }
+        if let Some(stair) = block.stair()
+            && stair.wet
+        {
+            let around = crate::shape::horizontal(cell, &mut read);
+            let octant = usize::from(x - x.floor() >= 0.5)
+                + 2 * usize::from(z - z.floor() >= 0.5)
+                + 4 * usize::from(y - y.floor() >= 0.5);
+            if stair.octants(around) & (1 << octant) != 0 {
+                return true;
+            }
+        }
+        block.is_waterlogged()
+            && if y - y.floor() < 0.5 {
+                block.is_lower_slab()
+            } else {
+                block.is_upper_slab()
+            }
     }
 
     /// A stationary pool still counts as contact. Include the portion above
@@ -466,6 +497,62 @@ mod tests {
             w.set(level - 4, 110, -1, Block::water(level as u8));
         }
         w
+    }
+
+    #[test]
+    fn eyes_use_the_inclusive_cell_height_without_loading_the_far_bank() {
+        let mut w = World::with_generator(42, Generator::Tall);
+        let at = |y| [-0.25, y, -0.25];
+        assert_eq!(w.loaded_water_at_eye(at(-20.)), None);
+        assert_eq!(w.loaded_count(), 0);
+        w.install(
+            crate::ChunkPos::at(-1, -1),
+            crate::Column::empty_for(w.generator()),
+        );
+        for y in [-20, 110] {
+            for level in 0..=8 {
+                let water = Block::water(level);
+                w.set(-1, y, -1, water);
+                let amount = if level == 8 { 8 } else { 8 - level };
+                let top = y as f32 + f32::from(amount) / 9.;
+                assert_eq!(w.loaded_water_at_eye(at(top.next_down())), Some(water));
+                assert_eq!(w.loaded_water_at_eye(at(top)), Some(water));
+                assert_eq!(w.loaded_water_at_eye(at(top.next_up())), None);
+            }
+        }
+        w.set(-1, -20, -1, Block::WaterFlow7);
+        for cap in [Block::Water, Block::WaterFlow7, Block::WetSlab] {
+            w.set(-1, -19, -1, cap);
+            assert_eq!(w.loaded_water_at_eye(at(-19.01)), Some(Block::WaterFlow7));
+        }
+        w.set(-1, -19, -1, Block::Lava);
+        assert_eq!(w.loaded_water_at_eye(at(-19.01)), None);
+        assert_eq!(w.loaded_count(), 1);
+    }
+
+    #[test]
+    fn eyes_exclude_waterlogged_solids_and_keep_the_bubble_host() {
+        let mut w = World::with_generator(42, Generator::End);
+        for (host, low, high) in [
+            (Block::WetSlab, false, true),
+            (Block::WetUpperSlab, true, false),
+            (Block::WetOakFence, false, false),
+            (Block::BubbleColumn, true, true),
+            (Block::BubbleColumnDown, true, true),
+            (Block::cauldron(3), false, false),
+            (Block::Lava, false, false),
+        ] {
+            w.set(-1, 110, -1, host);
+            for (y, wet) in [(110.25, low), (110.75, high)] {
+                assert_eq!(w.loaded_water_at_eye([-0.5, y, -0.5]), wet.then_some(host));
+            }
+        }
+        w.set(-1, 110, -1, Block::WetOakFence);
+        assert_eq!(
+            w.loaded_water_at_eye([-0.18, 110.75, -0.18]),
+            Some(Block::WetOakFence)
+        );
+        assert_eq!(w.loaded_count(), 1);
     }
 
     #[test]

@@ -34,7 +34,7 @@ impl Player {
         // A player wading or brushing a hanging fall cannot start a
         // dive. Ongoing strokes only need contact with the short body.
         let immersed = |w: &mut World| {
-            w.medium(self.eye().into()).is_water() && w.medium(self.feet).is_water()
+            w.loaded_water_at_eye(self.eye().into()).is_some() && w.medium(self.feet).is_water()
         };
         if stroking && body.water && (before || immersed(world)) {
             self.swimming = true;
