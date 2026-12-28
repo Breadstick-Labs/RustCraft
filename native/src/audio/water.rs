@@ -63,10 +63,15 @@ fn surface(world: &World, feet: Vec3) -> Option<Vec3> {
         }
         if let Some(y) = world.loaded_water_surface(at.into())
             && y > at.y
-            && highest.is_none_or(|old| y > old.y)
         {
             at.y = y;
-            highest = Some(at);
+            // On a level pool the first cell in scan order may only
+            // overlap one toe. Prefer the point directly under the body.
+            if highest.is_none_or(|old| {
+                y > old.y || y == old.y && at.distance_squared(feet) < old.distance_squared(feet)
+            }) {
+                highest = Some(at);
+            }
         }
     }
     highest

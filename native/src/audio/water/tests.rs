@@ -67,6 +67,24 @@ fn a_jump_and_a_shallow_step_splash_at_the_surface_once_each_way() {
 }
 
 #[test]
+fn jumping_across_a_cell_corner_in_a_level_pool_keeps_the_splash_centered() {
+    let (mut w, mut audio, rx) = scene();
+    for x in 6..=10 {
+        for z in 6..=10 {
+            w.set(x, 110, z, Water);
+        }
+    }
+    for (tick, y) in [(1, 113.), (2, 112.)] {
+        let listener = view(&w, Vec3::new(8.25, y, 8.25));
+        audio.water(&w, listener, Surroundings::default(), tick, 1.);
+    }
+    assert!(matches!(
+        rx.try_recv().unwrap().cue,
+        Cue::Liquid(Sound::Enter, 0.)
+    ));
+}
+
+#[test]
 fn the_eye_switches_ambience_without_splashing_and_the_stream_fades_with_distance() {
     let (mut w, mut audio, rx) = scene();
     w.set(8, 110, 8, Water);
