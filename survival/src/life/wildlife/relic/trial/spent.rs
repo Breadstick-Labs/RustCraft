@@ -5,14 +5,25 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Births<'a> {
-    remaining: BTreeMap<u16, (Egg, u64)>,
+    remaining: Vec<(SpawnSpec, u64)>,
     pending: Vec<&'a Entity>,
 }
 
 impl<'a> Births<'a> {
-    pub(super) fn record(&mut self, egg: Egg, count: usize) {
-        if count != 0 {
-            self.remaining.entry(egg.meta).or_insert((egg, 0)).1 += count as u64;
+    pub(super) fn record(&mut self, occupant: SpawnSpec, count: usize) {
+        if count == 0 {
+            return;
+        }
+        // Group only equivalent births. Both zombie presets share a
+        // portable egg number, but one can never stand in for the other.
+        if let Some((_, n)) = self
+            .remaining
+            .iter_mut()
+            .find(|(spec, _)| *spec == occupant)
+        {
+            *n += count as u64;
+        } else {
+            self.remaining.push((occupant, count as u64));
         }
     }
 
@@ -40,17 +51,17 @@ impl<'a> Births<'a> {
         for body in self.pending {
             let options: Vec<_> = self
                 .remaining
-                .values()
+                .iter()
                 .enumerate()
-                .filter_map(|(i, (egg, _))| egg.can_be_member(body).then_some(i))
+                .filter_map(|(i, (spec, _))| spec.can_be_member(body).then_some(i))
                 .collect();
             *groups.entry(options).or_insert(0u64) += 1;
         }
         let (choices, counts): (Vec<_>, Vec<_>) = groups.into_iter().unzip();
         let mut slots: Vec<_> = self
             .remaining
-            .values()
-            .map(|&(_, free)| Slot {
+            .into_iter()
+            .map(|(_, free)| Slot {
                 free,
                 held: vec![0; choices.len()],
                 visited: false,
@@ -85,7 +96,7 @@ struct Slot {
 
 // A Stray may be a converted Skeleton. If a Skeleton also needs the
 // only Skeleton birth, try moving the Stray to a free Stray birth.
-// Shift a whole group at once and visit each egg type at most once
+// Shift a whole group at once and visit each occupant at most once
 // per search. No loop or allocation takes its size from a wave count.
 fn place(group: usize, want: u64, choices: &[Vec<usize>], slots: &mut [Slot]) -> u64 {
     for &i in &choices[group] {

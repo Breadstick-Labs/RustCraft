@@ -190,6 +190,84 @@ fn a_spent_birth_can_only_explain_one_compatible_body_across_all_cages() {
 }
 
 #[test]
+fn zombie_trials_keep_their_birth_age_across_conversions_and_defeat() {
+    use Block::{TrialBabyZombieSpawner, TrialZombieSpawner};
+    use Creature::{Drowned, Frostbite, Zombie};
+
+    for preset in [TrialBabyZombieSpawner, TrialZombieSpawner] {
+        for active in [true, false] {
+            let mut life = Life::default();
+            life.entity([5.; 3], Body::Creature(Zombie), 20);
+            let mut wave = Wave {
+                players: [33].into(),
+                spawned: 1,
+                ..Wave::default()
+            };
+            if active {
+                wave.living.insert(life.next_id);
+            } else {
+                life.entities[0].health = 0;
+            }
+            life.relics.waves.insert(P, wave);
+            for kind in [Zombie, Drowned, Frostbite] {
+                for body in [Body::Young(kind), Body::Creature(kind)] {
+                    life.entities[0].body = body;
+                    let allowed = life.check_waves(|_| Ok(preset.trial_pose(false, 2)));
+                    assert_eq!(
+                        allowed.is_ok(),
+                        matches!(body, Body::Young(_)) == (preset == TrialBabyZombieSpawner),
+                        "{preset:?} {body:?} active {active}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_same_zombie_egg_number_cannot_pool_adult_and_baby_births() {
+    use Block::{TrialBabyZombieSpawner, TrialZombieSpawner};
+    use Creature::{Drowned, Zombie};
+
+    let mut life = Life::default();
+    for p in [P, [5, 100, 2]] {
+        life.entity([5.; 3], Body::Creature(Zombie), 20);
+        life.entities.last_mut().unwrap().health = 0;
+        life.relics.waves.insert(
+            p,
+            Wave {
+                players: [33].into(),
+                spawned: 1,
+                ..Wave::default()
+            },
+        );
+    }
+    for baby_first in [false, true] {
+        let accepts = |life: &Life| {
+            life.check_waves(|p| {
+                let cage = if (p == P) == baby_first {
+                    TrialBabyZombieSpawner
+                } else {
+                    TrialZombieSpawner
+                };
+                Ok(cage.trial_pose(true, 2))
+            })
+            .is_ok()
+        };
+        for first in [Body::Young(Zombie), Body::Creature(Zombie)] {
+            for second in [Body::Young(Drowned), Body::Creature(Drowned)] {
+                life.entities[0].body = first;
+                life.entities[1].body = second;
+                assert_eq!(
+                    accepts(&life),
+                    matches!(first, Body::Young(_)) != matches!(second, Body::Young(_))
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn duplicate_entries_cannot_disappear_into_a_set() {
     for field in ["players", "living"] {
         let mut value = serde_json::json!(Wave::default());

@@ -115,7 +115,7 @@ impl Relics {
     }
 }
 
-impl Egg {
+impl SpawnSpec {
     // These conversions keep the original handle. A newly spawned helper,
     // offspring or split slime receives its own handle and is never enrolled.
     fn can_be_member(self, e: &Entity) -> bool {
@@ -123,15 +123,23 @@ impl Egg {
         let (Body::Creature(actual) | Body::Young(actual)) = e.body else {
             return false;
         };
-        if self.infected() || self.kind == Villager {
+        let Some(kind) = self.creature() else {
+            return false;
+        };
+        if self == Self::ZombieVillager || kind == Villager {
             return matches!(actual, Villager | Witch) || e.zombie_villager().is_some();
         }
-        if self.kind.zombie_family() && e.zombie_villager().is_some() {
+        // Ordinary zombies never mature. Conversion by water or powder
+        // snow preserves the age chosen by the chamber, even after death.
+        if kind.zombie_family()
+            && (e.zombie_villager().is_some()
+                || matches!(self, Self::Young(_)) != matches!(e.body, Body::Young(_)))
+        {
             return false;
         }
-        self.kind == actual
+        kind == actual
             || matches!(
-                (self.kind, actual),
+                (kind, actual),
                 (
                     Zombie | Husk | Drowned | Frostbite,
                     Zombie | Drowned | Frostbite
@@ -157,16 +165,16 @@ impl Life {
         for (&p, wave) in &self.relics.waves {
             let block = read(p).map_err(|_| p)?;
             let (cage, ominous, phase) = block.trial_state().ok_or(p)?;
-            let egg = self.configured_egg(p, block).ok_or(p)?;
+            let occupant = SpawnSpec::from_egg(self.configured_egg(p, block).ok_or(p)?);
             if !wave.valid_progress(cage, ominous, phase) {
                 return Err(p);
             }
             // Every successful birth spends a distinct local handle, even
             // if this cage has already paid some players or a mob has died.
             available = available.checked_sub(wave.spawned as u64).ok_or(p)?;
-            spent.record(egg, wave.spawned - wave.living.len());
+            spent.record(occupant, wave.spawned - wave.living.len());
             for &id in &wave.living {
-                if id == 0 || id > self.next_id || claims.insert(id, (p, egg)).is_some() {
+                if id == 0 || id > self.next_id || claims.insert(id, (p, occupant)).is_some() {
                     return Err(p);
                 }
             }
@@ -175,8 +183,8 @@ impl Life {
         // handle cannot be reissued. Still check every present resident
         // before an omen can retire it or a wave can grant a reward.
         for e in self.saved_actors() {
-            if let Some(&(p, egg)) = claims.get(&e.id) {
-                if e.birth.is_some() || !egg.can_be_member(e) {
+            if let Some(&(p, occupant)) = claims.get(&e.id) {
+                if e.birth.is_some() || !occupant.can_be_member(e) {
                     return Err(p);
                 }
             } else if !spent.may_have_left(e) {
