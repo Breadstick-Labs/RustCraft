@@ -2292,6 +2292,31 @@ test.describe('touch controls', () => {
   })
 })
 
+test('the loopback launcher opens the packaged game and its Join menu', async ({ page }) => {
+  // Exercise the same Python file map players use, with the exact browser
+  // artifact supplied to this test job. Never connect to the example LAN.
+  const engine = 'dist/play/engine'
+  test.skip(!existsSync(engine + '/rustcraft_bg.wasm'), 'Needs the local game package')
+  const windows = process.platform === 'win32'
+  const server = spawn(windows ? 'py' : 'python3', [
+    ...(windows ? ['-3'] : []), '../scripts/lan-browser.py', '192.168.1.25', '--port', '0', '--engine', engine,
+  ])
+  let output = ''
+  server.stdout.on('data', bytes => { output += bytes })
+  server.stderr.on('data', bytes => { output += bytes })
+  try {
+    await once(server, 'spawn')
+    await expect.poll(() => output).toContain('Open http://127.0.0.1:')
+    const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/play\//)[0]
+    await page.goto(url)
+    await screen(page, 'title')
+    await page.mouse.click(640, 411)
+    await screen(page, 'join')
+  } finally {
+    server.kill()
+  }
+})
+
 const hybridTest = test.extend({ hasTouch: true })
 hybridTest('a browser joins a private dedicated server with its invite and receives game frames', async ({ page, context, baseURL }) => {
   const executable = '../target/desktop/rustcraft-server' + (process.platform === 'win32' ? '.exe' : '')
