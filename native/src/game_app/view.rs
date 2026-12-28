@@ -518,6 +518,7 @@ impl Desktop {
         self.world.preview_blocks(&[]);
         self.stride = Default::default();
         self.fov = Default::default();
+        self.water_vision = Default::default();
         self.equip = Default::default();
         self.scene = Scene::default();
         self.renderer
@@ -1016,7 +1017,8 @@ impl Desktop {
             }
         });
         use rustcraft_survival::alchemy::Effect;
-        let medium = self.world.medium(eye.to_array());
+        let medium = self.world.loaded_medium(eye.to_array());
+        let adaptation = self.water_vision.sample(self.life.time, medium);
         if self.gameplay_audio() {
             self.audio
                 .water(eye, medium, surroundings, self.life.time, self.prefs.sound);
@@ -1034,6 +1036,8 @@ impl Desktop {
                 invisible: self.explorer.gear.active(Effect::Invisibility).is_some(),
                 darkness: effects.darkness,
                 blindness: effects.blindness,
+                adaptation,
+                fire_resistant: self.explorer.gear.active(Effect::FireResistance).is_some(),
             },
             hand,
             player_offset,

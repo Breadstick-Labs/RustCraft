@@ -50,6 +50,32 @@ mod tests {
     use rustcraft_voxel::Block;
 
     #[test]
+    fn wall_clipping_changes_the_camera_medium_without_moving_the_swimmers_eyes() {
+        let mut world = World::new(64);
+        for x in 6..=10 {
+            for z in 6..=13 {
+                for y in 109..=110 {
+                    world.set(x, y, z, Block::Water);
+                }
+            }
+        }
+        let eye = Vec3::new(8.5, 110.25, 8.5);
+        let look = Vec3::new(0., -0.5, -0.8660254);
+        for wall in [false, true, false] {
+            for x in 6..=10 {
+                for y in 109..=113 {
+                    let open = if y <= 110 { Block::Water } else { Block::Air };
+                    world.set(x, y, 9, if wall { Block::Stone } else { open });
+                }
+            }
+            let (camera, _) = pose(&mut world, eye, look, Behind);
+            assert_eq!(clear_of_body(camera, eye), !wall);
+            assert_eq!(world.loaded_medium(camera.into()).is_water(), wall);
+            assert!(world.loaded_medium(eye.into()).is_water());
+        }
+    }
+
+    #[test]
     fn open_space_preserves_the_look_direction_and_full_distance() {
         let mut world = World::new(64);
         let eye = Vec3::new(-3.5, 115., -6.5);

@@ -216,6 +216,25 @@ impl CameraUniform {
         let light = scene.light.map_or([0.; 4], |[x, y, z]| {
             [x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5, 1.]
         });
+        let mut obscurity = obscurity(scene.vision, scene.radius as f32 * WIDTH as f32);
+        // The last lane is the distance fog exponent per block. Keep the
+        // uniform layout and the ordinary air and lava curves unchanged.
+        let medium = scene.medium.water_material();
+        obscurity[3] = if medium.is_water() {
+            if scene.vision.night {
+                0.03
+            } else {
+                0.10 - 0.06 * scene.vision.adaptation
+            }
+        } else if medium.is_fluid() {
+            if scene.vision.fire_resistant {
+                0.65
+            } else {
+                1.6
+            }
+        } else {
+            0.
+        };
         Self {
             view_proj: scene.view.to_cols_array(),
             sky_rays: sky_rays(scene.view).to_cols_array(),
@@ -226,7 +245,7 @@ impl CameraUniform {
             lids: [[[0.; 4]; 2]; 32],
             material_frames: material_frames(scene.clock),
             bells: Default::default(),
-            obscurity: obscurity(scene.vision, scene.radius as f32 * WIDTH as f32),
+            obscurity,
             player_offset: scene
                 .player_offset
                 .map_or([0.; 4], |p| p.extend(1.).to_array()),
@@ -240,7 +259,7 @@ impl CameraUniform {
             range_data: [
                 scene.radius as f32 * WIDTH as f32,
                 interpolation,
-                match scene.medium.water_material().launch_id() {
+                match medium.launch_id() {
                     8 | 9 => 1.,
                     10 | 11 => 2.,
                     _ => 0.,
@@ -284,6 +303,54 @@ mod tests {
             let [rock, light, _, _] = material_frames(tick);
             assert!((0.0..22.0).contains(&rock));
             assert!((0.0..8.0).contains(&light));
+        }
+    }
+
+    #[test]
+    fn adaptation_uses_world_ticks_and_decays_between_dives() {
+        use crate::renderer::WaterVision;
+        use rustcraft_voxel::Block::*;
+        let mut dive = WaterVision::default();
+        assert_eq!(dive.sample(1000, Water), 0.);
+        for _ in 0..180 {
+            assert_eq!(dive.sample(1000, FlowingWater), 0.);
+        }
+        assert!((dive.sample(1100, BubbleColumn) - 0.6).abs() < 1e-6);
+        assert!((dive.sample(1600, Water) - 1.).abs() < 1e-6);
+        assert!((dive.sample(2600, Water) - 1.).abs() < 1e-6);
+        assert_eq!(dive.sample(2600, Air), 0.);
+        assert!((0.6..1.).contains(&dive.sample(2620, Water)));
+        assert_eq!(dive.sample(2620, Lava), 0.);
+        assert_eq!(dive.sample(2680, Water), 0.);
+        assert!(dive.sample(2690, Water) > 0.);
+        assert_eq!(dive.sample(4, Water), 0.);
+    }
+
+    #[test]
+    fn camera_crosses_a_source_and_a_stream_tip_once_each_way() {
+        use rustcraft_voxel::{Block, ChunkPos, Column, World};
+        let mut world = World::new(64);
+        for x in [-1, 0] {
+            world.install(ChunkPos::at(x, 8), Column::empty_for(world.generator()));
+        }
+        for liquid in [Block::Water, Block::WaterFlow7] {
+            world.set(-1, 110, 8, liquid);
+            world.set(0, 110, 8, liquid);
+            let x = -0.25;
+            let surface = world.water_surface([x, 110., 8.5]);
+            let mut in_water = false;
+            let mut changes = 0;
+            for offset in (-8..=8).rev().chain(-8..=8) {
+                let eye = [x, surface + offset as f32 / 512., 8.5];
+                for _ in 0..3 {
+                    let wet = world.loaded_medium(eye).is_water();
+                    assert_eq!(wet, offset < 0, "{liquid:?} at {eye:?}");
+                    changes += usize::from(in_water != wet);
+                    in_water = wet;
+                }
+            }
+            assert_eq!(changes, 2);
+            assert_eq!(world.loaded_count(), 2);
         }
     }
 
@@ -468,10 +535,20 @@ mod tests {
         scene.light = None;
         scene.medium = rustcraft_voxel::Block::Water;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
+        assert_eq!(CameraUniform::new(&scene, 0.).obscurity[3], 0.10);
+        scene.vision.adaptation = 1.;
+        assert!((CameraUniform::new(&scene, 0.).obscurity[3] - 0.04).abs() < 1e-6);
+        scene.vision.night = true;
+        assert_eq!(CameraUniform::new(&scene, 0.).obscurity[3], 0.03);
         scene.medium = rustcraft_voxel::Block::BubbleColumnDown;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
         scene.medium = rustcraft_voxel::Block::Lava;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 2.);
+        assert_eq!(CameraUniform::new(&scene, 0.).obscurity[3], 1.6);
+        scene.vision.fire_resistant = true;
+        assert_eq!(CameraUniform::new(&scene, 0.).obscurity[3], 0.65);
+        scene.medium = rustcraft_voxel::Block::Air;
+        assert_eq!(CameraUniform::new(&scene, 0.).obscurity[3], 0.);
         scene.target = Some(crate::renderer::Selection::stairs([1, 2, -1], 0x7f));
         let stairs = CameraUniform::new(&scene, 0.);
         assert_eq!(

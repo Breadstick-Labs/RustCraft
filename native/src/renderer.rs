@@ -268,6 +268,41 @@ pub struct Vision {
     pub invisible: bool,
     pub darkness: u16,
     pub blindness: u16,
+    pub adaptation: f32,
+    pub fire_resistant: bool,
+}
+
+/// Local to the rendered camera. No effect on the player's air or light level.
+#[derive(Default)]
+pub(crate) struct WaterVision {
+    last: u64,
+    submerged: bool,
+    ticks: u16,
+}
+
+impl WaterVision {
+    pub(crate) fn sample(&mut self, tick: u64, medium: Block) -> f32 {
+        const FULL: u16 = 600;
+        // Charge the previous interval to the previous medium, even on a
+        // skipped frame. Repainting a paused game cannot advance the timer.
+        let elapsed = tick.saturating_sub(self.last).min(u64::from(FULL)) as u16;
+        self.ticks = if tick < self.last {
+            0
+        } else if self.submerged {
+            (self.ticks + elapsed).min(FULL)
+        } else {
+            self.ticks.saturating_sub(elapsed * 10)
+        };
+        self.last = tick;
+        self.submerged = medium.is_water();
+        if !self.submerged {
+            return 0.;
+        }
+        // Recover most contrast in five seconds, then ease into the full
+        // underwater range over the next twenty-five seconds.
+        0.6 * f32::from(self.ticks.min(100)) / 100.
+            + 0.4 * f32::from(self.ticks.saturating_sub(100)) / 500.
+    }
 }
 
 pub struct Draw {

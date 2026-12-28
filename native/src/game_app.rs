@@ -125,6 +125,7 @@ pub struct Desktop {
     preview_feet: Option<[f32; 3]>,
     stride: view::Stride,
     fov: view::FovEffect,
+    water_vision: crate::renderer::WaterVision,
 
     online: crate::online::Online,
     chat: chat::Chat,
@@ -274,6 +275,7 @@ impl Desktop {
             preview_feet: None,
             stride: Default::default(),
             fov: Default::default(),
+            water_vision: Default::default(),
 
             online,
             chat: Default::default(),

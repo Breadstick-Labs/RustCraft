@@ -10,6 +10,7 @@ mod meals;
 mod pottery;
 mod reef;
 mod stills;
+mod visibility;
 mod weaving;
 use super::*;
 

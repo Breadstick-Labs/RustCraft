@@ -13,7 +13,7 @@ struct View {
     lids: array<vec4<f32>, 64>, // center + half width, front direction + sin/cos
     material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs, gateway
     bells: array<vec4<f32>, 16>, // cell and signed age
-    obscurity: vec4<f32>, // near, far, strength, spare
+    obscurity: vec4<f32>, // near, far, strength, fluid fog exponent
     banners: array<vec4<u32>, 256>,
     masks: array<vec4<u32>, 128>, // 32 loom choices, one word per texel
 };
@@ -2746,7 +2746,7 @@ fn world_light(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<
         let tint = select(vec3(0.45, 0.83, 0.98), vec3(1., 0.54, 0.24), lava);
         let light = max(f32(s.light & 15u), f32(s.light >> 4u) * camera.eye.w) / 15.;
         let brightness = select(0.17 + 0.83 * light, 1., lava || s.light > 255u);
-        let transmission = exp2(-dist * select(0.13, 1.6, lava));
+        let transmission = exp2(-dist * camera.obscurity.w);
         return vec4(mix(fluid_haze(), base * tint * vision(brightness), transmission), 1.);
     }
     if camera.realm.x > 0.5 {
