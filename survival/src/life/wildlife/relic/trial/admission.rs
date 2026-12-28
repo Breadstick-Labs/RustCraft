@@ -122,10 +122,71 @@ fn every_spent_birth_needs_room_beside_the_residents_that_survived() {
         e.health = 0;
     }
     assert!(accepts(&life));
+    for e in &mut life.entities {
+        e.body = Body::Creature(Creature::Pig);
+    }
+    assert!(!accepts(&life));
+    life.entities[0].body = Body::Creature(Creature::Stray);
+    assert!(!accepts(&life));
+    life.next_id = 11;
+    assert!(accepts(&life));
+    // A Stray born in another layer cannot be this trial's Skeleton.
+    life.entities[0].relocate(crate::travel::Dimension::Nether, 1);
+    assert!(!accepts(&life));
+    life.next_id = 6;
     life.entities.clear();
     assert!(accepts(&life));
     life.entity([5.; 3], Body::Creature(Creature::Pig), 10);
     assert!(accepts(&life));
+}
+
+#[test]
+fn a_spent_birth_can_only_explain_one_compatible_body_across_all_cages() {
+    use Creature::*;
+    let mut l = Life::default();
+    let other = [5, 100, 2];
+    for p in [P, other] {
+        l.relics.waves.insert(
+            p,
+            Wave {
+                players: [33].into(),
+                spawned: 1,
+                ..Wave::default()
+            },
+        );
+    }
+    let fits = |l: &Life| {
+        l.check_waves(|p| {
+            let block = if p == P {
+                Block::TrialSkeletonSpawner
+            } else {
+                Block::TrialStraySpawner
+            };
+            Ok(block.trial_pose(false, 2))
+        })
+        .is_ok()
+    };
+    for kind in [Stray, Skeleton] {
+        l.entity([5.; 3], Body::Creature(kind), 1);
+    }
+    for e in &mut l.entities {
+        e.health = 0;
+    }
+    assert!(fits(&l));
+    l.entities.reverse();
+    assert!(fits(&l));
+    l.entities[1].body = Body::Creature(Skeleton);
+    assert!(!fits(&l));
+    l.entities[0].body = Body::Creature(Stray);
+    l.entities[1].body = Body::Creature(Stray);
+    assert!(fits(&l));
+    // Reserving an absent enrolled handle spends that birth too.
+    l.next_id = 3;
+    l.relics.waves.get_mut(&P).unwrap().living.insert(3);
+    assert!(fits(&l));
+    l.entities[0].body = Body::Creature(Skeleton);
+    l.entities[1].body = Body::Creature(Skeleton);
+    assert!(!fits(&l));
 }
 
 #[test]
