@@ -32,7 +32,7 @@ fn garden_properties_cover_every_pose_without_exposing_extra_stacks() {
         if b.is_waterlogged() {
             wet += 1;
             assert_eq!(b.water_material(), Block::Water);
-            assert_eq!(lighting::opacity(b), 3);
+            assert_eq!(lighting::opacity(b), lighting::opacity(Block::Water));
         }
         for mask in 0..16 {
             let neighbors = std::array::from_fn(|n| {

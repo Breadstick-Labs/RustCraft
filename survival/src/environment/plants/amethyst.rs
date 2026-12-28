@@ -150,7 +150,7 @@ mod tests {
                     assert_eq!(b.is_waterlogged(), wet);
                     assert_eq!(b.with_waterlogged(!wet).with_waterlogged(wet), b);
                     assert_eq!(b.emission(), light);
-                    assert_eq!(lighting::opacity(b), if wet { 3 } else { 0 });
+                    assert_eq!(lighting::opacity(b), u8::from(wet));
                     for collision in [false, true] {
                         let hull = shape::at(b, [Air; 4], collision).bounds().unwrap();
                         for (axis, side) in mount.into_iter().enumerate() {

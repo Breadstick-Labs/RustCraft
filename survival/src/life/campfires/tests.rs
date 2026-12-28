@@ -82,7 +82,7 @@ fn campfire_poses_preserve_lighting_pick_shape_and_harvest() {
                     );
                     assert_eq!(placement::pick(b), Some(stack));
                     assert_eq!(b.emission(), if lit { light } else { 0 });
-                    assert_eq!(lighting::opacity(b), if wet { 3 } else { 0 });
+                    assert_eq!(lighting::opacity(b), u8::from(wet));
                     assert_eq!(
                         shape::at(b, [Block::Air; 4], true).parts()[0].max,
                         [16, 7, 16]

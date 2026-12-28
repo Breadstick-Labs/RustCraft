@@ -81,7 +81,7 @@ fn portable_stacks_cover_all_poses_without_aliasing_jack_o_lantern_or_a_wall_ite
                 "{p:?}"
             );
             assert_eq!(p.emission(), light);
-            assert_eq!(lighting::opacity(p), if p.is_waterlogged() { 3 } else { 0 });
+            assert_eq!(lighting::opacity(p), u8::from(p.is_waterlogged()));
             let collision = shape::at(p, [Air; 4], true);
             assert_eq!(collision.parts().is_empty(), b == SoulTorch);
             assert!(!collision.full());

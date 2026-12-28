@@ -72,7 +72,7 @@ fn candles_have_one_portable_stack_and_twelve_world_poses_per_color() {
                 assert_eq!(b.candle(), Some((count, lit)));
                 assert_eq!(b.is_waterlogged(), wet);
                 assert_eq!(b.emission(), if lit { 3 * count } else { 0 });
-                assert_eq!(lighting::opacity(b), if wet { 3 } else { 0 });
+                assert_eq!(lighting::opacity(b), u8::from(wet));
                 assert_eq!(placement::pick(b), Some(one));
                 for tool in [0, 278] {
                     let mined = harvest_state(b, tool, false, true).unwrap();

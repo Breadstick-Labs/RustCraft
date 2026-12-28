@@ -184,7 +184,7 @@ fn mining_drops_light_map_and_note_match_every_pose() {
         let slab = b.slab().is_some();
         assert_eq!(placement::pick(b), Some(Stack::one(id)));
         let opacity = if b.is_waterlogged() {
-            3
+            lighting::opacity(Block::Water)
         } else if (slab && !b.is_double_slab()) || id == 4151 {
             0
         } else {

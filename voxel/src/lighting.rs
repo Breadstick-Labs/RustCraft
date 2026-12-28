@@ -40,7 +40,10 @@ pub const fn opacity(b: Block) -> u8 {
         {
             0
         }
-        8 | 9 | 79 => 3,
+        // Free water, bubble columns and waterlogged gaps pass the same
+        // light. Ordinary ice still filters three levels per block.
+        8 | 9 => 1,
+        79 => 3,
         4380 | 4381 => 0,
         4385 | 4386 => 1,
         4387 | 4388 => 0,
@@ -192,8 +195,8 @@ pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
 /// Never generate a neighbor for a tick. Use the small five-step flood
 /// for common weather thresholds and the larger one for icicles.
 ///
-/// Unlike the rendered light field, Java weather treats water and ice as
-/// ordinary one-step paths. Skylight never contributes.
+/// Weather counts every traversable cell, including ice, as one step.
+/// The rendered field filters ice more strongly. Skylight never contributes.
 pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8) -> bool {
     match minimum {
         10..=15 => incoming::<11, 129>(world, origin, minimum),
@@ -499,6 +502,115 @@ impl ColumnLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn water_and_ice_filter_the_open_sky_and_submerged_lights_independently() {
+        use Block::*;
+        // The walls keep lateral light from masking vertical absorption.
+        let mut shaft = Column::empty();
+        for y in 54..=60 {
+            for (x, z) in [(7, 8), (9, 8), (8, 7), (8, 9)] {
+                shaft.set(x, y, z, Stone);
+            }
+        }
+        shaft.set(8, 54, 8, Stone);
+        for (liquid, sky) in [
+            (Ice, [12, 9, 6, 3, 0]),
+            (Water, [14, 13, 12, 11, 10]),
+            (WaterFlow7, [14, 13, 12, 11, 10]),
+            (BubbleColumn, [14, 13, 12, 11, 10]),
+        ] {
+            for y in 55..=59 {
+                shaft.set(8, y, 8, liquid);
+            }
+            for lid in [Air, Stone, Glowstone] {
+                shaft.set(8, 60, 8, lid);
+                let light = ColumnLight::build(&shaft, [None; 8]);
+                let samples: [u8; 5] = std::array::from_fn(|i| light.sample([8, 59 - i as i32, 8]));
+                assert_eq!(
+                    samples.map(|n| n >> 4),
+                    if lid == Air { sky } else { [0; 5] },
+                    "{liquid:?} {lid:?}"
+                );
+                assert_eq!(
+                    samples.map(|n| n & 15),
+                    if lid == Glowstone { sky } else { [0; 5] },
+                    "{liquid:?} {lid:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn weather_ignores_sky_and_counts_each_layer_of_water_or_ice_once() {
+        use crate::{ChunkPos, World};
+        use Block::*;
+        let mut world = World::new(73);
+        world.install(ChunkPos::at(0, 0), Column::empty_for(world.generator()));
+        for filter in [Water, WaterFlow7, Ice, Stone] {
+            for y in 56..=59 {
+                world.set(8, y, 8, filter);
+                for (x, z) in [(7, 8), (9, 8), (8, 7), (8, 9)] {
+                    world.set(x, y, z, Stone);
+                }
+            }
+            for lid in [Air, Glowstone] {
+                world.set(8, 60, 8, lid);
+                let site = [8, 55, 8];
+                assert_eq!(
+                    receives_block_light(&world, site, 10),
+                    lid == Glowstone && filter != Stone
+                );
+                assert!(!receives_block_light(&world, site, 11));
+            }
+        }
+        assert_eq!(world.loaded_count(), 1);
+    }
+
+    #[test]
+    fn even_the_thinnest_lava_lights_both_sides_of_a_seam_until_drained() {
+        use crate::{ChunkPos, Generator, World};
+        use Block::*;
+        for &b in Block::ALL.iter().filter(|b| b.is_fluid()) {
+            assert_eq!(b.emission(), if b.is_lava() { 15 } else { 0 }, "{b:?}");
+        }
+        let mut world = World::with_generator(64, Generator::Watersheds);
+        for x in [-1, 0] {
+            world.install(ChunkPos::at(x, 7), Column::empty_for(world.generator()));
+        }
+        // A sealed cavity straddling the -1/0 border. Exercise the cached
+        // gameplay light queries on both sides as the front moves.
+        for x in -3..=1 {
+            for z in 6..=9 {
+                for y in -30..=-28 {
+                    if x == -3 || x == 1 || z == 6 || z == 9 || y != -29 {
+                        world.set(x, y, z, Stone);
+                    }
+                }
+            }
+        }
+        for (source, left, right, levels) in [
+            (Lava, Air, Air, [14u8, 13]),
+            (Lava, LavaFlow6, Air, [15, 14]),
+            (Lava, LavaFlow6, LavaFlow7, [15, 15]),
+            (Air, Air, LavaFlow7, [14, 15]),
+            (Air, Air, Air, [0, 0]),
+            (Water, WaterFlow6, WaterFlow7, [0, 0]),
+        ] {
+            world.set(-2, -29, 7, source);
+            world.set(-1, -29, 7, left);
+            world.set(0, -29, 7, right);
+            for (x, level) in [-1, 0].into_iter().zip(levels) {
+                assert_eq!(world.loaded_light_at([x, -29, 7], 15), Some(level));
+                assert_eq!(
+                    world.loaded_light_at([x, -29, 8], 15),
+                    Some(level.saturating_sub(1))
+                );
+            }
+        }
+        assert_eq!(world.loaded_count(), 2);
+    }
+
     #[test]
     fn optics_preserve_both_channels_and_every_directional_pose() {
         for &block in Block::ALL {

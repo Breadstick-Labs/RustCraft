@@ -126,7 +126,7 @@ fn storage_breaks_immediately_but_each_brick_pose_requires_a_pick() {
         assert_eq!(placement::pick(b), Some(Stack::one(id)));
         assert_eq!(Instrument::above(b), Instrument::Drum);
         let opacity = match id {
-            _ if b.is_waterlogged() => 3,
+            _ if b.is_waterlogged() => lighting::opacity(Water),
             4219..=4221 if !b.is_double_slab() => 0,
             _ => 15,
         };

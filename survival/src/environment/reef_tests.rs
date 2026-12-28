@@ -77,7 +77,7 @@ fn reef_only_full_faces_hold_a_plant_or_fan_and_an_empty_target_is_not_a_cube() 
         assert_eq!(
             lighting::opacity(b),
             if b.is_waterlogged() {
-                3
+                lighting::opacity(Block::Water)
             } else if b.is_solid() {
                 15
             } else {

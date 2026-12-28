@@ -161,7 +161,7 @@ fn mud_wall_joins_recompute_after_reload_and_cover_changes() {
     let wall = w.get(16, 116, 0);
     assert_eq!(wall, WetMudBrickWall);
     assert_eq!(wall.wall_source(), Some(MudBricks));
-    assert_eq!(lighting::opacity(wall), 3);
+    assert_eq!(lighting::opacity(wall), lighting::opacity(Water));
     assert_eq!(lighting::opacity(MudBrickWall), 0);
     let bounds = |w: &mut World| {
         shape::resolve(wall, [16, 116, 0], false, |[x, y, z]| w.get(x, y, z))

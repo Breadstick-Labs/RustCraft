@@ -98,7 +98,7 @@ fn seabed_world_only_forms_pick_the_base_and_never_allocate_slots() {
         };
         assert_eq!(placement::pick(b), Some(Stack::one(id)), "{b:?}");
         assert_eq!(b.water_material() == Water, b.is_waterlogged());
-        assert_eq!(lighting::opacity(b), if b.is_waterlogged() { 3 } else { 0 });
+        assert_eq!(lighting::opacity(b), u8::from(b.is_waterlogged()));
         assert_eq!(shape::at(b, [Air; 4], true).parts().is_empty(), id != 4281);
         if let Some(mask) = b.lichen_faces() {
             assert_eq!(b.emission(), 7);

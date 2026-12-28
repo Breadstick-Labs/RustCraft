@@ -51,7 +51,7 @@ fn frozen_track_keeps_traction_light_and_water_pockets_after_reload() {
             if full {
                 15
             } else if wet {
-                3
+                lighting::opacity(Block::Water)
             } else {
                 0
             },

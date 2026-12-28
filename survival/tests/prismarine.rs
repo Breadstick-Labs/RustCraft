@@ -209,7 +209,7 @@ fn submerged_prismarine_wall_rejoins_after_reload_and_lantern_lights_water() {
     let wall = w.get(16, 116, 0);
     assert_eq!(wall, WetPrismarineWall);
     assert_eq!(wall.wall_source(), Some(Prismarine));
-    assert_eq!(lighting::opacity(wall), 3);
+    assert_eq!(lighting::opacity(wall), lighting::opacity(Water));
     assert_eq!(lighting::opacity(PrismarineWall), 0);
     let bounds = |w: &mut World, collision| {
         shape::resolve(wall, [16, 116, 0], collision, |[x, y, z]| w.get(x, y, z))
@@ -227,7 +227,7 @@ fn submerged_prismarine_wall_rejoins_after_reload_and_lantern_lights_water() {
     assert_eq!(lighting::opacity(SeaLantern), 15);
     assert_eq!(SeaLantern.emission(), 15);
     w.set(15, 117, 0, SeaLantern);
-    assert_eq!(w.light_at([16, 117, 0], 0), 12);
+    assert_eq!(w.light_at([16, 117, 0], 0), 14);
     w.set(15, 117, 0, Prismarine);
     assert_eq!(w.light_at([16, 117, 0], 0), 0);
 }

@@ -155,7 +155,7 @@ fn every_pose_preserves_map_color_and_only_drops_to_pickaxes() {
                 if full {
                     15
                 } else if b.is_waterlogged() {
-                    3
+                    lighting::opacity(Block::Water)
                 } else {
                     0
                 }

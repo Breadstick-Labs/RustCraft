@@ -166,7 +166,7 @@ fn lattice_saves_leave_connection_masks_local_and_keep_every_source() {
             assert!(choices(stack).next().is_none());
             for wet in [false, true] {
                 let b = put(id, m).with_waterlogged(wet);
-                assert_eq!(lighting::opacity(b), if wet { 3 } else { 0 });
+                assert_eq!(lighting::opacity(b), u8::from(wet));
                 let z = (i32::from(id) - 226) * 16 + 2 * m as i32 + i32::from(wet) - 16;
                 for x in [-17, -16, -1, 0, 15, 16] {
                     w.set(x, 114, z, b);

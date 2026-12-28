@@ -108,7 +108,7 @@ fn every_finish_has_one_creative_slot_and_four_distinct_portable_poses() {
                         Block::from_item(219, f.into()).unwrap().patina()
                     );
                     assert!(b.can_waterlog() && b.is_solid());
-                    assert_eq!(lighting::opacity(b), if wet { 3 } else { 0 });
+                    assert_eq!(lighting::opacity(b), u8::from(wet));
                     assert_eq!(Instrument::above(b), Instrument::Harp);
                     let parts = shape::at(b, [Block::Air; 4], false);
                     assert_eq!(parts.parts(), shape::at(b, [Block::Air; 4], true).parts());

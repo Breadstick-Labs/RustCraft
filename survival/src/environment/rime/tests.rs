@@ -37,11 +37,7 @@ fn every_pose_has_only_its_intended_item_and_tool_speed() {
                 Instrument::Chime
             }
         );
-        let opacity = if b.is_waterlogged() {
-            3
-        } else {
-            u8::from(id < 4387)
-        };
+        let opacity = u8::from(b.is_waterlogged() || id < 4387);
         assert_eq!(rustcraft_voxel::lighting::opacity(b), opacity);
         let hand = harvest_state(b, 0, false, true).unwrap();
         let wood = harvest_state(b, 270, false, true).unwrap();

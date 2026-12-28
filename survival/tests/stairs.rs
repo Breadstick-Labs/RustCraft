@@ -156,7 +156,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
                         placed.with_waterlogged(!wet),
                         profile.block(turn, upper, !wet)
                     );
-                    assert_eq!(lighting::opacity(placed), if wet { 3 } else { 0 });
+                    assert_eq!(lighting::opacity(placed), u8::from(wet));
                     assert_eq!(
                         Instrument::above(placed),
                         if wooden {

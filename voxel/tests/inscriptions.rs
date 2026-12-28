@@ -77,7 +77,7 @@ fn every_pose_has_a_distinct_stable_save_identity_but_picks_the_plain_item() {
                     assert_eq!(b.wood_kind(), Some(&k));
                     assert!(b.can_waterlog());
                     assert_eq!(b.is_waterlogged(), wet);
-                    assert_eq!(opacity(b), if wet { 3 } else { 0 });
+                    assert_eq!(opacity(b), u8::from(wet));
                     assert_eq!(b.emission(), 0);
                     assert_eq!(b.with_waterlogged(!wet).with_waterlogged(wet), b);
                     assert_eq!(b.water_material(), if wet { Block::Water } else { b });

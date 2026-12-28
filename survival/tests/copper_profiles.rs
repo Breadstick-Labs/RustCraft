@@ -67,7 +67,7 @@ fn all_physical_forms_keep_their_portable_finish_during_age_changes_and_saves() 
                 assert_eq!(
                     lighting::opacity(b),
                     if wet {
-                        3
+                        lighting::opacity(Block::Water)
                     } else if b.is_double_slab() {
                         15
                     } else {

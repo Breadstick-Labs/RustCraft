@@ -14,14 +14,14 @@ fn single_profiles_shade_the_shaft_but_the_open_top_receives_sky() {
     for (roof, top, below) in [
         (MudBrickSlab, 15, 0),
         (SulfurBrickSlab, 15, 0),
-        (WetPolishedCinnabarSlab, 12, 0),
+        (WetPolishedCinnabarSlab, 14, 0),
         (DoubleCinnabarSlab, 0, 0),
         (WetUpperSulfurStairs, 0, 0),
         (Air, 15, 15),
         (UpperMudBrickSlab, 0, 0),
         (MudBrickStairs, 15, 0),
         (UpperMudBrickStairs, 0, 0),
-        (WetMudBrickStairs, 12, 0),
+        (WetMudBrickStairs, 14, 0),
         (WetUpperMudBrickSlab, 0, 0),
         (BrickSlab, 15, 0),
         (BrickStairs, 15, 0),
@@ -69,7 +69,7 @@ fn both_channels_require_an_open_quarter_on_each_shared_face() {
         (MudBrickStairsEast, Air, 0, 0),
         (MudBrickStairsNorth, BrickStairsNorth, 12, 11),
         (MudBrickStairsNorth, BrickStairs, 0, 0),
-        (WetMudBrickStairsNorth, Air, 10, 9),
+        (WetMudBrickStairsNorth, Air, 12, 11),
         (Air, Air, 12, 11),
     ] {
         w.set(-1, 116, -1, first);
@@ -154,7 +154,7 @@ fn queued_profiles_at_the_build_limit_keep_real_level_two_emission() {
     for (block, top, bottom) in [
         (MudBrickSlab, 0xf0, 0),
         (Tideglass2, 2, 1),
-        (WetMudBrickStairs, 0xc0, 0),
+        (WetMudBrickStairs, 0xe0, 0),
         (Air, 0xf0, 0xf0),
     ] {
         w.set(8, roof, 8, block);

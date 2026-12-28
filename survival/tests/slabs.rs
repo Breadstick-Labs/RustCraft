@@ -139,7 +139,7 @@ fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
                 if b.is_double_slab() {
                     15
                 } else if b.is_waterlogged() {
-                    3
+                    lighting::opacity(Block::Water)
                 } else {
                     0
                 }

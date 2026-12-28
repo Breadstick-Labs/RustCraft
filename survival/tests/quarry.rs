@@ -87,7 +87,7 @@ fn quarry_stacks_keep_all_poses_and_reject_technical_metadata() {
                 || block.is_upper_slab()
                 || matches!(s.id, 178 | 179);
             let opacity = if block.is_waterlogged() {
-                3
+                lighting::opacity(Block::Water)
             } else if partial {
                 0
             } else {

@@ -57,10 +57,7 @@ fn eight_chain_finishes_round_trip_in_creative() {
                 assert_eq!(b.chain_axis(), Some(axis));
                 assert_eq!(b.support(), None);
                 assert_eq!(b.emission(), 0);
-                assert_eq!(
-                    rustcraft_voxel::lighting::opacity(b),
-                    if wet { 3 } else { 0 }
-                );
+                assert_eq!(rustcraft_voxel::lighting::opacity(b), u8::from(wet));
                 assert!(b.is_copper_chain() && b.can_waterlog());
                 assert_eq!(b.is_waterlogged(), wet);
                 assert_eq!(b.with_waterlogged(!wet), pose(meta, axis, !wet));
