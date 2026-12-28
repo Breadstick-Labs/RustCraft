@@ -368,12 +368,7 @@ impl Environment {
         players: &[Point],
         occupants: FarmOccupants<'_>,
     ) {
-        let nearby = |pos: ChunkPos| {
-            let (x, z) = (pos.x as f32 * WIDTH as f32, pos.z as f32 * WIDTH as f32);
-            players
-                .iter()
-                .any(|a| (x + 8. - a[0]).powi(2) + (z + 8. - a[2]).powi(2) < 128. * 128.)
-        };
+        let nearby = |pos| motion::inhabited(players, pos);
         // A headless host has no renderer to reload a saved farm on approach.
         // Bring edited columns back in small batches, never a whole view at once.
         if t % 5 == 1 {

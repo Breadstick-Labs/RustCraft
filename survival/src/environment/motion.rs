@@ -129,6 +129,26 @@ pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
         .any(|pos| (p[0] as f32 - pos[0]).abs() < 144. && (p[2] as f32 - pos[2]).abs() < 144.)
 }
 
+// The host also runs without a renderer. Keep the same inner area for
+// restoring scheduled work as for loading saved farms. The outer band
+// may simulate resident terrain, but must not undo an eviction.
+pub(super) fn inhabited(players: &[Point], pos: rustcraft_voxel::ChunkPos) -> bool {
+    let width = rustcraft_voxel::WIDTH as f32;
+    let (x, z) = (pos.x as f32 * width, pos.z as f32 * width);
+    players
+        .iter()
+        .any(|a| (x + 8. - a[0]).powi(2) + (z + 8. - a[2]).powi(2) < 128. * 128.)
+}
+
+pub(super) fn scheduled_block(w: &mut World, players: &[Point], p: Cell) -> Option<Block> {
+    if !nearby(players, p) {
+        return None;
+    }
+    w.loaded_block(p).or_else(|| {
+        inhabited(players, rustcraft_voxel::ChunkPos::at(p[0], p[2])).then(|| get(w, p))
+    })
+}
+
 impl Environment {
     pub(crate) fn unsupported_loose(w: &mut World, p: Cell, b: Block) -> bool {
         loose(b) && p[1] > w.min_y() && falls_through(b.launch_id(), get(w, add(p, [0, -1, 0])))

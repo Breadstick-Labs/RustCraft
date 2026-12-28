@@ -639,13 +639,11 @@ impl Environment {
                 self.tilts.remove(&p);
             }
             self.changed.insert(p);
-            // A passive flow can reach the boundary of an isolated column.
-            // Recheck the seam when it loads instead of generating a new
-            // ring of terrain for every wave. Keep normal edit wakes for
-            // structural blocks and player source placement.
+            // Placing, advancing or scooping a liquid never needs to
+            // generate the neighboring column. Its seam wakes on load.
             if loaded_only
-                || matches!(b.launch_id(), 8 | 10) && (old == Block::Air || old.is_fluid())
-                || b == Block::Air && matches!(old.launch_id(), 8 | 10)
+                || b.is_fluid() && (old == Block::Air || old.is_fluid())
+                || b == Block::Air && old.is_fluid()
             {
                 self.wake_loaded(w, t, p);
             } else {
@@ -997,8 +995,8 @@ impl Environment {
             if !w.contains_y(p[1]) {
                 continue;
             }
-            if motion::nearby(players, p) {
-                self.update_with_rules(w, t, p, occupants, rules.fire_spread);
+            if let Some(block) = motion::scheduled_block(w, players, p) {
+                self.update_with_rules(w, t, p, block, occupants, rules.fire_spread);
             } else {
                 self.pending.schedule(t + 100, p);
             }
@@ -1176,7 +1174,8 @@ impl Environment {
 
     #[cfg(test)]
     fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
-        self.update_with_rules(w, t, p, occupants, true);
+        let block = get(w, p);
+        self.update_with_rules(w, t, p, block, occupants, true);
     }
 
     fn update_with_rules(
@@ -1184,10 +1183,10 @@ impl Environment {
         w: &mut World,
         t: u64,
         p: Cell,
+        block: Block,
         occupants: FarmOccupants<'_>,
         fire_spread: bool,
     ) {
-        let block = get(w, p);
         if block.is_water()
             && SIDES
                 .iter()

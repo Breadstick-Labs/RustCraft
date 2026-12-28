@@ -28,7 +28,7 @@ fn neighbor(w: &World, p: Cell) -> Block {
 /// Direction points from a receiving cell to a potential supply.
 fn inlet(w: &World, p: Cell, d: Cell) -> Block {
     let source = add(p, d);
-    let block = neighbor(w, source);
+    let block = w.loaded_block(source).unwrap_or(Block::Stone);
     if block.is_waterlogged() {
         if !side_open_at(source, d.map(|v| -v), |q| neighbor(w, q)) {
             return block.with_waterlogged(false);
@@ -81,7 +81,7 @@ pub(crate) fn admits_lava(b: Block) -> bool {
 /// Score all four exits together. The first step and four further steps
 /// fit inside an 11x11 square. Equal-distance paths may share an exit or
 /// rejoin before the drop, so propagate a bit for each possible first step.
-fn downhill_exits(w: &mut World, origin: Cell, water: bool) -> u8 {
+fn downhill_exits(w: &World, origin: Cell, water: bool) -> u8 {
     let range = if water || w.generator().is_nether() {
         5
     } else {
@@ -91,7 +91,7 @@ fn downhill_exits(w: &mut World, origin: Cell, water: bool) -> u8 {
     const SPAN: usize = (2 * RANGE + 1) as usize;
     let index =
         |p: Cell| (p[0] - origin[0] + RANGE) as usize + SPAN * (p[2] - origin[2] + RANGE) as usize;
-    let check_faces = water && get(w, origin).is_waterlogged();
+    let check_faces = water && neighbor(w, origin).is_waterlogged();
     let mut seen = [(u8::MAX, 0u8); SPAN * SPAN];
     seen[index(origin)].0 = 0;
     // At most 1 + 4*(1+2+3+4+5) different cells. A wave can score
@@ -157,7 +157,7 @@ impl FluidPaths {
     /// Do not let a receding stream fill the very hole that cut its supply.
     /// Follow strictly decreasing levels, at most seven edges, to a live
     /// source or waterfall. Another independently fed arm can still take over.
-    fn fed(&mut self, w: &mut World, p: Cell, level: u8, kind: FluidKind) -> bool {
+    fn fed(&mut self, w: &World, p: Cell, level: u8, kind: FluidKind) -> bool {
         match level {
             0 => return true,
             8 => {
@@ -319,7 +319,7 @@ impl Environment {
         }
     }
 
-    pub(super) fn schedule_fluid(&mut self, w: &mut World, t: u64, p: Cell, block: Block) {
+    pub(super) fn schedule_fluid(&mut self, w: &World, t: u64, p: Cell, block: Block) {
         // A dry receiver can have two independent candidates. Water
         // draining into a trench must not reserve its bank against lava.
         let b = block.water_material();
@@ -369,7 +369,7 @@ impl Environment {
     ) {
         // Evaluate against the same terrain before committing. Otherwise, a
         // row of already awake cells can fill in one tick in coordinate order.
-        let mut changes = Vec::new();
+        let mut due = Vec::new();
         let mut paths = FluidPaths::default();
         for source in [Block::Water, Block::Lava] {
             let renew = if source == Block::Water {
@@ -384,16 +384,22 @@ impl Environment {
                     &mut self.lava
                 };
                 let Some(p) = queue.pop(t) else { break };
-                if !motion::nearby(players, p) {
+                if let Some(block) = motion::scheduled_block(w, players, p) {
+                    due.push((p, block, source, renew));
+                } else {
                     queue.schedule(t + 100, p);
-                    continue;
-                }
-                let block = get(w, p);
-                if let Some(change) = Self::flow_change(w, p, block, source, renew, &mut paths) {
-                    changes.push((p, block, change));
                 }
             }
         }
+        // A headless restore may make more of the scheduled columns live.
+        // Finish admission before any outlet reads the shared snapshot.
+        let changes: Vec<_> = due
+            .into_iter()
+            .filter_map(|(p, block, source, renew)| {
+                Self::flow_change(w, p, block, source, renew, &mut paths)
+                    .map(|next| (p, block, next))
+            })
+            .collect();
         for (p, old, material) in changes {
             // Water is considered first on an exact tie. A contact, pickup
             // or partner removal can also have resolved this cell already.
@@ -412,7 +418,7 @@ impl Environment {
     }
 
     fn flow_change(
-        w: &mut World,
+        w: &World,
         p: Cell,
         block: Block,
         source: Block,
@@ -461,12 +467,12 @@ impl Environment {
                 if b != source && !flowing(b) {
                     continue;
                 }
-                let below = get(w, add(q, [0, -1, 0]));
+                let below = neighbor(w, add(q, [0, -1, 0]));
                 if (admits_lava(below)
                     || water && washable(below)
                     || b != source && matches!(below.launch_id(), 8 | 10))
-                    && !get(w, q).is_lower_slab()
-                    && !get(w, q).is_lower_stair()
+                    && !neighbor(w, q).is_lower_slab()
+                    && !neighbor(w, q).is_lower_stair()
                 {
                     continue;
                 }
@@ -503,6 +509,18 @@ impl Environment {
                 } else {
                     2
                 };
+            // An unavailable side may be the missing upstream arm.
+            // Preserve an established horizontal flow until the seam can
+            // either confirm the supply or propagate the cut.
+            if block
+                .fluid()
+                .is_some_and(|f| !f.is_falling() && new > f.level())
+                && SIDES
+                    .into_iter()
+                    .any(|d| w.loaded_block(add(p, d)).is_none())
+            {
+                return None;
+            }
             (new < 8).then_some(new)
         };
         if let Some(level) = level {

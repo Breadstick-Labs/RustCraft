@@ -1148,7 +1148,11 @@ fn ray_hit(
     // Buckets can reach the exposed water beside a pane. Building
     // and mining only intersect the pane itself.
     let liquid = if b.is_fluid() || (include_fluid && b.is_waterlogged()) {
-        let corners = crate::water::corners(cell.to_array(), |[x, y, z]| w.get(x, y, z));
+        // The ray owns the visited cell. Interpolating its surface must
+        // not stream in four more columns at a corner.
+        let corners = crate::water::corners(cell.to_array(), |p| {
+            w.loaded_block(p).unwrap_or(Block::Stone)
+        });
         crate::water::intersection(corners, local, dir, range)
     } else {
         None

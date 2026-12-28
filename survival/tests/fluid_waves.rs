@@ -5,6 +5,8 @@ mod mixing;
 mod paths;
 #[path = "fluid_waves/renewal.rs"]
 mod renewal;
+#[path = "fluid_waves/residency.rs"]
+mod residency;
 #[path = "fluid_waves/timing.rs"]
 mod timing;
 use rustcraft_survival::{
@@ -16,10 +18,12 @@ use rustcraft_voxel::{
     ChunkPos, Column, Generator, World,
 };
 
-const LIQUIDS: [(Generator, Block, u64, i32); 3] = [
+const LIQUIDS: [(Generator, Block, u64, i32); 5] = [
     (Generator::Trials, Water, 5, 7),
     (Generator::Trials, Lava, 30, 3),
     (Generator::TallNether, Lava, 10, 7),
+    (Generator::End, Water, 5, 7),
+    (Generator::End, Lava, 30, 3),
 ];
 
 struct Basin {

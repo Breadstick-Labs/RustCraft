@@ -1,7 +1,7 @@
 //! Installing a column isn't a block edit. Find exposed receivers once,
 //! after replay, without ticking every cell in an ocean or loading a neighbor.
 use super::*;
-use rustcraft_voxel::{ChunkPos, Column, WIDTH};
+use rustcraft_voxel::{ChunkPos, Column, Fluid, WIDTH};
 use std::sync::LazyLock;
 
 const WATER: u8 = 1;
@@ -35,6 +35,7 @@ struct Outlets<'a> {
     water: &'a mut Updates,
     lava: &'a mut Updates,
     tick: u64,
+    revisited: BTreeSet<Cell>,
 }
 
 impl Outlets<'_> {
@@ -43,20 +44,48 @@ impl Outlets<'_> {
         if target & (if water { WATER } else { LAVA }) == 0 {
             return;
         }
-        // Preserve saved clocks, including the absence of a pending wave.
-        // Only reconsider an edited flow across a newly available seam.
-        if let Some(b) = self.world.edited_block(from)
-            && (!matches!(b.launch_id(), 8 | 10)
-                || ChunkPos::at(from[0], from[2]) == ChunkPos::at(to[0], to[2]))
+        // Preserve settled edits in the interior. A seam becomes eligible
+        // when its second side arrives, even for bucket-placed sources.
+        if self.world.edited_block(from).is_some()
+            && ChunkPos::at(from[0], from[2]) == ChunkPos::at(to[0], to[2])
         {
             return;
         }
+        self.schedule(to, water);
+    }
+
+    fn schedule(&mut self, to: Cell, water: bool) {
         let queue = if water {
             &mut self.water
         } else {
             &mut self.lava
         };
         queue.schedule(self.tick + period(self.world.generator(), water) - 1, to);
+    }
+
+    // When the supplying column was absent, a dry outlet may already
+    // have failed its upstream check. Follow only the downstream arm,
+    // strictly increasing distance (at most seven steps), once per cell.
+    fn reopen(&mut self, p: Cell, flow: Fluid) {
+        if !self.revisited.insert(p) {
+            return;
+        }
+        let water = flow.kind == FluidKind::Water;
+        for d in SIDES {
+            let q = add(p, d);
+            let Some(block) = self.world.loaded_block(q) else {
+                continue;
+            };
+            if accepts(block, water) {
+                self.schedule(q, water);
+            } else if let Some(next) = block.fluid()
+                && next.kind == flow.kind
+                && !next.is_falling()
+                && next.level() > flow.level()
+            {
+                self.reopen(q, next);
+            }
+        }
     }
 
     fn interior(&mut self, c: &Column, x0: i32, z0: i32) {
@@ -126,20 +155,23 @@ impl Outlets<'_> {
                     let p = [x0 + x, y, z0 + z];
                     let mouth = add(p, d);
                     self.connect(p, fluid, mouth, table[target as usize]);
-                    // A generated spring can straddle a seam. If its mouth
-                    // arrived first, dry outlets beside it already tried
-                    // (and failed) to find the source. Recheck only those.
-                    if matches!(
-                        (source, target),
-                        (Block::Water, Block::FlowingWater) | (Block::Lava, Block::LavaFlow2)
-                    ) && self.world.edited_block(mouth).is_none()
+                    // A saved stream can lose its upstream neighbor while
+                    // unloaded. Recheck the first edited flow itself so a
+                    // cut can propagate downstream without another edit.
+                    if matches!(source.launch_id(), 8 | 10)
+                        && (self.world.edited_block(p).is_some()
+                            || self.world.edited_block(mouth).is_some())
                     {
-                        for side in SIDES {
-                            let q = add(mouth, side);
-                            if let Some(b) = self.world.loaded_block(q) {
-                                self.connect(mouth, fluid, q, table[b as usize]);
-                            }
-                        }
+                        self.schedule(p, fluid == WET);
+                    }
+                    if matches!(target.launch_id(), 8 | 10)
+                        && let Some(mouth_flow) = target.fluid()
+                        && !mouth_flow.is_falling()
+                        && source.fluid().is_some_and(|f| {
+                            f.kind == mouth_flow.kind && f.level() % 8 < mouth_flow.level()
+                        })
+                    {
+                        self.reopen(mouth, mouth_flow);
                     }
                 }
             }
@@ -168,6 +200,7 @@ impl Environment {
                     water: &mut self.water,
                     lava: &mut self.lava,
                     tick,
+                    revisited: BTreeSet::new(),
                 };
                 outlets.interior(c, x, z);
                 for d in SIDES {
