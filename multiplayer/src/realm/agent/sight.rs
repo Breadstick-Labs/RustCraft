@@ -1,5 +1,5 @@
-//! A small perspective image, not a map. Only labels that pass a first-surface
-//! test leave the host. Never serialize a world, entity, peer or block state.
+//! Only first-surface labels and the active tool's crosshair reading leave
+//! the host. Never serialize a world, entity, peer or block state.
 use crate::realm::Layer;
 use glam::Vec3;
 use rustcraft_survival::{
@@ -29,7 +29,7 @@ fn material(block: Block) -> String {
     let visible = match block {
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
-        Block::FlowingLava => Block::Lava,
+        b if b.is_lava() => Block::Lava,
         Block::PoweredRepeater => Block::Repeater,
         _ => Block::from_launch_id(block.launch_id()).unwrap_or(block),
     };
@@ -240,14 +240,29 @@ pub(super) fn view<'a>(
             let block = world.get(cell.x, cell.y, cell.z);
             let name = material(block);
             if x == 0 && y == 0 {
-                let reachable = rustcraft_survival::placement::target(
+                let target = rustcraft_survival::placement::target(
                     world,
                     player,
                     held.map(rustcraft_survival::Stack::one),
-                )
-                .is_some_and(|h| h.hit.0 == cell.to_array());
+                );
+                let reachable = target.is_some_and(|h| h.hit.0 == cell.to_array());
                 crosshair =
                     json!({"name":name,"range":distance.round() as u8,"reachable":reachable});
+                // A bucket can select the source behind a visible current.
+                // Keep every other sample in the image at its first surface.
+                if held == Some(325)
+                    && let Some(p @ [x, y, z]) = target.map(|t| t.hit.0)
+                    && let Some(label) =
+                        rustcraft_survival::placement::bucket_label(world.get(x, y, z))
+                    && let Some(d) = rustcraft_voxel::player::surface_distance(
+                        world,
+                        p,
+                        player.eye().into(),
+                        forward.into(),
+                    )
+                {
+                    crosshair = json!({"name":label,"range":d.round() as u8,"reachable":true});
+                }
                 // Expose only readings that also appear on the graphical HUD.
                 if reachable {
                     if let Some(slices) = block.cake_slices() {

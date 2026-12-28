@@ -417,14 +417,15 @@ impl Desktop {
         let feedback = self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
-            let tool = self.explorer.pack.items.belt[self.player.slot]
-                .filter(|held| matches!(held.id, 259 | 318 | 385) && block == Block::Tnt);
+            let held = self.explorer.pack.items.belt[self.player.slot];
+            let tool =
+                held.filter(|held| matches!(held.id, 259 | 318 | 385) && block == Block::Tnt);
             let name = self.aimed_name();
             if let Some(name) = name {
                 target_label(&paint, None, name.to_owned(), clue, feedback, false);
             } else if block == Block::EndGateway {
                 target_label(&paint, None, "End Gateway".into(), clue, feedback, false);
-            } else if let Some((stack, name)) = material(block) {
+            } else if let Some((stack, name)) = aimed_material(block, held) {
                 target_label(&paint, Some(stack), name, clue, feedback, tool.is_some());
             }
             if name.is_none()
@@ -678,13 +679,27 @@ fn aimed_creature(
     Some(life.entities[i].id)
 }
 
+fn aimed_material(block: Block, held: Option<Stack>) -> Option<(Stack, String)> {
+    if held.is_some_and(|s| s.id == 325)
+        && let Some(label) = rustcraft_survival::placement::bucket_label(block)
+    {
+        let base = if block.is_water() {
+            Block::Water
+        } else {
+            Block::Lava
+        };
+        return Some((crate::item_art::material_stack(base), label.into()));
+    }
+    material(block)
+}
+
 fn material(block: Block) -> Option<(Stack, String)> {
     // Preserve visible material variants without revealing hidden states.
     let block = match block {
         b if b.is_air() || b == Block::EndGateway => return None,
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
-        Block::FlowingLava => Block::Lava,
+        b if b.is_lava() => Block::Lava,
         _ => block,
     };
     let icon = crate::item_art::material_stack(block);
@@ -861,6 +876,35 @@ fn mob_labels_stop_at_the_first_body_or_solid_face_and_respect_reach() {
     assert_eq!(aimed_creature(&life, &mut world, &p, true), Some(near));
     assert!(world.set(0, 101, -1, Block::Stone));
     assert_eq!(aimed_creature(&life, &mut world, &p, true), None);
+}
+
+#[test]
+fn only_the_empty_bucket_distinguishes_sources_from_streams() {
+    let bucket = Some(Stack::one(325));
+    for level in 0..=8 {
+        for (cell, base, source, current) in [
+            (
+                Block::water(level),
+                Block::Water,
+                "Water source",
+                "Flowing water",
+            ),
+            (
+                Block::lava(level),
+                Block::Lava,
+                "Lava source",
+                "Flowing lava",
+            ),
+        ] {
+            let (icon, label) = aimed_material(cell, bucket).unwrap();
+            assert_eq!(label, if level == 0 { source } else { current });
+            assert_eq!(icon, material(base).unwrap().0);
+            assert_eq!(aimed_material(cell, None), material(base));
+        }
+    }
+    for cell in [Block::Slab.with_waterlogged(true), Block::LavaCauldron] {
+        assert_eq!(aimed_material(cell, bucket), material(cell));
+    }
 }
 
 #[test]

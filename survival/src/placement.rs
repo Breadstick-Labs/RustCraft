@@ -70,6 +70,22 @@ pub(crate) fn draw_liquid(block: Block) -> Option<(Block, u16)> {
     }
 }
 
+/// Only an empty bucket inspects the supply. Waterlogged fittings keep
+/// their normal material labels, including orientation and finish.
+pub fn bucket_label(block: Block) -> Option<&'static str> {
+    use rustcraft_voxel::FluidKind;
+    if !block.is_fluid() {
+        return None;
+    }
+    let fluid = block.fluid()?;
+    Some(match (fluid.kind, fluid.is_source()) {
+        (FluidKind::Water, true) => "Water source",
+        (FluidKind::Lava, true) => "Lava source",
+        (FluidKind::Water, false) => "Flowing water",
+        (FluidKind::Lava, false) => "Flowing lava",
+    })
+}
+
 // The source-only ray stops at the first solid shape, including a
 // fitting. Keep a visible current selected when the bucket can't draw
 // anything, so a failed press never acts on a block behind the stream.
