@@ -307,7 +307,6 @@ struct Opened {
 impl Opened {
     fn read(folder: &Path, bytes: &[u8]) -> Result<Self> {
         let mut state = Checkpoint::decode(bytes)?;
-        state.validate()?;
         if state.version < VERSION {
             // A v1 player may have stayed offline through v2 and v3. Record
             // the same empty profile as a first join, without assigning an
@@ -355,6 +354,8 @@ impl Opened {
                 .map(|(&dim, life)| (dim, &worlds[&dim], life)),
         );
         let plan = Plan::prepare(source, layers, members)?;
+        plan.check_profiles(state.explorers.values())?;
+        state.validate()?;
         state.schema = Some(plan.schema);
         state.version = VERSION;
         Ok(Self {

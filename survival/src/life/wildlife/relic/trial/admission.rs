@@ -93,6 +93,42 @@ fn only_a_local_single_claim_can_retire_a_trial_member() {
 }
 
 #[test]
+fn every_spent_birth_needs_room_beside_the_residents_that_survived() {
+    let mut life = Life::default();
+    life.relics.waves.insert(
+        P,
+        Wave {
+            players: [33].into(),
+            spawned: 6,
+            ..Wave::default()
+        },
+    );
+    let accepts = |l: &Life| {
+        l.check_waves(|_| Ok(Block::TrialSkeletonSpawner.trial_pose(false, 2)))
+            .is_ok()
+    };
+    for _ in 0..6 {
+        life.entity([5.; 3], Body::Creature(Creature::Pig), 10);
+    }
+    assert!(!accepts(&life));
+    for e in &mut life.entities {
+        e.body = Body::Creature(Creature::Skeleton);
+    }
+    assert!(!accepts(&life));
+    life.relics.waves.get_mut(&P).unwrap().living = (1..=6).collect();
+    assert!(accepts(&life));
+    life.relics.waves.get_mut(&P).unwrap().living.clear();
+    for e in &mut life.entities {
+        e.health = 0;
+    }
+    assert!(accepts(&life));
+    life.entities.clear();
+    assert!(accepts(&life));
+    life.entity([5.; 3], Body::Creature(Creature::Pig), 10);
+    assert!(accepts(&life));
+}
+
+#[test]
 fn duplicate_entries_cannot_disappear_into_a_set() {
     for field in ["players", "living"] {
         let mut value = serde_json::json!(Wave::default());

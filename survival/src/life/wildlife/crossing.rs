@@ -31,6 +31,38 @@ fn clear_body(world: &World, mob: Mob) -> bool {
         && contact.sweet_berry_age.is_none()
 }
 
+/// Only outstanding obligations belong to the traveler. Targets, navigation,
+/// door positions and the outside clock all belong to the old world.
+#[derive(Default)]
+pub(in crate::life) struct GateIntent {
+    barter: Option<barter::Exchange>,
+    nest_wait: Option<u8>,
+}
+
+impl GateIntent {
+    pub(in crate::life) fn take(source: &mut Life, id: u64) -> Self {
+        source
+            .brains
+            .remove(&id)
+            .map_or_else(Self::default, |brain| Self {
+                barter: brain.barter,
+                nest_wait: brain.nest_wait,
+            })
+    }
+
+    pub(in crate::life) fn resume(self, dest: &mut Life, guest: &Entity) {
+        dest.brains.remove(&guest.id);
+        if (self.barter.is_some() || self.nest_wait.is_some())
+            && let Some(mob) = Mob::snapshot(guest, &dest.environment, dest.night(), dest.time)
+        {
+            let mut brain = Brain::new(mob, dest.time);
+            brain.barter = self.barter;
+            brain.nest_wait = self.nest_wait;
+            dest.brains.insert(guest.id, brain);
+        }
+    }
+}
+
 fn traveler(kind: Creature, young: bool) -> bool {
     use Creature::{Hoglin, Piglin, PiglinBrute, Pigman, Zoglin};
     matches!(kind, Hoglin | Piglin | Pigman | Zoglin) || kind == PiglinBrute && !young
@@ -87,6 +119,12 @@ impl Life {
             && e.health > 0
             && !self.gate_delay.contains_key(&e.id)
             && !self.vehicle_passenger(e.id)
+            && !self.saddles.contains_key(&e.id)
+            && !self.pigman_riders.get(&e.id).is_some_and(|&(_, last)| {
+                self.time
+                    .checked_sub(last)
+                    .is_some_and(|elapsed| elapsed <= 5)
+            })
             && !self.in_jockey_pair(e.id)
             && !self
                 .leads
@@ -235,7 +273,7 @@ impl GateGuests {
             if !source.free_guest(&source.entities[index]) {
                 continue;
             }
-            let Some(mut mob) = Mob::snapshot(
+            let Some(mob) = Mob::snapshot(
                 &source.entities[index],
                 &source.environment,
                 source.night(),
@@ -261,34 +299,25 @@ impl GateGuests {
             }
             dest.gate_delay.insert(new, RETURN_DELAY);
             dest.next_id = new;
-            dest.entities.push(guest);
 
-            // Targets, navigation and the outside clock belong to the old
-            // dimension. A paid or pending exchange belongs to the actor.
             source.forget_attacker(id);
             source.environment.angry.remove(&id);
-            let barter = source.brains.remove(&id).and_then(|b| b.barter);
-            dest.brains.remove(&new);
-            if barter.is_some() {
-                mob.id = new;
-                mob.at = at;
-                let mut brain = Brain::new(mob, dest.time);
-                brain.barter = barter;
-                dest.brains.insert(new, brain);
-            }
+            source.pigman_riders.remove(&id);
+            source.horde.cross(id, &mut dest.horde, new);
             dest.alchemy.clear_powder(new);
             dest.alchemy.armor_wounds.remove(&new);
             if let Some(wound) = source.alchemy.armor_wounds.remove(&id) {
                 dest.alchemy.armor_wounds.insert(new, wound);
             }
-            GateState::take(source, id).resume(dest, new);
+            GateState::take(source, id).resume(dest, &guest);
+            dest.entities.push(guest);
             if let Some(wear) = source.helmet_wear.remove(&id) {
                 dest.helmet_wear.insert(new, wear);
             }
             if source.sentries.residents.remove(&id) {
                 dest.sentries.residents.insert(new);
             }
-            source.recovery.transfer_gear(id, &mut dest.recovery, new);
+            source.transfer_gear(id, dest, new);
         }
     }
 }

@@ -95,6 +95,49 @@ fn reload(l: &Life) -> Life {
 }
 
 #[test]
+fn a_scavenged_container_and_its_contents_cross_the_gate_together() {
+    use crate::travel::{Dimension, Travel};
+    use rustcraft_voxel::portals;
+
+    let (mut w, mut src, guest) = fixture(Pigman);
+    // A Pigman with its usual golden sword will not trade it for a box.
+    assert_eq!(src.entities[0].weapon(), Weapon::GoldenSword);
+    src.entities[0].kit = src.entities[0].kit.with_weapon(Weapon::Bare);
+    let p = cell(P);
+    src.register_shulker(&w, p, Block::ShulkerBox);
+    src.environment.chests.get_mut(&p).unwrap()[1] = Some(Stack::one(264));
+    src.detach_shulker(p, Block::Air, p);
+    let Body::Drop(item) = src.entities.pop().unwrap().body else {
+        panic!()
+    };
+    assert!(offer(&mut w, &mut src, guest, item));
+    let mut src = reload(&src);
+    let mut dest = Life::default();
+    dest.entity([10.; 3], Body::Creature(Pig), 10);
+    let mut other = World::with_generator(w.seed(), w.generator().nether());
+    let travel = Travel {
+        from: portals::build_gate(&mut w, p),
+        dest: Dimension::Nether,
+        return_home: false,
+    };
+    portals::build_gate(&mut other, p);
+    let mut owner = Explorer::default();
+    owner.journey.dimension = travel.dest;
+    let group = src.gate_guests(&mut w, &owner, travel).unwrap();
+    group.arrive(&mut src, &mut dest, &mut other, P, &[]);
+    let dest = reload(&dest);
+    assert!(src.shulkers.packed.is_empty());
+    assert_eq!(dest.entities.len(), 2);
+    assert_eq!(dest.recovery.worn_hand(dest.next_id), Some(item));
+    assert_eq!(dest.shulkers.packed[&item.meta][1], Some(Stack::one(264)));
+    Life::check_custody(
+        [(Dimension::Overworld, &src), (travel.dest, &dest)].into_iter(),
+        [&owner].into_iter(),
+    )
+    .unwrap();
+}
+
+#[test]
 fn scavenging_a_packed_box_preserves_contents_until_void_or_handoff() {
     let (mut w, mut l, m) = fixture(Zombie);
     l.rules.spawn_animals = false;

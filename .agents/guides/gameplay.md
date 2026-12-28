@@ -63,11 +63,13 @@ Use the Lantern Moth as a small example. Put its egg in an empty cage, bring in 
 ```sh
 cargo test --locked -p rustcraft-net --lib both_transports_follow
 cargo test --locked -p rustcraft-net --test actor_views --test spawn_eggs
-cargo test --locked -p rustcraft-survival --lib -- life::identity:: life::cages::
+cargo test --locked -p rustcraft-survival --lib -- life::identity:: life::cages:: life::wildlife::tests::tusks::crossing::
 python3 scripts/gameqa/qa.py check mobs
 ```
 
 An animal's current handle is local to one dimension. A cart can have the same number. When an animal crosses dimensions, [`Entity::relocate`](../../survival/src/life/identity.rs) retains its birth dimension and serial under its new handle. Check both layers after a crossing and after a restart. Try a second animal with the same original number in the destination, and verify who owns the rider, gear and possessions.
+
+For a new traveler, separate what follows the animal from what refers to the old terrain. [GateState](../../survival/src/life/frog_gates.rs) carries remaining durations. [GateIntent](../../survival/src/life/wildlife/crossing.rs) resumes outstanding actions such as a paid barter or a clutch on a fresh route. Move gear with [its contents](../../survival/src/life/apiary/carried.rs) and keep attribute rolls under the new handle. Leave a mount behind if another traveler is riding it. Test a blocked landing, a return to a different clock and a save immediately after arrival.
 
 ## Follow the command through the tick
 

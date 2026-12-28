@@ -17,6 +17,7 @@ struct Frog {
 /// Connections to the old terrain and targets stay in that layer.
 /// Ownership, names, damage credit and remaining durations move together.
 pub(super) struct GateState {
+    intent: wildlife::GateIntent,
     name: Option<String>,
     wild: bool,
     wound: Option<(u64, u8)>,
@@ -53,6 +54,7 @@ impl GateState {
         let now = src.time;
         let remaining = |until: Option<u64>| until.unwrap_or_default().saturating_sub(now);
         Self {
+            intent: wildlife::GateIntent::take(src, id),
             name: src.names.remove(&id),
             wild: src.wild_since.remove(&id).is_some(),
             wound: src
@@ -74,7 +76,9 @@ impl GateState {
         }
     }
 
-    pub(super) fn resume(self, dest: &mut Life, id: u64) {
+    pub(super) fn resume(self, dest: &mut Life, guest: &Entity) {
+        let id = guest.id;
+        self.intent.resume(dest, guest);
         if let Some(name) = self.name {
             dest.names.insert(id, name);
         } else if self.wild {
@@ -148,7 +152,6 @@ impl Life {
             .collect();
         for entity in departing {
             let id = entity.id;
-            self.brains.remove(&id);
             self.forget_attacker(id);
             frogs.push(Frog {
                 entity,
@@ -173,8 +176,8 @@ impl Life {
             self.alchemy.clear_powder(id);
             entity.relocate(frogs.from, id);
             entity.at = feet;
+            frog.state.resume(self, &entity);
             self.entities.push(entity);
-            frog.state.resume(self, id);
         }
     }
 }

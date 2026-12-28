@@ -60,7 +60,6 @@ struct Opened {
 impl Opened {
     fn read(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         let (mut info, schema) = Desktop::metadata(path, bytes)?;
-        info.validate()?;
         let (world, sum) = World::load_checked(&path.join(terrain_file(info.checkpoint)))?;
         let mut layers = BTreeMap::from([(info.explorer.journey.dimension, sum)]);
         let mut parked = BTreeMap::new();

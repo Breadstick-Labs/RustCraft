@@ -87,7 +87,6 @@ impl Record {
     /// Validate in Rust, where every u64 is exact. Keep the original base64
     /// during conversion, including legacy widths and interleaved edits.
     pub(super) fn prepare(&mut self, origin: Source<'_>) -> io::Result<Prepared> {
-        self.info.validate()?;
         let (world, sum) = decode(&self.terrain)?;
         let mut layers = Layers::from([(self.info.explorer.journey.dimension, sum)]);
         let mut parked = BTreeMap::new();

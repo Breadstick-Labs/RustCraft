@@ -299,6 +299,24 @@ old_creatures! {
 }
 
 impl Life {
+    pub(crate) fn check_old_equipment<'a>(
+        players: impl Iterator<Item = &'a Explorer>,
+    ) -> std::io::Result<()> {
+        check_eggs(players.flat_map(super::apiary::possessions))
+    }
+
+    pub(crate) fn prepare_old_residents(&mut self, visited_gate: bool) -> std::io::Result<()> {
+        self.check_old_residents()?;
+        check_eggs(self.physical_stacks())?;
+        // Older gates copied the Pigman's current health, but left the roll
+        // under an unrelated local handle, later pruned. Never guess a link
+        // by ID or let a transfer grant a healing or damage bonus.
+        if visited_gate {
+            self.horde.preserve_arrivals(&self.entities);
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_old_residents(&self) -> std::io::Result<()> {
         for actor in self.saved_actors() {
             if let Body::Creature(kind) | Body::Young(kind) = actor.body
@@ -315,6 +333,24 @@ impl Life {
         }
         Ok(())
     }
+}
+
+fn check_eggs(stacks: impl Iterator<Item = Stack>) -> std::io::Result<()> {
+    for s in stacks {
+        if s.id == 383
+            && s.meta != u64::from(crate::eggs::DRAGON)
+            && !crate::eggs::from_meta(s.meta).is_some_and(|egg| egg.kind.in_old_roster())
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "Egg {} was not issued in this save format. Restore the original world.",
+                    s.meta
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 positional_tags!(OldShot => ShotKind {
