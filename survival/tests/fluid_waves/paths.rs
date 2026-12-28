@@ -338,3 +338,39 @@ fn a_fall_preserves_an_existing_stream_but_cannot_start_one_across_a_gap() {
         }
     }
 }
+
+#[test]
+fn restoring_a_stream_over_a_hole_preserves_the_drain_clock() {
+    for (g, source, period, _) in LIQUIDS {
+        let run = |resume| {
+            let mut b = with_lower_floor(g);
+            b.pour([0, 110, 0], source);
+            b.step(period * 12);
+            b.edit([1, 109, 0], Air);
+            b.step(period * 13);
+            if resume {
+                b.restart();
+            }
+            b.step(period);
+            b.edit([1, 109, 0], Stone);
+            b.life.take_changes();
+            let mut changes = Vec::new();
+            for t in 1..=period * 12 {
+                if resume && t == 5 * period {
+                    b.restart();
+                }
+                b.step(1);
+                for p in b.life.take_changes() {
+                    changes.push((t, p, b.world.loaded_block(p)));
+                }
+            }
+            changes
+        };
+        let uninterrupted = run(false);
+        let resumed = run(true);
+        assert_eq!(uninterrupted.len(), resumed.len());
+        for (expected, actual) in uninterrupted.iter().zip(resumed) {
+            assert_eq!(*expected, actual, "{g:?} {source:?}");
+        }
+    }
+}

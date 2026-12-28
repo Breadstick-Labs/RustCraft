@@ -492,3 +492,67 @@ fn a_sealed_wet_fitting_cannot_extend_a_vacated_bucket_turn() {
         assert_eq!(b.world.loaded_block(at(1)), Some(FlowingWater));
     }
 }
+
+#[test]
+fn a_dry_side_arriving_last_unblocks_a_cut_at_a_generated_mouth() {
+    for (g, source, delay, reach) in LIQUIDS {
+        let mut terrain = Basin::new(g);
+        let mouth = [0, 110, 0];
+        let upstream = [0, 110, 1];
+        let wall = chunk([-1, 110, 0]);
+        let stream = match source {
+            Water => FlowingWater,
+            _ if reach == 3 => LavaFlow2,
+            _ => LavaFlow1,
+        };
+        for x in -1..=1 {
+            for z in -1..=2 {
+                terrain.world.set(
+                    x,
+                    110,
+                    z,
+                    match (x, z) {
+                        (0, 0) => stream,
+                        (0, 1) => source,
+                        _ => Stone,
+                    },
+                );
+            }
+        }
+        let mut b = arena(g);
+        let column = |pos| terrain.world.loaded(pos).unwrap().clone();
+        for pos in [chunk(mouth), chunk([0, 110, -1])] {
+            b.world.install(pos, column(pos));
+        }
+        b.advance(4 * delay);
+        b.scoop(upstream);
+        b.advance(4 * delay);
+        assert_eq!(b.world.loaded_block(upstream), Some(Air));
+        assert_eq!(b.world.edited_block(mouth), None);
+        assert_eq!(b.world.loaded_block(mouth), Some(stream));
+        assert!(b.world.loaded(wall).is_none());
+        b.world.install(wall, column(wall));
+        b.advance(delay);
+        assert_eq!(b.world.loaded_block(mouth), Some(Air));
+    }
+}
+
+#[test]
+fn a_second_lateral_source_on_a_late_seam_can_renew_a_fall() {
+    let g = Generator::Trials;
+    let (at, a, c) = edge(g, [1, 0], 0, Water, 1);
+    let mut b = arena(g);
+    b.world.install(chunk(at(1)), c.clone());
+    b.world.set(0, 110, 7, Water);
+    b.world.unload(chunk(at(1)));
+    b.world.install(chunk(at(0)), a);
+    b.world.set(-3, 110, 7, Stone);
+    b.edit(at(-1), Water);
+    b.advance(20);
+    assert_eq!(b.world.loaded_block(at(0)), Some(FallingWater));
+    b.world.install(chunk(at(1)), c);
+    b.advance(4);
+    assert_eq!(b.world.loaded_block(at(0)), Some(FallingWater));
+    b.advance(1);
+    assert_eq!(b.world.loaded_block(at(0)), Some(Water));
+}

@@ -141,6 +141,50 @@ impl Outlets<'_> {
         }
     }
 
+    // The final missing face can be a dry wall perpendicular to a cut.
+    // Revisit affected generator mouths too, without disturbing the clocks
+    // of settled columns whose existing supply is still present.
+    fn needs_recheck(&self, p: Cell, d: Cell, flow: Fluid) -> bool {
+        let w = self.world;
+        // A second source can renew even a vertically supplied fall.
+        let source = if flow.kind == FluidKind::Water {
+            Block::Water
+        } else {
+            Block::Lava
+        };
+        if inlet(w, p, d) == source
+            && SIDES
+                .into_iter()
+                .any(|s| s != d && inlet(w, p, s) == source)
+        {
+            return true;
+        }
+        let up = add(p, [0, 1, 0]);
+        let changed_feed = if flow.is_falling() {
+            w.edited_block(up).is_some()
+        } else {
+            SIDES
+                .into_iter()
+                .any(|s| w.edited_block(add(p, s)).is_some())
+        };
+        if w.edited_block(p).is_none() && !changed_feed {
+            return false;
+        }
+        let above = neighbor(w, up).downward_fluid();
+        if flow.is_falling() || above.is_kind(flow.kind) {
+            return flow.is_falling() != above.is_kind(flow.kind);
+        }
+        let mut best = 8;
+        for side in SIDES {
+            if let Some(other) = inlet(w, p, side).fluid()
+                && other.kind == flow.kind
+            {
+                best = best.min(other.level() % 8);
+            }
+        }
+        best + lateral_cost(w.generator(), flow.kind == FluidKind::Water) != flow.level()
+    }
+
     // Check both directions when the second side arrives. In particular a
     // completely dry newly loaded column can receive a waterfall.
     fn seam(&mut self, a: &Column, b: &Column, x0: i32, z0: i32, d: Cell) {
@@ -169,12 +213,9 @@ impl Outlets<'_> {
                         self.lava.schedule(self.tick, p);
                     }
                     self.connect(p, fluid, mouth, table[target as usize]);
-                    // A saved stream can lose its upstream neighbor while
-                    // unloaded. Recheck the first edited flow itself so a
-                    // cut can propagate downstream without another edit.
                     if matches!(source.launch_id(), 8 | 10)
-                        && (self.world.edited_block(p).is_some()
-                            || self.world.edited_block(mouth).is_some())
+                        && let Some(flow) = source.fluid()
+                        && self.needs_recheck(p, d, flow)
                     {
                         self.schedule(p, fluid == WET);
                     }
