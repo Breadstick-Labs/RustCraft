@@ -124,8 +124,16 @@ impl Block {
 
 /// A side is sealed when both touching quadrants of the partial
 /// layer are solid. Lava contact still reads water_material directly.
-pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
-    let b = w.get(x, y, z);
+pub fn side_open(w: &mut World, p: [i32; 3], direction: [i32; 3]) -> bool {
+    side_open_at(p, direction, |[x, y, z]| w.get(x, y, z))
+}
+
+pub fn side_open_at(
+    p: [i32; 3],
+    direction: [i32; 3],
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> bool {
+    let b = read(p);
     if matches!(b.launch_id(), 154 | 227 | 4389) {
         return false;
     }
@@ -142,7 +150,7 @@ pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> boo
         [0, 0, -1] => 3,
         _ => return false,
     };
-    let around = crate::shape::horizontal([x, y, z], |[x, y, z]| w.get(x, y, z));
+    let around = crate::shape::horizontal(p, read);
     stair.quadrants(around) & face != face
 }
 
@@ -334,13 +342,28 @@ impl World {
 
     /// Share the immersion sample with callers that also need buoyancy.
     pub fn water_contact(&mut self, feet: [f32; 3], height: f32) -> Option<Contact> {
+        Self::water_contact_at(feet, height, |[x, y, z]| self.get(x, y, z))
+    }
+
+    /// Passive entities must not generate columns just to measure a current.
+    pub fn loaded_water_contact(&self, feet: [f32; 3], height: f32) -> Option<Contact> {
+        Self::water_contact_at(feet, height, |p| {
+            self.loaded_block(p).unwrap_or(Block::Stone)
+        })
+    }
+
+    fn water_contact_at(
+        feet: [f32; 3],
+        height: f32,
+        mut read: impl FnMut([i32; 3]) -> Block,
+    ) -> Option<Contact> {
         let [x, mut y, z] = feet.map(|f| f.floor() as i32);
-        let (medium, surface) = self.sample_medium(feet);
+        let (medium, surface) = Self::medium_at(feet, &mut read);
         let level = if let Some(level) = medium.water_level() {
             level
         } else if feet[1] + height > (y + 1) as f32 {
             y += 1;
-            let above = self.get(x, y, z);
+            let above = read([x, y, z]);
             if above.is_lower_slab() && feet[1] + height <= y as f32 + 0.5 {
                 return None;
             }
@@ -349,7 +372,8 @@ impl World {
                 if feet[1] + height <= y as f32 + rise {
                     return None;
                 }
-                self.medium([feet[0], y as f32 + rise, feet[2]])
+                Self::medium_at([feet[0], y as f32 + rise, feet[2]], &mut read)
+                    .0
                     .water_level()?
             } else {
                 above.water_level()?
@@ -357,7 +381,7 @@ impl World {
         } else {
             return None;
         };
-        let block = self.get(x, y, z);
+        let block = read([x, y, z]);
         if block.is_bubble_column() {
             let vertical = if block == Block::BubbleColumn {
                 1.
@@ -372,16 +396,16 @@ impl World {
         }
         let mut flow = Vec3::ZERO;
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
-            let side = self.get(x + dx, y, z + dz);
-            if !side_open(self, [x, y, z], [dx, 0, dz])
-                || side.is_waterlogged() && !side_open(self, [x + dx, y, z + dz], [-dx, 0, -dz])
+            let side = read([x + dx, y, z + dz]);
+            if !side_open_at([x, y, z], [dx, 0, dz], &mut read)
+                || side.is_waterlogged()
+                    && !side_open_at([x + dx, y, z + dz], [-dx, 0, -dz], &mut read)
             {
                 continue;
             }
             let slope = if let Some(other) = side.water_level() {
                 i32::from(other % 8) - i32::from(level % 8)
-            } else if !side.is_solid()
-                && self.get(x + dx, y - 1, z + dz).water_material().is_water()
+            } else if !side.is_solid() && read([x + dx, y - 1, z + dz]).water_material().is_water()
             {
                 8 - i32::from(level % 8)
             } else {
@@ -390,7 +414,7 @@ impl World {
             flow.x += (dx * slope) as f32;
             flow.z += (dz * slope) as f32;
         }
-        let below = self.get(x, y - 1, z);
+        let below = read([x, y - 1, z]);
         if (level == 8 && !below.is_solid()) || below == Block::FallingWater {
             flow.y = -6.;
         }
@@ -425,6 +449,21 @@ mod tests {
             w.set(level - 4, 110, -1, Block::water(level as u8));
         }
         w
+    }
+
+    #[test]
+    fn passive_contact_does_not_load_the_far_bank() {
+        let mut w = World::with_generator(42, Generator::End);
+        assert!(w.loaded_water_contact([-0.5, 110., 0.5], 0.25).is_none());
+        assert_eq!(w.loaded_count(), 0);
+        w.set(-1, 110, 0, Block::FlowingWater);
+        w.set(-2, 110, 0, Block::Water);
+        let feet = [-0.5, 110.1, 0.5];
+        let contact = w.loaded_water_contact(feet, 0.25).unwrap();
+        assert_eq!(contact.flow, [1., 0., 0.]);
+        assert!(contact.surface.unwrap() > feet[1]);
+        assert_eq!(w.loaded_count(), 1);
+        assert_eq!(w.water_current(feet, 0.25), Some(contact.flow));
     }
 
     #[test]
