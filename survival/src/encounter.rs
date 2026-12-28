@@ -27,6 +27,8 @@ pub struct Reward {
     expires: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     victim: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current_velocity: Option<Point>,
 }
 
 impl Reward {
@@ -35,17 +37,39 @@ impl Reward {
     /// Keep the same reward, expiry and victim throughout the movement.
     fn drift(&mut self, world: &World) {
         let Some(water) = world.loaded_water_contact(self.at, 0.) else {
+            if self.current_velocity.is_some()
+                && world
+                    .loaded_block(self.at.map(|v| v.floor() as i32))
+                    .is_some()
+            {
+                self.current_velocity = None;
+            }
             return;
         };
-        let step = if water.flow == [0.; 3] {
-            [0., 0.025, 0.]
-        } else {
-            water.flow.map(|component| component * 0.04)
-        };
-        let next = std::array::from_fn(|i| self.at[i] + step[i]);
-        if world.loaded_medium(next).is_water() {
-            self.at = next;
+        // Measured from rest at 20 Hz. Current acts before horizontal drag
+        // and motion. The remaining momentum decays after each step.
+        let mut velocity = self.current_velocity.unwrap_or_default();
+        for (axis, speed) in velocity.iter_mut().enumerate() {
+            *speed += water.flow[axis] * 0.014;
+            if axis == 1 {
+                *speed += 0.0005;
+            } else {
+                *speed *= 0.99;
+            }
+            if *speed == 0. {
+                continue;
+            }
+            // A blocked axis must not prevent motion along the waterline.
+            let mut next = self.at;
+            next[axis] += *speed;
+            if world.loaded_medium(next).is_water() {
+                self.at = next;
+                *speed *= 0.98;
+            } else {
+                *speed = 0.;
+            }
         }
+        self.current_velocity = (velocity != [0.; 3]).then_some(velocity);
     }
 }
 
@@ -165,6 +189,7 @@ impl Encounter {
                 xp: 500,
                 expires: Some(time.saturating_add(6000)),
                 victim: None,
+                current_velocity: None,
             });
             false
         });
@@ -209,6 +234,7 @@ impl Encounter {
                 xp,
                 expires: Some(time.saturating_add(6000)),
                 victim: None,
+                current_velocity: None,
             });
         }
     }
@@ -337,6 +363,7 @@ impl Life {
                         xp: xp / 20,
                         expires: None,
                         victim: None,
+                        current_velocity: None,
                     });
                 }
             }
@@ -351,6 +378,7 @@ impl Life {
             {
                 let d = distance(*target, orb.at).sqrt();
                 if (0.1..8.).contains(&d) {
+                    orb.current_velocity = None;
                     for (coordinate, goal) in orb.at.iter_mut().zip(target) {
                         *coordinate += (goal - *coordinate) * (1. - d / 8.) * 0.2 / d;
                     }
@@ -514,13 +542,41 @@ mod tests {
         world.set(14, 110, 0, Block::Water);
         world.set(15, 110, 0, Block::FlowingWater);
         let mut encounter = Encounter::default();
-        for at in [[1.5, 110.49, 1.5], [15.99, 110., 0.5], [16.5, 110., 0.5]] {
+        for at in [[1.5, 110.4999, 1.5], [15.99, 110., 0.5], [16.5, 110., 0.5]] {
             encounter.drop_experience(3, at, 0);
             let orb = encounter.rewards.last_mut().unwrap();
-            orb.drift(&world);
-            assert_eq!(orb.at, at);
+            for _ in 0..20 {
+                orb.drift(&world);
+            }
+            if at[0] == 15.99 {
+                assert_eq!(orb.at[0], at[0]);
+                assert!(orb.at[1] > at[1]);
+            } else {
+                assert_eq!(orb.at, at);
+            }
             assert_eq!(world.loaded_count(), 1);
         }
+    }
+
+    #[test]
+    fn legacy_rewards_begin_at_rest_and_keep_their_credit_after_drift() {
+        let saved = r#"{"at":[1.5,110,1.5],"xp":5,"expires":125,"victim":9}"#;
+        let mut orb: Reward = serde_json::from_str(saved).unwrap();
+        assert!(orb.current_velocity.is_none());
+        let mut world = World::new(42);
+        world.set(1, 110, 1, Block::Water);
+        orb.drift(&world);
+        let mut resumed: Reward =
+            serde_json::from_slice(&serde_json::to_vec(&orb).unwrap()).unwrap();
+        assert_eq!(resumed.current_velocity, orb.current_velocity);
+        assert!(resumed.current_velocity.is_some());
+        world.set(1, 110, 1, Block::Air);
+        resumed.drift(&world);
+        assert!(resumed.current_velocity.is_none());
+        assert_eq!(
+            (resumed.xp, resumed.expires, resumed.victim),
+            (5, Some(125), Some(9))
+        );
     }
 
     #[test]

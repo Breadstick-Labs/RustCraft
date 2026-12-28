@@ -222,7 +222,18 @@ fn check_rewards(channel: bool) {
     let start = point(1, 0);
     life.encounter.drop_experience(5, start, life.time);
     life.drop_stack(start, Stack::one(3));
-    ticks(&mut life, &mut w, away, 20);
+    let axis = if channel { 0 } else { 1 };
+    // Java 26.4, starting at rest. The save must preserve momentum.
+    let early = if channel {
+        [0.69805, 2.42803]
+    } else {
+        [0.02591, 0.09282]
+    };
+    for expected in early {
+        ticks(&mut life, &mut w, away, 10);
+        let at = life.encounter.view(away).rewards[0];
+        assert!((at[axis] - start[axis] - expected).abs() < 0.001, "{at:?}");
+    }
     reload(&mut life, &mut w);
     ticks(&mut life, &mut w, away, 40);
     let reward = life.encounter.view(away).rewards[0];
@@ -232,15 +243,15 @@ fn check_rewards(channel: bool) {
         .find(|e| matches!(e.body, Body::Drop(_)))
         .unwrap()
         .at;
-    let axis = if channel { 0 } else { 1 };
     assert!(
         drop[axis] > start[axis] + 1.,
         "channel={channel} drop={drop:?}"
     );
-    assert!(
-        reward[axis] > start[axis] + 1.,
-        "channel={channel} reward={reward:?}"
-    );
+    if channel {
+        assert!(reward[0] > start[0] + 4., "{reward:?}");
+    } else {
+        assert!((reward[1] - start[1] - 0.63950).abs() < 0.001, "{reward:?}");
+    }
     let mut actor = Explorer::default();
     for at in [reward, drop, reward, drop] {
         life.tick_actor(&mut w, &mut actor, at, false);
