@@ -284,8 +284,10 @@ mod tests {
     #[test]
     fn a_pruned_old_gate_roll_preserves_health_but_cannot_confer_leadership() {
         let mut home = Life::default();
-        let mut parked = Life::default();
-        parked.next_id = 1;
+        let parked = Life {
+            next_id: 1,
+            ..Life::default()
+        };
         home.entity([2.; 3], Body::Creature(Creature::Pigman), 85);
         assert!(two_layers(&home, &parked).is_err());
         home.prepare_old_residents(false).unwrap();
