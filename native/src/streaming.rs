@@ -596,6 +596,27 @@ mod tests {
     }
 
     #[test]
+    fn a_lava_column_drains_and_refills_with_atomic_corner_uploads() {
+        use rustcraft_voxel::Block;
+        for count in [16, 17] {
+            check_corner_upload(|world, stream| {
+                let pos = ChunkPos::at(0, 0);
+                let update = |b| {
+                    (0..count)
+                        .map(|y| (((y + 94 - world.min_y()) * 256) as u32, b))
+                        .collect::<Vec<_>>()
+                };
+                let drain = update(Block::Air);
+                let refill = update(Block::FallingLava);
+                for patch in [&drain, &refill] {
+                    assert!(world.apply_edits(pos, patch));
+                    stream.invalidate_patch(pos, patch);
+                }
+            });
+        }
+    }
+
+    #[test]
     fn sorted_wire_edits_publish_both_sides_of_a_corner_in_one_frame() {
         use rustcraft_voxel::Block;
         check_corner_upload(|world, stream| {

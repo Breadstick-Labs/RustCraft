@@ -7,7 +7,36 @@ use smallvec::SmallVec;
 
 const SPARSE: usize = 16;
 
+fn coordinate(pos: ChunkPos, offset: usize) -> [i32; 2] {
+    let origin = |n: i32| n.saturating_mul(WIDTH as i32);
+    [
+        origin(pos.x).saturating_add((offset % WIDTH) as i32),
+        origin(pos.z).saturating_add((offset / WIDTH % WIDTH) as i32),
+    ]
+}
+
 impl TerrainStream {
+    // Dense updates already mark all light neighbors. Retain one visible
+    // edge (prefer a corner) for atomic upload just as a sparse edit would.
+    // Staging all nine would exceed the per-frame upload allowance.
+    fn stage_border(&mut self, changed: impl Iterator<Item = [i32; 2]>) {
+        let mut edge = None;
+        for [x, z] in changed {
+            let border = |n: i32| matches!(n.rem_euclid(WIDTH as i32), 0 | 15);
+            let (a, b) = (border(x), border(z));
+            if (a || b) && self.resident.contains_key(&ChunkPos::at(x, z)) {
+                edge.get_or_insert([x, z]);
+                if a && b {
+                    edge = Some([x, z]);
+                    break;
+                }
+            }
+        }
+        if let Some([x, z]) = edge {
+            self.invalidate(x, z);
+        }
+    }
+
     pub(crate) fn invalidate_tick(&mut self, tick: &Tick, dimension: Dimension) {
         if tick.changes.is_empty() {
             return;
@@ -16,13 +45,16 @@ impl TerrainStream {
         // simulation's edits. An arrival can also build an entire gate.
         let mut cells = SmallVec::<[([i32; 2], ChunkPos); SPARSE]>::new();
         let mut dense = tick.effects.arrival;
-        if !dense {
+        let changed = || {
             let actions = tick
                 .actions
                 .iter()
                 .filter(|action| action.dimension == dimension)
                 .filter_map(|action| action.changed);
-            for [x, _, z] in tick.effects.changed_cells.iter().copied().chain(actions) {
+            tick.effects.changed_cells.iter().copied().chain(actions)
+        };
+        if !dense {
+            for [x, _, z] in changed() {
                 if cells.len() == SPARSE {
                     dense = true;
                     break;
@@ -31,6 +63,9 @@ impl TerrainStream {
             }
             cells.sort_unstable();
             cells.dedup();
+        }
+        if dense {
+            self.stage_border(changed().map(|[x, _, z]| [x, z]));
         }
         for change in &tick.changes {
             if change.dimension != dimension {
@@ -55,6 +90,7 @@ impl TerrainStream {
     pub(crate) fn invalidate_patch(&mut self, pos: ChunkPos, cells: &[(u32, Block)]) {
         if cells.len() > SPARSE {
             self.invalidate_column(pos);
+            self.stage_border(cells.iter().map(|&(i, _)| coordinate(pos, i as usize)));
             return;
         }
         // Cell indices are Y/Z/X, including in signed-height saves.
@@ -63,14 +99,8 @@ impl TerrainStream {
         offsets.sort_unstable();
         offsets.dedup();
         for i in offsets {
-            self.invalidate(
-                pos.x
-                    .saturating_mul(WIDTH as i32)
-                    .saturating_add((i % WIDTH) as i32),
-                pos.z
-                    .saturating_mul(WIDTH as i32)
-                    .saturating_add((i / WIDTH) as i32),
-            );
+            let [x, z] = coordinate(pos, i);
+            self.invalidate(x, z);
         }
     }
 }
@@ -139,6 +169,40 @@ mod tests {
         let mut unknown = resident(pos);
         unknown.invalidate_tick(&tick, dim);
         assert_eq!(unknown.invalid.len(), 9);
+    }
+
+    #[test]
+    fn sparse_and_dense_lava_changes_stage_the_same_signed_corner() {
+        let pos = ChunkPos::at(-1, -1);
+        let dim = Dimension::Overworld;
+        for count in [16, 17] {
+            let mut tick = Tick::default();
+            tick.changes.push(Change {
+                dimension: dim,
+                chunk: pos,
+            });
+            let mut edits = vec![];
+            // Earlier changes are interior. Only the last one changes
+            // shared heights in every column around the corner.
+            for i in 0..count {
+                let at = if i == count - 1 { -1 } else { -8 };
+                tick.effects.changed_cells.push([at, i - 29, at]);
+                let ix = ((i + 35) * 256 + (at + 16) * 17) as u32;
+                edits.push((ix, Block::LavaFlow6));
+            }
+            let mut local = resident(pos);
+            let mut remote = resident(pos);
+            let far = ChunkPos::at(-48, -48);
+            remote.resident.insert(far, 1);
+            remote.pending_mesh.insert(far, 3);
+            local.invalidate_tick(&tick, dim);
+            remote.invalidate_patch(pos, &edits);
+            assert_eq!(local.invalid, remote.invalid);
+            assert_eq!(local.seam, remote.seam);
+            assert_eq!(remote.seam.len(), 4);
+            assert_eq!(remote.invalid.len(), if count == 17 { 9 } else { 6 });
+            assert_eq!(remote.pending_mesh.get(&far), Some(&3));
+        }
     }
 
     #[test]
