@@ -956,6 +956,13 @@ fn project_part(
     } else {
         16. - b
     };
+    // A narrow wall can put a whole column of pixel centers exactly
+    // between two texels. Favor the one on screen left on both walls,
+    // even though their U directions are opposite. Shortening the far
+    // end by 1/512 texel clears interpolation error inside the atlas.
+    let trim = 1.0 / (512.0 * icon.size[0] as f32);
+    let mut south = uv(left, x, v, a - x, b - y);
+    south.max.x -= trim;
     quad(
         mesh,
         [
@@ -964,13 +971,14 @@ fn project_part(
             point(a, y, d),
             point(x, y, d),
         ],
-        uv(left, x, v, a - x, b - y),
+        south,
         LEFT_LIGHT,
     );
     // On the east wall, u increases with world z. Its near edge
     // has the larger z, just as it does in the terrain shader.
     let mut east = uv(right, z, v, d - z, b - y);
     std::mem::swap(&mut east.min.x, &mut east.max.x);
+    east.max.x += trim;
     quad(
         mesh,
         [

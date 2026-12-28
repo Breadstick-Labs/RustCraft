@@ -78,6 +78,34 @@ fn moving_a_face_to_another_column_preserves_the_sampling_center() {
 }
 
 #[test]
+fn vertical_faces_break_nearest_sample_ties_toward_screen_left() {
+    let mut mesh = egui::Mesh::default();
+    for id in [17, 44, 4290, 4299] {
+        let icon = BlockIcon::for_test(Block::from_item(id, 0).unwrap());
+        let width = icon.size[0] as f32;
+        for half in 1..=8 {
+            let edge = rustcraft_voxel::shape::Bounds {
+                min: [8 - half, 0, 8 - half],
+                max: [8 + half, 16, 8 + half],
+            };
+            mesh.clear();
+            project_part(&mut mesh, &icon, &edge, |x, y, z| egui::pos2(x - z, -y));
+            // At the pixel centered on either wall, tiny differences in
+            // triangle interpolation must not select the other texel.
+            for face in mesh.vertices[..8].as_chunks::<4>().0 {
+                let a = face[0].uv.x * width;
+                let b = face[1].uv.x * width;
+                let mid = (a + b) * 0.5;
+                let expected = if a < b { 7 } else { 8 };
+                for offset in [-0.00025, 0.0, 0.00025] {
+                    assert_eq!((mid + offset) as u32 % 16, expected, "{id} {half}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
     let ctx = egui::Context::default();
     install(&ctx, &crate::textures::original());
