@@ -181,6 +181,7 @@ fn saved_trial_prizes_finish_with_the_pool_that_rolled_them() {
                 let (mut l, mut w) = (Life::default(), World::new(64));
                 let cage = Block::TrialBreezeSpawner;
                 assert!(l.change(&mut w, P, cage.trial_pose(ominous, phase)));
+                l.next_id = 2;
                 let mut pending = serde_json::json!({
                     "players":[42], "living":[], "spawned":2, "next":1,
                     "cooldown":36000,"reward":27
@@ -192,6 +193,7 @@ fn saved_trial_prizes_finish_with_the_pool_that_rolled_them() {
                     .waves
                     .insert(P, serde_json::from_value(pending).unwrap());
                 reload(&mut l, &mut w);
+                l.prepare_cages(&w, false).unwrap();
                 for _ in 0..64 {
                     step(&mut l, &mut w, &[]);
                 }
