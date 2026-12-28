@@ -5,13 +5,23 @@ use crate::benchmark::{Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
 use rustcraft_voxel::Block;
-use std::io;
+use std::{io, ops::ControlFlow};
 use web_time::{Duration, Instant};
 
 impl Desktop {
     /// Return true once the previous draw was measured and the next pose is ready.
     pub(super) fn benchmark_frame(&mut self, ctx: &egui::Context, dt: f32) -> bool {
-        // Only the synthetic camera route skips the world session.
+        if self.benchmark_done.is_none() {
+            #[cfg(not(target_arch = "wasm32"))]
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return false;
+        }
+        // A failed autosave pauses play and draws the menu over the scene.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.saves.can_retry() {
+            self.finish_benchmark(ctx, Err(io::Error::other(self.error.clone())));
+            return false;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.slot.is_none()
             && self
@@ -26,11 +36,6 @@ impl Desktop {
         let Some(benchmark) = &self.benchmark else {
             return false;
         };
-        if self.benchmark_done.is_none() {
-            #[cfg(not(target_arch = "wasm32"))]
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return false;
-        }
         let Some(draw) = benchmark.drawn.take() else {
             if benchmark.render_stalled() {
                 self.finish_benchmark(
@@ -80,15 +85,40 @@ impl Desktop {
                 .take_counters(),
         );
         match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
-            Ok(Some(pose)) => {
+            Ok(ControlFlow::Continue(pose)) => {
                 self.apply_pose(pose, route);
                 true
             }
-            done => {
-                self.finish_benchmark(ctx, done.map(|_| ()));
+            Ok(ControlFlow::Break(report)) => {
+                let result = self.publish_benchmark(&report);
+                self.finish_benchmark(ctx, result);
+                false
+            }
+            Err(error) => {
+                self.finish_benchmark(ctx, Err(error));
                 false
             }
         }
+    }
+
+    fn publish_benchmark(&mut self, report: &serde_json::Value) -> io::Result<()> {
+        // Finish both the pending autosave and the final snapshot outside
+        // the timed interval. Never publish a route that could not be saved.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.slot.is_some() {
+            if !self.finish_save() {
+                return Err(io::Error::other(self.error.clone()));
+            }
+            self.save();
+            if !self.finish_save() {
+                return Err(io::Error::other(self.error.clone()));
+            }
+            self.slot = None;
+        }
+        self.benchmark
+            .as_ref()
+            .expect("active benchmark")
+            .publish(report)
     }
 
     #[cfg(not(target_arch = "wasm32"))]

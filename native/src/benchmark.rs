@@ -4,7 +4,7 @@ use crate::streaming::Metrics;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::streaming::VIEW_DISTANCE;
 use serde::Serialize;
-use std::{io, path::PathBuf};
+use std::{io, ops::ControlFlow, path::PathBuf};
 use web_time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -577,6 +577,14 @@ impl Benchmark {
         sums.peak_capacity_bytes = sums.peak_capacity_bytes.max(terrain.capacity);
     }
 
+    pub fn publish(&self, report: &serde_json::Value) -> io::Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        std::fs::write(&self.path, serde_json::to_vec_pretty(report)?)?;
+        #[cfg(target_arch = "wasm32")]
+        crate::web::benchmark_report(&report.to_string());
+        Ok(())
+    }
+
     pub fn step(
         &mut self,
         size: [u32; 2],
@@ -584,7 +592,7 @@ impl Benchmark {
         gpu_wait: Duration,
         simulation: Duration,
         draw: Draw,
-    ) -> io::Result<Option<RoutePose>> {
+    ) -> io::Result<ControlFlow<serde_json::Value, RoutePose>> {
         // Browser viewports are controlled by the device. Lock the actual
         // buffer on the first draw and count subsequent size changes.
         #[cfg(target_arch = "wasm32")]
@@ -691,11 +699,7 @@ impl Benchmark {
                     "total_seconds": (now-self.started).as_secs_f32(),
                     "stages": self.finished
                 });
-                #[cfg(not(target_arch = "wasm32"))]
-                std::fs::write(&self.path, serde_json::to_vec_pretty(&report)?)?;
-                #[cfg(target_arch = "wasm32")]
-                crate::web::benchmark_report(&report.to_string());
-                return Ok(None);
+                return Ok(ControlFlow::Break(report));
             };
             self.phase = next;
             self.stage_start = now;
@@ -722,7 +726,7 @@ impl Benchmark {
         } else {
             None
         };
-        Ok(Some(RoutePose {
+        Ok(ControlFlow::Continue(RoutePose {
             x,
             yaw: match self.phase {
                 Phase::Return => -std::f32::consts::FRAC_PI_2,
