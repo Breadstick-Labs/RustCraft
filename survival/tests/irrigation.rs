@@ -582,6 +582,59 @@ fn torch_and_wire_wash_off_once_but_a_sign_holds_the_water_back() {
 }
 
 #[test]
+fn a_second_flood_cannot_harvest_a_torch_powered_wire_or_wheat_again() {
+    use Block::*;
+    for fragile in [Torch, RedstoneWire, Wheat] {
+        let (mut w, mut life) = channel();
+        if fragile == Wheat {
+            w.set(15, 109, 0, Farmland);
+        }
+        w.set(15, 110, 0, fragile);
+        if fragile == RedstoneWire {
+            // The wire bridges the two solid walls of the channel.
+            for (z, material) in [(-1, RedstoneBlock), (0, RedstoneWire), (1, RedstoneLamp)] {
+                w.set(15, 110, z, material);
+                life.machines
+                    .edit(&mut w, [15, 110, z], [1., 0., 0.], [0, -1, 0]);
+            }
+            advance(&mut life, &mut w, 2);
+            assert_eq!(w.get(15, 110, 1), LitRedstoneLamp);
+        }
+        let mut previous = None;
+        for _ in 0..2 {
+            assert!(life.change(&mut w, [12, 110, 0], Water));
+            advance(&mut life, &mut w, 60);
+            assert_eq!(w.get(15, 110, 0), WaterFlow3);
+            if fragile == RedstoneWire {
+                assert_eq!(w.get(15, 110, 1), RedstoneLamp);
+                assert_eq!(life.machines.signal([15, 110, 0]), 0);
+            }
+            assert!(life.change(&mut w, [12, 110, 0], Air));
+            advance(&mut life, &mut w, 60);
+            assert!((12..=19).all(|x| w.get(x, 110, 0) == Air));
+            let harvest = [50, 331, 295, 296].map(|id| {
+                life.entities
+                    .iter()
+                    .filter_map(|e| match e.body {
+                        Body::Drop(s) if s.id == id => Some(usize::from(s.count)),
+                        _ => None,
+                    })
+                    .sum::<usize>()
+            });
+            match fragile {
+                Torch => assert_eq!(harvest, [1, 0, 0, 0]),
+                RedstoneWire => assert_eq!(harvest, [0, 1, 0, 0]),
+                Wheat => assert!(matches!(harvest, [0, 0, 1..=4, 1])),
+                _ => unreachable!(),
+            }
+            if let Some(first) = previous.replace(harvest) {
+                assert_eq!(harvest, first);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_step_renews_the_range_and_carries_the_harvest_onto_a_second_terrace() {
     let (mut w, mut life) = channel();
     for x in 19..=27 {
