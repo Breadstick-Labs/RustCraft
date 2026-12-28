@@ -1,4 +1,6 @@
 //! Whole footprints and transition times. Each fixture starts at the accepted edit (tick 0).
+#[path = "fluid_waves/load.rs"]
+mod load;
 #[path = "fluid_waves/mixing.rs"]
 mod mixing;
 #[path = "fluid_waves/paths.rs"]
