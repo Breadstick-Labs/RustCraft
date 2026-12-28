@@ -95,6 +95,15 @@ impl Life {
                 {
                     return Err(error("invalid simulation body or position"));
                 }
+                if !e.fits_body() {
+                    return Err(error("age or equipment incompatible with body"));
+                }
+                if let Body::Creature(kind) | Body::Young(kind) = e.body {
+                    let base = e.base_health(kind, &life.environment.owner, &life.horses);
+                    if !life.horde.fits_health(e, base) {
+                        return Err(error("health exceeds the resident's attributes"));
+                    }
+                }
                 let key = e.identity(dim);
                 if key.serial == 0
                     || limits
@@ -105,7 +114,23 @@ impl Life {
                     return Err(error("duplicate or missing birth record"));
                 }
             }
+            // Each living player can control only one mount. Horse seats
+            // include the rear camel seat and every happy ghast passenger.
             let mut riders = BTreeSet::new();
+            let mut claim = |id, (owner, last), live| {
+                let Some(elapsed) = life.time.checked_sub(last) else {
+                    return Err(damaged(dim, id, "seat is from a future tick"));
+                };
+                if live && elapsed <= 5 && !riders.insert(owner) {
+                    return Err(damaged(dim, id, "rider already controls another mount"));
+                }
+                Ok(())
+            };
+            for (&id, horse) in &life.horses {
+                for seat in horse.rider_tickets() {
+                    claim(id, seat, true)?;
+                }
+            }
             for (&id, seat) in &life.saddles {
                 let Some(e) = actors.get(&Handle(id)) else {
                     return Err(damaged(dim, id, "saddle without a mount"));
@@ -115,12 +140,21 @@ impl Life {
                 if !matches!(e.body, Body::Creature(Creature::Pig | Creature::Pigman)) {
                     return Err(damaged(dim, id, "saddle on a non-pig"));
                 }
-                if let Some((owner, last)) = *seat
-                    && life.time.saturating_sub(last) <= 5
-                    && !riders.insert(owner)
-                {
-                    return Err(damaged(dim, id, "duplicate pig rider"));
+                if let Some(seat) = *seat {
+                    claim(
+                        id,
+                        seat,
+                        e.health > 0 && matches!(e.body, Body::Creature(Creature::Pig)),
+                    )?;
                 }
+            }
+            // Lightning moves the rider off the saddle onto a separate
+            // ticket. Either ticket can still be awaiting its cleanup tick.
+            for (&id, &seat) in &life.pigman_riders {
+                let live = actors.get(&Handle(id)).is_some_and(|e| {
+                    e.health > 0 && matches!(e.body, Body::Creature(Creature::Pigman))
+                });
+                claim(id, seat, live)?;
             }
             for (&id, &ticket) in &life.passengers {
                 // A destroyed vehicle leaves a release pending. Only a
@@ -145,6 +179,96 @@ mod tests {
 
     fn two_layers(a: &Life, b: &Life) -> io::Result<()> {
         Life::check_actors([(Overworld, a), (Nether, b)].into_iter())
+    }
+
+    #[test]
+    fn a_birth_must_fit_its_species_and_historical_roster() {
+        use super::super::{ArmorMaterial, MobKit, Weapon};
+        use Creature::*;
+        let other = Life::default();
+        let mut a = Life::default();
+        a.entity([2.; 3], Body::Creature(Pig), 1);
+        for kit in [
+            MobKit::default().with_shell(true),
+            MobKit::default().with_weapon(Weapon::Bow),
+            MobKit::default().with_armor(0, ArmorMaterial::Netherite),
+        ] {
+            a.entities[0].kit = kit;
+            assert!(two_layers(&a, &other).is_err());
+        }
+        a.entities[0].kit = MobKit::default();
+        for kind in [LanternMoth, Creeper] {
+            a.entities[0].body = Body::Young(kind);
+            assert!(two_layers(&a, &other).is_err());
+        }
+        a.entities[0].body = Body::Young(Enderman);
+        a.check_old_residents().unwrap();
+        two_layers(&a, &other).unwrap();
+        for kind in [Pig, Wolf, LanternMoth] {
+            a.entities[0].body = Body::Creature(kind);
+            a.entities[0].health = kind.max_hp();
+            two_layers(&a, &other).unwrap();
+            assert_eq!(a.check_old_residents().is_ok(), kind != LanternMoth);
+            a.entities[0].health += 1;
+            assert!(two_layers(&a, &other).is_err());
+        }
+        a.entities[0].body = Body::Young(Wolf);
+        a.entities[0].health = 40;
+        assert!(two_layers(&a, &other).is_err());
+        a.environment.owner.insert(1, 33);
+        two_layers(&a, &other).unwrap();
+    }
+
+    #[test]
+    fn unmarked_cubes_keep_historical_health_without_raising_the_healing_limit() {
+        let other = Life::default();
+        for kind in [Creature::MagmaCube, Creature::Slime] {
+            let mut a = Life::default();
+            a.entity([3.; 3], Body::Young(kind), 16);
+            two_layers(&a, &other).unwrap();
+            assert!(a.entities[0].as_view().valid_for_play());
+            assert_eq!(
+                super::super::splash::vitality_cap(
+                    &a.entities[0],
+                    kind,
+                    &a.environment.owner,
+                    &a.horses
+                ),
+                2
+            );
+            a.entities[0].health += 1;
+            assert!(two_layers(&a, &other).is_err());
+            assert!(a.entities[0].set_cube_size(1));
+            two_layers(&a, &other).unwrap();
+            a.entities[0].health += 1;
+            assert!(two_layers(&a, &other).is_err());
+            assert!(!a.entities[0].as_view().valid_for_play());
+        }
+    }
+
+    #[test]
+    fn pig_lightning_and_horse_seats_share_the_five_tick_rider_window() {
+        use Creature::*;
+        let other = Life::default();
+        let mut a = Life {
+            time: 73,
+            ..Life::default()
+        };
+        a.entity([2.; 3], Body::Creature(Pig), 10);
+        a.entity([4.; 3], Body::Creature(Horse), 18);
+        assert!(a.horses.get_mut(&2).unwrap().board(Horse, 33, 73, false, 0));
+        assert!(a.valid_horses());
+        for (last, allowed) in [(67, true), (68, false), (73, false), (74, false)] {
+            a.saddles.insert(1, Some((33, last)));
+            assert_eq!(two_layers(&a, &other).is_ok(), allowed);
+        }
+        a.saddles.insert(1, Some((44, 73)));
+        two_layers(&a, &other).unwrap();
+        a.entities[0].body = Body::Creature(Pigman);
+        a.pigman_riders.insert(1, (33, 73));
+        assert!(two_layers(&a, &other).is_err());
+        a.pigman_riders.insert(1, (44, 73));
+        two_layers(&a, &other).unwrap();
     }
 
     #[test]

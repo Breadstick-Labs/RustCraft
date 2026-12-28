@@ -76,6 +76,14 @@ impl Horse {
         self.seats().map(|seat| seat.map(|s| s.owner))
     }
 
+    /// A saved seat can still be waiting for its next dismount step.
+    pub(in crate::life) fn rider_tickets(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.seats()
+            .into_iter()
+            .flatten()
+            .map(|seat| (seat.owner, seat.last))
+    }
+
     pub(super) fn valid_seats(&self) -> bool {
         let riders = self.riders();
         riders.iter().enumerate().all(|(i, owner)| {

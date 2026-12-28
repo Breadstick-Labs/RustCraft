@@ -1256,7 +1256,7 @@ impl Life {
             // ones. A requested health value never raises the species cap.
             let roll = self.next_id.rotate_left(31) ^ self.time;
             let mut traits = horses::Traits::wild(roll);
-            traits.health = traits.health.max(health.min(30));
+            traits.health = traits.health.max(health.min(horses::Traits::MAX_HEALTH));
             self.horse_arrival(
                 at,
                 matches!(body, Body::Young(_)),

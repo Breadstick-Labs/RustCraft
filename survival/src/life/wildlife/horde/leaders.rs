@@ -66,6 +66,12 @@ fn leadership_survives_damage_save_and_healing_while_conversion_avoids_a_free_he
         .find(|(_, l)| l.entities[0].health > 20)
         .unwrap();
     let cap = l.entities[0].health;
+    assert!(l.horde.fits_health(&l.entities[0], 20));
+    for bad in [39, 101, u16::MAX] {
+        let mut forged = l.horde.clone();
+        forged.members.get_mut(&1).unwrap().leader_hp = Some(bad);
+        assert!(!forged.fits_health(&l.entities[0], 20));
+    }
     let chance = l.horde.members[&1].chance;
     l.entities[0].health -= 1;
     l.roll_horde(seed + 1);

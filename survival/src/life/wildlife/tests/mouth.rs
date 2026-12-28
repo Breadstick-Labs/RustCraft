@@ -189,8 +189,9 @@ fn fox_harvest_reserves_a_berry_only_if_free_and_respects_the_world_rule() {
 #[test]
 fn fox_box_has_one_owner_after_pickup_exchange_and_void_loss() {
     let (mut l, mut w) = arena();
-    let id = add(&mut l, Creature::Fox, 0, 0);
     let at = point(0, 0);
+    l.spawn_creature(at, Creature::Fox);
+    let id = l.next_id;
     let p = cell(at);
     l.register_shulker(&w, p, Block::ShulkerBox);
     l.environment.chests.get_mut(&p).unwrap()[1] = Some(Stack::one(264));

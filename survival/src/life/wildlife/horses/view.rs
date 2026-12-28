@@ -110,7 +110,7 @@ impl HorseView {
                         || !super::storm::linked(e, id, entities)
                 })
                 || (kind.camel() && (!m.tame || m.jockey.is_some() || m.grazing))
-                || (!kind.camel() && !(15..=30).contains(&m.max_health))
+                || (!kind.camel() && !(15..=super::Traits::MAX_HEALTH).contains(&m.max_health))
                 || (!kind.inherits_horse_traits() && m.max_health != kind.max_hp())
                 || !m.tack.fits(kind)
                 || (m.cargo_slots != 0 && (!m.tame || !kind.supports_pack(m.cargo_slots)))
