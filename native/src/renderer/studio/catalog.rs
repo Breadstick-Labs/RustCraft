@@ -336,7 +336,30 @@ fn formula_name(stack: Stack) -> Option<String> {
     Some(label)
 }
 
+/// Read the selected stack in both inspectors. Some catalog rows are
+/// display materials for a placed state, with no portable stack limit.
+pub(super) struct StackData {
+    pub limit: Option<u8>,
+    pub fuel: u16,
+    pub effect_ticks: Option<u16>,
+}
+
 impl Entry {
+    pub fn stack_data(&self) -> StackData {
+        let stack = self.stack;
+        let effect_ticks = match stack.components() {
+            Some(rustcraft_survival::Components::Elixir(recipe, delivery)) => {
+                recipe.doses(delivery).next().map(|dose| dose.ticks)
+            }
+            _ => None,
+        };
+        StackData {
+            limit: stack.stack_limit(),
+            fuel: stack.fuel_ticks(),
+            effect_ticks,
+        }
+    }
+
     pub fn list_name(&self) -> &str {
         self.compact.as_ref().unwrap_or(&self.name)
     }
@@ -354,7 +377,7 @@ impl Entry {
     pub fn slot_sample(&self) -> Stack {
         let mut sample = self.stack;
         let def = item(sample.id).unwrap();
-        sample.count = def.limit;
+        sample.count = sample.stack_limit().unwrap_or(1);
         if def.wear > 0 {
             sample.meta = u64::from(def.wear / 2);
         }
@@ -1464,6 +1487,62 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspectors_show_live_potion_times_and_fuel_for_the_selected_stack() {
+        use alchemy::{Delivery, Formula, Grade, Kind};
+
+        let entries = items();
+        let find = |id, meta| {
+            entries
+                .iter()
+                .find(|e| (e.stack.id, e.stack.meta) == (id, meta))
+                .unwrap()
+        };
+        assert_eq!(find(44, 2).stack_data().fuel, 150);
+        assert_eq!(find(44, 0).stack_data().fuel, 0);
+        assert_eq!(find(5, 0).stack_data().fuel, 300);
+        assert_eq!(find(5, 10).stack_data().fuel, 0);
+        assert_eq!(find(5, 11).stack_data().fuel, 0);
+
+        // An old projectile in flight retains its historical duration.
+        // Throwing a new bottle with that same item code uses the live recipe.
+        assert_eq!(alchemy::dose(16386).unwrap().ticks, 2701);
+        assert_eq!(find(373, 16386).stack_data().effect_ticks, Some(3600));
+        assert_eq!(find(373, 0).stack_data().effect_ticks, None);
+        let speed = Formula::find(Kind::Swiftness, Grade::Base).unwrap();
+        for (delivery, ticks) in [
+            (Delivery::Drink, 3600),
+            (Delivery::Splash, 3600),
+            (Delivery::Lingering, 900),
+            (Delivery::Tipped, 450),
+        ] {
+            let stack = speed.stack(delivery);
+            assert_eq!(
+                find(stack.id, stack.meta).stack_data().effect_ticks,
+                Some(ticks)
+            );
+        }
+        for entry in &entries {
+            let data = entry.stack_data();
+            if let Some((formula, delivery)) = Formula::read(entry.stack) {
+                let mut doses = formula.doses(delivery).peekable();
+                assert_eq!(
+                    data.effect_ticks,
+                    doses.peek().map(|d| d.ticks),
+                    "{}",
+                    entry.key
+                );
+                assert!(doses.all(|d| data.effect_ticks == Some(d.ticks)));
+            } else {
+                assert_eq!(data.effect_ticks, None);
+            }
+            if entry.creative {
+                assert!(data.limit.is_some(), "{}", entry.key);
+                assert!(entry.slot_sample().valid(), "{}", entry.key);
+            }
+        }
+    }
 
     #[test]
     fn archaeology_catalog_names_the_source_stage_and_first_brushed_face() {
