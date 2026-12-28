@@ -2,6 +2,59 @@ use super::*;
 use crate::labels::{self, tooltip};
 use rustcraft_voxel::Generator;
 
+#[test]
+fn an_omen_retires_the_saddle_and_old_pending_releases_can_resume() {
+    use crate::travel::Dimension::Overworld;
+    for ridden in [false, true] {
+        let (mut l, mut w, mut a) = (Life::default(), World::new(64), player(33));
+        for x in 0..16 {
+            for z in 0..16 {
+                w.set(x, 115, z, Block::Stone);
+            }
+        }
+        assert!(l.change(&mut w, P, Block::TrialSpawner));
+        a.pack.items.belt[0] = Some(Stack {
+            meta: 90,
+            ..Stack::one(383)
+        });
+        l.act(&mut w, &mut a, aim(), false, Some(Command::Use));
+        let watch = [observer(33)];
+        for _ in 0..41 {
+            step(&mut l, &mut w, &watch);
+        }
+        let pig = &l.entities[0];
+        assert!(matches!(pig.body, Body::Creature(Creature::Pig)));
+        let id = pig.id;
+        let seat = ridden.then_some((33, l.time));
+        l.saddles.insert(id, seat);
+        l.relics.omens.insert(
+            33,
+            Omen {
+                trial_until: 1000,
+                ..Omen::default()
+            },
+        );
+        step(&mut l, &mut w, &watch);
+        assert!(l.entities.iter().all(|e| e.id != id));
+        assert!(!l.saddles.contains_key(&id));
+        // A 1.5.5 save could land after retirement, before the saddle pass.
+        l.saddles.insert(id, seat);
+        reload(&mut l, &mut w);
+        let checked = |l: &Life| Life::check_actors([(Overworld, l)].into_iter());
+        assert!(checked(&l).unwrap().is_empty());
+        l.reconcile_saddles();
+        assert!(l.saddles.is_empty() && drops(&l).is_empty());
+        checked(&l).unwrap();
+        for bad in [0, l.next_id + 1] {
+            l.saddles.insert(bad, seat);
+            assert!(checked(&l).is_err());
+            l.saddles.remove(&bad);
+        }
+        l.saddles.insert(id, Some((33, l.time + 1)));
+        assert!(checked(&l).is_err());
+    }
+}
+
 fn bottle(meta: u64) -> Stack {
     Stack {
         meta,

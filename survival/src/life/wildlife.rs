@@ -1933,6 +1933,8 @@ impl Life {
         let mut lost = Vec::new();
         for id in ids {
             self.creepers.remove(&id);
+            self.saddles.remove(&id);
+            self.pigman_riders.remove(&id);
             self.apiary.flight.remove(&id);
             if let Some(horse) = self.horses.remove(&id) {
                 lost.extend(horse.cargo.into_iter().flatten());
