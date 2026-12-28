@@ -6,6 +6,7 @@ mod elixirs;
 mod forge;
 mod hearth;
 mod hoppers;
+mod liquid_motion;
 mod lush;
 mod meals;
 mod mob_heat;
