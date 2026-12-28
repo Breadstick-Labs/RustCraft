@@ -556,3 +556,66 @@ fn a_second_lateral_source_on_a_late_seam_can_renew_a_fall() {
     b.advance(1);
     assert_eq!(b.world.loaded_block(at(0)), Some(Water));
 }
+
+#[test]
+fn reloading_nearby_columns_does_not_change_a_pending_contact_at_the_edge() {
+    let g = Generator::Trials;
+    let p = [0, 110, 7];
+    let intake = [0, 110, 8];
+    let west = chunk([-1, 110, 7]);
+    let mut terrain = Basin::new(g);
+    for x in -1..=1 {
+        for y in 110..=111 {
+            for z in 6..=9 {
+                terrain.world.set(x, y, z, Stone);
+            }
+        }
+    }
+    terrain.world.set(0, 110, 7, FlowingWater);
+    terrain.world.set(0, 110, 8, Water);
+    terrain.world.set(0, 111, 7, Air);
+    let install = |w: &mut World| {
+        w.install(chunk(p), terrain.world.loaded(chunk(p)).unwrap().clone());
+        for x in 6..=8 {
+            for z in 6..=8 {
+                w.install(ChunkPos { x, z }, Column::empty_for(g));
+            }
+        }
+    };
+    // Water beside an unknown bank waits for its return. Its next turn
+    // ties the falling lava at t30 only if the bank returns by t25.
+    for reopen in [false, true] {
+        for wait in [25, 26] {
+            let mut b = Basin {
+                world: World::with_generator(7, g),
+                life: Life::default(),
+            };
+            install(&mut b.world);
+            b.edit([0, 111, 7], Lava);
+            b.advance(18);
+            b.scoop(intake);
+            b.advance(wait - 18);
+            assert_eq!(b.world.loaded_block(p), Some(FlowingWater));
+            assert!(b.world.loaded(west).is_none());
+            if reopen {
+                let mut bytes = Vec::new();
+                b.world.snapshot().write_to(&mut bytes).unwrap();
+                b.world = World::from_bytes(&bytes).unwrap();
+                b.life = serde_json::from_slice(&serde_json::to_vec(&b.life).unwrap()).unwrap();
+                install(&mut b.world);
+            }
+            b.world
+                .install(west, terrain.world.loaded(west).unwrap().clone());
+            b.advance(30 - wait);
+            let first = if wait == 25 { Air } else { Stone };
+            assert_eq!(b.world.loaded_block(p), Some(first), "{wait} {reopen}");
+            b.advance(30);
+            let final_block = if wait == 25 { FallingLava } else { Stone };
+            assert_eq!(
+                b.world.loaded_block(p),
+                Some(final_block),
+                "{wait} {reopen}"
+            );
+        }
+    }
+}

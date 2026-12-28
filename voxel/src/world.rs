@@ -130,6 +130,9 @@ impl World {
     /// Claim nearby installations for fluid simulation. A distant column
     /// stays dormant until approached, without a timer in the save file.
     pub fn take_fresh_column(&mut self, center: ChunkPos, radius: u8) -> Option<ChunkPos> {
+        if radius == 0 {
+            return self.fresh.take(&center);
+        }
         let lo = ChunkPos {
             x: center.x.saturating_sub(radius.into()),
             z: i32::MIN,

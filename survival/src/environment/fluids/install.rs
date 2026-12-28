@@ -9,6 +9,7 @@ const LAVA: u8 = 2;
 const WET: u8 = 4;
 const HOT: u8 = 8;
 const W: i32 = WIDTH as i32;
+const RADIUS: u8 = (motion::ACTIVE_RADIUS / W) as u8;
 
 // Keep expensive attachment and washability checks out of the scan.
 static CELLS: LazyLock<[u8; Block::ALL.len()]> = LazyLock::new(|| {
@@ -234,6 +235,40 @@ impl Outlets<'_> {
     }
 }
 
+// On a reload an active edge can be behind unrelated installations.
+// Reserve at most one claim per liquid for the next scheduled wave.
+fn scheduled_seam(
+    world: &mut World,
+    center: ChunkPos,
+    tick: u64,
+    queue: &mut Updates,
+    water: bool,
+) -> Option<ChunkPos> {
+    let end = tick.saturating_add(period(world.generator(), water));
+    let next = (tick, [i32::MIN; 3])..=(end, [i32::MAX; 3]);
+    let near =
+        |q: ChunkPos| center.x.abs_diff(q.x).max(center.z.abs_diff(q.z)) <= u32::from(RADIUS);
+    // Bound the lookahead even when thousands of cells share a deadline.
+    for &(_, [x, _, z]) in queue.live().due.range(next).take(16) {
+        let at = ChunkPos::at(x, z);
+        if !near(at) {
+            continue;
+        }
+        for [dx, _, dz] in SIDES {
+            let side = ChunkPos::at(x.saturating_add(dx), z.saturating_add(dz));
+            if side != at
+                && near(side)
+                && let Some(pos) = world
+                    .take_fresh_column(at, 0)
+                    .or_else(|| world.take_fresh_column(side, 0))
+            {
+                return Some(pos);
+            }
+        }
+    }
+    None
+}
+
 impl Environment {
     pub(in crate::environment) fn activate_liquids(
         &mut self,
@@ -247,7 +282,15 @@ impl Environment {
         for i in 0..players.len() {
             let [x, _, z] = players[(tick as usize).wrapping_add(i) % players.len()];
             let center = ChunkPos::at(x.floor() as i32, z.floor() as i32);
-            while let Some(pos) = world.take_fresh_column(center, 9) {
+            for claim in 0..remaining {
+                let urgent = match claim {
+                    1 => scheduled_seam(world, center, tick, &mut self.water, true),
+                    2 => scheduled_seam(world, center, tick, &mut self.lava, false),
+                    _ => None,
+                };
+                let Some(pos) = urgent.or_else(|| world.take_fresh_column(center, RADIUS)) else {
+                    break;
+                };
                 let (x, z) = (pos.x * W, pos.z * W);
                 let c = world.loaded(pos).expect("claimed resident column");
                 let mut outlets = Outlets {
