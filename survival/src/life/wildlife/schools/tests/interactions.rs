@@ -241,6 +241,11 @@ fn named_fish_dispense_once_or_eject_intact_after_restart() {
         let device = WATER;
         let switch = [0, 117, 0];
         let outlet = [0, 116, -1];
+        // Keep the outlet submerged but the lever dry. The tank straddles
+        // a chunk corner and a live source can wash out the switch at t5.
+        for (x, z) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            world.set(x, 117, z, Block::Glass);
+        }
         for (p, block) in [(device, Block::Dispenser), (switch, Block::Lever)] {
             world.set(p[0], p[1], p[2], block);
             life.machines.edit(&mut world, p, [0., 0., -1.], [0, -1, 0]);
@@ -271,6 +276,7 @@ fn named_fish_dispense_once_or_eject_intact_after_restart() {
             }
         }
         assert!(Life::valid_books([(dim, &life)], [&actor]));
+        assert_eq!(world.loaded_block(switch), Some(Block::OnLever));
         assert_eq!(life.entities.len(), 1);
         let e = &life.entities[0];
         if blocked {
