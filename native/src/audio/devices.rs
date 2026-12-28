@@ -23,10 +23,9 @@ impl Audio {
         // gain of the nearest one. Keep on/off edges and missed ticks.
         let mut batch: Vec<(DeviceEvent, f32)> = Vec::new();
         for e in events.take(DeviceEvent::PER_LISTENER) {
-            if !(previous < e.tick && e.tick <= now && now - e.tick < DeviceEvent::WINDOW) {
+            let Some(level) = e.confirmed_gain(previous, now, feet) else {
                 continue;
-            }
-            let Some(level) = e.gain(feet) else { continue };
+            };
             if let Some(loudest) = batch
                 .iter_mut()
                 .find(|(old, _)| old.tick == e.tick && old.sound == e.sound)

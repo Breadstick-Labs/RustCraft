@@ -18,10 +18,7 @@ pub(super) fn confirmed_liquids(
         matches!(
             event.sound,
             DeviceSound::Evaporate | DeviceSound::CoolLava | DeviceSound::Extinguish
-        ) && previous < event.tick
-            && event.tick <= now
-            && now - event.tick < DeviceEvent::WINDOW
-            && event.gain(feet).is_some()
+        ) && event.confirmed_gain(previous, now, feet).is_some()
     })
 }
 

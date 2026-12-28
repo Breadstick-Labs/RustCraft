@@ -114,19 +114,24 @@ async fn delayed_bucket_replies_and_lost_pickup_acknowledgments_never_repeat_a_p
 {
     use rustcraft_survival::{Stack, life::ActionSound::*};
     use rustcraft_voxel::{
-        Block::{Air, Lava, Water},
+        Block::{Air, Lava, Obsidian, Water},
         World,
+        machines::DeviceSound,
     };
 
-    for (item, source, pour, draw) in [
-        (326, Water, PourWater, DrawWater),
-        (327, Lava, PourLava, DrawLava),
+    for (item, source, pour, draw, hot) in [
+        (326, Water, PourWater, DrawWater, None),
+        (327, Lava, PourLava, DrawLava, None),
+        (326, Water, PourWater, DrawWater, Some([1, 116, -2])),
     ] {
-        for disconnect in [false, true] {
+        for disconnect in [None, Some(0), Some(2)] {
+            // Each trial deliberately polls the reply exactly once before
+            // advancing the world. Give it a fresh Tokio scheduling budget.
+            tokio::task::yield_now().await;
             let (state, session, mut baseline, _dir) = world()?;
             let (site, settings, initial) = {
                 let mut host = state.game.try_write()?;
-                let site = host.realm.stage_bucket_pit(ID, item);
+                let site = host.realm.stage_bucket_pit(ID, item, hot);
                 (
                     site,
                     host.realm.settings(),
@@ -136,10 +141,13 @@ async fn delayed_bucket_replies_and_lost_pickup_acknowledgments_never_repeat_a_p
             let terrain = || World::with_generator(settings.seed, settings.generator);
             let mut client = terrain();
             initial.deliver_vessel_view(&mut client)?;
+            if let Some([x, y, z]) = hot {
+                assert_eq!(client.get(x, y, z), Lava);
+            }
             let mut previous = initial.simulation_clock;
             let (tx, rx) = mpsc::channel(8);
             let mut inputs = Inputs::new(rx);
-            let (ticks, mut tick) = watch::channel(0);
+            let (ticks, mut tick) = watch::channel(initial.tick);
             let presses = [
                 (Command::Use, source, 325, Some(pour)),
                 (Command::RepeatUse, source, 325, None),
@@ -171,7 +179,11 @@ async fn delayed_bucket_replies_and_lost_pickup_acknowledgments_never_repeat_a_p
                 {
                     let mut host = state.game.try_write()?;
                     let step = host.realm.advance();
-                    assert_eq!(step.actions.len(), 1);
+                    assert_eq!(
+                        step.actions.len(),
+                        1,
+                        "{item} {hot:?} {disconnect:?} {index}"
+                    );
                     assert_eq!(step.actions[0].sequence, 3 * (index as u64 + 1));
                     assert_eq!(step.actions[0].changed, cue.map(|_| site));
                     ticks.send_replace(step.tick);
@@ -181,7 +193,7 @@ async fn delayed_bucket_replies_and_lost_pickup_acknowledgments_never_repeat_a_p
                         ticks.send_replace(next.tick);
                     }
                 }
-                let rejoin = disconnect && block == Air;
+                let rejoin = disconnect == Some(index);
                 let frame = if rejoin {
                     let first = replace_guest(&state)?;
                     assert!(reply.await.is_err());
@@ -201,8 +213,31 @@ async fn delayed_bucket_replies_and_lost_pickup_acknowledgments_never_repeat_a_p
                 assert_eq!(items.belt.iter().chain(&items.bag).flatten().count(), 1);
                 assert!(frame.entities.is_empty() && frame.placement.is_none());
                 let now = frame.simulation_clock;
+                if let Some(p @ [x, y, z]) = hot {
+                    assert_eq!(client.get(x, y, z), Obsidian);
+                    // The second reply still includes the first tick.
+                    // A replacement connection starts from its own baseline.
+                    let impacts: Vec<_> = frame
+                        .devices
+                        .iter()
+                        .filter(|e| e.sound == DeviceSound::CoolLava && e.at == p)
+                        .collect();
+                    assert_eq!(impacts.len(), usize::from(index < 2));
+                    assert_eq!(
+                        impacts
+                            .iter()
+                            .filter(|e| e
+                                .confirmed_gain(previous, now, frame.player.feet)
+                                .is_some())
+                            .count(),
+                        usize::from(index == 0 && !rejoin)
+                    );
+                }
                 let heard = frame.interaction.gesture(now).audible(previous, now, 0.);
                 assert_eq!(heard.map(|(sound, _)| sound), cue.filter(|_| !rejoin));
+                if rejoin {
+                    break;
+                }
                 previous = now;
             }
         }

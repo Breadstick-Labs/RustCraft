@@ -255,6 +255,16 @@ impl DeviceEvent {
         let radius = self.radius();
         (distance_sq < radius * radius).then(|| 1. - distance_sq.sqrt() / radius)
     }
+
+    /// Overlapping views carry the same recent effects. Both a sound and
+    /// its particles belong to the first view that crosses the event tick.
+    pub fn confirmed_gain(self, previous: u64, now: u64, feet: [f32; 3]) -> Option<f32> {
+        if previous < self.tick && self.tick <= now && now - self.tick < Self::WINDOW {
+            self.gain(feet)
+        } else {
+            None
+        }
+    }
 }
 
 impl Machines {

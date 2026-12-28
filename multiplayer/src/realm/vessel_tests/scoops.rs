@@ -34,9 +34,21 @@ fn carve(r: &mut Realm, shaft: bool) {
 
 impl Realm {
     /// The transport recovery test starts with a connected player.
-    pub(crate) fn stage_bucket_pit(&mut self, id: Id, held: u16) -> [i32; 3] {
+    pub(crate) fn stage_bucket_pit(
+        &mut self,
+        id: Id,
+        held: u16,
+        hot: Option<[i32; 3]>,
+    ) -> [i32; 3] {
         carve(self, false);
         stand_at_rim(self, id, held);
+        if let Some(p) = hot {
+            let layer = self.layers.get_mut(&Dimension::Overworld).unwrap();
+            assert!(layer.life.change(&mut layer.world, p, Lava));
+        }
+        // Publish the pit's initial terrain revision before the guest
+        // establishes a baseline or submits the first pour.
+        self.step();
         SITE
     }
 }
