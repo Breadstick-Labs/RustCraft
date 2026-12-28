@@ -163,6 +163,33 @@ fn lava_burns_unprotected_players_until_they_enter_water() {
 }
 
 #[test]
+fn a_strider_follows_warped_fungus_across_a_lava_lake_without_burning() {
+    let (mut life, mut w) = arena();
+    for x in -3..=5 {
+        for z in -3..=3 {
+            w.set(x, Y - 3, z, Stone);
+            for y in Y - 2..Y {
+                w.set(x, y, z, Lava);
+            }
+        }
+    }
+    let id = add(&mut life, Strider, 0, 0);
+    let (mut actor, player) = player(7, 6);
+    actor.pack.items.belt[0] = Some(Stack {
+        meta: 1,
+        ..Stack::one(158)
+    });
+    for _ in 0..40 {
+        life.tick_players(&mut w, [(&actor, &player)]);
+        let strider = mob(&life, id);
+        assert_eq!(strider.health, 20);
+        assert!(!life.burning.contains_key(&id));
+        assert!(strider.at[1] >= Y as f32 - 0.2, "{:?}", strider.at);
+    }
+    assert!(mob(&life, id).at[0] > 3.5, "{:?}", mob(&life, id).at);
+}
+
+#[test]
 fn wet_striders_are_hurt_on_contact_and_every_ten_ticks_even_after_reload() {
     for stream in [false, true] {
         let (mut life, mut w) = pen(Water, stream);
