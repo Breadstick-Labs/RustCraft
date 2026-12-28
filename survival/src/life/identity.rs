@@ -154,19 +154,23 @@ impl Life {
                 }
             }
             for (&id, seat) in &life.saddles {
-                let Some(e) = actors.get(&Handle(id)) else {
-                    return Err(damaged(dim, id, "saddle without a mount"));
-                };
+                // Older trials can retire an issued pig after this tick's
+                // saddle pass. Its ticket no longer reserves a rider.
+                let mount = actors.get(&Handle(id));
                 // A lightning conversion can still owe a saddle. The first
                 // ordinary step drops it once through reconcile_saddles.
-                if !matches!(e.body, Body::Creature(Creature::Pig | Creature::Pigman)) {
+                if mount.is_some_and(|e| {
+                    !matches!(e.body, Body::Creature(Creature::Pig | Creature::Pigman))
+                }) {
                     return Err(damaged(dim, id, "saddle on a non-pig"));
                 }
                 if let Some(seat) = *seat {
                     claim(
                         id,
                         seat,
-                        e.health > 0 && matches!(e.body, Body::Creature(Creature::Pig)),
+                        mount.is_some_and(|e| {
+                            e.health > 0 && matches!(e.body, Body::Creature(Creature::Pig))
+                        }),
                     )?;
                 }
             }

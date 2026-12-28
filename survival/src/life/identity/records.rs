@@ -60,6 +60,7 @@ impl Life {
         ids.map(&self.passengers)?;
         ids.map(&self.cart_ejections)?;
         ids.map(&self.gate_delay)?;
+        ids.map(&self.saddles)?;
         ids.map(&self.horses)?;
         ids.map(&self.swimmers)?;
         ids.map(&self.glow_squids)?;
