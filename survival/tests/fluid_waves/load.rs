@@ -127,6 +127,30 @@ fn thirty_two_falls_of_each_kind_finish_like_isolated_chutes_and_drain() {
 }
 
 #[test]
+fn fresh_columns_share_one_budget_and_rotate_between_players() {
+    let g = Generator::Trials;
+    let positions = [0, 320, -320];
+    let players = positions.map(|x| [x as f32 + 0.5, 111., 0.5]);
+    let centers = positions.map(|x| ChunkPos::at(x, 0));
+
+    // One player has only one fresh column. Whoever follows them can
+    // spend the three remaining admissions on the same tick.
+    for (tick, expected) in [(1, [1, 1, 5]), (2, [1, 5, 1]), (3, [0, 2, 5])] {
+        let mut world = World::with_generator(7, g);
+        for (center, count) in centers.into_iter().zip([1, 5, 5]) {
+            for z in 0..count {
+                world.install(ChunkPos { z, ..center }, Column::empty_for(g));
+            }
+        }
+        Life::default().environment.tick(&mut world, tick, &players);
+        let left =
+            centers.map(|center| std::iter::from_fn(|| world.take_fresh_column(center, 4)).count());
+        assert_eq!(left, expected, "tick {tick}");
+        assert_eq!(world.loaded_count(), 11);
+    }
+}
+
+#[test]
 fn retries_in_distant_regions_leave_room_for_both_local_channels() {
     for (g, source, delay, _) in LIQUIDS {
         let mut b = Basin::new(g);

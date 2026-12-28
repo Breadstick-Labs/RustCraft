@@ -10,6 +10,7 @@ const WET: u8 = 4;
 const HOT: u8 = 8;
 const W: i32 = WIDTH as i32;
 const RADIUS: u8 = (motion::ACTIVE_RADIUS / W) as u8;
+const COLUMNS_PER_TICK: u8 = 4;
 
 // Keep expensive attachment and washability checks out of the scan.
 static CELLS: LazyLock<[u8; Block::ALL.len()]> = LazyLock::new(|| {
@@ -278,11 +279,11 @@ impl Environment {
     ) {
         // Bound work even when many chunks arrive in one frame. Rotate the
         // starting player so one explorer can't starve the others.
-        let mut remaining = 4;
+        let mut remaining = COLUMNS_PER_TICK;
         for i in 0..players.len() {
             let [x, _, z] = players[(tick as usize).wrapping_add(i) % players.len()];
             let center = ChunkPos::at(x.floor() as i32, z.floor() as i32);
-            for claim in 0..remaining {
+            for claim in 0..COLUMNS_PER_TICK {
                 let urgent = match claim {
                     1 => scheduled_seam(world, center, tick, &mut self.water, true),
                     2 => scheduled_seam(world, center, tick, &mut self.lava, false),

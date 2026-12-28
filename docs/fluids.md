@@ -37,7 +37,9 @@ Removing a source cancels its abandoned dry outlets. A same-kind repour at that 
 
 Opening a hole under a settled stream preserves the downstream levels. A fresh stream reaching the same hole pours down first. Only dry receivers require a live path to the supply. When the supply is cut, existing cells can borrow from their neighbors while losing depth each wave. A depth change directly schedules adjacent streams on the liquid clock. This keeps receding fronts independent of the work queue for structural changes.
 
-[Admission](../survival/src/environment/fluids/install.rs) rotates the first player and considers up to four fresh columns per tick. It scans liquid sections once and checks both faces of newly available borders. When a formerly missing supply returns, a downstream search follows strictly increasing distances, at most seven steps. Passive neighbor checks never generate a column. A due host edit can restore terrain within the active simulation area.
+[Admission](../survival/src/environment/fluids/install.rs) rotates the first player and shares four fresh columns per tick across all players. After the nearest column, the next two claims favor water and lava edges respectively. Each looks at up to 16 upcoming appointments and falls back to the nearest column. This lets a returning bank affect a drain before a competing pour without increasing the admission budget.
+
+Each admitted column scans liquid sections once and checks both faces of newly available borders. When a formerly missing supply returns, a downstream search follows strictly increasing distances, at most seven steps. Passive neighbor checks never generate a column. A due host edit can restore terrain within the active simulation area.
 
 [Cooling](../survival/src/environment/fluids/reactions.rs) by side or upper water changes the hot cell on contact. Lava entering water from above changes the lower cell to stone on the lava turn. The accepted transition supplies one bounded effect. A new connection takes its first view as the audiovisual baseline. Old impacts do not persist in a save.
 
