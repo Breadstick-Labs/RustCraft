@@ -5,6 +5,9 @@ use super::{
 use crate::vitals::Hazard;
 use rustcraft_voxel::machines::ResourceSound;
 
+#[cfg(test)]
+mod liquids;
+
 impl Life {
     pub(super) fn record_progress(&mut self, actor: &mut Explorer, feet: Point) {
         if let Some((kills, snipe, deflected)) = self.ranged_kills.remove(&actor.owner) {

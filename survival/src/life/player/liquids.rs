@@ -1,0 +1,178 @@
+//! Three controller samples per world turn, just as on the host.
+use super::*;
+use crate::alchemy::{Dose, Effect};
+use rustcraft_voxel::{
+    Block::{self, Air, Lava, Stone, Water},
+    ChunkPos, Column,
+    player::Player,
+};
+
+const Y: i32 = 110;
+const FLOOR: f32 = Y as f32;
+
+struct Pool {
+    w: World,
+    life: Life,
+    actor: Explorer,
+    player: Player,
+}
+
+impl Pool {
+    fn new(liquid: Block, depth: i32, feet: Point) -> Self {
+        let mut w = World::new(7);
+        w.install(ChunkPos { x: 0, z: 0 }, Column::empty_for(w.generator()));
+        for x in 1..15 {
+            for z in 5..=11 {
+                w.set(x, Y - 1, z, Stone);
+                for y in Y..Y + depth {
+                    w.set(x, y, z, liquid);
+                }
+            }
+        }
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        life.rules.natural_regeneration = false;
+        let mut player = Player::new(7);
+        player.relocate(feet);
+        player.yaw = std::f32::consts::FRAC_PI_2;
+        Self {
+            w,
+            life,
+            actor: Explorer::default(),
+            player,
+        }
+    }
+
+    fn turn(&mut self, forward: f32, jump: bool, sprint: bool) -> bool {
+        for _ in 0..3 {
+            self.actor
+                .move_player(
+                    &mut self.w,
+                    &mut self.player,
+                    [0., forward],
+                    jump,
+                    false,
+                    sprint,
+                )
+                .apply(&mut self.actor);
+        }
+        // The world observes this pose before the avatar turn consumes it.
+        let swimming = self.actor.sprint_swim;
+        self.life
+            .tick_players(&mut self.w, [(&self.actor, &self.player)]);
+        self.life.tick_avatar(
+            &mut self.w,
+            &mut self.actor,
+            &mut self.player,
+            forward != 0.,
+        );
+        swimming
+    }
+}
+
+#[test]
+fn swimmers_sink_rise_sprint_and_drop_below_the_surface_again() {
+    let mut pool = Pool::new(Water, 6, [6.5, FLOOR + 2.5, 8.5]);
+    for _ in 0..12 {
+        assert!(!pool.turn(0., false, false));
+    }
+    let low = pool.player.feet[1];
+    assert!((FLOOR + 1.5..FLOOR + 2.5).contains(&low));
+    for _ in 0..8 {
+        assert!(!pool.turn(0., true, false));
+    }
+    assert!(pool.player.feet[1] > low + 1.);
+    assert!(pool.turn(1., false, true));
+    assert!(pool.player.feet[0] > 6.5);
+    pool.player.relocate([8.5, FLOOR + 5.8, 8.5]);
+    for _ in 0..20 {
+        assert!(!pool.turn(0., false, false));
+        assert!(!pool.player.grounded());
+    }
+    assert!(pool.player.feet[1] < FLOOR + 5.);
+}
+
+#[test]
+fn reversing_a_channel_reverses_drift_and_the_faster_direction_of_travel() {
+    for sign in [-1, 1] {
+        let travel = |input: f32| {
+            let mut pool = Pool::new(Air, 0, [8.5, FLOOR, 8.5]);
+            for x in 2..=14 {
+                for z in [7, 9] {
+                    pool.w.set(x, Y, z, Stone);
+                }
+            }
+            let source = 8 - 3 * sign;
+            pool.w.set(source - sign, Y, 8, Stone);
+            pool.life.change(&mut pool.w, [source, Y, 8], Water);
+            for _ in 0..40 {
+                pool.life.tick(&mut pool.w, &[pool.player.feet]);
+            }
+            assert_eq!(pool.w.get(8, Y, 8), Block::water(3));
+            for _ in 0..10 {
+                pool.turn(input * sign as f32, false, false);
+            }
+            (pool.player.feet[0] - 8.5) * sign as f32
+        };
+        let idle = travel(0.);
+        let upstream = -travel(-1.);
+        let downstream = travel(1.);
+        assert!(
+            idle > 0. && downstream > upstream && upstream > 0.,
+            "sign={sign} idle={idle} upstream={upstream} downstream={downstream}"
+        );
+    }
+}
+
+#[test]
+fn holding_forward_against_a_submerged_wall_cannot_launch_the_player() {
+    for (liquid, depth) in [(Water, 1), (Water, 4), (Lava, 1)] {
+        let ledge = Y + depth + 1;
+        let mut pool = Pool::new(liquid, depth, [5.5, ledge as f32, 8.5]);
+        for y in Y..ledge {
+            pool.w.set(5, y, 8, Stone);
+        }
+        for y in Y..=ledge + 3 {
+            pool.w.set(8, y, 8, Stone);
+        }
+        if liquid == Lava {
+            pool.actor.gear.effects.push(Dose {
+                effect: Effect::FireResistance,
+                ticks: 200,
+                amplifier: 0,
+                splash: false,
+            });
+        }
+        for _ in 0..80 {
+            let previous = pool.player.feet[1];
+            pool.turn(1., false, false);
+            assert!(pool.player.feet[1] <= previous + 0.001);
+        }
+        let [x, y, _] = pool.player.feet;
+        assert!(
+            (7.5..8.).contains(&x) && y == FLOOR,
+            "{liquid:?} depth={depth} x={x} y={y}"
+        );
+        if liquid == Water {
+            pool.turn(1., true, false);
+            assert!(pool.player.feet[1] > FLOOR);
+        } else {
+            assert_eq!(pool.actor.vitals.fire_ticks, 0);
+        }
+    }
+}
+
+#[test]
+fn a_single_layer_of_water_breaks_a_twelve_block_fall_without_bouncing() {
+    for liquid in [Air, Water] {
+        let mut pool = Pool::new(liquid, 1, [8.5, FLOOR + 12., 8.5]);
+        for _ in 0..60 {
+            let previous = pool.player.feet[1];
+            pool.turn(0., false, false);
+            assert!(pool.player.feet[1] <= previous + 0.001);
+        }
+        assert_eq!(pool.player.feet[1], FLOOR);
+        assert_eq!(pool.actor.vitals.health == 20, liquid == Water);
+    }
+}
