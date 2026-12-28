@@ -63,7 +63,7 @@ impl Pursuit {
         let earliest = if self.age == u16::MAX { 1 } else { latest };
         let initial = retreat
             .checked_sub(55)
-            .is_some_and(|t| (earliest..=latest).contains(&t));
+            .filter(|t| (earliest..=latest).contains(t));
         let contact = |hit: u64, windup: u64| {
             hit <= self.seen
                 && hit >= earliest.saturating_add(windup)
@@ -73,33 +73,39 @@ impl Pursuit {
             // A stored retreat can be from the first approach or an
             // earlier pair. The latter requires both a windup and both hits.
             let first_possible_pair = earliest.saturating_add(13 + 10);
-            if retreat != 0 && !initial && retreat < first_possible_pair.saturating_add(50) {
+            if retreat != 0 && initial.is_none() && retreat < first_possible_pair.saturating_add(50)
+            {
                 return false;
             }
             return next_attack
                 .checked_sub(10)
                 .is_some_and(|first| first >= retreat && contact(first, 13));
         }
-        // Before the first strike the deadline belongs to a previous
-        // pursuit. Changing target or weapon cleared the pair, but kept
-        // this clock. Bound it by the last possible prior tick and the
-        // longest cooldown the old fighter could have carried over.
-        if retreat == 0 || initial {
-            let cooldown = match kind {
-                Creature::Bogged | Creature::Parched => 70,
-                Creature::Skeleton | Creature::Stray => 40,
-                Creature::Ravager => 29,
-                _ => 20,
-            };
-            let previous = latest.saturating_sub(1);
-            return next_attack <= previous.saturating_add(cooldown)
-                && released.is_none_or(|t| t < latest && now - t < 8);
-        }
-        // A completed pair keeps its normal twenty-tick cooldown and
-        // retreats for fifty.
-        retreat
+        // With a saturated age the same retreat could be either an
+        // initial escape or a completed pair. Test both histories.
+        if retreat
             .checked_sub(50)
             .is_some_and(|hit| hit.checked_add(20) == Some(next_attack) && contact(hit, 23))
+        {
+            return true;
+        }
+        // Before the first strike, changing target or weapon cleared
+        // the pair but kept the previous attack clock. An initial
+        // escape pins down the start even when age has stopped growing.
+        let start = match (retreat, initial) {
+            (0, _) => latest,
+            (_, Some(start)) => start,
+            _ => return false,
+        };
+        let cooldown = match kind {
+            Creature::Bogged | Creature::Parched => 70,
+            Creature::Skeleton | Creature::Stray => 40,
+            Creature::Ravager => 29,
+            _ => 20,
+        };
+        let previous = start.saturating_sub(1);
+        next_attack <= previous.saturating_add(cooldown)
+            && released.is_none_or(|t| t < start && now - t < 8)
     }
 
     // These bounds describe the old writer. A newer zombie can remember
