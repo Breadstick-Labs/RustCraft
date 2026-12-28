@@ -156,10 +156,15 @@ impl Life {
             // Lightning moves the rider off the saddle onto a separate
             // ticket. Either ticket can still be awaiting its cleanup tick.
             for (&id, &seat) in &life.pigman_riders {
-                let live = actors.get(&Handle(id)).is_some_and(|e| {
-                    e.health > 0 && matches!(e.body, Body::Creature(Creature::Pigman))
-                });
-                claim(id, seat, live)?;
+                let mount = actors.get(&Handle(id));
+                if id == 0
+                    || id > life.next_id
+                    || mount.is_some_and(|e| !matches!(e.body, Body::Creature(Creature::Pigman)))
+                {
+                    return Err(damaged(dim, id, "invalid lightning rider ticket"));
+                }
+                // A departed or dead mount may still await the release pass.
+                claim(id, seat, mount.is_some_and(|e| e.health > 0))?;
             }
             for (&id, &ticket) in &life.passengers {
                 // A destroyed vehicle leaves a release pending. Only a
@@ -298,6 +303,24 @@ mod tests {
         impossible.entity([2.; 3], Body::Creature(Creature::Pigman), 101);
         impossible.prepare_old_residents(true).unwrap();
         assert!(two_layers(&impossible, &parked).is_err());
+    }
+
+    #[test]
+    fn a_lightning_ticket_can_outlive_its_mount_but_cannot_claim_a_different_one() {
+        let mut home = Life::default();
+        let away = Life::default();
+        home.entity([2.; 3], Body::Creature(Creature::Pig), 10);
+        for handle in [0, 1, 2] {
+            home.pigman_riders = [(handle, (33, 0))].into();
+            assert!(two_layers(&home, &away).is_err());
+        }
+        home.pigman_riders = [(1, (33, 0))].into();
+        home.entities[0].body = Body::Creature(Creature::Pigman);
+        two_layers(&home, &away).unwrap();
+        home.entities[0].health = 0;
+        two_layers(&home, &away).unwrap();
+        home.entities.clear();
+        two_layers(&home, &away).unwrap();
     }
 
     #[test]

@@ -120,11 +120,7 @@ impl Life {
             && !self.gate_delay.contains_key(&e.id)
             && !self.vehicle_passenger(e.id)
             && !self.saddles.contains_key(&e.id)
-            && !self.pigman_riders.get(&e.id).is_some_and(|&(_, last)| {
-                self.time
-                    .checked_sub(last)
-                    .is_some_and(|elapsed| elapsed <= 5)
-            })
+            && self.pig_rider(e).is_none()
             && !self.in_jockey_pair(e.id)
             && !self
                 .leads

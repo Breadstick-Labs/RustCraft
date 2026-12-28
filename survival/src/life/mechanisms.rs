@@ -435,14 +435,19 @@ impl Life {
     }
     // A ticket alone is insufficient. The body must agree with the saved
     // seat, so a stale saddle cannot grant control of a converted animal.
-    pub(super) fn pig_mount(&self, id: u64, owner: u64) -> Option<&Entity> {
-        let e = self.entities.iter().find(|e| e.id == id && e.health > 0)?;
+    pub(super) fn pig_rider(&self, e: &Entity) -> Option<u64> {
         let &(rider, last) = match e.body {
-            Body::Creature(Creature::Pig) => self.saddles.get(&id)?.as_ref()?,
-            Body::Creature(Creature::Pigman) => self.pigman_riders.get(&id)?,
+            Body::Creature(Creature::Pig) => self.saddles.get(&e.id)?.as_ref()?,
+            Body::Creature(Creature::Pigman) => self.pigman_riders.get(&e.id)?,
             _ => return None,
         };
-        (owner == rider && self.time.checked_sub(last)? <= 5).then_some(e)
+        (e.health > 0 && self.time.checked_sub(last)? <= 5).then_some(rider)
+    }
+
+    pub(super) fn pig_mount(&self, id: u64, owner: u64) -> Option<&Entity> {
+        self.entities
+            .iter()
+            .find(|e| e.id == id && self.pig_rider(e) == Some(owner))
     }
 
     pub(super) fn check_pig_ride(&self, a: &mut Explorer) {

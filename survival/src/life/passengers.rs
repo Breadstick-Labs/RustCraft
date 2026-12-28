@@ -121,8 +121,7 @@ impl Life {
         e.body.can_ride_in(kind)
             && !self.horses.values().any(|h| h.jockey == Some(e.id))
             && !self.in_jockey_pair(e.id)
-            && !self.saddles.get(&e.id).is_some_and(Option::is_some)
-            && !self.pigman_riders.contains_key(&e.id)
+            && self.pig_rider(e).is_none()
             && self.horses.get(&e.id).is_none_or(|h| h.can_be_passenger())
     }
 
