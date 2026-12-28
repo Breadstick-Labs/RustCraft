@@ -300,8 +300,10 @@ impl WaterVision {
         }
         // Recover most contrast in five seconds, then ease into the full
         // underwater range over the next twenty-five seconds.
-        0.6 * f32::from(self.ticks.min(100)) / 100.
-            + 0.4 * f32::from(self.ticks.saturating_sub(100)) / 500.
+        const EARLY: f32 = 0.6;
+        let first = f32::from(self.ticks.min(100)) / 100.;
+        let rest = f32::from(self.ticks.saturating_sub(100)) / 500.;
+        EARLY * first + (1. - EARLY) * rest
     }
 }
 

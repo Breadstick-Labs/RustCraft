@@ -315,8 +315,14 @@ mod tests {
         for _ in 0..180 {
             assert_eq!(dive.sample(1000, FlowingWater), 0.);
         }
-        assert!((dive.sample(1100, BubbleColumn) - 0.6).abs() < 1e-6);
-        assert!((dive.sample(1600, Water) - 1.).abs() < 1e-6);
+        // LocalPlayer water vision samples at both sides of the two ramps.
+        assert_eq!(dive.sample(1001, Water), 0.006);
+        assert_eq!(dive.sample(1099, Water), 0.594_000_04);
+        assert_eq!(dive.sample(1100, BubbleColumn), 0.6);
+        assert_eq!(dive.sample(1101, Water), 0.600_800_04);
+        assert_eq!(dive.sample(1300, Water), 0.76);
+        assert_eq!(dive.sample(1599, Water), 0.9992);
+        assert_eq!(dive.sample(1600, Water), 1.);
         assert!((dive.sample(2600, Water) - 1.).abs() < 1e-6);
         assert_eq!(dive.sample(2600, Air), 0.);
         assert!((0.6..1.).contains(&dive.sample(2620, Water)));
