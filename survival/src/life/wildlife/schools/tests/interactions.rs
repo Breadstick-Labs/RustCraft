@@ -547,12 +547,13 @@ fn pufferfish_hazards_milk_and_water_breathing_use_real_effect_clocks() {
         life.time = t;
         life.tick_actor(&mut world, &mut actor, AT, false);
     }
-    assert_eq!((actor.vitals.air, actor.vitals.health), (300, 20));
+    assert_eq!((actor.vitals.air, actor.vitals.health), (100, 20));
     actor.gear.effects[0].ticks = 1;
     life.tick_actor(&mut world, &mut actor, AT, false);
     assert!(actor.gear.effects.is_empty());
+    assert_eq!(actor.vitals.air, 104);
     life.tick_actor(&mut world, &mut actor, AT, false);
-    assert_eq!(actor.vitals.air, 299);
+    assert_eq!(actor.vitals.air, 103);
 }
 
 #[test]
