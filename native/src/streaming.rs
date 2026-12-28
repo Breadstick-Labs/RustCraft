@@ -392,6 +392,27 @@ impl TerrainStream {
             self.recent.evict(world, p, center, retain);
         }
     }
+    fn upload(
+        &mut self,
+        mesh: ReadyMesh,
+        frame: &mut Metrics,
+        apply: &mut impl FnMut(MeshUpdate<'_>),
+    ) {
+        self.pending_mesh.remove(&mesh.pos);
+        self.invalid.remove(&mesh.pos);
+        let size = mesh.quads.bytes.len();
+        self.resident.insert(mesh.pos, size);
+        let start = Instant::now();
+        apply(MeshUpdate::Upload(mesh.pos, &mesh.quads, mesh.light));
+        #[cfg(feature = "interaction-trace")]
+        if mesh.pos == ChunkPos::at(8, 5) {
+            crate::interaction::mark("upload", 0, start.elapsed().as_micros() as u64);
+        }
+        frame.activity.upload_us += start.elapsed().as_micros() as u64;
+        frame.upload_bytes += size;
+        frame.uploads += 1;
+    }
+
     pub fn advance(
         &mut self,
         world: &mut World,
@@ -411,24 +432,36 @@ impl TerrainStream {
         #[cfg(target_arch = "wasm32")]
         self.pool.begin_frame();
         self.sparse.narrow(world, &mut self.invalid);
-        let mut activity = Activity::default();
-        let mut completed = 0;
-        let mut uploads = 0;
-        let mut polled = false;
-        // A seam may also publish results held from an earlier frame.
-        let allowance = MAX_UPLOADS - self.staged.len();
-        let mut bytes = 0;
+        let mut frame = Metrics::default();
+        let mut did_work = false;
+        // Count staged results against this frame even if no new job arrives.
+        let mut completed = self.staged.len();
         let started = web_time::Instant::now();
-        while completed < allowance && bytes < MAX_UPLOAD_BYTES {
-            // Even generation and canceled jobs cost time. Allow at least one
-            // result per frame and never interrupt an atomic seam upload.
-            if polled && started.elapsed() >= UPLOAD_BUDGET {
+        loop {
+            // Moving the camera can evict the last unfinished neighbor.
+            // Check before polling and after each reply, including the one
+            // that exhausts the budget. Publish all visible sides together.
+            if !self.seam.is_empty() && self.staged.len() == self.seam.len() {
+                self.groups.published(self.seam.len());
+                self.seam.clear();
+                let mut ready = std::mem::take(&mut self.staged);
+                for mesh in ready.drain(..) {
+                    self.upload(mesh, &mut frame, &mut apply);
+                }
+                self.staged = ready;
+                did_work = true;
+            }
+            if completed >= MAX_UPLOADS
+                || frame.upload_bytes >= MAX_UPLOAD_BYTES
+                || (did_work && started.elapsed() >= UPLOAD_BUDGET)
+            {
                 break;
             }
-            polled = true;
+            did_work = true;
             let Some((finished, time)) = self.pool.poll() else {
                 break;
             };
+            let activity = &mut frame.activity;
             activity.queue_us += time.wait_us;
             #[cfg(target_arch = "wasm32")]
             {
@@ -472,35 +505,11 @@ impl TerrainStream {
                         quads: v,
                         light,
                     };
-                    let mut upload = |mesh: ReadyMesh| {
-                        self.pending_mesh.remove(&mesh.pos);
-                        self.invalid.remove(&mesh.pos);
-                        let size = mesh.quads.bytes.len();
-                        self.resident.insert(mesh.pos, size);
-                        let start = Instant::now();
-                        apply(MeshUpdate::Upload(mesh.pos, &mesh.quads, mesh.light));
-                        #[cfg(feature = "interaction-trace")]
-                        if mesh.pos == ChunkPos::at(8, 5) {
-                            crate::interaction::mark(
-                                "upload",
-                                0,
-                                start.elapsed().as_micros() as u64,
-                            );
-                        }
-                        activity.upload_us += start.elapsed().as_micros() as u64;
-                        bytes += size;
-                        uploads += 1;
-                    };
                     if self.seam.contains(&p) {
                         // Keep the ticket so another edit can cancel this snapshot.
                         self.staged.push(mesh);
-                        if self.staged.len() == self.seam.len() {
-                            self.groups.published(self.seam.len());
-                            self.seam.clear();
-                            self.staged.drain(..).for_each(upload);
-                        }
                     } else {
-                        upload(mesh);
+                        self.upload(mesh, &mut frame, &mut apply);
                     }
                 }
             }
@@ -530,12 +539,14 @@ impl TerrainStream {
             }
             let Some(column) = world.loaded(p) else {
                 if self.recent.contains(p) {
-                    if (polled || activity.restored != 0) && started.elapsed() >= UPLOAD_BUDGET {
+                    if (did_work || frame.activity.restored != 0)
+                        && started.elapsed() >= UPLOAD_BUDGET
+                    {
                         deferred = true;
                         break;
                     }
                     self.recent.restore(world, p);
-                    activity.restored += 1;
+                    frame.activity.restored += 1;
                 } else if self.pending_generation.insert(p) {
                     batch.push(p);
                     if batch.len() == BATCH {
@@ -612,8 +623,6 @@ impl TerrainStream {
             meshes: self.resident.len(),
             jobs: self.pool.outstanding(),
             mesh_bytes: self.resident.values().sum(),
-            uploads,
-            upload_bytes: bytes,
             nearby_columns: self
                 .order
                 .iter()
@@ -621,7 +630,7 @@ impl TerrainStream {
                 .filter(|p| world.loaded(**p).is_some())
                 .count(),
             nearby_meshes: self.nearby_meshes(),
-            activity,
+            ..frame
         };
     }
 }

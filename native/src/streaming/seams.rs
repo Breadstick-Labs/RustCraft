@@ -186,6 +186,56 @@ mod tests {
     }
 
     #[test]
+    fn recentering_publishes_a_corner_when_only_finished_columns_remain() {
+        use crate::streaming::MeshUpdate;
+
+        let mut stream = TerrainStream::new(1);
+        let mut world = World::new(64);
+        let edge = ChunkPos {
+            x: stream.radius,
+            z: 0,
+        };
+        let before = ChunkPos {
+            x: edge.x - 1,
+            z: 0,
+        };
+        stream.recenter(&mut world, before, &mut |_| {});
+        for p in Footprint::at(0, 0).columns() {
+            stream.resident.insert(p, 1);
+        }
+        stream.invalidate(0, 0);
+        assert_eq!(stream.seam.len(), 4);
+        // The two eastern meshes finished last frame. Moving one column
+        // east evicts both unfinished neighbors. No worker will report
+        // another mesh for this seam until its tickets are retired.
+        let east = [ChunkPos::at(0, -1), ChunkPos::at(0, 0)];
+        for p in east {
+            stream.pending_mesh.insert(p, stream.next_ticket);
+            stream.next_ticket += 1;
+            stream.staged.push(ReadyMesh {
+                pos: p,
+                quads: ColumnMesh::default(),
+                light: ColumnLighting::default(),
+            });
+        }
+        let mut drawn = Vec::new();
+        stream.advance(&mut world, edge, |event| {
+            if let MeshUpdate::Upload(p, _, _) = event {
+                drawn.push(p);
+            }
+        });
+        drawn.sort_unstable();
+        assert_eq!(drawn, east);
+        assert_eq!(stream.metrics.uploads, 2);
+        assert!(stream.seam.is_empty() && stream.staged.is_empty());
+        for p in east {
+            assert!(stream.mesh_current(p));
+            assert!(!stream.pending_mesh.contains_key(&p));
+            assert!(!stream.groups.contains(p));
+        }
+    }
+
+    #[test]
     fn grouping_revokes_a_displaced_ticket_and_recentring_keeps_the_visible_corner() {
         let mut stream = TerrainStream::new(1);
         for x in [-64, 0, 16] {
