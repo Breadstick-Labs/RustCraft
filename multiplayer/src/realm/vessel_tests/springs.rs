@@ -246,6 +246,10 @@ fn the_agent_crosshair_only_identifies_a_hidden_source_when_the_bucket_can_reach
         let w = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
         w.set(0, 116, -2, front);
         w.set(0, 116, -3, rear);
+        // As in the off-axis X2 control, only a supplied stream
+        // stands high enough for this sightline to touch it.
+        w.set(1, 115, -2, Stone);
+        w.set(1, 116, -2, if rear == Stone { Lava } else { Air });
         let view = r.agent_view(&id, &crate::agent::Action::default())?;
         assert_eq!(view["crosshair"]["name"], name);
         assert_eq!(view["crosshair"]["reachable"], true);
