@@ -122,7 +122,7 @@ To compare simulation results across two launches, record the local fixtures twi
 Each run writes a new `*.runN.sha256` file beside the measurements. Compare the files line by line to find the first difference. A row starts with the scenario and tick, followed by digests of the following data.
 
 1. Serialized machine state, including pending events
-2. Serialized entities
+2. Residents in save order, including growth clocks and birth records. Starting with 1.6.0, the recorder hashes the JSON save representation. Start a new comparison series for this column when moving from 1.5.x.
 3. Changed cell coordinates and state IDs, device sounds at three fixed positions and the result of resolving a push at the player's feet
 4. Saved terrain on tick 1, every 32nd tick and the last tick of the scenario. Other rows use the digest of zero bytes.
 
