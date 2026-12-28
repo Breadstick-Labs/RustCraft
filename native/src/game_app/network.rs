@@ -66,6 +66,16 @@ pub(super) struct RemoteView {
 }
 
 impl RemoteView {
+    /// A guest can see generated water before the host sends its clock.
+    /// Starting a dive at local tick zero would charge the world's age.
+    pub(super) fn liquid_clock(&self, online: bool, local: u64) -> Option<u64> {
+        if online {
+            self.action_clock
+        } else {
+            Some(local)
+        }
+    }
+
     pub(super) fn mining_progress(&self, target: Option<[i32; 3]>, confirmed: f32) -> f32 {
         self.mining.progress(target).unwrap_or_else(|| {
             if target == self.mining_cell {
@@ -917,6 +927,24 @@ fn collection_feedback_ignores_history_duplicates_and_invalid_positions() {
         }
         .confirmed(110, 112, [0.; 3])
     );
+}
+
+#[test]
+fn a_submerged_guest_starts_adapting_at_the_first_confirmed_clock() {
+    let mut remote = RemoteView::default();
+    let mut vision = crate::renderer::WaterVision::default();
+    let mut look = |view: &RemoteView, local| {
+        view.liquid_clock(true, local)
+            .map_or(0., |tick| vision.sample(tick, Block::Water))
+    };
+    // Terrain can draw between the welcome packet and the first scene.
+    assert_eq!(look(&remote, 0), 0.);
+    remote.previous_action_tick(20_000);
+    assert_eq!(look(&remote, 20_000), 0.);
+    remote.previous_action_tick(20_100);
+    assert_eq!(look(&remote, 20_100), 0.6);
+    assert_eq!(remote.liquid_clock(false, 75), Some(75));
+    assert_eq!(RemoteView::default().liquid_clock(true, 0), None);
 }
 
 #[test]

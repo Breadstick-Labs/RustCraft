@@ -1022,8 +1022,13 @@ impl Desktop {
         });
         use rustcraft_survival::alchemy::Effect;
         let medium = self.world.loaded_medium(eye.to_array());
-        let adaptation = self.water_vision.sample(self.life.time, medium);
-        if self.gameplay_audio() {
+        let tick = self
+            .remote
+            .liquid_clock(self.online.playing, self.life.time);
+        let adaptation = tick.map_or(0., |now| self.water_vision.sample(now, medium));
+        if let Some(now) = tick
+            && self.gameplay_audio()
+        {
             // A camera swing can submerge the listener without moving the body.
             let feet = (self.explorer.mount.is_none()
                 && !self.explorer.interaction.resting()
@@ -1039,7 +1044,7 @@ impl Desktop {
                     swimming: self.player.swimming,
                 },
                 surroundings,
-                self.life.time,
+                now,
                 self.prefs.sound,
             );
         }
