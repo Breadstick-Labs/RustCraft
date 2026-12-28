@@ -49,6 +49,61 @@ fn shoot(w: &mut World, life: &mut Life, physical: bool) -> u64 {
 }
 
 #[test]
+fn only_an_actual_shaft_can_keep_an_impact_or_return_ammunition() {
+    let (mut w, mut l) = range();
+    shoot(&mut w, &mut l, true);
+    let admitted = |life: &Life| {
+        Life::check_custody(
+            [(crate::travel::Dimension::Overworld, life)].into_iter(),
+            std::iter::empty(),
+        )
+        .is_ok()
+    };
+    assert!(admitted(&l));
+    let original = l.lodged_arrows[0].clone();
+    for body in [
+        Body::Creature(Creature::Pig),
+        Body::Young(Creature::Pig),
+        Body::Drop(Stack::one(264)),
+        Body::Thrown {
+            item: 344,
+            velocity: SPEED,
+        },
+        Body::Missile {
+            arrow: false,
+            velocity: SPEED,
+        },
+    ] {
+        let e = &mut l.lodged_arrows[0].arrow;
+        e.body = body;
+        e.form = Form::Natural;
+        assert!(!admitted(&l), "{body:?}");
+    }
+    l.lodged_arrows[0] = original;
+    l.lodged_arrows[0].arrow.health = u16::MAX;
+    assert!(!admitted(&l));
+    l.lodged_arrows[0].arrow.health = 1;
+    for body in [
+        Body::Missile {
+            arrow: true,
+            velocity: SPEED,
+        },
+        Body::Shot {
+            kind: ShotKind::Trident,
+            velocity: SPEED,
+        },
+    ] {
+        let shot = &mut l.lodged_arrows[0];
+        shot.arrow.body = body;
+        shot.arrow.form = Form::Natural;
+        shot.recoverable = true;
+        assert!(!admitted(&l));
+        l.lodged_arrows[0].recoverable = false;
+        assert!(admitted(&l));
+    }
+}
+
+#[test]
 fn contact_respects_partial_blocks_and_negative_faces() {
     let (mut w, _) = range();
     w.set(2, 113, 0, Block::Slab);

@@ -64,6 +64,11 @@ pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Sta
 #[must_use = "restore the portable homes in the destination life"]
 pub struct MovingHomes {
     effects: MovingEffects,
+    cargo: MovingCargo,
+}
+
+#[must_use = "restore the items and all nested contents together"]
+pub(in crate::life) struct MovingCargo {
     homes: Vec<(u64, Parcel)>,
     books: Vec<(u64, village::Volume)>,
     tags: Vec<(u64, String)>,
@@ -84,10 +89,27 @@ impl Life {
     /// Called after a successful gate check and before publishing the
     /// arrival, never on a denied trip or an ordinary disconnection.
     pub fn take_homes(&mut self, actor: &Explorer) -> MovingHomes {
+        MovingHomes {
+            effects: MovingEffects {
+                owner: actor.owner,
+                from: self.time,
+                omens: self.relics.take_omens(actor.owner),
+                curses: self.afflictions.take(actor.owner),
+            },
+            cargo: self.take_cargo(|| possessions(actor)),
+        }
+    }
+
+    /// A carried container, its own contents and the records backing each
+    /// stack are a single unit for players and scavengers alike.
+    pub(in crate::life) fn take_cargo<I: Iterator<Item = Stack>>(
+        &mut self,
+        items: impl Fn() -> I,
+    ) -> MovingCargo {
         let mut homes = Vec::new();
         let mut boxes = Vec::new();
         if !self.shulkers.packed.is_empty() {
-            for item in possessions(actor) {
+            for item in items() {
                 if let Some(contents) = self.shulkers.take(item) {
                     boxes.push((item.meta, contents));
                 }
@@ -97,7 +119,7 @@ impl Life {
             let packed = boxes
                 .iter()
                 .flat_map(|(_, slots)| slots.iter().flatten().copied());
-            for item in possessions(actor).chain(packed) {
+            for item in items().chain(packed) {
                 if let Some(id) = ticket(item)
                     && self.exact_home(item)
                     && let Some(home) = self.apiary.packed.remove(&id)
@@ -107,7 +129,7 @@ impl Life {
             }
         }
         let portable = || {
-            possessions(actor).chain(
+            items().chain(
                 boxes
                     .iter()
                     .flat_map(|(_, slots)| slots.iter().flatten().copied()),
@@ -116,13 +138,7 @@ impl Life {
         let books = self.library.take(portable());
         let tags = self.library.take_tags(portable());
         let pond = self.library.move_pond(portable());
-        MovingHomes {
-            effects: MovingEffects {
-                owner: actor.owner,
-                from: self.time,
-                omens: self.relics.take_omens(actor.owner),
-                curses: self.afflictions.take(actor.owner),
-            },
+        MovingCargo {
             tags,
             pond,
             homes,
@@ -140,13 +156,17 @@ impl Life {
         } = homes.effects;
         self.relics.bring_omens(owner, omens, from, self.time);
         self.afflictions.bring(owner, curses, from, self.time);
-        self.library.bring(homes.books);
-        self.library.bring_tags(homes.tags);
-        self.library.bring_pond(homes.pond);
-        for (id, slots) in homes.boxes {
+        self.bring_cargo(homes.cargo);
+    }
+
+    pub(in crate::life) fn bring_cargo(&mut self, cargo: MovingCargo) {
+        self.library.bring(cargo.books);
+        self.library.bring_tags(cargo.tags);
+        self.library.bring_pond(cargo.pond);
+        for (id, slots) in cargo.boxes {
             self.shulkers.packed.entry(id).or_insert(slots);
         }
-        for (id, home) in homes.homes {
+        for (id, home) in cargo.homes {
             // Save admission and the issuing dimension prevent collisions.
             self.apiary.packed.entry(id).or_insert(home);
         }
@@ -274,7 +294,7 @@ impl Life {
         mut layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
         players: impl Iterator<Item = &'a Explorer> + Clone,
     ) -> std::io::Result<()> {
-        Self::check_actors(layers.clone())?;
+        let mut riders = Self::check_actors(layers.clone())?;
         // Check before writing a new checkpoint, including the raw tuples
         // held in vehicles and magazines. A legacy bottle remains inert.
         let inventory = players.clone().flat_map(possessions);
@@ -290,7 +310,7 @@ impl Life {
         }
         if !layers
             .clone()
-            .all(|(dimension, life)| life.distinct_seats(dimension, players.clone()))
+            .all(|(dimension, life)| life.distinct_seats(dimension, players.clone(), &mut riders))
         {
             return Err(std::io::Error::other("Duplicate vehicle seat claim"));
         }

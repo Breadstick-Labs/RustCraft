@@ -33,6 +33,13 @@ pub(super) struct Lodged {
 }
 
 impl Lodged {
+    pub(super) fn valid(&self) -> bool {
+        self.settled < LIFETIME
+            && self.arrow.health == 1
+            && (!self.recoverable || matches!(self.arrow.body, Body::Thrown { item: 262, .. }))
+            && self.view().valid_for_play()
+    }
+
     pub(super) fn view(&self) -> ActorView {
         let mut e = self.arrow.as_view();
         // Only the snapshot uses this byte. Zero means airborne, and

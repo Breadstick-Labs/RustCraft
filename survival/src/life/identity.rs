@@ -65,12 +65,15 @@ impl Life {
     /// admitting a world. Do not issue IDs, tick a mount or prune a target.
     pub(super) fn check_actors<'a>(
         layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
-    ) -> io::Result<()> {
+    ) -> io::Result<BTreeSet<u64>> {
         let limits: BTreeMap<_, _> = layers
             .clone()
             .map(|(dim, life)| (dim, life.next_id))
             .collect();
         let mut keys = BTreeSet::new();
+        // Actor handles and fleet tickets are local. One owner controls
+        // at most one active seat across all dimensions and mount types.
+        let mut riders = BTreeSet::new();
         for (dim, life) in layers {
             if life.next_id > u64::MAX - Self::FRAME_HANDLES {
                 return Err(damaged(
@@ -80,6 +83,9 @@ impl Life {
                 ));
             }
             life.check_charges()?;
+            if let Some(shot) = life.lodged_arrows.iter().find(|shot| !shot.valid()) {
+                return Err(damaged(dim, shot.arrow.id, "invalid lodged projectile"));
+            }
             let mut actors = BTreeMap::new();
             for e in life.saved_actors() {
                 let error = |message| damaged(dim, e.id, message);
@@ -116,7 +122,6 @@ impl Life {
             }
             // Each living player can control only one mount. Horse seats
             // include the rear camel seat and every happy ghast passenger.
-            let mut riders = BTreeSet::new();
             let mut claim = |id, (owner, last), live| {
                 let Some(elapsed) = life.time.checked_sub(last) else {
                     return Err(damaged(dim, id, "seat is from a future tick"));
@@ -162,13 +167,13 @@ impl Life {
                 if let Some(kind) = life.fleet.rider_kind(ticket)
                     && !actors
                         .get(&Handle(id))
-                        .is_some_and(|e| e.body.can_ride_in(kind))
+                        .is_some_and(|e| life.valid_passenger(e, kind))
                 {
                     return Err(damaged(dim, id, "passenger does not match a live seat"));
                 }
             }
         }
-        Ok(())
+        Ok(riders)
     }
 }
 
@@ -178,7 +183,7 @@ mod tests {
     use Dimension::{Nether, Overworld};
 
     fn two_layers(a: &Life, b: &Life) -> io::Result<()> {
-        Life::check_actors([(Overworld, a), (Nether, b)].into_iter())
+        Life::check_actors([(Overworld, a), (Nether, b)].into_iter()).map(drop)
     }
 
     #[test]
@@ -269,6 +274,46 @@ mod tests {
         assert!(two_layers(&a, &other).is_err());
         a.pigman_riders.insert(1, (44, 73));
         two_layers(&a, &other).unwrap();
+    }
+
+    #[test]
+    fn a_pruned_old_gate_roll_preserves_health_but_cannot_confer_leadership() {
+        let mut home = Life::default();
+        let mut parked = Life::default();
+        parked.next_id = 1;
+        home.entity([2.; 3], Body::Creature(Creature::Pigman), 85);
+        assert!(two_layers(&home, &parked).is_err());
+        home.prepare_old_residents(false).unwrap();
+        assert!(two_layers(&home, &parked).is_err());
+        home.prepare_old_residents(true).unwrap();
+        for _ in 0..2 {
+            home = serde_json::from_slice(&serde_json::to_vec(&home).unwrap()).unwrap();
+            two_layers(&home, &parked).unwrap();
+            assert_eq!(home.entities[0].health, 85);
+            assert_eq!(home.horde.cap(&home.entities[0], 20), 20);
+        }
+        home.entities[0].health = 86;
+        assert!(two_layers(&home, &parked).is_err());
+        let mut impossible = Life::default();
+        impossible.entity([2.; 3], Body::Creature(Creature::Pigman), 101);
+        impossible.prepare_old_residents(true).unwrap();
+        assert!(two_layers(&impossible, &parked).is_err());
+    }
+
+    #[test]
+    fn one_owner_cannot_hold_two_current_saddles_across_layers() {
+        let mut home = Life::default();
+        let mut away = Life::default();
+        for layer in [&mut home, &mut away] {
+            layer.time = 73;
+            layer.entity([2.; 3], Body::Creature(Creature::Pig), 10);
+            layer.saddles.insert(1, Some((33, 73)));
+        }
+        assert!(two_layers(&home, &away).is_err());
+        away.saddles.insert(1, Some((34, 73)));
+        two_layers(&home, &away).unwrap();
+        away.saddles.insert(1, Some((33, 67)));
+        two_layers(&home, &away).unwrap();
     }
 
     #[test]

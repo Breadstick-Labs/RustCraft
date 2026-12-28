@@ -147,7 +147,11 @@ impl Life {
         &self,
         mut read: impl FnMut(Cell) -> std::io::Result<Block>,
     ) -> Result<(), Cell> {
+        let Some((&first, _)) = self.relics.waves.first_key_value() else {
+            return Ok(());
+        };
         let mut claims = BTreeMap::new();
+        let mut perched = 0;
         let mut available = self.next_id;
         for (&p, wave) in &self.relics.waves {
             let block = read(p).map_err(|_| p)?;
@@ -159,6 +163,11 @@ impl Life {
             // Every successful birth spends a distinct local handle, even
             // if this cage has already paid some players or a mob has died.
             available = available.checked_sub(wave.spawned as u64).ok_or(p)?;
+            // A parrot can leave the active list for a shoulder and later
+            // resume under the same handle after the wave has advanced.
+            if egg.kind == Creature::Parrot {
+                perched += wave.spawned - wave.living.len();
+            }
             for &id in &wave.living {
                 if id == 0 || id > self.next_id || claims.insert(id, (p, egg)).is_some() {
                     return Err(p);
@@ -168,12 +177,21 @@ impl Life {
         // A defeated member can be absent until the cage next ticks. Its
         // handle cannot be reissued. Still check every present resident
         // before an omen can retire it or a wave can grant a reward.
-        if !claims.is_empty() {
-            for e in self.saved_actors() {
-                if let Some(&(p, egg)) = claims.get(&e.id)
-                    && (e.birth.is_some() || !egg.can_be_member(e))
-                {
+        for e in self.saved_actors() {
+            if let Some(&(p, egg)) = claims.get(&e.id) {
+                if e.birth.is_some() || !egg.can_be_member(e) {
                     return Err(p);
+                }
+            } else if e.health > 0 {
+                if perched > 0
+                    && e.birth.is_none()
+                    && matches!(e.body, Body::Creature(Creature::Parrot))
+                {
+                    perched -= 1;
+                } else {
+                    // A present nonmember cannot also account for a spent
+                    // birth. Dead members can await their normal removal pass.
+                    available = available.checked_sub(1).ok_or(first)?;
                 }
             }
         }

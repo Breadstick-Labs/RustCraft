@@ -181,6 +181,17 @@ impl Plan {
         Ok(Self { schema, applied })
     }
 
+    /// Offline guests use the same historical egg choices as the world.
+    pub fn check_profiles<'a>(
+        &self,
+        players: impl Iterator<Item = &'a crate::life::Explorer>,
+    ) -> io::Result<()> {
+        if self.applied.contains(&ACTORS) {
+            Life::check_old_equipment(players)?;
+        }
+        Ok(())
+    }
+
     /// Work only on an unopened candidate. A failed join discards it before
     /// any recovery, publication, ticking or initialization of new dimensions.
     pub fn prepare<'a>(
@@ -196,7 +207,10 @@ impl Plan {
                 return Err(invalid("Mismatched simulation and terrain dimensions"));
             }
             if legacy {
-                life.check_old_residents()?;
+                let gate = matches!(dimension, Dimension::Nether | Dimension::Overworld)
+                    && plan.schema.layers.contains_key(&Dimension::Nether)
+                    && plan.schema.layers.contains_key(&Dimension::Overworld);
+                life.prepare_old_residents(gate)?;
             }
             life.prepare_wool(legacy)
                 .and_then(|_| life.prepare_creepers(legacy))
@@ -255,6 +269,43 @@ impl Schema {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_current_worlds_can_hold_a_new_egg_on_a_player_or_the_ground() {
+        use crate::life::{Body, Creature, Explorer};
+        let layers = Layers::from([(Dimension::Overworld, [5; 32])]);
+        let current = Schema::current(layers.clone()).unwrap();
+        let old = Schema {
+            data_version: 2,
+            ..current.clone()
+        };
+        let world = World::new(7);
+        for source in [
+            Source::ServerJsonV3,
+            Source::Versioned(&old),
+            Source::Versioned(&current),
+        ] {
+            let plan = Plan::build(source, layers.clone()).unwrap();
+            for kind in [Creature::Skeleton, Creature::Pigman, Creature::LanternMoth] {
+                let stack = crate::Stack::checked(383, kind.egg().unwrap().meta.into(), 1).unwrap();
+                let accepted = plan.applied.is_empty() || kind != Creature::LanternMoth;
+                let mut player = Explorer::default();
+                player.pack.cursor = Some(stack);
+                assert_eq!(plan.check_profiles([&player].into_iter()).is_ok(), accepted);
+                let mut life = Life::default();
+                life.entity([8.; 3], Body::Drop(stack), 1);
+                assert_eq!(
+                    Plan::prepare(
+                        source,
+                        layers.clone(),
+                        [(Dimension::Overworld, &world, &mut life)]
+                    )
+                    .is_ok(),
+                    accepted
+                );
+            }
+        }
+    }
 
     #[test]
     fn only_one_station_or_omen_can_claim_each_position_or_owner() {

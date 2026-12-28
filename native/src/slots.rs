@@ -71,6 +71,17 @@ impl Info {
             .unwrap_or(self.explorer.mode == rustcraft_survival::progress::Mode::Creative)
     }
 
+    fn explorers(&self) -> impl Iterator<Item = &rustcraft_survival::life::Explorer> + Clone {
+        let players = std::iter::once(&self.explorer);
+        #[cfg(not(target_arch = "wasm32"))]
+        let players = players.chain(
+            self.sharing
+                .iter()
+                .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
+        );
+        players
+    }
+
     // All writers must satisfy the same invariants as a subsequent open,
     // including records in dimensions and inventories outside the camera.
     fn validate(&self) -> io::Result<()> {
@@ -81,18 +92,11 @@ impl Info {
         if let Some(sharing) = &self.sharing {
             sharing.validate(self)?;
         }
-        let players = std::iter::once(&self.explorer);
-        #[cfg(not(target_arch = "wasm32"))]
-        let players = players.chain(
-            self.sharing
-                .iter()
-                .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
-        );
         rustcraft_survival::migration::validate_world(
             self.explorer.journey.dimension,
             &self.life,
             &self.other_life,
-            players,
+            self.explorers(),
         )
     }
 }
@@ -248,7 +252,10 @@ impl Slot {
                     .iter_mut()
                     .map(|(&dim, life)| (dim, &parked[&dim], life)),
             );
-        rustcraft_survival::migration::Plan::prepare(source, layers, members)
+        let plan = rustcraft_survival::migration::Plan::prepare(source, layers, members)?;
+        plan.check_profiles(info.explorers())?;
+        info.validate()?;
+        Ok(plan)
     }
 
     fn resume_dimensions(

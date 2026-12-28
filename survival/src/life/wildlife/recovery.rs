@@ -51,12 +51,6 @@ struct Cure {
 }
 
 impl Recovery {
-    pub(super) fn transfer_gear(&mut self, id: u64, destination: &mut Self, new_id: u64) {
-        if let Some(gear) = self.scavengers.remove(&id) {
-            destination.scavengers.insert(new_id, gear);
-        }
-    }
-
     pub(super) fn admit(&mut self, id: u64) {
         self.patients.entry(id).or_default();
     }

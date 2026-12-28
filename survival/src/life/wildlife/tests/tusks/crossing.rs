@@ -22,6 +22,68 @@ fn passage() -> (World, World, Explorer, Travel) {
 }
 
 #[test]
+fn a_clutch_survives_relocation_and_only_the_new_bank_receives_it() {
+    let (mut origin, mut target, actor, trip) = passage();
+    let (mut src, mut dst) = (Life::default(), Life::default());
+    let id = spawn(&mut src, Creature::Frog, false);
+    let mut brain = Brain::new(Mob::unowned(Creature::Frog, point(0, 0), false), src.time);
+    brain.nest_wait = Some(0);
+    src.brains.insert(id, brain);
+    dst.entity(point(-8, 0), Body::Creature(Creature::Pig), 10);
+    dst.time = 500;
+    let moving = src.take_gate_frogs(&mut origin, &actor, trip).unwrap();
+    dst.bring_gate_frogs(moving, point(4, 4));
+    assert!(!src.brains.contains_key(&id));
+    assert!(!dst.brains.contains_key(&id));
+    let new = dst.next_id;
+    assert_ne!(id, new);
+    reload(&mut dst);
+    assert_eq!(dst.brains[&new].home, point(4, 4));
+    target.set(5, Y - 1, 4, Block::Water);
+    dst.lay_clutch(&mut target, new);
+    assert_eq!(target.get(5, Y, 4), Block::Frogspawn);
+    target.set(5, Y, 4, Block::Air);
+    reload(&mut dst);
+    dst.lay_clutch(&mut target, new);
+    assert_eq!(target.get(5, Y, 4), Block::Air);
+}
+
+#[test]
+fn a_leader_keeps_its_roll_and_damage_after_the_rider_leaves() {
+    let (mut origin, mut target, actor, trip) = passage();
+    let (mut src, mut dst) = (Life::default(), Life::default());
+    src.time = 1234;
+    src.set_world_time(15_000);
+    src.rules.difficulty = crate::Difficulty::Hard;
+    let id = spawn(&mut src, Pigman, false);
+    src.equip_raider(236, Pigman);
+    let cap = src.entities[0].health;
+    assert!(cap > Pigman.max_hp());
+    src.entities[0].health -= 3;
+    let key = src.entities[0].identity(Dimension::Nether);
+    dst.entity(point(-8, 0), Body::Creature(Creature::Pig), 10);
+    src.pigman_riders.insert(id, (33, src.time - 5));
+    assert!(src.gate_guests(&mut origin, &actor, trip).is_none());
+    src.time += 1;
+    let group = src.gate_guests(&mut origin, &actor, trip).unwrap();
+    group.arrive(&mut src, &mut dst, &mut target, point(0, 0), &[]);
+    assert!(src.entities.is_empty() && src.horde.empty());
+    assert!(src.pigman_riders.is_empty());
+    reload(&mut dst);
+    let guest = &dst.entities[1];
+    assert_eq!(guest.identity(Dimension::Overworld), key);
+    assert_ne!(guest.id, id);
+    assert_eq!(guest.health, cap - 3);
+    assert_eq!(dst.horde.cap(guest, Pigman.max_hp()), cap);
+    assert_eq!(dst.horde.cap(&dst.entities[0], 10), 10);
+    Life::check_custody(
+        [(Dimension::Nether, &src), (Dimension::Overworld, &dst)].into_iter(),
+        [&actor].into_iter(),
+    )
+    .unwrap();
+}
+
+#[test]
 fn a_guest_needs_a_live_player_an_intact_gate_and_a_free_exit() {
     let (mut origin, mut target, mut actor, trip) = passage();
     let mut src = Life::default();

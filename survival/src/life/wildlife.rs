@@ -19,6 +19,7 @@ mod copper;
 pub(super) use copper::Patina;
 mod crossing;
 pub use crossing::GateGuests;
+pub(super) use crossing::GateIntent;
 mod cubes;
 mod dolphin;
 mod endermen;
