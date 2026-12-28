@@ -252,30 +252,34 @@ fn check_rewards(channel: bool) {
 
 #[test]
 fn drain_recovers_only_fire_resistant_drops_once_even_after_death_or_reload() {
+    let inventory = [3, 276, 539, 644];
     for (liquid, stream) in [(Air, false), (Lava, false), (Lava, true)] {
-        for death in [false, true] {
+        // Isolate each loose item, then spill the entire inventory together.
+        let individual = inventory.chunks(1).map(|one| (one, false));
+        for (ids, death) in individual.chain([(&inventory[..], true)]) {
             for save in [false, true] {
                 let (mut life, mut w) = pen(liquid, stream);
                 let at = point(0, 0);
-                let ids = [3, 276, 539, 644];
                 if death {
                     let mut victim = Explorer::default();
-                    for (slot, id) in ids.into_iter().enumerate() {
+                    for (slot, &id) in ids.iter().enumerate() {
                         victim.pack.items.belt[slot] = Some(Stack::one(id));
                     }
                     assert!(life.hit_player(&mut victim, at, 30, false));
                     assert_eq!(victim.vitals.health, 0);
                 } else {
-                    for id in ids {
-                        life.drop_stack(at, Stack::one(id));
-                    }
+                    life.drop_stack(at, Stack::one(ids[0]));
                 }
                 ticks(&mut life, &mut w, OBSERVER, 5);
                 if save {
                     reload(&mut life, &mut w);
                 }
                 ticks(&mut life, &mut w, OBSERVER, 95);
-                let expected = if liquid == Air { &ids[..] } else { &ids[2..] };
+                let expected: Vec<_> = ids
+                    .iter()
+                    .copied()
+                    .filter(|&id| liquid == Air || matches!(id, 539 | 644))
+                    .collect();
                 let mut live: Vec<_> = life
                     .visible(OBSERVER)
                     .iter()
@@ -292,7 +296,7 @@ fn drain_recovers_only_fire_resistant_drops_once_even_after_death_or_reload() {
                 live.sort_unstable();
                 assert_eq!(
                     live, expected,
-                    "{liquid:?} stream={stream} death={death} reload={save}"
+                    "{liquid:?} stream={stream} items={ids:?} death={death} reload={save}"
                 );
                 if liquid != Air {
                     assert_eq!(
@@ -327,6 +331,28 @@ fn drain_recovers_only_fire_resistant_drops_once_even_after_death_or_reload() {
             }
         }
     }
+}
+
+#[test]
+fn a_burning_shulker_releases_its_protected_contents_once() {
+    use crate::travel::Dimension;
+    let (mut life, mut w) = pen(Air, false);
+    let box_cell = [0, Y, 0];
+    assert!(life.change(&mut w, box_cell, Block::BlueShulkerBox));
+    *life.storage_slot(box_cell, 0).unwrap() = Some(Stack::one(3));
+    *life.storage_slot(box_cell, 1).unwrap() = Some(Stack::one(644));
+    assert!(life.change(&mut w, box_cell, Lava));
+    let Body::Drop(packed) = life.entities[0].body else {
+        panic!()
+    };
+    assert!(packed.is_shulker_box() && life.exact_home(packed));
+    life.tick(&mut w, &[OBSERVER]);
+    assert!(!life.exact_home(packed));
+    reload(&mut life, &mut w);
+    ticks(&mut life, &mut w, OBSERVER, 25);
+    assert_eq!(life.entities.len(), 1);
+    assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(644)));
+    assert!(Life::valid_apiaries([(Dimension::Overworld, &life)], []));
 }
 
 #[test]
