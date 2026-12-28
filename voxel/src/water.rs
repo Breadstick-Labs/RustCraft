@@ -443,9 +443,12 @@ impl World {
             });
         }
         let mut flow = Vec3::ZERO;
+        // Every face of free water is open. Only a host shape can close
+        // the inner face, so avoid rereading this cell for each direction.
+        let free = block.is_water();
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             let side = read([x + dx, y, z + dz]);
-            if !side_open_at([x, y, z], [dx, 0, dz], &mut read)
+            if (!free && !side_open_at([x, y, z], [dx, 0, dz], &mut read))
                 || side.is_waterlogged()
                     && !side_open_at([x + dx, y, z + dz], [-dx, 0, -dz], &mut read)
             {
