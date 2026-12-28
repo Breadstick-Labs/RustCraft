@@ -204,10 +204,10 @@ Wire revision 36 checks a registry fingerprint in discovery and login,
 including text agents. Upgrade the host, agents and clients together.
 Two registries of the same length can still have different mappings.
 Graphical QUIC and WebSocket views can use independently compressed LZ4
-blocks. Small views and incompressible data stay raw. Each view contains a
-complete roster of nearby actors, so the next one also communicates
-departures. Terrain uses per-view column deltas with a full baseline on
-reentry or cache loss.
+blocks. Even a quiet view repeats defaults. The host sends a raw block
+when compression would save no bytes. Each view lists all nearby actors.
+The next view omits actors who left. Terrain uses per-view column deltas
+with a full baseline on reentry or cache loss.
 
 Players have an opaque session number and a pose epoch. A visible name or
 a texture slot can be reused by another player. The renderer keeps the
