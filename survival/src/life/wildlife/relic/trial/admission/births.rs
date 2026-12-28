@@ -1,0 +1,165 @@
+use super::*;
+use crate::life::cages::Cage;
+use Creature::*;
+
+fn configured(kind: Creature, active: bool) -> Life {
+    let mut life = Life::default();
+    life.cages.insert(
+        P,
+        Cage::Trial {
+            occupant: SpawnSpec::Adult(kind),
+        },
+    );
+    life.relics.waves.insert(P, wave(1, active));
+    life
+}
+
+fn wave(id: u64, active: bool) -> Wave {
+    Wave {
+        players: [33].into(),
+        spawned: 1,
+        living: active.then_some(id).into_iter().collect(),
+        ..Wave::default()
+    }
+}
+
+fn admits(life: &Life) -> bool {
+    life.check_waves(|_| Ok(Block::EmptySpawner.trial_pose(false, 2)))
+        .is_ok()
+}
+
+#[test]
+fn every_hatchling_is_admissible_with_its_own_resolved_egg() {
+    let world = World::new(64);
+    let presets = Block::ALL
+        .iter()
+        .filter(|b| b.trial_spawner())
+        .filter_map(|&b| eggs::configured(b));
+    for egg in eggs::all().copied().chain(presets) {
+        for roll in 0..64 {
+            let mut life = Life::default();
+            let mob = hatch::hatchling(&life, egg, [8.5, 116., 8.5], roll);
+            let id = life.spawn_hatchling(&world, mob, roll);
+            let actor = life.entities.iter().find(|e| e.id == id).unwrap();
+            assert!(egg.can_be_member(actor), "{egg:?} roll {roll}");
+            assert!(actor.valid_form(), "{egg:?} roll {roll}");
+        }
+    }
+}
+
+#[test]
+fn an_omen_cannot_take_the_child_created_by_another_egg() {
+    for kind in [Pig, Cow, Sheep, Goat, Villager, Horse, Chicken, Frog] {
+        let mut life = configured(kind, true);
+        life.entity([5.; 3], Body::Creature(kind), 10);
+        life.entity([6.; 3], Body::Young(kind), 2);
+        assert!(admits(&life), "{kind:?}");
+        life.relics.waves.get_mut(&P).unwrap().living = [2].into();
+        assert!(!admits(&life), "{kind:?}");
+
+        // The baby could not be the single spent birth either. It can
+        // still occupy a spare handle when its parent has disappeared.
+        life.relics.waves.get_mut(&P).unwrap().living.clear();
+        life.entities[1].health = 0;
+        assert!(!admits(&life), "{kind:?}");
+        life.entities.remove(0);
+        assert!(admits(&life), "{kind:?}");
+    }
+}
+
+#[test]
+fn age_draws_growth_and_conversions_follow_the_original_egg() {
+    for (kind, changed, random_age) in [
+        (Pig, Pigman, false),
+        (PiglinBrute, Pigman, false),
+        (Piglin, Pigman, true),
+        (Hoglin, Zoglin, true),
+        (Zoglin, Zoglin, true),
+        (Mooshroom, Cow, false),
+    ] {
+        for active in [true, false] {
+            let mut life = configured(kind, active);
+            life.entity([5.; 3], Body::Creature(kind), if active { 10 } else { 0 });
+            for form in [kind, changed] {
+                life.entities[0].body = Body::Creature(form);
+                assert!(admits(&life), "{kind:?} -> {form:?}");
+                life.entities[0].body = Body::Young(form);
+                assert_eq!(admits(&life), random_age, "{kind:?} -> {form:?}");
+            }
+        }
+    }
+    for (occupant, kind) in [
+        (SpawnSpec::Young(Frog), Frog),
+        (SpawnSpec::ZombieVillager, Villager),
+    ] {
+        let mut life = configured(kind, true);
+        life.cages.insert(P, Cage::Trial { occupant });
+        life.entity([5.; 3], Body::Young(kind), 4);
+        assert!(admits(&life));
+        life.entities[0].body = Body::Creature(kind);
+        assert!(admits(&life));
+        if kind == Villager {
+            life.entities[0].body = Body::Creature(Witch);
+            assert!(admits(&life));
+            life.entities[0].body = Body::Young(Witch);
+            assert!(!admits(&life));
+        }
+    }
+}
+
+#[test]
+fn a_custom_slime_and_a_chamber_slime_need_distinct_compatible_births() {
+    let other = [5, 100, 2];
+    let possible = |custom, chamber| matches!(custom, 1 | 2 | 4) && matches!(chamber, 2 | 3);
+    for active in [true, false] {
+        let mut life = configured(Slime, active);
+        life.relics.waves.insert(other, wave(2, active));
+        for _ in 0..2 {
+            life.entity([5.; 3], Body::Creature(Slime), 4);
+        }
+        for a in 1..=4 {
+            for b in 1..=4 {
+                for (actor, units) in life.entities.iter_mut().zip([a, b]) {
+                    assert!(actor.set_cube_size(units));
+                    if !active {
+                        actor.health = 0;
+                    }
+                }
+                let result = life.check_waves(|p| {
+                    let kind = if p == P {
+                        Block::EmptySpawner
+                    } else {
+                        Block::TrialSlimeSpawner
+                    };
+                    Ok(kind.trial_pose(false, 2))
+                });
+                assert_eq!(
+                    result.is_ok(),
+                    possible(a, b) || !active && possible(b, a),
+                    "active {active}, custom {a}, chamber {b}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn marked_cube_sizes_must_match_the_body_that_moves_and_splits() {
+    for kind in [Slime, MagmaCube] {
+        let mut life = configured(kind, true);
+        life.entity([5.; 3], Body::Creature(kind), 4);
+        for units in 1..=4 {
+            if !life.entities[0].set_cube_size(units) {
+                assert_eq!((kind, units), (MagmaCube, 3));
+                continue;
+            }
+            assert!(life.entities[0].valid_form());
+            life.entities[0].body = if units == 1 {
+                Body::Creature(kind)
+            } else {
+                Body::Young(kind)
+            };
+            assert!(!life.entities[0].valid_form());
+        }
+    }
+}

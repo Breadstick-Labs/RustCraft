@@ -360,10 +360,7 @@ impl Actor {
             Form::Copper { stage, .. } => kind == CopperGolem && stage < 4,
             Form::Constructed => kind == IronGolem,
             Form::Creaking { .. } => kind == Creaking,
-            Form::Cube { units } => {
-                matches!(kind, Slime | MagmaCube) && matches!(units, 1 | 2 | 4)
-                    || kind == Slime && units == 3
-            }
+            Form::Cube { units } => kind.permits_cube_size(units) && adult == (units != 1),
             Form::Wither { spawn_ticks } => kind == Wither && spawn_ticks <= 220,
             Form::Arrow { .. } | Form::Egg { .. } | Form::Fangs { .. } => false,
         }
