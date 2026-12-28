@@ -210,7 +210,7 @@ impl Plan {
                 let gate = matches!(dimension, Dimension::Nether | Dimension::Overworld)
                     && plan.schema.layers.contains_key(&Dimension::Nether)
                     && plan.schema.layers.contains_key(&Dimension::Overworld);
-                life.prepare_old_residents(gate)?;
+                life.prepare_old_residents(terrain.generator(), gate)?;
             }
             life.prepare_wool(legacy)
                 .and_then(|_| life.prepare_creepers(legacy))

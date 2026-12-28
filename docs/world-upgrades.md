@@ -68,6 +68,8 @@ When diagnosing a rejected upgrade, keep every dimension and the player records 
 
 A name, owner or health record can outlast a departed creature until the next cleanup. Its local ID must still have been issued in that dimension. A record with an unissued ID could otherwise attach to a future birth, so verification stops before play.
 
+Some animals in worlds from 1.0 through 1.4 can have more health than their modern counterparts. Wild sheep, wolves and silverfish could spawn with 10 health. Bred chickens could have 8, even after growing up, and Nether magma cubes could have 20. An upgrade preserves that animal’s remaining health. Taking damage spends the surplus. Healing uses the current limits.
+
 Some earlier worlds stored a Pigman leader’s current health after a portal trip but lost the original roll. An upgrade keeps that health within the possible range for the species. It leaves the ordinary healing limit in place when the roll is missing. New crossings keep the actual roll. An old save containing an egg introduced in a later version fails verification, including eggs held by offline players or inside containers.
 
 To add another change, pin a fixture and its expected facts with the last compatible reader. Add one permanent step ID and consecutive versions to `STEPS`, advance `CURRENT` and teach the current writer to construct the new shape directly. Specify how old defaults, missing references and ambiguous inputs behave. Keep the transformation deterministic and independent of disk, browser APIs and simulation time. Update the container marker if an older build would accept and damage the new shape. Check a skipped version, dry run, interrupted publication, first playable tick, two subsequent saves and recovery.

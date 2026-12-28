@@ -458,6 +458,10 @@ pub struct Entity {
     actor: Actor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     birth: Option<ActorKey>,
+    // Health already held at import, never a healing or attack bonus.
+    // Carry it with the resident, including across a change of local ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    carried_hp: Option<u16>,
     age: u32,
 }
 
@@ -1310,6 +1314,7 @@ impl Life {
         self.entities.push(Entity {
             actor: Actor::new(self.next_id, at, body, health),
             birth: None,
+            carried_hp: None,
             age: 0,
         });
     }

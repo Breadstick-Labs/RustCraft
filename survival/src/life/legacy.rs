@@ -1,8 +1,9 @@
 //! Positional save records for older worlds. Decode their frozen layouts before
 //! filling in the fields that were added to the live simulation.
-use super::{Body, Cell, Entity, Explorer, Life, Point, Station};
+use super::{Actor, Body, Cell, Entity, Explorer, Form, Life, Point, Station};
 use super::{Creature, ShotKind};
 use crate::{CraftGrid, Furnace, Inventory, Pack, Stack, Vitals};
+use rustcraft_voxel::Generator;
 use rustcraft_voxel::vehicles::VehicleKind;
 use serde::Deserialize;
 
@@ -43,6 +44,7 @@ impl From<LegacyEntity> for Entity {
         Self {
             actor: super::Actor::new(old.id, old.at, old.body.into(), old.health.into()),
             birth: None,
+            carried_hp: None,
             age: old.age,
         }
     }
@@ -305,20 +307,52 @@ impl Life {
         check_eggs(players.flat_map(super::apiary::possessions))
     }
 
-    pub(crate) fn prepare_old_residents(&mut self, visited_gate: bool) -> std::io::Result<()> {
+    pub(crate) fn prepare_old_residents(
+        &mut self,
+        terrain: Generator,
+        visited_gate: bool,
+    ) -> std::io::Result<()> {
         self.check_old_residents()?;
         check_eggs(self.physical_stacks())?;
-        // Older gates copied the Pigman's current health, but left the roll
-        // under an unrelated local handle, later pruned. Never guess a link
-        // by ID or let a transfer grant a healing or damage bonus.
-        if visited_gate {
-            self.horde.preserve_arrivals(&self.entities);
+        // A 1.5 writer can preserve an older animal. The generator survives
+        // these intermediate upgrades even when the save envelope changes.
+        let early = matches!(
+            terrain,
+            Generator::Preview
+                | Generator::Launch
+                | Generator::LaunchWilderness
+                | Generator::Millwater
+                | Generator::Riverbanks
+                | Generator::RiverbanksWilderness
+                | Generator::Uplands
+                | Generator::UplandsWilderness
+                | Generator::Nether
+        );
+        for e in &mut self.entities {
+            let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
+                continue;
+            };
+            // An old gate could leave a Pigman leader's roll under a
+            // different handle. Never transfer a roll by matching numbers.
+            let missing_roll =
+                visited_gate && kind == Creature::Pigman && !self.horde.has_member(e.id);
+            if (missing_roll || early && e.early_health_limit().is_some())
+                && e.health > e.base_health(kind, &self.environment.owner, &self.horses)
+            {
+                e.carried_hp = Some(e.health);
+            }
         }
         Ok(())
     }
 
     pub(crate) fn check_old_residents(&self) -> std::io::Result<()> {
         for actor in self.saved_actors() {
+            if actor.carried_hp.is_some() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Unexpected carried health in an earlier checkpoint",
+                ));
+            }
             if let Body::Creature(kind) | Body::Young(kind) = actor.body
                 && !kind.in_old_roster()
             {
@@ -332,6 +366,20 @@ impl Life {
             }
         }
         Ok(())
+    }
+}
+
+impl Actor {
+    /// Early wild spawns used a shared default, bred chicks could grow up
+    /// with eight health, and the Nether used twenty for unmarked cubes.
+    pub(super) fn early_health_limit(&self) -> Option<u16> {
+        use Creature::*;
+        match self.body {
+            Body::Creature(Sheep | Wolf | Silverfish) => Some(10),
+            Body::Creature(Chicken) | Body::Young(Chicken) => Some(8),
+            Body::Creature(MagmaCube) if self.form == Form::Natural => Some(20),
+            _ => None,
+        }
     }
 }
 
