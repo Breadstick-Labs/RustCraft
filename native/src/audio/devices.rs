@@ -1,5 +1,6 @@
 //! Mix one short buffer per group of confirmed device transitions.
-use super::{Audio, Cue, TAU};
+use super::{Audio, Cue, TAU, wildlife::balance};
+use glam::Vec3;
 use rustcraft_voxel::{
     machines::{ApiarySound, DeviceEvent, DeviceSound},
     wood::Sound,
@@ -13,6 +14,7 @@ impl Audio {
         now: u64,
         feet: [f32; 3],
         gain: f32,
+        yaw: f32,
     ) {
         if gain <= 0. || previous >= now {
             return;
@@ -25,16 +27,29 @@ impl Audio {
                 continue;
             }
             let Some(level) = e.gain(feet) else { continue };
-            if let Some((_, loudest)) = batch
+            if let Some(loudest) = batch
                 .iter_mut()
                 .find(|(old, _)| old.tick == e.tick && old.sound == e.sound)
             {
-                *loudest = loudest.max(level);
+                if level > loudest.1 {
+                    *loudest = (e, level);
+                }
             } else {
                 batch.push((e, level));
             }
         }
-        if !batch.is_empty() {
+        // Localize an isolated reaction at the actual changed block. Keep
+        // mixed batches together so their relative tick timing is preserved.
+        if let &[(event, level)] = batch.as_slice()
+            && matches!(
+                event.sound,
+                DeviceSound::CoolLava | DeviceSound::Extinguish | DeviceSound::Evaporate
+            )
+        {
+            let center = Vec3::from(event.at.map(|n| n as f32 + 0.5));
+            let pan = balance(yaw, center - Vec3::from(feet));
+            self.play(Cue::Reaction(event, pan), gain * level);
+        } else if !batch.is_empty() {
             self.play(Cue::Devices(batch), gain);
         }
     }
@@ -425,7 +440,7 @@ mod tests {
         };
         let fresh = event(1, Button(true), 0);
         let events = [fresh, event(u64::MAX, Button(false), 0)];
-        audio.devices(events.into_iter(), 0, 1, [0.5; 3], 1.);
+        audio.devices(events.into_iter(), 0, 1, [0.5; 3], 1., 0.);
         let Cue::Devices(samples) = rx.try_recv().unwrap().cue else {
             panic!("expected device audio")
         };
@@ -448,7 +463,7 @@ mod tests {
             event(7, Dispense, 0),
         ];
         let mut play =
-            |previous, gain| audio.devices(events.into_iter(), previous, 15, [0.5; 3], gain);
+            |previous, gain| audio.devices(events.into_iter(), previous, 15, [0.5; 3], gain, 0.);
         play(15, 1.);
         play(16, 1.);
         play(10, 0.);

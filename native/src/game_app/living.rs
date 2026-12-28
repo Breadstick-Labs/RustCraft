@@ -334,6 +334,7 @@ impl Desktop {
                 self.life.time,
                 self.player.feet,
                 self.prefs.sound,
+                self.player.yaw,
             );
         }
         self.mining_feedback(self.explorer.mining_cell());

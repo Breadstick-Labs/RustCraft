@@ -175,6 +175,54 @@ fn occasional_pops_follow_the_exposed_pool_and_stop_even_with_a_stale_scan() {
 }
 
 #[test]
+fn a_confirmed_cooling_hisses_once_at_the_changed_block() {
+    use rustcraft_survival::life::Life;
+    use rustcraft_voxel::machines::DeviceSound;
+    let (mut w, mut audio, rx) = scene();
+    let mut life = Life::default();
+    life.time = 101;
+    let site = [11, 110, 8];
+    let listener = [8.5, 110.5, 8.5];
+    assert!(life.change(&mut w, site, Lava));
+    assert!(life.change(&mut w, [11, 110, 7], Water));
+    assert_eq!(w.loaded_block(site), Some(Obsidian));
+    let events: Vec<_> = life.machines.audible_devices(life.time, listener).collect();
+    let event = events[0];
+    assert_eq!(event.at, site);
+    assert_eq!(event.sound, DeviceSound::CoolLava);
+    assert_eq!(events.len(), 1);
+    // A fresh scene starts at now. A continuing peer gets one late cue,
+    // including when multiple copies of the impact occur in the same batch.
+    for (previous, now) in [(101, 101), (100, 104), (104, 104), (104, 105), (100, 109)] {
+        audio.devices([event, event].into_iter(), previous, now, listener, 1., 0.);
+    }
+    let tone = rx.try_recv().unwrap();
+    assert!(rx.try_recv().is_err());
+    assert!(matches!(tone.cue, Cue::Reaction(seen, _) if seen == event));
+    assert!(tone.cue.pan().unwrap() > 0.8);
+    assert_eq!(tone.gain, event.gain(listener).unwrap());
+    let hiss = samples(tone);
+    assert_ne!(hiss, render(Sound::Pop, 1., 1));
+    assert!(hiss.iter().any(|s| s.abs() > 0.03));
+    let far = rustcraft_voxel::machines::DeviceEvent {
+        at: [0, 110, 8],
+        ..event
+    };
+    audio.devices(
+        [far, event].into_iter(),
+        100,
+        101,
+        listener,
+        1.,
+        std::f32::consts::PI,
+    );
+    let nearest = rx.try_recv().unwrap();
+    assert!(matches!(nearest.cue, Cue::Reaction(seen, _) if seen == event));
+    assert!(nearest.cue.pan().unwrap() < -0.8);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn liquid_effects_are_bounded_distinct_and_muffled_underwater() {
     use Sound::*;
     let mut waves = Vec::new();

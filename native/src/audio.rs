@@ -33,6 +33,7 @@ mod ink;
 enum Cue {
     Contact(Impact, Block),
     Liquid(water::Sound, f32),
+    Reaction(rustcraft_voxel::machines::DeviceEvent, f32),
     Till,
     Grow,
     Bud,
@@ -72,6 +73,20 @@ enum Cue {
     InsideCart(bool),
     Chest(Block, bool),
 }
+
+impl Cue {
+    fn pan(&self) -> Option<f32> {
+        match self {
+            Self::Positioned(_, pan)
+            | Self::Liquid(_, pan)
+            | Self::Reaction(_, pan)
+            | Self::Lodged(_, pan)
+            | Self::PositionedAction(_, pan) => Some(*pan),
+            _ => None,
+        }
+    }
+}
+
 struct Tone {
     cue: Cue,
     gain: f32,
@@ -99,6 +114,7 @@ fn render(t: Tone) -> Vec<f32> {
     let (pitch, noise, decay) = match t.cue {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
         Cue::Liquid(sound, _) => return water::render(sound, t.gain, t.variant),
+        Cue::Reaction(event, _) => return devices::render(&[(event, 1.)], t.gain, t.variant),
         Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
         Cue::Chest(block, opening) => {
             return chests::render(block, opening, t.gain, t.variant);
@@ -248,15 +264,7 @@ impl Audio {
         if gain > 0. && !matches!(cue, Cue::Title) {
             self.sequence = self.sequence.wrapping_add(1);
             let music = matches!(cue, Cue::Music);
-            let pan = if let Cue::Positioned(_, p)
-            | Cue::Liquid(_, p)
-            | Cue::Lodged(_, p)
-            | Cue::PositionedAction(_, p) = &cue
-            {
-                *p
-            } else {
-                0.
-            };
+            let pan = cue.pan().unwrap_or_default();
             let samples = render(Tone {
                 cue,
                 gain: if music { 1. } else { gain },
@@ -314,10 +322,8 @@ impl Audio {
                                     source.set_factor(gain);
                                 });
                         bus.add(music);
-                    } else if let Cue::Positioned(_, pan)
-                    | Cue::Liquid(_, pan)
-                    | Cue::Lodged(_, pan)
-                    | Cue::PositionedAction(_, pan) = tone.cue
+                    } else if let Some(pan) = tone.cue.pan()
+                        && pan != 0.
                     {
                         let stereo: Vec<_> = render(tone)
                             .into_iter()
@@ -637,7 +643,7 @@ fn sparse_link_actions_keep_their_original_tick_and_do_not_repeat() {
             let now = 100 + gap;
             for (previous, at) in [(100, now), (now, now), (now, now - 2), (now, now + 1)] {
                 audio.gesture(gesture, previous, at, 0., 1.);
-                audio.devices(std::iter::once(event), previous, at, [0.5; 3], 1.);
+                audio.devices(std::iter::once(event), previous, at, [0.5; 3], 1., 0.);
             }
             if gap <= 8 {
                 assert!(matches!(rx.try_recv().unwrap().cue,Cue::Action(s) if s==sound));

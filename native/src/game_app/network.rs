@@ -595,6 +595,7 @@ impl Desktop {
                 self.life.time,
                 self.player.feet,
                 self.prefs.sound,
+                self.player.yaw,
             );
         }
         let placed = confirmed_placement(frame.placement, since, self.life.time);
