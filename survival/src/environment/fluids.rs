@@ -5,7 +5,17 @@ mod reactions;
 pub(super) use reactions::Reactions;
 pub(super) mod legacy;
 use super::*;
-use rustcraft_voxel::{FluidKind, water::side_open};
+use rustcraft_voxel::{FluidKind, water::side_open_at};
+
+fn period(g: Generator, water: bool) -> u64 {
+    if water {
+        5
+    } else if g.is_nether() {
+        10
+    } else {
+        30
+    }
+}
 
 // Unseen terrain cannot supply or receive a passive wave. A saved
 // edit can still supply a pending outlet before its column is streamed in.
@@ -16,11 +26,11 @@ fn neighbor(w: &World, p: Cell) -> Block {
 }
 
 /// Direction points from a receiving cell to a potential supply.
-fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
+fn inlet(w: &World, p: Cell, d: Cell) -> Block {
     let source = add(p, d);
     let block = neighbor(w, source);
     if block.is_waterlogged() {
-        if !side_open(w, source, d.map(|v| -v)) {
+        if !side_open_at(source, d.map(|v| -v), |q| neighbor(w, q)) {
             return block.with_waterlogged(false);
         }
         Block::Water
@@ -108,7 +118,7 @@ fn downhill_exits(w: &mut World, origin: Cell, water: bool) -> u8 {
             continue;
         }
         for (i, d) in SIDES.iter().enumerate() {
-            if depth == 0 && check_faces && !side_open(w, origin, *d) {
+            if depth == 0 && check_faces && !side_open_at(origin, *d, |q| neighbor(w, q)) {
                 continue;
             }
             let q = add(p, *d);
@@ -171,25 +181,43 @@ impl FluidPaths {
     }
 }
 
+// Does an independent supply already own this receiver's appointment?
+fn other_supply(w: &World, p: Cell, kind: FluidKind, changed: Cell) -> bool {
+    let above = add(p, [0, 1, 0]);
+    above != changed && neighbor(w, above).downward_fluid().is_kind(kind)
+        || SIDES
+            .into_iter()
+            .any(|d| add(p, d) != changed && inlet(w, p, d).is_kind(kind))
+}
+
 impl Environment {
-    pub(super) fn water_removed(&mut self, w: &mut World, t: u64, p: Cell) {
+    pub(super) fn liquid_removed(&mut self, w: &World, t: u64, p: Cell, old: Block, empty: bool) {
+        let (queue, kind) = if old.is_lava() {
+            (&mut self.lava, FluidKind::Lava)
+        } else {
+            (&mut self.water, FluidKind::Water)
+        };
         // A wave due at a dry outlet belongs to the supply that scheduled
         // it. If the last inlet closes, a later pour needs its own delay.
         // Keep the deadline for a still-fed outlet or a receding stream.
-        self.water.cancel(p);
+        // The source's own appointment still applies to a bucket poured
+        // back at this exact location. An empty cell cannot emit a wave.
+        if !empty || !matches!(old, Block::Water | Block::Lava) {
+            queue.cancel(p);
+        }
         for d in SIDES.into_iter().chain([[0, -1, 0]]) {
             let q = add(p, d);
-            if self.water.deadline(q).is_some() {
-                let block = get(w, q);
-                if !block.water_material().is_water()
-                    && !neighbor(w, add(q, [0, 1, 0])).downward_fluid().is_water()
-                    && !SIDES.into_iter().any(|d| inlet(w, q, d).is_water())
-                {
-                    self.water.cancel(q);
+            if queue.deadline(q).is_some() {
+                let block = neighbor(w, q);
+                if !block.water_material().is_kind(kind) && !other_supply(w, q, kind, p) {
+                    queue.cancel(q);
                 }
             }
         }
 
+        if kind != FluidKind::Water {
+            return;
+        }
         // Cane roots sit one level above the four possible irrigation cells.
         for d in SIDES {
             let q = add(add(p, d), [0, 1, 0]);
@@ -210,11 +238,12 @@ impl Environment {
         if b.coral().is_some() {
             self.drying.cancel(p);
         }
-        if b.water_material().is_water() {
-            self.water_removed(w, t, p);
+        if b.water_material().is_fluid() {
+            self.liquid_removed(w, t, p, b, false);
             self.wake_in(w.generator(), t, p);
         } else {
             self.water.cancel(p);
+            self.lava.cancel(p);
         }
         self.growth.remove(&p);
         self.crops.remove(&p);
@@ -254,6 +283,42 @@ impl Environment {
         }
     }
 
+    // Start each new front at the accepted edit. The general neighbor
+    // queue also services crops, devices and attachments, so its 96th
+    // visit may precede the next liquid in the same ring by a whole tick.
+    pub(super) fn wake_outlets(&mut self, w: &World, t: u64, p: Cell, b: Block) {
+        let water = b.is_water();
+        let (queue, kind) = if water {
+            (&mut self.water, FluidKind::Water)
+        } else {
+            (&mut self.lava, FluidKind::Lava)
+        };
+        let mut due = t + period(w.generator(), water);
+        if b.is_water_source() || b == Block::Lava {
+            if let Some(turn) = queue.deadline(p)
+                && turn < due
+                && !other_supply(w, p, kind, p)
+            {
+                due = turn;
+            }
+            queue.schedule(due, p);
+        }
+        for d in SIDES.into_iter().chain([[0, -1, 0]]) {
+            let q = add(p, d);
+            if let Some(next) = w.loaded_block(q)
+                && w.contains_y(q[1])
+                && (install::accepts(next, water) || !water && d[1] == -1 && next.is_water())
+            {
+                // Moving the source next door does not transfer its turn.
+                // An independent inlet, however, still owns its earlier wave.
+                if queue.deadline(q).is_some_and(|old| old < due) && !other_supply(w, q, kind, p) {
+                    queue.cancel(q);
+                }
+                queue.schedule(due, q);
+            }
+        }
+    }
+
     pub(super) fn schedule_fluid(&mut self, w: &mut World, t: u64, p: Cell, block: Block) {
         // A dry receiver can have two independent candidates. Water
         // draining into a trench must not reserve its bank against lava.
@@ -267,10 +332,11 @@ impl Environment {
             || (install::accepts(b, false)
                 && (above.is_lava()
                     || SIDES.into_iter().any(|d| neighbor(w, add(p, d)).is_lava())));
+        let water_due = t + period(w.generator(), true) - 1;
         if water {
-            self.water.schedule(t + 4, p);
+            self.water.schedule(water_due, p);
         }
-        let due = t + if w.generator().is_nether() { 9 } else { 29 };
+        let due = t + period(w.generator(), false) - 1;
         if lava {
             self.lava.schedule(due, p);
         }
@@ -278,7 +344,7 @@ impl Environment {
         // which are not direct neighbors of the changed floor.
         if b.is_fluid() {
             let (queue, delay) = if b.is_water() {
-                (&mut self.water, t + 4)
+                (&mut self.water, water_due)
             } else {
                 (&mut self.lava, due)
             };

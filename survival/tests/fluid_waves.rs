@@ -3,6 +3,8 @@
 mod mixing;
 #[path = "fluid_waves/renewal.rs"]
 mod renewal;
+#[path = "fluid_waves/timing.rs"]
+mod timing;
 use rustcraft_survival::{
     Stack,
     life::{Aim, Command, Explorer, Life},
@@ -110,10 +112,6 @@ fn flat_waves_form_a_diamond_with_one_collectible_center() {
                 assert_eq!(b.world.get(dx, 110, wave - dx), Air);
             }
             b.step(1);
-            // Check both opening waves and the complete settled footprint.
-            if wave > 2 && wave < reach + 2 {
-                continue;
-            }
             let mut wet = 0;
             for x in -16i32..=16 {
                 for z in -16i32..=16 {

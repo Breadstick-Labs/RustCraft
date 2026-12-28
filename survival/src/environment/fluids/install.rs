@@ -51,16 +51,12 @@ impl Outlets<'_> {
         {
             return;
         }
-        if water {
-            self.water.schedule(self.tick + 4, to);
+        let queue = if water {
+            &mut self.water
         } else {
-            let delay = if self.world.generator().is_nether() {
-                10
-            } else {
-                30
-            };
-            self.lava.schedule(self.tick + delay - 1, to);
-        }
+            &mut self.lava
+        };
+        queue.schedule(self.tick + period(self.world.generator(), water) - 1, to);
     }
 
     fn interior(&mut self, c: &Column, x0: i32, z0: i32) {

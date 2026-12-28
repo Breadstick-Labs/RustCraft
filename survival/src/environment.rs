@@ -714,10 +714,15 @@ impl Environment {
                 || old.frosted_age().is_some() && b.frosted_age().is_none())
                 && !b.water_material().is_water()
             {
-                self.water_removed(w, t, p);
+                self.liquid_removed(w, t, p, old, b == Block::Air);
             } else if b.is_solid() || fluids::blocks_incoming_water(b) {
                 // Reopening this outlet must start a fresh delay.
                 self.water.cancel(p);
+            }
+            if old.is_lava() && !b.is_lava() {
+                self.liquid_removed(w, t, p, old, b == Block::Air);
+            } else if b.is_solid() {
+                self.lava.cancel(p);
             }
             self.growth.remove(&p);
             self.crops.remove(&p);
@@ -738,6 +743,9 @@ impl Environment {
                         break;
                     }
                 }
+            }
+            if b.is_fluid() {
+                self.wake_outlets(w, t, p, b);
             }
             self.react(w, t, p, old, b);
             true
@@ -957,7 +965,6 @@ impl Environment {
         self.tick_gravity(w, t, players);
         self.tick_currents(w, t, players);
         self.activate_liquids(w, t, players);
-        self.tick_fluids(w, t, players, rules);
         self.tick_corals(w, t, players);
         for _ in 0..96 {
             let Some(p) = self.compost.pop(t) else { break };
@@ -996,6 +1003,10 @@ impl Environment {
                 self.pending.schedule(t + 100, p);
             }
         }
+        // Finish the preceding turn's neighbor notifications before the
+        // next wave. Otherwise an old wake sees a just-filled outlet and
+        // starts its next step one tick too soon.
+        self.tick_fluids(w, t, players, rules);
         if overworld && t.is_multiple_of(40) {
             let seed = w.seed();
             let samples = players.iter().map(|player| {
