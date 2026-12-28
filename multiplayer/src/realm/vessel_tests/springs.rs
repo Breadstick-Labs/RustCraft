@@ -173,6 +173,110 @@ fn a_distant_supply_beyond_bucket_reach_is_never_selected() -> Result<()> {
 }
 
 #[test]
+fn a_pour_cannot_move_to_the_lower_face_when_the_player_starts_swimming() -> Result<()> {
+    use Block::*;
+    for (bucket, liquid) in [(326, Water), (327, Lava)] {
+        let dir = tempfile::tempdir()?;
+        let mut r = Realm::open(dir.path(), "49", None)?;
+        let id = PLAYERS[0];
+        r.join(id, "Diver".into(), 1)?;
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.life.rules.spawn_animals = false;
+        layer.life.rules.spawn_monsters = false;
+        let player = &mut r.online.get_mut(&id).unwrap().player;
+        *player = aisle(&mut layer.world);
+        player.pitch = 0.;
+        for y in 116..=117 {
+            layer.world.set(0, y, 0, Water);
+            layer.world.set(0, y, -4, Stone);
+        }
+        let hand = Some(Stack::one(bucket));
+        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = hand;
+        let upper = [0, 117, -3];
+        let lower = [0, 116, -3];
+        let preview = placement::target(&mut layer.world, player, hand).unwrap();
+        assert_eq!(preview.destination, upper);
+        let input = Input {
+            movement: [0, 1],
+            sprint: true,
+            edit: Some(Edit::Place(preview.destination)),
+            command: Some(Command::Use),
+            ..Default::default()
+        };
+        r.input(&id, input)?;
+        r.step();
+        let player = &r.online[&id].player;
+        assert!(player.swimming);
+        let w = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        assert_eq!(
+            placement::target(w, player, hand).unwrap().destination,
+            lower
+        );
+        assert_eq!(w.loaded_block(upper), Some(Air));
+        assert_eq!(w.loaded_block(lower), Some(Air), "bucket {bucket}");
+        assert_eq!(r.explorers[&id].pack.items.belt[0], hand);
+
+        // A fresh click from the low pose can still spend this bucket once.
+        r.input(
+            &id,
+            Input {
+                edit: Some(Edit::Place(lower)),
+                ..input
+            },
+        )?;
+        r.step();
+        assert_eq!(
+            r.layers[&Dimension::Overworld].world.loaded_block(lower),
+            Some(liquid)
+        );
+        assert_eq!(r.explorers[&id].pack.items.belt[0], Some(Stack::one(325)));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_second_pour_at_a_newly_waterlogged_slab_cannot_flood_the_aisle() -> Result<()> {
+    use Block::*;
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    let id = PLAYERS[0];
+    r.join(id, "Builder".into(), 1)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    let p = &mut r.online.get_mut(&id).unwrap().player;
+    *p = aisle(&mut layer.world);
+    p.pitch = 0.;
+    let hand = Some(Stack::one(326));
+    r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = hand;
+    let slab = [0, 117, -3];
+    let aisle = [0, 117, -2];
+    layer.world.set(0, 117, -3, UpperSlab);
+    let preview = placement::target(&mut layer.world, p, hand).unwrap();
+    assert_eq!(preview.hit, (slab, aisle));
+    assert_eq!(preview.destination, slab);
+    layer.world.set(0, 117, -3, WetUpperSlab);
+    assert_eq!(
+        placement::target(&mut layer.world, p, hand)
+            .unwrap()
+            .destination,
+        aisle
+    );
+    r.input(
+        &id,
+        Input {
+            edit: Some(Edit::Place(preview.destination)),
+            command: Some(Command::Use),
+            ..Default::default()
+        },
+    )?;
+    r.step();
+    let w = &r.layers[&Dimension::Overworld].world;
+    assert_eq!(w.loaded_block(slab), Some(WetUpperSlab));
+    assert_eq!(w.loaded_block(aisle), Some(Air));
+    assert_eq!(r.explorers[&id].pack.items.belt[0], hand);
+    Ok(())
+}
+
+#[test]
 fn a_stale_scoop_cannot_take_a_second_source_after_the_first_disappears() -> Result<()> {
     use Block::*;
     let dir = tempfile::tempdir()?;

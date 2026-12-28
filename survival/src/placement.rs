@@ -322,19 +322,23 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let boat_top = (held.is_some_and(|s| matches!(s.id, 333 | 621..=641))
         && rustcraft_voxel::vehicles::boat_surface(material))
     .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
+    // The checked hint must name the cell a bucket can change. Dry and
+    // wet fittings can present exactly the same hit face.
+    let bucket = held.and_then(|s| bucket_target(s.id, material, (cell, adjacent)));
     let destination = if building == Some(Block::Scaffolding) {
         scaffold_edit(w, (cell, adjacent), player.forward().into(), Some(player))
             .map_or(adjacent, |(p, _)| p)
     } else if let Some(Edit::Slab(slab)) = edit {
         slab.at
-    } else if boat_top.is_some()
-        || held.is_some_and(|s| s.id == 325) && (material.is_fluid() || material.is_waterlogged())
-    {
+    } else if boat_top.is_some() {
         cell
     } else {
-        adjacent
+        bucket.unwrap_or(adjacent)
     };
     let extra = match building {
+        // Exchanging with the host doesn't grant clearance to place
+        // an ordinary block in the adjacent cell.
+        _ if bucket == Some(cell) => Some(adjacent),
         _ if boat_top.is_some() => Some([x, y + 1, z]),
         Some(b) if b.meadow_half().is_some() || matches!(b.launch_id(), 64 | 71 | 200 | 228) => {
             let [x, y, z] = destination;
