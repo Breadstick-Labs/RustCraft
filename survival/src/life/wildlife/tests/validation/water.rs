@@ -269,30 +269,73 @@ fn deep_pool(w: &mut World, liquid: Block) {
     }
 }
 
+fn zombie_pool(w: &mut World, flowing: bool) {
+    deep_pool(w, Block::Water);
+    if flowing {
+        for x in 0..=16 {
+            for z in -5..=5 {
+                w.set(x, Y - 1, z, Block::water(x.min(7) as u8));
+            }
+        }
+    }
+    let current = w
+        .loaded_water_contact([1.5, (Y - 1) as f32, 0.5], 0.)
+        .unwrap();
+    assert_eq!(current.flow[0] > 0., flowing);
+}
+
 #[test]
 fn a_pursuing_zombie_steps_off_the_bank_sinks_and_follows_the_bottom() {
-    for fluid in [Block::Water, Block::WaterFlow2] {
+    for flowing in [false, true] {
         let (mut life, mut w) = arena();
-        deep_pool(&mut w, fluid);
+        zombie_pool(&mut w, flowing);
         let id = add(&mut life, Zombie, -2, 0);
         let mut previous = mob(&life, id).at;
         let mut bottom = None;
-        for _ in 0..140 {
+        let mut submerged = 0;
+        for _ in 0..200 {
             ticks(&mut life, &mut w, point(15, 0), 1);
             let pos = mob(&life, id).at;
             assert!(
                 pos[1] <= previous[1] + 0.0001,
-                "{fluid:?} {previous:?} -> {pos:?}"
+                "flowing={flowing} {previous:?} -> {pos:?}"
             );
             if pos[1] == (Y - 4) as f32 {
                 bottom.get_or_insert(pos[0]);
             }
             previous = pos;
+            if w.loaded_water_contact(pos, 0.).is_some() {
+                submerged += 1;
+                if submerged == 140 {
+                    break;
+                }
+            }
         }
+        assert_eq!(submerged, 140);
         assert!(
             previous[0] > bottom.expect("reached the bed") + 1.0,
-            "{fluid:?} {previous:?}"
+            "flowing={flowing} {previous:?}"
         );
+    }
+}
+
+#[test]
+fn a_zombie_without_a_target_also_sinks_and_stays_on_the_bottom() {
+    let (mut observer, camera) = player(7, 15);
+    observer.mode = crate::progress::Mode::Creative;
+    for flowing in [false, true] {
+        let (mut life, mut w) = arena();
+        zombie_pool(&mut w, flowing);
+        let id = add(&mut life, Zombie, 1, 0);
+        life.entities.last_mut().unwrap().at[1] -= 0.5;
+        let mut previous = mob(&life, id).at[1];
+        for tick in 1..=140 {
+            life.tick_players(&mut w, [(&observer, &camera)]);
+            let y = mob(&life, id).at[1];
+            assert!(y <= previous + 0.0001, "flowing={flowing} tick={tick}");
+            previous = y;
+        }
+        assert_eq!(previous, (Y - 4) as f32);
     }
 }
 
@@ -319,7 +362,7 @@ fn idle_and_moving_mobs_keep_their_own_buoyancy() {
                 if goal == Goal::Rest { 0. } else { 0.06 },
             );
             let mut y = e.at[1];
-            for now in 1..=80 {
+            for now in 1..=140 {
                 let me = Mob::unowned(kind, e.at, false);
                 let s = Senses {
                     lead: None,

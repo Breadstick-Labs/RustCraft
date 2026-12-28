@@ -224,9 +224,8 @@ fn the_eye_check_uses_the_current_height_inside_the_cell() {
     }
 }
 
-#[test]
-fn an_enclosed_husk_passes_through_two_full_submersion_cycles() {
-    let (mut l, mut w) = arena();
+fn submerged_pen() -> (Life, World) {
+    let (l, mut w) = arena();
     for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         for y in Y..=Y + 2 {
             w.set(x, y, z, Block::Stone);
@@ -234,6 +233,37 @@ fn an_enclosed_husk_passes_through_two_full_submersion_cycles() {
     }
     fill(&mut w, Block::Water);
     w.set(0, Y + 3, 0, Block::Stone);
+    (l, w)
+}
+
+#[test]
+fn only_an_uninterrupted_dive_converts_an_adult_zombie() {
+    for interrupted in [false, true] {
+        let (mut l, mut w) = submerged_pen();
+        let id = add(&mut l, Zombie, 0, 0);
+        for t in 1..=1200 {
+            if interrupted && t == 401 {
+                fill(&mut w, Block::Air);
+            }
+            l.tick(&mut w, &[point(6, 0)]);
+            let e = mob(&l, id);
+            let expected = if interrupted || t < 901 {
+                Zombie
+            } else {
+                Drowned
+            };
+            assert!(
+                matches!(e.body, Body::Creature(k) if k == expected),
+                "t={t}"
+            );
+            assert_eq!(e.undead_shaking(), !interrupted && (600..=900).contains(&t));
+        }
+    }
+}
+
+#[test]
+fn an_enclosed_husk_passes_through_two_full_submersion_cycles() {
+    let (mut l, mut w) = submerged_pen();
     let id = add(&mut l, Husk, 0, 0);
     for t in 1..=1802 {
         l.tick(&mut w, &[point(6, 0)]);
