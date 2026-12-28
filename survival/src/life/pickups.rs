@@ -784,7 +784,7 @@ mod tests {
         for y in 110..=111 {
             w.set(15, y, 0, Block::Lava);
         }
-        for (index, id) in [4103, 647, 644, 4100, 514, 530, 539, 529, 645, 662]
+        for (index, id) in [4103, 647, 644, 4100, 514, 530, 539, 529, 645, 662, 689]
             .into_iter()
             .chain(663..=671)
             .enumerate()
@@ -792,12 +792,12 @@ mod tests {
             life.drop_stack([15.5, 110., 0.5], Stack::one(id));
             advance_ticks(&mut life, &mut w, index, 60);
             if life.entities[index].health > 0 {
-                assert!((life.entities[index].at[1] - 110.63950).abs() < 0.001);
+                assert!((life.entities[index].at[1] - 110.6395).abs() < 0.001);
                 advance_ticks(&mut life, &mut w, index, 100);
             }
             let drop = &life.entities[index];
             let y = drop.at[1];
-            if matches!(id, 645 | 529 | 662) {
+            if matches!(id, 645 | 529 | 662 | 689) {
                 assert_eq!(drop.health, 0, "{id}");
             } else {
                 assert!(
