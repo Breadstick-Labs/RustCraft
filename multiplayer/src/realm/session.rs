@@ -127,6 +127,9 @@ pub struct RuleOptions {
     pub natural_regeneration: Option<bool>,
     pub advance_time: Option<bool>,
     pub sleep_percentage: Option<u8>,
+    pub water_source_conversion: Option<bool>,
+    pub lava_source_conversion: Option<bool>,
+    pub fire_spread: Option<bool>,
 }
 impl RuleOptions {
     pub(crate) fn apply(self, rules: &mut rustcraft_survival::rules::ServerRules) {
@@ -147,6 +150,15 @@ impl RuleOptions {
         }
         if let Some(v) = self.sleep_percentage {
             rules.sleep_percentage = v;
+        }
+        if let Some(v) = self.water_source_conversion {
+            rules.water_source_conversion = v;
+        }
+        if let Some(v) = self.lava_source_conversion {
+            rules.lava_source_conversion = v;
+        }
+        if let Some(v) = self.fire_spread {
+            rules.fire_spread = v;
         }
         if let Some(v) = self.pvp {
             rules.pvp = v;

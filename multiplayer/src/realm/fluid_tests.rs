@@ -258,3 +258,34 @@ fn reconnecting_during_cooling_keeps_the_deadline_and_never_saves_the_impact() -
     );
     Ok(())
 }
+
+#[test]
+fn source_and_fire_overrides_persist_across_dimensions_and_partial_configuration() -> Result<()> {
+    use crate::RuleOptions;
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "64", None)?;
+    realm.configure(RuleOptions {
+        water_source_conversion: Some(false),
+        lava_source_conversion: Some(true),
+        fire_spread: Some(false),
+        ..Default::default()
+    });
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "ignored", None)?;
+    for layer in realm.layers.values() {
+        let rules = layer.life.rules;
+        assert!(!rules.water_source_conversion && rules.lava_source_conversion);
+        assert!(!rules.fire_spread);
+    }
+    realm.configure(RuleOptions {
+        fire_spread: Some(true),
+        ..Default::default()
+    });
+    for layer in realm.layers.values() {
+        let rules = layer.life.rules;
+        assert!(!rules.water_source_conversion && rules.lava_source_conversion);
+        assert!(rules.fire_spread);
+    }
+    Ok(())
+}

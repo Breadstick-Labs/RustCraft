@@ -294,12 +294,23 @@ impl Environment {
         }
     }
 
-    pub(super) fn tick_fluids(&mut self, w: &mut World, t: u64, players: &[Point]) {
+    pub(super) fn tick_fluids(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        players: &[Point],
+        rules: crate::rules::ServerRules,
+    ) {
         // Evaluate against the same terrain before committing. Otherwise, a
         // row of already awake cells can fill in one tick in coordinate order.
         let mut changes = Vec::new();
         let mut paths = FluidPaths::default();
         for source in [Block::Water, Block::Lava] {
+            let renew = if source == Block::Water {
+                rules.water_source_conversion
+            } else {
+                rules.lava_source_conversion
+            };
             for _ in 0..96 {
                 let queue = if source == Block::Water {
                     &mut self.water
@@ -312,7 +323,7 @@ impl Environment {
                     continue;
                 }
                 let block = get(w, p);
-                if let Some(change) = Self::flow_change(w, p, block, source, &mut paths) {
+                if let Some(change) = Self::flow_change(w, p, block, source, renew, &mut paths) {
                     changes.push((p, block, change));
                 }
             }
@@ -339,6 +350,7 @@ impl Environment {
         p: Cell,
         block: Block,
         source: Block,
+        renew: bool,
         paths: &mut FluidPaths,
     ) -> Option<Block> {
         let down = add(p, [0, -1, 0]);
@@ -365,17 +377,22 @@ impl Environment {
         if block.water_material() == source {
             return None;
         }
+        // Supported lateral sources renew even under a vertical feed.
+        let supplies = SIDES.map(|d| inlet(w, p, d));
+        if renew && supplies.iter().filter(|&&b| b == source).count() >= 2 {
+            let floor = neighbor(w, down);
+            if floor.water_material() == source || blocks_incoming_water(floor) {
+                return Some(source);
+            }
+        }
         let level = if above == source || flowing(above) {
             Some(8)
         } else {
-            let mut nsource = 0;
             let mut best = 8;
             for (i, d) in SIDES.into_iter().enumerate() {
                 let q = add(p, d);
-                let b = inlet(w, p, d);
-                if b == source {
-                    nsource += 1;
-                } else if !flowing(b) {
+                let b = supplies[i];
+                if b != source && !flowing(b) {
                     continue;
                 }
                 let below = get(w, add(q, [0, -1, 0]));
@@ -413,12 +430,6 @@ impl Environment {
                     continue;
                 }
                 best = step;
-            }
-            if nsource >= 2 && source == Block::Water && {
-                let floor = get(w, down);
-                floor.water_material().is_water_source() || blocks_incoming_water(floor)
-            } {
-                return Some(Block::Water);
             }
             let new = best
                 + if source == Block::Water || w.generator().is_nether() {

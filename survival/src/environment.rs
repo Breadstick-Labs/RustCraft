@@ -900,16 +900,23 @@ impl Environment {
         players: &[Point],
         occupants: FarmOccupants<'_>,
     ) {
-        self.tick_weather(w, t, hour, players, occupants, |_, _| false);
+        self.tick_weather(
+            w,
+            (t, hour),
+            players,
+            occupants,
+            Default::default(),
+            |_, _| false,
+        );
     }
 
     pub(crate) fn tick_weather(
         &mut self,
         w: &mut World,
-        t: u64,
-        hour: u64,
+        (t, hour): (u64, u64),
         players: &[Point],
         occupants: FarmOccupants<'_>,
+        rules: crate::rules::ServerRules,
         try_trap: impl FnOnce(&mut World, Cell) -> bool,
     ) {
         self.discharge_sculk(w, t);
@@ -950,7 +957,7 @@ impl Environment {
         self.tick_gravity(w, t, players);
         self.tick_currents(w, t, players);
         self.activate_liquids(w, t, players);
-        self.tick_fluids(w, t, players);
+        self.tick_fluids(w, t, players, rules);
         self.tick_corals(w, t, players);
         for _ in 0..96 {
             let Some(p) = self.compost.pop(t) else { break };
@@ -984,7 +991,7 @@ impl Environment {
                 continue;
             }
             if motion::nearby(players, p) {
-                self.update(w, t, p, occupants);
+                self.update_with_rules(w, t, p, occupants, rules.fire_spread);
             } else {
                 self.pending.schedule(t + 100, p);
             }
@@ -1156,7 +1163,19 @@ impl Environment {
         self.pending.schedule(t + 30 + r % 10, p);
     }
 
+    #[cfg(test)]
     fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
+        self.update_with_rules(w, t, p, occupants, true);
+    }
+
+    fn update_with_rules(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+        fire_spread: bool,
+    ) {
         let block = get(w, p);
         if block.is_water()
             && SIDES
@@ -1196,6 +1215,24 @@ impl Environment {
         // or structural supports to inspect. Keep current, frost and
         // vacated-cell bookkeeping above this shortcut.
         if block == Block::Air || block.is_fluid() {
+            // A floor change or adjacent fuel edit already wakes this air
+            // cell. Only retry a spark while both heat and fuel are present.
+            if fire_spread
+                && block == Block::Air
+                && get(w, down).is_lava()
+                && ADJ
+                    .into_iter()
+                    .any(|d| w.loaded_block(add(p, d)).is_some_and(flammable))
+            {
+                let roll = Self::fire_roll(w, t, p);
+                if roll % 12 < 2
+                    && self.weather.precipitation_from(w, p) != Some(Precipitation::Rain)
+                {
+                    self.set(w, t, p, Block::Fire);
+                    return;
+                }
+                self.pending.schedule(t + 30 + roll % 10, p);
+            }
             self.schedule_fluid(w, t, p, block);
             return;
         }
@@ -1207,7 +1244,7 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
                 return;
             }
-        } else if block == Block::Fire {
+        } else if block == Block::Fire && fire_spread {
             self.burn(w, t, p);
         }
         if block.is_campfire() && block.campfire_signal() != get(w, down).is_hay_bale() {
@@ -1386,7 +1423,8 @@ impl Environment {
         let sign = matches!(block.launch_id(), 4291..=4293)
             || block.is_banner()
             || (block.is_sign() && !block.nether_wood() && !block.is_waterlogged());
-        if (sign || block.launch_id() == 171 || block.stalk().is_some())
+        if fire_spread
+            && (sign || block.launch_id() == 171 || block.stalk().is_some())
             && SIDES
                 .into_iter()
                 .chain([[0, -1, 0]])

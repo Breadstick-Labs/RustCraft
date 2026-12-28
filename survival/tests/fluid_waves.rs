@@ -1,6 +1,8 @@
 //! Whole footprints and transition times. Each fixture starts at the accepted edit (tick 0).
 #[path = "fluid_waves/mixing.rs"]
 mod mixing;
+#[path = "fluid_waves/renewal.rs"]
+mod renewal;
 use rustcraft_survival::{
     Stack,
     life::{Aim, Command, Explorer, Life},

@@ -92,6 +92,9 @@ RUSTCRAFT_PVP=false
 | `RUSTCRAFT_SLEEP_PERCENTAGE` | Defaults to `100`. Set `--sleep-percentage 50` for at least half the living players in the Overworld, rounded up. Zero still needs one sleeper. Values above 100 disable the skip. Sleep takes 101 ticks per qualifying player. Each bed holds one person. |
 | `RUSTCRAFT_NATURAL_REGENERATION` | New worlds start with `true`. Leave this setting unset to keep the saved rule. Use `--natural-regeneration false` to disable food-based healing and Peaceful recovery of health, food and saturation. Meals, status effects, exhaustion and starvation still apply. |
 | `RUSTCRAFT_ADVANCE_TIME` | `true` by default. Start with `--advance-time false` or set this to `false` to fix the sun at the saved hour. Rest still sets a return point. Animals, furnaces, effects and other simulation timers keep running. Omit the setting to keep the saved rule. |
+| `RUSTCRAFT_WATER_SOURCE_CONVERSION` | Defaults to `true`. Use `--water-source-conversion false` to stop pairs of water sources from replenishing supported gaps. |
+| `RUSTCRAFT_LAVA_SOURCE_CONVERSION` | Defaults to `false`. Use `--lava-source-conversion true` for renewable lava under the same support and adjacency rules. |
+| `RUSTCRAFT_FIRE_SPREAD` | Defaults to `true`. Use `--fire-spread false` to pause burning and lava sparks. Direct heat damage and water extinguishing still apply. |
 | `RUSTCRAFT_SPAWN_ANIMALS`, `RUSTCRAFT_SPAWN_MONSTERS`, `RUSTCRAFT_PVP` | `true` or `false`. Omitted values keep the saved rules. All three start enabled on new worlds. |
 | `RUSTCRAFT_ACCESS` | `private` generates or reuses the invite unless you supply one. `public` allows anyone with network access to join without an invite. |
 | `RUSTCRAFT_JOIN_CODE_FILE` or `RUSTCRAFT_JOIN_CODE` | Optional supplied invite, 8–64 visible ASCII characters without spaces. Choose one source. Read it from there instead of the generated `join-code` file. Public access rejects supplied invites. |

@@ -12,6 +12,9 @@ pub struct ServerRules {
     pub natural_regeneration: bool,
     pub advance_time: bool,
     pub sleep_percentage: u8,
+    pub water_source_conversion: bool,
+    pub lava_source_conversion: bool,
+    pub fire_spread: bool,
 }
 impl Default for ServerRules {
     fn default() -> Self {
@@ -24,6 +27,9 @@ impl Default for ServerRules {
             natural_regeneration: true,
             advance_time: true,
             sleep_percentage: 100,
+            water_source_conversion: true,
+            lava_source_conversion: false,
+            fire_spread: true,
         }
     }
 }
@@ -33,6 +39,8 @@ fn older_worlds_keep_food_recovery_enabled() {
     let rules: ServerRules = serde_json::from_str(r#"{"pvp":false}"#).unwrap();
     assert!(!rules.pvp);
     assert!(rules.natural_regeneration);
+    assert!(rules.water_source_conversion && rules.fire_spread);
+    assert!(!rules.lava_source_conversion);
 }
 
 impl Difficulty {

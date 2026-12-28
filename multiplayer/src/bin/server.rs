@@ -143,6 +143,15 @@ struct Options {
     /// Percentage of living players in the surface world required to skip the night.
     #[arg(long, env = "RUSTCRAFT_SLEEP_PERCENTAGE")]
     sleep_percentage: Option<u8>,
+    /// Allow two water sources to replenish a supported gap.
+    #[arg(long, env = "RUSTCRAFT_WATER_SOURCE_CONVERSION", action=clap::ArgAction::Set)]
+    water_source_conversion: Option<bool>,
+    /// Allow two lava sources to replenish a supported gap.
+    #[arg(long, env = "RUSTCRAFT_LAVA_SOURCE_CONVERSION", action=clap::ArgAction::Set)]
+    lava_source_conversion: Option<bool>,
+    /// Allow fire to spread and lava to ignite nearby fuel.
+    #[arg(long, env = "RUSTCRAFT_FIRE_SPREAD", action=clap::ArgAction::Set)]
+    fire_spread: Option<bool>,
     /// UDP challenge/status endpoint or off.
     #[arg(long, env = "RUSTCRAFT_QUERY", num_args=0..=1, default_value="off", default_missing_value="127.0.0.1:25565")]
     query: Listener,
@@ -293,6 +302,15 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         rules.sleep_percentage,
         rule("sleep_percentage"),
     );
+    println!(
+        "Water source conversion={} ({}) lava source conversion={} ({}) fire spread={} ({})",
+        rules.water_source_conversion,
+        rule("water_source_conversion"),
+        rules.lava_source_conversion,
+        rule("lava_source_conversion"),
+        rules.fire_spread,
+        rule("fire_spread"),
+    );
 }
 
 #[tokio::main(worker_threads = 2)]
@@ -335,6 +353,9 @@ async fn main() -> Result<()> {
         natural_regeneration: o.natural_regeneration,
         advance_time: o.advance_time,
         sleep_percentage: o.sleep_percentage,
+        water_source_conversion: o.water_source_conversion,
+        lava_source_conversion: o.lava_source_conversion,
+        fire_spread: o.fire_spread,
     };
     let host = RunningHost::start_with_permissions(
         Config {

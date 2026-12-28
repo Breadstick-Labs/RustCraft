@@ -1800,14 +1800,14 @@ impl Life {
         let time = self.world_time();
         self.environment.tick_weather(
             w,
-            self.time,
-            self.world_time() % DAY,
+            (self.time, self.world_time() % DAY),
             players,
             FarmOccupants {
                 players: &self.growth_players,
                 entities: &self.entities,
                 user: None,
             },
+            self.rules,
             |world, at| {
                 let difficulty = self
                     .night_watch
