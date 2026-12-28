@@ -323,12 +323,17 @@ impl World {
         Self::medium_at(at, |[x, y, z]| self.get(x, y, z))
     }
 
-    fn medium_at(
+    fn medium_at(at: [f32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> (Block, Option<f32>) {
+        let cell = at.map(|f| f.floor() as i32);
+        Self::medium_in(at, cell, read(cell), read)
+    }
+
+    fn medium_in(
         [x, y, z]: [f32; 3],
+        cell: [i32; 3],
+        block: Block,
         mut read: impl FnMut([i32; 3]) -> Block,
     ) -> (Block, Option<f32>) {
-        let cell = [x, y, z].map(|f| f.floor() as i32);
-        let block = read(cell);
         if Self::in_waterlogged_solid(block, cell, [x, y, z], &mut read) {
             return (block.with_waterlogged(false), None);
         }
@@ -421,30 +426,35 @@ impl World {
         mut read: impl FnMut([i32; 3]) -> Block,
     ) -> Option<Contact> {
         let [x, mut y, z] = feet.map(|f| f.floor() as i32);
-        let (medium, surface) = Self::medium_at(feet, &mut read);
+        let mut block = read([x, y, z]);
+        let (medium, surface) = Self::medium_in(feet, [x, y, z], block, &mut read);
         let level = if let Some(level) = medium.water_level() {
             level
         } else if feet[1] + height > (y + 1) as f32 {
             y += 1;
-            let above = read([x, y, z]);
-            if above.is_lower_slab() && feet[1] + height <= y as f32 + 0.5 {
+            block = read([x, y, z]);
+            if block.is_lower_slab() && feet[1] + height <= y as f32 + 0.5 {
                 return None;
             }
-            if above.stair().is_some() {
-                let rise = if above.is_lower_stair() { 0.5 } else { 0. };
+            if block.stair().is_some() {
+                let rise = if block.is_lower_stair() { 0.5 } else { 0. };
                 if feet[1] + height <= y as f32 + rise {
                     return None;
                 }
-                Self::medium_at([feet[0], y as f32 + rise, feet[2]], &mut read)
-                    .0
-                    .water_level()?
+                Self::medium_in(
+                    [feet[0], y as f32 + rise, feet[2]],
+                    [x, y, z],
+                    block,
+                    &mut read,
+                )
+                .0
+                .water_level()?
             } else {
-                above.water_level()?
+                block.water_level()?
             }
         } else {
             return None;
         };
-        let block = read([x, y, z]);
         Some(Self::current_in([x, y, z], block, level, surface, read))
     }
 
@@ -581,6 +591,26 @@ mod tests {
             Some(Block::WetOakFence)
         );
         assert_eq!(w.loaded_count(), 1);
+    }
+
+    #[test]
+    fn current_reuses_the_contact_cell_at_and_above_the_feet() {
+        for block in [Block::Water, Block::WaterFlow7, Block::BubbleColumn] {
+            for y in [109.875, 110.] {
+                let mut center_reads = 0;
+                let contact = World::water_contact_at([0.5, y, 0.5], 0.25, |p| {
+                    if p == [0, 110, 0] {
+                        center_reads += 1;
+                        block
+                    } else {
+                        Block::Air
+                    }
+                })
+                .unwrap();
+                assert_eq!(contact.bubbles, block.is_bubble_column());
+                assert_eq!(center_reads, 1, "{block:?} at {y}");
+            }
+        }
     }
 
     #[test]
