@@ -299,6 +299,31 @@ impl Life {
                 .is_some_and(|h| h.tamer.is_some())
     }
 
+    // Reserve only the handles that this encounter created. A name tag
+    // can clear the despawn clock while both seats remain occupied.
+    pub(super) fn reserve_jockey_births(&self, ids: &mut BTreeSet<u64>) {
+        if self.jockeys.is_empty() {
+            return;
+        }
+        let bodies: BTreeMap<_, _> = self.entities.iter().map(|e| (e.id, e.body)).collect();
+        for &Jockey { mount, rider } in &self.jockeys {
+            match bodies.get(&mount) {
+                // Trial spiders can hatch with an extra rider. A wild
+                // baby can also choose a chicken already in the world.
+                Some(Body::Creature(Spider | Chicken) | Body::Young(Chicken)) => {
+                    ids.insert(rider);
+                }
+                // These formations are admitted together by the natural
+                // spawn, raid and ruin writers.
+                Some(Body::Creature(
+                    Strider | ZombieHorse | ZombieNautilus | CamelHusk | Ravager,
+                )) => ids.extend([mount, rider]),
+                // A nursery forms after birth between existing residents.
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn valid_jockeys(&self, taken: &mut BTreeSet<u64>) -> bool {
         Jockey::valid(&self.jockeys, &self.entities, taken, |id| {
             self.horses.get(&id).is_some_and(|h| h.rider().is_some())

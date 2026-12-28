@@ -176,6 +176,11 @@ impl Life {
             ids.extend(mill.trader);
             ids.extend(mill.herd.into_iter().flatten());
         }
+        // These clocks are issued with a new caravan or a Warden
+        // emerging from the ground. They survive changes of name or lead.
+        ids.extend(self.families.visitors.keys().copied());
+        ids.extend(self.recovery.emerging.keys().copied());
+        self.reserve_jockey_births(&mut ids);
         ids.extend(self.storm_residents());
         ids.extend(self.raids.members());
         ids.extend(self.brains.iter().filter_map(|(&id, brain)| {
@@ -194,7 +199,14 @@ impl Life {
             !self.wild_since.contains_key(&e.id)
                 || matches!(e.body, Body::Creature(Creature::Chicken))
         };
+        // Ocelots learn trust during play, but foxes inherit it from
+        // their parents. A fox can still remember them after growing up.
+        let inherited = matches!(
+            e.body,
+            Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
+        ) && self.families.trust.contains_key(&e.id);
         e.birth.is_none()
+            && !inherited
             && e.carried_hp.is_none()
             && !matches!(e.form, Form::Constructed | Form::Captain)
             && !e.linked_creaking()

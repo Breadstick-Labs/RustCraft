@@ -11,7 +11,16 @@ fn original(weapon: Weapon, retreat: u64, second: bool) -> Value {
     life.entities[0].kit = life.entities[0].kit.with_weapon(weapon);
     life.time = 65;
     let mut brain = Brain::new(Mob::unowned(body, life.entities[0].at, false), 0);
-    brain.next_attack = 75;
+    // The old writer recorded the visible release with either strike.
+    brain.next_attack = if second {
+        brain.release = Some((65, [0.5, 116., 0.5]));
+        75
+    } else if retreat == 115 {
+        brain.release = Some((65, [0.5, 116., 0.5]));
+        85
+    } else {
+        1
+    };
     life.brains.insert(1, brain);
     let mut v = json!(life);
     v["brains"]["1"]["pursuit"] = json!({
@@ -107,6 +116,94 @@ fn an_old_cast_keeps_its_own_countdown_on_an_inactive_layer() {
                 json!([shot, left])
             );
             assert_eq!(reopen(&after, false).unwrap(), after);
+        }
+    }
+}
+
+#[test]
+fn a_second_strike_belongs_to_its_recorded_release() {
+    let original = original(Weapon::IronSpear, 0, true);
+    for now in 65..=79 {
+        let mut v = original.clone();
+        v["time"] = json!(now + 100);
+        let brain = &mut v["brains"]["1"];
+        for field in ["updated", "seen", "age", "locked"] {
+            brain["pursuit"][field] = json!(now);
+        }
+        if now >= 73 {
+            brain.as_object_mut().unwrap().remove("release");
+        }
+        let after = reopen(&v, true).unwrap();
+        assert_eq!(reopen(&after, false).unwrap(), after);
+        for deadline in [65, 95, 50_000, u64::MAX] {
+            let mut changed = v.clone();
+            changed["brains"]["1"]["next_attack"] = json!(deadline);
+            assert_eq!(reopen(&changed, true).is_ok(), now >= 73 && deadline == 65);
+        }
+        v["brains"]["1"]["release"] = json!([64, [0.5, 116., 0.5]]);
+        assert!(reopen(&v, true).is_err());
+    }
+}
+
+#[test]
+fn only_the_near_start_or_completed_pair_can_begin_retreat() {
+    let mut near = original(Weapon::IronSpear, 118, false);
+    near["brains"]["1"]["pursuit"]["age"] = json!(3);
+    near["brains"]["1"]["pursuit"]["locked"] = json!(3);
+    let after = reopen(&near, true).unwrap();
+    assert_eq!(after["brains"]["1"]["pursuit"]["spear"]["away"][1], 118);
+    for (mut v, bad) in [
+        (near, 117),
+        (original(Weapon::IronSpear, 115, false), 114),
+        (original(Weapon::IronSpear, 0, true), 115),
+    ] {
+        v["brains"]["1"]["pursuit"]["retreat"] = json!(bad);
+        assert!(reopen(&v, true).is_err());
+    }
+}
+
+#[test]
+fn a_previous_retreat_must_come_from_the_same_charge() {
+    let mut before = original(Weapon::IronSpear, 56, true);
+    let after = reopen(&before, true).unwrap();
+    assert_eq!(
+        after["brains"]["1"]["pursuit"]["spear"]["contacts"][0]["next"],
+        75
+    );
+    for t in [1, 55, 57, 65] {
+        before["brains"]["1"]["pursuit"]["retreat"] = json!(t);
+        assert!(reopen(&before, true).is_err());
+    }
+    before["brains"]["1"]["pursuit"]["retreat"] = json!(56);
+    before["brains"]["1"]["pursuit"]["spear"] = Value::Null;
+    assert!(reopen(&before, true).is_err());
+}
+
+#[test]
+fn current_spear_records_keep_ordered_contacts_and_bounded_clocks() {
+    let before = original(Weapon::IronSpear, 0, true);
+    let saved = reopen(&before, true).unwrap();
+    for legacy in [true, false] {
+        let mut v = saved.clone();
+        let spear = &mut v["brains"]["1"]["pursuit"]["spear"];
+        let mut other = spear["contacts"][0].clone();
+        other["victim"] = json!({"Player":12});
+        spear["contacts"].as_array_mut().unwrap().push(other);
+        assert_eq!(reopen(&v, legacy).unwrap(), v);
+        for (field, n) in [("tier", 40), ("started", 66), ("since", 66)] {
+            let mut x = v.clone();
+            x["brains"]["1"]["pursuit"]["spear"][field] = json!(n);
+            assert!(reopen(&x, legacy).is_err());
+        }
+        for (field, n) in [
+            ("sampled", json!(66)),
+            ("next", json!(76)),
+            ("victim", json!({"Player":11})),
+            ("victim", json!({"Player":9})),
+        ] {
+            let mut x = v.clone();
+            x["brains"]["1"]["pursuit"]["spear"]["contacts"][1][field] = n;
+            assert!(reopen(&x, legacy).is_err());
         }
     }
 }
