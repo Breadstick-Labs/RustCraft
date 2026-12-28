@@ -361,7 +361,13 @@ impl Life {
                 physical: false,
             });
         }
-        let support = rustcraft_voxel::player::support(world, feet);
+        // A rider cannot land on foot. Probing their entire footprint
+        // here can generate the far bank beyond a swimming mount.
+        let support = if actor.mount.is_none() {
+            rustcraft_voxel::player::support(world, feet)
+        } else {
+            None
+        };
         let soft = rustcraft_voxel::player::slime_surface(world, feet, support)
             || support.is_some_and(|b| matches!(b.launch_id(), 171 | 188 | 189)) && {
                 let [x, y, z] = cell(feet);

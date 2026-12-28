@@ -315,9 +315,13 @@ fn a_dash_over_the_end_void_loses_tack_and_releases_the_rider() {
 
 #[test]
 fn only_a_seated_nautilus_rider_uses_loaded_water_for_survival() {
-    for riding in [false, true] {
+    // A centered eye never needs the neighboring column. A body that
+    // straddles the seam still samples it on foot, but never from a mount.
+    for (riding, z) in [(false, -15.5), (true, -15.5), (false, -15.9), (true, -15.9)] {
         let (mut l, mut w, mut a, mut p, id) = ledge(ZombieNautilus, false);
-        l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(3, -16);
+        let mut at = point(3, -16);
+        at[2] = z;
+        l.entities.iter_mut().find(|e| e.id == id).unwrap().at = at;
         p.relocate(l.follow_horse(id, a.owner).unwrap());
         if !riding {
             l.release_ride(Ride::Horse(id), a.owner);
@@ -329,8 +333,8 @@ fn only_a_seated_nautilus_rider_uses_loaded_water_for_survival() {
         assert_eq!(a.vitals.air, if riding { 3 } else { 2 });
         assert_eq!(
             w.loaded_count(),
-            columns + usize::from(!riding),
-            "riding {riding}"
+            columns + usize::from(!riding && z == -15.9),
+            "riding {riding} at {z}"
         );
     }
 }
