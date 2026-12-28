@@ -15,7 +15,7 @@ impl Renderer {
     pub fn new(mut state: RenderState, size: [u32; 2], art: &Art) -> Result<Self> {
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
         let film = Film::new(&state, size)?;
-        let mut gpu = TerrainGpu::new(&state, art);
+        let mut gpu = TerrainGpu::new(&state, art, None);
         gpu.actors.begin_capture();
         let current = Arc::new(art.clone());
         Ok(Self {

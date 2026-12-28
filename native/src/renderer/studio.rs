@@ -842,14 +842,17 @@ impl Exhibit {
 impl Stage {
     #[cfg(not(target_arch = "wasm32"))]
     fn new(ctx: &egui::Context, state: RenderState, art: &Art) -> Self {
-        item_art::install(ctx, &art.terrain);
-        Self::scene(state, art)
+        Self::build(state, art, Some(ctx))
     }
 
     // A 3D preview needs neither a UI context nor the inventory icon pages.
-    fn scene(mut state: RenderState, art: &Art) -> Self {
+    fn scene(state: RenderState, art: &Art) -> Self {
+        Self::build(state, art, None)
+    }
+
+    fn build(mut state: RenderState, art: &Art, inventory: Option<&egui::Context>) -> Self {
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut gpu = TerrainGpu::new(&state, art);
+        let mut gpu = TerrainGpu::new(&state, art, inventory);
         // Explorer previews use the local layer. Named riders use the
         // default peer layer when they have no custom skin.
         let ranger = skin::ranger();

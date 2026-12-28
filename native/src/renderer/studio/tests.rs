@@ -1208,7 +1208,7 @@ fn water_reaches_the_eye_on_both_sides_of_the_near_plane() -> anyhow::Result<()>
 
     let state = export::headless(&WgpuConfiguration::default())?;
     let target = export::Readback::new(&state, [128, 128]);
-    let mut gpu = TerrainGpu::new(&state, &Art::default());
+    let mut gpu = TerrainGpu::new(&state, &Art::default(), None);
     let mut world = World::new(7);
     let pos = ChunkPos { x: 0, z: 0 };
     world.install(pos, Column::empty_for(world.generator()));

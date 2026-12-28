@@ -363,6 +363,16 @@ cargo run --locked --profile desktop -p rustcraft-native --features item-studio 
 
 These are alternative launch commands. The first starts the standalone tool. Use `target/desktop/rustcraft-studio` in place of `./rustcraft-studio` in these guides. The second opens Studio through the existing `target/desktop/rustcraft-native --item-studio` entry point. Append the same subcommands to either launcher. Add `.exe` to binary names on Windows. Building the default game again can replace that local binary, so specify `--features item-studio` when rebuilding the development viewer. The regular player downloads and browser game omit the Studio tools.
 
+## Add a generated material
+
+Terrain and inventory now share the painted sheets for one pack change. To add a finish, define its painter, row and tile lookup together in `FINISHES` in `native/src/textures/finishes.rs`. The table position supplies the sheet number to Studio. Check the allocated rows against `finish_origin` in `native/src/voxel.wgsl`. A facing can reuse an existing tile when the shader rotates its coordinates.
+
+`TerrainSheets` in `native/src/textures/sheets.rs` supplies the same source pixels to the terrain atlas and the inventory. The inventory applies its own tint, transparency and backing color. The game releases the temporary sheets after building the atlas. Use this test to catch a missing sheet, an overlapping selector or a tile in the wrong texture column.
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native --bin rustcraft-native every_generated_face_has_one_owner
+```
+
 ## Verify changes to the viewer
 
 ```sh
