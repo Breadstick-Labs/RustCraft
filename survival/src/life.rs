@@ -1807,9 +1807,7 @@ impl Life {
         self.tick_stands(w);
         self.tick_homes(w, players);
         if self.rules.difficulty == Difficulty::Peaceful {
-            self.entities
-                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && !matches!(k, Creature::Shulker | Creature::ZombieNautilus | Creature::ZombieHorse | Creature::CamelHusk)));
-            self.prune_recovery(None);
+            self.retire_monsters();
         }
         self.step_spells(w, observers);
         self.release_bottles(w);
