@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const DROP_DELAY: u32 = 10;
 const TOSS_DELAY: u32 = 40;
-// Still-water flotation: a drop floats with its bottom center a draft
-// below the waterline; LIFT nudges it back inside the rest band.
-const BUOY_LIFT: f32 = 0.02;
+// From rest, submerged stacks and orbs rise at the same measured rate.
+// Keep the bottom center of a floating stack one draft below the surface.
+const BUOY_LIFT: f32 = 0.0005;
 const BUOY_DRAFT: f32 = 0.15;
 const BUOY_BAND: f32 = 0.1;
 
@@ -367,7 +367,13 @@ impl Motions {
         } else {
             0.98
         };
-        v[1] *= if contact.is_some() { 0.8 } else { 0.98 };
+        // A free ascent retains 98% of its velocity. Running streams and
+        // bubble columns keep their stronger vertical damping.
+        v[1] *= if contact.is_some_and(|c| c.flow != [0.; 3]) {
+            0.8
+        } else {
+            0.98
+        };
         for i in [0, 2] {
             v[i] *= drag;
             if v[i].abs() < 0.005 {
@@ -784,7 +790,11 @@ mod tests {
             .enumerate()
         {
             life.drop_stack([15.5, 110., 0.5], Stack::one(id));
-            advance_ticks(&mut life, &mut w, index, 100);
+            advance_ticks(&mut life, &mut w, index, 60);
+            if life.entities[index].health > 0 {
+                assert!((life.entities[index].at[1] - 110.63950).abs() < 0.001);
+                advance_ticks(&mut life, &mut w, index, 100);
+            }
             let drop = &life.entities[index];
             let y = drop.at[1];
             if matches!(id, 645 | 529 | 662) {

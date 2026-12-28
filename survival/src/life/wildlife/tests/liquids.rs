@@ -233,6 +233,14 @@ fn check_rewards(channel: bool) {
         ticks(&mut life, &mut w, away, 10);
         let at = life.encounter.view(away).rewards[0];
         assert!((at[axis] - start[axis] - expected).abs() < 0.001, "{at:?}");
+        if !channel {
+            let item = life
+                .entities
+                .iter()
+                .find(|e| matches!(e.body, Body::Drop(_)))
+                .unwrap();
+            assert!((item.at[1] - at[1]).abs() < 0.001);
+        }
     }
     reload(&mut life, &mut w);
     ticks(&mut life, &mut w, away, 40);
@@ -243,14 +251,12 @@ fn check_rewards(channel: bool) {
         .find(|e| matches!(e.body, Body::Drop(_)))
         .unwrap()
         .at;
-    assert!(
-        drop[axis] > start[axis] + 1.,
-        "channel={channel} drop={drop:?}"
-    );
     if channel {
+        assert!(drop[0] > start[0] + 1., "{drop:?}");
         assert!(reward[0] > start[0] + 4., "{reward:?}");
     } else {
         assert!((reward[1] - start[1] - 0.63950).abs() < 0.001, "{reward:?}");
+        assert!((drop[1] - reward[1]).abs() < 0.001, "{drop:?}");
     }
     let mut actor = Explorer::default();
     for at in [reward, drop, reward, drop] {
