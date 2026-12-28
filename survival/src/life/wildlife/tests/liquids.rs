@@ -223,20 +223,21 @@ fn a_strider_above_a_trickle_stays_dry_until_its_body_touches_water() {
 
 #[test]
 fn experience_and_drops_float_and_pay_once() {
-    check_rewards(false);
+    check_rewards(false, 8);
 }
 
 #[test]
 fn experience_and_drops_drift_and_pay_once() {
-    check_rewards(true);
+    check_rewards(true, 8);
+    check_rewards(true, 10);
 }
 
-fn check_rewards(channel: bool) {
+fn check_rewards(channel: bool, end: i32) {
     let (mut life, mut w) = arena();
-    for x in -1..=8 {
+    for x in -1..=end {
         for z in -1..=1 {
             for y in Y..=Y + 1 {
-                if z != 0 || x == -1 || x == 8 {
+                if z != 0 || x == -1 || x == end {
                     w.set(x, y, z, Stone);
                 } else if !channel || (x == 0 && y == Y) {
                     life.change(&mut w, [x, y, z], Water);
@@ -245,28 +246,38 @@ fn check_rewards(channel: bool) {
         }
     }
     let away = point(-12, 0);
-    ticks(&mut life, &mut w, away, 50);
+    ticks(&mut life, &mut w, away, if end == 10 { 40 } else { 50 });
     let start = point(1, 0);
     life.encounter.drop_experience(5, start, life.time);
     life.drop_stack(start, Stack::one(3));
-    let axis = if channel { 0 } else { 1 };
-    // Java 26.4, starting at rest. The save must preserve momentum.
-    let early = if channel {
-        [0.69805, 2.42803]
-    } else {
-        [0.02591, 0.09282]
-    };
-    for expected in early {
-        ticks(&mut life, &mut w, away, 10);
+    // Java 26.4 from rest. Orbs and drops rise together but take
+    // different impulses in moving water. Save mid-drift to test momentum.
+    let mut previous = 0;
+    for (tick, rise, orb_dx, drop_dx) in [
+        (1, 0.0005, 0.01386, 0.01386),
+        (10, 0.02591, 0.69805, 1.27468),
+        (20, 0.09282, 2.42803, 4.64493),
+    ] {
+        ticks(&mut life, &mut w, away, tick - previous);
+        previous = tick;
         let at = life.encounter.view(away).rewards[0];
-        assert!((at[axis] - start[axis] - expected).abs() < 0.001, "{at:?}");
-        if !channel {
-            let item = life
-                .entities
-                .iter()
-                .find(|e| matches!(e.body, Body::Drop(_)))
-                .unwrap();
-            assert!((item.at[1] - at[1]).abs() < 0.001);
+        let item = life
+            .entities
+            .iter()
+            .find(|e| matches!(e.body, Body::Drop(_)))
+            .unwrap();
+        assert!((at[1] - start[1] - rise).abs() < 0.001, "{tick}: {at:?}");
+        assert!((item.at[1] - at[1]).abs() < 0.001);
+        if channel {
+            assert!((at[0] - start[0] - orb_dx).abs() < 0.001, "{tick}: {at:?}");
+            assert!(
+                (item.at[0] - start[0] - drop_dx).abs() < 0.001,
+                "{tick}: {:?}",
+                item.at
+            );
+        }
+        if tick == 10 {
+            reload(&mut life, &mut w);
         }
     }
     reload(&mut life, &mut w);
@@ -279,7 +290,11 @@ fn check_rewards(channel: bool) {
         .unwrap()
         .at;
     if channel {
-        assert!(drop[0] > start[0] + 1., "{drop:?}");
+        if end == 8 {
+            assert_eq!(drop[0], 7.875, "{drop:?}");
+        } else {
+            assert!((drop[0] - start[0] - 8.01281).abs() < 0.001, "{drop:?}");
+        }
         assert!(reward[0] > start[0] + 4., "{reward:?}");
     } else {
         assert!((reward[1] - start[1] - 0.63950).abs() < 0.001, "{reward:?}");

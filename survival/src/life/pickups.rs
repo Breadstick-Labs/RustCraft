@@ -1,12 +1,17 @@
 //! Ordinary drops become available after half a second. A deliberate toss
 //! gives the player two seconds to step away or pass an item to a friend.
 use super::{Body, Entity, Point, World, cell};
-use rustcraft_voxel::{Block, player};
+use rustcraft_voxel::{Block, player, water};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const DROP_DELAY: u32 = 10;
 const TOSS_DELAY: u32 = 40;
+const CURRENT_PUSH: f32 = 0.014;
+// Java 26.4, measured in 1/9 and 7/9 sheets. At 0.00315 there is
+// immersion but no impulse. At 0.00320 the full current applies.
+const PUSH_DEPTH: f32 = 0.00316;
+const STREAM_DRAFT: f32 = 0.1;
 // From rest, submerged stacks and orbs rise at the same measured rate.
 // Keep the bottom center of a floating stack one draft below the surface.
 const BUOY_LIFT: f32 = 0.0005;
@@ -158,6 +163,84 @@ impl Piles {
     }
 }
 
+// The second result is immersion in a free horizontal stream. A drop
+// can still float across a step with its trailing edge over a deeper cell.
+// Still pools, waterlogged blocks and vertical currents keep their usual
+// shape-aware contact and report zero stream depth.
+fn drop_water(w: &World, at: Point) -> (Option<water::Contact>, f32) {
+    let [cx, y, cz] = cell(at);
+    let Some(block) = w.loaded_block([cx, y, cz]) else {
+        return (None, 0.);
+    };
+    let horizontal = |c: water::Contact| c.flow[1] == 0. && c.flow != [0.; 3];
+    let center = if block == Block::Air && at[1] + 0.25 <= (y + 1) as f32 {
+        None
+    } else if block.is_water() && !block.is_water_source() && block != Block::FallingWater {
+        // The direction is constant throughout a free stream cell. Read it at
+        // the base to avoid using a sloping mesh triangle as the water level.
+        let current = w.loaded_water_contact([at[0], y as f32, at[2]], 0.);
+        if !current.is_some_and(horizontal) {
+            return (w.loaded_water_contact(at, 0.25), 0.);
+        }
+        current
+    } else {
+        let center = w.loaded_water_contact(at, 0.25);
+        if block.is_lava() || center.is_some_and(|c| !block.is_water() || !horizontal(c)) {
+            return (center, 0.);
+        }
+        center
+    };
+    // Immersion uses a slightly inset box. Collision still uses 0.125.
+    const INSET: f32 = 0.001;
+    const RADIUS: f32 = 0.125 - INSET;
+    let cells = |p: f32| (p - RADIUS).floor() as i32..(p + RADIUS).ceil() as i32;
+    let xs = cells(at[0]);
+    let zs = cells(at[2]);
+    if center.is_none() && !block.is_water() && xs.len() == 1 && zs.len() == 1 {
+        return (None, 0.);
+    }
+    let mut depth = 0.;
+    let mut top = None;
+    let mut sample = at;
+    for x in xs {
+        for z in zs.clone() {
+            let tile = if (x, z) == (cx, cz) {
+                Some(block)
+            } else {
+                w.loaded_block([x, y, z])
+            };
+            if let Some(b) = tile
+                && b.is_water()
+                && !b.is_bubble_column()
+                && let Some(fluid) = b.fluid()
+                && let Some(above) = w.loaded_block([x, y + 1, z])
+            {
+                let surface = y as f32 + fluid.height(above);
+                if (x, z) == (cx, cz) {
+                    top = Some(surface);
+                }
+                let d = surface - at[1];
+                if d > depth {
+                    depth = d;
+                    sample = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+                }
+            }
+        }
+    }
+    if depth < INSET {
+        return (None, 0.);
+    }
+    let Some(mut current) = center
+        .or_else(|| w.loaded_water_contact(sample, 0.))
+        .filter(|&c| horizontal(c))
+    else {
+        return (None, 0.);
+    };
+    // Keep the physical center surface for the post-move contact check.
+    current.surface = top;
+    (Some(current), depth)
+}
+
 impl Motions {
     /// A side obstruction snaps off a new cactus tip. Give the cutting a
     /// short kick into open space so a channel beside the sand can catch it.
@@ -253,14 +336,13 @@ impl Motions {
         let mut motion = self.0.get(&item.id).copied().unwrap_or_default();
         let descending = motion.velocity[1] < 0.;
         let v = &mut motion.velocity;
-        // Loose stacks float up through still water; a running stream
-        // accelerates them even along the floor, including the last
-        // shallow cell.
-        let contact = w.loaded_water_contact(item.at, 0.25);
+        let (contact, depth) = drop_water(w, item.at);
         if let Some(water) = contact {
             let flow = water.flow;
-            for axis in 0..3 {
-                v[axis] += flow[axis] * 0.014;
+            if depth == 0. || depth >= PUSH_DEPTH {
+                for axis in 0..3 {
+                    v[axis] += flow[axis] * CURRENT_PUSH;
+                }
             }
             if water.bubbles {
                 v[1] = if flow[1] > 0. {
@@ -294,6 +376,12 @@ impl Motions {
                         v[1] = 0.;
                     }
                 }
+            } else if depth > STREAM_DRAFT {
+                v[0] *= 0.99;
+                v[2] *= 0.99;
+                v[1] += BUOY_LIFT;
+            } else if depth > 0. {
+                v[1] = (v[1] - 0.04).max(-0.9);
             } else {
                 v[1] = (v[1] - 0.02).max(-0.9);
             }
@@ -321,6 +409,18 @@ impl Motions {
         let before = item.at;
         let requested = *v;
         player::move_pickup(w, &mut item.at, v);
+        // A stack pinned at the end of a thin channel can rest on the
+        // bed. Avoid sending tiny bobbing updates every turn forever.
+        if depth > 0.
+            && depth < BUOY_DRAFT
+            && before[1].fract() == 0.
+            && requested[1] == BUOY_LIFT
+            && item.at[0] == before[0]
+            && item.at[2] == before[2]
+        {
+            item.at[1] = before[1];
+            v[1] = 0.;
+        }
         let grounded = falling && v[1] == 0.;
         // A flowing sheet can lift a grounded stack over the 1/16-block
         // lip between tilled soil and the collection channel. Retry only
@@ -353,30 +453,47 @@ impl Motions {
         let [x, y, z] = item.at;
         // A low-friction bed keeps momentum across a dry block between
         // two independently fed streams. Flying past ice has no effect.
-        let drag = if grounded
-            && (v[0] != 0. || v[2] != 0.)
-            && let Some(friction) = w
-                .get(x.floor() as i32, y.floor() as i32 - 1, z.floor() as i32)
-                .ice_friction()
-        {
-            friction - if contact.is_some() { 0.07 } else { 0.02 }
-        } else if contact.is_some() {
+        let drag = if grounded && (v[0] != 0. || v[2] != 0.) {
+            let friction = w
+                .loaded_block([x.floor() as i32, y.floor() as i32 - 1, z.floor() as i32])
+                .and_then(Block::ice_friction)
+                .unwrap_or(0.6);
+            friction * 0.98
+        } else if contact.is_some() && depth == 0. {
             0.8
-        } else if grounded {
-            0.55
         } else {
             0.98
         };
-        // A free ascent retains 98% of its velocity. Running streams and
-        // bubble columns keep their stronger vertical damping.
-        v[1] *= if contact.is_some_and(|c| c.flow != [0.; 3]) {
+        v[1] *= if depth == 0. && contact.is_some_and(|c| c.flow != [0.; 3]) {
             0.8
         } else {
             0.98
+        };
+        // A second push follows the destination's current, including when
+        // an airborne stack lands in the next stream.
+        let same_cell = cell(before) == cell(item.at);
+        let after = if item.at == before || (same_cell && contact.is_some() && depth == 0.) {
+            None
+        } else if same_cell
+            && contact
+                .and_then(|c| c.surface)
+                .is_some_and(|top| top - y >= PUSH_DEPTH)
+        {
+            // The center is still in the same current.
+            contact
+        } else {
+            let (water, depth) = drop_water(w, item.at);
+            water.filter(|_| depth >= PUSH_DEPTH)
         };
         for i in [0, 2] {
             v[i] *= drag;
-            if v[i].abs() < 0.005 {
+            if let Some(water) = after
+                && (requested[i] == 0. || v[i] != 0.)
+            {
+                v[i] += water.flow[i] * CURRENT_PUSH;
+            }
+            // Resolve the last few millimeters of the glide on a dry bed.
+            if v[i].abs() < 0.0005 {
                 v[i] = 0.;
             }
         }
@@ -733,6 +850,48 @@ mod tests {
         assert_eq!(speed(Block::PackedIce), speed(Block::Ice));
         assert!(speed(Block::PackedIce) > speed(Block::ChiseledPackedIce));
         assert!(speed(Block::BlueIce) > speed(Block::PackedIce));
+    }
+
+    #[test]
+    fn an_item_can_be_wet_before_a_current_moves_or_lifts_it() {
+        let mut w = World::new(64);
+        for x in 12..=20 {
+            w.set(x, 109, 0, Block::Stone);
+            for z in [-1, 1] {
+                w.set(x, 110, z, Block::Stone);
+            }
+            w.set(
+                x,
+                110,
+                0,
+                if x == 20 {
+                    Block::Air
+                } else {
+                    Block::water((x - 12) as u8)
+                },
+            );
+        }
+        for (x, top) in [(13.5, 110. + 7. / 9.), (19.5, 110. + 1. / 9.)] {
+            for (depth, wet, dx, lift) in [
+                (0.0009, false, 0., false),
+                (0.0011, true, 0., false),
+                (0.0031, true, 0., false),
+                (0.0032, true, 0.014, false),
+                (0.09975, true, 0.014, false),
+                (0.10025, true, 0.01386, true),
+            ] {
+                let mut life = Life::default();
+                let start = [x, top - depth, 0.5];
+                assert_eq!(drop_water(&w, start).0.is_some(), wet);
+                life.drop_stack(start, Stack::one(3));
+                let item = &mut life.entities[0];
+                life.pickups.advance(&mut w, item);
+                assert!((item.at[0] - x - dx).abs() < 0.00001, "{:?}", item.at);
+                assert_eq!(item.at[1] > start[1], lift);
+            }
+        }
+        assert!(drop_water(&w, [20.1239, 110., 0.5]).0.is_some());
+        assert!(drop_water(&w, [20.1241, 110., 0.5]).0.is_none());
     }
 
     fn pool() -> (World, Life) {

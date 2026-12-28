@@ -551,17 +551,22 @@ fn a_loose_stack_floats_in_a_still_pool_and_a_falling_block_settles_at_the_botto
 
 #[test]
 fn the_last_shallow_cell_pushes_an_item_onto_dry_ground_but_no_farther() {
-    let (mut w, mut life) = channel();
-    w.set(20, 110, 0, Block::Air);
-    life.change(&mut w, [12, 110, 0], Block::Water);
-    advance(&mut life, &mut w, 60);
-    assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
-    assert_eq!(w.get(20, 110, 0), Block::Air);
-    life.drop_stack([19.3, 110., 0.5], Stack::one(1));
-    life.drop_stack([20.5, 110., 0.5], Stack::one(3));
-    advance(&mut life, &mut w, 60);
-    assert!((20.0..20.3).contains(&drops(&life, 1)[0][0]));
-    assert_eq!(drops(&life, 3), [[20.5, 110., 0.5]]);
+    // Java 26.4. With the first release, the trailing edge of the box is
+    // still wet after its center crosses x=20 and it picks up another push.
+    for (release, stop) in [(19.2, 20.50153), (19.3, 20.40510)] {
+        let (mut w, mut life) = channel();
+        w.set(20, 110, 0, Block::Air);
+        life.change(&mut w, [12, 110, 0], Block::Water);
+        advance(&mut life, &mut w, 60);
+        assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
+        assert_eq!(w.get(20, 110, 0), Block::Air);
+        life.drop_stack([release, 110., 0.5], Stack::one(1));
+        life.drop_stack([20.5, 110., 0.5], Stack::one(3));
+        advance(&mut life, &mut w, 60);
+        let x = drops(&life, 1)[0][0];
+        assert!((x - stop).abs() < 0.001, "release={release} x={x}");
+        assert_eq!(drops(&life, 3), [[20.5, 110., 0.5]]);
+    }
 }
 
 #[test]
@@ -811,45 +816,80 @@ fn a_cactus_tip_grows_into_a_fence_and_falls_into_the_collection_channel() {
 }
 
 #[test]
-fn an_ice_bed_carries_the_drop_across_a_sign_into_the_next_stream() {
-    for (bed, ice) in [
-        (Block::Stone, false),
-        (Block::PackedIceBricks, false),
-        (Block::Ice, true),
-        (Block::PackedIce, true),
-        (Block::BlueIce, true),
+fn every_bed_bridges_one_sign_but_only_ice_carries_a_drop_across_two() {
+    // Java 26.4 at 20 Hz, released from rest on a fully settled stream.
+    // The old stone control expected x < 20.3, but the drop reaches
+    // x=20.398 on turn 25 and enters the next source two turns later.
+    // Keep the material contrast with a longer gap and an open exit.
+    for (bed, wall_tick) in [
+        (Block::Stone, [None, Some(48), None]),
+        (Block::PackedIceBricks, [None, Some(48), None]),
+        (Block::Ice, [Some(58), Some(42), Some(43)]),
+        (Block::PackedIce, [Some(58), Some(42), Some(43)]),
+        (Block::BlueIce, [Some(52), Some(42), Some(43)]),
     ] {
-        let (mut w, mut life) = channel();
-        for x in 12..=29 {
-            w.set(x, 109, 0, bed);
-            for z in -1..=1 {
-                w.set(
-                    x,
-                    110,
-                    z,
-                    if z == 0 && x < 29 {
+        for (gap, expected_wall) in wall_tick.into_iter().enumerate() {
+            let gap = gap as i32;
+            let (mut w, mut life) = channel();
+            for x in 12..=29 {
+                w.set(x, 109, 0, bed);
+                for z in -1..=1 {
+                    let block = if z == 0 && x < 29 {
                         Block::Air
                     } else {
                         Block::Stone
-                    },
-                );
+                    };
+                    w.set(x, 110, z, block);
+                }
             }
-        }
-        w.set(20, 110, 0, Block::StandingSign);
-        life.change(&mut w, [12, 110, 0], Block::Water);
-        life.change(&mut w, [21, 110, 0], Block::Water);
-        advance(&mut life, &mut w, 70);
-        life.drop_stack([13.5, 110., 0.5], Stack::one(3));
-        advance(&mut life, &mut w, 170);
-        let x = drops(&life, 3)[0][0];
-        assert!(
-            if ice {
-                x > 28.75
+            for x in 20..20 + gap {
+                w.set(x, 110, 0, Block::StandingSign);
+            }
+            life.change(&mut w, [12, 110, 0], Block::Water);
+            if gap > 0 {
+                life.change(&mut w, [20 + gap, 110, 0], Block::Water);
+            }
+            advance(&mut life, &mut w, 70);
+            assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
+            if gap > 0 {
+                assert!((20..20 + gap).all(|x| w.get(x, 110, 0) == Block::StandingSign));
+                assert_eq!(w.get(20 + gap, 110, 0), Block::Water);
             } else {
-                (20.0..20.3).contains(&x)
-            },
-            "{bed:?}, x={x}"
-        );
+                assert!((20..29).all(|x| w.get(x, 110, 0) == Block::Air));
+            }
+            life.drop_stack([13.5, 110., 0.5], Stack::one(3));
+            let mut arrival = None;
+            let mut entered = None;
+            for tick in 1..=170 {
+                advance(&mut life, &mut w, 1);
+                let [x, y, _] = drops(&life, 3)[0];
+                if tick == 25 {
+                    assert!((x - 20.39781).abs() < 0.001, "{bed:?} gap={gap} x={x}");
+                    assert!((y - 110.01855).abs() < 0.001, "{bed:?} gap={gap} y={y}");
+                }
+                if gap > 0 && entered.is_none() && x >= (20 + gap) as f32 {
+                    assert!(w.loaded_medium([x, y, 0.5]).is_water());
+                    entered = Some(tick);
+                }
+                if x == 28.875 {
+                    arrival.get_or_insert(tick);
+                }
+            }
+            let expected_entry = match gap {
+                1 => Some(27),
+                2 if expected_wall.is_some() => Some(29),
+                _ => None,
+            };
+            assert_eq!(entered, expected_entry, "{bed:?} gap={gap}");
+            assert_eq!(arrival, expected_wall, "{bed:?} gap={gap}");
+            let x = drops(&life, 3)[0][0];
+            let expected = if expected_wall.is_some() {
+                28.875
+            } else {
+                21.51281
+            };
+            assert!((x - expected).abs() < 0.001, "{bed:?} gap={gap} x={x}");
+        }
     }
 }
 
