@@ -32,7 +32,9 @@ pub(super) fn write(
         "{} {tick} {:x} {:x} {:x} {:x}",
         serde_json::to_value(build.scenario)?,
         Sha256::digest(serde_json::to_vec(&layer.life.machines)?),
-        Sha256::digest(postcard::to_allocvec(&layer.life.entities)?),
+        // Record the stored residents, including private birth keys and
+        // growth clocks. Their flattened save maps need a self-describing codec.
+        Sha256::digest(serde_json::to_vec(&layer.life.entities)?),
         Sha256::digest(postcard::to_allocvec(&effects)?),
         Sha256::digest(terrain),
     )?;
@@ -69,5 +71,18 @@ fn edits_and_terrain_have_separate_columns() -> Result<()> {
     assert_eq!(&placed[..4], &cleared[..4]);
     assert_ne!(placed[4], cleared[4]);
     assert_ne!(placed[5], cleared[5]);
+
+    // Exercise a populated tick. An empty list never invokes the resident codec.
+    use rustcraft_survival::life::{Body, Creature};
+    layer
+        .life
+        .entity([0.5, 123., 0.5], Body::Creature(Creature::Pig), 10);
+    let resident = row(&mut layer, 2, &[])?;
+    assert_eq!(resident, row(&mut layer, 2, &[])?);
+    layer.life.entities.last_mut().unwrap().health -= 1;
+    let hurt = row(&mut layer, 2, &[])?;
+    assert_eq!(&resident[..3], &hurt[..3]);
+    assert_ne!(resident[3], hurt[3]);
+    assert_eq!(&resident[4..], &hurt[4..]);
     Ok(())
 }
