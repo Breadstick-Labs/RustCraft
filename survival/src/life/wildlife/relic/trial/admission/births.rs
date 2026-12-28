@@ -108,6 +108,72 @@ fn age_draws_growth_and_conversions_follow_the_original_egg() {
 }
 
 #[test]
+fn a_trial_cannot_adopt_a_cube_from_before_sized_births() {
+    for kind in [Slime, MagmaCube] {
+        for (body, size) in [(Body::Creature(kind), 2), (Body::Young(kind), 1)] {
+            for active in [true, false] {
+                let mut life = configured(kind, active);
+                life.entity([5.; 3], body, if active { 4 } else { 0 });
+                // A legacy cube still moves and splits according to its
+                // default size. Every trial writer recorded an actual draw.
+                assert_eq!(life.entities[0].cube_size(), Some(size));
+                assert!(life.entities[0].valid_form());
+                assert!(!admits(&life));
+                assert!(life.entities[0].set_cube_size(size));
+                if !active {
+                    life.entities[0].health = 0;
+                }
+                assert!(admits(&life));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_resident_with_a_different_origin_cannot_pay_for_a_trial_birth() {
+    let rooted = Form::Creaking {
+        rooted: true,
+        still: false,
+        awake: false,
+    };
+    for (kind, form) in [
+        (IronGolem, Form::Constructed),
+        (Creaking, rooted),
+        (Pillager, Form::Captain),
+        (Vindicator, Form::Captain),
+    ] {
+        for active in [true, false] {
+            let mut life = configured(kind, active);
+            life.entity([5.; 3], Body::Creature(kind), if active { 4 } else { 0 });
+            assert!(admits(&life), "{kind:?}");
+            life.entities[0].form = form;
+            assert!(life.entities[0].valid_form());
+            assert!(!admits(&life), "{kind:?}");
+            if !active {
+                life.next_id += 1;
+                assert!(admits(&life));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fish_released_from_a_bucket_has_its_own_handle() {
+    for active in [true, false] {
+        for released in [true, false] {
+            let mut life = configured(Cod, active);
+            life.fish_arrival(
+                [5.; 3],
+                crate::fish::Fish::Cod,
+                if active { 3 } else { 0 },
+                released,
+            );
+            assert_eq!(admits(&life), !released);
+        }
+    }
+}
+
+#[test]
 fn a_custom_slime_and_a_chamber_slime_need_distinct_compatible_births() {
     let other = [5, 100, 2];
     let possible = |custom, chamber| matches!(custom, 1 | 2 | 4) && matches!(chamber, 2 | 3);

@@ -29,10 +29,8 @@ impl<'a> Births<'a> {
 
     pub(super) fn may_have_left(&mut self, entity: &'a Entity) -> bool {
         // A living parrot can leave the active list for a shoulder and
-        // return after its wave advances. Travelers were born elsewhere.
-        if entity.birth.is_some()
-            || (entity.health > 0 && !matches!(entity.body, Body::Creature(Creature::Parrot)))
-        {
+        // return after its wave advances.
+        if entity.health > 0 && !matches!(entity.body, Body::Creature(Creature::Parrot)) {
             return false;
         }
         self.pending.push(entity);

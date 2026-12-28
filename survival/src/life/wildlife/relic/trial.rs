@@ -125,7 +125,10 @@ impl Egg {
         };
         let kind = self.kind;
         if let Some(sizes) = self.cubes() {
-            return actual == kind && e.cube_size().is_some_and(|size| sizes.contains(size));
+            // Old cubes have an effective size for movement and splitting.
+            // Trial spawners have always recorded the actual size draw.
+            return actual == kind
+                && matches!(e.form, Form::Cube { units } if sizes.contains(units));
         }
         // Tadpoles can mature. Infected villagers and the three Nether
         // hatchlings draw their age. A baby zombie stays young through
@@ -164,6 +167,16 @@ impl Egg {
 }
 
 impl Life {
+    // A traveler, player-built guardian, captain, heart-bound creature or
+    // released fish has a different origin. Its handle cannot account
+    // for a living or defeated member of a trial.
+    fn possible_trial_birth(&self, e: &Entity) -> bool {
+        e.birth.is_none()
+            && !matches!(e.form, Form::Constructed | Form::Captain)
+            && !e.linked_creaking()
+            && self.swimmers.get(&e.id).is_none_or(|fish| fish.wild())
+    }
+
     pub(in crate::life) fn check_waves(
         &self,
         mut read: impl FnMut(Cell) -> std::io::Result<Block>,
@@ -196,10 +209,10 @@ impl Life {
         // before an omen can retire it or a wave can grant a reward.
         for e in self.saved_actors() {
             if let Some(&(p, occupant)) = claims.get(&e.id) {
-                if e.birth.is_some() || !occupant.can_be_member(e) {
+                if !self.possible_trial_birth(e) || !occupant.can_be_member(e) {
                     return Err(p);
                 }
-            } else if !spent.may_have_left(e) {
+            } else if !self.possible_trial_birth(e) || !spent.may_have_left(e) {
                 available = available.checked_sub(1).ok_or(first)?;
             }
         }
