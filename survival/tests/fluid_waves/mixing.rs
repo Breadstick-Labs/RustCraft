@@ -84,6 +84,25 @@ fn a_water_wave_cools_only_the_touched_cell_and_strands_the_tail() {
 }
 
 #[test]
+fn a_waterfall_cools_a_source_only_when_the_front_reaches_its_top_face() {
+    let mut b = Basin::new(Generator::Trials);
+    for y in 110..=114 {
+        for (x, z) in [(-1, 0), (1, 0), (0, 1), (0, -1)] {
+            b.world.set(x, y, z, Stone);
+        }
+    }
+    b.edit([0, 110, 0], Lava);
+    b.edit([0, 114, 0], Water);
+    b.step(14);
+    assert_eq!(b.world.get(0, 110, 0), Lava);
+    assert_eq!(b.world.get(0, 111, 0), Air);
+    b.step(1);
+    assert_eq!(b.world.get(0, 111, 0), FallingWater);
+    assert_eq!(b.world.get(0, 110, 0), Obsidian);
+    b.cools_once([0, 110, 0]);
+}
+
+#[test]
 fn the_downward_lava_step_turns_the_water_to_stone_on_its_own_clock() {
     for (g, period) in [(Generator::Trials, 30), (Generator::TallNether, 10)] {
         for distance in [1, 5] {
@@ -151,9 +170,28 @@ fn five_space_generator_refills_ten_times_without_spending_either_feed() {
     b.edit([2, 110, 0], Lava);
     b.step(30);
     assert_eq!(b.world.get(1, 110, 0), LavaFlow2);
+    let mut miner = Explorer::default();
+    miner.pack.items.belt[0] = Some(Stack::one(285));
+    let aim = Aim {
+        feet: [0.5, 111., 1.5],
+        direction: [0., -0.8944272, -0.4472136],
+        slot: 0,
+        hit: Some(([0, 110, 0], [0, 111, 0])),
+        can_place: false,
+    };
     for turn in 0..=10 {
         if turn != 0 {
-            b.edit([0, 110, 0], Air);
+            // Mine through the Survival action. Count the material formed
+            // independently of where the resulting drop lands.
+            for _ in 0..40 {
+                b.step(1);
+                let out = b.life.act(&mut b.world, &mut miner, aim, true, None);
+                if out.changed == Some([0, 110, 0]) {
+                    break;
+                }
+            }
+            assert_eq!(b.world.get(0, 110, 0), Air, "mining cycle {turn}");
+            b.life.act(&mut b.world, &mut miner, aim, false, None);
         }
         b.step(29);
         assert_eq!(b.world.get(0, 110, 0), Air, "early on cycle {turn}");

@@ -116,8 +116,11 @@ fn flat_waves_form_a_diamond_with_one_collectible_center() {
         b.edit([0, 110, 0], source);
         for wave in 1..=reach + 2 {
             b.step(period - 1);
-            for dx in 0..=wave {
-                assert_eq!(b.world.get(dx, 110, wave - dx), Air);
+            for dx in -wave..=wave {
+                let dz = wave - dx.abs();
+                for z in [dz, -dz] {
+                    assert_eq!(b.world.get(dx, 110, z), Air);
+                }
             }
             b.step(1);
             let mut wet = 0;

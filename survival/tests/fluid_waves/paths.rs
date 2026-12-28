@@ -41,6 +41,11 @@ fn sealed_corners_stay_dry_until_one_face_opens() {
         }
         b.pour([0, 110, 0], source);
         b.step(4 * delay);
+        for x in [-1, 1] {
+            for z in [-1, 1] {
+                assert_eq!(b.world.get(x, 110, z), Air);
+            }
+        }
         b.edit([1, 110, 0], Air);
         b.step(delay);
         for x in -1..=1 {
@@ -151,6 +156,33 @@ fn downhill_search_respects_nearest_outlet_ties_turns_and_the_cutoff() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn mirrored_arms_rejoin_behind_a_pillar_without_creating_a_source() {
+    for dx in [-1, 1] {
+        let mut b = Basin::new(Generator::Trials);
+        b.world.set(dx * 2, 110, 0, Stone);
+        b.pour([0, 110, 0], Water);
+        for t in 1..=50 {
+            b.step(1);
+            assert_eq!(b.world.get(dx * 2, 110, 0), Stone);
+            for x in 0..=7 {
+                for z in 1..=7 {
+                    assert_eq!(b.world.get(x * dx, 110, z), b.world.get(x * dx, 110, -z));
+                }
+            }
+            // Two steps around the stone add two levels to the straight distance.
+            assert_eq!(
+                b.world.get(dx * 3, 110, 0),
+                if t < 25 { Air } else { Block::water(5) }
+            );
+        }
+        assert_eq!(
+            b.scoop([dx * 3, 110, 0]).pack.items.belt[0],
+            Some(Stack::one(325))
+        );
     }
 }
 

@@ -95,6 +95,31 @@ fn every_corner_of_the_two_by_two_pool_recovers_but_isolated_diagonals_cannot_fe
 }
 
 #[test]
+fn the_center_can_be_collected_with_adjacent_or_opposite_feeds_but_not_one() {
+    for other in [None, Some([0, 110, -1]), Some([1, 110, 0])] {
+        let mut b = Basin::new(Generator::Trials);
+        b.pour([-1, 110, 0], Water);
+        if let Some(p) = other {
+            b.pour(p, Water);
+        }
+        b.step(5);
+        let renews = other.is_some();
+        assert_eq!(
+            b.world.get(0, 110, 0),
+            if renews { Water } else { FlowingWater }
+        );
+        assert_eq!(
+            b.scoop([0, 110, 0]).pack.items.belt[0],
+            Some(Stack::one(if renews { 326 } else { 325 }))
+        );
+        assert_eq!(
+            b.world.get(0, 110, 0),
+            if renews { Air } else { FlowingWater }
+        );
+    }
+}
+
+#[test]
 fn each_saved_conversion_rule_controls_only_its_liquid() {
     for (g, source, period, _) in LIQUIDS {
         for (water, lava) in [(false, false), (false, true), (true, true), (true, false)] {
