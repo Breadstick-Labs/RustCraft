@@ -33,6 +33,16 @@ pub(super) struct Link {
 }
 
 impl Link {
+    pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
+        if let Subject::Mob(id) = self.subject {
+            ids.actor(id)?;
+        }
+        if let Some(id) = self.resident_holder() {
+            ids.actor(id)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn escort(llama: u64, trader: u64, at: Point) -> Self {
         Self {
             subject: Subject::Mob(llama),

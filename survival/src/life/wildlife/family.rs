@@ -98,6 +98,39 @@ pub(in crate::life) struct Families {
 }
 
 impl Families {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.allays)?;
+        ids.map(&self.visitors)?;
+        ids.map(&self.markets)?;
+        ids.map(&self.hunt_pause)?;
+        ids.map(&self.stews)?;
+        ids.map(&self.feeders)?;
+        ids.map(&self.pairs)?;
+        ids.map(&self.pandas)?;
+        ids.map(&self.trust)?;
+        ids.map(&self.collars)?;
+        ids.map(&self.fox_chew)?;
+        ids.map(&self.carried)?;
+        ids.map(&self.pickup_delay)?;
+        ids.map(&self.flight)?;
+        ids.map(&self.primer)?;
+        ids.map(&self.offers)?;
+        // Assists are grouped by player. Only the hunters are resident IDs.
+        for hunters in self.assists.values() {
+            ids.map(hunters)?;
+        }
+        for &(target, _) in self.pairs.values() {
+            ids.actor(target)?;
+        }
+        for &(target, _) in self.offers.values() {
+            ids.actor(target)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn fed(&mut self, id: u64, player: u64) {
         self.feeders.insert(id, player);
         self.pairs.retain(|&a, (b, _)| a != id && *b != id);

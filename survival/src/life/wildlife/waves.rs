@@ -159,6 +159,22 @@ impl Brain {
 }
 
 impl Waves {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.casters)?;
+        ids.map(&self.fallen)?;
+        for &id in self
+            .casters
+            .values()
+            .chain(self.queued.iter().filter_map(|q| q.caster.as_ref()))
+        {
+            ids.actor(id)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn empty(&self) -> bool {
         self.queued.is_empty() && self.casters.is_empty() && self.fallen.is_empty()
     }

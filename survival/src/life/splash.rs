@@ -217,6 +217,21 @@ impl Life {
 }
 
 impl Alchemy {
+    pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
+        ids.map(&self.shells)?;
+        ids.map(&self.wolf_armor)?;
+        ids.map(&self.bottles)?;
+        ids.map(&self.payloads)?;
+        ids.map(&self.affected)?;
+        ids.map(&self.powder)?;
+        ids.map(&self.powder_phase)?;
+        ids.map(&self.conditions)?;
+        ids.map(&self.witch_damage)?;
+        ids.map(&self.armor_wounds)?;
+        ids.map(&self.last_fire)?;
+        Ok(())
+    }
+
     pub(super) fn clear_powder(&mut self, id: u64) {
         self.powder.remove(&id);
         self.powder_phase.remove(&id);

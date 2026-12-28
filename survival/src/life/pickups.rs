@@ -159,6 +159,11 @@ impl Piles {
 }
 
 impl Motions {
+    pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
+        ids.map(&self.0)?;
+        Ok(())
+    }
+
     /// A side obstruction snaps off a new cactus tip. Give the cutting a
     /// short kick into open space so a channel beside the sand can catch it.
     pub(super) fn deflect_cactus(&mut self, w: &mut World, id: u64, [x, y, z]: [i32; 3]) {

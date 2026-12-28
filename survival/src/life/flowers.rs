@@ -109,6 +109,19 @@ pub(super) struct Flowers {
 }
 
 impl Flowers {
+    pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
+        ids.map(&self.growth)?;
+        ids.map(&self.mobs.0)?;
+        ids.map(&self.struck_mobs.0)?;
+        ids.map(&self.skull_mobs.0)?;
+        ids.map(&self.rose_mobs)?;
+        for &(source, _) in self.rose_mobs.values().chain(self.rose_players.values()) {
+            ids.actor(source)?;
+        }
+        ids.map(&self.fed_bees)?;
+        Ok(())
+    }
+
     pub(super) fn empty(&self) -> bool {
         self.growth.is_empty()
             && self.players.empty()

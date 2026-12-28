@@ -71,6 +71,10 @@ An animal's current handle is local to one dimension. A cart can have the same n
 
 For a new traveler, separate what follows the animal from what refers to the old terrain. [GateState](../../survival/src/life/frog_gates.rs) carries remaining durations. [GateIntent](../../survival/src/life/wildlife/crossing.rs) resumes outstanding actions such as a paid barter or a clutch on a fresh route. Move gear with [its contents](../../survival/src/life/apiary/carried.rs) and keep attribute rolls under the new handle. Leave a mount behind if another traveler is riding it. Test a blocked landing, a return to a different clock and a save immediately after arrival.
 
+For a saved timer or relationship, identify which numbers refer to local creatures. Check those handles in the owning subsystem with [`Issued`](../../survival/src/life/identity/records.rs). A record waiting for cleanup can refer to an animal that left on the last tick. A record for the next birth could make a newborn inherit damage. Test both cases, and use a player number above the local counter to catch accidental checks on accounts.
+
+A cage that depends on a nearby structure must give the same answer before and after neighboring terrain loads. [The mineshaft test](../../survival/src/life/cages.rs) compares the two previews with the actual first spawn, then removes the web and unloads its column. Use [`World::site_cell`](../../voxel/src/world.rs) for these rare reads. It can generate a sample for an absent column. Ordinary movement and rendering should keep using resident terrain.
+
 ## Follow the command through the tick
 
 Use [`Life`](../../survival/src/life.rs) for world behavior and `Explorer` for a player's pack, vitals, station and current activity.
