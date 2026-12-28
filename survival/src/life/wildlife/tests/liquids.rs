@@ -208,3 +208,160 @@ fn check_rewards(channel: bool) {
     assert_eq!(actor.pack.items.belt[0], Some(Stack::one(3)));
     assert!(life.encounter.view(away).rewards.is_empty());
 }
+
+#[test]
+fn drain_recovers_only_fire_resistant_drops_once_even_after_death_or_reload() {
+    for (liquid, stream) in [(Air, false), (Lava, false), (Lava, true)] {
+        for death in [false, true] {
+            for save in [false, true] {
+                let (mut life, mut w) = pen(liquid, stream);
+                let at = point(0, 0);
+                let ids = [3, 276, 539, 644];
+                if death {
+                    let mut victim = Explorer::default();
+                    for (slot, id) in ids.into_iter().enumerate() {
+                        victim.pack.items.belt[slot] = Some(Stack::one(id));
+                    }
+                    assert!(life.hit_player(&mut victim, at, 30, false));
+                    assert_eq!(victim.vitals.health, 0);
+                } else {
+                    for id in ids {
+                        life.drop_stack(at, Stack::one(id));
+                    }
+                }
+                ticks(&mut life, &mut w, OBSERVER, 5);
+                if save {
+                    reload(&mut life, &mut w);
+                }
+                ticks(&mut life, &mut w, OBSERVER, 95);
+                let expected = if liquid == Air { &ids[..] } else { &ids[2..] };
+                let mut live: Vec<_> = life
+                    .visible(OBSERVER)
+                    .iter()
+                    .filter_map(|e| {
+                        let Body::Drop(s) = e.body else { return None };
+                        if liquid == Lava {
+                            let surface = w.loaded_lava_surface(e.at).unwrap();
+                            assert!(at[1] < e.at[1] && e.at[1] < surface);
+                        }
+                        assert_eq!(s.count, 1);
+                        Some(s.id)
+                    })
+                    .collect();
+                live.sort_unstable();
+                assert_eq!(
+                    live, expected,
+                    "{liquid:?} stream={stream} death={death} reload={save}"
+                );
+                if liquid != Air {
+                    assert_eq!(
+                        life.use_bucket(&mut w, [-i32::from(stream), Y, 0], 325),
+                        Some(327)
+                    );
+                    ticks(&mut life, &mut w, OBSERVER, 90);
+                }
+                assert_eq!(w.get(0, Y, 0), Air);
+                let mut collector = Explorer::default();
+                life.tick_actor(&mut w, &mut collector, at, false);
+                life.tick_actor(&mut w, &mut collector, at, false);
+                let mut recovered: Vec<_> = collector
+                    .pack
+                    .items
+                    .belt
+                    .iter()
+                    .flatten()
+                    .map(|s| {
+                        assert_eq!(s.count, 1);
+                        s.id
+                    })
+                    .collect();
+                recovered.sort_unstable();
+                assert_eq!(recovered, expected);
+                assert!(
+                    !life
+                        .entities
+                        .iter()
+                        .any(|e| matches!(e.body, Body::Drop(_)))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_toss_that_enters_lava_cannot_reach_a_hopper_on_the_next_tick() {
+    for liquid in [Air, Lava] {
+        let (mut life, mut w) = pen(liquid, false);
+        let hopper = [0, Y - 1, 0];
+        assert!(life.change(&mut w, hopper, Block::Hopper));
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack::one(3));
+        life.act(
+            &mut w,
+            &mut actor,
+            Aim {
+                feet: point(0, 0),
+                direction: [0., -1., 0.],
+                ..aim(0.5)
+            },
+            false,
+            Some(Command::Toss),
+        );
+        assert_eq!(actor.pack.items.belt[0], None);
+        ticks(&mut life, &mut w, OBSERVER, 5);
+        reload(&mut life, &mut w);
+        ticks(&mut life, &mut w, OBSERVER, 40);
+        let expected = (liquid == Air).then_some(Stack::one(3));
+        assert_eq!(life.hopper(hopper).unwrap()[0], expected, "{liquid:?}");
+        assert!(
+            !life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(_)))
+        );
+    }
+}
+
+#[test]
+fn a_ready_hopper_cannot_take_burning_mob_loot_before_its_first_turn() {
+    let (mut life, mut w) = pen(Lava, false);
+    let hopper = [0, Y - 1, 0];
+    assert!(life.change(&mut w, hopper, Block::Hopper));
+    life.entity(point(0, 0), Body::Creature(Cow), 1);
+    life.tick(&mut w, &[OBSERVER]);
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s.id == 364))
+    );
+    life.drop_stack(point(0, 0), Stack::one(644));
+    reload(&mut life, &mut w);
+    ticks(&mut life, &mut w, OBSERVER, 20);
+    let mut expected = [None; 5];
+    expected[0] = Some(Stack::one(644));
+    assert_eq!(life.hopper(hopper).unwrap(), &expected);
+    assert!(
+        !life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(_)))
+    );
+}
+
+#[test]
+fn burning_stacks_cannot_merge_with_a_neighbor_on_the_dry_bank() {
+    for liquid in [Air, Lava] {
+        let (mut life, mut w) = arena();
+        w.set(0, Y, 0, liquid);
+        life.time = 39;
+        for x in [0.8, 1.2] {
+            life.drop_stack([x, Y as f32, 0.5], Stack::one(3));
+        }
+        life.tick(&mut w, &[OBSERVER]);
+        assert_eq!(life.entities.len(), 1);
+        let Body::Drop(stack) = life.entities[0].body else {
+            panic!()
+        };
+        assert_eq!(stack.count, if liquid == Lava { 1 } else { 2 });
+    }
+}

@@ -310,6 +310,14 @@ fn switch_bucket_sources_displace_buttons_once_and_never_replace_plates() {
                 let drops = pickups(&life);
                 if button {
                     assert_eq!(drops, [Stack { id, meta, count: 1 }]);
+                    // The pour creates the drop immediately. Its first
+                    // world turn determines whether it survives contact.
+                    step(&mut w, &mut life);
+                    if source == Lava {
+                        assert!(pickups(&life).is_empty());
+                    } else {
+                        assert_eq!(pickups(&life), drops);
+                    }
                 } else {
                     assert!(drops.is_empty());
                 }
@@ -367,6 +375,10 @@ fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
                 );
                 assert_eq!(life.machines.adjacent(&mut w, SWITCH), power);
                 assert_eq!(life.machines.signal(SWITCH), 15);
+                let ingot = Stack::one(644);
+                if button && source == Lava {
+                    life.drop_stack([15.5, 116., 0.5], ingot);
+                }
                 restore(&mut w, &mut life);
                 step(&mut w, &mut life);
                 if button {
@@ -379,7 +391,14 @@ fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
                     assert_eq!(life.machines.signal(PART), 0);
                     assert_eq!(life.machines.adjacent(&mut w, SWITCH), 0);
                     assert_eq!(life.machines.signal(SWITCH), 0);
-                    assert_eq!(pickups(&life), [crate::placement::pick(b).unwrap()]);
+                    // The button is ordinary loot. Only the protected
+                    // control survives a wave of lava at the same cell.
+                    let survivor = if source == Lava {
+                        ingot
+                    } else {
+                        crate::placement::pick(b).unwrap()
+                    };
+                    assert_eq!(pickups(&life), [survivor]);
                 } else {
                     assert_eq!(read(&mut w, PART).mining_state(), b);
                     assert_eq!(life.machines.signal(PART), power);

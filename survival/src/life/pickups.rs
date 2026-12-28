@@ -225,9 +225,31 @@ impl Motions {
         true
     }
 
+    pub(super) fn burn(&mut self, w: &World, item: &mut Entity) -> bool {
+        if !matches!(item.body, Body::Drop(stack) if !stack.resists_fire()) {
+            return false;
+        }
+        // The same quarter-block box as pickup motion, including open
+        // cauldrons. Skip unrelated water surface calculations.
+        let contact = player::body_contact(item.at, 0.125, 0.25, |p| {
+            w.loaded_block(p)
+                .filter(|b| b.is_lava() || *b == Block::LavaCauldron)
+                .unwrap_or(Block::Air)
+        });
+        if contact.lava {
+            // The normal end-of-turn sweep also retires owned contents.
+            self.remove(item.id);
+            item.health = 0;
+        }
+        contact.lava
+    }
+
     // A toss can land beside an older pile without crossing a cell boundary.
     // Return true once on contact, not on every subsequent gravity check.
     pub(super) fn advance(&mut self, w: &mut World, item: &mut Entity) -> bool {
+        if self.burn(w, item) {
+            return false;
+        }
         let mut motion = self.0.get(&item.id).copied().unwrap_or_default();
         let descending = motion.velocity[1] < 0.;
         let v = &mut motion.velocity;
@@ -277,18 +299,19 @@ impl Motions {
                 v[1] = (v[1] - 0.02).max(-0.9);
             }
         } else if matches!(item.body, Body::Drop(stack) if stack.resists_fire())
-            && matches!(w.medium(item.at), Block::Lava | Block::FlowingLava)
+            && let Some(surface) = w.loaded_lava_surface(item.at)
+            && item.at[1] < surface
         {
-            // Fire-resistant debris and its products float in lava. Both
-            // lava blocks occupy a full cell, unlike shallow water.
+            // Lift through a full column, then stop below the actual
+            // surface. Even the thinnest stream has a positive draft.
             let [x, y, z] = cell(item.at);
-            let draft = (y + 1) as f32 - item.at[1];
-            if draft > BUOY_DRAFT || matches!(w.get(x, y + 1, z), Block::Lava | Block::FlowingLava)
-            {
-                v[1] = (v[1].max(0.) + BUOY_LIFT).min(0.08);
+            let draft = if w.loaded_block([x, y + 1, z]).is_some_and(Block::is_lava) {
+                0.
             } else {
-                v[1] = 0.;
-            }
+                BUOY_DRAFT.min((surface - y as f32) * 0.5)
+            };
+            let rise = (surface - draft - item.at[1]).max(0.);
+            v[1] = (v[1].max(0.) + BUOY_LIFT).min(0.08).min(rise);
         } else {
             v[1] = (v[1] - 0.04).max(-0.9);
         }
@@ -322,6 +345,11 @@ impl Motions {
                     }
                 }
             }
+        }
+        // A tossed stack can enter lava during this step. Retire it
+        // before merges, actors or the next hopper turn can take it.
+        if item.at != before && self.burn(w, item) {
+            return false;
         }
         let [x, y, z] = item.at;
         // A low-friction bed keeps momentum across a dry block between
@@ -726,6 +754,9 @@ mod tests {
         for _ in 0..ticks {
             drop.age += 1;
             life.pickups.advance(w, drop);
+            if drop.health == 0 {
+                break;
+            }
         }
     }
 
@@ -748,21 +779,44 @@ mod tests {
         for y in 110..=111 {
             w.set(15, y, 0, Block::Lava);
         }
-        for (index, id) in [4103, 647, 644, 4100, 514, 530, 529, 645]
+        for (index, id) in [4103, 647, 644, 4100, 514, 530, 539, 529, 645, 662]
             .into_iter()
+            .chain(663..=671)
             .enumerate()
         {
             life.drop_stack([15.5, 110., 0.5], Stack::one(id));
             advance_ticks(&mut life, &mut w, index, 100);
             let drop = &life.entities[index];
             let y = drop.at[1];
-            if matches!(id, 645 | 529) {
-                assert_eq!(y, 110.);
+            if matches!(id, 645 | 529 | 662) {
+                assert_eq!(drop.health, 0, "{id}");
             } else {
-                assert!((111.8..112.).contains(&y), "{id} {y}");
+                assert!(
+                    (y - (111. + 8. / 9. - BUOY_DRAFT)).abs() < 0.001,
+                    "{id} {y}"
+                );
                 assert!(drop.health > 0);
             }
         }
+        assert!(life.pickups.0.is_empty());
+    }
+
+    #[test]
+    fn protected_items_follow_the_height_of_the_actual_lava_cell() {
+        let (mut w, mut life) = pool();
+        for level in 0..=8 {
+            let block = Block::lava(level);
+            w.set(15, 111, 0, block);
+            life.drop_stack([15.5, 111., 0.5], Stack::one(644));
+            let i = life.entities.len() - 1;
+            advance_ticks(&mut life, &mut w, i, 100);
+            let drop = &life.entities[i];
+            let height = block.fluid().unwrap().height(Block::Air);
+            let expected = height - BUOY_DRAFT.min(height * 0.5);
+            assert!(drop.health > 0);
+            assert!((drop.at[1] - 111. - expected).abs() < 0.001, "{level}");
+        }
+        assert!(life.pickups.0.is_empty());
     }
 
     #[test]

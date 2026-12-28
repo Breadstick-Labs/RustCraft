@@ -151,6 +151,7 @@ impl Contact {
 impl Life {
     pub(super) fn gather(
         &mut self,
+        w: &World,
         p: Cell,
         above: bool,
         contact: &Contact,
@@ -165,17 +166,19 @@ impl Life {
                 continue;
             }
             debug_assert_eq!(id, e.id);
-            if self.take_drop(i, slots) {
+            if self.take_drop(w, i, slots) {
                 return true;
             }
         }
         false
     }
 
-    pub(super) fn take_drop(&mut self, i: usize, slots: &mut Slots) -> bool {
+    pub(super) fn take_drop(&mut self, w: &World, i: usize, slots: &mut Slots) -> bool {
         let e = &mut self.entities[i];
         let id = e.id;
-        if e.health == 0 {
+        // The hopper pass precedes item motion. A freshly spawned stack
+        // may already be in lava before its first turn.
+        if e.health == 0 || self.pickups.burn(w, e) {
             return false;
         }
         let Body::Drop(stack) = e.body else {

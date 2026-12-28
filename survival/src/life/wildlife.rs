@@ -1926,6 +1926,9 @@ impl Life {
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
                 let previous = cell(e.at);
                 let landed = self.pickups.advance(w, e);
+                if e.health == 0 {
+                    continue;
+                }
                 if landed {
                     let [x, y, z] = cell(e.at);
                     if matches!(e.body,Body::Drop(s) if !matches!(s.id,35|171))

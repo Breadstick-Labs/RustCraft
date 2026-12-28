@@ -212,7 +212,7 @@ impl Life {
                 let above = offset(p, [0, 1, 0]);
                 let source = self.hopper_port(w, above, &checks);
                 if self.pull_one(w, source, &mut slots)
-                    || self.gather(p, source == Port::Free, &checks, &mut slots)
+                    || self.gather(w, p, source == Port::Free, &checks, &mut slots)
                 {
                     moved = true;
                 }

@@ -168,7 +168,10 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
 
 impl Stack {
     pub(crate) fn resists_fire(self) -> bool {
-        matches!(self.id, 514 | 530 | 644 | 647 | 663..=671 | 4100 | 4103)
+        matches!(
+            self.id,
+            514 | 530 | 539 | 644 | 647 | 663..=671 | 4100 | 4103
+        )
     }
 
     pub fn armor_toughness(self) -> u8 {

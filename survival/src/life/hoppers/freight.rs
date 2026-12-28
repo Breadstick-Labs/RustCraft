@@ -77,7 +77,7 @@ impl Life {
                 let beside = radius < Contact::PICKUP_RADIUS && b + 0.25 > y && b < y + 0.7;
                 let above =
                     radius < 0.5 + 0.125 && b + 0.25 > y + 0.7 && b < source[1] as f32 + 1.25;
-                (beside || above) && self.take_drop(i, &mut slots)
+                (beside || above) && self.take_drop(w, i, &mut slots)
             });
         if moved {
             // Port and pickup handlers never despawn or replace a vehicle.
