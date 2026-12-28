@@ -1745,6 +1745,22 @@ fn straight_stem(tile: u32) -> bool {
     return tile == 312u || tile == 315u;
 }
 
+// Average the downhill slopes of opposite edges. Both triangles need the
+// same vector, including on a bend where their individual normals differ.
+// The top winds from low XZ along +Z, then +X, -Z and -X.
+fn stream_direction(a: u32, corners: u32) -> vec2<f32> {
+    if (corners & 0x80000000u) == 0u {
+        // AABB or ABBA, with a possible wrap through zero at negative Y.
+        let c = (corners & 65535u) | ((corners >> 1u) & 65536u);
+        let drop = sign(f32((a - c + 65536u) & 131071u) - 65536.);
+        return select(vec2(drop, 0.), vec2(0., drop), (corners & 65536u) != 0u);
+    }
+    let offsets = vec3<f32>((vec3(corners) >> vec3(0u, 10u, 20u)) & vec3(1023u)) - vec3(512.);
+    let slope = offsets.xz - offsets.zx - offsets.yy;
+    // Snap to eight directions so a full cycle wraps on a texel boundary.
+    return round(slope / max(1., max(abs(slope.x), abs(slope.y))));
+}
+
 fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>, corners: u32) -> Surface {
     let material = packed.x;
     // A and C store their 17th fixed-point bits in corner bits 30 and 17.
@@ -1770,6 +1786,9 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     let index = out.tile & TILE_MASK;
+    if index == 8u * 3u + 1u || index == 10u * 3u + 1u {
+        out.face_uv = stream_direction(packed.y | ((corners >> 14u) & 65536u), corners);
+    }
     if straight_stem(index) {
         // Stems span up to 17 texels. Anchor the root on the lowered soil
         // and interpolate to the current tip without wrapping at maturity.
@@ -2075,13 +2094,14 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
         if (s.tile & TILE_MASK) % 3u == 1u {
-            // Both triangles of a bend share the same height field. A
-            // crest of constant phase travels downhill as time increases.
-            // Do not scroll the whole pool or choose a UV axis per triangle.
             uv = s.pos.xz;
-            let phase = fract(shift + 2. * s.pos.y) * 6.2831853;
-            let ripple = select(1.25, 1.5, id >= 10u);
-            uv.y += round(ripple * sin(floor(uv.x * 4.) + phase)) / 16.;
+            if id % 2u == 0u {
+                uv -= round(s.face_uv) * fract(shift);
+            } else {
+                // A still source shimmers in place.
+                let phase = fract(shift + 2. * s.pos.y) * 6.2831853;
+                uv.y += round(sin(floor(uv.x * 4.) + phase)) / 16.;
+            }
         } else if id % 2u == 0u {
             uv.y -= shift;
         }
