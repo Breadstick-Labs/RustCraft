@@ -123,10 +123,13 @@ pub(super) fn falls_through(id: u16, b: Block) -> bool {
     unsupported(b) || (matches!(id, 252 | 4296..=4298) && crate::placement::replaceable(b))
 }
 
+pub(super) const ACTIVE_RADIUS: i32 = 144;
+
 pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
-    players
-        .iter()
-        .any(|pos| (p[0] as f32 - pos[0]).abs() < 144. && (p[2] as f32 - pos[2]).abs() < 144.)
+    players.iter().any(|pos| {
+        (p[0] as f32 - pos[0]).abs() < ACTIVE_RADIUS as f32
+            && (p[2] as f32 - pos[2]).abs() < ACTIVE_RADIUS as f32
+    })
 }
 
 // The host also runs without a renderer. Keep the same inner area for

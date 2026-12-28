@@ -125,3 +125,62 @@ fn thirty_two_falls_of_each_kind_finish_like_isolated_chutes_and_drain() {
         );
     }
 }
+
+#[test]
+fn retries_in_distant_regions_leave_room_for_both_local_channels() {
+    for (g, source, delay, _) in LIQUIDS {
+        let mut b = Basin::new(g);
+        let kind = if source == Water { "water" } else { "lava" };
+        // Place dormant turns on both sides of each player in queue order.
+        let count = 96 * (delay + 2);
+        let mut state = serde_json::to_value(&b.life.environment).unwrap();
+        state[kind] = serde_json::Value::Array(
+            (0..count)
+                .map(|i| {
+                    let d = 1000 + i as i32;
+                    let [x, z] = [[-d, 0], [2, -d], [2, d], [d, 0]][i as usize % 4];
+                    serde_json::json!([delay, [x, 110, z]])
+                })
+                .collect(),
+        );
+        b.life.environment = serde_json::from_value(state).unwrap();
+        b.world.install(ChunkPos::at(322, 5), Column::empty_for(g));
+        for x in [2, 322] {
+            b.world.set(x - 1, 110, 5, Stone);
+            for dx in 0..=3 {
+                b.world.set(x + dx, 109, 5, Stone);
+                for z in [4, 6] {
+                    b.world.set(x + dx, 110, z, Stone);
+                }
+            }
+            b.pour([x, 110, 5], source);
+        }
+        let loaded = b.world.loaded_count();
+        let players = [[2.5, 111., 5.5], [322.5, 111., 5.5]];
+        for t in 1..=2 * delay {
+            b.life.time = t;
+            if t == delay {
+                b.life = serde_json::from_slice(&serde_json::to_vec(&b.life).unwrap()).unwrap();
+            }
+            b.life.environment.tick(&mut b.world, t, &players);
+            for x in [2, 322] {
+                for dx in 1..=2 {
+                    assert_eq!(
+                        b.world.loaded_block([x + dx, 110, 5]).unwrap().is_fluid(),
+                        t >= delay * dx as u64,
+                        "{g:?} {source:?} x={x} step={dx} t={t}"
+                    );
+                }
+            }
+            if t == delay {
+                let state = serde_json::to_value(&b.life.environment).unwrap();
+                let turns = state[kind].as_array().unwrap();
+                let parked = turns.iter().filter(|e| e[0] == delay + 100).count();
+                let waiting = turns.iter().filter(|e| e[0] == delay).count();
+                assert_eq!(parked + waiting, count as usize);
+                assert!((48..96).contains(&parked));
+                assert_eq!(b.world.loaded_count(), loaded);
+            }
+        }
+    }
+}

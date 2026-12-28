@@ -1,5 +1,6 @@
 //! Delayed, host-authoritative fluids. Resolve one wave against unchanged
 //! terrain before applying it so scan order cannot affect speed or branching.
+mod backlog;
 mod install;
 mod reactions;
 pub(super) use reactions::Reactions;
@@ -448,17 +449,23 @@ impl Environment {
             } else {
                 rules.lava_source_conversion
             };
-            for _ in 0..96 {
-                let queue = if source == Block::Water {
-                    &mut self.water
-                } else {
-                    &mut self.lava
+            let queue = if source == Block::Water {
+                &mut self.water
+            } else {
+                &mut self.lava
+            };
+            let mut wave = backlog::Wave::default();
+            for slots in (1..=backlog::BUDGET).rev() {
+                let Some(p) = wave.pop(queue, t, slots) else {
+                    break;
                 };
-                let Some(p) = queue.pop(t) else { break };
                 if let Some(block) = motion::scheduled_block(w, players, p) {
                     due.push((p, block, source, renew));
-                } else if retry_outlet(w, p, source) {
-                    queue.schedule(t + 100, p);
+                } else {
+                    wave.miss(queue, t, players, slots - 1);
+                    if retry_outlet(w, p, source) {
+                        queue.schedule(t + 100, p);
+                    }
                 }
             }
         }
