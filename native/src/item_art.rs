@@ -383,92 +383,24 @@ fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     }
 }
 
-// Bake a pack from the shared material palette. Record coverage before
-// tint and composition so a pack can deliberately omit a portrait.
+#[cfg(test)]
 fn icon_pixels(pixels: &image::RgbaImage) -> (Vec<image::RgbaImage>, [bool; STATES]) {
+    bake_icons(&crate::textures::TerrainSheets::new(pixels))
+}
+
+// Record coverage before tint and composition so a pack can omit a portrait.
+fn bake_icons(
+    sheets: &crate::textures::TerrainSheets<'_>,
+) -> (Vec<image::RgbaImage>, [bool; STATES]) {
     let layout = atlas::layout();
     let mut pages = empty_pages(layout.sources.len());
     let mut coverage = vec![false; layout.sources.len()];
-    let variants = crate::textures::variants::row(pixels);
-    let timber = crate::textures::timber::sheet(pixels, &variants);
-    let canopy = crate::textures::canopy::sheet(pixels);
-    let garden = crate::textures::garden::row(pixels);
-    let brewing = crate::terrain::brewing::row(pixels);
-    let lush = crate::textures::lush::sheet(pixels);
-    let hoppers = crate::textures::hopper::row(pixels);
-    let reef = crate::textures::reef::sheet(pixels);
-    let copper = crate::textures::copper::inventory_sheet(pixels);
-    let chests = crate::textures::chests::sheet(pixels);
-    let earth = crate::textures::earth::sheet(pixels);
-    let pots = crate::textures::pots::sheet_with_plants(pixels, &variants, &canopy);
-    let flora = crate::textures::flora::sheet(pixels);
-    let resources = crate::textures::resources::sheet(pixels);
-    let chain = crate::textures::chain::sheet(pixels);
-    let apiary = crate::textures::apiary::row(pixels);
-    let glaze = crate::textures::glaze::row(pixels);
-    let masonry = crate::textures::masonry::row(pixels);
-    let quarry = crate::textures::quarry::sheet(pixels);
-    let ores = crate::textures::ores::sheet(pixels, &quarry);
-    let prism = crate::textures::prism::sheet(pixels);
-    let finishes = crate::textures::finishes::sheets(pixels);
-    let joinery = crate::textures::joinery::sheet(pixels);
-    let cutter = crate::terrain::stonecutter::row(pixels);
     for (id, source) in layout.sources.iter().enumerate() {
         let Some(atlas::Face { tile, tint, solid }) = *source else {
             continue;
         };
         let motif = crate::textures::glaze::decode(tile);
-        let (pixels, src) = if motif.is_some() {
-            (&glaze, tile)
-        } else if let Some(index) = crate::textures::copper::index(tile) {
-            (&copper, index)
-        } else if let Some(index) = crate::textures::hopper::index(tile) {
-            (&hoppers, index)
-        } else if let Some(index) = crate::textures::reef::index(tile) {
-            (&reef, index)
-        } else if let Some(index) = crate::textures::chests::index(tile) {
-            (&chests, index)
-        } else if let Some(index) = crate::textures::earth::index(tile) {
-            (&earth, index)
-        } else if let Some(index) = crate::textures::pots::index(tile) {
-            (&pots, index)
-        } else if let Some(index) = crate::textures::flora::index(tile) {
-            (&flora, index)
-        } else if let Some(index) = crate::textures::chain::index(tile) {
-            (&chain, index)
-        } else if let Some(index) = crate::textures::ores::index(tile) {
-            (&ores, index)
-        } else if let Some(index) = crate::textures::prism::index(tile) {
-            (&prism, index)
-        } else if let Some((sheet, index)) = crate::textures::finishes::index(tile) {
-            (&finishes[sheet].1, index)
-        } else if let Some(index) = crate::textures::resources::index(tile) {
-            (&resources, index)
-        } else if let Some(index) = crate::textures::apiary::index(tile) {
-            (&apiary, index)
-        } else if let Some(index) = crate::terrain::brewing::index(tile) {
-            (&brewing, index)
-        } else if let Some(index) = crate::textures::lush::index(tile) {
-            (&lush, index)
-        } else if let Some(index) = crate::textures::garden::index(tile) {
-            (&garden, index)
-        } else if let Some(index) = crate::textures::masonry::index(tile) {
-            (&masonry, index)
-        } else if let Some(index) = crate::terrain::stonecutter::index(tile) {
-            (&cutter, index)
-        } else if let Some(index) = crate::textures::timber::index(tile) {
-            (&timber, index)
-        } else if let Some(index) = crate::textures::canopy::index(tile) {
-            (&canopy, index)
-        } else if let Some(index) = crate::textures::quarry::index(tile) {
-            (&quarry, index)
-        } else if let Some(index) = crate::textures::joinery::index(tile) {
-            (&joinery, index)
-        } else if tile >= crate::textures::variants::START {
-            (&variants, tile - crate::textures::variants::START)
-        } else {
-            (pixels, tile)
-        };
+        let (pixels, src) = sheets.face(tile);
         let (page, dest) = icon_address(id);
         let out = &mut pages[page];
         let mut painted = false;
@@ -512,8 +444,8 @@ pub(crate) struct PreparedIcons {
 }
 
 impl PreparedIcons {
-    pub(crate) fn new(pixels: &image::RgbaImage) -> Self {
-        let (pages, visible) = icon_pixels(pixels);
+    pub(crate) fn new(sheets: &crate::textures::TerrainSheets<'_>) -> Self {
+        let (pages, visible) = bake_icons(sheets);
         Self::from_pages(pages, visible)
     }
 
@@ -560,8 +492,9 @@ impl PreparedIcons {
     }
 }
 
+#[cfg(any(test, all(feature = "item-studio", target_arch = "wasm32")))]
 pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
-    PreparedIcons::new(pixels).install(ctx);
+    PreparedIcons::new(&crate::textures::TerrainSheets::new(pixels)).install(ctx);
 }
 
 pub fn quad(mesh: &mut egui::Mesh, points: [egui::Pos2; 4], uv: Rect, shade: u8) {

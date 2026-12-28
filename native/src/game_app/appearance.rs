@@ -82,13 +82,12 @@ pub(super) fn install(
     smoke: bool,
 ) -> (Wardrobe, String) {
     let (art, mut error) = startup_art(root, prefs);
-    crate::item_art::install(ctx, &art.terrain);
     renderer
         .renderer
         .write()
         .callback_resources
         .insert(Installed::new(prefs, error.clone()));
-    let gpu = TerrainGpu::new(renderer, &art);
+    let gpu = TerrainGpu::new(renderer, &art, Some(ctx));
     let skin = crate::skin::load(root, &prefs.skin).unwrap_or_else(|err| {
         prefs.skin.clear();
         error = err.to_string();
@@ -154,13 +153,9 @@ impl Desktop {
         }
         self.settings_open = false;
         self.prefs.apply_scale(ctx, false);
-        #[cfg(not(target_arch = "wasm32"))]
         self.start_repaint(ctx);
-        #[cfg(target_arch = "wasm32")]
-        self.publish_art(ctx, prepare(&self.root, &self.prefs).map(|art| (art, None)));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn start_repaint(&mut self, ctx: &egui::Context) {
         let root = self.root.clone();
         let prefs = self.prefs.clone();
@@ -177,6 +172,9 @@ impl Desktop {
             let update = crate::textures::TerrainUpdate::changed(&before, &art.terrain);
             Ok((art, update))
         };
+        #[cfg(target_arch = "wasm32")]
+        self.publish_art(ctx, job());
+        #[cfg(not(target_arch = "wasm32"))]
         if let Err(err) = self.refresh.start(job) {
             self.publish_art(ctx, Err(err));
         } else {
@@ -204,8 +202,8 @@ impl Desktop {
             Ok((art, update)) => {
                 let mut renderer = self.renderer.renderer.write();
                 if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
-                    let terrain_changed =
-                        gpu.apply_edit(&self.renderer.queue, &art, update.as_ref());
+                    let changed = gpu.apply_edit(&self.renderer.queue, &art, update.as_ref());
+                    debug_assert_eq!(changed, update.is_some());
                     let previous = renderer
                         .callback_resources
                         .insert(Installed::new(&self.prefs, String::new()));
@@ -224,12 +222,8 @@ impl Desktop {
                         }
                     }
                     drop(renderer);
-                    if terrain_changed {
-                        if let Some(update) = update {
-                            update.icons.install(ctx);
-                        } else {
-                            crate::item_art::install(ctx, &art.terrain);
-                        }
+                    if let Some(update) = update {
+                        update.icons.install(ctx);
                     }
                 }
             }

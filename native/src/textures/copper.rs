@@ -510,6 +510,12 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     paint(pack, HEIGHT, 16)
 }
 
+// The terrain layout leaves a row for the apiary between the panels.
+pub(super) fn atlas_slot(tile: u32) -> Option<u32> {
+    index(tile).map(|slot| if slot < 32 { slot } else { slot + 16 })
+}
+
+#[cfg(test)]
 pub(crate) fn inventory_sheet(pack: &RgbaImage) -> RgbaImage {
     paint(pack, COUNT, 0)
 }

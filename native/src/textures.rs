@@ -403,117 +403,24 @@ fn strips(
     })
 }
 
-// Stitch the virtual rows before reducing. One write per level also avoids
-// submitting a separate padded transfer for each small generated sheet.
-fn atlas(pixels: &RgbaImage) -> RgbaImage {
-    let size = atlas_extent(finishes::END);
-    let mut atlas = RgbaImage::new(size.width, size.height);
-    let mut place = |top, sheet: &RgbaImage| {
-        for (origin, _, data) in strips(top, sheet) {
-            for (j, src) in data
-                .as_chunks::<{ WIDTH as usize * 4 }>()
-                .0
-                .iter()
-                .enumerate()
-            {
-                let start = ((origin.y as usize + j) * size.width as usize + origin.x as usize) * 4;
-                atlas.as_mut()[start..start + src.len()].copy_from_slice(src);
-            }
-        }
-    };
-    place(0, pixels);
-    let variants = variants::row(pixels);
-    let logs = timber::sheet(pixels, &variants);
-    let canopy = canopy::sheet(pixels);
-    let flowers = pots::sheet_with_plants(pixels, &variants, &canopy);
-    let quarry = quarry::sheet(pixels);
-    let ores = ores::sheet(pixels, &quarry);
-    for (offset, row) in [
-        (0, variants),
-        (16, glaze::row(pixels)),
-        (32, masonry::row(pixels)),
-        (48, crate::terrain::stonecutter::row(pixels)),
-        (64, logs),
-        (64 + timber::HEIGHT, canopy),
-        (64 + timber::HEIGHT + canopy::HEIGHT, quarry),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT,
-            garden::row(pixels),
-        ),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16,
-            joinery::sheet(pixels),
-        ),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16 + joinery::HEIGHT,
-            crate::terrain::brewing::row(pixels),
-        ),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 32 + joinery::HEIGHT,
-            lush::sheet(pixels),
-        ),
-        (
-            64 + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 32
-                + joinery::HEIGHT
-                + lush::HEIGHT,
-            hopper::row(pixels),
-        ),
-        (
-            64 + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 48
-                + joinery::HEIGHT
-                + lush::HEIGHT,
-            reef::sheet(pixels),
-        ),
-        (
-            64 + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 48
-                + joinery::HEIGHT
-                + lush::HEIGHT
-                + reef::HEIGHT,
-            copper::sheet(pixels),
-        ),
-        (apiary::TOP - HEIGHT, apiary::row(pixels)),
-        (chests::TOP - HEIGHT, chests::sheet(pixels)),
-        (earth::TOP - HEIGHT, earth::sheet(pixels)),
-        (pots::TOP - HEIGHT, flowers),
-        (flora::TOP - HEIGHT, flora::sheet(pixels)),
-        (resources::TOP - HEIGHT, resources::sheet(pixels)),
-        (chain::TOP - HEIGHT, chain::sheet(pixels)),
-        (ores::TOP - HEIGHT, ores),
-        (prism::TOP - HEIGHT, prism::sheet(pixels)),
-    ]
-    .into_iter()
-    .chain(finishes::sheets(pixels).map(|(top, row)| (top - HEIGHT, row)))
-    {
-        place(HEIGHT + offset, &row);
-    }
-    atlas
-}
+mod sheets;
+pub(crate) use sheets::TerrainSheets;
 
-/// Keep one completed set of terrain mips and inventory faces only while
-/// publishing a desktop edit. Initial and browser uploads stream each mip.
+/// Keep one complete edit until the next frame boundary.
 pub(crate) struct TerrainUpdate {
     pub icons: crate::item_art::PreparedIcons,
     levels: Vec<RgbaImage>,
 }
 
 impl TerrainUpdate {
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn changed(previous: &RgbaImage, next: &RgbaImage) -> Option<Self> {
         if previous == next {
             return None;
         }
-        let icons = crate::item_art::PreparedIcons::new(next);
+        let sheets = TerrainSheets::new(next);
+        let icons = crate::item_art::PreparedIcons::new(&sheets);
         let mut levels = Vec::with_capacity(mips::LEVELS as usize);
-        levels.push(atlas(next));
+        levels.push(sheets.atlas());
         for level in 1..mips::LEVELS {
             levels.push(mips::reduce(&levels[0], level));
         }
@@ -546,11 +453,14 @@ fn write_level(queue: &wgpu::Queue, texture: &wgpu::Texture, level: u32, image: 
     );
 }
 
-pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
-    let base = atlas(pixels);
-    write_level(queue, texture, 0, &base);
-    for level in 1..mips::LEVELS {
-        write_level(queue, texture, level, &mips::reduce(&base, level));
+impl TerrainSheets<'_> {
+    // Stream one level at a time for the first upload and 3D-only scenes.
+    pub fn upload(self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        let base = self.atlas();
+        write_level(queue, texture, 0, &base);
+        for level in 1..mips::LEVELS {
+            write_level(queue, texture, level, &mips::reduce(&base, level));
+        }
     }
 }
 
@@ -566,7 +476,7 @@ mod tests {
         let before = pixels.clone();
         pixels.get_pixel_mut(0, 0)[0] ^= 255;
         let prepared = TerrainUpdate::changed(&before, &pixels).unwrap();
-        let base = atlas(&pixels);
+        let base = TerrainSheets::new(&pixels).atlas();
         assert_eq!(prepared.levels.len(), mips::LEVELS as usize);
         assert!(prepared.levels[0] == base);
         for level in 1..mips::LEVELS {

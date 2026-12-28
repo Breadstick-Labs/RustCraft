@@ -85,7 +85,11 @@ fn texture_binding(
 }
 
 impl Bindings {
-    pub fn new(state: &RenderState, art: &crate::textures::Art) -> (Self, wgpu::BindGroupLayout) {
+    pub fn new(
+        state: &RenderState,
+        art: &crate::textures::Art,
+        sheets: crate::textures::TerrainSheets<'_>,
+    ) -> (Self, wgpu::BindGroupLayout) {
         let device = &state.device;
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
@@ -113,7 +117,7 @@ impl Bindings {
             mapped_at_creation: false,
         });
         let atlas = crate::textures::texture(device);
-        crate::textures::upload(&state.queue, &atlas, &art.terrain);
+        sheets.upload(&state.queue, &atlas);
         let skins = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Explorer skins"),
             size: wgpu::Extent3d {
@@ -320,7 +324,7 @@ impl Bindings {
             if let Some(update) = prepared {
                 update.upload(queue, &self.atlas);
             } else {
-                crate::textures::upload(queue, &self.atlas, &art.terrain);
+                crate::textures::TerrainSheets::new(&art.terrain).upload(queue, &self.atlas);
             }
             self.terrain.clone_from(&art.terrain);
         }

@@ -129,8 +129,12 @@ pub struct TerrainGpu {
 }
 
 impl TerrainGpu {
-    pub fn new(state: &RenderState, art: &Art) -> Self {
-        let (bindings, layout) = Bindings::new(state, art);
+    pub fn new(state: &RenderState, art: &Art, inventory: Option<&egui::Context>) -> Self {
+        let sheets = crate::textures::TerrainSheets::new(&art.terrain);
+        if let Some(ctx) = inventory {
+            crate::item_art::PreparedIcons::new(&sheets).install(ctx);
+        }
+        let (bindings, layout) = Bindings::new(state, art, sheets);
         let (pipelines, contacts) = Pipelines::new(state, &layout, art.mob_cutouts);
         Self {
             clouds: Default::default(),
@@ -218,7 +222,6 @@ impl TerrainGpu {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn terrain_snapshot(&self) -> image::RgbaImage {
         self.bindings.terrain.clone()
     }
