@@ -178,10 +178,16 @@ impl<'a> Dust<'a> {
     }
 }
 
-pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swarm) {
+pub(super) fn append(
+    mesh: &mut Vec<Vertex>,
+    frame: &ActorFrame<'_>,
+    swarm: &Swarm,
+    steam: &mut super::steam::Steam,
+) {
     let mut dust = Dust::new(mesh, frame);
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
+    steam.append(&mut dust, frame.world);
     super::hearth::append(&mut dust, frame);
     dust.hydration(frame.world);
     dust.blossoms(frame.world);

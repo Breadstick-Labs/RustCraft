@@ -3,7 +3,27 @@ use super::{Desktop, Menu, input};
 use crate::renderer::TerrainGpu;
 use eframe::egui;
 use rustcraft_survival::life::{Collection, FieldAction, Ride};
-use rustcraft_voxel::Block;
+use rustcraft_voxel::{
+    Block,
+    machines::{DeviceEvent, DeviceSound},
+};
+
+pub(super) fn confirmed_liquids(
+    events: impl Iterator<Item = DeviceEvent>,
+    previous: u64,
+    now: u64,
+    feet: [f32; 3],
+) -> impl Iterator<Item = DeviceEvent> {
+    events.take(DeviceEvent::PER_LISTENER).filter(move |event| {
+        matches!(
+            event.sound,
+            DeviceSound::Evaporate | DeviceSound::CoolLava | DeviceSound::Extinguish
+        ) && previous < event.tick
+            && event.tick <= now
+            && now - event.tick < DeviceEvent::WINDOW
+            && event.gain(feet).is_some()
+    })
+}
 
 // Fleet corrections share the relocation channel with respawns and
 // dismounts. Keep history only within a single continuous ticket.
@@ -34,6 +54,24 @@ fn scaffold_mining_keeps_the_break_cue_when_the_water_remains() {
 }
 
 impl Desktop {
+    // Steam remains visible when sounds are muted. Skip the renderer
+    // lock entirely on steps without a new liquid event.
+    pub(super) fn liquid_effects(&self, previous: u64, events: impl Iterator<Item = DeviceEvent>) {
+        let mut fresh =
+            confirmed_liquids(events, previous, self.life.time, self.player.feet).peekable();
+        if fresh.peek().is_none() {
+            return;
+        }
+        let mut renderer = self.renderer.renderer.write();
+        let terrain = renderer
+            .callback_resources
+            .get_mut::<TerrainGpu>()
+            .expect("GPU initialized");
+        for event in fresh {
+            terrain.liquid_effect(event);
+        }
+    }
+
     pub(super) fn collections(&mut self, previous: u64, events: &[Collection]) {
         if events.is_empty() {
             return;
@@ -274,6 +312,12 @@ impl Desktop {
         #[cfg(target_arch = "wasm32")]
         let mut peers = Vec::new();
         self.action_sounds(previous, &peers, true);
+        self.liquid_effects(
+            previous,
+            self.life
+                .machines
+                .audible_devices(self.life.time, self.player.feet),
+        );
         if self.gameplay_audio() {
             self.audio.brewing(
                 &self.life.brewing_view(&self.explorer, self.player.feet),

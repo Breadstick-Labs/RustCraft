@@ -580,6 +580,7 @@ impl Desktop {
         let since = self.remote.previous_action_tick(self.life.time);
         self.collections(since, &frame.collections);
         self.action_sounds(since, &frame.peers, newest);
+        self.liquid_effects(since, frame.devices.iter().copied());
         if self.gameplay_audio() {
             self.audio.brewing(
                 &frame.brewing,
@@ -913,6 +914,33 @@ fn collection_feedback_ignores_history_duplicates_and_invalid_positions() {
         }
         .confirmed(110, 112, [0.; 3])
     );
+}
+
+#[test]
+fn liquid_effects_skip_late_joins_overlapping_frames_and_old_impacts() {
+    use rustcraft_voxel::machines::{DeviceEvent, DeviceSound::*};
+    let mut remote = RemoteView::default();
+    let mut observe = |now, tick, at, sound| {
+        let events = [DeviceEvent { tick, at, sound }];
+        super::living::confirmed_liquids(
+            events.into_iter(),
+            remote.previous_action_tick(now),
+            now,
+            [0.; 3],
+        )
+        .count()
+    };
+    assert_eq!(observe(101, 101, [0; 3], Evaporate), 0);
+    assert_eq!(observe(105, 103, [0; 3], CoolLava), 1);
+    for now in [105, 104, 106, 107] {
+        assert_eq!(observe(now, 103, [0; 3], CoolLava), 0);
+    }
+    assert_eq!(observe(116, 108, [0; 3], Extinguish), 0);
+    assert_eq!(observe(117, 118, [0; 3], Evaporate), 0);
+    assert_eq!(observe(118, 118, [0; 3], Evaporate), 1);
+    assert_eq!(observe(119, 119, [0; 3], Extinguish), 1);
+    assert_eq!(observe(120, 120, [80; 3], Extinguish), 0);
+    assert_eq!(observe(121, 121, [0; 3], Dispense), 0);
 }
 
 #[test]

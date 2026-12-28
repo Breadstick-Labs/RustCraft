@@ -20,6 +20,7 @@ mod shelves;
 mod signals;
 mod spawners;
 mod spider;
+mod steam;
 mod strider;
 use web_time::Instant;
 
@@ -460,6 +461,7 @@ pub(super) struct Actors {
     pub(super) gateway_beams: crate::ending::GatewayBeams,
     pub(super) vehicle_lids: Vec<(u64, f32)>,
     cart_smoke: cart_smoke::Smoke,
+    steam: steam::Steam,
     bursts: VecDeque<Burst>,
     pulls: collections::Pulls,
     fireflies: fireflies::Swarm,
@@ -495,6 +497,10 @@ pub(super) struct Actors {
 }
 
 impl super::TerrainGpu {
+    pub(crate) fn liquid_effect(&mut self, event: rustcraft_voxel::machines::DeviceEvent) {
+        self.actors.steam.emit(event);
+    }
+
     pub(crate) fn viewer_meal(&mut self, serving: Option<crate::held::crumbs::Serving>) {
         self.actors.gait[MAX_PEERS].meal.finished = serving;
     }
@@ -567,6 +573,7 @@ impl Actors {
             gateway_beams: [None; 2],
             vehicle_lids: Vec::new(),
             cart_smoke: Default::default(),
+            steam: Default::default(),
             contours: Default::default(),
             ornate,
             bursts: VecDeque::new(),
@@ -689,7 +696,7 @@ impl Actors {
         self.fireflies.update(&frame, columns);
         spawners::relics(&mut vertices, &frame, self.ornate);
         self.channels(&mut vertices, &frame, device, queue);
-        motes::append(&mut vertices, &frame, &self.fireflies);
+        motes::append(&mut vertices, &frame, &self.fireflies, &mut self.steam);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
         }
@@ -1740,6 +1747,7 @@ impl Actors {
         self.contours = Default::default();
         self.creature_models.clear();
         self.cart_smoke = Default::default();
+        self.steam = Default::default();
         self.bursts.clear();
         self.pulls = Default::default();
         self.fireflies = Default::default();
