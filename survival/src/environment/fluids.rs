@@ -434,9 +434,18 @@ impl Environment {
             })
             .collect();
         for (p, old, material) in changes {
-            // Water is considered first on an exact tie. A contact, pickup
-            // or partner removal can also have resolved this cell already.
-            if w.loaded_block(p) != Some(old) {
+            // Water wins an exact tie. Preserve earlier reactions and
+            // pickups, but a two-part harvest can leave an empty receiver
+            // whose independent pour was already due. Fill the air without
+            // harvesting the second half or starting another wave.
+            let Some(current) = w.loaded_block(p) else {
+                continue;
+            };
+            if current != old
+                && !(current == Block::Air
+                    && material.is_fluid()
+                    && install::accepts(old, material.is_water()))
+            {
                 continue;
             }
             if matches!(

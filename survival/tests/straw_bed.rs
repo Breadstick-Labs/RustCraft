@@ -336,6 +336,31 @@ fn straw_bed_external_breakage_drops_once_and_interrupts_rest() {
 }
 
 #[test]
+fn paired_harvest_keeps_only_the_outlets_due_on_this_wave() {
+    for feeds in [&[FOOT, HEAD][..], &[HEAD, FOOT], &[FOOT], &[HEAD]] {
+        let (mut w, mut l, _) = fixture();
+        for &[x, y, z] in feeds {
+            l.change(&mut w, [x, y + 1, z], Water);
+        }
+        for _ in 0..4 {
+            l.tick(&mut w, &[AIM.feet]);
+        }
+        assert_eq!(w.loaded_block(FOOT), Some(StrawBedFootNorth));
+        assert_eq!(w.loaded_block(HEAD), Some(StrawBedHeadNorth));
+        l.tick(&mut w, &[AIM.feet]);
+        for p in [FOOT, HEAD] {
+            let expected = if feeds.contains(&p) {
+                FallingWater
+            } else {
+                Air
+            };
+            assert_eq!(w.loaded_block(p), Some(expected), "{feeds:?} {p:?}");
+        }
+        assert_eq!(drops(&l), vec![Stack::one(ID)]);
+    }
+}
+
+#[test]
 fn straw_bed_cannot_replace_a_missing_checkpoint_or_pair_with_wool() {
     let (mut w, mut l, mut a) = fixture();
     a.bed = Some(HEAD);
