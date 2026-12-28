@@ -20,7 +20,11 @@ pub(in crate::life::wildlife) struct Pursuit {
     style: Style,
     locked: u16,
     throw: Option<(ShotKind, u16)>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "crate::migration::present",
+        skip_serializing_if = "Option::is_none"
+    )]
     spear: Option<spear::Charge>,
     // Paired until 1.5.3. Only the checkpoint reader can supply these.
     #[serde(

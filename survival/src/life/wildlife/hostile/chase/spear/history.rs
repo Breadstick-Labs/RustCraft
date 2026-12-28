@@ -4,7 +4,71 @@
 use super::*;
 use std::io;
 
+impl Charge {
+    // The modern writer refreshes samples but retains each target's
+    // deadline. It searches the saved list by victim on the next tick.
+    fn valid_checkpoint(&self, now: u64) -> bool {
+        profile(self.tier).is_some()
+            && self.started <= now
+            && self.since.is_none_or(|t| t <= now)
+            && self
+                .away
+                .is_none_or(|(_, until)| until > now && until - now <= 100)
+            && self.contacts.windows(2).all(|w| w[0].victim < w[1].victim)
+            && self
+                .contacts
+                .iter()
+                .all(|hit| hit.sampled <= now && hit.next <= hit.sampled.saturating_add(10))
+    }
+}
+
 impl Pursuit {
+    // The previous attack wrote three related clocks. Only the first
+    // contact schedules a second hit ten ticks later. The follow-through
+    // disappears after eight turns, even when the victim has moved away.
+    fn historical_charge(
+        &self,
+        retreat: u64,
+        second: bool,
+        next_attack: u64,
+        released: Option<u64>,
+    ) -> bool {
+        let now = self.updated;
+        let started = now - u64::from(self.age.saturating_sub(1));
+        let known_start = self.age != u16::MAX;
+        let initial = retreat != 0 && retreat.checked_sub(55) == Some(started);
+        let contact = |hit: u64, windup: u64| {
+            hit <= self.seen
+                && (!known_start || hit >= started.saturating_add(windup))
+                && released == (now - hit < 8).then_some(hit)
+        };
+        if second {
+            // A stored retreat can be from the first approach or an
+            // earlier pair. The latter requires both a windup and both hits.
+            let first_possible_pair =
+                (if known_start { started } else { 1 }).saturating_add(13 + 10);
+            if retreat != 0 && !initial && retreat < first_possible_pair.saturating_add(50) {
+                return false;
+            }
+            return next_attack
+                .checked_sub(10)
+                .is_some_and(|first| first >= retreat && contact(first, 13));
+        }
+        // A close start causes the first retreat without any hit. A
+        // release from a previous target may still be visible then.
+        if retreat == 0 || initial {
+            return released.is_none_or(|t| t < started && now - t < 8);
+        }
+        // A completed pair keeps its normal twenty-tick cooldown and
+        // retreats for fifty. Saturated ages can hide an initial retreat.
+        if !known_start && retreat < started && released.is_none() && next_attack < started {
+            return true;
+        }
+        retreat
+            .checked_sub(50)
+            .is_some_and(|hit| hit.checked_add(20) == Some(next_attack) && contact(hit, 23))
+    }
+
     // These bounds describe the old writer. A newer zombie can remember
     // a reported target before the first pursuit tick, so do not apply
     // them to a record without the historical pair.
@@ -54,7 +118,16 @@ impl Life {
                 )
             };
             let (retreat, second) = match (h.legacy_retreat.take(), h.legacy_second.take()) {
-                (None, None) => continue,
+                (None, None) => {
+                    if let Some(charge) = &h.spear
+                        && (h.style != Style::Charge
+                            || h.updated > self.time
+                            || !charge.valid_checkpoint(h.updated))
+                    {
+                        return Err(invalid());
+                    }
+                    continue;
+                }
                 (Some(t), Some(s))
                     if legacy
                         && h.historical_clock(brain.kind, self.time)
@@ -72,7 +145,12 @@ impl Life {
                 }
                 continue;
             }
-            if retreat > h.updated.saturating_add(55) || second && retreat > h.updated {
+            if !h.historical_charge(
+                retreat,
+                second,
+                brain.next_attack,
+                brain.release.map(|(tick, _)| tick),
+            ) {
                 return Err(invalid());
             }
             // Timers can outlive a resident or an equipment change. The

@@ -160,7 +160,19 @@ fn a_resident_with_a_different_origin_cannot_pay_for_a_trial_birth() {
 #[test]
 fn earlier_or_natural_residents_cannot_replace_active_or_spent_trial_births() {
     for active in [true, false] {
-        for kind in [Sheep, Wolf, Creeper, Camel, Villager, GlowSquid, Vex] {
+        for kind in [
+            Sheep,
+            Wolf,
+            Creeper,
+            Camel,
+            Villager,
+            GlowSquid,
+            Vex,
+            WanderingTrader,
+            TraderLlama,
+            Fox,
+            Warden,
+        ] {
             let mut life = configured(kind, active);
             life.entity([5.; 3], Body::Creature(kind), if active { 4 } else { 0 });
             assert!(admits(&life), "{kind:?}");
@@ -175,6 +187,15 @@ fn earlier_or_natural_residents_cannot_replace_active_or_spent_trial_births() {
                     life.sentries.residents.insert(1);
                 }
                 GlowSquid => life.glow_squids.get_mut(&1).unwrap().wild = true,
+                WanderingTrader | TraderLlama => {
+                    life.families.visitors.insert(1, 47_999);
+                }
+                Fox => {
+                    life.families.trust.insert(1, [33, 47]);
+                }
+                Warden => {
+                    life.recovery.emerging.insert(1, 136);
+                }
                 Vex => {
                     let mut brain = Brain::new(Mob::unowned(Vex, [5.; 3], false), 0);
                     brain.bind_vex(0, 600);
@@ -223,6 +244,69 @@ fn neither_half_of_a_storm_trap_can_belong_to_a_trial() {
     }
     life.entity(at, Body::Creature(Skeleton), 20);
     life.relics.waves.insert(P, wave(life.next_id, true));
+    assert!(admits(&life));
+}
+
+#[test]
+fn only_the_formation_members_born_elsewhere_are_unavailable() {
+    for (mount, rider, reserved) in [
+        (Body::Creature(Spider), Skeleton, [false, true]),
+        (Body::Creature(Spider), Stray, [false, true]),
+        (Body::Creature(Chicken), Zombie, [false, true]),
+        (Body::Creature(Strider), Pigman, [true, true]),
+        (Body::Creature(ZombieHorse), Zombie, [true, true]),
+        (Body::Creature(ZombieNautilus), Drowned, [true, true]),
+        (Body::Creature(CamelHusk), Husk, [true, true]),
+        (Body::Creature(CamelHusk), Parched, [true, true]),
+        (Body::Creature(Ravager), Pillager, [true, true]),
+        (Body::Young(Hoglin), Piglin, [false, false]),
+        (Body::Young(Pigman), Pigman, [false, false]),
+    ] {
+        let mut life = Life::default();
+        life.entity([5.; 3], mount, 4);
+        life.entity([6.; 3], Body::Creature(rider), 4);
+        life.jockeys.push(Jockey { mount: 1, rider: 2 });
+        let other = life.other_births();
+        assert_eq!(
+            [other.contains(&1), other.contains(&2)],
+            reserved,
+            "{mount:?}"
+        );
+    }
+}
+
+#[test]
+fn a_named_spider_rider_cannot_be_the_trial_skeleton() {
+    for active in [true, false] {
+        let mut life = configured(Skeleton, active);
+        life.entity([5.; 3], Body::Creature(Spider), 4);
+        life.entity(
+            [6.; 3],
+            Body::Creature(Skeleton),
+            if active { 4 } else { 0 },
+        );
+        life.names.insert(2, "Maple".into());
+        life.relics.waves.insert(P, wave(2, active));
+        assert!(admits(&life));
+        life.jockeys.push(Jockey { mount: 1, rider: 2 });
+        assert!(!admits(&life));
+        life.next_id = 3;
+        life.relics.waves.insert(P, wave(3, active));
+        assert!(admits(&life));
+    }
+
+    let mut spider = configured(Spider, true);
+    spider.entity([5.; 3], Body::Creature(Spider), 4);
+    spider.entity([6.; 3], Body::Creature(Skeleton), 4);
+    spider.jockeys.push(Jockey { mount: 1, rider: 2 });
+    assert!(admits(&spider));
+}
+
+#[test]
+fn a_trial_ocelot_can_still_learn_to_trust_a_player() {
+    let mut life = configured(Ocelot, true);
+    life.entity([5.; 3], Body::Creature(Ocelot), 4);
+    life.families.trust.insert(1, [33; 2]);
     assert!(admits(&life));
 }
 
