@@ -115,7 +115,7 @@ impl Relics {
     }
 }
 
-impl SpawnSpec {
+impl Egg {
     // These conversions keep the original handle. A newly spawned helper,
     // offspring or split slime receives its own handle and is never enrolled.
     fn can_be_member(self, e: &Entity) -> bool {
@@ -123,18 +123,30 @@ impl SpawnSpec {
         let (Body::Creature(actual) | Body::Young(actual)) = e.body else {
             return false;
         };
-        let Some(kind) = self.creature() else {
-            return false;
-        };
-        if self == Self::ZombieVillager || kind == Villager {
-            return matches!(actual, Villager | Witch) || e.zombie_villager().is_some();
+        let kind = self.kind;
+        if let Some(sizes) = self.cubes() {
+            return actual == kind && e.cube_size().is_some_and(|size| sizes.contains(size));
         }
-        // Ordinary zombies never mature. Conversion by water or powder
-        // snow preserves the age chosen by the chamber, even after death.
-        if kind.zombie_family()
-            && (e.zombie_villager().is_some()
-                || matches!(self, Self::Young(_)) != matches!(e.body, Body::Young(_)))
-        {
+        // Tadpoles can mature. Infected villagers and the three Nether
+        // hatchlings draw their age. A baby zombie stays young through
+        // every conversion. All other trials start with an adult.
+        let young = matches!(e.body, Body::Young(_));
+        let possible = match SpawnSpec::from_egg(self) {
+            SpawnSpec::Young(Frog) | SpawnSpec::ZombieVillager => true,
+            SpawnSpec::Young(_) => young,
+            SpawnSpec::Adult(Piglin | Hoglin | Zoglin) => true,
+            SpawnSpec::Adult(_) => !young,
+            SpawnSpec::Dragon => false,
+        };
+        if !possible {
+            return false;
+        }
+        if self.infected() || kind == Villager {
+            return actual == Villager
+                || actual == Witch && !young
+                || e.zombie_villager().is_some();
+        }
+        if e.zombie_villager().is_some() {
             return false;
         }
         kind == actual
@@ -165,7 +177,7 @@ impl Life {
         for (&p, wave) in &self.relics.waves {
             let block = read(p).map_err(|_| p)?;
             let (cage, ominous, phase) = block.trial_state().ok_or(p)?;
-            let occupant = SpawnSpec::from_egg(self.configured_egg(p, block).ok_or(p)?);
+            let occupant = self.configured_egg(p, block).ok_or(p)?;
             if !wave.valid_progress(cage, ominous, phase) {
                 return Err(p);
             }

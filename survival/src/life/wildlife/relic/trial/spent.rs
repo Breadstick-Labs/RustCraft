@@ -5,17 +5,17 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Births<'a> {
-    remaining: Vec<(SpawnSpec, u64)>,
+    remaining: Vec<(Egg, u64)>,
     pending: Vec<&'a Entity>,
 }
 
 impl<'a> Births<'a> {
-    pub(super) fn record(&mut self, occupant: SpawnSpec, count: usize) {
+    pub(super) fn record(&mut self, occupant: Egg, count: usize) {
         if count == 0 {
             return;
         }
-        // Group only equivalent births. Both zombie presets share a
-        // portable egg number, but one can never stand in for the other.
+        // Retain the preset. A matching egg number or preview alone
+        // cannot distinguish both zombie ages or the two Slime draws.
         if let Some((_, n)) = self
             .remaining
             .iter_mut()

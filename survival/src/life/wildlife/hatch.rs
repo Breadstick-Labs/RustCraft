@@ -10,13 +10,8 @@ pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
-    if egg.preset == Some(Block::TrialSlimeSpawner) {
-        // Both trial modes favor medium slimes 3:1 over size three.
-        let units = if mix(roll).is_multiple_of(4) { 3 } else { 2 };
-        return Mob::sized_cube(kind, feet, units);
-    }
-    if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-        return life.wild_cube(kind, feet, roll);
+    if let Some(cubes) = egg.cubes() {
+        return cubes.draw(life, feet, roll);
     }
     let small = matches!(occupant, SpawnSpec::Young(_));
     let mut mob = Mob::unowned(kind, feet, small);
