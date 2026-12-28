@@ -115,6 +115,37 @@ async function savedWorld(page, preserveIntegers = false) {
   }, preserveIntegers)
 }
 
+// Keep the real audio graph and its browser activation rules. Delay only
+// the connection to the default output until after the first gesture.
+function observeAudio(page, holdOutput = false) {
+  return page.addInitScript(hold => {
+    window.outputs = []
+    window.AudioContext = class extends AudioContext {
+      constructor(options) {
+        super(options)
+        window.outputs.push(this)
+      }
+    }
+    if (hold) {
+      AudioContext.prototype.setSinkId = () => new Promise((_, reject) => {
+        window.refuseOutput = () => reject(new DOMException('No output selection', 'NotAllowedError'))
+      })
+    }
+  }, holdOutput)
+}
+
+test('an early click opens the menu and audio recovers if the browser declines output selection', async ({ page }) => {
+  await observeAudio(page, true)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  const states = () => page.evaluate(() => window.outputs.map(o => o.state))
+  expect(await states()).toEqual(['suspended'])
+  await page.evaluate(() => window.refuseOutput())
+  await expect.poll(states).toEqual(['closed', 'running'])
+})
+
 test('solo world saves a changed hotbar and reloads into playable terrain', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -1544,6 +1575,21 @@ async function scaleSoftwareWorld(page) {
 test.describe('touch controls', () => {
   test.beforeEach(async ({ page }) => scaleSoftwareWorld(page))
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+  test('touch audio waits for a tap and reuses the same output for play', async ({ page }) => {
+    await observeAudio(page)
+    await page.setViewportSize({ width: 390, height: 700 })
+    await page.goto('/play/')
+    await screen(page, 'title')
+    const states = () => page.evaluate(() => window.outputs.map(o => o.state))
+    expect(await states()).toEqual([])
+    await page.touchscreen.tap(194, 277)
+    await screen(page, 'new')
+    await expect.poll(states).toEqual(['running'])
+    await page.touchscreen.tap(275, 503)
+    await screen(page, 'solo')
+    expect(await states()).toEqual(['running'])
+  })
 
   test('gamepad ignores drift and returns touch on wake or disconnect', async ({ page }) => {
     const { press, update } = await virtualGamepad(page)
