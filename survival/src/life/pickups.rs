@@ -256,7 +256,7 @@ impl Motions {
         // Loose stacks float up through still water; a running stream
         // accelerates them even along the floor, including the last
         // shallow cell.
-        let contact = w.water_contact(item.at, 0.25);
+        let contact = w.loaded_water_contact(item.at, 0.25);
         if let Some(water) = contact {
             let flow = water.flow;
             for axis in 0..3 {
@@ -271,21 +271,20 @@ impl Motions {
             } else if flow == [0.; 3] {
                 let at = item.at;
                 let [x, y, z] = at.map(|c| c.floor() as i32);
-                let above = w.get(x, y + 1, z);
-                if above.is_water_source() {
+                let above = w.loaded_block([x, y + 1, z]);
+                if above.is_some_and(Block::is_water_source) {
                     // A full source overhead keeps the waterline well above
                     // the rest band, so deep still water always lifts.
                     v[1] += BUOY_LIFT;
                 } else {
                     // Sample the waterline from the cell above when it holds
                     // water, otherwise from the drop's own cell.
-                    let surface = if above.water_level().is_some() {
-                        w.water_surface([at[0], (y + 1) as f32, at[2]])
+                    let surface = if above.and_then(Block::water_level).is_some() {
+                        w.loaded_water_surface([at[0], (y + 1) as f32, at[2]])
                     } else {
-                        water
-                            .surface
-                            .unwrap_or_else(|| w.water_surface([at[0], y as f32, at[2]]))
+                        water.surface.or_else(|| w.loaded_water_surface(at))
                     };
+                    let Some(surface) = surface else { return false };
                     let dy = surface - BUOY_DRAFT - at[1];
                     if dy > BUOY_BAND {
                         v[1] += BUOY_LIFT;
@@ -861,6 +860,25 @@ mod tests {
             life.drop_stack([15.75, y, 0.375], Stack::one(4));
             advance_ticks(&mut life, &mut w, 0, 1);
             assert_eq!(life.entities[0].at, [15.75, y + BUOY_LIFT, 0.375]);
+        }
+    }
+
+    #[test]
+    fn a_floating_drop_does_not_load_the_column_beside_it_to_sample_water() {
+        let neighbor = rustcraft_voxel::ChunkPos::at(16, 0);
+        for upper in [Block::Air, Block::FlowingWater] {
+            let (mut w, mut life) = pool();
+            for x in 14..=16 {
+                w.set(x, 111, 0, upper);
+            }
+            w.unload(neighbor);
+            assert!(w.loaded(neighbor).is_none());
+            assert_eq!(w.loaded_water_surface([16.5, 110., 0.5]), None);
+            assert_eq!(w.loaded_water_surface([15.5, 109., 0.5]), None);
+            life.drop_stack([15.5, 110., 0.5], Stack::one(3));
+            advance_ticks(&mut life, &mut w, 0, 10);
+            assert!(life.entities[0].at[1] > 110.);
+            assert!(w.loaded(neighbor).is_none(), "{upper:?}");
         }
     }
 

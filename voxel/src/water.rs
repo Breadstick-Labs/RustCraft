@@ -269,6 +269,16 @@ impl World {
         Self::surface_at(at, |[x, y, z]| self.get(x, y, z))
     }
 
+    /// Resolve a loaded water cell's surface without generating the columns
+    /// used by the corner samples. Unknown neighbors are closed to flow.
+    pub fn loaded_water_surface(&self, at: [f32; 3]) -> Option<f32> {
+        let cell = at.map(|f| f.floor() as i32);
+        self.loaded_block(cell)?.water_level()?;
+        Some(Self::surface_at(at, |p| {
+            self.loaded_block(p).unwrap_or(Block::Stone)
+        }))
+    }
+
     fn surface_at([x, y, z]: [f32; 3], read: impl FnMut([i32; 3]) -> Block) -> f32 {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let h = corners(cell, read);
