@@ -5,6 +5,7 @@ mod creatures;
 mod fish;
 mod folk;
 mod horse;
+mod limb;
 pub(crate) mod look;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
@@ -107,7 +108,7 @@ pub(crate) fn append_explorer(
         ([2., 6., 0.], [4., 12., 4.], [0, 16], [0, 32], 12., -stride),
         ([-2., 6., 0.], [4., 12., 4.], [16, 48], [0, 48], 12., stride),
     ] {
-        if seated && (pivot == 12. || pivot == 23. && rider::free_hand(p, center[0])) {
+        if seated && (pivot == 12. || pivot == 23. && limb::free_hand(p, center[0])) {
             continue;
         }
         let joint = Vec3::Y * pivot;
@@ -169,7 +170,7 @@ pub(crate) fn append_explorer(
                      pivot: f32,
                      angle: f32,
                      finish: worn::Finish| {
-        if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0])) {
+        if seated && (slot >= 2 || slot == 1 && pivot == 23. && limb::free_hand(p, center[0])) {
             return;
         }
         let start = vertices.len();

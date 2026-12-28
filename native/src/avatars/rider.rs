@@ -1,25 +1,17 @@
 //! The support points use the same 32-unit grid as the saddle. Skin and
 //! armor boxes remain at full scale, including both halves of each limb.
-use super::{Peer, Vertex, append_explorer, skin_box, worn};
+use super::{
+    Peer, Vertex, append_explorer,
+    limb::{self, LINK, UNIT, free_hand},
+};
 use glam::{Quat, Vec3};
 use rustcraft_survival::life::{
     Creature,
     horses::{self, Appearance},
 };
 
-const UNIT: f32 = 1.8;
-const LINK: f32 = 6. * UNIT;
 const GRIP: Vec3 = Vec3::new(7.35, 48., -5.);
 const HIP: Vec3 = Vec3::new(6.25, 0., 1.);
-
-pub(super) fn free_hand(peer: &Peer, side: f32) -> bool {
-    peer.weapon_pose.is_none()
-        && if side < 0. {
-            peer.offhand_spear.is_none()
-        } else {
-            peer.held.is_none() && peer.swing == 0
-        }
-}
 
 fn seat(ornate: bool) -> f32 {
     if ornate { 41.05 } else { 40.5 }
@@ -49,48 +41,6 @@ fn elbow(shoulder: Vec3, grip: Vec3) -> Vec3 {
     shoulder.lerp(grip, 0.5) + Vec3::Z.reject_from(arm).normalize_or_zero() * height
 }
 
-struct Limb {
-    joint: [Vec3; 3],
-    origin: [u8; 2],
-    overlay: [u8; 2],
-}
-impl Limb {
-    fn skin(&self, out: &mut Vec<Vertex>, layer: u32) {
-        for i in 0..2 {
-            let (a, b) = (self.joint[i], self.joint[i + 1]);
-            let bend = Quat::from_rotation_arc(-Vec3::Y, (b - a).normalize());
-            let start = out.len();
-            skin_box(out, layer, [4., 6., 4.], self.origin, self.overlay, |p| {
-                a.lerp(b, 0.5) + bend * p * UNIT
-            });
-            // Keep the original sleeve or trouser cuff on the lower segment.
-            for (face, vertices) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
-                let down = face % 6 == 5;
-                if down || (i == 1 && face % 6 != 4) {
-                    for v in vertices {
-                        v.color[1] += 6.;
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn armor(out: &mut Vec<Vertex>, id: u16, a: Vec3, b: Vec3, finish: worn::Finish) {
-    let start = out.len();
-    let rotation = Quat::from_rotation_arc(-Vec3::Y, (b - a).normalize());
-    worn::plate(
-        out,
-        id,
-        [0.; 3],
-        [2.42, 0.5 * a.distance(b) / UNIT, 2.45],
-        finish,
-    );
-    for v in &mut out[start..] {
-        v.pos = (a.lerp(b, 0.5) + rotation * Vec3::from(v.pos) * UNIT).to_array();
-    }
-}
-
 fn limbs(
     out: &mut Vec<Vertex>,
     peer: &Peer,
@@ -105,39 +55,13 @@ fn limbs(
     for (side, grip) in [-1., 1.].into_iter().zip(grips) {
         let reflect = |v: Vec3| v * Vec3::new(side, 1., 1.);
         let [hip, knee, sole, hand] = [hip, knee, sole, grip].map(reflect);
-        let right = side > 0.;
-        let (origin, overlay) = if right {
-            ([0, 16], [0, 32])
-        } else {
-            ([16, 48], [0, 48])
-        };
-        let leg = Limb {
-            joint: [hip, knee, sole],
-            origin,
-            overlay,
-        };
-        leg.skin(out, layer);
-        let ankle = knee.lerp(sole, 0.68);
-        armor(out, peer.armor[2], hip, knee, worn::Finish::Leg);
-        armor(out, peer.armor[2], knee, ankle, worn::Finish::Leg);
-        armor(out, peer.armor[3], ankle, sole, worn::Finish::Boot);
+        limb::leg(out, peer, layer, side, [hip, knee, sole]);
         if free_hand(peer, side) {
             let start = out.len();
             let shoulder = waist + lean * Vec3::new(10.8 * side, 19.8, 0.);
             let elbow = elbow(shoulder, hand);
-            let (origin, overlay) = if right {
-                ([40, 16], [40, 32])
-            } else {
-                ([32, 48], [48, 48])
-            };
-            let arm = Limb {
-                joint: [shoulder, elbow, hand],
-                origin,
-                overlay,
-            };
-            arm.skin(out, layer);
-            armor(out, peer.armor[1], shoulder, elbow, worn::Finish::Sleeve);
-            arms[usize::from(right)] = start..out.len();
+            limb::arm(out, peer, layer, side, [shoulder, elbow, hand]);
+            arms[usize::from(side > 0.)] = start..out.len();
         }
     }
     arms
