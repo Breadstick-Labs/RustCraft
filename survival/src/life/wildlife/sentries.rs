@@ -40,6 +40,22 @@ pub(in crate::life) struct Sentries {
 }
 
 impl Sentries {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.targets)?;
+        ids.set(&self.residents)?;
+        ids.set(&self.falling)?;
+        if let Some(shots) = &self.launching {
+            ids.map(shots)?;
+            for &id in shots.values() {
+                ids.actor(id)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn discard(&mut self, id: u64) {
         self.targets.remove(&id);
         if let Some(launching) = &mut self.launching {

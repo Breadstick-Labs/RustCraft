@@ -51,6 +51,20 @@ struct Cure {
 }
 
 impl Recovery {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.patients)?;
+        ids.map(&self.emerging)?;
+        ids.map(&self.scavengers)?;
+        ids.map(&self.grateful)?;
+        ids.map(&self.opinions)?;
+        ids.map(&self.dizzy)?;
+        ids.set(&self.jockey_chickens)?;
+        Ok(())
+    }
+
     pub(super) fn admit(&mut self, id: u64) {
         self.patients.entry(id).or_default();
     }

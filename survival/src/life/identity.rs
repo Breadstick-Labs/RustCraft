@@ -9,6 +9,9 @@ use std::{
     io,
 };
 
+mod records;
+pub(super) use records::Issued;
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActorKey {
@@ -52,28 +55,6 @@ impl Life {
         self.next_id.checked_add(1)
     }
 
-    // Cleanup can lag behind death or departure. The key must still have
-    // been issued here, or the next birth could inherit a name, an owner
-    // or a health roll. Profile IDs and vehicle tickets are values here.
-    fn unissued_record(&self) -> Option<u64> {
-        let env = &self.environment;
-        self.names
-            .keys()
-            .chain(env.owner.keys())
-            .chain(&env.sitting)
-            .chain(env.love.keys())
-            .chain(env.cooldown.keys())
-            .chain(env.angry.keys())
-            .chain(self.brains.keys())
-            .chain(self.careers.keys())
-            .chain(self.wild_since.keys())
-            .chain(self.passengers.keys())
-            .chain(self.gate_delay.keys())
-            .chain(self.horde.handles())
-            .copied()
-            .find(|&id| id == 0 || id > self.next_id)
-    }
-
     /// A living resident, perched bird and embedded projectile share the
     /// same handle namespace even when only one is in the active list.
     pub(super) fn saved_actors(&self) -> impl Iterator<Item = &Entity> {
@@ -104,9 +85,7 @@ impl Life {
                     "actor counter enters the moving block range",
                 ));
             }
-            if let Some(id) = life.unissued_record() {
-                return Err(damaged(dim, id, "resident record uses an unissued handle"));
-            }
+            life.check_records(dim)?;
             life.check_charges()?;
             if let Some(shot) = life.lodged_arrows.iter().find(|shot| !shot.valid()) {
                 return Err(damaged(dim, shot.arrow.id, "invalid lodged projectile"));
@@ -414,6 +393,69 @@ mod tests {
         assert!(two_layers(&a, &other).is_err());
         a.pigman_riders.insert(1, (44, 73));
         two_layers(&a, &other).unwrap();
+    }
+
+    #[test]
+    fn a_newborn_cannot_inherit_an_unissued_residents_effects() {
+        let away = Life::default();
+        let mut home = Life::default();
+        home.burning.insert(1, 210);
+        assert!(two_layers(&home, &away).is_err());
+        home.next_id = 1;
+        two_layers(&home, &away).unwrap();
+        home.burning.insert(0, 210);
+        assert!(two_layers(&home, &away).is_err());
+    }
+
+    #[test]
+    fn dormant_records_check_residents_but_leave_player_numbers_alone() {
+        use serde_json::json;
+        let away = Life::default();
+        let mut home = Life {
+            next_id: 2,
+            ..Life::default()
+        };
+        home.environment.owner.insert(2, u64::MAX);
+        home.throwers.insert(1, u64::MAX);
+        let mut clean = json!(home);
+        clean["recovery"] = json!(home.recovery);
+        clean["flowers"] = json!(home.flowers);
+        clean["waves"] = json!(home.waves);
+        clean["sentries"] = json!(home.sentries);
+        for (path, entries) in [
+            ("creature_recovery", json!({"1":[78, 9],"3":[79, 8]})),
+            ("throwers", json!({"3":33})),
+            ("helmet_wear", json!({"3":2})),
+            ("families.collars", json!({"3":9})),
+            ("families.hunt_pause", json!({"3":6100})),
+            ("families.feeders", json!({"3":33})),
+            ("families.trust", json!({"3":[33,34]})),
+            ("families.primer", json!({"3":1})),
+            ("families.pairs", json!({"1":[3,2]})),
+            ("families.assists", json!({"33":{"3":7}})),
+            ("recovery.dizzy", json!({"3":60})),
+            ("flowers.rose_players", json!({"33":[3,1]})),
+            ("waves.fallen", json!({"3":77})),
+            ("sentries.mansion", json!([3])),
+        ] {
+            let mut value = clean.clone();
+            let mut slot = &mut value;
+            for part in path.split('.') {
+                slot = &mut slot[part];
+            }
+            *slot = entries;
+            let mut read: Life =
+                serde_json::from_value(value).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let error = two_layers(&read, &away).expect_err(path);
+            assert!(error.to_string().contains("actor 3"), "{path}: {error}");
+            read.next_id = 3;
+            two_layers(&read, &away).unwrap();
+        }
+        home.alchemy.powder_phase.insert(3, 1);
+        let mut read: Life = serde_json::from_value(json!(home)).unwrap();
+        assert!(two_layers(&read, &away).is_err());
+        read.next_id = 3;
+        two_layers(&read, &away).unwrap();
     }
 
     #[test]

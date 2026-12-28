@@ -23,6 +23,11 @@ impl CaptainImpacts {
 pub(super) struct RecentHits(std::collections::BTreeMap<u64, u64>);
 
 impl RecentHits {
+    pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
+        ids.map(&self.0)?;
+        Ok(())
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

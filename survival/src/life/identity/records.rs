@@ -1,0 +1,117 @@
+//! A timer may outlive a departure. It must never predate a birth.
+//! Check the issuing dimension's counter, independently of live membership.
+use super::{BTreeMap, BTreeSet, Dimension, Life, damaged, io};
+
+#[derive(Clone, Copy)]
+pub(in crate::life) struct Issued {
+    dimension: Dimension,
+    last: u64,
+}
+
+impl Issued {
+    pub(in crate::life) fn actor(self, id: u64) -> io::Result<()> {
+        if (1..=self.last).contains(&id) {
+            Ok(())
+        } else {
+            Err(damaged(
+                self.dimension,
+                id,
+                "resident record uses an unissued handle",
+            ))
+        }
+    }
+
+    // Sorted keys only need two probes, even for a world full of animals.
+    fn bounds<'a>(self, mut keys: impl DoubleEndedIterator<Item = &'a u64>) -> io::Result<()> {
+        if let Some(&first) = keys.next() {
+            self.actor(first)?;
+        }
+        if let Some(&last) = keys.next_back() {
+            self.actor(last)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::life) fn map<T>(self, records: &BTreeMap<u64, T>) -> io::Result<()> {
+        self.bounds(records.keys())
+    }
+
+    pub(in crate::life) fn set(self, records: &BTreeSet<u64>) -> io::Result<()> {
+        self.bounds(records.iter())
+    }
+}
+
+impl Life {
+    pub(super) fn check_records(&self, dimension: Dimension) -> io::Result<()> {
+        let ids = Issued {
+            dimension,
+            last: self.next_id,
+        };
+        let env = &self.environment;
+        ids.map(&self.names)?;
+        ids.map(&env.owner)?;
+        ids.set(&env.sitting)?;
+        ids.map(&env.love)?;
+        ids.map(&env.cooldown)?;
+        ids.map(&env.angry)?;
+        ids.map(&self.brains)?;
+        ids.map(&self.careers)?;
+        ids.map(&self.wild_since)?;
+        ids.map(&self.passengers)?;
+        ids.map(&self.cart_ejections)?;
+        ids.map(&self.gate_delay)?;
+        ids.map(&self.horses)?;
+        ids.map(&self.swimmers)?;
+        ids.map(&self.glow_squids)?;
+        ids.map(&self.burning)?;
+        ids.map(&self.creature_recovery)?;
+        ids.map(&self.helmet_wear)?;
+        ids.map(&self.copper_cargo)?;
+        ids.map(&self.copper_weather)?;
+        ids.map(&self.apiary.flight)?;
+        ids.map(&self.apiary.shooters)?;
+        ids.map(&self.arrow_starts)?;
+        ids.map(&self.drawn_arrows)?;
+        ids.map(&self.tridents)?;
+        ids.map(&self.throwers)?;
+        ids.map(&self.arrow_flights)?;
+        // Throwers, deflecting players, cart tickets and accounts have their
+        // own namespace. Hostile shooters and reflecting mobs live here.
+        for shot in self.arrow_flights.values() {
+            if let Some((shooter, _)) = shot.source {
+                ids.actor(shooter)?;
+            }
+            if let Some(id) = shot.bounced {
+                ids.actor(id)?;
+            }
+            if let Some(id) = shot.shell {
+                ids.actor(id)?;
+            }
+        }
+        for &id in self
+            .horde
+            .handles()
+            .chain(self.conduit_targets.values())
+            .chain(self.apiary.shooters.values())
+        {
+            ids.actor(id)?;
+        }
+        for lead in &self.leads {
+            lead.check_records(ids)?;
+        }
+        for seat in &self.jockeys {
+            ids.actor(seat.mount)?;
+            ids.actor(seat.rider)?;
+        }
+        self.pickups.check_records(ids)?;
+        self.recent_hits.check_records(ids)?;
+        self.flowers.check_records(ids)?;
+        self.families.check_records(ids)?;
+        self.alchemy.check_records(ids)?;
+        self.sentries.check_records(ids)?;
+        self.recovery.check_records(ids)?;
+        self.raids.check_records(ids)?;
+        self.waves.check_records(ids)?;
+        Ok(())
+    }
+}

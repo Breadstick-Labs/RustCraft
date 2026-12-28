@@ -232,6 +232,16 @@ impl Village {
 }
 
 impl Raids {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        for raid in &self.0 {
+            ids.set(&raid.members)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn empty(&self) -> bool {
         self.0.is_empty()
     }
