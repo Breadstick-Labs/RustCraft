@@ -49,6 +49,13 @@ pub struct Input {
 }
 
 impl Input {
+    /// A bare placement hint also means Use. An explicit command wins.
+    pub fn is_use(&self) -> bool {
+        use rustcraft_survival::life::Command;
+        matches!(self.command, Some(Command::Use | Command::RepeatUse))
+            || self.command.is_none() && matches!(self.edit, Some(Edit::Place(_)))
+    }
+
     /// Release buttons and movement without changing the camera or selected slot.
     pub(crate) fn released(self) -> Self {
         Self {
@@ -264,6 +271,22 @@ impl InputBuffer {
         }
     }
 
+    /// Send one queued action as of a stationary press. The sequence limit
+    /// includes any earlier slot changes. Leave newer taps and controls
+    /// untouched for the next packet.
+    pub fn take_stationary_through(&mut self, through: u64) -> Option<Input> {
+        if self.edges.front()?.0 > through {
+            return None;
+        }
+        let (sequence, edge, _) = self.edges.pop_front()?;
+        self.applied = sequence;
+        Some(Input {
+            movement: [0, 0],
+            jump: false,
+            ..edge
+        })
+    }
+
     /// A client sends one stance per packet, so send the stance of the
     /// queued Use with its aim. The next sample resumes live controls.
     pub fn sample(&mut self) -> Input {
@@ -275,7 +298,6 @@ impl InputBuffer {
     }
 
     pub(crate) fn sample_for_tick(&mut self) -> Input {
-        use rustcraft_survival::life::Command;
         let input = self.preview();
         let (sequence, edge, pulse) =
             self.edges
@@ -284,9 +306,7 @@ impl InputBuffer {
         self.applied = sequence;
         // A queued Use owns the stance for its ray. Movement still follows
         // the most recent controls, including a later release of Sneak.
-        self.use_sneak = (matches!(edge.command, Some(Command::Use | Command::RepeatUse))
-            || edge.command.is_none() && matches!(edge.edit, Some(Edit::Place(_))))
-        .then_some(edge.descend);
+        self.use_sneak = edge.is_use().then_some(edge.descend);
         // If all three strides were already shown, a late tap must
         // survive into the next tick instead of being silently discarded.
         if !pulse && self.strides[2].is_none() {

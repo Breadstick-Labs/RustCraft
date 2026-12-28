@@ -29,8 +29,12 @@ See the [trace recipe](../scripts/interaction/README.md) and
    the stack for the next click. Each Use also remembers whether Sneak was
    down. The client and host pick from the same eye height for that press,
    even if the player stands up before the tick. Movement follows the live
-   stance. The client checks every target before any preview changes the
-   world. The server may reject an occupied destination.
+   stance. When a stationary placement waits for a send slot, the client
+   sends the click and any earlier selection before the next step or jump.
+   Otherwise the host would move first and pick a different face. A tap
+   already sampled at the click keeps its place. The client checks every
+   target before any preview changes the world. The server may reject an
+   occupied destination.
 3. The [host reader](../multiplayer/src/host/link.rs) keeps decoding into a
    bounded channel while the session waits on a tick or writes a view.
    [Admission](../multiplayer/src/host/session.rs) folds redundant controls into

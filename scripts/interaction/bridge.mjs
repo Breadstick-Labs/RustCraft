@@ -60,9 +60,13 @@ function prepare({ endpoint, look }) {
     window.bridgeActive = true
     const send = WebSocket.prototype.send
     const pending = []
+    let lastSend
+    window.idleWindow = () =>
+      pending.length >= 2 && performance.now() - lastSend >= 150 ? pending.length : 0
     WebSocket.prototype.send = function (bytes) {
       if (pending.length >= 8) throw Error('Send window overflow')
       pending.push([this, bytes.slice()])
+      lastSend = performance.now()
     }
     window.resume = () => {
       WebSocket.prototype.send = send
@@ -119,6 +123,23 @@ async function settled(page, won) {
   return state(page)
 }
 
+// A friend who wins the race can hide a misdirected click by supporting
+// the builder anyway. Check the first Use on both sides of each sender.
+async function placement(page) {
+  await page.evaluate(() => { window.trialEnd = true })
+  await ready(page, () => !!window.rustcraftTrace)
+  const trace = await page.evaluate(() => window.rustcraftTrace)
+  const events = trace.trim().split('\n').map(line => line.split(','))
+  const use = kind => events.find(([, event, action]) => event === kind && action === '1')
+  const sampled = use('sample')
+  const sent = use('send')
+  assert.ok(sampled && sent)
+  assert.equal(sampled[3], '0')
+  assert.equal(sent[3], sampled[3])
+  assert.ok(Number(sent[0]) >= Number(sampled[0]))
+  return { sampledUs: Number(sampled[0]), sentUs: Number(sent[0]) }
+}
+
 export async function bridge(browser, url, address, out, first, rtt) {
   assert.match(address, /^ws:\/\/127\.0\.0\.1:\d+$/)
   assert.ok(['builder', 'friend'].includes(first))
@@ -170,6 +191,13 @@ export async function bridge(browser, url, address, out, first, rtt) {
   const faceY = route.edge.y + 1.62 - (1 + route.edge.z) * (2.12 / 0.75)
   assert.ok(faceY > 119 && faceY < 120, JSON.stringify({ edge: route.edge, faceY }))
   await Promise.all(pages.map(page => page.evaluate(() => window.suspend())))
+  if (process.env.TRACE_BRIDGE_BACKLOG === '1') {
+    // The adaptive window varies with RTT. Wait for three quiet ticks
+    // after the ordinary requests stop, then click before moving.
+    await Promise.all(pages.map(page => ready(page, () => window.idleWindow())))
+    route.idleWindow = await Promise.all(pages.map(page => page.evaluate(() => window.idleWindow())))
+    assert.ok(route.idleWindow.every(n => n >= 2 && n <= 8))
+  }
   await Promise.all(pages.map(claim))
   route.previews = await Promise.all(pages.map(state))
   assert.ok(!route.previews[0].localOverGap && !route.previews[0].cameraOverGap)
@@ -227,6 +255,7 @@ export async function bridge(browser, url, address, out, first, rtt) {
         assert.ok(n && minUs >= rtt * 500)
   }
   assert.ok(route.resolved[0].overGap)
+  if (route.idleWindow) route.placement = await Promise.all(pages.map(placement))
   // Preserve the two browser identities, drop both sessions and rejoin
   // without supplying new players or changing the world.
   await Promise.all(pages.map(page => page.goto('about:blank')))

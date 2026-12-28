@@ -172,6 +172,13 @@ Stop the server with `stop`. Repeat on a **new** world, profile and output
 path with `TRACE_BRIDGE=friend`. The builder uses Classic and the friend
 uses Storybook. The two contexts log in independently, sprint the builder
 to a gap and each preview the same final dirt block.
+Repeat with `TRACE_BRIDGE_BACKLOG=1` to fill the normal send window with
+idle controls before either click. The probe waits for three quiet ticks
+and records both queue sizes in `idleWindow`. It also checks that both
+clients sent the first click without forward motion and records the sample
+and send times in `placement`. Try both winners at 0, 40,
+80 and 150 ms with fresh saves. A step queued after a stationary click
+must leave the builder's target intact even when no reply has arrived.
 After both previews the probe releases the ordered sends in the requested
 order. The builder steps forward while the result is outstanding. Both
 clients verify the confirmed column, rendered overlay, current meshes,
