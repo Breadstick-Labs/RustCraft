@@ -355,6 +355,110 @@ fn a_fast_strafe_change_mid_jump_keeps_the_current_height() {
 }
 
 #[test]
+fn replacing_an_unsent_stride_during_a_corrected_jump_keeps_the_camera_continuous() {
+    let (mut world, spawn, mut walk) = runway();
+    walk.jump = true;
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    #[derive(Debug)]
+    enum Change {
+        Menu,
+        ReleaseSprint,
+        SentStop,
+    }
+    for merged in [false, true] {
+        for change in [Change::Menu, Change::ReleaseSprint, Change::SentStop] {
+            let mut motion = Motion::default();
+            motion.receive(start, 0, spawn, 0, &actor, &mut world);
+            for ms in [0, 50, 100] {
+                motion.sent(t(ms), walk, None, &actor, &mut world);
+            }
+
+            // A delayed first jump can share the second host tick. The third
+            // request is still in flight when we preview a brief sprint.
+            let mut host = spawn;
+            let first = if merged { Input::default() } else { walk };
+            first.step_player(&mut world, &mut host, &actor);
+            walk.step_player(&mut world, &mut host, &actor);
+            motion.position(t(105));
+            motion.sampled_at(2);
+            motion.receive(t(106), 2, host, 1, &actor, &mut world);
+            walk.step_player(&mut world, &mut host, &actor);
+            let base = host.feet;
+            assert_eq!(motion.predicted_feet(), Some(base));
+            motion.live(
+                t(110),
+                Input {
+                    sprint: true,
+                    ..walk
+                },
+                &actor,
+                &mut world,
+            );
+            assert_ne!(motion.predicted_feet(), Some(base));
+
+            let now = t(127);
+            let drawn = motion.position(now);
+            match change {
+                Change::Menu => motion.cancel_draft(now),
+                Change::ReleaseSprint => motion.live(now, walk, &actor, &mut world),
+                Change::SentStop => {
+                    let stop = Input::default();
+                    motion.sent(now, stop, None, &actor, &mut world);
+                    stop.step_player(&mut world, &mut host, &actor);
+                }
+            }
+            assert!(motion.draft.is_none());
+            assert_eq!(motion.position(now), drawn, "{change:?} merged={merged}");
+            assert_eq!(motion.pending[0].expected.unwrap().feet, base);
+            assert_eq!(motion.predicted_feet(), Some(host.feet));
+            assert_eq!(motion.position(t(1000)).unwrap().to_array(), host.feet);
+        }
+    }
+}
+
+#[test]
+fn sampling_a_new_aim_when_leaving_a_wall_does_not_snap_one_stride_ahead() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    for y in 121..=124 {
+        world.set(8, y, 11, Block::Stone);
+    }
+    for _ in 0..2 {
+        walk.step_player(&mut world, &mut host, &actor);
+    }
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.live(start, walk, &actor, &mut world);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    let turned = Input {
+        yaw: std::f32::consts::PI,
+        ..walk
+    };
+    let now = start + Duration::from_millis(24);
+    let drawn = motion.position(now);
+    // The sender took a different aim just before this frame was drawn.
+    motion.sent(
+        start + Duration::from_millis(22),
+        turned,
+        None,
+        &actor,
+        &mut world,
+    );
+    assert_eq!(motion.position(now), drawn);
+    let before = host.feet[2];
+    turned.step_player(&mut world, &mut host, &actor);
+    assert!(host.feet[2] > before + 0.2);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    assert_eq!(
+        motion.position(now + TICK_DURATION).unwrap().to_array(),
+        host.feet
+    );
+}
+
+#[test]
 fn an_early_release_does_not_complete_a_whole_tick_in_one_draw() {
     let (mut world, mut host, forward) = runway();
     let actor = Explorer::default();

@@ -83,10 +83,16 @@ describe how the world behaves while menus are open.
 
 The [camera path](../native/src/game_app/network/movement.rs) can show one
 upcoming movement step before a send slot opens. Further draws follow the
-same step. Sending rechecks collision and adopts that step if the sampled
-controls still match. A reversal can begin even while a previous step is
-in flight. The camera limits the turn to the distance that can survive one
-missed send interval. It never adds an extra stride to the physical player.
+same step. At send time, the client checks the actual aim and collision
+from the last sent position. If the controls and endpoint still match,
+the animation continues on its original clock. If the player turns away
+from a wall or cancels a sprint mid-jump, the replacement starts from the
+position already on screen. The camera adds the remaining height correction
+once, even when the host combined several requests into one tick.
+
+A reversal can begin even while a previous step is in flight. The camera
+limits the turn to the distance that can survive one missed send interval.
+It never adds an extra stride to the physical player.
 
 Each reply includes vertical velocity, contact and impulse state. The client
 compares the pose at the sampled step, folding redundant input and accounting

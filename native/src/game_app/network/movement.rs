@@ -92,6 +92,18 @@ impl Path {
         self.stop = None;
     }
 
+    // A discarded preview, a different sampled action or a change in aim
+    // can replace the endpoint partway through a stride. Start from the
+    // last visible frame. Only position() adds the vertical correction.
+    fn discard_preview(&mut self, at: Instant, draft: Draft) {
+        let at = at.max(self.drawn).max(self.travel.at);
+        self.travel.from = self.position(at).xz();
+        self.travel.at = at;
+        self.from_y = self.height(at);
+        self.at = at;
+        self.to = draft.base;
+    }
+
     fn residual(&self, now: Instant) -> Vec3 {
         let age = now.saturating_duration_since(self.corrected);
         let t = (age.as_secs_f32() / self.correction_seconds).min(1.);
@@ -201,12 +213,7 @@ impl Motion {
             return;
         };
         let Some(path) = &mut self.path else { return };
-        let shown = path.position(now);
-        path.to = draft.base;
-        path.travel.from = shown.xz();
-        path.travel.at = now;
-        path.from_y = shown.y;
-        path.at = now;
+        path.discard_preview(now, draft);
     }
 
     pub fn predicted_feet(&self) -> Option<[f32; 3]> {
@@ -231,23 +238,6 @@ impl Motion {
         world: &mut World,
     ) {
         let input = movement_only(input);
-        if let Some(draft) = self.draft.take()
-            && let Some(path) = &mut self.path
-        {
-            if same_controls(draft.input, input)
-                && let Some(expected) = preview(draft.base, input, actor, world, self.pending.len())
-            {
-                // Recheck collision and the exact sampled aim. Sending
-                // owns this step now and must not advance it a second time.
-                path.to = expected;
-                self.pending.push_back(Sample {
-                    input,
-                    expected: Some(expected),
-                });
-                return;
-            }
-            path.to = draft.base;
-        }
         let expected = self.advance(at, input, turned, actor, world);
         self.pending.push_back(Sample { input, expected });
     }
@@ -280,8 +270,23 @@ impl Motion {
         world: &mut World,
     ) -> Option<Player> {
         let previous = self.before_repeat(input);
+        let draft = self.draft.take();
         self.path.as_mut().and_then(|path| {
-            let next = preview(path.to, input, actor, world, self.pending.len())?;
+            // Always resample collision and aim from the last sent step.
+            // Keep an unchanged preview on its original animation clock.
+            let base = draft.as_ref().map_or(path.to, |d| d.base);
+            let next = preview(base, input, actor, world, self.pending.len());
+            if let Some(draft) = draft {
+                if let Some(step) = next
+                    && same_controls(draft.input, input)
+                    && step.feet == path.to.feet
+                {
+                    path.to = step;
+                    return next;
+                }
+                path.discard_preview(at, draft);
+            }
+            let next = next?;
             let old = Vec3::from(path.to.feet);
             let goal = Vec3::from(next.feet).xz();
             let stride = old.xz().distance(goal);
