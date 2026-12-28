@@ -56,6 +56,56 @@ fn capture(name: &str, image: &RgbaImage) -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn confirmed_liquid_plumes_are_visible_then_clear_in_both_looks() -> Result<()> {
+    use rustcraft_voxel::machines::{DeviceEvent, DeviceSound::*};
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    stage.world.set(8, Y - 1, 8, Block::Stone);
+    let focus = FEET + Vec3::Y * 0.84;
+    let eye = FEET + Vec3::new(0.3, 1.9, 2.5);
+    let mut life = Life::default();
+    let mut sample = |stage: &mut Stage, age: u64| {
+        life.time = 6000 + age;
+        elixirs::actors_from(stage, &life, None, focus, eye)
+    };
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for (sound, cell) in [
+            (Evaporate, Block::Air),
+            (CoolLava, Block::Obsidian),
+            (Extinguish, Block::Water),
+        ] {
+            stage.world.set(8, Y, 8, cell);
+            mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+            // Match terrain, sky and texture animation at both sample ticks.
+            let empty = sample(&mut stage, 4)?;
+            let later = sample(&mut stage, 14)?;
+            stage.gpu.liquid_effect(DeviceEvent {
+                tick: 6000,
+                at: [8, Y, 8],
+                sound,
+            });
+            let live = sample(&mut stage, 4)?;
+            let changed = empty
+                .pixels()
+                .zip(live.pixels())
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(changed > 40, "{look:?} {sound:?} changed {changed} pixels");
+            assert!(
+                sample(&mut stage, 14)? == later,
+                "{look:?} {sound:?} outlived the burst"
+            );
+            let name = format!("{}-{sound:?}", look.name());
+            capture(&format!("{name}-control"), &empty)?;
+            capture(&format!("{name}-active"), &live)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn hearth_gallery_and_cooking() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
