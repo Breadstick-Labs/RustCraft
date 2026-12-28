@@ -68,10 +68,16 @@ impl crate::life::Actor {
 }
 
 impl Horde {
-    pub(in crate::life) fn handles(&self) -> impl Iterator<Item = &u64> {
-        self.members
-            .keys()
-            .chain(self.pending.iter().map(|call| &call.caller))
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.members)?;
+        for call in &self.pending {
+            ids.actor(call.caller)?;
+            call.focus.check_record(ids)?;
+        }
+        Ok(())
     }
 
     pub(in crate::life) fn empty(&self) -> bool {

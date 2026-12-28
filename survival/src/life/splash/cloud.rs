@@ -17,6 +17,15 @@ pub(super) enum Target {
     Creature(u64),
 }
 
+impl Target {
+    pub(super) fn resident(self) -> Option<u64> {
+        match self {
+            Self::Avatar(_) => None,
+            Self::Creature(id) => Some(id),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Cloud {
     pub(super) at: Point,
@@ -92,6 +101,10 @@ impl Life {
 }
 
 impl Cloud {
+    pub(super) fn residents(&self) -> impl Iterator<Item = u64> + '_ {
+        self.next.iter().filter_map(|(target, _)| target.resident())
+    }
+
     pub(super) fn new(at: Point, source: Stack, owner: Option<u64>) -> Self {
         Self {
             at,
