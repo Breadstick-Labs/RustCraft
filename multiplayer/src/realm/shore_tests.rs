@@ -172,6 +172,102 @@ fn a_busy_dock_has_one_boat_two_seats_and_one_displaced_pad() -> Result<()> {
 }
 
 #[test]
+fn rowing_across_a_chunk_seam_then_turning_and_stepping_ashore_keeps_one_boat() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = dock(dir.path(), Mode::Survival)?;
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([3.5, 116., -16.5]);
+    input(&mut r, A, Some(Command::Use), 0)?;
+    r.step();
+    assert!(r.explorers[&A].pack.items.belt[0].is_none());
+    input(&mut r, A, Some(Command::Use), 0)?;
+    r.step();
+    let ticket = r.explorers[&A].mount.unwrap();
+    let mut rider = Baseline::default();
+    let mut watcher = Baseline::default();
+    let start = boats(&frame(&r, A, &mut rider)?)[0];
+    assert!(start[2] > -16.);
+    let mut previous = start;
+    let mut before_turn = None;
+    let heading = |frame: &Frame| {
+        frame
+            .entities
+            .iter()
+            .find_map(|e| match e.body {
+                Body::Vehicle(VehicleKind::Boat, yaw) => Some(yaw),
+                _ => None,
+            })
+            .unwrap()
+    };
+    for tick in 1..=85 {
+        let movement = match tick {
+            1..=65 => [0, 1],
+            66..=75 => [0, 0],
+            _ => [1, 0],
+        };
+        r.input(
+            &A,
+            Input {
+                movement,
+                ..Default::default()
+            },
+        )?;
+        r.step();
+        let a = frame(&r, A, &mut rider)?;
+        let b = frame(&r, B, &mut watcher)?;
+        assert_eq!(a.explorer.mount, Some(ticket));
+        assert_eq!(a.player.feet, b.peers[0].feet);
+        let craft = boats(&a);
+        assert_eq!(craft.len(), 1);
+        assert_eq!(craft, boats(&b));
+        assert_eq!(heading(&a), heading(&b));
+        let at = craft[0];
+        let surface = r
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .water_surface(at);
+        assert!((at[1] + 0.04 - surface).abs() < 0.001);
+        assert!(
+            (at[1] - previous[1]).abs() < 0.01,
+            "tick={tick} {previous:?} -> {at:?}"
+        );
+        assert!(a.player.feet[1] > surface);
+        if tick == 75 {
+            assert_eq!(at, previous);
+            assert!(at[2] < -20.);
+            before_turn = Some(heading(&a));
+        }
+        if tick == 85 {
+            assert!((heading(&a) - before_turn.unwrap()).cos() < 0.98);
+        }
+        previous = at;
+    }
+    input(&mut r, A, Some(Command::Dismount), 0)?;
+    r.step();
+    let ashore = frame(&r, A, &mut rider)?;
+    assert!(ashore.explorer.mount.is_none());
+    assert_eq!(ashore.player.feet[1..], [116., -21.5]);
+    let moored = boats(&ashore);
+    assert_eq!(moored.len(), 1);
+    assert_eq!(moored, boats(&frame(&r, B, &mut watcher)?));
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "ignored", None)?;
+    join(&mut r)?;
+    for id in [A, B] {
+        let view = frame(&r, id, &mut Baseline::default())?;
+        assert_eq!(boats(&view), moored);
+        assert!(view.explorer.mount.is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_swimmer_at_the_surface_prevents_a_launch_and_a_pad() -> Result<()> {
     for id in [111, 333] {
         let dir = tempfile::tempdir()?;
