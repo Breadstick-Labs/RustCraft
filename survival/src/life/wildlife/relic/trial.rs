@@ -1,9 +1,13 @@
 use super::*;
 use rustcraft_voxel::ChunkPos;
+#[cfg(test)]
+mod admission;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Wave {
+    #[serde(deserialize_with = "unique_ids")]
     players: BTreeSet<u64>,
+    #[serde(deserialize_with = "unique_ids")]
     living: BTreeSet<u64>,
     spawned: usize,
     next: u64,
@@ -14,26 +18,45 @@ pub(super) struct Wave {
     potato_rewards: bool,
 }
 
-impl Relics {
-    pub(in crate::life) fn wave_cells(&self) -> impl Iterator<Item = Cell> + '_ {
-        self.waves.keys().copied()
-    }
-
-    pub(in crate::life) fn wave_matches(&self, cell: Cell, phase: u8) -> bool {
-        match (phase, self.waves.get(&cell)) {
-            (0 | 1, None) => true,
-            (2..=4, Some(wave)) => {
-                !wave.players.is_empty()
-                    && wave.living.len() <= wave.spawned
-                    && (phase == 2 || wave.living.is_empty())
-            }
-            (5, Some(wave)) => wave.players.is_empty() && wave.living.is_empty(),
-            _ => false,
+fn unique_ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<u64>, D::Error> {
+    let mut ids = BTreeSet::new();
+    for id in Vec::<u64>::deserialize(d)? {
+        if !ids.insert(id) {
+            return Err(serde::de::Error::custom("duplicate trial participant"));
         }
+    }
+    Ok(ids)
+}
+
+impl Relics {
+    pub(in crate::life) fn has_wave(&self, cell: Cell) -> bool {
+        self.waves.contains_key(&cell)
     }
 
     pub(in crate::life::wildlife) fn trial_member(&self, id: u64) -> bool {
         self.waves.values().any(|wave| wave.living.contains(&id))
+    }
+}
+
+impl Wave {
+    fn valid_progress(&self, cage: Block, ominous: bool, phase: u8) -> bool {
+        let remaining = self.players.len();
+        if self.living.len() > self.spawned || phase != 2 && !self.living.is_empty() {
+            return false;
+        }
+        let total = |extra| limits(cage, ominous, extra).1;
+        match phase {
+            2 => remaining > 0 && self.spawned <= total(remaining - 1),
+            3 => remaining > 0 && self.spawned == total(remaining - 1),
+            // Delivering a reward removes one player at a time. The original
+            // group had at least as many members as the remaining payees.
+            4 | 5 if (phase == 5) == (remaining == 0) => {
+                let step = total(1) - total(0);
+                self.spawned >= total(remaining.saturating_sub(1))
+                    && (self.spawned - total(0)).is_multiple_of(step)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -91,7 +114,72 @@ impl Relics {
     }
 }
 
+impl Egg {
+    // These conversions keep the original handle. A newly spawned helper,
+    // offspring or split slime receives its own handle and is never enrolled.
+    fn can_be_member(self, e: &Entity) -> bool {
+        use Creature::*;
+        let (Body::Creature(actual) | Body::Young(actual)) = e.body else {
+            return false;
+        };
+        if self.infected() || self.kind == Villager {
+            return matches!(actual, Villager | Witch) || e.zombie_villager().is_some();
+        }
+        if self.kind.zombie_family() && e.zombie_villager().is_some() {
+            return false;
+        }
+        self.kind == actual
+            || matches!(
+                (self.kind, actual),
+                (
+                    Zombie | Husk | Drowned | Frostbite,
+                    Zombie | Drowned | Frostbite
+                ) | (Skeleton, Stray)
+                    | (Hoglin, Zoglin)
+                    | (Pig | Piglin | PiglinBrute, Pigman)
+                    | (Mooshroom, Cow)
+            )
+    }
+}
+
 impl Life {
+    pub(in crate::life) fn check_waves(
+        &self,
+        mut read: impl FnMut(Cell) -> std::io::Result<Block>,
+    ) -> Result<(), Cell> {
+        let mut claims = BTreeMap::new();
+        let mut available = self.next_id;
+        for (&p, wave) in &self.relics.waves {
+            let block = read(p).map_err(|_| p)?;
+            let (cage, ominous, phase) = block.trial_state().ok_or(p)?;
+            let egg = self.configured_egg(p, block).ok_or(p)?;
+            if !wave.valid_progress(cage, ominous, phase) {
+                return Err(p);
+            }
+            // Every successful birth spends a distinct local handle, even
+            // if this cage has already paid some players or a mob has died.
+            available = available.checked_sub(wave.spawned as u64).ok_or(p)?;
+            for &id in &wave.living {
+                if id == 0 || id > self.next_id || claims.insert(id, (p, egg)).is_some() {
+                    return Err(p);
+                }
+            }
+        }
+        // A defeated member can be absent until the cage next ticks. Its
+        // handle cannot be reissued. Still check every present resident
+        // before an omen can retire it or a wave can grant a reward.
+        if !claims.is_empty() {
+            for e in self.saved_actors() {
+                if let Some(&(p, egg)) = claims.get(&e.id)
+                    && (e.birth.is_some() || !egg.can_be_member(e))
+                {
+                    return Err(p);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn tick_trial(
         &mut self,
         w: &mut World,

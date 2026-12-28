@@ -86,6 +86,24 @@ fn old_selectors_join_once_without_loading_the_terrain_or_resetting_a_clock() {
 }
 
 #[test]
+fn old_custom_trials_must_use_issued_eggs() {
+    let mut w = World::new(64);
+    let cell = [0, 116, 0];
+    w.set(0, 116, 0, Block::EmptySpawner.trial_pose(true, 1));
+    let mut life = Life::default();
+    life.relics.eggs.insert(cell, 192);
+    assert!(life.prepare_cages(&w, true).is_err());
+    let mut life = Life::default();
+    life.cages.insert(
+        cell,
+        Cage::Trial {
+            occupant: SpawnSpec::Adult(Creature::LanternMoth),
+        },
+    );
+    life.prepare_cages(&w, false).unwrap();
+}
+
+#[test]
 fn lost_and_crossed_targets_fail_before_the_first_tick() {
     let mut w = World::new(64);
     let cell = [0, 116, 0];

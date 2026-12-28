@@ -195,6 +195,9 @@ impl Plan {
             if !plan.schema.layers.contains_key(&dimension) || !seen.insert(dimension) {
                 return Err(invalid("Mismatched simulation and terrain dimensions"));
             }
+            if legacy {
+                life.check_old_residents()?;
+            }
             life.prepare_wool(legacy)
                 .and_then(|_| life.prepare_creepers(legacy))
                 .and_then(|_| life.prepare_cages(terrain, legacy))

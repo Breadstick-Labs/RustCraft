@@ -177,8 +177,9 @@ async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() ->
         use serde_json::json;
         let mut cages = Vec::new();
         let mut waves = Vec::new();
+        let mut issued = 0;
         for &(p, block) in &cells {
-            let Some((selector, _, phase)) = block.trial_state() else {
+            let Some((selector, ominous, phase)) = block.trial_state() else {
                 continue;
             };
             if selector == Block::EmptySpawner {
@@ -186,14 +187,33 @@ async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() ->
             }
             if phase >= 2 {
                 let players = if phase == 5 { vec![] } else { vec![1] };
+                // Active cages are waiting for their first birth. Every
+                // payout and cooldown must account for a whole solo wave.
+                use Block::*;
+                let spawned = match selector {
+                    _ if phase == 2 => 0,
+                    TrialBreezeSpawner => 2,
+                    TrialSpiderSpawner
+                    | TrialCaveSpiderSpawner
+                    | TrialSilverfishSpawner
+                    | TrialSlimeSpawner
+                        if ominous =>
+                    {
+                        12
+                    }
+                    _ => 6,
+                };
+                issued += spawned;
                 waves.push(json!([p, {
-                    "players": players, "living": [], "spawned": 6, "next": 40,
+                    "players": players, "living": [], "spawned": spawned, "next": 40,
                     "reward": 40, "cooldown": 36000, "potato_rewards": true
                 }]));
             }
         }
         assert_eq!((cages.len(), waves.len()), (10, 120));
+        assert_eq!(issued, 588);
         let mut life = serde_json::to_value(Life::default())?;
+        life["next_id"] = json!(issued);
         life["cages"] = json!(cages);
         life["relics"] = json!({"waves": waves, "claims": [], "vaults": [], "omens": {}});
         let terrain = root.join("uplands.rcvox");

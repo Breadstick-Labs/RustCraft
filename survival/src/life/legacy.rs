@@ -194,7 +194,20 @@ macro_rules! positional_tags {
     }
 }
 
-positional_tags!(OldCreature => Creature {
+// Positional saves and the following unversioned JSON format had the same
+// roster. Check names against that roster even after a new egg is registered.
+macro_rules! old_creatures {
+    ($($tag:ident),+ $(,)?) => {
+        positional_tags!(OldCreature => Creature { $($tag),+ });
+        impl Creature {
+            pub(super) fn in_old_roster(self) -> bool {
+                matches!(self, $(Self::$tag)|+)
+            }
+        }
+    }
+}
+
+old_creatures! {
     Zombie,
     Sheep,
     Cow,
@@ -283,7 +296,27 @@ positional_tags!(OldCreature => Creature {
     Zoglin,
     ZombieHorse,
     ZombieNautilus,
-});
+}
+
+impl Life {
+    pub(crate) fn check_old_residents(&self) -> std::io::Result<()> {
+        for actor in self.saved_actors() {
+            if let Body::Creature(kind) | Body::Young(kind) = actor.body
+                && !kind.in_old_roster()
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "Actor {} has a species unknown to the original save format",
+                        actor.id
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 positional_tags!(OldShot => ShotKind {
     IceBall, Trident, WindCharge, SmallFireball, Fireball, Potion, Skull,
     BlueSkull, Fangs, DragonFireball, Spit

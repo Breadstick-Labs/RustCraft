@@ -191,7 +191,9 @@ impl Life {
             )?;
         }
         for (cell, meta) in std::mem::take(&mut self.relics.eggs) {
-            let egg = eggs::from_meta(meta.into()).ok_or_else(|| damaged(cell))?;
+            let egg = eggs::from_meta(meta.into())
+                .filter(|egg| egg.kind.in_old_roster())
+                .ok_or_else(|| damaged(cell))?;
             insert(
                 cell,
                 Cage::Trial {
@@ -240,19 +242,11 @@ impl Life {
         for (cell, block) in world.indexed_devices() {
             if let Some((selector, _, phase)) = block.trial_state()
                 && (selector == Block::EmptySpawner && !self.cages.contains_key(&cell)
-                    || !self.relics.wave_matches(cell, phase))
+                    || self.relics.has_wave(cell) != (phase >= 2))
             {
                 return Err(damaged(cell));
             }
         }
-        for cell in self.relics.wave_cells() {
-            let Some((_, _, phase)) = reader.block(cell)?.trial_state() else {
-                return Err(damaged(cell));
-            };
-            if !self.relics.wave_matches(cell, phase) {
-                return Err(damaged(cell));
-            }
-        }
-        Ok(())
+        self.check_waves(|cell| reader.block(cell)).map_err(damaged)
     }
 }
