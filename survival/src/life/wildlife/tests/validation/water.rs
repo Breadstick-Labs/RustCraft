@@ -21,7 +21,11 @@ fn burning_birds_cross_the_surface_before_the_pulse_and_keep_their_drops_after_r
             ("bank", Air, 0.5, 0., false),
             ("pool", Water, 0.5, 0., true),
             ("above", Water, 0.5, 0.9, false),
+            // Java 26.4 gives an exposed fall the same 8/9 contact
+            // height as a source. At 0.9 only a continuing fall quenches.
             ("fall", FallingWater, 0.5, 0.9, true),
+            ("fall_lip", FallingWater, 0.5, 0.887, true),
+            ("above_fall", FallingWater, 0.5, 0.9, false),
             ("stream", FlowingWater, 0.5, 0., true),
             ("trickle", WaterFlow7, 0.5, 0., true),
             ("above_trickle", WaterFlow7, 0.5, 0.125, false),
@@ -42,6 +46,7 @@ fn burning_birds_cross_the_surface_before_the_pulse_and_keep_their_drops_after_r
                     life.time = tick - 1;
                     life.environment.weather = crate::environment::Weather::Clear;
                     w.set(0, Y, 0, liquid);
+                    w.set(0, Y + 1, 0, if site == "fall" { FallingWater } else { Air });
                     let at = [x, Y as f32 + lift, 0.5];
                     life.entity(
                         at,

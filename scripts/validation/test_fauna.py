@@ -30,11 +30,13 @@ class CureChecks(TestCase):
 
 class PoultryChecks(TestCase):
     def test_water_saves_one_measure_and_prevents_cooked_drops(self):
-        sites = ("bank pool above fall stream trickle above_trickle edge wing clear empty low level mid full rim")
+        sites = ("bank pool above fall fall_lip above_fall stream trickle above_trickle edge wing clear "
+                 "empty low level mid full rim")
         levels = dict(empty=0, low=0, level=1, mid=1, full=2, rim=3)
         rows = {}
         for site, chick, tick, reload in product(sites.split(), (False, True), (19, 20), ("true", "false")):
-            dry = site in ("bank", "above", "above_trickle", "clear", "empty", "level", "rim") or (chick and site == "wing")
+            dry = site in ("bank", "above", "above_fall", "above_trickle", "clear", "empty", "level", "rim")
+            dry |= chick and site == "wing"
             name = "Chick" if chick else "Chicken"
             rows[f"{name}/{site}/{tick}/{reload}"] = dict(
                 health=4 - int(dry and tick == 20), burning=dry, level=levels.get(site),
@@ -43,6 +45,7 @@ class PoultryChecks(TestCase):
         fauna.validate_water(cases)
         for case, field, value in [("Chick/wing", "burning", False), ("Chicken/full", "level", 3),
                                    ("Chicken/stream", "cooked", 1), ("Chick/bank", "raw", 1),
+                                   ("Chicken/above_fall", "burning", False), ("Chick/fall_lip", "health", 3),
                                    ("Chicken/level", "health", 4), ("Chicken/pool", "raw", True)]:
             row = rows[case + "/20/true"]
             original = row[field]
