@@ -317,7 +317,9 @@ EFFORT = {
     "sprint_jump": (1, 409, 375, 200, 1), "held_jump": (20, 0, 1362, 100, 2),
     "fall": (20, 5612, -12200, 0, 0), "piston": (3, 1000, 0, 0, 0),
     "swim": (20, 2800, 0, 28, 0), "fast_swim": (20, 3640, 0, 36, 0),
-    "rise": (20, 0, 3000, 30, 0), "sink": (20, 0, -1517, 0, 0),
+    # Water drag now approaches -0.5 m/s. The 60 Hz controller integrates
+    # after each substep, within one step of the 20-turn target (-376 mm).
+    "rise": (20, 0, 3000, 30, 0), "sink": (20, 0, -393, 0, 0),
     "drift": (20, 1390, 0, 14, 0), "swim_wall": (20, 0, 0, 0, 0),
     "downstream": (20, 4190, 0, 42, 0), "upstream": (20, 1410, 0, 14, 0),
 }

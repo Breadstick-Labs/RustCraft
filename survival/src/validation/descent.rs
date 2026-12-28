@@ -105,6 +105,20 @@ fn descend(
     reload: bool,
 ) -> Landing {
     let (mut w, mut p, mut life, mut actor) = rig(start);
+    // An idle 24-block descent in still water outlasts a full breath.
+    // Isolate landing damage in that shaft. The thin layer, gap and
+    // timed drowning controls continue without a breathing effect.
+    let timeout = if cover == Water && band == "all" {
+        actor.gear.effects.push(crate::alchemy::Dose {
+            effect: crate::alchemy::Effect::WaterBreathing,
+            ticks: 1200,
+            amplifier: 0,
+            splash: false,
+        });
+        1200
+    } else {
+        800
+    };
     w.set(X, Y, 0, floor);
     let levels = match band {
         "low" => 89..=89,
@@ -118,7 +132,7 @@ fn descend(
     }
     life.tick_actor(&mut w, &mut actor, p.feet, false);
     let mut result: Option<Landing> = None;
-    for t in 1..=800 {
+    for t in 1..=timeout {
         let mut touchdown = None;
         for _ in 0..substeps {
             p.step(&mut w, Default::default(), false, 0.05 / substeps as f32);

@@ -514,7 +514,10 @@ impl Player {
         } else if dive {
             motion.y
         } else if wet {
-            (self.velocity - 4. * dt).max(-2.)
+            // An idle swimmer carries 80% of the previous vertical speed
+            // and sinks another 0.005 blocks/tick each turn. Interpolate
+            // that decay over the physics steps, even on jump release.
+            -0.5 + (self.velocity.max(-2.) + 0.5) * 0.8_f32.powf(dt * 20.)
         } else if body.deep_lava || (body.lava_stroke && jump) {
             // After entry each submerged turn carries half the previous
             // speed and adds 0.02 blocks/tick of downward motion.

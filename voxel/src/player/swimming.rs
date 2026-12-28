@@ -34,8 +34,7 @@ impl Player {
         // A player wading or brushing a hanging fall cannot start a
         // dive. Ongoing strokes only need contact with the short body.
         let immersed = |w: &mut World| {
-            let [x, y, z] = self.feet.map(|v| v.floor() as i32);
-            w.get(x, y, z).water_level().is_some() && w.medium(self.eye().into()).is_water()
+            w.medium(self.eye().into()).is_water() && w.medium(self.feet).is_water()
         };
         if stroking && body.water && (before || immersed(world)) {
             self.swimming = true;
@@ -76,6 +75,20 @@ mod tests {
         player.feet[1] = 110.;
         player.update_pose(&mut w, true);
         assert!(!player.swimming);
+    }
+
+    #[test]
+    fn a_dry_gap_between_a_shallow_tip_and_a_hanging_fall_cannot_toggle_the_pose() {
+        let mut w = World::new(7);
+        w.install(ChunkPos { x: 0, z: 0 }, Column::empty_for(w.generator()));
+        w.set(8, 110, 8, Block::WaterFlow7);
+        w.set(8, 112, 8, Block::FallingWater);
+        let mut p = Player::new(7);
+        p.relocate([8.5, 110.7, 8.5]);
+        for _ in 0..3 {
+            assert!(p.update_pose(&mut w, true).water);
+            assert!(!p.swimming);
+        }
     }
 
     #[test]

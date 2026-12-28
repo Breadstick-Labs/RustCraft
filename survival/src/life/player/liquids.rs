@@ -74,11 +74,13 @@ impl Pool {
 #[test]
 fn swimmers_sink_rise_sprint_and_drop_below_the_surface_again() {
     let mut pool = Pool::new(Water, 6, [6.5, FLOOR + 2.5, 8.5]);
-    for _ in 0..12 {
+    for _ in 0..20 {
         assert!(!pool.turn(0., false, false));
     }
     let low = pool.player.feet[1];
-    assert!((FLOOR + 1.5..FLOOR + 2.5).contains(&low));
+    // A free 20-turn descent in a six-deep pool ends at +2.124.
+    // Allow one world step for the controller's substep integration.
+    assert!((low - FLOOR - 2.124).abs() < 0.026, "{low}");
     for _ in 0..8 {
         assert!(!pool.turn(0., true, false));
     }
@@ -208,7 +210,8 @@ fn holding_forward_against_a_submerged_wall_cannot_launch_the_player() {
                 splash: false,
             });
         }
-        for _ in 0..80 {
+        // Allow for the full four-block descent at the idle sink rate.
+        for _ in 0..160 {
             let previous = pool.player.feet[1];
             pool.turn(1., false, false);
             assert!(pool.player.feet[1] <= previous + 0.001);

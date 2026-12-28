@@ -147,7 +147,12 @@ fn food_follows_steps_and_liftoffs_instead_of_buttons() {
         if case == "rise" {
             assert!((p.feet[1] - y - 3.).abs() < 0.001);
         }
-        if matches!(case, "sink" | "fall") {
+        if case == "sink" {
+            // One second of passive water drag in a deep pool. The dry
+            // fall below remains a control for ordinary gravity.
+            assert!((p.feet[1] - y + 0.376).abs() < 0.026);
+        }
+        if case == "fall" {
             assert!(p.feet[1] < y - 1.);
         }
         observe(case, &l, &a, start, p.feet);
