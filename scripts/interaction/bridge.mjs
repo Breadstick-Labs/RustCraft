@@ -14,9 +14,14 @@ function prepare({ endpoint, look }) {
   Object.defineProperty(window, 'bridge', {
     get() {
       if (!window.bridgeStatus) return
-      const [y, z, grounded, actual, shown, block, preview, mesh, other, sprint, overGap] =
-        window.bridgeStatus
-      return { y, z, grounded, actual, shown, block, preview, mesh, other, sprint, overGap }
+      const [
+        y, z, grounded, actual, shown, block, preview, mesh, other, sprint, overGap,
+        localY, localZ, localOverGap, cameraY, cameraZ, cameraOverGap,
+      ] = window.bridgeStatus
+      return {
+        y, z, grounded, actual, shown, block, preview, mesh, other, sprint, overGap,
+        localY, localZ, localOverGap, cameraY, cameraZ, cameraOverGap,
+      }
     },
   })
   // At each real indicator draw, count a missing surface between the
@@ -33,9 +38,15 @@ function prepare({ endpoint, look }) {
       const sample = window.coverage
       if (!cover && !sample.draws) return
       sample.draws++
-      if (!bridge.grounded || bridge.y !== 120) sample.unsupported++
+      const pose = bridge
+      if (!pose.grounded || pose.y !== 120 || pose.localY !== 120 || pose.cameraY !== 120)
+        sample.unsupported++
       const age = performance.now() - press
       if (cover) sample.firstCoverMs ??= age
+      if (cover && !pose.block && !pose.overGap) {
+        if (pose.localOverGap) sample.localStepMs ??= age
+        if (pose.cameraOverGap) sample.cameraStepMs ??= age
+      }
       if (bits & 2) sample.confirmedMs ??= age
       if (!cover && ready) sample.currentMs ??= age
       if (cover && (bits & 2) && !ready) sample.pending++
@@ -161,13 +172,16 @@ export async function bridge(browser, url, address, out, first, rtt) {
   await Promise.all(pages.map(page => page.evaluate(() => window.suspend())))
   await Promise.all(pages.map(claim))
   route.previews = await Promise.all(pages.map(state))
+  assert.ok(!route.previews[0].localOverGap && !route.previews[0].cameraOverGap)
   // Signal forward on the very next draw, before either result arrives.
   await builder.keyboard.down('w')
   await ready(
     builder,
-    () => bridge.sprint && bridge.preview && !bridge.block && bridge.actual === 1 && !bridge.shown,
+    () => bridge.sprint && bridge.preview && !bridge.block && bridge.actual === 1 && !bridge.shown &&
+      bridge.localOverGap && bridge.cameraOverGap && coverage.cameraStepMs != null,
   )
   route.step = await state(builder)
+  assert.ok(!route.step.overGap && route.step.localOverGap && route.step.cameraOverGap)
   route.winnerWindow = await winner.evaluate(() => window.resume())
   await ready(winner, () => bridge.block && bridge.actual === 0)
   route.loserWindow = await loser.evaluate(() => window.resume())
@@ -190,6 +204,9 @@ export async function bridge(browser, url, address, out, first, rtt) {
     return { requests: totals(requests), views: totals(views) }
   })
   route.coverage = await Promise.all(pages.map(page => page.evaluate(() => window.coverage)))
+  const crossing = route.coverage[0]
+  for (const when of [crossing.localStepMs, crossing.cameraStepMs])
+    assert.ok(crossing.firstCoverMs <= when && when <= crossing.releasedMs, JSON.stringify(crossing))
   for (const sample of route.coverage) {
     assert.ok(sample.draws > 1 && sample.published)
     assert.equal(sample.missing, 0)

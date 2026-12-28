@@ -307,8 +307,14 @@ impl Desktop {
         let cell = [15, 119, -1];
         // The center can cross the edge while a heel still touches the
         // runway. Test the same footprint that placement checks.
-        let over_gap = rustcraft_voxel::player::occupied_cells(self.player.feet)
-            .all(|[x, _, z]| x == cell[0] && z == cell[2]);
+        let over_gap = |feet| {
+            rustcraft_voxel::player::occupied_cells(feet)
+                .all(|[x, _, z]| x == cell[0] && z == cell[2])
+        };
+        // These observations intentionally come from different paths.
+        // The picking pose is physical. Only the view gets easing.
+        let local = self.aiming_view().feet;
+        let camera = (glam::Vec3::from(self.player.feet) + self.remote.offset).to_array();
         let belt = &self.explorer.pack.items.belt;
         let shown = self.remote.placements.belt(belt);
         let status = js_sys::Array::new();
@@ -323,7 +329,13 @@ impl Desktop {
             self.scene.cell_current(cell) as u8 as f32,
             self.trial.friend as f32,
             self.fov.sprinting as u8 as f32,
-            over_gap as u8 as f32,
+            over_gap(self.player.feet) as u8 as f32,
+            local[1],
+            local[2],
+            over_gap(local) as u8 as f32,
+            camera[1],
+            camera[2],
+            over_gap(camera) as u8 as f32,
         ] {
             status.push(&value.into());
         }
