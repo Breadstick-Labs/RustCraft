@@ -174,6 +174,7 @@ impl Life {
                 || (old.can_waterlog() && !old.is_waterlogged()) =>
             {
                 if w.generator().is_nether() {
+                    self.machines.evaporate(self.time, p);
                     return Some(325);
                 }
                 let filled = if old.can_waterlog() {
@@ -502,14 +503,25 @@ impl Life {
                 a.pack.items.belt[aim.slot] = Some(Stack::one(result));
             }
             a.journal.use_item(id);
-            out.changed = Some(bucket_at);
-            if result == 326 {
-                a.interaction.tell(Feedback::DrewWater, self.time);
-            } else if id == 326
-                && (!w.generator().is_nether() || a.mode != crate::progress::Mode::Creative)
-            {
-                a.interaction.tell(Feedback::PouredWater, self.time);
+            // No terrain changes on evaporation. The device event
+            // carries the hiss and steam at the site of the pour.
+            let evaporated = id == 326 && w.generator().is_nether();
+            out.changed = (!evaporated).then_some(bucket_at);
+            let notice = match (id, result) {
+                (325, 326) => Some(Feedback::DrewWater),
+                (325, 327) => Some(Feedback::DrewLava),
+                (326, _) if evaporated => Some(Feedback::Evaporated),
+                (326, _) => Some(Feedback::PouredWater),
+                (327, _) => Some(Feedback::PouredLava),
+                _ => None,
+            };
+            if let Some(note) = notice {
+                a.interaction.tell(note, self.time);
             }
+            return true;
+        }
+        if id == 325 && soil.is_fluid() && crate::placement::draw_liquid(soil).is_none() {
+            a.interaction.tell(Feedback::NeedsSource, self.time);
             return true;
         }
         false

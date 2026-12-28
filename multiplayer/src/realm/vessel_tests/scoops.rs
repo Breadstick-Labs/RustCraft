@@ -14,10 +14,10 @@ fn arrive(r: &mut Realm, id: Id) -> Result<()> {
     Ok(())
 }
 
-fn pit(dir: &std::path::Path, source: Block, shaft: bool) -> Result<Realm> {
+fn pit(dir: &std::path::Path, first: Id, source: Block, shaft: bool) -> Result<Realm> {
     let mut r = Realm::open(dir, "49", None)?;
     r.mode = Mode::Survival;
-    arrive(&mut r, PLAYERS[0])?;
+    arrive(&mut r, first)?;
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     layer.life.rules.spawn_animals = false;
     layer.life.rules.spawn_monsters = false;
@@ -42,6 +42,7 @@ fn scoop(r: &Realm, id: Id) -> Result<()> {
             std::f32::consts::PI
         },
         pitch: -0.8,
+        edit: Some(Edit::Place(SITE)),
         command: Some(Command::Use),
         ..Default::default()
     };
@@ -59,8 +60,8 @@ fn one_isolated_source_yields_one_bucket_in_either_input_order_even_after_reconn
     for (source, product) in [(Water, 326), (Lava, 327)] {
         for order in [[a, b], [b, a]] {
             let dir = tempfile::tempdir()?;
-            let mut r = pit(dir.path(), source, false)?;
-            arrive(&mut r, b)?;
+            let mut r = pit(dir.path(), order[0], source, false)?;
+            arrive(&mut r, order[1])?;
             let mut views = PLAYERS.map(|_| viewer());
             for (id, view) in PLAYERS.into_iter().zip(&mut views) {
                 deliver(&r, id, view)?;
@@ -90,10 +91,17 @@ fn one_isolated_source_yields_one_bucket_in_either_input_order_even_after_reconn
                     assert_eq!(items.belt.iter().chain(&items.bag).flatten().count(), 1);
                     assert_eq!(view.1.get(0, 116, -2), Air);
                     assert!(f.placement.is_none() && f.entities.is_empty());
-                    if restart {
-                        assert!(f.interaction.gesture(f.simulation_clock).sound.is_none());
-                        assert!(f.peers.iter().all(|p| p.gesture.sound.is_none()));
-                    }
+                    let now = f.simulation_clock;
+                    let heard = std::iter::once(f.interaction.gesture(now))
+                        .chain(f.peers.iter().map(|peer| peer.gesture))
+                        .filter_map(|gesture| gesture.sound)
+                        .collect::<Vec<_>>();
+                    let cue = if source == Lava {
+                        ActionSound::DrawLava
+                    } else {
+                        ActionSound::DrawWater
+                    };
+                    assert_eq!(heard, vec![(now, cue); usize::from(!restart)]);
                 }
             }
         }
@@ -107,7 +115,7 @@ fn joining_during_a_fall_then_scooping_leaves_both_observers_and_a_late_guest_dr
     let late = [3; 32];
     for (source, product, delay) in [(Water, 326, 5), (Lava, 327, 30)] {
         let dir = tempfile::tempdir()?;
-        let mut r = pit(dir.path(), source, true)?;
+        let mut r = pit(dir.path(), a, source, true)?;
         let mut views = [viewer(), viewer(), viewer()];
         deliver(&r, a, &mut views[0])?;
         for _ in 1..delay {

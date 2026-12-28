@@ -1,7 +1,7 @@
 //! Bucket targeting through a real fixed step, including the host's second ray.
 use super::*;
 use crate::realm::embedded::SlotState;
-use rustcraft_survival::placement;
+use rustcraft_survival::{life::Feedback, placement};
 use rustcraft_voxel::Generator;
 
 fn scoop(
@@ -45,6 +45,16 @@ fn scoop(
     }
     assert_eq!(tick.effects.owner_hit, Some((expected, before)));
     assert_eq!(tick.actions[0].changed, product.map(|_| expected));
+    let (notice, sound) = match product {
+        Some(326) => (Some(Feedback::DrewWater), Some(ActionSound::DrawWater)),
+        Some(327) => (Some(Feedback::DrewLava), Some(ActionSound::DrawLava)),
+        _ if before.is_fluid() => (Some(Feedback::NeedsSource), None),
+        _ => (None, None),
+    };
+    let now = slot.life.time;
+    let interaction = slot.explorer.interaction;
+    assert_eq!(interaction.message(now), notice);
+    assert_eq!(interaction.gesture(now).sound, sound.map(|cue| (now, cue)));
     assert_eq!(items.belt[0], Some(Stack::one(product.unwrap_or(325))));
     assert_eq!(items.belt.iter().chain(&items.bag).flatten().count(), 1);
     assert_eq!(
@@ -89,6 +99,20 @@ fn seed_64_lava_mouth_and_open_top_agree_with_the_authoritative_hit() -> Result<
     Ok(())
 }
 
+fn aisle(w: &mut World) -> Player {
+    for z in -7..=1 {
+        w.set(0, 115, z, Block::Stone);
+        for y in 116..=119 {
+            w.set(0, y, z, Block::Air);
+        }
+    }
+    let mut p = Player::in_world(w);
+    p.relocate([0.5, 116., 0.5]);
+    p.yaw = 0.;
+    p.pitch = -0.48;
+    p
+}
+
 #[test]
 fn only_an_unobstructed_source_on_the_ray_fills_the_bucket() -> Result<()> {
     use Block::*;
@@ -100,22 +124,13 @@ fn only_an_unobstructed_source_on_the_ray_fills_the_bucket() -> Result<()> {
             (stream, Stone, None),
         ] {
             let mut w = World::new(61);
-            for z in -5..=1 {
-                w.set(0, 115, z, Stone);
-                for y in 116..=119 {
-                    w.set(0, y, z, Air);
-                }
-            }
+            let mut p = aisle(&mut w);
             w.set(0, 116, -2, front);
             w.set(0, 116, -3, rear);
             if rear == Stone {
                 w.set(1, 115, -2, Stone);
                 w.set(1, 116, -2, source);
             }
-            let mut p = Player::in_world(&w);
-            p.relocate([0.5, 116., 0.5]);
-            p.yaw = 0.;
-            p.pitch = -0.48;
             let target = if product.is_some() {
                 [0, 116, -3]
             } else {
@@ -138,12 +153,7 @@ fn only_an_unobstructed_source_on_the_ray_fills_the_bucket() -> Result<()> {
 fn a_distant_supply_beyond_bucket_reach_is_never_selected() -> Result<()> {
     for source in [Block::Water, Block::Lava] {
         let mut w = World::new(61);
-        for z in -7..=1 {
-            w.set(0, 115, z, Block::Stone);
-            for y in 116..=119 {
-                w.set(0, y, z, Block::Air);
-            }
-        }
+        let mut p = aisle(&mut w);
         w.set(
             0,
             117,
@@ -155,9 +165,6 @@ fn a_distant_supply_beyond_bucket_reach_is_never_selected() -> Result<()> {
             },
         );
         w.set(0, 117, -6, source);
-        let mut p = Player::in_world(&w);
-        p.relocate([0.5, 116., 0.5]);
-        p.yaw = 0.;
         p.pitch = 0.;
         scoop(&mut w, &mut p, [0, 117, -2], None)?;
         assert_eq!(w.get(0, 117, -6), source);
@@ -175,16 +182,8 @@ fn a_stale_scoop_cannot_take_a_second_source_after_the_first_disappears() -> Res
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     layer.life.rules.spawn_animals = false;
     layer.life.rules.spawn_monsters = false;
-    for z in -5..=1 {
-        layer.world.set(0, 115, z, Stone);
-        for y in 116..=119 {
-            layer.world.set(0, y, z, Air);
-        }
-    }
     let p = &mut r.online.get_mut(&id).unwrap().player;
-    p.relocate([0.5, 116., 0.5]);
-    p.yaw = 0.;
-    p.pitch = -0.45;
+    *p = aisle(&mut layer.world);
     let hand = Some(Stack::one(325));
     r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = hand;
     layer.life.change(&mut layer.world, SITE, Water);
@@ -223,5 +222,36 @@ fn a_stale_scoop_cannot_take_a_second_source_after_the_first_disappears() -> Res
         r.layers[&Dimension::Overworld].world.loaded_block(behind),
         Some(Air)
     );
+    Ok(())
+}
+
+#[test]
+fn the_agent_crosshair_only_identifies_a_hidden_source_when_the_bucket_can_reach_it() -> Result<()>
+{
+    use Block::*;
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    let id = PLAYERS[0];
+    r.join(id, "Collector".into(), 1)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    r.online.get_mut(&id).unwrap().player = aisle(&mut layer.world);
+    for (hand, front, rear, name) in [
+        (325, LavaFlow2, Lava, "Lava source"),
+        (325, WaterFlow2, Water, "Water source"),
+        (325, LavaFlow2, Stone, "Flowing lava"),
+        (325, Stone, Lava, "Stone"),
+        (374, LavaFlow2, Lava, "Lava"),
+    ] {
+        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack::one(hand));
+        let w = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        w.set(0, 116, -2, front);
+        w.set(0, 116, -3, rear);
+        let view = r.agent_view(&id, &crate::agent::Action::default())?;
+        assert_eq!(view["crosshair"]["name"], name);
+        assert_eq!(view["crosshair"]["reachable"], true);
+        if name.ends_with("source") {
+            assert_eq!(view["crosshair"]["range"], 3);
+        }
+    }
     Ok(())
 }

@@ -207,17 +207,20 @@ fn creative_samples_match_contents_even_in_the_bag_and_still_give_feedback() {
     let (mut w, p) = scene(Generator::CURRENT);
     let draw = Some((Feedback::DrewWater, ActionSound::DrawWater));
     let pour = Some((Feedback::PouredWater, ActionSound::PourWater));
+    let draw_lava = Some((Feedback::DrewLava, ActionSound::DrawLava));
+    let pour_lava = Some((Feedback::PouredLava, ActionSound::PourLava));
     for (before, hand, after, product, feedback) in [
         (Cauldron, 326, CauldronFull, 325, pour),
-        (Cauldron, 327, LavaCauldron, 325, None),
+        (Cauldron, 327, LavaCauldron, 325, pour_lava),
         (Cauldron, 652, PowderCauldronFull, 325, None),
         (Cauldron, 373, CauldronOne, 374, pour),
         (CauldronOne, 373, CauldronTwo, 374, pour),
         (CauldronOne, 374, Cauldron, 373, draw),
         (Water, 374, Water, 373, draw),
         (Water, 325, Air, 326, draw),
+        (Lava, 325, Air, 327, draw_lava),
         (CauldronFull, 325, Cauldron, 326, draw),
-        (LavaCauldron, 325, Cauldron, 327, None),
+        (LavaCauldron, 325, Cauldron, 327, draw_lava),
         (PowderCauldronFull, 325, Cauldron, 652, None),
     ] {
         for (full, duplicate) in [(false, false), (false, true), (true, false)] {

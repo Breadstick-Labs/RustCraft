@@ -117,6 +117,10 @@ pub enum Feedback {
     AnchorSet,
     AnchorMissing,
     ParrotLost,
+    DrewLava,
+    PouredLava,
+    NeedsSource,
+    Evaporated,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.

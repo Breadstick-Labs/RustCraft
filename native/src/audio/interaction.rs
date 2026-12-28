@@ -74,6 +74,8 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         FillBowl => 0.26,
         DrawWater => 0.29,
         PourWater => 0.36,
+        DrawLava => 0.38,
+        PourLava => 0.46,
         Brush => 0.19,
         Shear => 0.24,
         FlintAndSteel => 0.23,
@@ -162,17 +164,20 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                         + 0.28 * ring
                         + low * envelope(t, duration)
                 }
-                DrawWater | PourWater => {
-                    // A rising pair of bubbles for a draw, a falling stream
-                    // with a wider noise tail when tipping water out.
-                    let draw = sound == DrawWater;
-                    let u = (t - if draw { 0.080 } else { 0.129 }).max(0.);
+                DrawWater | PourWater | DrawLava | PourLava => {
+                    // Draw rises, pour falls. Lava bubbles more slowly
+                    // and has less of the bright splash of water.
+                    let draw = matches!(sound, DrawWater | DrawLava);
+                    let lava = matches!(sound, DrawLava | PourLava);
+                    let time = if lava { t * 0.61 } else { t };
+                    let u = (time - if draw { 0.080 } else { 0.129 }).max(0.);
                     let bubble = |s: f32, f: f32| {
                         (TAU * s * (f + 970. * s) * detune).sin() * envelope(s, 0.135)
                     };
-                    0.51 * bubble(t, if draw { 246. } else { 417. })
+                    let splash = if lava { 0.18 } else { 0.65 };
+                    0.51 * bubble(time, if draw { 246. } else { 417. })
                         + 0.46 * bubble(u, if draw { 463. } else { 192. })
-                        + (low + grain * 0.65) * envelope(t, duration)
+                        + (low + grain * splash) * envelope(t, duration)
                 }
                 Brush => {
                     // A short dry sweep across the fleece.
@@ -250,6 +255,8 @@ mod tests {
             Shear,
             DrawWater,
             PourWater,
+            DrawLava,
+            PourLava,
             ShieldBlock,
             ShieldBreak,
             FlintAndSteel,

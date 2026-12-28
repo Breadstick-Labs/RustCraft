@@ -169,10 +169,17 @@ fn pouring_and_draining_preserve_lantern_finish_and_mount() {
                 } else {
                     326
                 };
-                assert_eq!(
-                    out.changed,
-                    (fill || !generator.is_nether()).then_some(site)
-                );
+                assert_eq!(out.changed, (!generator.is_nether()).then_some(site));
+                if generator.is_nether() {
+                    assert_eq!(
+                        life.machines
+                            .audible_devices(life.time, aim(site, adjacent).feet)
+                            .filter(|event| event.at == site
+                                && event.sound == rustcraft_voxel::machines::DeviceSound::Evaporate)
+                            .count(),
+                        1
+                    );
+                }
                 assert_eq!(world.loaded_block(site), Some(dry.with_waterlogged(wet)));
                 assert_eq!(world.loaded_block(adjacent), Some(Block::Air));
                 assert_eq!(actor.pack.items.belt[0], Some(Stack::one(bucket)));

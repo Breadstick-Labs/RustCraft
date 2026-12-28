@@ -102,6 +102,8 @@ pub enum ActionSound {
     FireCharge,
     Rescue,
     Lunge,
+    DrawLava,
+    PourLava,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -161,6 +163,8 @@ impl Feedback {
             Sheared => Some(ActionSound::Shear),
             DrewWater => Some(ActionSound::DrawWater),
             PouredWater => Some(ActionSound::PourWater),
+            DrewLava => Some(ActionSound::DrawLava),
+            PouredLava => Some(ActionSound::PourLava),
             _ => None,
         }
     }
@@ -170,9 +174,9 @@ impl Interaction {
     /// Suppress the default edit sound for actions with their own cue
     /// and for silent cake servings, only on the transaction tick.
     pub fn sounded_use(&self, now: u64) -> bool {
-        use ActionSound::{Brush, DrawWater, FireCharge, FlintAndSteel};
-        matches!(self.last_sound, Some((at, DrawWater | Brush | FireCharge | FlintAndSteel)) if at == now)
-            || matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
+        use ActionSound::*;
+        matches!(self.last_sound, Some((at, DrawWater | PourWater | DrawLava | PourLava | Brush | FireCharge | FlintAndSteel)) if at == now)
+            || matches!(self.notice, Some((Feedback::Evaporated | Feedback::Ate(354, _), at)) if at == now)
     }
 
     pub fn gesture(&self, now: u64) -> Gesture {
@@ -242,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn successful_water_transfers_and_cake_replace_the_edit_sound_once() {
+    fn successful_liquid_transfers_and_cake_replace_the_edit_sound_once() {
         use ActionSound::*;
         use rustcraft_voxel::Block::*;
         let mut world = World::new(47);
@@ -257,13 +261,19 @@ mod tests {
         };
         for (block, item, expected) in [
             (Water, 325, Some(DrawWater)),
+            (Lava, 325, Some(DrawLava)),
+            (FallingWater, 325, None),
+            (FallingLava, 325, None),
             (Water, 374, Some(DrawWater)),
             (Stone, 326, Some(PourWater)),
+            (Stone, 327, Some(PourLava)),
             (CauldronFull, 325, Some(DrawWater)),
             (CauldronOne, 325, None),
             (CauldronOne, 374, Some(DrawWater)),
             (Cauldron, 374, None),
             (Cauldron, 326, Some(PourWater)),
+            (Cauldron, 327, Some(PourLava)),
+            (LavaCauldron, 325, Some(DrawLava)),
             (CauldronOne, 373, Some(PourWater)),
             (CauldronFull, 373, None),
             (Cake, 4, None),

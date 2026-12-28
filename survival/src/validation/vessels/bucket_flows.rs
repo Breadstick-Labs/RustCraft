@@ -1,5 +1,7 @@
 use super::*;
+use crate::life::{ActionSound, Feedback};
 use Block::*;
+use rustcraft_voxel::machines::{DeviceEvent, DeviceSound};
 
 fn pit(generator: Generator) -> (World, Life, Player, Explorer) {
     let (mut w, mut p) = scene(generator);
@@ -23,11 +25,21 @@ fn use_once(w: &mut World, life: &mut Life, p: &Player, actor: &mut Explorer) ->
 
 #[test]
 fn one_bucket_in_a_sealed_pit_returns_once_and_holding_use_never_pours_it_back() {
-    for (item, source) in [(326, Water), (327, Lava)] {
+    use ActionSound::*;
+    use Feedback::*;
+    for (item, source, pour, draw) in [
+        (326, Water, (PouredWater, PourWater), (DrewWater, DrawWater)),
+        (327, Lava, (PouredLava, PourLava), (DrewLava, DrawLava)),
+    ] {
         let (mut w, mut life, p, mut actor) = pit(Generator::CURRENT);
         actor.pack.items.belt[p.slot] = Some(Stack::one(item));
-        for (after, held) in [(source, 325), (Air, item)] {
+        for (after, held, (notice, cue)) in [(source, 325, pour), (Air, item, draw)] {
             assert_eq!(use_once(&mut w, &mut life, &p, &mut actor), Some(SITE));
+            assert_eq!(actor.interaction.message(life.time), Some(notice));
+            assert_eq!(
+                actor.interaction.gesture(life.time).sound,
+                Some((life.time, cue))
+            );
             for _ in 0..15 {
                 life.tick(&mut w, &[p.feet]);
                 let aim = look(&mut w, &p, &actor);
@@ -42,6 +54,7 @@ fn one_bucket_in_a_sealed_pit_returns_once_and_holding_use_never_pours_it_back()
                 assert_eq!(out.changed, None);
             }
             assert_eq!(w.loaded_block(SITE), Some(after));
+            assert!(actor.interaction.gesture(life.time).sound.is_none());
             assert_eq!(actor.pack.items.belt[p.slot], Some(Stack::one(held)));
             assert_eq!(actor.pack.items.belt.iter().flatten().count(), 1);
             assert!(actor.pack.items.bag.iter().all(Option::is_none));
@@ -51,11 +64,46 @@ fn one_bucket_in_a_sealed_pit_returns_once_and_holding_use_never_pours_it_back()
 }
 
 #[test]
+fn streams_and_falls_without_a_source_on_the_ray_explain_the_refusal() {
+    for source in [Water, Lava] {
+        let (mut w, mut life, p, mut actor) = pit(Generator::CURRENT);
+        w.set(1, 115, -2, Stone);
+        w.set(1, 116, -2, source);
+        actor.pack.items.belt[p.slot] = Some(Stack::one(325));
+        for level in 1..=8 {
+            let stream = if source == Lava {
+                Block::lava(level)
+            } else {
+                Block::water(level)
+            };
+            w.set(0, 116, -2, stream);
+            assert_eq!(look(&mut w, &p, &actor).hit.unwrap().0, SITE);
+            actor.interaction = Default::default();
+            assert_eq!(use_once(&mut w, &mut life, &p, &mut actor), None);
+            assert_eq!(
+                actor.interaction.message(life.time),
+                Some(Feedback::NeedsSource)
+            );
+            assert!(actor.interaction.gesture(life.time).sound.is_none());
+            assert_eq!(w.loaded_block(SITE), Some(stream));
+            assert_eq!(w.get(1, 116, -2), source);
+            assert_eq!(actor.pack.items.belt[p.slot], Some(Stack::one(325)));
+            assert!(actor.journal.used.is_empty() && life.entities.is_empty());
+        }
+    }
+}
+
+#[test]
 fn nether_pour_evaporates_on_stone_but_a_cauldron_can_return_the_water() {
     let (mut w, mut life, p, mut actor) = pit(Generator::Nether);
     actor.pack.items.belt[p.slot] = Some(Stack::one(326));
-    use_once(&mut w, &mut life, &p, &mut actor);
+    assert_eq!(use_once(&mut w, &mut life, &p, &mut actor), None);
     assert!(life.take_changes().is_empty());
+    assert_eq!(
+        actor.interaction.message(life.time),
+        Some(Feedback::Evaporated)
+    );
+    assert!(actor.interaction.gesture(life.time).sound.is_none());
     assert_eq!(w.loaded_block(SITE), Some(Air));
     assert_eq!(actor.pack.items.belt[p.slot], Some(Stack::one(325)));
     w.set(0, 116, -2, Cauldron);
@@ -65,6 +113,24 @@ fn nether_pour_evaporates_on_stone_but_a_cauldron_can_return_the_water() {
         assert_eq!(w.loaded_block(SITE), Some(target));
         assert_eq!(actor.pack.items.belt[p.slot], Some(Stack::one(held)));
     }
+    assert_eq!(
+        life.machines
+            .audible_devices(life.time, p.feet)
+            .collect::<Vec<_>>(),
+        [DeviceEvent {
+            tick: life.time,
+            at: SITE,
+            sound: DeviceSound::Evaporate
+        }]
+    );
+    let restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert!(
+        restored
+            .machines
+            .audible_devices(life.time, p.feet)
+            .next()
+            .is_none()
+    );
     assert!(life.entities.is_empty());
 }
 

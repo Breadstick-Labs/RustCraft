@@ -760,6 +760,8 @@ impl Life {
                             (326, 325) | (373, 374) => {
                                 a.interaction.tell(Feedback::PouredWater, self.time);
                             }
+                            (325, 327) => a.interaction.tell(Feedback::DrewLava, self.time),
+                            (327, 325) => a.interaction.tell(Feedback::PouredLava, self.time),
                             _ => {}
                         }
                     }
