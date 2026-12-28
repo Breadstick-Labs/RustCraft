@@ -156,10 +156,7 @@ impl Life {
                 .any(|[sx, sz]| x == sx && z == sz + 5)
         {
             Creature::Silverfish
-        } else if (z - 4..=z + 4).any(|dz| {
-            let cell = [x, y + 1, dz];
-            w.loaded_cell(cell).or_else(|| w.edited_block(cell)) == Some(Block::Cobweb)
-        }) {
+        } else if (z - 4..=z + 4).any(|dz| w.site_cell([x, y + 1, dz]) == Block::Cobweb) {
             Creature::CaveSpider
         } else if draw & 1 == 0 {
             Creature::Zombie
@@ -294,6 +291,52 @@ mod tests {
         assert!(CageView::valid(&selected));
         assert_eq!(selected.first().unwrap().cell, [-1, 116, 0]);
         assert_eq!(serde_json::to_vec(&life).unwrap(), before);
+    }
+
+    #[test]
+    fn an_unloaded_mineshaft_web_decides_both_previews_and_the_first_birth() {
+        use rustcraft_voxel::{ChunkPos, Generator};
+
+        let mut w = World::with_generator(0, Generator::Launch);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        let feet = [36.5, 36., 163.5];
+        let web = [36, 37, 158];
+        let cell = [36, 36, 160];
+        assert_eq!(w.get(36, 36, 160), Block::Spawner);
+        let seen = |w: &World, life: &Life, kind| {
+            for views in [life.cage_views(w, feet), life.studio_cages(w, feet)] {
+                let view = views.iter().find(|v| v.cell == cell).unwrap();
+                assert_eq!(view.occupant, SpawnSpec::Adult(kind));
+            }
+        };
+        assert_eq!(w.loaded_cell(web), None);
+        seen(&w, &life, Creature::CaveSpider);
+        assert_eq!(w.loaded_cell(web), None);
+        assert_eq!(w.loaded_columns().count(), 1);
+        life.tick(&mut w, &[feet]);
+        assert_eq!(w.loaded_cell(web), Some(Block::Cobweb));
+        assert!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body, super::super::Body::Creature(Creature::CaveSpider)))
+        );
+        seen(&w, &life, Creature::CaveSpider);
+
+        // Explicit air must win over the original site even after eviction.
+        let [x, y, z] = web;
+        assert!(w.set(x, y, z, Block::Air));
+        w.unload(ChunkPos::at(x, z));
+        assert_eq!(w.loaded_cell(web), None);
+        let next = if life.next_site_draw(&w) & 1 == 0 {
+            Creature::Zombie
+        } else {
+            Creature::Skeleton
+        };
+        seen(&w, &life, next);
+        assert!(w.set(x, y, z, Block::Cobweb));
+        w.unload(ChunkPos::at(x, z));
+        seen(&w, &life, Creature::CaveSpider);
     }
 
     #[test]
