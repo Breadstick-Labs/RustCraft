@@ -50,6 +50,13 @@ const STEWS: &[(Effect, u16)] = &[
 ];
 
 impl Stack {
+    pub(crate) fn stews() -> impl Iterator<Item = Self> {
+        (1..=STEWS.len()).map(|index| Self {
+            meta: index as u64,
+            ..Self::one(682)
+        })
+    }
+
     /// Build one serving from an exact loot or trade roll.
     pub fn stew_with(effect: Effect, ticks: u16) -> Option<Self> {
         let index = STEWS.iter().position(|&entry| entry == (effect, ticks))?;

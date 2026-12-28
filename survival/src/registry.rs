@@ -8,6 +8,7 @@ use std::{
     sync::OnceLock,
 };
 mod components;
+mod values;
 
 /// Stream the same canonical rows to the compatibility check and the diff tool.
 /// Keys are validated identifiers. Numeric fields use decimal ASCII on all targets.
@@ -21,6 +22,7 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
     }
     components::write_formulas(&mut out)?;
     components::write_ranks(&mut out)?;
+    values::write_values(&mut out)?;
     for &b in Block::ALL {
         writeln!(
             out,
@@ -261,7 +263,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "93eceafed7aa39c49d4d0712612e3bae0660936b5efdb206b37574d9f49bf097"
+            "5477a2863f6537f890d2283bbe72558691576a153b9811c490968ec27308b3b9"
         );
     }
 

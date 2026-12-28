@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 mod harness;
 pub(crate) mod horse_dye;
 mod pottery;
+pub(crate) use pottery::pot_designs;
 
 /// Compiled from stable variant keys. Its first member is the guide example.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

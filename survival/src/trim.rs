@@ -22,10 +22,20 @@ const MATERIALS: [(u16, u64, &str, u32); 11] = [
 pub struct Trim(u8);
 
 impl Trim {
-    pub(crate) fn ingredient(stack: Stack) -> Option<Self> {
+    pub(crate) fn materials() -> impl Iterator<Item = Stack> {
         MATERIALS
             .iter()
-            .position(|&(id, meta, _, _)| (id, meta) == (stack.id, stack.meta))
+            .map(|&(id, meta, _, _)| Stack { id, meta, count: 1 })
+    }
+
+    pub(crate) fn material(self) -> Stack {
+        let (id, meta, _, _) = MATERIALS[usize::from(self.0 - 1)];
+        Stack { id, meta, count: 1 }
+    }
+
+    pub(crate) fn ingredient(stack: Stack) -> Option<Self> {
+        Self::materials()
+            .position(|item| (item.id, item.meta) == (stack.id, stack.meta))
             .map(|i| Self(i as u8 + 1))
     }
 
