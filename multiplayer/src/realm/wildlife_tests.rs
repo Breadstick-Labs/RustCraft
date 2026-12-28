@@ -419,6 +419,104 @@ fn contact_heat_shares_one_injury_and_quenches_for_both_guests_after_restart() -
 }
 
 #[test]
+fn lava_contact_survives_rejoin_for_both_observers_in_pools_and_streams() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "79", None)?;
+    let guests = [([2; 32], "West"), ([4; 32], "East")];
+    let pens = [
+        (5, Creature::Cow, false),
+        (8, Creature::Cow, true),
+        (11, Creature::Strider, false),
+        (14, Creature::Strider, true),
+    ];
+    for ((id, name), x) in guests.into_iter().zip([5.5, 11.5]) {
+        realm.join(id, name.into(), 2)?;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([x, 116., 12.5]);
+    }
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for (x, _, stream) in pens {
+        for i in x - 1..=x + 1 {
+            for z in 6..=12 {
+                for y in 115..=119 {
+                    let open = z > 9 || i == x && (z == 8 || stream && z == 7 && y == 116);
+                    let b = if open && y > 115 {
+                        Block::Air
+                    } else {
+                        Block::Stone
+                    };
+                    layer.world.set(i, y, z, b);
+                }
+            }
+        }
+        layer.life.change(
+            &mut layer.world,
+            [x, 116, if stream { 7 } else { 8 }],
+            Block::Lava,
+        );
+    }
+    for _ in 0..30 {
+        realm.step();
+    }
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    let mut targets = vec![];
+    for (x, kind, stream) in pens {
+        assert_eq!(
+            layer.world.get(x, 116, 8).launch_id(),
+            if stream { 10 } else { 11 }
+        );
+        let at = [x as f32 + 0.5, 116., 8.5];
+        let hp = if kind == Creature::Cow { 10 } else { 20 };
+        layer.life.entity(at, Body::Creature(kind), hp);
+        let mob = layer.life.entities.last().unwrap().id;
+        layer.life.drop_stack(at, Stack::one(3));
+        let dirt = layer.life.entities.last().unwrap().id;
+        layer.life.drop_stack(at, Stack::one(644));
+        let ingot = layer.life.entities.last().unwrap().id;
+        targets.push((mob, kind, dirt, ingot));
+    }
+    for tick in 1..=25 {
+        realm.step();
+        if tick == 5 {
+            realm.checkpoint().write()?;
+            drop(realm);
+            realm = Realm::open(dir.path(), "ignored", None)?;
+            for (id, name) in guests.into_iter().rev() {
+                realm.join(id, name.into(), 2)?;
+            }
+        }
+        for (id, _) in guests {
+            let f = realm.frame(&id, &mut Baseline::default())?;
+            let peer: Frame = postcard::from_bytes(&postcard::to_allocvec(&f)?)?;
+            for &(mob, kind, dirt, ingot) in &targets {
+                let seen = peer.entities.iter().find(|e| e.id == mob).unwrap();
+                let hp = match tick {
+                    _ if kind == Creature::Strider => 20,
+                    1..=10 => 6,
+                    11..=20 => 2,
+                    _ => 0, // the defeat pose remains visible
+                };
+                assert_eq!(seen.health, hp, "tick {tick} mob {mob}");
+                assert_eq!(
+                    seen.flame_bounds().is_some(),
+                    kind == Creature::Cow && hp > 0
+                );
+                assert!(peer.entities.iter().all(|e| e.id != dirt));
+                let survivor = peer.entities.iter().find(|e| e.id == ingot).unwrap();
+                assert!(matches!(survivor.body, Body::Drop(s) if s == Stack::one(644)));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn fox_pickup_matches_for_both_guests_across_restart() -> Result<()> {
     use rustcraft_voxel::machines::DeviceSound::FoxSpit;
     let dir = tempfile::tempdir()?;
