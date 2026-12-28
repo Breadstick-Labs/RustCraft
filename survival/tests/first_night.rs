@@ -45,12 +45,24 @@ fn inventory_clicks_craft_in_personal_grid_and_preserve_overflow_on_death() {
 #[test]
 fn submerged_player_runs_out_of_air_and_resurfacing_restores_it() {
     let mut v = Vitals::default();
-    for _ in 0..320 {
-        v.tick(Difficulty::Normal, true, true, false, false)
+    v.food = 17; // Keep food healing out of the drowning clock.
+    for tick in 1..=340 {
+        v.tick(Difficulty::Normal, true, true, false, false);
+        if tick == 300 {
+            assert_eq!(v.air, 0);
+        }
+        let expected = match tick {
+            1..=319 => 20,
+            320..=339 => 18,
+            _ => 16,
+        };
+        assert_eq!(v.health, expected, "tick {tick}");
     }
-    assert_eq!(v.health, 18);
-    v.tick(Difficulty::Normal, false, false, false, false);
-    assert_eq!(v.air, 300);
+    for tick in 1..=80 {
+        v.tick(Difficulty::Normal, false, false, false, false);
+        assert_eq!(v.air, (4 * tick).min(300));
+        assert_eq!(v.health, 16);
+    }
 }
 
 #[test]

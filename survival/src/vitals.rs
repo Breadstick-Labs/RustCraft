@@ -347,7 +347,8 @@ impl Vitals {
                 self.apply_impact(reduce(d, Hazard::Drown));
             }
         } else {
-            self.air = 300
+            // A short breath between dives recovers four ticks of air per tick.
+            self.air = self.air.saturating_add(4).min(300);
         }
         let heat = if lava {
             self.fire_ticks = 300;

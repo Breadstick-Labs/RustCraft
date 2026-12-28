@@ -971,6 +971,53 @@ fn copper_shape_landings_use_the_actual_surface_and_do_not_double_play_underwate
 }
 
 #[test]
+fn breath_follows_the_eyes_across_short_dives_and_long_water_breathing() {
+    use crate::alchemy::{Dose, Effect};
+    use rustcraft_voxel::Block;
+    let mut w = World::new(41);
+    let mut life = Life::default();
+    life.rules.natural_regeneration = false;
+    let feet = [8.5, 110., 8.5];
+    let mut actor = Explorer::default();
+    w.set(8, 109, 8, Block::Stone);
+    w.set(8, 110, 8, Block::Water);
+    let dive = |life: &mut Life, w: &mut World, actor: &mut Explorer, head, ticks| {
+        w.set(8, 111, 8, head);
+        for _ in 0..ticks {
+            life.time += 1;
+            life.tick_actor(w, actor, feet, false);
+        }
+    };
+    dive(&mut life, &mut w, &mut actor, Block::Air, 400);
+    assert_eq!(actor.vitals.air, 300);
+    dive(&mut life, &mut w, &mut actor, Block::Water, 150);
+    assert_eq!(actor.vitals.air, 150);
+    dive(&mut life, &mut w, &mut actor, Block::Air, 1);
+    assert_eq!(actor.vitals.air, 154);
+    dive(&mut life, &mut w, &mut actor, Block::Air, 19);
+    assert_eq!(actor.vitals.air, 230);
+    actor = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+    dive(&mut life, &mut w, &mut actor, Block::Water, 230);
+    assert_eq!((actor.vitals.air, actor.vitals.health), (0, 20));
+    for hp in [18, 16] {
+        dive(&mut life, &mut w, &mut actor, Block::Water, 19);
+        assert_eq!((actor.vitals.air, actor.vitals.health), (-19, hp + 2));
+        dive(&mut life, &mut w, &mut actor, Block::Water, 1);
+        assert_eq!((actor.vitals.air, actor.vitals.health), (0, hp));
+    }
+    actor.gear.effects.push(Dose {
+        effect: Effect::WaterBreathing,
+        ticks: 400,
+        amplifier: 0,
+        splash: false,
+    });
+    dive(&mut life, &mut w, &mut actor, Block::Water, 400);
+    assert_eq!((actor.vitals.air, actor.vitals.health), (300, 16));
+    dive(&mut life, &mut w, &mut actor, Block::Water, 1);
+    assert_eq!(actor.vitals.air, 299);
+}
+
+#[test]
 fn drowning_uses_general_protection_without_fire_protection_or_wear() {
     use rustcraft_voxel::{Block, Generator, player::Descent};
     let mut world = World::with_generator(42, Generator::Tall);
@@ -1031,7 +1078,7 @@ fn currents_replenish_air_and_heat_respects_contact_and_sneaking() {
             },
             false,
         );
-        assert_eq!(actor.vitals.air, if body == Water { 99 } else { 300 });
+        assert_eq!(actor.vitals.air, if body == Water { 99 } else { 104 });
         assert_eq!(actor.vitals.health, health, "{floor:?} {body:?} {sneaking}");
         assert_eq!(actor.vitals.fire_ticks > 0, body == SoulFire);
     }

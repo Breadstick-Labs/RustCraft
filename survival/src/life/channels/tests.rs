@@ -596,7 +596,7 @@ fn conduit_rain_shelter_submerged_air_and_expiration() {
     a.vitals.air = 100;
     l.time = 40;
     l.tick_actor(&mut w, &mut a, feet, false);
-    assert_eq!(a.vitals.air, 300);
+    assert_eq!(a.vitals.air, 104);
     grant(&mut a, Effect::Haste, 2, 1);
     assert_eq!(a.gear.active(Effect::Haste), Some(1));
     for _ in 0..3 {
