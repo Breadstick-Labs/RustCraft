@@ -2374,10 +2374,8 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   const env = { ...process.env }
   delete env.RUSTCRAFT_WEB_ORIGINS
   const origin = new URL(baseURL).origin
-  const preview = origin === 'https://rustcraft-preview.breadsticklabs.com'
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
-    ...(preview ? ['--web-origin', origin] : []),
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
   ], { env })
   let output = ''
@@ -2403,7 +2401,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     // A public page needs permission to reach the test server on loopback.
     // Headless Chromium cannot show the prompt a player would accept.
     const permissions = ['clipboard-read', 'clipboard-write']
-    if (preview || origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
+    if (origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')
