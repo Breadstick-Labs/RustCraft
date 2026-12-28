@@ -1,4 +1,4 @@
-//! Cosmetic precipitation, leaks and nearby water. Only inspect resident
+//! Cosmetic precipitation, leaks and nearby liquids. Only inspect resident
 //! cells. No block updates, collision, audio queues or saved particle state.
 use super::{RenderState, Vec3, upload_mesh};
 use rustcraft_survival::environment::{Precipitation, Weather};
@@ -12,6 +12,7 @@ const SPAN: i32 = 2 * REACH + 1;
 pub(crate) struct Surroundings {
     pub rain: f32,
     pub stream: f32,
+    pub lava: Option<[i32; 3]>,
 }
 
 #[derive(Clone, Copy)]
@@ -24,9 +25,10 @@ struct Shaft {
 }
 
 struct Leak {
-    spout: Vec3,
+    source: [i32; 3],
     floor: f32,
     seed: u32,
+    lava: bool,
 }
 
 struct Climate {
@@ -42,6 +44,7 @@ pub(super) struct WeatherFx {
     shafts: Vec<Shaft>,
     leaks: Vec<Leak>,
     sound: Surroundings,
+    lava_distance_squared: i32,
     particles: Vec<[[f32; 4]; 2]>,
     pub mesh: Option<(wgpu::Buffer, u32)>,
 }
@@ -70,8 +73,10 @@ fn roof(col: &Column, x: i32, z: i32, min: i32) -> f32 {
         if b == Block::Air {
             continue;
         }
-        if b.is_fluid() {
-            return y as f32 + rustcraft_voxel::water::SOURCE_HEIGHT;
+        if b.is_fluid()
+            && let Some(liquid) = b.fluid()
+        {
+            return y as f32 + liquid.height(Block::Air);
         }
         if b.is_solid() {
             return y as f32
@@ -116,12 +121,22 @@ impl WeatherFx {
         }
         for h in bottom..=top {
             let b = block(col, x, h, z);
-            if !b.is_water() {
+            if !b.is_fluid() {
                 continue;
             }
+            let lava = b.is_lava();
             if !b.is_water_source() && block(col, x, h + 1, z) == Block::Air {
-                let d = (distance + (h - y).pow(2)) as f32;
-                self.sound.stream = self.sound.stream.max(1. - d.sqrt() / 6.);
+                let d = distance + (h - y).pow(2);
+                if lava {
+                    // The listener only needs the nearest exposed surface.
+                    // Keep the first cell in scan order on ties.
+                    if d < self.lava_distance_squared {
+                        self.lava_distance_squared = d;
+                        self.sound.lava = Some([x, h, z]);
+                    }
+                } else {
+                    self.sound.stream = self.sound.stream.max(1. - (d as f32).sqrt() / 6.);
+                }
             }
             let stone = block(col, x, h - 1, z);
             if !stone.is_solid()
@@ -135,12 +150,12 @@ impl WeatherFx {
                 .rev()
                 .find(|&v| block(col, x, v, z) != Block::Air)
                 .map_or(h - 10, |v| v + 1) as f32;
-            let spout = Vec3::new(
-                x as f32 + jitter(seed),
-                (h - 1) as f32,
-                z as f32 + jitter(seed >> 8),
-            );
-            self.leaks.push(Leak { spout, floor, seed });
+            self.leaks.push(Leak {
+                source: [x, h, z],
+                floor,
+                seed,
+                lava,
+            });
         }
     }
 
@@ -153,6 +168,7 @@ impl WeatherFx {
         self.shafts.clear();
         self.leaks.clear();
         self.sound = Surroundings::default();
+        self.lava_distance_squared = (NEAR + 1).pow(2);
         let [cx, y, cz] = center;
         let r = if weather == Weather::Clear {
             NEAR
@@ -198,7 +214,7 @@ impl WeatherFx {
         }
     }
 
-    fn animate(&mut self, eye: Vec3, weather: Weather, seconds: f64) {
+    fn animate(&mut self, world: &World, eye: Vec3, weather: Weather, seconds: f64) {
         let out = &mut self.particles;
         out.clear();
         for &Shaft {
@@ -267,16 +283,32 @@ impl WeatherFx {
                 y += spacing;
             }
         }
-        for &Leak { spout, floor, seed } in &self.leaks {
+        for &Leak {
+            source,
+            floor,
+            seed,
+            lava,
+        } in &self.leaks
+        {
             let period = 3.6 + f64::from(seed >> 16) / 13107.;
             let age = (seconds + f64::from(seed & 0xffff)).rem_euclid(period) as f32;
             if age > 1.75 {
                 continue;
             }
             let size = (age * 3.).min(1.) * 0.065;
-            let y = spout.y - size * 0.6 - 6. * (age - 0.55).max(0.).powi(2);
+            let release = if lava { 0.85 } else { 0.55 };
+            let y = (source[1] - 1) as f32 - size * 0.6 - 6. * (age - release).max(0.).powi(2);
             if y > floor + 0.04 {
-                out.push([[spout.x, y, spout.z, 3.], [size, size * 1.14, 0.92, 0.]]);
+                // The nearby scan is cached for four ticks. A visible drop
+                // must still have a supply, even on the removal frame.
+                let b = world.loaded_state(source).effective();
+                if !b.is_fluid() || b.is_lava() != lava {
+                    continue;
+                }
+                let x = source[0] as f32 + jitter(seed);
+                let z = source[2] as f32 + jitter(seed >> 8);
+                let kind = if lava { 4. } else { 3. };
+                out.push([[x, y, z, kind], [size, size * 1.14, 0.92, 0.]]);
             }
         }
     }
@@ -298,7 +330,7 @@ impl super::TerrainGpu {
             weather,
             (seconds * 20.) as u64,
         );
-        fx.animate(eye, weather, seconds);
+        fx.animate(world, eye, weather, seconds);
         if fx.particles.is_empty() {
             if let Some((_, count)) = &mut fx.mesh {
                 *count = 0;
@@ -326,11 +358,17 @@ mod tests {
         for (cover, source, below, wet) in [
             (Stone, Water, Air, true),
             (Stone, FlowingWater, Air, true),
+            (Stone, Lava, Air, true),
+            (Stone, FlowingLava, Air, true),
+            (Stone, LavaFlow7, Air, true),
+            (Stone, FallingLava, Air, true),
             (Stone, Air, Air, false),
             (WoodStairs, Water, Air, false),
             (SmoothStoneSlab, Water, Air, false),
             (Fence, Water, Air, false),
             (Stone, Water, Stone, false),
+            (Stone, Lava, Stone, false),
+            (SmoothStoneSlab, Lava, Air, false),
         ] {
             let mut w = clear_plot(7);
             w.set(8, 110, 8, source);
@@ -340,16 +378,26 @@ mod tests {
             let mut fx = WeatherFx::default();
             let eye = Vec3::new(8.2, 108., 6.);
             fx.sample(&w, [8, 108, 6], Weather::Clear, 0);
-            assert_eq!(!fx.leaks.is_empty(), wet, "{cover:?}");
+            assert_eq!(!fx.leaks.is_empty(), wet, "{source:?} over {cover:?}");
+            if !source.is_water() {
+                assert_eq!(fx.sound.stream, 0.);
+            }
             let mut seen = false;
             let mut gap = false;
             let mut falling = false;
             for i in 0..200 {
-                fx.animate(eye, Weather::Clear, i as f64 / 20.);
+                fx.animate(&w, eye, Weather::Clear, i as f64 / 20.);
                 if let Some(p) = fx.particles.first() {
                     assert!((107.0..109.0).contains(&p[0][1]));
-                    seen = true;
+                    assert_eq!(p[0][3], if source.is_water() { 3. } else { 4. });
                     falling |= p[0][1] < 108.;
+                    if !seen {
+                        w.set(8, 110, 8, Air);
+                        fx.animate(&w, eye, Weather::Clear, i as f64 / 20.);
+                        assert!(fx.particles.is_empty());
+                        w.set(8, 110, 8, source);
+                        seen = true;
+                    }
                 } else {
                     gap = true;
                 }
@@ -359,10 +407,47 @@ mod tests {
             assert_eq!(w.get(8, 106, 8), Block::cauldron(0));
             w.set(8, 110, 8, Air);
             fx.sample(&w, [8, 108, 6], Weather::Clear, 200);
-            fx.animate(eye, Weather::Clear, 10.);
+            fx.animate(&w, eye, Weather::Clear, 10.);
             assert!(fx.leaks.is_empty() && fx.particles.is_empty());
             assert_eq!(w.loaded_count(), 1);
         }
+    }
+
+    #[test]
+    fn precipitation_reaches_the_local_liquid_depth() {
+        use Block::*;
+        let mut w = clear_plot(7);
+        for (liquid, depth) in [
+            (Water, 8. / 9.),
+            (WaterFlow7, 1. / 9.),
+            (LavaFlow6, 2. / 9.),
+            (FallingLava, 1.),
+        ] {
+            w.set(8, 110, 8, liquid);
+            let column = w.loaded(ChunkPos::at(8, 8)).unwrap();
+            assert_eq!(roof(column, 8, 8, 100), 110. + depth);
+        }
+    }
+
+    #[test]
+    fn nearby_lava_uses_the_closest_open_surface_and_never_wakes_a_neighbor() {
+        use Block::*;
+        let mut w = clear_plot(7);
+        let mut fx = WeatherFx::default();
+        w.set(0, 108, 3, Lava);
+        w.set(0, 108, 2, FlowingLava);
+        w.set(0, 108, 1, Lava);
+        w.set(0, 109, 1, Stone);
+        w.set(1, 108, 0, FlowingWater);
+        for (tick, expected) in [(0, Some([0, 108, 2])), (4, Some([0, 108, 3])), (8, None)] {
+            fx.sample(&w, [0, 108, 0], Weather::Clear, tick);
+            assert_eq!(fx.sound.lava, expected);
+            assert!(fx.sound.stream > 0.);
+            if let Some([x, y, z]) = expected {
+                w.set(x, y, z, Air);
+            }
+        }
+        assert_eq!(w.loaded_count(), 1);
     }
 
     #[test]
@@ -385,7 +470,7 @@ mod tests {
         let eye = Vec3::new(8.2, 108., 8.);
         let mut strike = [false; 2];
         for i in 0..50 {
-            fx.animate(eye, Weather::Rain, i as f64 / 20.);
+            fx.animate(&w, eye, Weather::Rain, i as f64 / 20.);
             for &[p, size] in &fx.particles {
                 let floor = if p[0] < 7.9 { 112. } else { 106. };
                 assert!(p[1] - size[1] * 0.5 >= floor - 0.001);
@@ -396,7 +481,7 @@ mod tests {
         }
         assert_eq!(strike, [true, true]);
         fx.sample(&w, [8, 108, 8], Weather::Clear, 51);
-        fx.animate(eye, Weather::Clear, 2.55);
+        fx.animate(&w, eye, Weather::Clear, 2.55);
         assert!(fx.particles.is_empty());
         assert_eq!(fx.sound.rain, 0.);
         assert_eq!(w.loaded_count(), 1);

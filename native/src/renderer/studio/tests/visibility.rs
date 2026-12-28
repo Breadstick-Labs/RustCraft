@@ -146,3 +146,67 @@ fn submerged_targets_gain_contrast_and_the_view_from_air_stays_fixed() -> Result
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn water_and_lava_tint_only_their_own_cosmetic_drops() -> Result<()> {
+    use rustcraft_survival::environment::Weather;
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let life = Life::default();
+    let focus = FEET + Vec3::Y * 1.8;
+    let eye = focus + Vec3::Z * 5.;
+    for look in Look::ALL {
+        let mut stage = Stage::new(
+            &egui::Context::default(),
+            state.clone(),
+            &Art::builtin(look),
+        );
+        stage.world.set(8, Y, 8, Block::cauldron(0));
+        stage.world.set(8, Y + 3, 8, Block::Stone);
+        for source in [Block::Water, Block::Lava] {
+            stage.world.set(8, Y + 4, 8, source);
+            mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+            let background = elixirs::actors_from(&mut stage, &life, None, focus, eye)?;
+            let mut seen = false;
+            for tick in 0..200 {
+                let seconds = tick as f64 / 20.;
+                stage
+                    .gpu
+                    .precipitation(&state, &stage.world, eye, Weather::Clear, seconds);
+                if !matches!(stage.gpu.weather.mesh, Some((_, 1..))) {
+                    continue;
+                }
+                let frame = elixirs::actors_from(&mut stage, &life, None, focus, eye)?;
+                let colored = frame
+                    .pixels()
+                    .zip(background.pixels())
+                    .filter(|(p, q)| {
+                        p != q
+                            && if source.is_lava() {
+                                p[0] > p[2]
+                            } else {
+                                p[2] > p[0]
+                            }
+                    })
+                    .count();
+                if colored < 12 {
+                    continue;
+                }
+                println!("{look:?} {source:?} drop at {seconds}s, {colored} colored pixels");
+                if let Some(dir) = std::env::var_os("RUSTCRAFT_VISIBILITY_SCREENSHOTS") {
+                    frame.save(Path::new(&dir).join(format!("{look:?}-{source:?}-drip.png")))?;
+                }
+                stage.world.set(8, Y + 4, 8, Block::Air);
+                stage
+                    .gpu
+                    .precipitation(&state, &stage.world, eye, Weather::Clear, seconds);
+                assert!(matches!(stage.gpu.weather.mesh, Some((_, 0))));
+                seen = true;
+                break;
+            }
+            assert!(seen, "{look:?} {source:?} drop missing or wrong color");
+            assert_eq!(stage.world.get(8, Y, 8), Block::cauldron(0));
+        }
+    }
+    Ok(())
+}

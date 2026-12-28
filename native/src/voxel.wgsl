@@ -3080,7 +3080,9 @@ fn particle_vertex(@builtin(vertex_index) i: u32, @location(0) center: vec4<f32>
     if center.w == 1. { tint = vec3(0.96, 0.98, 1.); }
     else if center.w == 2. { tint = vec3(0.62, 0.83, 1.); }
     else if center.w == 3. { tint = vec3(0.11, 0.40, 0.95); }
-    return Particle(camera.view_proj * vec4(p, 1.), vec4(tint * (0.19 + 0.81*camera.eye.w), size.z));
+    // Lava droplets keep their glow underground without emitting block light.
+    let color = select(tint * (0.19 + 0.81*camera.eye.w), vec3(1., 0.36, 0.035), center.w == 4.);
+    return Particle(camera.view_proj * vec4(p, 1.), vec4(color, size.z));
 }
 
 @fragment

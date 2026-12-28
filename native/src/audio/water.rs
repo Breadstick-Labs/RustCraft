@@ -59,6 +59,7 @@ mod tests {
         let splash = Surroundings {
             rain: 0.,
             stream: 1.,
+            ..Default::default()
         };
         for _ in 0..8 {
             a.water(Vec3::ZERO, Block::Air, splash, 0, 1.);
