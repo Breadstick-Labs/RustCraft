@@ -273,6 +273,16 @@ mod tests {
             check(&life, &second)
                 .unwrap_err()
                 .to_string()
+                .contains("unissued")
+        );
+        life.passengers.clear();
+        let at = life.fleet.rider_position(ticket).unwrap();
+        life.entity(at, Body::Creature(Creature::Chicken), 4);
+        life.passengers.insert(life.entities[0].id, ticket);
+        assert!(
+            check(&life, &second)
+                .unwrap_err()
+                .to_string()
                 .contains("seat")
         );
         life.fleet.dismount(ticket);
