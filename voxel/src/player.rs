@@ -388,7 +388,7 @@ impl Player {
         let stroking = control.sprint && input.y > 0. && !self.sneaking;
         let body = self.update_pose(world, stroking);
         self.descent.observe(p.y, body);
-        let wet = body.swimming || self.swimming && body.water && stroking;
+        let wet = body.swimming || self.swimming && body.in_water && stroking;
         let ladder = body.climbing;
         let web = body.web || body.sweet_berry_age.is_some();
         let powder = body.powder_snow.is_some();

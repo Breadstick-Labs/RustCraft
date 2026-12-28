@@ -28,8 +28,10 @@ fn a_body_over_a_liquid_touches_only_below_the_local_amount() {
             (LavaFlow2, 0.665, 0.668),
             (LavaFlow6, 0.220, 0.223),
             (LavaFlow7, 0.110, 0.112),
+            (FallingLava, 0.887, 0.890),
             (Water, 0.887, 0.890),
             (WaterFlow7, 0.110, 0.112),
+            (FallingWater, 0.887, 0.890),
             (Air, 0.0, 0.001),
             (Stone, 0.0, 0.001),
         ] {
@@ -42,6 +44,58 @@ fn a_body_over_a_liquid_touches_only_below_the_local_amount() {
                 assert_eq!(sample.water, touches && b.is_water(), "{b:?} {y}");
             }
         }
+    }
+}
+
+#[test]
+fn water_quenches_and_lava_burns_at_the_last_fraction_of_a_block() {
+    // Java 26.4 distinguishes direct contact and immersion for movement.
+    for y in [-29, 10, 17, 24, 110] {
+        for level in 0..=8 {
+            let amount = if level == 8 { 8 } else { 8 - level };
+            let top = y as f32 + f32::from(amount) / 9.;
+            for (feet, touches) in [
+                (top - 0.0005, true),
+                (top.next_down(), true),
+                (top, false),
+                (top.next_up(), false),
+            ] {
+                let touch = |block| {
+                    body_contact([0.5, feet, 0.5], 0.29, 1.8, |[_, h, _]| {
+                        if h == y { block } else { Air }
+                    })
+                };
+                assert_eq!(touch(Block::water(level)).water, touches, "{level} {feet}");
+                assert_eq!(touch(Block::lava(level)).lava, touches, "{level} {feet}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fall_only_reaches_the_roof_with_matching_fluid_above() {
+    // Java 26.4 reports 8/9 even for a free level-8 fall. A wet bottom
+    // slab above water raises the contact plane despite its sealed face.
+    // Use a shallow probe so the box cannot touch the upper block.
+    let mut w = space();
+    for (fall, cover, full) in [
+        (FallingWater, Air, false),
+        (FallingWater, Slab, false),
+        (FallingWater, WetSlab, true),
+        (FallingWater, WaterFlow7, true),
+        (FallingWater, FallingWater, true),
+        (FallingLava, Air, false),
+        (FallingLava, Lava, true),
+        (FallingLava, FallingLava, true),
+    ] {
+        w.set(-1, -29, 0, fall);
+        w.set(-1, -28, 0, cover);
+        let at = [-0.5, -28.1, 0.5];
+        let hit = body_contact(at, 0.125, 0.05, |p| w.loaded_block(p).unwrap());
+        assert_eq!(hit.water, full && fall.is_water(), "{fall:?} {cover:?}");
+        assert_eq!(hit.lava, full && fall.is_lava(), "{fall:?} {cover:?}");
+        // Visual columns meet continuously at the block edge.
+        assert_eq!(w.loaded_medium(at), fall);
     }
 }
 

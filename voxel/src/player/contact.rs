@@ -85,7 +85,10 @@ fn closer(p: Vec3, cell: IVec3, other: IVec3) -> bool {
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Contact {
+    /// Contact can quench fire and stop a fall before the body is
+    /// far enough into the surface to keep a swimming stroke.
     pub water: bool,
+    pub(super) in_water: bool,
     /// Measures touching the player's feet. Not a fluid contact.
     pub cauldron_water: u8,
     pub cauldron_powder: u8,
@@ -196,12 +199,17 @@ pub fn body_contact(
                     let fluid = b.fluid().expect("free liquid");
                     let above = read([x, y + 1, z]);
                     let top = y as f32 + fluid.height(above);
+                    // Movement requires a small immersion. On contact
+                    // alone water breaks a fall and lava can burn.
+                    let touches = top - p.y > 1e-7;
+                    let immersed = p.y <= top - 0.001;
                     if b.is_lava() {
-                        result.lava |= top > p.y + EPS;
-                        result.lava_stroke |= y == lo.y && top > p.y + EPS;
+                        result.lava |= touches;
+                        result.lava_stroke |= y == lo.y && immersed;
                         result.deep_lava |= y == lo.y && above.is_lava();
                     } else {
-                        result.water |= top > p.y + EPS;
+                        result.water |= touches;
+                        result.in_water |= immersed;
                         result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
                     }
                     continue;
@@ -269,6 +277,7 @@ pub fn body_contact(
                         }
                         let top = wet_top(&mut read, p, IVec3::new(x, y, z), radius);
                         result.water |= top > p.y + EPS;
+                        result.in_water |= p.y <= top - 0.001;
                         result.swimming |= floor <= p.y + 0.5 && top > p.y + 0.5;
                     }
                     238 if p.y < y as f32 + 15. / 16. - EPS => {

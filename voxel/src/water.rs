@@ -306,8 +306,8 @@ impl World {
         if fluid.kind != crate::FluidKind::Water {
             return None;
         }
-        if eye[1] > y as f32 + fluid.own_height() {
-            self.loaded_block([x, y + 1, z])?.water_level()?;
+        if eye[1] > y as f32 + fluid.height(self.loaded_block([x, y + 1, z])?) {
+            return None;
         }
         if !block.is_water()
             && Self::in_waterlogged_solid(block, [x, y, z], eye, |p| {

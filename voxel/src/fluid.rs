@@ -32,17 +32,14 @@ impl Fluid {
         8 - self.level % 8
     }
 
-    pub(crate) fn own_height(self) -> f32 {
-        f32::from(self.amount()) / 9.
-    }
-
-    /// Body contact counts a fall as full even at its leading edge.
-    /// Meshes and sight rays interpolate neighboring corners instead.
+    /// A free fall has amount eight but still has an exposed surface.
+    /// Check the fluid above, independently of whether its host lets it
+    /// flow down. A waterlogged bottom slab covers water too.
     pub fn height(self, above: Block) -> f32 {
-        if self.is_falling() || above.downward_fluid().is_kind(self.kind) {
+        if above.water_material().is_kind(self.kind) {
             1.
         } else {
-            self.own_height()
+            f32::from(self.amount()) / 9.
         }
     }
 }

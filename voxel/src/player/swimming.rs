@@ -36,7 +36,7 @@ impl Player {
         let immersed = |w: &mut World| {
             w.loaded_water_at_eye(self.eye().into()).is_some() && w.medium(self.feet).is_water()
         };
-        if stroking && body.water && (before || immersed(world)) {
+        if stroking && body.in_water && (before || immersed(world)) {
             self.swimming = true;
         } else {
             self.stand_if_clear(world);
@@ -54,6 +54,26 @@ mod tests {
     use super::*;
     use crate::{Block, ChunkPos, Column, player::Motion};
     use glam::Vec2;
+
+    #[test]
+    fn fire_contact_and_stroke_depth_are_distinct_at_a_falling_edge() {
+        let mut w = World::new(7);
+        w.install(ChunkPos { x: 0, z: 0 }, Column::empty_for(w.generator()));
+        let mut player = Player::new(7);
+        let top = 110. + 8. / 9.;
+        for (depth, immersed) in [(0.0009, false), (0.001, true), (0.0011, true)] {
+            player.relocate([8.5, top - depth, 8.5]);
+            w.set(8, 110, 8, Block::FallingWater);
+            player.swimming = true;
+            let water = player.update_pose(&mut w, true);
+            assert!(water.water && water.breaks_fall());
+            assert_eq!(player.swimming, immersed, "{depth}");
+            w.set(8, 110, 8, Block::FallingLava);
+            let lava = player.update_pose(&mut w, true);
+            assert!(lava.lava && !lava.breaks_fall());
+            assert_eq!(lava.lava_stroke, immersed, "{depth}");
+        }
+    }
 
     #[test]
     fn touching_only_the_tip_of_a_fall_can_sustain_but_never_start_a_dive() {
