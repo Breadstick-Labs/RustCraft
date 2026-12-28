@@ -316,6 +316,47 @@ impl Navigation {
         Some(damage.max(0.) as u8)
     }
 
+    // Only a straight walk across clear level ground is reversible.
+    // Check the whole swept body and that the next step isn't blocked.
+    // Sampling a saved site must not activate an unloaded column.
+    pub(super) fn direct_step_origin(&self, w: &World, me: Mob, plan: Plan) -> Option<Point> {
+        if !self.route.is_empty()
+            || self.retry_at != 0
+            || self.vertical != 0.
+            || self.peak.is_some()
+            || self.impulse.is_some()
+            || self.recoil.is_some()
+            || self.leap.is_some()
+            || self.vex.is_some()
+            || plan.reached(me.at)
+            || !(0. < plan.speed && plan.speed <= 0.3)
+            || !me.at.iter().all(|v| v.abs() < 16_000_000.)
+            || me.at[1].fract() != 0.
+            || me.at[1] != plan.destination[1]
+        {
+            return None;
+        }
+        let before = towards(me.at, plan.destination, -plan.speed);
+        let after = towards(me.at, plan.destination, plan.speed);
+        let span = |i: usize| {
+            let from = (before[i].min(after[i]) - me.radius()).floor() as i32;
+            let to = (before[i].max(after[i]) + me.radius()).floor() as i32;
+            from..=to
+        };
+        let y = me.at[1] as i32;
+        for x in span(0) {
+            for z in span(2) {
+                let floor = w.site_cell([x, y - 1, z]);
+                if !rustcraft_voxel::shape::full_face(floor, [0, -1, 0])
+                    || !(0..me.height().ceil() as i32).all(|i| w.site_cell([x, y + i, z]).is_air())
+                {
+                    return None;
+                }
+            }
+        }
+        Some(before)
+    }
+
     pub(super) fn clear_route(&mut self) {
         self.route.clear();
         self.retry_at = 0;

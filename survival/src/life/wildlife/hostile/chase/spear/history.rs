@@ -1,13 +1,26 @@
 //! Charge records written through 1.5.3. The host used one contact
 //! timer and a deadline for retreat. Resume them on the current weapon
-//! and vehicle without inventing a previous velocity or another hit.
+//! and vehicle. Keep the current reach, motion and collision checks.
 use super::*;
 use std::io;
 
 impl Charge {
     // The modern writer refreshes samples but retains each target's
     // deadline. It searches the saved list by victim on the next tick.
-    fn valid_checkpoint(&self, now: u64) -> bool {
+    fn valid_checkpoint(&self, now: u64, released: Option<u64>) -> bool {
+        // A release made during this draw must still have its victim.
+        // The signal lasts eight ticks, the contact lasts ten. Another
+        // body can be sampled without being hit or keep an older deadline.
+        if let (Some(since), Some(hit)) = (self.since, released)
+            && hit >= since
+            && matches!(now.checked_sub(hit), Some(0..=7))
+            && !self
+                .contacts
+                .iter()
+                .any(|c| c.next == hit.saturating_add(10))
+        {
+            return false;
+        }
         profile(self.tier).is_some()
             && self.started <= now
             && self.since.is_none_or(|t| t <= now)
@@ -15,14 +28,23 @@ impl Charge {
                 .away
                 .is_none_or(|(_, until)| until > now && until - now <= 100)
             && self.contacts.windows(2).all(|w| w[0].victim < w[1].victim)
-            && self
-                .contacts
-                .iter()
-                .all(|hit| hit.sampled <= now && hit.next <= hit.sampled.saturating_add(10))
+            && self.contacts.iter().all(|hit| {
+                hit.sampled <= now
+                    && (hit.next == 0
+                        || hit.next > 10 && hit.next <= hit.sampled.saturating_add(10))
+            })
     }
 }
 
 impl Pursuit {
+    fn approaching(&self, me: Mob, plan: Plan) -> bool {
+        self.seen == self.updated
+            && plan.goal == Goal::Pursue
+            && plan.focus == Some(self.focus)
+            && plan.destination == self.last
+            && (plan.speed - self.pace(me)).abs() < f32::EPSILON
+    }
+
     // The previous attack wrote three related clocks. Only the first
     // contact schedules a second hit ten ticks later. The follow-through
     // disappears after eight turns, even when the victim has moved away.
@@ -102,7 +124,7 @@ impl Pursuit {
 }
 
 impl Life {
-    pub(crate) fn prepare_pursuits(&mut self, legacy: bool) -> io::Result<()> {
+    pub(crate) fn prepare_pursuits(&mut self, world: &World, legacy: bool) -> io::Result<()> {
         let mut actors = None;
         let mut mounts = None;
         for (&id, brain) in &mut self.brains {
@@ -122,7 +144,8 @@ impl Life {
                     if let Some(charge) = &h.spear
                         && (h.style != Style::Charge
                             || h.updated > self.time
-                            || !charge.valid_checkpoint(h.updated))
+                            || !charge
+                                .valid_checkpoint(h.updated, brain.release.map(|(tick, _)| tick)))
                     {
                         return Err(invalid());
                     }
@@ -201,8 +224,27 @@ impl Life {
                     };
                 charge.away = Some((destination, retreat));
             } else {
-                charge.since = Some(charge.started);
+                // Through 1.5.3 the approach could last indefinitely.
+                // Its draw signal stopped at 20 ticks. Keep that pose
+                // without exhausting the weapon before the next hit.
+                charge.since = Some(charge.started.max(h.updated.saturating_sub(20)));
                 if second && brain.next_attack > h.updated {
+                    // A strike due on the very next decision won't have
+                    // a movement sample yet. Recover the last step only
+                    // on foot with an unchanged, unobstructed approach.
+                    if self.time == h.updated
+                        && brain.next_attack == self.time + 1
+                        && root.id == id
+                        && actor.health > 0
+                        && let Some(me) = actor.collision_body()
+                        && me.kind == brain.kind
+                        && h.approaching(me, brain.plan)
+                        && self.alchemy.terrain_speed(Block::Air, actor, me.kind) == 1.
+                        && let Some(origin) =
+                            brain.navigation.direct_step_origin(world, me, brain.plan)
+                    {
+                        charge.at = origin;
+                    }
                     charge.contacts.push(Contact {
                         victim: h.focus,
                         feet: h.last,
