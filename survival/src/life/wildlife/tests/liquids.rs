@@ -24,9 +24,12 @@ fn pen(liquid: Block, stream: bool) -> (Life, World) {
         assert_eq!(life.use_bucket(&mut w, source, bucket), Some(325));
         if stream {
             ticks(&mut life, &mut w, OBSERVER, 30);
-            let flow = w.get(0, Y, 0);
-            assert!(flow.is_fluid() && flow != liquid);
-            assert_eq!(flow.is_water(), liquid.is_water());
+            let flow = if liquid == Lava {
+                Block::lava(2)
+            } else {
+                Block::water(1)
+            };
+            assert_eq!(w.get(0, Y, 0), flow);
         }
     }
     (life, w)
@@ -76,6 +79,44 @@ fn lava_damage_and_immunity_follow_the_same_clock_in_a_source_and_a_stream() {
                     assert_eq!(visible.flame_bounds().is_some(), burns);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn a_cow_and_a_drop_touch_only_the_occupied_depth_of_a_lava_cell() {
+    for (block, below, above) in [
+        (Lava, 0.887, 0.890),
+        (Block::lava(2), 0.665, 0.668),
+        (Block::lava(6), 0.220, 0.223),
+        (Air, 0.0, 0.223),
+    ] {
+        for height in [below, above] {
+            let (mut life, mut w) = arena();
+            w.set(0, Y, 0, block);
+            // A neighboring deep cell must not fill the tip by interpolation.
+            w.set(-1, Y, 0, Lava);
+            w.set(1, Y, 0, Stone);
+            let feet = [0.5, Y as f32 + height, 0.5];
+            life.entity(feet, Body::Creature(Cow), 10);
+            let cow = life.next_id;
+            life.drop_stack(feet, Stack::one(3));
+            let dirt = life.next_id;
+            // Cancel the first gravity step to isolate initial contact.
+            life.pickups.deliver(dirt, [0., 0.04, 0.]);
+            life.tick(&mut w, &[OBSERVER]);
+            let burns = height == below && block != Air;
+            assert_eq!(
+                mob(&life, cow).health,
+                if burns { 6 } else { 10 },
+                "{block:?} height={height}"
+            );
+            assert_eq!(life.burning.contains_key(&cow), burns);
+            assert_eq!(
+                life.entities.iter().any(|e| e.id == dirt),
+                !burns,
+                "{block:?} height={height}"
+            );
         }
     }
 }
