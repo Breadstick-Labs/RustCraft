@@ -8,7 +8,7 @@ use crate::{
     eyes::{FlyingEye, InsertResult, PortalEyes},
     life::{Aim, Cell, Collected, Command, Creature, Explorer, Life, Point},
 };
-use rustcraft_voxel::{Block, World};
+use rustcraft_voxel::{Block, World, shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,12 +31,49 @@ pub struct Reward {
     current_velocity: Option<Point>,
 }
 
+// Half-block orbs lose buoyancy when the current no longer reaches
+// eye height. Use the cell's own volume and require a full floor.
+fn shallow_bed(world: &World, at: Point) -> Option<f32> {
+    let [x, y, z] = at.map(|a| a.floor() as i32);
+    let water = world.loaded_block([x, y, z])?;
+    if !water.is_water() || water.is_bubble_column() {
+        return None;
+    }
+    let height = water.fluid()?.height(world.loaded_block([x, y + 1, z])?);
+    let below = world.loaded_block([x, y - 1, z])?;
+    (y as f32 + height <= at[1] + 0.425 && shape::full_face(below, [0, -1, 0])).then_some(y as f32)
+}
+
+// A rolling orb at the mouth of the stream can still overlap the last
+// wet cell. Only follow a loaded, level exit while the trailing edge is wet.
+fn trailing_edge(world: &World, at: Point, velocity: Point) -> Option<Point> {
+    if velocity[1] != 0. || (velocity[0] == 0. && velocity[2] == 0.) {
+        return None;
+    }
+    let [x, y, z] = at.map(|a| a.floor() as i32);
+    if at[1] != y as f32
+        || world.loaded_block([x, y, z])? != Block::Air
+        || !shape::full_face(world.loaded_block([x, y - 1, z])?, [0, -1, 0])
+    {
+        return None;
+    }
+    let speed = velocity[0].hypot(velocity[2]);
+    let edge = [
+        at[0] - 0.25 * (velocity[0] / speed),
+        at[1],
+        at[2] - 0.25 * (velocity[2] / speed),
+    ];
+    shallow_bed(world, edge).map(|_| edge)
+}
+
 impl Reward {
     /// An orb is positioned at its center. Follow the loaded current or
     /// rise through still water until that center reaches the waterline.
     /// Keep the same reward, expiry and victim throughout the movement.
     fn drift(&mut self, world: &World) {
-        let Some(water) = world.loaded_water_contact(self.at, 0.) else {
+        let mut velocity = self.current_velocity.unwrap_or_default();
+        let sample = trailing_edge(world, self.at, velocity).unwrap_or(self.at);
+        let Some(water) = world.loaded_water_contact(sample, 0.) else {
             if self.current_velocity.is_some()
                 && world
                     .loaded_block(self.at.map(|v| v.floor() as i32))
@@ -48,23 +85,45 @@ impl Reward {
         };
         // Measured from rest at 20 Hz. Current acts before horizontal drag
         // and motion. The remaining momentum decays after each step.
-        let mut velocity = self.current_velocity.unwrap_or_default();
-        for (axis, speed) in velocity.iter_mut().enumerate() {
-            *speed += water.flow[axis] * 0.014;
-            if axis == 1 {
-                *speed += 0.0005;
-            } else {
-                *speed *= 0.99;
+        for (speed, flow) in velocity.iter_mut().zip(water.flow) {
+            *speed += flow * 0.014;
+        }
+        let bed = if water.flow[1] == 0. && water.flow != [0.; 3] {
+            shallow_bed(world, sample)
+        } else {
+            None
+        };
+        let mut grounded = false;
+        if let Some(floor) = bed {
+            velocity[1] -= 0.03;
+            if self.at[1] + velocity[1] < floor {
+                // Rebound on arrival, then stay on the bed under gravity.
+                velocity[1] = if self.at[1] > floor {
+                    -0.4 * velocity[1]
+                } else {
+                    0.
+                };
+                self.at[1] = floor;
+                grounded = true;
             }
-            if *speed == 0. {
+        } else {
+            velocity[1] += 0.0005;
+            velocity[0] *= 0.99;
+            velocity[2] *= 0.99;
+        }
+        let direction = velocity;
+        for (axis, speed) in velocity.iter_mut().enumerate() {
+            if *speed == 0. || (grounded && axis == 1) {
                 continue;
             }
             // A blocked axis must not prevent motion along the waterline.
             let mut next = self.at;
             next[axis] += *speed;
-            if world.loaded_medium(next).is_water() {
+            if world.loaded_medium(next).is_water()
+                || (grounded && trailing_edge(world, next, direction).is_some())
+            {
                 self.at = next;
-                *speed *= 0.98;
+                *speed *= if grounded { 0.98 * 0.6 } else { 0.98 };
             } else {
                 *speed = 0.;
             }
@@ -555,6 +614,62 @@ mod tests {
                 assert_eq!(orb.at, at);
             }
             assert_eq!(world.loaded_count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_shallow_current_rolls_an_orb_only_onto_a_loaded_supported_exit() {
+        for exit in [
+            None,
+            Some((Block::Stone, Block::Stone)),
+            Some((Block::Air, Block::Air)),
+            Some((Block::Air, Block::Stone)),
+        ] {
+            let mut world = World::new(42);
+            for x in 8..16 {
+                world.set(x, 109, 2, Block::Stone);
+                world.set(x, 110, 2, Block::water((x - 8) as u8));
+                for z in [1, 3] {
+                    world.set(x, 110, z, Block::Stone);
+                }
+            }
+            if let Some((block, floor)) = exit {
+                world.set(16, 110, 2, block);
+                world.set(16, 109, 2, floor);
+            }
+            let mut encounter = Encounter::default();
+            encounter.drop_experience(5, [9.5, 110., 2.5], 0);
+            let mut orb = encounter.rewards.pop().unwrap();
+            let columns = world.loaded_count();
+            let open = exit == Some((Block::Air, Block::Stone));
+            // Java 26.4. Save both at touchdown and across the mouth.
+            for tick in 1..=100 {
+                orb.drift(&world);
+                if matches!(tick, 24 | 95) {
+                    orb = serde_json::from_slice(&serde_json::to_vec(&orb).unwrap()).unwrap();
+                }
+                let (dx, rise) = match tick {
+                    25 => (3.51749, 0.03253),
+                    60 => (5.36405, 0.),
+                    100 if open => (6.72327, 0.),
+                    _ => continue,
+                };
+                assert!(
+                    (orb.at[0] - 9.5 - dx).abs() < 0.001,
+                    "{tick} {exit:?} {:?}",
+                    orb.at
+                );
+                assert!(
+                    (orb.at[1] - 110. - rise).abs() < 0.001,
+                    "{tick} {exit:?} {:?}",
+                    orb.at
+                );
+            }
+            assert_eq!(orb.xp, 5);
+            assert_eq!(world.loaded_count(), columns);
+            if !open {
+                assert!((15.9..16.).contains(&orb.at[0]), "{exit:?} {:?}", orb.at);
+            }
         }
     }
 
