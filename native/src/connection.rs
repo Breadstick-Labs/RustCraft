@@ -21,6 +21,8 @@ pub const MAX_PENDING: usize = rustcraft_net::MAX_ACKNOWLEDGED as usize;
 pub struct SampledInput {
     pub input: Input,
     pub turned: Option<Instant>,
+    // An older stationary action can be sent while a newer stride is on screen.
+    pub before_motion: bool,
     pub sequence: u64,
 }
 
@@ -133,6 +135,7 @@ impl Controls {
         Some(SampledInput {
             input,
             turned,
+            before_motion: queued.is_some(),
             sequence: self.input.sampled_sequence(),
         })
     }

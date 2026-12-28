@@ -229,7 +229,35 @@ impl Motion {
         Some(position)
     }
 
-    pub fn sent(
+    pub fn sent_sample(
+        &mut self,
+        at: Instant,
+        sample: crate::connection::SampledInput,
+        actor: &Explorer,
+        world: &mut World,
+    ) {
+        if sample.before_motion
+            && let Some(draft) = &mut self.draft
+        {
+            // This packet precedes the visible stride. Advance its starting
+            // pose, then resample the unsent step against current support.
+            // Only the stationary action belongs to the pending queue.
+            let input = movement_only(sample.input);
+            let expected = preview(draft.base, input, actor, world, self.pending.len());
+            self.pending.push_back(Sample { input, expected });
+            if let Some(base) = expected {
+                draft.base = base;
+            }
+            let Draft { input, base } = *draft;
+            if self.advance(at, input, None, actor, world).is_some() {
+                self.draft = Some(Draft { input, base });
+            }
+        } else {
+            self.sent(at, sample.input, sample.turned, actor, world);
+        }
+    }
+
+    fn sent(
         &mut self,
         at: Instant,
         input: Input,

@@ -89,7 +89,9 @@ The [camera path](../native/src/game_app/network/movement.rs) can show one
 upcoming movement step before a send slot opens. Further draws follow the
 same step. At send time, the client checks the actual aim and collision
 from the last sent position. If the controls and endpoint still match,
-the animation continues on its original clock. If the player turns away
+the animation continues on its original clock. If an earlier selection or
+click goes out first, its packet leaves the visible step pending. Recheck
+support on every reply, including a denied placement. If the player turns away
 from a wall or cancels a sprint mid-jump, the replacement starts from the
 position already on screen. The camera adds the remaining height correction
 once, even when the host combined several requests into one tick.

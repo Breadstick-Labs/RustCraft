@@ -561,13 +561,9 @@ impl Desktop {
                     .epoch
                     .is_none_or(|epoch| epoch == self.remote.resolved.epoch)
                 {
-                    self.remote.motion.sent(
-                        at,
-                        sample.input,
-                        sample.turned,
-                        &self.explorer,
-                        &mut self.world,
-                    );
+                    self.remote
+                        .motion
+                        .sent_sample(at, sample, &self.explorer, &mut self.world);
                 }
             }
             Update::Frame(frame, pending, through) => {
