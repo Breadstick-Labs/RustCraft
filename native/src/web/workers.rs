@@ -22,6 +22,9 @@ impl<J, R> Workers<J, R> {
     pub(crate) fn submit(&mut self, job: J) {
         self.jobs.push_back(job);
     }
+    pub(crate) fn retain(&mut self, keep: impl FnMut(&J) -> bool) {
+        self.jobs.retain(keep);
+    }
     pub(crate) fn poll(&mut self) -> Option<R> {
         self.jobs.pop_front().map(self.run)
     }

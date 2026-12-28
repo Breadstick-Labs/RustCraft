@@ -9,6 +9,8 @@ use web_time::Instant;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod replay;
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod cooperative;
 mod edits;
 mod recent;
 
@@ -348,6 +350,14 @@ impl TerrainStream {
             return;
         }
         let mut activity = Activity::default();
+        #[cfg(target_arch = "wasm32")]
+        {
+            activity.cancelled += cooperative::discard_obsolete(
+                &mut self.pool,
+                &self.pending_mesh,
+                &mut self.running,
+            );
+        }
         let mut completed = 0;
         let mut uploads = 0;
         let mut polled = false;
