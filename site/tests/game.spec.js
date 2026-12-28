@@ -3107,9 +3107,8 @@ test('till and grow a crop to maturity, then reload with the remaining fertilize
   expect(before).toEqual([6480, ...Array(used).fill(7056)])
   expect(await heard()).toEqual(before)
   const remaining = { id: 351, meta: 15, count: 5 - used }
-  expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([
-    { id: 290, meta: 1, count: 1 }, null, remaining,
-  ])
+  const harvestBelt = [{ id: 290, meta: { equipment: 1 }, count: 1 }, null, remaining]
+  expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual(harvestBelt)
   expect(info.explorer.vitals.food).toBe(7)
   expect(info.explorer.vitals.exhaustion).toBeCloseTo(3.99)
   await page.reload()
@@ -3124,7 +3123,7 @@ test('till and grow a crop to maturity, then reload with the remaining fertilize
   const saved = await savedWorld(page)
   expect(ripeWheat(saved.terrain)).toEqual(crop)
   const reloaded = saved.info.explorer
-  expect(reloaded.pack.items.belt[2]).toEqual(remaining)
+  expect(reloaded.pack.items.belt.slice(0, 3)).toEqual(harvestBelt)
   expect(reloaded.journal.used[351]).toBe(used)
 })
 
