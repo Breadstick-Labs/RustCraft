@@ -266,6 +266,70 @@ mod tests {
     }
 
     #[test]
+    fn legacy_depths_are_visible_before_play_and_an_interrupted_upgrade_can_retry() -> io::Result<()>
+    {
+        use serde_json::json;
+        let root = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(root.path(), "Falls".into(), 64)?;
+        let path = slot.path.clone();
+        let dim = Dimension::Nether;
+        let mut nether = World::with_generator(world.seed(), world.generator().nether());
+        let mut other = Life::default();
+        let arm = [-1, -29, 0];
+        let fall = [16, 55, 0];
+        for (layer, life, p, level, due) in [
+            (&mut world, &mut slot.info.life, arm, 6, 30),
+            (&mut nether, &mut other, fall, 8, 10),
+        ] {
+            assert!(layer.set(p[0], p[1], p[2], Block::FlowingLava));
+            let mut env = serde_json::to_value(&life.environment)?;
+            env["flow"] = json!([[p, level]]);
+            env["lava"] = json!([[due, p]]);
+            life.environment = serde_json::from_value(env)?;
+        }
+        slot.parked.insert(dim, nether);
+        slot.info.other_life.insert(dim, other);
+        slot.save(&world)?;
+        let raw = serde_json::to_vec(&Record::capture(&slot.snapshot(&world))?)?;
+        drop(slot);
+
+        let check =
+            |info: &Info, w: &World, parked: &BTreeMap<Dimension, World>| -> io::Result<()> {
+                assert_eq!(w.edited_block(arm), Some(Block::LavaFlow6));
+                assert_eq!(parked[&dim].edited_block(fall), Some(Block::FallingLava));
+                for (life, p, due) in [(&info.life, arm, 30), (&info.other_life[&dim], fall, 10)] {
+                    let env = serde_json::to_value(&life.environment)?;
+                    assert_eq!(env["lava"], json!([[due, p]]));
+                    assert_eq!(env["flow"], json!([]));
+                }
+                Ok(())
+            };
+        let (info, w, parked) = serde_json::from_slice::<Record>(&raw)?.unpack()?;
+        check(&info, &w, &parked)?;
+        let original = fs::read(path.join("player.json"))?;
+        let (slot, w) = Slot::open(path.clone())?;
+        check(&slot.info, &w, &slot.parked)?;
+        let mut writes = 0;
+        let result = slot.snapshot(&w).commit_with(|| {
+            writes += 1;
+            if writes == 3 {
+                return Err(io::Error::other("stop before publishing metadata"));
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(writes, 3);
+        drop(slot);
+        assert_eq!(fs::read(path.join("player.json"))?, original);
+        let (slot, w) = Slot::open(path.clone())?;
+        check(&slot.info, &w, &slot.parked)?;
+        slot.save(&w)?;
+        drop(slot);
+        let (slot, w) = Slot::open(path)?;
+        check(&slot.info, &w, &slot.parked)
+    }
+
+    #[test]
     fn shared_slots_never_export_guest_records() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let (mut slot, world) = Slot::create(root.path(), "Shared".into(), 11)?;
