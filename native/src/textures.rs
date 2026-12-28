@@ -419,48 +419,45 @@ impl TerrainUpdate {
         }
         let sheets = TerrainSheets::new(next);
         let icons = crate::item_art::PreparedIcons::new(&sheets);
-        let mut levels = Vec::with_capacity(mips::LEVELS as usize);
-        levels.push(sheets.atlas());
-        for level in 1..mips::LEVELS {
-            levels.push(mips::reduce(&levels[0], level));
-        }
+        let levels = sheets.levels();
         Some(Self { icons, levels })
     }
 
     pub fn upload(&self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
-        for (level, image) in self.levels.iter().enumerate() {
-            write_level(queue, texture, level as u32, image);
-        }
+        write_levels(queue, texture, &self.levels);
     }
 }
 
-fn write_level(queue: &wgpu::Queue, texture: &wgpu::Texture, level: u32, image: &RgbaImage) {
-    let mut destination = texture.as_image_copy();
-    destination.mip_level = level;
-    queue.write_texture(
-        destination,
-        image.as_raw(),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(image.width() * 4),
-            rows_per_image: None,
-        },
-        wgpu::Extent3d {
-            width: image.width(),
-            height: image.height(),
-            depth_or_array_layers: 1,
-        },
-    );
+impl TerrainSheets<'_> {
+    fn levels(self) -> Vec<RgbaImage> {
+        let base = self.atlas();
+        let smaller = mips::smaller(&base);
+        std::iter::once(base).chain(smaller).collect()
+    }
+
+    pub fn upload(self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        write_levels(queue, texture, &self.levels());
+    }
 }
 
-impl TerrainSheets<'_> {
-    // Stream one level at a time for the first upload and 3D-only scenes.
-    pub fn upload(self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
-        let base = self.atlas();
-        write_level(queue, texture, 0, &base);
-        for level in 1..mips::LEVELS {
-            write_level(queue, texture, level, &mips::reduce(&base, level));
-        }
+fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, levels: &[RgbaImage]) {
+    for (level, image) in levels.iter().enumerate() {
+        let mut destination = texture.as_image_copy();
+        destination.mip_level = level as u32;
+        queue.write_texture(
+            destination,
+            image.as_raw(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width() * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: image.width(),
+                height: image.height(),
+                depth_or_array_layers: 1,
+            },
+        );
     }
 }
 
@@ -476,12 +473,9 @@ mod tests {
         let before = pixels.clone();
         pixels.get_pixel_mut(0, 0)[0] ^= 255;
         let prepared = TerrainUpdate::changed(&before, &pixels).unwrap();
-        let base = TerrainSheets::new(&pixels).atlas();
+        let initial = TerrainSheets::new(&pixels).levels();
         assert_eq!(prepared.levels.len(), mips::LEVELS as usize);
-        assert!(prepared.levels[0] == base);
-        for level in 1..mips::LEVELS {
-            assert!(prepared.levels[level as usize] == mips::reduce(&base, level));
-        }
+        assert!(prepared.levels == initial);
     }
 
     #[test]
