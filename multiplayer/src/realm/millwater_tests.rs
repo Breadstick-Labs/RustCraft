@@ -58,27 +58,28 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
     ]
     .map(|(x, z)| ChunkPos { x, z });
     // Keep the released terrain pinned separately from its lit borders.
-    // The state digests predate the change to one level of water absorption.
+    // The terrain digests are unchanged. Only the lit digests include
+    // one-step liquid filtering and continued falloff under a filter.
     for (seed, expected_terrain, expected_lit) in [
         (
             64,
             "cebc704ce12099c27f6aa42f7032c6670d00a90aa8e78fe975331144d401bb64",
-            "f2f6cc46ad77fc34ca745c512ebc341d099fd8b02b842595917b40823689d2a3",
+            "5e63fee7eb8d0f8d87844b2753878c2afce189e4994b848e148239bd5b83abaa",
         ),
         (
             9472,
             "24f1ad1b04f38c520577f36eeb4748583f5ae82e4a367857d9dbe3944363ffe8",
-            "70442e5d9dddf60a81cc3ba7835ee572468513535afd6e13cef26647328c79bb",
+            "62e7153d1cf32a1816c09ca6fa90e4ea8fa0b9207914570dcf98961fa95e297d",
         ),
         (
             u64::MAX,
             "0aa44eb3ea79fdef0fef7dcf2bd5c5b2aa1792c53afb2ad7a9d8846894f644ab",
-            "2bacb56de65f1ba24e58ace9325716fb7dad06378eb79a530178a15984849391",
+            "cac8af1284bc9b3e9c0ce3663ed05b57965c61835870cc4b835bfb3a33ba5ada",
         ),
         (
             0,
             "bfb3b3d61a1df923e5c3283a745cc047ce44f8d8cb0149fbe30ed16412df7073",
-            "20132bfb85588e0c5817ab92d7574bc5da67481503f8f8388776dd956f02dbcb",
+            "b7e1f062b37d19c67a8ce2b402246a65368bc6fcae017e2809e3d6d2c8439fb3",
         ),
     ] {
         let mut world = World::with_generator(seed, Generator::Millwater);
