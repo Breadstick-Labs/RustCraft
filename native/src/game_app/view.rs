@@ -510,6 +510,7 @@ impl Desktop {
         self.inscription.reset();
         self.chime = Default::default();
         self.audio.reset_wildlife();
+        self.audio.reset_water();
         self.lids = Default::default();
         self.audio.reset_masons();
         self.previous_feet = None;
@@ -1020,8 +1021,23 @@ impl Desktop {
         let medium = self.world.loaded_medium(eye.to_array());
         let adaptation = self.water_vision.sample(self.life.time, medium);
         if self.gameplay_audio() {
-            self.audio
-                .water(eye, medium, surroundings, self.life.time, self.prefs.sound);
+            // A camera swing can submerge the listener without moving the body.
+            let feet = (self.explorer.mount.is_none()
+                && !self.explorer.interaction.resting()
+                && self.explorer.vitals.health > 0)
+                .then(|| self.player.feet.into());
+            self.audio.water(
+                &self.world,
+                crate::audio::LiquidView {
+                    eye,
+                    look,
+                    medium,
+                    feet,
+                },
+                surroundings,
+                self.life.time,
+                self.prefs.sound,
+            );
         }
         let local_effects;
         let effects = if self.online.playing {

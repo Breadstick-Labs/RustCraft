@@ -25,12 +25,14 @@ use rustcraft_voxel::machines::Note;
 use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{self, SyncSender};
+pub(crate) use water::LiquidView;
 use web_time::{Duration, Instant};
 
 mod ink;
 
 enum Cue {
     Contact(Impact, Block),
+    Liquid(water::Sound, f32),
     Till,
     Grow,
     Bud,
@@ -96,6 +98,7 @@ fn render(t: Tone) -> Vec<f32> {
     }
     let (pitch, noise, decay) = match t.cue {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
+        Cue::Liquid(sound, _) => return water::render(sound, t.gain, t.variant),
         Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
         Cue::Chest(block, opening) => {
             return chests::render(block, opening, t.gain, t.variant);
@@ -246,6 +249,7 @@ impl Audio {
             self.sequence = self.sequence.wrapping_add(1);
             let music = matches!(cue, Cue::Music);
             let pan = if let Cue::Positioned(_, p)
+            | Cue::Liquid(_, p)
             | Cue::Lodged(_, p)
             | Cue::PositionedAction(_, p) = &cue
             {
@@ -311,6 +315,7 @@ impl Audio {
                                 });
                         bus.add(music);
                     } else if let Cue::Positioned(_, pan)
+                    | Cue::Liquid(_, pan)
                     | Cue::Lodged(_, pan)
                     | Cue::PositionedAction(_, pan) = tone.cue
                     {
@@ -481,7 +486,7 @@ impl Audio {
         }
     }
     pub fn pause(&mut self) {
-        self.listener = Default::default();
+        self.reset_water();
         self.reset_wildlife();
         self.reset_masons();
         self.ambient.set(0.);
