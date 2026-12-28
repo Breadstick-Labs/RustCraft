@@ -8,7 +8,7 @@ const MAX_TICKS: u16 = 119 * 20;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Summoned {
-    caster: u64,
+    pub(super) caster: u64,
     #[serde(deserialize_with = "remaining")]
     ticks: u16,
     #[serde(skip)]

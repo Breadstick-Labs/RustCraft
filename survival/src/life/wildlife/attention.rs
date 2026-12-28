@@ -12,7 +12,7 @@ pub(super) struct Attention {
     lure: Option<usize>,
     ready: [u64; 2],
     pace: f32,
-    pursuit: Option<Focus>,
+    pub(super) pursuit: Option<Focus>,
     // A charge can remain suspended until its observer returns. Only
     // that observer may resume it, even if a second player is closer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

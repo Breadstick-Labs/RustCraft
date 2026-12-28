@@ -31,7 +31,7 @@ fn walk_budget() -> u64 {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Bow {
-    focus: Focus,
+    pub(in crate::life::wildlife) focus: Focus,
     last: Point,
     seen: u64,
     updated: u64,

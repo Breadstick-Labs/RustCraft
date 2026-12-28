@@ -1,6 +1,7 @@
 //! Individual goals, short-term memory and reactions to other actors.
 use super::*;
 use navigation::Navigation;
+mod records;
 mod vex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

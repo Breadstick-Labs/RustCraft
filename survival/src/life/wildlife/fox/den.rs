@@ -5,7 +5,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Defense {
     feeder: u64,
-    attacker: Focus,
+    pub(in crate::life::wildlife) attacker: Focus,
     until: u64,
 }
 

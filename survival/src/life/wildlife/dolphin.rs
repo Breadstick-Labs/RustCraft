@@ -52,7 +52,7 @@ pub(super) struct Pod {
     goal: Option<[i32; 2]>,
     lookup_after: u64,
     stuck: u8,
-    target: Option<Focus>,
+    pub(super) target: Option<Focus>,
     unseen: u8,
     playing: u8,
     play_after: u64,

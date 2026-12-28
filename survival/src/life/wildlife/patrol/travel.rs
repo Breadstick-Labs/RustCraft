@@ -6,7 +6,7 @@ use super::*;
 pub(in crate::life::wildlife) struct March {
     target: Option<Cell>,
     retry_at: u64,
-    engaged: Option<brain::Focus>,
+    pub(in crate::life::wildlife) engaged: Option<brain::Focus>,
 }
 
 fn offset([x, y, z]: Cell, draw: u64, span: i32) -> Cell {
