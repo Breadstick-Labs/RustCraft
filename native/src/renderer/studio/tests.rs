@@ -8,6 +8,7 @@ mod hearth;
 mod hoppers;
 mod lush;
 mod meals;
+mod mob_heat;
 mod pottery;
 mod reef;
 mod stills;
