@@ -56,19 +56,22 @@ impl Pursuit {
         released: Option<u64>,
     ) -> bool {
         let now = self.updated;
-        let started = now - u64::from(self.age.saturating_sub(1));
-        let known_start = self.age != u16::MAX;
-        let initial = retreat != 0 && retreat.checked_sub(55) == Some(started);
+        // The counter stops at u16::MAX, but the first approach can
+        // continue indefinitely. Test the full range of possible starts.
+        let latest = now - u64::from(self.age.saturating_sub(1));
+        let earliest = if self.age == u16::MAX { 1 } else { latest };
+        let initial = retreat
+            .checked_sub(55)
+            .is_some_and(|t| (earliest..=latest).contains(&t));
         let contact = |hit: u64, windup: u64| {
             hit <= self.seen
-                && (!known_start || hit >= started.saturating_add(windup))
+                && hit >= earliest.saturating_add(windup)
                 && released == (now - hit < 8).then_some(hit)
         };
         if second {
             // A stored retreat can be from the first approach or an
             // earlier pair. The latter requires both a windup and both hits.
-            let first_possible_pair =
-                (if known_start { started } else { 1 }).saturating_add(13 + 10);
+            let first_possible_pair = earliest.saturating_add(13 + 10);
             if retreat != 0 && !initial && retreat < first_possible_pair.saturating_add(50) {
                 return false;
             }
@@ -79,13 +82,10 @@ impl Pursuit {
         // A close start causes the first retreat without any hit. A
         // release from a previous target may still be visible then.
         if retreat == 0 || initial {
-            return released.is_none_or(|t| t < started && now - t < 8);
+            return released.is_none_or(|t| t < latest && now - t < 8);
         }
         // A completed pair keeps its normal twenty-tick cooldown and
-        // retreats for fifty. Saturated ages can hide an initial retreat.
-        if !known_start && retreat < started && released.is_none() && next_attack < started {
-            return true;
-        }
+        // retreats for fifty.
         retreat
             .checked_sub(50)
             .is_some_and(|hit| hit.checked_add(20) == Some(next_attack) && contact(hit, 23))

@@ -288,6 +288,49 @@ fn only_the_near_start_or_completed_pair_can_begin_retreat() {
 }
 
 #[test]
+fn an_initial_retreat_survives_a_full_pursuit_counter_and_the_first_strike() {
+    // A close start on tick 1 writes 56 once, even if the target circles
+    // out of reach for an hour. The second hit replaces that deadline.
+    let mut before = original(Weapon::IronSpear, 56, false);
+    let first = 65_676_u64;
+    let last = first + 10;
+    for now in (65_534..=65_591).chain(first - 1..=last) {
+        let age = now.min(u64::from(u16::MAX));
+        before["time"] = json!(now);
+        let brain = &mut before["brains"]["1"];
+        for key in ["updated", "seen"] {
+            brain["pursuit"][key] = json!(now);
+        }
+        for key in ["age", "locked"] {
+            brain["pursuit"][key] = json!(age);
+        }
+        if now == first || now == last {
+            brain["release"] = json!([now, [0.5, 116., 0.5]]);
+            brain["pursuit"]["second"] = json!(now == first);
+            brain["next_attack"] = json!(if now == first { last } else { last + 20 });
+        }
+        if now == first + 8 {
+            brain.as_object_mut().unwrap().remove("release");
+        }
+        if now == last {
+            brain["pursuit"]["retreat"] = json!(last + 50);
+        }
+        let saved = reopen(&before, true).unwrap();
+        assert_eq!(reopen(&saved, false).unwrap(), saved);
+        let charge = &saved["brains"]["1"]["pursuit"]["spear"];
+        if (first..last).contains(&now) {
+            assert_eq!(charge["contacts"][0]["next"], last);
+        } else if now == last {
+            assert_eq!(charge["away"][1], last + 50);
+        }
+        // Neither an initial escape nor a completed pair can end this early.
+        let mut bad = before.clone();
+        bad["brains"]["1"]["pursuit"]["retreat"] = json!(55);
+        assert!(reopen(&bad, true).is_err());
+    }
+}
+
+#[test]
 fn a_previous_retreat_must_come_from_the_same_charge() {
     let mut before = original(Weapon::IronSpear, 56, true);
     let after = reopen(&before, true).unwrap();
