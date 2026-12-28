@@ -395,8 +395,13 @@ export function catalog(root, request, save, openScript) {
     })
     if (pin) link('Unpin ' + pin, () => { pin = null; select(selected) })
     if (item) {
-      info.append('Stack limit ' + item.limit + (item.durability ? ' · Durability ' + item.durability : '') +
-        (item.fuel ? ' · Fuel ticks ' + item.fuel : '') + (item.creative ? ' · Creative' : ' · Outside Creative'))
+      info.append(item.limit == null ? 'Preview only' : 'Stack limit ' + item.limit)
+      if (item.durability) info.append(' · Durability ' + item.durability)
+      if (item.fuel) info.append(' · Fuel ticks ' + item.fuel)
+      if (item.effectTicks != null) {
+        info.append(item.effectTicks === 1 ? ' · Instant effect' : ' · Base duration ' + item.effectTicks + ' ticks')
+      }
+      info.append(item.creative ? ' · Creative' : ' · Outside Creative')
       if (pot) {
         for (const label of pot.faces.split('\n')) {
           const face = document.createElement('span')

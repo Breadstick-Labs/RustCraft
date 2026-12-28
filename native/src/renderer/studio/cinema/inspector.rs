@@ -98,10 +98,11 @@ impl Catalog {
         }
         if let Some(e) = entry {
             let stack = e.stack;
-            let def = rustcraft_survival::item(stack.id).context("Unknown stack")?;
+            let data = e.stack_data();
             result["item"] = json!({
                 "name":e.name, "key":e.key, "creative":e.creative, "armor":e.has_set(),
-                "limit":def.limit, "durability":def.wear, "fuel":def.fuel,
+                "limit":data.limit, "durability":stack.durability().map_or(0, |d| d.total),
+                "fuel":data.fuel, "effectTicks":data.effect_ticks,
                 "meal":consumable_stack(stack).then(|| meal_ticks(stack.id)),
                 "pose": match stack.id { 261 => Some("Draw"), 267|268|272|276|283 => Some("Guard"), _=>None },
             });

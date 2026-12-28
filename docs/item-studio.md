@@ -37,6 +37,8 @@ Run `./rustcraft-studio --help` for usage, `--version` for the release number or
 
 In **Items**, search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click either key beside the heading to copy the stack or state ID.
 
+The inspector uses the selected variant. Compare wood slab `44:2` (150 fuel ticks) with crimson planks `5:10` (no fuel). For a potion or tipped arrow, **Base duration** shows the effect at full strength for its delivery method. Try `373:16386` for 3,600 ticks of swiftness before splash distance reduces the duration. Instant effects and formulas without effects have no timer.
+
 Select **Placed states** to browse the serialized registry, or type `#` followed by a state number to enter that list. Clear the search to step through orientations, fill levels and growth stages with the arrow keys. In this scope a bare number also selects a state. Search for an exact material such as `35:2` to see just the matching variant. The other views show that material stack. **Browse material stack** returns to the item list. `#0` shows the empty stage and has no inventory stack.
 
 | Control | Action |

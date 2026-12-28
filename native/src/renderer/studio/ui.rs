@@ -763,7 +763,7 @@ impl Studio {
             .as_ref()
             .map_or(&self.items[self.current], |(_, entry)| entry);
         let stack = entry.stack;
-        let def = rustcraft_survival::item(stack.id).unwrap();
+        let data = entry.stack_data();
         heading(ui, "INVENTORY");
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(112., 112.), Sense::hover());
@@ -1149,9 +1149,13 @@ impl Studio {
                 for (key, value) in [
                     ("ID", stack.id.to_string()),
                     ("Metadata", stack.meta.to_string()),
-                    ("Stack limit", def.limit.to_string()),
+                    (
+                        "Stack limit",
+                        data.limit
+                            .map_or_else(|| "Preview only".into(), |n| n.to_string()),
+                    ),
                     ("Durability", durability_value(stack)),
-                    ("Fuel ticks", def.fuel.to_string()),
+                    ("Fuel ticks", data.fuel.to_string()),
                     ("Creative", if creative { "Yes" } else { "No" }.into()),
                 ] {
                     ui.colored_label(SOFT, key);
@@ -1159,11 +1163,11 @@ impl Studio {
                     ui.end_row();
                 }
             });
-        if let Some(dose) = (stack.id == 373)
-            .then(|| rustcraft_survival::alchemy::dose(stack.meta as u16))
-            .flatten()
-        {
-            ui.label(format!("Duration   {} ticks", dose.ticks));
+        if let Some(ticks) = data.effect_ticks {
+            ui.label(match ticks {
+                1 => "Instant effect".to_owned(),
+                _ => format!("Base duration   {ticks} ticks"),
+            });
         }
         heading(ui, "POSE");
         if consumable_stack(stack) {
@@ -1849,7 +1853,12 @@ mod tests {
             let stack = entry.stack;
             let def = rustcraft_survival::item(stack.id).unwrap();
             let sample = entry.slot_sample();
-            assert_eq!(sample.count, def.limit);
+            assert_eq!(
+                sample.count,
+                stack.stack_limit().unwrap_or(1),
+                "{}",
+                entry.key
+            );
             if def.wear == 0 {
                 assert_eq!(durability_value(stack), "No wear", "{}", entry.key);
                 assert_eq!(sample.meta, stack.meta);

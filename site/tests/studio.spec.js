@@ -414,6 +414,14 @@ camera 0,2,4 | 0,1,0 | 60`
     await firstRow.click()
     await page.keyboard.press('ArrowDown')
     await expect(item.locator('[data-id=count]')).toHaveText(/2 of /)
+    const details = item.locator('[data-id=info]')
+    for (const [key, fact] of [['373:16386', 'Base duration 3600 ticks'], ['44:2', 'Fuel ticks 150'], ['5:10', 'Stack limit 64']]) {
+      await search.fill(key)
+      await expect(item.locator('[data-id=key]')).toHaveText(key)
+      await expect(details).toContainText(fact)
+    }
+    await expect(details).not.toContainText('Fuel ticks')
+    await expect(details).not.toContainText('Base duration')
     await search.fill('35')
     await expect(item.locator('[data-id=count]')).toHaveText('1 of 16')
     await search.fill('35:9')
