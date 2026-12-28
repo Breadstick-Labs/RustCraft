@@ -2277,6 +2277,10 @@ fn tile_pos(uv: vec2<f32>) -> vec2<i32> {
     return min(vec2<i32>(floor(fract(uv) * 16.)), vec2<i32>(15));
 }
 
+fn blend_face(base: vec3<f32>, color: vec3<f32>, mottling: f32, weight: f32, dist: f32) -> vec3<f32> {
+    return mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
+}
+
 fn block_color(
     s: Surface,
     normal: vec3<f32>,
@@ -2318,12 +2322,21 @@ fn block_color(
         } else {
             pixel = face_sample(origin, tile_pos(coords), area.lod);
         }
-        let color = pixel.rgb * face * (1. + mottling);
-        return vec4(mix(base, color, pixel.a * (1. - smoothstep(36., 95., dist))), 1.);
+        return vec4(blend_face(base, pixel.rgb * face, mottling, pixel.a, dist), 1.);
     }
     let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
+    // Liquid motion is already in the UV. Plain netherrack under lava
+    // needs the same single sample and stays visible when submerged.
+    let liquid = id >= 8u && id <= 11u;
+    if (liquid || id == 87u) && (s.tile & (MINIATURE | VARIANT_TINT)) == 0u {
+        let pixel = face_sample(origin, tile_pos(uv), area.lod);
+        // Shade sides before mottling to match the rounding of the tint path.
+        var color = pixel.rgb;
+        if face != 1. { color *= face; }
+        return vec4(blend_face(base, color, mottling, pixel.a, dist), 1.);
+    }
     if tile >= 1460u && tile < 1480u && (s.tile & MINIATURE) == 0u {
         // The broad fan rises toward its tip. The slope, including on the
         // underside, identifies which way its attachment points.
@@ -2587,7 +2600,7 @@ fn block_color(
         return vec4(color, 1.);
     }
     let weight = select(texel.a, 1., gel || smoked || beacon_glass || ice);
-    var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
+    var result = blend_face(base, color, mottling, weight, dist);
     if hearth_flame || tile == 2393u || tile == 2405u {
         result = max(result, texel.rgb * 0.95);
     }
