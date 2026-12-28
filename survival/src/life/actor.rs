@@ -97,10 +97,19 @@ impl ActorView {
             )
         };
         self.health <= cap
+            || self
+                .early_health_limit()
+                .is_some_and(|hp| self.health <= hp)
     }
 }
 
 impl Entity {
+    pub(super) fn spend_carried_health(&mut self) {
+        if let (Some(hp), Body::Creature(kind) | Body::Young(kind)) = (self.carried_hp, self.body) {
+            self.carried_hp = (self.health > kind.max_hp()).then_some(hp.min(self.health));
+        }
+    }
+
     pub(super) fn base_health(
         &self,
         kind: Creature,

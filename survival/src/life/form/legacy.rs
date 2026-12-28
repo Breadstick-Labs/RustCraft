@@ -18,6 +18,8 @@ struct Saved {
     fleece: Option<u8>,
     #[serde(default)]
     birth: Option<ActorKey>,
+    #[serde(default, deserialize_with = "present")]
+    carried_hp: Option<u16>,
     age: u32,
 }
 
@@ -39,6 +41,7 @@ impl<'de> Deserialize<'de> for Entity {
             form,
             fleece,
             birth,
+            carried_hp,
             age,
         } = Saved::deserialize(d)?;
         let form = match (form, fleece) {
@@ -58,7 +61,12 @@ impl<'de> Deserialize<'de> for Entity {
         if !actor.valid_form() {
             return Err(D::Error::custom("form does not match saved creature"));
         }
-        Ok(Entity { actor, birth, age })
+        Ok(Entity {
+            actor,
+            birth,
+            carried_hp,
+            age,
+        })
     }
 }
 

@@ -74,6 +74,17 @@ function terrain(world) {
   })
 }
 
+// Compare the animals before either player rejoins. A live tick can move,
+// age or hurt them, and a successful login alone cannot catch lost health.
+function residents(bytes) {
+  const index = JSON.parse(bytes.subarray(1).toString(), (key, value, context) =>
+    key === 'id' && typeof value === 'number' ? context.source : value)
+  const layers = { Overworld: index.life, ...index.other_life }
+  return Object.fromEntries(Object.entries(layers).map(([name, life]) => [
+    name, life.entities.map(({ id, age, at, health }) => ({ id, age, at, health })),
+  ]))
+}
+
 try {
   const address = await session(previous, original, 'play')
   const checkpoint = readFileSync(join(original, 'level.rcnet'))
@@ -82,6 +93,16 @@ try {
     assert.deepEqual(readFileSync(join(original, 'level.rcnet')), checkpoint)
   }
   run(current, ['--world', original, '--backup-to', backup])
+  if (checkpoint[0] === 3) {
+    const offline = join(folder, 'offline')
+    run(current, ['--world', offline, '--restore-from', backup])
+    run(current, ['--world', offline, '--world-action', 'upgrade'])
+    const upgraded = readFileSync(join(offline, 'level.rcnet'))
+    assert.equal(upgraded[0], 4)
+    assert.deepEqual(residents(upgraded), residents(checkpoint))
+    run(current, ['--world', offline, '--world-action', 'verify'])
+    assert.deepEqual(readFileSync(join(offline, 'level.rcnet')), upgraded)
+  }
   run(current, ['--world', restored, '--restore-from', backup])
   for (const name of ['level.rcnet', 'host.key', 'join-code']) {
     assert(readFileSync(join(original, name)).equals(readFileSync(join(restored, name))), name)

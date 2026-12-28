@@ -130,10 +130,23 @@ impl Life {
                     return Err(error("age or equipment incompatible with body"));
                 }
                 if let Body::Creature(kind) | Body::Young(kind) = e.body {
-                    let base = e.base_health(kind, &life.environment.owner, &life.horses);
+                    let mut base = e.base_health(kind, &life.environment.owner, &life.horses);
+                    if let Some(hp) = e.carried_hp {
+                        let maximum = if kind == Creature::Pigman {
+                            e.leader_range().map(|range| *range.end())
+                        } else {
+                            e.early_health_limit()
+                        };
+                        if hp <= kind.max_hp() || maximum.is_none_or(|max| hp > max) {
+                            return Err(error("invalid carried health"));
+                        }
+                        base = base.max(hp);
+                    }
                     if !life.horde.fits_health(e, base) {
                         return Err(error("health exceeds the resident's attributes"));
                     }
+                } else if e.carried_hp.is_some() {
+                    return Err(error("carried health without a creature"));
                 }
                 let key = e.identity(dim);
                 if key.serial == 0
@@ -211,6 +224,7 @@ impl Life {
 mod tests {
     use super::*;
     use Dimension::{Nether, Overworld};
+    use rustcraft_voxel::Generator;
 
     fn two_layers(a: &Life, b: &Life) -> io::Result<()> {
         Life::check_actors([(Overworld, a), (Nether, b)].into_iter()).map(drop)
@@ -252,6 +266,102 @@ mod tests {
         assert!(two_layers(&a, &other).is_err());
         a.environment.owner.insert(1, 33);
         two_layers(&a, &other).unwrap();
+    }
+
+    #[test]
+    fn early_health_survives_two_reopens_without_raising_the_healing_limit() {
+        use crate::migration::{Layers, Plan, Source};
+        use Creature::*;
+        use rustcraft_voxel::World;
+
+        let away = Life::default();
+        for (body, hp) in [
+            (Body::Creature(Sheep), 10),
+            (Body::Creature(Sheep), 9),
+            (Body::Creature(Wolf), 10),
+            (Body::Creature(Silverfish), 10),
+            (Body::Creature(MagmaCube), 20),
+            (Body::Young(Chicken), 8),
+            (Body::Creature(Chicken), 8),
+        ] {
+            let (Body::Creature(kind) | Body::Young(kind)) = body else {
+                unreachable!()
+            };
+            let world = World::with_generator(64, Generator::Launch);
+            let nether = World::with_generator(64, Generator::Nether);
+            let prepare = |source, a: &mut Life| {
+                let mut empty = Life::default();
+                let (home, other) = if kind == MagmaCube {
+                    (&mut empty, a)
+                } else {
+                    (a, &mut empty)
+                };
+                Plan::prepare(
+                    source,
+                    Layers::from([(Overworld, [5; 32]), (Nether, [6; 32])]),
+                    [(Overworld, &world, home), (Nether, &nether, other)],
+                )
+            };
+            let mut a = Life::default();
+            a.entity([3.; 3], body, hp);
+            assert!(two_layers(&a, &away).is_err());
+            let plan = prepare(Source::ServerJsonV3, &mut a).unwrap();
+            for _ in 0..2 {
+                a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+                let again = prepare(Source::Versioned(&plan.schema), &mut a).unwrap();
+                assert!(again.applied.is_empty());
+                two_layers(&a, &away).unwrap();
+                let e = &a.entities[0];
+                assert_eq!(e.health, hp);
+                assert!(e.as_view().valid_for_play());
+                assert_eq!(
+                    super::super::splash::vitality_cap(e, kind, &a.environment.owner, &a.horses),
+                    kind.max_hp()
+                );
+            }
+            a.entities[0].health += 1;
+            assert!(two_layers(&a, &away).is_err());
+            a.entities[0].health = kind.max_hp();
+            a.entities[0].spend_carried_health();
+            assert_eq!(a.entities[0].carried_hp, None);
+            two_layers(&a, &away).unwrap();
+        }
+    }
+
+    #[test]
+    fn early_health_stays_with_the_animal_and_cannot_be_invented_by_a_later_writer() {
+        use Creature::*;
+        let away = Life::default();
+        for (terrain, body, hp) in [
+            (Generator::Fields, Body::Creature(Sheep), 9),
+            (Generator::Launch, Body::Creature(Sheep), 11),
+            (Generator::Launch, Body::Young(Sheep), 10),
+            (Generator::Launch, Body::Creature(Pig), 11),
+            (Generator::Launch, Body::Young(Chicken), 9),
+            (Generator::Nether, Body::Creature(MagmaCube), 21),
+        ] {
+            let mut a = Life::default();
+            a.entity([3.; 3], body, hp);
+            a.prepare_old_residents(terrain, false).unwrap();
+            assert!(two_layers(&a, &away).is_err());
+        }
+        let mut home = Life::default();
+        home.entity([2.; 3], Body::Creature(Sheep), 10);
+        home.prepare_old_residents(Generator::Riverbanks, false)
+            .unwrap();
+        assert!(home.check_old_residents().is_err());
+        let mut dest = Life::default();
+        dest.entity([0.; 3], Body::Creature(Pig), 10);
+        let mut sheep = home.entities.pop().unwrap();
+        dest.next_id = 2;
+        sheep.relocate(Overworld, 2);
+        dest.entities.push(sheep);
+        two_layers(&home, &dest).unwrap();
+        dest.entities[1].health -= 1;
+        dest.entities[1].spend_carried_health();
+        two_layers(&home, &dest).unwrap();
+        dest.entities[1].health += 1;
+        assert!(two_layers(&home, &dest).is_err());
     }
 
     #[test]
@@ -311,11 +421,14 @@ mod tests {
         let away = Life::default();
         let mut home = Life::default();
         home.entity([2.; 3], Body::Creature(Creature::Pigman), 85);
-        home.prepare_old_residents(true).unwrap();
+        home.prepare_old_residents(Generator::Fields, true).unwrap();
+        assert_eq!(home.entities[0].carried_hp, Some(85));
         home.entities.clear();
         two_layers(&home, &away).unwrap();
         home.next_id = 0;
-        assert!(two_layers(&home, &away).is_err());
+        home.entity([2.; 3], Body::Creature(Creature::Pig), 10);
+        assert_eq!(home.entities[0].carried_hp, None);
+        two_layers(&home, &away).unwrap();
 
         let mut home = Life::default();
         let mut original = Life::default();
@@ -351,9 +464,10 @@ mod tests {
         };
         home.entity([2.; 3], Body::Creature(Creature::Pigman), 85);
         assert!(two_layers(&home, &parked).is_err());
-        home.prepare_old_residents(false).unwrap();
+        home.prepare_old_residents(Generator::Fields, false)
+            .unwrap();
         assert!(two_layers(&home, &parked).is_err());
-        home.prepare_old_residents(true).unwrap();
+        home.prepare_old_residents(Generator::Fields, true).unwrap();
         for _ in 0..2 {
             home = serde_json::from_slice(&serde_json::to_vec(&home).unwrap()).unwrap();
             two_layers(&home, &parked).unwrap();
@@ -364,7 +478,9 @@ mod tests {
         assert!(two_layers(&home, &parked).is_err());
         let mut impossible = Life::default();
         impossible.entity([2.; 3], Body::Creature(Creature::Pigman), 101);
-        impossible.prepare_old_residents(true).unwrap();
+        impossible
+            .prepare_old_residents(Generator::Fields, true)
+            .unwrap();
         assert!(two_layers(&impossible, &parked).is_err());
     }
 

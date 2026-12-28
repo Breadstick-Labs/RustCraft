@@ -20,12 +20,9 @@ const MILLION: u64 = 1_000_000;
 const CHARGE: u32 = 50_000;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(in crate::life) struct Horde {
     members: BTreeMap<u64, Member>,
-    // Health brought across a gate without a roll. This can be spent but
-    // never increases a healing cap or grants reinforcement or door rolls.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    carried_hp: BTreeMap<u64, u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending: Vec<Call>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,15 +71,11 @@ impl Horde {
     pub(in crate::life) fn handles(&self) -> impl Iterator<Item = &u64> {
         self.members
             .keys()
-            .chain(self.carried_hp.keys())
             .chain(self.pending.iter().map(|call| &call.caller))
     }
 
     pub(in crate::life) fn empty(&self) -> bool {
-        self.members.is_empty()
-            && self.carried_hp.is_empty()
-            && self.pending.is_empty()
-            && self.siege.is_none()
+        self.members.is_empty() && self.pending.is_empty() && self.siege.is_none()
     }
 
     pub(super) fn cross(&mut self, id: u64, destination: &mut Self, new: u64) {
@@ -93,20 +86,10 @@ impl Horde {
             self.pending.retain(|call| call.caller != id);
             destination.members.insert(new, member);
         }
-        if let Some(hp) = self.carried_hp.remove(&id) {
-            destination.carried_hp.insert(new, hp);
-        }
     }
 
-    pub(in crate::life) fn preserve_arrivals(&mut self, actors: &[Entity]) {
-        for e in actors {
-            if family(e) == Some(Creature::Pigman)
-                && e.health > Creature::Pigman.max_hp()
-                && !self.members.contains_key(&e.id)
-            {
-                self.carried_hp.insert(e.id, e.health);
-            }
-        }
+    pub(in crate::life) fn has_member(&self, id: u64) -> bool {
+        self.members.contains_key(&id)
     }
 
     fn leader_health(&self, e: &Entity) -> Option<u16> {
@@ -120,12 +103,8 @@ impl Horde {
     }
 
     pub(in crate::life) fn fits_health(&self, e: &Entity, base: u16) -> bool {
-        if let Some(&limit) = self.carried_hp.get(&e.id) {
-            return family(e) == Some(Creature::Pigman)
-                && !self.members.contains_key(&e.id)
-                && limit > base
-                && e.leader_range().is_some_and(|range| limit <= *range.end())
-                && e.health <= limit;
+        if e.carried_hp.is_some() && self.has_member(e.id) {
+            return false;
         }
         // Zombie records can survive a cure until the next observation.
         // A Pigman never changes back into another species.
@@ -254,9 +233,6 @@ impl Horde {
         brains: &BTreeMap<u64, Brain>,
         rules: ServerRules,
     ) {
-        if !self.carried_hp.is_empty() && e.health <= Creature::Pigman.max_hp() {
-            self.carried_hp.remove(&e.id);
-        }
         let Some(member) = self.members.get_mut(&e.id) else {
             return;
         };
@@ -271,7 +247,6 @@ impl Horde {
 
     pub(super) fn prune(&mut self, living: &BTreeSet<u64>) {
         self.members.retain(|id, _| living.contains(id));
-        self.carried_hp.retain(|id, _| living.contains(id));
     }
 }
 

@@ -1265,7 +1265,8 @@ impl Life {
         let mut fallen = Vec::new();
         let mut spilled = Vec::new();
         let mut vanished = Vec::new();
-        self.entities.retain(|e| {
+        self.entities.retain_mut(|e| {
+            e.spend_carried_health();
             if !self.horde.empty() {
                 self.horde.observe(e, &self.brains, self.rules);
             }
