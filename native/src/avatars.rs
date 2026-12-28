@@ -11,6 +11,7 @@ pub(crate) mod paint;
 pub(crate) mod projectiles;
 pub(crate) mod rider;
 mod shulker;
+mod swimming;
 mod wild;
 mod worn;
 
@@ -70,8 +71,8 @@ pub(crate) fn append_standing(
     append_explorer(vertices, p, layer, stride, body_yaw, false, None);
 }
 
-// Reuse the same skin, active arms, gestures and equipment while riding.
-// The seated rig supplies the folded legs and each hand left on the reins.
+type HeadRanges = [std::ops::Range<usize>; 2];
+
 pub(crate) fn append_explorer(
     vertices: &mut Vec<Vertex>,
     p: &Peer,
@@ -80,7 +81,24 @@ pub(crate) fn append_explorer(
     body_yaw: f32,
     seated: bool,
     walk_tick: Option<u64>,
-) -> [std::ops::Range<usize>; 2] {
+) -> HeadRanges {
+    if !seated && p.gesture.swimming && p.gesture.bed.is_none() {
+        return swimming::append(vertices, p, layer, walk_tick.unwrap_or(0));
+    }
+    append_upright(vertices, p, layer, stride, body_yaw, seated, walk_tick)
+}
+
+// Riders and swimmers supply the two sections of each free limb. Both
+// reuse the standing rig for the face, headgear, torso and chest plate.
+fn append_upright(
+    vertices: &mut Vec<Vertex>,
+    p: &Peer,
+    layer: u32,
+    stride: f32,
+    body_yaw: f32,
+    separate_limbs: bool,
+    walk_tick: Option<u64>,
+) -> HeadRanges {
     let head_start = vertices.len();
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
@@ -108,7 +126,7 @@ pub(crate) fn append_explorer(
         ([2., 6., 0.], [4., 12., 4.], [0, 16], [0, 32], 12., -stride),
         ([-2., 6., 0.], [4., 12., 4.], [16, 48], [0, 48], 12., stride),
     ] {
-        if seated && (pivot == 12. || pivot == 23. && limb::free_hand(p, center[0])) {
+        if separate_limbs && (pivot == 12. || pivot == 23. && limb::free_hand(p, center[0])) {
             continue;
         }
         let joint = Vec3::Y * pivot;
@@ -170,7 +188,9 @@ pub(crate) fn append_explorer(
                      pivot: f32,
                      angle: f32,
                      finish: worn::Finish| {
-        if seated && (slot >= 2 || slot == 1 && pivot == 23. && limb::free_hand(p, center[0])) {
+        if separate_limbs
+            && (slot >= 2 || slot == 1 && pivot == 23. && limb::free_hand(p, center[0]))
+        {
             return;
         }
         let start = vertices.len();

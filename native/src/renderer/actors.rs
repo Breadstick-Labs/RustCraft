@@ -847,7 +847,7 @@ impl Actors {
                 gait.look = Default::default();
                 avatars::append_peer(vertices, peer, layer, stride);
             } else {
-                let body = if staged {
+                let body = if staged || peer.gesture.swimming {
                     gait.look = Default::default();
                     peer.yaw
                 } else {
@@ -860,7 +860,7 @@ impl Actors {
                     stride,
                     body,
                     false,
-                    (moving && last != peer.feet).then_some(frame.tick),
+                    (peer.gesture.swimming || moving && last != peer.feet).then_some(frame.tick),
                 );
             }
             if let Some((head, _)) = peer.gesture.bed {
