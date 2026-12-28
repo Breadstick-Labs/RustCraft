@@ -1036,6 +1036,7 @@ impl Desktop {
                     look,
                     medium,
                     feet,
+                    swimming: self.player.swimming,
                 },
                 surroundings,
                 self.life.time,

@@ -25,6 +25,7 @@ pub(crate) struct LiquidView {
     pub look: Vec3,
     pub medium: Block,
     pub feet: Option<Vec3>,
+    pub swimming: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -45,9 +46,9 @@ pub(super) struct Listener {
 
 // A toe can enter a shallow sheet before the center of the player reaches
 // the cell. Project the point of contact onto the same triangles as the eye.
-fn surface(world: &World, feet: Vec3) -> Option<Vec3> {
+fn surface(world: &World, feet: Vec3, swimming: bool) -> Option<Vec3> {
     let mut highest: Option<Vec3> = None;
-    for cell in player::occupied_cells(feet.into()) {
+    for cell in player::occupied_cells_in_pose(feet.into(), swimming) {
         let Some(block) = world
             .loaded_block(cell)
             .filter(|b| b.water_level().is_some())
@@ -92,7 +93,9 @@ impl Listener {
         let now = Sample {
             tick,
             feet: view.feet,
-            surface: view.feet.and_then(|feet| surface(world, feet)),
+            surface: view
+                .feet
+                .and_then(|feet| surface(world, feet, view.swimming)),
             submerged: view.medium.is_water(),
         };
         let Some(last) = self.last.replace(now) else {

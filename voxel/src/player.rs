@@ -853,7 +853,7 @@ impl Player {
     }
     /// Cells intersected by this pose, for recovering a saved body.
     pub fn occupied_cells(&self) -> impl Iterator<Item = [i32; 3]> + use<> {
-        body_cells(self.feet, HALF, self.height())
+        occupied_cells_in_pose(self.feet, self.swimming)
     }
 
     /// Placement reserves standing room, even for a swimmer. Callers
@@ -1005,7 +1005,12 @@ fn body_bounds(p: Vec3, radius: f32, height: f32) -> (IVec3, IVec3) {
 }
 /// Cells touched by the player's body, with the same face tolerance as placement.
 pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
-    body_cells(feet, HALF, HEIGHT)
+    occupied_cells_in_pose(feet, false)
+}
+
+/// Apply the same body bounds to a replicated position and pose.
+pub fn occupied_cells_in_pose(feet: [f32; 3], swimming: bool) -> impl Iterator<Item = [i32; 3]> {
+    body_cells(feet, HALF, swimming::height(swimming))
 }
 
 /// Cells intersecting an upright body, including the edges used by [`body_contact`].

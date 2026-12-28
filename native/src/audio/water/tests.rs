@@ -26,7 +26,34 @@ fn view(w: &World, eye: Vec3) -> LiquidView {
         look: Vec3::NEG_Z,
         medium: w.loaded_medium(eye.into()),
         feet: Some(eye - Vec3::Y * 1.62),
+        swimming: false,
     }
+}
+
+#[test]
+fn a_crawl_below_an_upper_slab_cannot_splash_in_the_pool_above() {
+    let (mut w, mut audio, rx) = scene();
+    for x in 7..=8 {
+        w.set(x, 110, 8, Slab);
+        w.set(x, 111, 8, UpperSlab);
+    }
+    w.set(8, 112, 8, Water);
+    // A standing scan reaches the pool even though the short body
+    // and the player's eyes are both below the roof.
+    let under = Vec3::new(8.1, 110.5, 8.5);
+    assert!(surface(&w, under, false).is_some());
+    assert!(surface(&w, under, true).is_none());
+    for (tick, x) in [(10, 7.5), (11, 8.1), (16, 7.5)] {
+        let feet = Vec3::new(x, 110.5, 8.5);
+        let listener = LiquidView {
+            feet: Some(feet),
+            swimming: true,
+            ..view(&w, feet + Vec3::Y * player::SWIM_EYE)
+        };
+        assert!(!listener.medium.is_fluid());
+        audio.water(&w, listener, Surroundings::default(), tick, 1.);
+    }
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
@@ -38,9 +65,9 @@ fn a_jump_and_a_shallow_step_splash_at_the_surface_once_each_way() {
         let at = |dy| view(&w, Vec3::new(8.5, y + dy + 1.62, 8.5));
         let dry = at(0.002);
         let wet = at(-0.002);
-        assert!(surface(&w, dry.feet.unwrap()).is_none());
-        assert_eq!(surface(&w, wet.feet.unwrap()).unwrap().y, y);
-        let toe = surface(&w, Vec3::new(7.8, 110., 8.5)).unwrap();
+        assert!(surface(&w, dry.feet.unwrap(), false).is_none());
+        assert_eq!(surface(&w, wet.feet.unwrap(), false).unwrap().y, y);
+        let toe = surface(&w, Vec3::new(7.8, 110., 8.5), false).unwrap();
         assert_eq!(toe.x, 8.);
         assert_eq!(toe.y, w.loaded_water_surface([8., 110., 8.5]).unwrap());
         assert_eq!(wet.medium, Air);
