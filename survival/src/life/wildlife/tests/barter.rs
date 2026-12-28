@@ -286,7 +286,8 @@ fn juvenile_gold_stays_with_a_juvenile_past_the_normal_growth_boundary() {
 fn a_new_piglin_cannot_collect_an_unallocated_brains_payment() {
     let (mut l, mut w) = arena();
     let (mut a, _) = buyer();
-    let id = add(&mut l, Piglin, 0, 0);
+    l.spawn_creature(point(0, 0), Piglin);
+    let id = l.next_id;
     assert!(l.offer_gold(&mut a, 0, 0));
     ticks(&mut l, &mut w, point(20, 0), 119);
     reload(&mut l);

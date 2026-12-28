@@ -152,28 +152,23 @@ fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     let instant = (f32::from(6u8 << dose.amplifier) * scale).round() as u8;
     Some((dose, instant))
 }
+
 pub(super) fn vitality_cap(
     e: &Entity,
     kind: Creature,
     owners: &BTreeMap<u64, u64>,
     mounts: &BTreeMap<u64, horses::Horse>,
 ) -> u16 {
-    if matches!(e.form, Form::Cube { .. })
-        && let Some(size) = e.cube_size()
+    // The old writer allowed unmarked juvenile cubes up to species
+    // health. They retain that health but can only heal back to two.
+    if matches!(e.body, Body::Young(Creature::Slime | Creature::MagmaCube))
+        && e.form == Form::Natural
     {
-        return u16::from(size).pow(2);
+        return 2;
     }
-    match e.body {
-        Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
-        _ if e.weak_panda() => 10,
-        _ if kind == Creature::Wolf && owners.contains_key(&e.id) => farming::TAMED_WOLF_HEALTH,
-        _ if kind == Creature::Horse => mounts.get(&e.id).map_or(e.health, |h| h.traits.health),
-        _ if kind.inherits_horse_traits() => {
-            mounts.get(&e.id).map_or(kind.max_hp(), |h| h.traits.health)
-        }
-        _ => kind.max_hp(),
-    }
+    e.base_health(kind, owners, mounts)
 }
+
 /// Effects travel with a creature between layers or into a hive.
 /// Keep weaker pending doses as well.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]

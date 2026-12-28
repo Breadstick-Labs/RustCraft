@@ -1,7 +1,8 @@
 //! A body and its physical state are shared by simulation and presentation.
 //! Only the authority owns a resident. A snapshot cannot advance its clocks.
-use super::{Body, Entity, Form, MobKit, Point, signals::Pose};
+use super::{Body, Creature, Entity, Form, MobKit, Point, farming, horses, signals::Pose};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -65,7 +66,71 @@ impl Entity {
     }
 }
 
+impl Actor {
+    fn body_health(&self, kind: Creature, bonded: bool) -> u16 {
+        if matches!(self.form, Form::Cube { .. })
+            && let Some(size) = self.cube_size()
+        {
+            return u16::from(size).pow(2);
+        }
+        match kind {
+            _ if self.weak_panda() => 10,
+            Creature::Wolf if bonded => farming::TAMED_WOLF_HEALTH,
+            _ => kind.max_hp(),
+        }
+    }
+}
+
 impl ActorView {
+    // Observers see the bond, but not the owner or leader rolls. Exact
+    // mount attributes, when visible, are joined by HorseView::valid.
+    fn plausible_health(&self) -> bool {
+        let (Body::Creature(kind) | Body::Young(kind)) = self.body else {
+            return true;
+        };
+        let cap = if kind.inherits_horse_traits() {
+            horses::Traits::MAX_HEALTH
+        } else {
+            self.leader_range().map_or_else(
+                || self.body_health(kind, self.bonded()),
+                |range| *range.end(),
+            )
+        };
+        self.health <= cap
+    }
+}
+
+impl Entity {
+    pub(super) fn base_health(
+        &self,
+        kind: Creature,
+        owners: &BTreeMap<u64, u64>,
+        mounts: &BTreeMap<u64, horses::Horse>,
+    ) -> u16 {
+        match kind {
+            Creature::Horse => mounts
+                .get(&self.id)
+                .map_or(self.health, |h| h.traits.health),
+            k if k.inherits_horse_traits() => {
+                mounts.get(&self.id).map_or(k.max_hp(), |h| h.traits.health)
+            }
+            Creature::Wolf => self.body_health(kind, owners.contains_key(&self.id)),
+            _ => self.body_health(kind, false),
+        }
+    }
+}
+
+impl ActorView {
+    /// Check a live projection. Studio can stage poses without a resident.
+    pub fn valid_for_play(&self) -> bool {
+        self.valid_pose()
+            && self.valid_egg_color()
+            && self.valid_gold_pose()
+            && self.valid_enderman_hand()
+            && self.fits_body()
+            && self.plausible_health()
+    }
+
     /// Create a display subject without allocating a saved identity.
     pub fn staged(id: u64, at: Point, body: Body, form: Form) -> Self {
         Self {

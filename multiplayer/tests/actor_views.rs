@@ -17,6 +17,45 @@ fn round_trip(view: &ActorView) {
 }
 
 #[test]
+fn live_actors_have_physical_limits_even_if_the_studio_can_stage_a_pose() {
+    use Creature::*;
+    use rustcraft_survival::life::{MobKit, Weapon};
+    let mut view = ActorView::staged(77, [1., 2., 3.], Body::Creature(Pig), Form::Natural);
+    let live = |e: &ActorView| {
+        let observed: ActorView = postcard::from_bytes(&wire(e)).unwrap();
+        observed.valid_for_play()
+    };
+    assert!(live(&view));
+    view.kit = MobKit::default().with_weapon(Weapon::Bow);
+    assert!(view.valid_pose());
+    assert!(!live(&view));
+    view.kit = MobKit::default();
+    view.health = 11;
+    assert!(!live(&view));
+    view.body = Body::Young(LanternMoth);
+    view.health = 6;
+    assert!(!live(&view));
+    view.body = Body::Creature(LanternMoth);
+    assert!(live(&view));
+    view.body = Body::Young(Wolf);
+    view.health = 40;
+    assert!(!live(&view));
+    view = view.with_companion_pose(true, false);
+    assert!(live(&view));
+    view.health += 1;
+    assert!(!live(&view));
+    view = view.with_companion_pose(false, false);
+    view.body = Body::Creature(Frostbite);
+    view.kit = MobKit::default()
+        .with_weapon(Weapon::Trident)
+        .with_shell(true);
+    view.health = Frostbite.species().health * 5;
+    assert!(live(&view));
+    view.health += 1;
+    assert!(!live(&view));
+}
+
+#[test]
 fn the_default_body_needs_no_extra_bytes_for_a_pose_or_absent_equipment() {
     let mut idle = ActorView::staged(
         13,

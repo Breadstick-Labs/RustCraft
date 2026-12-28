@@ -53,10 +53,16 @@ struct Call {
     draw: u64,
 }
 
-fn family(e: &Entity) -> Option<Creature> {
+fn family(e: &crate::life::Actor) -> Option<Creature> {
     match e.body {
         Body::Creature(k) | Body::Young(k) if k.zombie_family() || k == Creature::Pigman => Some(k),
         _ => None,
+    }
+}
+
+impl crate::life::Actor {
+    pub(in crate::life) fn leader_range(&self) -> Option<std::ops::RangeInclusive<u16>> {
+        family(self).map(|kind| kind.max_hp() * 2..=kind.max_hp() * 5)
     }
 }
 
@@ -65,11 +71,25 @@ impl Horde {
         self.members.is_empty() && self.pending.is_empty() && self.siege.is_none()
     }
 
-    pub(in crate::life) fn cap(&self, e: &Entity, base: u16) -> u16 {
+    fn leader_health(&self, e: &Entity) -> Option<u16> {
         family(e)
             .and_then(|kind| self.members.get(&e.id).filter(|m| m.kind == kind))
             .and_then(|m| m.leader_hp)
-            .unwrap_or(base)
+    }
+
+    pub(in crate::life) fn cap(&self, e: &Entity, base: u16) -> u16 {
+        self.leader_health(e).unwrap_or(base)
+    }
+
+    pub(in crate::life) fn fits_health(&self, e: &Entity, base: u16) -> bool {
+        match self.leader_health(e) {
+            Some(rolled) => {
+                e.leader_range()
+                    .is_some_and(|range| range.contains(&rolled))
+                    && e.health <= rolled
+            }
+            None => e.health <= base,
+        }
     }
 
     fn arrival(&mut self, e: &mut Entity, seed: u64, difficulty: f32, converted: bool) {

@@ -520,11 +520,7 @@ impl Frame {
                 })
             })
             || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
-                if !e.valid_pose()
-                    || !e.valid_egg_color()
-                    || !e.valid_gold_pose()
-                    || !e.valid_enderman_hand()
-                {
+                if !e.valid_for_play() {
                     return true;
                 }
                 // The pose already rejects delivery without a reference item.
