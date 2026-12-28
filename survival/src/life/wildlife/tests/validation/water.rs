@@ -340,6 +340,34 @@ fn a_zombie_without_a_target_also_sinks_and_stays_on_the_bottom() {
 }
 
 #[test]
+fn full_world_turns_keep_livestock_near_the_surface_and_allow_squid_to_dive() {
+    let (mut observer, camera) = player(7, 15);
+    observer.mode = crate::progress::Mode::Creative;
+    for kind in [Cow, Pig, Squid] {
+        let (mut life, mut w) = arena();
+        deep_pool(&mut w, Block::Water);
+        life.entity(
+            [8.5, Y as f32 - 1.4, 0.5],
+            Body::Creature(kind),
+            kind.max_hp(),
+        );
+        let id = life.next_id;
+        let mut submerged = 0;
+        for tick in 1..=140 {
+            life.tick_players(&mut w, [(&observer, &camera)]);
+            let at = mob(&life, id).at;
+            if tick > 60 {
+                assert!(at[1] < Y as f32, "{kind:?} tick={tick} at={at:?}");
+                if at[1] < Y as f32 - 1.2 {
+                    submerged += 1;
+                }
+            }
+        }
+        assert_eq!(submerged > 0, kind == Squid, "{kind:?}: {submerged}");
+    }
+}
+
+#[test]
 fn idle_and_moving_mobs_keep_their_own_buoyancy() {
     for fluid in [Block::Water, Block::WaterFlow2] {
         let (mut l, mut w) = arena();
