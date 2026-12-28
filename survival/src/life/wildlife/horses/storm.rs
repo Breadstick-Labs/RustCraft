@@ -95,6 +95,15 @@ pub(in crate::life) fn trap_site(
 }
 
 impl Life {
+    // The trap marks the first horse. Once sprung, each new horse
+    // and archer are born together. Ordinary passengers never set jockey.
+    pub(in crate::life::wildlife) fn storm_residents(&self) -> impl Iterator<Item = u64> {
+        self.horses.iter().flat_map(|(&id, horse)| {
+            let storm = horse.trap_age.is_some() || horse.jockey.is_some();
+            storm.then_some(id).into_iter().chain(horse.jockey)
+        })
+    }
+
     pub(in crate::life) fn storm_arrival(&mut self, at: Point) {
         self.families.flash = Some(self.time);
         self.entity(at, Body::Creature(SkeletonHorse), SkeletonHorse.max_hp());

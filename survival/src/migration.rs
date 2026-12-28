@@ -27,7 +27,15 @@ pub struct Schema {
 /// Only the absence of a logical marker can identify an older envelope.
 /// An explicit null, an unknown version, or a second key is not a default.
 pub fn schema<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Schema>, D::Error> {
-    Schema::deserialize(d).map(Some)
+    present(d)
+}
+
+// Permit omitted historical fields without turning an explicit null
+// into the same default.
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 /// Serde's generic map accepts a repeated key by replacing the previous
@@ -212,7 +220,8 @@ impl Plan {
                     && plan.schema.layers.contains_key(&Dimension::Overworld);
                 life.prepare_old_residents(terrain.generator(), gate)?;
             }
-            life.prepare_wool(legacy)
+            life.prepare_pursuits(legacy)
+                .and_then(|_| life.prepare_wool(legacy))
                 .and_then(|_| life.prepare_creepers(legacy))
                 .and_then(|_| life.prepare_cages(terrain, legacy))
                 .map_err(|err| {

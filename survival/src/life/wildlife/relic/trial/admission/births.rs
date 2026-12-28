@@ -158,6 +158,88 @@ fn a_resident_with_a_different_origin_cannot_pay_for_a_trial_birth() {
 }
 
 #[test]
+fn earlier_or_natural_residents_cannot_replace_active_or_spent_trial_births() {
+    for active in [true, false] {
+        for kind in [Sheep, Wolf, Creeper, Camel, Villager, GlowSquid, Vex] {
+            let mut life = configured(kind, active);
+            life.entity([5.; 3], Body::Creature(kind), if active { 4 } else { 0 });
+            assert!(admits(&life), "{kind:?}");
+            match kind {
+                Sheep => life.mill.get_or_insert_default().herd[1] = Some(1),
+                Villager => life.mill.get_or_insert_default().trader = Some(1),
+                Wolf => life.entities[0].carried_hp = Some(10),
+                Creeper => {
+                    life.wild_since.insert(1, 0);
+                }
+                Camel => {
+                    life.sentries.residents.insert(1);
+                }
+                GlowSquid => life.glow_squids.get_mut(&1).unwrap().wild = true,
+                Vex => {
+                    let mut brain = Brain::new(Mob::unowned(Vex, [5.; 3], false), 0);
+                    brain.bind_vex(0, 600);
+                    life.brains.insert(1, brain);
+                }
+                _ => unreachable!(),
+            }
+            assert!(!admits(&life), "{kind:?} active {active}");
+            life.next_id = 2;
+            life.relics.waves.insert(P, wave(2, active));
+            assert!(admits(&life), "{kind:?} active {active}");
+        }
+    }
+}
+
+#[test]
+fn neither_half_of_a_storm_trap_can_belong_to_a_trial() {
+    let mut world = World::new(25);
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set(x, 108, z, Block::Stone);
+        }
+    }
+    let at = [6.5, 109., 6.5];
+    let mut life = configured(SkeletonHorse, true);
+    life.storm_arrival(at);
+    assert!(!admits(&life));
+
+    life.storm_traps(&mut world, &[Observer::at(at)]);
+    assert_eq!(life.horses.len(), 4);
+    let mut riders = Vec::new();
+    for (&id, horse) in &life.horses {
+        life.relics.waves.insert(P, wave(id, true));
+        assert!(!admits(&life));
+        riders.push(horse.jockey.unwrap());
+    }
+    life.cages.insert(
+        P,
+        Cage::Trial {
+            occupant: SpawnSpec::Adult(Skeleton),
+        },
+    );
+    for id in riders {
+        life.relics.waves.insert(P, wave(id, true));
+        assert!(!admits(&life));
+    }
+    life.entity(at, Body::Creature(Skeleton), 20);
+    life.relics.waves.insert(P, wave(life.next_id, true));
+    assert!(admits(&life));
+}
+
+#[test]
+fn a_despawn_clock_can_begin_after_hatching() {
+    for kind in [Cod, Salmon, TropicalFish, Pufferfish, Chicken] {
+        let mut life = configured(kind, true);
+        life.entity([5.; 3], Body::Creature(kind), 2);
+        life.wild_since.insert(1, 0);
+        if kind == Chicken {
+            life.recovery.jockey_chickens.insert(1);
+        }
+        assert!(admits(&life), "{kind:?}");
+    }
+}
+
+#[test]
 fn a_fish_released_from_a_bucket_has_its_own_handle() {
     for active in [true, false] {
         for released in [true, false] {
