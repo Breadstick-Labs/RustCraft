@@ -299,14 +299,17 @@ pub(super) fn passive_prey(kind: Creature, young: bool) -> bool {
     kind.fish() || matches!(kind, Creature::Squid | Creature::GlowSquid) || kind == Frog && young
 }
 
-struct Specimen {
-    body: Body,
-    health: u16,
-    coat: u8,
-    age: u32,
-    locked: bool,
-    breeding: u64,
-    hunting: u64,
+/// The complete stored occupant. The display on a named bucket carries
+/// only a projection. Release always reads the original library record.
+#[derive(Clone, Copy)]
+pub(crate) struct Specimen {
+    pub(crate) body: Body,
+    pub(crate) health: u16,
+    pub(crate) coat: u8,
+    pub(crate) age: u32,
+    pub(crate) locked: bool,
+    pub(crate) breeding: u64,
+    pub(crate) hunting: u64,
 }
 
 impl Stack {
@@ -319,7 +322,7 @@ impl Stack {
         } else {
             (self, None)
         };
-        let animal = Specimen::read(display)?;
+        let animal = display.stored_amphibian()?;
         Some(crate::Components::Pond {
             coat: animal.coat,
             young: matches!(animal.body, Body::Young(_)),
@@ -327,15 +330,13 @@ impl Stack {
             ticket,
         })
     }
-}
 
-impl Specimen {
     // 0..2 coat, 3..6 missing health, 7..21 age, 22 locked,
     // 23..35 breeding delay, 36..47 time before hunting passive prey.
     // Axolotl age counts down from a day. Tadpole age counts up from
     // zero so that an unmarked bucket yields a newly hatched tadpole.
-    fn read(bucket: Stack) -> Option<Self> {
-        let Stack { id, meta, count } = bucket;
+    pub(crate) fn stored_amphibian(self) -> Option<Specimen> {
+        let Stack { id, meta, count } = self;
         if count != 1 || meta >> 48 != 0 {
             return None;
         }
@@ -367,7 +368,7 @@ impl Specimen {
         if damage >= max || locked && age != 0 {
             return None;
         }
-        Some(Self {
+        Some(Specimen {
             body,
             health: max - damage,
             coat,
@@ -394,6 +395,42 @@ impl Explorer {
     }
 }
 
+impl Specimen {
+    pub(crate) fn bucket(self) -> Option<Stack> {
+        let Self {
+            body,
+            health,
+            coat,
+            age,
+            locked,
+            breeding,
+            hunting,
+        } = self;
+        // A young body that grew into insufficient space is still a juvenile.
+        // Retry maturation on the first tick after it is released.
+        let age = u64::from(age).min(DAY - 1);
+        let (item, max, ticks, coat) = match body {
+            Body::Creature(Axolotl) => (524, 14, 0, coat),
+            Body::Young(Axolotl) => (524, 14, DAY - age, coat),
+            Body::Young(Frog) => (525, 6, age, 0),
+            _ => return None,
+        };
+        if health == 0 || health > max || coat > 4 || breeding > 6000 || hunting > 2400 {
+            return None;
+        }
+        let bucket = Stack {
+            meta: u64::from(coat)
+                | u64::from(max - health) << 3
+                | ticks << 7
+                | u64::from(locked) << 22
+                | breeding << 23
+                | hunting << 36,
+            ..Stack::one(item)
+        };
+        bucket.valid().then_some(bucket)
+    }
+}
+
 impl Life {
     pub(in crate::life) fn capture_pond(
         &mut self,
@@ -406,38 +443,27 @@ impl Life {
             return false;
         }
         let e = &self.entities[index];
-        let id = e.id;
-        // A young body that grew into insufficient space is still a juvenile.
-        // Retry maturation on the first tick after it is released.
-        let age = u64::from(e.age).min(DAY - 1);
-        let (item, max, ticks, coat) = match e.body {
-            Body::Creature(Axolotl) => (524, 14, 0, e.fleece & 15),
-            Body::Young(Axolotl) => (524, 14, DAY - age, e.fleece & 15),
-            Body::Young(Frog) => (525, 6, age, 0),
-            _ => return false,
-        };
-        if e.health == 0 || e.health > max || coat > 4 {
-            return true;
+        if !matches!(
+            e.body,
+            Body::Creature(Axolotl) | Body::Young(Axolotl | Frog)
+        ) {
+            return false;
         }
+        let id = e.id;
         let delay =
             |until: Option<&u64>| until.copied().unwrap_or_default().saturating_sub(self.time);
-        let breeding = delay(self.environment.cooldown.get(&id));
-        let hunting = delay(self.families.hunt_pause.get(&id));
-        if breeding > 6000 || hunting > 2400 {
-            return true;
-        }
-        let mut bucket = Stack {
-            meta: u64::from(coat)
-                | u64::from(max - e.health) << 3
-                | ticks << 7
-                | u64::from(self.flowers.locked(id)) << 22
-                | breeding << 23
-                | hunting << 36,
-            ..Stack::one(item)
+        let occupant = Specimen {
+            body: e.body,
+            health: e.health,
+            coat: e.fleece & 15,
+            age: e.age,
+            locked: self.flowers.locked(id),
+            breeding: delay(self.environment.cooldown.get(&id)),
+            hunting: delay(self.families.hunt_pause.get(&id)),
         };
-        if !bucket.valid() {
+        let Some(mut bucket) = occupant.bucket() else {
             return true;
-        }
+        };
         if let Some(name) = self.names.get(&id) {
             if !actor.can_store_named_bucket() {
                 return true;
@@ -485,7 +511,7 @@ impl Life {
         } else {
             bucket
         };
-        let s = Specimen::read(stored)?;
+        let s = stored.stored_amphibian()?;
         let feet = [p[0] as f32 + 0.5, p[1] as f32, p[2] as f32 + 0.5];
         let kind = if bucket.id == 524 { Axolotl } else { Frog };
         let mob = Mob::unowned(kind, feet, matches!(s.body, Body::Young(_)));

@@ -41,11 +41,12 @@ For a block, check [placement and picking](../../survival/src/placement/material
 A direct block item has a block key. Register a different portable item and fresh state together in `PORTABLE`. Exercise `material` on every pose, including wet and powered states.
 Check what the player gets back. Picking partly eaten cake yields an intact cake. A filled cauldron yields an empty cauldron. Saving and loading keeps the exact placed state in both cases.
 
-Run `cargo test --locked --profile desktop -p rustcraft-survival --lib -- inventory::contracts placement::material registry::tests`.
+Run `cargo test --locked --profile desktop -p rustcraft-survival --lib -- inventory::contracts placement::material registry:: pond::`.
 Diff `cargo run --locked -p rustcraft-survival --example registry` against the previous release before updating the mapping test.
 Review each saved spelling as well as the default. For example, both 373/8261 and 373/8197 must still resolve to the same drinkable Healing formula. The manifest records the actual decoder, including historical aliases, and the item-specific encodings of ranks and mixed books.
 When adding a selector or a choice sent as an index, include its resolved target in the manifest. Try swapping two values without changing the row count. An incompatible remap must fail the pinned revision test and change the handshake.
 For values outside the palette, update [saved component mappings](../../survival/src/registry/values.rs). Exercise the production encoder and decoder. For example, link each trim to the template, ingredient, saved stack and peer armor word. Keep translated names and rendering colors out of those rows.
+For [packed counters](../../survival/src/registry/values/layout.rs), keep a word from a known older reader with different values in neighboring fields. Check each decoded field, the word written on capture and the projection a player sees. Swapping two fields in both directions can pass a round trip while changing what an older save means.
 For a change to the meaning of a saved number, follow [the world upgrade guide](../../docs/world-upgrades.md#add-a-save-change).
 
 ## Follow the command through the tick

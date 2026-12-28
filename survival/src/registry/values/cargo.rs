@@ -66,39 +66,48 @@ fn tickets(out: &mut impl Write, base: Stack, kind: Kind) -> io::Result<()> {
         let ticket = PayloadId::issue(&mut issued, layer)
             .expect("new payload")
             .raw();
-        let stack = match kind {
-            Kind::Hive => Stack::carried_hive(base.id, 3, 2, ticket),
-            Kind::FishBucket | Kind::Pond => base.with_pond_ticket(ticket),
-            _ => Stack {
-                meta: ticket,
-                ..base
-            },
-        };
-        let value = stack.components().expect("carried payload");
-        let (issuer, id) = match value.payload().expect("issued payload") {
-            Payload::Library(id) => ("library", id),
-            Payload::Apiary(id) => ("apiary", id),
-            Payload::Shulker(id) => ("shulker", id),
-        };
-        write!(
-            out,
-            "payload {} {} {issuer} {ticket} {} {}",
-            stack.id,
-            stack.meta,
-            id.origin().file_prefix(),
-            id.serial()
-        )?;
-        if let Value::Hive {
-            honey, residents, ..
-        } = value
-        {
-            write!(out, " {honey} {residents}")?;
-        } else if stack.is_named_pond() {
-            write!(out, " {}", stack.pond_display().meta)?;
-        }
-        writeln!(out)?;
+        payload(out, base, kind, ticket)?;
     }
     Ok(())
+}
+
+pub(super) fn payload(
+    out: &mut impl Write,
+    base: Stack,
+    kind: Kind,
+    ticket: u64,
+) -> io::Result<()> {
+    let stack = match kind {
+        Kind::Hive => Stack::carried_hive(base.id, 3, 2, ticket),
+        Kind::FishBucket | Kind::Pond => base.with_pond_ticket(ticket),
+        _ => Stack {
+            meta: ticket,
+            ..base
+        },
+    };
+    let value = stack.components().expect("carried payload");
+    let (issuer, id) = match value.payload().expect("issued payload") {
+        Payload::Library(id) => ("library", id),
+        Payload::Apiary(id) => ("apiary", id),
+        Payload::Shulker(id) => ("shulker", id),
+    };
+    write!(
+        out,
+        "payload {} {} {issuer} {ticket} {} {}",
+        stack.id,
+        stack.meta,
+        id.origin().file_prefix(),
+        id.serial()
+    )?;
+    if let Value::Hive {
+        honey, residents, ..
+    } = value
+    {
+        write!(out, " {honey} {residents}")?;
+    } else if stack.is_named_pond() {
+        write!(out, " {}", stack.pond_display().meta)?;
+    }
+    writeln!(out)
 }
 
 fn fish(out: &mut impl Write, base: Stack) -> io::Result<()> {
