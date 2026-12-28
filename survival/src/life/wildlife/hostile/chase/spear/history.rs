@@ -50,6 +50,7 @@ impl Pursuit {
     // disappears after eight turns, even when the victim has moved away.
     fn historical_charge(
         &self,
+        kind: Creature,
         retreat: u64,
         second: bool,
         next_attack: u64,
@@ -79,10 +80,20 @@ impl Pursuit {
                 .checked_sub(10)
                 .is_some_and(|first| first >= retreat && contact(first, 13));
         }
-        // A close start causes the first retreat without any hit. A
-        // release from a previous target may still be visible then.
+        // Before the first strike the deadline belongs to a previous
+        // pursuit. Changing target or weapon cleared the pair, but kept
+        // this clock. Bound it by the last possible prior tick and the
+        // longest cooldown the old fighter could have carried over.
         if retreat == 0 || initial {
-            return released.is_none_or(|t| t < latest && now - t < 8);
+            let cooldown = match kind {
+                Creature::Bogged | Creature::Parched => 70,
+                Creature::Skeleton | Creature::Stray => 40,
+                Creature::Ravager => 29,
+                _ => 20,
+            };
+            let previous = latest.saturating_sub(1);
+            return next_attack <= previous.saturating_add(cooldown)
+                && released.is_none_or(|t| t < latest && now - t < 8);
         }
         // A completed pair keeps its normal twenty-tick cooldown and
         // retreats for fifty.
@@ -169,6 +180,7 @@ impl Life {
                 continue;
             }
             if !h.historical_charge(
+                brain.kind,
                 retreat,
                 second,
                 brain.next_attack,

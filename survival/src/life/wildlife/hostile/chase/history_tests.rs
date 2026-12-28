@@ -149,6 +149,82 @@ fn a_second_strike_belongs_to_its_recorded_release() {
 }
 
 #[test]
+fn a_missing_second_strike_is_still_detectable_after_the_release_fades() {
+    for (first, retreat) in [(65, 0), (65_676, 56)] {
+        for now in first + 8..=first + 9 {
+            let mut save = original(Weapon::IronSpear, retreat, true);
+            save["time"] = json!(now);
+            let brain = &mut save["brains"]["1"];
+            brain.as_object_mut().unwrap().remove("release");
+            brain["next_attack"] = json!(first + 10);
+            for name in ["updated", "seen"] {
+                brain["pursuit"][name] = json!(now);
+            }
+            for name in ["age", "locked"] {
+                brain["pursuit"][name] = json!(now.min(65_535));
+            }
+            let reopened = reopen(&save, true).unwrap();
+            let spear = &reopened["brains"]["1"]["pursuit"]["spear"];
+            assert_eq!(spear["contacts"][0]["next"], first + 10);
+            save["brains"]["1"]["pursuit"]["second"] = json!(false);
+            assert!(reopen(&save, true).is_err(), "lost hit at {now}");
+        }
+    }
+}
+
+#[test]
+fn changing_targets_can_carry_over_an_attack_cooldown() {
+    // The player left on tick 65. The same fighter began chasing the
+    // replacement on 66. The old release expires before either cooldown.
+    for retreat in [0, 121] {
+        for now in 66..=85 {
+            let mut save = original(Weapon::IronSpear, retreat, false);
+            save["time"] = json!(now);
+            let brain = &mut save["brains"]["1"];
+            if now < 73 {
+                brain["release"] = json!([65, [0.5, 116.0, 0.5]]);
+            }
+            for name in ["updated", "seen"] {
+                brain["pursuit"][name] = json!(now);
+            }
+            for name in ["age", "locked"] {
+                brain["pursuit"][name] = json!(now - 65);
+            }
+            for next in [75, 85, 86, 1_000_000] {
+                save["brains"]["1"]["next_attack"] = json!(next);
+                assert_eq!(reopen(&save, true).is_ok(), next <= 85, "{now} {next}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_equipment_change_can_leave_a_longer_attack_clock() {
+    // The previous attack was on tick 56. Its release is no longer
+    // visible, but the new pursuit is only nine ticks old.
+    for (kind, deadline) in [
+        (Creature::Zombie, 76),
+        (Creature::Ravager, 85),
+        (Creature::Skeleton, 96),
+        (Creature::Stray, 96),
+        (Creature::Bogged, 126),
+        (Creature::Parched, 126),
+    ] {
+        let mut save = original(Weapon::IronSpear, 0, false);
+        save["entities"][0]["body"] = json!(Body::Creature(kind));
+        let brain = &mut save["brains"]["1"];
+        brain["kind"] = json!(kind);
+        brain["pursuit"]["age"] = json!(9);
+        brain["pursuit"]["locked"] = json!(9);
+        brain["next_attack"] = json!(deadline);
+        let current = reopen(&save, true).unwrap();
+        assert_eq!(reopen(&current, false).unwrap(), current);
+        save["brains"]["1"]["next_attack"] = json!(deadline + 1);
+        assert!(reopen(&save, true).is_err(), "{kind:?}");
+    }
+}
+
+#[test]
 fn a_long_approach_does_not_exhaust_the_pending_strike() {
     use crate::life::Explorer;
     use rustcraft_voxel::{Block, player::Player};
