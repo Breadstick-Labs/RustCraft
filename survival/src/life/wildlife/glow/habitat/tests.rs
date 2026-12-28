@@ -193,13 +193,14 @@ fn the_first_accepted_glow_squid_is_an_adult_even_on_a_juvenile_draw() {
     assert!(matches!(l.entities[0].body, Body::Creature(GlowSquid)));
     let loaded = w.loaded_count();
     assert_eq!(w.light_at(site, 15), 0);
-    for x in -29..=-19 {
+    // Fourteen one-level steps, including the occupied water cell.
+    for x in -29..=-17 {
         w.set(x, 30, 0, Block::Air);
     }
-    w.set(-18, 30, 0, Block::Glowstone);
+    w.set(-16, 30, 0, Block::Glowstone);
     assert_eq!(w.light_at(site, 15), 1);
     assert!(!dark_water(&mut w, site));
-    w.set(-18, 30, 0, Block::Stone);
+    w.set(-16, 30, 0, Block::Stone);
     assert!(dark_water(&mut w, site));
     for block in [
         Block::from_item(44, 0).unwrap().with_waterlogged(true),

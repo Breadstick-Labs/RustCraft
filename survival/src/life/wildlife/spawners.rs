@@ -450,11 +450,13 @@ mod tests {
             assert!(!l.cage_conditions(&mut w, [4, 29, 4], Creature::GlowSquid, 0));
         }
         w.set(4, 29, 4, Block::Stone);
-        w.set(7, 31, 7, Block::Glowstone);
+        // A level-15 lamp now reaches every corner through the water.
+        // Use a weaker emitter for the partly lit control.
+        w.set(6, 31, 7, Block::MagmaBlock);
+        assert_eq!(w.light_at([6, 30, 7], 15), 2);
+        assert_eq!(w.light_at([3, 30, 3], 15), 0);
         assert!(l.cage_conditions(&mut w, [6, 30, 7], Creature::Squid, 0));
         assert!(!l.cage_conditions(&mut w, [6, 30, 7], Creature::GlowSquid, 0));
-        // Water attenuates the center lamp before it reaches the corners.
-        // Keep the partly-lit control and verify each actual spawn cell.
         let mut mixed = l.clone();
         advance(&mut mixed, &mut w, &near, 40);
         assert!((1..=4).contains(&mixed.entities.len()));
