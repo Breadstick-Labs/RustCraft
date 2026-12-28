@@ -64,9 +64,12 @@ fn the_swimmer_leads_with_the_head_and_keeps_both_skin_layers_in_clearance() {
 fn the_stroke_alternates_opposite_hands_and_kicks_on_a_repeatable_clock() {
     let peer = swimmer();
     let boxes = |tick| {
-        pose(&peer, tick)
-            .chunks_exact(72)
-            .map(center)
+        let mesh = pose(&peer, tick);
+        let (boxes, tail) = mesh.as_chunks::<72>();
+        assert!(tail.is_empty());
+        boxes
+            .iter()
+            .map(|vertices| center(vertices))
             .collect::<Vec<_>>()
     };
     // Head, torso, then thigh, boot, upper arm and forearm for each side.
