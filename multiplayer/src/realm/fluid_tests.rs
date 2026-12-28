@@ -70,7 +70,7 @@ fn the_swimming_pose_reaches_both_views_and_survives_a_low_tunnel_rejoin() -> Re
         .unwrap()
         .player
         .relocate([5.5, 112., 7.5]);
-    let views = |r: &Realm, swimming| -> Result<()> {
+    let views = |r: &Realm, swimming, guest_swimming| -> Result<()> {
         let read = |id| -> Result<Frame> {
             let host = r.frame(&id, &mut Baseline::default())?;
             Ok(Frame::from_scene(host.decode_scene()?).unwrap())
@@ -80,10 +80,11 @@ fn the_swimming_pose_reaches_both_views_and_survives_a_low_tunnel_rejoin() -> Re
         assert_eq!(diver.player.swimming, swimming);
         assert_eq!(observer.peers[0].feet, diver.player.feet);
         assert_eq!(observer.peers[0].gesture.swimming, swimming);
-        assert!(!observer.player.swimming && !diver.peers[0].gesture.swimming);
+        assert_eq!(observer.player.swimming, guest_swimming);
+        assert_eq!(diver.peers[0].gesture.swimming, guest_swimming);
         Ok(())
     };
-    views(&r, false)?;
+    views(&r, false, false)?;
     let forward = Input {
         yaw: std::f32::consts::FRAC_PI_2,
         movement: [0, 1],
@@ -96,7 +97,7 @@ fn the_swimming_pose_reaches_both_views_and_survives_a_low_tunnel_rejoin() -> Re
     }
     r.input(&HOST, Input::default())?;
     r.step();
-    views(&r, true)?;
+    views(&r, true, false)?;
     let feet = r.online[&HOST].player.feet;
     assert!((6.5..9.).contains(&feet[0]));
     assert_eq!(r.explorers[&HOST].vitals.air, 284);
@@ -109,19 +110,33 @@ fn the_swimming_pose_reaches_both_views_and_survives_a_low_tunnel_rejoin() -> Re
     assert_eq!(hello.player.feet, feet);
     assert!(hello.player.swimming);
     r.join(GUEST, "Observer".into(), 2)?;
-    views(&r, true)?;
+    views(&r, true, false)?;
+    // A visitor must fit at the diver's feet, including on the first
+    // frame before the visitor has sent any movement.
+    r.teleport_to(GUEST, HOST)?;
+    assert_eq!(r.online[&GUEST].player.feet, feet);
+    views(&r, true, true)?;
     for _ in 0..28 {
-        r.input(
-            &HOST,
-            Input {
-                sprint: false,
-                ..forward
-            },
-        )?;
+        for id in [HOST, GUEST] {
+            r.input(
+                &id,
+                Input {
+                    sprint: false,
+                    ..forward
+                },
+            )?;
+        }
         r.step();
     }
     assert!(r.online[&HOST].player.feet[0] > 10.3);
-    views(&r, false)
+    assert!(r.online[&GUEST].player.feet[0] > 10.3);
+    views(&r, false, false)?;
+    // In open water the visitor has room to stand even if the target
+    // has resumed a stroke.
+    r.input(&HOST, forward)?;
+    r.step();
+    r.teleport_to(GUEST, HOST)?;
+    views(&r, true, false)
 }
 
 #[test]

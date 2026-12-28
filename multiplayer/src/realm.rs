@@ -449,7 +449,7 @@ impl<S> Simulation<S> {
     }
 
     pub(crate) fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
-        let destination = self
+        let anchor = self
             .online
             .get(&target)
             .context("Destination player is offline")?
@@ -458,12 +458,15 @@ impl<S> Simulation<S> {
         let session = self.online.get_mut(&id).context("Player is offline")?;
         // A seated target can fit under a ceiling that blocks a visitor.
         // Resolve the destination before discarding input or leaving a ride.
-        let destination = self
-            .layers
-            .get_mut(&dest_dim)
-            .expect("loaded dimension")
-            .standing_arrival(&destination)
+        let layer = self.layers.get_mut(&dest_dim).expect("loaded dimension");
+        let destination = layer
+            .standing_arrival(&anchor)
             .context("No safe place beside the destination vehicle")?;
+        // A swimmer may be in a one-block tunnel, even after it drains.
+        // Keep the low pose there without copying a stroke in open water.
+        let low = anchor.swimming
+            && destination == anchor.feet
+            && !rustcraft_voxel::player::can_occupy_loaded(&layer.world, destination);
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
         let source = actor.journey.dimension;
         let seated = matches!(actor.mount, Some(Ride::Craft(_)));
@@ -485,6 +488,7 @@ impl<S> Simulation<S> {
         actor.arrive_combat(self.layers[&dest_dim].life.time);
         actor.journey.teleported(dest_dim);
         session.relocate(destination);
+        session.player.swimming = low;
         if seated {
             self.sync_promotions(source);
         }
