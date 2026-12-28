@@ -220,7 +220,7 @@ impl Plan {
                     && plan.schema.layers.contains_key(&Dimension::Overworld);
                 life.prepare_old_residents(terrain.generator(), gate)?;
             }
-            life.prepare_pursuits(legacy)
+            life.prepare_pursuits(terrain, legacy)
                 .and_then(|_| life.prepare_wool(legacy))
                 .and_then(|_| life.prepare_creepers(legacy))
                 .and_then(|_| life.prepare_cages(terrain, legacy))

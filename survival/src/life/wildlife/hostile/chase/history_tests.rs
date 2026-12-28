@@ -32,6 +32,10 @@ fn original(weapon: Weapon, retreat: u64, second: bool) -> Value {
 }
 
 fn reopen(raw: &Value, legacy: bool) -> io::Result<Value> {
+    reopen_in(raw, legacy, &World::new(7))
+}
+
+fn reopen_in(raw: &Value, legacy: bool, world: &World) -> io::Result<Value> {
     let mut life: Life = migration::read_json(&serde_json::to_vec(raw)?)?;
     let layers = Layers::from([(Overworld, [7; 32])]);
     let current = Schema::current(layers.clone())?;
@@ -40,8 +44,7 @@ fn reopen(raw: &Value, legacy: bool) -> io::Result<Value> {
     } else {
         Source::Versioned(&current)
     };
-    let world = World::new(7);
-    let plan = migration::Plan::prepare(source, layers, [(Overworld, &world, &mut life)])?;
+    let plan = migration::Plan::prepare(source, layers, [(Overworld, world, &mut life)])?;
     assert_eq!(plan.applied.is_empty(), !legacy);
     Ok(json!(life))
 }
@@ -142,6 +145,128 @@ fn a_second_strike_belongs_to_its_recorded_release() {
         }
         v["brains"]["1"]["release"] = json!([64, [0.5, 116., 0.5]]);
         assert!(reopen(&v, true).is_err());
+    }
+}
+
+#[test]
+fn a_long_approach_does_not_exhaust_the_pending_strike() {
+    use crate::life::Explorer;
+    use rustcraft_voxel::{Block, player::Player};
+
+    let mut before = original(Weapon::IronSpear, 0, true);
+    before["time"] = json!(280);
+    let brain = &mut before["brains"]["1"];
+    for key in ["updated", "seen", "age", "locked"] {
+        brain["pursuit"][key] = json!(280);
+    }
+    brain["release"][0] = json!(280);
+    brain["next_attack"] = json!(290);
+
+    let saved = reopen(&before, true).unwrap();
+    let charge = &saved["brains"]["1"]["pursuit"]["spear"];
+    assert_eq!(charge["started"], 1);
+    assert_eq!(charge["since"], 260);
+    let mut life: Life = serde_json::from_value(reopen(&saved, false).unwrap()).unwrap();
+    let mut world = World::new(7);
+    for x in -8..=10 {
+        for z in -4..=4 {
+            world.set(x, 115, z, Block::Stone);
+            world.set(x, 121, z, Block::Stone);
+        }
+    }
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    life.set_world_time(15000);
+    let mut actor = Explorer {
+        owner: 11,
+        ..Default::default()
+    };
+    let mut player = Player::new(7);
+    player.feet = [0.5, 116., 0.5];
+    for tick in 281..=291 {
+        life.tick_players(&mut world, [(&actor, &player)]);
+        life.tick_actor(&mut world, &mut actor, player.feet, false);
+        assert_eq!(
+            actor.vitals.health,
+            if tick < 290 { 20 } else { 15 },
+            "tick {tick}"
+        );
+    }
+}
+
+#[test]
+fn the_last_step_before_a_hit_requires_an_open_direct_walk() {
+    use rustcraft_voxel::Block;
+    let mut world = World::new(7);
+    for x in -1..=5 {
+        world.set(x, 115, 0, Block::Stone);
+    }
+    let mut v = original(Weapon::IronSpear, 0, true);
+    let at = json!([2.15_f32, 116., 0.5]);
+    v["entities"][0]["at"] = at.clone();
+    v["time"] = json!(74);
+    let brain = &mut v["brains"]["1"];
+    brain.as_object_mut().unwrap().remove("release");
+    for key in ["updated", "seen", "age", "locked"] {
+        brain["pursuit"][key] = json!(74);
+    }
+    let speed = Pursuit::WALK_SPEED * (1. - 0.65_f32.powi(20));
+    brain["plan"] = json!(
+        Plan::go(Goal::Pursue, [0.5, 116., 0.5], speed)
+            .target(Focus::Player(11))
+            .within(0.3)
+    );
+    let previous = |v: &Value, w: &World| {
+        let saved = reopen_in(v, true, w).unwrap();
+        let charge = &saved["brains"]["1"]["pursuit"]["spear"];
+        assert_eq!(charge["contacts"][0]["next"], 75);
+        assert_eq!(saved, reopen_in(&saved, false, w).unwrap());
+        charge["at"].clone()
+    };
+    assert_eq!(previous(&v, &world), json!([2.15_f32 + speed, 116., 0.5]));
+    for (path, value) in [
+        ("/time", json!(75)),
+        ("/brains/1/plan/focus/Player", json!(12)),
+        ("/brains/1/plan/speed", json!(0.25)),
+        ("/brains/1/navigation/vertical", json!(0.1)),
+        ("/brains/1/navigation/route", json!([[2., 116., 1.]])),
+    ] {
+        let mut changed = v.clone();
+        *changed.pointer_mut(path).unwrap() = value;
+        assert_eq!(previous(&changed, &world), at, "{path}");
+    }
+    world.set(1, 116, 0, Block::Stone);
+    assert_eq!(previous(&v, &world), at);
+}
+
+#[test]
+fn a_visible_strike_needs_one_matching_contact_among_the_samples() {
+    let saved = reopen(&original(Weapon::IronSpear, 0, true), true).unwrap();
+    for legacy in [true, false] {
+        for delay in [0, 3, 7] {
+            let mut v = saved.clone();
+            v["time"] = json!(65 + delay);
+            let h = &mut v["brains"]["1"]["pursuit"];
+            for field in ["updated", "seen", "age", "locked"] {
+                h[field] = json!(65 + delay);
+            }
+            let contacts = &mut h["spear"]["contacts"];
+            contacts[0]["sampled"] = json!(65 + delay);
+            let mut extra = contacts[0].clone();
+            extra["victim"] = json!({"Player":12});
+            extra["next"] = json!(0);
+            contacts.as_array_mut().unwrap().push(extra);
+            assert_eq!(reopen(&v, legacy).unwrap(), v);
+            for deadline in [0, 1, 10, 65, 74, 76] {
+                let mut changed = v.clone();
+                changed["brains"]["1"]["pursuit"]["spear"]["contacts"][0]["next"] = json!(deadline);
+                assert!(reopen(&changed, legacy).is_err());
+            }
+            for deadline in [1, 10, 63] {
+                v["brains"]["1"]["pursuit"]["spear"]["contacts"][1]["next"] = json!(deadline);
+                assert_eq!(reopen(&v, legacy).is_ok(), deadline == 63);
+            }
+        }
     }
 }
 
