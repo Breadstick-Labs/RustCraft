@@ -8,9 +8,16 @@ pub(super) fn bridge(layer: &mut Layer, player: &mut Player, actor: &mut Explore
             for z in -4..=4 {
                 for y in 116..=123 {
                     let floor = y == 116 || (y == 119 && z != -1);
-                    layer
-                        .world
-                        .set(x, y, z, if floor { Block::Stone } else { Block::Air });
+                    // The lintel stops a sprint on the new block even when
+                    // the key release takes another round trip. It leaves
+                    // the target face exposed and cannot support the feet.
+                    let lintel = [x, y, z] == [15, 121, -2];
+                    let block = if floor || lintel {
+                        Block::Stone
+                    } else {
+                        Block::Air
+                    };
+                    layer.world.set(x, y, z, block);
                 }
                 layer.revision += 1;
                 layer.revisions.insert(ChunkPos::at(x, z), layer.revision);
