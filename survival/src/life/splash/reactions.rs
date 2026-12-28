@@ -20,6 +20,10 @@ enum Event {
 }
 
 impl Reaction {
+    pub(super) fn resident(&self) -> Option<u64> {
+        self.source.resident()
+    }
+
     pub(super) fn valid(&self) -> bool {
         self.feet.iter().all(|v| v.abs() < 16_000_000.)
             && (0.05..=8.).contains(&self.half)

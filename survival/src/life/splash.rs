@@ -219,6 +219,16 @@ impl Life {
 impl Alchemy {
     pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
         ids.map(&self.shells)?;
+        for shell in self.shells.values() {
+            shell.check_records(ids)?;
+        }
+        for id in self.clouds.iter().flat_map(Cloud::residents).chain(
+            self.reactions
+                .iter()
+                .filter_map(reactions::Reaction::resident),
+        ) {
+            ids.actor(id)?;
+        }
         ids.map(&self.wolf_armor)?;
         ids.map(&self.bottles)?;
         ids.map(&self.payloads)?;

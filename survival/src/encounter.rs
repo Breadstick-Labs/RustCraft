@@ -169,6 +169,10 @@ impl Encounter {
         }
     }
 
+    pub(crate) fn reward_victims(&self) -> impl Iterator<Item = u64> + '_ {
+        self.rewards.iter().filter_map(|reward| reward.victim)
+    }
+
     pub(crate) fn creature_reward(&mut self, id: u64, xp: u32, at: Point, time: u64) {
         if xp > 0 {
             self.drop_experience(xp, at, time);

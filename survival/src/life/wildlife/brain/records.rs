@@ -2,6 +2,15 @@
 use super::*;
 use crate::life::identity::Issued;
 
+impl Focus {
+    pub(in crate::life::wildlife) fn check_record(self, ids: Issued) -> std::io::Result<()> {
+        match self {
+            Self::Player(_) => Ok(()),
+            Self::Creature(id) => ids.actor(id),
+        }
+    }
+}
+
 impl Brain {
     pub(in crate::life) fn check_records(&self, ids: Issued) -> std::io::Result<()> {
         // Both pack signals refer to other residents. An alarm and a
@@ -42,9 +51,7 @@ impl Brain {
             .chain(self.pursuit.iter().flat_map(|p| p.targets()))
             .chain(self.crown.iter().flat_map(|c| c.targets()))
         {
-            if let Focus::Creature(id) = focus {
-                ids.actor(id)?;
-            }
+            focus.check_record(ids)?;
         }
         Ok(())
     }

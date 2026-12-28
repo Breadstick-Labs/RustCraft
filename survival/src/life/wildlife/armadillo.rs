@@ -27,6 +27,16 @@ pub(in crate::life) struct Shell {
 }
 
 impl Shell {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        if let Some((focus, _)) = self.attacker {
+            focus.check_record(ids)?;
+        }
+        Ok(())
+    }
+
     // Keep half points across hits, even if the animal opens between them.
     pub(in crate::life) fn absorb(&mut self, amount: u8) -> u8 {
         let halves = amount.saturating_sub(1) + u8::from(self.half);

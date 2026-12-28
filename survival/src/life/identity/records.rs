@@ -2,6 +2,9 @@
 //! Check the issuing dimension's counter, independently of live membership.
 use super::{BTreeMap, BTreeSet, Dimension, Life, damaged, io};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy)]
 pub(in crate::life) struct Issued {
     dimension: Dimension,
@@ -73,6 +76,9 @@ impl Life {
         ids.map(&self.copper_cargo)?;
         ids.map(&self.copper_weather)?;
         ids.map(&self.apiary.flight)?;
+        for bee in self.apiary.flight.values() {
+            bee.check_records(ids)?;
+        }
         ids.map(&self.apiary.shooters)?;
         ids.map(&self.arrow_starts)?;
         ids.map(&self.drawn_arrows)?;
@@ -92,12 +98,24 @@ impl Life {
                 ids.actor(id)?;
             }
         }
+        self.horde.check_records(ids)?;
         for &id in self
-            .horde
-            .handles()
-            .chain(self.conduit_targets.values())
+            .conduit_targets
+            .values()
             .chain(self.apiary.shooters.values())
         {
+            ids.actor(id)?;
+        }
+        if let Some(mill) = &self.mill {
+            for id in mill
+                .trader
+                .into_iter()
+                .chain(mill.herd.into_iter().flatten())
+            {
+                ids.actor(id)?;
+            }
+        }
+        for id in self.encounter.reward_victims() {
             ids.actor(id)?;
         }
         for lead in &self.leads {

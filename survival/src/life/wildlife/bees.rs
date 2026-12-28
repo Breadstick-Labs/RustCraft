@@ -55,6 +55,16 @@ pub(in crate::life) struct Forager {
 }
 
 impl Forager {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        if let Some((Target::Mob(id), _)) = self.pursuit {
+            ids.actor(id)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn new(health: u16) -> Self {
         Self {
             health,
