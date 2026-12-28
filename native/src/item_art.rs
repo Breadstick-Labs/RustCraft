@@ -657,12 +657,18 @@ impl BlockIcon {
         let tile = icon_address(self.tiles[face] as usize).1;
         let (u, v) = icon_texel(tile, 0, 0);
         let [width, height] = self.size.map(|n| n as f32);
-        Rect::from_min_size(
+        // Inset each edge independently. Adding the width to a rounded
+        // first edge can move the middle of the face across a texel
+        // boundary when the same material moves to another column.
+        Rect::from_min_max(
             egui::pos2(
                 (u as f32 + x + 0.05) / width,
                 (v as f32 + y + 0.05) / height,
             ),
-            egui::vec2((w - 0.1) / width, (h - 0.1) / height),
+            egui::pos2(
+                (u as f32 + x + w - 0.05) / width,
+                (v as f32 + y + h - 0.05) / height,
+            ),
         )
     }
 }

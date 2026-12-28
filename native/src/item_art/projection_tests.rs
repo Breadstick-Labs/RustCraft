@@ -54,6 +54,30 @@ fn log_has_tall_sides_a_lit_cap_and_space_for_the_slot_border() {
 }
 
 #[test]
+fn moving_a_face_to_another_column_preserves_the_sampling_center() {
+    // At slot scale the central pixels of a narrow support can land
+    // exactly on the boundary between two texels. Check the actual
+    // vertex pair in double precision before rounding to either side.
+    for &block in Block::ALL {
+        let icon = BlockIcon::for_test(block);
+        let [width, height] = icon.size.map(|n| n as f64);
+        for (side, &tile) in icon.tiles.iter().enumerate() {
+            let (x, y) = icon_texel(icon_address(tile as usize).1, 0, 0);
+            let uv = icon.uv(side, 0., 0., 16., 16.);
+            let mid = |a: f32, b: f32| (f64::from(a) + f64::from(b)) / 2.;
+            assert!(
+                (width * mid(uv.min.x, uv.max.x) - f64::from(x + 8)).abs() < 1e-6,
+                "{block:?} {side} X"
+            );
+            assert!(
+                (height * mid(uv.min.y, uv.max.y) - f64::from(y + 8)).abs() < 1e-6,
+                "{block:?} {side} Y"
+            );
+        }
+    }
+}
+
+#[test]
 fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
     let ctx = egui::Context::default();
     install(&ctx, &crate::textures::original());
