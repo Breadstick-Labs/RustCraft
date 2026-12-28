@@ -1,0 +1,212 @@
+use super::*;
+use rustcraft_voxel::water::corners;
+
+#[test]
+fn each_channel_step_has_its_own_tick_amount_and_slope() {
+    for (g, source, delay, reach) in LIQUIDS {
+        let mut b = Basin::new(g);
+        b.channel(0, 10);
+        b.pour([0, 110, 0], source);
+        for t in 1..=delay * (reach + 2) as u64 {
+            b.step(1);
+            for x in 0..=reach + 1 {
+                let flow = b.world.get(x, 110, 0).fluid();
+                let expected = x <= reach && t >= x as u64 * delay;
+                assert_eq!(flow.is_some(), expected, "{source:?} {g:?} x={x} t={t}");
+                if let Some(f) = flow {
+                    assert_eq!(f.kind, source.fluid().unwrap().kind);
+                    assert_eq!(f.amount(), 8 - x as u8 * if reach == 3 { 2 } else { 1 });
+                    assert!(!f.is_falling());
+                    assert_eq!(f.is_source(), x == 0);
+                }
+            }
+        }
+        let mut edge = rustcraft_voxel::water::SOURCE_HEIGHT;
+        for x in 1..=reach {
+            let h = corners([x, 110, 0], |p| b.world.loaded_block(p).unwrap());
+            assert_eq!([h[0], h[1]], [edge; 2]);
+            assert_eq!(h[2], h[3]);
+            assert!(h[2] < edge && h[2] > 0., "{g:?} x={x} {h:?}");
+            edge = h[2];
+        }
+    }
+}
+
+#[test]
+fn sealed_corners_stay_dry_until_one_face_opens() {
+    for (g, source, delay, _) in LIQUIDS {
+        let mut b = Basin::new(g);
+        for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            b.world.set(x, 110, z, Stone);
+        }
+        b.pour([0, 110, 0], source);
+        b.step(4 * delay);
+        b.edit([1, 110, 0], Air);
+        b.step(delay);
+        for x in -1..=1 {
+            for z in [-1, 1] {
+                assert_eq!(b.world.get(x, 110, z), if x == 0 { Stone } else { Air });
+            }
+        }
+        assert!(b.world.get(1, 110, 0).is_fluid());
+        assert_eq!(b.world.get(-1, 110, 0), Stone);
+    }
+}
+
+#[test]
+fn first_wave_under_a_ceiling_uses_only_the_shaft() {
+    for (g, source, delay, _) in LIQUIDS {
+        let mut b = Basin::new(g);
+        b.world.set(0, 114, 0, Stone);
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(Stack::one(if source == Water { 326 } else { 327 }));
+        b.life.act(
+            &mut b.world,
+            &mut a,
+            Aim {
+                feet: [0.5, 110., 0.5],
+                direction: [0., 1., 0.],
+                slot: 0,
+                hit: Some(([0, 114, 0], [0, 113, 0])),
+                can_place: true,
+            },
+            false,
+            Some(Command::Use),
+        );
+        assert_eq!(b.world.get(0, 113, 0), source);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
+        b.step(delay - 1);
+        assert_eq!(b.world.get(0, 112, 0), Air);
+        b.step(1);
+        assert!(b.world.get(0, 112, 0).fluid().unwrap().is_falling());
+        for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            assert_eq!(b.world.get(x, 113, z), Air);
+        }
+    }
+}
+
+#[test]
+fn the_foot_of_a_three_block_drop_starts_with_full_supply() {
+    for (g, source, delay, reach) in LIQUIDS {
+        let mut b = Basin::new(g);
+        b.channel(0, 12);
+        for x in 1..=12 {
+            b.world.set(x, 106, 0, Stone);
+            for y in 107..110 {
+                b.world.set(x, y, 0, if x == 1 { Stone } else { Air });
+                for z in [-1, 1] {
+                    b.world.set(x, y, z, Stone);
+                }
+            }
+        }
+        b.pour([0, 110, 0], source);
+        b.step(5 * delay - 1);
+        assert_eq!(b.world.get(2, 107, 0), Air);
+        b.step(1);
+        for y in 107..=109 {
+            assert!(b.world.get(2, y, 0).fluid().unwrap().is_falling());
+        }
+        for x in 1..=reach {
+            b.step(delay);
+            let f = b.world.get(2 + x, 107, 0).fluid().unwrap();
+            assert_eq!(f.level(), x as u8 * if reach == 3 { 2 } else { 1 });
+        }
+        b.step(delay * 4);
+        assert_eq!(b.world.get(3 + reach, 107, 0), Air);
+    }
+}
+
+#[test]
+fn downhill_search_respects_nearest_outlet_ties_turns_and_the_cutoff() {
+    for (g, source, delay, reach) in LIQUIDS {
+        let limit = if reach == 3 { 3 } else { 5 };
+        for rotate in [false, true] {
+            for (left, right, expected) in [
+                (2, 3, [true, false]),
+                (3, 2, [false, true]),
+                (2, 2, [true, true]),
+                (limit, 0, [true, false]),
+                (limit + 1, 0, [true, true]),
+            ] {
+                let mut b = Basin::new(g);
+                let at = |d, y, s| if rotate { [s, y, d] } else { [d, y, s] };
+                for d in -8..=8 {
+                    for s in [-1, 1] {
+                        let [x, y, z] = at(d, 110, s);
+                        b.world.set(x, y, z, Stone);
+                    }
+                }
+                for d in [-left, right] {
+                    if d != 0 {
+                        let [x, y, z] = at(d, 109, 0);
+                        b.world.set(x, y, z, Air);
+                    }
+                }
+                b.pour([0, 110, 0], source);
+                b.step(delay);
+                assert_eq!(
+                    [-1, 1].map(|d| b.world.loaded_block(at(d, 110, 0)).unwrap().is_fluid()),
+                    expected,
+                    "{g:?} {source:?} rotate={rotate} left={left} right={right}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_single_feed_cannot_fill_the_far_corner_or_renew_itself() {
+    let mut b = Basin::new(Generator::Trials);
+    for x in -1..=12 {
+        for z in -1..=12 {
+            if !(0..12).contains(&x) || !(0..12).contains(&z) {
+                b.world.set(x, 110, z, Stone);
+            }
+        }
+    }
+    b.pour([0, 110, 0], Water);
+    b.step(1200);
+    for x in 0..12 {
+        for z in 0..12 {
+            let d = x + z;
+            assert_eq!(
+                b.world.get(x, 110, z),
+                if d < 8 { Block::water(d as u8) } else { Air }
+            );
+        }
+    }
+}
+
+#[test]
+fn plugging_a_hole_restores_the_entire_puddle_and_drains_the_lower_floor() {
+    for (g, source, period, _) in LIQUIDS {
+        let mut b = Basin::new(g);
+        for x in -12..=12 {
+            for z in -12..=12 {
+                b.world.set(x, 105, z, Stone);
+            }
+        }
+        let footprint = |w: &World| {
+            (-9..=9)
+                .flat_map(|x| (-9..=9).map(move |z| w.loaded_block([x, 110, z]).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        b.pour([0, 110, 0], source);
+        b.step(period * 12);
+        let original = footprint(&b.world);
+        b.edit([1, 109, 0], Air);
+        b.step(period * 14);
+        assert!(b.world.get(1, 106, 0).fluid().unwrap().is_falling());
+        assert!(b.world.get(2, 106, 0).is_fluid());
+        b.edit([1, 109, 0], Stone);
+        b.step(period * 25);
+        assert_eq!(footprint(&b.world), original, "{g:?} {source:?}");
+        for x in -9..=9 {
+            for z in -9..=9 {
+                for y in 106..=108 {
+                    assert_eq!(b.world.get(x, y, z), Air, "{g:?} {source:?} {x} {y} {z}");
+                }
+            }
+        }
+    }
+}

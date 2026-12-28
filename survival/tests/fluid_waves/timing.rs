@@ -1,7 +1,7 @@
 use super::*;
 
 impl Basin {
-    fn pour(&mut self, [x, y, z]: [i32; 3], source: Block) {
+    pub(super) fn pour(&mut self, [x, y, z]: [i32; 3], source: Block) {
         let mut a = Explorer::default();
         a.pack.items.belt[0] = Some(Stack::one(if source == Water { 326 } else { 327 }));
         self.life.act(
