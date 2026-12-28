@@ -158,6 +158,46 @@ mod tests {
     }
 
     #[test]
+    fn peaceful_retires_the_charge_with_its_body_on_every_checkpoint() {
+        use crate::Difficulty;
+        use rustcraft_voxel::{Block, World};
+
+        let mut world = World::new(64);
+        world.set(8, 115, 8, Block::Stone);
+        for (powered, ignited, ticks) in [
+            (true, false, 0),
+            (false, true, 0),
+            (false, true, 1),
+            (true, true, 1),
+        ] {
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.difficulty = Difficulty::Normal;
+            life.entity([8.5, 116., 8.5], Body::Creature(Creature::Creeper), 20);
+            let id = life.next_id;
+            if powered {
+                life.creepers.entry(id).or_default().powered = true;
+            }
+            if ignited {
+                assert!(life.light_creeper(0));
+            }
+            for _ in 0..ticks {
+                life.tick(&mut world, &[[8.5, 116., 10.5]]);
+            }
+            assert_eq!(life.charge(id).fuse_ticks, ticks);
+            life.check_charges().unwrap();
+            life.rules.difficulty = Difficulty::Peaceful;
+            for _ in ticks..21 {
+                life.tick_players(&mut world, []);
+                assert!(life.entities.iter().all(|e| e.id != id));
+                let mut saved: Life = serde_json::from_value(json!(life)).unwrap();
+                saved.prepare_creepers(false).unwrap();
+                assert!(saved.creepers.is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn the_old_twenty_tick_cleanup_window_cannot_reignite_a_successor() {
         let mut life = Life {
             time: 74,

@@ -1927,6 +1927,21 @@ impl Life {
         mobs
     }
 
+    pub(super) fn retire_monsters(&mut self) {
+        let mut retired = Vec::new();
+        self.entities.retain(|e| {
+            let remove = matches!(e.body, Body::Creature(k) | Body::Young(k)
+                if k.monster() && !matches!(k, Creature::Shulker | Creature::ZombieNautilus
+                    | Creature::ZombieHorse | Creature::CamelHusk));
+            if remove {
+                retired.push(e.id);
+            }
+            !remove
+        });
+        self.discard_mob_cargo(retired);
+        self.prune_recovery(None);
+    }
+
     // Disappearance without a kill has no drop pass. Retire each carrier's
     // custody records before this tick can be saved, including nested contents.
     fn discard_mob_cargo(&mut self, ids: Vec<u64>) {
