@@ -133,10 +133,17 @@ fn a_blocked_bright_face_does_not_hide_weaker_skylight_from_the_other_side() {
     w.set(-1, 116, -1, MudBrickStairsEast);
     w.set(1, 117, -1, Leaves);
     assert_eq!(w.light_at([-1, 116, -1], 15), 15);
-    assert_eq!(w.light_at([1, 116, -1], 15), 14);
-    assert_eq!(w.light_at([0, 116, -1], 15), 13);
+    // Leaves end direct sunlight. The weaker path loses a level on
+    // entering the air below and another when turning into the passage.
+    assert_eq!(w.light_at([1, 117, -1], 15), 14);
+    assert_eq!(w.light_at([1, 116, -1], 15), 13);
+    assert_eq!(w.light_at([0, 116, -1], 15), 12);
     // The torch can still travel eight steps over the roof and down through the leaves.
     assert_eq!(w.light_at([0, 116, -1], 0), 6);
+    // Directional occlusion must retain the same falloff in an open half.
+    w.set(1, 116, -1, MudBrickSlab);
+    assert_eq!(w.light_at([1, 116, -1], 15), 13);
+    assert_eq!(w.light_at([0, 116, -1], 15), 12);
 }
 
 #[test]

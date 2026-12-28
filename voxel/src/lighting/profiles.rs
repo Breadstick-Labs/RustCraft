@@ -44,14 +44,14 @@ pub(super) fn resolve(
         // The scan visits each shaft top down. A lower profile receives
         // sky from above unless the previous cell was itself a profile.
         let above = if y + 1 == (column.max_y() - column.min_y()) as usize {
-            15
+            0xf0
         } else {
-            levels[i + PLANE] >> 4
+            levels[i + PLANE] & 0xf0
         };
         levels[i] = if mask & 0xf0 == 0xf0 || masks[i + PLANE] != 0 {
             0
         } else {
-            above.saturating_sub(water) << 4
+            super::sky_below(above, water << 4)
         };
         false
     });

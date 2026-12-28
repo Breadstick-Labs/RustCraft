@@ -40,10 +40,9 @@ pub const fn opacity(b: Block) -> u8 {
         {
             0
         }
-        // Free water, bubble columns and waterlogged gaps pass the same
-        // light. Ordinary ice still filters three levels per block.
-        8 | 9 => 1,
-        79 => 3,
+        // Both liquids and ordinary ice take one step of light. Lava's
+        // emission is independent of the sky channel passing through it.
+        8..=11 | 79 => 1,
         4380 | 4381 => 0,
         4385 | 4386 => 1,
         4387 | 4388 => 0,
@@ -157,6 +156,14 @@ pub const fn opacity(b: Block) -> u8 {
         _ => 15,
     }
 }
+
+// Both arguments are high nibbles. Only direct, full-strength sunlight
+// crosses clear air or glass without losing a level. After the first
+// filter even a clear cell costs one, as in the lateral sky flood.
+fn sky_below(above: u8, opacity: u8) -> u8 {
+    above.saturating_sub(opacity.max(u8::from(above < 0xf0) << 4))
+}
+
 // During the scan profiles stop direct sky like solid blocks. A temporary
 // emission puts them on the existing work queue without another per-cell
 // test. Resolve these entries before either channel can spread.
@@ -196,7 +203,7 @@ pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
 /// for common weather thresholds and the larger one for icicles.
 ///
 /// Weather counts every traversable cell, including ice, as one step.
-/// The rendered field filters ice more strongly. Skylight never contributes.
+/// Skylight never contributes.
 pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8) -> bool {
     match minimum {
         10..=15 => incoming::<11, 129>(world, origin, minimum),
@@ -353,7 +360,7 @@ impl ColumnLight {
                     for x in 0..WIDTH {
                         let absorb = optics[x] & 0xf0;
                         let emission = optics[x] & 15;
-                        sky[x] = sky[x].saturating_sub(absorb);
+                        sky[x] = sky_below(sky[x], absorb);
                         cells[x] = sky[x] | emission;
                         costs[x] = (absorb >> 4).max(1);
                         sources |= emission;
@@ -504,7 +511,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn water_and_ice_filter_the_open_sky_and_submerged_lights_independently() {
+    fn liquids_and_ice_filter_the_open_sky_and_submerged_lights_independently() {
         use Block::*;
         // The walls keep lateral light from masking vertical absorption.
         let mut shaft = Column::empty();
@@ -514,12 +521,22 @@ mod tests {
             }
         }
         shaft.set(8, 54, 8, Stone);
-        for (liquid, sky) in [
-            (Ice, [12, 9, 6, 3, 0]),
-            (Water, [14, 13, 12, 11, 10]),
-            (WaterFlow7, [14, 13, 12, 11, 10]),
-            (BubbleColumn, [14, 13, 12, 11, 10]),
+        for liquid in [
+            Ice,
+            PackedIce,
+            Water,
+            WaterFlow7,
+            FallingWater,
+            BubbleColumn,
+            Lava,
+            LavaFlow7,
+            FallingLava,
         ] {
+            let sky = if liquid == PackedIce {
+                [0; 5]
+            } else {
+                [14, 13, 12, 11, 10]
+            };
             for y in 55..=59 {
                 shaft.set(8, y, 8, liquid);
             }
@@ -534,8 +551,43 @@ mod tests {
                 );
                 assert_eq!(
                     samples.map(|n| n & 15),
-                    if lid == Glowstone { sky } else { [0; 5] },
+                    if liquid.is_lava() {
+                        [15; 5]
+                    } else if lid == Glowstone {
+                        sky
+                    } else {
+                        [0; 5]
+                    },
                     "{liquid:?} {lid:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dimmed_sky_loses_one_level_per_clear_cell_under_glass() {
+        use Block::*;
+        let mut shaft = Column::empty();
+        for y in 40..=60 {
+            for (x, z) in [(7, 8), (9, 8), (8, 7), (8, 9)] {
+                shaft.set(x, y, z, Stone);
+            }
+        }
+        shaft.set(8, 40, 8, Stone);
+        shaft.set(8, 58, 8, Glass);
+        for filter in [Air, Glass, Water, WaterFlow7, Ice, Lava, LavaFlow6, Leaves] {
+            shaft.set(8, 59, 8, filter);
+            let light = ColumnLight::build(&shaft, [None; 8]);
+            for depth in 0..=19 {
+                let expected = if matches!(filter, Air | Glass) {
+                    15
+                } else {
+                    (15 - depth).max(0)
+                };
+                assert_eq!(
+                    light.sample([8, 60 - depth, 8]) >> 4,
+                    expected as u8,
+                    "{filter:?} depth={depth}"
                 );
             }
         }
