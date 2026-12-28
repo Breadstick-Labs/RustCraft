@@ -1120,6 +1120,7 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        self.environment.publish_reactions(&mut self.machines);
         if old.copper_statue().is_none() || b.copper_statue().is_none() {
             self.statue_names.remove(&p);
         }
@@ -1242,6 +1243,7 @@ impl Life {
         true
     }
     pub fn take_changes(&mut self) -> Vec<Cell> {
+        self.environment.publish_reactions(&mut self.machines);
         let mut changed = self.environment.take_changes();
         for &p in &changed {
             self.machines.neighbor_change(p);
@@ -1817,6 +1819,7 @@ impl Life {
         if let Some(at) = trap {
             self.storm_arrival(at);
         }
+        self.environment.publish_reactions(&mut self.machines);
         self.awaken_hearts(w, observers);
         self.advance_incubation(w);
         if !self.environment.anvil_impacts.is_empty() {

@@ -902,9 +902,16 @@ fn a_lava_source_and_a_stream_cool_differently_from_an_overhead_pour() {
     }
     for water in [Block::Water, Block::WaterFlow6] {
         let (mut w, mut life) = channel();
+        // Keep the stream fed until the lava attempts its downward step.
+        // The measured Overworld contact is tick 30, after five water waves.
+        if water != Block::Water {
+            life.change(&mut w, [13, 110, 0], Block::Water);
+        }
         life.change(&mut w, [12, 110, 0], water);
         life.change(&mut w, [12, 111, 0], Block::Lava);
-        advance(&mut life, &mut w, 6);
+        advance(&mut life, &mut w, 29);
+        assert!(w.get(12, 110, 0).is_water());
+        advance(&mut life, &mut w, 1);
         assert_eq!(w.get(12, 110, 0), Block::Stone);
         assert_eq!(w.get(12, 111, 0), Block::Lava);
     }

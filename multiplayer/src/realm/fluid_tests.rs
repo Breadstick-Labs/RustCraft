@@ -182,3 +182,79 @@ fn interrupted_upgrade_preserves_the_old_index_and_all_saved_levels() -> Result<
     read()?;
     Ok(())
 }
+
+#[test]
+fn reconnecting_during_cooling_keeps_the_deadline_and_never_saves_the_impact() -> Result<()> {
+    use rustcraft_voxel::machines::DeviceSound;
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    let join = |r: &mut Realm| -> Result<()> {
+        for (id, name, x) in [(HOST, "Builder", 1.5), (GUEST, "Guest", -2.5)] {
+            r.join(id, name.into(), 2)?;
+            r.online
+                .get_mut(&id)
+                .unwrap()
+                .player
+                .relocate([x, 111., 2.5]);
+        }
+        Ok(())
+    };
+    join(&mut r)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for x in -3..=2 {
+        for z in -1..=3 {
+            for y in 109..=111 {
+                layer
+                    .world
+                    .set(x, y, z, if y == 111 && z > 0 { Air } else { Stone });
+            }
+        }
+    }
+    let wet = [-1, 110, 0];
+    assert!(layer.life.change(&mut layer.world, wet, Water));
+    assert!(layer.life.change(&mut layer.world, [-1, 111, 0], Lava));
+    for _ in 0..29 {
+        r.step();
+    }
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "ignored", None)?;
+    join(&mut r)?;
+    let mut seen = Baseline::default();
+    let mut w = remote(&r);
+    receive(&r, GUEST, &mut seen, &mut w)?;
+    assert_eq!(w.edited_block(wet), Some(Water));
+    r.step();
+    receive(&r, GUEST, &mut seen, &mut w)?;
+    assert_eq!(w.edited_block(wet), Some(Stone));
+    for id in [GUEST, HOST] {
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        let effects = Frame::from_scene(frame.decode_scene()?).unwrap().devices;
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].at, wet);
+        assert_eq!(effects[0].sound, DeviceSound::CoolLava);
+        assert_eq!(effects[0].tick, frame.simulation_clock);
+    }
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "ignored", None)?;
+    join(&mut r)?;
+    assert_eq!(
+        r.layers[&Dimension::Overworld].world.edited_block(wet),
+        Some(Stone)
+    );
+    assert!(
+        r.frame(&GUEST, &mut Baseline::default())?
+            .devices
+            .is_empty()
+    );
+    r.step();
+    assert!(
+        r.frame(&GUEST, &mut Baseline::default())?
+            .devices
+            .is_empty()
+    );
+    Ok(())
+}

@@ -1,6 +1,8 @@
 //! Delayed, host-authoritative fluids. Resolve one wave against unchanged
 //! terrain before applying it so scan order cannot affect speed or branching.
 mod install;
+mod reactions;
+pub(super) use reactions::Reactions;
 pub(super) mod legacy;
 use super::*;
 use rustcraft_voxel::{FluidKind, water::side_open};
@@ -179,7 +181,10 @@ impl Environment {
             let q = add(p, d);
             if self.water.deadline(q).is_some() {
                 let block = get(w, q);
-                if !block.is_water() && Self::source(w, q, block) != Some(Block::Water) {
+                if !block.water_material().is_water()
+                    && !neighbor(w, add(q, [0, 1, 0])).downward_fluid().is_water()
+                    && !SIDES.into_iter().any(|d| inlet(w, q, d).is_water())
+                {
                     self.water.cancel(q);
                 }
             }
@@ -250,48 +255,43 @@ impl Environment {
     }
 
     pub(super) fn schedule_fluid(&mut self, w: &mut World, t: u64, p: Cell, block: Block) {
-        // One tick has passed since the edit. Keep slow updates independent
-        // of attachment checks, so a busy neighbor can't speed up the flow.
-        let (queue, delay) = match Self::source(w, p, block) {
-            Some(Block::Water) => (&mut self.water, 5),
-            Some(Block::Lava) if w.generator().is_nether() => (&mut self.lava, 10),
-            Some(Block::Lava) => (&mut self.lava, 30),
-            _ => return,
-        };
-        let due = t + delay - 1;
-        queue.schedule(due, p);
-        // The block below may just have filled. Its direct neighbors do not
-        // include the four outlets beside this source or waterfall.
-        if block.water_material().is_fluid() {
+        // A dry receiver can have two independent candidates. Water
+        // draining into a trench must not reserve its bank against lava.
+        let b = block.water_material();
+        let above = neighbor(w, add(p, [0, 1, 0])).downward_fluid();
+        let water = b.is_water()
+            || (install::accepts(b, true)
+                && (above.is_water() || SIDES.into_iter().any(|d| inlet(w, p, d).is_water())));
+        let lava = b.is_lava()
+            || (above.is_lava() && block.is_water())
+            || (install::accepts(b, false)
+                && (above.is_lava()
+                    || SIDES.into_iter().any(|d| neighbor(w, add(p, d)).is_lava())));
+        if water {
+            self.water.schedule(t + 4, p);
+        }
+        let due = t + if w.generator().is_nether() { 9 } else { 29 };
+        if lava {
+            self.lava.schedule(due, p);
+        }
+        // Filling a hole changes the eligible outlets beside its inlet,
+        // which are not direct neighbors of the changed floor.
+        if b.is_fluid() {
+            let (queue, delay) = if b.is_water() {
+                (&mut self.water, t + 4)
+            } else {
+                (&mut self.lava, due)
+            };
             for d in SIDES {
                 let q = add(p, d);
-                let Some(b) = w.loaded_block(q) else { continue };
-                if matches!(b.launch_id(), 0 | 8 | 10) || washable(b) {
-                    queue.schedule(due, q);
+                if let Some(next) = w.loaded_block(q)
+                    && (install::accepts(next, b.is_water())
+                        || next.launch_id() == if b.is_water() { 8 } else { 10 })
+                {
+                    queue.schedule(delay, q);
                 }
             }
         }
-    }
-
-    fn source(w: &mut World, p: Cell, block: Block) -> Option<Block> {
-        Some(match block {
-            b if b.water_material().is_water() => Block::Water,
-            b if b.is_lava() => Block::Lava,
-            b if b == Block::Air || washable(b) => {
-                let up = get(w, add(p, [0, 1, 0])).downward_fluid();
-                if admits_lava(b) && up.is_lava() {
-                    Block::Lava
-                } else if up.is_water() || SIDES.iter().any(|&d| inlet(w, p, d).is_water()) {
-                    Block::Water
-                } else if admits_lava(b) && SIDES.iter().any(|&d| neighbor(w, add(p, d)).is_lava())
-                {
-                    Block::Lava
-                } else {
-                    return None;
-                }
-            }
-            _ => return None,
-        })
     }
 
     pub(super) fn tick_fluids(&mut self, w: &mut World, t: u64, players: &[Point]) {
@@ -312,15 +312,25 @@ impl Environment {
                     continue;
                 }
                 let block = get(w, p);
-                if Self::source(w, p, block) == Some(source)
-                    && let Some(change) = Self::flow_change(w, p, block, source, &mut paths)
-                {
-                    changes.push((p, change));
+                if let Some(change) = Self::flow_change(w, p, block, source, &mut paths) {
+                    changes.push((p, block, change));
                 }
             }
         }
-        for (p, material) in changes {
-            self.set(w, t, p, material);
+        for (p, old, material) in changes {
+            // Water is considered first on an exact tie. A contact, pickup
+            // or partner removal can also have resolved this cell already.
+            if w.loaded_block(p) != Some(old) {
+                continue;
+            }
+            if matches!(
+                material,
+                Block::Stone | Block::Basalt | Block::Cobblestone | Block::Obsidian
+            ) {
+                self.harden(w, t, p, old, material);
+            } else {
+                self.set(w, t, p, material);
+            }
         }
     }
 
@@ -339,33 +349,18 @@ impl Environment {
         }
         let water = source == Block::Water;
         let flowing = |b: Block| b.launch_id() == if water { 8 } else { 10 };
-        if source == Block::Lava
-            && block.is_fluid()
-            && SIDES
-                .into_iter()
-                .chain([[0, 1, 0]])
-                .any(|d| neighbor(w, add(p, d)).water_material().is_water())
-        {
-            return Some(if block == Block::Lava {
-                Block::Obsidian
-            } else {
-                Block::Cobblestone
-            });
+        let above = neighbor(w, add(p, [0, 1, 0])).downward_fluid();
+        if !water && block.is_water() {
+            // Only the downward lava appointment can harden the water.
+            return above.is_lava().then_some(Block::Stone);
         }
-        let above = get(w, add(p, [0, 1, 0])).downward_fluid();
-        if block.is_water() && above.is_lava() {
-            // Lava entering from overhead hardens the receiving water cell.
-            return Some(Block::Stone);
+        if block != source && !flowing(block) && !install::accepts(block, water) {
+            return None;
         }
-        if source == Block::Lava
-            && block.is_fluid()
-            && get(w, down) == Block::SoulSoil
-            && SIDES
-                .into_iter()
-                .chain([[0, 1, 0]])
-                .any(|d| neighbor(w, add(p, d)) == Block::BlueIce)
+        if block.is_lava()
+            && let Some(product) = reactions::cooled(w, p, block)
         {
-            return Some(Block::Basalt);
+            return Some(product);
         }
         if block.water_material() == source {
             return None;

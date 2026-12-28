@@ -231,7 +231,7 @@ impl DeviceSound {
 }
 
 impl DeviceEvent {
-    const HISTORY: usize = 512;
+    pub const HISTORY: usize = 512;
     pub const WINDOW: u64 = crate::SOUND_WINDOW;
     pub const PER_LISTENER: usize = 32;
 

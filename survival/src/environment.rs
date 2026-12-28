@@ -405,6 +405,8 @@ pub struct Environment {
     water: Updates,
     #[serde(default)]
     lava: Updates,
+    #[serde(skip)]
+    reactions: fluids::Reactions,
     #[serde(default)]
     gravity: Updates,
     #[serde(default, deserialize_with = "motion::deserialize_falls")]
@@ -730,10 +732,14 @@ impl Environment {
                     // A passive water update must not generate adjacent columns.
                     if w.loaded_block(q) == Some(Block::Sponge) {
                         self.absorb(w, t, q);
+                        if w.loaded_block(p) != Some(b) {
+                            return true;
+                        }
                         break;
                     }
                 }
             }
+            self.react(w, t, p, old, b);
             true
         } else {
             false
