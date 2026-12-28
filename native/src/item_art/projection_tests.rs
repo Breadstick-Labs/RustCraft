@@ -78,11 +78,11 @@ fn moving_a_face_to_another_column_preserves_the_sampling_center() {
 }
 
 #[test]
-fn vertical_faces_break_nearest_sample_ties_toward_screen_left() {
+fn walls_break_sampling_ties_to_the_lower_left() {
     let mut mesh = egui::Mesh::default();
-    for id in [17, 44, 4290, 4299] {
+    for id in [1, 17, 23, 44, 4290, 4299, 4354] {
         let icon = BlockIcon::for_test(Block::from_item(id, 0).unwrap());
-        let width = icon.size[0] as f32;
+        let [width, height] = icon.size.map(|n| n as f32);
         for half in 1..=8 {
             let edge = rustcraft_voxel::shape::Bounds {
                 min: [8 - half, 0, 8 - half],
@@ -97,8 +97,28 @@ fn vertical_faces_break_nearest_sample_ties_toward_screen_left() {
                 let b = face[1].uv.x * width;
                 let mid = (a + b) * 0.5;
                 let expected = if a < b { 7 } else { 8 };
+                let top = face[0].uv.y * height;
+                let bottom = face[3].uv.y * height;
+                let row = (top + bottom) * 0.5;
+                // At the 104 px Studio size, this sample is just above
+                // row two. The face starts 67.5625 px down the screen.
+                let t = (81.5 - 67.5625 - 15.0 * 3.25 / 7.0) / (6.5 * 8.75);
+                let near_top = top + (bottom - top) * t;
                 for offset in [-0.00025, 0.0, 0.00025] {
                     assert_eq!((mid + offset) as u32 % 16, expected, "{id} {half}");
+                    // The shelf has pixels just over 1/1024 texel from a
+                    // boundary. They must keep their own side of it.
+                    let u = mid + offset;
+                    assert_eq!((u - 1.0 / 1024.0) as u32 % 16, 7);
+                    assert_eq!((u + 1.0 / 1024.0) as u32 % 16, 8);
+                }
+                // One float step at the bottom of a 2048 px atlas.
+                let error = 1024.0 * f32::EPSILON;
+                for offset in [-error, 0.0, error] {
+                    let v = row + offset;
+                    assert_eq!(v as u32 % 16, 8, "{id} {half}");
+                    assert_eq!((v - 1.0 / 2048.0) as u32 % 16, 7);
+                    assert_eq!((near_top + offset) as u32 % 16, 1);
                 }
             }
         }
