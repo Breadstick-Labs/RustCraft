@@ -195,6 +195,52 @@ fn visible_steps_commit_in_order_and_a_late_tap_survives_once() -> anyhow::Resul
 }
 
 #[test]
+fn a_later_look_cannot_rewrite_an_already_shown_swimming_stride() {
+    use rustcraft_survival::life::Command;
+    use rustcraft_voxel::{Block, Generator};
+    let mut world = World::with_generator(77, Generator::Void);
+    for z in 6..=9 {
+        for y in 111..=115 {
+            world.set(8, y, z, Block::Water);
+        }
+    }
+    let actor = Explorer::default();
+    for queued in [false, true] {
+        let mut player = Player::new(77);
+        player.relocate([8.5, 112., 8.5]);
+        let mut input = InputBuffer::default();
+        let forward = Input {
+            movement: [0, 1],
+            sprint: true,
+            ..Input::default()
+        };
+        input.push(Input {
+            command: queued.then_some(Command::Toss),
+            ..forward
+        });
+        input.record_strides(1);
+        let first = preview_path(&input, &mut world, player, &actor).unwrap()[1];
+        assert!(first[2] < player.feet[2] && first[1] == player.feet[1]);
+        input.push(Input {
+            pitch: 0.9,
+            ..forward
+        });
+        let path = preview_path(&input, &mut world, player, &actor).unwrap();
+        assert_eq!(path[1], first);
+        assert!(path[2][1] > first[1] && path[3][1] > path[2][1]);
+
+        // A pending toss keeps its original ray while movement follows the live look.
+        let strides = input.local_strides();
+        let action = input.sample_for_tick();
+        action
+            .player_strides(&mut world, &mut player, &actor, &strides, |_, _, _, _| {})
+            .unwrap();
+        assert_eq!(player.feet, path[3]);
+        assert_eq!(player.pitch, if queued { 0. } else { 0.9 });
+    }
+}
+
+#[test]
 fn a_queued_spear_action_cannot_leave_a_pose_on_the_new_slot() -> anyhow::Result<()> {
     use super::SlotState;
     use rustcraft_survival::{

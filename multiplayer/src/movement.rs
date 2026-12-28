@@ -25,6 +25,7 @@ pub fn frame_ticks(elapsed: &mut f32, dt: f32) -> u32 {
 pub(crate) struct Controls {
     movement: [i8; 2],
     yaw: f32,
+    pitch: f32,
     jump: bool,
     descend: bool,
     sprint: bool,
@@ -35,6 +36,7 @@ impl From<Input> for Controls {
         Self {
             movement: input.movement,
             yaw: input.yaw.rem_euclid(std::f32::consts::TAU),
+            pitch: input.pitch.clamp(-1.54, 1.54),
             jump: input.jump,
             descend: input.descend,
             sprint: input.sprint,
@@ -72,7 +74,7 @@ impl Input {
     ) -> Option<[Effort; 3]> {
         let latest = Controls::from(self);
         player.yaw = latest.yaw;
-        player.pitch = self.pitch.clamp(-1.54, 1.54);
+        player.pitch = latest.pitch;
         player.slot = usize::from(self.slot);
         if !Self::can_stride(actor) {
             return None;
@@ -80,6 +82,7 @@ impl Input {
         let efforts = std::array::from_fn(|i| {
             let controls = strides[i].unwrap_or(latest);
             player.yaw = controls.yaw;
+            player.pitch = controls.pitch;
             let grounded = player.grounded();
             let effort = actor.move_player(
                 world,
@@ -94,6 +97,7 @@ impl Input {
         });
         // An edit still uses the aim that arrived with its action edge.
         player.yaw = latest.yaw;
+        player.pitch = latest.pitch;
         Some(efforts)
     }
 }

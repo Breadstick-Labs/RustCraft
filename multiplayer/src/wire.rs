@@ -228,6 +228,7 @@ impl InputBuffer {
     fn local_controls(&self) -> crate::movement::Controls {
         Input {
             yaw: self.latest.yaw,
+            pitch: self.latest.pitch,
             ..self.preview()
         }
         .into()
