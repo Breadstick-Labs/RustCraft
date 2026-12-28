@@ -1,4 +1,4 @@
-//! One surface for the terrain mesh, immersed actors and the host's item physics.
+//! Shared liquid surfaces for terrain, sight lines, immersion and buoyancy.
 //! A level counts horizontal steps from a source. A fall starts a fresh run.
 use crate::{Block, World};
 use glam::Vec3;
@@ -168,18 +168,25 @@ pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> 
     if (center.is_upper_slab() || center.is_upper_stair()) && center.is_waterlogged() {
         return [0.5; 4];
     }
+    let lava = center.is_lava();
     let mut depth = [0u16; 4];
     let mut weight = [0u16; 4];
     let mut high = [0f32; 4];
     for dz in -1..=1 {
         for dx in -1..=1 {
             let block = read([x + dx, y, z + dz]);
-            let level = block.water_level();
+            let level = if lava {
+                block.lava_level()
+            } else {
+                block.water_level()
+            };
             if level.is_none() && block != Block::Air {
                 continue;
             }
-            let above =
-                level.is_some() && read([x + dx, y + 1, z + dz]).downward_fluid().is_water();
+            let above = level.is_some() && {
+                let top = read([x + dx, y + 1, z + dz]).downward_fluid();
+                if lava { top.is_lava() } else { top.is_water() }
+            };
             for (i, [u, v]) in [[0, 0], [0, 1], [1, 1], [1, 0]].into_iter().enumerate() {
                 if !(u - 1..=u).contains(&dx) || !(v - 1..=v).contains(&dz) {
                     continue;
@@ -323,7 +330,7 @@ impl World {
             return (block.with_waterlogged(false), None);
         }
         let b = block.water_material();
-        if !b.is_water() || y - y.floor() < 1. / 64. {
+        if !b.is_fluid() || y - y.floor() < 1. / 64. {
             return (b, None);
         }
         let surface = Self::surface_at([x, y, z], read);

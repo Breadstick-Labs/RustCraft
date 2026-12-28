@@ -839,7 +839,7 @@ impl Player {
             .map(|(hit, _)| hit)
     }
 
-    /// The first visible surface, including moving water. The caller
+    /// The first visible surface, including moving liquids. The caller
     /// decides whether the particular surface can support a craft or item.
     pub fn target_surface(&self, world: &mut World) -> Option<Hit> {
         self.trace(world, self.forward(), 5., Ray::Sight)
@@ -1142,14 +1142,14 @@ fn ray_hit(
     };
     // Buckets can reach the exposed water beside a pane. Building
     // and mining only intersect the pane itself.
-    let water = if b.is_water() || (include_fluid && b.is_waterlogged()) {
+    let liquid = if b.is_fluid() || (include_fluid && b.is_waterlogged()) {
         let corners = crate::water::corners(cell.to_array(), |[x, y, z]| w.get(x, y, z));
         crate::water::intersection(corners, local, dir, range)
     } else {
         None
     };
-    let (distance, axis) = if b.is_water() {
-        water
+    let (distance, axis) = if b.is_fluid() {
+        liquid
     } else {
         let shape = block_shape(w, cell, b, false);
         let strands = (b.launch_id() == 55)
@@ -1161,7 +1161,7 @@ fn ray_hit(
             .chain(crate::shape::cauldron_contents(b))
             .chain(strands.into_iter().flatten())
             .filter_map(|part| part.intersection(local, dir, range))
-            .chain(water)
+            .chain(liquid)
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }?;
     // Placement uses the entry face in this same local frame. Looking

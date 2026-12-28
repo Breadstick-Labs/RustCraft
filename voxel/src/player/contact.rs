@@ -160,7 +160,7 @@ pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
     body_contact(feet, HALF, super::HEIGHT, |[x, y, z]| world.get(x, y, z))
 }
 
-/// Intersect an upright body with the water mesh and open basins. The
+/// Intersect an upright body with liquid volumes and open basins. The
 /// caller chooses whether a sample may load neighboring columns.
 pub fn body_contact(
     feet: [f32; 3],
@@ -175,6 +175,20 @@ pub fn body_contact(
         for z in lo.z..=hi.z {
             for y in lo.y..=hi.y {
                 let b = read([x, y, z]);
+                // Free liquids use their own amount. A sloping triangle into
+                // an adjacent cell must not let a deep neighbor scald a toe
+                // that only overlaps the tip of a shallow stream.
+                if b.is_fluid() {
+                    let fluid = b.fluid().expect("free liquid");
+                    let top = y as f32 + fluid.height(read([x, y + 1, z]));
+                    if b.is_lava() {
+                        result.lava |= top > p.y + EPS;
+                    } else {
+                        result.water |= top > p.y + EPS;
+                        result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
+                    }
+                    continue;
+                }
                 // Check the frame before substituting its contained water.
                 if b.scaffolding().is_some()
                     && y == lo.y
@@ -268,7 +282,6 @@ pub fn body_contact(
                             }
                         }
                     }
-                    10 | 11 => result.lava = true,
                     _ if b.is_fire() => {
                         result.fire = true;
                         result.soul_fire |= b == Block::SoulFire;
@@ -407,10 +420,12 @@ mod tests {
         w.set(15, 110, 0, Block::WaterFlow7);
         w.set(16, 110, 0, Block::Water);
         let dry = [15.5, 110.8, 0.5];
-        let edge = [15.5, 110.6, 0.5];
-        // The center is dry at both levels. At the lower one a toe
-        // intersects the sloping last cell before the next chunk.
-        assert_eq!(w.medium(edge), Block::Air);
+        let thin = [15.5, 110.6, 0.5];
+        let edge = [15.8, 110.6, 0.5];
+        // Java contact follows each cell's amount (1/9 at the tip).
+        // Only the second footprint actually reaches the deeper cell.
+        assert_eq!(w.medium(thin), Block::Air);
+        assert!(!contact(&mut w, thin).water);
         assert!(contact(&mut w, edge).water);
         assert!(!contact(&mut w, edge).swimming);
         assert!(!contact(&mut w, dry).water);
