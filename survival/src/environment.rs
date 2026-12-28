@@ -1129,6 +1129,20 @@ impl Environment {
         mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37))
     }
 
+    // Only active heat/fuel pairs call this. Keep one ordinary pending
+    // turn when paused so a host can resume without editing the site.
+    fn lava_spark(&mut self, w: &mut World, t: u64, p: Cell, site: Cell, enabled: bool) -> bool {
+        let roll = Self::fire_roll(w, t, p);
+        if enabled
+            && roll % 12 < 2
+            && self.weather.precipitation_from(w, site) != Some(Precipitation::Rain)
+        {
+            return self.set(w, t, site, Block::Fire);
+        }
+        self.pending.schedule(t + 30 + roll % 10, p);
+        false
+    }
+
     fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
         let down = get(w, add(p, [0, -1, 0]));
         let r = Self::fire_roll(w, t, p);
@@ -1238,21 +1252,14 @@ impl Environment {
         if block == Block::Air || block.is_fluid() {
             // A floor change or adjacent fuel edit already wakes this air
             // cell. Only retry a spark while both heat and fuel are present.
-            if fire_spread
-                && block == Block::Air
+            if block == Block::Air
                 && get(w, down).is_lava()
                 && ADJ
                     .into_iter()
                     .any(|d| w.loaded_block(add(p, d)).is_some_and(flammable))
+                && self.lava_spark(w, t, p, p, fire_spread)
             {
-                let roll = Self::fire_roll(w, t, p);
-                if roll % 12 < 2
-                    && self.weather.precipitation_from(w, p) != Some(Precipitation::Rain)
-                {
-                    self.set(w, t, p, Block::Fire);
-                    return;
-                }
-                self.pending.schedule(t + 30 + roll % 10, p);
+                return;
             }
             self.schedule_fluid(w, t, p, block);
             return;
@@ -1265,8 +1272,13 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
                 return;
             }
-        } else if block == Block::Fire && fire_spread {
-            self.burn(w, t, p);
+        } else if block == Block::Fire {
+            if fire_spread {
+                self.burn(w, t, p);
+            } else {
+                self.pending
+                    .schedule(t + 30 + Self::fire_roll(w, t, p) % 10, p);
+            }
         }
         if block.is_campfire() && block.campfire_signal() != get(w, down).is_hay_bale() {
             self.set(
@@ -1444,24 +1456,18 @@ impl Environment {
         let sign = matches!(block.launch_id(), 4291..=4293)
             || block.is_banner()
             || (block.is_sign() && !block.nether_wood() && !block.is_waterlogged());
-        if fire_spread
-            && (sign || block.launch_id() == 171 || block.stalk().is_some())
+        if (sign || block.launch_id() == 171 || block.stalk().is_some())
             && SIDES
                 .into_iter()
                 .chain([[0, -1, 0]])
-                .any(|d| get(w, add(p, d)).is_lava())
+                .any(|d| w.loaded_block(add(p, d)).is_some_and(Block::is_lava))
             && let Some(site) = std::iter::once([0, 1, 0])
                 .chain(SIDES.into_iter().filter(|_| sign))
                 .map(|d| add(p, d))
-                .find(|&q| matches!(get(w, q), Block::Air | Block::Fire))
-            && get(w, site) == Block::Air
+                .find(|&q| matches!(w.loaded_block(q), Some(Block::Air | Block::Fire)))
+            && w.loaded_block(site) == Some(Block::Air)
         {
-            let r = Self::fire_roll(w, t, p);
-            if r % 12 < 2 && self.weather.precipitation_from(w, site) != Some(Precipitation::Rain) {
-                self.set(w, t, site, Block::Fire);
-            } else {
-                self.pending.schedule(t + 30 + r % 10, p);
-            }
+            self.lava_spark(w, t, p, site, fire_spread);
         }
         // A broken half left by a direct terrain edit has no second harvest.
         if let Some((other, expected)) = block.meadow_partner(p)

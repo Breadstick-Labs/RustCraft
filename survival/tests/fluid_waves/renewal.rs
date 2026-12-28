@@ -163,9 +163,9 @@ fn each_saved_conversion_rule_controls_only_its_liquid() {
 
 #[test]
 fn lava_can_ignite_exposed_fuel_only_when_fire_spread_is_enabled() {
-    let run = |fuel, spread| {
+    let run = |fuel, enabled_from| {
         let mut b = Basin::new(Generator::Trials);
-        b.life.rules.fire_spread = spread;
+        b.life.rules.fire_spread = enabled_from == 1;
         for y in 110..=112 {
             for x in -1..=1 {
                 for z in -1..=1 {
@@ -178,17 +178,43 @@ fn lava_can_ignite_exposed_fuel_only_when_fire_spread_is_enabled() {
         b.world.set(1, 111, 0, fuel);
         b.edit([0, 110, 0], Lava);
         for t in 1..=900 {
+            if t == enabled_from && t > 1 {
+                b.restart();
+                assert!(!b.life.rules.fire_spread);
+                b.life.rules.fire_spread = true;
+            }
             b.host_steps(1);
             if b.world.get(0, 111, 0) == Fire {
+                assert!(t >= enabled_from);
                 assert_eq!(b.world.get(0, 110, 0), Lava);
                 return Some(t);
             }
             assert_eq!(b.world.get(1, 111, 0), fuel);
         }
+        if fuel == Stone {
+            let env = serde_json::to_value(&b.life.environment).unwrap();
+            assert!(env["pending"].as_array().unwrap().is_empty());
+        }
         None
     };
     // Same seed, site and weather, so the controls see the successful draw too.
-    assert!(run(Planks, true).is_some());
-    assert_eq!(run(Stone, true), None);
-    assert_eq!(run(Planks, false), None);
+    assert_eq!(run(Planks, 1), Some(251));
+    assert_eq!(run(Stone, 1), None);
+    assert_eq!(run(Planks, 901), None);
+    assert_eq!(run(Stone, 901), None);
+    assert!(run(Planks, 301).is_some());
+}
+
+#[test]
+fn paused_fire_keeps_a_turn_until_the_host_resumes_burning() {
+    let mut b = Basin::new(Generator::Trials);
+    b.life.rules.fire_spread = false;
+    b.edit([0, 110, 0], Fire);
+    b.host_steps(240);
+    b.restart();
+    b.host_steps(60);
+    assert_eq!(b.world.get(0, 110, 0), Fire);
+    b.life.rules.fire_spread = true;
+    b.host_steps(100);
+    assert_eq!(b.world.get(0, 110, 0), Air);
 }
