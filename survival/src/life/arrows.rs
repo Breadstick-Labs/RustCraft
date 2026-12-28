@@ -1,7 +1,7 @@
 //! The live projectile owns damage. A lodged arrow keeps its impact vector
 //! for the renderer, outside the lists of missiles and loose, merging stacks.
 use super::*;
-use rustcraft_voxel::{player::can_collect, shape};
+use rustcraft_voxel::{player::can_collect_in_pose, shape};
 
 pub(super) mod flight;
 mod trident;
@@ -425,7 +425,7 @@ impl Life {
             let e = &shot.arrow;
             let cast = self.tridents.get(&e.id).copied();
             let delay = if cast.is_some() { 7 } else { SETTLE };
-            if shot.settled < delay || !can_collect(feet, e.at) {
+            if shot.settled < delay || !can_collect_in_pose(feet, e.at, a.swimming_pose) {
                 return true;
             }
             if let Some(cast) = cast {

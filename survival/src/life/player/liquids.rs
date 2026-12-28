@@ -1,6 +1,10 @@
 //! Three controller samples per world turn, just as on the host.
 use super::*;
-use crate::alchemy::{Dose, Effect};
+use crate::{
+    Stack,
+    alchemy::{Dose, Effect},
+    life::Aim,
+};
 use rustcraft_voxel::{
     Block::{self, Air, Lava, Stone, Water},
     ChunkPos, Column,
@@ -167,8 +171,7 @@ fn breathing_and_starting_a_dive_use_the_depth_in_the_eye_cell() {
     }
 }
 
-#[test]
-fn a_swimmer_can_stop_under_a_low_ceiling_and_leave_after_the_water_drains() {
+fn stopped_in_tunnel() -> Pool {
     let mut pool = Pool::new(Water, 1, [4.5, FLOOR, 8.5]);
     for x in 3..=5 {
         pool.w.set(x, Y + 1, 8, Water);
@@ -183,6 +186,85 @@ fn a_swimmer_can_stop_under_a_low_ceiling_and_leave_after_the_water_drains() {
     pool.turn(0., false, false);
     assert!(pool.player.swimming);
     assert!(!pool.player.obstructed_by_edit(&pool.w));
+    pool
+}
+
+#[test]
+fn short_pose_toss_starts_below_the_roof_and_returns_only_after_its_delay() {
+    let mut pool = stopped_in_tunnel();
+    let log = Stack::one(17);
+    pool.actor.pack.items.belt[0] = Some(log);
+    let feet = pool.player.feet;
+    pool.life.act_from(
+        &mut pool.w,
+        &mut pool.actor,
+        Aim {
+            feet,
+            direction: [0., -1., 0.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        },
+        false,
+        Some(Command::Toss),
+        Some(&pool.player),
+    );
+    assert!(pool.actor.pack.items.belt[0].is_none());
+    let item = pool
+        .life
+        .entities
+        .iter()
+        .find(|e| matches!(e.body, Body::Drop(s) if s == log))
+        .unwrap();
+    assert!(
+        item.at[1] >= feet[1] && item.at[1] + 0.25 <= feet[1] + pool.player.height(),
+        "{:?}",
+        item.at
+    );
+    for _ in 0..39 {
+        pool.turn(0., false, false);
+        assert!(pool.actor.pack.items.belt[0].is_none());
+    }
+    pool.turn(0., false, false);
+    assert_eq!(pool.actor.pack.items.belt[0], Some(log));
+    assert_eq!(pool.life.collections(&pool.actor, feet).len(), 1);
+}
+
+#[test]
+fn short_pose_collects_in_the_tunnel_but_cannot_reach_through_its_roof() {
+    let mut pool = stopped_in_tunnel();
+    let [x, y, z] = pool.player.feet;
+    let log = Stack::one(17);
+    let gem = Stack::one(264);
+    pool.life.drop_stack([x, y, z], log);
+    pool.life.drop_stack([x, y + 2., z], gem);
+    for _ in 0..10 {
+        pool.turn(0., false, false);
+    }
+    assert!(pool.player.swimming);
+    assert_eq!(pool.actor.pack.items.belt[0], Some(log));
+    assert!(pool.actor.pack.items.belt[1].is_none());
+    assert!(
+        pool.life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s == gem))
+    );
+    for x in 6..=9 {
+        pool.w.set(x, Y + 1, 8, Air);
+    }
+    pool.turn(0., false, false);
+    assert!(!pool.player.swimming);
+    assert_eq!(pool.actor.pack.items.belt[1], Some(gem));
+    assert_eq!(
+        pool.life.collections(&pool.actor, pool.player.feet).len(),
+        2
+    );
+}
+
+#[test]
+fn a_swimmer_can_stop_under_a_low_ceiling_and_leave_after_the_water_drains() {
+    let mut pool = stopped_in_tunnel();
     let old_air = pool.actor.vitals.air;
     for x in 1..15 {
         pool.w.set(x, Y, 8, Air);

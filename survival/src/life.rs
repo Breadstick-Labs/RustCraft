@@ -2749,7 +2749,9 @@ impl Life {
             let Body::Drop(stack) = e.body else {
                 return true;
             };
-            if !self.pickups.can_collect(e, feet) {
+            if !self.pickups.available(e)
+                || !rustcraft_voxel::player::can_collect_in_pose(feet, e.at, a.swimming_pose)
+            {
                 return true;
             }
             let left = a.pack.items.insert(stack);

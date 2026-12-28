@@ -184,7 +184,15 @@ impl Life {
                     consume(&mut a.pack.items.belt[aim.slot]);
                     s.count = 1;
                     let [x, y, z] = aim.feet;
-                    self.drop_stack([x, y + 1.25, z], s);
+                    // Keep the whole quarter-block item inside the short body,
+                    // even when a swimmer has stopped under a low ceiling.
+                    let hand =
+                        if a.mount.is_none() && player.map_or(a.swimming_pose, |p| p.swimming) {
+                            rustcraft_voxel::player::SWIM_EYE - 0.1
+                        } else {
+                            1.25
+                        };
+                    self.drop_stack([x, y + hand, z], s);
                     self.pickups.toss(self.next_id, aim.direction, a.owner);
                 }
             }

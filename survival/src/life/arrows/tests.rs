@@ -131,6 +131,32 @@ fn embedded_pose_is_persistent_inert_and_collected_once() {
 }
 
 #[test]
+fn short_pose_cannot_recover_an_overhead_arrow_until_standing() {
+    let (mut w, mut life) = range();
+    shoot(&mut w, &mut life, true);
+    for _ in 0..SETTLE {
+        life.tick_lodged(&w);
+    }
+    let mut actor = Explorer::default();
+    let mut player = Player::new(77);
+    player.relocate([1.5, 112., 0.5]);
+    w.set(1, 111, 0, Block::Stone);
+    w.set(1, 112, 0, Block::Water);
+    w.set(1, 113, 0, Block::Water);
+    actor.move_player(&mut w, &mut player, [0., 1.], false, false, true);
+    assert!(player.swimming);
+    life.tick_avatar(&mut w, &mut actor, &mut player, true);
+    assert_eq!(life.lodged_arrows.len(), 1);
+    assert!(actor.pack.items.belt[0].is_none());
+    actor.move_player(&mut w, &mut player, [0.; 2], false, false, false);
+    assert!(!player.swimming);
+    life.tick_avatar(&mut w, &mut actor, &mut player, false);
+    assert!(life.lodged_arrows.is_empty());
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(262)));
+    assert_eq!(life.collections(&actor, player.feet).len(), 1);
+}
+
+#[test]
 fn expiry_and_support_loss_never_duplicate_ammo() {
     for physical in [true, false] {
         let (mut w, mut life) = range();

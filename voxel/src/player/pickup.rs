@@ -1,6 +1,6 @@
 //! Item coordinates refer to the bottom center, just like player feet.
 //! Use the same connected and partial block shapes that stop a player.
-use super::{Block, HALF, HEIGHT, IVec3, Vec3, World, block_shape};
+use super::{Block, HALF, IVec3, Vec3, World, block_shape, swimming};
 
 pub(crate) const RADIUS: f32 = 0.125;
 // Coordinates saved at a block face can be a few float steps inside it.
@@ -8,13 +8,19 @@ const CONTACT_EPSILON: f32 = 0.0001;
 const LOW: Vec3 = Vec3::new(-RADIUS, 0., -RADIUS);
 const HIGH: Vec3 = Vec3::new(RADIUS, 2. * RADIUS, RADIUS);
 
+/// Standing reach for position-only callers and historical pickup receipts.
 pub fn can_collect(feet: [f32; 3], item: [f32; 3]) -> bool {
+    can_collect_in_pose(feet, item, false)
+}
+
+/// Expand the current body by the same margin for loose items and lodged shots.
+pub fn can_collect_in_pose(feet: [f32; 3], item: [f32; 3], swimming: bool) -> bool {
     let offset = Vec3::from(item) - Vec3::from(feet);
     let side = HALF + 1. + RADIUS;
     offset.x.abs() <= side
         && offset.z.abs() <= side
         && offset.y + HIGH.y > -0.5
-        && offset.y < HEIGHT + 0.5
+        && offset.y < swimming::height(swimming) + 0.5
 }
 
 #[test]
@@ -29,7 +35,7 @@ fn pickup_reach_includes_side_contact_but_excludes_top_and_bottom_contact() {
         }
     }
     let bottom = -0.5 - HIGH.y;
-    let top = HEIGHT + 0.5;
+    let top = super::HEIGHT + 0.5;
     for (y, reachable) in [
         (bottom, false),
         (bottom.next_up(), true),
@@ -38,6 +44,16 @@ fn pickup_reach_includes_side_contact_but_excludes_top_and_bottom_contact() {
     ] {
         assert_eq!(can_collect([0.; 3], [0., y, 0.]), reachable);
     }
+}
+
+#[test]
+fn short_pose_only_lowers_the_top_of_the_pickup_box() {
+    let near = |y| can_collect_in_pose([0.; 3], [HALF + 1. + RADIUS, y, 0.], true);
+    let top = super::SWIM_HEIGHT + 0.5;
+    assert!(near(top.next_down()));
+    assert!(!near(top));
+    assert!(!near(-0.75));
+    assert!(near((-0.75f32).next_up()));
 }
 
 /// Move by one simulation step. Clip each axis at the first blocking face

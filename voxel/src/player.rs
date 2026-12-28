@@ -12,7 +12,7 @@ pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
-pub use pickup::{can_collect, move_pickup};
+pub use pickup::{can_collect, can_collect_in_pose, move_pickup};
 use serde::{Deserialize, Serialize};
 pub use swimming::{SWIM_EYE, SWIM_HEIGHT};
 
