@@ -956,13 +956,16 @@ fn project_part(
     } else {
         16. - b
     };
-    // A narrow wall can put a whole column of pixel centers exactly
-    // between two texels. Favor the one on screen left on both walls,
-    // even though their U directions are opposite. Shortening the far
-    // end by 1/512 texel clears interpolation error inside the atlas.
-    let trim = 1.0 / (512.0 * icon.size[0] as f32);
+    // A whole line of pixels can sit between two texels. Favor the
+    // lower left sample on screen, including on the reversed east wall.
+    // Trim inwards by a fraction of a texel. Scale the vertical
+    // adjustment by the crop so narrow strips keep their slope.
+    let [width, height] = icon.size.map(|n| n as f32);
+    let du = 1.0 / (1024.0 * width);
+    let dv = (b - y) / (65536.0 * height);
     let mut south = uv(left, x, v, a - x, b - y);
-    south.max.x -= trim;
+    south.max.x -= du;
+    south.min.y += dv;
     quad(
         mesh,
         [
@@ -978,7 +981,8 @@ fn project_part(
     // has the larger z, just as it does in the terrain shader.
     let mut east = uv(right, z, v, d - z, b - y);
     std::mem::swap(&mut east.min.x, &mut east.max.x);
-    east.max.x += trim;
+    east.max.x += du;
+    east.min.y += dv;
     quad(
         mesh,
         [
