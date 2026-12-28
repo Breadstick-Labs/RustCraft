@@ -14,14 +14,14 @@ function prepare({ endpoint, look }) {
   Object.defineProperty(window, 'bridge', {
     get() {
       if (!window.bridgeStatus) return
-      const [y, z, grounded, actual, shown, block, preview, mesh, other, sprint] =
+      const [y, z, grounded, actual, shown, block, preview, mesh, other, sprint, overGap] =
         window.bridgeStatus
-      return { y, z, grounded, actual, shown, block, preview, mesh, other, sprint }
+      return { y, z, grounded, actual, shown, block, preview, mesh, other, sprint, overGap }
     },
   })
   // At each real indicator draw, count a missing surface between the
   // speculative cube and the confirmed current mesh on either client.
-  window.coverage = { draws: 0, missing: 0, pending: 0, published: false }
+  window.coverage = { draws: 0, missing: 0, unsupported: 0, pending: 0, published: false }
   let press
   window.addEventListener('pointerdown', (e) => {
     if (e.button === 2) press ??= e.timeStamp
@@ -33,6 +33,7 @@ function prepare({ endpoint, look }) {
       const sample = window.coverage
       if (!cover && !sample.draws) return
       sample.draws++
+      if (!bridge.grounded || bridge.y !== 120) sample.unsupported++
       const age = performance.now() - press
       if (cover) sample.firstCoverMs ??= age
       if (bits & 2) sample.confirmedMs ??= age
@@ -164,25 +165,14 @@ export async function bridge(browser, url, address, out, first, rtt) {
     () => bridge.sprint && bridge.preview && !bridge.block && bridge.actual === 1 && !bridge.shown,
   )
   route.step = await state(builder)
-  const release = async (page) => {
-    const count = await page.evaluate(() => window.resume())
-    // On a delayed link the authoritative feet trail the key by a round
-    // trip. End the sprint on the client clock before waiting for them.
-    if (rtt && page === builder) {
-      // Add one tick per extra stride to land on the contested cell.
-      const extra = route.edge.z > 0.6 ? 2 : route.edge.z > 0.3 ? 1 : 0
-      route.sprintMs = 125 + 50 * extra
-      await builder.waitForTimeout(route.sprintMs)
-      await builder.keyboard.up('w')
-    }
-    return count
-  }
-  route.winnerWindow = await release(winner)
+  route.winnerWindow = await winner.evaluate(() => window.resume())
   await ready(winner, () => bridge.block && bridge.actual === 0)
-  route.loserWindow = await release(loser)
+  route.loserWindow = await loser.evaluate(() => window.resume())
   assert.ok(route.winnerWindow > 0 && route.loserWindow > 0)
-  await ready(builder, () => bridge.z < 0 && bridge.grounded && bridge.y === 120)
-  if (!rtt) await builder.keyboard.up('w')
+  // Several requests can share a tick after the gate opens. Wait for
+  // the builder to leave the runway completely before releasing forward.
+  await ready(builder, () => bridge.overGap && bridge.grounded && bridge.y === 120)
+  await builder.keyboard.up('w')
   await builder.keyboard.up('r')
   await builder.waitForTimeout(600)
   const states = () => Promise.all(pages.map(page => settled(page, page === winner)))
@@ -200,6 +190,7 @@ export async function bridge(browser, url, address, out, first, rtt) {
   for (const sample of route.coverage) {
     assert.ok(sample.draws > 1 && sample.published)
     assert.equal(sample.missing, 0)
+    assert.equal(sample.unsupported, 0)
     assert.ok(sample.firstCoverMs >= 0 && sample.firstCoverMs <= sample.releasedMs)
     assert.ok(sample.releasedMs <= sample.confirmedMs && sample.confirmedMs <= sample.currentMs)
   }
@@ -215,7 +206,7 @@ export async function bridge(browser, url, address, out, first, rtt) {
       for (const { n, minUs } of [send, receive])
         assert.ok(n && minUs >= rtt * 500)
   }
-  assert.ok(route.resolved[0].z < 0 && route.resolved[0].z > -1)
+  assert.ok(route.resolved[0].overGap)
   // Preserve the two browser identities, drop both sessions and rejoin
   // without supplying new players or changing the world.
   await Promise.all(pages.map(page => page.goto('about:blank')))
@@ -223,6 +214,7 @@ export async function bridge(browser, url, address, out, first, rtt) {
   for (const page of pages) await join(page, url)
   route.rejoined = await states()
   assert.deepEqual(await settings(), looks)
+  assert.ok(route.rejoined[0].overGap)
   assert.equal(route.rejoined[0].z, route.resolved[0].z)
   await writeFile(out, JSON.stringify(route), { flag: 'wx' })
   await Promise.all(contexts.map(context => context.close()))

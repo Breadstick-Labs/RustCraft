@@ -187,14 +187,18 @@ client state supplied to rendering. The separate pixel test reads the canvas.
 To add latency after the sprint to the edge, repeat both orders with
 `TRACE_RTT_MS=40`, `80` and `150` on the browser command. Each profile
 holds gameplay messages for half this interval per direction. The initial
-login, runway approach and rejoin run at normal speed. Delayed runs release
-the forward key on the client clock after resuming the builder's sends.
-The approach leaves two strides for release timing and checks that the aim
-hits the exposed face before either click. Each extra stride from the gap
-adds one tick to the second sprint. The `sprintMs` field records the
-requested key hold of 125, 175 or 225 ms. The test checks the added message
-waits separately from the gate that chooses the winner. Both clients must show
-temporary faces before release.
+login, runway approach and rejoin run at normal speed. The approach checks
+that the aim hits the exposed face before either click. Both clients must
+show temporary faces before release. The test checks message delays
+separately from the gate that chooses the winner.
+
+The builder holds forward until the host puts the player's entire footprint
+over the new block (`overGap`). A stone lintel above the far runway stops
+the sprint while the key release travels to the host. The gap underneath
+remains open until someone builds. Both players must stay grounded at
+the runway height on every sampled draw (`unsupported` stays zero).
+The builder must still stand entirely on the new block after rejoining.
+
 Each right-click starts a local clock for these measurements.
 
 | Field | Meaning |

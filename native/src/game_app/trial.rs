@@ -305,6 +305,10 @@ fn dirt(stack: Option<rustcraft_survival::Stack>) -> i32 {
 impl Desktop {
     fn trace_bridge(&self) {
         let cell = [15, 119, -1];
+        // The center can cross the edge while a heel still touches the
+        // runway. Test the same footprint that placement checks.
+        let over_gap = rustcraft_voxel::player::occupied_cells(self.player.feet)
+            .all(|[x, _, z]| x == cell[0] && z == cell[2]);
         let belt = &self.explorer.pack.items.belt;
         let shown = self.remote.placements.belt(belt);
         let status = js_sys::Array::new();
@@ -319,6 +323,7 @@ impl Desktop {
             self.scene.cell_current(cell) as u8 as f32,
             self.trial.friend as f32,
             self.fov.sprinting as u8 as f32,
+            over_gap as u8 as f32,
         ] {
             status.push(&value.into());
         }
