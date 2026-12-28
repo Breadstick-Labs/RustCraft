@@ -194,11 +194,19 @@ the aim hits the exposed face before either click. Both clients must
 show temporary faces before release. The test checks message delays
 separately from the gate that chooses the winner.
 
+Before either client releases its sends, the builder must step far enough
+for the entire footprint to clear the lip in both the physical prediction
+used for picking and the eased view. The last host position must still
+be on the runway. `localStepMs` and `cameraStepMs` record the first draw
+sample with each crossing, measured from the click. These times include
+the delay between clicking and pressing forward.
+
 The builder holds forward until the host puts the player's entire footprint
 over the new block (`overGap`). A stone lintel above the far runway stops
 the sprint while the key release travels to the host. The gap underneath
 remains open until someone builds. Both players must stay grounded at
-the runway height on every sampled draw (`unsupported` stays zero).
+the runway height on every sampled draw, including the physical prediction
+and the position used to draw the world (`unsupported` stays zero).
 The builder must still stand entirely on the new block after rejoining.
 
 Each right-click starts a local clock for these measurements.
