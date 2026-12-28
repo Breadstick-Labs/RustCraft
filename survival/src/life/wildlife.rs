@@ -1722,22 +1722,33 @@ impl Life {
                 // A melting snow golem takes its first hit on exposure.
                 // Reuse the species timer for its ten-tick hurt interval.
                 let snow = mob.kind == Creature::SnowGolem;
+                // Striders use ordinary hit recovery. Their growth timer
+                // must remain available to calves.
+                let strider = mob.kind == Creature::Strider;
                 if simulated
-                    && (snow
-                        && self
-                            .brains
-                            .get(&e.id)
-                            .is_none_or(|b| b.next_growth_bonus <= now)
+                    && (strider
+                        || snow
+                            && self
+                                .brains
+                                .get(&e.id)
+                                .is_none_or(|b| b.next_growth_bonus <= now)
                         || now.is_multiple_of(20)
                             && matches!(mob.kind, Creature::Blaze | Creature::Enderman))
                 {
-                    let wet = terrain::water(at(w, cell(e.at)))
+                    let body = rustcraft_voxel::player::body_contact(
+                        e.at,
+                        mob.radius(),
+                        mob.height(),
+                        |p| w.loaded_block(p).unwrap_or(Block::Stone),
+                    );
+                    let wet = body.water
                         || self.environment.weather.precipitation(w, e.at)
                             == Some(crate::environment::Precipitation::Rain);
-                    let melt = mob.kind == Creature::SnowGolem
-                        && hot(w, e.at)
-                        && !self.alchemy.fireproof(e.id);
-                    if wet || melt {
+                    let melt = snow && hot(w, e.at) && !self.alchemy.fireproof(e.id);
+                    if (wet || melt)
+                        && (!strider
+                            || combat::creature_hit(&mut self.creature_recovery, e.id, now, 1) > 0)
+                    {
                         if snow {
                             self.brains
                                 .entry(e.id)

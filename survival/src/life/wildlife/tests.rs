@@ -99,6 +99,7 @@ mod griefing;
 mod grove;
 mod heat;
 mod hops;
+mod liquids;
 mod losses;
 mod monsters;
 mod panda;
