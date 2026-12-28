@@ -23,7 +23,7 @@ enum Impact {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Magic {
     updated: u64,
-    focus: Option<Focus>,
+    pub(in crate::life::wildlife) focus: Option<Focus>,
     aim: Point,
     progress: Option<u8>,
     began: u64,

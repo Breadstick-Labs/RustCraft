@@ -21,6 +21,12 @@ pub(in crate::life::wildlife) struct Crown {
     break_at: Option<u64>,
 }
 impl Crown {
+    pub(in crate::life::wildlife) fn targets(&self) -> impl Iterator<Item = Focus> + '_ {
+        std::iter::once(&self.main)
+            .chain(&self.sides)
+            .filter_map(|head| head.focus)
+    }
+
     pub(in crate::life::wildlife) fn signal(&self, now: u64) -> Option<(MobSignal, Point)> {
         if self.updated != now {
             return None;

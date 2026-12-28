@@ -140,6 +140,15 @@ fn retreat(w: &mut World, root: Mob, from: Point, distance: f32, left: bool) -> 
 }
 
 impl Pursuit {
+    // A charge can still remember the mount and earlier victims after
+    // the original quarry leaves the scene.
+    pub(in crate::life::wildlife) fn targets(&self) -> impl Iterator<Item = Focus> + '_ {
+        std::iter::once(self.focus).chain(self.spear.iter().flat_map(|charge| {
+            std::iter::once(Focus::Creature(charge.root))
+                .chain(charge.contacts.iter().map(|hit| hit.victim))
+        }))
+    }
+
     pub(super) fn charge(
         &mut self,
         w: &mut World,

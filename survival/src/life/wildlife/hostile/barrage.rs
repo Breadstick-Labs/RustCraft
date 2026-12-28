@@ -6,7 +6,7 @@ use attention::Mark;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Barrage {
-    focus: Focus,
+    pub(in crate::life::wildlife) focus: Focus,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     helping: bool,
     updated: u64,

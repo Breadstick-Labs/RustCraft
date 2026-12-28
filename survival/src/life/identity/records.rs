@@ -55,6 +55,9 @@ impl Life {
         ids.map(&env.cooldown)?;
         ids.map(&env.angry)?;
         ids.map(&self.brains)?;
+        for memory in self.brains.values() {
+            memory.check_records(ids)?;
+        }
         ids.map(&self.careers)?;
         ids.map(&self.wild_since)?;
         ids.map(&self.passengers)?;
