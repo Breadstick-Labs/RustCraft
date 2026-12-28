@@ -259,24 +259,83 @@ fn frost_profiles_stay_intact_beside_light_that_melts_ordinary_ice() {
     }
 }
 
-#[test]
-fn repeated_surface_draws_see_the_first_freeze_under_cold_load() {
-    let w = World::new(9472);
-    // Find a cold draw away from spawn. The same player twice must first
-    // freeze exposed water, then see the ice and put snow on top.
-    let (player, x, z) = (1..1024)
+fn surface_draw(w: &World, suitable: impl Fn(Biome) -> bool) -> (Point, i32, i32) {
+    (1..1024)
         .find_map(|i| {
             let px = -128 * i;
             let random = mix(40 ^ w.seed() ^ px as u64);
             let x = px + (random % 25) as i32 - 12;
             let z = ((random >> 16) % 25) as i32 - 12;
-            matches!(
-                w.surface(x, z).biome,
-                Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks
-            )
-            .then_some(([px as f32, 100., 0.], x, z))
+            suitable(w.surface(x, z).biome).then_some(([px as f32, 100., 0.], x, z))
         })
-        .expect("cold draw");
+        .expect("qualifying weather sample on tick 40")
+}
+
+#[test]
+fn only_the_dark_snowy_bank_freezes_during_the_overnight_window() {
+    for (biome, lamp, hour, expected) in [
+        (Biome::IcePlains, Air, 16_999, Water),
+        (Biome::IcePlains, Air, 18_000, Ice),
+        (Biome::IcePlains, Glowstone, 18_000, Water),
+        (Biome::Desert, Air, 18_000, Water),
+    ] {
+        let mut w = World::new(9472);
+        let (player, x, z) = surface_draw(&w, |b| b == biome);
+        let y = w.max_y() - 4;
+        w.set(x, y - 1, z, Stone);
+        w.set(x - 1, y, z, Stone);
+        w.set(x + 1, y, z, lamp);
+        w.set(x, y, z, Water);
+        assert_eq!(weather_surface(&mut w, x, z), Some(y));
+        let mut env = Environment {
+            until: 1000,
+            ..Default::default()
+        };
+        env.tick_phase(&mut w, 40, hour, &[player]);
+        assert_eq!(w.get(x, y, z), expected, "{biome:?} {lamp:?} {hour}");
+    }
+}
+
+#[test]
+fn a_horizontal_wave_freezes_against_blue_ice_but_not_a_sealed_diagonal() {
+    for diagonal in [false, true] {
+        let mut w = World::new(9472);
+        let (_, x, z) = surface_draw(&w, |b| b == Biome::Desert);
+        let y = w.max_y() - 4;
+        for dx in -1..=0 {
+            w.set(x + dx, y - 1, z, Stone);
+            for dz in [-1, 1] {
+                w.set(x + dx, y, z + dz, Stone);
+            }
+        }
+        w.set(x - 2, y, z, Stone);
+        w.set(x + 1, y, z, Stone);
+        w.set(x + 1, y, z + i32::from(diagonal), BlueIce);
+        let mut env = Environment::default();
+        assert!(env.set(&mut w, 0, [x - 1, y, z], Water));
+        for tick in 1..=6 {
+            env.tick(&mut w, tick, &[[x as f32, y as f32 + 3., z as f32]]);
+            let expected = match tick {
+                1..=4 => Air,
+                6 if !diagonal => BrittleIce,
+                _ => FlowingWater,
+            };
+            assert_eq!(w.get(x, y, z), expected, "diagonal={diagonal} tick={tick}");
+        }
+    }
+}
+
+#[test]
+fn repeated_surface_draws_see_the_first_freeze_under_cold_load() {
+    let w = World::new(9472);
+    // Find a cold draw away from spawn. The same player twice must first
+    // freeze exposed water, then see the ice and put snow on top.
+    let (player, x, z) = surface_draw(&w, |b| {
+        matches!(
+            b,
+            Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks
+        )
+    });
     let y = w.max_y() - 4;
     let pos = ChunkPos::at(x, z);
     let mut players = (1..=10)
