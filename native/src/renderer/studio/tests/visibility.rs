@@ -138,6 +138,13 @@ fn submerged_targets_gain_contrast_and_the_view_from_air_stays_fixed() -> Result
                 if let Some(dir) = std::env::var_os("RUSTCRAFT_VISIBILITY_SCREENSHOTS") {
                     frame.save(Path::new(&dir).join(format!("{look:?}-{distance}-{pose}.png")))?;
                 }
+                if distance == 16 && pose == "30s" {
+                    // At full adaptation the foreground stone has red >= 19
+                    // in both packs. A gap at a merged edge reveals sky at 6.
+                    let floor = frame.rows().skip(270).flatten();
+                    let holes = floor.filter(|pixel| pixel[0] < 12).count();
+                    assert_eq!(holes, 0, "{look:?} sky visible through the pool floor");
+                }
                 let contrast = target_contrast(&frame, distance);
                 assert!(contrast > 5, "{look:?} {distance} {pose} target obscured");
                 if clock != 6000 {

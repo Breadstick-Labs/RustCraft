@@ -1713,6 +1713,11 @@ fn column_surface(vertex: u32, first: vec4<f32>, last: vec4<f32>, rgba: vec4<u32
     return terrain_corner(vertex, xz, rgba, packed, corners);
 }
 
+// Terrain Y uses signed 17-bit fixed point with a one-block bias.
+fn terrain_y(raw: u32) -> f32 {
+    return select(f32(raw), f32(raw) - 131072., raw >= 98304u) / 256. - 1.;
+}
+
 // Opposite X and Z coordinates repeat in AACC or ACCA order.
 // Only faces that round-trip exactly as column offsets use this path.
 @vertex
@@ -1727,7 +1732,30 @@ fn rectangle(
     let turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
     let use_c = ((vec2(vertex) + turn) & vec2(2u)) != vec2(0u);
     let local = vec2<f32>(select(diagonal.xy, diagonal.zw, use_c));
-    return terrain_corner(vertex, origin + local * 0.125, rgba, packed, corners);
+    var s = terrain_corner(vertex, origin + local * 0.125, rgba, packed, corners);
+    // A long edge and two shorter neighbors can round to opposite sides
+    // of a pixel center. Close the gap only when viewed through fluid.
+    if camera.range_data.z > 0.5 {
+        // Compact opaque faces on the whole-block grid only.
+        if ((packed.y | corners) & 255u) == 0u && all((diagonal & vec4(7u)) == vec4(0u)) {
+            let xz = (2. * local - vec2<f32>(diagonal.xy + diagonal.zw)) * 0.125;
+            let a = terrain_y(packed.y | ((corners >> 14u) & 65536u));
+            let c = terrain_y((corners & 65535u) | ((corners >> 1u) & 65536u));
+            let edge = vec3(xz.x, 2. * s.pos.y - a - c, xz.y);
+            if any(abs(edge) > vec3(1.)) {
+                // About 0.01 pixel at 360p, plus the world-coordinate rounding error.
+                // Cap the pad near the eye and at one packed height step.
+                // Project it separately to retain small offsets far from spawn.
+                let roundoff = max(abs(camera.eye.x), abs(camera.eye.z)) / 8388608.;
+                let pad = min(max(s.clip.w / 24576., roundoff),
+                              clamp(s.clip.w / 1024., 0., 1. / 256.));
+                let delta = sign(edge) * pad;
+                s.pos += delta;
+                s.clip += camera.view_proj * vec4(delta, 0.);
+            }
+        }
+    }
+    return s;
 }
 
 // Shell faces store their two signed cardinal tangents in six corner bits.
@@ -1780,8 +1808,7 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         }
         shade = (corners >> (22u + 2u * vertex)) & 3u;
     }
-    let y = select(f32(height), f32(height) - 131072., height >= 98304u);
-    let pos = vec3(xz.x, y / 256. - 1., xz.y);
+    let pos = vec3(xz.x, terrain_y(height), xz.y);
     let tile = (material & 511u) | ((material & 512u) << 9u)
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
