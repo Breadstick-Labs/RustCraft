@@ -407,6 +407,30 @@ fn an_initial_retreat_survives_a_full_pursuit_counter_and_the_first_strike() {
 }
 
 #[test]
+fn completed_strikes_survive_a_full_counter_even_when_the_retreat_looks_initial() {
+    // Land both hits on ticks 103 and 113, then circle out of reach.
+    // Once the age saturates, 163 can also mean a close start on tick 108.
+    let mut old = original(Weapon::IronSpear, 163, false);
+    for now in 65_641..=65_650 {
+        old["time"] = json!(now);
+        let brain = &mut old["brains"]["1"];
+        brain["next_attack"] = json!(133);
+        for key in ["updated", "seen"] {
+            brain["pursuit"][key] = json!(now);
+        }
+        for key in ["age", "locked"] {
+            brain["pursuit"][key] = json!(u16::MAX);
+        }
+        let current = reopen(&old, true).unwrap();
+        assert_eq!(current["brains"]["1"]["next_attack"], 133);
+        assert_eq!(reopen(&current, false).unwrap(), current);
+
+        old["brains"]["1"]["next_attack"] = json!(134);
+        assert!(reopen(&old, true).is_err());
+    }
+}
+
+#[test]
 fn a_previous_retreat_must_come_from_the_same_charge() {
     let mut before = original(Weapon::IronSpear, 56, true);
     let after = reopen(&before, true).unwrap();
