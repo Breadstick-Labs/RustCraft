@@ -105,6 +105,29 @@ fn all_1_4_states_keep_their_indices_before_the_first_serving() {
 }
 
 #[test]
+fn lava_depths_follow_every_legacy_pose_without_adding_items() {
+    let names = Block::ALL[..11_779]
+        .iter()
+        .map(|b| format!("{b:?}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(names)),
+        "bd73312e2963729ef964e38e8cf895aabbb24d730563f889888ce914e10fd04e"
+    );
+    assert_eq!(Block::from_launch_id(10), Some(Block::FlowingLava));
+    assert_eq!(Block::FlowingLava.state_id(), 15);
+    for distance in 1..=8 {
+        let b = Block::lava(distance);
+        assert_eq!(b.state_id(), 11_778 + u16::from(distance));
+        assert_eq!(Block::from_state_id(b.state_id()), Some(b));
+        assert_eq!((b.launch_id(), b.variant(), b.emission()), (10, 0, 15));
+        assert!(b.is_fluid() && b.is_lava() && !b.is_solid());
+        assert_ne!(Block::from_item(10, u64::from(distance)), Some(b));
+    }
+}
+
+#[test]
 fn water_levels_append_to_the_registry_without_changing_existing_saves() {
     let names = Block::ALL[..312]
         .iter()

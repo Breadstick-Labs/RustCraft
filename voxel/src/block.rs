@@ -3290,6 +3290,11 @@ with_boards! {{
     ],
     MelonStem0 = MelonStem => [
         MelonStem1, MelonStem2, MelonStem3, MelonStem4, MelonStem5, MelonStem6
+    ],
+    // Keep the unqualified legacy stream readable until its saved depth
+    // has been applied. These are terrain poses, never inventory variants.
+    LavaFlow1 = FlowingLava => [
+        LavaFlow2, LavaFlow3, LavaFlow4, LavaFlow5, LavaFlow6, LavaFlow7, FallingLava
     ];
 }
 
@@ -4274,9 +4279,8 @@ impl Block {
             b if b.launch_id() == 4177 => 14,
             b if b.launch_id() == 240 => 7,
             Self::Waylamp | Self::HallCoffer => 12,
+            b if b.is_lava() => 15,
             Self::Fire
-            | Self::Lava
-            | Self::FlowingLava
             | Self::LavaCauldron
             | Self::Shroomlight
             | Self::Glowstone

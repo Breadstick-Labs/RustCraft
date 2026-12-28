@@ -25,6 +25,8 @@ pub use block::{
 };
 pub use column::{ChunkPos, Column, HEIGHT, WIDTH};
 pub use generation::seed_from_text;
+mod fluid;
+pub use fluid::{Fluid, FluidKind};
 mod generator;
 pub use generator::{Generator, spawn};
 pub use save::Snapshot;
