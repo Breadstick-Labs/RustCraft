@@ -60,6 +60,8 @@ pub struct PayloadId(u64);
 
 impl PayloadId {
     pub(crate) const MAX_SERIAL: u64 = (1 << 51) - 1;
+    // Portable hives reserve five more bits for honey and residents.
+    pub(crate) const MAX_HIVE_SERIAL: u64 = Self::MAX_SERIAL >> 5;
 
     /// Allocate before publishing any record. The stored origin is a stable
     /// code, independent of the order of Dimension in the live enum.

@@ -8,6 +8,7 @@ use crate::{
 use std::io::{self, Write};
 
 mod cargo;
+mod layout;
 
 #[cfg(test)]
 mod tests;
@@ -118,7 +119,7 @@ pub(super) fn write_values(out: &mut impl Write) -> io::Result<()> {
             }
         }
     }
-    Ok(())
+    layout::write(out)
 }
 
 fn equipment(out: &mut impl Write, base: Stack, wear: u16) -> io::Result<()> {

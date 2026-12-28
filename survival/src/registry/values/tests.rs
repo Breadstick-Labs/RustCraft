@@ -29,6 +29,18 @@ fn stored_choices_keep_their_meaning_outside_the_palette() {
         "payload 236 5523 apiary 172 overworld 43 3 2",
         "payload 524 4503600357179400 library 174 end 43 8",
         "pond 524 132 4 1 14",
+        // The two adults have the same appearance. Their breeding and
+        // hunting clocks still have different meanings after a restart.
+        "amphibian 524 137447342080044 axolotl 0 4 9 0 0 1000 2000 524 137447342080044 4503600357179436 44 174",
+        "amphibian 524 2415248015404 axolotl 0 4 9 0 0 1200 35 524 2415248015404 4503600357179436 44 174",
+        "amphibian 524 7266308 axolotl 1 4 14 0 1 0 0 524 7266308 4503600360251396 3072004 174",
+        "amphibian 525 3071912 frog 1 0 1 23999 0 0 0 525 3071912 4503600360251304 3071912 174",
+        "payload 524 9007199249424296 library 1073741822 end 268435455 3071912",
+        "payload 4337 9007199254740990 shulker 9007199254740990 end 2251799813685247",
+        "hive 236 5597 5 3 5 3",
+        "target [0, 319, 0] 1099511660544001535 [0, 319, 0] End",
+        "sheet 65535 262143 65535 Some(End)",
+        "paint 703 16777216 137438953535 [255, 255, 255] 63",
         "value 351 15 bone_meal 0",
         "value 4390 0 default_light 0",
         "value 4390 1 light 0",
