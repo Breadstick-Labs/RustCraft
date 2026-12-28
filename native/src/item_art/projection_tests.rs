@@ -3,12 +3,24 @@ use super::*;
 use rustcraft_voxel::Block;
 
 fn draw(ctx: &egui::Context, rect: Rect, stack: Stack) -> Vec<egui::epaint::Vertex> {
+    draw_on(ctx, rect, stack, None)
+}
+
+fn draw_on(
+    ctx: &egui::Context,
+    rect: Rect,
+    stack: Stack,
+    texture: Option<egui::TextureId>,
+) -> Vec<egui::epaint::Vertex> {
     let output = ctx.run(Default::default(), |ctx| {
         icon(&ctx.layer_painter(egui::LayerId::background()), rect, stack);
     });
     let mut vertices = Vec::new();
     for shape in output.shapes {
         if let egui::Shape::Mesh(mesh) = shape.shape {
+            if let Some(expected) = texture {
+                assert_eq!(mesh.texture_id, expected, "{stack:?}");
+            }
             vertices.extend_from_slice(&mesh.vertices);
         }
     }
@@ -52,10 +64,13 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
         Stack::one(235),
     ] {
         let b = Block::from_item(stack.id, stack.meta).unwrap();
-        let v = draw(
+        let icon = block_icon(&ctx, b).unwrap();
+        let [width, height] = icon.size;
+        let v = draw_on(
             &ctx,
             Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(128.)),
             stack,
+            Some(icon.texture),
         );
         let [left, right, top] = v.as_chunks::<4>().0 else {
             unreachable!()
@@ -69,10 +84,10 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
         );
         for (face, axis) in [(left, 2), (right, 0), (top, 1)] {
             let tile = icon_tile(b, crate::terrain::face_index(b, axis, true) as usize);
-            let (x, y) = icon_texel(tile as u32, 0, 0);
+            let (x, y) = icon_texel(icon_address(tile).1, 0, 0);
             for corner in face {
-                assert_eq!((corner.uv.x * 2048.) as u32 / 16, x / 16);
-                assert_eq!((corner.uv.y * 2048.) as u32 / 16, y / 16);
+                assert_eq!((corner.uv.x * width as f32) as u32 / 16, x / 16);
+                assert_eq!((corner.uv.y * height as f32) as u32 / 16, y / 16);
             }
         }
     }
@@ -117,7 +132,9 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
         for meta in 0..16 {
             let foot = Block::from_item(26, meta).unwrap().facing([0., 0., -1.]);
             let head = foot.bed_partner([0; 3]).unwrap().1;
-            let vertices = draw(
+            let icon = block_icon(&ctx, foot).unwrap();
+            let [width, height] = icon.size;
+            let vertices = draw_on(
                 &ctx,
                 square,
                 Stack {
@@ -125,9 +142,10 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                     count: 1,
                     meta,
                 },
+                Some(icon.texture),
             );
             assert_eq!(vertices.len(), 7 * 3 * 4);
-            let placed = draw(
+            let placed = draw_on(
                 &ctx,
                 square,
                 Stack {
@@ -135,6 +153,7 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                     meta,
                     count: 1,
                 },
+                Some(icon.texture),
             );
             assert_eq!(placed.len(), vertices.len());
             assert_eq!(placed, vertices);
@@ -145,24 +164,30 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
             }
             assert!((extent.center() - square.center()).length() < 0.05);
             assert!(extent.width() >= square.width() * 0.88);
-            let tops = vertices
-                .as_chunks::<12>()
-                .0
-                .iter()
-                .map(|part| {
-                    let uv = part[8].uv;
-                    ((uv.x * 2048.) as u32 / 16, (uv.y * 2048.) as u32 / 16)
-                })
-                .collect::<Vec<_>>();
-            for (material, expected) in [(Block::Planks, 4), (Block::Wool, 1), (head, 1), (foot, 1)]
-            {
-                assert_eq!(
-                    {
-                        let (x, y) = icon_texel(icon_tile(material, 1) as u32, 0, 0);
-                        tops.iter().filter(|&&t| t == (x / 16, y / 16)).count()
-                    },
-                    expected
-                );
+            // Two parts can share a material. Verify each part's position in
+            // draw order and all four corners of its own material crop.
+            let legs = Block::Planks;
+            let parts = [
+                (legs, 0, 0, 3, 3),
+                (legs, 13, 0, 16, 3),
+                (head, 0, 0, 16, 16),
+                (Block::Wool, 1, 1, 15, 8),
+                (legs, 0, 13, 3, 16),
+                (legs, 13, 13, 16, 16),
+                (foot, 0, 0, 16, 16),
+            ];
+            for (part, (material, x, z, a, d)) in vertices.as_chunks::<12>().0.iter().zip(parts) {
+                assert_eq!(block_icon(&ctx, material).unwrap().texture, icon.texture);
+                let (_, local) = icon_address(icon_tile(material, 1));
+                let (u, v) = icon_texel(local, 0, 0);
+                let corners = [(x, z), (a - 1, z), (a - 1, d - 1), (x, d - 1)];
+                for (vertex, (dx, dz)) in part[8..].iter().zip(corners) {
+                    let actual = (
+                        (vertex.uv.x * width as f32) as u32,
+                        (vertex.uv.y * height as f32) as u32,
+                    );
+                    assert_eq!(actual, (u + dx, v + dz), "{material:?} {look:?} {meta}");
+                }
             }
         }
     }
@@ -387,27 +412,8 @@ fn expanding_the_block_palette_preserves_complete_power_of_two_tiles() {
 }
 
 #[test]
-fn icon_pages_never_split_a_block_or_reuse_an_address() {
-    // Maximum possible u16 registry, even if all new states use three unique tiles.
-    let tiles = 16 + 3 * (u16::MAX as usize + 1);
-    let mut seen = std::collections::HashSet::new();
-    for first in (16..tiles).step_by(3) {
-        let (page, start) = icon_address(first);
-        let [width, height] = page_size(tiles, page);
-        assert!(width <= 2048 && height <= 2048);
-        for face in 0..3 {
-            let address = icon_address(first + face);
-            assert_eq!(address, (page, start + face as u32));
-            let (x, y) = icon_texel(address.1, 15, 15);
-            assert!(x < width as u32 && y < height as u32);
-            assert!(seen.insert((page, x, y)));
-        }
-    }
-    assert_eq!(icon_address(16383), (0, 16383));
-    assert_eq!(icon_address(16384), (1, 0));
-    assert_eq!(icon_address(32766), (1, 16382));
-    assert_eq!(icon_address(32767), (2, 0));
-    for start in [16384, 32767] {
+fn full_and_partial_pages_stay_inside_the_device_limit() {
+    for start in [0, PAGE_TILES, 2 * PAGE_TILES, 12 * PAGE_TILES] {
         let (page, _) = icon_address(start);
         for (extra, size) in [
             (3, [256, 16]),
@@ -442,7 +448,7 @@ fn projected_faces_sample_the_compact_page_across_a_row_boundary() {
     let icons = installed_icons(&ctx).unwrap();
     let pages = &icons.pages;
     let output = ctx.run(Default::default(), |_| {});
-    let icon = BlockIcon::new(Block::Pumpkin, 16384 + 15, pages);
+    let icon = BlockIcon::from_tiles(Block::Pumpkin, &[16399, 16400, 16401], pages);
     assert_ne!(icon.texture, pages[0].id());
     let (_, upload) = output
         .textures_delta
@@ -660,128 +666,7 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
 }
 
 #[test]
-fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
-    let mut seen = std::collections::BTreeMap::new();
-    let mut panel_aliases = 0;
-    let mut head_aliases = 0;
-    let mut pot_aliases = 0;
-    let pot_tiles = 3 + earthen::SHERDS.len();
-    let mut reserved = std::collections::BTreeSet::new();
-    for &b in Block::ALL {
-        if let Some(head) = b.head()
-            && b == head.base
-        {
-            // Keep subsequent materials at their original addresses. A
-            // carving uses five adjacent slots in its forty pose triplets.
-            let start = (FIRST_SIGN + SIGN_GROUPS + panel_slot(b as usize) - AFTER_SIGNS) * 3 + 16;
-            let faces = icon_tile(b, 0)..icon_tile(b, 0) + 5;
-            assert!(faces.start >= start && faces.end <= start + 40 * 3);
-            reserved.extend((start..start + 40 * 3).filter(|i| !faces.contains(i)));
-        }
-        if b == Block::DecoratedPot {
-            // Nine sherd masks share a page with the intact pot's three faces.
-            let start = (FIRST_SIGN + SIGN_GROUPS + panel_slot(b as usize) - AFTER_SIGNS) * 3 + 16;
-            let used = icon_tile(b, 0)..icon_tile(b, 0) + pot_tiles;
-            assert!(used.start >= start && used.end <= start + 8 * 3);
-            reserved.extend((start..start + 8 * 3).filter(|i| !used.contains(i)));
-            for mask in 3..pot_tiles {
-                let tile = icon_tile(b, mask);
-                assert_eq!(tile, used.start + mask);
-                assert_eq!(icon_address(tile).0, icon_address(used.start).0);
-                assert!(seen.insert(tile, (b, mask)).is_none());
-            }
-        }
-        for face in 0..if b.is_head() { 5 } else { 3 } {
-            let tile = icon_tile(b, face);
-            if (b as usize) < Block::IronChain as usize {
-                assert_eq!(tile, b as usize * 3 + face);
-            }
-            if let Some(previous) = seen.insert(tile, (b, face)) {
-                let (a, old_face) = previous;
-                assert_eq!(old_face, face);
-                if let (Some(mut first), Some(next)) = (a.copper_fixture(), b.copper_fixture()) {
-                    // Power and water may share a face, but no change of pose or finish may.
-                    assert_ne!(first, next, "{a:?} {b:?}");
-                    first.powered = next.powered;
-                    first.wet = next.wet;
-                    assert_eq!(first, next, "{a:?} {b:?}");
-                    assert_eq!(a.launch_id(), b.launch_id());
-                    assert!(flat_icon_face(a).is_none() && flat_icon_face(b).is_none());
-                    assert_eq!(
-                        crate::terrain::face_tile(a, face as u32),
-                        crate::terrain::face_tile(b, face as u32),
-                        "{a:?} {b:?} {face}"
-                    );
-                    panel_aliases += 1;
-                } else if let (Some(first), Some(next)) = (a.head(), b.head()) {
-                    assert_ne!(first, next);
-                    assert_eq!(first.base, next.base);
-                    assert_eq!(
-                        crate::terrain::face_tile(a, face as u32),
-                        crate::terrain::face_tile(b, face as u32),
-                        "{a:?} {b:?} {face}"
-                    );
-                    head_aliases += 1;
-                } else if a.launch_id() == 4328 || b.launch_id() == 4328 {
-                    assert_eq!((a.launch_id(), b.launch_id()), (4328, 4328));
-                    assert!(!a.pot_cracked() && !b.pot_cracked());
-                    assert_eq!(
-                        crate::terrain::face_tile(a, face as u32),
-                        crate::terrain::face_tile(b, face as u32),
-                        "{a:?} {b:?} {face}"
-                    );
-                    pot_aliases += 1;
-                } else {
-                    assert!(a.is_inscription_addition() && a.is_sign());
-                    assert!(b.is_inscription_addition() && b.is_sign());
-                    assert_eq!((a.launch_id(), a.variant()), (b.launch_id(), b.variant()));
-                }
-            }
-        }
-        if b.automation().is_some() || matches!(b.launch_id(), 4394..=4397) {
-            let fourth = icon_tile(b, 3);
-            assert_eq!(icon_address(fourth).0, icon_address(icon_tile(b, 0)).0);
-            if let Some((other, face)) = seen.insert(fourth, (b, 3)) {
-                assert_eq!((other.launch_id(), face), (b.launch_id(), 3));
-                assert_eq!(
-                    crate::terrain::face_tile(other, 3),
-                    crate::terrain::face_tile(b, 3)
-                );
-            }
-        }
-        if b.launch_id() == 235 {
-            let fourth = icon_tile(b, 3);
-            assert_eq!(fourth, GLAZE + usize::from(b.variant()));
-            seen.entry(fourth).or_insert((b, 3));
-        }
-        if matches!(b.launch_id(), 4291..=4293) {
-            let fourth = icon_tile(b, 3);
-            assert_eq!(fourth, CRAFT_EXTRAS + usize::from(b.launch_id() - 4291));
-            if let Some((previous, face)) = seen.insert(fourth, (b, 3)) {
-                // Only loom poses share the same underside.
-                assert!(b.loom_turn().is_some() && previous.loom_turn().is_some());
-                assert_eq!(face, 3);
-                assert_eq!(
-                    crate::terrain::face_tile(previous, 3),
-                    crate::terrain::face_tile(b, 3)
-                );
-            }
-        }
-        if b.timber_axis() == Some(2) {
-            assert_eq!(icon_tile(b, 3), b.attached([0, 1, 0]).unwrap() as usize * 3);
-        }
-    }
-    // Three faces per duplicate. Doors have two copies, hatches four.
-    assert_eq!(panel_aliases, 3 * (256 + 3 * 128));
-    assert_eq!(head_aliases, 7 * 39 * 5);
-    assert_eq!(pot_aliases, 7 * 3);
-    assert_eq!(reserved.len(), 7 * (40 * 3 - 5) + (8 * 3 - pot_tiles));
-    assert_eq!(seen.len() + reserved.len(), ICON_TILES);
-    assert!(
-        seen.keys()
-            .copied()
-            .eq((0..ICON_TILES).filter(|i| !reserved.contains(i)))
-    );
+fn boards_and_panels_match_the_expected_pixels_in_both_looks_and_a_custom_pack() {
     let custom = image::RgbaImage::from_fn(256, 384, |x, y| {
         image::Rgba([
             (x % 16) as u8,
@@ -798,7 +683,10 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
                 .iter()
                 .all(|p| p.width() <= 2048 && p.height() <= 2048)
         );
-        for &board in &Block::ALL[FIRST_SIGN..AFTER_SIGNS] {
+        for &board in Block::ALL
+            .iter()
+            .filter(|b| b.is_inscription_addition() && b.is_sign())
+        {
             let plank = board.wood_kind().unwrap().planks;
             assert_eq!(visible[board as usize], visible[plank as usize]);
             for face in 0..3 {
@@ -814,7 +702,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             }
         }
         let expected = copper::inventory_sheet(&source);
-        for &panel in &Block::ALL[DOORS..AFTER_PANELS] {
+        for &panel in Block::ALL.iter().filter(|b| b.copper_fixture().is_some()) {
             let mut pose = panel.copper_fixture().unwrap();
             pose.powered = false;
             pose.wet = false;

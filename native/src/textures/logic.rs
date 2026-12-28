@@ -81,14 +81,6 @@ pub(crate) fn selector(b: Block, face: u32) -> u32 {
     FIRST + slot
 }
 
-pub(crate) fn back(block: Block) -> usize {
-    match selector(block, 3) - FIRST {
-        n @ 0..=35 => (n / 6) as usize,
-        n @ 48..=51 => (n - 48 + 6) as usize,
-        _ => unreachable!(),
-    }
-}
-
 // Ink, low and high steps in the cast shell, chamfer, porcelain,
 // signal, and key. The key is gold only on gated terminals.
 const CLASSIC: [[u32; 8]; 5] = [

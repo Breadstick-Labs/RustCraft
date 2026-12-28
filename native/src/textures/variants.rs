@@ -28,12 +28,43 @@ pub(crate) fn tint(rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
 
 /// Resolve the pigment and material once for all texels of a face.
 pub(crate) fn tint_for(block: Block) -> impl Fn(Rgba<u8>) -> Rgba<u8> {
-    let rgb = crate::terrain::color(block, 1, true);
-    let leaves = block.launch_id() == 18;
-    let boards =
-        !leaves && crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5;
-    let glass = matches!(block.launch_id(), 160 | 253);
-    move |mut rgba| {
+    let tint = Tint::new(block);
+    move |pixel| tint.apply(pixel)
+}
+
+/// Compare the exact color components used by the shader. Different
+/// materials can use different tone curves for the same source pixels.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct Tint {
+    rgb: [u32; 3],
+    leaves: bool,
+    boards: bool,
+    glass: bool,
+}
+
+impl Tint {
+    pub fn new(block: Block) -> Self {
+        let rgb = crate::terrain::color(block, 1, true).map(f32::to_bits);
+        let leaves = block.launch_id() == 18;
+        let boards =
+            !leaves && crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5;
+        let glass = matches!(block.launch_id(), 160 | 253);
+        Self {
+            rgb,
+            leaves,
+            boards,
+            glass,
+        }
+    }
+
+    pub fn apply(self, mut rgba: Rgba<u8>) -> Rgba<u8> {
+        let Self {
+            rgb,
+            leaves,
+            boards,
+            glass,
+        } = self;
+        let rgb = rgb.map(f32::from_bits);
         let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
         let intensity = if leaves {
             // Even dark and bright custom packs retain their tonal order.
