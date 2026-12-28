@@ -167,14 +167,39 @@ impl Egg {
 }
 
 impl Life {
-    // A traveler, player-built guardian, captain, heart-bound creature or
-    // released fish has a different origin. Its handle cannot account
-    // for a living or defeated member of a trial.
+    // Another encounter can retain its claim until its own cleanup tick,
+    // even after the resident disappears. Count overlapping claims once.
+    // Raid volunteers explicitly exclude living trial members.
+    fn other_births(&self) -> BTreeSet<u64> {
+        let mut ids = self.sentries.residents.clone();
+        if let Some(mill) = &self.mill {
+            ids.extend(mill.trader);
+            ids.extend(mill.herd.into_iter().flatten());
+        }
+        ids.extend(self.storm_residents());
+        ids.extend(self.raids.members());
+        ids.extend(self.brains.iter().filter_map(|(&id, brain)| {
+            (brain.vex_owner().is_some() || brain.patrol.is_some()).then_some(id)
+        }));
+        ids
+    }
+
     fn possible_trial_birth(&self, e: &Entity) -> bool {
+        // Ordinary fish acquire an inactivity clock even in a trial.
+        // Bucket release, in contrast, creates a new handle. A chicken
+        // can acquire the same clock by accepting a rider after birth.
+        let origin_fits = if let Some(fish) = self.swimmers.get(&e.id) {
+            fish.wild()
+        } else {
+            !self.wild_since.contains_key(&e.id)
+                || matches!(e.body, Body::Creature(Creature::Chicken))
+        };
         e.birth.is_none()
+            && e.carried_hp.is_none()
             && !matches!(e.form, Form::Constructed | Form::Captain)
             && !e.linked_creaking()
-            && self.swimmers.get(&e.id).is_none_or(|fish| fish.wild())
+            && origin_fits
+            && self.glow_squids.get(&e.id).is_none_or(|s| !s.wild)
     }
 
     pub(in crate::life) fn check_waves(
@@ -186,7 +211,8 @@ impl Life {
         };
         let mut claims = BTreeMap::new();
         let mut spent = spent::Births::default();
-        let mut available = self.next_id;
+        let other = self.other_births();
+        let mut available = self.next_id.checked_sub(other.len() as u64).ok_or(first)?;
         for (&p, wave) in &self.relics.waves {
             let block = read(p).map_err(|_| p)?;
             let (cage, ominous, phase) = block.trial_state().ok_or(p)?;
@@ -199,7 +225,11 @@ impl Life {
             available = available.checked_sub(wave.spawned as u64).ok_or(p)?;
             spent.record(occupant, wave.spawned - wave.living.len());
             for &id in &wave.living {
-                if id == 0 || id > self.next_id || claims.insert(id, (p, occupant)).is_some() {
+                if id == 0
+                    || id > self.next_id
+                    || other.contains(&id)
+                    || claims.insert(id, (p, occupant)).is_some()
+                {
                     return Err(p);
                 }
             }
@@ -212,7 +242,9 @@ impl Life {
                 if !self.possible_trial_birth(e) || !occupant.can_be_member(e) {
                     return Err(p);
                 }
-            } else if !self.possible_trial_birth(e) || !spent.may_have_left(e) {
+            } else if !other.contains(&e.id)
+                && (!self.possible_trial_birth(e) || !spent.may_have_left(e))
+            {
                 available = available.checked_sub(1).ok_or(first)?;
             }
         }

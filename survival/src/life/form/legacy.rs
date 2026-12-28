@@ -2,6 +2,7 @@
 //! decorations from old client snapshots are valid storage declarations.
 use super::*;
 use crate::life::{ActorKey, Entity, MobKit, Point};
+use crate::migration::present;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,12 +22,6 @@ struct Saved {
     #[serde(default, deserialize_with = "present")]
     carried_hp: Option<u16>,
     age: u32,
-}
-
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
 }
 
 impl<'de> Deserialize<'de> for Entity {

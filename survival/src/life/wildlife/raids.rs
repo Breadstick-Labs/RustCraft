@@ -246,6 +246,10 @@ impl Raids {
         self.0.is_empty()
     }
 
+    pub(super) fn members(&self) -> impl Iterator<Item = u64> {
+        self.0.iter().flat_map(|r| r.members.iter().copied())
+    }
+
     pub(in crate::life) fn contains(&self, id: u64) -> bool {
         self.0.iter().any(|r| r.members.contains(&id))
     }

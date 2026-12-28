@@ -1,0 +1,154 @@
+use super::*;
+use crate::migration::{self, Layers, Schema, Source};
+use crate::travel::Dimension::Overworld;
+use serde_json::{Value, json};
+use std::io;
+
+fn original(weapon: Weapon, retreat: u64, second: bool) -> Value {
+    let body = Creature::Zombie;
+    let mut life = Life::default();
+    life.entity([3.25, 116., 0.5], Body::Creature(body), 20);
+    life.entities[0].kit = life.entities[0].kit.with_weapon(weapon);
+    life.time = 65;
+    let mut brain = Brain::new(Mob::unowned(body, life.entities[0].at, false), 0);
+    brain.next_attack = 75;
+    life.brains.insert(1, brain);
+    let mut v = json!(life);
+    v["brains"]["1"]["pursuit"] = json!({
+        "focus":{"Player":11}, "last":[0.5,116.,0.5], "eye":[0.5,117.62_f32,0.5],
+        "seen":65, "updated":65, "age":65, "locked":65, "style":Style::from(weapon),
+        "throw":null, "retreat":retreat, "second":second, "frozen":false
+    });
+    v
+}
+
+fn reopen(raw: &Value, legacy: bool) -> io::Result<Value> {
+    let mut life: Life = migration::read_json(&serde_json::to_vec(raw)?)?;
+    let layers = Layers::from([(Overworld, [7; 32])]);
+    let current = Schema::current(layers.clone())?;
+    let source = if legacy {
+        Source::ServerJsonV3
+    } else {
+        Source::Versioned(&current)
+    };
+    let world = World::new(7);
+    let plan = migration::Plan::prepare(source, layers, [(Overworld, &world, &mut life)])?;
+    assert_eq!(plan.applied.is_empty(), !legacy);
+    Ok(json!(life))
+}
+
+#[test]
+fn old_melee_and_spear_pursuits_resume_once() {
+    for (weapon, retreat, second) in [
+        (Weapon::Bare, 0, false),
+        (Weapon::IronSpear, 0, true),
+        (Weapon::IronSpear, 115, false),
+    ] {
+        let before = original(weapon, retreat, second);
+        let expected = &before["brains"]["1"]["pursuit"];
+        let after = reopen(&before, true).unwrap();
+        let pursuit = &after["brains"]["1"]["pursuit"];
+        for key in [
+            "focus", "last", "eye", "seen", "age", "style", "locked", "updated",
+        ] {
+            assert_eq!(pursuit[key], expected[key]);
+        }
+        assert!(pursuit.get("retreat").is_none() && pursuit.get("second").is_none());
+        if second {
+            let contact = &pursuit["spear"]["contacts"][0];
+            assert_eq!(contact["next"], 75);
+            assert_eq!(contact["victim"], json!({"Player":11}));
+        } else if retreat != 0 {
+            assert_eq!(pursuit["spear"]["away"][1], retreat);
+            assert_eq!(pursuit["spear"]["since"], Value::Null);
+        } else {
+            assert!(pursuit.get("spear").is_none());
+        }
+        assert_eq!(reopen(&after, false).unwrap(), after);
+    }
+}
+
+#[test]
+fn a_frozen_gaze_resets_pursuit_age_without_losing_sight() {
+    let mut v = original(Weapon::Bare, 0, false);
+    v["brains"]["1"]["kind"] = json!(Creature::Enderman);
+    v["entities"][0]["body"] = json!(Body::Creature(Creature::Enderman));
+    for (frozen, age, locked) in [(true, 0, 8), (false, 1, 9)] {
+        let h = &mut v["brains"]["1"]["pursuit"];
+        h["age"] = json!(age);
+        h["frozen"] = json!(frozen);
+        h["locked"] = json!(locked);
+        let after = reopen(&v, true).unwrap();
+        assert_eq!(after["brains"]["1"]["pursuit"]["locked"], locked);
+        assert_eq!(reopen(&after, false).unwrap(), after);
+    }
+}
+
+#[test]
+fn an_old_cast_keeps_its_own_countdown_on_an_inactive_layer() {
+    for (weapon, shot, interval) in [
+        (Weapon::Trident, ShotKind::Trident, 40),
+        (Weapon::IceBall, ShotKind::IceBall, 60),
+    ] {
+        for left in [0, 1, interval, interval + 1] {
+            let mut v = original(weapon, 0, false);
+            v["time"] = json!(90);
+            let h = &mut v["brains"]["1"]["pursuit"];
+            h["throw"] = json!([shot, left]);
+            h["seen"] = json!(63);
+            h["locked"] = json!(0);
+            if !(1..=interval).contains(&left) {
+                assert!(reopen(&v, true).is_err());
+                continue;
+            }
+            let after = reopen(&v, true).unwrap();
+            assert_eq!(
+                after["brains"]["1"]["pursuit"]["throw"],
+                json!([shot, left])
+            );
+            assert_eq!(reopen(&after, false).unwrap(), after);
+        }
+    }
+}
+
+#[test]
+fn damaged_or_mixed_pursuit_records_stop_at_the_boundary() {
+    for (deadline, second) in [(121, false), (115, true)] {
+        let impossible = original(Weapon::IronSpear, deadline, second);
+        assert!(reopen(&impossible, true).is_err());
+    }
+    for (key, value) in [
+        ("updated", json!(66)),
+        ("seen", json!(66)),
+        ("seen", json!(64)),
+        ("age", json!(0)),
+        ("age", json!(66)),
+        ("locked", json!(66)),
+        ("frozen", json!(true)),
+        ("throw", json!(["Trident", 12])),
+    ] {
+        let mut v = original(Weapon::IronSpear, 0, true);
+        v["brains"]["1"]["pursuit"][key] = value;
+        assert!(reopen(&v, true).is_err(), "{key}");
+    }
+    let old = original(Weapon::Bare, 0, false);
+    assert!(reopen(&old, false).is_err());
+    for key in ["retreat", "second"] {
+        let mut v = old.clone();
+        let h = &mut v["brains"]["1"]["pursuit"];
+        h.as_object_mut().unwrap().remove(key);
+        assert!(reopen(&v, true).is_err());
+        v["brains"]["1"]["pursuit"][key] = Value::Null;
+        assert!(reopen(&v, true).is_err());
+    }
+    for (key, value) in [
+        ("second", json!(true)),
+        ("retreat", json!(1)),
+        ("future", json!(false)),
+        ("zombie_arrived", json!(true)),
+    ] {
+        let mut v = old.clone();
+        v["brains"]["1"]["pursuit"][key] = value;
+        assert!(reopen(&v, true).is_err());
+    }
+}
