@@ -18,22 +18,29 @@ fn join(r: &mut Realm) -> Result<()> {
 
 fn deliver(r: &Realm, id: Id, viewer: &mut (Baseline, World)) -> Result<Frame> {
     let frame = r.frame(&id, &mut viewer.0)?;
-    let frame: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
-    for patch in &frame.patches {
-        let cells: Vec<_> = patch
-            .cells
-            .iter()
-            .map(|&(i, b)| (i, Block::from_state_id(b).unwrap()))
-            .collect();
-        assert!(viewer.1.apply_edits(
-            ChunkPos {
-                x: patch.x,
-                z: patch.z
-            },
-            &cells
-        ));
+    frame.deliver_vessel_view(&mut viewer.1)
+}
+
+impl Frame {
+    /// Apply the same sparse scene to a simulated guest across delayed replies.
+    pub(crate) fn deliver_vessel_view(&self, world: &mut World) -> Result<Self> {
+        let frame = Self::from_scene(self.decode_scene()?).unwrap();
+        for patch in &frame.patches {
+            let cells: Vec<_> = patch
+                .cells
+                .iter()
+                .map(|&(i, b)| (i, Block::from_state_id(b).unwrap()))
+                .collect();
+            assert!(world.apply_edits(
+                ChunkPos {
+                    x: patch.x,
+                    z: patch.z
+                },
+                &cells
+            ));
+        }
+        Ok(frame)
     }
-    Ok(frame)
 }
 
 fn sync_vessel(

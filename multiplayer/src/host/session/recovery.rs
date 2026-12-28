@@ -99,6 +99,117 @@ async fn stalled_window_recovers_on_one_tick_and_each_click_runs_once() -> Resul
     Ok(())
 }
 
+fn replace_guest(state: &HostState) -> Result<Frame> {
+    let mut host = state.game.try_write()?;
+    host.connections.remove(&ID);
+    host.operators.left(&ID);
+    host.realm.leave(&ID);
+    let (fresh, _) = watch::channel(());
+    let (_, mut cursor) = host.join_player(&fresh, ID, "Player".into(), vec![])?;
+    host.realm.frame(&ID, &mut cursor)
+}
+
+#[tokio::test]
+async fn delayed_bucket_replies_and_lost_pickup_acknowledgments_never_repeat_a_press() -> Result<()>
+{
+    use rustcraft_survival::{Stack, life::ActionSound::*};
+    use rustcraft_voxel::{
+        Block::{Air, Lava, Water},
+        World,
+    };
+
+    for (item, source, pour, draw) in [
+        (326, Water, PourWater, DrawWater),
+        (327, Lava, PourLava, DrawLava),
+    ] {
+        for disconnect in [false, true] {
+            let (state, session, mut baseline, _dir) = world()?;
+            let (site, settings, initial) = {
+                let mut host = state.game.try_write()?;
+                let site = host.realm.stage_bucket_pit(ID, item);
+                (
+                    site,
+                    host.realm.settings(),
+                    host.realm.frame(&ID, &mut baseline)?,
+                )
+            };
+            let terrain = || World::with_generator(settings.seed, settings.generator);
+            let mut client = terrain();
+            initial.deliver_vessel_view(&mut client)?;
+            let mut previous = initial.simulation_clock;
+            let (tx, rx) = mpsc::channel(8);
+            let mut inputs = Inputs::new(rx);
+            let (ticks, mut tick) = watch::channel(0);
+            let presses = [
+                (Command::Use, source, 325, Some(pour)),
+                (Command::RepeatUse, source, 325, None),
+                (Command::Use, Air, item, Some(draw)),
+            ];
+            for (index, (command, block, hand, cue)) in presses.into_iter().enumerate() {
+                let press = Input {
+                    pitch: -0.81,
+                    edit: Some(Edit::Place(site)),
+                    command: Some(command),
+                    ..Default::default()
+                };
+                for sample in [Input::default(), Input::default(), press] {
+                    tx.try_send(controls(sample)).unwrap();
+                }
+                inputs.begin().await?;
+                let mut reply = std::pin::pin!(exchange(
+                    &state,
+                    ID,
+                    &session,
+                    &mut tick,
+                    &mut baseline,
+                    &mut inputs
+                ));
+                let cx = &mut Context::from_waker(Waker::noop());
+                assert!(reply.as_mut().poll(cx).is_pending());
+                // The action lands immediately. Hold the reply across three
+                // more ticks so the receiver must catch up from a single view.
+                {
+                    let mut host = state.game.try_write()?;
+                    let step = host.realm.advance();
+                    assert_eq!(step.actions.len(), 1);
+                    assert_eq!(step.actions[0].sequence, 3 * (index as u64 + 1));
+                    assert_eq!(step.actions[0].changed, cue.map(|_| site));
+                    ticks.send_replace(step.tick);
+                    for _ in 0..3 {
+                        let next = host.realm.advance();
+                        assert!(next.actions.is_empty());
+                        ticks.send_replace(next.tick);
+                    }
+                }
+                let rejoin = disconnect && block == Air;
+                let frame = if rejoin {
+                    let first = replace_guest(&state)?;
+                    assert!(reply.await.is_err());
+                    client = terrain();
+                    previous = first.simulation_clock;
+                    first
+                } else {
+                    let current = reply.await?;
+                    assert_eq!(current.acknowledged, 3);
+                    current
+                };
+                let frame = frame.deliver_vessel_view(&mut client)?;
+                assert_eq!(client.get(site[0], site[1], site[2]), block);
+                assert_eq!(frame.explorer.vitals.health, initial.explorer.vitals.health);
+                let items = &frame.explorer.pack.items;
+                assert_eq!(items.belt[0], Some(Stack::one(hand)));
+                assert_eq!(items.belt.iter().chain(&items.bag).flatten().count(), 1);
+                assert!(frame.entities.is_empty() && frame.placement.is_none());
+                let now = frame.simulation_clock;
+                let heard = frame.interaction.gesture(now).audible(previous, now, 0.);
+                assert_eq!(heard.map(|(sound, _)| sound), cue.filter(|_| !rejoin));
+                previous = now;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn click_arriving_during_tick_wait_shares_that_view() -> Result<()> {
     let (state, session, mut baseline, _dir) = world()?;

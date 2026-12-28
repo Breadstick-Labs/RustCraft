@@ -4,20 +4,21 @@ use Block::*;
 
 fn arrive(r: &mut Realm, id: Id) -> Result<()> {
     r.join(id, format!("Guest{}", id[0]), 3)?;
-    let z = if id == PLAYERS[0] { 0.5 } else { -3.5 };
+    stand_at_rim(r, id, 325);
+    Ok(())
+}
+
+fn stand_at_rim(r: &mut Realm, id: Id, held: u16) {
+    let z = if id == PLAYERS[1] { -3.5 } else { 0.5 };
     r.online
         .get_mut(&id)
         .unwrap()
         .player
         .relocate([0.5, 117., z]);
-    r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack::one(325));
-    Ok(())
+    r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack::one(held));
 }
 
-fn pit(dir: &std::path::Path, first: Id, source: Block, shaft: bool) -> Result<Realm> {
-    let mut r = Realm::open(dir, "49", None)?;
-    r.mode = Mode::Survival;
-    arrive(&mut r, first)?;
+fn carve(r: &mut Realm, shaft: bool) {
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     layer.life.rules.spawn_animals = false;
     layer.life.rules.spawn_monsters = false;
@@ -29,6 +30,23 @@ fn pit(dir: &std::path::Path, first: Id, source: Block, shaft: bool) -> Result<R
             }
         }
     }
+}
+
+impl Realm {
+    /// The transport recovery test starts with a connected player.
+    pub(crate) fn stage_bucket_pit(&mut self, id: Id, held: u16) -> [i32; 3] {
+        carve(self, false);
+        stand_at_rim(self, id, held);
+        SITE
+    }
+}
+
+fn pit(dir: &std::path::Path, first: Id, source: Block, shaft: bool) -> Result<Realm> {
+    let mut r = Realm::open(dir, "49", None)?;
+    r.mode = Mode::Survival;
+    arrive(&mut r, first)?;
+    carve(&mut r, shaft);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     assert!(layer.life.change(&mut layer.world, SITE, source));
     r.step();
     Ok(r)
