@@ -336,3 +336,63 @@ fn a_missing_upstream_face_cannot_erase_an_existing_stream() {
         }
     }
 }
+
+#[test]
+fn late_receivers_respect_the_open_faces_of_the_original_fitting() {
+    let g = Generator::Trials;
+    for (fitting, open) in [
+        (WetSlab, true),
+        (WetOakStairsNorth, true),
+        (WetOakStairsEast, false),
+        (WetMangroveRoots, false),
+    ] {
+        for generated in [false, true] {
+            let dry = fitting.with_waterlogged(false);
+            let (at, a, c) = edge(g, [1, 0], 0, if generated { fitting } else { dry }, 0);
+            let mut b = arena(g);
+            b.world.install(chunk(at(0)), a);
+            if !generated {
+                b.edit(at(0), fitting);
+            }
+            b.advance(10);
+            assert_eq!(
+                b.world.loaded_block(at(1)),
+                None,
+                "{fitting:?} generated={generated}"
+            );
+            b.world.install(chunk(at(1)), c);
+            b.advance(4);
+            assert_eq!(b.world.loaded_block(at(1)), Some(Air));
+            b.advance(1);
+            assert_eq!(
+                b.world.loaded_block(at(1)),
+                Some(if open { FlowingWater } else { Air }),
+                "{fitting:?} generated={generated}"
+            );
+            assert_eq!(b.world.loaded_block(at(0)), Some(fitting));
+        }
+    }
+}
+
+#[test]
+fn the_last_arriving_face_resolves_heat_even_when_the_fitting_cannot_drain() {
+    for wet in [Water, WetMangroveRoots] {
+        for hot in [Lava, LavaFlow2] {
+            let g = Generator::Trials;
+            let (at, a, c) = edge(g, [1, 0], 0, wet, 0);
+            let mut b = arena(g);
+            b.world.install(chunk(at(1)), c);
+            b.edit(at(1), hot);
+            b.advance(1);
+            assert_eq!(b.world.loaded_block(at(1)), Some(hot));
+            assert_eq!(b.world.loaded_block(at(0)), None);
+            b.world.install(chunk(at(0)), a);
+            b.advance(1);
+            assert_eq!(b.world.loaded_block(at(0)), Some(wet));
+            assert_eq!(
+                b.world.loaded_block(at(1)),
+                Some(if hot == Lava { Obsidian } else { Cobblestone })
+            );
+        }
+    }
+}

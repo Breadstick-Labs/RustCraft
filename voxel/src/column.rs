@@ -101,7 +101,11 @@ static FILL: std::sync::LazyLock<[(u16, bool, bool); Block::ALL.len()]> =
     std::sync::LazyLock::new(|| {
         let mut table = [(0, false, false); Block::ALL.len()];
         for &b in Block::ALL {
-            table[b as usize] = (ticks(b), sources::source(b).is_some(), b.is_fluid());
+            table[b as usize] = (
+                ticks(b),
+                sources::source(b).is_some(),
+                b.water_material().is_fluid(),
+            );
         }
         table
     });
@@ -202,7 +206,7 @@ impl Column {
         *self = dest;
     }
 
-    /// Sections that may contain a free liquid, including bubble columns.
+    /// Sections that may supply liquid, including waterlogged fittings.
     pub fn liquid_sections(&self) -> impl Iterator<Item = usize> {
         const { assert!(SECTIONS <= u32::BITS as usize) };
         let mask = self.liquids;
@@ -532,7 +536,7 @@ impl Column {
                 Arc::make_mut(cells).retain(|&v| v != local);
             }
         }
-        if block.is_fluid() {
+        if FILL[block as usize].2 {
             self.liquids |= 1 << (y / WIDTH);
         }
         self.sources.update(x, y, z, old, block);

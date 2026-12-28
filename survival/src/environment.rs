@@ -639,9 +639,12 @@ impl Environment {
                 self.tilts.remove(&p);
             }
             self.changed.insert(p);
+            let water_only = old.is_waterlogged() != b.is_waterlogged()
+                && old.with_waterlogged(false) == b.with_waterlogged(false);
             // Placing, advancing or scooping a liquid never needs to
             // generate the neighboring column. Its seam wakes on load.
             if loaded_only
+                || water_only
                 || b.is_fluid() && (old == Block::Air || old.is_fluid())
                 || b == Block::Air && old.is_fluid()
             {
@@ -660,7 +663,7 @@ impl Environment {
             {
                 self.cut_bamboo_above(w, t, p);
             }
-            if b.stair().is_some() || old.stair().is_some() {
+            if !water_only && (b.stair().is_some() || old.stair().is_some()) {
                 // A turn can open a fluid path or remove a side supporting
                 // an attachment one more cell away, even across a chunk edge.
                 for d in SIDES {

@@ -15,7 +15,7 @@ static CELLS: LazyLock<[u8; Block::ALL.len()]> = LazyLock::new(|| {
     let mut cells = [0; Block::ALL.len()];
     for &block in Block::ALL {
         let b = block.effective();
-        cells[block as usize] = if b.is_water() {
+        cells[block as usize] = if b.water_material().is_water() {
             WET
         } else if b.is_fluid() {
             HOT
@@ -154,6 +154,11 @@ impl Outlets<'_> {
                     let target = b.get_signed(edge(-d[0]) as usize, y, edge(-d[2]) as usize);
                     let p = [x0 + x, y, z0 + z];
                     let mouth = add(p, d);
+                    // A previously absent wet face can cool lava as soon as
+                    // the seam is known, even when it cannot release water.
+                    if fluid == HOT && table[target as usize] == WET {
+                        self.lava.schedule(self.tick, p);
+                    }
                     self.connect(p, fluid, mouth, table[target as usize]);
                     // A saved stream can lose its upstream neighbor while
                     // unloaded. Recheck the first edited flow itself so a
