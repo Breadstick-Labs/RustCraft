@@ -84,13 +84,77 @@ fn swimmers_sink_rise_sprint_and_drop_below_the_surface_again() {
     }
     assert!(pool.player.feet[1] > low + 1.);
     assert!(pool.turn(1., false, true));
+    assert!(pool.player.swimming);
     assert!(pool.player.feet[0] > 6.5);
     pool.player.relocate([8.5, FLOOR + 5.8, 8.5]);
+    assert!(!pool.player.swimming);
     for _ in 0..20 {
         assert!(!pool.turn(0., false, false));
         assert!(!pool.player.grounded());
     }
     assert!(pool.player.feet[1] < FLOOR + 5.);
+}
+
+#[test]
+fn only_a_submerged_sprint_can_start_a_dive_and_the_new_eye_controls_breathing() {
+    let mut pool = Pool::new(Water, 1, [4.5, FLOOR, 8.5]);
+    pool.turn(1., false, true);
+    assert!(!pool.player.swimming);
+    assert_eq!(pool.actor.vitals.air, 300);
+    for x in 3..=6 {
+        pool.w.set(x, Y + 1, 8, Water);
+    }
+    pool.turn(1., false, false);
+    assert!(!pool.player.swimming);
+    assert_eq!(pool.actor.vitals.air, 299);
+    pool.turn(1., false, true);
+    assert!(pool.player.swimming);
+    assert_eq!(pool.player.eye().y, FLOOR + 0.4);
+    assert_eq!(pool.player.height(), 0.6);
+    for x in 3..=6 {
+        pool.w.set(x, Y + 1, 8, Air);
+    }
+    pool.turn(1., false, true);
+    assert!(pool.player.swimming);
+    assert_eq!(pool.actor.vitals.air, 297);
+    pool.turn(0., false, false);
+    assert!(!pool.player.swimming);
+    assert_eq!(pool.player.eye().y, FLOOR + 1.62);
+    assert_eq!(pool.actor.vitals.air, 300);
+}
+
+#[test]
+fn a_swimmer_can_stop_under_a_low_ceiling_and_leave_after_the_water_drains() {
+    let mut pool = Pool::new(Water, 1, [4.5, FLOOR, 8.5]);
+    for x in 3..=5 {
+        pool.w.set(x, Y + 1, 8, Water);
+    }
+    for x in 6..=9 {
+        pool.w.set(x, Y + 1, 8, Stone);
+    }
+    for _ in 0..15 {
+        pool.turn(1., false, true);
+    }
+    assert!((6.5..9.).contains(&pool.player.feet[0]));
+    pool.turn(0., false, false);
+    assert!(pool.player.swimming);
+    assert!(!pool.player.obstructed_by_edit(&pool.w));
+    let old_air = pool.actor.vitals.air;
+    for x in 1..15 {
+        pool.w.set(x, Y, 8, Air);
+    }
+    for _ in 0..4 {
+        pool.turn(0., true, false);
+        assert!(pool.player.swimming);
+        assert!(pool.player.feet[1] <= FLOOR + 0.4001);
+    }
+    assert!(pool.actor.vitals.air > old_air);
+    for _ in 0..30 {
+        pool.turn(1., false, false);
+    }
+    assert!(pool.player.feet[0] > 10.3);
+    assert!(!pool.player.swimming);
+    assert!(!pool.player.obstructed_by_edit(&pool.w));
 }
 
 #[test]

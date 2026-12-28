@@ -192,7 +192,7 @@ impl Life {
             )
         } else {
             (
-                rustcraft_voxel::player::contact(world, feet),
+                rustcraft_voxel::player::Contact::player(world, feet, actor.swimming_pose),
                 world.medium(eye),
             )
         };

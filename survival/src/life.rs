@@ -312,6 +312,10 @@ pub struct Explorer {
     last_position: Option<Point>,
     #[serde(skip)]
     sprint_swim: bool,
+    /// Pose sampled for this avatar turn and its actions. A player can
+    /// stop propelling themselves without room to stand.
+    #[serde(skip)]
+    swimming_pose: bool,
     #[serde(skip)]
     sprinting_now: bool,
     // Joining or landing retriggers the effect, standing through a thaw does not.
@@ -974,6 +978,8 @@ impl Explorer {
         if self.craft_ticket().is_some() {
             // The hull origin is 0.45 below the simulation anchor.
             rustcraft_voxel::vehicles::SEATED_EYE
+        } else if self.swimming_pose && self.mount.is_none() {
+            rustcraft_voxel::player::SWIM_EYE
         } else if sneaking {
             1.50
         } else {
@@ -982,13 +988,20 @@ impl Explorer {
     }
 
     fn aim_anchor(&self, mut feet: Point) -> Point {
-        feet[1] -= 1.62 - self.eye_height(false);
+        // Only the boat uses a synthetic standing anchor. Swimmers
+        // already supply their real eye through Player::eye.
+        if self.craft_ticket().is_some() {
+            feet[1] -= 1.62 - self.eye_height(false);
+        }
         feet
     }
 
     /// Raycasts use the seated eye while collision and saves keep the seat anchor.
     pub fn aiming_player(&self, player: &Player) -> Player {
         let mut view = *player;
+        if self.mount.is_some() {
+            view.swimming = false;
+        }
         if matches!(self.mount, Some(Ride::Craft(_))) {
             view.sneaking = false;
             view.feet = self.aim_anchor(player.feet);
@@ -2129,6 +2142,7 @@ impl Life {
         motion: Descent,
         player: Option<&mut Player>,
     ) {
+        a.swimming_pose = a.mount.is_none() && player.as_deref().is_some_and(|p| p.swimming);
         a.fruit_cooldown.tick();
         a.wind_cooldown.tick();
         self.finish_rescue(a);

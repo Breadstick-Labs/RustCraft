@@ -81,18 +81,18 @@ impl Trail {
         }
     }
 
-    fn cross(&mut self, w: &mut World, feet: Point) {
+    fn cross(&mut self, w: &mut World, eye_at: Point) {
         use Stage::*;
         if !matches!(self.stage, Clue | Inlet | Diving | Through) {
             return;
         }
-        let [x, y, z] = cell([feet[0], feet[1] + 1.62, feet[2]]);
+        let [x, y, z] = cell(eye_at);
         if !(33..=51).contains(&x) || !(-3..=3).contains(&z) {
             self.stage = Clue;
             return;
         }
         let h = millwater::deck(w.seed());
-        let eye = w.medium([feet[0], feet[1] + 1.62, feet[2]]);
+        let eye = w.medium(eye_at);
         let wet = eye.is_water();
         // Credit the two ends of the submerged opening in order. Digging
         // straight down to the hall does not count as crossing the inlet.
@@ -146,7 +146,8 @@ impl Life {
             }
             a.trail.status = mill.status;
         }
-        a.trail.cross(w, feet);
+        a.trail
+            .cross(w, [feet[0], feet[1] + a.eye_height(false), feet[2]]);
     }
 
     fn return_to_wharf(&mut self, w: &mut World, a: &mut Explorer, feet: Point, out: &mut Outcome) {

@@ -111,6 +111,16 @@ pub struct Contact {
 }
 
 impl Contact {
+    /// Read the same collision volume for movement and Survival damage.
+    pub fn player(world: &mut World, feet: [f32; 3], swimming: bool) -> Self {
+        body_contact(
+            feet,
+            HALF,
+            super::swimming::height(swimming),
+            |[x, y, z]| world.get(x, y, z),
+        )
+    }
+
     /// Sample a passenger's body without loading columns beyond the mount's sweep.
     pub fn loaded(world: &World, feet: [f32; 3]) -> Self {
         body_contact(feet, HALF, super::HEIGHT, |p| {
@@ -161,7 +171,7 @@ fn wet_top(read: &mut impl FnMut([i32; 3]) -> Block, p: Vec3, cell: IVec3, radiu
 }
 
 pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
-    body_contact(feet, HALF, super::HEIGHT, |[x, y, z]| world.get(x, y, z))
+    Contact::player(world, feet, false)
 }
 
 /// Intersect an upright body with liquid volumes and open basins. The

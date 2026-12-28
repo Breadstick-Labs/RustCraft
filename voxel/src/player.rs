@@ -5,6 +5,7 @@ mod landing;
 mod pickup;
 #[cfg(test)]
 mod platform_tests;
+mod swimming;
 pub use camera::third_person_eye;
 pub use contact::{Contact, Descent, body_contact, contact, soul_surface, support};
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
@@ -13,6 +14,7 @@ use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
 pub use pickup::{can_collect, move_pickup};
 use serde::{Deserialize, Serialize};
+pub use swimming::{SWIM_EYE, SWIM_HEIGHT};
 
 const WALK_SPEED: f32 = 4.317;
 // A level-three spear jab contributes 27.48 blocks/s before existing
@@ -61,6 +63,14 @@ pub struct Player {
     platform: Option<Platform>,
     #[serde(skip)]
     pub sneaking: bool,
+    /// Short body, including while waiting for headroom after a stroke.
+    /// Keep this in JSON saves without changing positional V1/V2 players.
+    #[serde(
+        default,
+        with = "checkpoint",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub swimming: bool,
 }
 #[derive(Debug, Clone, Copy)]
 struct Platform {
@@ -142,6 +152,7 @@ impl Player {
             sweep: Default::default(),
             platform: None,
             sneaking: false,
+            swimming: false,
         }
     }
     pub fn in_world(w: &World) -> Self {
@@ -152,6 +163,7 @@ impl Player {
     }
     pub fn relocate(&mut self, feet: [f32; 3]) {
         self.feet = feet;
+        self.swimming = false;
         self.platform = None;
         self.sweep = Default::default();
         self.soul_jump = false;
@@ -275,7 +287,7 @@ impl Player {
     // Some simulations advance the world from a positions-only slice, then
     // move individual players. Recover before testing the first walk step.
     fn resolve_overlap(&mut self, world: &mut World) {
-        if !world.pushes.is_empty() && blocked(world, self.feet.into()) {
+        if !world.pushes.is_empty() && self.blocked_at(world, self.feet.into()) {
             self.apply_push(world);
         }
     }
@@ -287,6 +299,7 @@ impl Player {
             |x, y, z| world.edited_block([x, y, z]).unwrap_or(Block::Air),
             self.feet.into(),
             self.feet.into(),
+            self.height(),
             false,
         )
     }
@@ -315,7 +328,15 @@ impl Player {
         self.grounded
     }
     pub fn eye(&self) -> Vec3 {
-        Vec3::from(self.feet) + Vec3::Y * if self.sneaking { 1.50 } else { 1.62 }
+        Vec3::from(self.feet)
+            + Vec3::Y
+                * if self.swimming {
+                    SWIM_EYE
+                } else if self.sneaking {
+                    1.50
+                } else {
+                    1.62
+                }
     }
     pub fn forward(&self) -> Vec3 {
         Vec3::new(
@@ -364,9 +385,10 @@ impl Player {
         self.resolve_overlap(world);
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let body = contact(world, self.feet);
+        let stroking = control.sprint && input.y > 0. && !self.sneaking;
+        let body = self.update_pose(world, stroking);
         self.descent.observe(p.y, body);
-        let wet = body.swimming;
+        let wet = body.swimming || self.swimming && body.water && stroking;
         let ladder = body.climbing;
         let web = body.web || body.sweet_berry_age.is_some();
         let powder = body.powder_snow.is_some();
@@ -429,6 +451,21 @@ impl Player {
             self.grounded = false;
         }
         let water = world.water_contact(self.feet, 0.5);
+        let dive = wet
+            && self.swimming
+            && stroking
+            && !jump
+            && !web
+            && !ladder
+            && !powder
+            && !water.is_some_and(|c| c.bubbles);
+        // Rotate only the forward component. A downward look must not
+        // give the player a second full speed axis or rotate a strafe.
+        let motion = if dive {
+            motion + (self.forward() - forward) * motion.dot(forward)
+        } else {
+            motion
+        };
         self.velocity = if web {
             (self.velocity - 2. * dt).clamp(-0.8, 0.8)
         } else if powder {
@@ -446,8 +483,8 @@ impl Player {
                 (self.velocity - 6. * dt).max(-3.)
             }
         } else if ladder {
-            let pushing =
-                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            let pushing = motion.length_squared() > 0.
+                && self.blocked_at(world, p + motion.normalize() * 0.12);
             if jump || pushing && !self.sneaking {
                 2.35
             } else if self.sneaking {
@@ -471,9 +508,11 @@ impl Player {
                     p.z.floor() as i32,
                 )
                 .is_fluid();
-            let against_bank =
-                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            let against_bank = motion.length_squared() > 0.
+                && self.blocked_at(world, p + motion.normalize() * 0.12);
             if surface && against_bank { 9.0 } else { 3.0 }
+        } else if dive {
+            motion.y
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
         } else if body.deep_lava || (body.lava_stroke && jump) {
@@ -495,7 +534,7 @@ impl Player {
         } else {
             (self.velocity - 24. * dt).max(-35.)
         };
-        if let Some(top) = world.geyser_top(self.feet, 0.3, 1.8) {
+        if let Some(top) = world.geyser_top(self.feet, 0.3, self.height()) {
             // The plume carries a body toward its top. Reduce lift near the
             // crest so a four-deep column does not launch it twice as high.
             let lift = ((top as f32 - p.y).max(0.) * 48.).sqrt().min(18.);
@@ -507,7 +546,8 @@ impl Player {
             delta.z *= 0.3;
             if (self.grounded || platform.is_some_and(|s| s.supports(p))) && !jump {
                 let supports = |w: &mut World, q: Vec3| {
-                    platform.is_some_and(|s| s.supports(q)) || blocked(w, q - Vec3::Y * 0.49)
+                    platform.is_some_and(|s| s.supports(q))
+                        || self.blocked_at(w, q - Vec3::Y * 0.49)
                 };
                 if !supports(world, p + Vec3::X * delta.x) {
                     delta.x = 0.;
@@ -579,7 +619,7 @@ impl Player {
             self.launch = (!self.grounded || carry.iter().any(|v| v.abs() > 0.05)).then_some(carry);
         }
         if self.grounded && !was_grounded {
-            let landed = contact(world, self.feet);
+            let landed = self.contact_at(world, self.feet);
             let (floor, field) = contact::landing_support(world, self.feet);
             let springy = floor.is_some_and(Block::springy_landing);
             let slime = slime_surface(world, self.feet, floor);
@@ -620,7 +660,7 @@ impl Player {
             // Water can carry the swimmer in either direction. Measure
             // the actual sweep, including a current, without billing a
             // passive sink in still water or a slide off a ladder.
-            if !jump || ladder || web {
+            if !(jump || dive) || ladder || web {
                 let current = water.map_or(0., |c| {
                     if c.bubbles {
                         moved.y
@@ -671,6 +711,7 @@ impl Player {
     ) {
         let speed = if sprint { 21.6 } else { 10.9 };
         self.resolve_overlap(world);
+        self.stand_if_clear(world);
         self.soul_jump = false;
         self.launch = None;
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
@@ -712,7 +753,7 @@ impl Player {
             // A fast fall can enter and leave a single rung between two
             // input samples. Slow it within the same sweep.
             if stride.y < 0. && self.velocity < -0.8 && (!started_grounded || p.y != self.feet[1]) {
-                let body = contact(world, p.to_array());
+                let body = self.contact_at(world, p.to_array());
                 if body.honey_side && !body.breaks_fall() {
                     if self.descent.touchdown.is_none() {
                         self.descent.interrupted = true;
@@ -760,12 +801,15 @@ impl Player {
                     |x, y, z| world.get(x, y, z),
                     p,
                     next,
+                    self.height(),
                     descending && axis == 1,
                 ) {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
                             let raised = next + Vec3::Y * rise;
-                            if !blocked(world, p + Vec3::Y * rise) && !blocked(world, raised) {
+                            if !self.blocked_at(world, p + Vec3::Y * rise)
+                                && !self.blocked_at(world, raised)
+                            {
                                 p = raised;
                                 if let Some((top, _)) = contact::floor_below(world, p, 0.125) {
                                     p.y = top;
@@ -804,6 +848,13 @@ impl Player {
             *self = Self::in_world(world);
         }
     }
+    /// Cells intersected by this pose, for recovering a saved body.
+    pub fn occupied_cells(&self) -> impl Iterator<Item = [i32; 3]> + use<> {
+        body_cells(self.feet, HALF, self.height())
+    }
+
+    /// Placement reserves standing room, even for a swimmer. Callers
+    /// also use this with position-only snapshots of the other players.
     pub fn overlaps(&self, cell: IVec3) -> bool {
         let (a, b) = bounds(Vec3::from(self.feet));
         cell.cmpge(a).all() && cell.cmple(b).all()
@@ -968,12 +1019,13 @@ pub fn can_occupy_loaded(world: &World, feet: [f32; 3]) -> bool {
         |x, y, z| world.loaded_block([x, y, z]).unwrap_or(Block::Stone),
         p,
         p,
+        HEIGHT,
         false,
     )
 }
 
 pub(crate) fn blocked(world: &mut World, p: Vec3) -> bool {
-    blocked_by(|x, y, z| world.get(x, y, z), p, p, false)
+    blocked_by(|x, y, z| world.get(x, y, z), p, p, HEIGHT, false)
 }
 // A door can swing through a standing player. During a single-axis sweep
 // allow a step back out on the player's own side of that panel. Static
@@ -999,11 +1051,12 @@ fn blocked_by(
     mut get: impl FnMut(i32, i32, i32) -> Block,
     from: Vec3,
     p: Vec3,
+    height: f32,
     descending: bool,
 ) -> bool {
-    let (lo, hi) = bounds(p);
+    let (lo, hi) = body_bounds(p, HALF, height);
     let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
-    let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
+    let b = p + Vec3::new(HALF, height, HALF) - Vec3::splat(0.0001);
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in lo.y - 1..=hi.y {
