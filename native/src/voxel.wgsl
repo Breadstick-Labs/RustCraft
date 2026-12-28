@@ -2074,16 +2074,14 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
-        if id <= 9u && (s.tile & TILE_MASK) % 3u == 1u {
+        if (s.tile & TILE_MASK) % 3u == 1u {
             // Both triangles of a bend share the same height field. A
             // crest of constant phase travels downhill as time increases.
             // Do not scroll the whole pool or choose a UV axis per triangle.
             uv = s.pos.xz;
             let phase = fract(shift + 2. * s.pos.y) * 6.2831853;
-            uv.y += round(1.25 * sin(floor(uv.x * 4.) + phase)) / 16.;
-        } else if id >= 10u && abs(normal.y) > 0.5 {
-            uv.x += shift;
-            uv.y += floor(1.4 * sin(floor(uv.x * 4.) + shift * 2.)) / 16.;
+            let ripple = select(1.25, 1.5, id >= 10u);
+            uv.y += round(ripple * sin(floor(uv.x * 4.) + phase)) / 16.;
         } else if id % 2u == 0u {
             uv.y -= shift;
         }

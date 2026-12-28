@@ -1487,11 +1487,13 @@ fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Bl
         | (shade(left, top, -1, 1) << 6)
 }
 
+#[cfg(test)]
+mod liquids;
 mod visibility;
 
-// Water tops and exposed sides must meet at exactly the same four heights.
+// Liquid tops and exposed sides must meet at exactly the same four heights.
 // Only flat source tops and bottoms can use the rectangular greedy pass.
-fn water_face(
+fn liquid_face(
     mesh: &mut Vec<ColumnVertex>,
     pos: ChunkPos,
     p: [i32; 3],
@@ -1731,22 +1733,27 @@ fn mesh_groups(
                         }
                         continue;
                     }
-                    if block.is_water() && (axis != 1 || positive) {
+                    if block.is_fluid() && (axis != 1 || positive) {
                         let heights = water::corners(p, read);
                         if axis != 1
-                            || block != Block::Water
+                            || !matches!(block, Block::Water | Block::Lava)
                             || heights != [water::SOURCE_HEIGHT; 4]
                         {
                             let mut outside = p;
                             outside[axis] += if positive { 1 } else { -1 };
-                            water_face(
-                                &mut translucent,
+                            let light = field.sample(outside);
+                            liquid_face(
+                                if block.is_lava() {
+                                    &mut mesh
+                                } else {
+                                    &mut translucent
+                                },
                                 pos,
                                 p,
                                 material,
                                 (axis, positive),
                                 heights,
-                                field.sample(outside),
+                                (light & 0xf0) | (light & 15).max(block.emission()),
                             );
                             continue;
                         }
@@ -1829,7 +1836,7 @@ fn mesh_groups(
                         p[u] = (col + corners[index][0]) as f32;
                         p[v] = (row + corners[index][1]) as f32;
                         if axis == 1 && positive {
-                            if block == Block::Water {
+                            if matches!(block, Block::Water | Block::Lava) {
                                 p[1] = plane as f32 + water::SOURCE_HEIGHT;
                             } else if let Some(h) = rustcraft_voxel::shape::layer_height(block) {
                                 p[1] = plane as f32 + f32::from(h) / 16.;
