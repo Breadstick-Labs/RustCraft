@@ -553,7 +553,7 @@ fn a_loose_stack_floats_in_a_still_pool_and_a_falling_block_settles_at_the_botto
 fn the_last_shallow_cell_pushes_an_item_onto_dry_ground_but_no_farther() {
     // Java 26.4. With the first release, the trailing edge of the box is
     // still wet after its center crosses x=20 and it picks up another push.
-    for (release, stop) in [(19.2, 20.50153), (19.3, 20.40510)] {
+    for (release, stop) in [(19.2, 20.50153), (19.3, 20.4051)] {
         let (mut w, mut life) = channel();
         w.set(20, 110, 0, Block::Air);
         life.change(&mut w, [12, 110, 0], Block::Water);
