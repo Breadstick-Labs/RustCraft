@@ -176,9 +176,9 @@ fn drop_water(w: &World, at: Point) -> (Option<water::Contact>, f32) {
     let center = if block == Block::Air && at[1] + 0.25 <= (y + 1) as f32 {
         None
     } else if block.is_water() && !block.is_water_source() && block != Block::FallingWater {
-        // The direction is constant throughout a free stream cell. Read it at
-        // the base to avoid using a sloping mesh triangle as the water level.
-        let current = w.loaded_water_contact([at[0], y as f32, at[2]], 0.);
+        // The direction is constant throughout a free stream cell. Use
+        // its physical height below, independent of sloping mesh triangles.
+        let current = w.loaded_free_water_current([cx, y, cz], block);
         if !current.is_some_and(horizontal) {
             return (w.loaded_water_contact(at, 0.25), 0.);
         }
@@ -201,7 +201,7 @@ fn drop_water(w: &World, at: Point) -> (Option<water::Contact>, f32) {
     }
     let mut depth = 0.;
     let mut top = None;
-    let mut sample = at;
+    let mut sample = ([cx, y, cz], block);
     for x in xs {
         for z in zs.clone() {
             let tile = if (x, z) == (cx, cz) {
@@ -222,7 +222,7 @@ fn drop_water(w: &World, at: Point) -> (Option<water::Contact>, f32) {
                 let d = surface - at[1];
                 if d > depth {
                     depth = d;
-                    sample = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+                    sample = ([x, y, z], b);
                 }
             }
         }
@@ -231,7 +231,7 @@ fn drop_water(w: &World, at: Point) -> (Option<water::Contact>, f32) {
         return (None, 0.);
     }
     let Some(mut current) = center
-        .or_else(|| w.loaded_water_contact(sample, 0.))
+        .or_else(|| w.loaded_free_water_current(sample.0, sample.1))
         .filter(|&c| horizontal(c))
     else {
         return (None, 0.);

@@ -400,6 +400,21 @@ impl World {
         })
     }
 
+    /// Reuse the free water block just read by `self.loaded_block(p)`.
+    /// The caller checks immersion. Neighboring shapes use the usual face tests.
+    pub fn loaded_free_water_current(&self, p: [i32; 3], block: Block) -> Option<Contact> {
+        if !block.is_water() {
+            return None;
+        }
+        Some(Self::current_in(
+            p,
+            block,
+            block.water_level()?,
+            None,
+            |q| self.loaded_block(q).unwrap_or(Block::Stone),
+        ))
+    }
+
     fn water_contact_at(
         feet: [f32; 3],
         height: f32,
@@ -430,17 +445,27 @@ impl World {
             return None;
         };
         let block = read([x, y, z]);
+        Some(Self::current_in([x, y, z], block, level, surface, read))
+    }
+
+    fn current_in(
+        [x, y, z]: [i32; 3],
+        block: Block,
+        level: u8,
+        surface: Option<f32>,
+        mut read: impl FnMut([i32; 3]) -> Block,
+    ) -> Contact {
         if block.is_bubble_column() {
             let vertical = if block == Block::BubbleColumn {
                 1.
             } else {
                 -1.
             };
-            return Some(Contact {
+            return Contact {
                 flow: [0., vertical, 0.],
                 bubbles: true,
                 surface,
-            });
+            };
         }
         let mut flow = Vec3::ZERO;
         // Every face of free water is open. Only a host shape can close
@@ -469,11 +494,11 @@ impl World {
         if (level == 8 && !below.is_solid()) || below == Block::FallingWater {
             flow.y = -6.;
         }
-        Some(Contact {
+        Contact {
             flow: flow.normalize_or_zero().to_array(),
             bubbles: false,
             surface,
-        })
+        }
     }
 }
 
@@ -555,6 +580,29 @@ mod tests {
             w.loaded_water_at_eye([-0.18, 110.75, -0.18]),
             Some(Block::WetOakFence)
         );
+        assert_eq!(w.loaded_count(), 1);
+    }
+
+    #[test]
+    fn known_free_water_uses_the_same_current_without_loading_the_far_bank() {
+        let mut w = World::with_generator(42, Generator::End);
+        let cell = [-1, 110, 6];
+        w.set(-2, 110, 6, Block::Water);
+        w.set(-1, 110, 5, Block::WetSlab);
+        for block in (0..=8)
+            .map(Block::water)
+            .chain([Block::BubbleColumn, Block::BubbleColumnDown])
+        {
+            w.set(-1, 110, 6, block);
+            let at = w.loaded_block(cell).unwrap();
+            let direct = w.loaded_free_water_current(cell, at).unwrap();
+            let full = w.loaded_water_contact([-0.5, 110., 6.5], 0.).unwrap();
+            assert_eq!(direct.flow, full.flow);
+            assert_eq!(direct.bubbles, full.bubbles);
+            assert_eq!(direct.surface, None);
+        }
+        w.set(-1, 110, 6, Block::WetSlab);
+        assert!(w.loaded_free_water_current(cell, Block::WetSlab).is_none());
         assert_eq!(w.loaded_count(), 1);
     }
 
