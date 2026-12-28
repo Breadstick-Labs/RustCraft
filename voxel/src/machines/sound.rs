@@ -48,6 +48,9 @@ pub enum DeviceSound {
     SculkBloom,
     FoxSniff,
     FoxSpit,
+    Evaporate,
+    CoolLava,
+    Extinguish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +201,8 @@ impl DeviceSound {
             SculkBloom => 0.5,
             FoxSniff => 0.6,
             FoxSpit => 0.7,
+            Evaporate | CoolLava => 0.95,
+            Extinguish => 0.65,
             WoodButton(Sound::Cherry, _) => 0.4,
             TripwireAttach | TripwireDetach | TripwireClick(_) => 0.4,
             ResourceFall(ResourceSound::Cinnabar | ResourceSound::Sulfur) => 1.,
@@ -287,6 +292,15 @@ impl Machines {
     }
     pub fn fox_spit(&mut self, tick: u64, at: Cell) {
         self.emit(tick, at, DeviceSound::FoxSpit);
+    }
+    pub fn evaporate(&mut self, tick: u64, at: Cell) {
+        self.emit(tick, at, DeviceSound::Evaporate);
+    }
+    pub fn cool_lava(&mut self, tick: u64, at: Cell) {
+        self.emit(tick, at, DeviceSound::CoolLava);
+    }
+    pub fn extinguish(&mut self, tick: u64, at: Cell) {
+        self.emit(tick, at, DeviceSound::Extinguish);
     }
     pub fn apiary(&mut self, tick: u64, at: Cell, sound: ApiarySound) {
         self.emit(tick, at, DeviceSound::Apiary(sound));

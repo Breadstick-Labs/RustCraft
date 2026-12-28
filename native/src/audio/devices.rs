@@ -121,6 +121,9 @@ fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
         SculkBloom => (121., 179., 364, 0.49),
         FoxSniff => (980., 520., 194, 0.94),
         FoxSpit => (445., -310., 110, 0.71),
+        Evaporate => (890., 420., 345, 0.98),
+        CoolLava => (460., -275., 530, 0.96),
+        Extinguish => (710., -460., 223, 0.99),
         // The same armature latches in either direction. Its short
         // brass tick opens into a glassy note when the lens lights.
         CopperBulb(true) => (556., 164., 143, 0.18),
@@ -222,7 +225,13 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
                     + strike * (1.65 * (n - filtered) + (phase * 3.71).sin())
                     + 0.32 * (phase * 1.97).sin();
             }
-            let envelope = if e.sound == DeviceSound::FoxSniff {
+            let envelope = if matches!(
+                e.sound,
+                DeviceSound::Evaporate | DeviceSound::CoolLava | DeviceSound::Extinguish
+            ) {
+                // Steam has a single noisy attack and no mechanical rebound.
+                (1. - (-150. * t).exp()) * (-3.2 * u).exp()
+            } else if e.sound == DeviceSound::FoxSniff {
                 (0.5 * TAU * u).sin().powi(2)
             } else if ms >= 150 {
                 let click = (u - 0.76).max(0.);
@@ -343,6 +352,9 @@ mod tests {
             SculkBloom,
             FoxSniff,
             FoxSpit,
+            Evaporate,
+            CoolLava,
+            Extinguish,
             CopperBulb(true),
             CopperBulb(false),
             CopperHinge {
