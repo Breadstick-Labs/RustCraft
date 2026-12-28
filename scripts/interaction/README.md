@@ -187,8 +187,10 @@ client state supplied to rendering. The separate pixel test reads the canvas.
 To add latency after the sprint to the edge, repeat both orders with
 `TRACE_RTT_MS=40`, `80` and `150` on the browser command. Each profile
 holds gameplay messages for half this interval per direction. The initial
-login, runway approach and rejoin run at normal speed. The approach checks
-that the aim hits the exposed face before either click. Both clients must
+login, runway approach and rejoin run at normal speed. The builder sprints,
+holds Sneak for the last stride to the lip and stands up before placing.
+The ledge stops the player even on a slow frame. The approach checks that
+the aim hits the exposed face before either click. Both clients must
 show temporary faces before release. The test checks message delays
 separately from the gate that chooses the winner.
 
