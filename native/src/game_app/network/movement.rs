@@ -85,13 +85,11 @@ fn correction_seconds(delta: Vec3, stride: f32) -> f32 {
 
 impl Path {
     fn resume(&mut self, now: Instant) {
-        if self.stop.is_some() {
-            self.travel.from = self.position(now).xz();
-            self.travel.at = now;
-            self.correction.x = 0.;
-            self.correction.z = 0.;
-            self.stop = None;
-        }
+        self.travel.from = self.position(now).xz();
+        self.travel.at = now;
+        self.correction.x = 0.;
+        self.correction.z = 0.;
+        self.stop = None;
     }
 
     fn residual(&self, now: Instant) -> Vec3 {
@@ -292,7 +290,9 @@ impl Motion {
             let earliest = path.drawn.max(path.travel.at);
             let at = at.max(earliest);
             if stride > 0. || input.movement != [0, 0] {
-                path.resume(at);
+                if path.stop.is_some() {
+                    path.resume(at);
+                }
             } else if let Some(before) = previous
                 && path.travel.stride > 0.
                 && next.grounded()
@@ -524,11 +524,15 @@ impl Motion {
         } else if expected.is_none() && self.pending.iter().all(|s| s.expected.is_none()) {
             *path = reset(path.position(now));
         } else {
-            // Once all moving samples have been resolved, ease from the
-            // visible stop even if the host really took that extra step.
-            let stopped =
-                path.stop.is_some() && self.pending.iter().all(|s| s.input.movement == [0, 0]);
-            if stopped {
+            // The allowance for a turn protects a held key. After the
+            // host confirms a stop, start at the visible position and
+            // let the ordinary speed limit finish the correction. Keep
+            // the vertical path and any new, unsent turn intact.
+            let neutral =
+                self.held.movement == [0, 0] && self.draft.is_none() && path.travel.stride > 0.;
+            let stopped = (path.stop.is_some() || neutral)
+                && self.pending.iter().all(|s| s.input.movement == [0, 0]);
+            if stopped && (path.stop.is_some() || path.correction.xz() != Vec2::ZERO) {
                 path.resume(now);
             }
             if shift != Vec3::ZERO {

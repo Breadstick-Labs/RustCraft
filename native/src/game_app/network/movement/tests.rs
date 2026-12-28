@@ -1445,3 +1445,50 @@ fn release_after_a_late_reversal_cannot_finish_an_extra_stride() {
     }
     assert!((z - host.feet[2]).abs() < 0.00001);
 }
+
+#[test]
+fn a_confirmed_stop_ends_the_turn_without_a_second_easing_tail() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    let z = host.feet[2];
+    walk.step_player(&mut world, &mut host, &actor);
+    let stride = z - host.feet[2];
+    motion.receive(t(50), 1, host, 0, &actor, &mut world);
+    motion.live(t(50), reverse, &actor, &mut world);
+    motion.sent(t(50), reverse, Some(t(50)), &actor, &mut world);
+    motion.sent(t(100), reverse, None, &actor, &mut world);
+
+    // The host used the previous heading twice before these two
+    // reverse requests arrived together. The camera has already turned.
+    for step in [walk, walk, reverse] {
+        step.step_player(&mut world, &mut host, &actor);
+    }
+    let shown = motion.position(t(150)).unwrap();
+    assert!((shown.z - host.feet[2] - 3. * stride).abs() < 0.00001);
+    motion.receive(t(150), 4, host, 0, &actor, &mut world);
+    let stop = Input::default();
+    motion.sent(t(150), stop, None, &actor, &mut world);
+    stop.step_player(&mut world, &mut host, &actor);
+    let mut last = motion.position(t(200)).unwrap().z;
+    motion.receive(t(200), 5, host, 0, &actor, &mut world);
+    assert_eq!(motion.position(t(200)).unwrap().z, last);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+
+    // The server has resolved the stop. Three strides should now
+    // take three ticks, without a jump or an extra turn allowance.
+    for ms in (205..=350).step_by(5) {
+        let z = motion.position(t(ms)).unwrap().z;
+        assert!((0.0..=stride / 10. + 0.00001).contains(&(last - z)));
+        last = z;
+    }
+    assert!((last - host.feet[2]).abs() < 0.00001);
+}

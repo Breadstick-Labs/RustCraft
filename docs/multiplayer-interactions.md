@@ -112,6 +112,11 @@ endpoint is already half a stride ahead, the camera aims for it. If the
 camera gets ahead of the physical step, it limits the turn to half the
 remaining offset. An early stop can hold the current position until
 the host confirms how many steps it took.
+Once the host confirms a stop and no new movement is waiting, the camera
+uses the normal walking speed to reach the confirmed position. A delayed
+reversal can still leave a visible correction. The extra time reserved
+for turning ends at confirmation. A new key press keeps that allowance,
+even if the client has yet to send it.
 
 ### Mining
 
