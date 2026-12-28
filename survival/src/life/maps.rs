@@ -19,6 +19,13 @@ fn tag(dimension: Dimension) -> u64 {
 }
 
 impl Stack {
+    pub(crate) fn chart(sheet: u16, dimension: Dimension) -> Self {
+        Self {
+            meta: tag(dimension) | u64::from(sheet),
+            ..Self::one(MAP)
+        }
+    }
+
     pub fn map_dimension(self) -> Option<Dimension> {
         if self.id != MAP || self.meta as u16 == 0 {
             return None;
@@ -158,10 +165,7 @@ impl Life {
                     }
                     _ => return None,
                 };
-                Stack {
-                    meta: tag(dimension) | u64::from(id),
-                    ..Stack::one(MAP)
-                }
+                Stack::chart(id, dimension)
             }
             _ => return None,
         };

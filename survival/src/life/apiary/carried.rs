@@ -4,17 +4,19 @@ use super::*;
 
 use crate::PayloadId;
 
-fn stack(id: u16, level: u8, count: usize, ticket: u64) -> Stack {
-    Stack {
-        id,
-        meta: u64::from(level) | (count as u64) << 3 | ticket << 5,
-        count: 1,
+impl Stack {
+    pub(crate) fn carried_hive(id: u16, level: u8, count: usize, ticket: u64) -> Self {
+        Self {
+            id,
+            meta: u64::from(level) | (count as u64) << 3 | ticket << 5,
+            count: 1,
+        }
     }
 }
 
 impl Parcel {
     fn item(&self, ticket: u64) -> Stack {
-        stack(self.home.id, self.level, self.home.residents.len(), ticket)
+        Stack::carried_hive(self.home.id, self.level, self.home.residents.len(), ticket)
     }
 }
 
@@ -23,7 +25,7 @@ impl Apiary {
     // return crossings preserve identity even if both layers issued #1.
     pub(super) fn seal(&mut self, dim: Dimension, home: Home, level: u8) -> Stack {
         if home.residents.is_empty() {
-            return stack(home.id, level, 0, 0);
+            return Stack::carried_hive(home.id, level, 0, 0);
         }
         debug_assert!(self.issued < MAX_ISSUED);
         let ticket = PayloadId::issue(&mut self.issued, dim)

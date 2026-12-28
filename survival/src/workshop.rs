@@ -119,7 +119,7 @@ impl Stack {
         (self.work_tag() >> (self.work_shift() + 3)) as u8
     }
 
-    fn record_work(&mut self, previous: u8) {
+    pub(crate) fn record_work(&mut self, previous: u8) {
         let shift = self.work_shift();
         let tag = 7 | (u64::from((previous + 1).min(7)) << 3);
         self.meta = (self.meta & !(63u64 << shift)) | tag << shift;

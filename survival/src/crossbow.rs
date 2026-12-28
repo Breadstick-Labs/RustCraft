@@ -10,6 +10,12 @@ const SHIFT: u32 = 19;
 const PAYLOAD: u64 = 63 << SHIFT;
 
 impl Stack {
+    pub(crate) fn projectiles() -> impl Iterator<Item = Self> {
+        [Self::one(262), Self::one(SPECTRAL)]
+            .into_iter()
+            .chain(Formula::all().map(|f| f.stack(Delivery::Tipped)))
+    }
+
     pub fn charged_crossbow() -> Self {
         let mut tool = Self::one(532);
         tool.load_arrow(Self::one(262));
@@ -63,10 +69,7 @@ fn crossbow_preserves_each_projectile_without_mutating_ranks() {
     let mut s = Stack::one(532);
     s.meta = 464 | (23 << 13) | (3 << 58);
     let unloaded = s;
-    for arrow in [Stack::one(262), Stack::one(SPECTRAL)]
-        .into_iter()
-        .chain(Formula::all().map(|f| f.stack(Delivery::Tipped)))
-    {
+    for arrow in Stack::projectiles() {
         s.load_arrow(arrow);
         assert!(s.valid() && s.valid_for_transfer());
         assert_eq!(s.loaded_arrow(), Some(arrow));

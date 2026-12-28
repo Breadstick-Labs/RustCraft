@@ -4,6 +4,15 @@ use super::*;
 use Creature::SulfurCube;
 
 impl Stack {
+    pub(crate) fn filled_sulfur_bucket(health: u16, item: Option<Stack>) -> Self {
+        let payload = item.map_or(0, |s| u64::from(s.id) | s.meta << 13);
+        // Older or scripted bodies can still have the pre-size health of 20.
+        Self {
+            meta: payload | u64::from(8u16.saturating_sub(health)) << 17,
+            ..Self::one(523)
+        }
+    }
+
     /// Bits 0..12 hold the block ID (zero means no item), 13..16
     /// its variant, and 17..19 missing health. Zero is a healthy,
     /// empty adult. Reject aliases and invalid items on every boundary.
@@ -53,15 +62,7 @@ impl Life {
         {
             return true;
         }
-        let payload = self
-            .carried(e)
-            .map_or(0, |s| u64::from(s.id) | s.meta << 13);
-        let bucket = Stack {
-            // An older or scripted body can still have the pre-size
-            // health of 20. Release always observes the adult cap.
-            meta: payload | u64::from(8u16.saturating_sub(e.health)) << 17,
-            ..Stack::one(523)
-        };
+        let bucket = Stack::filled_sulfur_bucket(e.health, self.carried(e));
         let (id, at) = (e.id, e.at);
         self.wild_since.remove(&id);
         self.families.eject(id);

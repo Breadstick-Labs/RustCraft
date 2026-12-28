@@ -24,7 +24,7 @@ pub enum Swallowed {
 impl Swallowed {
     // Group full materials by their behavior. A slab, wall, derivative
     // fixture or loose pile of sand does not inherit the material's group.
-    pub(in crate::life) fn of(item: Stack) -> Option<Self> {
+    pub(crate) fn of(item: Stack) -> Option<Self> {
         use Swallowed::*;
         // Avoid recursively validating a forged bucket inside a bucket.
         if item.id == 523 || item.meta > 15 || !item.valid() {

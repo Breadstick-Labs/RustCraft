@@ -13,7 +13,7 @@ use rustcraft_voxel::player::standing_on;
 // Two signed 25-bit horizontal coordinates, nine bits for -64..320,
 // then a dimension tag. Zero is a compass that lost its lodestone.
 impl Stack {
-    fn bind_lodestone([x, y, z]: Cell, dimension: Dimension) -> Option<Self> {
+    pub(crate) fn bind_lodestone([x, y, z]: Cell, dimension: Dimension) -> Option<Self> {
         if x.unsigned_abs() >= 16_000_000
             || z.unsigned_abs() >= 16_000_000
             || !(-64..320).contains(&y)
