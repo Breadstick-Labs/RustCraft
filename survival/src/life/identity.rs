@@ -52,6 +52,28 @@ impl Life {
         self.next_id.checked_add(1)
     }
 
+    // Cleanup can lag behind death or departure. The key must still have
+    // been issued here, or the next birth could inherit a name, an owner
+    // or a health roll. Profile IDs and vehicle tickets are values here.
+    fn unissued_record(&self) -> Option<u64> {
+        let env = &self.environment;
+        self.names
+            .keys()
+            .chain(env.owner.keys())
+            .chain(&env.sitting)
+            .chain(env.love.keys())
+            .chain(env.cooldown.keys())
+            .chain(env.angry.keys())
+            .chain(self.brains.keys())
+            .chain(self.careers.keys())
+            .chain(self.wild_since.keys())
+            .chain(self.passengers.keys())
+            .chain(self.gate_delay.keys())
+            .chain(self.horde.handles())
+            .copied()
+            .find(|&id| id == 0 || id > self.next_id)
+    }
+
     /// A living resident, perched bird and embedded projectile share the
     /// same handle namespace even when only one is in the active list.
     pub(super) fn saved_actors(&self) -> impl Iterator<Item = &Entity> {
@@ -81,6 +103,9 @@ impl Life {
                     life.next_id,
                     "actor counter enters the moving block range",
                 ));
+            }
+            if let Some(id) = life.unissued_record() {
+                return Err(damaged(dim, id, "resident record uses an unissued handle"));
             }
             life.check_charges()?;
             if let Some(shot) = life.lodged_arrows.iter().find(|shot| !shot.valid()) {
@@ -279,6 +304,42 @@ mod tests {
         assert!(two_layers(&a, &other).is_err());
         a.pigman_riders.insert(1, (44, 73));
         two_layers(&a, &other).unwrap();
+    }
+
+    #[test]
+    fn a_departed_resident_can_leave_records_but_never_claim_a_future_birth() {
+        let away = Life::default();
+        let mut home = Life::default();
+        home.entity([2.; 3], Body::Creature(Creature::Pigman), 85);
+        home.prepare_old_residents(true).unwrap();
+        home.entities.clear();
+        two_layers(&home, &away).unwrap();
+        home.next_id = 0;
+        assert!(two_layers(&home, &away).is_err());
+
+        let mut home = Life::default();
+        let mut original = Life::default();
+        original.entity([2.; 3], Body::Creature(Creature::Pigman), 20);
+        original.equip_raider(0, Creature::Pigman);
+        assert!(!original.horde.empty());
+        two_layers(&original, &away).unwrap();
+        home.entity([2.; 3], Body::Creature(Creature::Pig), 10);
+        home.horde = original.horde;
+        assert!(two_layers(&home, &away).is_err());
+
+        let mut home = Life::default();
+        home.entity([2.; 3], Body::Creature(Creature::Wolf), 8);
+        home.names.insert(1, "Turnip".into());
+        home.environment.owner.insert(1, u64::MAX);
+        two_layers(&home, &away).unwrap();
+        for id in [0, 2, u64::MAX] {
+            let mut forged = home.clone();
+            forged.names.insert(id, "Future".into());
+            assert!(two_layers(&forged, &away).is_err());
+            forged.names.remove(&id);
+            forged.environment.owner.insert(id, 7);
+            assert!(two_layers(&forged, &away).is_err());
+        }
     }
 
     #[test]

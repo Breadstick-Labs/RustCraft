@@ -71,6 +71,13 @@ impl crate::life::Actor {
 }
 
 impl Horde {
+    pub(in crate::life) fn handles(&self) -> impl Iterator<Item = &u64> {
+        self.members
+            .keys()
+            .chain(self.carried_hp.keys())
+            .chain(self.pending.iter().map(|call| &call.caller))
+    }
+
     pub(in crate::life) fn empty(&self) -> bool {
         self.members.is_empty()
             && self.carried_hp.is_empty()
@@ -119,6 +126,16 @@ impl Horde {
                 && limit > base
                 && e.leader_range().is_some_and(|range| limit <= *range.end())
                 && e.health <= limit;
+        }
+        // Zombie records can survive a cure until the next observation.
+        // A Pigman never changes back into another species.
+        if self
+            .members
+            .get(&e.id)
+            .is_some_and(|m| m.kind == Creature::Pigman)
+            && family(e) != Some(Creature::Pigman)
+        {
+            return false;
         }
         match self.leader_health(e) {
             Some(rolled) => {
