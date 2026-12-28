@@ -245,6 +245,50 @@ fn roll_tick(w: &World, root: Cell, roll: u8) -> u64 {
 }
 
 #[test]
+fn a_single_tip_fills_in_steps_and_removal_cancels_a_pending_drop() {
+    let basin = [15, 108, -16];
+    for feed in [Water, Lava] {
+        let mut w = pool();
+        let tip = build(&mut w, 1, feed);
+        for [x, _, z] in SIDES {
+            w.set(15 + x, 112, -16 + z, Stone);
+        }
+        w.set(15, 108, -16, Cauldron);
+        let mut env = Environment::default();
+        // Use a winning draw for both liquids. The distance from the tip
+        // to the cauldron is two blocks, with exactly one air cell between.
+        let mut tick = 0;
+        let levels: &[_] = if feed == Lava {
+            &[LavaCauldron]
+        } else {
+            &[CauldronOne, CauldronTwo, CauldronFull]
+        };
+        // The last trial starts empty again and loses its tip in flight.
+        for level in levels.iter().copied().chain([Cauldron]) {
+            if level == Cauldron {
+                w.set(15, 108, -16, Cauldron);
+            }
+            let before = get(&mut w, basin);
+            tick = (tick + 1..tick + 10_000)
+                .find(|&t| (plants::roll(w.seed(), t, tip) as u8) < 15)
+                .unwrap();
+            env.plant_tick(&mut w, tick, 0, tip);
+            assert!(!env.drip_queue(feed).is_empty());
+            if level == Cauldron {
+                assert!(env.set(&mut w, tick + 1, tip, Air));
+            }
+            env.tick_drips(&mut w, tick + 51, &[FEET]);
+            assert_eq!(get(&mut w, basin), before);
+            tick += 52;
+            env.tick_drips(&mut w, tick, &[FEET]);
+            assert_eq!(get(&mut w, basin), level);
+            assert!(env.drip_queue(feed).is_empty());
+            assert_eq!(w.get(15, 112, -16), feed);
+        }
+    }
+}
+
+#[test]
 fn liquid_chances_boundaries_recheck_and_reload() {
     for (feed, vessel, roll, expected) in [
         (Water, Cauldron, 44, CauldronOne),

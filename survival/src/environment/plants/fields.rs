@@ -50,6 +50,38 @@ fn dry_farmland_respects_the_cover_on_updates_and_random_ticks() {
 }
 
 #[test]
+fn an_enclosed_source_irrigates_a_square_only_when_it_is_water() {
+    use rustcraft_voxel::{ChunkPos, Column};
+    for source in [Water, Lava] {
+        let mut w = World::new(31);
+        for x in [12, 16] {
+            w.install(ChunkPos::at(x, 8), Column::empty_for(w.generator()));
+        }
+        let mut env = Environment {
+            weather: Weather::Clear,
+            ..Default::default()
+        };
+        for [x, y, z] in ADJ {
+            w.set(12 + x, 110 + y, 8 + z, Stone);
+        }
+        w.set(12, 110, 8, source);
+        for (x, z, reachable) in [(16, 8, true), (17, 8, false), (16, 4, true)] {
+            let soil = [x, 110, z];
+            w.set(x, 110, z, Farmland);
+            w.set(x, 111, z, Air);
+            env.plant_tick(&mut w, 1, 0, soil);
+            if reachable && source == Water {
+                assert_eq!(get(&mut w, soil), Farmland);
+                assert_eq!(env.growth.get(&soil), Some(&7));
+            } else {
+                assert_eq!(get(&mut w, soil), Dirt);
+                assert!(!env.growth.contains_key(&soil));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_waterlogged_slab_waters_the_diagonal_plot_across_a_seam() {
     let mut w = World::with_generator(31, Generator::End);
     let mut env = Environment::default();
