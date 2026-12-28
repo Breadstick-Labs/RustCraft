@@ -1,11 +1,12 @@
 //! Fixed daylight, texture animation and terrain. Changing only the camera's
 //! immersion time separates the fog response from sky and block lighting.
 use super::*;
+use crate::renderer::Vision;
 use anyhow::Result;
 use image::RgbaImage;
 use rustcraft_voxel::Column;
 
-fn pool(stage: &mut Stage, distance: i32) {
+fn pool(stage: &mut Stage, distance: i32, liquid: Block) {
     let world = &mut stage.world;
     let order = [ChunkPos::at(8, 18), POS];
     for p in order {
@@ -16,7 +17,7 @@ fn pool(stage: &mut Stage, distance: i32) {
             world.set(x, Y - 1, z, Block::Stone);
             for y in Y..Y + 5 {
                 let wall = x == 0 || x == 15 || z == 0 || z == 21;
-                world.set(x, y, z, if wall { Block::Stone } else { Block::Water });
+                world.set(x, y, z, if wall { Block::Stone } else { liquid });
             }
         }
     }
@@ -39,6 +40,46 @@ fn pool(stage: &mut Stage, distance: i32) {
             .upload(&stage.state.device, p, &mesh, light);
     }
     stage.gpu.columns.set_order(order[0], &order);
+}
+
+fn view_pool(
+    stage: &mut Stage,
+    output: &export::Readback,
+    eye: Vec3,
+    aim: Vec3,
+    clock: u64,
+    vision: Vision,
+) -> Result<RgbaImage> {
+    let state = &stage.state;
+    output.scene(state, |image| {
+        let scene = Landscape {
+            player_offset: None,
+            hand: None,
+            view: Mat4::perspective_rh(1.2, image.aspect, 0.045, 200.)
+                * Mat4::look_at_rh(eye, aim, Vec3::Y),
+            eye,
+            clock,
+            daylight: match clock {
+                6000 => 1.,
+                18000 => 0.,
+                _ => 0.5,
+            },
+            dimension: Default::default(),
+            medium: stage.world.loaded_medium(eye.to_array()),
+            vision,
+            clouds: true,
+            radius: 8,
+            damage: 0.,
+            target: None,
+            light: None,
+            resolution: 100,
+            benchmark_drawn: None,
+        };
+        scene.upload_view(&mut stage.gpu, &state.device, &state.queue, 1.);
+        let mut encoder = state.device.create_command_encoder(&Default::default());
+        scene.draw(&stage.gpu, &mut image.begin(&mut encoder));
+        state.queue.submit([encoder.finish()]);
+    })
 }
 
 fn target_contrast(image: &RgbaImage, distance: i32) -> u32 {
@@ -70,7 +111,7 @@ fn submerged_targets_gain_contrast_and_the_view_from_air_stays_fixed() -> Result
             &Art::builtin(look),
         );
         for distance in [4, 8, 16] {
-            pool(&mut stage, distance);
+            pool(&mut stage, distance, Block::Water);
             let mut contrasts = vec![];
             let mut air = None;
             let mut dive = crate::renderer::WaterVision::default();
@@ -89,34 +130,11 @@ fn submerged_targets_gain_contrast_and_the_view_from_air_stays_fixed() -> Result
                 let eye = Vec3::new(8., Y as f32 + if above { 5.25 } else { 2. }, 18.);
                 let medium = stage.world.loaded_medium(eye.to_array());
                 assert_eq!(medium.is_water(), !above);
-                let frame = output.scene(&state, |image| {
-                    let scene = Landscape {
-                        player_offset: None,
-                        hand: None,
-                        view: Mat4::perspective_rh(1.2, image.aspect, 0.045, 200.)
-                            * Mat4::look_at_rh(eye, aim, Vec3::Y),
-                        eye,
-                        clock,
-                        daylight: if clock == 6000 { 1. } else { 0.5 },
-                        dimension: Default::default(),
-                        medium,
-                        vision: crate::renderer::Vision {
-                            adaptation: dive.sample(20 * seconds, medium),
-                            ..Default::default()
-                        },
-                        clouds: true,
-                        radius: 8,
-                        damage: 0.,
-                        target: None,
-                        light: None,
-                        resolution: 100,
-                        benchmark_drawn: None,
-                    };
-                    scene.upload_view(&mut stage.gpu, &state.device, &state.queue, 1.);
-                    let mut encoder = state.device.create_command_encoder(&Default::default());
-                    scene.draw(&stage.gpu, &mut image.begin(&mut encoder));
-                    state.queue.submit([encoder.finish()]);
-                })?;
+                let vision = Vision {
+                    adaptation: dive.sample(20 * seconds, medium),
+                    ..Default::default()
+                };
+                let frame = view_pool(&mut stage, &output, eye, aim, clock, vision)?;
                 if let Some(dir) = std::env::var_os("RUSTCRAFT_VISIBILITY_SCREENSHOTS") {
                     frame.save(Path::new(&dir).join(format!("{look:?}-{distance}-{pose}.png")))?;
                 }
@@ -141,6 +159,49 @@ fn submerged_targets_gain_contrast_and_the_view_from_air_stays_fixed() -> Result
             assert!(
                 contrasts.windows(2).all(|w| w[1] > w[0]),
                 "{look:?} {distance} target failed to gain contrast {contrasts:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn night_vision_and_fire_resistance_reveal_their_respective_targets() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let output = export::Readback::new(&state, [640, 360]);
+    for look in Look::ALL {
+        let mut stage = Stage::new(
+            &egui::Context::default(),
+            state.clone(),
+            &Art::builtin(look),
+        );
+        let eye = Vec3::new(8., Y as f32 + 2., 18.);
+        for (liquid, distance) in [(Block::Water, 16), (Block::Lava, 2)] {
+            pool(&mut stage, distance, liquid);
+            assert_eq!(stage.world.loaded_medium(eye.into()), liquid);
+            let aim = eye - Vec3::Z * distance as f32;
+            let mut contrast = [0; 2];
+            for active in [false, true] {
+                let vision = Vision {
+                    night: active && liquid.is_water(),
+                    fire_resistant: active && liquid.is_lava(),
+                    ..Default::default()
+                };
+                let frame = view_pool(&mut stage, &output, eye, aim, 18000, vision)?;
+                contrast[usize::from(active)] = target_contrast(&frame, distance);
+                if let Some(dir) = std::env::var_os("RUSTCRAFT_VISIBILITY_SCREENSHOTS") {
+                    frame.save(
+                        Path::new(&dir).join(format!("{look:?}-{liquid:?}-effect-{active}.png")),
+                    )?;
+                }
+            }
+            println!(
+                "{look:?} {liquid:?} {distance} blocks at midnight, effect off/on {contrast:?}"
+            );
+            assert!(
+                contrast[1] > contrast[0],
+                "{look:?} {liquid:?} {contrast:?}"
             );
         }
     }
