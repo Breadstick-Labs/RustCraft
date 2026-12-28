@@ -121,9 +121,22 @@ fn the_next_wave_obeys_the_new_wall_and_a_restored_supply() {
         b.channel(0, 10);
         b.world.set(2, 110, 0, Stone);
         b.pour([0, 110, 0], source);
-        b.step(period * 6);
+        b.step(period * 10);
         assert!(b.world.get(1, 110, 0).is_fluid());
         assert_eq!(b.world.get(3, 110, 0), Air);
+        // Close immediately after the first cell beyond the wall fills.
+        b.edit([2, 110, 0], Air);
+        b.step(period - 1);
+        assert_eq!(b.world.get(2, 110, 0), Air);
+        b.step(period);
+        assert!(b.world.get(2, 110, 0).is_fluid());
+        assert_eq!(b.world.get(3, 110, 0), Air);
+        b.step(1);
+        assert!(b.world.get(3, 110, 0).is_fluid());
+        b.edit([2, 110, 0], Stone);
+        b.step(period);
+        assert!((3..=10).all(|x| b.world.get(x, 110, 0) == Air));
+        // Repeat after settling. The entire downstream arm must drain.
         for wall in [2, 1] {
             b.edit([2, 110, 0], Air);
             b.step(period * 9);
@@ -135,6 +148,10 @@ fn the_next_wave_obeys_the_new_wall_and_a_restored_supply() {
                 );
             }
             b.edit([wall, 110, 0], Stone);
+            b.step(period * (reach - wall) as u64 - 1);
+            assert!((wall + 1..=reach).any(|x| b.world.get(x, 110, 0).is_fluid()));
+            b.step(1);
+            assert!((wall + 1..=10).all(|x| b.world.get(x, 110, 0) == Air));
             b.step(period * 16);
             assert_eq!(b.world.get(0, 110, 0), source);
             for x in wall + 1..=10 {

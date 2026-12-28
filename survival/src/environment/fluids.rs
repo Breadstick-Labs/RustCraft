@@ -17,6 +17,17 @@ fn period(g: Generator, water: bool) -> u64 {
     }
 }
 
+fn lateral_cost(g: Generator, water: bool) -> u8 {
+    if water || g.is_nether() { 1 } else { 2 }
+}
+
+// The last shallow cell can still pour down, but cannot advance across
+// the floor. Don't reserve a horizontal turn for a dry bank beside it.
+fn can_spread(g: Generator, b: Block) -> bool {
+    b.fluid()
+        .is_some_and(|f| f.amount() > lateral_cost(g, f.kind == FluidKind::Water))
+}
+
 // Unseen terrain cannot supply or receive a passive wave. A saved
 // edit can still supply a pending outlet before its column is streamed in.
 fn neighbor(w: &World, p: Cell) -> Block {
@@ -181,6 +192,10 @@ impl FluidPaths {
     }
 }
 
+fn flowing(b: Block, water: bool) -> bool {
+    b.launch_id() == if water { 8 } else { 10 }
+}
+
 // Does an independent supply already own this receiver's appointment?
 fn other_supply(w: &World, p: Cell, kind: FluidKind, changed: Cell) -> bool {
     let above = add(p, [0, 1, 0]);
@@ -205,8 +220,15 @@ impl Environment {
         if !empty || !matches!(old, Block::Water | Block::Lava) {
             queue.cancel(p);
         }
+        let water = kind == FluidKind::Water;
+        let due = t + period(w.generator(), water);
         for d in SIDES.into_iter().chain([[0, -1, 0]]) {
             let q = add(p, d);
+            // A cut starts the drain clock just as a pour starts a new wave.
+            if w.loaded_block(q).is_some_and(|next| flowing(next, water)) {
+                queue.schedule(due, q);
+                continue;
+            }
             if queue.deadline(q).is_some() {
                 let block = neighbor(w, q);
                 if !block.water_material().is_kind(kind) && !other_supply(w, q, kind, p) {
@@ -303,10 +325,19 @@ impl Environment {
             }
             queue.schedule(due, p);
         }
+        let lateral = can_spread(w.generator(), b);
         for d in SIDES.into_iter().chain([[0, -1, 0]]) {
             let q = add(p, d);
-            if let Some(next) = w.loaded_block(q)
-                && w.contains_y(q[1])
+            let Some(next) = w.loaded_block(q) else {
+                continue;
+            };
+            if !w.contains_y(q[1]) {
+                continue;
+            }
+            if d[1] == 0 && flowing(next, water) {
+                // Even the last thin cell can withdraw supply from a stream.
+                queue.schedule(due, q);
+            } else if (d[1] == -1 || lateral)
                 && (install::accepts(next, water) || !water && d[1] == -1 && next.is_water())
             {
                 // Moving the source next door does not transfer its turn.
@@ -324,14 +355,17 @@ impl Environment {
         // draining into a trench must not reserve its bank against lava.
         let b = block.water_material();
         let above = neighbor(w, add(p, [0, 1, 0])).downward_fluid();
+        let horizontal = |kind| {
+            SIDES.into_iter().any(|d| {
+                let supply = inlet(w, p, d);
+                supply.is_kind(kind) && can_spread(w.generator(), supply)
+            })
+        };
         let water = b.is_water()
-            || (install::accepts(b, true)
-                && (above.is_water() || SIDES.into_iter().any(|d| inlet(w, p, d).is_water())));
+            || (install::accepts(b, true) && (above.is_water() || horizontal(FluidKind::Water)));
         let lava = b.is_lava()
             || (above.is_lava() && block.is_water())
-            || (install::accepts(b, false)
-                && (above.is_lava()
-                    || SIDES.into_iter().any(|d| neighbor(w, add(p, d)).is_lava())));
+            || (install::accepts(b, false) && (above.is_lava() || horizontal(FluidKind::Lava)));
         let water_due = t + period(w.generator(), true) - 1;
         if water {
             self.water.schedule(water_due, p);
@@ -342,7 +376,7 @@ impl Environment {
         }
         // Filling a hole changes the eligible outlets beside its inlet,
         // which are not direct neighbors of the changed floor.
-        if b.is_fluid() {
+        if b.is_fluid() && can_spread(w.generator(), b) {
             let (queue, delay) = if b.is_water() {
                 (&mut self.water, water_due)
             } else {
@@ -351,8 +385,7 @@ impl Environment {
             for d in SIDES {
                 let q = add(p, d);
                 if let Some(next) = w.loaded_block(q)
-                    && (install::accepts(next, b.is_water())
-                        || next.launch_id() == if b.is_water() { 8 } else { 10 })
+                    && (install::accepts(next, b.is_water()) || flowing(next, b.is_water()))
                 {
                     queue.schedule(delay, q);
                 }
@@ -432,13 +465,12 @@ impl Environment {
             return None;
         }
         let water = source == Block::Water;
-        let flowing = |b: Block| b.launch_id() == if water { 8 } else { 10 };
         let above = neighbor(w, add(p, [0, 1, 0])).downward_fluid();
         if !water && block.is_water() {
             // Only the downward lava appointment can harden the water.
             return above.is_lava().then_some(Block::Stone);
         }
-        if block != source && !flowing(block) && !install::accepts(block, water) {
+        if block != source && !flowing(block, water) && !install::accepts(block, water) {
             return None;
         }
         if block.is_lava()
@@ -457,34 +489,40 @@ impl Environment {
                 return Some(source);
             }
         }
-        let level = if above == source || flowing(above) {
+        let level = if above == source || flowing(above, water) {
             Some(8)
         } else {
             let mut best = 8;
             for (i, d) in SIDES.into_iter().enumerate() {
                 let q = add(p, d);
                 let b = supplies[i];
-                if b != source && !flowing(b) {
+                if b != source && !flowing(b, water) {
                     continue;
                 }
-                let below = neighbor(w, add(q, [0, -1, 0]));
-                if (admits_lava(below)
-                    || water && washable(below)
-                    || b != source && matches!(below.launch_id(), 8 | 10))
-                    && !neighbor(w, q).is_lower_slab()
-                    && !neighbor(w, q).is_lower_stair()
-                {
-                    continue;
+                // Downward priority governs spreading into new space.
+                // Digging under a settled stream doesn't disconnect the
+                // existing levels on its far side from their supply.
+                if !flowing(block, water) {
+                    let below = neighbor(w, add(q, [0, -1, 0]));
+                    if (admits_lava(below)
+                        || water && washable(below)
+                        || b != source && matches!(below.launch_id(), 8 | 10))
+                        && !neighbor(w, q).is_lower_slab()
+                        && !neighbor(w, q).is_lower_stair()
+                    {
+                        continue;
+                    }
                 }
                 let supply = b.fluid().expect("matching source or flow");
                 let step = supply.level() % 8;
                 if step >= best || step >= 7 {
                     continue;
                 }
-                // Existing downhill flow can recede one step per wave. Only
-                // new or reversing flow has to prove it can draw from above.
+                // A receding front borrows from the remaining fluid on
+                // either side, losing depth each wave. Only a new receiver
+                // needs a live upstream path to avoid refilling a dry cut.
                 if !supply.is_source()
-                    && block.fluid().is_none_or(|old| step >= old.level())
+                    && !flowing(block, water)
                     && !paths.fed(w, q, supply.level(), supply.kind)
                 {
                     continue;
@@ -503,12 +541,7 @@ impl Environment {
                 }
                 best = step;
             }
-            let new = best
-                + if source == Block::Water || w.generator().is_nether() {
-                    1
-                } else {
-                    2
-                };
+            let new = best + lateral_cost(w.generator(), water);
             // An unavailable side may be the missing upstream arm.
             // Preserve an established horizontal flow until the seam can
             // either confirm the supply or propagate the cut.
@@ -531,7 +564,7 @@ impl Environment {
             };
             (block != next).then_some(next)
         } else {
-            flowing(block).then_some(Block::Air)
+            flowing(block, water).then_some(Block::Air)
         }
     }
 }

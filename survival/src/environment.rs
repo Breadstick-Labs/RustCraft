@@ -639,6 +639,14 @@ impl Environment {
                 self.tilts.remove(&p);
             }
             self.changed.insert(p);
+            // A new stream depth changes horizontal supply and the mesh,
+            // but no supports, source status or material contact. Keep
+            // the liquid clock independent of the general neighbor queue.
+            if matches!(b.launch_id(), 8 | 10) && old.launch_id() == b.launch_id() {
+                self.wake_outlets(w, t, p, b);
+                self.react(w, t, p, old, b);
+                return true;
+            }
             let water_only = old.is_waterlogged() != b.is_waterlogged()
                 && old.with_waterlogged(false) == b.with_waterlogged(false);
             // Placing, advancing or scooping a liquid never needs to

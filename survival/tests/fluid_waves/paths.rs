@@ -209,35 +209,131 @@ fn a_single_feed_cannot_fill_the_far_corner_or_renew_itself() {
     }
 }
 
+fn with_lower_floor(g: Generator) -> Basin {
+    let mut b = Basin::new(g);
+    for x in -9..=16 {
+        for z in -9..=9 {
+            b.world.set(x, 105, z, Stone);
+        }
+    }
+    b
+}
+
 #[test]
 fn plugging_a_hole_restores_the_entire_puddle_and_drains_the_lower_floor() {
-    for (g, source, period, _) in LIQUIDS {
-        let mut b = Basin::new(g);
-        for x in -12..=12 {
-            for z in -12..=12 {
-                b.world.set(x, 105, z, Stone);
+    for (g, source, period, reach) in LIQUIDS {
+        for hole in [1, 0, reach] {
+            let mut b = with_lower_floor(g);
+            b.pour([0, 110, 0], source);
+            b.step(period * 12);
+            let original: Vec<_> = (-9..=9)
+                .flat_map(|x| (-9..=9).map(move |z| [x, 110, z]))
+                .map(|p| (p, b.world.loaded_block(p).unwrap()))
+                .collect();
+            b.edit([hole, 109, 0], Air);
+            for t in 1..=period * 39 {
+                if t == period * 14 + 1 {
+                    assert!(b.world.get(hole, 106, 0).fluid().unwrap().is_falling());
+                    assert!(b.world.get(hole + 1, 106, 0).is_fluid());
+                    b.edit([hole, 109, 0], Stone);
+                }
+                b.step(1);
+                // Lower floor four cells down, measured at wave boundaries.
+                // The last isolated tips survive one wave past the foot.
+                if t.is_multiple_of(period) && t >= period * 14 {
+                    let trace: &[(u8, usize)] = if reach == 3 {
+                        &[(8, 25), (8, 25), (8, 25), (4, 25), (4, 25), (0, 16), (0, 0)]
+                    } else {
+                        &[
+                            (8, 113),
+                            (8, 113),
+                            (8, 113),
+                            (6, 113),
+                            (6, 113),
+                            (4, 113),
+                            (4, 113),
+                            (2, 113),
+                            (2, 113),
+                            (0, 64),
+                            (0, 0),
+                        ]
+                    };
+                    if let Some(&expected) = trace.get((t / period - 14) as usize) {
+                        let foot = b.world.get(hole, 106, 0).fluid().map_or(0, |f| f.amount());
+                        let wet = (-8..=8)
+                            .flat_map(|x| (-8..=8).map(move |z| [x + hole, 106, z]))
+                            .filter(|&p| b.world.loaded_block(p).is_some_and(Block::is_fluid))
+                            .count();
+                        assert_eq!((foot, wet), expected, "{g:?} {source:?} hole={hole} t={t}");
+                    }
+                }
+                for &(p, block) in &original {
+                    assert_eq!(
+                        b.world.loaded_block(p),
+                        Some(block),
+                        "{g:?} {source:?} hole={hole} t={t} at {p:?}"
+                    );
+                }
+            }
+            for x in -9..=reach + 9 {
+                for z in -9..=9 {
+                    for y in 106..=108 {
+                        assert_eq!(b.world.get(x, y, z), Air, "{g:?} {source:?} {x} {y} {z}");
+                    }
+                }
             }
         }
-        let footprint = |w: &World| {
-            (-9..=9)
-                .flat_map(|x| (-9..=9).map(move |z| w.loaded_block([x, 110, z]).unwrap()))
-                .collect::<Vec<_>>()
-        };
-        b.pour([0, 110, 0], source);
-        b.step(period * 12);
-        let original = footprint(&b.world);
-        b.edit([1, 109, 0], Air);
-        b.step(period * 14);
-        assert!(b.world.get(1, 106, 0).fluid().unwrap().is_falling());
-        assert!(b.world.get(2, 106, 0).is_fluid());
-        b.edit([1, 109, 0], Stone);
-        b.step(period * 25);
-        assert_eq!(footprint(&b.world), original, "{g:?} {source:?}");
-        for x in -9..=9 {
-            for z in -9..=9 {
-                for y in 106..=108 {
-                    assert_eq!(b.world.get(x, y, z), Air, "{g:?} {source:?} {x} {y} {z}");
+    }
+}
+
+#[test]
+fn a_fall_preserves_an_existing_stream_but_cannot_start_one_across_a_gap() {
+    for (g, source, period, reach) in LIQUIDS {
+        for hole in [1, 2, 0] {
+            for settled in [true, false] {
+                let mut b = with_lower_floor(g);
+                b.channel(0, 10);
+                let shaft = [hole, 109, 0];
+                if settled {
+                    b.pour([0, 110, 0], source);
+                    b.step(period * 10);
+                    b.edit(shaft, Air);
+                } else {
+                    b.world.set(hole, 109, 0, Air);
+                    b.pour([0, 110, 0], source);
                 }
+                if !settled && hole == 0 {
+                    // A source starts spreading sideways on the second
+                    // wave even if the shaft underneath is still open.
+                    b.step(2 * period - 1);
+                    assert_eq!(b.world.get(1, 110, 0), Air);
+                    b.step(1);
+                    assert!(b.world.get(1, 110, 0).is_fluid());
+                    b.step(period * 12);
+                } else {
+                    b.step(period * 14);
+                }
+                assert!(b.world.get(hole, 106, 0).fluid().unwrap().is_falling());
+                let end = if settled || hole == 0 { reach } else { hole };
+                for x in 1..=reach + 1 {
+                    let expected =
+                        (x <= end).then_some(8 - (x as u8 * if reach == 3 { 2 } else { 1 }));
+                    assert_eq!(
+                        b.world.get(x, 110, 0).fluid().map(|f| f.amount()),
+                        expected,
+                        "{g:?} {source:?} settled={settled} hole={hole} x={x}"
+                    );
+                }
+                if settled && hole == 1 {
+                    b.edit([2, 110, 0], Stone);
+                    b.step(period * 10);
+                    b.edit([2, 110, 0], Air);
+                    b.step(period * 10);
+                    assert_eq!(b.world.get(2, 110, 0), Air);
+                }
+                b.edit(shaft, Stone);
+                b.step(period * 12);
+                assert!(b.world.get(reach, 110, 0).is_fluid());
             }
         }
     }
