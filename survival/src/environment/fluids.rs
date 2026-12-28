@@ -40,6 +40,10 @@ fn neighbor(w: &World, p: Cell) -> Block {
 fn inlet(w: &World, p: Cell, d: Cell) -> Block {
     let source = add(p, d);
     let block = w.loaded_block(source).unwrap_or(Block::Stone);
+    open_inlet(w, source, d, block)
+}
+
+fn open_inlet(w: &World, source: Cell, d: Cell, block: Block) -> Block {
     if block.is_waterlogged() {
         if !side_open_at(source, d.map(|v| -v), |q| neighbor(w, q)) {
             return block.with_waterlogged(false);
@@ -200,9 +204,31 @@ fn flowing(b: Block, water: bool) -> bool {
 fn other_supply(w: &World, p: Cell, kind: FluidKind, changed: Cell) -> bool {
     let above = add(p, [0, 1, 0]);
     above != changed && neighbor(w, above).downward_fluid().is_kind(kind)
-        || SIDES
-            .into_iter()
-            .any(|d| add(p, d) != changed && inlet(w, p, d).is_kind(kind))
+        || SIDES.into_iter().any(|d| {
+            if add(p, d) == changed {
+                return false;
+            }
+            let supply = inlet(w, p, d);
+            supply.is_kind(kind) && can_spread(w.generator(), supply)
+        })
+}
+
+// A bucket can leave one reusable turn at its exact cell. Once it has
+// expired, retry an explicit air edit only for a real inlet. A saved
+// inlet in an evicted column keeps the turn but cannot spread here.
+fn retry_outlet(w: &World, p: Cell, source: Block) -> bool {
+    if w.edited_block(p) != Some(Block::Air) {
+        return true;
+    }
+    let water = source == Block::Water;
+    let above = neighbor(w, add(p, [0, 1, 0])).downward_fluid();
+    above == source
+        || flowing(above, water)
+        || SIDES.into_iter().any(|d| {
+            let q = add(p, d);
+            let b = open_inlet(w, q, d, neighbor(w, q));
+            b == source || flowing(b, water) && can_spread(w.generator(), b)
+        })
 }
 
 impl Environment {
@@ -321,7 +347,12 @@ impl Environment {
                 && turn < due
                 && !other_supply(w, p, kind, p)
             {
-                due = turn;
+                if t < turn {
+                    due = turn;
+                } else {
+                    // No players may have been present to consume this turn.
+                    queue.cancel(p);
+                }
             }
             queue.schedule(due, p);
         }
@@ -419,7 +450,7 @@ impl Environment {
                 let Some(p) = queue.pop(t) else { break };
                 if let Some(block) = motion::scheduled_block(w, players, p) {
                     due.push((p, block, source, renew));
-                } else {
+                } else if retry_outlet(w, p, source) {
                     queue.schedule(t + 100, p);
                 }
             }

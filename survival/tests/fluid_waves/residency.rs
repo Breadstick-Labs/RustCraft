@@ -396,3 +396,99 @@ fn the_last_arriving_face_resolves_heat_even_when_the_fitting_cannot_drain() {
         }
     }
 }
+
+#[test]
+fn only_a_capable_inlet_keeps_its_earlier_turn_across_a_seam() {
+    for (g, source, delay, reach) in LIQUIDS {
+        for start in [-1, -1 - reach] {
+            let mut terrain = Basin::new(g);
+            for x in start..=1 {
+                for z in [6, 8] {
+                    terrain.world.set(x, 110, z, Stone);
+                }
+            }
+            for x in [start - 1, 2] {
+                terrain.world.set(x, 110, 7, Stone);
+            }
+            let bank = [start, 110, 7];
+            let gap = [0, 110, 7];
+            let mut b = arena(g);
+            let column = |p| terrain.world.loaded(chunk(p)).unwrap().clone();
+            b.world.install(chunk(bank), column(bank));
+            b.pour(bank, source);
+            b.advance(15 * delay);
+            assert!(b.world.loaded_block([-1, 110, 7]).unwrap().is_fluid());
+            b.world.install(chunk(gap), column(gap));
+            b.advance(delay - 1);
+            assert_eq!(b.world.loaded_block(gap), Some(Air));
+            b.pour([1, 110, 7], source);
+            b.advance(1);
+            assert_eq!(b.world.loaded_block(gap).unwrap().is_fluid(), start == -1);
+            b.advance(delay - 2);
+            assert_eq!(b.world.loaded_block(gap).unwrap().is_fluid(), start == -1);
+            b.advance(1);
+            assert!(b.world.loaded_block(gap).unwrap().is_fluid());
+        }
+    }
+}
+
+#[test]
+fn a_dormant_pickup_cannot_renew_an_expired_turn() {
+    for (g, source, delay, _) in LIQUIDS {
+        for evict in [false, true] {
+            let (at, a, c) = edge(g, [1, 0], 0, Air, 0);
+            let mut b = arena(g);
+            b.world.install(chunk(at(0)), a.clone());
+            b.world.install(chunk(at(1)), c);
+            b.pour(at(0), source);
+            b.advance(delay - 1);
+            b.scoop(at(0));
+            if evict {
+                b.world.unload(chunk(at(0)));
+                b.advance(100);
+                b.world.install(chunk(at(0)), a);
+            } else {
+                for _ in 0..delay {
+                    b.life.time += 1;
+                    b.life.environment.tick(&mut b.world, b.life.time, &[]);
+                }
+            }
+            b.pour(at(0), source);
+            b.advance(delay - 1);
+            assert_eq!(b.world.loaded_block(at(1)), Some(Air));
+            // This second turn is still live and must survive an immediate refill.
+            b.scoop(at(0));
+            b.pour(at(0), source);
+            b.advance(1);
+            assert!(b.world.loaded_block(at(1)).unwrap().is_fluid());
+        }
+    }
+}
+
+#[test]
+fn a_sealed_wet_fitting_cannot_extend_a_vacated_bucket_turn() {
+    for (at_side, cover) in [(WetMangroveRoots, Air), (Stone, WetSlab)] {
+        let g = Generator::Trials;
+        let (at, a, c) = edge(g, [1, 0], 0, Air, 0);
+        let mut b = arena(g);
+        b.world.install(chunk(at(0)), a.clone());
+        b.world.install(chunk(at(1)), c);
+        b.pour(at(0), Water);
+        b.advance(4);
+        b.scoop(at(0));
+        let [x, y, z] = at(0);
+        b.world.set(x - 1, y, z, at_side);
+        b.world.set(x, y + 1, z, cover);
+        b.world.unload(chunk(at(0)));
+        b.advance(100);
+        b.world.install(chunk(at(0)), a);
+        // The fitting was present when the original turn expired.
+        // Clear the bucket's vertical sightline before placing again.
+        b.world.set(x, y + 1, z, Air);
+        b.pour(at(0), Water);
+        b.advance(4);
+        assert_eq!(b.world.loaded_block(at(1)), Some(Air));
+        b.advance(1);
+        assert_eq!(b.world.loaded_block(at(1)), Some(FlowingWater));
+    }
+}

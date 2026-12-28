@@ -51,7 +51,16 @@ impl Outlets<'_> {
         {
             return;
         }
-        self.schedule(to, water);
+        // A terminal stream may still fall. It cannot own a horizontal
+        // appointment that a new pour on the opposite bank could reuse.
+        if from[1] != to[1]
+            || self
+                .world
+                .loaded_block(from)
+                .is_some_and(|b| can_spread(self.world.generator(), b.water_material()))
+        {
+            self.schedule(to, water);
+        }
     }
 
     fn schedule(&mut self, to: Cell, water: bool) {
@@ -67,7 +76,7 @@ impl Outlets<'_> {
     // have failed its upstream check. Follow only the downstream arm,
     // strictly increasing distance (at most seven steps), once per cell.
     fn reopen(&mut self, p: Cell, flow: Fluid) {
-        if !self.revisited.insert(p) {
+        if !can_spread(self.world.generator(), flow.host) || !self.revisited.insert(p) {
             return;
         }
         let water = flow.kind == FluidKind::Water;
