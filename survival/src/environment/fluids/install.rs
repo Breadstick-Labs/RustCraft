@@ -135,7 +135,7 @@ impl Outlets<'_> {
                     // (and failed) to find the source. Recheck only those.
                     if matches!(
                         (source, target),
-                        (Block::Water, Block::FlowingWater) | (Block::Lava, Block::FlowingLava)
+                        (Block::Water, Block::FlowingWater) | (Block::Lava, Block::LavaFlow2)
                     ) && self.world.edited_block(mouth).is_none()
                     {
                         for side in SIDES {

@@ -160,6 +160,29 @@ fn two_ends_refill_three_buckets_only_for_water() {
 }
 
 #[test]
+fn a_depth_only_change_is_a_terrain_edit_on_either_side_of_zero() {
+    for middle in [0, 1, 7] {
+        let mut b = Basin::new(Generator::Trials);
+        b.channel(middle - 2, middle + 2);
+        b.edit([middle - 2, 110, 0], Lava);
+        b.edit([middle + 2, 110, 0], Lava);
+        b.step(120);
+        let p = [middle - 1, 110, 0];
+        assert_eq!(b.world.edited_block(p), Some(LavaFlow2));
+        b.life.take_changes();
+        b.edit([middle - 2, 110, 0], Air);
+        b.step(30);
+        assert_eq!(b.world.edited_block(p), Some(LavaFlow6));
+        assert!(b.life.take_changes().contains(&p));
+        b.restart();
+        assert_eq!(b.world.loaded_block(p), Some(LavaFlow6));
+        b.step(180);
+        assert_eq!(b.world.loaded_block(p), Some(LavaFlow6));
+        assert_eq!(b.world.get(middle - 2, 110, 0), Air);
+    }
+}
+
+#[test]
 fn shaft_and_puddle_drain_across_a_checkpoint_with_the_collected_bucket() {
     for (g, source, period, reach) in LIQUIDS {
         let mut b = Basin::new(g);

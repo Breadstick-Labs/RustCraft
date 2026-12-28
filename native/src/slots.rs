@@ -202,14 +202,15 @@ impl Slot {
 
     fn resume_dimensions(
         info: &mut Info,
-        world: &World,
-        parked: &BTreeMap<Dimension, World>,
+        world: &mut World,
+        parked: &mut BTreeMap<Dimension, World>,
     ) -> io::Result<()> {
-        let home = rustcraft_net::SlotState::checked_home(
+        let home = rustcraft_net::SlotState::restore_layers(
             info.explorer.journey.dimension,
             world,
+            &mut info.life,
             parked,
-            &info.other_life,
+            &mut info.other_life,
         )
         .map_err(io::Error::other)?;
         info.explorer.journey.home_emeralds = home.has_emeralds();
@@ -372,7 +373,7 @@ impl Slot {
         if !info.player.valid() {
             return Err(io::Error::other("Invalid saved player"));
         }
-        let world = World::load(&path.join(terrain_file(info.checkpoint)))?;
+        let mut world = World::load(&path.join(terrain_file(info.checkpoint)))?;
         let mut parked = BTreeMap::new();
         for dim in info.other_life.keys() {
             parked.insert(
@@ -380,7 +381,7 @@ impl Slot {
                 World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
             );
         }
-        if let Err(error) = Self::resume_dimensions(&mut info, &world, &parked) {
+        if let Err(error) = Self::resume_dimensions(&mut info, &mut world, &mut parked) {
             if info.sharing.is_some() {
                 return Err(io::Error::other(
                     "Incomplete shared checkpoint. Open the separate backup to recover.",

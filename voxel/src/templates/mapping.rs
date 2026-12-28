@@ -343,7 +343,8 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         "campfire" if flag("lit") => JackOLantern,
         "candle" | "white_candle" | "red_candle" if !flag("lit") => DeadBush,
         "water" => Block::water(number("level").min(8)),
-        "lava" if number("level") != 0 => FlowingLava,
+        "lava" if materials == Materials::Historical && number("level") != 0 => FlowingLava,
+        "lava" => Block::lava(number("level").min(8)),
         "snow" if number("layers") == 8 => Snow,
         "water_cauldron" => Block::cauldron(number("level")),
         "brewing_stand" => Block::brewing_stand(
@@ -1436,6 +1437,18 @@ mod tests {
             ("wither_rose", WitherRose),
         ] {
             assert_eq!(map(state, 1), block, "{state}");
+        }
+    }
+
+    #[test]
+    fn lava_levels_keep_historical_ids_and_retain_current_depth() {
+        for (level, expected) in [(0, Lava), (2, LavaFlow2), (7, LavaFlow7), (9, FallingLava)] {
+            let state = format!("rustcraft:lava[level={level}]");
+            assert_eq!(super::map(Materials::Extended, &state, 0), expected);
+            assert_eq!(
+                super::map(Materials::Historical, &state, 0),
+                if level == 0 { Lava } else { FlowingLava }
+            );
         }
     }
 

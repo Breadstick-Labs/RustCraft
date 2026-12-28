@@ -568,6 +568,17 @@ mod tests {
                     piece.visit(variant, turn as u64, |pos, block| {
                         let &(p, before, key, source) = previous.next().unwrap();
                         assert_eq!(pos, p);
+                        if before == FlowingLava {
+                            let level = source
+                                .strip_prefix("rustcraft:lava[level=")
+                                .and_then(|s| s.strip_suffix(']'))
+                                .unwrap()
+                                .parse::<u8>()
+                                .unwrap();
+                            assert_ne!(level, 0);
+                            assert_eq!(block, Block::lava(level.min(8)));
+                            return;
+                        }
                         if block != before {
                             let name =
                                 key.expect("unexpected change to an exact material or marker");

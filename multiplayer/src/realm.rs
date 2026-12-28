@@ -41,6 +41,8 @@ mod fish_tests;
 #[cfg(test)]
 mod fishing_tests;
 #[cfg(test)]
+mod fluid_tests;
+#[cfg(test)]
 mod glow_tests;
 #[cfg(test)]
 mod gravity_tests;
@@ -291,7 +293,8 @@ impl Layer {
         }
     }
 
-    fn new(world: World, life: Life) -> Self {
+    fn new(mut world: World, mut life: Life) -> Self {
+        life.environment.restore_terrain(&mut world);
         let revisions = world.edited_positions().map(|p| (p, 1)).collect();
         Self {
             world,

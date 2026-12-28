@@ -1,0 +1,184 @@
+//! A depth change must cross the same revision, serialization and save
+//! boundaries as a mined block, including at the negative chunk edge.
+use super::*;
+use rustcraft_survival::Stack;
+use rustcraft_voxel::{
+    Block::{self, *},
+    Column,
+};
+use std::fs;
+
+const HOST: Id = [37; 32];
+const GUEST: Id = [38; 32];
+
+fn receive(r: &Realm, id: Id, seen: &mut Baseline, world: &mut World) -> Result<usize> {
+    let frame = r.frame(&id, seen)?;
+    let decoded = Frame::from_scene(frame.decode_scene()?).unwrap();
+    let mut count = 0;
+    for patch in decoded.patches {
+        let pos = ChunkPos {
+            x: patch.x,
+            z: patch.z,
+        };
+        let cells: Vec<_> = patch
+            .cells
+            .into_iter()
+            .map(|(i, b)| (i, Block::from_state_id(b).unwrap()))
+            .collect();
+        count += cells.len();
+        assert!(world.apply_edits(pos, &cells));
+    }
+    Ok(count)
+}
+
+fn remote(r: &Realm) -> World {
+    let world = &r.layers[&Dimension::Overworld].world;
+    World::with_generator(world.seed(), world.generator())
+}
+
+#[test]
+fn depth_changes_reach_a_guest_an_initial_view_and_a_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "7", None)?;
+    r.join(HOST, "Miner".into(), 2)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for x in -2..=2 {
+        for z in -2..=2 {
+            layer.world.install(
+                ChunkPos { x, z },
+                Column::empty_for(layer.world.generator()),
+            );
+        }
+    }
+    let channels = [(0, 0), (7, 4)];
+    for (mid, z) in channels {
+        for x in mid - 2..=mid + 2 {
+            layer.world.set(x, 109, z, Stone);
+            for side in [z - 1, z + 1] {
+                layer.world.set(x, 110, side, Stone);
+            }
+        }
+        for x in [mid - 3, mid + 3] {
+            layer.world.set(x, 110, z, Stone);
+        }
+        for x in [mid - 2, mid + 2] {
+            assert!(layer.life.change(&mut layer.world, [x, 110, z], Lava));
+        }
+    }
+    let feet = [0.5, 111., 4.5];
+    layer.world.set(0, 110, 4, Stone);
+    r.online.get_mut(&HOST).unwrap().player.relocate(feet);
+    for _ in 0..120 {
+        r.step();
+    }
+    let mut client = remote(&r);
+    let mut seen = Baseline::default();
+    assert!(receive(&r, HOST, &mut seen, &mut client)? > 16);
+    assert_eq!(receive(&r, HOST, &mut seen, &mut client)?, 0);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for (mid, z) in channels {
+        let b = client.edited_block([mid - 1, 110, z]).unwrap();
+        assert_eq!(b, LavaFlow2);
+        assert_eq!(b.fluid().unwrap().amount(), 6);
+        assert!(layer.life.change(&mut layer.world, [mid - 2, 110, z], Air));
+    }
+    for _ in 0..30 {
+        r.step();
+    }
+    assert_eq!(receive(&r, HOST, &mut seen, &mut client)?, 4);
+    let check = |view: &World| {
+        for (mid, z) in channels {
+            let b = view.edited_block([mid - 1, 110, z]).unwrap();
+            assert_eq!(b, LavaFlow6);
+            assert_eq!(b.fluid().unwrap().amount(), 2);
+            assert_eq!(view.edited_block([mid - 2, 110, z]), Some(Air));
+        }
+    };
+    check(&client);
+    r.join(GUEST, "Guest".into(), 2)?;
+    r.online.get_mut(&GUEST).unwrap().player.relocate(feet);
+    let mut late = remote(&r);
+    receive(&r, GUEST, &mut Baseline::default(), &mut late)?;
+    check(&late);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "ignored", None)?;
+    r.join(GUEST, "Guest".into(), 2)?;
+    let mut resumed = remote(&r);
+    receive(&r, GUEST, &mut Baseline::default(), &mut resumed)?;
+    check(&resumed);
+    Ok(())
+}
+
+#[test]
+fn interrupted_upgrade_preserves_the_old_index_and_all_saved_levels() -> Result<()> {
+    use serde_json::json;
+    let dir = tempfile::tempdir()?;
+    let folder = dir.path();
+    let mut r = Realm::open(folder, "64", None)?;
+    r.join(HOST, "Miner".into(), 1)?;
+    let stack = Some(Stack::one(325));
+    r.explorers.get_mut(&HOST).unwrap().pack.items.belt[0] = stack;
+    r.online
+        .get_mut(&HOST)
+        .unwrap()
+        .player
+        .relocate([0.5, 111., 4.5]);
+    let p = [-1, 110, 0];
+    let q = [16, 110, 0];
+    for (dim, layer) in &mut r.layers {
+        layer.world.set(-1, 110, 0, FlowingLava);
+        layer.world.set(16, 110, 0, FlowingLava);
+        layer.world.set(1, 110, 0, WetSlab);
+        layer.world.set(2, 110, 0, Glass);
+        let mut env = serde_json::to_value(&layer.life.environment)?;
+        let delay = if *dim == Dimension::Nether { 10 } else { 30 };
+        env["flow"] = json!([[p, 6], [q, 8]]);
+        env["lava"] = json!([[delay, p], [delay, q]]);
+        env["water"] = json!([[5, [1, 110, 0]]]);
+        layer.life.environment = serde_json::from_value(env)?;
+    }
+    let seed = r.layers[&Dimension::Overworld].world.seed();
+    r.checkpoint().write()?;
+    drop(r);
+    let index = fs::read(folder.join("level.rcnet"))?;
+    let original = fs::read(folder.join("level-a.rcvox"))?;
+    let read = || -> Result<Realm> {
+        let mut r = Realm::open(folder, "ignored", None)?;
+        for (dim, layer) in &r.layers {
+            assert_eq!(layer.world.seed(), seed);
+            assert_eq!(layer.world.edited_block(p), Some(LavaFlow6));
+            assert_eq!(layer.world.edited_block(q), Some(FallingLava));
+            assert_eq!(layer.world.edited_block([1, 110, 0]), Some(WetSlab));
+            assert_eq!(layer.world.edited_block([2, 110, 0]), Some(Glass));
+            let env = serde_json::to_value(&layer.life.environment)?;
+            let delay = if *dim == Dimension::Nether { 10 } else { 30 };
+            assert_eq!(env["lava"], json!([[delay, p], [delay, q]]));
+            assert_eq!(env["water"], json!([[5, [1, 110, 0]]]));
+            assert_eq!(env["flow"], json!([]));
+        }
+        r.join(HOST, "Miner".into(), 1)?;
+        assert_eq!(r.explorers[&HOST].pack.items.belt[0], stack);
+        let mut view = remote(&r);
+        receive(&r, HOST, &mut Baseline::default(), &mut view)?;
+        assert_eq!(view.edited_block(p), Some(LavaFlow6));
+        assert_eq!(view.edited_block(q), Some(FallingLava));
+        Ok(r)
+    };
+    let r = read()?;
+    // Force an I/O failure on the last of the three new snapshots.
+    let blocked = folder.join("end-a.rcvox");
+    fs::create_dir(&blocked)?;
+    assert!(r.checkpoint().write().is_err());
+    drop(r);
+    assert_eq!(fs::read(folder.join("level.rcnet"))?, index);
+    assert_eq!(fs::read(folder.join("level-a.rcvox"))?, original);
+    fs::remove_dir(&blocked)?;
+    read()?.checkpoint().write()?;
+    assert_ne!(fs::read(folder.join("level.rcnet"))?, index);
+    assert_eq!(fs::read(folder.join("level-a.rcvox"))?, original);
+    read()?;
+    Ok(())
+}

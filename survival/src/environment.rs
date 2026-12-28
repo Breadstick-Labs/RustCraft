@@ -411,7 +411,12 @@ pub struct Environment {
     falling: Vec<motion::Falling>,
     #[serde(skip)]
     pub(crate) anvil_impacts: Vec<(Cell, u8)>,
-    #[serde(with = "entries")]
+    // Read-only legacy distances. Consumed when paired with their terrain.
+    #[serde(
+        default,
+        serialize_with = "entries::serialize",
+        deserialize_with = "fluids::legacy::levels"
+    )]
     flow: BTreeMap<Cell, u8>,
     #[serde(default = "legacy_world")]
     migrate_1_2: bool,
@@ -694,12 +699,8 @@ impl Environment {
                 self.set(w, t, other, Block::Air);
             }
             if (b.is_water() && washable(old))
-                || (old.is_straw_bed()
-                    && matches!(
-                        b,
-                        Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
-                    ))
-                || (matches!(b, Block::Lava | Block::FlowingLava)
+                || (old.is_straw_bed() && (b.is_fire() || b.is_lava()))
+                || (b.is_lava()
                     && matches!(
                         old.circuit_id(),
                         77 | 4177 | 4188 | 4192 | 4199 | 4302 | 4304
@@ -715,9 +716,6 @@ impl Environment {
             } else if b.is_solid() || fluids::blocks_incoming_water(b) {
                 // Reopening this outlet must start a fresh delay.
                 self.water.cancel(p);
-            }
-            if b != Block::FlowingLava {
-                self.flow.remove(&p);
             }
             self.growth.remove(&p);
             self.crops.remove(&p);
@@ -909,9 +907,7 @@ impl Environment {
         try_trap: impl FnOnce(&mut World, Cell) -> bool,
     ) {
         self.discharge_sculk(w, t);
-        if self.migrate_1_2 {
-            self.upgrade_states(w);
-        }
+        self.restore_terrain(w);
         let overworld = crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld;
         if overworld && t >= self.until {
             let random = mix(w.seed() ^ t);
@@ -1388,7 +1384,7 @@ impl Environment {
             && SIDES
                 .into_iter()
                 .chain([[0, -1, 0]])
-                .any(|d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+                .any(|d| get(w, add(p, d)).is_lava())
             && let Some(site) = std::iter::once([0, 1, 0])
                 .chain(SIDES.into_iter().filter(|_| sign))
                 .map(|d| add(p, d))

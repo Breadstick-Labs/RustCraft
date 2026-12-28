@@ -1,8 +1,9 @@
 //! Delayed, host-authoritative fluids. Resolve one wave against unchanged
 //! terrain before applying it so scan order cannot affect speed or branching.
 mod install;
+pub(super) mod legacy;
 use super::*;
-use rustcraft_voxel::water::side_open;
+use rustcraft_voxel::{FluidKind, water::side_open};
 
 // Unseen terrain cannot supply or receive a passive wave. A saved
 // edit can still supply a pending outlet before its column is streamed in.
@@ -10,24 +11,6 @@ fn neighbor(w: &World, p: Cell) -> Block {
     w.loaded_block(p)
         .or_else(|| w.edited_block(p))
         .unwrap_or(Block::Stone)
-}
-
-/// Generated lava has no saved simulation level. Infer only the two
-/// shapes a spring can emit, never turn a detached trickle into a source.
-fn spring_level(w: &World, p: Cell) -> Option<u8> {
-    if w.edited_block(p).is_some() {
-        return None;
-    }
-    if matches!(
-        neighbor(w, add(p, [0, 1, 0])),
-        Block::Lava | Block::FlowingLava
-    ) {
-        return Some(8);
-    }
-    SIDES
-        .into_iter()
-        .any(|d| neighbor(w, add(p, d)) == Block::Lava)
-        .then_some(if w.generator().is_nether() { 1 } else { 2 })
 }
 
 /// Direction points from a receiving cell to a potential supply.
@@ -162,10 +145,14 @@ impl FluidPaths {
     /// Do not let a receding stream fill the very hole that cut its supply.
     /// Follow strictly decreasing levels, at most seven edges, to a live
     /// source or waterfall. Another independently fed arm can still take over.
-    fn fed(&mut self, w: &mut World, p: Cell, level: u8) -> bool {
+    fn fed(&mut self, w: &mut World, p: Cell, level: u8, kind: FluidKind) -> bool {
         match level {
             0 => return true,
-            8 => return get(w, add(p, [0, 1, 0])).downward_fluid().is_water(),
+            8 => {
+                return neighbor(w, add(p, [0, 1, 0]))
+                    .downward_fluid()
+                    .is_kind(kind);
+            }
             _ => {}
         }
         if let Some(&fed) = self.supplied.get(&p) {
@@ -173,9 +160,9 @@ impl FluidPaths {
         }
         let fed = SIDES.into_iter().any(|d| {
             let q = add(p, d);
-            inlet(w, p, d)
-                .water_level()
-                .is_some_and(|up| up % 8 < level && self.fed(w, q, up))
+            inlet(w, p, d).fluid().is_some_and(|up| {
+                up.kind == kind && up.level() % 8 < level && self.fed(w, q, up.level(), kind)
+            })
         });
         self.supplied.insert(p, fed);
         fed
@@ -224,7 +211,6 @@ impl Environment {
         } else {
             self.water.cancel(p);
         }
-        self.flow.remove(&p);
         self.growth.remove(&p);
         self.crops.remove(&p);
     }
@@ -290,17 +276,14 @@ impl Environment {
     fn source(w: &mut World, p: Cell, block: Block) -> Option<Block> {
         Some(match block {
             b if b.water_material().is_water() => Block::Water,
-            Block::Lava | Block::FlowingLava => Block::Lava,
+            b if b.is_lava() => Block::Lava,
             b if b == Block::Air || washable(b) => {
                 let up = get(w, add(p, [0, 1, 0])).downward_fluid();
-                if admits_lava(b) && matches!(up, Block::Lava | Block::FlowingLava) {
+                if admits_lava(b) && up.is_lava() {
                     Block::Lava
                 } else if up.is_water() || SIDES.iter().any(|&d| inlet(w, p, d).is_water()) {
                     Block::Water
-                } else if admits_lava(b)
-                    && SIDES.iter().any(|&d| {
-                        matches!(neighbor(w, add(p, d)), Block::Lava | Block::FlowingLava)
-                    })
+                } else if admits_lava(b) && SIDES.iter().any(|&d| neighbor(w, add(p, d)).is_lava())
                 {
                     Block::Lava
                 } else {
@@ -330,31 +313,24 @@ impl Environment {
                 }
                 let block = get(w, p);
                 if Self::source(w, p, block) == Some(source)
-                    && let Some(change) = self.flow_change(w, p, block, source, &mut paths)
+                    && let Some(change) = Self::flow_change(w, p, block, source, &mut paths)
                 {
                     changes.push((p, change));
                 }
             }
         }
-        for (p, (material, level)) in changes {
-            let changed = self.set(w, t, p, material);
-            if let Some(level) = level
-                && self.flow.insert(p, level) != Some(level)
-                && !changed
-            {
-                self.wake_in(w.generator(), t, p);
-            }
+        for (p, material) in changes {
+            self.set(w, t, p, material);
         }
     }
 
     fn flow_change(
-        &self,
         w: &mut World,
         p: Cell,
         block: Block,
         source: Block,
         paths: &mut FluidPaths,
-    ) -> Option<(Block, Option<u8>)> {
+    ) -> Option<Block> {
         let down = add(p, [0, -1, 0]);
         // Waterlogged blocks emit through open faces. Their own cell
         // cannot be replaced by flowing water or an incoming lava fall.
@@ -370,19 +346,16 @@ impl Environment {
                 .chain([[0, 1, 0]])
                 .any(|d| neighbor(w, add(p, d)).water_material().is_water())
         {
-            return Some((
-                if block == Block::Lava {
-                    Block::Obsidian
-                } else {
-                    Block::Cobblestone
-                },
-                None,
-            ));
+            return Some(if block == Block::Lava {
+                Block::Obsidian
+            } else {
+                Block::Cobblestone
+            });
         }
         let above = get(w, add(p, [0, 1, 0])).downward_fluid();
-        if block.is_water() && matches!(above, Block::Lava | Block::FlowingLava) {
+        if block.is_water() && above.is_lava() {
             // Lava entering from overhead hardens the receiving water cell.
-            return Some((Block::Stone, None));
+            return Some(Block::Stone);
         }
         if source == Block::Lava
             && block.is_fluid()
@@ -392,7 +365,7 @@ impl Environment {
                 .chain([[0, 1, 0]])
                 .any(|d| neighbor(w, add(p, d)) == Block::BlueIce)
         {
-            return Some((Block::Basalt, None));
+            return Some(Block::Basalt);
         }
         if block.water_material() == source {
             return None;
@@ -419,24 +392,16 @@ impl Environment {
                 {
                     continue;
                 }
-                let step = if b == source {
-                    0
-                } else {
-                    b.water_level()
-                        .or_else(|| self.flow.get(&q).copied())
-                        .or_else(|| spring_level(w, q))
-                        .unwrap_or(7)
-                        % 8
-                };
+                let supply = b.fluid().expect("matching source or flow");
+                let step = supply.level() % 8;
                 if step >= best || step >= 7 {
                     continue;
                 }
                 // Existing downhill flow can recede one step per wave. Only
                 // new or reversing flow has to prove it can draw from above.
-                if water
-                    && b != Block::Water
-                    && block.water_level().is_none_or(|old| step >= old)
-                    && !paths.fed(w, q, b.water_level().unwrap())
+                if !supply.is_source()
+                    && block.fluid().is_none_or(|old| step >= old.level())
+                    && !paths.fed(w, q, supply.level(), supply.kind)
                 {
                     continue;
                 }
@@ -458,7 +423,7 @@ impl Environment {
                 let floor = get(w, down);
                 floor.water_material().is_water_source() || blocks_incoming_water(floor)
             } {
-                return Some((Block::Water, None));
+                return Some(Block::Water);
             }
             let new = best
                 + if source == Block::Water || w.generator().is_nether() {
@@ -469,17 +434,14 @@ impl Environment {
             (new < 8).then_some(new)
         };
         if let Some(level) = level {
-            if water {
-                let next = Block::water(level);
-                (block != next).then_some((next, None))
+            let next = if water {
+                Block::water(level)
             } else {
-                (block != Block::FlowingLava || self.flow.get(&p) != Some(&level))
-                    .then_some((Block::FlowingLava, Some(level)))
-            }
-        } else if flowing(block) {
-            Some((Block::Air, None))
+                Block::lava(level)
+            };
+            (block != next).then_some(next)
         } else {
-            None
+            flowing(block).then_some(Block::Air)
         }
     }
 }

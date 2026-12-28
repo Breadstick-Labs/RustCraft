@@ -59,8 +59,8 @@ impl Record {
         for (dim, data) in self.others {
             parked.insert(dim, decode(&data)?);
         }
-        let world = decode(&self.terrain)?;
-        Slot::resume_dimensions(&mut info, &world, &parked)?;
+        let mut world = decode(&self.terrain)?;
+        Slot::resume_dimensions(&mut info, &mut world, &mut parked)?;
         Ok((info, world, parked))
     }
 }

@@ -54,10 +54,32 @@ impl SlotState<'_> {
         Ok(home)
     }
 
+    /// Pair every saved simulation with its terrain before the first preview
+    /// or guest overlay. Embedders can also attach directly to an old slot.
+    pub fn restore_layers(
+        active: Dimension,
+        world: &mut World,
+        life: &mut Life,
+        parked: &mut BTreeMap<Dimension, World>,
+        other_life: &mut BTreeMap<Dimension, Life>,
+    ) -> Result<Generator> {
+        let home = Self::checked_home(active, world, parked, other_life)?;
+        life.environment.restore_terrain(world);
+        for (dim, layer) in parked {
+            other_life
+                .get_mut(dim)
+                .expect("checked dimensions")
+                .environment
+                .restore_terrain(layer);
+        }
+        Ok(home)
+    }
+
     pub fn open(&mut self) -> Result<Embedded> {
-        let home = Self::checked_home(
+        let home = Self::restore_layers(
             self.explorer.journey.dimension,
             self.world,
+            self.life,
             self.parked,
             self.other_life,
         )?;
