@@ -210,3 +210,25 @@ fn moving_the_bucket_one_or_two_blocks_starts_a_fresh_clock_in_both_directions()
         }
     }
 }
+
+#[test]
+fn a_receding_arm_cannot_donate_its_turn_to_the_other_bank() {
+    for (g, source, period, _) in LIQUIDS {
+        for cut in [false, true] {
+            let mut b = Basin::new(g);
+            b.channel(-2, 1);
+            b.pour([-2, 110, 0], source);
+            b.step(2 * period - 1);
+            assert!(b.world.get(-1, 110, 0).is_fluid());
+            if cut {
+                b.scoop([-2, 110, 0]);
+            }
+            b.pour([1, 110, 0], source);
+            let delay = if cut { period } else { 1 };
+            b.step(delay - 1);
+            assert_eq!(b.world.get(0, 110, 0), Air);
+            b.step(1);
+            assert!(b.world.get(0, 110, 0).is_fluid());
+        }
+    }
+}

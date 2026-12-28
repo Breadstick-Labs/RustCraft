@@ -203,13 +203,20 @@ fn flowing(b: Block, water: bool) -> bool {
 // Does an independent supply already own this receiver's appointment?
 fn other_supply(w: &World, p: Cell, kind: FluidKind, changed: Cell) -> bool {
     let above = add(p, [0, 1, 0]);
+    let mut paths = FluidPaths::default();
     above != changed && neighbor(w, above).downward_fluid().is_kind(kind)
         || SIDES.into_iter().any(|d| {
-            if add(p, d) == changed {
+            let q = add(p, d);
+            if q == changed {
                 return false;
             }
+            // A receding arm can still be deep enough to spread. Keep its
+            // turn only if it could actually fill the dry receiver.
             let supply = inlet(w, p, d);
-            supply.is_kind(kind) && can_spread(w.generator(), supply)
+            can_spread(w.generator(), supply)
+                && supply
+                    .fluid()
+                    .is_some_and(|f| f.kind == kind && paths.fed(w, q, f.level(), kind))
         })
 }
 
