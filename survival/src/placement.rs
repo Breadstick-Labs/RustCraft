@@ -57,6 +57,36 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
     }
 }
 
+/// Resulting terrain and vessel for a liquid draw. A cauldron exchanges
+/// its contents separately. Plants that need water keep their host liquid.
+pub(crate) fn draw_liquid(block: Block) -> Option<(Block, u16)> {
+    use rustcraft_voxel::FluidKind;
+    let fluid = block.fluid().filter(|f| f.is_source())?;
+    match fluid.kind {
+        FluidKind::Lava => Some((Block::Air, 327)),
+        FluidKind::Water if block.is_water_source() => Some((Block::Air, 326)),
+        FluidKind::Water if !block.requires_water() => Some((block.with_waterlogged(false), 326)),
+        FluidKind::Water => None,
+    }
+}
+
+// The source-only ray stops at the first solid shape, including a
+// fitting. Keep a visible current selected when the bucket can't draw
+// anything, so a failed press never acts on a block behind the stream.
+fn bucket_ray(w: &mut World, player: &Player) -> Option<rustcraft_voxel::player::Hit> {
+    let surface = player.target_surface(w)?;
+    let [x, y, z] = surface.cell.to_array();
+    let front = w.get(x, y, z);
+    if front.is_fluid()
+        && draw_liquid(front).is_none()
+        && let Some(hit) = player.target_with_bucket(w, true)
+        && draw_liquid(w.get(hit.cell.x, hit.cell.y, hit.cell.z)).is_some()
+    {
+        return Some(hit);
+    }
+    Some(surface)
+}
+
 pub fn replaceable(b: Block) -> bool {
     matches!(
         b.launch_id(),
@@ -219,8 +249,6 @@ impl Target {
 /// The host repeats this raycast from the authoritative position. Picking a
 /// slab's top can change the cell being filled without changing the hit face.
 pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
-    // A visible current must not let a player reach a different source
-    // behind it. Ordinary building and mining still see through fluids.
     let building = held.and_then(block);
     let mut height = 0.;
     let ray = if building.is_some_and(|b| b.launch_id() == 4390) {
@@ -231,7 +259,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         let (hit, local_y) = player.target_height(w)?;
         height = local_y;
         Some(hit)
-    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 621..=641 | 374 | 4374)) {
+    } else if held.is_some_and(|s| s.id == 325) {
+        bucket_ray(w, player)
+    } else if held.is_some_and(|s| matches!(s.id, 111 | 333 | 621..=641 | 374 | 4374)) {
         player.target_surface(w)
     } else if held.is_some_and(|s| s.id == 383) {
         // Target ordinary surfaces first. An open body of water or lava
@@ -281,7 +311,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
             .map_or(adjacent, |(p, _)| p)
     } else if let Some(Edit::Slab(slab)) = edit {
         slab.at
-    } else if boat_top.is_some() {
+    } else if boat_top.is_some()
+        || held.is_some_and(|s| s.id == 325) && (material.is_fluid() || material.is_waterlogged())
+    {
         cell
     } else {
         adjacent

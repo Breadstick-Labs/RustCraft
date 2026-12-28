@@ -4,6 +4,7 @@ use rustcraft_survival::{Stack, life::ActionSound, progress::Mode};
 use rustcraft_voxel::Block;
 
 mod scoops;
+mod springs;
 
 const PLAYERS: [Id; 2] = [[1; 32], [2; 32]];
 const SITE: [i32; 3] = [0, 116, -2];

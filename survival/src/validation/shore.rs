@@ -208,13 +208,13 @@ fn visible_water_controls_the_click_independently_of_depth() {
 }
 
 #[test]
-fn a_current_in_front_of_a_source_never_supplies_glass_or_a_bucket() {
+fn only_an_empty_bucket_can_reach_a_source_below_a_current() {
     let mut w = World::new(23);
     for flow in 1..=8 {
         pool(&mut w, Block::Water, 3);
         w.set(4, 99, 4, Block::water(flow));
         let p = camera(&mut w, "high");
-        for id in [111, 325, 374] {
+        for id in [111, 374] {
             let mut l = Life::default();
             let mut a = Explorer::default();
             a.pack.items.belt[0] = Some(Stack::one(id));
@@ -225,6 +225,17 @@ fn a_current_in_front_of_a_source_never_supplies_glass_or_a_bucket() {
             assert_eq!(w.get(4, 99, 4), Block::water(flow));
             assert_eq!(w.get(4, 98, 4), Block::Water);
         }
+        // Java 26.4, X2. The empty bucket draws from the source on
+        // the ray. The glass and lily pad still inspect the current.
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(Stack::one(325));
+        let result = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
+        assert_eq!(result.changed, Some([4, 98, 4]));
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(326)));
+        assert_eq!(w.get(4, 99, 4), Block::water(flow));
+        assert_eq!(w.get(4, 98, 4), Block::Air);
+        assert_eq!(w.get(4, 97, 4), Block::Water);
     }
 }
 

@@ -292,13 +292,14 @@ impl<S> Simulation<S> {
                 // not turn into a Use on the newly targeted block.
                 // A peer may also have filled the requested cell earlier
                 // in this very tick. Do not silently spend a block on the
-                // new near face. Direct use and tool commands keep their ray.
+                // new near face, or redirect a scoop to a second source.
+                // Direct use without an edit hint keeps the host ray.
                 let stale = matches!(edit, Some(Edit::Place(_)))
                     && !place
                     && (matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
-                        || actor.pack.items.belt[p.player.slot]
-                            .and_then(rustcraft_survival::placement::block)
-                            .is_some());
+                        || actor.pack.items.belt[p.player.slot].is_some_and(|held| {
+                            held.id == 325 || rustcraft_survival::placement::block(held).is_some()
+                        }));
                 let cmd = p
                     .input
                     .command
