@@ -3,6 +3,8 @@ use super::*;
 use rustcraft_survival::{Stack, life::ActionSound, progress::Mode};
 use rustcraft_voxel::Block;
 
+mod scoops;
+
 const PLAYERS: [Id; 2] = [[1; 32], [2; 32]];
 const SITE: [i32; 3] = [0, 116, -2];
 
@@ -13,19 +15,14 @@ fn join(r: &mut Realm) -> Result<()> {
     Ok(())
 }
 
-fn sync_vessel(
-    r: &mut Realm,
-    id: Id,
-    viewer: &mut (Baseline, World),
-    level: u8,
-) -> Result<Explorer> {
+fn deliver(r: &Realm, id: Id, viewer: &mut (Baseline, World)) -> Result<Frame> {
     let frame = r.frame(&id, &mut viewer.0)?;
     let frame: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
-    for patch in frame.patches {
+    for patch in &frame.patches {
         let cells: Vec<_> = patch
             .cells
-            .into_iter()
-            .map(|(i, b)| (i, Block::from_state_id(b).unwrap()))
+            .iter()
+            .map(|&(i, b)| (i, Block::from_state_id(b).unwrap()))
             .collect();
         assert!(viewer.1.apply_edits(
             ChunkPos {
@@ -35,6 +32,16 @@ fn sync_vessel(
             &cells
         ));
     }
+    Ok(frame)
+}
+
+fn sync_vessel(
+    r: &mut Realm,
+    id: Id,
+    viewer: &mut (Baseline, World),
+    level: u8,
+) -> Result<Explorer> {
+    let frame = deliver(r, id, viewer)?;
     assert_eq!(viewer.1.get(0, 116, -2), Block::cauldron(level));
     assert_eq!(viewer.1.get(0, 116, -1), Block::Air);
     assert_eq!(viewer.1.get(0, 116, -3), Block::Air);
