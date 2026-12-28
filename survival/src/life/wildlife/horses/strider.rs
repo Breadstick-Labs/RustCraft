@@ -126,10 +126,7 @@ impl Horse {
         }
         // Settle onto solid shores or the lava surface. The rider and the
         // mount must both clear a rise, even in shallow flowing lava.
-        let float = matches!(
-            w.loaded_block(cell(e.at)),
-            Some(Block::Lava | Block::FlowingLava)
-        );
+        let float = w.loaded_block(cell(e.at)).is_some_and(Block::is_lava);
         let dy = if float {
             (e.at[1].floor() + 1. - e.at[1]).min(0.24)
         } else if on_lava(w, above(e.at, -0.24)) {

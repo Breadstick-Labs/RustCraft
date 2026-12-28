@@ -55,12 +55,10 @@ pub(super) fn room(w: &mut World, at: Point, moving: bool) -> Option<Vec<Cell>> 
                 }
                 match block {
                     Block::Air | Block::SnowLayer => continue,
-                    Block::Fire
-                    | Block::SoulFire
-                    | Block::Lava
-                    | Block::FlowingLava
-                    | Block::NetherPortal
-                    | Block::EndPortal => return None,
+                    b if b.is_lava() => return None,
+                    Block::Fire | Block::SoulFire | Block::NetherPortal | Block::EndPortal => {
+                        return None;
+                    }
                     Block::LilyPad if moving && y == cy + 1 && w.get(x, cy, z).is_water() => {
                         pads.push([x, y, z]);
                         continue;

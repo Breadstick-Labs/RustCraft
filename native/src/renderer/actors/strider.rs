@@ -1,6 +1,8 @@
 //! A shore changes the visible hide, never a saved coat or a saddle.
 use super::{Body, Creature::Strider, CreatureModel, Entity};
-use rustcraft_voxel::{Block, World};
+#[cfg(test)]
+use rustcraft_voxel::Block;
+use rustcraft_voxel::World;
 
 fn dry(world: &World, [x, y, z]: [f32; 3]) -> bool {
     let x = x.floor() as i32;
@@ -10,7 +12,7 @@ fn dry(world: &World, [x, y, z]: [f32; 3]) -> bool {
     let cool = |height| {
         world
             .loaded_block([x, height, z])
-            .is_some_and(|b| !matches!(b, Block::Lava | Block::FlowingLava))
+            .is_some_and(|b| !b.is_lava())
     };
     // An absent column cannot establish a cold shore.
     cool(feet) && (feet == below || cool(below))
@@ -66,6 +68,8 @@ mod tests {
             (Block::Stone, true),
             (Block::MagmaBlock, true),
             (Block::FlowingLava, false),
+            (Block::LavaFlow6, false),
+            (Block::FallingLava, false),
             (Block::Air, true),
         ] {
             w.set(8, 115, 6, surface);

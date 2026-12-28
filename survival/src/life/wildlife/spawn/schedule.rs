@@ -127,10 +127,7 @@ fn lava_shore(w: &World, x: i32, z: i32, level: i32) -> Option<Cell> {
     (0..=48).flat_map(|d| [level - d, level + d]).find_map(|y| {
         (y > w.min_y()
             && y < w.max_y() - 1
-            && matches!(
-                w.loaded_block([x, y - 1, z]),
-                Some(Block::Lava | Block::FlowingLava)
-            )
+            && w.loaded_block([x, y - 1, z]).is_some_and(Block::is_lava)
             && w.loaded_block([x, y, z]) == Some(Block::Air))
         .then_some([x, y, z])
     })

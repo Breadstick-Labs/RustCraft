@@ -175,11 +175,7 @@ impl Stroke {
                     return false;
                 }
                 let b = self.projected(w, q);
-                !b.is_solid()
-                    && !matches!(
-                        b,
-                        Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
-                    )
+                !b.is_solid() && !b.is_fire() && !b.is_lava()
             })
     }
 
@@ -342,11 +338,7 @@ impl Machines {
             .find(|&q| {
                 w.contains_y(q[1]) && {
                     let block = read(w, q);
-                    !block.is_solid()
-                        && !matches!(
-                            block,
-                            Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
-                        )
+                    !block.is_solid() && !block.is_fire() && !block.is_lava()
                 }
             })
     }

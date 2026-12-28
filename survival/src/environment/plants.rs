@@ -78,7 +78,7 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 && !get(w, add(p, UP)).is_fluid()
                 && SIDES.iter().all(|&d| {
                     let side = get(w, add(p, d));
-                    !side.is_solid() && !matches!(side, Block::Lava | Block::FlowingLava)
+                    !side.is_solid() && !side.is_lava()
                 })
         }
         b if b.nether_vine() != 0 => {

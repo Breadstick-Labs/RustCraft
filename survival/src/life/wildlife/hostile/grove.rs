@@ -312,7 +312,7 @@ impl Life {
                 let body = Mob::unowned(Creaking, at, false);
                 if (0..3).any(|dy| {
                     let b = w.get(x, h + dy, z);
-                    b.is_water() || matches!(b, Block::Lava | Block::FlowingLava)
+                    b.is_fluid()
                 }) || !terrain::fits(w, body, at)
                     || !self.room_for(body)
                     || players.iter().any(|p| p.active && dist(at, p.feet) < 2.)

@@ -7,15 +7,12 @@ const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 fn exposed(world: &mut World, [x, y, z]: [f32; 3]) -> bool {
     SIDES.into_iter().any(|[dx, dz]| {
         (y.floor() as i32 - 1..=(y + HEIGHT - 0.0001).floor() as i32).any(|h| {
-            matches!(
-                world.get(x.floor() as i32 + dx, h, z.floor() as i32 + dz),
-                Block::Fire
-                    | Block::SoulFire
-                    | Block::MagmaBlock
-                    | Block::Lava
-                    | Block::FlowingLava
-                    | Block::Cactus
-            )
+            let b = world.get(x.floor() as i32 + dx, h, z.floor() as i32 + dz);
+            b.is_lava()
+                || matches!(
+                    b,
+                    Block::Fire | Block::SoulFire | Block::MagmaBlock | Block::Cactus
+                )
         })
     })
 }
@@ -144,11 +141,10 @@ impl Player {
                     || world.get(u, h + 1, v) != Block::Air
                     || world.get(u, h + 2, v) != Block::Air
                     || below.campfire_lit()
+                    || below.is_lava()
                     || matches!(
                         below,
                         Block::MagmaBlock
-                            | Block::Lava
-                            | Block::FlowingLava
                             | Block::BubbleColumnDown
                             | Block::Cactus
                             | Block::Fire

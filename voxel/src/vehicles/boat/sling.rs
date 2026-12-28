@@ -167,15 +167,12 @@ fn sweep(w: &World, from: Point, to: Point, radius: f32, height: f32) -> Option<
                 if block == Block::Air || (y < first.y && !block.tall_barrier()) {
                     continue;
                 }
-                if matches!(
-                    block,
-                    Block::Fire
-                        | Block::SoulFire
-                        | Block::Lava
-                        | Block::FlowingLava
-                        | Block::NetherPortal
-                        | Block::EndPortal
-                ) {
+                if block.is_lava()
+                    || matches!(
+                        block,
+                        Block::Fire | Block::SoulFire | Block::NetherPortal | Block::EndPortal
+                    )
+                {
                     return Some(false);
                 }
                 let base = IVec3::from(cell).as_vec3();

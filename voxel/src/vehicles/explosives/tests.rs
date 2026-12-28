@@ -1,5 +1,5 @@
 use super::*;
-use crate::machines::Machines;
+use crate::{Block, machines::Machines};
 
 const EAST: Point = [1., 0., 0.];
 const WATCH: Point = [0., 115., 3.];

@@ -190,10 +190,7 @@ fn trace(w: &mut World, start: Point, end: Point, ray: Ray, read: TerrainRead) -
 impl Mob {
     fn unsafe_cell(self, b: Block) -> bool {
         b == Block::Cactus
-            || (!self.kind.fireproof()
-                && (b.campfire_lit()
-                    || b.is_fire()
-                    || matches!(b, Block::Lava | Block::FlowingLava)))
+            || (!self.kind.fireproof() && (b.campfire_lit() || b.is_fire() || b.is_lava()))
     }
 
     pub(super) fn archer(self) -> bool {
@@ -713,10 +710,8 @@ pub(super) fn walking_landing(
 }
 
 pub(super) fn on_lava(w: &World, p: Point) -> bool {
-    matches!(
-        w.loaded_block(cell(above(p, -0.01))),
-        Some(Block::Lava | Block::FlowingLava)
-    )
+    w.loaded_block(cell(above(p, -0.01)))
+        .is_some_and(Block::is_lava)
 }
 
 // Some creatures can walk on surfaces that have no collision for other bodies.

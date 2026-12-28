@@ -249,10 +249,8 @@ pub(super) fn exit_near(
             .unwrap_or(Block::Lava)
         };
         if [-0.01, 0., 1.].into_iter().any(|h| {
-            matches!(
-                block(world, h),
-                Block::Fire | Block::SoulFire | Block::Cactus | Block::Lava | Block::FlowingLava
-            )
+            let b = block(world, h);
+            b.is_fire() || b.is_lava() || b == Block::Cactus
         }) {
             continue;
         }

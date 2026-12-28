@@ -50,7 +50,13 @@ fn breeze_hop_uses_the_open_three_dimensional_range_and_four_cells_of_headroom()
         );
         w.set(2, 116 + level, 8, Block::Air);
     }
-    for b in [Block::Lava, Block::FlowingLava, Block::HoneyBlock] {
+    for b in [
+        Block::Lava,
+        Block::FlowingLava,
+        Block::LavaFlow6,
+        Block::FallingLava,
+        Block::HoneyBlock,
+    ] {
         w.set(2, 116, 8, b);
         assert!(plan(&mut w, 2.5, 6., 0.).is_none());
     }

@@ -751,6 +751,8 @@ fn a_missing_flight_ledger_cannot_leave_a_bullet_suspended() {
 fn either_lava_state_destroys_a_bullet_but_water_does_not() {
     for (x, block, survives) in [
         (4, Block::FlowingLava, false),
+        (4, Block::FallingLava, false),
+        (4, Block::LavaFlow7, false),
         (4, Block::Lava, false),
         (3, Block::FlowingLava, false),
         (4, Block::Water, true),

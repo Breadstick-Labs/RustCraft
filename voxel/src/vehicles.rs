@@ -298,18 +298,18 @@ impl VehicleView {
                         }
                         let cell = IVec3::new(x, y, z);
                         let base = cell.as_vec3();
-                        if matches!(
-                            block,
-                            Block::Fire
-                                | Block::SoulFire
-                                | Block::Lava
-                                | Block::FlowingLava
-                                | Block::NetherPortal
-                                | Block::EndPortal
-                        ) || block_shape(w, cell, block, true)
-                            .parts()
-                            .iter()
-                            .any(|part| part.overlaps(low - base, high - base))
+                        if block.is_lava()
+                            || matches!(
+                                block,
+                                Block::Fire
+                                    | Block::SoulFire
+                                    | Block::NetherPortal
+                                    | Block::EndPortal
+                            )
+                            || block_shape(w, cell, block, true)
+                                .parts()
+                                .iter()
+                                .any(|part| part.overlaps(low - base, high - base))
                         {
                             return false;
                         }
