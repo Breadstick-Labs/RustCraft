@@ -1014,6 +1014,75 @@ fn a_full_window_draws_one_unsent_stride_and_adopts_it_once() {
 }
 
 #[test]
+fn sending_an_earlier_click_keeps_one_visible_tap_until_its_own_send() {
+    use crate::connection::Controls;
+    use rustcraft_net::Edit;
+    use rustcraft_survival::life::Command;
+    let actor = Explorer::default();
+    let now = Instant::now();
+    let gap = [8, 120, 11];
+    for accepted in [false, true] {
+        let (mut world, mut host, _) = runway();
+        host.feet[2] = 11.78;
+        let mut motion = Motion::default();
+        let mut keys = Controls::default();
+        let idle = Input {
+            sprint: true,
+            slot: 1,
+            ..Default::default()
+        };
+        let tap = Input {
+            movement: [0, 1],
+            ..idle
+        };
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        keys.push(idle);
+        keys.push(Input {
+            command: Some(Command::Use),
+            edit: Some(Edit::Place(gap)),
+            ..idle
+        });
+        keys.push(tap);
+        keys.push(idle);
+        motion.live(now, tap, &actor, &mut world);
+        motion.live(now, idle, &actor, &mut world);
+        let step = motion.predicted_feet().unwrap();
+        assert!(step[2] < 11.6);
+        // The client is standing on the temporary bridge. Only the selection
+        // and the click can go out before the next reply.
+        for sequence in 1..=2 {
+            let at = now + TICK_DURATION * sequence;
+            let packet = keys.sample(at, at).unwrap();
+            assert_eq!(packet.sequence, u64::from(sequence));
+            assert_eq!(packet.input.movement, [0, 0]);
+            motion.sent_sample(at, packet, &actor, &mut world);
+            assert_eq!(motion.predicted_feet(), Some(step));
+            assert_eq!(
+                motion.position(at + TICK_DURATION).unwrap().to_array(),
+                step
+            );
+            let sent = motion.pending.back().unwrap();
+            assert_eq!(sent.expected.unwrap().feet, host.feet);
+            assert!(sent.input.command.is_none() && sent.input.edit.is_none());
+        }
+        // An authoritative denial removes support before the tap is sent.
+        if !accepted {
+            world.set(gap[0], gap[1], gap[2], Block::Air);
+        }
+        let at = now + TICK_DURATION * 4;
+        motion.receive(at, 2, host, 0, &actor, &mut world);
+        let packet = keys.sample(at, at).unwrap();
+        assert_eq!(packet.input.movement, tap.movement);
+        motion.sent_sample(at, packet, &actor, &mut world);
+        tap.step_player(&mut world, &mut host, &actor);
+        assert_eq!(motion.predicted_feet(), Some(host.feet));
+        assert_eq!(host.grounded(), accepted);
+        assert!(motion.draft.is_none());
+        assert_eq!(motion.pending.len(), 1);
+    }
+}
+
+#[test]
 fn a_short_reversal_waits_for_capacity_without_visually_returning_to_the_old_heading() {
     let (mut world, mut host, walk) = runway();
     let reverse = Input {
