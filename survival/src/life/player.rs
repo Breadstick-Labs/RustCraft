@@ -592,7 +592,15 @@ impl Explorer {
         if motion.interrupted {
             peak
         } else {
-            peak.max(self.last_height.unwrap_or(peak))
+            let from = peak.max(self.last_height.unwrap_or(peak));
+            if motion.started_in_deep_lava {
+                // Retain half the accumulated descent each submerged tick,
+                // including a touchdown before subsequent movement.
+                let end = motion.touchdown.map_or(y, |(height, _)| height);
+                end + (from - end).max(0.) * 0.5
+            } else {
+                from
+            }
         }
     }
 

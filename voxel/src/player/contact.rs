@@ -92,6 +92,10 @@ pub struct Contact {
     /// First loose block touched, so extinguishing spends exactly one.
     pub powder_snow: Option<[i32; 3]>,
     pub lava: bool,
+    /// A free surface permits a stroke. A cauldron can scald but cannot.
+    pub(super) lava_stroke: bool,
+    /// The feet have passed through the surface into the column below.
+    pub(super) deep_lava: bool,
     pub fire: bool,
     pub soul_fire: bool,
     pub wither_rose: bool,
@@ -180,9 +184,12 @@ pub fn body_contact(
                 // that only overlaps the tip of a shallow stream.
                 if b.is_fluid() {
                     let fluid = b.fluid().expect("free liquid");
-                    let top = y as f32 + fluid.height(read([x, y + 1, z]));
+                    let above = read([x, y + 1, z]);
+                    let top = y as f32 + fluid.height(above);
                     if b.is_lava() {
                         result.lava |= top > p.y + EPS;
+                        result.lava_stroke |= y == lo.y && top > p.y + EPS;
+                        result.deep_lava |= y == lo.y && above.is_lava();
                     } else {
                         result.water |= top > p.y + EPS;
                         result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
@@ -347,12 +354,19 @@ pub struct Descent {
     pub honey_landing: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hay_landing: bool,
+    /// Sample once per world turn. Counting controller substeps would make
+    /// the same lava landing safer at a higher frame rate.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub started_in_deep_lava: bool,
     pub wet: bool,
     pub sneaking: bool,
 }
 
 impl Descent {
     pub(super) fn observe(&mut self, y: f32, body: Contact) {
+        if self.peak.is_none() {
+            self.started_in_deep_lava = body.deep_lava;
+        }
         self.wet |= body.water;
         if self.touchdown.is_none() {
             if body.breaks_fall() {

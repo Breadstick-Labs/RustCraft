@@ -476,6 +476,11 @@ impl Player {
             if surface && against_bank { 9.0 } else { 3.0 }
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
+        } else if body.deep_lava || (body.lava_stroke && jump) {
+            // After entry each submerged turn carries half the previous
+            // speed and adds 0.02 blocks/tick of downward motion.
+            let terminal = if jump { 1.6 } else { -0.8 };
+            terminal + (self.velocity - terminal) * 0.5_f32.powf(dt * 20.)
         } else if control.levitating && !body.water && !body.lava {
             // Reuse the launch snapshot so a midair join or correction
             // preserves vertical speed without adding horizontal momentum.

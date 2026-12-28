@@ -9,6 +9,68 @@ use serde_json::json;
 const X: i32 = 15;
 const Y: i32 = 88;
 
+#[test]
+fn a_lava_landing_depends_on_submerged_travel_even_with_fire_resistance() {
+    use crate::alchemy::{Dose, Effect};
+    // Twelve blocks to the top of each pool, not to its submerged floor.
+    for (liquid, depth, hp) in [
+        (Air, 0, 11),
+        (Water, 1, 20),
+        (Lava, 1, 10),
+        (Lava, 2, 16),
+        (Lava, 3, 20),
+        (Lava, 4, 20),
+        (Lava, 5, 20),
+        (Lava, 6, 20),
+        (Lava, 7, 20),
+        (Lava, 8, 20),
+    ] {
+        for samples in [1, 3, 6] {
+            let (mut w, mut p, mut l, mut a) = rig((Y + depth + 12) as f32);
+            for y in Y..Y + depth {
+                w.set(X, y, 0, liquid);
+            }
+            a.gear.effects.push(Dose {
+                effect: Effect::FireResistance,
+                ticks: 400,
+                amplifier: 0,
+                splash: false,
+            });
+            l.tick_actor(&mut w, &mut a, p.feet, false);
+            for t in 1..=250 {
+                for i in 0..samples {
+                    p.step(&mut w, Default::default(), false, 0.05 / samples as f32);
+                    if t == 22 && samples == 6 && i == 0 {
+                        restore(&mut w, &mut p, &mut l, &mut a);
+                    }
+                }
+                l.time = t;
+                l.tick_avatar(&mut w, &mut a, &mut p, false);
+                if p.grounded() {
+                    break;
+                }
+            }
+            assert_eq!(p.feet[1], Y as f32);
+            assert_eq!(a.vitals.fire_ticks, 0);
+            assert_eq!(
+                a.vitals.health, hp,
+                "{liquid:?} {depth} deep, {samples} samples, t={}",
+                l.time
+            );
+            if liquid == Lava {
+                let surface = (Y + depth) as f32 - 1. / 9.;
+                for _ in 0..160 {
+                    p.step(&mut w, Default::default(), true, 0.05);
+                    if p.feet[1] >= surface {
+                        break;
+                    }
+                }
+                assert!(p.feet[1] >= surface, "stuck in the top layer");
+            }
+        }
+    }
+}
+
 fn rig(start: f32) -> (World, Player, Life, Explorer) {
     let mut w = World::with_generator(77, Generator::End);
     w.set(X, Y - 1, 0, Stone);
