@@ -107,8 +107,31 @@ fn depth_changes_reach_a_guest_an_initial_view_and_a_restart() -> Result<()> {
     let mut r = Realm::open(dir.path(), "ignored", None)?;
     r.join(GUEST, "Guest".into(), 2)?;
     let mut resumed = remote(&r);
-    receive(&r, GUEST, &mut Baseline::default(), &mut resumed)?;
+    let mut cursor = Baseline::default();
+    receive(&r, GUEST, &mut cursor, &mut resumed)?;
     check(&resumed);
+
+    // The last removal must send an explicit air state even when it
+    // restores the generated cell. Omitting it leaves a guest glowing.
+    let mut original = remote(&r);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for (mid, z) in channels {
+        assert_eq!(original.get(mid - 1, 110, z), Air);
+        assert_eq!(resumed.get(mid - 1, 110, z), LavaFlow6);
+        assert!(layer.life.change(&mut layer.world, [mid + 2, 110, z], Air));
+    }
+    for _ in 0..180 {
+        r.step();
+    }
+    assert!(receive(&r, GUEST, &mut cursor, &mut resumed)? >= 8);
+    assert_eq!(receive(&r, GUEST, &mut cursor, &mut resumed)?, 0);
+    for (mid, z) in channels {
+        for x in mid - 2..=mid + 2 {
+            let p = [x, 110, z];
+            assert_eq!(resumed.loaded_block(p), Some(Air));
+            assert_eq!(resumed.edited_block(p), Some(Air));
+        }
+    }
     Ok(())
 }
 
