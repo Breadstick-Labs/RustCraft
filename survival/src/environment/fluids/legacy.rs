@@ -26,24 +26,46 @@ impl Environment {
         if self.flow.is_empty() {
             return;
         }
-        let mut updates = BTreeMap::<ChunkPos, Vec<_>>::new();
+        let mut columns = BTreeMap::<ChunkPos, Vec<_>>::new();
         for (cell @ [x, y, z], level) in std::mem::take(&mut self.flow) {
-            // Never resurrect a stale edit, or overwrite a generated block.
-            // Unedited springs encode their own mouth and column on generation.
-            if world.edited_block(cell) != Some(Block::FlowingLava) {
-                continue;
+            if world.contains_y(y) {
+                columns
+                    .entry(ChunkPos::at(x, z))
+                    .or_default()
+                    .push((cell, Block::lava(level)));
             }
-            let index = ((y - world.min_y()) as usize * WIDTH
-                + z.rem_euclid(WIDTH as i32) as usize)
-                * WIDTH
-                + x.rem_euclid(WIDTH as i32) as usize;
-            updates
-                .entry(ChunkPos::at(x, z))
-                .or_default()
-                .push((index as u32, Block::lava(level)));
         }
-        for (pos, edits) in updates {
-            assert!(world.apply_edits(pos, &edits));
+        for (pos, cells) in columns {
+            let mut generated = None;
+            let mut edits = Vec::new();
+            for (cell @ [x, y, z], next) in cells {
+                let [u, v] = [x, z].map(|n| n.rem_euclid(WIDTH as i32) as usize);
+                match world.edited_block(cell) {
+                    Some(Block::FlowingLava) => {}
+                    Some(_) => continue,
+                    None => {
+                        // A spring could switch from fall to flow without a
+                        // terrain edit. Inspect a cold column once and discard
+                        // it without admitting it to the running world.
+                        if x.unsigned_abs() >= 16_000_000 || z.unsigned_abs() >= 16_000_000 {
+                            continue;
+                        }
+                        let column = world.loaded(pos).unwrap_or_else(|| {
+                            generated
+                                .get_or_insert_with(|| world.generator().column(world.seed(), pos))
+                        });
+                        let old = column.get_signed(u, y, v);
+                        if old.launch_id() != 10 || old == next {
+                            continue;
+                        }
+                    }
+                }
+                let index = ((y - world.min_y()) as usize * WIDTH + v) * WIDTH + u;
+                edits.push((index as u32, next));
+            }
+            if !edits.is_empty() {
+                assert!(world.apply_edits(pos, &edits));
+            }
         }
     }
 }
@@ -52,6 +74,50 @@ impl Environment {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn old_spring_levels_override_the_generator_only_when_they_differ() {
+        // A change from flow to fall (or back) used to leave terrain
+        // at ID 15. Only the checkpoint could tell the two apart.
+        for (seed, p, natural, changed) in [
+            (
+                (-5_980_818_903_672_030_633_i64) as u64,
+                [-895, 12, 433],
+                8,
+                2,
+            ),
+            (64, [-1057, -39, 323], 2, 8),
+        ] {
+            let [x, y, z] = p;
+            let pos = ChunkPos::at(x, z);
+            for loaded in [false, true] {
+                for level in [changed, natural] {
+                    let mut world = World::with_generator(
+                        seed,
+                        rustcraft_voxel::Generator::WatershedsWilderness,
+                    );
+                    if loaded {
+                        assert_eq!(world.get(x, y, z), Block::lava(natural));
+                    }
+                    let mut env = Environment::default();
+                    env.flow.insert(p, level);
+                    env.flow.insert([x, world.max_y() - 1, z], 6);
+                    env.flow.insert([x, i32::MIN, z], 6);
+                    env.flow.insert([i32::MAX, y, i32::MIN], 6);
+                    env.restore_terrain(&mut world);
+                    assert!(env.flow.is_empty());
+                    assert_eq!(world.loaded_count(), usize::from(loaded));
+                    assert_eq!(world.column_edit_count(pos), usize::from(level != natural));
+                    assert_eq!(world.get(x, y, z), Block::lava(level));
+                    let mut saved = Vec::new();
+                    world.snapshot().write_to(&mut saved).unwrap();
+                    let mut reopened = World::from_bytes(&saved).unwrap();
+                    env.restore_terrain(&mut reopened);
+                    assert_eq!(reopened.get(x, y, z), Block::lava(level));
+                }
+            }
+        }
+    }
 
     #[test]
     fn old_flow_table_is_consumed_once_across_both_record_widths() {
