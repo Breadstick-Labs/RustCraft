@@ -13,6 +13,7 @@ mod mob_heat;
 mod pottery;
 mod reef;
 mod stills;
+mod swimming;
 mod visibility;
 mod weaving;
 use super::*;
