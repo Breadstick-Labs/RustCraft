@@ -421,7 +421,8 @@ mod tests {
             (Water, 8. / 9.),
             (WaterFlow7, 1. / 9.),
             (LavaFlow6, 2. / 9.),
-            (FallingLava, 1.),
+            (FallingWater, 8. / 9.),
+            (FallingLava, 8. / 9.),
         ] {
             w.set(8, 110, 8, liquid);
             let column = w.loaded(ChunkPos::at(8, 8)).unwrap();

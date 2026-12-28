@@ -215,8 +215,11 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
                 .unwrap()
                 .1[0]
         };
-        assert!(x(26) < x(60) && x(60) < x(140));
-        assert!((5.75..6.).contains(&x(140)));
+        // The running stream carries the full drop to the wall before t60.
+        // After recovery it must keep moving, then stop one radius short.
+        assert!(x(26) < x(30) && x(30) < x(35) && x(35) < x(60));
+        assert_eq!(x(60), 6. - 0.125);
+        assert_eq!(x(140), x(60));
     }
 
     let root = tempfile::tempdir()?;
