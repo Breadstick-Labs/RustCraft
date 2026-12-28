@@ -723,6 +723,38 @@ fn cart_exit_uses_the_platform_immediately_even_one_cell_away() {
 }
 
 #[test]
+fn an_equal_height_reply_can_still_correct_a_predicted_swim() {
+    let (mut world, mut host, mut input) = runway();
+    for z in 0..16 {
+        for y in 121..=123 {
+            world.set(8, y, z, Block::Water);
+        }
+    }
+    input.sprint = true;
+    let actor = Explorer::default();
+    let now = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    motion.sent(now, input, None, &actor, &mut world);
+    let predicted = motion.path.as_ref().unwrap().to;
+    assert!(predicted.swimming);
+    // The host has already drained the upper layer. The player is
+    // wading on the same floor at the same speed.
+    for z in 0..16 {
+        for y in 122..=123 {
+            world.set(8, y, z, Block::Air);
+        }
+    }
+    input.step_player(&mut world, &mut host, &actor).unwrap();
+    assert_eq!(host.feet, predicted.feet);
+    assert!(!host.swimming);
+    motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+    let corrected = motion.path.as_ref().unwrap().to;
+    assert!(!corrected.swimming);
+    assert_eq!(corrected.eye(), host.eye());
+}
+
+#[test]
 fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path() {
     use rustcraft_survival::alchemy::Dose;
     for (grace, slow) in [(2, 4), (4, 1), (3, 3)] {

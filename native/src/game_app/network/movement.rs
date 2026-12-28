@@ -188,6 +188,7 @@ impl Motion {
         // match. Any new or corrected impulse overrides prediction.
         if let Some(predicted) = expected
             && predicted.feet[1] == confirmed.feet[1]
+            && predicted.swimming == confirmed.swimming
             && predicted.launch_velocity() == confirmed.launch_velocity()
             && (confirmed.launch_velocity().is_none() || predicted.feet == confirmed.feet)
         {

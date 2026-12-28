@@ -64,7 +64,7 @@ pub(super) fn melee(
                     dir.to_array(),
                     online[&id].player.feet,
                     0.4,
-                    1.9,
+                    online[&id].player.height() + 0.1,
                 )?;
                 // A second player can occupy the same spawn. Ignore a box
                 // containing the camera so both can mine out of it.

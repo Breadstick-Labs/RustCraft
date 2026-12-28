@@ -665,7 +665,10 @@ impl Desktop {
 
     pub(super) fn self_avatar(&self) -> Option<Peer> {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
-            gesture: self.displayed_interaction().gesture(self.life.time),
+            gesture: self
+                .displayed_interaction()
+                .gesture(self.life.time)
+                .with_swim(self.player.swimming && self.explorer.mount.is_none()),
             name: String::new(),
             skin: None,
             armor: self

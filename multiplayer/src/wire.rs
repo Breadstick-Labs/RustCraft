@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 36;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 37;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -291,12 +291,37 @@ pub struct Request {
     pub chat: Option<String>,
 }
 
+// Binary Player is also embedded in positional V1/V2 disk saves.
+// Extend only the session's copy, including its initial arrival.
+mod owner_pose {
+    use super::{Deserialize, Player, Serialize};
+    use serde::{Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(p: &Player, s: S) -> Result<S::Ok, S::Error> {
+        if s.is_human_readable() {
+            p.serialize(s)
+        } else {
+            (p, p.swimming).serialize(s)
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Player, D::Error> {
+        if d.is_human_readable() {
+            return Player::deserialize(d);
+        }
+        let (mut player, swimming) = <(Player, bool)>::deserialize(d)?;
+        player.swimming = swimming;
+        Ok(player)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Arrival {
     pub seed: u64,
     pub generator: rustcraft_voxel::Generator,
     pub dimension: Dimension,
     pub tick: u64,
+    #[serde(with = "owner_pose")]
     pub player: Player,
 }
 #[derive(Serialize, Deserialize)]
@@ -353,6 +378,7 @@ impl Peer {
         use rustcraft_survival::life::combat::{LAST_GUARD_POSE, spear};
         !self.name.is_empty()
             && self.swing <= 6
+            && !(self.gesture.swimming && self.gesture.bed.is_some())
             && self.gesture.bed.is_none_or(|(head, foot)| {
                 head[1] == foot[1]
                     && head[0]
@@ -422,6 +448,7 @@ pub struct Frame {
     pub generator: rustcraft_voxel::Generator,
     pub chat: Vec<String>,
     pub tick: u64,
+    #[serde(with = "owner_pose")]
     pub player: Player,
     pub peers: Vec<Peer>,
     pub patches: Vec<Patch>,

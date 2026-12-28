@@ -136,6 +136,7 @@ fn observed_swings(
         let mut actor = viewer;
         actor.feet = peer.feet;
         actor.sneaking = peer.sneak;
+        actor.swimming = peer.gesture.swimming;
         actor.yaw = peer.yaw;
         actor.pitch = peer.pitch;
         let [x, _, z] = actor.eye().floor().as_ivec3().to_array();
@@ -574,6 +575,7 @@ impl Desktop {
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
+        self.player.swimming = frame.player.swimming;
         if self.remote.action_clock.is_none() {
             self.chime.begin_scene(self.life.time);
         }

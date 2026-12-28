@@ -663,7 +663,10 @@ impl<S> Simulation<S> {
         observers
             .enumerate()
             .map(|(i, (actor, v))| Peer {
-                gesture: actor.interaction.gesture(time),
+                gesture: actor
+                    .interaction
+                    .gesture(time)
+                    .with_swim(v.player.swimming && actor.mount.is_none()),
                 armor: actor
                     .gear
                     .armor

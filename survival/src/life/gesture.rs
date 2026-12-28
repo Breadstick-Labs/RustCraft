@@ -114,9 +114,16 @@ pub struct Gesture {
     pub sound: Option<(u64, ActionSound)>,
     /// A public burst carries no information about the surviving inventory.
     pub rescue: Option<u64>,
+    #[serde(default)]
+    pub swimming: bool,
 }
 
 impl Gesture {
+    pub fn with_swim(mut self, swimming: bool) -> Self {
+        self.swimming = swimming && self.bed.is_none();
+        self
+    }
+
     pub fn rescue_progress(self, now: u64) -> Option<f32> {
         let age = now.wrapping_sub(self.rescue?);
         (age < 40).then_some(age as f32 / 40.)

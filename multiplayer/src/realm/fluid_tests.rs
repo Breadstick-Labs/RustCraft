@@ -37,6 +37,94 @@ fn remote(r: &Realm) -> World {
 }
 
 #[test]
+fn the_swimming_pose_reaches_both_views_and_survives_a_low_tunnel_rejoin() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "7", None)?;
+    r.join(HOST, "Diver".into(), 2)?;
+    r.join(GUEST, "Observer".into(), 2)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for x in 2..=14 {
+        layer.world.set(x, 109, 8, Stone);
+        for y in 110..=111 {
+            for z in 7..=9 {
+                let b = if z != 8 || x == 2 || x == 14 {
+                    Stone
+                } else if (6..=9).contains(&x) && y == 111 {
+                    Log
+                } else {
+                    Water
+                };
+                layer.world.set(x, y, z, b);
+            }
+        }
+    }
+    r.online
+        .get_mut(&HOST)
+        .unwrap()
+        .player
+        .relocate([4.5, 110., 8.5]);
+    r.online
+        .get_mut(&GUEST)
+        .unwrap()
+        .player
+        .relocate([5.5, 112., 7.5]);
+    let views = |r: &Realm, swimming| -> Result<()> {
+        let read = |id| -> Result<Frame> {
+            let host = r.frame(&id, &mut Baseline::default())?;
+            Ok(Frame::from_scene(host.decode_scene()?).unwrap())
+        };
+        let diver = read(HOST)?;
+        let observer = read(GUEST)?;
+        assert_eq!(diver.player.swimming, swimming);
+        assert_eq!(observer.peers[0].feet, diver.player.feet);
+        assert_eq!(observer.peers[0].gesture.swimming, swimming);
+        assert!(!observer.player.swimming && !diver.peers[0].gesture.swimming);
+        Ok(())
+    };
+    views(&r, false)?;
+    let forward = Input {
+        yaw: std::f32::consts::FRAC_PI_2,
+        movement: [0, 1],
+        sprint: true,
+        ..Input::default()
+    };
+    for _ in 0..15 {
+        r.input(&HOST, forward)?;
+        r.step();
+    }
+    r.input(&HOST, Input::default())?;
+    r.step();
+    views(&r, true)?;
+    let feet = r.online[&HOST].player.feet;
+    assert!((6.5..9.).contains(&feet[0]));
+    assert_eq!(r.explorers[&HOST].vitals.air, 284);
+    r.checkpoint().write()?;
+    drop(r);
+
+    let mut r = Realm::open(dir.path(), "ignored", None)?;
+    let (hello, _) = r.join(HOST, "Diver".into(), 2)?;
+    let hello: Arrival = postcard::from_bytes(&postcard::to_allocvec(&hello)?)?;
+    assert_eq!(hello.player.feet, feet);
+    assert!(hello.player.swimming);
+    r.join(GUEST, "Observer".into(), 2)?;
+    views(&r, true)?;
+    for _ in 0..28 {
+        r.input(
+            &HOST,
+            Input {
+                sprint: false,
+                ..forward
+            },
+        )?;
+        r.step();
+    }
+    assert!(r.online[&HOST].player.feet[0] > 10.3);
+    views(&r, false)
+}
+
+#[test]
 fn depth_changes_reach_a_guest_an_initial_view_and_a_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = Realm::open(dir.path(), "7", None)?;
