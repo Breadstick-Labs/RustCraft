@@ -82,19 +82,20 @@ fn fox_weapon_cannot_share_a_second_hand_with_an_infected_villager() {
     resume_watch(&mut g);
     let [x, y, z] = g.life.entities[0].at;
     let id = g.life.entities[0].id.to_string();
+    let hen = Creature::Chicken;
     g.life
-        .entity([x + 2., y, z], Body::Creature(Creature::Chicken), 20);
+        .entity([x + 2., y, z], Body::Creature(hen), hen.species().health);
     g.wait(12);
     resume_watch(&mut g);
     assert_eq!(fox_mouth(&g), Some(blade));
-    let valid = |life: &Life| {
+    let valid = |g: &Game, life: &Life| {
         Life::check_custody(
             [(g.actor.journey.dimension, life)].into_iter(),
             [&g.actor].into_iter(),
         )
         .is_ok()
     };
-    assert!(valid(&g.life));
+    assert!(valid(&g, &g.life));
     let mut save = serde_json::to_value(&g.life).unwrap();
     save["recovery"] = serde_json::json!({
         "patients": { (id): { "cure": null, "gear": {
@@ -103,17 +104,26 @@ fn fox_weapon_cannot_share_a_second_hand_with_an_infected_villager() {
         "grateful": {}, "dizzy": {}, "cages": []
     });
     let edited: Life = serde_json::from_slice(&serde_json::to_vec(&save).unwrap()).unwrap();
-    assert!(!valid(&edited));
-    let health = |g: &Game| {
+    assert!(!valid(&g, &edited));
+    // A full-health chicken dies in one sword strike.
+    // A second owner must never inherit or duplicate the blade on reload.
+    let live_hen = |g: &Game| {
         g.life
             .entities
             .iter()
-            .find(|e| matches!(e.body, Body::Creature(Creature::Chicken)))
-            .unwrap()
-            .health
+            .find(|e| e.health > 0 && matches!(e.body, Body::Creature(kind) if kind == hen))
+            .map(|e| e.health)
     };
-    assert_eq!(health(&g), 20);
+    let raw = Stack::one(365);
+    assert_eq!(live_hen(&g), Some(hen.species().health));
+    assert_eq!(fox_goods(&g, raw), 0);
     g.wait(1);
-    assert_eq!(health(&g), 13);
+    assert_eq!(live_hen(&g), None);
+    assert_eq!(fox_goods(&g, raw), 1);
+    resume_watch(&mut g);
+    assert_eq!(live_hen(&g), None);
+    assert_eq!(fox_goods(&g, raw), 1);
+    assert!(valid(&g, &g.life));
+    assert_eq!(fox_goods(&g, blade), 0);
     assert_eq!(fox_mouth(&g), Some(blade));
 }

@@ -16,9 +16,10 @@ fn files(folder: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
 fn a_duplicate_cargo_key_or_an_incomplete_current_profile_stops_before_writing() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut slot, world) = Slot::create(dir.path(), "Parcels".into(), 57)?;
+    let golem = Creature::CopperGolem;
     slot.info
         .life
-        .entity([1., 80., 2.], Body::Creature(Creature::CopperGolem), 20);
+        .entity([1., 80., 2.], Body::Creature(golem), golem.species().health);
     slot.save(&world)?;
     let path = slot.path.clone();
     let file = path.join(Desktop::ROOT);
