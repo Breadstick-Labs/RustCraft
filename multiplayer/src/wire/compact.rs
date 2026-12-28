@@ -9,10 +9,7 @@ pub(super) const FLAG: u32 = 1 << 31;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn pack(data: &[u8]) -> Option<Vec<u8>> {
-    // Small updates already fit in one datagram. Avoid growing noisy blocks.
-    if data.len() < 1024 {
-        return None;
-    }
+    // Even a quiet view repeats defaults. Keep the shorter representation.
     let block = block::compress_prepend_size(data);
     (block.len() < data.len()).then_some(block)
 }
@@ -93,8 +90,8 @@ mod tests {
         let mut noise = [0; 4096];
         StdRng::seed_from_u64(42).fill_bytes(&mut noise);
         assert!(pack(&noise).is_none());
-        assert!(pack(&[0; 1023]).is_none());
-        for n in [1024, MAX_FRAME] {
+        assert!(pack(&[0; 8]).is_none());
+        for n in [256, 1024, MAX_FRAME] {
             let bytes = vec![7; n];
             let packed = pack(&bytes).unwrap();
             assert!(packed.len() < n);

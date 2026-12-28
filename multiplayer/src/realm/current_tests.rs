@@ -833,3 +833,27 @@ fn tide_inlay_reaches_observer_after_a_checkpoint_without_exposing_wear() -> Res
     }
     Ok(())
 }
+
+#[test]
+fn an_ordinary_update_saves_bytes_and_decodes_without_a_previous_packet() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    let owner = [40; 32];
+    let (_, mut baseline) = realm.join(owner, "Owner".into(), 2)?;
+    realm.join([41; 32], "Guest".into(), 2)?;
+    realm.frame(&owner, &mut baseline)?;
+    realm.step();
+    let frame = realm.frame(&owner, &mut baseline)?;
+    let plain = postcard::to_allocvec(&frame.scene())?;
+    assert!(plain.len() < 1024);
+    let packet = frame.web_packet()?;
+    assert!(
+        packet.len() < plain.len(),
+        "{} bytes on the wire for a {} byte view",
+        packet.len(),
+        plain.len()
+    );
+    let received = Frame::from_web_packet(&packet)?;
+    assert_eq!(postcard::to_allocvec(&received.scene())?, plain);
+    Ok(())
+}
