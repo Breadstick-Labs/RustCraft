@@ -259,11 +259,12 @@ fn currents_move_swimmers_and_magma_heats_only_vulnerable_feet() {
 }
 
 fn deep_pool(w: &mut World, liquid: Block) {
-    for x in 0..=16 {
-        for z in -5..=5 {
+    for x in -1..=17 {
+        for z in -6..=6 {
             w.set(x, Y - 5, z, Block::Stone);
+            let bank = matches!(x, -1 | 17) || matches!(z, -6 | 6);
             for y in Y - 4..Y {
-                w.set(x, y, z, liquid);
+                w.set(x, y, z, if bank { Block::Stone } else { liquid });
             }
         }
     }
@@ -278,6 +279,13 @@ fn zombie_pool(w: &mut World, flowing: bool) {
             }
         }
     }
+    check_pool(w, flowing);
+}
+
+fn check_pool(w: &World, flowing: bool) {
+    // Admission checks real seams. A leaking bank would keep remeshing
+    // outside the pen while we compare a still and moving surface.
+    assert!(!w.loaded_block([-1, Y - 4, 0]).unwrap().is_fluid());
     let current = w
         .loaded_water_contact([1.5, (Y - 1) as f32, 0.5], 0.)
         .unwrap();
@@ -311,6 +319,7 @@ fn a_pursuing_zombie_steps_off_the_bank_sinks_and_follows_the_bottom() {
                 }
             }
         }
+        check_pool(&w, flowing);
         assert_eq!(submerged, 140);
         assert!(
             previous[0] > bottom.expect("reached the bed") + 1.0,
@@ -335,6 +344,7 @@ fn a_zombie_without_a_target_also_sinks_and_stays_on_the_bottom() {
             assert!(y <= previous + 0.0001, "flowing={flowing} tick={tick}");
             previous = y;
         }
+        check_pool(&w, flowing);
         assert_eq!(previous, (Y - 4) as f32);
     }
 }
