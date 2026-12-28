@@ -671,12 +671,10 @@ const CROWD: usize = 512;
 pub fn move_crowd(life: &mut rustcraft_survival::life::Life, feet: [f32; 3], yaw: f32, tick: u32) {
     use rustcraft_survival::life::{Body, Creature::*};
     if life.time == 0 {
+        let herd = [Pig, Sheep, Chicken, Cow];
         for i in 0..CROWD {
-            life.entity(
-                [0.; 3],
-                Body::Creature([Pig, Sheep, Chicken, Cow][i % 4]),
-                10,
-            );
+            let kind = herd[i % herd.len()];
+            life.entity([0.; 3], Body::Creature(kind), kind.species().health);
         }
     }
     for (i, e) in life.entities.iter_mut().take(CROWD).enumerate() {
@@ -690,18 +688,29 @@ pub fn move_crowd(life: &mut rustcraft_survival::life::Life, feet: [f32; 3], yaw
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn crowd_exercises_the_visible_entity_cap_on_both_legs() {
-    let mut life = rustcraft_survival::life::Life::default();
-    let mut w = rustcraft_voxel::World::new(SEED);
+fn crowd_exercises_the_visible_entity_cap_on_both_legs() -> io::Result<()> {
+    use crate::slots::{self, Slot};
+    let root = tempfile::tempdir()?;
+    let (mut slot, mut world) = Slot::create(root.path(), "Crowd".into(), SEED)?;
     let p = [0., FLIGHT_ORIGIN[1], 0.];
     for (i, sign) in [1., -1.].into_iter().enumerate() {
-        move_crowd(&mut life, p, sign * std::f32::consts::FRAC_PI_2, i as u32);
-        life.tick(&mut w, &[p]);
+        let life = &mut slot.info.life;
+        move_crowd(life, p, sign * std::f32::consts::FRAC_PI_2, i as u32);
+        life.tick(&mut world, &[p]);
         let visible = life.visible(p);
         assert_eq!(visible.len(), CROWD);
         assert!(visible.iter().all(|e| e.at[0] * sign > 5.));
+
+        // A real autosave runs during the route. Reopen before turning back.
+        slot.save(&world)?;
+        drop(slot);
+        let (path, _) = slots::list(root.path())?.pop().unwrap();
+        (slot, world) = Slot::open(path)?;
+        assert_eq!(slot.info.life.visible(p).len(), CROWD);
     }
+    Ok(())
 }
 
 #[test]
