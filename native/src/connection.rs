@@ -95,7 +95,7 @@ impl Controls {
         if input.is_use()
             && matches!(input.edit, Some(rustcraft_net::Edit::Place(_)))
             && input.movement == [0, 0]
-            && !self.input.has_movement_tap()
+            && !self.pending_tap()
             && !input.jump
             && !self.jump_pending
         {
@@ -108,11 +108,15 @@ impl Controls {
         self.input.latest_sequence()
     }
 
+    fn pending_tap(&self) -> bool {
+        !self.suppressed && self.input.has_movement_tap()
+    }
+
     fn movement_changed(&self) -> bool {
         self.last_sent != self.latest
             || self.jump_pending
             || self.last_jump != self.jump_held
-            || (!self.suppressed && self.input.has_movement_tap())
+            || self.pending_tap()
     }
 
     pub fn urgent(&self) -> bool {
@@ -420,6 +424,40 @@ mod tests {
                 assert!(!keys.urgent());
             }
         }
+    }
+
+    #[test]
+    fn a_tap_canceled_by_a_menu_cannot_merge_a_later_step_into_a_placement() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let idle = Input::default();
+        let walk = Input {
+            movement: [0, 1],
+            ..idle
+        };
+        let click = Input {
+            edit: Some(Edit::Place([15, 119, -1])),
+            command: Some(Command::Use),
+            ..idle
+        };
+        let mut keys = Controls::default();
+        // Replies stall before the first tap. Nothing leaves until after
+        // the menu closes and the player steps onto the requested block.
+        keys.push_frame(walk, Some(false), false);
+        keys.push_frame(idle, None, false);
+        keys.push_frame(idle, Some(false), false);
+        assert!(!keys.urgent());
+        keys.push_frame(click, Some(false), false);
+        keys.push_frame(walk, Some(false), false);
+        keys.push_frame(idle, Some(false), false);
+        let press = keys.sample(now, next).unwrap().input;
+        assert!(matches!(press.command, Some(Command::Use)));
+        assert_eq!(press.movement, [0, 0]);
+        assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 1]);
+        assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 0]);
+        assert!(!keys.urgent());
     }
 
     #[test]
