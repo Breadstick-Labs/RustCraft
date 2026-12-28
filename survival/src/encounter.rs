@@ -29,6 +29,26 @@ pub struct Reward {
     victim: Option<u64>,
 }
 
+impl Reward {
+    /// An orb is positioned at its center. Follow the loaded current or
+    /// rise through still water until that center reaches the waterline.
+    /// Keep the same reward, expiry and victim throughout the movement.
+    fn drift(&mut self, world: &World) {
+        let Some(water) = world.loaded_water_contact(self.at, 0.) else {
+            return;
+        };
+        let step = if water.flow == [0.; 3] {
+            [0., 0.025, 0.]
+        } else {
+            water.flow.map(|component| component * 0.04)
+        };
+        let next = std::array::from_fn(|i| self.at[i] + step[i]);
+        if world.loaded_medium(next).is_water() {
+            self.at = next;
+        }
+    }
+}
+
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Encounter {
     pub dragon: Option<Dragon>,
@@ -334,6 +354,9 @@ impl Life {
                     for (coordinate, goal) in orb.at.iter_mut().zip(target) {
                         *coordinate += (goal - *coordinate) * (1. - d / 8.) * 0.2 / d;
                     }
+                } else if d >= 8. {
+                    // Existing player attraction takes priority near a collector.
+                    orb.drift(w);
                 }
             }
             true
@@ -483,6 +506,22 @@ mod tests {
     use super::*;
     use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
     use rustcraft_voxel::{Generator, portals};
+
+    #[test]
+    fn orb_drift_stops_at_solid_parts_and_does_not_generate_a_neighbor() {
+        let mut world = World::new(42);
+        world.set(1, 110, 1, Block::WetUpperSlab);
+        world.set(14, 110, 0, Block::Water);
+        world.set(15, 110, 0, Block::FlowingWater);
+        let mut encounter = Encounter::default();
+        for at in [[1.5, 110.49, 1.5], [15.99, 110., 0.5], [16.5, 110., 0.5]] {
+            encounter.drop_experience(3, at, 0);
+            let orb = encounter.rewards.last_mut().unwrap();
+            orb.drift(&world);
+            assert_eq!(orb.at, at);
+            assert_eq!(world.loaded_count(), 1);
+        }
+    }
 
     #[test]
     fn only_an_orb_transfer_emits_a_collection_even_across_a_level_boundary() {

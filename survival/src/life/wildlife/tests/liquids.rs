@@ -152,3 +152,59 @@ fn a_strider_above_a_trickle_stays_dry_until_its_body_touches_water() {
         assert_eq!(mob(&life, id).health, health, "gap={gap}");
     }
 }
+
+#[test]
+fn experience_and_drops_float_and_pay_once() {
+    check_rewards(false);
+}
+
+#[test]
+fn experience_and_drops_drift_and_pay_once() {
+    check_rewards(true);
+}
+
+fn check_rewards(channel: bool) {
+    let (mut life, mut w) = arena();
+    for x in -1..=8 {
+        for z in -1..=1 {
+            for y in Y..=Y + 1 {
+                if z != 0 || x == -1 || x == 8 {
+                    w.set(x, y, z, Stone);
+                } else if !channel || (x == 0 && y == Y) {
+                    life.change(&mut w, [x, y, z], Water);
+                }
+            }
+        }
+    }
+    let away = point(-12, 0);
+    ticks(&mut life, &mut w, away, 50);
+    let start = point(1, 0);
+    life.encounter.drop_experience(5, start, life.time);
+    life.drop_stack(start, Stack::one(3));
+    ticks(&mut life, &mut w, away, 20);
+    reload(&mut life, &mut w);
+    ticks(&mut life, &mut w, away, 40);
+    let reward = life.encounter.view(away).rewards[0];
+    let drop = life
+        .entities
+        .iter()
+        .find(|e| matches!(e.body, Body::Drop(_)))
+        .unwrap()
+        .at;
+    let axis = if channel { 0 } else { 1 };
+    assert!(
+        drop[axis] > start[axis] + 1.,
+        "channel={channel} drop={drop:?}"
+    );
+    assert!(
+        reward[axis] > start[axis] + 1.,
+        "channel={channel} reward={reward:?}"
+    );
+    let mut actor = Explorer::default();
+    for at in [reward, drop, reward, drop] {
+        life.tick_actor(&mut w, &mut actor, at, false);
+    }
+    assert_eq!(actor.gear.progress, 5);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(3)));
+    assert!(life.encounter.view(away).rewards.is_empty());
+}
