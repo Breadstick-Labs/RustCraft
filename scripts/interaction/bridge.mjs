@@ -144,16 +144,19 @@ export async function bridge(browser, url, address, out, first, rtt) {
   const start = performance.now()
   await builder.keyboard.down('r')
   await builder.keyboard.down('w')
-  // Leave two sprint strides for a release that arrives after the draw.
-  // All three stops (z ≈ 0.66, 0.38, 0.10) face the same exposed stone.
-  await ready(builder, () => bridge.sprint && bridge.z <= 0.7)
+  // Approach at a sprint, then use the game's ledge protection. A late
+  // key release cannot push the builder past the target face.
+  await ready(builder, () => bridge.sprint && bridge.z <= 1.3)
+  route.sprint = await state(builder)
+  await builder.keyboard.down('Shift')
+  await ready(builder, () => bridge.z <= -0.19 && bridge.grounded)
   await builder.keyboard.up('w')
+  await builder.keyboard.up('Shift')
   await builder.waitForTimeout(350)
   route.edge = await state(builder)
-  assert.ok(route.edge.grounded && route.edge.y === 120, JSON.stringify(route.edge))
-  // The fixture looks down 2.12 blocks per 1.4 forward. Past the edge
-  // that ray can hit the top of the far runway instead of its side.
-  const faceY = route.edge.y + 1.62 - (1 + route.edge.z) * (2.12 / 1.4)
+  assert.ok(route.edge.grounded && route.edge.y === 120 && !route.edge.overGap, JSON.stringify(route.edge))
+  // The same pitch must hit the side, never the top of the far runway.
+  const faceY = route.edge.y + 1.62 - (1 + route.edge.z) * (2.12 / 0.75)
   assert.ok(faceY > 119 && faceY < 120, JSON.stringify({ edge: route.edge, faceY }))
   await Promise.all(pages.map(page => page.evaluate(() => window.suspend())))
   await Promise.all(pages.map(claim))

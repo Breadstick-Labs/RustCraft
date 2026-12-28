@@ -26,10 +26,16 @@ pub(super) fn bridge(layer: &mut Layer, player: &mut Player, actor: &mut Explore
     }
     // The north runway ends at the corner of four columns. Both players
     // see the south face across a one-cell gap. The first sprints to it.
-    let dx: f32 = if first { 0. } else { 1. };
-    player.relocate([15.5 - dx, 120., if first { 1.5 } else { 0.4 }]);
-    player.yaw = dx.atan2(1.4);
-    player.pitch = -2.12_f32.atan2(dx.hypot(1.4));
+    // The sprint ends at the sneak limit (z near -0.25). Aim both
+    // players at the center of the exposed face from their final stance.
+    let (dx, start, forward): (f32, f32, f32) = if first {
+        (0., 2.5, 0.75)
+    } else {
+        (1., 0.4, 1.4)
+    };
+    player.relocate([15.5 - dx, 120., start]);
+    player.yaw = dx.atan2(forward);
+    player.pitch = -2.12_f32.atan2(dx.hypot(forward));
     player.slot = 0;
     actor.reset_fall();
     actor.pack.items.belt[0] = rustcraft_survival::placement::pick(Block::Dirt);
