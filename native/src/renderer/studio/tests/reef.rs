@@ -110,7 +110,7 @@ fn gallery(stage: &mut Stage, ctx: &egui::Context, name: &str) -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn reef_states_and_items_under_both_looks_and_replacement_packs() -> Result<()> {
+fn reef_states_and_items_under_classic_and_replacement_packs() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
     ctx.style_mut(|style| style.animation_time = 0.001);

@@ -81,7 +81,7 @@ fn extent(frame: &RgbaImage) -> usize {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn ordinary_squid_swim_moves_arms_in_both_styles() -> Result<()> {
+fn ordinary_squid_swim_moves_arms() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     for look in Look::ALL {
@@ -110,7 +110,7 @@ fn ordinary_squid_swim_moves_arms_in_both_styles() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn glow_squid_turns_keep_body_tentacles_and_ink_with_item_views_in_both_styles() -> Result<()> {
+fn glow_squid_turns_keep_body_tentacles_and_ink_with_item_views() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     capture("Atlas-Sprites", crate::item_art::sprite_sheet())?;

@@ -8,7 +8,6 @@ pub(in crate::avatars) fn draw(
     kind: Creature,
     young: bool,
     variant: u8,
-    ornate: bool,
 ) {
     let mut m = Model {
         vertices,
@@ -18,23 +17,23 @@ pub(in crate::avatars) fn draw(
     match kind {
         Creature::HappyGhast => {
             m.unit = if young { 0.95 } else { 4. } / 32.;
-            cloud(&mut m, young, ornate);
+            cloud(&mut m, young);
         }
         Creature::Sniffer => {
             m.unit = if young { 0.875 } else { 1.75 } / 28.;
-            sniffer(&mut m, young, ornate);
+            sniffer(&mut m, young);
         }
         Creature::Turtle => {
             m.unit = if young { 0.12 } else { 0.4 } / 12.;
-            turtle(&mut m, young, ornate);
+            turtle(&mut m, young);
         }
         Creature::Frog if young => {
             m.unit = 1. / 64.;
-            tadpole(&mut m, ornate);
+            tadpole(&mut m);
         }
         Creature::Frog => {
             m.unit = 0.5 / 20.;
-            frog(&mut m, variant, ornate);
+            frog(&mut m, variant);
         }
         _ => unreachable!("unexpected hatching species"),
     }
@@ -50,13 +49,7 @@ fn joint(m: &mut Model, start: usize, id: u32) {
 
 // A webbing belt, two over-the-crown straps and raised or lowered goggles.
 // All pieces share the brow's hover joint. The streamers stay free.
-pub(in crate::avatars) fn harness(
-    vertices: &mut Vec<Vertex>,
-    at: Point,
-    color: u8,
-    ridden: bool,
-    ornate: bool,
-) {
+pub(in crate::avatars) fn harness(vertices: &mut Vec<Vertex>, at: Point, color: u8, ridden: bool) {
     let mut m = Model {
         vertices,
         at,
@@ -93,32 +86,15 @@ pub(in crate::avatars) fn harness(
         m.block([13 * s, y, -36], [19, 11, 2], brass);
         m.block([13 * s, y, -37], [16, 8, 1], [41, 84, 107]);
         m.block([13 * s - 4, y + 2, -38], [5, 2, 1], [186, 238, 242]);
-        if ornate {
-            m.block([13 * s + 4, y - 2, -38], [5, 1, 1], [86, 160, 181]);
-            for z in [-26, 0, 16, 26] {
-                m.block([35 * s, 54, z], [1, 2, 3], brass);
-            }
-            for z in [-24, -12, 0, 12, 24] {
-                m.block([23 * s, 66, z], [3, 1, 2], piping);
-            }
-        }
     }
     m.block([0, y, -34], [4, 4, 3], leather);
     joint(&mut m, start, 52);
 }
 
-fn cloud(m: &mut Model, young: bool, ornate: bool) {
+fn cloud(m: &mut Model, young: bool) {
     let start = m.vertices.len();
-    let snow = if ornate {
-        [244, 240, 238]
-    } else {
-        [245, 245, 250]
-    };
-    let mist = if ornate {
-        [214, 209, 222]
-    } else {
-        [209, 212, 221]
-    };
+    let snow = [245, 245, 250];
+    let mist = [209, 212, 221];
     let slate = [75, 67, 80];
     let rose = if young { [192, 113, 117] } else { mist };
     // Broad brow over a narrower, softly stepped chin.
@@ -138,13 +114,6 @@ fn cloud(m: &mut Model, young: bool, ornate: bool) {
         m.block([16 * s, 14, -5], [1, 2, 6], rose);
         m.block([16 * s, 16, -1], [1, 2, 4], rose);
         m.block([16 * s, 18, 2], [1, 2, 2], rose);
-        if ornate {
-            m.block([8 * s, 24, -15], [4, 1, 1], mist);
-            m.block([8 * s, 18, -15], [2, 2, 1], mist);
-            m.block([16 * s, 23, 6], [1, 2, 5], mist);
-            m.block([8 * s, 13, 15], [7, 2, 1], mist);
-            m.block([5 * s, 32, -2 * s], [2, 1, 10], mist);
-        }
     }
     joint(m, start, 52);
     let arms = m.vertices.len();
@@ -158,43 +127,29 @@ fn cloud(m: &mut Model, young: bool, ornate: bool) {
     joint(m, arms, 53);
 }
 
-fn tadpole(m: &mut Model, ornate: bool) {
+fn tadpole(m: &mut Model) {
     let start = m.vertices.len();
-    let umber = if ornate { [116, 80, 61] } else { [101, 70, 50] };
+    let umber = [101, 70, 50];
     m.block([0, 9, -5], [16, 14, 14], umber);
     m.block([0, 3, -5], [12, 4, 12], [145, 104, 73]);
     for s in [-1, 1] {
         m.block([6 * s, 10, -11], [6, 6, 5], [29, 17, 16]);
-        if ornate {
-            m.block([7 * s, 11, -14], [2, 2, 1], [238, 204, 154]);
-            m.block([5 * s, 16, -3], [4, 1, 5], [149, 109, 81]);
-        }
     }
     joint(m, start, 40);
     let tail = m.vertices.len();
     m.block([0, 9, 7], [4, 9, 12], [72, 48, 38]);
     m.block([0, 10, 17], [2, 6, 8], umber);
-    if ornate {
-        m.block([0, 14, 9], [2, 2, 10], [164, 119, 88]);
-    }
+
     // The fish shader takes the hinge in 1/1024 block units.
     joint(m, tail, 41 | (32 << 8));
 }
 
-fn frog(m: &mut Model, variant: u8, ornate: bool) {
+fn frog(m: &mut Model, variant: u8) {
     let start = m.vertices.len();
     let (clay, buff, rust) = match variant {
         1 => ([233, 224, 204], [241, 199, 174], [159, 119, 101]),
         2 => ([106, 152, 79], [194, 208, 129], [61, 91, 57]),
-        _ => (
-            if ornate {
-                [201, 109, 65]
-            } else {
-                [213, 118, 61]
-            },
-            [241, 186, 125],
-            [145, 71, 43],
-        ),
+        _ => ([213, 118, 61], [241, 186, 125], [145, 71, 43]),
     };
     m.block([0, 8, 2], [16, 12, 16], clay);
     m.block([0, 6, -6], [14, 8, 10], buff);
@@ -204,11 +159,6 @@ fn frog(m: &mut Model, variant: u8, ornate: bool) {
         m.block([5 * s, 17, -7], [7, 6, 7], clay);
         m.block([5 * s, 17, -11], [6, 4, 2], [237, 176, 70]);
         m.block([5 * s, 17, -12], [5, 2, 1], INK);
-        if ornate {
-            m.block([5 * s, 14, 6], [4, 1, 4], rust);
-            m.block([2 * s, 12, -12], [1, 1, 1], rust);
-            m.block([4 * s, 6, -11], [3, 3, 1], [255, 217, 156]);
-        }
     }
     joint(m, start, 59);
     for s in [-1, 1] {
@@ -217,23 +167,19 @@ fn frog(m: &mut Model, variant: u8, ornate: bool) {
         m.block([9 * s, 1, 9], [8, 2, 9], rust);
         m.block([8 * s, 5, -7], [4, 8, 4], clay);
         m.block([8 * s, 1, -9], [6, 2, 6], buff);
-        if ornate {
-            for toe in [6, 10] {
-                m.block([toe * s, 1, -13], [2, 2, 2], clay);
-            }
-        }
+
         joint(m, legs, if s < 0 { 60 } else { 61 });
     }
 }
 
-fn turtle(m: &mut Model, young: bool, ornate: bool) {
+fn turtle(m: &mut Model, young: bool) {
     let kelp = if young { [119, 177, 72] } else { [41, 127, 68] };
     let lime = if young {
         [173, 218, 101]
     } else {
         [81, 176, 75]
     };
-    let deep = if ornate { [38, 97, 69] } else { [24, 91, 53] };
+    let deep = [24, 91, 53];
     let sand = [244, 212, 146];
     // A pale plastron under the projecting dark rim. Separate scutes
     // follow the keel and leave a continuous channel between rows.
@@ -254,34 +200,25 @@ fn turtle(m: &mut Model, young: bool, ornate: bool) {
                 [7, 2, 7],
                 if young { lime } else { [68, 149, 65] },
             );
-            if ornate {
-                m.block([9 * s, 11, z - 1], [4, 1, 3], [140, 192, 85]);
-            }
         }
-        if ornate {
-            m.block([3 * s, 11, -20], [3, 1, 4], kelp);
-            m.block([13 * s, 5, -10], [3, 2, 4], sand);
-        }
+
         let flippers = m.vertices.len();
         m.block([15 * s, 2, -9], [10, 2, 8], kelp);
         m.block([23 * s, 2, -7], [6, 2, 6], lime);
         m.block([13 * s, 2, 14], [10, 2, 8], kelp);
-        if ornate {
-            m.block([17 * s, 3, -11], [4, 1, 2], lime);
-            m.block([15 * s, 3, 16], [4, 1, 2], lime);
-        }
+
         joint(m, flippers, if s < 0 { 54 } else { 55 });
     }
 }
 
-fn sniffer(m: &mut Model, young: bool, ornate: bool) {
+fn sniffer(m: &mut Model, young: bool) {
     let leaf = if young {
         [125, 182, 73]
     } else {
         [40, 148, 104]
     };
     let moss = if young { [83, 140, 62] } else { [27, 94, 75] };
-    let tawny = if ornate { [197, 68, 49] } else { [180, 52, 38] };
+    let tawny = [180, 52, 38];
     let feet = [68, 50, 55];
     let gold = [249, 194, 58];
     m.block([0, 13, 3], [26, 14, 36], tawny);
@@ -293,24 +230,11 @@ fn sniffer(m: &mut Model, young: bool, ornate: bool) {
     for s in [-1, 1] {
         for z in [-10, 3, 15] {
             m.block([14 * s, 16, z], [2, 6, 7], moss);
-            if ornate {
-                m.block([15 * s, 22, z], [1, 6, 6], leaf);
-                m.block(
-                    [8 * s, 27, z],
-                    [4, 2, 5],
-                    if young {
-                        [170, 205, 85]
-                    } else {
-                        [81, 177, 111]
-                    },
-                );
-            }
+
             let legs = m.vertices.len();
             m.block([9 * s, 5, z], [7, 8, 7], [107, 52, 47]);
             m.block([9 * s, 2, z], [8, 4, 8], feet);
-            if ornate {
-                m.block([9 * s, 1, z - 4], [4, 2, 1], [134, 103, 84]);
-            }
+
             joint(m, legs, if (s < 0) == (z == 3) { 56 } else { 57 });
         }
     }
@@ -323,10 +247,6 @@ fn sniffer(m: &mut Model, young: bool, ornate: bool) {
         m.block([4 * s, 15, -34], [3, 4, 3], [118, 64, 31]);
         m.block([width / 2 * s, 14, -23], [1, 2, 5], INK);
         m.block([width / 2 * s, 11, -17], [3, 8, 5], [141, 46, 39]);
-        if ornate {
-            m.block([5 * s, 16, -30], [3, 1, 5], [255, 219, 101]);
-            m.block([width / 2 * s, 17, -24], [1, 1, 5], [231, 116, 64]);
-        }
     }
     joint(m, head, 58);
 }
@@ -338,13 +258,13 @@ fn frog_variants_have_distinct_cached_coats_only_after_maturation() {
     let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Frog), 10);
     let frog = &mut life.entities[0];
-    for ornate in [false, true] {
+    {
         let mut colors = std::collections::BTreeSet::new();
         for coat in 0..3 {
             frog.paint(coat);
             let model = CreatureModel::of(frog).unwrap();
             let mut mesh = Vec::new();
-            model.append_with_style(&mut mesh, [0.; 3], ornate);
+            model.append(&mut mesh, [0.; 3]);
             assert!(colors.insert(mesh[0].color.map(f32::to_bits)));
         }
     }

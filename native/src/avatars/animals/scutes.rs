@@ -5,7 +5,7 @@ use super::*;
 pub(in crate::avatars) fn draw(
     vertices: &mut Vec<Vertex>,
     at: Point,
-    ornate: bool,
+
     seated: bool,
     dye: Option<Rgb>,
     cracks: u8,
@@ -16,16 +16,8 @@ pub(in crate::avatars) fn draw(
         at,
         young: false,
     };
-    let (width, shoulder, crown, ruff, back) = if ornate {
-        (8, 9, 29, -10, 13)
-    } else {
-        (6, 8, 26, -9, 13)
-    };
-    let base = dye.unwrap_or(if ornate {
-        [197, 112, 89]
-    } else {
-        [216, 144, 114]
-    });
+    let (width, shoulder, crown, ruff, back) = (6, 8, 26, -9, 13);
+    let base = dye.unwrap_or([216, 144, 114]);
     let plate = |rgb, factor, lift| {
         if dye.is_some() {
             Tint::Plate(rgb, factor, lift)
@@ -40,7 +32,7 @@ pub(in crate::avatars) fn draw(
             0,
         )
     };
-    let lift = if ornate { 47 } else { 35 };
+    let lift = 35;
     let glint = plate(base.map(|x| x.saturating_add(lift)), 255, lift);
     let seam = [74, 41, 44];
     let gold = [253, 204, 112];
@@ -91,10 +83,7 @@ pub(in crate::avatars) fn draw(
         [width + 2, top - 1, mid + 2],
         gold,
     );
-    if ornate {
-        animal.part([-4, crown, 2], [4, crown + 1, mid], shade(95));
-        animal.part([-3, top, mid + 3], [3, top + 1, back - 1], glint);
-    }
+
     // Step each split around an edge instead of drawing a flat decal.
     let split = [53, 34, 44];
     if cracks >= 1 {
@@ -134,7 +123,7 @@ fn scutes_cover_both_torsos_and_cracks_share_only_matching_meshes() {
     use crate::avatars::CreatureModel;
     use rustcraft_survival::Stack;
 
-    for ornate in [false, true] {
+    {
         for seated in [false, true] {
             let mut counts = vec![];
             for wear in 0..64 {
@@ -148,12 +137,12 @@ fn scutes_cover_both_torsos_and_cracks_share_only_matching_meshes() {
                     )
                 };
                 let model = layer(0u64);
-                assert_eq!(model.batch(ornate).1, 0);
+                assert_eq!(model.batch().1, 0);
                 let tint = layer(0x22ff81 << 13);
-                assert_ne!(tint.batch(ornate).1, 0);
+                assert_ne!(tint.batch().1, 0);
                 assert!(tint != model);
                 let mut mesh = vec![];
-                tint.append_with_style(&mut mesh, [0.; 3], ornate);
+                tint.append(&mut mesh, [0.; 3]);
                 assert!(
                     mesh.iter()
                         .all(|v| v.tile == 180 && v.pos[1] > 0. && v.pos[1] <= 1.)

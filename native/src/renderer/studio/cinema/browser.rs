@@ -84,7 +84,7 @@ impl Studio {
         let options: inspector::Options =
             serde_json::from_str(params).map_err(|e| e.to_string())?;
         let state = self.gpu().await?;
-        inspector::Bench::prepare(&mut self.bench, state, options.look)
+        inspector::Bench::prepare(&mut self.bench, state)
             .render(&self.catalog, options)
             .await
             .map_err(diagnostic)
@@ -94,20 +94,10 @@ impl Studio {
         self.bench.as_ref()?.location()
     }
 
-    pub async fn icons(
-        &mut self,
-        states: bool,
-        indices: Vec<u32>,
-        storybook: bool,
-    ) -> Result<Vec<u8>, String> {
+    pub async fn icons(&mut self, states: bool, indices: Vec<u32>) -> Result<Vec<u8>, String> {
         self.reader = None;
         let state = self.gpu().await?;
-        let look = if storybook {
-            Look::Storybook
-        } else {
-            Look::Classic
-        };
-        inspector::Bench::prepare(&mut self.bench, state, look)
+        inspector::Bench::prepare(&mut self.bench, state)
             .icons(&self.catalog, states, indices)
             .await
             .map_err(diagnostic)

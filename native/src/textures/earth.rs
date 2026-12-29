@@ -1,6 +1,8 @@
 //! Compressed earth and staggered, sun-dried bricks. Each profile cuts
 //! into the same courses as the full cube.
-use super::{Look, Rgba, RgbaImage, Tile, builtin, storybook};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1792;
@@ -90,17 +92,16 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for (i, art) in [PACKED, BRICKS].iter().enumerate() {
         let tile = SOURCES[i];
-        let look = builtin(pack, tile / 3, tile % 3);
+        let look = is_original_face(pack, tile / 3, tile % 3);
         for y in 0..16 {
             for x in 0..16 {
                 let [r, g, b] = art.solid(x, y);
                 let color = [r, g, b, 255];
                 let pixel = match look {
-                    Some(Look::Classic) => color,
+                    true => color,
                     // Grade both as earth. Fired brick ornaments would add
                     // false joints halfway down these taller courses.
-                    Some(Look::Storybook) => storybook::pixel(3, 0, x, y, color),
-                    None => {
+                    false => {
                         let tint = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                         let mut pixel = color;
                         for c in 0..3 {
@@ -147,9 +148,10 @@ mod tests {
     }
 
     #[test]
-    fn two_courses_stay_visible_in_both_looks_and_only_the_edited_finish_tints() {
-        let [classic, storybook] = Look::ALL.map(|look| sheet(&look.terrain()));
-        for row in [&classic, &storybook] {
+    fn two_courses_stay_visible_and_only_the_edited_finish_tints() {
+        let [classic, repaint] =
+            [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
+        for row in [&classic, &repaint] {
             assert_eq!(row.dimensions(), (256, 16));
             for (x, _, p) in row.enumerate_pixels() {
                 assert_eq!(p[3], if x < 32 { 255 } else { 0 });
@@ -172,7 +174,7 @@ mod tests {
             pack[pos] = Rgba([0, 255, 255, 255]);
             let edited = sheet(&pack);
             let x = i as u32 * 16;
-            assert_ne!(classic[(x, 0)], storybook[(x, 0)]);
+            assert_ne!(classic[(x, 0)], repaint[(x, 0)]);
             assert_ne!(edited[(x, 0)], classic[(x, 0)]);
             assert_eq!(edited[(16 - x, 0)], classic[(16 - x, 0)]);
             pack[pos] = Rgba([0; 4]);

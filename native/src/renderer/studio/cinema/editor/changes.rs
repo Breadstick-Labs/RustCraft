@@ -266,7 +266,7 @@ impl Editor {
             film,
             index,
             frame,
-            target: "storybook".into(),
+            target: "current".into(),
             mode: Mode::Instant,
             duration: 12,
             alias,
@@ -304,13 +304,13 @@ fn change_lines_preserve_comments_other_cues_and_rotated_shot_boundaries() -> Re
     let mut changes = e.changes.take().unwrap();
     assert_eq!(changes.frame, 4);
     assert_eq!(changes.target, "classic");
-    changes.target = "storybook".into();
+    changes.target = "current".into();
     changes.mode = Mode::Diagonal;
     changes.duration = 6;
     let text = changes.edit(&source, false)?.0;
     assert_eq!(
         text,
-        source.replace("classic instant", "storybook diagonal 6")
+        source.replace("classic instant", "current diagonal 6")
     );
     let removed = changes.edit(&source, true)?.0;
     assert_eq!(
@@ -323,7 +323,7 @@ fn change_lines_preserve_comments_other_cues_and_rotated_shot_boundaries() -> Re
     changes.select(7);
     let (added, line) = changes.edit(&source, false)?;
     assert_eq!(line, 8);
-    assert!(added.contains("雪\r\nat 7 pack storybook diagonal 2\r\nshot West"));
+    assert!(added.contains("雪\r\nat 7 pack current diagonal 2\r\nshot West"));
     e.doc.text = source.trim_end().to_owned();
     e.number = 9;
     e.open_changes()?;
@@ -332,7 +332,7 @@ fn change_lines_preserve_comments_other_cues_and_rotated_shot_boundaries() -> Re
     assert!(
         west.edit(&e.doc.text, false)?
             .0
-            .ends_with("Air\r\nat 5 pack storybook instant\r\n")
+            .ends_with("Air\r\nat 5 pack current instant\r\n")
     );
     Ok(())
 }

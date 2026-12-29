@@ -18,7 +18,6 @@ pub(super) enum Pigment {
     Leather {
         factor: u8,
         lift: u8,
-        wash: bool,
     },
     Reef {
         accent: bool,
@@ -149,8 +148,8 @@ impl BoxKey {
     }
 }
 
-pub(crate) fn bake(model: CreatureModel, ornate: bool, points: &[Vertex]) -> Vec<SkinVertex> {
-    let boxes = crate::textures::mob::catalog(ornate).boxes(model.skin());
+pub(crate) fn bake(model: CreatureModel, points: &[Vertex]) -> Vec<SkinVertex> {
+    let boxes = crate::textures::mob::catalog().boxes(model.skin());
     let mut vertices = Vec::with_capacity(points.len());
     let mut rest = points;
     while let Some(first) = rest.first() {
@@ -166,7 +165,7 @@ pub(crate) fn bake(model: CreatureModel, ornate: bool, points: &[Vertex]) -> Vec
         let bytes = id.bytes();
         let entry = boxes
             .binary_search_by(|slot| slot[..16].cmp(&bytes))
-            .unwrap_or_else(|_| panic!("missing {} box {id:?} (storybook={ornate})", model.skin()));
+            .unwrap_or_else(|_| panic!("missing {} box {id:?}", model.skin()));
         let region = &boxes[entry];
         let (origin, size) = uv::unpack(region);
         for (face, panel) in uv::Face::ALL.into_iter().zip(part.as_chunks::<6>().0) {
@@ -227,7 +226,7 @@ impl SkinVertex {
         } else {
             match vertex.pigment {
                 Pigment::Plain => [channel(r), channel(g), channel(b), 0],
-                Pigment::Leather { factor, lift, wash } => [factor, lift, 0, 2 + u8::from(wash)],
+                Pigment::Leather { factor, lift } => [factor, lift, 0, 2],
                 Pigment::Reef { accent, factor } => [factor, 0, 0, 4 + u8::from(accent)],
             }
         };
@@ -245,7 +244,7 @@ impl CreatureModel {
     /// Take an appearance at the render boundary. Geometry changes for a
     /// cut or pattern. An arbitrary dye or the two fish swatches only change
     /// a 32-bit instance word. World and network selectors are unchanged.
-    pub(crate) fn batch(self, ornate: bool) -> (Self, u32) {
+    pub(crate) fn batch(self) -> (Self, u32) {
         use super::creatures::Harness;
         use rustcraft_survival::fish::Fish as Swimmer;
         let color = |[r, g, b]: [u8; 3]| u32::from_le_bytes([r, g, b, 255]);
@@ -291,7 +290,7 @@ impl CreatureModel {
                 if clipped && young {
                     return (form(Creature::Sheep, 16), 0);
                 }
-                let rgb = super::animals::wool_rgb(code, ornate);
+                let rgb = super::animals::wool_rgb(code);
                 (
                     form(Creature::Sheep, 32 | (code & 16)),
                     if rainbow { 0 } else { color(rgb) },

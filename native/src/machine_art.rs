@@ -282,7 +282,7 @@ pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
 }
 
 pub(crate) fn open_vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind, angle: f32) {
-    moving_vehicle(mesh, p, yaw, kind, angle, false, None);
+    moving_vehicle(mesh, p, yaw, kind, angle, None);
 }
 
 /// Pitch is positive uphill along the cart's +Z. Center lift lets two
@@ -434,12 +434,7 @@ pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
     )
 }
 
-fn paddles(
-    mesh: &mut Vec<Vertex>,
-    view: rustcraft_voxel::vehicles::VehicleView,
-    stroke: [f32; 2],
-    ornate: bool,
-) {
+fn paddles(mesh: &mut Vec<Vertex>, view: rustcraft_voxel::vehicles::VehicleView, stroke: [f32; 2]) {
     use glam::{Quat, Vec3};
     let mut waist = Vec3::from(view.seat(0).unwrap());
     waist.y = view.at[1] + view.kind.seat_hip(0);
@@ -459,11 +454,7 @@ fn paddles(
         };
         piece(0.38, [0.024, 0.025, 0.455], [0.78, 0.5, 0.25]);
         piece(0.96, [0.092, 0.026, 0.19], [0.95, 0.68, 0.35]);
-        if ornate {
-            piece(0.0, [0.038, 0.038, 0.072], [0.42, 0.25, 0.16]);
-            piece(0.78, [0.06, 0.032, 0.035], [0.40, 0.29, 0.22]);
-            piece(1.13, [0.093, 0.028, 0.018], [0.66, 0.42, 0.24]);
-        }
+
         let hand = waist + turn * grip;
         for v in &mut mesh[first..] {
             v.pos = (hand + orient * Vec3::from(v.pos)).to_array();
@@ -477,7 +468,7 @@ pub(crate) fn moving_vehicle(
     yaw: f32,
     kind: Kind,
     angle: f32,
-    ornate: bool,
+
     stroke: Option<[f32; 2]>,
 ) {
     use std::sync::OnceLock;
@@ -486,7 +477,7 @@ pub(crate) fn moving_vehicle(
         lid: Option<(usize, glam::Vec3)>,
     }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Model>; 54] = [const { OnceLock::new() }; 54];
+    static MODELS: [OnceLock<Model>; 27] = [const { OnceLock::new() }; 27];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -509,7 +500,6 @@ pub(crate) fn moving_vehicle(
                 id: 0,
             },
             stroke,
-            ornate,
         );
     }
     if kind.boat() && stroke.is_none() {
@@ -541,9 +531,9 @@ pub(crate) fn moving_vehicle(
             );
         }
     }
-    let model = MODELS[index + 27 * usize::from(ornate)].get_or_init(|| {
+    let model = MODELS[index].get_or_init(|| {
         let mut vertices = Vec::new();
-        build_vehicle(&mut vertices, kind, ornate);
+        build_vehicle(&mut vertices, kind);
         let lid = if matches!(kind, Kind::ChestBoat(_) | Kind::ChestCart) {
             Some(chest_cargo(&mut vertices, kind))
         } else {
@@ -582,7 +572,7 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     }
 }
 
-fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
+fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
     let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
     if kind.boat() {
         let hull = if let Kind::WoodBoat(id) = kind {
@@ -605,13 +595,7 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
             for z in [-0.55, 0.55] {
                 part([0., 0.164, z], [0.5, 0.012, 0.035], keel);
             }
-            if ornate {
-                for x in [-0.42, 0., 0.42] {
-                    for z in [-0.55, 0.55] {
-                        part([x, 0.116, z], [0.026, 0.070, 0.047], [0.88, 0.70, 0.36]);
-                    }
-                }
-            }
+
             return;
         }
         let rail = [0.83, 0.57, 0.29];
@@ -642,12 +626,6 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
                 [0.393, 0.026, 0.117],
                 hull.map(|c| c * 0.91),
             );
-            if ornate {
-                for side in [-1., 1.] {
-                    part([side * 0.31, 0.204, z], [0.034, 0.064, 0.090], keel);
-                    part([side * 0.32, 0.276, z], [0.019, 0.003, 0.018], rail);
-                }
-            }
         }
         return;
     }
@@ -666,20 +644,7 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind, ornate: bool) {
         );
         part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
         part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
-        if ornate {
-            for end in [-1., 1.] {
-                part(
-                    [side * 0.475, 0.285, end * 0.285],
-                    [0.010, 0.024, 0.024],
-                    lip,
-                );
-                part(
-                    [side * 0.465, 0.079, end * AXLE],
-                    [0.008, 0.022, 0.022],
-                    plate,
-                );
-            }
-        }
+
         for end in [-1., 1.] {
             // The tire spans the runner at ±0.30. Set the hub into its
             // outer face so it remains visible below the chassis.
@@ -845,9 +810,9 @@ mod tests {
             Kind::HopperCart { enabled: true },
             Kind::FurnaceCart,
         ] {
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
-                moving_vehicle(&mut mesh, at, yaw, kind, 1.1, ornate, None);
+                moving_vehicle(&mut mesh, at, yaw, kind, 1.1, None);
                 let pose = TrackPose {
                     pitch: -0.78,
                     lift: 0.,
@@ -888,7 +853,7 @@ mod tests {
     }
 
     #[test]
-    fn both_styles_keep_cargo_and_paddles_attached_through_a_turn() {
+    fn cargo_and_paddles_stay_attached_through_a_turn() {
         use glam::{Quat, Vec3};
         for kind in (621..=631)
             .map(Kind::ChestBoat)
@@ -901,7 +866,7 @@ mod tests {
                 Kind::HopperCart { enabled: true },
             ])
         {
-            let mesh = |ornate, yaw, phase: Option<f32>| {
+            let mesh = |yaw, phase: Option<f32>| {
                 let mut out = Vec::new();
                 moving_vehicle(
                     &mut out,
@@ -909,20 +874,18 @@ mod tests {
                     yaw,
                     kind,
                     1.,
-                    ornate,
                     phase.map(|angle| [angle; 2]),
                 );
                 out
             };
-            let mut size = 0;
-            for ornate in [false, true] {
-                let start = mesh(ornate, 0., Some(0.));
-                assert!(start.len() > size);
-                size = start.len();
+
+            {
+                let start = mesh(0., Some(0.));
+                assert!(!start.is_empty());
                 let angle = 1.52;
                 for stroke in [None, Some(0.)] {
-                    let start = mesh(ornate, 0., stroke);
-                    let end = mesh(ornate, angle, stroke);
+                    let start = mesh(0., stroke);
+                    let end = mesh(angle, stroke);
                     assert_eq!(start.len(), end.len());
                     for (a, b) in start.iter().zip(&end) {
                         let v = Quat::from_rotation_y(angle) * Vec3::from(a.pos);
@@ -930,14 +893,8 @@ mod tests {
                         assert_eq!(a.tile, b.tile);
                     }
                 }
-                let catch = mesh(ornate, 0., Some(std::f32::consts::FRAC_PI_2));
-                let blades = if !kind.boat() {
-                    0
-                } else if ornate {
-                    360
-                } else {
-                    144
-                };
+                let catch = mesh(0., Some(std::f32::consts::FRAC_PI_2));
+                let blades = if !kind.boat() { 0 } else { 144 };
                 assert_eq!(start.len(), catch.len());
                 for (i, (a, b)) in start.iter().zip(catch).enumerate() {
                     assert_eq!(a.pos != b.pos, i < blades);
@@ -953,23 +910,15 @@ mod tests {
         assert!(phases.advance(rustcraft_voxel::vehicles::Paddles::Forward, 1));
         assert!(phases.advance(rustcraft_voxel::vehicles::Paddles::Right, 2));
         assert_eq!(phases.angles(), [0., 3. * std::f32::consts::TAU / 16.]);
-        for ornate in [false, true] {
+        {
             let mesh = |angles| {
                 let mut out = Vec::new();
-                moving_vehicle(
-                    &mut out,
-                    [0.; 3],
-                    1.27,
-                    Kind::Boat,
-                    0.,
-                    ornate,
-                    Some(angles),
-                );
+                moving_vehicle(&mut out, [0.; 3], 1.27, Kind::Boat, 0., Some(angles));
                 out
             };
             let idle = mesh([0.; 2]);
             let turning = mesh(phases.angles());
-            let blade = if ornate { 180 } else { 72 };
+            let blade = 72;
             for (i, (a, b)) in idle.into_iter().zip(turning).enumerate() {
                 assert_eq!(a.pos != b.pos, (blade..2 * blade).contains(&i));
             }

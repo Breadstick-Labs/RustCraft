@@ -25,9 +25,9 @@ fn watchman_shows_only_the_cracks_and_poppy_and_replays_ten_tick_lifts() -> Resu
                 e.set_offering_flower(bloom);
                 assert!(CreatureModel::of(&e) == Some(model));
                 if matches!(f, 9 | 10 | 33 | 37 | 38 | 64 | 65) {
-                    for ornate in [false, true] {
+                    {
                         let mut mesh = vec![];
-                        model.append_with_style(&mut mesh, [0.; 3], ornate);
+                        model.append(&mut mesh, [0.; 3]);
                         let ids: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
                         assert_eq!(ids, (202..=if bloom { 208 } else { 207 }).collect());
                         let max = mesh.iter().map(|v| v.pos[1]).fold(0., f32::max);
@@ -75,11 +75,9 @@ fn polar_bears_brace_for_two_swipes_without_changing_their_mesh() -> Result<()> 
         let d = preview("mob:PolarBear", opt)?;
         let mut e = d.actor.at_origin(13, 0).0.entities.remove(0);
         d.exercise.unwrap().pose(22, &mut e);
-        for ornate in [false, true] {
+        {
             let mut mesh = vec![];
-            CreatureModel::of(&e)
-                .unwrap()
-                .append_with_style(&mut mesh, [0.; 3], ornate);
+            CreatureModel::of(&e).unwrap().append(&mut mesh, [0.; 3]);
             let ids: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
             assert_eq!(ids, (209..=215).collect());
             let height = mesh.iter().map(|v| v.pos[1]).fold(0., f32::max);
@@ -121,11 +119,10 @@ fn goats_lower_the_whole_skull_and_keep_their_horns_during_the_jump() -> Result<
         }
     }
     assert!(preview("mob:Sheep", "leap").is_err());
-    for ornate in [false, true] {
+    {
         for horns in 0..=3 {
             let mut mesh = vec![];
-            CreatureModel::Adult(Creature::Goat, horns)
-                .append_with_style(&mut mesh, [0.; 3], ornate);
+            CreatureModel::Adult(Creature::Goat, horns).append(&mut mesh, [0.; 3]);
             let ids: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
             assert_eq!(ids, (216..=221).collect());
             for (side, flag) in [(-1., 1), (1., 2)] {
@@ -166,9 +163,9 @@ fn young_goat_horn_variants_survive_studio_leaps_and_charges() -> Result<()> {
                     e.mob_signal() == MobSignal::Draw(20),
                     exercise == "ram" && frame == 36
                 );
-                for ornate in [false, true] {
+                {
                     let mut mesh = vec![];
-                    model.append_with_style(&mut mesh, [0.; 3], ornate);
+                    model.append(&mut mesh, [0.; 3]);
                     // Only a horn extends above the kid's crown, on the head hinge.
                     for (side, single) in [(-1., 1), (1., 2)] {
                         let horn = mesh.iter().any(|v| {
@@ -177,7 +174,7 @@ fn young_goat_horn_variants_survive_studio_leaps_and_charges() -> Result<()> {
                         assert_eq!(
                             horn,
                             horns == 0 || horns == single,
-                            "{variant} {exercise} {frame} side={side} ornate={ornate}"
+                            "{variant} {exercise} {frame} side={side} "
                         );
                     }
                 }

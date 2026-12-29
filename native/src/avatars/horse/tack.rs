@@ -3,19 +3,9 @@ use rustcraft_survival::life::horses::Tack;
 
 /// Append only the equipped pieces. A dyed leather layer can be drawn
 /// directly for its owner without adding arbitrary colors to a model cache.
-pub(in crate::avatars) fn equipment(
-    mesh: &mut Vec<Vertex>,
-    at: Point,
-    tack: Tack,
-    ridden: bool,
-    ornate: bool,
-) {
+pub(in crate::avatars) fn equipment(mesh: &mut Vec<Vertex>, at: Point, tack: Tack, ridden: bool) {
     let start = mesh.len();
-    let mut animal = Horse {
-        mesh,
-        young: false,
-        ornate,
-    };
+    let mut animal = Horse { mesh, young: false };
     if let Some(kind) = tack.material() {
         animal.barding(kind, tack.armor.and_then(Armor::tint));
     }
@@ -35,7 +25,7 @@ impl Horse<'_> {
         self.part([0., 41., 7.], [17., 3., 3.], seam);
         self.part([0., 41., -5.], [14., 3., 2.], seam);
         if ridden {
-            let sole = super::super::rider::sole(self.ornate);
+            let sole = super::super::rider::sole();
             self.pair(
                 [11.8, (sole + 39.5) * 0.5, -2.],
                 [1., 41.5 - sole, 3.],
@@ -46,10 +36,7 @@ impl Horse<'_> {
             self.pair([11.8, 30., -2.], [1., 21., 3.], hide);
             self.pair([12., 20., -2.], [1.4, 2., 5.], iron);
         }
-        if self.ornate {
-            self.part([0., 40.7, 1.], [15., 0.7, 8.], 0x4b2d29);
-            self.pair([12.4, 28., -2.], [1., 2., 3.3], 0xebba62);
-        }
+
         let start = self.mesh.len();
         self.pair([6.95, 45., -21.], [0.9, 10., 1.8], hide);
         self.pair([6.95, 42., -25.], [0.9, 2., 9.], hide);
@@ -71,7 +58,6 @@ impl Horse<'_> {
 
     fn barding(&mut self, material: Armor, tint: Option<[u8; 3]>) {
         let (plate, cloth, edge) = colors(material, tint);
-        let laced = matches!(material, Armor::Leather | Armor::Copper);
         self.part([0., 37.8, 0.], [21., 1.2, 34.], cloth);
         self.pair([10.6, 31., 0.], [1., 13., 20.], cloth);
         self.pair([10.7, 24.5, 0.], [1., 1.7, 20.2], edge);
@@ -89,9 +75,7 @@ impl Horse<'_> {
                 // Overlap the joint instead of ending on the exact
                 // bottom plane of the thigh.
                 self.part([x, 16., z], [7., 8.4, 7.75], plate);
-                if self.ornate {
-                    self.part([x, 12., z], [7.2, 1.5, 8.], edge);
-                }
+
                 for v in &mut self.mesh[start..] {
                     v.tile = 26 + u32::from(x * z > 0.);
                 }
@@ -99,11 +83,7 @@ impl Horse<'_> {
         }
         let start = self.mesh.len();
         self.part([0., 39., -12.], [11., 14., 12.5], plate);
-        if self.ornate {
-            for y in [35., 39., 43.] {
-                self.part([0., y, -12.], [11.6, 1., 12.9], edge);
-            }
-        }
+
         self.tilt(start, [0., 29., -12.], -0.43, 31);
         // Brow and cheek guards leave the eyes, ears and nostrils clear.
         let start = self.mesh.len();
@@ -115,19 +95,6 @@ impl Horse<'_> {
         self.pair([6.35, 45., -19.], [1.6, 10., 6.], plate);
         self.part([0., 51., -28.], [13., 1., 1.], edge);
         self.tilt(start, POLL, NOD, 30);
-        if self.ornate {
-            self.pair([11.35, 31., 3.], [0.8, 4., 4.], edge);
-            self.pair([11.6, 31., 3.], [0.6, 2., 2.], plate);
-            for z in [-15., 14.] {
-                self.pair([11.3, 35., z], [0.7, 1.5, 1.5], edge);
-                self.pair([11.3, 26., z], [0.7, 1.5, 1.5], edge);
-            }
-            if laced {
-                self.pair([11.3, 30., -15.], [0.7, 7., 1.], cloth);
-            } else {
-                self.pair([11.3, 24., -13.], [0.7, 1.2, 9.5], edge);
-            }
-        }
     }
 }
 

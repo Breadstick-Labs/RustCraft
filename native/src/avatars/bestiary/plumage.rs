@@ -46,11 +46,6 @@ pub(super) fn parrot(m: &mut Model) {
         m.part(pin, [8 * s, 10, 5], [4, 6, 11], mid);
         m.part(pin, [8 * s, 7, 9], [3, 4, 10], tip);
         m.part(pin, [8 * s, 5, 13], [2, 2, 8], shade(tip, -12));
-        if m.ornate {
-            m.part(pin, [10 * s, 11, 3], [1, 2, 5], shade(mid, 24));
-            m.part(skull, [4 * s, 23, -14], [1, 1, 1], SHELL);
-            m.part(foot, [3 * s, 1, -5], [2, 2, 2], 0x685a59);
-        }
     }
     let fan = Joint(199, [0, 10, 6]);
     m.part(fan, [0, 8, 12], [8, 4, 10], coat);

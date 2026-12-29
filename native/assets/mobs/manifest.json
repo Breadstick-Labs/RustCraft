@@ -4,8 +4,7 @@
   "uv_fraction": 16,
   "page_width": 2048,
   "looks": [
-    "classic",
-    "storybook"
+    "classic"
   ],
   "layers": [
     "",
@@ -15,7 +14,6 @@
   "families": [
     {
       "classic": 24,
-      "storybook": 32,
       "skins": [
         "Allay",
         "Axolotl",
@@ -35,7 +33,6 @@
     },
     {
       "classic": 16,
-      "storybook": 22,
       "skins": [
         "Armadillo",
         "Blaze",
@@ -98,7 +95,6 @@
     },
     {
       "classic": 12,
-      "storybook": 16,
       "skins": [
         "Armor",
         "ElderGuardian",
@@ -115,7 +111,6 @@
     },
     {
       "classic": 16,
-      "storybook": 32,
       "skins": [
         "Cat",
         "Chicken",
@@ -136,14 +131,12 @@
     },
     {
       "classic": 8,
-      "storybook": 12,
       "skins": [
         "Giant"
       ]
     },
     {
       "classic": 8,
-      "storybook": 10,
       "skins": [
         "Dragon"
       ]

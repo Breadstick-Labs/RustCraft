@@ -33,14 +33,6 @@ pub(super) fn bear(m: &mut Model) {
             for toe in [-4, 0, 4] {
                 m.part(leg, [x + toe, 2, z - 11], [2, 2, 2], slate);
             }
-            if m.ornate {
-                m.part(
-                    leg,
-                    [x + 6 * side, 14, z + 1],
-                    [2, 9, 9],
-                    shade(winter, -12),
-                );
-            }
         }
     }
     let span = if m.small { 28 } else { 24 };
@@ -63,14 +55,7 @@ pub(super) fn bear(m: &mut Model) {
         shade(fur, -28),
     );
     m.part(jaw, [0, 26, (tip - 39) / 2], [10, 1, -tip - 39], WINE);
-    if m.small || m.ornate {
+    if m.small {
         m.pair(head, [7, 34, -42], [1, 1, 1], SHELL);
-    }
-    if m.ornate {
-        m.part(head, [0, 32, tip - 1], [6, 1, 2], slate);
-        m.pair(head, [11, 28, -41], [4, 2, 1], winter);
-        m.pair(body, [17, 29, 0], [2, 6, 17], winter);
-        m.pair(body, [11, 41, 10], [8, 2, 18], white);
-        m.part(body, [0, 41, -2], [12, 2, 14], white);
     }
 }

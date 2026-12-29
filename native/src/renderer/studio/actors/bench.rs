@@ -449,7 +449,7 @@ impl Workbench {
         }
         ui.colored_label(
             SOFT,
-            "Switch looks above the actor list. A terrain PNG changes the field.",
+            "A terrain PNG changes the field. Repaint a skin to change the actor.",
         );
         ui::heading(ui, "STAGE");
         ui.horizontal(|ui| {

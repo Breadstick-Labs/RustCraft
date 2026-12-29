@@ -1,6 +1,8 @@
 //! Wax is only two texels across. Keep the lip at the top of each
 //! projected crop, even on a short stub or a candle raised onto a cake.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2185;
 pub(crate) const TOP: u32 = 1888;
@@ -34,27 +36,6 @@ const WAX: [Ramp; 17] = [
     [0x223623, 0x314922, 0x456326, 0x59822e, 0x7da044, 0xaaca6e], // green
     [0x59192a, 0x841d29, 0xad262a, 0xd53a32, 0xf15c46, 0xff9077], // red
     [0x0d0b17, 0x191723, 0x242233, 0x363448, 0x525370, 0x807d93], // black
-];
-
-#[rustfmt::skip]
-const STORYBOOK: [Ramp; 17] = [
-    [0x753f44, 0xaf6650, 0xd78e60, 0xf2bb7b, 0xffd99b, 0xffefc7],
-    [0x685778, 0x988caa, 0xbab5d0, 0xe1deef, 0xf9f0ef, 0xfffcec],
-    [0x822540, 0xb53837, 0xde5032, 0xff7b35, 0xffa956, 0xffda98],
-    [0x521e60, 0x831f80, 0xbd3298, 0xe44ab0, 0xfb7ecb, 0xffbada],
-    [0x32417d, 0x3c68a4, 0x409ad3, 0x54c7ed, 0x92e6f8, 0xc6fff2],
-    [0x8d3543, 0xbe5328, 0xed9223, 0xffc62c, 0xffe760, 0xfff6b2],
-    [0x2d4639, 0x427538, 0x68a732, 0x99d532, 0xcbeb60, 0xebff9b],
-    [0x82345e, 0xaf4476, 0xe06c99, 0xff96b2, 0xffbcc4, 0xffe2d9],
-    [0x292238, 0x3b344e, 0x4f4965, 0x605f7d, 0x83819c, 0xada9c1],
-    [0x50405a, 0x716078, 0x928398, 0xb2a8b2, 0xd7c9c6, 0xf0e5d6],
-    [0x24294f, 0x234969, 0x176e89, 0x129e9d, 0x47ccbc, 0x9eefd7],
-    [0x331748, 0x54207c, 0x7c32ab, 0x9d4ecc, 0xbd77e5, 0xe9a5f3],
-    [0x211947, 0x302465, 0x393b9e, 0x4659c7, 0x6d83ed, 0xa4baff],
-    [0x3c1f32, 0x5c2b36, 0x803f32, 0xa35d3e, 0xbf8051, 0xe4ac70],
-    [0x223139, 0x284534, 0x366537, 0x588d3a, 0x84af4d, 0xbdd377],
-    [0x5c1638, 0x861a38, 0xb82039, 0xe53639, 0xfc634a, 0xff9e70],
-    [0x100919, 0x1d1228, 0x291e39, 0x3e3252, 0x5c5178, 0x8b809d],
 ];
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
@@ -129,7 +110,7 @@ const SPARK: [&[u8; 10]; 16] = [
     b"...1001...",
 ];
 
-fn side(x: u32, y: u32, height: u32, story: bool) -> usize {
+fn side(x: u32, y: u32, height: u32) -> usize {
     // Every two adjacent columns get both a highlight and a half-tone.
     // Repeating the body eight rows higher keeps cake and floor UVs in sync.
     let high = x % 2 == 1;
@@ -139,9 +120,9 @@ fn side(x: u32, y: u32, height: u32, story: bool) -> usize {
         (0, true) => 5,
         (0, false) => 4,
         (1, true) => 4,
-        (2, true) if story || x % 4 == 3 => 4,
+        (2, true) if x % 4 == 3 => 4,
         (_, true) => 3,
-        (1, false) if story => 3,
+
         _ => 2,
     }
 }
@@ -150,20 +131,16 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut art = RgbaImage::new(256, HEIGHT);
     for face in 0..=1 {
         let parent = source(CANDLE, face);
-        let look = builtin(pack, parent / 3, face);
-        let story = look == Some(Look::Storybook);
-        let colors = if story { &STORYBOOK } else { &WAX };
-        let wick = if story { 0x301538 } else { 0x28181e };
-        let fire = if story {
-            [0xeb4243, 0xff8243, 0xffd45b, 0xfffbd5]
-        } else {
-            [0xe4541f, 0xff9821, 0xffd640, 0xfff7ac]
-        };
+        let look = is_original_face(pack, parent / 3, face);
+
+        let colors = &WAX;
+        let wick = 0x28181e;
+        let fire = [0xe4541f, 0xff9821, 0xffd640, 0xfff7ac];
         for y in 0..16 {
             for x in 0..16 {
                 // Custom torch edits affect the corresponding face of every dye.
                 let mut adjust = [0; 3];
-                if look.is_none() {
+                if !look {
                     let tint = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(parent / 3, face, x, y);
                     for c in 0..3 {
@@ -203,10 +180,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                         continue;
                     }
                     for h in [3, 5, 6] {
-                        put(
-                            selector(id, 0, h).unwrap(),
-                            wax[side(x, y, u32::from(h), story)],
-                        );
+                        put(selector(id, 0, h).unwrap(), wax[side(x, y, u32::from(h))]);
                     }
                     if (4..12).contains(&x) {
                         let ink = match PORTRAIT[y as usize][x as usize - 4] {
@@ -259,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn each_projected_crop_keeps_its_drip_and_foot_in_both_looks() {
+    fn each_projected_crop_keeps_its_drip_and_foot() {
         // Broad color targets in launch order, independent of either palette.
         let dyes = [
             0xeec47c, 0xe6e6e6, 0xf57e21, 0xe04aba, 0x55c4e6, 0xffc926, 0x97d136, 0xfb9ab8,
@@ -286,9 +260,7 @@ mod tests {
                         "{look:?} candle {id}"
                     );
                 }
-                if look == Look::Classic {
-                    assert_eq!(&sample(7, 10).0[..3], &pigment(id));
-                }
+                assert_eq!(&sample(7, 10).0[..3], &pigment(id));
                 for h in [3, 5, 6] {
                     let tile = selector(id, 0, h).unwrap();
                     let top = 16 - u32::from(h);

@@ -1,17 +1,10 @@
 //! Hand-me-down clothes show where a family settled. A second layer of
 //! occupational equipment changes separately when a worker takes a job.
-//! Both packs use the same 32-unit loom and walking pivots.
+//! Clothes and equipment share the same walking pivots on a 32-unit grid.
 use super::{Design::*, Face::*, *};
 use rustcraft_survival::life::villagers::{Origin, Outfit, Profession};
 
-pub(super) fn resident(
-    m: &mut Model<'_>,
-    code: u8,
-    young: bool,
-    ornate: bool,
-    infected: bool,
-    helmeted: bool,
-) {
+pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, infected: bool, helmeted: bool) {
     let Outfit { origin, profession } = Outfit::from_code(code, young);
     let (coat, trim) = match origin {
         Origin::Plains => (0x865139, 0xe0b251),
@@ -22,11 +15,7 @@ pub(super) fn resident(
         Origin::Swamp => (0x684e85, 0x8bcf9d),
         Origin::Taiga => (0x324960, 0xc94739),
     };
-    let skin = if infected {
-        if ornate { 0x77954b } else { 0x769a59 }
-    } else {
-        0xd18a62
-    };
+    let skin = if infected { 0x769a59 } else { 0xd18a62 };
     if infected {
         m.seam = 0.003;
     }
@@ -34,16 +23,13 @@ pub(super) fn resident(
         let x = side * 4;
         let start = m.mark();
         m.part([x, 12, 0], [7, 16, 8], 0x4c4b51).art(Front, Denim);
-        if ornate {
-            boot(m, x, 0x6f4936);
-            m.part([x, 8, 0], [8, 3, 9], trim);
-        } else {
-            m.part([x, 3, -1], [7, 6, 10], 0x553932);
-        }
+
+        m.part([x, 3, -1], [7, 6, 10], 0x553932);
+
         m.joint(start, HIP + leg);
     }
     m.part([0, 27, 0], [16, 24, 11], coat)
-        .art(Front, if ornate { Waistcoat } else { Robe })
+        .art(Front, Robe)
         .art(Back, Vest);
     m.part([0, 22, 0], [17, 3, 12], 0x5b3930).art(Front, Belt);
     m.part([0, 15, 0], [18, 4, 12], trim);
@@ -65,25 +51,11 @@ pub(super) fn resident(
         let start = m.mark();
         m.part([x, 31, 0], [6, 14, 9], coat);
         if infected {
-            if ornate {
-                m.art(Front, Crease).art(Back, Crease);
-            }
             m.part([x, 26, 0], [7, 4, 10], trim);
             m.part([x, 19, 0], [6, 11, 7], skin).art(Bottom, Knuckle);
             m.part([x - side * 3, 17, -2], [2, 4, 3], 0x4f6539);
             m.part([x + side * 2, 22, 3], [3, 5, 2], coat);
             m.joint(start, REACH + 1 - arm);
-        } else if ornate {
-            m.art(Front, Crease).art(Back, Crease);
-            m.part([x, 26, 0], [7, 4, 10], trim).art(Front, Cuff);
-            m.part([x, 19, 0], [6, 10, 7], skin).art(Bottom, Knuckle);
-            m.part([x - side * 3, 19, -3], [2, 4, 3], 0xb77252);
-            m.pose(
-                start,
-                [x, 36, 0],
-                [if side > 0 { 11 } else { 7 }, 0, side * 3],
-            );
-            m.joint(start, SHOULDER + 1 - arm);
         } else {
             // Classic keeps the hands folded above the belt.
             m.pose(start, [x, 36, 0], [36, 0, 0]);
@@ -91,7 +63,7 @@ pub(super) fn resident(
             m.part([side * 4, 27, -8], [3, 7, 7], trim);
         }
     }
-    if !ornate && !infected {
+    if !infected {
         m.part([0, 27, -9], [6, 4, 4], skin);
     }
     if infected {
@@ -110,15 +82,6 @@ pub(super) fn resident(
         }
         m.part([0, 42, -8], [8, 2, 2], 0x394530);
         m.part([0, 45, -10], [4, if young { 4 } else { 6 }, 5], 0x668341);
-        if ornate {
-            m.part([5, 51, -8], [3, 2, 3], 0xb2bf64);
-            m.part([-6, 44, -8], [2, 3, 2], 0x4c652d);
-            m.part([width / 2, 48, -3], [2, 4, 3], 0x5e783e);
-            m.part([-width / 2, 45, 0], [2, 3, 4], 0x53653e);
-            for side in [-1, 1] {
-                m.part([side * 3, 42, -9], [2, 2, 1], 0xd4d4a7);
-            }
-        }
     } else if young {
         // A rounder head, open eyes and smooth cheeks. The brim and scarf
         // below still carry the local colors, even at a distance.
@@ -126,28 +89,18 @@ pub(super) fn resident(
         m.part([0, 52, -9], [19, 3, 2], 0x79402c);
         for side in [-1, 1] {
             m.part([side * 5, 47, -9], [5, 4, 2], 0xffebc9);
-            m.part(
-                [side * 4, 47, -10],
-                [3, 4, 1],
-                if ornate { 0x294843 } else { 0x3c282e },
-            );
+            m.part([side * 4, 47, -10], [3, 4, 1], 0x3c282e);
         }
         m.part([0, 45, -9], [3, 3, 4], 0xe79d74);
         m.part([0, 42, -9], [5, 1, 2], 0x954937);
     } else {
         m.part([0, 47, -1], [16, 16, 14], skin)
-            .art(Front, if ornate { Artisan } else { Keeper })
+            .art(Front, Keeper)
             .art(PosX, Sideburn)
             .art(NegX, Sideburn)
             .art(Top, Hair)
             .art(Back, Hair);
         m.part([0, 44, -9], [4, 5, 4], 0xd99264).art(Front, Nose);
-        if ornate {
-            m.part([0, 41, -7], [11, 5, 5], 0x663628).art(Front, Beard);
-            for side in [-1, 1] {
-                m.part([side * 8, 46, -1], [3, 4, 4], 0xc27956);
-            }
-        }
     }
     m.part([0, 37, 0], [17, 4, 13], trim);
     match origin {

@@ -55,7 +55,7 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
         for young in [false, true] {
             for &variant in kind.coats_at(young) {
                 for pose in ["watch", "sit"] {
-                    let mut palettes = [HashSet::new(), HashSet::new()];
+                    let mut palettes = HashSet::new();
                     for (n, color) in COLORS.iter().enumerate() {
                         let d = preview(
                             &format!("mob:{}", kind.symbol()),
@@ -81,14 +81,14 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
                             CreatureModel::of(&e.clone().with_wolf_pose(false, None, true, false))
                                 .unwrap();
                         assert_eq!(angry != key, kind == Creature::Wolf);
-                        for (i, style) in [false, true].into_iter().enumerate() {
+                        {
                             let mut mesh = vec![];
-                            key.build(&mut mesh, [0.; 3], style);
-                            let mesh = crate::avatars::rig::bake(key, style, &mesh);
+                            key.build(&mut mesh, [0.; 3]);
+                            let mesh = crate::avatars::rig::bake(key, &mesh);
                             if kind == Creature::Wolf {
                                 let mut snap = vec![];
-                                angry.build(&mut snap, [0.; 3], style);
-                                let snap = crate::avatars::rig::bake(angry, style, &snap);
+                                angry.build(&mut snap, [0.; 3]);
+                                let snap = crate::avatars::rig::bake(angry, &snap);
                                 assert_eq!(mesh.len(), snap.len());
                                 assert!(mesh.iter().zip(&snap).any(|(a, b)| a.uv != b.uv));
                                 assert!(
@@ -109,7 +109,7 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
                             let mut hash = std::collections::hash_map::DefaultHasher::new();
                             use std::hash::Hasher;
                             hash.write(bytemuck::cast_slice(&mesh));
-                            assert!(palettes[i].insert(hash.finish()), "{kind:?} {color}");
+                            assert!(palettes.insert(hash.finish()), "{kind:?} {color}");
                         }
                     }
                 }
@@ -342,11 +342,9 @@ fn parrot_flight_dance_and_calls_use_the_five_live_coats() -> Result<()> {
                 if f != 18 {
                     continue;
                 }
-                for style in [false, true] {
+                {
                     let mut mesh = Vec::new();
-                    CreatureModel::of(&e)
-                        .unwrap()
-                        .append_with_style(&mut mesh, [0.; 3], style);
+                    CreatureModel::of(&e).unwrap().append(&mut mesh, [0.; 3]);
                     let joints: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
                     assert_eq!(joints, (193..=201).collect());
                     assert!(mesh.iter().any(|v| v.pos[1] == 0.));

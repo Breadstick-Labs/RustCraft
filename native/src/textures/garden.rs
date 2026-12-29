@@ -1,6 +1,8 @@
 //! Carrot fronds share the pack's wheat face. Slime shares its glass
 //! highlights, keeping a visible green core even inside a clear pane.
-use super::{Look, Rgba, RgbaImage, grain, storybook};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, grain};
 use rustcraft_voxel::Block;
 
 const FIRST: u32 = 864;
@@ -128,17 +130,7 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
         let face = tile % 3;
         let channel = tile / 3;
         let raw = |x, y| pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0;
-        let builtin = Look::ALL.into_iter().find(|look| {
-            (0..256).all(|n| {
-                let (x, y) = (n % 16, n / 16);
-                let pixel = super::pixel(channel, face, x, y);
-                raw(x, y)
-                    == match look {
-                        Look::Classic => pixel,
-                        Look::Storybook => storybook::pixel(channel, face, x, y, pixel),
-                    }
-            })
-        });
+        let original = super::is_original_face(pixels, channel, face);
         for y in 0..16 {
             for x in 0..16 {
                 let mut color = if index < 4 {
@@ -149,23 +141,19 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
                 if color[3] == 0 {
                     continue;
                 }
-                match builtin {
-                    Some(Look::Classic) => {}
-                    Some(Look::Storybook) => color = storybook::pixel(channel, face, x, y, color),
-                    None => {
-                        // A pack may clear most of a field or pane. Preserve
-                        // the growth masks and core, then mix the painted
-                        // pigment according to the local coverage.
-                        let p = raw(x, y);
-                        let weight = u16::from(p[3]) / 2;
-                        for k in 0..3 {
-                            color[k] = ((u16::from(color[k]) * (255 - weight)
-                                + u16::from(p[k]) * weight)
-                                / 255) as u8;
-                        }
-                        if index >= 4 {
-                            color[3] = color[3].max(p[3]);
-                        }
+                if !original {
+                    // A pack may clear most of a field or pane. Preserve
+                    // the growth masks and core, then mix the painted
+                    // pigment according to the local coverage.
+                    let p = raw(x, y);
+                    let weight = u16::from(p[3]) / 2;
+                    for k in 0..3 {
+                        color[k] = ((u16::from(color[k]) * (255 - weight)
+                            + u16::from(p[k]) * weight)
+                            / 255) as u8;
+                    }
+                    if index >= 4 {
+                        color[3] = color[3].max(p[3]);
                     }
                 }
                 out[(index * 16 + x, y)] = Rgba(color);
@@ -178,14 +166,23 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
 #[test]
 fn growth_masks_and_slime_layers_follow_each_pack_face() {
     use crate::terrain::{face_tile, source_tile, tile_index};
-    let [classic, story] = Look::ALL.map(|look| row(&look.terrain()));
+    let [classic, repaint] =
+        [crate::textures::original(), crate::textures::repainted()].map(|pack| row(&pack));
     let cut = |sheet: &RgbaImage, i| image::imageops::crop_imm(sheet, 16 * i, 0, 16, 16).to_image();
     let mut last = 0;
     for i in 0..7u32 {
         let a = cut(&classic, i);
-        let b = cut(&story, i);
+        let b = cut(&repaint, i);
         assert_ne!(a, b, "tile {i}");
-        assert!(a.pixels().zip(b.pixels()).all(|(a, b)| a[3] == b[3]));
+        // Painted glass may strengthen the slime surface. Carrots keep their silhouette.
+        for (p, q) in a.pixels().zip(b.pixels()) {
+            assert_eq!(p[3] > 0, q[3] > 0);
+            if i < 4 {
+                assert_eq!(p[3], q[3]);
+            } else {
+                assert!(q[3] >= p[3]);
+            }
+        }
         let coverage = a.pixels().filter(|p| p[3] > 0).count();
         if i < 4 {
             assert!(coverage > last && coverage < 16 * 10);

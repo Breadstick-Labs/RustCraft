@@ -469,7 +469,7 @@ fn glow_squid_invisibility_hides_the_body_but_leaves_crystals_and_ink() -> Resul
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn mob_combat_frames_in_both_packs() -> Result<()> {
+fn mob_combat_frames() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     let mut world = rustcraft_voxel::World::new(151);
@@ -691,7 +691,7 @@ fn meadow_cutouts_leave_daylight_between_the_stems() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn fireflies_move_only_in_the_dark_in_both_packs() -> Result<()> {
+fn fireflies_move_only_in_the_dark() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     stage.world.set(8, Y, 8, Block::FireflyBush);

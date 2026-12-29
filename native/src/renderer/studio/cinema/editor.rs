@@ -435,9 +435,7 @@ impl Editor {
         let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
         let tab = egui::TopBottomPanel::top("script controls")
             .frame(panel)
-            .show(ctx, |ui| {
-                self.toolbar(ui, pack_path, art.skins.is_some(), art.look)
-            })
+            .show(ctx, |ui| self.toolbar(ui, pack_path, art.skins.is_some()))
             .inner;
         if tab != Tab::Scripts {
             self.playing = false;
@@ -521,7 +519,7 @@ impl Editor {
                     ui.label("Each shot starts with a fresh seeded world at local frame zero.");
                     ui.monospace(STARTER);
                     ui.label("Pack changes… adds an instant cut or a swipe to the current shot. The new look fills the frame after the chosen duration.");
-                    ui.monospace("at 12 pack storybook left 24");
+                    ui.monospace("at 12 pack current left 24");
                     ui.label("Set the camera eye, aim and vertical FOV in degrees. Choose cut, linear or smooth on the destination key.");
                     ui.label("Player poses use feet, yaw and pitch in radians. Use ID:meta for items and block names or #state for edits.");
                     ui.label("See docs/shot-scripting.md for all commands.");

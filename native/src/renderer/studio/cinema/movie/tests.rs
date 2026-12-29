@@ -85,7 +85,7 @@ fn streaming_cancels_and_reports_script_errors_without_touching_saved_work() -> 
     fs::write(&output, b"keep")?;
     let dest = Destination::from_dialog(output.clone(), Format::WebM)?;
     let state = export::headless(&WgpuConfiguration::default())?;
-    let art = Art::builtin(Look::Storybook);
+    let art = Art::with_terrain(Look::Classic, crate::textures::repainted());
     let mut counts = vec![];
     let error = dest
         .record(

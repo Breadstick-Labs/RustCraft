@@ -1,6 +1,8 @@
 //! Sensor faces on the world grid. Arrows point to the output. Light
 //! detector strength and target pulses change the circuit, not the paint.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2697;
@@ -104,21 +106,16 @@ fn rotate(turn: u32, x: u32, y: u32) -> (u32, u32) {
     }
 }
 
-fn lamp(on: bool, story: bool, value: usize) -> u32 {
-    (match (on, story) {
-        (true, true) => [0xb02d37, 0xff5041, 0xffad55, 0xfff4b9],
-        (true, false) => [0x9c1914, 0xf32b18, 0xff8021, 0xffff96],
-        (false, true) => [0x472137, 0x70273d, 0xa53e4e, 0xcb6159],
-        (false, false) => [0x381315, 0x65191b, 0x902222, 0xbb3e31],
+fn lamp(on: bool, value: usize) -> u32 {
+    (match on {
+        true => [0x9c1914, 0xf32b18, 0xff8021, 0xffff96],
+
+        false => [0x381315, 0x65191b, 0x902222, 0xbb3e31],
     })[value]
 }
 
-fn comparator(slot: u32, x: u32, y: u32, story: bool) -> u32 {
-    let stone = if story {
-        [0x786471, 0xaca0a0, 0xd5c6ba, 0xf5e9d8]
-    } else {
-        [0x686366, 0x979090, 0xbeb9b5, 0xe0ddd7]
-    };
+fn comparator(slot: u32, x: u32, y: u32) -> u32 {
+    let stone = [0x686366, 0x979090, 0xbeb9b5, 0xe0ddd7];
     if (16..20).contains(&slot) {
         // The lower two rows run all the way around the stone foot.
         let low = slot == 16;
@@ -127,7 +124,7 @@ fn comparator(slot: u32, x: u32, y: u32, story: bool) -> u32 {
             14 => stone[2 + usize::from((4..10).contains(&x))],
             _ if y < if low { 12 } else { 9 } => {
                 let band = y % 3;
-                lamp(slot % 2 == 1, story, [1, 2, 1][band as usize])
+                lamp(slot % 2 == 1, [1, 2, 1][band as usize])
             }
             13 => 0x513630,
             _ if x.is_multiple_of(2) => 0x97603e,
@@ -149,7 +146,6 @@ fn comparator(slot: u32, x: u32, y: u32, story: bool) -> u32 {
             };
             return lamp(
                 if front { slot & 4 != 0 } else { powered },
-                story,
                 if core { 3 } else { 1 },
             );
         }
@@ -158,23 +154,19 @@ fn comparator(slot: u32, x: u32, y: u32, story: bool) -> u32 {
             || (6..10).contains(&y) && (y - 3..=y - 2).contains(&u)
             || (3..5).contains(&y) && u >= 6
         {
-            return lamp(powered, story, if y == 6 { 1 } else { 2 });
+            return lamp(powered, if y == 6 { 1 } else { 2 });
         }
     }
     match edge {
         0 => stone[1],
-        1 if story => stone[3],
+
         _ if matches!((x, y), (2..=4, 12) | (10..=12, 8) | (8..=11, 2)) => stone[3],
         _ => stone[2],
     }
 }
 
-fn detector(slot: u32, x: u32, y: u32, story: bool) -> u32 {
-    let wood = if story {
-        [0x654047, 0x935346, 0xb5774c, 0xdba45f, 0xf4ce89]
-    } else {
-        [0x553922, 0x78502e, 0x996736, 0xbc884a, 0xe3b86e]
-    };
+fn detector(slot: u32, x: u32, y: u32) -> u32 {
+    let wood = [0x553922, 0x78502e, 0x996736, 0xbc884a, 0xe3b86e];
     let u = x.min(15 - x);
     let v = y.min(15 - y);
     if slot == 21 || slot == 24 {
@@ -189,18 +181,17 @@ fn detector(slot: u32, x: u32, y: u32, story: bool) -> u32 {
             _ => wood[2],
         };
     }
-    let glass = match (slot, story) {
-        (22, false) => [0x997e64, 0xcbb99e, 0xeee6cf, 0xfffdf1],
-        (22, true) => [0xb78260, 0xe3b473, 0xffdd97, 0xfff5cc],
-        (_, false) => [0x353d6a, 0x485699, 0x687dc2, 0x9eccfa],
-        (_, true) => [0x4b396f, 0x5e4d93, 0x8978c2, 0xaec5f4],
+    let glass = match slot {
+        22 => [0x997e64, 0xcbb99e, 0xeee6cf, 0xfffdf1],
+
+        _ => [0x353d6a, 0x485699, 0x687dc2, 0x9eccfa],
     };
     match u.min(v) {
         0 => wood[1],
         1 => wood[3],
         _ => match ((x - 2) % 4, (y - 2) % 4) {
             (0, _) | (_, 0) => glass[0],
-            (1, 1) | (1, 2) | (2, 1) if story => glass[3],
+
             (1, 1) | (2, 1) => glass[3],
             (3, _) | (_, 3) => glass[1],
             _ => glass[2],
@@ -208,12 +199,8 @@ fn detector(slot: u32, x: u32, y: u32, story: bool) -> u32 {
     }
 }
 
-fn observer(slot: u32, x: u32, y: u32, story: bool) -> u32 {
-    let iron = if story {
-        [0x272238, 0x443950, 0x60566c, 0x79748b, 0xa09aad, 0xd7d4d0]
-    } else {
-        [0x202124, 0x353338, 0x515055, 0x68686b, 0x939292, 0xc6c5bf]
-    };
+fn observer(slot: u32, x: u32, y: u32) -> u32 {
+    let iron = [0x202124, 0x353338, 0x515055, 0x68686b, 0x939292, 0xc6c5bf];
     let (x, y) = rotate(slot.saturating_sub(29), x, y);
     let u = x.min(15 - x);
     let v = y.min(15 - y);
@@ -234,7 +221,7 @@ fn observer(slot: u32, x: u32, y: u32, story: bool) -> u32 {
             _ => iron[4],
         },
         26 | 27 => match (edge, u + v) {
-            (6.., 13..) => lamp(slot == 27, story, if edge == 7 { 3 } else { 1 }),
+            (6.., 13..) => lamp(slot == 27, if edge == 7 { 3 } else { 1 }),
             (4.., 10..) => iron[0],
             (_, 9) => iron[4],
             _ => iron[2],
@@ -258,22 +245,14 @@ fn observer(slot: u32, x: u32, y: u32, story: bool) -> u32 {
     }
 }
 
-fn target(slot: u32, x: u32, y: u32, story: bool) -> u32 {
-    let straw = if story {
-        [0xa75c3d, 0xc4824b, 0xe1ae63, 0xffda8c, 0xffeab9]
-    } else {
-        [0xa17237, 0xbe9149, 0xe2ba69, 0xf3da97, 0xffedc1]
-    };
-    let dye = if story {
-        [0x9d3443, 0xcc443e, 0xe75c43]
-    } else {
-        [0x962727, 0xc43528, 0xe14b33]
-    };
+fn target(slot: u32, x: u32, y: u32) -> u32 {
+    let straw = [0xa17237, 0xbe9149, 0xe2ba69, 0xf3da97, 0xffedc1];
+    let dye = [0x962727, 0xc43528, 0xe14b33];
     let (x, y) = if slot == 33 { (y, x) } else { (x, y) };
     let u = x.min(15 - x);
     let v = y.min(15 - y);
     let edge = u.min(v);
-    let strand = ((x / if story { 5 } else { 3 }) + y * 3) % 5;
+    let strand = ((x / 3) + y * 3) % 5;
     // Clipped corners and frays interrupt the painted rings, leaving a
     // complete four-texel centre on all six faces.
     match (edge, u + v) {
@@ -303,19 +282,19 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => (4287, 1),
         };
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, face);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, parent / 3, face);
+
         for y in 0..16 {
             for x in 0..16 {
                 let rgb = match id {
-                    4284 => comparator(slot, x, y, story),
-                    4285 => detector(slot, x, y, story),
-                    4286 => observer(slot, x, y, story),
-                    _ => target(slot, x, y, story),
+                    4284 => comparator(slot, x, y),
+                    4285 => detector(slot, x, y),
+                    4286 => observer(slot, x, y),
+                    _ => target(slot, x, y),
                 };
                 let [_, r, g, b] = rgb.to_be_bytes();
                 let mut color = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(parent / 3, face, x, y);
                     for c in 0..3 {
@@ -395,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn sensor_pixels_preserve_mode_power_and_bullseye_in_both_looks() {
+    fn sensor_pixels_preserve_mode_power_and_bullseye() {
         for look in Look::ALL {
             let art = sheet(&look.terrain());
             let pixel = |b, face, x: u32, y: u32| {

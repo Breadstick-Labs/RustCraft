@@ -1,6 +1,6 @@
 //! Chamber hardware. Rolled corners frame a split lantern on the vault.
 //! The open truss on the trial cage leaves room for a spinning creature.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3145;
@@ -41,12 +41,8 @@ const CLASSIC: [u32; 14] = [
     0, 0x101321, 0x162535, 0x203a4e, 0x355267, 0x56778a, 0x373943, 0x555c6a, 0x858c98, 0xb4bcca,
     0x803935, 0xd56228, 0xff9e36, 0xffde91,
 ];
-const STORY: [u32; 14] = [
-    0, 0x190f28, 0x23213e, 0x273954, 0x386178, 0x6b9eab, 0x42344b, 0x675774, 0x9689a1, 0xd9c9c6,
-    0x953335, 0xf16b33, 0xffb64d, 0xffedac,
-];
 
-fn core(face: u32, x: u32, y: u32, story: bool) -> usize {
+fn core(face: u32, x: u32, y: u32) -> usize {
     // The half cube samples x 4..12, y 8..16 on the wall, 4..12 on caps.
     let (x, y) = ((x + 4) % 8, (y + if face == 0 { 0 } else { 4 }) % 8);
     let (a, b) = (x.min(7 - x), y.min(7 - y));
@@ -70,7 +66,7 @@ fn core(face: u32, x: u32, y: u32, story: bool) -> usize {
             }
             (2, 1..=5) => 6,
             (3, 6) => 9,
-            (1, 1..=3) if !story || x == 1 => 9,
+            (1, 1..=3) => 9,
             _ => 8,
         },
         1 => match a.min(b) {
@@ -91,7 +87,7 @@ fn core(face: u32, x: u32, y: u32, story: bool) -> usize {
     }
 }
 
-fn chamber(slot: u32, x: u32, y: u32, story: bool) -> usize {
+fn chamber(slot: u32, x: u32, y: u32) -> usize {
     let (a, b) = (x.min(15 - x), y.min(15 - y));
     let vault = slot >= 28;
     let (phase, face) = if vault {
@@ -162,13 +158,7 @@ fn chamber(slot: u32, x: u32, y: u32, story: bool) -> usize {
                     1
                 }
             }
-            _ if a.abs_diff(b) == 1 => {
-                if story {
-                    5
-                } else {
-                    4
-                }
-            }
+            _ if a.abs_diff(b) == 1 => 4,
             _ if d == 4 => {
                 if phase == 5 {
                     1
@@ -287,8 +277,6 @@ fn chamber(slot: u32, x: u32, y: u32, story: bool) -> usize {
         (2..=4, 7) => {
             if phase == 5 {
                 6
-            } else if story {
-                4
             } else {
                 3
             }
@@ -299,8 +287,8 @@ fn chamber(slot: u32, x: u32, y: u32, story: bool) -> usize {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let iron = builtin(pack, 42, 0);
-    let bars = builtin(pack, 52, 0);
+    let iron = is_original_face(pack, 42, 0);
+    let bars = is_original_face(pack, 52, 0);
     RgbaImage::from_fn(256, HEIGHT, |x, y| {
         let slot = 16 * (y / 16) + x / 16;
         if slot >= 60 {
@@ -308,8 +296,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         }
         let (x, y) = (x % 16, y % 16);
         let look = if slot < 3 { iron } else { bars };
-        let story = look == Some(Look::Storybook);
-        let mut ramp = if story { STORY } else { CLASSIC };
+
+        let mut ramp = CLASSIC;
         let omen = (16..28).contains(&slot) || slot >= 44;
         if omen {
             ramp[4] = 0x624769;
@@ -317,7 +305,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             ramp[10..].copy_from_slice(&[0xec325b, 0x0a969f, 0x23e6db, 0xaffff2]);
         }
         let ink = if slot < 3 {
-            core(slot, x, y, story)
+            core(slot, x, y)
         } else {
             let (a, b) = (x.min(15 - x), y.min(15 - y));
             if (4..28).contains(&slot) && a < 3 && b < 3 {
@@ -340,7 +328,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     _ => base,
                 }
             } else {
-                chamber(slot, x, y, story)
+                chamber(slot, x, y)
             }
         };
         if ink == 0 {
@@ -348,7 +336,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         }
         let [_, r, g, b] = ramp[ink].to_be_bytes();
         let mut pixel = [r, g, b, 255];
-        if look.is_none() && ink < 10 {
+        if !look && ink < 10 {
             let id = if slot < 3 { 42 } else { 52 };
             let tile = id * 3;
             let tint = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
@@ -405,7 +393,8 @@ mod tests {
 
     #[test]
     fn relic_hatches_open_only_for_payout_and_locks_close_at_unlock() {
-        let [first, second] = Look::ALL.map(|look| sheet(&look.terrain()));
+        let [first, second] =
+            [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
         assert!(first != second);
         assert!(
             first

@@ -1,6 +1,8 @@
 //! A drifting sky, a cut iron compass rose and an obsidian charge dial.
 //! Keep the first frame of each animation usable as an inventory still.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3833;
@@ -50,23 +52,17 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 }
 
 // Two layers drift at different rates over a diagonal aurora.
-fn gateway(x: u32, y: u32, frame: u32, story: bool) -> u32 {
-    let colors = if story {
-        [
-            0x191434, 0x262250, 0x283969, 0x305571, 0x44818e, 0x76ccc1, 0xffdcaa, 0xfffaf3,
-        ]
-    } else {
-        [
-            0x04091b, 0x09152a, 0x0a283c, 0x104758, 0x20646f, 0x55cfc6, 0xa2e2fb, 0xf4fff8,
-        ]
-    };
+fn gateway(x: u32, y: u32, frame: u32) -> u32 {
+    let colors = [
+        0x04091b, 0x09152a, 0x0a283c, 0x104758, 0x20646f, 0x55cfc6, 0xa2e2fb, 0xf4fff8,
+    ];
     let u = (x + frame) % 16;
     let v = (y + 16 - frame) % 16;
     let band = (x + y + frame + [0, 1, 2, 2, 1, 0, 0, 0][x as usize / 2]) % 16;
     let sky = match (u, y) {
         (4, 5) | (11, 13) => 7,
         (3 | 5, 5) | (4, 4 | 6) => 5,
-        (10 | 12, 13) | (11, 12 | 14) if story => 4,
+
         _ => match (x, v) {
             (1, 13) | (9, 2) | (15, 7) => 6,
             (2, 8) | (12, 4) | (7, 10) | (13, 15) | (6, 0) => 4,
@@ -74,7 +70,7 @@ fn gateway(x: u32, y: u32, frame: u32, story: bool) -> u32 {
                 0..=3 => 0,
                 4..=6 | 14.. => 1,
                 7..=8 | 12..=13 => 2,
-                9 if story || y < 6 => 4,
+                9 if y < 6 => 4,
                 _ => 3,
             },
         },
@@ -83,18 +79,10 @@ fn gateway(x: u32, y: u32, frame: u32, story: bool) -> u32 {
 }
 
 // Hammered corner keys bind the inlaid rose to its stone drum.
-fn lodestone(x: u32, y: u32, face: u32, story: bool) -> u32 {
-    let colors = if story {
-        [
-            0x393443, 0x545066, 0x6f7184, 0x8b92a3, 0xacb6be, 0xd5d4c7, 0xfff2cf, 0xb47b52,
-            0xf6be6e,
-        ]
-    } else {
-        [
-            0x272635, 0x404350, 0x616674, 0x878e98, 0xb0b8bf, 0xd5dce2, 0xf7faff, 0x865345,
-            0xe59052,
-        ]
-    };
+fn lodestone(x: u32, y: u32, face: u32) -> u32 {
+    let colors = [
+        0x272635, 0x404350, 0x616674, 0x878e98, 0xb0b8bf, 0xd5dce2, 0xf7faff, 0x865345, 0xe59052,
+    ];
     let a = x.min(15 - x);
     let b = y.min(15 - y);
     let edge = a.min(b);
@@ -126,13 +114,7 @@ fn lodestone(x: u32, y: u32, face: u32, story: bool) -> u32 {
             (7, 7) => bevel(7),
             (_, 0 | 3) => 1,
             (_, 1..=2) => bevel(3),
-            _ => {
-                if story {
-                    3
-                } else {
-                    2
-                }
-            }
+            _ => 2,
         }
     } else if edge == 0 {
         bevel(2)
@@ -160,7 +142,7 @@ fn lodestone(x: u32, y: u32, face: u32, story: bool) -> u32 {
             (_, 7) => bevel(5),
             (11, _) => bevel(4),
             (10, _) => 1,
-            (8..=9, _) if story => 3,
+
             (8..=9, _) => 2,
             _ => bevel(4),
         }
@@ -170,18 +152,11 @@ fn lodestone(x: u32, y: u32, face: u32, story: bool) -> u32 {
 
 // Four separated windows fill clockwise, starting at the upper right.
 // Repeat the windows on the lip so overhead inspection keeps the count.
-fn anchor(x: u32, y: u32, slot: u32, story: bool) -> u32 {
-    let colors = if story {
-        [
-            0x191221, 0x322036, 0x4b3052, 0x654173, 0x92619a, 0xba88c7, 0x96552c, 0xe79136,
-            0xffda63, 0xfffaaa, 0x812fc2, 0xb949ec, 0xf785f1, 0xffddff,
-        ]
-    } else {
-        [
-            0x0b0817, 0x1c142e, 0x322450, 0x49366c, 0x71528c, 0x977eb4, 0x9c4921, 0xef8018,
-            0xffc442, 0xfff296, 0x5b10ad, 0x9322ed, 0xce51fb, 0xffbcff,
-        ]
-    };
+fn anchor(x: u32, y: u32, slot: u32) -> u32 {
+    let colors = [
+        0x0b0817, 0x1c142e, 0x322450, 0x49366c, 0x71528c, 0x977eb4, 0x9c4921, 0xef8018, 0xffc442,
+        0xfff296, 0x5b10ad, 0x9322ed, 0xce51fb, 0xffbcff,
+    ];
     let a = x.min(15 - x);
     let b = y.min(15 - y);
     let edge = a.min(b);
@@ -212,7 +187,7 @@ fn anchor(x: u32, y: u32, slot: u32, story: bool) -> u32 {
         (0, _) => 1,
         (1..=2, 1..=2) => 3 + light,
         (_, 1) | (1, _) => 2,
-        _ if d % 5 < 2 && (!story || a < 5) => 1,
+        _ if d % 5 < 2 => 1,
         _ => 2,
     };
     if side {
@@ -260,7 +235,7 @@ fn anchor(x: u32, y: u32, slot: u32, story: bool) -> u32 {
                 0 if d > 9 => 13,
                 0 | 1 => 12,
                 2 => 11,
-                3 if story => 11,
+
                 _ => 10,
             }
         };
@@ -279,18 +254,18 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => (4384, 1),
         };
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
         for y in 0..16 {
             for x in 0..16 {
                 let color = match id {
-                    4382 => gateway(x, y, slot, story),
-                    4383 => lodestone(x, y, face, story),
-                    _ => anchor(x, y, slot, story),
+                    4382 => gateway(x, y, slot),
+                    4383 => lodestone(x, y, face),
+                    _ => anchor(x, y, slot),
                 };
                 let [_, r, g, b] = color.to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     let edit = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let original = super::pixel(parent / 3, parent % 3, x, y);
                     for c in 0..3 {
@@ -314,7 +289,7 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn passage_dial_has_one_lit_window_per_charge_in_both_looks() {
+    fn passage_dial_has_one_lit_window_per_charge() {
         let mut tiles = HashSet::new();
         for look in Look::ALL {
             let art = sheet(&look.terrain());

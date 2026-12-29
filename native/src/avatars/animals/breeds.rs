@@ -26,8 +26,7 @@ impl Animal<'_> {
     }
 }
 
-/// Guard hair, undercoat, muzzle and ears. Keep the warm highlights
-/// of Storybook and lighter sides of Classic on the pale coat.
+/// Guard hair, undercoat, muzzle and ears, including lighter sides on the pale coat.
 pub(super) fn wolf_fur(coat: u8, pale: [Rgb; 4]) -> [Rgb; 4] {
     match coat & 15 {
         1 => [

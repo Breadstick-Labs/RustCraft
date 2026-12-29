@@ -1,6 +1,8 @@
 //! Ice and frozen masonry. All six faces and each profile cut the same field,
 //! so the bond stays in phase at the half-block line.
-use super::{Look, Rgba, RgbaImage, Tile, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 
 pub(crate) const FIRST: u32 = 2009;
 pub(crate) const TOP: u32 = 1712;
@@ -149,46 +151,22 @@ const BLUE: Rows = [
     b"4454566654334554",
 ];
 
-// Storybook sets a gold point in the center of the rosette. Glaze
-// catches in the end cuts of the ice and along the banks of snow.
-fn accent(slot: usize, x: u32, y: u32, base: [u8; 3]) -> [u8; 3] {
-    match (slot, x, y) {
-        (0, 7 | 8, 7 | 8) => [252, 228, 158],
-        (0, 5 | 10, 5 | 10) => [208, 247, 237],
-        (1, 1 | 2, 3) | (1, 11 | 12, 12) | (1, 10, 13) => [181, 229, 238],
-        (2, 6..=8, 1) | (2, 12..=13, 9) => [251, 247, 226],
-        (3, 8 | 9, 4) | (3, 7, 5) | (3, 11, 7) | (3, 10, 8) => [218, 247, 241],
-        (4, 6, 9) | (4, 5, 10) | (4, 8, 4) | (4, 9, 3) => [149, 233, 246],
-        _ => base,
-    }
-}
-
-fn tile(slot: usize, story: bool) -> Tile {
+fn tile(slot: usize) -> Tile {
     let rows = [&CHISELED, &ICE, &SNOW, &PACKED, &BLUE][slot];
-    let colors: &[u32] = match (slot, story) {
-        (4, false) => &[
+    let colors: &[u32] = match slot {
+        4 => &[
             0x224699, 0x3156ad, 0x3a68c1, 0x497bd2, 0x588edf, 0x689feb, 0x7baef5, 0x93c5f9,
             0xb3dafa,
         ],
-        (4, true) => &[
-            0x302e7f, 0x3b459f, 0x3d58b2, 0x456cc9, 0x5084d9, 0x579de3, 0x68bde7, 0x86dded,
-            0xb8f5ee,
-        ],
-        (2, false) => &[
+
+        2 => &[
             0xa8bec8, 0xbdd5da, 0xcadee2, 0xd4e6ea, 0xe0eef0, 0xe6eff3, 0xedf4f7, 0xf4f8f8,
             0xf9fbf9,
         ],
-        (2, true) => &[
-            0x979bb8, 0xb2bed2, 0xc3d1df, 0xd2dce7, 0xdfe7eb, 0xedeef0, 0xf5f4ee, 0xfaf8ed,
-            0xfcfbee,
-        ],
-        (_, false) => &[
+
+        _ => &[
             0x3e5998, 0x5573b8, 0x6381c5, 0x7295d4, 0x84a7df, 0x95b7eb, 0xa5c7f2, 0xb7d8f8,
             0xcbe8fb, 0xe1f1fc,
-        ],
-        (_, true) => &[
-            0x403f7a, 0x495e99, 0x5d78b4, 0x6e92cb, 0x81afdc, 0x95c4e9, 0xa6daee, 0xb9ebf5,
-            0xd5f6f1, 0xf5fbeb,
         ],
     };
     Tile { colors, rows }
@@ -197,15 +175,13 @@ fn tile(slot: usize, story: bool) -> Tile {
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for (slot, id) in PARENTS.into_iter().enumerate() {
-        let look = builtin(pack, id, 0);
-        let art = tile(slot, look == Some(Look::Storybook));
+        let look = is_original_face(pack, id, 0);
+        let art = tile(slot);
         let parent = id * 3;
         for y in 0..16 {
             for x in 0..16 {
                 let mut color = art.solid(x, y);
-                if look == Some(Look::Storybook) {
-                    color = accent(slot, x, y, color);
-                } else if look.is_none() {
+                if !look {
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(id, 0, x, y);
                     for c in 0..3 {
@@ -251,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn both_looks_keep_snow_light_and_ice_faceted() {
+    fn classic_keeps_snow_light_and_ice_faceted() {
         let mut tiles = std::collections::HashSet::new();
         for look in Look::ALL {
             let art = sheet(&look.terrain());
@@ -284,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn blue_ice_stays_deeper_than_packed_ice_in_both_looks() {
+    fn blue_ice_stays_deeper_than_packed_ice() {
         for look in Look::ALL {
             let art = sheet(&look.terrain());
             let mean = |id| -> [u8; 3] {
@@ -298,10 +274,8 @@ mod tests {
             let blue = mean(4172);
             assert!(packed[0] > blue[0].saturating_add(40));
             assert!(packed[1] > blue[1].saturating_add(25));
-            if look == Look::Classic {
-                assert_eq!(pigment(4171), packed);
-                assert_eq!(pigment(4172), blue);
-            }
+            assert_eq!(pigment(4171), packed);
+            assert_eq!(pigment(4172), blue);
         }
     }
 

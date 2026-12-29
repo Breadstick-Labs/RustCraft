@@ -1101,7 +1101,7 @@ const RIG_IRON_GUARD = vec2(202u, 208u);
 const RIG_POLAR = vec2(209u, 215u);
 const RIG_GOAT = vec2(216u, 221u);
 const RIG_CRAWL = vec2(222u, 224u);
-const RIG_SQUID = vec2(225u, 240u);
+const RIG_SQUID = vec2(225u, 232u);
 const RIG_BLADE = vec2(253u, 253u);
 const RIG_GLOW = vec2(254u, 254u);
 const RIG_FIXED = vec2(255u, 255u);
@@ -1502,21 +1502,17 @@ fn creature_surface(
             local.y -= lift * 0.06;
         }
     } else if in_joint_range(joint, RIG_SQUID) {
-        // Each style has four mirrored pairs. Storybook's bent arms
-        // already fan out at rest, so they need a smaller sweep.
+        // Four pairs of arms share mirrored sockets.
         let arm = joint - RIG_SQUID.x;
-        let ornate = arm >= 8u;
         let pair = arm & 3u;
-        var sockets = array<vec2f, 8>(
-            vec2(2., -4.), vec2(4., -1.), vec2(4., 1.), vec2(2., 4.),
-            vec2(3., -4.), vec2(5., -1.), vec2(5., 3.), vec2(2., 5.));
+        let sockets = array<vec2f, 4>(
+            vec2(2., -4.), vec2(4., -1.), vec2(4., 1.), vec2(2., 4.));
         let side = select(-1., 1., (arm & 4u) != 0u);
-        let base = sockets[pair + select(0u, 4u, ornate)] * vec2(side, 1.);
-        let unit = size / select(34., 32., ornate);
-        let socket = vec3(base.x, select(16., 12., ornate), base.y) * unit;
+        let base = sockets[pair] * vec2(side, 1.);
+        let socket = vec3(base.x, 16., base.y) * (size / 34.);
         let phase = stride + (camera.range_data.y - 1.) * 0.15707963;
         let wave = sin(phase + 0.11 * f32(pair));
-        let opening = select(0.19 + 0.25 * wave, 0.04 + 0.10 * wave, ornate);
+        let opening = 0.19 + 0.25 * wave;
         local = squid_arm(pos, socket, normalize(base), opening);
     } else if mantle {
         // The eight arms rotate around their own sockets. All pieces of
@@ -1652,13 +1648,8 @@ fn creature_surface(
         // Limit the highlight to the same face light as fixed paint.
         // A white fiber then matches its neighbor even on shaded sides.
         out.color = min(vec3(shade), dye * ink.r + vec3(ink.g));
-    } else if pigment == 2u || pigment == 3u {
-        var dye = unpack4x8unorm(tint).rgb;
-        if pigment == 3u {
-            let luma = dot(dye, vec3(0.30, 0.59, 0.11));
-            let wash = vec3(1.03 * luma, 0.91 * luma + 0.04, 0.67 * luma + 0.22);
-            dye = mix(dye, wash, 0.24);
-        }
+    } else if pigment == 2u {
+        let dye = unpack4x8unorm(tint).rgb;
         out.color = min(vec3(1.), dye * ink.r + vec3(ink.g)) * shade;
     } else if pigment == 4u || pigment == 5u {
         let slot = select(tint, tint >> 4u, pigment == 5u) & 15u;

@@ -169,8 +169,8 @@ TRACE_CHROMIUM=1 TRACE_BRIDGE=builder node scripts/gameqa/gpu.mjs \
 ```
 
 Stop the server with `stop`. Repeat on a **new** world, profile and output
-path with `TRACE_BRIDGE=friend`. The builder uses Classic and the friend
-uses Storybook. The two contexts log in independently, sprint the builder
+path with `TRACE_BRIDGE=friend`. Both players use Classic.
+The two contexts log in independently, sprint the builder
 to a gap and each preview the same final dirt block.
 Repeat with `TRACE_BRIDGE_BACKLOG=1` to fill the normal send window with
 idle controls before either click. The probe waits for three quiet ticks
@@ -185,7 +185,7 @@ clients verify the confirmed column, rendered overlay, current meshes,
 ground contact and both held counts, then disconnect and rejoin. Each
 indicator draw from the first preview through publication must have either
 temporary faces or a current confirmed mesh. The output records the fixture
-state, queue counts, chosen looks and draw coverage. `traffic` gives each
+state, queue counts, art settings and draw coverage. `traffic` gives each
 profile's gameplay message counts and bytes over the same `durationMs`,
 from the sprint to the end of mesh checks. Login, the initial world
 download and rejoin are outside this interval. This check observes

@@ -133,7 +133,7 @@ impl<'a> TerrainSheets<'a> {
 
 #[test]
 fn every_generated_face_has_one_owner_and_matches_the_stitched_atlas() {
-    let pack = Look::Storybook.terrain();
+    let pack = crate::textures::repainted();
     let painted = TerrainSheets::new(&pack);
     let atlas = TerrainSheets::new(&pack).atlas();
     let mut covered = vec![false; painted.finishes.len()];

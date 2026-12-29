@@ -1,6 +1,8 @@
 //! One face per shelf occupancy mask keeps the world cube mergeable.
 //! The four pot panels carry independent sherd marks, never stored contents.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3257;
@@ -91,18 +93,10 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 
 // Carved stile, recessed back, end grain, rails and a brass stud.
 // Slot edges are exactly 5/16 and 11/16, as on the picking plane.
-fn oak(slot: u32, x: u32, y: u32, story: bool) -> u32 {
-    let ink = if story {
-        [
-            0x302030, 0x452634, 0x64373a, 0x81423a, 0x9f5338, 0xc57142, 0xe79854, 0xf6ba6a,
-            0xffdf95,
-        ]
-    } else {
-        [
-            0x281b17, 0x40291e, 0x573724, 0x70462b, 0x8e5b33, 0xac743f, 0xc99154, 0xe1ad6a,
-            0xf3d58d,
-        ]
-    };
+fn oak(slot: u32, x: u32, y: u32) -> u32 {
+    let ink = [
+        0x281b17, 0x40291e, 0x573724, 0x70462b, 0x8e5b33, 0xac743f, 0xc99154, 0xe1ad6a, 0xf3d58d,
+    ];
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let edge = u.min(v);
     let stripe = (x + y * 3) % 11;
@@ -145,11 +139,7 @@ fn oak(slot: u32, x: u32, y: u32, story: bool) -> u32 {
     };
     let book = row * 3 + column;
     if slot & (1 << book) != 0 && (left..left + 4).contains(&x) && (1..7).contains(&line) {
-        let leather = if story {
-            [0xeb5050, 0x20b8af, 0xf89936, 0x6686ff, 0xdc5f9f, 0x97c840]
-        } else {
-            [0xc83d32, 0x2b9f99, 0xd98024, 0x496ac9, 0xab4979, 0x729c41]
-        }[book as usize];
+        let leather = [0xc83d32, 0x2b9f99, 0xd98024, 0x496ac9, 0xab4979, 0x729c41][book as usize];
         let fold = x - left;
         let tag = [2, 4, 3, 4, 2, 3][book as usize];
         return match (fold, line) {
@@ -293,18 +283,11 @@ pub(crate) fn sherd_motif(item: u16) -> [&'static [u8; 10]; 9] {
 
 // Slip bands follow the shoulder and rolled square lip. Both are
 // cropped in block space so their corners meet the vertical glaze.
-fn clay(slot: u32, x: u32, y: u32, story: bool) -> u32 {
-    let ink = if story {
-        [
-            0x321d2b, 0x582334, 0x7d3043, 0xa33e42, 0xc95342, 0xdd6845, 0xf88d59, 0xffc879,
-            0x184458, 0x26818b, 0x60cccc,
-        ]
-    } else {
-        [
-            0x341a17, 0x54251c, 0x702f21, 0x8a3924, 0xa64a2c, 0xbf5b37, 0xd87a4d, 0xf4ad70,
-            0x572c22, 0x8c4626, 0xe9a54e,
-        ]
-    };
+fn clay(slot: u32, x: u32, y: u32) -> u32 {
+    let ink = [
+        0x341a17, 0x54251c, 0x702f21, 0x8a3924, 0xa64a2c, 0xbf5b37, 0xd87a4d, 0xf4ad70, 0x572c22,
+        0x8c4626, 0xe9a54e,
+    ];
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let edge = u.min(v);
     let tone = match slot {
@@ -371,13 +354,13 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         };
         let id = if slot < CLAY { 4327 } else { 4328 };
         let tile = source(id, face);
-        let look = builtin(pack, tile / 3, face);
+        let look = is_original_face(pack, tile / 3, face);
         let paint = if slot < CLAY { oak } else { clay };
         for y in 0..16 {
             for x in 0..16 {
-                let [_, r, g, b] = paint(slot, x, y, look == Some(Look::Storybook)).to_be_bytes();
+                let [_, r, g, b] = paint(slot, x, y).to_be_bytes();
                 let mut rgb = [r, g, b, 255];
-                if look.is_none() {
+                if !look {
                     let custom = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                     let base = super::pixel(tile / 3, face, x, y);
                     for c in 0..3 {
@@ -391,24 +374,19 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             }
         }
     }
-    paint_marks(&mut image, pack, MARK - FIRST, &SHERDS[..INLINE as usize]);
+    paint_marks(&mut image, MARK - FIRST, &SHERDS[..INLINE as usize]);
     image
 }
 
-pub(super) fn extra_sheet(pack: &RgbaImage) -> RgbaImage {
+pub(super) fn extra_sheet(_: &RgbaImage) -> RgbaImage {
     let mut image = RgbaImage::new(256, EXTRA_HEIGHT);
-    paint_marks(&mut image, pack, 0, &SHERDS[INLINE as usize..]);
+    paint_marks(&mut image, 0, &SHERDS[INLINE as usize..]);
     image
 }
 
-fn paint_marks(image: &mut RgbaImage, pack: &RgbaImage, start: u32, items: &[u16]) {
+fn paint_marks(image: &mut RgbaImage, start: u32, items: &[u16]) {
     // Keep the clay, custom pack tint and fractures visible between strokes.
-    // Storybook picks up the rim's turquoise glaze in the bright accents.
-    let ink = if builtin(pack, 45, 0) == Some(Look::Storybook) {
-        [0x321d2bu32, 0x582334, 0x60cccc, 0xffdf95]
-    } else {
-        [0x341a17u32, 0x54251c, 0xf4ad70, 0xffd393]
-    };
+    let ink = [0x341a17u32, 0x54251c, 0xf4ad70, 0xffd393];
     for (i, &item) in items.iter().enumerate() {
         let slot = start + i as u32;
         for (y, row) in sherd_motif(item).into_iter().enumerate() {
@@ -459,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn each_earthen_book_changes_only_its_own_hit_region_in_both_looks() {
+    fn each_earthen_book_changes_only_its_own_hit_region() {
         for look in Look::ALL {
             let art = sheet(&look.terrain());
             let pixel = |slot: u32, x, y| art[(slot % 16 * 16 + x, slot / 16 * 16 + y)];

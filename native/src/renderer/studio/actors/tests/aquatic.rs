@@ -104,7 +104,6 @@ fn aquatic_studio_turns_markings_and_live_inventory_are_visible() -> Result<()> 
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     let destination = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS");
-    let mut classic = std::collections::HashMap::new();
     for look in Look::ALL {
         let art = Art::builtin(look);
         if destination.is_some() {
@@ -146,11 +145,6 @@ fn aquatic_studio_turns_markings_and_live_inventory_are_visible() -> Result<()> 
                 if angle == "Angle" {
                     let mut hash = DefaultHasher::new();
                     frame.as_raw().hash(&mut hash);
-                    if look == Look::Classic {
-                        classic.insert(fish, hash.finish());
-                    } else {
-                        assert_ne!(classic[&fish], hash.finish(), "unchanged actor {name}");
-                    }
                     if let Some(previous) = frames.insert(hash.finish(), fish) {
                         // White/gray Glitter and Clayfish have canonical
                         // names in the preset menu, too.

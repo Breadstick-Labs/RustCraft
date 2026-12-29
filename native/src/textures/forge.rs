@@ -1,6 +1,8 @@
 //! Forge finishes. All surfaces are cropped in cell space, including
 //! the wheel cheeks and the matching feet on the portable models.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2889;
@@ -206,7 +208,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => (4300, slot - 60),
         };
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, parent % 3);
+        let look = is_original_face(pack, parent / 3, parent % 3);
         for y in 0..16 {
             for x in 0..16 {
                 let mut rgb = match id {
@@ -215,16 +217,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     _ => anvil(slot / 12, slot / 3 % 4, face, x, y),
                 };
                 let offset = match look {
-                    Some(Look::Classic) => [0; 3],
-                    Some(Look::Storybook) => {
-                        let light = if (x / 4 + y / 3).is_multiple_of(3) {
-                            10
-                        } else {
-                            -3
-                        };
-                        [light + 14, light + 3, light - 2]
-                    }
-                    None => {
+                    true => [0; 3],
+                    false => {
                         let texel = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                         let original = super::pixel(parent / 3, parent % 3, x, y);
                         std::array::from_fn(|i| {

@@ -1,6 +1,6 @@
 //! Tide pools in dark shale. The four-frame groups advance together in
 //! voxel.wgsl. The input stripe and its top track are keyed to the same face.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3337;
@@ -50,67 +50,35 @@ struct Inks {
     sea: [Ink; 8],
     shell: [Ink; 5],
     crystal: [Ink; 5],
-    story: bool,
 }
 
 impl Inks {
-    fn new(story: bool) -> Self {
-        if story {
-            Self {
-                sea: [
-                    [12, 14, 39],
-                    [19, 25, 53],
-                    [21, 41, 65],
-                    [21, 64, 84],
-                    [24, 101, 116],
-                    [36, 168, 169],
-                    [112, 236, 209],
-                    [218, 255, 232],
-                ],
-                shell: [
-                    [66, 74, 97],
-                    [101, 116, 126],
-                    [158, 163, 146],
-                    [213, 204, 158],
-                    [255, 239, 195],
-                ],
-                crystal: [
-                    [69, 35, 111],
-                    [119, 61, 165],
-                    [184, 107, 219],
-                    [240, 167, 246],
-                    [255, 226, 245],
-                ],
-                story,
-            }
-        } else {
-            Self {
-                sea: [
-                    [4, 11, 22],
-                    [7, 22, 33],
-                    [10, 34, 45],
-                    [9, 52, 66],
-                    [9, 85, 101],
-                    [14, 148, 168],
-                    [45, 220, 230],
-                    [177, 255, 244],
-                ],
-                shell: [
-                    [49, 68, 82],
-                    [96, 111, 113],
-                    [149, 156, 134],
-                    [194, 197, 164],
-                    [238, 234, 193],
-                ],
-                crystal: [
-                    [57, 36, 101],
-                    [110, 70, 174],
-                    [162, 116, 218],
-                    [216, 171, 247],
-                    [255, 229, 254],
-                ],
-                story,
-            }
+    fn new() -> Self {
+        Self {
+            sea: [
+                [4, 11, 22],
+                [7, 22, 33],
+                [10, 34, 45],
+                [9, 52, 66],
+                [9, 85, 101],
+                [14, 148, 168],
+                [45, 220, 230],
+                [177, 255, 244],
+            ],
+            shell: [
+                [49, 68, 82],
+                [96, 111, 113],
+                [149, 156, 134],
+                [194, 197, 164],
+                [238, 234, 193],
+            ],
+            crystal: [
+                [57, 36, 101],
+                [110, 70, 174],
+                [162, 116, 218],
+                [216, 171, 247],
+                [255, 229, 254],
+            ],
         }
     }
 
@@ -130,7 +98,7 @@ impl Inks {
                 0 => 3 + pulse,
                 1 if x == a + 1 || y == b + 1 => 3,
                 1 => 2,
-                2 if self.story => 2,
+
                 _ => 0,
             });
         }
@@ -362,15 +330,15 @@ impl Inks {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let look = builtin(pack, SOURCE / 3, 0);
-    let inks = Inks::new(look == Some(Look::Storybook));
+    let look = is_original_face(pack, SOURCE / 3, 0);
+    let inks = Inks::new();
     RgbaImage::from_fn(256, HEIGHT, |x, y| {
         let slot = x / 16 + y / 16 * 16;
         let (u, v) = (x % 16, y % 16);
         let Some(mut ink) = inks.pixel(slot, u, v) else {
             return Rgba([0; 4]);
         };
-        if look.is_none() {
+        if !look {
             let tint = pack[(SOURCE % 16 * 16 + u, SOURCE / 16 * 16 + v)];
             let base = super::pixel(SOURCE / 3, 0, u, v);
             for c in 0..3 {
@@ -390,10 +358,10 @@ mod tests {
     use crate::terrain::{face_index, face_tile, tile_index};
 
     #[test]
-    fn sculk_inputs_track_the_stripe_in_both_looks() {
+    fn sculk_inputs_track_the_stripe() {
         let mut art = Vec::new();
-        for look in Look::ALL {
-            let sheet = sheet(&look.terrain());
+        for pack in [crate::textures::original(), crate::textures::repainted()] {
+            let sheet = sheet(&pack);
             assert_eq!(sheet.dimensions(), (256, 64));
             for group in [0, 4, 8, 12, 20, 24, 28, 32, 36, 40, 44, 48] {
                 let frame = |i: u32| {

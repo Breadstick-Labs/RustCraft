@@ -1,7 +1,7 @@
 //! A 16 × 32 bolt per dye. Keep one coordinate system over the whole
 //! length so a woven pattern can cross the middle without a seam.
 pub(crate) mod masks;
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use crate::terrain::FLEECE;
 
 pub(crate) const FIRST: u32 = 2537;
@@ -37,7 +37,7 @@ fn thread(color: u8, tone: i32) -> Rgba<u8> {
     Rgba([r, g, b, 255])
 }
 
-fn weave(x: u32, y: u32, story: bool) -> i32 {
+fn weave(x: u32, y: u32) -> i32 {
     // Turned edges, a running stitch along the hem and tension at the rod.
     match (x, y) {
         (_, 0) => 2,
@@ -47,18 +47,7 @@ fn weave(x: u32, y: u32, story: bool) -> i32 {
         (14, _) => -2,
         (_, 29) => -2,
         (_, 30) => i32::from((x / 2).is_multiple_of(2)),
-        _ if story => {
-            // Rounded gathers settle into wider folds toward the foot.
-            let drift = i32::from(y >= 10) + i32::from(y >= 24);
-            let u = x as i32 - drift;
-            match u {
-                2 | 3 | 9 => 2,
-                4 | 10 | 11 => 1,
-                6 | 7 => -2,
-                5 | 8 | 13 => -1,
-                _ => 0,
-            }
-        }
+
         _ => {
             // Compact ridges in staggered pairs of warp and weft.
             let pleat = [0, 0, -1, 1, 1, 0, -2, -1, 0, 1, 0, -1, 0, 1, 0, 0][x as usize];
@@ -69,14 +58,14 @@ fn weave(x: u32, y: u32, story: bool) -> i32 {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let look = builtin(pack, SOURCE / 3, 0);
-    let story = look == Some(Look::Storybook);
+    let look = is_original_face(pack, SOURCE / 3, 0);
+
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for dye in 0..16u8 {
         let left = u32::from(dye) * 16;
         let cloth = |x, y| {
-            let mut tone = weave(x, y, story);
-            if look.is_none() {
+            let mut tone = weave(x, y);
+            if !look {
                 // Let a custom wool tile add its own thread to the folds.
                 let [r, g, b, a] = pack[(SOURCE % 16 * 16 + x, SOURCE / 16 * 16 + y % 16)].0;
                 if a > 0 {

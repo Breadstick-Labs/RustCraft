@@ -266,7 +266,7 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
 }
 
 #[test]
-fn straw_bed_shows_both_halves_and_the_bolster_in_both_looks() {
+fn straw_bed_shows_both_halves_and_the_bolster() {
     let square = Rect::from_min_size(egui::pos2(11., 4.), egui::Vec2::splat(36.));
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();
@@ -362,7 +362,7 @@ fn slots_show_the_width_and_thin_edge_of_unplaced_glass_panes() {
 }
 
 #[test]
-fn every_projected_stack_stays_inside_its_cell_in_both_looks() {
+fn every_projected_stack_stays_inside_its_cell() {
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();
         install(&ctx, &look.terrain());
@@ -738,7 +738,7 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
 }
 
 #[test]
-fn boards_and_panels_match_the_expected_pixels_in_both_looks_and_a_custom_pack() {
+fn boards_and_panels_match_the_expected_pixels_and_a_custom_pack() {
     let custom = image::RgbaImage::from_fn(256, 384, |x, y| {
         image::Rgba([
             (x % 16) as u8,
@@ -748,7 +748,11 @@ fn boards_and_panels_match_the_expected_pixels_in_both_looks_and_a_custom_pack()
         ])
     });
     use crate::textures::{Look, copper};
-    for source in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
+    for source in [
+        Look::Classic.terrain(),
+        crate::textures::repainted(),
+        custom,
+    ] {
         let (sheet, visible) = icon_pixels(&source);
         assert!(
             sheet
@@ -806,7 +810,7 @@ fn boards_and_panels_match_the_expected_pixels_in_both_looks_and_a_custom_pack()
 }
 
 #[test]
-fn piston_caps_are_distinct_and_visible_in_both_packs() {
+fn piston_caps_are_distinct_and_visible() {
     let slot = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(48.));
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();

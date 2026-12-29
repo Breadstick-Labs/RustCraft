@@ -62,7 +62,7 @@ fn all_plants_have_shared_source_faces_and_real_belt_entries() {
 
 #[test]
 #[ignore = "requires a WGPU adapter"]
-fn village_gardens_and_cave_plants_in_both_looks() -> Result<()> {
+fn village_gardens_and_cave_plants() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
     let mut stage = Stage::new(&ctx, state, &Art::default());

@@ -38,7 +38,7 @@ enum Model {
     Jaw,
 }
 
-pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
+pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
     let (model, velocity) = match e.body {
         Body::Shot { kind, velocity } => (
             match kind {
@@ -52,7 +52,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
                 ShotKind::Skull => Model::Skull,
                 ShotKind::BlueSkull => Model::BlueSkull,
                 ShotKind::DragonFireball => Model::Dragon,
-                ShotKind::Fangs => return magic::bite(vertices, e, ornate),
+                ShotKind::Fangs => return magic::bite(vertices, e),
             },
             velocity,
         ),
@@ -97,22 +97,14 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
             _ => {}
         }
     }
-    model.append(vertices, e.at, basis, ornate);
+    model.append(vertices, e.at, basis);
 }
 
 // Keep the leading drop inside the quarter-block contact box. Tiny
 // flecks peel away behind it, along local +Z, even on a steep arc.
-fn spit(out: &mut Vec<Vertex>, ornate: bool) {
-    let foam = if ornate {
-        [1., 0.96, 0.77]
-    } else {
-        [0.94, 0.98, 0.93]
-    };
-    let shadow = if ornate {
-        [0.62, 0.79, 0.62]
-    } else {
-        [0.65, 0.83, 0.79]
-    };
+fn spit(out: &mut Vec<Vertex>) {
+    let foam = [0.94, 0.98, 0.93];
+    let shadow = [0.65, 0.83, 0.79];
     block(out, [0.; 3], [0.074, 0.07, 0.084], foam);
     block(out, [0., -0.063, 0.032], [0.056, 0.033, 0.064], shadow);
     block(out, [0.053, 0.046, -0.069], [0.045, 0.04, 0.037], [1.; 3]);
@@ -123,20 +115,13 @@ fn spit(out: &mut Vec<Vertex>, ornate: bool) {
     ] {
         block(out, pos, [extent; 3], foam);
     }
-    if ornate {
-        block(out, [-0.09, -0.06, 0.29], [0.018; 3], shadow);
-    }
 }
 
 // The middle point is at the swept contact, with the grip one block
 // behind. The thrown and held fork share all their geometry and color.
-fn trident(out: &mut Vec<Vertex>, ornate: bool) {
+fn trident(out: &mut Vec<Vertex>) {
     let bronze = [0.26, 0.58, 0.57];
-    let edge = if ornate {
-        [0.72, 0.97, 0.88]
-    } else {
-        [0.49, 0.87, 0.82]
-    };
+    let edge = [0.49, 0.87, 0.82];
     block(out, [0., 0., 0.88], [0.029, 0.029, 0.58], bronze);
     block(out, [0., 0., 0.31], [0.173, 0.039, 0.045], bronze);
     for x in [-0.143, 0., 0.143] {
@@ -150,11 +135,6 @@ fn trident(out: &mut Vec<Vertex>, ornate: bool) {
         );
     }
     block(out, [0., 0., 1.], [0.034, 0.034, 0.134], [0.17, 0.29, 0.32]);
-    if ornate {
-        for z in [0.38, 0.86, 1.14, 1.44] {
-            block(out, [0., 0., z], [0.044, 0.044, 0.021], [0.89, 0.69, 0.33]);
-        }
-    }
 }
 
 /// Oak shaft, wrapped grip and a ridged point. Model units are texels
@@ -174,10 +154,10 @@ pub(crate) fn spear(out: &mut Vec<Vertex>, id: u16) {
     }
 }
 
-pub(crate) fn in_hand(out: &mut Vec<Vertex>, fork: bool, ornate: bool) {
+pub(crate) fn in_hand(out: &mut Vec<Vertex>, fork: bool) {
     let start = out.len();
     if fork {
-        trident(out, ornate);
+        trident(out);
     } else {
         for axis in 0..3 {
             let mut d = [0.101; 3];
@@ -197,16 +177,12 @@ pub(crate) fn in_hand(out: &mut Vec<Vertex>, fork: bool, ornate: bool) {
 
 // Six hooked ivory prongs around an amethyst seed. The longer edges
 // sweep in different planes, leaving the center visible as the bolt spins.
-fn bullet(out: &mut Vec<Vertex>, ornate: bool) {
+fn bullet(out: &mut Vec<Vertex>) {
     // End the stem and gold tip exactly at the inner edge of the ivory bar.
     // All three have the same thickness, so extending into it makes their
     // side faces fight for depth as the bullet rotates.
     const JOINT: f32 = 0.11625;
-    let ivory = if ornate {
-        [1., 0.94, 0.79]
-    } else {
-        [0.96, 0.98, 1.]
-    };
+    let ivory = [0.96, 0.98, 1.];
     let start = out.len();
     block(out, [0.; 3], [0.068; 3], [0.59, 0.21, 0.79]);
     for axis in 0..3 {
@@ -222,9 +198,6 @@ fn bullet(out: &mut Vec<Vertex>, ornate: bool) {
             };
             hook(0.089125, 0., 0.022, [0.83, 0.58, 1.]);
             hook(0.13625, 0.027, 0.075, ivory);
-            if ornate {
-                hook(0.100125, 0.084, 0.018, [1., 0.76, 0.43]);
-            }
         }
     }
     luminous(&mut out[start..]);
@@ -234,14 +207,14 @@ pub(crate) fn guided(
     out: &mut Vec<Vertex>,
     at: Point,
     velocity: Point,
-    ornate: bool,
+
     tick: u64,
     id: u64,
     prior: Point,
 ) {
     let phase = ((tick % 80 + id % 80) % 80) as f32 * std::f32::consts::TAU / 80.;
     let spin = Mat3::from_rotation_z(phase * 7.) * Mat3::from_rotation_y(phase * 3.);
-    Model::ShulkerBullet.append(out, at, orientation(velocity) * spin, ornate);
+    Model::ShulkerBullet.append(out, at, orientation(velocity) * spin);
     let step = (Vec3::from(at) - Vec3::from(prior)).clamp_length_max(0.25);
     if step.length_squared() > 0.0001 {
         let start = out.len();
@@ -264,49 +237,46 @@ fn orientation([x, y, z]: Point) -> Mat3 {
 }
 
 // An inserted eye shows the same iris on the upward face of its socket.
-pub(crate) fn eye(vertices: &mut Vec<Vertex>, at: Point, inserted: bool, ornate: bool) {
+pub(crate) fn eye(vertices: &mut Vec<Vertex>, at: Point, inserted: bool) {
     let transform = if inserted {
         Mat3::from_quat(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-    } else if ornate {
-        Mat3::IDENTITY
     } else {
         // In flight the Classic eye is the size of other thrown items.
         // It fills a half-block socket once placed.
         Mat3::from_diagonal(Vec3::splat(0.5))
     };
-    Model::Eye.append(vertices, at, transform, ornate);
+    Model::Eye.append(vertices, at, transform);
 }
 
 impl Model {
-    fn append(self, out: &mut Vec<Vertex>, at: Point, transform: Mat3, ornate: bool) {
+    fn append(self, out: &mut Vec<Vertex>, at: Point, transform: Mat3) {
         let at = Vec3::from(at);
-        out.extend(self.mesh(ornate).iter().map(|vertex| Vertex {
+        out.extend(self.mesh().iter().map(|vertex| Vertex {
             pos: (at + transform * Vec3::from(vertex.pos)).to_array(),
             ..*vertex
         }));
     }
 
-    fn mesh(self, ornate: bool) -> &'static [Vertex] {
+    fn mesh(self) -> &'static [Vertex] {
         const MODELS: usize = Model::Jaw as usize + 1;
-        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; MODELS] =
-            [const { [const { OnceLock::new() }; 2] }; MODELS];
-        CACHE[self as usize][usize::from(ornate)].get_or_init(|| {
+        static CACHE: [OnceLock<Vec<Vertex>>; MODELS] = [const { OnceLock::new() }; MODELS];
+        CACHE[self as usize].get_or_init(|| {
             let mut mesh = Vec::new();
             match self {
                 Self::Skull | Self::BlueSkull => {
-                    magic::skull(&mut mesh, ornate, matches!(self, Self::BlueSkull))
+                    magic::skull(&mut mesh, matches!(self, Self::BlueSkull))
                 }
-                Self::Spit => spit(&mut mesh, ornate),
-                Self::Dragon => dragon(&mut mesh, ornate),
-                Self::Jaw => magic::jaw(&mut mesh, ornate),
-                Self::WindCharge => wind(&mut mesh, ornate),
-                Self::Trident => trident(&mut mesh, ornate),
-                Self::ShulkerBullet => bullet(&mut mesh, ornate),
-                Self::Arrow => arrow(&mut mesh, false, ornate, None),
-                Self::SkeletonArrow => arrow(&mut mesh, true, ornate, None),
-                Self::Ghast => fireball(&mut mesh, false, ornate),
-                Self::Blaze => fireball(&mut mesh, true, ornate),
-                Self::Splash => splash(&mut mesh, ornate, None),
+                Self::Spit => spit(&mut mesh),
+                Self::Dragon => dragon(&mut mesh),
+                Self::Jaw => magic::jaw(&mut mesh),
+                Self::WindCharge => wind(&mut mesh),
+                Self::Trident => trident(&mut mesh),
+                Self::ShulkerBullet => bullet(&mut mesh),
+                Self::Arrow => arrow(&mut mesh, false, None),
+                Self::SkeletonArrow => arrow(&mut mesh, true, None),
+                Self::Ghast => fireball(&mut mesh, false),
+                Self::Blaze => fireball(&mut mesh, true),
+                Self::Splash => splash(&mut mesh, None),
                 Self::Snowball
                 | Self::GolemSnowball
                 | Self::IceBall
@@ -314,7 +284,7 @@ impl Model {
                 | Self::Egg
                 | Self::BlueEgg
                 | Self::BrownEgg
-                | Self::Eye => round(&mut mesh, self, ornate),
+                | Self::Eye => round(&mut mesh, self),
             }
             mesh
         })
@@ -351,8 +321,8 @@ fn mark(out: &mut Vec<Vertex>, center: Vec3, u: Vec3, v: Vec3, color: [f32; 3]) 
 // Read the painted inventory pixels on both caps of the rounded shell. The
 // chamfer and the equatorial facets keep the silhouette visible edge-on.
 // The narrower crown of the egg extends further than its rounded base.
-fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
-    let bevel = if ornate { 0.38 } else { 0.5 };
+fn round(out: &mut Vec<Vertex>, model: Model) {
+    let bevel = 0.5;
     let gem = [
         [-bevel, 1.],
         [bevel, 1.],
@@ -381,15 +351,11 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     // angle a single outline pixel would become a dark stripe on the shell.
     let (id, size, extent) = match model {
         Model::Egg | Model::BlueEgg | Model::BrownEgg => {
-            let size = if ornate {
-                [0.082, 0.116, 0.082]
-            } else {
-                [0.090, 0.112, 0.090]
-            };
+            let size = [0.090, 0.112, 0.090];
             (344, size, [3.95, 5.95])
         }
         // The wider Classic corners otherwise touch the pearl’s dark rim.
-        Model::Pearl => (368, [0.104; 3], [if ornate { 5.95 } else { 5.30 }; 2]),
+        Model::Pearl => (368, [0.104; 3], [5.30; 2]),
         Model::Eye => (381, [0.25, 0.25, 0.126], [5.95; 2]),
         Model::GolemSnowball => (332, [0.096; 3], [4.95; 2]),
         Model::IceBall => (rustcraft_survival::alchemy::ICE_BALL, [0.125; 3], [4.8; 2]),
@@ -409,13 +375,12 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     .map(|n| n as f32 + 8.);
     // Eyes retain some light in dark portal rooms. Other items pick up the
     // same terrain light as nearby actors when their instance is submitted.
-    let light = match (model, ornate) {
-        (Model::Eye, true) => 0xfc << 9,
-        (Model::Eye, false) => 0xf9 << 9,
+    let light = match model {
+        Model::Eye => 0xf9 << 9,
         _ => crate::terrain::BRIGHT,
     };
-    let depth = Vec3::Z * if ornate { 0.18 } else { 0.34 };
-    let radius = if ornate { 0.47 } else { 0.60 };
+    let depth = Vec3::Z * 0.34;
+    let radius = 0.60;
     for (i, &[x, y]) in outline.iter().enumerate() {
         let [nx, ny] = outline[(i + 1) % outline.len()];
         let a = Vec3::new(x, y, 0.);
@@ -433,14 +398,8 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
             let a2 = face(a + depth * side);
             let b2 = face(b + depth * side);
             out.extend([face(pole), a0, b0]);
-            if ornate {
-                let a1 = face(a * 0.875 + pole * 0.61);
-                let b1 = face(b * 0.875 + pole * 0.61);
-                out.extend([a0, a1, b1, a0, b1, b0]);
-                out.extend([a1, a2, b2, a1, b2, b1]);
-            } else {
-                out.extend([a0, a2, b2, a0, b2, b0]);
-            }
+
+            out.extend([a0, a2, b2, a0, b2, b0]);
         }
         let tone = 0.91 + 0.12 * (y + ny) + 0.035 * (x + nx);
         // Carry the material around the equator. Project this narrow strip
@@ -477,7 +436,7 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
         };
         if let Some(tint) = tint {
             for (z, y, r) in [(0.041, 0.16, 0.075), (-0.080, 0.048, 0.038)] {
-                if !ornate && z < 0. {
+                if z < 0. {
                     continue;
                 }
                 mark(
@@ -498,38 +457,9 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
                 color,
             );
         };
-        match model {
-            Model::Egg | Model::BlueEgg | Model::BrownEgg if ornate => {
-                let speckle = match meta {
-                    1 => [0.21, 0.45, 0.57],
-                    2 => [0.48, 0.24, 0.15],
-                    _ => [0.72, 0.52, 0.36],
-                };
-                for (x, y, h) in [
-                    (0.014, -0.026, 0.005),
-                    (-0.006, -0.036, 0.004),
-                    (0.022, -0.009, 0.003),
-                ] {
-                    spot(x, y, h, h, speckle);
-                }
-            }
-            Model::GolemSnowball if ornate => {
-                // Packed snow carries a frost rosette and a colder blue edge.
-                let frost = [0.34, 0.68, 0.86];
-                for sign in [-1., 1.] {
-                    spot(0., sign * 0.022, 0.005, 0.013, frost);
-                    spot(sign * 0.022, 0., 0.013, 0.005, frost);
-                    for side in [-1., 1.] {
-                        spot(side * 0.013, sign * 0.013, 0.004, 0.004, [0.48, 0.81, 0.93]);
-                    }
-                }
-                spot(0., 0., 0.009, 0.009, [1.; 3]);
-            }
-            Model::GolemSnowball => {
-                spot(0.020, -0.014, 0.006, 0.006, [0.64, 0.78, 0.86]);
-                spot(0.005, -0.023, 0.004, 0.004, [0.64, 0.78, 0.86]);
-            }
-            _ => {}
+        if let Model::GolemSnowball = model {
+            spot(0.020, -0.014, 0.006, 0.006, [0.64, 0.78, 0.86]);
+            spot(0.005, -0.023, 0.004, 0.004, [0.64, 0.78, 0.86]);
         }
     }
 }
@@ -541,8 +471,8 @@ const NOCK: f32 = 0.84;
 
 // Store the unscaled shaft in the archer's model grid, close to the
 // torso so hidden ammunition cannot move the resting preview bounds.
-pub(super) fn archer_nock(out: &mut Vec<Vertex>, ornate: bool) {
-    Model::SkeletonArrow.append(out, [0., 32., -NOCK], Mat3::IDENTITY, ornate);
+pub(super) fn archer_nock(out: &mut Vec<Vertex>) {
+    Model::SkeletonArrow.append(out, [0., 32., -NOCK], Mat3::IDENTITY);
 }
 
 pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
@@ -554,16 +484,15 @@ pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
         out,
         (nock - Vec3::X * (NOCK * scale)).to_array(),
         turn * scale,
-        false,
     );
 }
 
 // Validated payloads extend the original arrow, snowball and splash bodies.
 // Aliases share a mesh. The bounded cache retains one per delivery and
-// registered formula in each look, plus breath and spectral arrows.
-fn loaded(stack: Stack, ornate: bool) -> Option<&'static [Vertex]> {
+// registered formula, plus breath and spectral arrows.
+fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
     use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
-    static CACHE: OnceLock<Vec<[OnceLock<Vec<Vertex>>; 2]>> = OnceLock::new();
+    static CACHE: OnceLock<Vec<OnceLock<Vec<Vertex>>>> = OnceLock::new();
     let seeds = Formula::all().len();
     let formula = Formula::read(stack);
     let index = match stack.id {
@@ -581,18 +510,18 @@ fn loaded(stack: Stack, ornate: bool) -> Option<&'static [Vertex]> {
         }
     };
     let cache = CACHE.get_or_init(|| (0..3 * seeds + 2).map(|_| Default::default()).collect());
-    Some(cache[index][usize::from(ornate)].get_or_init(|| {
+    Some(cache[index].get_or_init(|| {
         let mut mesh = Vec::new();
         if stack.id == BREATH {
-            dragon(&mut mesh, ornate);
+            dragon(&mut mesh);
         } else if stack.id == SPECTRAL {
-            arrow(&mut mesh, false, ornate, Some(ProjectileInk::Spectral));
+            arrow(&mut mesh, false, Some(ProjectileInk::Spectral));
             luminous(&mut mesh);
         } else if let Some((f, form)) = formula {
             if form == Delivery::Tipped {
-                arrow(&mut mesh, false, ornate, Some(ProjectileInk::Coated(f)));
+                arrow(&mut mesh, false, Some(ProjectileInk::Coated(f)));
             } else {
-                splash(&mut mesh, ornate, Some((f, form)));
+                splash(&mut mesh, Some((f, form)));
             }
         }
         mesh
@@ -605,12 +534,7 @@ enum ProjectileInk {
     Coated(rustcraft_survival::alchemy::Formula),
 }
 
-pub(crate) fn payload(
-    vertices: &mut Vec<Vertex>,
-    e: &ActorView,
-    stack: Stack,
-    ornate: bool,
-) -> bool {
+pub(crate) fn payload(vertices: &mut Vec<Vertex>, e: &ActorView, stack: Stack) -> bool {
     let (item, velocity) = match e.body {
         Body::Thrown { item, velocity } => (item, velocity),
         Body::Shot {
@@ -629,10 +553,10 @@ pub(crate) fn payload(
         return false;
     }
     if stack.id == rustcraft_survival::alchemy::ICE_BALL {
-        Model::IceBall.append(vertices, e.at, orientation(velocity), ornate);
+        Model::IceBall.append(vertices, e.at, orientation(velocity));
         return true;
     }
-    let Some(mesh) = loaded(stack, ornate) else {
+    let Some(mesh) = loaded(stack) else {
         return false;
     };
     let at = Vec3::from(e.at);
@@ -644,17 +568,9 @@ pub(crate) fn payload(
     true
 }
 
-fn dragon(mesh: &mut Vec<Vertex>, ornate: bool) {
-    let dark = if ornate {
-        [0.30, 0.07, 0.42]
-    } else {
-        [0.22, 0.08, 0.32]
-    };
-    let spark = if ornate {
-        [1., 0.59, 0.96]
-    } else {
-        [0.94, 0.39, 0.85]
-    };
+fn dragon(mesh: &mut Vec<Vertex>) {
+    let dark = [0.22, 0.08, 0.32];
+    let spark = [0.94, 0.39, 0.85];
     for (center, size, color) in [
         ([0.; 3], [0.29; 3], dark),
         ([0.; 3], [0.34, 0.2, 0.2], [0.57, 0.15, 0.66]),
@@ -669,31 +585,19 @@ fn dragon(mesh: &mut Vec<Vertex>, ornate: bool) {
     luminous(mesh);
 }
 
-fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool, ink: Option<ProjectileInk>) {
-    let (wood, tip, feather, band) = match (ornate, skeleton) {
-        (false, false) => (
+fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
+    let (wood, tip, feather, band) = match skeleton {
+        false => (
             [0.56, 0.36, 0.21],
             [0.62, 0.69, 0.73],
             [0.88, 0.87, 0.78],
             [0.37, 0.24, 0.17],
         ),
-        (false, true) => (
+        true => (
             [0.35, 0.28, 0.25],
             [0.66, 0.65, 0.60],
             [0.69, 0.62, 0.51],
             [0.44, 0.35, 0.28],
-        ),
-        (true, false) => (
-            [0.63, 0.40, 0.21],
-            [0.63, 0.77, 0.84],
-            [0.98, 0.96, 0.84],
-            [0.12, 0.55, 0.53],
-        ),
-        (true, true) => (
-            [0.27, 0.24, 0.34],
-            [0.82, 0.78, 0.63],
-            [0.58, 0.52, 0.70],
-            [0.84, 0.35, 0.22],
         ),
     };
     let (wood, tip, feather, band) = match ink {
@@ -724,11 +628,9 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool, ink: Option<Projec
         block(out, [0., 0., z], [0.028, 0.028, 0.016], band);
     }
     // Beveled steel broadhead and darker socket.
-    let [width, height] = match (ornate, skeleton) {
-        (false, false) => [0.053, 0.082],
-        (false, true) => [0.058, 0.071],
-        (true, false) => [0.061, 0.094],
-        (true, true) => [0.052, 0.102],
+    let [width, height] = match skeleton {
+        false => [0.053, 0.082],
+        true => [0.058, 0.071],
     };
     let rim = [
         Vec3::new(0., height, 0.062),
@@ -761,7 +663,7 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool, ink: Option<Projec
     // directly behind. The narrower lower step exposes the binding.
     let first = out.len();
     let fringe = feather.map(|c| c * if skeleton { 0.69 } else { 0.83 });
-    let crest = if ornate { 0.103 } else { 0.094 };
+    let crest = 0.094;
     for sign in [-1., 1.] {
         for (z, lift, length, depth, color) in [
             (0.676, 0.046, 0.093, 0.014, feather),
@@ -787,7 +689,7 @@ fn face(out: &mut Vec<Vertex>, points: [Vec3; 3], color: [f32; 3]) {
 
 fn splash(
     out: &mut Vec<Vertex>,
-    ornate: bool,
+
     recipe: Option<(
         rustcraft_survival::alchemy::Formula,
         rustcraft_survival::alchemy::Delivery,
@@ -796,74 +698,41 @@ fn splash(
     // Original projectiles have no associated dose. Preserve the violet
     // glass in old worlds and ungraded Studio shots.
     use rustcraft_survival::alchemy::{Delivery, Grade};
-    let glass = if ornate {
-        [0.62, 0.84, 0.93]
-    } else {
-        [0.65, 0.78, 0.81]
-    };
+    let glass = [0.65, 0.78, 0.81];
     let shine = [0.95, 1., 1.];
-    let outline: &[[f32; 2]] = if ornate {
-        &[
-            [-0.58, -1.],
-            [-1., -0.58],
-            [-1., 0.58],
-            [-0.58, 1.],
-            [0.58, 1.],
-            [1., 0.58],
-            [1., -0.58],
-            [0.58, -1.],
-        ]
-    } else {
-        &[
-            [-0.42, -1.],
-            [-1., -0.42],
-            [-1., 0.42],
-            [-0.42, 1.],
-            [0.42, 1.],
-            [1., 0.42],
-            [1., -0.42],
-            [0.42, -1.],
-        ]
-    };
+    let outline: &[[f32; 2]] = &[
+        [-0.42, -1.],
+        [-1., -0.42],
+        [-1., 0.42],
+        [-0.42, 1.],
+        [0.42, 1.],
+        [1., 0.42],
+        [1., -0.42],
+        [0.42, -1.],
+    ];
     // Each row starts a band of glass, fluid or cork, bottom to top.
     let uncraftable =
         recipe.is_some_and(|(f, _)| f.kind() == rustcraft_survival::alchemy::Kind::Uncraftable);
     let [base, dose, rim] = if let Some((f, _)) = recipe {
         let dye = item_art::solution(f).map(|n| f32::from(n) / 255.);
         [dye.map(|v| v * 0.62), dye, dye.map(|v| v * 0.68 + 0.32)]
-    } else if ornate {
-        [[0.37, 0.20, 0.61], [0.62, 0.30, 0.81], [0.84, 0.53, 0.95]]
     } else {
         [[0.34, 0.26, 0.49], [0.51, 0.37, 0.65], [0.68, 0.53, 0.78]]
     };
     // A pale seal distinguishes a command-only bottle in flight. Its
     // liquid keeps the same blue as a bottle of ordinary water.
     let rim = if uncraftable { [1., 0.97, 0.84] } else { rim };
-    let bands: &[(f32, f32, [f32; 3])] = if ornate {
-        &[
-            (-0.102, 0.049, [0.32, 0.45, 0.70]),
-            (-0.089, 0.069, base),
-            (-0.067, 0.082, dose),
-            (-0.013, 0.082, rim),
-            (-0.003, 0.080, glass),
-            (0.035, 0.040, [0.41, 0.66, 0.79]),
-            (0.055, 0.031, [0.34, 0.55, 0.66]),
-            (0.062, 0.043, glass),
-            (0.077, 0.043, glass),
-        ]
-    } else {
-        &[
-            (-0.115, 0.045, base),
-            (-0.093, 0.074, dose),
-            (-0.024, 0.074, rim),
-            (-0.011, 0.074, glass),
-            (0.020, 0.055, shine),
-            (0.029, 0.030, [0.41, 0.61, 0.69]),
-            (0.060, 0.030, glass),
-            (0.060, 0.040, glass),
-            (0.077, 0.040, glass),
-        ]
-    };
+    let bands: &[(f32, f32, [f32; 3])] = &[
+        (-0.115, 0.045, base),
+        (-0.093, 0.074, dose),
+        (-0.024, 0.074, rim),
+        (-0.011, 0.074, glass),
+        (0.020, 0.055, shine),
+        (0.029, 0.030, [0.41, 0.61, 0.69]),
+        (0.060, 0.030, glass),
+        (0.060, 0.040, glass),
+        (0.077, 0.040, glass),
+    ];
     for (i, &[x, z]) in outline.iter().enumerate() {
         let [nx, nz] = outline[(i + 1) % outline.len()];
         let point = |x: f32, z: f32, y: f32, r: f32| Vec3::new(x * r, y, z * r);
@@ -889,11 +758,11 @@ fn splash(
             (0.029, -0.031, 0.006, 0.016),
             (-0.025, -0.052, 0.005, 0.005),
         ] {
-            if !ornate && x < 0. {
+            if x < 0. {
                 continue;
             }
-            let radius = if ornate { 0.083 } else { 0.075 };
-            let x = if ornate { x } else { 0.022 };
+            let radius = 0.075;
+            let x = 0.022;
             let front = Vec3::new(x * sign, y, radius * sign);
             let u = Vec3::X * (r * sign);
             let v = Vec3::Y * h;
@@ -927,13 +796,7 @@ fn splash(
             v.pos = (Vec3::from(v.pos) * Vec3::new(1.27, 0.87, 1.27)).into();
         }
     }
-    let tilt = Quat::from_rotation_z(if cloud {
-        0.
-    } else if ornate {
-        0.53
-    } else {
-        0.26
-    });
+    let tilt = Quat::from_rotation_z(if cloud { 0. } else { 0.26 });
     for v in out {
         v.pos = (tilt * Vec3::from(v.pos)).to_array();
     }
@@ -941,21 +804,17 @@ fn splash(
 
 // Two spiralling trails wrap around a bright core. Author the swirl
 // once, then roll the complete mesh about its flight direction.
-fn wind(out: &mut Vec<Vertex>, ornate: bool) {
+fn wind(out: &mut Vec<Vertex>) {
     block(out, [0.; 3], [0.058; 3], [0.90, 0.98, 1.]);
     luminous(out);
     for side in [-1., 1.] {
-        for i in 0..if ornate { 7 } else { 5 } {
+        for i in 0..5 {
             let t = i as f32 / 6.;
             let r = 0.092 + 0.025 * t;
             let h = 0.034 - 0.018 * t;
             let rot = Mat3::from_rotation_z(2.63 * t);
             let start = out.len();
-            let color = if ornate && i % 3 == 0 {
-                [0.48, 0.64, 0.93]
-            } else {
-                [0.72, 0.91, 1.]
-            };
+            let color = [0.72, 0.91, 1.];
             block(
                 out,
                 [side * r, 0., 0.24 * t - 0.09],
@@ -969,16 +828,15 @@ fn wind(out: &mut Vec<Vertex>, ornate: bool) {
     }
 }
 
-fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
+fn fireball(out: &mut Vec<Vertex>, blaze: bool) {
     // An uneven crust breaks up around a bright ember. The ghast sends a
     // broad, coal-dark cinder. The blaze sends a smaller, longer gold flare.
-    let (hot, gold, fire, rust, ash) = if blaze {
+    let (hot, gold, fire, rust) = if blaze {
         (
             [1., 1., 0.91],
             [1., 0.95, 0.49],
             [1., 0.72, 0.08],
             [1., 0.42, 0.04],
-            [0.89, 0.20, 0.05],
         )
     } else {
         (
@@ -986,74 +844,39 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
             [1., 0.69, 0.11],
             [1., 0.31, 0.045],
             [0.63, 0.16, 0.09],
-            [0.27, 0.12, 0.15],
         )
     };
     let start = out.len();
     let radius = if blaze { 0.082 } else { 0.124 };
-    let outline = if ornate {
-        [
-            [-0.37, 0.98],
-            [0.54, 0.92],
-            [1., 0.32],
-            [0.85, -0.53],
-            [0.32, -0.89],
-            [-0.54, -1.],
-            [-1., -0.31],
-            [-0.94, 0.54],
-        ]
-    } else {
-        [
-            [-0.56, 1.],
-            [0.56, 1.],
-            [1., 0.56],
-            [1., -0.56],
-            [0.56, -1.],
-            [-0.56, -1.],
-            [-1., -0.56],
-            [-1., 0.56],
-        ]
-    };
+    let outline = [
+        [-0.56, 1.],
+        [0.56, 1.],
+        [1., 0.56],
+        [1., -0.56],
+        [0.56, -1.],
+        [-0.56, -1.],
+        [-1., -0.56],
+        [-1., 0.56],
+    ];
     let path = |i: usize| {
         let [x, y] = outline[i];
         let spoke = Vec3::new(x, y, 0.) * radius;
-        if !ornate {
-            return [
-                spoke * 0.42 - Vec3::Z * radius,
-                spoke * 0.72 - Vec3::Z * (radius * 0.84),
-                spoke - Vec3::Z * (radius * 0.43),
-                spoke + Vec3::Z * (radius * 0.47),
-                spoke * 0.45 + Vec3::Z * (radius * 1.06),
-            ];
-        }
-        let pulse = [1., 0.62, 0.91, 0.78, 0.6, 1., 0.78, 0.87][i];
+
         [
-            spoke * 0.37 + Vec3::NEG_Z * (radius * 0.92),
-            spoke * pulse + Vec3::NEG_Z * (radius * 0.64),
-            spoke,
-            spoke * 0.76 + Vec3::Z * (radius * pulse),
-            spoke * 0.36 + Vec3::Z * (0.19 * pulse),
+            spoke * 0.42 - Vec3::Z * radius,
+            spoke * 0.72 - Vec3::Z * (radius * 0.84),
+            spoke - Vec3::Z * (radius * 0.43),
+            spoke + Vec3::Z * (radius * 0.47),
+            spoke * 0.45 + Vec3::Z * (radius * 1.06),
         ]
     };
     for i in 0..8 {
         let a = path(i);
         let b = path((i + 1) % 8);
-        let lit = if ornate {
-            [hot, gold, hot, hot, gold, hot, gold, hot][i]
-        } else {
-            hot
-        };
-        let crust = [rust, ash, fire, rust, ash, fire, ash, rust][i];
+        let lit = hot;
         let first = out.len();
         face(out, [Vec3::NEG_Z * radius, a[0], b[0]], lit);
-        let bands = if ornate {
-            [
-                (gold, if i % 2 == 0 { gold } else { fire }),
-                (fire, crust),
-                (crust, if i % 3 == 0 { fire } else { rust }),
-                (gold, fire),
-            ]
-        } else {
+        let bands = {
             // Use one shade across both triangles of each broad facet.
             let ember = Vec3::from(fire).lerp(Vec3::from(rust), 0.4).to_array();
             let wall = [fire, ember, fire, rust, ember, fire, ember, fire][i];
@@ -1067,68 +890,42 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
                 luminous(&mut out[first..]);
             }
         }
-        face(
-            out,
-            [b[4], a[4], Vec3::Z * if ornate { 0.252 } else { 0.19 }],
-            rust,
-        );
+        face(out, [b[4], a[4], Vec3::Z * 0.19], rust);
     }
-    if !ornate {
-        // A broad root tucked under the shell narrows to an offset, square
-        // tip. Stagger the tips around the central flame and shed one ember.
-        let wisp = |out: &mut Vec<Vertex>, root: [f32; 2], tip: [f32; 2], end: f32, color| {
-            let first = out.len();
-            block(out, [0.; 3], [1.; 3], color);
-            for v in &mut out[first..] {
-                let [x, y, z] = v.pos;
-                let ([cx, cy], half, depth) = if z < 0. {
-                    (root, 0.25, radius * 0.43)
-                } else {
-                    (tip, 0.06, end)
-                };
-                v.pos = [(cx + x * half) * radius, (cy + y * half) * radius, depth];
-            }
-        };
-        wisp(out, [-0.39, 0.65], [-0.65, 0.56], 0.123, fire);
-        wisp(out, [-0.32, -0.66], [-0.51, -0.39], 0.149, fire);
-        let bright = out.len();
-        wisp(out, [0.64, 0.25], [0.39, 0.43], 0.172, gold);
-        block(
-            out,
-            [-0.70 * radius, 0.46 * radius, 0.166],
-            [0.10 * radius; 3],
-            fire,
-        );
-        luminous(&mut out[bright..]);
 
-        // Keep the wisps and the core in proportion. Bake the larger Classic
-        // cinder into the cache once, before applying any flight transforms.
-        let core_radius = if blaze { 0.095 } else { 0.24 };
-        let scale = core_radius / radius;
-        for vertex in &mut out[start..] {
-            vertex.pos = vertex.pos.map(|x| x * scale);
+    // A broad root tucked under the shell narrows to an offset, square
+    // tip. Stagger the tips around the central flame and shed one ember.
+    let wisp = |out: &mut Vec<Vertex>, root: [f32; 2], tip: [f32; 2], end: f32, color| {
+        let first = out.len();
+        block(out, [0.; 3], [1.; 3], color);
+        for v in &mut out[first..] {
+            let [x, y, z] = v.pos;
+            let ([cx, cy], half, depth) = if z < 0. {
+                (root, 0.25, radius * 0.43)
+            } else {
+                (tip, 0.06, end)
+            };
+            v.pos = [(cx + x * half) * radius, (cy + y * half) * radius, depth];
         }
-        return;
-    }
-    // Storybook leaves a bright spark behind each lick of flame.
-    for (i, z, half, color) in [
-        (0, 0.092, 0.066, fire),
-        (2, 0.062, 0.055, gold),
-        (5, 0.108, 0.079, fire),
-        (7, 0.057, 0.043, rust),
-    ] {
-        let [x, y] = outline[i];
-        let center = Vec3::new(x * radius * 0.84, y * radius * 0.84, z);
-        let start = out.len();
-        block(out, center.to_array(), [0.019, 0.019, half], color);
-        let spark = center + Vec3::new(x * 0.012, y * 0.012, half + 0.037);
-        block(
-            out,
-            spark.to_array(),
-            [0.011; 3],
-            if i == 2 { fire } else { gold },
-        );
-        luminous(&mut out[start..]);
+    };
+    wisp(out, [-0.39, 0.65], [-0.65, 0.56], 0.123, fire);
+    wisp(out, [-0.32, -0.66], [-0.51, -0.39], 0.149, fire);
+    let bright = out.len();
+    wisp(out, [0.64, 0.25], [0.39, 0.43], 0.172, gold);
+    block(
+        out,
+        [-0.70 * radius, 0.46 * radius, 0.166],
+        [0.10 * radius; 3],
+        fire,
+    );
+    luminous(&mut out[bright..]);
+
+    // Keep the wisps and the core in proportion. Bake the larger Classic
+    // cinder into the cache once, before applying any flight transforms.
+    let core_radius = if blaze { 0.095 } else { 0.24 };
+    let scale = core_radius / radius;
+    for vertex in &mut out[start..] {
+        vertex.pos = vertex.pos.map(|x| x * scale);
     }
 }
 
@@ -1139,10 +936,10 @@ mod tests {
 
     #[test]
     fn shulker_bullet_prongs_meet_without_overlapping_coplanar_sides() {
-        for ornate in [false, true] {
-            let mesh = Model::ShulkerBullet.mesh(ornate);
+        {
+            let mesh = Model::ShulkerBullet.mesh();
             let (parts, remainder) = mesh.as_chunks::<36>();
-            let stride = if ornate { 3 } else { 2 };
+            let stride = 2;
             assert!(remainder.is_empty());
             assert_eq!(parts.len(), 1 + 6 * stride);
             // Skip the central seed. Measure each prong along its own axis,
@@ -1152,7 +949,7 @@ mod tests {
                 let join = prong[1].iter().map(distance).fold(f32::INFINITY, f32::min);
                 for part in prong.iter().step_by(2) {
                     let end = part.iter().map(distance).fold(0., f32::max);
-                    assert_eq!(end, join, "ornate={ornate} prong={i}");
+                    assert_eq!(end, join, " prong={i}");
                 }
             }
         }
@@ -1160,12 +957,12 @@ mod tests {
 
     #[test]
     fn shulker_bullet_spins_about_its_center_and_leaves_a_trail_only_in_flight() {
-        for ornate in [false, true] {
+        {
             let at = [1.5, 4.5, -3.5];
             for direction in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
                 let frame = |tick, prior| {
                     let mut vertices = Vec::new();
-                    guided(&mut vertices, at, direction.into(), ornate, tick, 80, prior);
+                    guided(&mut vertices, at, direction.into(), tick, 80, prior);
                     assert!(
                         vertices
                             .iter()
@@ -1204,18 +1001,13 @@ mod tests {
         let ice = Stack::one(rustcraft_survival::alchemy::ICE_BALL);
         life.throw_item([0.; 3], [0., 0., -1.], ice.id, Some(17));
         let body = &life.visible([0.; 3])[0];
-        for ornate in [false, true] {
+        {
             let mut plain = Vec::new();
             let mut loaded = Vec::new();
-            draw(&mut plain, body, ornate);
-            assert!(!payload(
-                &mut loaded,
-                body,
-                Stack { count: 2, ..ice },
-                ornate
-            ));
+            draw(&mut plain, body);
+            assert!(!payload(&mut loaded, body, Stack { count: 2, ..ice },));
             assert!(loaded.is_empty());
-            assert!(payload(&mut loaded, body, ice, ornate));
+            assert!(payload(&mut loaded, body, ice));
             let [u, v] = item_art::sprite_origin(ice).map(|n| n as f32);
             let painted = |p: &Vertex| {
                 (u..u + 16.).contains(&p.color[0]) && (v..v + 16.).contains(&p.color[1])
@@ -1249,7 +1041,7 @@ mod tests {
             1,
         );
         let axis = Vec3::from(velocity).normalize();
-        for ornate in [false, true] {
+        {
             let mut styles = std::collections::HashSet::new();
             let stacks = Formula::all()
                 .flat_map(|f| {
@@ -1260,19 +1052,9 @@ mod tests {
             for stack in stacks {
                 let arrow = matches!(stack.id, 581 | 582);
                 let mut mesh = Vec::new();
-                assert!(!payload(
-                    &mut mesh,
-                    &l.entities[usize::from(arrow)],
-                    stack,
-                    ornate
-                ));
+                assert!(!payload(&mut mesh, &l.entities[usize::from(arrow)], stack,));
                 assert!(mesh.is_empty());
-                assert!(payload(
-                    &mut mesh,
-                    &l.entities[usize::from(!arrow)],
-                    stack,
-                    ornate
-                ));
+                assert!(payload(&mut mesh, &l.entities[usize::from(!arrow)], stack,));
                 assert!(!mesh.is_empty() && mesh.len().is_multiple_of(3));
                 assert!(
                     mesh.iter()
@@ -1300,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn chicken_egg_projectiles_sample_their_own_shell_in_both_styles() {
+    fn chicken_egg_projectiles_sample_their_own_shell() {
         let mut life = Life::default();
         life.throw_item([0.; 3], [0., 0., -1.], 344, None);
         let shot = &mut life.visible([0.; 3])[0];
@@ -1310,9 +1092,9 @@ mod tests {
                 meta: meta.into(),
                 ..Stack::one(344)
             });
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
-                draw(&mut mesh, shot, ornate);
+                draw(&mut mesh, shot);
                 let mut shell = mesh.iter().filter(|p| p.tile & 511 == 480).peekable();
                 assert!(shell.peek().is_some());
                 for p in shell {
@@ -1344,8 +1126,8 @@ mod tests {
             Model::WindCharge,
             Model::Eye,
         ] {
-            for ornate in [false, true] {
-                let mesh = model.mesh(ornate);
+            {
+                let mesh = model.mesh();
                 assert!(shapes.insert(bytemuck::cast_slice::<Vertex, u8>(mesh)));
                 // Keep even the busiest projectile within the cost of 16 cuboids.
                 assert!(mesh.len().is_multiple_of(6) && mesh.len() <= 16 * 36);
@@ -1383,16 +1165,16 @@ mod tests {
             hi - lo
         }
         let mut iris = Vec::new();
-        eye(&mut iris, [0.; 3], false, false);
+        eye(&mut iris, [0.; 3], false);
         assert!((0.24..0.27).contains(&width(&iris)));
-        for ornate in [false, true] {
+        {
             iris.clear();
-            eye(&mut iris, [0.; 3], true, ornate);
+            eye(&mut iris, [0.; 3], true);
             assert!((0.49..0.51).contains(&width(&iris)));
         }
 
-        let flare = width(Model::Blaze.mesh(false));
-        let cinder = width(Model::Ghast.mesh(false));
+        let flare = width(Model::Blaze.mesh());
+        let cinder = width(Model::Ghast.mesh());
         assert!((0.18..0.22).contains(&flare));
         assert!((0.46..0.52).contains(&cinder) && cinder > 2. * flare);
     }
@@ -1423,9 +1205,9 @@ mod tests {
             ] {
                 let mut life = crate::avatars::Cast::default();
                 life.entity(at.to_array(), body, 1);
-                for ornate in [false, true] {
+                {
                     let mut vertices = Vec::new();
-                    draw(&mut vertices, &life.entities[0], ornate);
+                    draw(&mut vertices, &life.entities[0]);
                     let forward = dir.try_normalize().unwrap_or(Vec3::NEG_Z);
                     let nose = vertices
                         .iter()
@@ -1459,10 +1241,10 @@ mod tests {
             );
         }
         for model in [Model::Arrow, Model::SkeletonArrow] {
-            for ornate in [false, true] {
+            {
                 for x in [-1., 1.] {
                     for y in [-1., 1.] {
-                        assert!(model.mesh(ornate).iter().any(|v| v.pos[2] > 0.6
+                        assert!(model.mesh().iter().any(|v| v.pos[2] > 0.6
                             && v.pos[0] * x > 0.075
                             && v.pos[1] * y > 0.075));
                     }
@@ -1475,9 +1257,9 @@ mod tests {
 #[test]
 fn trident_tip_tracks_swept_contact_and_matches_the_gripped_mesh() {
     let target = Vec3::new(-5., 93., 10.);
-    for ornate in [false, true] {
+    {
         let mut held = vec![];
-        in_hand(&mut held, true, ornate);
+        in_hand(&mut held, true);
         for dir in [
             Vec3::X,
             Vec3::NEG_Z,
@@ -1495,7 +1277,7 @@ fn trident_tip_tracks_swept_contact_and_matches_the_gripped_mesh() {
                 1,
             );
             let mut mesh = vec![];
-            draw(&mut mesh, &life.entities[0], ornate);
+            draw(&mut mesh, &life.entities[0]);
             assert_eq!(held.len(), mesh.len());
             let mut nearest = f32::INFINITY;
             let mut farthest = 0_f32;
@@ -1537,7 +1319,7 @@ fn ranged_charges_rotate_and_potion_payloads_stay_typed() {
         );
     }
     let formula = Formula::find(Kind::Poison, Grade::Base).unwrap();
-    for ornate in [false, true] {
+    {
         for (i, e) in life.entities.iter().enumerate() {
             for delivery in [
                 Delivery::Splash,
@@ -1546,12 +1328,12 @@ fn ranged_charges_rotate_and_potion_payloads_stay_typed() {
                 Delivery::Drink,
             ] {
                 let mut mesh = vec![];
-                let accepted = payload(&mut mesh, e, formula.stack(delivery), ornate);
+                let accepted = payload(&mut mesh, e, formula.stack(delivery));
                 assert_eq!(accepted, i == 0 && delivery == Delivery::Splash);
                 assert_eq!(mesh.is_empty(), !accepted);
             }
             let mut mesh = vec![];
-            draw(&mut mesh, e, ornate);
+            draw(&mut mesh, e);
             assert!(!mesh.is_empty());
             assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
             #[cfg(feature = "item-studio")]
@@ -1560,7 +1342,7 @@ fn ranged_charges_rotate_and_potion_payloads_stay_typed() {
                 let mut next = vec![];
                 e.stage_bow_step();
                 e.at = [0.; 3];
-                draw(&mut next, &e, ornate);
+                draw(&mut next, &e);
                 let rot = Mat3::from_rotation_z(std::f32::consts::TAU * 3. / 20.);
                 assert_eq!(mesh.len(), next.len());
                 assert!(

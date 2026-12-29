@@ -1,5 +1,5 @@
 use super::*;
-use crate::textures::{Look, mob};
+use crate::textures::mob;
 use rustcraft_survival::{
     fish::{Fish, Pattern, Tropical},
     life::Creature::*,
@@ -8,22 +8,21 @@ use std::collections::BTreeSet;
 
 #[test]
 fn motion_and_texture_addresses_survive_every_render_selector() {
-    for look in Look::ALL {
-        let ornate = look == Look::Storybook;
-        let page = mob::builtin(look);
-        let catalog = mob::catalog(ornate);
+    {
+        let page = mob::builtin();
+        let catalog = mob::catalog();
         let mut skins = BTreeSet::new();
         let mut hinges = BTreeSet::new();
         for model in roster::inventory() {
-            let (model, _) = model.batch(ornate);
+            let (model, _) = model.batch();
             let mut mesh = vec![];
-            model.build(&mut mesh, [0.; 3], ornate);
+            model.build(&mut mesh, [0.; 3]);
             if mesh.is_empty() {
                 continue;
             }
             skins.insert(model.skin());
             let skin = catalog.skin(model.skin()).unwrap();
-            let gpu = bake(model, ornate, &mesh);
+            let gpu = bake(model, &mesh);
             assert_eq!(gpu.len(), mesh.len());
             for (a, b) in mesh.iter().zip(&gpu) {
                 assert_eq!((b.pos, b.motion), (a.pos, a.tile));
@@ -87,13 +86,13 @@ fn faces_are_oriented_outward_and_use_inset_fixed_point_coordinates() {
 
 #[test]
 fn swatches_change_only_instance_data() {
-    for ornate in [false, true] {
+    {
         let mut shapes = std::collections::HashSet::new();
         let mut tints = BTreeSet::new();
         for pattern in Pattern::ALL {
             for colors in 0..=255 {
                 let model = CreatureModel::Fish(Fish::Tropical(Tropical { pattern, colors }));
-                let (key, tint) = model.batch(ornate);
+                let (key, tint) = model.batch();
                 shapes.insert(key);
                 tints.insert(tint);
             }
@@ -101,14 +100,14 @@ fn swatches_change_only_instance_data() {
         assert_eq!((shapes.len(), tints.len()), (12, 256));
         for code in 0..16 {
             let wool = CreatureModel::Adult(Sheep, code);
-            let (model, tint) = wool.batch(ornate);
+            let (model, tint) = wool.batch();
             assert!(model == CreatureModel::Adult(Sheep, 32));
             assert_ne!(tint, 0);
-            let (shorn, dye) = CreatureModel::Adult(Sheep, 16 | code).batch(ornate);
+            let (shorn, dye) = CreatureModel::Adult(Sheep, 16 | code).batch();
             assert!(shorn == CreatureModel::Adult(Sheep, 48));
             assert_eq!(dye, if code == 0 { u32::MAX } else { tint });
-            assert!(shorn.batch(ornate) == (shorn, 0));
-            let (lamb, _) = CreatureModel::Young(Sheep, 16 | code).batch(ornate);
+            assert!(shorn.batch() == (shorn, 0));
+            let (lamb, _) = CreatureModel::Young(Sheep, 16 | code).batch();
             assert!(lamb == CreatureModel::Young(Sheep, 16));
         }
         let mut armor = std::collections::HashSet::new();
@@ -118,7 +117,7 @@ fn swatches_change_only_instance_data() {
                 dye: Some([n as u8, (n >> 8) as u8, 12]),
                 cracks: 1,
             };
-            let (model, tint) = key.batch(ornate);
+            let (model, tint) = key.batch();
             armor.insert(model);
             assert_eq!(tint & 0xffff, n);
         }
@@ -130,8 +129,8 @@ fn swatches_change_only_instance_data() {
 fn imported_beard_inherits_head_pivot_and_preserves_scale_through_the_box_net() {
     let goat = CreatureModel::Adult(Goat, 0);
     let mut mesh = Vec::new();
-    goat.build(&mut mesh, [0.; 3], true);
-    let gpu = bake(goat, true, &mesh);
+    goat.build(&mut mesh, [0.; 3]);
+    let gpu = bake(goat, &mesh);
     let mut visited = Vec::new();
     for (part, painted) in mesh.as_chunks::<36>().0.iter().zip(gpu.as_chunks::<36>().0) {
         let Some(def) = part[0].imported else {
@@ -149,41 +148,50 @@ fn imported_beard_inherits_head_pivot_and_preserves_scale_through_the_box_net() 
             );
         }
         let center = (glam::Vec3::from(part[0].pos) + glam::Vec3::from(part[11].pos)) * 16.;
-        assert!(center.z < -22.);
-        let front = &painted[24..30];
-        let flipped = front[1].uv[0] < front[0].uv[0];
-        assert_eq!(flipped, def.name == "BeardTip");
+        assert_eq!(center.to_array(), def.key.center.map(f32::from));
+        // Import and direct Classic cuboids must address exactly the same texels.
+        let mut generated = *part;
+        for v in &mut generated {
+            v.imported = None;
+        }
+        for (a, b) in bake(goat, &generated).iter().zip(painted) {
+            assert_eq!(a.uv, b.uv, "{}", def.name);
+            assert_eq!(a.pos, b.pos);
+            assert_eq!(a.motion, b.motion);
+        }
     }
     assert_eq!(visited, ["ThroatRuff", "BeardTip"]);
-    for (model, ornate) in [(goat, false), (CreatureModel::Young(Goat, 0), true)] {
+    {
+        let model = CreatureModel::Young(Goat, 0);
         mesh.clear();
-        model.build(&mut mesh, [0.; 3], ornate);
+        model.build(&mut mesh, [0.; 3]);
         assert!(!mesh.iter().any(|v| v.imported.is_some()));
     }
 }
 
 #[test]
 fn shaggy_forehead_splits_the_short_and_long_axes_instead_of_stretching_a_square() {
-    let slots = mob::catalog(true).boxes("Cow");
+    let slots = mob::catalog().boxes("Cow");
     let slot = slots
         .iter()
-        .find(|s| s[6..9] == [16, 4, 6] && s[14] == 0x62)
+        .find(|s| s[6..9] == [18, 7, 6] && s[14] == 0x62)
         .unwrap();
     let (origin, size) = uv::unpack(slot);
     let uv::Rect([_, _, wide, high]) = uv::net(origin, size, uv::Face::Front);
     let uv::Rect([_, _, _, deep]) = uv::net(origin, size, uv::Face::Top);
-    assert_eq!([wide, high, deep], [16, 4, 6]);
-    let stretch = |w: u16, h: u16| (16. / w as f32) / (4. / h as f32);
-    assert_eq!(stretch(16, 16), 4.);
-    assert_eq!(stretch(wide, high), 1.);
+    assert_eq!([wide, high, deep], [9, 4, 3]);
+    // Classic targets one texel per two grid units. Round odd extents up.
+    for (units, texels) in [18u16, 7, 6].into_iter().zip([wide, high, deep]) {
+        assert_eq!(units.div_ceil(2), texels);
+    }
 }
 
 #[test]
-fn goat_horns_have_a_solid_inset_at_the_skull_in_both_looks() {
-    for ornate in [false, true] {
+fn goat_horns_have_a_solid_inset_at_the_skull() {
+    {
         for missing in 0u8..=3 {
             let mut mesh = Vec::new();
-            CreatureModel::Adult(Goat, missing).build(&mut mesh, [0.; 3], ornate);
+            CreatureModel::Adult(Goat, missing).build(&mut mesh, [0.; 3]);
             let mut roots = 0;
             for part in mesh.as_chunks::<36>().0 {
                 let key = BoxKey::of(part);
@@ -202,12 +210,12 @@ fn indexed_faces_reconstruct_every_triangle_and_keep_discontinuous_projectiles()
     let indices = face_indices();
     let mut indexed = 0;
     let mut triangles = 0;
-    for ornate in [false, true] {
+    {
         for key in roster::inventory() {
-            let (key, _) = key.batch(ornate);
+            let (key, _) = key.batch();
             let mut points = vec![];
-            key.build(&mut points, [0.; 3], ornate);
-            let mesh = bake(key, ornate, &points);
+            key.build(&mut points, [0.; 3]);
+            let mesh = bake(key, &points);
             if mesh.is_empty() {
                 continue;
             }

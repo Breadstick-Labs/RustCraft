@@ -2,7 +2,6 @@
 //! across all successful repaints and exports in that look.
 #[cfg(not(target_arch = "wasm32"))]
 mod codec;
-use super::Look;
 use image::RgbaImage;
 use std::{
     ops::Range,
@@ -26,8 +25,8 @@ pub(crate) struct Catalog {
 
 include!(concat!(env!("OUT_DIR"), "/mobs.rs"));
 
-pub(crate) fn catalog(ornate: bool) -> &'static Catalog {
-    if ornate { &STORYBOOK } else { &CLASSIC }
+pub(crate) fn catalog() -> &'static Catalog {
+    &CLASSIC
 }
 
 impl Catalog {
@@ -55,24 +54,22 @@ impl Catalog {
     }
 }
 
-pub(crate) fn builtin(look: Look) -> Arc<RgbaImage> {
-    static PAGES: [OnceLock<Arc<RgbaImage>>; 2] = [OnceLock::new(), OnceLock::new()];
-    let ornate = look == Look::Storybook;
-    PAGES[usize::from(ornate)]
-        .get_or_init(|| {
-            let raw = catalog(ornate).png;
-            let pixels = image::load_from_memory_with_format(raw, image::ImageFormat::Png)
-                .expect("baked mob PNG")
-                .into_rgba8();
-            Arc::new(pixels)
-        })
-        .clone()
+pub(crate) fn builtin() -> Arc<RgbaImage> {
+    static PAGE: OnceLock<Arc<RgbaImage>> = OnceLock::new();
+    PAGE.get_or_init(|| {
+        let raw = catalog().png;
+        let pixels = image::load_from_memory_with_format(raw, image::ImageFormat::Png)
+            .expect("baked mob PNG")
+            .into_rgba8();
+        Arc::new(pixels)
+    })
+    .clone()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<(Arc<RgbaImage>, bool), String> {
+pub(crate) fn custom(dir: &std::path::Path) -> Result<(Arc<RgbaImage>, bool), String> {
     use std::{collections::BTreeMap, fs};
-    let catalog = catalog(look == Look::Storybook);
+    let catalog = catalog();
     let metadata = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
     if !metadata.is_dir() {
         return Err("expected a mob skin directory".into());
@@ -118,7 +115,7 @@ pub(crate) fn custom(look: Look, dir: &std::path::Path) -> Result<(Arc<RgbaImage
         return Err("no mob PNGs in this directory".into());
     }
     let mut cutouts = catalog.cutouts;
-    let mut page = builtin(look);
+    let mut page = builtin();
     let scratch = Arc::make_mut(&mut page);
     debug_assert_eq!(scratch.width(), codec::SIDE);
     for ((_, order), (skin, path, name)) in files {
@@ -168,7 +165,7 @@ fn coverage(png: &RgbaImage, skin: &Skin, catalog: &Catalog) -> (bool, bool) {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::textures::Art;
+    use crate::textures::{Art, Look};
     use image::Rgba;
 
     #[test]
@@ -208,8 +205,8 @@ mod tests {
     #[test]
     fn a_dab_on_the_unused_half_of_a_sail_cannot_hide_the_dragon() {
         use crate::avatars::rig::uv;
-        for ornate in [false, true] {
-            let page = catalog(ornate);
+        {
+            let page = catalog();
             let dragon = page.skin("Dragon").unwrap();
             let slot = page.boxes("Dragon").iter().find(|s| s[2] == 2).unwrap();
             let (origin, size) = uv::unpack(slot);
@@ -226,13 +223,14 @@ mod tests {
 
     #[test]
     fn opening_the_published_source_directory_matches_the_bake() {
-        for (look, dir) in [(Look::Classic, "classic"), (Look::Storybook, "storybook")] {
+        {
+            let dir = "classic";
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("assets/mobs")
                 .join(dir);
-            let (loaded, cutouts) = custom(look, &path).unwrap();
-            assert_eq!(cutouts, catalog(look == Look::Storybook).cutouts);
-            assert!(loaded.as_raw() == builtin(look).as_raw());
+            let (loaded, cutouts) = custom(&path).unwrap();
+            assert_eq!(cutouts, catalog().cutouts);
+            assert!(loaded.as_raw() == builtin().as_raw());
         }
     }
 
@@ -241,8 +239,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path();
         let file = folder.join("Cow.png");
-        let load = || custom(Look::Classic, folder).unwrap_err();
-        let (w, h) = catalog(false).skin("Cow").unwrap().size;
+        let load = || custom(folder).unwrap_err();
+        let (w, h) = catalog().skin("Cow").unwrap().size;
         let mut gutter = RgbaImage::new(w, h);
         gutter.put_pixel(0, 0, Rgba([255; 4]));
         gutter.save(&file).unwrap();
@@ -267,11 +265,7 @@ mod tests {
             assert!(load().contains("regular PNG"));
             let alias = outside.path().join("alias");
             std::os::unix::fs::symlink(folder, &alias).unwrap();
-            assert!(
-                custom(Look::Classic, &alias)
-                    .unwrap_err()
-                    .contains("directory")
-            );
+            assert!(custom(&alias).unwrap_err().contains("directory"));
         }
     }
 
@@ -280,7 +274,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for look in Look::ALL {
             let builtin = Art::builtin(look);
-            let catalog = catalog(look == Look::Storybook);
+            let catalog = catalog();
             let cow = catalog.skin("Cow").unwrap();
             let [x, y] = cow.origin;
             let (w, h) = cow.size;

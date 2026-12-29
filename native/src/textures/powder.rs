@@ -1,6 +1,8 @@
 //! Loose snow. A few shallow, blue-shadowed pits and short glints break
 //! up the white surface. The same drift fills a cauldron below its rim.
-use super::{Look, Rgba, RgbaImage, Tile, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 
 pub(crate) const FIRST: u32 = 2105;
 pub(crate) const TOP: u32 = 1808;
@@ -62,17 +64,13 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (face, rows) in [&SIDE, &CREST].into_iter().enumerate() {
         let face = face as u32;
         let parent = source(face);
-        let look = builtin(pack, 80, face);
-        let colors = if look == Some(Look::Storybook) {
-            &[0x929ac5, 0xabbbdb, 0xc6d6e7, 0xe0e8ed, 0xf5f6ee, 0xfffdea]
-        } else {
-            &[0xa2c2de, 0xb3d1e7, 0xc8e0ee, 0xdcedf7, 0xeaf5fc, 0xfcffff]
-        };
+        let look = is_original_face(pack, 80, face);
+        let colors = &[0xa2c2de, 0xb3d1e7, 0xc8e0ee, 0xdcedf7, 0xeaf5fc, 0xfcffff];
         let tile = Tile { colors, rows };
         for y in 0..16 {
             for x in 0..16 {
                 let mut rgb = tile.solid(x, y);
-                if look.is_none() {
+                if !look {
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(80, face, x, y);
                     for c in 0..3 {
@@ -94,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn powder_keeps_a_light_opaque_surface_and_a_distinct_crest_in_both_packs() {
+    fn powder_keeps_a_light_opaque_surface_and_a_distinct_crest() {
         assert_eq!(selector(80, 0), None);
         assert_eq!(selector(4178, 2), Some(FIRST));
         assert_eq!(index(FIRST - 1), None);

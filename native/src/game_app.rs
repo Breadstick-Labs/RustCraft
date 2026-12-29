@@ -177,9 +177,7 @@ impl Desktop {
             .clone();
 
         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
-        let walkthrough = smoke
-            .then(|| walkthrough::Walkthrough::new(&mut prefs))
-            .flatten();
+        let walkthrough = smoke.then(walkthrough::Walkthrough::new).flatten();
         let (wardrobe, error) =
             appearance::install(&cc.egui_ctx, &root, &mut prefs, &renderer, smoke);
         let mut online = crate::online::Online::new(&root);

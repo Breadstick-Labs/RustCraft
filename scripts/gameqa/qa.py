@@ -141,7 +141,7 @@ def export(folder):
     for key in ("look", "adapter", "backend", "version"):
         if not isinstance(data.get(key), str) or not data[key].strip():
             raise ValueError(f"missing Studio {key}")
-    if data["look"] not in ("classic", "storybook"):
+    if data["look"] != "classic":
         raise ValueError("unknown Studio look")
     for atlas in ("terrain", "sprites", "variants"):
         key = atlas + "_sha256"

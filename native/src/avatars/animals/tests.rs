@@ -3,9 +3,9 @@ use glam::Vec3;
 use rustcraft_survival::life::{Body, Creature::*, Life};
 use rustcraft_voxel::{World, player::Player};
 
-fn mesh(ornate: bool, key: CreatureModel) -> Vec<Vertex> {
+fn mesh(key: CreatureModel) -> Vec<Vertex> {
     let mut vertices = Vec::new();
-    key.append_with_style(&mut vertices, [0.; 3], ornate);
+    key.append(&mut vertices, [0.; 3]);
     vertices
 }
 
@@ -48,7 +48,7 @@ fn young_pose(vertex: Vertex, stride: f32) -> [f32; 3] {
 
 #[test]
 fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
-    for ornate in [false, true] {
+    {
         let mut w = World::new(7);
         let mut p = Player::new(7);
         for (kind, food, fleece) in [
@@ -69,7 +69,7 @@ fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
             } else {
                 life.entities[0].paint(fleece);
             }
-            let vertices = mesh(ornate, CreatureModel::Young(kind, fleece));
+            let vertices = mesh(CreatureModel::Young(kind, fleece));
             // Both X faces contain all eight corners. Sample each once at rest
             // and at both extremes of the stride, through a complete turn.
             let (parts, remainder) = vertices.as_chunks::<36>();
@@ -88,7 +88,7 @@ fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
                             assert_eq!(
                                 life.feeding_target(&mut w, &p, None, food),
                                 Some(kind),
-                                "{kind:?}, ornate {ornate}, fleece {fleece}, part {index}, corner {corner}, stride {stride}, turn {turn}"
+                                "{kind:?}, , fleece {fleece}, part {index}, corner {corner}, stride {stride}, turn {turn}"
                             );
                         }
                     }
@@ -100,7 +100,7 @@ fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
 
 #[test]
 fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
-    for ornate in [false, true] {
+    {
         for kind in [Chicken, Cow, Mooshroom, Pig, Sheep, Wolf] {
             for model in [CreatureModel::Adult(kind, 0), CreatureModel::Young(kind, 0)] {
                 let mut feet = [false; 4];
@@ -110,7 +110,7 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
                     Cow | Mooshroom => 1.41,
                     _ => 1.24,
                 };
-                for vertex in mesh(ornate, model) {
+                for vertex in mesh(model) {
                     let [x, y, z] = vertex.pos;
                     assert!((0. ..=ceiling).contains(&y), "{kind:?} at {y}");
                     if y == 0. {
@@ -118,11 +118,11 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
                             12 + u32::from(x > 0.)
                         } else {
                             u32::from(x * z > 0.)
-                                + match (kind, ornate) {
-                                    (Pig, _) => 84,
-                                    (Sheep, false) => 22,
-                                    (Wolf, _) => 172,
-                                    (Cow | Mooshroom, false)
+                                + match kind {
+                                    Pig => 84,
+                                    Sheep => 22,
+                                    Wolf => 172,
+                                    Cow | Mooshroom
                                         if matches!(model, CreatureModel::Adult(..)) =>
                                     {
                                         26
@@ -161,10 +161,10 @@ fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
                 e.set_rainbow_wool(Some(tick));
                 assert!(CreatureModel::of(e) == Some(cycling));
             }
-            for ornate in [false, true] {
-                let plain = mesh(ornate, ordinary);
+            {
+                let plain = mesh(ordinary);
                 assert!(plain.iter().all(|v| v.color[0] >= 0.));
-                let animated = mesh(ornate, cycling);
+                let animated = mesh(cycling);
                 let wool = animated.iter().filter(|v| v.color[0] < 0.).count();
                 assert_eq!(wool > 0, !shorn || matches!(body, Body::Creature(_)));
                 assert!(wool < animated.len());
@@ -182,12 +182,12 @@ fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
 
 #[test]
 fn only_dyed_adults_keep_short_tufts_and_regrow_the_whole_coat() {
-    for ornate in [false, true] {
+    {
         for size in [CreatureModel::Adult, CreatureModel::Young] {
-            let clipped = mesh(ornate, size(Sheep, 16));
+            let clipped = mesh(size(Sheep, 16));
             let mut parts = Vec::new();
-            size(Sheep, 16).build(&mut parts, [0.; 3], ornate);
-            let coat = if ornate { super::Clipped } else { super::Shorn } as u8;
+            size(Sheep, 16).build(&mut parts, [0.; 3]);
+            let coat = super::Shorn as u8;
             let torso = parts
                 .as_chunks::<36>()
                 .0
@@ -198,14 +198,14 @@ fn only_dyed_adults_keep_short_tufts_and_regrow_the_whole_coat() {
             let mut stubble = std::collections::HashSet::new();
             let adult = matches!(size(Sheep, 0), CreatureModel::Adult(..));
             for color in 0..16 {
-                let shorn = mesh(ornate, size(Sheep, color | 16));
+                let shorn = mesh(size(Sheep, color | 16));
                 stubble.insert(bytemuck::cast_slice::<_, u8>(&shorn).to_vec());
                 assert_eq!(shorn.len(), clipped.len());
                 for (i, (a, b)) in clipped.iter().zip(&shorn).enumerate() {
                     assert_eq!((a.pos, a.tile), (b.pos, b.tile));
                     assert_eq!(a.color != b.color, adult && color != 0 && i / 36 == torso);
                 }
-                let dyed = mesh(ornate, size(Sheep, color));
+                let dyed = mesh(size(Sheep, color));
                 assert!(wool.insert(bytemuck::cast_slice::<_, u8>(&dyed).to_vec()));
             }
             assert_eq!(stubble.len(), if adult { 16 } else { 1 });
@@ -215,9 +215,9 @@ fn only_dyed_adults_keep_short_tufts_and_regrow_the_whole_coat() {
 
 #[test]
 fn saddle_keeps_the_same_pig_and_centers_the_rider_at_one_block() {
-    for ornate in [false, true] {
-        let pig = mesh(ornate, CreatureModel::Adult(Pig, 0));
-        let saddled = mesh(ornate, CreatureModel::SaddledPig(0));
+    {
+        let pig = mesh(CreatureModel::Adult(Pig, 0));
+        let saddled = mesh(CreatureModel::SaddledPig(0));
         let (body, tack) = saddled.split_at(pig.len());
         assert_eq!(
             bytemuck::cast_slice::<_, u8>(body),
@@ -243,7 +243,7 @@ fn saddle_keeps_the_same_pig_and_centers_the_rider_at_one_block() {
 // Measure the mesh as the renderer sees it. The structural landmarks keep
 // individual parts in proportion even if the overall bounding box is unchanged.
 fn part_bounds(model: CreatureModel, scale: f32) -> Vec<(Vec3, Vec3)> {
-    mesh(false, model)
+    mesh(model)
         .as_chunks::<36>()
         .0
         .iter()
@@ -312,7 +312,7 @@ fn classic_shearing_removes_hood_and_cuffs_without_moving_the_animal() {
 
 #[test]
 fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
-    for ornate in [false, true] {
+    {
         for (body, saddled) in [
             (Body::Creature(Pig), false),
             (Body::Creature(Pig), true),
@@ -326,17 +326,17 @@ fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
             for coat in 0..=2 {
                 e.paint(coat);
                 let baseline = CreatureModel::of(e).unwrap();
-                let vertices = mesh(ornate, baseline);
+                let vertices = mesh(baseline);
                 let tags: Vec<_> = vertices.iter().map(|v| v.tile & 255).collect();
-                assert!(tags.contains(&if ornate { 81 } else { 80 }));
-                assert!(tags.contains(&if ornate { 82 } else { 95 }));
+                assert!(tags.contains(&80));
+                assert!(tags.contains(&95));
                 assert!(shapes.insert(bytemuck::cast_slice::<_, u8>(&vertices).to_vec()));
                 for voice in 0..=7 {
                     e.form = rustcraft_survival::life::Form::breed(Pig, coat, voice);
                     assert!(CreatureModel::of(e) == Some(baseline));
                 }
                 if saddled {
-                    let pig = mesh(ornate, CreatureModel::Adult(Pig, coat));
+                    let pig = mesh(CreatureModel::Adult(Pig, coat));
                     assert!(vertices.len() > pig.len());
                     assert_eq!(
                         bytemuck::cast_slice::<_, u8>(&vertices[..pig.len()]),
@@ -356,7 +356,7 @@ fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
 
 #[test]
 fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
-    for ornate in [false, true] {
+    {
         for kind in [Cow, Mooshroom, Wolf, Pig, Chicken, SnowGolem] {
             for young in [false, true] {
                 if young && kind == SnowGolem {
@@ -369,10 +369,10 @@ fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
                     } else {
                         CreatureModel::Adult(kind, code)
                     };
-                    let vertices = mesh(ornate, model);
+                    let vertices = mesh(model);
                     assert!(
                         looks.insert(bytemuck::cast_slice::<_, u8>(&vertices).to_vec()),
-                        "{kind:?} {code} young={young} ornate={ornate}"
+                        "{kind:?} {code} young={young} "
                     );
                     for voice in 0..kind.voices().len().max(1) as u8 {
                         let mut life = crate::avatars::Cast::default();
@@ -391,7 +391,7 @@ fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
                     }
                 }
                 if kind == Wolf && !young {
-                    let collared = mesh(ornate, CreatureModel::Adult(Wolf, 16));
+                    let collared = mesh(CreatureModel::Adult(Wolf, 16));
                     assert!(looks.insert(bytemuck::cast_slice::<_, u8>(&collared).to_vec()));
                 }
             }

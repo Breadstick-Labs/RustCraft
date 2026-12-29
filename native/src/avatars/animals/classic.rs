@@ -143,7 +143,7 @@ impl Animal<'_> {
 
     pub(super) fn classic_sheep(&mut self, fleece: u8) {
         let full = fleece & 16 == 0;
-        let wool = self.wool_tint(fleece, false);
+        let wool = self.wool_tint(fleece);
         // Head, trunk and all four legs remain in place under the fleece.
         // The lamb has a shorter trunk and legs but keeps the flat face.
         let (front, chin, belly, back, hips, radius) = if self.young {

@@ -156,9 +156,6 @@ impl Renderer {
             self.active = art;
         }
         if build_cast {
-            self.gpu
-                .actors
-                .capture_style(device, self.active.look == Look::Storybook);
             self.gpu.actors.capture_frame(
                 device,
                 queue,

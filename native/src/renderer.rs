@@ -16,7 +16,7 @@ pub(crate) mod studio;
 mod timing;
 pub(crate) mod weather;
 
-use crate::textures::{Art, Look};
+use crate::textures::Art;
 use actors::Actors;
 /// Each viewer can hold one lid open. Pairs share a single transform.
 pub(crate) type ChestLids = [[[f32; 4]; 2]; 32];
@@ -146,7 +146,7 @@ impl TerrainGpu {
             marks: Vec::new(),
             lids: Default::default(),
             bells: Default::default(),
-            actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
+            actors: Actors::new(&state.device, contacts),
             world_pass: WorldPass::new(state.target_format),
             bindings,
             pipelines,
@@ -238,7 +238,6 @@ impl TerrainGpu {
         art: &Art,
         prepared: Option<&crate::textures::TerrainUpdate>,
     ) -> bool {
-        self.actors.set_look(art.look == Look::Storybook);
         self.upload_art(queue, art, prepared)
     }
 

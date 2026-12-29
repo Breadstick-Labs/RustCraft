@@ -2501,11 +2501,11 @@ fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
                     }
                     // Conversion switches from hinged to soldier joints.
                     let legs = if kind == Pigman { [123, 124] } else { [98, 99] };
-                    for ornate in [false, true] {
+                    {
                         let mut mesh = Vec::new();
                         CreatureModel::of(rider)
                             .unwrap()
-                            .append_with_style(&mut mesh, rider.at, ornate);
+                            .append(&mut mesh, rider.at);
                         for leg in legs {
                             assert!(mesh.iter().any(|v| v.tile & 255 == leg));
                         }
@@ -2517,7 +2517,7 @@ fn nursery_seats_follow_the_lowest_survivor_through_conversion() {
 }
 
 #[test]
-fn nursery_conversion_keeps_feet_and_boots_planted_in_both_looks() {
+fn nursery_conversion_keeps_feet_and_boots_planted() {
     use crate::avatars::CreatureModel;
     use rustcraft_survival::life::{ArmorMaterial, Creature::*, Weapon};
 
@@ -2552,17 +2552,13 @@ fn nursery_conversion_keeps_feet_and_boots_planted_in_both_looks() {
         assert_eq!(layer.position(), rider.at);
     }
     let layers = CreatureModel::loadout(&rider, [0; 5]);
-    for ornate in [false, true] {
+    {
         let mut held = Vec::new();
-        layers[0]
-            .unwrap()
-            .append_with_style(&mut held, rider.at, ornate);
+        layers[0].unwrap().append(&mut held, rider.at);
         assert!(held.iter().any(|v| v.tile & 255 == 127));
         for model in [CreatureModel::of(&rider), layers[4]] {
             let mut mesh = Vec::new();
-            model
-                .unwrap()
-                .append_with_style(&mut mesh, rider.at, ornate);
+            model.unwrap().append(&mut mesh, rider.at);
             for leg in [123, 124] {
                 let foot = mesh
                     .iter()

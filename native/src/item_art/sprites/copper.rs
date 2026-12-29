@@ -175,7 +175,7 @@ pub(super) fn chain(c: &mut Sprite, age: usize) {
             b".62__21.",
             b"..2310..",
         ],
-        &crate::textures::chain::inks(age, false),
+        &crate::textures::chain::inks(age),
     );
 }
 

@@ -1,38 +1,38 @@
 # Paint a RustCraft mob
 
-The desktop Studio archive and the source checkout contain the same editable artwork. The game, Studio and their browser builds carry both built-in looks, so a player can use either look offline once the game has loaded. Use a pixel editor and desktop Studio to try a local repaint. The original sheets, masks and model example ship under the [RustCraft license](../LICENSE).
+Classic is the built-in artwork in the game and both Studio clients. The desktop Studio archive and the source checkout include the same editable PNGs, masks and model example under the [RustCraft license](../LICENSE). Use a pixel editor and desktop Studio to try a repaint.
 
 ## Put a bluebell on a cow
 
-1. In **Actors**, select **Classic** in **Look**. Search for `mob:Cow`, choose **Side**, then **Walk**. Pause on frame 7.
+1. In **Actors**, search for `mob:Cow`, choose **Side**, then **Walk**. Pause on frame 7.
 2. Copy the folder `native/assets/mobs/examples/bluebell` to a writable location. Keep the two filenames [Cow.coat.png](../native/assets/mobs/examples/bluebell/Cow.coat.png) and [Cow.mask.png](../native/assets/mobs/examples/bluebell/Cow.mask.png). Choose **Mob skins → Open folder…** and select your copy. A blue flower now sits on the flank. Switch to **Young** to see it on the calf.
 3. Open `Cow.coat.png` in a pixel editor. Replace all 32 light blue pixels (`#678de7`) with tangerine (`#f5842f`). Keep the transparent pixels and original canvas size. Save, switch back to Studio and press **F5**. Check for orange petals with dark blue edges on the cow and calf.
 4. Keep the orange petals and replace the 48 dark blue pixels (`#384aa9`) with cream (`#fff3bf`). Save and press **F5** again. Check the other side and turn the actor through a full stride. Choose **Save PNG** for a clean frame. To compare with the unpainted cow, choose **Mob skins → Use built-in skins**.
-5. For another species, copy its PNG from `native/assets/mobs/classic` or `native/assets/mobs/storybook` to an empty folder. Use the matching look and exact filename. You can also open the entire source folder for that look.
+5. For another species, copy its PNG from `native/assets/mobs/classic` to an empty folder and keep its filename. You can also open the entire Classic source folder.
 
-Studio remembers one folder per look during the session. Save all layers before pressing **F5**. Studio keeps the previous frame’s artwork visible while it prepares the new terrain, mob art and any changed inventory icons. If you refresh several times during a load, Studio keeps only your latest request. To cancel a pending change, select the look that’s still on screen. A bad file leaves the last good set visible and reports the problem. Wait for the new coat to appear before starting an export. An active export finishes with the artwork it started with.
+Studio remembers the open folder during the session. Save all layers before pressing **F5**. Studio keeps the previous frame’s artwork visible while it prepares the new terrain, mob art and any changed inventory icons. If you refresh several times during a load, Studio keeps only your latest request. A bad file leaves the last good set visible and reports the problem. Wait for the new coat to appear before starting an export. An active export finishes with the artwork it started with.
 
-In the desktop game, open **Settings → Packs**. Hover over the mob folder hint to see its full path. Put only the PNGs for that look in `mobpacks/classic` or `mobpacks/storybook` next to the separate `texturepacks` folder. Choose **Done** to publish the edit. Return to Packs and choose **Done** again after each change. Remove the override folder to restore the built-in look. On a fresh launch, a broken override falls back to built-in mobs and leaves working terrain intact. A missing terrain pack likewise leaves valid repaints in place. Overrides stay local to your device.
+In the desktop game, open **Settings → Packs**. Hover over the mob folder hint to see its full path. Put your PNGs in `mobpacks/classic` next to the separate `texturepacks` folder. Choose **Done** to publish the edit. Return to Packs and choose **Done** again after each change. Remove the override folder to restore the built-in look. On a fresh launch, a broken override falls back to built-in mobs and leaves working terrain intact. A missing terrain pack likewise leaves valid repaints in place. Overrides stay local to your device.
 
-Browser play and [browser Studio](browser-studio.md) use the packaged looks. They have no desktop folder picker. To ship a new built-in skin, update the corresponding source files and rebuild both web modules.
+Browser play and [browser Studio](browser-studio.md) use the packaged Classic artwork. They have no desktop folder picker. To ship a new built-in skin, update the corresponding source files and rebuild both web modules.
 
 ## Render matching frames
 
 Run commands from the extracted Studio folder with the [launcher for your platform](item-studio.md#run-commands). From a source checkout, build with `cargo build --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio` and substitute `target/desktop/rustcraft-studio`. Choose fresh output names.
 
 ```sh
-./rustcraft-studio --look classic --skins native/assets/mobs/examples/bluebell preview mob:Cow cow.png side
-./rustcraft-studio --look classic --skins native/assets/mobs/examples/bluebell preview mob:Cow calf.png young side
-./rustcraft-studio --look storybook preview mob:Sheep shorn.png dye 14 shorn walk side frame 7
-./rustcraft-studio --look storybook preview mob:Salmon fin.png side swim frame 8
-./rustcraft-studio --look classic preview mob:Dragon wing.png front frame 6
+./rustcraft-studio --skins native/assets/mobs/examples/bluebell preview mob:Cow cow.png side
+./rustcraft-studio --skins native/assets/mobs/examples/bluebell preview mob:Cow calf.png young side
+./rustcraft-studio preview mob:Sheep shorn.png dye 14 shorn walk side frame 7
+./rustcraft-studio preview mob:Salmon fin.png side swim frame 8
+./rustcraft-studio preview mob:Dragon wing.png front frame 6
 ```
 
 Use `actors list` for the live choices. **Shorn** lets you see the adult sheep’s sparse colored stubble. Compare red (14), blue (11) and white (0) on the same stride. To move a fleck, edit the `AdultShornCoat` panels of `Sheep.mask.png`. Mark the new spot red and reset the old spot to black. White leaves the skin color visible. A shorn lamb has no colored stubble. Regrowth reveals the selected color. **Rainbow** cycles the visible hue while keeping the selected dye.
 
 ## Read the sheets
 
-Use [Classic parts](../native/assets/mobs/classic/parts.csv) or [Storybook parts](../native/assets/mobs/storybook/parts.csv) with the matching PNG. Each row names one painted part. Several variants can use the same rectangle. Two variants at the same location can also have separate art. For example, the four Classic Cow parts containing `Coat` cover the calf and adult flanks. Temperate and warm cows share one panel for each age. Cold cows use two panels of their own. The [manifest](../native/assets/mobs/manifest.json) groups sheets by their nominal pixels per block.
+Use [Classic parts](../native/assets/mobs/classic/parts.csv) with the matching PNG. Each row names one painted part. Several variants can use the same rectangle. Two variants at the same location can also have separate art. For example, the four Classic Cow parts containing `Coat` cover the calf and adult flanks. Temperate and warm cows share one panel for each age. Cold cows use two panels of their own. The [manifest](../native/assets/mobs/manifest.json) groups sheets by their nominal pixels per block.
 
 | File | What to paint |
 | --- | --- |
@@ -44,13 +44,13 @@ The loader starts with the built-in page, then applies base, mask and coat, in t
 
 For a sword hand, paint the fingers on the body sheet and the grip on the weapon sheet. When two surfaces share an exact depth, the renderer draws the body first, armor from head to feet, then the held item. A mount’s blanket or plate goes on before the saddle. Check the overlap on a moving frame as well as at rest.
 
-Keep each look in its own flat folder. Use the shipped spelling, case and dimensions. Only matching PNG files are accepted. Hidden files and `parts.csv` are ignored. Use regular files under 4 MiB each, at most 1024 pixels wide and high, with at most 512 directory entries and 32 MiB of PNG data. No links or subdirectories. Keep drawing projects and backups outside the folder.
+Keep repaints in a single flat folder. Use the shipped spelling, case and dimensions. Only matching PNG files are accepted. Hidden files and `parts.csv` are ignored. Use regular files under 4 MiB each, at most 1024 pixels wide and high, with at most 512 directory entries and 32 MiB of PNG data. No links or subdirectories. Keep drawing projects and backups outside the folder.
 
 ### Locate a face
 
 Open the [offline face map](mob-face-map.html) from the extracted archive or checkout. Choose `classic/parts.csv` under **Part list** and `classic/Cow.png` under **Paint sheet**. Click the eye at (37,78) to highlight the front of `CowEyes_02`. To find the other side of a coat, type `AdultColdCoat` in **Find a part** and select **West**. The highlight runs from (84,43) to (99,52), including both endpoints. Open the example’s `Cow.coat.png` in the second picker to locate its flower on that same panel.
 
-On Storybook `Dragon.png`, select `WingWestMembrane_01`. A two-sided sail uses only the **lower-left triangle** of its front panel. Keep marks below the diagonal. The shaded corner at (58,54) is outside the wing. The opposite corner at (43,86) is painted on both sides.
+On `Dragon.png`, select `WingWestMembrane_01`. A two-sided sail uses only the **lower-left triangle** of its front panel. Keep marks below the diagonal. The corner at (84,79) lies outside the wing. The opposite corner at (59,101) appears on both sides.
 
 The map reads local files without modifying or uploading them. You can use the part selector and face buttons with the keyboard. For cutouts, masks or overlapping details, inspect the same coordinates on each layer. For a cropped or mirrored attachment, the box marks the full panel available to the model.
 
@@ -65,7 +65,7 @@ The PNG origin is the top left. Count pixels from zero, rightward and downward. 
 | West (−X) | D + W, D | D × H |
 | Back (+Z) | 2D + W, D | W × H |
 
-For Storybook `Cow,Fringe_02`, the front starts at (6,121) and spans **16 × 4**. The top starts at (6,115) and spans **16 × 6**. Check both views with `variant Cold`. Let a lock of hair cross the edge between them, preserving the width of each strand. A square patch spread over that front would compress it fourfold.
+On `Cow.png`, choose `Fringe_02`. The front starts at (61,72) and spans **9 × 4**. The top starts at (61,69) and spans **9 × 3**. Check both views with `variant Cold`. Let a lock of hair cross the edge between them, keeping the width of each strand.
 
 ### Change an eye or one coat
 
@@ -75,13 +75,13 @@ To paint just the shaggy adult, start with the Bluebell folder. Work on both the
 
 ### Follow an archer’s hand
 
-Open Storybook `Skeleton.png` with its part list. Select `AdultBowWestHand` to paint the hand on the string. Its front panel runs from (209,161) to (213,165). Use `AdultBowEastHand` for the grip. Select `AdultMeleeWestHand` for the same side without a bow. The smaller rig has separate panels such as `YoungBowWestHand`. Check the wrist against its wrap with `preview mob:Skeleton draw.png shoot side frame 29`.
+Open `Skeleton.png` with its part list. Select `AdultBowWestHand` to paint the hand on the string. Its front panel runs from (2,88) to (3,89). Use `AdultBowEastHand` for the grip. Select `AdultMeleeWestHand` for the same side without a bow. The smaller rig has separate panels such as `YoungBowWestHand`. Check the wrist against its wrap with `preview mob:Skeleton draw.png shoot side frame 29`.
 
 ### Map a variant in source
 
 For a warm pig, the two flank selectors are `Russet` for the adult and `RussetPiglet` for the piglet. Look for `AdultWarmCoat` or `PigletWarmCoat` on `Pig.png` in the face map. The ridden adult uses `SaddledPig.png`. Check the saddle fit with `preview mob:SaddledPig warm.png variant Warm side walk frame 7`. Try the same motion on `mob:Pig` with and without `young`.
 
-To give an existing form a separate set of panels in a source checkout, follow `flank` in `native/src/avatars/animals/pig.rs`. Give the form an unused marking value from 1 to 255 in `animals/coats.rs` and return it from the matching arm of the selector. Make a copy of the original coat row for each affected age, skin and look. Give it a unique part name and move the UV origin to a free area of the PNG. Enlarge the sheet and its mask together if needed. Copy the full box net before repainting.
+To give an existing form a separate set of panels in a source checkout, follow `flank` in `native/src/avatars/animals/pig.rs`. Give the form an unused marking value from 1 to 255 in `animals/coats.rs` and return it from the matching arm of the selector. Make a copy of the original coat row for each affected age and skin. Give it a unique part name and move the UV origin to a free area of the PNG. Enlarge the sheet and its mask together if needed. Copy the full box net before repainting.
 
 In `marks`, the six hexadecimal bytes select West, East, Bottom, Top, Front and Back, in order. Change only the bytes for the selected faces. For example, the adult warm flanks both use `5d` (93), and the piglet uses `5e` (94). Keep every address in use. Rebuild and run the coverage checks below. The renderer reads this choice from the existing creature form. A paint change needs no new saved identifier.
 
@@ -93,13 +93,13 @@ Typed motion profiles define the joint and socket. In the face map, try `AdultAr
 
 ## Import a rigid Blockbench attachment offline
 
-The [Goat project](../native/assets/mobs/models/Goat.bbmodel) drives the Storybook adult’s beard. It demonstrates a tilted parent, an offset child, a mirrored tip and both box and directed UVs. Use the [standalone converter](../scripts/gameqa/mob-blockbench.mjs) with Node.js from the archive or checkout. It uses the local CSV and PNG dimensions. It needs no npm install, plugins or network.
+The [Goat project](../native/assets/mobs/models/Goat.bbmodel) drives the adult goat’s beard. The throat ruff uses box UV and the tip has six explicit faces. Both inherit the head joint. To regenerate the shipped example, run the converter from the checkout or the unzipped Studio directory.
 
 ```sh
-node scripts/gameqa/mob-blockbench.mjs native/assets/mobs/models/Goat.bbmodel storybook > goat-new.rs
+node scripts/gameqa/mob-blockbench.mjs native/assets/mobs/models/Goat.bbmodel > goat-new.rs
 ```
 
-Keep the original project and generated file while experimenting. Open a copy as a free model in Blockbench. If asked to locate the texture, choose [Storybook Goat.png](../native/assets/mobs/storybook/Goat.png). Try changing the **Beard** group’s Z rotation from −6° to −3°. Save a new project and run the command on that file. A successful conversion writes the complete Rust definition to standard output. On error, fix the reported part before replacing any source.
+Keep the original project and generated file while experimenting. Open a copy as a free model in Blockbench. If asked to locate the texture, choose [Classic Goat.png](../native/assets/mobs/classic/Goat.png). Try changing the **Beard** group’s Z rotation from 0° to −3°. Save a new project and run the command on that file. A successful conversion writes the complete Rust definition to standard output. On error, fix the reported part before replacing any source.
 
 In a source checkout, compare the output to `native/src/avatars/rig/imported/goat.rs`. Replace that definition with the reviewed result, keep the corresponding project in `native/assets/mobs/models`, then rebuild Studio. Check the side and front while walking and ramming. The tip should follow the throat through the whole turn. Repainting the PNG then needs only F5. Changing geometry always needs a rebuild.
 
@@ -115,7 +115,7 @@ In a source checkout, compare the output to `native/src/avatars/rig/imported/goa
 
 Run `rustcraft-studio actors coverage` to list gameplay and Studio selectors, young forms, spawn eggs, cages, motion words, sockets and measured rectangles in JSON. This command works without a graphics adapter. It checks that every expected part finds its UVs and that every baked part has a consumer. Look for the `DRAGON` family for the encounter model. A dragon row uses ordinal, shape and reserved value in the center columns. Shape 0 is a box, 1 a tapered link and 2 a two-sided sail using the front panel.
 
-For a source build, the following checks cover both looks. Install the site test dependencies with `npm ci --prefix site` if needed. Keep the same Studio executable throughout each capture and report. Run from the repository root and choose new output directories. Use the shared GPU queue only for capture. Factory workers should use their assigned run, task and owner.
+For a source build, the following checks cover every Classic skin. Install the site test dependencies with `npm ci --prefix site` if needed. Keep the same Studio executable throughout each capture and report. Run from the repository root and choose new output directories. Use the shared GPU queue only for capture. Factory workers should use their assigned run, task and owner.
 
 ```sh
 studio=target/desktop/rustcraft-studio
@@ -128,9 +128,9 @@ node scripts/gameqa/mob-coverage.mjs "$studio" target/checked target/cast
 
 Read `faces.csv` for the source face origin (`png_x`, `png_y`), physical units per texel, stretch, neighboring density, material and attachment data. The `mirror` column records horizontal (`u`), vertical (`v`) or combined (`uv`) reflection after the final UV transform. For example, the Classic cow’s east flank reflects the panel horizontally. The dragon has its own animated layout, marked `n/a`. Inspect rows marked `review`. A one-pixel trim, a painted detail and a moving sail have different sampling constraints. In `coverage.json`, **converted** means a matching live recipe and a fully mapped sheet. **Verified** adds a complete set of nonblank Studio captures from that binary. Check silhouette, orientation, repeated markings, held items and animation by eye. To compare two matching rosters at pixel level, run `node scripts/gameqa/mob-frames.mjs compare OLD_DIR NEW_DIR DIFF_DIR`. A difference returns 1. A failed check or bad input returns 2.
 
-If Studio adds a mob between captures, compare the shared cases with `node scripts/gameqa/mob-frames.mjs compare-added OLD_DIR NEW_DIR DIFF_DIR mob:Name`. Supply each addition by its exact case. Include `"mob:Name young"` separately if that form is new too. The report counts valid new images as `added` and checks all existing cases even if they moved between batches. Missing, duplicated and unexpected cases fail the check. Review each added image in both looks.
+If Studio adds a mob between captures, compare the shared cases with `node scripts/gameqa/mob-frames.mjs compare-added OLD_DIR NEW_DIR DIFF_DIR mob:Name`. Supply each addition by its exact case. Include `"mob:Name young"` separately if that form is new too. The report counts valid new images as `added` and checks all existing cases even if they moved between batches. Missing, duplicated and unexpected cases fail the check. Review each added image in Studio.
 
-The build validates the versioned manifest, sheet pairs, names, material masks and UV bounds. It packs sheets deterministically into one immutable page per look. The executable stores the box records losslessly compressed and decodes them once per selected look. A cuboid has its own motion word plus independent fixed-point U and V coordinates. Sharing a pose between paint layers leaves the socket unchanged. Replace a PNG for a color change, a named model part for a change in silhouette, or a joint profile for a new motion.
+The build validates the versioned manifest, sheet pairs, names, material masks and UV bounds. It packs sheets deterministically into one immutable page. The executable stores the box records losslessly compressed and decodes them once. A cuboid has its own motion word plus independent fixed-point U and V coordinates. Sharing a pose between paint layers leaves the socket unchanged. Replace a PNG for a color change, a named model part for a change in silhouette, or a joint profile for a new motion.
 
 ### Renderer contract
 
@@ -151,4 +151,4 @@ During mesh upload the renderer checks both triangles of every face. Where the d
 
 The baker and the desktop loader check opacity inside mapped panels, ignoring empty gutters. Only pages with actual cutouts need the alternate fragment pipeline. Repainted pages keep the same vertex addresses. Studio uploads the changed rows when the previous page is available. An identical terrain image keeps its mipmaps and item icons. The renderer retains up to 16 MiB of idle meshes between wardrobe changes and keeps visible actors and active outlines alive.
 
-The moving dragon stays on the dynamic mesh path. Its skin coordinates are resolved once per look. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.
+The moving dragon stays on the dynamic mesh path. Its skin coordinates are resolved once. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.

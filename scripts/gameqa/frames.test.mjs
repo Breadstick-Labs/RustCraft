@@ -86,12 +86,12 @@ test('capture requires the GPU queue, passes explicit poses and never reuses an 
   assert.deepEqual(comparison.counts, { equal: 3 })
   assert.equal(json(comparison.report).frames[0].candidate, '003.png')
   const selected = join(root, 'custom')
-  await runFrames([...args.slice(0, -1), selected, '--look', 'storybook', '--case', 'actor',
+  await runFrames([...args.slice(0, -1), selected, '--look', 'classic', '--case', 'actor',
     '--case', '373:0 9:16 meal at #312'], studio)
-  assert.deepEqual(calls.at(-1), ['storybook', '373:0', '9:16', 'meal', 'at', '#312'])
+  assert.deepEqual(calls.at(-1), ['classic', '373:0', '9:16', 'meal', 'at', '#312'])
   const shots = json(join(selected, 'frames.json'))
   assert.equal(shots.frames.length, 2)
-  assert.equal(shots.look, 'storybook')
+  assert.equal(shots.look, 'classic')
   const failed = join(root, 'failed')
   await assert.rejects(runFrames([...args.slice(0, -1), failed], () => ({ status: 1, stderr: 'bad pose' })), /bad pose/)
   assert.equal(existsSync(join(failed, 'frames.json')), false)
@@ -208,7 +208,6 @@ test('case identity, pose, look, host and dimensions must agree, even for identi
   for (const [name, change] of Object.entries({
     key: { frames: [{ ...frame, case: 'mob:Sheep iso' }] },
     pose: { frames: [{ ...frame, case: 'mob:Wolf front' }] },
-    look: { look: 'storybook' },
     host: { host: { ...manifest.host, backend: 'vulkan' } },
     dimensions: { frames: [{ ...frame, height: 3 }] },
   })) {
@@ -217,6 +216,8 @@ test('case identity, pose, look, host and dimensions must agree, even for identi
     assert.equal(result.exitCode, 2)
     assert.equal(result.failures[0].status, 'incompatible')
   }
+  set({ ...manifest, look: 'unsupported' })
+  await assert.rejects(runFrames(compare('look')), /format 1/)
   set({ ...manifest, frames: [{ ...frame, file: '../wolf.png' }] })
   await assert.rejects(runFrames(compare('unsafe')), /unsafe/)
   set({ ...manifest, frames: [frame, frame] })

@@ -1,6 +1,6 @@
 //! Portable marks for invisible tools. Keep the tiny numerals on dark enamel,
 //! clear of the stack count. The wet forms share the dry mark over real water.
-use super::{Look, Rgba, RgbaImage, Tile, builtin};
+use super::{Rgba, RgbaImage, Tile};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3945;
@@ -24,7 +24,7 @@ pub(crate) fn selector(block: Block) -> Option<u32> {
 }
 
 // A riveted stop frame, a faceted lamp on a brass foot and a hollow
-// registration cube. The Storybook signs use rolled corners and gilt seams.
+// registration cube.
 const BARRIER: Tile = Tile {
     colors: &[0x3c1627, 0x7a1b30, 0xb32534, 0xed3740, 0xff6b54, 0xffc395],
     rows: &[
@@ -46,27 +46,6 @@ const BARRIER: Tile = Tile {
         b"..000000000000..",
     ],
 };
-const SEAL: Tile = Tile {
-    colors: &[0x491e37, 0x871f3c, 0xbd2846, 0xe94449, 0xff8056, 0xffda91],
-    rows: &[
-        b"....00000000....",
-        b"..005444444500..",
-        b".05433333333450.",
-        b".04321000014430.",
-        b"05320.....043320",
-        b"0430.....0432130",
-        b"0430....04320130",
-        b"0430...05320.130",
-        b"0430..04320..130",
-        b"0430.04320..0130",
-        b"043004320...0130",
-        b"04334320...01230",
-        b".04332000011230.",
-        b".05433333333450.",
-        b"..002222222200..",
-        b"....00000000....",
-    ],
-};
 const VOID: Tile = Tile {
     colors: &[0x351734, 0x722452, 0xc13c80, 0xf85b9c, 0xff9cd1, 0xffedae],
     rows: &[
@@ -84,27 +63,6 @@ const VOID: Tile = Tile {
         b"03430.0430.01220",
         b"0023300430012200",
         b"..002345432200..",
-        b"....00233200....",
-        b"......0000......",
-    ],
-};
-const GEM: Tile = Tile {
-    colors: &[0x451941, 0x90265d, 0xcb337a, 0xf65493, 0xff9fbc, 0xffebae],
-    rows: &[
-        b"......0000......",
-        b"....00544500....",
-        b"..004433334400..",
-        b".05432000023450.",
-        b"054430....034450",
-        b"0340430..0340320",
-        b"032.04300340.120",
-        b"010..045540..010",
-        b".....035430.....",
-        b"010...0430...010",
-        b"032...0430...120",
-        b"05340.0430.03450",
-        b".02340043004320.",
-        b"..002345543200..",
         b"....00233200....",
         b"......0000......",
     ],
@@ -132,29 +90,6 @@ const LAMP: Tile = Tile {
         b"..........0.....",
     ],
 };
-const LANTERN: Tile = Tile {
-    colors: &[
-        0x492139, 0x8a4126, 0xd6741d, 0xffab2b, 0xffdf72, 0xffffe2, 0xc88c65,
-    ],
-    rows: &[
-        b"..........0.....",
-        b".........040..4.",
-        b"..........0..45.",
-        b"........00300...",
-        b"........345430..",
-        b"........4554430.",
-        b"........5554540.",
-        b"......034555430.",
-        b"......034454430.",
-        b"..4...023444320.",
-        b".454...0233320..",
-        b"..4..3..01510...",
-        b".......0644460..",
-        b"........01210...",
-        b".........030....",
-        b"..........0.....",
-    ],
-};
 
 fn digit(n: u32, x: u32, y: u32) -> bool {
     let rows = [
@@ -172,13 +107,8 @@ fn digit(n: u32, x: u32, y: u32) -> bool {
     rows[n as usize][y as usize] & (4 >> x) != 0
 }
 
-pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let story = builtin(pack, 5, 0) == Some(Look::Storybook);
-    let [lamp, stop, void] = if story {
-        [&LANTERN, &SEAL, &GEM]
-    } else {
-        [&LAMP, &BARRIER, &VOID]
-    };
+pub(crate) fn sheet(_: &RgbaImage) -> RgbaImage {
+    let [lamp, stop, void] = [&LAMP, &BARRIER, &VOID];
     RgbaImage::from_fn(256, HEIGHT, |u, v| {
         let (slot, x, y) = (v / 16 * 16 + u / 16, u % 16, v % 16);
         let rgb = match slot {
@@ -214,7 +144,8 @@ mod tests {
 
     #[test]
     fn indicator_tiles_distinguish_every_level_and_leave_padding_clear() {
-        let sheets = Look::ALL.map(|look| sheet(&look.terrain()));
+        let sheets =
+            [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
         let shader = include_str!("../voxel.wgsl");
         let bound = format!("tile >= 1929u && tile < {}u", FIRST - TOP + finishes::END);
         assert_eq!(shader.matches(&bound).count(), 2);
@@ -228,7 +159,10 @@ mod tests {
                 assert_eq!(index(FIRST + slot), None);
                 continue;
             }
-            assert_ne!(tiles[0], tiles[1]);
+            assert_eq!(
+                tiles[0], tiles[1],
+                "editor symbols are independent of terrain"
+            );
             for tile in tiles {
                 assert!(tile.pixels().any(|p| p[3] == 0));
                 assert!(tile.pixels().filter(|p| p[3] == 255).count() > 70);

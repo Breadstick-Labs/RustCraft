@@ -51,7 +51,7 @@ registry! {
     POLAR: 209..=215, "rearing pelvis";
     GOAT: 216..=221, "chest, head & legs";
     CRAWL: 222..=224, "leg root & segmented back";
-    SQUID: 225..=240, "eight arm roots per look";
+    SQUID: 225..=232, "eight arm roots";
     BLADE: 253..=253, "held tool on right arm";
     GLOW: 254..=254, "fixed emissive";
     FIXED: 255..=255, "fixed body";
@@ -78,8 +78,8 @@ fn rig_ids_and_shader_profiles_agree() {
             assert!(!std::mem::replace(&mut claimed[id as usize], true));
         }
     }
-    for ornate in [false, true] {
-        let catalog = crate::textures::mob::catalog(ornate);
+    {
+        let catalog = crate::textures::mob::catalog();
         for skin in catalog.skins {
             if skin.name == "Dragon" {
                 continue;

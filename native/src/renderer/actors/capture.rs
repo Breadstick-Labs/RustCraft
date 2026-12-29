@@ -156,27 +156,6 @@ impl Actors {
         self.begin_entities();
     }
 
-    // Keep the original first-seen draw order even if the first encounter
-    // with a model was on a frame skipped during a seek.
-    pub(in crate::renderer) fn capture_style(&mut self, device: &wgpu::Device, ornate: bool) {
-        if self.ornate != ornate {
-            self.ornate = ornate;
-            for (&key, herd) in &mut self.creature_models {
-                let (model, fit, count, indexed) = herd.alternate.take().unwrap_or_else(|| {
-                    let fresh = Herd::new(device, key, ornate);
-                    (fresh.model, fresh.fit, fresh.count, fresh.indexed)
-                });
-                herd.alternate = Some((
-                    std::mem::replace(&mut herd.model, model),
-                    std::mem::replace(&mut herd.fit, fit),
-                    std::mem::replace(&mut herd.count, count),
-                    std::mem::replace(&mut herd.indexed, indexed),
-                ));
-                herd.instances.clear();
-            }
-        }
-    }
-
     pub(in crate::renderer) fn capture_frame(
         &mut self,
         device: &wgpu::Device,
@@ -249,17 +228,12 @@ impl Actors {
         self.fireflies.update(&frame, columns);
         self.fireflies
             .draw(&mut motes::Dust::new(&mut vertices, &frame));
-        spawners::relics(&mut vertices, &frame, self.ornate);
+        spawners::relics(&mut vertices, &frame);
         self.capture.bytes += self.channels(&mut vertices, &frame, device, queue);
         for (center, kind) in cages {
             self.preview(device, columns, kind, center, frame.tick);
         }
-        crate::ending::mesh_with_style(
-            &mut vertices,
-            frame.encounter,
-            frame.world.seed(),
-            self.ornate,
-        );
+        crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
         crate::field_art::mesh(
             &mut vertices,
             frame.furnishings,

@@ -1,5 +1,4 @@
-//! A client-side choice. A PNG overrides terrain only, so the two built-in
-//! casts can also be used with existing player-created texture packs.
+//! The built-in art is Classic. A player may override terrain and repaint skins independently.
 use super::{RgbaImage, original};
 use serde::{Deserialize, Serialize};
 
@@ -7,26 +6,20 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum Look {
     #[default]
+    #[serde(alias = "storybook")]
     Classic,
-    Storybook,
 }
 
 impl Look {
-    pub const ALL: [Self; 2] = [Self::Classic, Self::Storybook];
+    #[cfg(any(test, feature = "item-studio"))]
+    pub const ALL: [Self; 1] = [Self::Classic];
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Classic => "Classic",
-            Self::Storybook => "Storybook",
-        }
+        "Classic"
     }
 
     pub fn terrain(self) -> RgbaImage {
-        let mut sheet = original();
-        if self == Self::Storybook {
-            super::storybook::paint(&mut sheet);
-        }
-        sheet
+        original()
     }
 }
 
@@ -51,8 +44,8 @@ impl Art {
         Self {
             look,
             terrain,
-            mobs: super::mob::builtin(look),
-            mob_cutouts: super::mob::catalog(look == Look::Storybook).cutouts,
+            mobs: super::mob::builtin(),
+            mob_cutouts: super::mob::catalog().cutouts,
             #[cfg(not(target_arch = "wasm32"))]
             skins: None,
         }
@@ -61,11 +54,11 @@ impl Art {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_skins(mut self, path: Option<std::path::PathBuf>) -> Result<Self, String> {
         if let Some(dir) = &path {
-            (self.mobs, self.mob_cutouts) = super::mob::custom(self.look, dir)
-                .map_err(|e| format!("{}: {e}", dir.display()))?;
+            (self.mobs, self.mob_cutouts) =
+                super::mob::custom(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         } else {
-            self.mobs = super::mob::builtin(self.look);
-            self.mob_cutouts = super::mob::catalog(self.look == Look::Storybook).cutouts;
+            self.mobs = super::mob::builtin();
+            self.mob_cutouts = super::mob::catalog().cutouts;
         }
         self.skins = path;
         Ok(self)

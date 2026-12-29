@@ -1,6 +1,8 @@
 //! The slab, stair and wall are cut from the same dressed stone. Keep
 //! their grain at block scale and their bed joints on the launch grid.
-use super::{Look, Rgba, RgbaImage, brick_mortar, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, brick_mortar, is_original_face};
 
 pub(crate) const FIRST: u32 = 1961;
 pub(crate) const TOP: u32 = 1664;
@@ -47,23 +49,16 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     ][finish(id).unwrap()]
 }
 
-fn ramp(sulfur: bool, story: bool) -> [u32; 10] {
-    match (sulfur, story) {
-        (false, false) => [
+fn ramp(sulfur: bool) -> [u32; 10] {
+    match sulfur {
+        false => [
             0x5b2228, 0x772e2b, 0x92332b, 0xa6382e, 0xb64233, 0xc14e39, 0xcc5a40, 0xde6f4d,
             0xf58c62, 0xffbb81,
         ],
-        (false, true) => [
-            0x522038, 0x73293e, 0x933044, 0xa93b47, 0xbb4244, 0xce5147, 0xe05f4b, 0xf17b58,
-            0xffa461, 0xffda8d,
-        ],
-        (true, false) => [
+
+        true => [
             0x6a4c23, 0x876523, 0xaa8429, 0xc69e2c, 0xd8b937, 0xe6cf46, 0xeedc5e, 0xf6e87e,
             0xfff298, 0xffffc6,
-        ],
-        (true, true) => [
-            0x604030, 0x85552c, 0xad7127, 0xcd962f, 0xe6ae35, 0xf2c94e, 0xffdc6d, 0xffec94,
-            0xfff9bb, 0xffffec,
         ],
     }
 }
@@ -123,13 +118,13 @@ fn grain(sulfur: bool, face: u32, x: u32, y: u32) -> u8 {
     field[(v % 16) as usize][(u % 16) as usize] - b'0'
 }
 
-fn polished(x: u32, y: u32, g: u8, story: bool) -> u8 {
+fn polished(x: u32, y: u32, g: u8) -> u8 {
     let corner = x.min(15 - x) + y.min(15 - y);
     match (x, y) {
         _ if corner == 0 => 3,
         (15, _) | (_, 15) => 2 + u8::from(g >= 5),
         (0, _) | (_, 0) => 7 + u8::from(g >= 6),
-        _ if story && corner == 2 => 9,
+
         (1, _) | (_, 1) if g > 4 => 7,
         (14, _) | (_, 14) if g < 5 => 4,
         // Two broken reflections on a satin plane.
@@ -141,13 +136,12 @@ fn polished(x: u32, y: u32, g: u8, story: bool) -> u8 {
     }
 }
 
-fn brick(x: u32, y: u32, g: u8, story: bool) -> u8 {
+fn brick(x: u32, y: u32, g: u8) -> u8 {
     let u = (x + y / 4 * 4) % 8;
     if brick_mortar(x, y) {
         return if (u == 0 || u == 7) && g <= 4 { 1 } else { 2 };
     }
     match (u, y % 4) {
-        (1, 1) if story => 8,
         (7, 3) if g <= 4 => 2,
         (7, _) => 3,
         (_, 1) if g >= 4 => g.max(6),
@@ -168,10 +162,10 @@ const MASK: [&[u8; 6]; 12] = [
     b"#..###", b".#....", b".##...", b"...###",
 ];
 
-fn relief(x: u32, y: u32, g: u8, sulfur: bool, story: bool) -> u8 {
+fn relief(x: u32, y: u32, g: u8, sulfur: bool) -> u8 {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     if u.min(v) == 0 {
-        return polished(x, y, g, story);
+        return polished(x, y, g);
     }
     if u.min(v) == 1 {
         return if x == 1 || y == 1 { 2 } else { 7 };
@@ -202,23 +196,21 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let sulfur = material >= 4;
         let id = PARENTS[material as usize];
         let parent = id * 3 + face;
-        let look = builtin(pack, id, face);
-        let story = look == Some(Look::Storybook);
-        let palette = ramp(sulfur, story);
+        let look = is_original_face(pack, id, face);
+
+        let palette = ramp(sulfur);
         for y in 0..16 {
             for x in 0..16 {
                 let g = grain(sulfur, face, x, y);
                 let shade = match material % 4 {
-                    0 if story && g == 7 && !(x + y).is_multiple_of(3) => 8,
-                    0 if story && g == 2 => 3,
                     0 => g,
-                    1 => polished(x, y, g, story),
-                    2 => brick(x, y, g, story),
-                    _ => relief(x, y, g, sulfur, story),
+                    1 => polished(x, y, g),
+                    2 => brick(x, y, g),
+                    _ => relief(x, y, g, sulfur),
                 };
                 let [_, r, g, b] = palette[shade as usize].to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     // Scale the parent's edit by its coverage. Leave
                     // transparent legacy packs with opaque Classic art.
                     let chip = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
@@ -271,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn opaque_faces_keep_distinct_grain_and_aligned_joints_in_both_looks() {
+    fn opaque_faces_keep_distinct_grain_and_aligned_joints() {
         let mut seen = HashSet::new();
         for look in Look::ALL {
             let art = sheet(&look.terrain());

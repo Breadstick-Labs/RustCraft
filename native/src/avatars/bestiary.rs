@@ -75,7 +75,7 @@ struct Model<'a> {
     unit: Point,
     kind: Creature,
     small: bool,
-    ornate: bool,
+
     skin: usize,
     bonded: bool,
     seated: bool,
@@ -100,13 +100,8 @@ impl Model<'_> {
         };
         let tag = u32::from_le_bytes([id, signed(x), (y * 16.).round() as u8, signed(z)]);
         let [dyed, r, g, b] = dye.to_be_bytes();
-        let mut color = [r, g, b].map(|v| f32::from(v) / 255.);
-        if self.ornate {
-            // Amber highlights and ink-blue shadows in the book illustrations.
-            let l = color[0] * 0.30 + color[1] * 0.59 + color[2] * 0.11;
-            let wash = [1.03 * l, 0.91 * l + 0.04, 0.67 * l + 0.22];
-            color = std::array::from_fn(|i| 0.76 * color[i] + 0.24 * wash[i]);
-        }
+        let color = [r, g, b].map(|v| f32::from(v) / 255.);
+
         let first = self.vertices.len();
         cuboid(
             self.vertices,
@@ -122,7 +117,6 @@ impl Model<'_> {
                 vertex.pigment = super::rig::Pigment::Leather {
                     factor: 255,
                     lift: 0,
-                    wash: self.ornate,
                 };
             }
         }
@@ -160,7 +154,7 @@ impl Model<'_> {
         let [x, y, z] = p;
         self.pair(joint, p, [4, 3, 1], iris);
         self.pair(joint, [x, y, z - 1], [2, 3, 1], COAL);
-        if self.ornate || self.small {
+        if self.small {
             self.pair(joint, [x - 1, y + 1, z - 2], [1, 1, 1], SHELL);
         }
     }
@@ -171,9 +165,6 @@ impl Model<'_> {
                 let j = leg([x, height, z]);
                 self.part(j, [x, height / 2 + 1, z], [width, height - 1, width], coat);
                 self.part(j, [x, 1, z - 1], [width, 2, width + 2], sole);
-                if self.ornate {
-                    self.part(j, [x - 1, 1, z - 2 - width / 2], [1, 1, 1], shade(sole, 44));
-                }
             }
         }
     }
@@ -185,10 +176,10 @@ pub(super) fn draw(
     kind: Creature,
     code: u8,
     small: bool,
-    ornate: bool,
+
     collar: [u8; 3],
 ) {
-    let mut m = rig(vertices, at, kind, code, small, ornate);
+    let mut m = rig(vertices, at, kind, code, small);
     let [r, g, b] = collar;
     m.collar = u32::from_be_bytes([0, r, g, b]);
     match kind {
@@ -219,14 +210,7 @@ pub(super) fn draw(
     }
 }
 
-fn rig(
-    vertices: &mut Vec<Vertex>,
-    at: Point,
-    kind: Creature,
-    code: u8,
-    small: bool,
-    ornate: bool,
-) -> Model<'_> {
+fn rig(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, code: u8, small: bool) -> Model<'_> {
     let [width, height, _] = kind.species().dimensions(small);
     Model {
         vertices,
@@ -234,7 +218,7 @@ fn rig(
         unit: [width / 24., height / 32., width / 24.],
         kind,
         small,
-        ornate,
+
         skin: usize::from(code & 15),
         bonded: code & 16 != 0,
         seated: matches!(kind, Cat | Parrot) && code & 48 == 48,
@@ -242,8 +226,8 @@ fn rig(
     }
 }
 
-pub(super) fn trader_drink(vertices: &mut Vec<Vertex>, at: Point, ornate: bool, milk: bool) {
-    let mut m = rig(vertices, at, WanderingTrader, 0, false, ornate);
+pub(super) fn trader_drink(vertices: &mut Vec<Vertex>, at: Point, milk: bool) {
+    let mut m = rig(vertices, at, WanderingTrader, 0, false);
     night::drink(&mut m, milk);
 }
 
@@ -251,10 +235,10 @@ pub(super) fn tack(
     vertices: &mut Vec<Vertex>,
     at: Point,
     kind: Creature,
-    ornate: bool,
+
     layer: super::creatures::Harness,
 ) {
-    let mut model = rig(vertices, at, kind, 0, false, ornate);
+    let mut model = rig(vertices, at, kind, 0, false);
     if kind.nautilus() {
         deep::tack(&mut model, layer);
     } else {

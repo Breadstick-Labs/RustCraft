@@ -16,9 +16,8 @@ pub(super) struct Walkthrough {
 }
 
 impl Walkthrough {
-    pub fn new(prefs: &mut crate::preferences::Preferences) -> Option<Self> {
+    pub fn new() -> Option<Self> {
         match env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() {
-            Ok("chat-storybook") => prefs.look = crate::textures::Look::Storybook,
             Ok("chat" | "chat-creative" | "chat-hardcore") => (),
             _ => return None,
         }

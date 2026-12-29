@@ -198,10 +198,7 @@ pub(in crate::renderer::studio) fn report() -> Result<Value> {
     }
     let mut looks = BTreeMap::new();
     for look in Look::ALL {
-        looks.insert(
-            look.name().to_ascii_lowercase(),
-            measure(&models, look, &studio)?,
-        );
+        looks.insert(look.name().to_ascii_lowercase(), measure(&models, &studio)?);
     }
     Ok(
         json!({"format":1,"game":game,"young":young,"live":live,"eggs":eggs,"cages":cages,"looks":looks}),
@@ -231,23 +228,22 @@ fn directed_panels(gpu: &[rig::SkinVertex; 36], origin: [u16; 2]) -> [[u16; 4]; 
     })
 }
 
-fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Value> {
-    let ornate = look == Look::Storybook;
-    let catalog = textures::mob::catalog(ornate);
-    let page = textures::mob::builtin(look);
+fn measure(models: &[Model], studio: &BTreeSet<&str>) -> Result<Value> {
+    let catalog = textures::mob::catalog();
+    let page = textures::mob::builtin();
     let mut unique = HashSet::new();
     let mut seen = BTreeMap::new();
     let mut directed = BTreeMap::new();
     let mut source = Vec::new();
     let mut vertex_count = 0u64;
     for &model in models {
-        let (model, _) = model.batch(ornate);
+        let (model, _) = model.batch();
         if !unique.insert(model) {
             continue;
         }
         source.clear();
-        model.build(&mut source, [0.; 3], ornate);
-        let vertices = rig::bake(model, ornate, &source);
+        model.build(&mut source, [0.; 3]);
+        let vertices = rig::bake(model, &source);
         vertex_count += vertices.len() as u64;
         let mut rest = source.as_slice();
         let mut painted = vertices.as_slice();
@@ -303,9 +299,9 @@ fn measure(models: &[Model], look: Look, studio: &BTreeSet<&str>) -> Result<Valu
 
     let (_, view) = Actor::Dragon.at_origin(73, 0);
     let mut dragon = Vec::new();
-    crate::ending::mesh_with_style(&mut dragon, &view, 73, ornate);
+    crate::ending::mesh(&mut dragon, &view, 73);
     let mut preview = Vec::new();
-    crate::ending::cage_dragon(&mut preview, Vec3::ZERO, 63, ornate);
+    crate::ending::cage_dragon(&mut preview, Vec3::ZERO, 63);
     let mut rest = dragon.as_slice();
     for slot in catalog.boxes("Dragon") {
         let n = if slot[2] == 2 { 6 } else { 36 };
@@ -448,9 +444,9 @@ fn all_baked_regions_have_an_independent_render_consumer() -> Result<()> {
         "check Studio inventory"
     );
     ensure!(report["young"] == json!(expected), "check young forms");
-    // The Classic east flank and Storybook west cheek have independent
-    // mirrored panels. The opposite side still reads from left to right.
-    for (look, side) in [("classic", 1), ("storybook", 0)] {
+    // The east flank is mirrored independently of the west flank.
+    {
+        let (look, side) = ("classic", 1usize);
         let cow = report["looks"][look]["skins"]["Cow"].as_array().unwrap();
         assert!(cow.iter().any(|row| {
             let faces = &row[8];

@@ -306,18 +306,11 @@ pub fn bake() -> Result<(), String> {
     let source = Path::new("assets/mobs");
     println!("cargo:rerun-if-changed={}", source.display());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let (classic, h1, a) = bake_one(source, &out, "classic")?;
-    let (storybook, h2, b) = bake_one(source, &out, "storybook")?;
-    validate_manifest(source, &a)?;
-    if a != b {
-        return Err("Classic and Storybook differ in skin inventory".into());
-    }
+    let (classic, height, inventory) = bake_one(source, &out, "classic")?;
+    validate_manifest(source, &inventory)?;
     fs::write(
         out.join("mobs.rs"),
-        format!(
-            "pub(crate) const PAGE_HEIGHT:u32={};\n{classic}{storybook}",
-            h1.max(h2)
-        ),
+        format!("pub(crate) const PAGE_HEIGHT:u32={};\n{classic}", height),
     )
     .map_err(|e| e.to_string())
 }
@@ -338,7 +331,6 @@ struct Manifest {
 #[serde(deny_unknown_fields)]
 struct Family {
     classic: u8,
-    storybook: u8,
     skins: Vec<String>,
 }
 
@@ -351,7 +343,7 @@ fn validate_manifest(source: &Path, inventory: &[String]) -> Result<(), String> 
         || manifest.units_per_block != 32
         || manifest.uv_fraction != 16
         || manifest.page_width != codec::SIDE
-        || manifest.looks != ["classic", "storybook"]
+        || manifest.looks != ["classic"]
         || manifest.layers.as_slice() != codec::MATERIALS
     {
         return Err(
@@ -361,10 +353,7 @@ fn validate_manifest(source: &Path, inventory: &[String]) -> Result<(), String> 
     }
     let mut skins = BTreeSet::new();
     for family in manifest.families {
-        if !(1..=64).contains(&family.classic)
-            || !(1..=64).contains(&family.storybook)
-            || family.skins.is_empty()
-        {
+        if !(1..=64).contains(&family.classic) || family.skins.is_empty() {
             return Err(
                 "each mob family needs skins and a density of 1..64 texels per block".into(),
             );
