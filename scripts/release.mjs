@@ -59,7 +59,12 @@ export function stage(directory, compose, image) {
   if (compose.split(match).length !== 2) throw Error('Unexpected Compose image declaration')
   writeFileSync(join(directory, server), compose.replace(match, 'image: ' + image))
 
-  const lines = [...packages, server].map(name => {
+  writeChecksums(directory, [...packages, server])
+}
+
+export function writeChecksums(directory, names) {
+  validateFiles(directory, names)
+  const lines = names.map(name => {
     const bytes = readFileSync(join(directory, name))
     if (!bytes.length) throw Error('Empty release file ' + name)
     return checksum(bytes) + '  ' + name + '\n'
@@ -70,10 +75,14 @@ export function stage(directory, compose, image) {
 // Check GitHub's digests against the actual uploads before advertising a build.
 export function verify(directory, tag, remote, draft = false) {
   const expected = [...packages, server, sums]
-  validateFiles(directory, expected)
   if (!tagPattern.test(tag) || remote.tag_name !== tag || remote.draft !== draft || remote.prerelease !== false) {
     throw Error('Expected a matching stable release and publication state')
   }
+  verifyAssets(directory, expected, remote)
+}
+
+export function verifyAssets(directory, expected, remote) {
+  validateFiles(directory, expected)
   if (!Array.isArray(remote.assets) || remote.assets.length !== expected.length) {
     throw Error('Unexpected set of published release files')
   }

@@ -313,7 +313,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          cache: ${{ needs.changes.outputs.nightly == '' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -413,7 +414,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          cache: ${{ needs.changes.outputs.nightly == '' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -570,3 +572,37 @@ jobs:
         run: |
           node scripts/verify-deployment.mjs
           echo "[Verified RustCraft site]($RUSTCRAFT_SITE_URL)" >> "$GITHUB_STEP_SUMMARY"
+
+  nightly:
+    name: Publish nightly downloads and preview
+    needs: [changes, workspace, registry, native, server, site, browser]
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.channel, 'nightly') && needs.changes.outputs.nightly != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      # Use delivery tooling from the dispatch revision, never the selected PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-site
+          path: preview
+      - name: Publish a prerelease and verify the live Pages deployment
+        run: bash scripts/publish-nightly.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.changes.outputs.nightly }}
+          VERSION: ${{ needs.changes.outputs.version }}
+          TAG: nightly-${{ github.run_id }}-${{ github.run_attempt }}
