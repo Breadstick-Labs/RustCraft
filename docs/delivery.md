@@ -18,7 +18,7 @@ After it lands, use `--ref main`. The workflow branch supplies delivery code. Th
 
 The first job records one commit. The normal full matrix builds and tests that revision. Only the final nightly job can publish a GitHub prerelease. Each run gets a distinct `nightly-RUN-ATTEMPT` tag and verified checksums. This leaves the stable updater, server image tags, production Worker and traffic database alone. The [nightly site](https://rustcraft-nightly.pages.dev/) includes [Play](https://rustcraft-nightly.pages.dev/play/), [Studio](https://rustcraft-nightly.pages.dev/studio/) and matching player, Studio and server tools for Windows, Linux and both Mac architectures. Back up worlds before testing. Browser saves belong to the nightly origin.
 
-Check **Publish nightly downloads and preview** for the release and verified site links. For a new tip dispatch again. A failed build leaves the previous preview in place. If Pages fails, check the latest deployment against the two files on `nightly-site` and retry that deployment. The workflow compares live HTML, security headers and both Wasm binaries with the packaged site.
+Check **Publish nightly downloads and preview** for the release and verified site links. For a new tip dispatch again. A failed build leaves the previous preview in place. If Pages fails, check the latest deployment against the two files on `nightly-site` and retry that deployment. Before updating Pages, the workflow downloads every public archive and the checksums without signing in and compares them byte for byte with the build. After deployment it checks live HTML, security headers and both Wasm binaries.
 
 ### Cloudflare Pages configuration
 

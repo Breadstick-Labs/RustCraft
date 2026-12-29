@@ -184,7 +184,13 @@ jobs:
       fail-fast: false
       matrix:
         # Test packaged DirectX and Vulkan clients before merge.
-        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
+        # Keep stable on its existing image. Use the newer standard arm64
+        # image for nightlies, with the previous pool available on retry.
+        runner: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' ||
+              (needs.changes.outputs.nightly != '' && github.run_attempt == '1' &&
+               '["windows-2025","ubuntu-24.04","macos-26","macos-15-intel"]') ||
+              '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

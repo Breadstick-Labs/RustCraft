@@ -23,6 +23,17 @@ gh api "$releases/$id" --method PATCH -F draft=false -F prerelease=true -f make_
   jq -e --arg tag "$TAG" '.tag_name == $tag and .prerelease and (.draft == false)'
 echo "[Nightly downloads]($url/releases/tag/$TAG) · [Source]($url/commit/$SOURCE)" >> "$GITHUB_STEP_SUMMARY"
 
+# Use the same public URLs as visitors. Keep the previous site online if
+# a published file cannot be downloaded or differs from the verified build.
+for file in dist/*; do
+  name=${file##*/}
+  curl --fail --silent --show-error --location --proto '=https' \
+    --retry 4 --retry-all-errors --max-time 120 \
+    "$url/releases/download/$TAG/$name" -o "$RUNNER_TEMP/nightly-download"
+  cmp "$file" "$RUNNER_TEMP/nightly-download"
+  echo "Verified public download: $name"
+done
+
 # Only the two small pointer files live in Git. Fast-forward the dedicated
 # Pages branch after all files are public. Never force-push a concurrent edit.
 manifest="$RUNNER_TEMP/nightly"
