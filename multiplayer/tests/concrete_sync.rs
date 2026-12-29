@@ -54,6 +54,16 @@ fn room(folder: &std::path::Path, water: bool) -> Result<(Config, i32)> {
     world.set(0, y + 3, -3, Block::Stone);
     world.set(3, y + 3, 0, Block::Stone);
     if water {
+        // Collect the flow in a shallow trench. The player needs a clear
+        // view of the source and the other shaft must stay dry for powder.
+        for x in 1..=2 {
+            for z in [-1, 1] {
+                world.set(x, y, z, Block::Stone);
+            }
+        }
+        world.set(3, y, 0, Block::Stone);
+        world.set(1, y - 1, 0, Block::Air);
+        world.set(1, y - 2, 0, Block::Stone);
         world.set(2, y, 0, Block::Water);
     }
     let path = folder.join("room.rcvox");
@@ -196,19 +206,6 @@ async fn waterlogged_panes_sync_both_materials_and_keep_the_source_across_a_rest
 {
     let folder = tempfile::tempdir()?;
     let (config, y) = room(folder.path(), true)?;
-    let path = config.import.as_ref().unwrap();
-    let mut chamber = World::load(path)?;
-    // Collect the flow in a shallow trench so the player can see the
-    // source and keep standing on dry ground throughout the edits.
-    for x in 1..=2 {
-        for z in [-1, 1] {
-            chamber.set(x, y, z, Block::Stone);
-        }
-    }
-    chamber.set(3, y, 0, Block::Stone);
-    chamber.set(1, y - 1, 0, Block::Air);
-    chamber.set(1, y - 2, 0, Block::Stone);
-    chamber.save(path)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
     let owner = folder.path().join("glazier");
