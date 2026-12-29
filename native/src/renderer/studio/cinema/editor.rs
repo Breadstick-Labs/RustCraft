@@ -435,7 +435,15 @@ impl Editor {
         let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
         let tab = egui::TopBottomPanel::top("script controls")
             .frame(panel)
-            .show(ctx, |ui| self.toolbar(ui, pack_path, art.skins.is_some()))
+            .show(ctx, |ui| {
+                let tab = self.toolbar(ui, pack_path, art.skins.is_some());
+                // The top panel clips to its previous height when the controls
+                // wrap. Lay out the new row before presenting the resized frame.
+                if ui.min_rect().bottom() > ui.clip_rect().bottom() {
+                    ctx.request_discard("Studio toolbar wrapped");
+                }
+                tab
+            })
             .inner;
         if tab != Tab::Scripts {
             self.playing = false;

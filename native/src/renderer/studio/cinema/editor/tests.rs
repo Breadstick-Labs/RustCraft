@@ -182,8 +182,18 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     draw(&mut editor, size)?;
     wait(&mut editor)?;
     screen(draw(&mut editor, size)?, "nightfall.png")?;
-    draw(&mut editor, [896, 630])?;
-    screen(draw(&mut editor, [896, 630])?, "small.png")?;
+    let compact = draw(&mut editor, [896, 630])?;
+    let settled = draw(&mut editor, [896, 630])?;
+    // The second toolbar row should appear on the resize frame itself.
+    assert!(
+        compact
+            .rows()
+            .zip(settled.rows())
+            .take(78)
+            .all(|(a, b)| a.eq(b)),
+        "the wrapped toolbar was clipped during resize"
+    );
+    screen(compact, "small.png")?;
     Ok(())
 }
 
