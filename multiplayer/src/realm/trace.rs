@@ -43,6 +43,22 @@ pub(super) fn bridge(layer: &mut Layer, player: &mut Player, actor: &mut Explore
 
 #[test]
 fn a_slow_tap_before_a_standing_placement_survives_one_host_sample() -> anyhow::Result<()> {
+    compare_approach(0., true)
+}
+
+#[test]
+fn turning_after_a_step_keeps_the_step_along_the_bank_and_the_click_across_it() -> anyhow::Result<()>
+{
+    for direction in [-1., 1.] {
+        for sneak in [false, true] {
+            compare_approach(direction * std::f32::consts::FRAC_PI_2, sneak)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+fn compare_approach(yaw: f32, sneak: bool) -> anyhow::Result<()> {
     use super::{Command, Dimension, Edit, Input, Simulation};
     use rustcraft_survival::progress::Mode;
     use rustcraft_voxel::Generator;
@@ -70,26 +86,27 @@ fn a_slow_tap_before_a_standing_placement_survives_one_host_sample() -> anyhow::
             };
             game.input(&id, idle)?;
             game.step();
-            // Fill the remaining request window with a slow approach,
-            // a stop while sneaking and a final standing press or idle.
+            // Fill the remaining request window. Finish walking before
+            // turning toward the gap and using the standing pick ray.
             for _ in 0..5 {
                 game.input(&id, idle)?;
             }
-            let slow = Input {
-                descend: true,
+            let approach = Input {
+                yaw,
+                descend: sneak,
                 ..idle
             };
             game.input(
                 &id,
                 Input {
                     movement: [0, 1],
-                    ..slow
+                    ..approach
                 },
             )?;
             if split {
                 game.step();
             }
-            game.input(&id, slow)?;
+            game.input(&id, approach)?;
             game.input(
                 &id,
                 Input {
@@ -106,7 +123,14 @@ fn a_slow_tap_before_a_standing_placement_survives_one_host_sample() -> anyhow::
                 place.then_some((9, site))
             );
             assert_eq!(frame.explorer.pack.items.belt[0].is_none(), place);
-            assert!(frame.player.grounded() && frame.player.feet[2] < -0.2);
+            assert!(frame.player.grounded());
+            assert_eq!(frame.player.yaw, idle.yaw);
+            if yaw == 0. {
+                assert!(frame.player.feet[2] < -0.2);
+            } else {
+                assert!((frame.player.feet[0] - 15.5) * yaw > 0.);
+                assert!((frame.player.feet[2] + 0.2).abs() < 1e-5);
+            }
             let feet = *expected.get_or_insert(frame.player.feet);
             assert_eq!(frame.player.feet, feet);
             game.step();

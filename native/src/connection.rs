@@ -353,6 +353,40 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_after_a_stop_cannot_redirect_the_unsent_step() {
+        let now = Instant::now();
+        let right = Input {
+            movement: [0, 1],
+            yaw: std::f32::consts::FRAC_PI_2,
+            sprint: true,
+            ..Default::default()
+        };
+        for click in [false, true] {
+            let mut controls = Controls::default();
+            controls.push(right);
+            controls.push(Input {
+                movement: [0, 0],
+                ..right
+            });
+            let facing = Input {
+                pitch: -1.2,
+                edit: click.then_some(rustcraft_net::Edit::Place([15, 119, -1])),
+                command: click.then_some(rustcraft_survival::life::Command::Use),
+                ..Default::default()
+            };
+            controls.push(facing);
+            let step = controls.sample(now, now).unwrap().input;
+            assert_eq!((step.movement, step.yaw), (right.movement, right.yaw));
+            assert!(step.sprint && step.command.is_none() && step.edit.is_none());
+            let stop = controls.sample(now, now).unwrap().input;
+            assert_eq!(stop.movement, [0, 0]);
+            assert_eq!((stop.yaw, stop.pitch), (facing.yaw, facing.pitch));
+            assert_eq!(stop.is_use(), click);
+            assert!(!controls.urgent());
+        }
+    }
+
+    #[test]
     fn a_queued_approach_keeps_its_modifiers_and_leaves_all_click_slots_available() {
         use rustcraft_net::Edit;
         use rustcraft_survival::life::Command;

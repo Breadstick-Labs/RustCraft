@@ -283,27 +283,35 @@ impl InputBuffer {
     pub(crate) fn record_strides(&mut self, count: usize) {
         for i in 0..count {
             if self.strides[i].is_none() {
-                self.strides[i] = Some(self.local_controls());
+                self.strides[i] = Some(self.stride_controls());
                 self.tap = None;
                 self.jump = false;
             }
         }
     }
 
-    // An older queued action still needs its own ray. Walking and looking
-    // around continue in the direction of the live camera.
-    fn local_controls(&self) -> crate::movement::Controls {
+    // A held key follows the live camera. A completed step belongs
+    // to the heading at release, even if the player has since turned.
+    fn completed_tap(&self) -> Option<Tap> {
+        self.tap.filter(|_| {
+            self.latest.movement == [0, 0] && !self.edges.front().is_some_and(|edge| edge.pulse)
+        })
+    }
+
+    fn stride_controls(&self) -> crate::movement::Controls {
         Input {
-            yaw: self.latest.yaw,
+            yaw: self.completed_tap().map_or(self.latest.yaw, |tap| tap.yaw),
             ..self.preview()
         }
         .into()
     }
 
-    pub(crate) fn local_strides(&self) -> crate::movement::Strides {
+    pub(crate) fn strides(&self, local: bool) -> crate::movement::Strides {
         let mut strides = self.strides;
-        if !self.edges.is_empty() {
-            let controls = self.local_controls();
+        // A later action keeps its own ray. Do not overwrite a stride
+        // that the local owner has already seen.
+        if self.completed_tap().is_some() || (local && !self.edges.is_empty()) {
+            let controls = self.stride_controls();
             for stride in &mut strides {
                 stride.get_or_insert(controls);
             }
@@ -395,7 +403,16 @@ impl InputBuffer {
     /// A client sends one stance per packet, so send the stance of the
     /// queued Use with its aim. The next sample resumes live controls.
     pub fn sample(&mut self) -> Input {
+        let step = self.completed_tap();
         let mut input = self.sample_for_tick();
+        // A movement-only packet can carry the step's direction.
+        // The following stop restores the current camera heading.
+        if let Some(step) = step
+            && input.command.is_none()
+            && input.edit.is_none()
+        {
+            input.yaw = step.yaw;
+        }
         if let Some(sneak) = self.use_sneak {
             input.descend = sneak;
         }
