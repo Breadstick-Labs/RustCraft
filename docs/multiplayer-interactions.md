@@ -165,6 +165,13 @@ modifiers, grounded state and fatigue. Progress starts locally and advances
 using elapsed time in tick units. Chips and quiet taps follow the displayed
 crack and reuse the simulation clock for cadence.
 
+Online play checks the latest visible actors, while the embedded owner
+checks its local residents. A swing can reach beyond a name label up to
+the selected block surface. Use has its own reach and can catch a small
+animal’s raised head. Holding Use stops at that animal. A fresh click may
+interact with it or place a block, so the client waits for the host before
+reserving support in that case. Both actions still send the original hint.
+
 An older snapshot cannot cancel a newer swing. Matching server progress may
 advance the crack. A denial stops feedback, and releasing or changing the
 target cancels the old swing. Completion waits for replicated destruction.

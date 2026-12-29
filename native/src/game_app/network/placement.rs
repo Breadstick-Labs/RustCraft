@@ -1,6 +1,6 @@
 //! Pending speculative cubes are distinct from the replicated terrain.
 //! Keep an accepted preview only until the mesh containing its patch is ready.
-use super::{Block, Desktop, Edit, Input, Stack, World, input, mining};
+use super::{Block, Desktop, Edit, Input, Stack, World, input};
 use rustcraft_survival::{
     life::{Cell, Command},
     placement,
@@ -276,6 +276,29 @@ impl super::RemoteView {
     }
 }
 
+// Held Use stops at the first animal. A fresh press may interact with
+// it or place a block, so leave that decision to the host. In both
+// cases the click and its original placement hint still go through.
+fn clear_for_use(
+    life: &super::Life,
+    remote: Option<&[super::ActorView]>,
+    world: &mut World,
+    player: &super::Player,
+    hit: (Cell, Cell),
+) -> bool {
+    if let Some(actors) = remote {
+        return super::ActorView::nearest(actors, world, player, Some(hit.0)).is_none();
+    }
+    let aim = rustcraft_survival::life::Aim {
+        feet: player.feet,
+        direction: player.forward().to_array(),
+        slot: player.slot,
+        hit: Some(hit),
+        can_place: true,
+    };
+    life.animal_target(world, aim, Some(player)).is_none()
+}
+
 impl Desktop {
     pub(in crate::game_app) fn predict_placement(&mut self, input: Input, sequence: u64) {
         let Some(Edit::Place(cell)) = input.edit else {
@@ -313,7 +336,13 @@ impl Desktop {
             || self.world.loaded_block(cell) != Some(Block::Air)
             || !self.world.contains_y(cell[1])
             || !self.world.loaded_block(target.hit.0).is_some_and(simple)
-            || !mining::clear_ray(&self.life, &mut self.world, &player, target.hit.0)
+            || !clear_for_use(
+                &self.life,
+                self.online.playing.then_some(&self.subjects),
+                &mut self.world,
+                &player,
+                target.hit,
+            )
             || self.remote.peer_feet.iter().any(|feet| {
                 let mut other = self.player;
                 other.feet = *feet;
@@ -344,6 +373,35 @@ mod tests {
 
     const A: Cell = [0, 100, 0];
     const B: Cell = [0, 100, 1];
+
+    #[test]
+    fn a_small_animals_head_can_take_use_above_its_attack_bounds() {
+        use rustcraft_survival::life::{Body, Creature, Life};
+        use rustcraft_voxel::{Generator, player::Player};
+        let mut world = World::with_generator(79, Generator::End);
+        let mut p = Player::new(79);
+        p.relocate([0.5, 118., 3.5]);
+        p.yaw = 0.;
+        p.pitch = -0.22;
+        let mut life = Life::default();
+        life.entity([0.5, 118., 1.5], Body::Creature(Creature::Pig), 10);
+        let empty = Life::default();
+        let actors = life.visible(p.feet);
+        assert_eq!(actors.len(), 1);
+        world.set(0, 118, -1, Block::Stone);
+        let hit = placement::target(&mut world, &p, Some(Stack::one(3)))
+            .unwrap()
+            .hit;
+        assert_eq!(hit.0, [0, 118, -1]);
+        let eye = p.eye().to_array();
+        let dir = p.forward().to_array();
+        let reach = rustcraft_voxel::player::surface_distance(&mut world, hit.0, eye, dir).unwrap();
+        assert!(life.creature_target(eye, dir, reach).is_none());
+        assert!(!clear_for_use(&empty, Some(&actors), &mut world, &p, hit));
+        assert!(!clear_for_use(&life, None, &mut world, &p, hit));
+        assert!(clear_for_use(&empty, None, &mut world, &p, hit));
+        assert!(clear_for_use(&life, Some(&[]), &mut world, &p, hit));
+    }
 
     #[test]
     fn previews_are_only_stable_full_cubes() {
