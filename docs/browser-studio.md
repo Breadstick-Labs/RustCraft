@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Shot parsing and validation | Reusable | Compile the Rust shot language and scene evaluator to WebAssembly so camera moves, expressions, actors and timing use desktop semantics. |
 | Editing | Needs browser-specific work | Use a text editor with Apply and diagnostics. Native window controls and dialogs require a replacement. |
-| Example scenes | Reusable | Embed the same starter and example scripts with the built-in looks. No file discovery is necessary. |
+| Example scenes | Reusable | Embed the same starter and example scripts with Classic artwork. No file discovery is necessary. |
 | Preview, playback and scrubbing | Needs browser-specific work | Share scene stepping and drawing. WebGPU readback must be asynchronous, playback must yield to the browser and prepared frames need a bounded cache. |
 | Item, actor and structure catalogs | Reusable | Share desktop item, placed-state, mob, projectile and structure registries, filters, poses and rendering. |
 | Inspector controls | Needs browser-specific work | Use responsive lists, form controls, pointer orbit and PNG downloads. Desktop review sheets and the inventory player panel remain in the app. |
@@ -74,5 +74,5 @@ All eight desktop examples parsed and produced preview pixels in Chromium. These
 | Workshop, Homecoming, First Flight, Breakwater, Lantern Loom | Render frame 48 of each. |
 | Before Nightfall | Render output zero, visit all six scenes, then loop from 719 to zero. |
 | Gallery | Seek 73 → 74 → 73 on demand and after preparing the film. Check that the first image returns. Verify the 219-frame VP9 export at 640 × 360 runs for 7.3 seconds at 30 fps. |
-| Pack changes | Render frames 0, 20 and 52 across the built-in looks and a wipe. |
+| Pack changes | Render frames 0, 20 and 52. Check that both `classic` and `current` use Classic in the browser, including during the wipe. |
 | Desktop video fixture | Compare six 320 × 180 frames against native preview in rotated order, decode WebM and compare against PNGs at 24 fps. |

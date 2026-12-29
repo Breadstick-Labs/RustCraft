@@ -128,6 +128,7 @@ jobs:
       - name: Test gameplay validation and structure tooling
         if: steps.scope.outputs.site_only != 'true'
         run: |
+          python3 -B scripts/test-lan-browser.py
           python3 -B scripts/structure_qa_test.py
           python3 -m unittest discover -s scripts/validation
 
@@ -160,7 +161,12 @@ jobs:
           cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --features rustcraft-native/item-studio -- \
             game_app::input:: game_app::gamepad:: online:: lan_timeout_guidance hotbar transfer ::chat:: ::commands:: \
             block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol:: \
-            registry::tests:: migration:: save::every_saved_state realm::checkpoint::tests:: recovery::tests:: slots::upgrade::
+            registry:: inventory::contracts:: migration:: life::cages::upgrade:: save::every_saved_state \
+            life::identity:: life::creepers:: an_unloaded_mineshaft life::frog_gates:: life::wildlife::relic::trial::admission:: life::wildlife::tests::tusks::crossing:: \
+            life::wildlife::brain::records:: life::wildlife::hostile::chase::history_tests:: life::wildlife::relic::trial::spent:: an_omen_retires_the_saddle \
+            only_an_actual_shaft a_scavenged_container streaming::seams::tests:: connection::tests:: realm::trace:: wire::compact:: an_ordinary_update_saves crowd_exercises_the_visible_entity_cap \
+            a_receipt_cannot_put_back placement_trace_uses_the_local_press mesh_publication_does_not_decide the_placement_receipt_and_the_final_terrain shared_sections_release a_high_edit_and_its_removal \
+            realm::checkpoint::tests:: recovery::tests:: slots::upgrade:: active_tickets_cannot realm::stress::digests::
 
   workspace:
     name: Check Windows workspace
@@ -383,8 +389,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native -- -D warnings
           cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native --bin rustcraft-studio --features item-studio -- -D warnings
-          node --check native/src/web/platform.js
-          node --check native/src/web/touch.js
+          for module in native/src/web/*.js; do node --check "$module"; done
       - name: Check the GPU queue with isolated CPU-only fixtures
         working-directory: .
         run: node --test scripts/gameqa/gpu.test.mjs

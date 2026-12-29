@@ -140,6 +140,10 @@ Give each desktop command a fresh JSON path. For comparison with the browser, se
 
 For sustained land or water runs, set `RUSTCRAFT_BENCHMARK_THERMAL=1` or append `&thermal=1` to the URL. The report contains cold start followed by ten consecutive one-minute samples, in order. Compare early and late minutes, including worst stalls, actual resolution and missed budgets. Record device, adapter, OS, browser, build, power source, low-power mode, refresh rate and thermal state where available. Keep brightness, orientation and charging conditions fixed, allow a cooldown between trials and keep the device awake.
 
+**Choose a comparable build.** The 1.5.5 player supports the stock camera, flight and crowd runs. The fixed land, water and cave runs require the new measurement code on both sides. Use a control with just the measurement changes on the earlier game. Record its revision separately from the stock build. Compare equal settings first and report resolution or shader changes separately.
+
+**Check the save result.** Use a fresh report path for each trial. The desktop walking, flight and crowd routes run a disposable world through normal autosaves. The final save completes outside the timed interval. If a write fails, the player exits with an error and skips the report. Discard any older run with a save error in the log because the pause menu changes the workload. The crowd uses the same 512 moving animals on both legs, each with its species' starting health.
+
 ### Reproduce on Windows
 
 For the RTX 4090 use a release executable from each revision on the same driver and monitor. In Windows Graphics settings choose the high-performance adapter for both builds. Confirm the adapter and backend in each report. Record the monitor refresh, disable overlays, leave the app foreground and keep the same power and presentation settings. Start in PowerShell 7 with no benchmark, trace or GPU overrides. Replace the package path and use a new output folder per revision.
@@ -205,6 +209,15 @@ Auto samples two-second windows of settled play. Two consecutive windows with at
 Browser terrain uses a dedicated Worker and transfers immutable snapshots without shared memory. At most three jobs are outstanding. Each request is limited to 2 MiB and each response to 16 MiB. Unsupported, oversized, failed or stalled work falls back for the current scene. The Worker caches the last writer for each position in an 11×11 table. The frame thread replays the unconsumed snapshots, at most one generation, lighting solve or mesh phase per frame. A new scene can try the Worker again. Run `npm --prefix site run test:browser -- terrain.spec.js` against a release build to check recovery and the touch layout. These tests use real WebGPU rendering with injected Worker failures and visibility events. These limits bound transfers and phase counts. A difficult individual phase can still exceed a frame budget.
 
 ### Trace an edit or try another pace
+
+**Check memory after an undo.** Build at (15, 319, −1) in a fresh Fields world with seed 79. Remove the last block at that height. The column can use implicit sunlight above the terrain again. The saved edit still says Air. Cave Air and Void Air remain distinct states. To check this without waiting for an unload, run these from the workspace root.
+
+```sh
+cargo test --locked -p rustcraft-voxel --test height undoing_a_sky_build
+cargo test --locked -p rustcraft-native --bin rustcraft-native a_high_edit_and_its_removal
+```
+
+The first test compares the host and a copy that received its edits. The second sends a lit block through the Worker snapshot format, changes a second block in the section, then compares light and geometry to the original column after both removals.
 
 Use a separate local browser run for each experiment. Keep fixed timing, shader quality, scale and instrumentation constant within a comparison.
 

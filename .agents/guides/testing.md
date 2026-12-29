@@ -8,16 +8,20 @@ Start at the lowest layer that can observe the bug. Run commands from the reposi
 
 | Risk | First check | What a pass establishes |
 | --- | --- | --- |
+| [Existing worlds and recovery](../../docs/world-upgrades.md) | `cargo test --locked -p rustcraft-net --lib realm::checkpoint::tests::` | The old checkpoint fixtures reopen with the expected clocks, actors and inventories. Unsafe upgrades stop before publication. |
 | Registry identity, state IDs, recipes, fuel | `python3 scripts/gameqa/qa.py check catalog` | Live keys, coverage and checked expectations agree |
 | Eating time, hunger or interruption | `python3 scripts/gameqa/qa.py check food` | The selected simulation cases pass |
 | Breeding, loot or species behavior | `python3 scripts/gameqa/qa.py check mobs` | The selected mob cases pass |
-| Interactions across ticks and save boundaries | `python3 scripts/gameqa/integration.py --only world` | Both seeded Rust journeys pass |
+| Interactions across ticks and save boundaries | `python3 scripts/gameqa/integration.py --only world` | Every registered Rust journey runs once and passes |
+| Local browser launcher | `python3 -B scripts/test-lan-browser.py` | The launcher serves the required game files on loopback. After building the game and site, run the [packaged launcher test](../../site/tests/game.spec.js) with the browser suite to check the actual imports. |
 | Hotbar, inventory, terrain or saved browser selection | `python3 scripts/gameqa/integration.py --only client` | The fixed WebGPU scene, input and persisted state agree |
 | Drag crafting, failed save or crop growth | Use `--only craft`, `--only retry` or `--only farm` on the integration runner | The selected browser journey completes |
 | Item art, actor poses, held items | [Studio comparisons](../../scripts/gameqa/README.md#compare-studio-renders) | Matching captures have identical decoded pixels, or exports agree under the chosen comparison |
 | A structure template or assembled sample | [Structure QA](../../docs/structure-qa.md) | The selected mapping and geometry match the supplied reference |
 
 For wider simulation coverage, use `python3 scripts/gameqa/qa.py check full`. For a searchable report with observations by key, see [behavior checks](../../docs/validation.md). These serve different purposes from client integration. Add separate checks for multiplayer, touch, platform-specific behavior and alternate layouts when affected.
+
+The [quick CI suite](../../.github/workflows/ci.yml) checks the historical fixtures, migration order, registry meanings and stack components. It also checks creature records across dimensions, deferred effects, difficulty changes, travel and riding, a populated simulation recording, trial membership, age and Slime sizes, cage previews across unloaded boundaries, small network updates, a Use press followed by a slot change or a step in the same frame, jumping between two clicks, turning after a short step on a bridge, placement receipts after input batching, a stride during late mesh updates, camera motion after a confirmed stop, saving the full benchmark herd on both legs and shared terrain edges. When you add a test for a critical path, make sure its name appears in the test output. A filter that matches nothing can still exit successfully.
 
 ## Verify the combined gameplay change
 
