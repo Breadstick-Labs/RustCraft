@@ -110,7 +110,7 @@ impl Life {
             return false;
         }
         let (id, at) = (e.id, e.at);
-        if let Some(item) = a.pack.items.belt[slot] {
+        if let Some(item) = a.held(slot) {
             if self.allay_sample(id).is_some() || !item.valid() || !self.exact_home(item) {
                 return false;
             }
@@ -121,7 +121,7 @@ impl Life {
                 || !sample.creative_copyable()
                 || sample.id == 386 && sample.meta != 0
             {
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
             }
             let courier = self.families.allays.entry(id).or_default();
             courier.remembered = None;
@@ -137,7 +137,7 @@ impl Life {
                 return false;
             };
             // Any player with an empty hand can recover a reference item.
-            a.pack.items.belt[slot] = Some(sample);
+            *a.held_mut(slot) = Some(sample);
             if let Some(cargo) = c.cargo.take() {
                 self.drop_stack(at, cargo);
             }

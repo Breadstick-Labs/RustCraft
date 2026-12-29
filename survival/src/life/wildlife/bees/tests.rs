@@ -535,7 +535,7 @@ fn apiary_sting_needs_a_landed_hit_and_respects_each_difficulty() {
         let f = l.apiary.flight.get_mut(&id).unwrap();
         let e = &mut l.entities[0];
         a.weapon = Some(combat::WeaponUse {
-            offhand: false,
+            hand: crate::life::Hand::Main,
             item: 267,
             slot: 0,
             since: 0,

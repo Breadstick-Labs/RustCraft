@@ -145,7 +145,7 @@ impl Life {
     }
 
     pub(in crate::life) fn bottle_dragon_breath(&mut self, a: &mut Explorer, aim: Aim) -> bool {
-        if !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == 374 && s.valid()) {
+        if !a.held(aim.slot).is_some_and(|s| s.id == 374 && s.valid()) {
             return false;
         }
         if !self.alchemy.clouds.iter_mut().any(|c| c.harvest(aim.feet)) {
@@ -154,7 +154,7 @@ impl Life {
         let flask = Stack::one(BREATH);
         if a.mode != crate::progress::Mode::Creative {
             a.journal.use_item(374);
-            crate::inventory::take_one(&mut a.pack.items.belt[aim.slot]);
+            crate::inventory::take_one(a.held_mut(aim.slot));
         } else if a
             .pack
             .items
@@ -166,8 +166,8 @@ impl Life {
         {
             return true;
         }
-        if a.pack.items.belt[aim.slot].is_none() {
-            a.pack.items.belt[aim.slot] = Some(flask);
+        if a.held(aim.slot).is_none() {
+            *a.held_mut(aim.slot) = Some(flask);
         } else if let Some(extra) = a.pack.items.insert(flask) {
             self.drop_stack(aim.feet, extra);
         }

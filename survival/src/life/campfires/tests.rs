@@ -301,7 +301,7 @@ fn lava_contact_preserves_only_fire_resistant_armor() {
 fn blocking_with_a_sword_cannot_halve_soul_campfire_heat() {
     let (mut w, mut l, mut a) = setup(Block::SoulCampfire);
     a.weapon = Some(crate::life::combat::WeaponUse {
-        offhand: false,
+        hand: crate::life::Hand::Main,
         slot: 0,
         item: 272,
         since: 0,

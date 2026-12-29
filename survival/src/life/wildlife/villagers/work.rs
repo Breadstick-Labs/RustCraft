@@ -583,7 +583,7 @@ impl Life {
         {
             return false;
         }
-        let Some(hand) = a.pack.items.belt[aim.slot] else {
+        let Some(hand) = a.held(aim.slot) else {
             return true;
         };
         let eye = player.map_or_else(|| above(aim.feet, 1.62), |p| p.eye().to_array());
@@ -605,7 +605,7 @@ impl Life {
                     .is_some_and(|&t| t > self.time)
             {
                 for _ in 0..3 {
-                    consume(&mut a.pack.items.belt[aim.slot]);
+                    consume(a.held_mut(aim.slot));
                 }
                 a.journal.use_item(BREAD);
                 self.environment.love.insert(id, self.time + 600);
@@ -665,10 +665,12 @@ impl Life {
         {
             return true;
         }
-        let Some(inventory) = offer.exchange(&a.pack.items, aim.slot) else {
+        if offer.sold_out
+            || !hand.covers(offer.cost)
+            || !a.exchange_held(aim.slot, offer.cost.count, |items| offer.deliver(items))
+        {
             return true;
-        };
-        a.pack.items = inventory;
+        }
         let cost = offer.cost;
         a.journal.use_item(cost.id);
         if let Some(ingredient) = offer.ingredient {

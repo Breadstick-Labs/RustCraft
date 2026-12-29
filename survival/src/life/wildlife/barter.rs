@@ -128,7 +128,7 @@ impl Life {
     }
 
     pub(in crate::life) fn offer_gold(&mut self, a: &mut Explorer, slot: usize, i: usize) -> bool {
-        let payment = &mut a.pack.items.belt[slot];
+        let payment = a.held_mut(slot);
         let e = &self.entities[i];
         if !payment.is_some_and(|s| s.matches(Stack::one(266)) && s.valid())
             || !matches!(e.body, Body::Creature(Creature::Piglin))

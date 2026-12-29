@@ -270,8 +270,7 @@ impl Life {
             return false;
         }
         if dist(aim.feet, center(p)) <= super::interactions::STATION_REACH_SQUARED
-            && let Some(slot) = actor.pack.items.belt.get_mut(aim.slot)
-            && let Some(held) = *slot
+            && let Some(held) = actor.held(aim.slot)
             && held.valid()
             && self.exact_home(held)
             && let Some(item) = crate::item(held.id)
@@ -280,7 +279,7 @@ impl Life {
                 .load_dispenser(w, p, held.id, held.meta, item.limit)
             && (actor.mode != crate::progress::Mode::Creative || !held.creative_copyable())
         {
-            consume(slot);
+            consume(actor.held_mut(aim.slot));
         }
         true
     }

@@ -137,7 +137,7 @@ impl Life {
         let e = &self.entities[index];
         if e.health == 0
             || !matches!(e.body, Body::Creature(Creature::Allay))
-            || !a.pack.items.belt[slot].is_some_and(|s| s.id == SHARD && s.valid())
+            || !a.held(slot).is_some_and(|s| s.id == SHARD && s.valid())
         {
             return false;
         }
@@ -167,7 +167,7 @@ impl Life {
         }
         self.affection.insert(id, self.time + 24);
         if a.mode != Mode::Creative {
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
         }
         a.journal.use_item(SHARD);
         true

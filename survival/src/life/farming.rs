@@ -227,7 +227,7 @@ impl Life {
             let survival = a.mode != crate::progress::Mode::Creative;
             let honey = Stack::one(620);
             if soil.honey() != Some(5)
-                || !a.pack.items.belt[aim.slot].is_some_and(|s| s.valid() && s.meta == 0)
+                || !a.held(aim.slot).is_some_and(|s| s.valid() && s.meta == 0)
             {
                 return true;
             }
@@ -262,7 +262,7 @@ impl Life {
             return true;
         }
         if soil == Block::Pumpkin && kind == crate::EquipmentKind::Shears {
-            if !a.pack.items.belt[aim.slot].is_some_and(Stack::valid) {
+            if !a.held(aim.slot).is_some_and(Stack::valid) {
                 return true;
             }
             // A side cut follows the face that was hit. A vertical cut
@@ -285,7 +285,7 @@ impl Life {
                     },
                 );
                 if a.mode != crate::progress::Mode::Creative {
-                    crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                    crate::use_tool(a.held_mut(aim.slot), self.time);
                 }
                 a.journal.use_item(id);
                 out.changed = Some(h);
@@ -297,7 +297,7 @@ impl Life {
             let survival = a.mode != crate::progress::Mode::Creative;
             if self.shear_home(w, h, survival.then_some(a.owner)) {
                 if survival {
-                    crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                    crate::use_tool(a.held_mut(aim.slot), self.time);
                 }
                 a.journal.use_item(id);
                 out.changed = Some(h);
@@ -306,7 +306,9 @@ impl Life {
         }
         if let Some(age @ 2..=3) = soil.sweet_berry_age()
             && (age == 3
-                || !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == 351 && s.meta == 15))
+                || !a
+                    .held(aim.slot)
+                    .is_some_and(|s| s.id == 351 && s.meta == 15))
             && self.change(w, h, Block::sweet_berry_bush(1))
         {
             let roll = crate::mining::HarvestRoll::new(w.seed(), self.time, h);
@@ -329,7 +331,7 @@ impl Life {
                     && self.change(w, h, Block::cave_vine(Some(25), false)))
         {
             if a.mode != crate::progress::Mode::Creative {
-                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time)
+                crate::use_tool(a.held_mut(aim.slot), self.time)
             }
             a.journal.use_item(id);
             if soil.cave_age().is_some() || soil.kelp_age().is_some() {
@@ -341,7 +343,7 @@ impl Life {
         if id == 603 && soil.patina().is_some() {
             if self.wax_copper(w, h, soil) {
                 if a.mode != crate::progress::Mode::Creative {
-                    consume(&mut a.pack.items.belt[aim.slot]);
+                    consume(a.held_mut(aim.slot));
                 }
                 a.journal.use_item(id);
                 out.changed = Some(h);
@@ -365,7 +367,7 @@ impl Life {
                 && self.recoat(w, h, soil, bare)
             {
                 if a.mode != crate::progress::Mode::Creative {
-                    crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                    crate::use_tool(a.held_mut(aim.slot), self.time);
                 }
                 a.journal.use_item(id);
                 out.field_action = Some(action);
@@ -378,7 +380,7 @@ impl Life {
             && self.change(w, h, bare)
         {
             if a.mode != crate::progress::Mode::Creative {
-                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                crate::use_tool(a.held_mut(aim.slot), self.time);
             }
             a.journal.use_item(id);
             out.field_action = Some(FieldAction::Strip);
@@ -419,7 +421,7 @@ impl Life {
                 FieldAction::Till
             });
             if a.mode != crate::progress::Mode::Creative {
-                crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                crate::use_tool(a.held_mut(aim.slot), self.time);
             }
             a.journal.use_item(id);
             out.changed = Some(h);
@@ -431,7 +433,7 @@ impl Life {
             user: Some(aim.feet),
         };
         if id == 351
-            && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15 && s.valid())
+            && a.held(aim.slot).is_some_and(|s| s.meta == 15 && s.valid())
             && (self.environment.feed_near(w, self.time, h, occupants)
                 || self.environment.grow_tree(w, self.time, h, soil, occupants)
                 || self.environment.feed_water(w, self.time, p, Some(h))
@@ -439,7 +441,7 @@ impl Life {
                     && !soil.is_aquatic_plant()
                     && self.environment.seed_seagrass(w, self.time, p)))
         {
-            consume(&mut a.pack.items.belt[aim.slot]);
+            consume(a.held_mut(aim.slot));
             a.journal.use_item(id);
             out.changed = Some(h);
             self.release_detached(w);
@@ -448,11 +450,11 @@ impl Life {
         }
         if id == 523 {
             if aim.can_place
-                && let Some(held) = a.pack.items.belt[aim.slot]
+                && let Some(held) = a.held(aim.slot)
                 && let Some(result) = self.release_sulfur_cube(w, p, held)
             {
                 if a.mode != crate::progress::Mode::Creative {
-                    a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                    *a.held_mut(aim.slot) = Some(Stack::one(result));
                 }
                 a.journal.use_item(id);
                 self.machines
@@ -466,7 +468,7 @@ impl Life {
         {
             let destination = if soil == Block::Water { h } else { p };
             if aim.can_place
-                && let Some(held) = a.pack.items.belt[aim.slot]
+                && let Some(held) = a.held(aim.slot)
                 && let Some(result) = (if matches!(id, 524 | 525) {
                     self.release_pond(w, destination, held)
                 } else {
@@ -474,7 +476,7 @@ impl Life {
                 })
             {
                 if a.mode != crate::progress::Mode::Creative || held.is_named_pond() {
-                    a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                    *a.held_mut(aim.slot) = Some(Stack::one(result));
                 }
                 a.journal.use_item(id);
                 out.changed = Some(destination);
@@ -485,7 +487,9 @@ impl Life {
             return true;
         }
         if matches!(id, 325..=327 | 652)
-            && !a.pack.items.belt[aim.slot].is_some_and(|s| s.id == id && s.meta == 0 && s.valid())
+            && !a
+                .held(aim.slot)
+                .is_some_and(|s| s.id == id && s.meta == 0 && s.valid())
         {
             return true;
         }
@@ -503,7 +507,7 @@ impl Life {
             if id == 325 {
                 self.fill_container(a, aim.slot, aim.feet, Stack::one(result));
             } else {
-                a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+                *a.held_mut(aim.slot) = Some(Stack::one(result));
             }
             a.journal.use_item(id);
             out.changed = Some(bucket_at);
@@ -719,24 +723,27 @@ impl Life {
             }
             if matches!(held, crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET) {
                 // Eating a named specimen spends its host record in every mode.
-                let items = &mut a.pack.items;
-                let spent = items.belt[slot].is_some_and(|s| self.library.take_pond(s).is_some());
+                let spent = a
+                    .held(slot)
+                    .is_some_and(|s| self.library.take_pond(s).is_some());
                 if spent || a.mode != crate::progress::Mode::Creative {
-                    items.belt[slot] = Some(Stack::one(326));
-                } else if !items
+                    *a.held_mut(slot) = Some(Stack::one(326));
+                } else if !a
+                    .pack
+                    .items
                     .belt
                     .iter()
-                    .chain(&items.bag)
+                    .chain(&a.pack.items.bag)
                     .flatten()
                     .any(|s| s.id == 326)
                 {
-                    let _ = items.insert(Stack::one(326));
+                    let _ = a.pack.items.insert(Stack::one(326));
                 }
             } else {
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
             }
             if held == 413 && a.mode != crate::progress::Mode::Creative {
-                a.pack.items.belt[slot] = Some(Stack::one(281));
+                *a.held_mut(slot) = Some(Stack::one(281));
             }
             a.journal.use_item(held);
         } else if kind.companion() && env.owner.get(&id) == Some(&a.owner) {
@@ -793,11 +800,12 @@ impl Life {
             && !young
             && held == 265
             && e.health < kind.max_hp()
-            && a.pack.items.belt[slot].is_some_and(|stack| stack.id == held && stack.valid())
+            && a.held(slot)
+                .is_some_and(|stack| stack.id == held && stack.valid())
         {
             self.entities[i].health = (e.health + 25).min(kind.max_hp());
             if a.mode != crate::progress::Mode::Creative {
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
             }
             a.journal.use_item(held);
             a.interaction.tell(Feedback::Healed, self.time);
@@ -806,15 +814,10 @@ impl Life {
         if kind == Creature::Armadillo && held == 679 {
             if young {
                 a.interaction.tell(Feedback::NeedsAdult, self.time);
-            } else if a.pack.items.belt[slot].is_some_and(|s| s.id == held && s.valid())
-                && self.brush_shell(i)
+            } else if a.held(slot).is_some_and(|s| s.id == held && s.valid()) && self.brush_shell(i)
             {
                 if a.mode != crate::progress::Mode::Creative {
-                    crate::equipment::spend_tool_points(
-                        &mut a.pack.items.belt[slot],
-                        16,
-                        self.time,
-                    );
+                    crate::equipment::spend_tool_points(a.held_mut(slot), 16, self.time);
                 }
                 a.journal.use_item(held);
             }
@@ -824,7 +827,7 @@ impl Life {
             return true;
         }
         if matches!(kind, Creature::SulfurCube | Creature::Creeper) && ignition::igniter(held) {
-            if young || a.pack.items.belt[slot].is_none_or(|s| s.id != held || !s.valid()) {
+            if young || a.held(slot).is_none_or(|s| s.id != held || !s.valid()) {
                 return true;
             }
             if kind == Creature::Creeper {
@@ -850,12 +853,12 @@ impl Life {
             return false;
         }
         if kind == Creature::SulfurCube
-            && let Some(item) = a.pack.items.belt[slot].filter(|s| Swallowed::of(*s).is_some())
+            && let Some(item) = a.held(slot).filter(|s| Swallowed::of(*s).is_some())
         {
             if young {
                 a.interaction.tell(Feedback::NeedsAdult, self.time);
             } else if self.give_block(i, item) {
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
                 a.journal.use_item(held);
             }
             return true;
@@ -863,7 +866,8 @@ impl Life {
         if kind == Creature::Mooshroom
             && !young
             && e.form.coat() == 1
-            && let Some(stew) = a.pack.items.belt[slot]
+            && let Some(stew) = a
+                .held(slot)
                 .filter(|s| s.id == held && s.valid())
                 .and_then(stew_from_flower)
         {
@@ -873,17 +877,20 @@ impl Life {
             {
                 serving.insert(stew);
                 if a.mode != crate::progress::Mode::Creative {
-                    consume(&mut a.pack.items.belt[slot]);
+                    consume(a.held_mut(slot));
                 }
                 a.journal.use_item(held);
                 a.interaction.tell(Feedback::Fed, self.time);
             }
             return true;
         }
-        let edible = a.pack.items.belt[slot]
+        let edible = a
+            .held(slot)
             .is_some_and(|s| s.id == held && s.valid() && self.animal_accepts(i, kind, s));
         if edible {
-            if a.pack.items.belt[slot].is_some_and(|s| s.is_named_pond() && !self.exact_home(s)) {
+            if a.held(slot)
+                .is_some_and(|s| s.is_named_pond() && !self.exact_home(s))
+            {
                 return true;
             }
             if kind == Creature::Dolphin {
@@ -892,16 +899,13 @@ impl Life {
             }
             if kind == Creature::Bee && held == 4306 {
                 wildlife::bees::eyeblossom_poison(&mut self.alchemy, e.id, self.rules.difficulty);
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
                 a.journal.use_item(held);
                 return true;
             }
-            if kind == Creature::Bee
-                && held == 250
-                && a.pack.items.belt[slot].is_some_and(|s| s.meta == 12)
-            {
+            if kind == Creature::Bee && held == 250 && a.held(slot).is_some_and(|s| s.meta == 12) {
                 self.flowers.fed_bees.insert(e.id, 40);
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
                 a.journal.use_item(held);
                 return true;
             }
@@ -928,7 +932,7 @@ impl Life {
             // Lambs can be dyed before their first shearing. A press with
             // fertilizer stays on the sheep without asking for an adult.
             let dyeing = kind == Creature::Sheep && held != 359;
-            let dye = a.pack.items.belt[slot].and_then(Stack::dye_color);
+            let dye = a.held(slot).and_then(Stack::dye_color);
             if dyeing && dye.is_none() {
                 return true;
             }
@@ -960,12 +964,11 @@ impl Life {
         let id = e.id;
         match (kind, held) {
             (Creature::Pig, 329)
-                if !self.saddles.contains_key(&id)
-                    && a.pack.items.belt[slot] == Some(Stack::one(329)) =>
+                if !self.saddles.contains_key(&id) && a.held(slot) == Some(Stack::one(329)) =>
             {
                 self.saddles.insert(id, None);
                 a.journal.use_item(held);
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
                 true
             }
             _ => false,
@@ -982,7 +985,7 @@ impl Life {
         held: u16,
     ) -> bool {
         use Creature::*;
-        let Some(tool) = a.pack.items.belt[slot].filter(|s| s.valid()) else {
+        let Some(tool) = a.held(slot).filter(|s| s.valid()) else {
             return false;
         };
         let creative = a.mode == crate::progress::Mode::Creative;
@@ -1007,7 +1010,7 @@ impl Life {
                 };
                 self.entities[i].paint(15 - dye);
                 if !creative {
-                    consume(&mut a.pack.items.belt[slot]);
+                    consume(a.held_mut(slot));
                 }
             }
             (_, 359) => {
@@ -1023,7 +1026,7 @@ impl Life {
                     return false;
                 }
                 if !creative {
-                    crate::use_tool(&mut a.pack.items.belt[slot], self.time);
+                    crate::use_tool(a.held_mut(slot), self.time);
                 }
             }
             _ => return false,

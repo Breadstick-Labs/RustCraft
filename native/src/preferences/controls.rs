@@ -57,6 +57,7 @@ actions! {
         Use, "use", "Use / place / ride", Some(Mouse(Secondary));
         Pick, "pick", "Pick block", Some(Mouse(Middle));
         Eat, "eat", "Eat / drink directly", key(Key::F);
+        SwapHands, "swap_hands", "Swap hands", key(Key::X);
         Drop, "drop", "Drop item", key(Key::Q);
         Inventory, "inventory", "Open / close inventory", key(Key::E);
     }
@@ -677,6 +678,7 @@ mod tests {
         }
         let encoded = serde_json::to_value(&prefs).unwrap();
         assert_eq!(encoded["bindings"]["inventory"], "Q");
+        assert_eq!(encoded["bindings"]["swap_hands"], "X");
         assert_eq!(encoded["bindings"]["use"], "Right-click");
         assert!(encoded["bindings"]["perspective"].is_null());
         assert_eq!(
@@ -698,6 +700,8 @@ mod tests {
         )?;
         let mut prefs = Preferences::load(root.path());
         assert_eq!(prefs.button(Forward), key(Key::G));
+        assert_eq!(prefs.button(Back), key(Key::X));
+        assert_eq!(prefs.button(SwapHands), None);
         assert_eq!(prefs.button(Chat), None);
         assert_eq!(prefs.button(Inventory), key(Key::T));
         prefs.assign(Use, Some(Mouse(Extra1)));

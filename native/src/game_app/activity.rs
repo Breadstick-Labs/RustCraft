@@ -622,11 +622,7 @@ impl Desktop {
         presented_interaction(
             self.explorer.interaction,
             slot,
-            if self.explorer.interaction.offhand {
-                self.explorer.gear.offhand
-            } else {
-                self.explorer.pack.items.belt[slot]
-            },
+            self.explorer.stack_in(self.explorer.interaction.hand, slot),
         )
     }
     fn visible_notice(&self) -> Option<Feedback> {
@@ -636,11 +632,8 @@ impl Desktop {
             .filter(|n| {
                 current_notice(
                     *n,
-                    if self.explorer.interaction.offhand {
-                        self.explorer.gear.offhand
-                    } else {
-                        self.explorer.pack.items.belt[self.player.slot]
-                    },
+                    self.explorer
+                        .stack_in(self.explorer.interaction.hand, self.player.slot),
                     if self.explorer.mode == Mode::Creative {
                         0
                     } else {
@@ -787,8 +780,8 @@ impl Desktop {
             return None;
         }
         let activity = self.displayed_interaction();
-        let stack = if activity.offhand && activity.eating() {
-            self.explorer.gear.offhand
+        let stack = if activity.eating() {
+            self.explorer.stack_in(activity.hand, self.player.slot)
         } else {
             self.explorer.pack.items.belt[self.player.slot].or(self.explorer.gear.offhand)
         };

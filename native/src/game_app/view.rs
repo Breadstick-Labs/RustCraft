@@ -1019,9 +1019,9 @@ impl Desktop {
             && self.book.is_none()
             && !super::input::locked(&self.explorer))
         .then(|| {
-            let hand = self.equip.view(
-                hand,
-                self.explorer.main_pose(),
+            let hand = self.equip.view_hands(
+                (hand, self.explorer.main_pose()),
+                self.explorer.offhand_view(),
                 if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
                     0.27
                 } else if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
@@ -1036,7 +1036,6 @@ impl Desktop {
                 (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
             );
-            let hand = hand.with_offhand(self.explorer.offhand_view());
             let action = self.displayed_interaction();
             let serving = crate::held::crumbs::Serving::owner(action, self.life.time);
             let hand = hand.finished(serving, |at, ticks| self.action_fraction(at, ticks));

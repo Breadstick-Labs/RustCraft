@@ -77,10 +77,44 @@ fn grip(stack: Option<Stack>) -> Grip {
 /// and ordinary tool wear must not repeatedly interrupt the swing.
 #[derive(Default)]
 pub struct Equip {
-    visible: Option<Stack>,
+    main: GripHeight,
+    off: GripHeight,
     last: Option<Instant>,
     look: Option<Vec2>,
+}
+
+#[derive(Default)]
+struct GripHeight {
+    visible: Option<Stack>,
     lift: f32,
+}
+
+impl GripHeight {
+    /// The two wrists move independently at 0.4 per simulation tick. Keep
+    /// the old model until the wrist reaches the bottom of its travel.
+    fn advance(&mut self, next: Option<Stack>, dt: f32) -> bool {
+        let key = |s: Stack| {
+            let wears = rustcraft_survival::item(s.id).is_some_and(|d| d.wear > 0);
+            (s.id, if wears { 0 } else { s.meta })
+        };
+        let same = self.visible.map(key) == next.map(key);
+        if dt > 0.4 {
+            self.lift = 1.;
+        } else {
+            let step = dt * 8.;
+            self.lift = if same {
+                (self.lift + step).min(1.)
+            } else {
+                (self.lift - step).max(0.)
+            };
+            if !same && self.lift >= 0.1 {
+                return false;
+            }
+        }
+        // Refresh the charge, count and durability even without a model change.
+        self.visible = next;
+        true
+    }
 }
 
 impl Equip {
@@ -103,10 +137,23 @@ impl Equip {
         lag * Vec2::new(10., 13.)
     }
 
+    #[cfg(any(test, feature = "item-studio"))]
     pub fn view(
         &mut self,
         stack: Option<Stack>,
         pose: Option<u8>,
+        swing: f32,
+        sway: Vec2,
+        aspect: f32,
+        look: Option<Vec2>,
+    ) -> Hand {
+        self.view_hands((stack, pose), None, swing, sway, aspect, look)
+    }
+
+    pub fn view_hands(
+        &mut self,
+        (stack, pose): (Option<Stack>, Option<u8>),
+        off: Option<Offhand>,
         swing: f32,
         sway: Vec2,
         aspect: f32,
@@ -117,31 +164,17 @@ impl Equip {
             .last
             .replace(now)
             .map_or(1., |t| now.duration_since(t).as_secs_f32());
-        let key = |s: Stack| {
-            (
-                s.id,
-                if rustcraft_survival::item(s.id).is_some_and(|d| d.wear > 0) {
-                    0
-                } else {
-                    s.meta
-                },
-            )
-        };
-        if dt > 0.4 {
-            self.visible = stack;
-            self.lift = 1.;
-        } else if self.visible.map(key) != stack.map(key) {
-            self.lift = (self.lift - dt * 10.).max(0.);
-            if self.lift == 0. {
-                self.visible = stack;
-            }
-        } else {
-            self.lift = (self.lift + dt * 8.).min(1.);
-        }
-        let equipped = self.visible.map(key) == stack.map(key);
+        let equipped = self.main.advance(stack, dt);
+        let off_equipped = self.off.advance(off.map(|s| s.stack), dt);
+        let left = self.off.visible.map(|stack| Offhand {
+            stack,
+            pose: off.filter(|_| off_equipped).and_then(|s| s.pose),
+            active: off_equipped && off.is_some_and(|s| s.active),
+        });
         Hand {
-            left: None,
-            stack: self.visible,
+            left,
+            left_lower: 1. - self.off.lift,
+            stack: self.main.visible,
             equipped,
             meal: None,
             burst: None,
@@ -149,7 +182,7 @@ impl Equip {
             swing,
             sway: sway + self.follow(look, dt),
             aspect,
-            lower: 1. - self.lift,
+            lower: 1. - self.main.lift,
         }
     }
 }
@@ -157,6 +190,7 @@ impl Equip {
 #[derive(Clone, Copy)]
 pub struct Hand {
     left: Option<Offhand>,
+    left_lower: f32,
     stack: Option<Stack>,
     equipped: bool,
     meal: Option<f32>,
@@ -312,10 +346,6 @@ impl Hand {
         self
     }
 
-    pub fn with_offhand(mut self, left: Option<Offhand>) -> Self {
-        self.left = left;
-        self
-    }
     pub fn eating(mut self, item: u16, progress: f32) -> Self {
         // The previous bottle can still be lowering when a new drink starts.
         if self.left.is_some_and(|s| s.active && s.stack.id == item)
@@ -530,15 +560,42 @@ impl Hand {
         pose
     }
 
+    /// Drawing a ranged weapon takes both hands. A loaded crossbow in
+    /// the main hand stays aimed until the offhand begins another action.
+    fn hands_to_render(&self) -> [bool; 2] {
+        let ranged = |stack: Stack| matches!(stack.id, 261 | 532);
+        let loaded = |stack: Stack| stack.loaded_arrow().is_some();
+        let using_left = self
+            .left
+            .is_some_and(|s| s.pose.is_some() || s.active && self.meal.is_some());
+        if self.pose.is_some() && self.stack.is_some_and(ranged) {
+            return [true, false];
+        }
+        if self
+            .left
+            .is_some_and(|s| s.pose.is_some() && ranged(s.stack))
+        {
+            return [false, true];
+        }
+        if using_left {
+            return [true, true];
+        }
+        if self.pose.is_some() || self.meal.is_some() {
+            return [true, !self.left.is_some_and(|s| loaded(s.stack))];
+        }
+        [true, !self.stack.is_some_and(loaded)]
+    }
+
     pub fn vertices(mut self, out: &mut Vec<Vertex>) {
-        if let Some(left) = self.left {
+        let [show_main, show_off] = self.hands_to_render();
+        if let Some(left) = self.left.filter(|_| show_off) {
             let mut other = Hand {
                 stack: Some(left.stack),
                 left: None,
                 meal: None,
                 pose: left.pose,
                 swing: 0.,
-                lower: 0.,
+                lower: self.left_lower,
                 sway: Vec2::new(-self.sway.x, self.sway.y),
                 ..self
             };
@@ -548,7 +605,9 @@ impl Hand {
             }
             other.append(out, true);
         }
-        self.append(out, false);
+        if show_main {
+            self.append(out, false);
+        }
         if let Some(burst) = self.burst {
             burst.camera(out, self.aspect);
         }
@@ -1347,12 +1406,21 @@ mod tests {
                     let mut right = Vec::new();
                     hand.vertices(&mut right);
                     let mut both = Vec::new();
-                    hand.with_offhand(Some(Offhand {
+                    let offhand = Offhand {
                         stack: Stack::one(item),
                         pose,
                         active: true,
-                    }))
-                    .vertices(&mut both);
+                    };
+                    Equip::default()
+                        .view_hands(
+                            (hand.stack, pose),
+                            Some(offhand),
+                            0.,
+                            Vec2::ZERO,
+                            aspect,
+                            None,
+                        )
+                        .vertices(&mut both);
                     assert_eq!(both.len(), 2 * right.len());
                     let (lo, hi) = projected_extents(&right, aspect);
                     let (l, h) = projected_extents(&both[..right.len()], aspect);

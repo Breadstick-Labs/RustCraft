@@ -21,10 +21,23 @@ pub(in crate::life) fn doses(item: Stack) -> impl Iterator<Item = Dose> {
 impl Explorer {
     // Check the same slots in the same order when drawing and firing.
     pub(in crate::life) fn arrow_slot(&mut self) -> Option<&mut Option<Stack>> {
-        std::iter::once(&mut self.gear.offhand)
-            .chain(&mut self.pack.items.belt)
-            .chain(&mut self.pack.items.bag)
-            .find(|slot| slot.is_some_and(|s| matches!(s.id, 262 | TIPPED | SPECTRAL) && s.valid()))
+        let arrow = |s: Stack| matches!(s.id, 262 | TIPPED | SPECTRAL) && s.valid();
+        if self.gear.offhand.is_some_and(arrow) {
+            return Some(&mut self.gear.offhand);
+        }
+        let items = &mut self.pack.items;
+        if items
+            .belt
+            .get(self.selected)
+            .is_some_and(|slot| slot.is_some_and(arrow))
+        {
+            return items.belt.get_mut(self.selected);
+        }
+        items
+            .belt
+            .iter_mut()
+            .chain(&mut items.bag)
+            .find(|slot| slot.is_some_and(arrow))
     }
 
     pub(in crate::life) fn ammunition(&mut self, infinity: bool) -> Option<Stack> {
