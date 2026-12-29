@@ -26,6 +26,7 @@ fn offhand_models_are_visible_in_first_person_and_attached_to_the_left_wrist() {
     for stack in ITEMS
         .iter()
         .map(|d| d.fresh())
+        .chain(creative::variants())
         .chain((0..creative::PALETTE.len()).filter_map(creative::stack))
         .filter(|s| seen.insert((s.id, s.meta)))
     {

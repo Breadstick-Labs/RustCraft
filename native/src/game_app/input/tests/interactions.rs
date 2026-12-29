@@ -97,6 +97,15 @@ impl Session {
 
 #[test]
 fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
+    check_food_input(false);
+}
+
+#[test]
+fn every_offhand_food_reaches_a_starving_player_through_all_four_controls() {
+    check_food_input(true);
+}
+
+fn check_food_input(offhand: bool) {
     let foods = [
         (199, 2),
         (260, 4),
@@ -150,6 +159,22 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
     for (id, points) in foods {
         for action in ["mouse", "keyboard", "touch", "gamepad"] {
             let mut s = Session::with_stack(id, 1);
+            let main = if matches!(action, "keyboard" | "touch") {
+                267
+            } else {
+                278
+            };
+            if offhand {
+                s.explorer.gear.offhand = s.explorer.pack.items.belt[0].replace(Stack::one(main));
+            }
+            let serving = |s: &Session| {
+                if offhand {
+                    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(main)));
+                    s.explorer.gear.offhand
+                } else {
+                    s.explorer.pack.items.belt[0]
+                }
+            };
             let edge = |s: &mut Session, pressed| match action {
                 "touch" => {
                     let label = if matches!(id, 335 | 620 | 677) {
@@ -198,7 +223,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                     s.explorer.interaction.eating(),
                     "item {id} at {t} via {action}"
                 );
-                assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(id)));
+                assert_eq!(serving(&s), Some(Stack::one(id)));
                 assert_eq!(s.explorer.vitals.food, 0);
             }
             edge(&mut s, false);
@@ -211,7 +236,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                 620 => Some(374),
                 _ => None,
             };
-            assert_eq!(s.explorer.pack.items.belt[0], container.map(Stack::one));
+            assert_eq!(serving(&s), container.map(Stack::one));
             assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
             if id != 335 {
                 assert_eq!(s.explorer.journal.used[&id], 1);

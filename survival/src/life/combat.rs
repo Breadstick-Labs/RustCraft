@@ -220,17 +220,20 @@ impl Life {
         if held.item != 532 || self.time.saturating_sub(held.since) < 25 {
             return;
         }
-        if held.offhand {
-            a.with_offhand(held.slot, |actor| self.finish_loading(actor));
-            return;
-        }
         a.weapon = None;
-        if a.pack.items.belt[held.slot]
-            .is_some_and(|s| s.id == 532 && s.loaded_arrow().is_none() && s.valid())
-            && let Some(arrow) = a.ammunition(false)
-            && let Some(tool) = &mut a.pack.items.belt[held.slot]
-        {
-            tool.load_arrow(arrow);
+        let load = |actor: &mut Explorer| {
+            if actor.pack.items.belt[held.slot]
+                .is_some_and(|s| s.id == 532 && s.loaded_arrow().is_none() && s.valid())
+                && let Some(arrow) = actor.ammunition(false)
+                && let Some(tool) = &mut actor.pack.items.belt[held.slot]
+            {
+                tool.load_arrow(arrow);
+            }
+        };
+        if held.offhand {
+            a.with_offhand(held.slot, load);
+        } else {
+            load(a);
         }
     }
 
