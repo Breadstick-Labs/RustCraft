@@ -126,6 +126,40 @@ fn old_worlds_and_new_dimensions_retain_their_own_bounds() {
 }
 
 #[test]
+fn undoing_a_sky_build_restores_implicit_light_but_keeps_the_edit() {
+    let mut owner = World::with_generator(79, Generator::Fields);
+    let mut guest = World::with_generator(79, Generator::Fields);
+    let pos = ChunkPos::at(15, -1);
+    let top = [15, owner.max_y() - 1, -1];
+    let before = owner.column(pos).clone();
+    let lights = |c: &Column| ColumnLight::build(c, [None; 8]).center_solved();
+    let sky = lights(&before);
+    guest.column(pos);
+    for block in [Block::Dirt, Block::Air] {
+        assert!(owner.set(15, top[1], -1, block));
+        assert!(guest.apply_edits(pos, &owner.column_edits(pos).collect::<Vec<_>>()));
+        for world in [&owner, &guest] {
+            assert_eq!(world.loaded_cell(top), Some(block));
+            assert_eq!(world.edited_block(top), Some(block));
+            let current = world.loaded(pos).unwrap();
+            if block == Block::Dirt {
+                assert!(current.occupied_height() > before.occupied_height());
+                assert!(lights(current).len() > sky.len());
+            } else {
+                assert_eq!(current.occupied_height(), before.occupied_height());
+                assert!(lights(current) == sky);
+            }
+        }
+    }
+    assert!(owner.loaded(pos).unwrap().shares_terrain(&before));
+    for world in [&mut owner, &mut guest] {
+        world.unload(pos);
+        assert!(lights(world.column(pos)) == sky);
+        assert_eq!(world.edited_block(top), Some(Block::Air));
+    }
+}
+
+#[test]
 fn light_crosses_signed_seams_and_implicit_sky_has_no_discontinuity() {
     let mut w = World::new(1);
     let p = ChunkPos::at(-1, -1);

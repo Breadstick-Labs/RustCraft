@@ -40,6 +40,7 @@ enum Page<'a> {
     Compact(#[serde(serialize_with = "write_bytes")] &'a [u8]),
     Deep(#[serde(serialize_with = "write_bytes")] &'a [u8], bool),
     Dense(#[serde(serialize_with = "write_bytes")] &'a [u8]),
+    Single(u16, u16),
 }
 
 impl Serialize for Section {
@@ -47,9 +48,10 @@ impl Serialize for Section {
         let words;
         match self {
             Self::Uniform(b) => Page::Uniform(b.state_id()),
-            Self::Compact(ids) => Page::Compact(ids.as_slice()),
+            Self::Single(at, b) => Page::Single(*at, b.state_id()),
+            Self::Compact(ids, _) => Page::Compact(ids.as_slice()),
             Self::Deep(page) => Page::Deep(&page.0, page.1),
-            Self::Dense(cells) => {
+            Self::Dense(cells, _) => {
                 words = cells.map(|cell| cell.state_id().to_le_bytes());
                 Page::Dense(words.as_flattened())
             }
@@ -64,8 +66,15 @@ impl<'de> Deserialize<'de> for Section {
         let decode = |n| Block::from_state_id(n).ok_or_else(invalid);
         Ok(match Page::deserialize(deserializer)? {
             Page::Uniform(id) => Self::Uniform(decode(id)?),
+            Page::Single(at, id) => {
+                let block = decode(id)?;
+                if usize::from(at) >= SECTION_VOLUME || block == Block::Air {
+                    return Err(invalid());
+                }
+                Self::Single(at, block)
+            }
             Page::Compact(bytes) => {
-                Self::Compact(Arc::new(bytes.try_into().map_err(|_| invalid())?))
+                Self::Compact(Arc::new(bytes.try_into().map_err(|_| invalid())?), 0)
             }
             Page::Deep(bytes, veins) => Self::Deep(Arc::new(deep::Packed(
                 bytes.try_into().map_err(|_| invalid())?,
@@ -81,7 +90,7 @@ impl<'de> Deserialize<'de> for Section {
                 for (out, word) in cells.iter_mut().zip(words) {
                     *out = decode(u16::from_le_bytes(*word))?;
                 }
-                Self::Dense(Arc::new(cells))
+                Self::Dense(Arc::new(cells), 0)
             }
         })
     }
@@ -105,9 +114,10 @@ impl Section {
     fn shared(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Uniform(a), Self::Uniform(b)) => a == b,
-            (Self::Compact(a), Self::Compact(b)) => Arc::ptr_eq(a, b),
+            (Self::Single(i, a), Self::Single(j, b)) => i == j && a == b,
+            (Self::Compact(a, _), Self::Compact(b, _)) => Arc::ptr_eq(a, b),
             (Self::Deep(a), Self::Deep(b)) => Arc::ptr_eq(a, b),
-            (Self::Dense(a), Self::Dense(b)) => Arc::ptr_eq(a, b),
+            (Self::Dense(a, _), Self::Dense(b, _)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }

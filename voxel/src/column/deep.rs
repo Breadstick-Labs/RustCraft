@@ -108,7 +108,7 @@ fn deep_cells_survive_packing_cloning_and_wide_edits() {
     let snapshot = col.clone();
     col.set_signed(15, -49, 15, SpiderSpawner);
     col.compact();
-    assert!(matches!(col.sections[0], Section::Dense(_)));
+    assert!(matches!(col.sections[0], Section::Dense(..)));
     for y in -64..-48 {
         for z in 0..16 {
             let row = snapshot.map_row((y + 64) as usize, z, &CODE);
