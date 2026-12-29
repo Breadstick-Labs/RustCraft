@@ -208,9 +208,9 @@ fn contact_extinguishes_at_ankle_depth_and_breath_follows_the_eyes() {
             let expected = match kind {
                 "deep" => (18, 0, 0),
                 "shallow" | "thin" => (20, 0, 300),
-                // Water ends below farmland. The adjacent lava occupies a full cell.
+                // Both exposed sources end at 228/256, just below farmland.
                 "edge" if height < 15 => (20, 0, 300),
-                "lava" if height < 16 => (16, 300, 300),
+                "lava" if height < 15 => (16, 300, 300),
                 "lava" => (20, 97, 300),
                 _ => (17, 38, 300),
             };

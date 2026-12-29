@@ -122,7 +122,11 @@ fn visible_water_controls_the_click_independently_of_depth() {
                             4
                         };
                         let surface = [4, 99, edge];
-                        if id != 1 && block != Air {
+                        if id == 325 && block.is_water() && !block.is_water_source() {
+                            // No source in this pool. Look through the current
+                            // to the same floor as the ordinary block ray.
+                            assert_eq!(hit, p.target(&mut w).map(|h| h.cell.to_array()));
+                        } else if id != 1 && block != Air {
                             assert_eq!(hit, Some(surface));
                         }
                         let out = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
@@ -208,22 +212,29 @@ fn visible_water_controls_the_click_independently_of_depth() {
 }
 
 #[test]
-fn a_current_in_front_of_a_source_never_supplies_glass_or_a_bucket() {
+fn only_an_empty_bucket_can_reach_the_source_below_a_current() {
     let mut w = World::new(23);
     for flow in 1..=8 {
-        pool(&mut w, Block::Water, 3);
-        w.set(4, 99, 4, Block::water(flow));
-        let p = camera(&mut w, "high");
         for id in [111, 325, 374] {
+            pool(&mut w, Block::Water, 3);
+            w.set(4, 99, 4, Block::water(flow));
+            let p = camera(&mut w, "high");
             let mut l = Life::default();
             let mut a = Explorer::default();
             a.pack.items.belt[0] = Some(Stack::one(id));
             let result = use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
-            assert!(result.changed.is_none());
-            assert_eq!(a.pack.items.belt[0], Some(Stack::one(id)));
+            let scoop = id == 325;
+            assert_eq!(result.changed, scoop.then_some([4, 98, 4]));
+            assert_eq!(
+                a.pack.items.belt[0],
+                Some(Stack::one(if scoop { 326 } else { id }))
+            );
             assert_eq!(count(&a, 373), 0);
             assert_eq!(w.get(4, 99, 4), Block::water(flow));
-            assert_eq!(w.get(4, 98, 4), Block::Water);
+            assert_eq!(
+                w.get(4, 98, 4),
+                if scoop { Block::Air } else { Block::Water }
+            );
         }
     }
 }

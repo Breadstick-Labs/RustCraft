@@ -228,6 +228,9 @@ fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
             w.set(-1, Y + 2, 0, Block::Stone);
             match scenario {
                 "flood" => {
+                    // Drain behind the near roof so the source keeps its solid
+                    // footing without flooding the route to the dry shelter.
+                    w.set(-2, Y - 1, 0, Block::Air);
                     w.set(-1, Y, 0, Block::Water);
                 }
                 "gap" => {
@@ -262,6 +265,10 @@ fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
             for _ in 1..55 {
                 life.tick_players(&mut w, [(&viewer, &p)]);
                 sought_cover |= life.brains[&id].plan.goal == Goal::Shelter;
+            }
+            if scenario == "flood" {
+                assert_eq!(w.get(-1, Y, 0), Block::Water);
+                assert!(w.get(-1, Y - 1, 0).is_solid());
             }
             // A zombie can wander under a roof without choosing it as a goal.
             if kind == Zombie {

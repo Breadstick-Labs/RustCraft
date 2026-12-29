@@ -367,7 +367,7 @@ def validate_landings(cases):
         if contact == "deep":
             ticks, health, fire, air = 320, 18, 0, 0
         elif contact == "lava":
-            ticks, health, fire, air = (1, 16, 300, 300) if height < 16 else (1, 20, 97, 300)
+            ticks, health, fire, air = (1, 16, 300, 300) if height < 15 else (1, 20, 97, 300)
         elif contact in ("shallow", "thin") or (contact == "edge" and height < 15):
             ticks, health, fire, air = 60, 20, 0, 300
         else:

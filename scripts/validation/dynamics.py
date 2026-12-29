@@ -45,13 +45,19 @@ def validate_shore(cases):
 
 
 def validate_shore_ray(key, row):
-    mode, pose, surface, _, token = key.split("/")
+    mode, pose, surface, depth, token = key.split("/")
     item = int(token)
     label = f"shore_ray/{key}"
     free = mode == "Creative"
     material = SHORE[surface]
     z = 3 if pose == "bank" and surface == "WaterFlow7" else 4
-    if item != 1 and material:
+    if item == 325 and material == 8:
+        # A source-only ray through a pure current reaches the stone floor
+        # only within five blocks. The bank view crosses one extra column.
+        limit = {"bank": 1, "low": 3, "high": 2}[pose]
+        floor = [4, 99 - int(depth), 3 if pose == "bank" else 4]
+        expect(row, label, hit=floor if int(depth) <= limit else None)
+    elif item != 1 and material:
         expect(row, label, hit=[4, 99, z])
     pad = item == 111 and material in (9, 79) and pose != "low"
     ice_lane = surface in ("PackedIce", "BlueIce")
