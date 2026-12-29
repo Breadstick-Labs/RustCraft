@@ -338,6 +338,46 @@ mod tests {
     }
 
     #[test]
+    fn a_high_edit_and_its_removal_round_trip_without_an_empty_page() {
+        let generator = Generator::Fields;
+        let pos = ChunkPos::at(15, -1);
+        let mut world = World::with_generator(79, generator);
+        let encode =
+            |column: &Column| postcard::to_allocvec(&TerrainSnapshot(column.clone())).unwrap();
+        let original = world.column(pos).clone();
+        let sky = encode(&original);
+        let (before, baseline) = column_quads(pos, &original, [None; 8]);
+
+        assert!(world.set(15, 319, -1, Block::Glowstone));
+        let one = encode(world.column(pos));
+        assert!(one.len() <= sky.len() + 4);
+        let TerrainSnapshot(lamp) = postcard::from_bytes(&one).unwrap();
+        let (lit, light) = column_quads(pos, &lamp, [None; 8]);
+        assert!(lit.bytes != before.bytes);
+        assert_eq!(light.sample([15, 319, -1]).unwrap() & 15, 15);
+
+        // Editing a transferred page must preserve the other cell, even
+        // when it is the only one left and the live tally was not sent.
+        world = World::with_generator(79, generator);
+        world.install(pos, lamp.clone());
+        assert!(world.set(0, 304, -16, Block::Dirt));
+        let pair = encode(world.column(pos));
+        let TerrainSnapshot(two) = postcard::from_bytes(&pair).unwrap();
+        world = World::with_generator(79, generator);
+        world.install(pos, two);
+        assert!(world.set(0, 304, -16, Block::Air));
+        assert_eq!(world.loaded_cell([15, 319, -1]), Some(Block::Glowstone));
+        assert!(world.set(15, 319, -1, Block::Air));
+        let cleared = world.column(pos);
+        assert_eq!(encode(cleared), sky);
+        let (mesh, light) = column_quads(pos, cleared, [None; 8]);
+        assert!(mesh.bytes == before.bytes);
+        assert_eq!(mesh.draws.ends, before.draws.ends);
+        assert!(light.cells == baseline.cells);
+        assert_eq!(lamp.get_signed(15, 319, 15), Block::Glowstone);
+    }
+
+    #[test]
     fn generated_neighbors_stay_in_worker_until_a_real_edit_or_a_newer_write() {
         let (mut input, mut worker) = (Cache::default(), Cache::default());
         let mut world = World::with_generator(64, Generator::Tall);

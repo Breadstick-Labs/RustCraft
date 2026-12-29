@@ -31,11 +31,13 @@ impl ChunkPos {
 #[derive(Clone)]
 enum Section {
     Uniform(Block),
+    // Store the first non-Air cell without allocating a 16³ page.
+    Single(u16, Block),
     // Most generated sections only use the first 256 entries. Keep those
     // at one byte per voxel, even in worlds that also contain wider states.
-    Compact(Arc<[u8; SECTION_VOLUME]>),
+    Compact(Arc<[u8; SECTION_VOLUME]>, u16),
     Deep(Arc<deep::Packed>),
-    Dense(Arc<[Block; SECTION_VOLUME]>),
+    Dense(Arc<[Block; SECTION_VOLUME]>, u16),
 }
 
 impl Section {
@@ -43,27 +45,95 @@ impl Section {
     fn get(&self, index: usize) -> Block {
         match self {
             Self::Uniform(fill) => *fill,
-            Self::Compact(ids) => Block::ALL[usize::from(ids[index])],
+            Self::Single(at, block) => {
+                if usize::from(*at) == index {
+                    *block
+                } else {
+                    Block::Air
+                }
+            }
+            Self::Compact(ids, _) => Block::ALL[usize::from(ids[index])],
             Self::Deep(packed) => packed.get(index),
-            Self::Dense(cells) => cells[index],
+            Self::Dense(cells, _) => cells[index],
         }
     }
 
-    fn cells_mut(&mut self) -> &mut [Block; SECTION_VOLUME] {
+    // Zero on a mixed page means its occupancy is unknown. Bulk writes
+    // and Worker transfers need no bookkeeping. Count just once, on the
+    // first removal, and carry the tally with subsequent edits and clones.
+    fn replace(&mut self, index: usize, old: Block, block: Block) {
+        debug_assert_ne!(old, block);
+        let count = match self {
+            Self::Uniform(Block::Air) => {
+                *self = Self::Single(index as u16, block);
+                return;
+            }
+            Self::Single(at, value) if usize::from(*at) == index => {
+                if block == Block::Air {
+                    *self = Self::Uniform(Block::Air);
+                } else {
+                    *value = block;
+                }
+                return;
+            }
+            Self::Single(..) => 2,
+            Self::Uniform(_) => SECTION_VOLUME as u16 - u16::from(block == Block::Air),
+            Self::Compact(_, n) | Self::Dense(_, n) if *n != 0 => {
+                *n + u16::from(old == Block::Air) - u16::from(block == Block::Air)
+            }
+            _ if block == Block::Air => self.count_occupied() - 1,
+            _ => 0,
+        };
+        if count == 0 && block == Block::Air {
+            *self = Self::Uniform(Block::Air);
+        } else if let Self::Compact(ids, n) = self
+            && let Ok(id) = u8::try_from(block.state_id())
+        {
+            *n = count;
+            Arc::make_mut(ids)[index] = id;
+        } else {
+            self.cells_mut(count)[index] = block;
+        }
+    }
+
+    fn count_occupied(&self) -> u16 {
         match self {
-            Self::Uniform(fill) => *self = Self::Dense(Arc::new([*fill; SECTION_VOLUME])),
-            Self::Compact(ids) => {
-                *self = Self::Dense(Arc::new(std::array::from_fn(|i| {
-                    Block::ALL[usize::from(ids[i])]
-                })));
+            Self::Single(..) => 1,
+            Self::Uniform(b) => u16::from(*b != Block::Air) * SECTION_VOLUME as u16,
+            Self::Compact(ids, _) => {
+                ids.iter().filter(|&&id| id != Block::Air as u8).count() as u16
+            }
+            Self::Dense(cells, _) => cells.iter().filter(|&&b| b != Block::Air).count() as u16,
+            Self::Deep(packed) => (0..SECTION_VOLUME)
+                .filter(|&i| packed.get(i) != Block::Air)
+                .count() as u16,
+        }
+    }
+
+    fn cells_mut(&mut self, count: u16) -> &mut [Block; SECTION_VOLUME] {
+        match self {
+            Self::Uniform(fill) => *self = Self::Dense(Arc::new([*fill; SECTION_VOLUME]), count),
+            Self::Single(at, block) => {
+                let mut cells = [Block::Air; SECTION_VOLUME];
+                cells[usize::from(*at)] = *block;
+                *self = Self::Dense(Arc::new(cells), count);
+            }
+            Self::Compact(ids, _) => {
+                *self = Self::Dense(
+                    Arc::new(std::array::from_fn(|i| Block::ALL[usize::from(ids[i])])),
+                    count,
+                );
             }
             Self::Deep(packed) => {
-                *self = Self::Dense(Arc::new(std::array::from_fn(|i| packed.get(i))));
+                *self = Self::Dense(Arc::new(std::array::from_fn(|i| packed.get(i))), count);
             }
-            Self::Dense(cells) => return Arc::make_mut(cells),
+            Self::Dense(cells, n) => {
+                *n = count;
+                return Arc::make_mut(cells);
+            }
         }
         match self {
-            Self::Dense(cells) => Arc::make_mut(cells),
+            Self::Dense(cells, _) => Arc::make_mut(cells),
             _ => unreachable!(),
         }
     }
@@ -239,9 +309,17 @@ impl Column {
         let start = (y % WIDTH * WIDTH + z) * WIDTH;
         match &self.sections[y / WIDTH] {
             Section::Uniform(b) => [table[*b as usize]; WIDTH],
-            Section::Compact(ids) => std::array::from_fn(|i| table[usize::from(ids[start + i])]),
+            Section::Single(at, block) => {
+                let mut row = [table[Block::Air as usize]; WIDTH];
+                let i = usize::from(*at);
+                if i / WIDTH == start / WIDTH {
+                    row[i % WIDTH] = table[*block as usize];
+                }
+                row
+            }
+            Section::Compact(ids, _) => std::array::from_fn(|i| table[usize::from(ids[start + i])]),
             Section::Deep(packed) => std::array::from_fn(|i| table[packed.get(start + i) as usize]),
-            Section::Dense(cells) => std::array::from_fn(|i| table[cells[start + i] as usize]),
+            Section::Dense(cells, _) => std::array::from_fn(|i| table[cells[start + i] as usize]),
         }
     }
 
@@ -274,7 +352,7 @@ impl Column {
         let height = (height as i32 - self.min_y) as usize;
         let table = &*FILL;
         for (section, y0) in self.sections.iter_mut().zip((0..height).step_by(WIDTH)) {
-            let cells = section.cells_mut();
+            let cells = section.cells_mut(0);
             for dy in 0..WIDTH.min(height - y0) {
                 let cell = &mut cells[(dy * WIDTH + z) * WIDTH + x];
                 let next = block(self.min_y + (y0 + dy) as i32);
@@ -539,13 +617,7 @@ impl Column {
         }
         self.sources.update(x, y, z, old, block);
         self.plants[y / WIDTH] = self.plants[y / WIDTH] - ticks(old) + ticks(block);
-        if let Section::Compact(ids) = section
-            && let Ok(id) = u8::try_from(block.state_id())
-        {
-            Arc::make_mut(ids)[index] = id;
-        } else {
-            section.cells_mut()[index] = block;
-        }
+        section.replace(index, old, block);
         true
     }
 
@@ -572,11 +644,15 @@ impl Column {
             let y = y + offset;
             let (source, open) = &mut layers[y / WIDTH];
             let i = (y % WIDTH * WIDTH + z) * WIDTH + x;
-            if let Some(section) = source.as_ref() {
+            if let Some(section) = source.as_deref_mut() {
                 if !accepts(section.get(i)) {
                     return;
                 }
-                *open = Some(source.take().unwrap().cells_mut());
+                if let Section::Single(_, b) = section {
+                    *b = rock;
+                    return;
+                }
+                *open = Some(source.take().unwrap().cells_mut(0));
             }
             let cell = &mut open.as_mut().unwrap()[i];
             if accepts(*cell) {
@@ -588,25 +664,59 @@ impl Column {
     pub(crate) fn compact(&mut self) {
         for (i, section) in self.sections.iter_mut().enumerate() {
             match section {
-                Section::Dense(cells) if cells.iter().all(|b| *b == cells[0]) => {
+                Section::Dense(cells, _) if cells.iter().all(|b| *b == cells[0]) => {
                     *section = Section::Uniform(cells[0]);
                 }
-                Section::Dense(cells) if self.min_y + ((i * WIDTH) as i32) < 0 => {
+                Section::Dense(cells, _) if self.min_y + ((i * WIDTH) as i32) < 0 => {
                     if let Some(packed) = deep::Packed::new(cells) {
                         *section = Section::Deep(Arc::new(packed));
                     }
                 }
-                Section::Compact(ids) if ids.iter().all(|id| *id == ids[0]) => {
+                Section::Compact(ids, _) if ids.iter().all(|id| *id == ids[0]) => {
                     *section = Section::Uniform(Block::ALL[usize::from(ids[0])]);
                 }
-                Section::Dense(cells) if cells.iter().all(|b| b.state_id() <= u8::MAX.into()) => {
-                    *section = Section::Compact(Arc::new(std::array::from_fn(|i| {
-                        cells[i].state_id() as u8
-                    })));
+                Section::Dense(cells, n)
+                    if cells.iter().all(|b| b.state_id() <= u8::MAX.into()) =>
+                {
+                    *section = Section::Compact(
+                        Arc::new(std::array::from_fn(|i| cells[i].state_id() as u8)),
+                        *n,
+                    );
                 }
                 _ => {}
             }
         }
+    }
+}
+
+#[test]
+fn shared_sections_release_only_when_every_state_is_literal_air() {
+    use Block::{Air, CaveAir, Dirt, Stone, VoidAir};
+    for (y, kept) in [(-64, Stone), (0, Dirt), (319, CaveAir), (319, VoidAir)] {
+        let mut col = Column::empty_for(crate::Generator::Fields);
+        let section = (y - col.min_y()) as usize / WIDTH;
+        assert!(col.set_signed(0, y, 0, Stone));
+        col.fill_vertical(15, 15, col.max_y() as usize, |h| {
+            if h == y { kept } else { Air }
+        });
+        col.compact();
+        let both = col.clone();
+        assert!(col.set_signed(0, y, 0, Air));
+        assert_eq!(col.get_signed(15, y, 15), kept);
+        assert_eq!(col.occupied_height(), (section + 1) * WIDTH);
+        assert!(col.set_signed(1, y, 1, Stone));
+        assert!(col.set_signed(1, y, 1, VoidAir));
+        assert!(col.set_signed(1, y, 1, Air));
+        let last = col.clone();
+        assert!(col.set_signed(15, y, 15, Air));
+        assert_eq!(col.uniform_section(section), Some(Air));
+        assert_eq!(col.occupied_height(), 0);
+        assert_eq!(both.get_signed(0, y, 0), Stone);
+        assert_eq!(last.get_signed(15, y, 15), kept);
+        assert_eq!(
+            last.single_terrain_edit(&col),
+            Some(([15, y, 15], kept, Air))
+        );
     }
 }
 
@@ -640,14 +750,14 @@ fn compact_sections_promote_without_truncating_or_changing_a_snapshot() {
         col.set(id % WIDTH, 31, id / WIDTH, Block::ALL[id]);
     }
     col.compact();
-    assert!(matches!(col.sections[1], Section::Compact(_)));
+    assert!(matches!(col.sections[1], Section::Compact(..)));
     let states = std::array::from_fn(|i| Block::ALL[i]);
     let old = col.clone();
     assert!(col.set(1, 31, 0, Block::Water));
-    assert!(matches!(col.sections[1], Section::Compact(_)));
+    assert!(matches!(col.sections[1], Section::Compact(..)));
     assert!(col.set(0, 30, 0, Block::ALL[256]));
     col.compact();
-    assert!(matches!(col.sections[1], Section::Dense(_)));
+    assert!(matches!(col.sections[1], Section::Dense(..)));
     assert_eq!(old.get(0, 30, 0), Block::Air);
     assert_eq!(col.get(0, 30, 0), Block::ALL[256]);
     for id in 0..=255 {
@@ -664,7 +774,7 @@ fn compact_sections_promote_without_truncating_or_changing_a_snapshot() {
     }
     col.set(0, 30, 0, Block::Air);
     col.compact();
-    assert!(matches!(col.sections[1], Section::Compact(_)));
+    assert!(matches!(col.sections[1], Section::Compact(..)));
 }
 
 #[test]
@@ -716,7 +826,8 @@ fn quarry_opens_only_writable_rock_and_preserves_shared_sections() {
             assert_eq!(a.get(i), b.get(i));
         }
     }
-    let (Section::Compact(a), Section::Compact(b)) = (&saved.sections[2], &c.sections[2]) else {
+    let (Section::Compact(a, _), Section::Compact(b, _)) = (&saved.sections[2], &c.sections[2])
+    else {
         panic!("untouched palette was promoted")
     };
     assert!(Arc::ptr_eq(a, b));
