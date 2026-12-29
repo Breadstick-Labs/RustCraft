@@ -153,7 +153,9 @@ fn horse_coats_and_equipment_are_distinct_and_repeatable_on_a_warm_stage() -> Re
         night.night = true;
         assert!(saved != night.image(&mut stage)?);
     }
-    assert_eq!(frames.len(), 2 * (70 + 1 + 12 + 3));
+    let coats = 2 * horse::COATS.len() * horse::MARKINGS.len();
+    let equipment = 1 + 2 * horse::PLATES.len() + 3;
+    assert_eq!(frames.len(), Look::ALL.len() * (coats + equipment));
     Ok(())
 }
 

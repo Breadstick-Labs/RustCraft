@@ -1831,9 +1831,13 @@ impl Actors {
         // wipe. Sweeping the idle set together preserves draw order
         // independently of the randomized hash iteration order.
         const IDLE_BYTES: u64 = 16 << 20;
+        self.trim_idle_models(IDLE_BYTES);
+    }
+
+    pub(in crate::renderer) fn trim_idle_models(&mut self, budget: u64) {
         // Dye and reef colors live on instances. Keep their canonical
         // shape warm when Studio scrubs across a cut or a herd returns.
-        if self.idle_mesh_bytes() <= IDLE_BYTES {
+        if self.idle_mesh_bytes() <= budget {
             return;
         }
         self.creature_models

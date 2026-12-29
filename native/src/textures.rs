@@ -646,5 +646,6 @@ pub(crate) fn repainted() -> RgbaImage {
             *channel = ((3 * u16::from(*channel) + ink) / 4) as u8;
         }
     }
+    concrete::restore_masks(&mut atlas);
     atlas
 }
