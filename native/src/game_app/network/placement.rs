@@ -163,23 +163,24 @@ impl Placements {
         }
     }
 
-    // Keep the exact same material while its mesh is pending. A break,
-    // replacement or unload must remove the temporary faces immediately.
-    fn discard_changed(&mut self, world: &World) -> bool {
-        let len = self.draw_only.len();
-        self.draw_only
-            .retain(|&(cell, block)| world.loaded_cell(cell).map(Block::effective) == Some(block));
-        len != self.draw_only.len()
+    // Once terrain takes over, temporary faces own no collision. Changing
+    // those faces must never reset a stride or discard an unsent control.
+    // Motion replays against the new terrain regardless of mesh timing.
+    fn retain_faces(&mut self, world: &World, current: impl Fn(Cell) -> bool) {
+        self.draw_only.retain(|&(cell, block)| {
+            world.loaded_cell(cell).map(Block::effective) == Some(block) && !current(cell)
+        });
     }
 
     // Only a change to support invalidates motion. Losing a reservation
     // to the same confirmed cube still leaves the player standing on it.
     pub(super) fn reconcile(&mut self, world: &mut World, through: u64, belt: &Belt) -> bool {
         self.cubes.clear();
-        let mut lost_support = self.discard_changed(world);
+        self.retain_faces(world, |_| false);
         if self.attempts.is_empty() {
-            return lost_support;
+            return false;
         }
+        let mut lost_support = false;
         // Rebuild in press order, without consulting the previous overlay.
         // A refused parent invalidates its children, not unrelated actions.
         let mut available = *belt;
@@ -216,21 +217,20 @@ impl Placements {
         if len == 0 && self.draw_only.is_empty() {
             return false;
         }
-        let mut lost_support = self.discard_changed(world);
         self.attempts.retain(|p| {
             if world.loaded_cell(p.cell).map(Block::effective) != Some(Block::Air)
                 || !p.supported(world, &self.cubes)
             {
-                lost_support = true;
                 return false;
             }
             self.cubes.push((p.cell, p.block));
             true
         });
-        if len != self.attempts.len() {
+        let lost_support = len != self.attempts.len();
+        if lost_support {
             world.preview_blocks(&self.cubes);
         }
-        self.draw_only.retain(|&(cell, _)| !current(cell));
+        self.retain_faces(world, current);
         self.cubes.extend_from_slice(&self.draw_only);
         lost_support
     }
@@ -445,11 +445,9 @@ mod tests {
                     w.unload(ChunkPos::at(A[0], A[2]));
                 }
                 assert_eq!(w.loaded_block(A), next);
-                // In the unchanged case a matching mesh ends the cover.
-                assert_eq!(
-                    p.retire(&mut w, |_| next == Some(Block::Dirt)),
-                    next != Some(Block::Dirt)
-                );
+                // A changed cell or matching mesh ends only the visual cover.
+                assert!(!p.retire(&mut w, |_| next == Some(Block::Dirt)));
+                assert_eq!(w.loaded_block(A), next);
                 assert!(p.cubes.is_empty() && p.draw_only.is_empty());
             }
         }
@@ -690,6 +688,68 @@ mod tests {
     }
 
     #[test]
+    fn mesh_publication_does_not_decide_whether_a_stride_survives() {
+        use super::super::{Explorer, Player, movement::Motion};
+        use rustcraft_net::TICK_DURATION;
+        use web_time::Instant;
+
+        // Confirm one cube, then change it halfway through an unsent step.
+        // Both mesh schedules must replay the step against the new floor.
+        for published in [true, false] {
+            for (cell, next) in [
+                ([10, 121, 12], Block::Air),
+                ([8, 120, 12], Block::Stone),
+                ([8, 120, 12], Block::Air),
+            ] {
+                let mut w = World::new(42);
+                let mut p = Placements::default();
+                let [x, y, z] = cell;
+                w.set(8, 120, 12, Block::Stone);
+                w.set(x, y, z, Block::Air);
+                assert!(p.reserve(1, cell, Block::Dirt, None, None));
+                p.sync(&mut w);
+                w.set(x, y, z, Block::Dirt);
+                assert!(!p.reconcile(&mut w, 1, &[None; 9]));
+                assert!(!p.retire(&mut w, |_| published));
+                assert_eq!(p.cubes.len(), usize::from(!published));
+
+                let mut body = Player::new(42);
+                body.relocate([8.5, 121., 12.5]);
+                let actor = Explorer::default();
+                Input::default().step_player(&mut w, &mut body, &actor);
+                assert!(body.grounded());
+                let mut motion = Motion::default();
+                let start = Instant::now();
+                motion.receive(start, 30, body, 0, &actor, &mut w);
+                motion.sent_sample(start, Default::default(), &actor, &mut w);
+                let step = Input {
+                    movement: [0, 1],
+                    ..Default::default()
+                };
+                let at = start + TICK_DURATION;
+                motion.live(at, step, &actor, &mut w);
+                let now = at + TICK_DURATION / 2;
+                let before = motion.position(now).unwrap();
+                assert!(before.z < body.feet[2]);
+
+                w.set(x, y, z, next);
+                if p.reconcile(&mut w, 2, &[None; 9]) {
+                    motion.correct();
+                }
+                motion.receive(now, 31, body, 0, &actor, &mut w);
+                assert_eq!(w.loaded_block(cell), Some(next));
+                assert!(!p.retire(&mut w, |_| false));
+                assert!(p.cubes.is_empty() && p.draw_only.is_empty());
+                let after = motion.position(now).unwrap();
+                assert_eq!(after.z, before.z, "{cell:?} {next:?} published={published}");
+                step.step_player(&mut w, &mut body, &actor);
+                assert_eq!(motion.predicted_feet(), Some(body.feet));
+                assert_eq!(body.grounded(), y != 120 || next != Block::Air);
+            }
+        }
+    }
+
+    #[test]
     fn publication_can_take_longer_than_the_sound_window() {
         let mut w = world();
         let mut p = Placements::default();
@@ -702,7 +762,7 @@ mod tests {
         assert!(!p.reconcile(&mut w, 3, &[None; 9]));
         w.set(A[0], A[1], A[2], Block::Air);
         assert_eq!(w.loaded_block(A), Some(Block::Air));
-        assert!(p.reconcile(&mut w, 4, &[None; 9]));
+        assert!(!p.reconcile(&mut w, 4, &[None; 9]));
         assert!(p.cubes.is_empty());
         assert!(!p.retire(&mut w, |_| false));
         assert!(p.cubes.is_empty());

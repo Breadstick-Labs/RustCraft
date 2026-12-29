@@ -178,10 +178,12 @@ An owner receipt must match the sequence, destination and material. A matching
 block from another player cannot prove success. Rejection discards the
 reservation and predicted support. As soon as a matching block arrives,
 real terrain supplies collision, regardless of who placed it. Its temporary
-faces remain visible until the mesh is ready. An identical replacement keeps
-the current camera path. A different material, break or unload cancels those
-faces on the next draw. The client rechecks newer supports and belt costs in
-press order before replaying movement.
+faces remain visible until the mesh is ready. A different material, break
+or unload cancels those faces on the next draw. Removing temporary faces
+does not interrupt a stride. Movement uses the updated terrain even if
+the mesh is late, so a missing floor can still start a fall. The client
+rechecks pending supports and belt costs in press order before replaying
+movement.
 
 When dense columns fill the patch budget, the server reserves room for the
 owner's actual placement cell and invalidates that column's baseline.
