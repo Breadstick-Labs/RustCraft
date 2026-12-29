@@ -28,13 +28,19 @@ See the [trace recipe](../scripts/interaction/README.md) and
    retain that draw's aim. A number key or wheel step between clicks changes
    the stack for the next click. Each Use also remembers whether Sneak was
    down. The client and host pick from the same eye height for that press,
-   even if the player stands up before the tick. Movement follows the live
-   stance. When a stationary placement waits for a send slot, the client
-   sends the click and any earlier selection before the next step or jump.
-   Otherwise the host would move first and pick a different face. A tap
-   already sampled at the click keeps its place. The client checks every
-   target before any preview changes the world. The server may reject an
-   occupied destination.
+   even if the player stands up before the tick.
+
+   A held direction follows the camera. A tap that ends before a tick
+   keeps its own heading, Sneak and Sprint. For example, take a short step
+   along a bank, stop, turn to face the gap and place a block. Even if
+   the requests arrive together, the host walks along the bank and picks
+   across the gap. The host and local preview use the same stride controls.
+
+   When a stationary placement waits for a send slot, the client finishes
+   the earlier tap, then sends the click before any later step or jump.
+   Each queued action keeps its original order. Opening a menu cancels
+   unsent movement. The client checks every target before any preview
+   changes the world. The server may reject an occupied destination.
 3. The [host reader](../multiplayer/src/host/link.rs) keeps decoding into a
    bounded channel while the session waits on a tick or writes a view.
    [Admission](../multiplayer/src/host/session.rs) folds redundant controls into

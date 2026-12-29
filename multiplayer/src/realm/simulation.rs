@@ -163,11 +163,9 @@ impl<S> Simulation<S> {
             );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 let inbox = p.inbox.get_mut().expect("player inbox");
-                let mut strides = if local.is_some() && id == session::OWNER {
-                    inbox.pending.local_strides()
-                } else {
-                    Default::default()
-                };
+                let mut strides = inbox
+                    .pending
+                    .strides(local.is_some() && id == session::OWNER);
                 p.input = inbox.pending.sample_for_tick();
                 if p.resolved.through != inbox.pending.applied {
                     p.blocking = None;
