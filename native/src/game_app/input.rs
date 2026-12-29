@@ -598,7 +598,11 @@ impl PlayInput {
         if locked(explorer) || explorer.interaction.resting() {
             return "";
         }
-        match [explorer.pack.items.belt[slot], explorer.gear.offhand].into_iter().flatten().find(|s| consumable_stack(*s)) {
+        match [explorer.pack.items.belt[slot], explorer.gear.offhand]
+            .into_iter()
+            .flatten()
+            .find(|s| consumable_stack(*s))
+        {
             Some(s) if super::activity::is_drink(s.id) => "Drink",
             Some(_) => "Eat",
             None => "",

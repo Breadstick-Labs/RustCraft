@@ -75,7 +75,8 @@ impl Wardrobe {
             sneak: false,
         };
         let mut model = Vec::with_capacity(432);
-        let (_, left_start) = crate::avatars::append_explorer(&mut model, &peer, 0, stride, yaw, false, None);
+        let (_, left_start) =
+            crate::avatars::append_explorer(&mut model, &peer, 0, stride, yaw, false, None);
         let tilt = Quat::from_rotation_x(-0.125);
         for v in &mut model {
             v.pos = (tilt * Vec3::from(v.pos)).to_array();
@@ -100,15 +101,19 @@ impl Wardrobe {
                 (b - a).cross(c - a).z < 0.
             })
             .collect();
-        faces.sort_by(|(a, _), (b, _)| (b[0].pos[2] + b[2].pos[2]).total_cmp(&(a[0].pos[2] + a[2].pos[2])));
+        faces.sort_by(|(a, _), (b, _)| {
+            (b[0].pos[2] + b[2].pos[2]).total_cmp(&(a[0].pos[2] + a[2].pos[2]))
+        });
         // Project the hotbar atlas onto held blocks, including pack and
         // material variants. Keep the skin, armor and held faces depth sorted.
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
         let hands = [held, offhand.map(|s| s.stack)];
-        let blocks = hands.map(|stack| stack
-            .and_then(crate::item_art::model_block)
-            .map(crate::item_art::item_pose)
-            .and_then(|b| crate::item_art::block_icon(ui.ctx(), b)));
+        let blocks = hands.map(|stack| {
+            stack
+                .and_then(crate::item_art::model_block)
+                .map(crate::item_art::item_pose)
+                .and_then(|b| crate::item_art::block_icon(ui.ctx(), b))
+        });
         let worn = rustcraft_voxel::Block::from_launch_id(armor[0])
             .filter(|b| b.is_head())
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
@@ -123,8 +128,8 @@ impl Wardrobe {
             }
         };
         let sprites = crate::item_art::sprite_texture(ui.ctx()).id();
-        let texture =
-            |&(face, hand): &(&[crate::terrain::Vertex; 6], usize)| match crate::terrain::tile_index(face[0].tile) {
+        let texture = |&(face, hand): &(&[crate::terrain::Vertex; 6], usize)| {
+            match crate::terrain::tile_index(face[0].tile) {
                 400 => Some(self.texture.id()),
                 480 => Some(sprites),
                 tile if tile < 400
@@ -147,7 +152,8 @@ impl Wardrobe {
                     material_block(face, hand).map(|b| b.texture)
                 }
                 _ => None,
-            };
+            }
+        };
         for run in faces.chunk_by(|a, b| texture(a) == texture(b)) {
             let material = texture(&run[0]);
             let mut mesh = material.map(egui::Mesh::with_texture).unwrap_or_default();

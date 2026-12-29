@@ -126,7 +126,12 @@ mod tests {
     #[test]
     fn world_resolves_pvp_before_the_wall_and_the_raised_shield_only_once() -> anyhow::Result<()> {
         use rustcraft_survival::{Stack, life::combat::SHIELD};
-        for (pvp, guard, left, expected) in [(false, false, false, 20), (true, true, false, 20), (true, true, true, 20), (true, false, false, 13)] {
+        for (pvp, guard, left, expected) in [
+            (false, false, false, 20),
+            (true, true, false, 20),
+            (true, true, true, 20),
+            (true, false, false, 13),
+        ] {
             let dir = tempfile::tempdir()?;
             let mut realm = Realm::open(dir.path(), "Archers", None)?;
             let a = [1; 32];
@@ -192,7 +197,10 @@ mod tests {
                     "pvp {pvp}, guard {guard}"
                 );
                 if left {
-                    assert_eq!(realm.explorers[&b].pack.items.belt[0], Some(Stack::one(267)));
+                    assert_eq!(
+                        realm.explorers[&b].pack.items.belt[0],
+                        Some(Stack::one(267))
+                    );
                     assert_eq!(realm.explorers[&b].gear.offhand.unwrap().meta, 8);
                 } else if guard {
                     assert_eq!(realm.explorers[&b].pack.items.belt[0].unwrap().meta, 8);

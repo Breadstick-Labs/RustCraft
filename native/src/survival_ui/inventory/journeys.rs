@@ -35,7 +35,12 @@ impl Game {
         let mut life = Life::default();
         world.set(0, 110, 0, block);
         world.set(0, 111, 0, Block::Air);
-        life.act(&mut world, &mut actor, AIM, false, Some(Command::Use));
+        let command = if block == Block::Air {
+            Command::Inventory
+        } else {
+            Command::Use
+        };
+        life.act(&mut world, &mut actor, AIM, false, Some(command));
         assert_ne!(actor.station, Station::Closed, "{block:?}");
         let mut game = Self {
             ctx,
@@ -562,4 +567,26 @@ fn workshop_outputs_spend_only_the_displayed_inputs_and_levels() {
         assert_eq!(game.actor.pack.grid.slots, [None; 9]);
         assert!(game.actor.workshop().is_none());
     }
+}
+
+#[test]
+fn rendered_pack_offhand_equips_and_returns_the_held_stack() {
+    let mut game = Game::open(Block::Air);
+    let shield = Stack::one(700);
+    game.actor.pack.items.belt[1] = Some(shield);
+    let slots = game.slots();
+    assert_eq!(slots.len(), 46);
+    let offhand = slots[4].center();
+    let belt = slots[slots.len() - 8].center();
+    game.click(belt, false);
+    game.click(offhand, false);
+    assert_eq!(game.actor.pack.cursor, None);
+    assert_eq!(game.actor.gear.offhand, Some(shield));
+    assert_eq!(game.actor.pack.items.belt[1], None);
+    assert_eq!(game.actor.offhand_view().unwrap().stack, shield);
+    game.click(offhand, false);
+    game.click(belt, false);
+    assert_eq!(game.actor.pack.cursor, None);
+    assert_eq!(game.actor.pack.items.belt[1], Some(shield));
+    assert!(game.actor.offhand_view().is_none());
 }

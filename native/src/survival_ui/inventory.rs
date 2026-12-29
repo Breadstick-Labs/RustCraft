@@ -130,7 +130,13 @@ fn equipment(
             .gear
             .armor
             .map(|item| item.map_or(0, |s| s.worn_appearance()));
-        wardrobe.inventory(ui, portrait.size(), armor, actor.pack.items.belt[active], actor.offhand_view());
+        wardrobe.inventory(
+            ui,
+            portrait.size(),
+            armor,
+            actor.pack.items.belt[active],
+            actor.offhand_view(),
+        );
     });
     slot_at(
         ui,

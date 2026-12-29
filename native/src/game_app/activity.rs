@@ -636,7 +636,11 @@ impl Desktop {
             .filter(|n| {
                 current_notice(
                     *n,
-                    self.explorer.pack.items.belt[self.player.slot],
+                    if self.explorer.interaction.offhand {
+                        self.explorer.gear.offhand
+                    } else {
+                        self.explorer.pack.items.belt[self.player.slot]
+                    },
                     if self.explorer.mode == Mode::Creative {
                         0
                     } else {
@@ -783,7 +787,11 @@ impl Desktop {
             return None;
         }
         let activity = self.displayed_interaction();
-        let stack = self.explorer.pack.items.belt[self.player.slot];
+        let stack = if activity.offhand && activity.eating() {
+            self.explorer.gear.offhand
+        } else {
+            self.explorer.pack.items.belt[self.player.slot].or(self.explorer.gear.offhand)
+        };
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
         let gamepad = !touch && super::pad_ui::navigation(paint.ctx()).active;

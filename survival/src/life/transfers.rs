@@ -127,9 +127,11 @@ pub(super) fn on_palette(cmd: Command) -> bool {
                 && matches!(to, Slot::Belt(_) | Slot::Offhand)
         }
         Command::TakeOutput(_) => false,
-        // The first nine addresses are the only writable palette cells.
         Command::Spread(targets) => {
-            targets.is_creative() && targets.0 & !(Spread::STYLE | 0x1ff) == 0
+            let visible = Spread::addresses()
+                .filter(|(_, slot)| matches!(slot, Slot::Belt(_) | Slot::Offhand))
+                .fold(Spread::STYLE, |mask, (bit, _)| mask | bit);
+            targets.is_creative() && targets.0 & !visible == 0
         }
         _ => true,
     }
@@ -178,7 +180,9 @@ impl Life {
                     let next = match index {
                         None => None,
                         Some(index) => {
-                            let Some(stack) = crate::creative::stack(usize::from(index)) else { return true };
+                            let Some(stack) = crate::creative::stack(usize::from(index)) else {
+                                return true;
+                            };
                             Some(stack)
                         }
                     };
