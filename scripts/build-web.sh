@@ -9,7 +9,7 @@ CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --locked --release -p rustcraf
 output=$(mktemp -d "$target/web-build.XXXXXXXX")
 trap 'rm -rf -- "$output"' EXIT
 # Drop the optional name section from both downloads. This leaves room
-# for the complete art for both looks under the per-file site limit.
+# for the Classic artwork under the per-file site limit.
 wasm-bindgen "$target/wasm32-unknown-unknown/release/rustcraft-native.wasm" \
   --target web --out-dir "$output" --out-name rustcraft --no-typescript --remove-name-section
 # Keep item-studio out of the player and publish both modules atomically.

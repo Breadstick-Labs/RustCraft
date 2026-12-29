@@ -1,6 +1,8 @@
 //! Fungal gardens occupy two rows after the mangrove tiles. A pack
 //! replaces a face via its parent material, independently of other faces.
-use super::{Look, Rgba, RgbaImage, Tile, grain, storybook};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, grain};
 use rustcraft_voxel::Block;
 
 pub(super) const FIRST: u32 = 688;
@@ -183,7 +185,7 @@ pub(super) fn draw(pack: &RgbaImage, row: &mut RgbaImage) {
     for slot in (0..15).chain(16..25) {
         let tile = source(FIRST + slot);
         let (id, face) = (tile / 3, tile % 3);
-        let look = super::builtin(pack, id, face);
+        let look = super::is_original_face(pack, id, face);
         for x in 0..16 {
             for y in 0..16 {
                 let Some([r, g, b]) = pigment(slot, x, y) else {
@@ -191,9 +193,8 @@ pub(super) fn draw(pack: &RgbaImage, row: &mut RgbaImage) {
                 };
                 let rgba = [r, g, b, 255];
                 let pixel = match look {
-                    Some(Look::Classic) => Rgba(rgba),
-                    Some(Look::Storybook) => Rgba(storybook::pixel(id, face, x, y, rgba)),
-                    None => {
+                    true => Rgba(rgba),
+                    false => {
                         let base = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                         // Retain the generated cutout when a paint pack
                         // supplies a very different silhouette.

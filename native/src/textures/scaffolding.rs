@@ -1,6 +1,8 @@
 //! Split cane, paired cord wraps and a basket weave. Mirrored edge marks
 //! meet across a run of decks. Both planes have the same sight holes.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 3753;
 pub(crate) const TOP: u32 = 3456;
@@ -21,7 +23,7 @@ pub(crate) fn selector(bottom: bool, face: u32) -> u32 {
 
 // Outer and inner halves of a double hitch. The knot turns down over
 // the rim, so every brown notch on the deck continues onto the edge.
-fn rim(along: u32, depth: u32, story: bool) -> usize {
+fn rim(along: u32, depth: u32) -> usize {
     match (along.min(15 - along), depth) {
         (0, 0) => 4,
         (0, _) => 5,
@@ -30,19 +32,19 @@ fn rim(along: u32, depth: u32, story: bool) -> usize {
         (3 | 6, 0) => 7,
         (3, _) => 0,
         (6, _) => 6,
-        (4, 1) if story => 7,
-        (2 | 5, 0) if !story => 3,
+
+        (2 | 5, 0) => 3,
         (7, 1) => 3,
         (_, 0) => 5,
         _ => 4,
     }
 }
 
-fn pattern(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
+fn pattern(slot: u32, x: u32, y: u32) -> Option<usize> {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     if slot == 0 || slot == 3 {
         if y < 2 || slot == 3 && y >= 14 {
-            return Some(rim(x, v, story));
+            return Some(rim(x, v));
         }
         if u >= 2 {
             return None;
@@ -53,19 +55,15 @@ fn pattern(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
             (3, 0) | (8, 0) => 5,
             (7, _) => 1,
             (8, _) => 3,
-            (4..=6, 0) | (11..=12, 0) if !story => 5,
-            (9..=11, 1) if story => 3,
+            (4..=6, 0) | (11..=12, 0) => 5,
+
             (15, _) => 2,
             (_, 0) => 4,
             _ => 2,
         });
     }
     if u.min(v) < 2 {
-        return Some(if u < v {
-            rim(y, u, story)
-        } else {
-            rim(x, v, story)
-        });
+        return Some(if u < v { rim(y, u) } else { rim(x, v) });
     }
     // Paired cane strips cross between two-pixel openings. Switch which
     // strip passes over at each joint, and reverse it on the underside.
@@ -76,9 +74,8 @@ fn pattern(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
     let across = gap(x) || (!gap(y) && ((x / 4 + y / 4).is_multiple_of(2) ^ (slot == 2)));
     let (along, across) = if across { (x, y) } else { (y, x) };
     Some(match (across % 4, along % 4) {
-        (1, 1 | 2) if story => 11,
         (1, 1 | 2) => 10,
-        (1, 3) if !story => 11,
+        (1, 3) => 11,
         (1, _) => 10,
         (2, 0) => 8,
         _ => 9,
@@ -89,27 +86,20 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut out = RgbaImage::new(256, HEIGHT);
     for slot in 0..4 {
         let face = if slot == 3 { 0 } else { slot };
-        let look = builtin(pack, 5, face);
-        let story = look == Some(Look::Storybook);
-        let palette: [u32; 12] = if story {
-            [
-                0x563022, 0x91512b, 0xbc7937, 0xde9f43, 0xf6c855, 0xffed9c, 0x65303a, 0xa9513d,
-                0x854631, 0xae5e3d, 0xd98250, 0xf5b773,
-            ]
-        } else {
-            [
-                0x513521, 0x755127, 0x997535, 0xc29b43, 0xe2bf57, 0xffe88b, 0x522e24, 0x84482b,
-                0x854828, 0xa46538, 0xc7894c, 0xe0a968,
-            ]
-        };
+        let look = is_original_face(pack, 5, face);
+
+        let palette: [u32; 12] = [
+            0x513521, 0x755127, 0x997535, 0xc29b43, 0xe2bf57, 0xffe88b, 0x522e24, 0x84482b,
+            0x854828, 0xa46538, 0xc7894c, 0xe0a968,
+        ];
         for y in 0..16 {
             for x in 0..16 {
-                let Some(code) = pattern(slot, x, y, story) else {
+                let Some(code) = pattern(slot, x, y) else {
                     continue;
                 };
                 let [_, r, g, b] = palette[code].to_be_bytes();
                 let mut rgb = [r, g, b];
-                if look.is_none() {
+                if !look {
                     let tile = source(face);
                     let px = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                     for c in 0..3 {

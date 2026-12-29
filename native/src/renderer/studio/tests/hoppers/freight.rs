@@ -198,7 +198,7 @@ fn cart_menu_title_and_inventory_fit_small_portrait_and_landscape() -> Result<()
     ctx.style_mut(|style| style.animation_time = 0.001);
     let mut stage = Stage::new(&ctx, state.clone(), &Art::default());
     for (name, art) in packs() {
-        if matches!(name, "Classic" | "Storybook") {
+        if name == "Classic" {
             stage.gpu.apply_art(&stage.state.queue, &art);
             item_art::install(&ctx, &art.terrain);
             menu(&stage, &ctx, name, true)?;

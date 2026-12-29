@@ -139,7 +139,6 @@ impl Catalog {
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 pub(super) struct Options {
-    pub(super) look: Look,
     night: bool,
     yaw: f32,
     pitch: f32,
@@ -167,7 +166,6 @@ pub(super) struct Options {
 }
 
 pub(super) struct Bench {
-    look: Look,
     stage: Stage,
     size: [u32; 2],
     surface: Readback,
@@ -182,31 +180,19 @@ impl Drop for Bench {
 }
 
 impl Bench {
-    pub fn prepare(slot: &mut Option<Self>, state: RenderState, look: Look) -> &mut Self {
-        let bench = slot.get_or_insert_with(|| {
-            let stage = Stage::scene(state, &Art::builtin(look));
+    pub fn prepare(slot: &mut Option<Self>, state: RenderState) -> &mut Self {
+        slot.get_or_insert_with(|| {
+            let stage = Stage::scene(state, &Art::default());
             let size = [640, 480];
             let surface = Readback::new(&stage.state, size);
             Self {
-                look,
                 stage,
                 size,
                 surface,
                 icons: None,
                 site: None,
             }
-        });
-        if bench.look != look {
-            // Keep pipelines, the inspection world and readback surface.
-            // A page from the previous look cannot serve new thumbnails.
-            bench.release_icons();
-            bench
-                .stage
-                .gpu
-                .apply_art(&bench.stage.state.queue, &Art::builtin(look));
-            bench.look = look;
-        }
-        bench
+        })
     }
 
     fn release_icons(&mut self) {
@@ -237,7 +223,7 @@ impl Bench {
             .collect::<Result<_>>()?;
         let ctx = self.icons.get_or_insert_with(|| {
             let ctx = egui::Context::default();
-            item_art::install(&ctx, &self.look.terrain());
+            item_art::install(&ctx, &crate::textures::original());
             ctx
         });
         let state = &self.stage.state;

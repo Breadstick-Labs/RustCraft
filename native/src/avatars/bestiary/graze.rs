@@ -62,12 +62,6 @@ pub(super) fn herd(m: &mut Model) {
         m.part(BODY, [0, y - 7, -z - 7], [4, 4, 2], HONEY);
     }
     m.part(tail([0, h + 6, z + 2]), [0, h + 4, z + 5], [4, 6, 4], cuff);
-    if m.ornate {
-        for f in [z - 2, -z + 2] {
-            m.pair(BODY, [9, h + 6, f], [1, 3, 2], shade(coat, 29));
-        }
-        m.pair(j, [3, y + 3, -z - 9], [3, 1, 1], shade(coat, -30));
-    }
 }
 
 pub(super) fn steed(m: &mut Model) {
@@ -151,9 +145,6 @@ pub(super) fn steed(m: &mut Model) {
         m.pair(j, [5, y - 2, -21], [2, 2, 3], HONEY);
         m.pair(j, [5, y - 1, -16], [1, 2, 9], EARTH);
     }
-    if m.ornate {
-        m.part(j, [0, y + 3, -17], [4, 4, 6], mane);
-    }
 }
 
 pub(super) fn charge(m: &mut Model) {
@@ -194,10 +185,6 @@ pub(super) fn charge(m: &mut Model) {
             m.part(j, [-7, 18, -23], [6, 6, 2], SHELL);
         }
     }
-    if m.ornate {
-        m.pair(BODY, [11, 20, 9], [2, 4, 5], shade(coat, 23));
-        m.pair(j, [9, 19, -22], [3, 3, 3], shade(coat, -23));
-    }
 }
 
 pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
@@ -218,13 +205,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             m.pair(BODY, [x, 17, 9], [5, 7, 10], 0x955932);
             m.pair(BODY, [x, 21, 9], [6, 2, 11], 0xd4974e);
             m.pair(BODY, [x + 3, 19, 9], [1, 3, 2], HONEY);
-            if m.ornate {
-                m.pair(BODY, [x + 3, 18, 9], [2, 1, 1], 0x5c3725);
-                for z in [5, 13] {
-                    m.pair(BODY, [x, 17, z], [6, 7, 1], EARTH);
-                    m.pair(BODY, [x, 22, z], [6, 1, 1], EARTH);
-                }
-            }
         }
         Harness::Carpet(color) => {
             let [r, g, b] = crate::item_art::DYES[usize::from(color)];
@@ -248,11 +228,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             let (a, b) = if color % 2 == 0 { (3, 5) } else { (5, 3) };
             m.pair(BODY, [12, 21, 1], [1, a, b], thread);
             m.pair(BODY, [13, 21, 1], [1, 1, 1], hem);
-            if m.ornate {
-                for z in [-3, 1, 5] {
-                    m.pair(BODY, [12, 15, z], [1, 1, 2], HONEY);
-                }
-            }
         }
         Harness::Saddle { ridden } if m.kind == Strider => {
             let j = head([0, 19, 0]);
@@ -266,14 +241,10 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
                 [2, 3, 5],
                 if ridden { HONEY } else { SHELL },
             );
-            if m.ornate {
-                m.pair(j, [10, 32, 0], [1, 2, 16], 0x158e8a);
-                m.pair(j, [12, 30, 4], [2, 2, 2], HONEY);
-            }
         }
         Harness::Saddle { ridden } if m.kind.camel() => {
             // Two pads either side of the hump, a broad blanket and a
-            // separate girth for each rider. Both looks use the same rig.
+            // separate girth for each rider.
             let hide = 0x764029;
             m.part(BODY, [0, 23, 1], [20, 2, 27], 0xa54e30);
             m.pair(BODY, [10, 20, 1], [2, 8, 27], 0x21666b);
@@ -288,10 +259,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
                     [2, 2, 4],
                     if ridden { HONEY } else { SHELL },
                 );
-                if m.ornate {
-                    m.pair(BODY, [11, 21, z + 3], [1, 2, 2], 0xe5b653);
-                    m.pair(BODY, [11, 21, z - 3], [1, 2, 2], 0xe5b653);
-                }
             }
         }
         Harness::Saddle { ridden } => {
@@ -301,7 +268,7 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             let x = |v: f32| (v / (32. * m.unit[0])).round() as i16;
             let seat = y(39.);
             let sole = y(if ridden {
-                super::super::rider::sole(m.ornate)
+                super::super::rider::sole()
             } else {
                 19.
             });
@@ -323,10 +290,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
                 [if ridden { 4 } else { 2 }, 1, 4],
                 IRON,
             );
-            if m.ornate {
-                m.pair(BODY, [8, 19, 2], [2, 2, 2], HONEY);
-                m.part(BODY, [0, seat + 1, 1], [12, 1, 7], 0x48302a);
-            }
         }
         Harness::Armor { material, dye } => {
             let (plate, cloth, edge) = super::super::horse::colors(material, dye);
@@ -340,12 +303,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             m.part(j, [0, 31, -15], [11, 3, 11], plate);
             m.part(j, [0, 29, -20], [4, 5, 2], plate);
             m.pair(j, [5, 28, -16], [2, 6, 6], plate);
-            if m.ornate {
-                m.part(j, [0, 31, -21], [2, 3, 1], edge);
-                for z in [-7, 0, 7] {
-                    m.pair(BODY, [9, 21, z], [1, 2, 2], edge);
-                }
-            }
         }
     }
 }

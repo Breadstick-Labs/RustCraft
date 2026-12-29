@@ -1,6 +1,6 @@
 //! Derive the undergrowth atlas once per pack, using the same indices
 //! for terrain, held meshes and all inventory projections.
-use super::{Look, Rgba, RgbaImage, grain, storybook};
+use super::{Rgba, RgbaImage, grain};
 use rustcraft_voxel::Block;
 
 mod brush;
@@ -80,19 +80,8 @@ pub(crate) fn sheet(pixels: &RgbaImage) -> RgbaImage {
         let tile = source(i + FIRST);
         let (id, face) = (tile / 3, tile % 3);
         let raw = |x, y| pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0;
-        let look = *looks[tile as usize].get_or_insert_with(|| {
-            Look::ALL.into_iter().find(|look| {
-                (0..256).all(|n| {
-                    let (x, y) = (n % 16, n / 16);
-                    let pixel = super::pixel(id, face, x, y);
-                    raw(x, y)
-                        == match look {
-                            Look::Classic => pixel,
-                            Look::Storybook => storybook::pixel(id, face, x, y, pixel),
-                        }
-                })
-            })
-        });
+        let look =
+            *looks[tile as usize].get_or_insert_with(|| super::is_original_face(pixels, id, face));
         for y in 0..16 {
             for x in 0..16 {
                 let Some(rgb) = brush::paint(i, x, y) else {
@@ -100,16 +89,12 @@ pub(crate) fn sheet(pixels: &RgbaImage) -> RgbaImage {
                 };
                 let [_, r, g, b] = rgb.to_be_bytes();
                 let mut ink = [r, g, b, 255];
-                match look {
-                    Some(Look::Classic) => {}
-                    Some(Look::Storybook) => ink = storybook::pixel(id, face, x, y, ink),
-                    None => {
-                        let p = raw(x, y);
-                        let a = u16::from(p[3]) / 2;
-                        for k in 0..3 {
-                            ink[k] =
-                                ((u16::from(ink[k]) * (255 - a) + u16::from(p[k]) * a) / 255) as u8;
-                        }
+                if !look {
+                    let p = raw(x, y);
+                    let a = u16::from(p[3]) / 2;
+                    for k in 0..3 {
+                        ink[k] =
+                            ((u16::from(ink[k]) * (255 - a) + u16::from(p[k]) * a) / 255) as u8;
                     }
                 }
                 out.put_pixel((i % 16) * 16 + x, (i / 16) * 16 + y, Rgba(ink));

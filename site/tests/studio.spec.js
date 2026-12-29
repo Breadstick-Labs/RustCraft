@@ -73,23 +73,20 @@ test.describe('Browser Studio', () => {
     await passenger.selectOption({ label: 'Chick' })
     await items.getByLabel('Moving ride').check()
     const openRide = items.getByRole('button', { name: 'Open ride in Scripts' })
-    for (const look of ['classic', 'storybook']) {
-      await items.getByLabel('Look').selectOption(look)
-      await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
-      await expect(passenger.locator('option:checked')).toHaveText('Chick')
-      // A missing default peer skin leaves a solid black silhouette in
-      // the placed preview even when the exported script is correct.
-      const unlit = await items.locator('[data-id=model]').evaluate(canvas => {
-        const { width, height } = canvas
-        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
-        let black = 0
-        for (let i = 0; i < data.length; i += 4) {
-          if (!(data[i] || data[i + 1] || data[i + 2]) && data[i + 3] === 255) black++
-        }
-        return black / (width * height)
-      })
-      expect(unlit).toBeLessThan(0.01)
-    }
+    await expect(items.locator('[data-id=save]')).toBeEnabled({ timeout: 60000 })
+    await expect(passenger.locator('option:checked')).toHaveText('Chick')
+    // A missing default peer skin leaves a solid black silhouette in
+    // the placed preview even when the exported script is correct.
+    const unlit = await items.locator('[data-id=model]').evaluate(canvas => {
+      const { width, height } = canvas
+      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+      let black = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (!(data[i] || data[i + 1] || data[i + 2]) && data[i + 3] === 255) black++
+      }
+      return black / (width * height)
+    })
+    expect(unlit).toBeLessThan(0.01)
     await items.getByRole('button', { name: 'Swap seats' }).click()
     await expect(driver.locator('option:checked')).toHaveText('Chick')
     await query.fill('621:0')
@@ -491,33 +488,30 @@ camera 0,2,4 | 0,1,0 | 60`
       await expect(items.locator('[data-id=count]')).toHaveText('1 of 1')
       return items.locator('canvas').evaluateAll(nodes => nodes.map(c => c.toDataURL()))
     }
-    for (const look of ['classic', 'storybook']) {
-      await items.getByLabel('Look').selectOption(look)
-      await query.fill('4328')
-      const plain = await snapshot('4328:0')
-      await query.fill('4328:6865')
-      const mixed = await snapshot('4328:6865')
-      await expect(info).toContainText('Outside Creative')
-      await expect(info.locator('span')).toHaveText([
-        'Front · Snort Pottery Sherd', 'Left · Brewer Pottery Sherd',
-        'Right · Angler Pottery Sherd', 'Back · Arms Up Pottery Sherd',
-      ])
-      await query.fill('4328:6144')
-      const shelter = await snapshot('4328:6144')
-      await expect(info).toContainText('Front · Shelter Pottery Sherd')
-      await query.fill('4328:1351910')
-      const cold = await snapshot('4328:1351910')
-      await expect(info.locator('span')).toHaveText([
-        'Front · Plenty Pottery Sherd', 'Left · Explorer Pottery Sherd',
-        'Right · Mourner Pottery Sherd', 'Back · Blade Pottery Sherd',
-      ])
-      // Both the cached 32 px icon and the placed preview must change.
-      expect(plain).toHaveLength(2)
-      for (const i of [0, 1]) expect(new Set([plain[i], mixed[i], shelter[i], cold[i]]).size).toBe(4)
-      await info.getByRole('button', { name: 'Plain pot' }).click()
-      expect(await snapshot('4328:0')).toEqual(plain)
-      await expect(info).not.toContainText('Pottery Sherd')
-    }
+    await query.fill('4328')
+    const plain = await snapshot('4328:0')
+    await query.fill('4328:6865')
+    const mixed = await snapshot('4328:6865')
+    await expect(info).toContainText('Outside Creative')
+    await expect(info.locator('span')).toHaveText([
+      'Front · Snort Pottery Sherd', 'Left · Brewer Pottery Sherd',
+      'Right · Angler Pottery Sherd', 'Back · Arms Up Pottery Sherd',
+    ])
+    await query.fill('4328:6144')
+    const shelter = await snapshot('4328:6144')
+    await expect(info).toContainText('Front · Shelter Pottery Sherd')
+    await query.fill('4328:1351910')
+    const cold = await snapshot('4328:1351910')
+    await expect(info.locator('span')).toHaveText([
+      'Front · Plenty Pottery Sherd', 'Left · Explorer Pottery Sherd',
+      'Right · Mourner Pottery Sherd', 'Back · Blade Pottery Sherd',
+    ])
+    // Both the cached 32 px icon and the placed preview must change.
+    expect(plain).toHaveLength(2)
+    for (const i of [0, 1]) expect(new Set([plain[i], mixed[i], shelter[i], cold[i]]).size).toBe(4)
+    await info.getByRole('button', { name: 'Plain pot' }).click()
+    expect(await snapshot('4328:0')).toEqual(plain)
+    await expect(info).not.toContainText('Pottery Sherd')
     for (const meta of ['4096', '4102', '06865', '1048576', '1048577', '1048586', '18446744073709551616']) {
       await query.fill('4328:' + meta)
       await expect(items.locator('[data-id=message]')).toHaveText('Try a different name or filter.')
@@ -639,7 +633,7 @@ at 15 lid 0 0 0 close
     }
   })
 
-  test('adult mount gear follows age and harness color in both looks', async ({ page }) => {
+  test('adult mount gear follows age and harness color in Classic', async ({ page }) => {
     await page.goto('/studio/')
     await ready(page)
     await page.getByRole('button', { name: 'Actors', exact: true }).click()
@@ -656,50 +650,47 @@ at 15 lid 0 0 0 close
     const chest = label('Pack chest')
     const harness = actors.getByRole('combobox', { name: 'Harness', exact: true })
     const goggles = label('Lower goggles')
-    for (const look of ['classic', 'storybook']) {
-      await label('Look').selectOption(look)
-      for (const name of ['Donkey', 'Mule', 'Llama', 'TraderLlama']) {
-        await choose(name)
-        await expect(chest).toHaveCount(1)
-        await expect(harness).toHaveCount(0)
-        await label('View').selectOption('side')
-        const bare = await pixels()
-        await chest.check()
-        const packed = await pixels()
-        expect(packed).not.toBe(bare)
-        await label('Young').check()
-        await expect(chest).toBeDisabled()
-        expect(await pixels()).not.toBe(packed)
-        await label('Young').uncheck()
-        await expect(chest).toBeChecked()
-        expect(await pixels()).toBe(packed)
-      }
-      await choose('HappyGhast')
-      await expect(chest).toHaveCount(0)
-      await expect(harness.locator('option')).toHaveCount(17)
-      await expect(goggles).toBeDisabled()
-      await label('View').selectOption('front')
+    for (const name of ['Donkey', 'Mule', 'Llama', 'TraderLlama']) {
+      await choose(name)
+      await expect(chest).toHaveCount(1)
+      await expect(harness).toHaveCount(0)
+      await label('View').selectOption('side')
       const bare = await pixels()
-      await harness.selectOption({ index: 2 })
-      const raised = await pixels()
-      expect(raised).not.toBe(bare)
-      await goggles.check()
-      const lowered = await pixels()
-      expect(lowered).not.toBe(raised)
-      await harness.selectOption({ index: 10 })
-      const dyed = await pixels()
-      expect(dyed).not.toBe(lowered)
-      await label('Ghastling').check()
-      await expect(harness).toBeDisabled()
-      await expect(goggles).toBeDisabled()
-      expect(await pixels()).not.toBe(dyed)
-      await label('Ghastling').uncheck()
-      expect(await pixels()).toBe(dyed)
-      await harness.selectOption('')
-      await expect(goggles).toBeDisabled()
-      await expect(goggles).not.toBeChecked()
-      expect(await pixels()).toBe(bare)
+      await chest.check()
+      const packed = await pixels()
+      expect(packed).not.toBe(bare)
+      await label('Young').check()
+      await expect(chest).toBeDisabled()
+      expect(await pixels()).not.toBe(packed)
+      await label('Young').uncheck()
+      await expect(chest).toBeChecked()
+      expect(await pixels()).toBe(packed)
     }
+    await choose('HappyGhast')
+    await expect(chest).toHaveCount(0)
+    await expect(harness.locator('option')).toHaveCount(17)
+    await expect(goggles).toBeDisabled()
+    await label('View').selectOption('front')
+    const bare = await pixels()
+    await harness.selectOption({ index: 2 })
+    const raised = await pixels()
+    expect(raised).not.toBe(bare)
+    await goggles.check()
+    const lowered = await pixels()
+    expect(lowered).not.toBe(raised)
+    await harness.selectOption({ index: 10 })
+    const dyed = await pixels()
+    expect(dyed).not.toBe(lowered)
+    await label('Ghastling').check()
+    await expect(harness).toBeDisabled()
+    await expect(goggles).toBeDisabled()
+    expect(await pixels()).not.toBe(dyed)
+    await label('Ghastling').uncheck()
+    expect(await pixels()).toBe(dyed)
+    await harness.selectOption('')
+    await expect(goggles).toBeDisabled()
+    await expect(goggles).not.toBeChecked()
+    expect(await pixels()).toBe(bare)
   })
 
   test('swim, offhand shell and rearing controls follow the selected actor', async ({ page }) => {
@@ -1070,7 +1061,6 @@ at 15 lid 0 0 0 close
     expect(await snapshot() !== adultBee).toBe(true)
     await actors.getByLabel('Appearance').selectOption('nectar angry')
     await actors.getByLabel('Motion').selectOption('hover')
-    await actors.getByLabel('Look').selectOption('storybook')
     await actors.getByLabel('Night').check()
     await preview()
     expect(await sharp(await download(page, '#actors [data-id=save]')).metadata()).toMatchObject({ width: 640, height: 480 })

@@ -48,7 +48,7 @@ pub(crate) fn append(
             }
             Grip::Bow => bow(out, pose),
             Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow().is_some()),
-            Grip::Trident => avatars::projectiles::in_hand(out, true, false),
+            Grip::Trident => avatars::projectiles::in_hand(out, true),
             Grip::Spear => avatars::projectiles::spear(out, stack.id),
             _ => {
                 if let Some(image) = item_art::dyed_tack(stack) {

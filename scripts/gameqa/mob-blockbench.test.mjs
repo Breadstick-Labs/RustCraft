@@ -7,7 +7,7 @@ const fixture = () => JSON.parse(readFileSync(new URL('../../native/assets/mobs/
 const apply = (matrix, point) => matrix.map(row =>
   point.reduce((sum, n, i) => sum + n * row[i], row[3]))
 
-test('the asymmetrical example converts twice to the definition used by the game', () => {
+test('the Classic example converts twice to the definition used by the game', () => {
   const a = convert(fixture())
   const saved = fixture()
   saved.elements[1].faces.up.tint = -1
@@ -20,8 +20,27 @@ test('the asymmetrical example converts twice to the definition used by the game
   assert.deepEqual(a.pivot, [0, 28, -12])
   const [ruff, tip] = a.parts
   assert.equal(ruff.slot.joint, 217)
-  assert.deepEqual(ruff.faces[4], [5, 5, 12, 13])
-  assert.deepEqual(tip.faces[4], [8, 4, 4, 8])
+  assert.deepEqual(ruff.faces[4], [3, 3, 7, 7])
+  assert.deepEqual(tip.faces[4], [2, 2, 4, 4])
+  assert.deepEqual(apply(ruff.matrix, ruff.slot.center), [0, 22, -22])
+  assert.deepEqual(apply(tip.matrix, tip.slot.center), [0, 18, -22])
+})
+
+test('nested rotations, translation and a mirrored face follow their named pivots', () => {
+  const model = fixture()
+  const beard = model.outliner[0].children[0]
+  beard.rotation = [5, 0, -6]
+  beard.children[1].origin = [0.5, 20, -22]
+  beard.children[1].rotation = [0, 8, 0]
+  const cube = model.elements[1]
+  cube.from[0] += 0.5
+  cube.to[0] += 0.5
+  cube.origin = [0.5, 20, -22]
+  cube.rotation = [0, 0, 12]
+  cube.mirror_uv = true
+  const a = convert(model)
+  const [ruff, tip] = a.parts
+  assert.deepEqual(tip.faces[4], [4, 2, 2, 4])
   // A negative Z is forward and a negative rotation about Z moves
   // the hanging beard west. The tip offsets east of that line.
   const center = apply(ruff.matrix, ruff.slot.center)

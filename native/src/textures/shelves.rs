@@ -1,6 +1,8 @@
 //! Planed ledges, a shaded lining and square stock cut across the grain.
 //! Powered shelves also inset a redstone catch into the lower front rail.
-use super::{Look, Rgba, RgbaImage, builtin, timber};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face, timber};
 
 pub(crate) const FIRST: u32 = 3497;
 pub(crate) const TOP: u32 = 3200;
@@ -48,8 +50,8 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 }
 
 // A long curl over a pair of pin knots. The lower rail starts at a
-// different cut. The broader, paired bands suit the painted finish.
-fn grain(wood: u32, x: u32, y: u32, painted: bool) -> i32 {
+// different cut.
+fn grain(wood: u32, x: u32, y: u32) -> i32 {
     let u = (x + wood * 7 + y / 8 * 9) % 16;
     let v = (y + wood * 3) % 8;
     if wood == 12 {
@@ -67,29 +69,19 @@ fn grain(wood: u32, x: u32, y: u32, painted: bool) -> i32 {
         _ => 0,
     };
     let band = (v + bend) % 8;
-    if painted {
-        match (u, band) {
-            (3..=5, 4..=5) => -22,
-            (_, 0..=1) => 16,
-            (_, 2..=3) => -9,
-            (8..=13, 6) => 9,
-            _ => 0,
-        }
-    } else {
-        match (u, band) {
-            (3..=5, 4) => -31,
-            (3..=4, 5) => 15,
-            (0..=9, 1) | (11..=14, 6) => 16,
-            (_, 2) | (8..=12, 5) => -13,
-            (9..=13, 4) | (0..=4, 7) => 8,
-            _ => 0,
-        }
+    match (u, band) {
+        (3..=5, 4) => -31,
+        (3..=4, 5) => 15,
+        (0..=9, 1) | (11..=14, 6) => 16,
+        (_, 2) | (8..=12, 5) => -13,
+        (9..=13, 4) | (0..=4, 7) => 8,
+        _ => 0,
     }
 }
 
-fn paint(wood: u32, face: u32, x: u32, y: u32, story: bool) -> [u8; 3] {
+fn paint(wood: u32, face: u32, x: u32, y: u32) -> [u8; 3] {
     let base = pigment(4354 + wood as u16);
-    let figure = grain(wood, x, y, story);
+    let figure = grain(wood, x, y);
     let delta = match face {
         // Chamfer, sapwood and a fine shadow line along both inside lips.
         0 => match y {
@@ -109,7 +101,7 @@ fn paint(wood: u32, face: u32, x: u32, y: u32, story: bool) -> [u8; 3] {
             let r = x.min(15 - x).abs_diff(2).max((y % 4).abs_diff(2));
             [-21, 9, -15, 6, -4, 12][r as usize]
         }
-        _ => grain(wood, y, x, story) + if y == 4 || y == 11 { -13 } else { 10 },
+        _ => grain(wood, y, x) + if y == 4 || y == 11 { -13 } else { 10 },
     };
     std::array::from_fn(|i| {
         let mid = i32::from(base[i]);
@@ -118,35 +110,27 @@ fn paint(wood: u32, face: u32, x: u32, y: u32, story: bool) -> [u8; 3] {
         } else {
             delta * (330 - mid) / 180
         };
-        let tint = if story {
-            if delta < -10 {
-                [-5, -8, 9][i]
-            } else {
-                [9, 2, -6][i]
-            }
-        } else {
-            0
-        };
+        let tint = 0;
         (mid + value + tint).clamp(10, 255) as u8
     })
 }
 
 // The loaded items sit above this four-texel rail. Sink the stone
 // between two brass pins with a dark seat against even pale oak.
-fn catch(x: u32, y: u32, story: bool) -> Option<[u8; 3]> {
-    let (classic, painted) = match (x.min(15 - x), y) {
-        (6..=7, 13) => ([255, 94, 54], [255, 145, 82]),
-        (6..=7, 14) => ([189, 32, 24], [223, 48, 59]),
-        (4, 13) => ([247, 199, 103], [255, 226, 155]),
-        (4, 14) => ([142, 82, 36], [174, 95, 66]),
-        (3..=7, 13..=14) | (5..=7, 12 | 15) => ([54, 26, 19], [62, 30, 49]),
+fn catch(x: u32, y: u32) -> Option<[u8; 3]> {
+    let classic = match (x.min(15 - x), y) {
+        (6..=7, 13) => [255, 94, 54],
+        (6..=7, 14) => [189, 32, 24],
+        (4, 13) => [247, 199, 103],
+        (4, 14) => [142, 82, 36],
+        (3..=7, 13..=14) | (5..=7, 12 | 15) => [54, 26, 19],
         _ => return None,
     };
-    Some(if story { painted } else { classic })
+    Some(classic)
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let looks = [0, 1, 2].map(|f| builtin(pack, 5, f));
+    let looks = [0, 1, 2].map(|f| is_original_face(pack, 5, f));
     RgbaImage::from_fn(256, HEIGHT, |px, py| {
         let slot = px / 16 + py / 16 * 16;
         let (wood, face) = if slot < TRIM {
@@ -163,14 +147,14 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let tile = source(face);
         let parent = tile % 3;
         let look = looks[parent as usize];
-        let story = look == Some(Look::Storybook);
-        let mut rgb = paint(wood, parent, x, y, story);
+
+        let mut rgb = paint(wood, parent, x, y);
         if face == CATCH
-            && let Some(inlay) = catch(x, y, story)
+            && let Some(inlay) = catch(x, y)
         {
             rgb = inlay;
         }
-        if look.is_none() {
+        if !look {
             let edit = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
             let base = super::pixel(5, parent, x, y);
             for c in 0..3 {
@@ -229,7 +213,7 @@ fn shelf_pack_edits_follow_their_face_across_the_whole_family() {
 }
 
 #[test]
-fn shelf_catches_read_on_the_exposed_lower_rail_in_both_looks() {
+fn shelf_catches_read_on_the_exposed_lower_rail() {
     use std::collections::BTreeSet;
     assert_eq!(source(CATCH), source(0));
     for look in Look::ALL {

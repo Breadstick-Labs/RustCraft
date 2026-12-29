@@ -6,7 +6,7 @@ Use `ID:meta` for a stack and `#N` for a state in [RustCraft Studio](../item-stu
 
 ## Scope of the review
 
-The ledger records an earlier 1.5.0 build. Its totals cover the cases exported at that time. Later additions include 30 coral stacks and 130 placed states. To inspect them, start with the [bubble coral fan](../item-studio.md#test-a-terrain-pack) and [compare fresh exports](../item-studio.md#compare-a-change) in both looks. The earlier verdicts apply only to the views listed below.
+The ledger records an earlier 1.5.0 build. Its totals cover the cases exported at that time. Later additions include 30 coral stacks and 130 placed states. To inspect them, start with the [bubble coral fan](../item-studio.md#test-a-terrain-pack) and [compare fresh exports](../item-studio.md#compare-a-change) in Classic. The earlier verdicts apply only to the views listed below.
 
 ## Results
 

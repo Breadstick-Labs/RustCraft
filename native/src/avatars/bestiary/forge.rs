@@ -37,12 +37,7 @@ pub(super) fn watchman(m: &mut Model) {
         m.part(arm, [x, 63, 0], [9, 9, 13], salt);
         m.part(arm, [x, 17, 0], [9, 5, 13], edge);
         m.part(arm, [x, 11, 0], [9, 9, 14], shade(plate, -25));
-        if m.ornate {
-            m.part(arm, [x + 4 * side, 62, 0], [3, 5, 5], edge);
-            m.part(arm, [x + 5 * side, 62, 0], [2, 3, 3], HONEY);
-            m.part(arm, [x, 38, 6], [5, 24, 2], salt);
-            m.part(body, [14 * side, 61, -12], [4, 3, 2], edge);
-        }
+
         if side < 0 {
             m.part(arm, [x, 55, -6], [3, 13, 2], ivy);
             m.part(arm, [x - 2, 47, -6], [4, 5, 3], bud);

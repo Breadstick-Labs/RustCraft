@@ -7,7 +7,6 @@ type Job<T> = Box<dyn FnOnce() -> Result<T, String> + Send>;
 pub(crate) struct Refresh<T> {
     active: Option<JoinHandle<Result<T, String>>>,
     queued: Option<Job<T>>,
-    obsolete: bool,
 }
 
 impl<T> Default for Refresh<T> {
@@ -15,7 +14,6 @@ impl<T> Default for Refresh<T> {
         Self {
             active: None,
             queued: None,
-            obsolete: false,
         }
     }
 }
@@ -34,16 +32,8 @@ impl<T: Send + 'static> Refresh<T> {
                     .spawn(job)
                     .map_err(|err| err.to_string())?,
             );
-            self.obsolete = false;
         }
         Ok(())
-    }
-
-    /// Reselecting the published look supersedes any in-flight request.
-    #[cfg(any(test, feature = "item-studio"))]
-    pub(crate) fn cancel(&mut self) {
-        self.queued = None;
-        self.obsolete = true;
     }
 
     pub(crate) fn pending(&self) -> bool {
@@ -65,9 +55,6 @@ impl<T: Send + 'static> Refresh<T> {
             // Release any prepared icon pages before starting their replacement.
             drop(result);
             return self.start(next).err().map(Err);
-        }
-        if self.obsolete {
-            return None;
         }
         Some(result)
     }
@@ -91,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn superseded_loads_cannot_replace_a_newer_edit_or_rollback_a_look() {
+    fn superseded_loads_cannot_replace_a_newer_edit_or_report_an_old_error() {
         let mut queue = Refresh::default();
         let (go, hold) = std::sync::mpsc::channel();
         queue
@@ -105,9 +92,6 @@ mod tests {
         assert!(queue.poll().is_none());
         go.send(()).unwrap();
         assert_eq!(wait(&mut queue), Some(Ok(17)));
-        queue.start(|| Ok(18)).unwrap();
-        queue.cancel();
-        assert_eq!(wait(&mut queue), None);
         queue.start(|| Err("bad pixel".to_owned())).unwrap();
         assert_eq!(wait(&mut queue), Some(Err("bad pixel".to_owned())));
     }

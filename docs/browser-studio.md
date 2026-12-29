@@ -24,14 +24,14 @@ The browser workspace is a separate entry point at `/studio/`. It should never b
 Switch between **Items**, **Actors**, **Structures** and **Scripts** at the top of the page. Switching pauses playback and keeps your script, including unapplied edits. Browsing does not insert anything into the script.
 
 - **Items** includes stacks outside Creative. Search by name, ID, exact stack (`35:9`), source tile (`sprite:151`) or placed state (`#301`). Use **Placed states** for directions, growth stages and fill levels. Choose a stack to inspect its model, a ground pickup, the first-person view or the explorer. Use the controls below the frame to inspect connections, underside, grips, meals and matching armor where available. Pin a block to keep it in the background while changing hand items.
-- **Actors** includes **Mobs** and **Projectiles**. Search for `mob:Sheep`, choose wool and age, then play a walk from the side. Try **Shorn** on an adult and change **Wool** to see its colored stubble. The browser includes Classic and Storybook. Use [desktop Studio](mob-art.md) for local PNG repaints. Try [replaying an encounter](item-studio.md#replay-an-encounter) in **Motion**, then compare a bee’s hover, a tropical fish pattern or a villager’s region and job. Use **Field** to see terrain or **Isolated** for a plain stage.
+- **Actors** includes **Mobs** and **Projectiles**. Search for `mob:Sheep`, choose wool and age, then play a walk from the side. Try **Shorn** on an adult and change **Wool** to see its colored stubble. The browser includes the Classic artwork. Use [desktop Studio](mob-art.md) for local PNG repaints. Try [replaying an encounter](item-studio.md#replay-an-encounter) in **Motion**, then compare a bee’s hover, a tropical fish pattern or a villager’s region and job. Use **Field** to see terrain or **Isolated** for a plain stage.
 - Choose **Sit** for a wolf, cat or parrot. Change **Collar** for a seated or bonded wolf or cat. Try **Young** and turn the camera to see the paws and tail.
 - Pick a parrot and try **Flight** from frames 8 to 61. Switch to **Dance** for a sidestep and head bob from 10 to 64. In **Mimic**, watch the beak during the skeleton call at 12–19 and the creeper call at 46–53. The preview is silent.
 - Select **Rear** on an adult polar bear. Step from frame 18 to 23 for the rise, then to 28 for the first swipe and 48 for the second. Cubs can watch the encounter.
 - Choose an iron golem and select **Lift**. Compare frames 28, 33 and 38 from the side to see both arms rise and settle. Switch to **Offer** for a poppy in the right hand. Try all four crack levels.
 - For a cat or ocelot, choose **Pounce**. Watch the low stalk at frame 4, the sprint at 18 and the strikes at 28 and 48. Cats can also **Nap** or **Hiss**. Try **Shake**, **Beg** and **Bite** on a wolf.
 - **Structures** shows generated samples with their seed, origin and block count. Search by name or filter by realm. Choose **Pieces** to inspect a template or palette by path, such as `end_city/ship`. Choose **All realms** to return to the assembled samples. Use **Global** to compare the full layout and **Outside** to see the facade. Try **Inside** for a room cutaway or **Special** to focus on the named landmark. Set **Layers above** to reveal or hide the roof. See the [desktop guide](item-studio.md#inspect-structures) for batch captures.
-- Drag to orbit and use **Zoom** to change the distance. Choose **Classic** or **Storybook**, toggle **Night**, scrub frames 0–79 and use **Save PNG** to capture the selected view. Controls and the item list are excluded from the image.
+- Drag to orbit and use **Zoom** to change the distance. Toggle **Night**, scrub frames 0–79 and use **Save PNG** to capture the selected view. Controls and the item list are excluded from the image.
 
 ## Preview a ride
 
@@ -50,7 +50,7 @@ Drag to orbit and zoom to inspect the pose. Select **Moving ride** and advance t
 
 ## Playback and exports
 
-The editor uses the desktop parser, expressions, world generation, camera, cast, effects and look transitions. Use `current` (Classic), `classic` or `storybook` for textures. A missing named pack produces a diagnostic. The browser cannot bind an external atlas. See the [shot language](shot-scripting.md) for commands.
+The editor uses the desktop parser, expressions, world generation, camera, cast, effects and look transitions. Both `current` and `classic` select Classic in the browser. A missing named pack produces a diagnostic. The browser cannot bind an external atlas. See the [shot language](shot-scripting.md) for commands.
 
 Preview requires WebGPU in a module worker on HTTPS or localhost. **Retry** restarts the renderer without clearing the editor. Complex scenes can take several seconds to start or seek through. On-demand playback slows down to show each frame. Backward seeks rebuild the shot history. Desktop validation and resource limits still apply, and available browser memory or GPU limits can be lower.
 

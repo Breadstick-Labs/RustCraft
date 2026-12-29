@@ -1,5 +1,7 @@
 //! The bed is a single sheaf, with a smaller roll tied crosswise at the head.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2057;
 pub(crate) const TOP: u32 = 1760;
@@ -40,24 +42,20 @@ const CLASSIC: [u32; 10] = [
     0x60401b, 0x82581c, 0x9e7725, 0xb9902e, 0xd0ab3e, 0xe5c452, 0xf3d772, 0xffea96, 0x933728,
     0xcd5932,
 ];
-const STORY: [u32; 10] = [
-    0x61333a, 0x88422c, 0xab6128, 0xca8830, 0xe7a940, 0xf7c456, 0xffdb76, 0xffefae, 0x922443,
-    0xe74750,
-];
 
 // Offset the knots along the length of each hollow stem. The stagger
 // continues through the join of the two blocks without another selvage.
 const PHASE: [u32; 16] = [9, 3, 10, 15, 5, 8, 1, 4, 13, 0, 8, 10, 2, 7, 14, 6];
 const STEM: [usize; 16] = [3, 6, 4, 3, 5, 4, 6, 3, 3, 6, 4, 5, 3, 4, 6, 3];
 
-fn fiber(x: u32, length: u32, story: bool) -> usize {
+fn fiber(x: u32, length: u32) -> usize {
     let phase = (length + PHASE[x as usize]) % 17;
     let ridge = STEM[x as usize];
     match phase {
         0..=1 => ridge - 2,
         2..=4 if ridge >= 4 => ridge + 1,
         10..=15 => ridge - 1,
-        _ if story && ridge == 3 => 4,
+
         _ => ridge,
     }
 }
@@ -90,7 +88,7 @@ const SIDE_STEMS: [&[u8; 32]; 10] = [
     b"00111100001111000011110000111100",
 ];
 
-fn shade(slot: u32, x: u32, y: u32, story: bool) -> usize {
+fn shade(slot: u32, x: u32, y: u32) -> usize {
     match slot {
         SIDE | HEAD_SIDE => {
             let u = x as usize + 16 * usize::from(slot == SIDE);
@@ -99,7 +97,7 @@ fn shade(slot: u32, x: u32, y: u32, story: bool) -> usize {
         END if y == 6 && matches!(x, 4 | 11) => 8,
         END => {
             let fold = usize::from(y == 15) + usize::from(y >= 13 || y == 6);
-            fiber(x, y + 6, story).saturating_sub(1 + fold)
+            fiber(x, y + 6).saturating_sub(1 + fold)
         }
         // Crossed reeds form the underside. The weave continues across
         // the joint whichever way the bed faces.
@@ -111,17 +109,10 @@ fn shade(slot: u32, x: u32, y: u32, story: bool) -> usize {
             };
             [1, 4, 3, 2][u as usize % 4] - usize::from(v.is_multiple_of(4))
         }
-        1 if (1..=8).contains(&y) => {
-            // A doubled hitch picks out each Storybook tie.
-            match (story, x, y) {
-                (true, 3 | 12, 5) => 8,
-                (true, 4 | 11, 5) => 9,
-                _ => usize::from(ROLL[(y - 1) as usize][x as usize] - b'0'),
-            }
-        }
+        1 if (1..=8).contains(&y) => usize::from(ROLL[(y - 1) as usize][x as usize] - b'0'),
         _ => {
             let z = if slot == 1 { y } else { y + 16 };
-            fiber(x, z, story) - usize::from(z == 0 || z == 31)
+            fiber(x, z) - usize::from(z == 0 || z == 31)
         }
     }
 }
@@ -130,14 +121,14 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for slot in [0, 1, SIDE, HEAD_SIDE, END, BASE] {
         let parent = source(u32::from(slot < SIDE));
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let inks = if story { STORY } else { CLASSIC };
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let inks = CLASSIC;
         for y in 0..16 {
             for x in 0..16 {
-                let [_, r, g, b] = inks[shade(slot, x, y, story)].to_be_bytes();
+                let [_, r, g, b] = inks[shade(slot, x, y)].to_be_bytes();
                 let mut pixel = [r, g, b, 255];
-                if look.is_none() {
+                if !look {
                     let base = super::pixel(parent / 3, parent % 3, x, y);
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     for c in 0..3 {
@@ -166,7 +157,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn raised_roll_and_mat_turn_together_in_both_looks() {
+    fn raised_roll_and_mat_turn_together() {
         assert_eq!(index(FIRST - 1), None);
         assert_eq!(index(FIRST + 12), None);
         for head in [false, true] {
@@ -184,11 +175,7 @@ mod tests {
                 let slot = index(selector(head, face)).unwrap();
                 art[(slot * 16 + x, y)]
             };
-            let inks = if look == Look::Classic {
-                CLASSIC
-            } else {
-                STORY
-            };
+            let inks = CLASSIC;
             for y in 0..16 {
                 for x in 0..16 {
                     for head in [false, true] {
@@ -199,11 +186,7 @@ mod tests {
                         // Both cords stay within the 14 by 7 pillow, never
                         // crossing onto the lower half or the straw border.
                         let cord = p[0].saturating_sub(p[1]) > 80;
-                        let hitch = look == Look::Storybook && y == 5 && matches!(x, 3 | 12);
-                        assert_eq!(
-                            cord,
-                            head && (1..8).contains(&y) && (matches!(x, 4 | 11) || hitch)
-                        );
+                        assert_eq!(cord, head && (1..8).contains(&y) && matches!(x, 4 | 11));
                     }
                 }
             }

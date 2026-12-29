@@ -1,6 +1,8 @@
 //! Four panes of smoked glass held by rolled copper rails. Only the lens
 //! follows the latch. A separate ruby in the socket follows incoming power.
-use super::{Look, Rgba, RgbaImage, builtin, chain, copper};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, chain, copper, is_original_face};
 
 pub(crate) const FIRST: u32 = 2025;
 pub(crate) const TOP: u32 = 1728;
@@ -37,7 +39,7 @@ pub(crate) fn pigment(finish: u8, lit: bool) -> Rgb {
 
 // The brightest part of each pane points at the hub. Broad amber facets
 // gradually replace the pale hot center as the copper ages.
-fn glass(age: usize, lit: bool, story: bool, x: u32, y: u32, depth: u32) -> Rgb {
+fn glass(age: usize, lit: bool, x: u32, y: u32, depth: u32) -> Rgb {
     let glint = matches!(
         (x, y),
         (3, 5) | (4, 4) | (4, 5) | (5, 4) | (10, 4) | (4, 10)
@@ -51,7 +53,7 @@ fn glass(age: usize, lit: bool, story: bool, x: u32, y: u32, depth: u32) -> Rgb 
             _ => 0,
         };
         let [r, g, b] = ink[band].map(|v| v - v / 4);
-        return if story { [r, g, b + 21] } else { [r, g, b] };
+        return [r, g, b];
     }
     let band = match depth {
         0..=7 => 0,
@@ -59,29 +61,19 @@ fn glass(age: usize, lit: bool, story: bool, x: u32, y: u32, depth: u32) -> Rgb 
         9..=10 => 2,
         _ => 3,
     };
-    let ramp = if story {
-        [
-            [190, 88, 50],
-            [247, 145, 51],
-            [255, 211, 108],
-            [255, 249, 196],
-            [255, 255, 233],
-        ]
-    } else {
-        [
-            [185, 83, 31],
-            [227, 131, 43],
-            [255, 193, 79],
-            [255, 231, 145],
-            [255, 252, 221],
-        ]
-    };
+    let ramp = [
+        [185, 83, 31],
+        [227, 131, 43],
+        [255, 193, 79],
+        [255, 231, 145],
+        [255, 252, 221],
+    ];
     let [r, g, b]: Rgb = ramp[if glint { 4 } else { band }];
     let step = age as u8;
     [r - step * 12, g - step * 17, b.saturating_sub(step * 24)]
 }
 
-fn pixel(slot: u32, x: u32, y: u32, story: bool) -> Rgb {
+fn pixel(slot: u32, x: u32, y: u32) -> Rgb {
     let age = (slot / 4 % 4) as usize;
     let cap = slot & 1 != 0;
     let lit = slot & 2 != 0;
@@ -97,7 +89,7 @@ fn pixel(slot: u32, x: u32, y: u32, story: bool) -> Rgb {
         (3, 0, 2) | (3, 4, 0) | (3, 2, 4) => 2,
         _ => age,
     };
-    let ink = chain::inks(stage, story);
+    let ink = chain::inks(stage);
     let band = match (edge, depth) {
         (7, _) if powered && x + y == 14 => return [255, 102, 78],
         (7, _) if powered => return [242, 25, 35],
@@ -107,26 +99,26 @@ fn pixel(slot: u32, x: u32, y: u32, story: bool) -> Rgb {
         (0, _) => 3,
         _ if x == 7 || y == 7 => 4,
         _ if x == 8 || y == 8 => 2,
-        (2, 4) if story => return [255, 218, 135],
+
         (2, 4) => 5,
-        (2, 5) if story => return [180, 108, 54],
+
         (1, 2) => 4,
         (_, 2..=5) => 2 + usize::from(bright),
         (1, _) => 3 + usize::from(bright),
         (2, _) if !cap => 0,
         (_, 6) => 0,
-        _ => return glass(age, lit, story, x, y, depth),
+        _ => return glass(age, lit, x, y, depth),
     };
     ink[band]
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let look = builtin(pack, SOURCE / 3, 0);
+    let look = is_original_face(pack, SOURCE / 3, 0);
     RgbaImage::from_fn(256, HEIGHT, |x, y| {
         let slot = x / 16 + 16 * (y / 16);
         let (u, v) = (x % 16, y % 16);
-        let mut color = pixel(slot, u, v, look == Some(Look::Storybook));
-        if look.is_none() {
+        let mut color = pixel(slot, u, v);
+        if !look {
             let tint = pack[(SOURCE % 16 * 16 + u, SOURCE / 16 * 16 + v)];
             let base = super::pixel(SOURCE / 3, 0, u, v);
             for c in 0..3 {

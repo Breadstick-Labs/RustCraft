@@ -486,8 +486,6 @@ struct CreaturePose {
 }
 
 struct Herd {
-    #[cfg(feature = "item-studio")]
-    alternate: Option<(wgpu::Buffer, spawners::Fit, u32, bool)>,
     model: wgpu::Buffer,
     fit: spawners::Fit,
     count: u32,
@@ -535,24 +533,16 @@ impl Herd {
 
     fn bytes(&self) -> u64 {
         let mesh = self.model.size();
-        #[cfg(feature = "item-studio")]
-        let mesh = mesh
-            + self
-                .alternate
-                .as_ref()
-                .map_or(0, |(model, ..)| model.size());
         mesh + (self.instances.capacity() * std::mem::size_of::<Instance>()) as u64
     }
 
-    fn new(device: &wgpu::Device, key: CreatureModel, ornate: bool) -> Self {
+    fn new(device: &wgpu::Device, key: CreatureModel) -> Self {
         let mut points = Vec::new();
-        key.build(&mut points, [0.; 3], ornate);
-        let mut mesh = avatars::rig::bake(key, ornate, &points);
+        key.build(&mut points, [0.; 3]);
+        let mut mesh = avatars::rig::bake(key, &points);
         let count = mesh.len() as u32;
         let indexed = avatars::rig::compact(&mut mesh);
         Self {
-            #[cfg(feature = "item-studio")]
-            alternate: None,
             count,
             indexed,
             attachment: key.attachment_layer(),
@@ -571,7 +561,7 @@ impl Herd {
 pub(super) struct Actors {
     pub contacts: Contacts,
     contours: contours::Contours,
-    pub(super) ornate: bool,
+
     pub(super) gateway_beams: crate::ending::GatewayBeams,
     pub(super) vehicle_lids: Vec<(u64, f32)>,
     cart_smoke: cart_smoke::Smoke,
@@ -677,14 +667,14 @@ impl Actors {
         (offset, blend)
     }
 
-    pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
+    pub fn new(device: &wgpu::Device, contacts: Contacts) -> Self {
         Self {
             contacts,
             gateway_beams: [None; 2],
             vehicle_lids: Vec::new(),
             cart_smoke: Default::default(),
             contours: Default::default(),
-            ornate,
+
             bursts: VecDeque::new(),
             pulls: Default::default(),
             fireflies: Default::default(),
@@ -821,7 +811,7 @@ impl Actors {
             columns.illuminate_at(&mut vertices[start..], center);
         }
         self.fireflies.update(&frame, columns);
-        spawners::relics(&mut vertices, &frame, self.ornate);
+        spawners::relics(&mut vertices, &frame);
         self.channels(&mut vertices, &frame, device, queue);
         motes::append(&mut vertices, &frame, &self.fireflies);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
@@ -850,12 +840,7 @@ impl Actors {
         self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
         crate::ending::gateway_beams(&mut vertices, self.gateway_beams);
-        crate::ending::mesh_with_style(
-            &mut vertices,
-            frame.encounter,
-            frame.world.seed(),
-            self.ornate,
-        );
+        crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
         if self.boards.retain(
             vertices.len(),
             frame.furnishings,
@@ -976,7 +961,6 @@ impl Actors {
                     peer,
                     layer,
                     (view, self.motion.get(&view.id).and_then(Motion::mount_kind)),
-                    self.ornate,
                     moving,
                     frame.tick,
                 );
@@ -1220,7 +1204,7 @@ impl Actors {
                     hand = Some((offset, vertices.len()));
                 }
                 reaction_details(vertices, entity);
-                avatars::projectiles::casting(vertices, entity, frame.tick, self.ornate);
+                avatars::projectiles::casting(vertices, entity, frame.tick);
                 if vertices.len() > start {
                     columns.illuminate(&mut vertices[start..], entity.at);
                 }
@@ -1263,13 +1247,7 @@ impl Actors {
                 Motion::pickup(self.previous_motion.get(&entity.id).copied(), entity.at);
             self.motion.insert(entity.id, motion);
             avatars::projectiles::guided(
-                vertices,
-                entity.at,
-                velocity,
-                self.ornate,
-                frame.tick,
-                entity.id,
-                prior,
+                vertices, entity.at, velocity, frame.tick, entity.id, prior,
             );
             if blend {
                 interpolate(
@@ -1325,7 +1303,6 @@ impl Actors {
                     yaw,
                     kind,
                     angle,
-                    self.ornate,
                     ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
                 );
                 self.cart_smoke.emit(entity, frame.tick);
@@ -1356,11 +1333,9 @@ impl Actors {
             } else if !frame
                 .elixirs
                 .and_then(|view| view.projectile(entity.id))
-                .is_some_and(|stack| {
-                    avatars::projectiles::payload(vertices, entity, stack, self.ornate)
-                })
+                .is_some_and(|stack| avatars::projectiles::payload(vertices, entity, stack))
             {
-                avatars::append_entity(vertices, entity, self.ornate);
+                avatars::append_entity(vertices, entity);
             }
             if let Some((velocity, age)) = entity.projectile_sample() {
                 // Sample the exposed shaft, outside the supporting block.
@@ -1407,7 +1382,7 @@ impl Actors {
         }
         self.creature_models
             .entry(key)
-            .or_insert_with(|| Herd::new(device, key, self.ornate))
+            .or_insert_with(|| Herd::new(device, key))
     }
 
     // Pose evaluation has no dependency on art. Both sides of a
@@ -1738,7 +1713,7 @@ impl Actors {
             && let Some(appearance) = frame.horses.and_then(|h| h.animal(entity.id))
         {
             for gear in CreatureModel::tack(kind, appearance) {
-                let (model, tint) = gear.batch(self.ornate);
+                let (model, tint) = gear.batch();
                 let mut piece = instance;
                 piece.tint = tint;
                 self.herd(device, model).instances.push(piece);
@@ -1748,8 +1723,7 @@ impl Actors {
             && entity.health > 0
             && let Some(stack) = frame.village.and_then(|v| v.wolf_armor(entity.id))
         {
-            let (model, tint) =
-                CreatureModel::wolf_armor(stack, entity.seated()).batch(self.ornate);
+            let (model, tint) = CreatureModel::wolf_armor(stack, entity.seated()).batch();
             let mut piece = instance;
             piece.tint = tint;
             self.herd(device, model).instances.push(piece);
@@ -1800,7 +1774,7 @@ impl Actors {
                 for copy in copies {
                     mirror.at = copy.position();
                     let start = vertices.len();
-                    avatars::projectiles::casting(vertices, &mirror, frame.tick, self.ornate);
+                    avatars::projectiles::casting(vertices, &mirror, frame.tick);
                     columns.illuminate(&mut vertices[start..], mirror.at);
                 }
             }
@@ -1830,7 +1804,7 @@ impl Actors {
         if embedded {
             instance = instance.enchanted(true, frame.tick);
         }
-        (key, instance.tint) = key.batch(self.ornate);
+        (key, instance.tint) = key.batch();
         if status.glowing {
             self.contours.creature(key, instance);
         }
@@ -1933,21 +1907,6 @@ impl Actors {
             return Herd::draw_layers(pass, keys.iter().map(|key| &self.creature_models[key]));
         }
         Herd::draw_layers(pass, self.creature_models.values());
-    }
-
-    // The cache contains one cast at a time. Keep movement history and
-    // in-flight block particles when the player changes the local artwork.
-    pub(super) fn set_look(&mut self, ornate: bool) {
-        if self.ornate != ornate {
-            self.ornate = ornate;
-            self.boards.invalidate();
-            self.contours = Default::default();
-            self.creature_models.clear();
-            #[cfg(feature = "item-studio")]
-            if let Some(order) = &mut self.capture_order {
-                order.clear();
-            }
-        }
     }
 
     pub fn clear(&mut self) {

@@ -1,5 +1,5 @@
 //! Exercise the registered material pipeline, the portable item and the
-//! actual container UI with both built-in looks and uniform pack controls.
+//! actual container UI with Classic and uniform pack controls.
 use super::*;
 mod freight;
 use anyhow::Result;
@@ -206,7 +206,7 @@ fn hopper_outlets_slots_and_inventory_windows() -> Result<()> {
         stage.gpu.apply_art(&stage.state.queue, &art);
         item_art::install(&ctx, &art.terrain);
         gallery(&mut stage, &ctx, name)?;
-        if matches!(name, "Classic" | "Storybook") {
+        if name == "Classic" {
             menu(&stage, &ctx, name, false)?;
         }
     }

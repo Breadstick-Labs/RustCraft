@@ -1,6 +1,8 @@
 //! Compact resources. Pillars use the quarry convention for their third
 //! face, so even a custom wash turns with the length of a bale or bone.
-use super::{Look, Rgba, RgbaImage, Tile, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 
 pub(crate) const FIRST: u32 = 1852;
 pub(crate) const TOP: u32 = 1536;
@@ -239,118 +241,55 @@ const IRON: Rows = [
     b"2211115442655432",
 ];
 
-// The Storybook ramps gather close values into larger shapes and pull
-// the shadows toward plum. Keep cords and end grain in both looks.
-fn tile(id: u16, face: u32, story: bool) -> Tile {
+fn tile(id: u16, face: u32) -> Tile {
     let (rows, colors): (&Rows, &[u32]) = match id {
         4096 => (
             &COAL,
-            if story {
-                &[
-                    0x151425, 0x211f32, 0x29263a, 0x302d41, 0x34354d, 0x515875, 0x717996,
-                ]
-            } else {
-                &[
-                    0x101219, 0x191b22, 0x22242c, 0x292c33, 0x33373f, 0x424854, 0x5a6371,
-                ]
-            },
+            (&[
+                0x101219, 0x191b22, 0x22242c, 0x292c33, 0x33373f, 0x424854, 0x5a6371,
+            ]),
         ),
         4097 => (
             if face == 1 { &MARROW } else { &BONE },
-            if story {
-                &[
-                    0x947271, 0xba9382, 0xd4b398, 0xe5c6a7, 0xf1ddbf, 0xf8ebd4, 0xfff9e8,
-                ]
-            } else {
-                &[
-                    0xa18a72, 0xbba68a, 0xcdbb9e, 0xdccbad, 0xe4dac2, 0xeee7d4, 0xf9f5e7,
-                ]
-            },
+            (&[
+                0xa18a72, 0xbba68a, 0xcdbb9e, 0xdccbad, 0xe4dac2, 0xeee7d4, 0xf9f5e7,
+            ]),
         ),
         4098 => (
             if face == 0 { &KELP } else { &KELP_END },
-            if story {
-                &[
-                    0x13232c, 0x1b3131, 0x224039, 0x285141, 0x436e4d, 0x8c613d, 0xcc9451, 0xe3bd75,
-                    0xffe0a2,
-                ]
-            } else {
-                &[
-                    0x142018, 0x203123, 0x2b3c29, 0x384a2d, 0x4b5e37, 0x626140, 0x87815b, 0x9d9b7b,
-                    0xccc6a0,
-                ]
-            },
+            (&[
+                0x142018, 0x203123, 0x2b3c29, 0x384a2d, 0x4b5e37, 0x626140, 0x87815b, 0x9d9b7b,
+                0xccc6a0,
+            ]),
         ),
         4099 => (
             if face == 1 { &CHAFF } else { &STRAW },
-            if story {
-                &[
-                    0x7e412e, 0xa34c27, 0xcf7929, 0xe69f37, 0xffc857, 0xffed99, 0x78243b, 0xa82d44,
-                    0xe4564f,
-                ]
-            } else {
-                &[
-                    0x76451a, 0x9c6b1e, 0xbd8c26, 0xd3a831, 0xe8c550, 0xffe580, 0x792a20, 0x9c3523,
-                    0xc04e2d,
-                ]
-            },
+            (&[
+                0x76451a, 0x9c6b1e, 0xbd8c26, 0xd3a831, 0xe8c550, 0xffe580, 0x792a20, 0x9c3523,
+                0xc04e2d,
+            ]),
         ),
         4100 => (
             &NETHERITE,
-            if story {
-                &[
-                    0x191326, 0x2a2038, 0x3e304b, 0x4a3b56, 0x564869, 0x736487, 0x9b92b1,
-                ]
-            } else {
-                &[
-                    0x171520, 0x25222d, 0x322d39, 0x403943, 0x504957, 0x645969, 0x817785,
-                ]
-            },
+            (&[
+                0x171520, 0x25222d, 0x322d39, 0x403943, 0x504957, 0x645969, 0x817785,
+            ]),
         ),
         4101 => (
             &GOLD,
-            if story {
-                &[
-                    0x8f3a2f, 0xb24d25, 0xd67423, 0xf6932a, 0xffb938, 0xffda52, 0xffea86, 0xfffee0,
-                ]
-            } else {
-                &[
-                    0x905118, 0xaf6b17, 0xca8519, 0xe4a020, 0xf4be37, 0xffd954, 0xffeb8a, 0xfff9ce,
-                ]
-            },
+            (&[
+                0x905118, 0xaf6b17, 0xca8519, 0xe4a020, 0xf4be37, 0xffd954, 0xffeb8a, 0xfff9ce,
+            ]),
         ),
         4102 => (
             &IRON,
-            if story {
-                &[
-                    0x543747, 0x734851, 0x9d6156, 0xbf8265, 0xd99c71, 0xeeb58d, 0xf9d7ae, 0xffeed8,
-                ]
-            } else {
-                &[
-                    0x634639, 0x7d563e, 0x94684d, 0xae8060, 0xc99975, 0xdeb48d, 0xf3cdaa, 0xffe5c6,
-                ]
-            },
+            (&[
+                0x634639, 0x7d563e, 0x94684d, 0xae8060, 0xc99975, 0xdeb48d, 0xf3cdaa, 0xffe5c6,
+            ]),
         ),
         _ => unreachable!(),
     };
     Tile { rows, colors }
-}
-
-// Storybook detail stays on the binding or metalwork. Coordinate these
-// marks in the same frame as the straw, including the turned side.
-fn accent(id: u16, face: u32, x: u32, y: u32, base: [u8; 3]) -> [u8; 3] {
-    match (id, face, x, y) {
-        // A loop of twine tucked under the crossing on the top.
-        (4098, 1, 5..=6, 5) | (4098, 1, 4, 6) | (4098, 1, 9..=10, 10) => [224, 172, 90],
-        (4098, 1, 5..=6, 6) | (4098, 1, 9..=10, 9) => [144, 96, 50],
-        // Pale stitches bridge the edges of the red canvas.
-        (4099, 0 | 2, 3 | 4, 3) | (4099, 0 | 2, 11 | 12, 11) => [255, 212, 125],
-        (4099, 0 | 2, 4 | 5, 4) | (4099, 0 | 2, 10 | 11, 12) => [204, 136, 70],
-        // Polished corners on an otherwise dark, folded rim.
-        (4100, _, 2 | 13, 2 | 13) => [165, 146, 180],
-        (4100, _, 3 | 12, 2 | 13) | (4100, _, 2 | 13, 3 | 12) => [115, 93, 141],
-        _ => base,
-    }
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -359,9 +298,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let id = 4096 + (slot / 3) as u16;
         let face = slot % 3;
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let art = tile(id, face, story);
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let art = tile(id, face);
         for y in 0..16 {
             for x in 0..16 {
                 let (u, v) = if turned(id, face) { (y, x) } else { (x, y) };
@@ -371,13 +310,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     (4096 | 4101 | 4102, 2) => art.solid((x + 2) % 16, (y + 9) % 16),
                     _ => art.solid(u, v),
                 };
-                let [r, g, b] = if story {
-                    accent(id, face, u, v, base)
-                } else {
-                    base
-                };
+                let [r, g, b] = base;
                 let mut pixel = [r, g, b, 255];
-                if look.is_none() {
+                if !look {
                     // Carry only the color change from the parent. Unedited
                     // and fully transparent texels preserve the material.
                     let reference = super::pixel(parent / 3, parent % 3, u, v);
@@ -404,12 +339,13 @@ mod tests {
     }
 
     #[test]
-    fn resource_slots_and_faces_stay_separate_in_both_looks() {
+    fn resource_slots_and_faces_stay_separate() {
         assert_eq!(index(FIRST - 1), None);
         assert_eq!(index(FIRST + 21), None);
         assert_eq!(selector(4095, 0), None);
         assert_eq!(selector(4103, 0), None);
-        let sheets = Look::ALL.map(|look| sheet(&look.terrain()));
+        let sheets =
+            [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
         for atlas in &sheets {
             assert_eq!(atlas.dimensions(), (256, 32));
             for (x, y, p) in atlas.enumerate_pixels() {

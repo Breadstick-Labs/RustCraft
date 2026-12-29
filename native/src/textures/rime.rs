@@ -1,6 +1,6 @@
 //! Cracking sheets, ice flowers and frozen drips. Positions are measured
 //! in sixteenths so the roots meet the support on every rotated face.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3881;
@@ -76,20 +76,6 @@ const CLASSIC: [Ramp; 3] = [
         0xffffff,
     ],
 ];
-const STORY: [Ramp; 3] = [
-    [
-        0x2b3269, 0x434c8d, 0x505fa3, 0x6475be, 0x708fd0, 0x86a9e0, 0x9dc5e8, 0xbadff5, 0xe6e9ff,
-        0xfff6ed,
-    ],
-    [
-        0x224e71, 0x336987, 0x4385aa, 0x5da5bd, 0x73bfd0, 0x8ed5dc, 0xabe3e3, 0xc2eedf, 0xe5f6e9,
-        0xfffceb,
-    ],
-    [
-        0x303067, 0x404c8e, 0x5366b3, 0x5e86d8, 0x6eb0e2, 0x7fd4e2, 0x9be9e9, 0xbaf7ef, 0xfff0ce,
-        0xfffff3,
-    ],
-];
 
 // Each digit is the first age at which a fracture reaches that texel.
 // Angular plates split radially. Thaw opens scalloped pools from the edge.
@@ -132,7 +118,7 @@ const FRACTURES: [[&[u8; 16]; 16]; 2] = [
     ],
 ];
 
-fn pane(slot: u32, x: u32, y: u32, story: bool) -> (usize, u8) {
+fn pane(slot: u32, x: u32, y: u32) -> (usize, u8) {
     let age = b'0' + (slot % 4) as u8;
     let frost = slot >= 4;
     let broken = |u: u32, v: u32| {
@@ -143,18 +129,14 @@ fn pane(slot: u32, x: u32, y: u32, story: bool) -> (usize, u8) {
         return (usize::from(!broken(x + 1, y) && !broken(x, y + 1)), 246);
     }
     if broken(x + 1, y) || broken(x, y + 1) {
-        return (if story { 9 } else { 8 }, 235);
+        return (8, 235);
     }
-    let u = (x + y + if story { y / 4 } else { 0 }) % 16;
+    let u = (x + y) % 16;
     let v = (x + 16 - y) % 16;
     if frost {
         // A cloudy film drifts inward in short, branching fans.
         let edge = x.min(15 - x).min(y.min(15 - y));
-        let depth = if story {
-            [3, 3, 4, 3, 2, 1, 1, 2]
-        } else {
-            [1, 2, 1, 4, 2, 1, 3, 2]
-        };
+        let depth = [1, 2, 1, 4, 2, 1, 3, 2];
         let fan = depth[((x + 3 * y) % 8) as usize];
         return match (edge, u, v) {
             (_, 4..=5, 4..=7 | 12..=14) => (9, 226),
@@ -169,7 +151,7 @@ fn pane(slot: u32, x: u32, y: u32, story: bool) -> (usize, u8) {
     match (u, v) {
         (2, 4..=9) | (11, 10..=15) | (6, 0..=1) => (9, 232),
         (2..=3, _) | (10..=11, 7..=15) => (7, 201),
-        (0..=1, _) | (9, _) if story => (6, 185),
+
         (4..=7, 2..=6) | (12..=15, 8..=12) => (3, 165),
         (8..=9, _) | (_, 0..=3) => (4, 149),
         _ => (5, 166),
@@ -205,7 +187,7 @@ const SPRAY: [&[u8; 16]; 14] = [
     b"......1211......",
 ];
 
-fn needle(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
+fn needle(slot: u32, x: u32, y: u32) -> Option<usize> {
     if matches!(slot, 8 | 24) {
         let row = if slot == 8 {
             FLOWER.get(y.checked_sub(8)? as usize)?
@@ -213,7 +195,7 @@ fn needle(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
             SPRAY.get(y.checked_sub(1)? as usize)?
         };
         let value = row[x as usize].checked_sub(b'0')?;
-        return Some(usize::from(if story && value == 5 { 6 } else { value }));
+        return Some(usize::from(value));
     }
     // Attached tips and shafts gain a little skirt of frozen rivulets.
     // The mesher resolves attachment from the actual backing face.
@@ -242,12 +224,12 @@ fn needle(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
         return None;
     }
     let across = x + r - 8;
-    let stripe = (h + x * 2 + u32::from(story)) % 11;
-    let bevel = (h + x + u32::from(story) * (h / 5)) % 13;
+    let stripe = (h + x * 2) % 11;
+    let bevel = (h + x) % 13;
     Some(match (across, stripe) {
         (0, 0..=4) | (1, 4..=7) | (_, 3) => 9,
         (0, _) => 7,
-        (_, 2 | 4) if story => 7,
+
         (_, _) if x == 8 + r - 1 => 2,
         (_, _) if x == 7 => 6,
         (_, _) if x > 7 => match bevel {
@@ -262,24 +244,24 @@ fn needle(slot: u32, x: u32, y: u32, story: bool) -> Option<usize> {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let look = builtin(pack, 79, 0);
-    let story = look == Some(Look::Storybook);
-    let ramps = if story { STORY } else { CLASSIC };
+    let look = is_original_face(pack, 79, 0);
+
+    let ramps = CLASSIC;
     let mut art = RgbaImage::new(256, HEIGHT);
     for slot in (0..=8).chain(14..=35) {
         let ramp = ramps[(slot / 4).min(2) as usize];
         for y in 0..16 {
             for x in 0..16 {
                 let (shade, alpha) = if slot < 8 {
-                    pane(slot, x, y, story)
-                } else if let Some(shade) = needle(slot, x, y, story) {
+                    pane(slot, x, y)
+                } else if let Some(shade) = needle(slot, x, y) {
                     (shade, 255)
                 } else {
                     continue;
                 };
                 let [_, r, g, b] = ramp[shade].to_be_bytes();
                 let mut color = [r, g, b, alpha];
-                if look.is_none() {
+                if !look {
                     let wash = pack[(SOURCE % 16 * 16 + x, SOURCE / 16 * 16 + y)];
                     let original = super::pixel(79, 0, x, y);
                     for c in 0..3 {
@@ -301,8 +283,9 @@ mod tests {
 
     #[test]
     fn rime_stages_extend_real_fissures_and_keep_both_cutouts_readable() {
-        let [classic, story] = Look::ALL.map(|look| sheet(&look.terrain()));
-        for image in [&classic, &story] {
+        let [classic, repaint] =
+            [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
+        for image in [&classic, &repaint] {
             let at = |tile: u32, i: u32| image[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)];
             for first in [0, 4] {
                 let cracks = |tile| (0..256).filter(move |&i| at(tile, i)[3] == 246);
@@ -326,12 +309,12 @@ mod tests {
             assert!(
                 (0..256).any(|i| {
                     let xy = (tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16);
-                    classic[xy] != story[xy]
+                    classic[xy] != repaint[xy]
                 }),
                 "unchanged tile {tile}"
             );
         }
-        for (a, b) in classic.pixels().zip(story.pixels()) {
+        for (a, b) in classic.pixels().zip(repaint.pixels()) {
             assert_eq!(a[3] == 0, b[3] == 0);
         }
         let states: Vec<_> = Block::ALL

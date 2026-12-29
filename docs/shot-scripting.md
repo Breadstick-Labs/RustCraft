@@ -54,8 +54,7 @@ The first camera key sets the starting position. The `smooth` on the destination
 | Find a moment | Click or drag the timeline, change **Frame** or choose **Jump to shot**. **Prev** and **Next** step one frame. Left and right arrows work outside text fields. |
 | Find the matching line | Dots show `at` cues within the shot. Amber dots include camera keys. Hover to see the frame and line. **Show line N** in the source pane scrolls to the latest cue or the shot header. |
 | Check a camera | The shot name shows its local frame. **Frame** shows the output number. Hover over FOV and clock for the first camera sample and scene fingerprint. The displayed X and Z include the half-block centering offset. |
-| Switch artwork | Choose **Look → Classic** or **Look → Storybook**. The script and frame stay the same. Any open terrain PNG continues to override the built-in terrain. |
-| Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts, Items and the Field stage in Actors. Press **F5** to reload that file, or choose **Use original** or **Use Storybook terrain** to switch back. |
+| Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts, Items and the Field stage in Actors. Press **F5** to reload that file, or choose **Use original** to switch back. |
 | Save a movie | Choose **Export…**, pick a filename and click **Save**. The arrow beside **Export…** also offers MP4 and separate PNG exports. |
 
 During playback, **Check all** and **Prepare** pause the film. Opening **Export…** or **Agent** also pauses it at the selected frame. Studio finishes any frame already in progress before starting a job. Use **Cancel** to stop the job. Press **Play** or use Space outside text fields to resume.
@@ -93,13 +92,13 @@ Open **Examples → Pack changes**. Pause at frame 42 and choose **Pack changes�
 
 ```text
 pack classic
-at 18 pack storybook instant
+at 18 pack current instant
 at 42 pack classic left 18
-at 74 pack storybook right 18
-at 106 pack current diagonal 24
+at 74 pack current right 18
+at 106 pack classic diagonal 24
 ```
 
-Each shot begins with `current`, the active Studio look and terrain override at Apply or the start of a batch job. `classic` and `storybook` use their original terrain and creature artwork. A cue stays in effect until the next change or the cut. Swipes reveal two synchronized renders of the same frame. The camera, cast, clock, lighting, effects and shutter samples keep moving together.
+Each shot begins with `current`, the artwork and terrain override in Studio when you apply a script or start a batch job. `classic` restores the original terrain and creature artwork. Open a custom terrain PNG before playing Swatches to see the transition. A cue stays in effect until the next change or the cut. Swipes reveal two synchronized renders of the same frame. The camera, cast, clock, lighting, effects and shutter samples keep moving together.
 
 | Form | What happens |
 | --- | --- |
@@ -201,13 +200,6 @@ Use a terminal in the extracted Studio folder. Replace `./rustcraft-studio` with
 ```
 
 `check` runs the script without a GPU. `film` uses the game renderer. `compare` checks the saved script against its own hash, verifies the PNGs and compares timing, staging, cameras and decoded pixels for the requested frames. It exits with an error on a mismatch.
-
-To compare Classic with Storybook, start with the original take above. The look is a render option, so you can reuse the script.
-
-```sh
-./rustcraft-studio --look storybook film examples/shots/workshop.shot storybook
-./rustcraft-studio compare original storybook --art
-```
 
 To try a [new wood texture](item-studio.md#test-a-terrain-pack), keep the script and change only the atlas. Put `--pack` before the command.
 

@@ -1,6 +1,6 @@
 //! Ancient flowers and beetroot. The pitcher has a buried pod while growing,
 //! a leafy foot after replanting and a separate, whole-plant portrait.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3561;
@@ -58,7 +58,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 }
 
 type Drawing = &'static [&'static [u8; 16]];
-type Palette = [[u32; 16]; 2];
+type Palette = [u32; 16];
 
 // Two plants per row. Broad red shoulders emerge below the final leaf fan.
 const BEETS: [Drawing; 4] = [
@@ -96,27 +96,15 @@ const BEETS: [Drawing; 4] = [
     ],
 ];
 const GREENS: Palette = [
-    [
-        0x18341b, 0x28501e, 0x397022, 0x54972a, 0x80be35, 0xb1da55, 0x661734, 0x912038, 0xba2136,
-        0xde343b, 0xf35646, 0xff9171, 0, 0, 0, 0,
-    ],
-    [
-        0x18363b, 0x24523a, 0x327845, 0x61a23e, 0x9fc955, 0xd8df75, 0x58243e, 0x852242, 0xbd2852,
-        0xe24754, 0xff755c, 0xffbc7d, 0, 0, 0, 0,
-    ],
+    0x18341b, 0x28501e, 0x397022, 0x54972a, 0x80be35, 0xb1da55, 0x661734, 0x912038, 0xba2136,
+    0xde343b, 0xf35646, 0xff9171, 0, 0, 0, 0,
 ];
 
 // A jade rosette, then a pale spear. The open flower has three tiers of
 // petals and violet tips on the recurved outer leaves.
 const FIRE: Palette = [
-    [
-        0x0d3931, 0x115244, 0x1a7660, 0x299575, 0x52b488, 0x93d792, 0x542c64, 0x80448a, 0xb54220,
-        0xe3501c, 0xfa7920, 0xffa129, 0xffca3d, 0xffe766, 0xfff3a0, 0xfffde0,
-    ],
-    [
-        0x183146, 0x1a5055, 0x21766a, 0x3aa087, 0x6dc49a, 0xbadc91, 0x502d6c, 0xaa5796, 0xad3040,
-        0xee4836, 0xff7440, 0xffa43a, 0xffcf5b, 0xffea8c, 0xfff6ba, 0xfff8dc,
-    ],
+    0x0d3931, 0x115244, 0x1a7660, 0x299575, 0x52b488, 0x93d792, 0x542c64, 0x80448a, 0xb54220,
+    0xe3501c, 0xfa7920, 0xffa129, 0xffca3d, 0xffe766, 0xfff3a0, 0xfffde0,
 ];
 const TORCH: [Drawing; 3] = [
     &[
@@ -175,14 +163,8 @@ const IN_POT: Drawing = &[
     b".......10.......",
 ];
 const LILY: Palette = [
-    [
-        0x273e28, 0x415832, 0x5c7935, 0x849c38, 0xb8c351, 0xe2db77, 0x382646, 0x66375d, 0x403870,
-        0x61539d, 0x8971cc, 0xbea0f4, 0x34708f, 0x43a6b1, 0x74dbcb, 0xb8f6da,
-    ],
-    [
-        0x1e3939, 0x365842, 0x59834c, 0x90af53, 0xc7d361, 0xffdf91, 0x392144, 0x923e69, 0x483573,
-        0x6455a3, 0x9974cb, 0xe3acff, 0x306883, 0x40a2b2, 0x8ce2d1, 0xd6ffe0,
-    ],
+    0x273e28, 0x415832, 0x5c7935, 0x849c38, 0xb8c351, 0xe2db77, 0x382646, 0x66375d, 0x403870,
+    0x61539d, 0x8971cc, 0xbea0f4, 0x34708f, 0x43a6b1, 0x74dbcb, 0xb8f6da,
 ];
 const SPROUT: Drawing = &[
     b"........54......",
@@ -296,14 +278,8 @@ const PORTRAIT: Drawing = &[
 ];
 
 const HUSK: Palette = [
-    [
-        0x4b3028, 0x63402e, 0x815139, 0x9e6c45, 0xb38450, 0xd19e60, 0xe8bc72, 0xffd079, 0x747135,
-        0x9c9544, 0xb5ae50, 0xd1c461, 0, 0, 0, 0,
-    ],
-    [
-        0x462637, 0x633843, 0x874f47, 0xb06e50, 0xc78552, 0xe7a55e, 0xf8c978, 0xffe59c, 0x646342,
-        0x89994a, 0xb8bf60, 0xecdb79, 0, 0, 0, 0,
-    ],
+    0x4b3028, 0x63402e, 0x815139, 0x9e6c45, 0xb38450, 0xd19e60, 0xe8bc72, 0xffd079, 0x747135,
+    0x9c9544, 0xb5ae50, 0xd1c461, 0, 0, 0, 0,
 ];
 const WALL: Drawing = &[
     b"...6676556766...",
@@ -316,8 +292,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
     let mut paint = |slot: u32, id, palette: Palette, top: u32, rows: Drawing| {
         let parent = source(id);
-        let look = builtin(pack, parent / 3, 0);
-        let colors = palette[usize::from(look == Some(Look::Storybook))];
+        let look = is_original_face(pack, parent / 3, 0);
+        let colors = palette;
         for (j, row) in rows.iter().enumerate() {
             for (i, &mark) in row.iter().enumerate() {
                 if mark == b'.' {
@@ -327,7 +303,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 let ink = char::from(mark).to_digit(16).unwrap() as usize;
                 let [_, r, g, b] = colors[ink].to_be_bytes();
                 let mut pixel = [r, g, b, 255];
-                if look.is_none() {
+                if !look {
                     let tint = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     for c in 0..3 {
                         let delta = i32::from(tint[c]) - i32::from(pixel[c]);
@@ -419,7 +395,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 
 #[test]
 fn ancient_atlas_has_two_palettes_and_unbroken_pitcher_stems() {
-    let sheets = Look::ALL.map(|look| sheet(&look.terrain()));
+    let sheets =
+        [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
     for slot in 0..24 {
         let [a, b] = sheets.each_ref().map(|art| {
             image::imageops::crop_imm(art, slot % 16 * 16, slot / 16 * 16, 16, 16).to_image()

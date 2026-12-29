@@ -1,6 +1,8 @@
 //! Amethyst. The mesh rotates each crossed pair away from its support.
 //! Keep the roots on row 15 and frame the inventory portraits separately.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2345;
 pub(crate) const TOP: u32 = 2048;
@@ -72,13 +74,8 @@ const CLASSIC: [u32; 10] = [
     0x321b52, 0x503074, 0x694797, 0x8059af, 0x956fc6, 0xac84d9, 0xcba3ed, 0xe6c5ff, 0xffdbdb,
     0xfff6ec,
 ];
-const STORY: [u32; 10] = [
-    0x321846, 0x4c2d70, 0x624397, 0x7755b1, 0x9668cd, 0xb27fe2, 0xd19df2, 0xf4b9f7, 0xffd2bc,
-    0xfff2c9,
-];
 
-// Interlocking plates wrap through the edges. Storybook groups them
-// into wider planes with pairs of warm reflections along the splits.
+// Interlocking plates wrap through the edges.
 const FACETS: Rows = &[
     b"3443224564432433",
     b"4454323454322464",
@@ -96,24 +93,6 @@ const FACETS: Rows = &[
     b"4544333322456756",
     b"5455434453454434",
     b"4343334566432334",
-];
-const PLANES: Rows = &[
-    b"3445432334554333",
-    b"4455433223455434",
-    b"3444334565444433",
-    b"2233345665433232",
-    b"3332455544324564",
-    b"5443444333345776",
-    b"6644333334544556",
-    b"5544455446554334",
-    b"3434885434554323",
-    b"3245544333444323",
-    b"2345543222333344",
-    b"3334433455444575",
-    b"4432334566644544",
-    b"3443343445554333",
-    b"3344553223443322",
-    b"2334554333454333",
 ];
 
 // A deep, branching split with a pale broken lip. Dots expose the
@@ -217,12 +196,8 @@ const CLUSTER_ICON: Rows = &[
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut art = RgbaImage::new(256, HEIGHT);
-    let look = builtin(pack, PARENT, 0);
-    let (base, palette) = if look == Some(Look::Storybook) {
-        (PLANES, STORY)
-    } else {
-        (FACETS, CLASSIC)
-    };
+    let look = is_original_face(pack, PARENT, 0);
+    let (base, palette) = (FACETS, CLASSIC);
     let parent = source(BLOCK, 0);
     for (slot, &rows) in TILES.iter().enumerate() {
         let rows = if slot == 0 { base } else { rows };
@@ -238,7 +213,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 let [_, r, g, b] = palette[usize::from(mark - b'0')].to_be_bytes();
                 let mut color = [r, g, b, 255];
                 let (x, y) = (u as u32, (v + top) as u32);
-                if look.is_none() {
+                if !look {
                     let tint = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     for c in 0..3 {
                         let delta = i32::from(tint[c]) - i32::from(color[c]);
@@ -283,14 +258,14 @@ mod tests {
     #[test]
     fn crystal_profiles_grow_from_the_support_and_icons_stay_centered() {
         let classic = sheet(&Look::Classic.terrain());
-        let story = sheet(&Look::Storybook.terrain());
+        let repaint = sheet(&crate::textures::repainted());
         for i in 0..10 {
             let a = tile(&classic, FIRST + i);
-            let b = tile(&story, FIRST + i);
+            let b = tile(&repaint, FIRST + i);
             assert_ne!(a, b);
             assert!(a.pixels().zip(b.pixels()).all(|(p, q)| p[3] == q[3]));
         }
-        for art in [&classic, &story] {
+        for art in [&classic, &repaint] {
             assert!(art.pixels().all(|p| p[3] == 255 || p.0 == [0; 4]));
             let mut last = 0;
             let mut last_icon = 0;

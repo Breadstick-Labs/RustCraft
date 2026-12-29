@@ -1,6 +1,8 @@
 //! One row per workshop. The portable stack shows the unlit front.
 //! The cooler shell, cap and sole stay fixed as the front changes.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2857;
@@ -46,10 +48,6 @@ pub(crate) fn source(block: Block, face: u32) -> u32 {
 const STEEL: [u32; 16] = [
     0x19191e, 0x272932, 0x393b43, 0x484c55, 0x5e6369, 0x7c8082, 0x9c9e99, 0xc4c5b9, 0x40291f,
     0x63422c, 0x825937, 0xab7b47, 0x9c331d, 0xe75b22, 0xff9e32, 0xffe993,
-];
-const ENAMEL: [u32; 16] = [
-    0x201c2c, 0x29263c, 0x38374a, 0x4b4d65, 0x636881, 0x838d9e, 0xa9b9c2, 0xe1e5db, 0x492635,
-    0x743b2a, 0xa9592b, 0xd98b42, 0xb4322f, 0xff6425, 0xffb142, 0xfff0ac,
 ];
 
 type Panel = [&'static [u8; 8]; 16];
@@ -136,7 +134,7 @@ fn fire(x: u32, y: u32, smoker: bool, slot: u32) -> usize {
     (12 + (crest + x % 2).saturating_sub(height).min(3)) as usize
 }
 
-fn paint(smoker: bool, slot: u32, x: u32, y: u32, story: bool) -> usize {
+fn paint(smoker: bool, slot: u32, x: u32, y: u32) -> usize {
     let u = x.min(15 - x);
     let v = y.min(15 - y);
     if slot == 1 || slot == 3 {
@@ -149,13 +147,7 @@ fn paint(smoker: bool, slot: u32, x: u32, y: u32, story: bool) -> usize {
         return match (smoker, slot, rim) {
             (true, 1, 0..=1) => 2,
             (true, 1, 2) => 4,
-            (true, 1, 3) => {
-                if story {
-                    7
-                } else {
-                    6
-                }
-            }
+            (true, 1, 3) => 6,
             (true, 1, 4) => 3,
             (true, 1, _) => 0,
             (_, 3, 0..=2) => 2,
@@ -188,10 +180,10 @@ fn paint(smoker: bool, slot: u32, x: u32, y: u32, story: bool) -> usize {
                 5
             }
         }
-        b'0' if story && smoker && (u, y) == (4, 3) => 4,
+
         b'a' => 10,
         b'b' => 11,
-        b'7' if story && !smoker => 11,
+
         mark => usize::from(mark - b'0'),
     }
 }
@@ -200,15 +192,15 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for slot in 0..16 {
         let tile = parent(slot);
-        let look = builtin(pack, tile / 3, tile % 3);
-        let story = look == Some(Look::Storybook);
-        let inks = if story { ENAMEL } else { STEEL };
+        let look = is_original_face(pack, tile / 3, tile % 3);
+
+        let inks = STEEL;
         for y in 0..16 {
             for x in 0..16 {
                 for row in 0..2 {
-                    let [_, r, g, b] = inks[paint(row == 1, slot, x, y, story)].to_be_bytes();
+                    let [_, r, g, b] = inks[paint(row == 1, slot, x, y)].to_be_bytes();
                     let mut pixel = [r, g, b, 255];
-                    if look.is_none() {
+                    if !look {
                         let base = super::pixel(tile / 3, tile % 3, x, y);
                         let wash = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                         for c in 0..3 {
@@ -227,7 +219,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 }
 
 #[test]
-fn kilns_animate_only_the_fire_in_each_look() {
+fn kilns_animate_only_the_fire() {
     let mut seen = Vec::new();
     for look in Look::ALL {
         let sheet = sheet(&look.terrain());

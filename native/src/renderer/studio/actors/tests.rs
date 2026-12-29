@@ -61,14 +61,14 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
                     models.insert(CreatureModel::of(entity).unwrap()),
                     "{actor:?}"
                 );
-                crate::avatars::append_entity(&mut mesh, entity, false);
+                crate::avatars::append_entity(&mut mesh, entity);
             }
             Actor::Projectile(p) => {
                 let entity = &life.entities[0];
                 assert_eq!(Projectile::parse(p.name()), Some(p));
                 assert!(projectiles.insert(serde_json::to_string(&entity.body)?));
                 assert!(CreatureModel::of(entity).is_none());
-                crate::avatars::append_entity(&mut mesh, entity, false);
+                crate::avatars::append_entity(&mut mesh, entity);
             }
             Actor::Dragon | Actor::Eye => {
                 assert!(life.entities.is_empty());
@@ -78,7 +78,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
                     assert_eq!(dragon.crystals, 0);
                     assert!(dragon.beam(73).is_none());
                 }
-                crate::ending::mesh_with_style(&mut mesh, &view, 73, false);
+                crate::ending::mesh(&mut mesh, &view, 73);
             }
         }
         assert!(
@@ -295,7 +295,7 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn drowned_shell_remains_visible_through_a_throw_in_both_looks() -> Result<()> {
+fn drowned_shell_remains_visible_through_a_throw() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     let output = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS");
@@ -332,7 +332,7 @@ fn drowned_shell_remains_visible_through_a_throw_in_both_looks() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble_in_both_looks() -> Result<()> {
+fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     for look in Look::ALL {
@@ -389,22 +389,13 @@ fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble_in_both_looks()
 fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut classic = Vec::new();
     let zombie = Display::new(Actor::Mob(Mob::new(Creature::Zombie)));
     let reference = zombie.image(&mut stage)?;
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         let mut adult_area = 0;
-        for (i, actor) in variants().into_iter().enumerate() {
+        for actor in variants() {
             let canvas = Display::new(actor).image(&mut stage)?;
-            let mut hash = DefaultHasher::new();
-            canvas.as_raw().hash(&mut hash);
-            if look == Look::Classic {
-                classic.push(hash.finish());
-            } else {
-                assert_ne!(classic[i], hash.finish(), "unchanged {actor:?}");
-            }
             let coverage = |canvas: &image::RgbaImage, angle: &str| {
                 let bg = canvas[(0, 0)];
                 let (w, h) = canvas.dimensions();
@@ -520,7 +511,7 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
             assert_eq!(pose.radius, reference.radius);
             let (_, view) = dragon.actor.at_origin(73, frame);
             let mut mesh = Vec::new();
-            crate::ending::mesh_with_style(&mut mesh, &view, 73, look == Look::Storybook);
+            crate::ending::mesh(&mut mesh, &view, 73);
             assert!(
                 mesh.iter()
                     .all(|v| Vec3::from(v.pos).length() < pose.radius)
@@ -851,12 +842,12 @@ fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Re
                     }
                 };
                 assert_eq!(CreatureModel::of(&e) == Some(before), !infected);
-                for ornate in [false, true] {
+                {
                     let mut mesh = Vec::new();
-                    before.append_with_style(&mut mesh, [0.; 3], ornate);
+                    before.append(&mut mesh, [0.; 3]);
                     let mut digest = DefaultHasher::new();
                     bytemuck::cast_slice::<_, u8>(&mesh).hash(&mut digest);
-                    assert!(unique.insert(digest.finish()), "{look:?} {ornate}");
+                    assert!(unique.insert(digest.finish()), "{look:?} ");
                 }
                 let snippet = actor.snippet();
                 let text = snippet.lines().next().unwrap();
@@ -864,7 +855,10 @@ fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Re
                 assert_eq!(Actor::Mob(Mob::parse(spec, prefix == "young")?), actor);
             }
         }
-        assert_eq!(unique.len(), 224);
+        assert_eq!(
+            unique.len(),
+            Origin::ALL.len() * (Profession::ALL.len() + 1)
+        );
         for malformed in [
             "job",
             "biome",
@@ -886,7 +880,7 @@ fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Re
 }
 
 #[test]
-fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
+fn worn_helmets_replace_job_hats_and_child_pompoms() {
     use rustcraft_survival::life::villagers::{Origin, Outfit, Profession};
     for &origin in Origin::ALL {
         for (young, profession) in std::iter::once((true, Profession::Unemployed))
@@ -895,9 +889,9 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
             let outfit = Outfit { origin, profession }.code();
             let body = CreatureModel::Helmeted { outfit, young };
             let scale = if young { 64. } else { 32. };
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
-                body.append_with_style(&mut mesh, [0.; 3], ornate);
+                body.append(&mut mesh, [0.; 3]);
                 // Highest point after removing a regional or work hat is
                 // the crown at 55 units plus subpixel cloth separation.
                 assert!(
@@ -906,8 +900,7 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
                     "{origin:?} {profession:?}"
                 );
                 mesh.clear();
-                CreatureModel::equipment(306, young, None, false)
-                    .append_with_style(&mut mesh, [0.; 3], ornate);
+                CreatureModel::equipment(306, young, None, false).append(&mut mesh, [0.; 3]);
                 assert!(mesh.iter().any(|v| v.pos[1] * scale > 57.));
             }
         }
@@ -986,9 +979,9 @@ fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
                 assert_eq!(shot.at, [v[0], 1.64 + v[1], v[2]]);
                 assert_eq!(next, [v[0] * 0.99, v[1] * 0.99 - 0.05, v[2] * 0.99]);
             }
-            for ornate in [false, true] {
+            {
                 let mut mesh = vec![];
-                crate::avatars::append_entity(&mut mesh, e, ornate);
+                crate::avatars::append_entity(&mut mesh, e);
                 assert!(mesh.iter().any(|v| v.tile & 255 == 73));
                 assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
             }
@@ -1064,9 +1057,9 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
                     }
                     _ => assert!(!matches!(pose, Fuse(_))),
                 }
-                for ornate in [false, true] {
+                {
                     let mut mesh = vec![];
-                    crate::avatars::append_entity(&mut mesh, &e, ornate);
+                    crate::avatars::append_entity(&mut mesh, &e);
                     assert!(mesh.iter().any(|v| (80..=95).contains(&(v.tile & 255))));
                 }
             }
@@ -1084,9 +1077,9 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
                 if action == "watch" { Rest } else { Fuse(10) }
             );
         }
-        for ornate in [false, true] {
+        {
             let mut mesh = vec![];
-            crate::avatars::append_entity(&mut mesh, &e, ornate);
+            crate::avatars::append_entity(&mut mesh, &e);
             assert!(mesh.iter().any(|v| v.tile & 255 == 88));
             assert!(mesh.iter().all(|v| v.pos[1] <= 1.6 * 0.58));
         }
@@ -1101,7 +1094,7 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
 mod barrage;
 
 #[test]
-fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
+fn llama_carpets_have_sixteen_dyes_and_no_armor() -> Result<()> {
     use rustcraft_survival::life::horses::Appearance;
     for kind in [Creature::Llama, Creature::TraderLlama] {
         let key = format!("mob:{}", kind.symbol());
@@ -1115,7 +1108,7 @@ fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
         ] {
             assert!(preview(&key, options).is_err(), "{options}");
         }
-        for ornate in [false, true] {
+        {
             let mut colors = std::collections::HashSet::new();
             for i in 0..16 {
                 let d = preview(&key, &format!("carpet {i}"))?;
@@ -1138,7 +1131,7 @@ fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
                 assert_eq!(layers[0].attachment_layer(), Some(0));
                 assert!(colors.insert(layers[0]));
                 let mut v = Vec::new();
-                layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                layers[0].append(&mut v, [0.; 3]);
                 assert!(!v.is_empty() && v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.));
             }
         }
@@ -1170,7 +1163,7 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
             let result = preview(&key, option);
             assert_eq!(result.is_ok(), slot.allowed(kind), "{key} {option}");
             if let Ok(d) = result {
-                for ornate in [false, true] {
+                {
                     let mut v = Vec::new();
                     let h = Appearance {
                         id: 1,
@@ -1186,8 +1179,8 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
                     };
                     let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
                     assert_eq!(layers.len(), 1);
-                    assert_eq!(layers[0].batch(ornate).1 != 0, slot == TackSlot::Armor);
-                    layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                    assert_eq!(layers[0].batch().1 != 0, slot == TackSlot::Armor);
+                    layers[0].append(&mut v, [0.; 3]);
                     assert!(!v.is_empty());
                     assert!(
                         v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.0),
@@ -1202,7 +1195,7 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn shorn_dye_survives_scrubbing_and_png_export_in_both_looks() -> Result<()> {
+fn shorn_dye_survives_scrubbing_and_png_export() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     let output = tempfile::tempdir()?;
@@ -1278,7 +1271,7 @@ fn old_meshes_are_evicted_and_rebuilt_without_changing_the_pose() -> Result<()> 
     let mut stage = Stage::new(
         &egui::Context::default(),
         state,
-        &Art::builtin(Look::Storybook),
+        &Art::with_terrain(Look::Classic, crate::textures::repainted()),
     );
     let focus = preview("mob:Horse", "saddle armor Leather tint 11ff80 walk frame 7")?;
     let original = focus.image(&mut stage)?;

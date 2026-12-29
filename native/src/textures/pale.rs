@@ -1,6 +1,6 @@
 //! Pale garden. The two portraits show a longer stem than the short
 //! crossed flowers. A planted pot gets its own stump at the soil line.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3017;
@@ -177,40 +177,22 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             },
             face,
         );
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let flowers = if story {
-            [
-                0x292237, 0x403650, 0x5f5971, 0x867d90, 0xaea3b1, 0xcbb6c1, 0xe8ced4, 0xffe8dc,
-                0xfff6e6, 0xc44a1d, 0xf87820, 0xffb333, 0xffdf86,
-            ]
-        } else {
-            [
-                0x29282d, 0x39383e, 0x535154, 0x716e74, 0x928e93, 0xaba5aa, 0xc8c4c1, 0xe6e1dc,
-                0xfffdfa, 0xbe4611, 0xf87713, 0xffab26, 0xffdf76,
-            ]
-        };
-        let sap = if story {
-            [
-                0x672537, 0x812938, 0xa93c26, 0xd15218, 0xf47320, 0xff9836, 0xffbf55, 0xffe6ae,
-            ]
-        } else {
-            [
-                0x522012, 0x792812, 0x9e3710, 0xc34c10, 0xe86512, 0xf78b17, 0xffad35, 0xffdd83,
-            ]
-        };
-        let bark = if story {
-            [0x302031, 0x453143, 0x5b4854, 0x76636e, 0x907c82, 0xae9b9a]
-        } else {
-            [0x2f2526, 0x413637, 0x504748, 0x6c605d, 0x817774, 0x9f9591]
-        };
-        let core = match (slot, story) {
-            (5..=7, false) => [0x251a18, 0x38271e, 0x50372a, 0x654939],
-            (5..=7, true) => [0x261626, 0x412433, 0x54333a, 0x775046],
-            (8..=10, false) => [0x54291b, 0x75371c, 0x99501e, 0xc57a37],
-            (8..=10, true) => [0x5c2530, 0x873b26, 0xb26027, 0xda8948],
-            (_, false) => [0x9e3912, 0xdc5613, 0xff9224, 0xffce55],
-            (_, true) => [0xa63324, 0xe45720, 0xff9529, 0xffda75],
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let flowers = [
+            0x29282d, 0x39383e, 0x535154, 0x716e74, 0x928e93, 0xaba5aa, 0xc8c4c1, 0xe6e1dc,
+            0xfffdfa, 0xbe4611, 0xf87713, 0xffab26, 0xffdf76,
+        ];
+        let sap = [
+            0x522012, 0x792812, 0x9e3710, 0xc34c10, 0xe86512, 0xf78b17, 0xffad35, 0xffdd83,
+        ];
+        let bark = [0x2f2526, 0x413637, 0x504748, 0x6c605d, 0x817774, 0x9f9591];
+        let core = match slot {
+            5..=7 => [0x251a18, 0x38271e, 0x50372a, 0x654939],
+
+            8..=10 => [0x54291b, 0x75371c, 0x99501e, 0xc57a37],
+
+            _ => [0x9e3912, 0xdc5613, 0xff9224, 0xffce55],
         };
         for y in 0..16usize {
             for x in 0..16usize {
@@ -234,7 +216,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 let [_, r, g, b] = rgb.to_be_bytes();
                 let mut pixel = [r, g, b, 255];
                 let (x, y) = (x as u32, y as u32);
-                if look.is_none() {
+                if !look {
                     let (u, v) = if (5..14).contains(&slot) && face == 2 {
                         (y, x)
                     } else {
@@ -282,8 +264,9 @@ mod tests {
     }
 
     #[test]
-    fn pale_designs_keep_silhouettes_iris_and_cut_ends_in_both_looks() {
-        let [a, b] = Look::ALL.map(|look| sheet(&look.terrain()));
+    fn pale_designs_keep_silhouettes_iris_and_cut_ends() {
+        let [a, b] =
+            [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
         for slot in 0..16 {
             let mut count = 0;
             let mut changed = false;
@@ -323,7 +306,9 @@ mod tests {
         for art in [&a, &b] {
             for slot in [1, 3] {
                 let p = art[(16 * slot + 7, if slot == 1 { 7 } else { 2 })];
-                assert!(p[0] > 235 && p[2] < 100);
+                assert!(p[0] > 185 && p[0] > p[2] + 75, "iris {slot} {p:?}");
+                let original = a[(16 * slot + 7, if slot == 1 { 7 } else { 2 })];
+                assert!(original[0] > 235 && original[2] < 100);
             }
             for i in [5, 6, 7] {
                 let [dark, sleep, awake] = [i, i + 3, i + 6].map(|s| art[(s * 16 + 7, 7)][0]);

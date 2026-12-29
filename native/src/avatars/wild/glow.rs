@@ -3,12 +3,7 @@
 //! follow the entity instance, allowing bright and injured siblings to mix.
 use super::*;
 
-pub(in crate::avatars) fn glow_squid(
-    vertices: &mut Vec<Vertex>,
-    at: Point,
-    young: bool,
-    ornate: bool,
-) {
+pub(in crate::avatars) fn glow_squid(vertices: &mut Vec<Vertex>, at: Point, young: bool) {
     let start = vertices.len();
     let mut m = Model {
         vertices,
@@ -31,23 +26,10 @@ pub(in crate::avatars) fn glow_squid(
     let ink = [6, 37, 54];
     let pupil = [8, 42, 58];
 
-    if ornate {
-        // Three shallow tiers and a raised diamond that catches the
-        // undersea glow on the cap and the outer cheek.
-        m.block([0, 12, 0], [22, 20, 22], teal);
-        m.block([0, 22, 0], [20, 4, 20], tide);
-        m.block([0, 24, 0], [14, 2, 14], teal);
-        m.block([0, 25, 0], [4, 2, 10], tide);
-        m.block([0, 25, 0], [10, 1, 4], tide);
-        m.block([0, 2, 0], [20, 4, 20], deep);
-        m.block([0, 10, -11], [3, 7, 1], tide);
-        m.block([0, 10, -11], [7, 3, 2], mint);
-        m.block([0, 10, -12], [2, 2, 2], pearl);
-    } else {
-        m.block([0, 13, 0], [22, 24, 22], teal);
-        m.block([0, 25, 0], [16, 2, 16], tide);
-        m.block([0, 2, 0], [20, 4, 20], deep);
-    }
+    m.block([0, 13, 0], [22, 24, 22], teal);
+    m.block([0, 25, 0], [16, 2, 16], tide);
+    m.block([0, 2, 0], [20, 4, 20], deep);
+
     for side in [-1, 1] {
         let eye = if young { 7 } else { 6 };
         let x = 7 * side;
@@ -61,12 +43,6 @@ pub(in crate::avatars) fn glow_squid(
         m.block([11 * side, 9, -4], [1, 2, 2], mint);
         m.block([x, 9, 11], [3, 4, 1], tide);
         m.block([x, 17, 11], [2, 2, 1], mint);
-        if ornate {
-            m.block([8 * side, 19, -11], [5, 1, 2], tide);
-            m.block([11 * side, 6, 2], [1, 4, 2], deep);
-            m.block([11 * side, 20, -6], [1, 2, 3], mint);
-            m.block([4 * side, 6, 11], [2, 2, 1], pearl);
-        }
     }
     m.block([0, 0, 0], [8, 2, 8], ink);
     m.block([0, -1, 0], [4, 1, 4], [157, 96, 82]);
@@ -78,7 +54,7 @@ pub(in crate::avatars) fn glow_squid(
         for (i, (x, z)) in [(3, -8), (8, -3), (8, 3), (3, 8)].into_iter().enumerate() {
             let root = [x * side, 1, z];
             let length = if young { 11 } else { 21 } + (i % 2) as i16;
-            let spread = if ornate { 2 } else { 1 };
+            let spread = 1;
             let elbow = [(x + x / 3) * side, -length / 2, z + z / 3];
             let tip = [(x + spread) * side, -length, z + z.signum() * spread];
             let width = if young { 4.5 } else { 3.6 };
@@ -90,9 +66,6 @@ pub(in crate::avatars) fn glow_squid(
             );
             let cap = if young { 4 } else { 3 };
             m.block(tip, [cap, 4, cap], mint);
-            if ornate {
-                m.block([tip[0], tip[1] - 2, tip[2]], [cap - 1, 2, cap - 1], pearl);
-            }
         }
     }
     let joint = if young { 46 } else { 44 };
@@ -100,7 +73,9 @@ pub(in crate::avatars) fn glow_squid(
         v.tile = joint;
     }
     for (arm, strip) in m.vertices[arms..]
-        .chunks_exact_mut(if ornate { 144 } else { 108 })
+        .as_chunks_mut::<108>()
+        .0
+        .iter_mut()
         .enumerate()
     {
         for v in strip {
@@ -112,7 +87,7 @@ pub(in crate::avatars) fn glow_squid(
 #[test]
 fn young_have_their_own_proportions_and_only_glow_squid_uses_joints_44_to_47() {
     use crate::avatars::CreatureModel;
-    for ornate in [false, true] {
+    {
         for young in [false, true] {
             for egg in rustcraft_survival::eggs::EGGS {
                 let kind = egg.kind;
@@ -122,7 +97,7 @@ fn young_have_their_own_proportions_and_only_glow_squid_uses_joints_44_to_47() {
                     CreatureModel::Adult(kind, 0)
                 };
                 let mut mesh = vec![];
-                key.append_with_style(&mut mesh, [0.; 3], ornate);
+                key.append(&mut mesh, [0.; 3]);
                 if kind != Creature::GlowSquid {
                     assert!(
                         mesh.iter().all(|v| !(44..=47).contains(&(v.tile & 255))),
@@ -147,10 +122,7 @@ fn young_have_their_own_proportions_and_only_glow_squid_uses_joints_44_to_47() {
                 assert!(mesh.iter().any(|v| v.tile == joint));
                 for arm in 0..8 {
                     let code = (joint + 1) | (arm << 8);
-                    assert_eq!(
-                        mesh.iter().filter(|v| v.tile == code).count(),
-                        36 * if ornate { 4 } else { 3 }
-                    );
+                    assert_eq!(mesh.iter().filter(|v| v.tile == code).count(), 36 * 3);
                 }
             }
         }

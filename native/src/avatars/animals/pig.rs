@@ -22,7 +22,7 @@ impl Animal<'_> {
         }
     }
 
-    fn ears(&mut self, coat: u8, z: i16, skin: Rgb, ornate: bool) {
+    fn ears(&mut self, coat: u8, z: i16, skin: Rgb) {
         let first = self.vertices.len();
         match coat {
             1 => {
@@ -41,17 +41,13 @@ impl Animal<'_> {
                 self.part([1, 29, z - 1], [4, 31, z + 1], [255, 230, 187]);
                 self.pair([7, 29, z + 2], [10, 33, z + 6], [156, 111, 74]);
             }
-            _ if ornate => {
-                self.pair([4, 32, z + 3], [8, 35, z + 8], skin);
-                self.pair([5, 32, z + 2], [8, 34, z + 3], [204, 99, 92]);
-                self.pair([8, 30, z + 2], [10, 34, z + 5], [177, 78, 82]);
-            }
+
             _ => {
                 self.pair([6, 31, z + 4], [9, 33, z + 8], skin);
                 self.pair([7, 30, z + 3], [9, 32, z + 4], [191, 94, 91]);
             }
         }
-        self.joint(first, if ornate { 82 } else { 95 });
+        self.joint(first, 95);
     }
 
     pub(super) fn classic_pig(&mut self, coat: u8) {
@@ -86,7 +82,7 @@ impl Animal<'_> {
         self.part([-4, 18, head - 2], [4, 24, head], [245, 159, 151])
             .paint(Front, Nostrils);
         self.joint(first, 80);
-        self.ears(coat, head, skin, false);
+        self.ears(coat, head, skin);
         for x in [-6, 6] {
             for z in [-5, hip] {
                 let start = self.vertices.len();
@@ -102,46 +98,5 @@ impl Animal<'_> {
                 }
             }
         }
-    }
-
-    pub(super) fn pig(&mut self, coat: u8) {
-        let skin = self.skin(
-            coat,
-            if self.young {
-                [243, 165, 119]
-            } else {
-                [235, 151, 135]
-            },
-        );
-        let back = if self.young { PigletSpine } else { Freckles };
-        let flank = self.flank(coat, if self.young { Piglet } else { Freckles });
-        let body = self.vertices.len();
-        self.part([-11, 10, -14], [11, 27, 14], skin)
-            .sides(flank)
-            .paint(Back, Freckles)
-            .paint(Front, Jowls);
-        self.part([-10, 27, -12], [10, 29, 12], skin)
-            .paint(Top, back);
-        self.part([-9, 8, -10], [9, 10, 10], [245, 181, 149]);
-        self.joint(body, 93);
-        let legs = self.vertices.len();
-        self.legs(7, 6, skin, self.skin(coat, [211, 124, 111]), [106, 65, 58]);
-        for v in &mut self.vertices[legs..] {
-            v.tile += 84;
-        }
-        let face = self.vertices.len();
-        self.part([-8, 19, -20], [8, 32, -10], skin)
-            .eyes(PigFace, PigProfile);
-        self.part([-5, 21, -24], [5, 25, -20], [216, 109, 104])
-            .paint(Front, PigNose);
-        self.part([-4, 20, -21], [4, 21, -20], [174, 82, 76]);
-        self.joint(face, 81);
-        self.ears(coat, -20, skin, true);
-        let tail = self.vertices.len();
-        // Curled tail, open below the tip.
-        self.part([-2, 18, 14], [0, 23, 18], [173, 83, 84]);
-        self.part([-2, 23, 16], [4, 25, 18], [255, 192, 152]);
-        self.part([2, 20, 16], [4, 23, 18], [225, 118, 101]);
-        self.joint(tail, 83);
     }
 }

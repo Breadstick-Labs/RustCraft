@@ -7,6 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { compareCases, runFrames } from './frames.mjs'
 
+const { looks } = JSON.parse(readFileSync(new URL('../../native/assets/mobs/manifest.json', import.meta.url)))
+
 const poses = [
   'mob:Cow variant Cold front', 'mob:Cow young side', 'mob:Cow variant Cold young side walk frame 7',
   'mob:Sheep dye 14 shorn walk side frame 7', 'mob:Sheep dye 14 side', 'mob:Sheep shorn side',
@@ -86,7 +88,7 @@ async function compareAdded(base, next, out, ...additions) {
   mkdirSync(out)
   const counts = {}
   let code = 0
-  for (const look of ['classic', 'storybook']) {
+  for (const look of looks) {
     for (const [path, index] of [[base, a], [next, b]]) {
       for (const [n, batch] of index.entries()) {
         verifyBatch(batch, JSON.parse(readFileSync(join(path, look + '-' + n, 'frames.json'), 'utf8')), look)
@@ -136,7 +138,7 @@ export async function main([action, ...args]) {
   mkdirSync(out)
   const counts = {}
   let code = 0
-  for (const look of ['classic', 'storybook']) {
+  for (const look of looks) {
     for (const [index, batch] of batches.entries()) {
       const name = look + '-' + index
       if (!capture) {

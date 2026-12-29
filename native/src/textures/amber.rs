@@ -1,5 +1,7 @@
 //! Resin masonry, fractured stone, froglights and smoke glass.
-use super::{Look, Rgba, RgbaImage, brick_mortar, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, brick_mortar, is_original_face};
 
 pub(crate) const FIRST: u32 = 2281;
 pub(crate) const TOP: u32 = 1984;
@@ -66,46 +68,33 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     ][finish(id).unwrap()]
 }
 
-fn palette(kind: usize, story: bool) -> [u32; 8] {
-    match (kind, story) {
-        (0..=2, false) => [
+fn palette(kind: usize) -> [u32; 8] {
+    match kind {
+        0..=2 => [
             0x742a12, 0x9a3814, 0xb94b13, 0xd45b13, 0xe9731c, 0xf48b25, 0xffa73c, 0xffcb64,
         ],
-        (0..=2, true) => [
-            0x692033, 0x912d26, 0xb84022, 0xcf5220, 0xe86a21, 0xfb8930, 0xffaf48, 0xffde89,
-        ],
-        (3, false) => [
+
+        3 => [
             0x100d20, 0x1b142f, 0x281c42, 0x392553, 0x57258a, 0x8f39dc, 0xc260ff, 0xe694ff,
         ],
-        (3, true) => [
-            0x100d24, 0x201436, 0x301d4c, 0x452866, 0x6c2ba8, 0x9d38df, 0xe061ff, 0xffb1f4,
-        ],
-        (4, false) => [
+
+        4 => [
             0xcb852d, 0xe6a53f, 0xf5c957, 0xffdf79, 0xffeb98, 0xfff2b8, 0xffface, 0xfffeea,
         ],
-        (4, true) => [
-            0xbf6124, 0xea8c30, 0xf8b944, 0xffd766, 0xffe88c, 0xfff4b0, 0xfffbcd, 0xffffed,
-        ],
-        (5, false) => [
+
+        5 => [
             0x9969a1, 0xbb8cbd, 0xdaa6d3, 0xe7c0e4, 0xf6d6ed, 0xffe4f2, 0xffeff9, 0xfffaff,
         ],
-        (5, true) => [
-            0x8258ab, 0xb182ca, 0xd195db, 0xe9afe5, 0xffc9e9, 0xffddf0, 0xffedf2, 0xfffcf8,
-        ],
-        (6, false) => [
+
+        6 => [
             0x3c9160, 0x64b675, 0x8ed790, 0xa5e9aa, 0xbff2bc, 0xd6f9cf, 0xe4ffde, 0xf5ffef,
         ],
-        (6, true) => [
-            0x1b7968, 0x48af87, 0x66d993, 0x8fe9aa, 0xaff8b6, 0xcffdc8, 0xe5ffda, 0xf8fff1,
-        ],
-        (7, false) => [
+
+        7 => [
             0x191b26, 0x2a2c37, 0x3b3e48, 0x50535a, 0x255352, 0x797e69, 0xadb098, 0xdad8b8,
         ],
-        (7, true) => [
-            0x161526, 0x2d293e, 0x433e55, 0x575570, 0x20706f, 0x77857a, 0xbdc2a5, 0xf9e7bb,
-        ],
-        (_, false) => [0x201c2a, 0x312c3e, 0x494056, 0x62576f, 0x968aa3, 0, 0, 0],
-        (_, true) => [0x231931, 0x362643, 0x514064, 0x79628e, 0xb599c4, 0, 0, 0],
+
+        _ => [0x201c2a, 0x312c3e, 0x494056, 0x62576f, 0x968aa3, 0, 0, 0],
     }
 }
 
@@ -170,14 +159,14 @@ const RIFT: [&[u8; 16]; 16] = [
     b"1100332110004511",
 ];
 
-fn relief(kind: usize, face: u32, x: u32, y: u32, story: bool) -> usize {
+fn relief(kind: usize, face: u32, x: u32, y: u32) -> usize {
     if kind == 2 {
         let u = x + 4 * (y / 4);
         let brick = ((u / 8) % 2 + y / 4 + face) % 3;
         if brick_mortar(x, y) {
             return usize::from((u + 3 * face) % 8 > 1);
         }
-        let glaze = (u + brick * 2) % 8 < if story { 5 } else { 3 };
+        let glaze = (u + brick * 2) % 8 < 3;
         return match (u % 8, y % 4) {
             (1, 1..=2) | (_, 1) => 5 + usize::from(glaze),
             (7, _) | (_, 3) => 2 + usize::from(brick == 0),
@@ -191,13 +180,13 @@ fn relief(kind: usize, face: u32, x: u32, y: u32, story: bool) -> usize {
         tile[((y + 5 * face) % 16) as usize][((x + 7 * face) % 16) as usize]
     } - b'0';
     let lifted = match kind {
-        0 => (3..=6).contains(&shade) && (x + y + 4 * face) % 9 < if story { 5 } else { 2 },
-        _ => story && (4..=6).contains(&shade),
+        0 => (3..=6).contains(&shade) && (x + y + 4 * face) % 9 < 2,
+        _ => false,
     };
     usize::from(shade) + usize::from(lifted)
 }
 
-fn light(x: u32, y: u32, face: u32, kind: usize, story: bool) -> usize {
+fn light(x: u32, y: u32, face: u32, kind: usize) -> usize {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     if face != 0 {
         // Rounded ends with an uneven pearl ring around the hot center.
@@ -205,7 +194,7 @@ fn light(x: u32, y: u32, face: u32, kind: usize, story: bool) -> usize {
         let lip = (x + 2 * y + 4 * face + kind as u32) % 13;
         return match radius {
             0..=13 => 7,
-            14..=29 => 5 + usize::from(lip < if story { 9 } else { 5 }),
+            14..=29 => 5 + usize::from(lip < 5),
             30..=42 => 6,
             43..=57 => 3 + usize::from(lip < 6),
             58..=74 => 2,
@@ -226,11 +215,11 @@ fn light(x: u32, y: u32, face: u32, kind: usize, story: bool) -> usize {
     match u {
         0 => usize::from(v > 2),
         1 => band.min(3),
-        _ => band + usize::from(if story { tip >= 3 } else { tip == 5 }),
+        _ => band + usize::from(tip == 5),
     }
 }
 
-fn braces(x: u32, y: u32, face: u32, story: bool) -> usize {
+fn braces(x: u32, y: u32, face: u32) -> usize {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let slate = 1 + usize::from(!(x / 4 + y / 2 + face).is_multiple_of(3));
     if face != 0 {
@@ -252,7 +241,6 @@ fn braces(x: u32, y: u32, face: u32, story: bool) -> usize {
     }
     match (u, v) {
         (0..=1, _) | (2..=3, 2..=4) | (4, 3) => match (u, v) {
-            (_, 3) if story => 7,
             (0, _) | (_, 4) => 5,
             (_, 2) | (1, 0) => 7,
             _ => 6,
@@ -264,7 +252,7 @@ fn braces(x: u32, y: u32, face: u32, story: bool) -> usize {
     }
 }
 
-fn glass(x: u32, y: u32, face: u32, story: bool) -> (usize, u8) {
+fn glass(x: u32, y: u32, face: u32) -> (usize, u8) {
     let border = x.min(15 - x).min(y.min(15 - y));
     let sum = x + y;
     let reflection = 7 + face;
@@ -272,7 +260,7 @@ fn glass(x: u32, y: u32, face: u32, story: bool) -> (usize, u8) {
         0 => (1 + usize::from((x + y + face) % 11 < 4), 215),
         1 if (x + y + face) % 12 < 4 => (3, 165),
         2.. if sum == reflection || sum == reflection + 14 => (4, 164),
-        3.. if sum == reflection + 2 || (story && sum == reflection + 12) => (3, 142),
+        3.. if sum == reflection + 2 => (3, 142),
         _ => (0, 104),
     }
 }
@@ -282,20 +270,20 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (kind, parent) in PARENTS.into_iter().enumerate() {
         for face in 0..3 {
             let slot = 3 * kind as u32 + face;
-            let look = builtin(pack, parent, face);
-            let story = look == Some(Look::Storybook);
-            let colors = palette(kind, story);
+            let look = is_original_face(pack, parent, face);
+
+            let colors = palette(kind);
             for y in 0..16 {
                 for x in 0..16 {
                     let (shade, alpha) = match kind {
-                        0..=3 => (relief(kind, face, x, y, story), 255),
-                        4..=6 => (light(x, y, face, kind, story), 255),
-                        7 => (braces(x, y, face, story), 255),
-                        _ => glass(x, y, face, story),
+                        0..=3 => (relief(kind, face, x, y), 255),
+                        4..=6 => (light(x, y, face, kind), 255),
+                        7 => (braces(x, y, face), 255),
+                        _ => glass(x, y, face),
                     };
                     let [_, r, g, b] = colors[shade].to_be_bytes();
                     let mut pixel = Rgba([r, g, b, alpha]);
-                    if look.is_none() {
+                    if !look {
                         let tile = parent * 3 + face;
                         let chip = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                         let base = super::pixel(parent, face, x, y);
@@ -363,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn both_looks_keep_joints_translucent_interiors_and_luminous_grain() {
+    fn classic_keeps_joints_translucent_interiors_and_luminous_grain() {
         let mut seen = std::collections::HashSet::new();
         for look in Look::ALL {
             let art = sheet(&look.terrain());

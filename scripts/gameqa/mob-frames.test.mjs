@@ -33,7 +33,7 @@ test('equal but incomplete captures cannot stand in for a complete batch', () =>
   for (const missing of [[], ['mob:Goat'], ['mob:Cow', 'mob:Goat']]) {
     assert.throws(() => verifyBatch(missing, manifest, 'classic'), /roster/)
   }
-  assert.throws(() => verifyBatch(['mob:Cow'], manifest, 'storybook'), /roster/)
+  assert.throws(() => verifyBatch(['mob:Cow'], manifest, 'other'), /roster/)
 })
 
 test('explicit additions allow a case to move between batches without dropping an old case', () => {
@@ -52,7 +52,7 @@ test('explicit additions allow a case to move between batches without dropping a
   assert.throws(() => additionPlan(old, current, []), /exactly once/)
 })
 
-test('the strict path rejects additions and the explicit path verifies them in both looks', async t => {
+test('the strict path rejects additions and the explicit path verifies them for Classic', async t => {
   const dir = mkdtempDisposableSync(join(tmpdir(), 'rustcraft-roster-'))
   t.after(() => dir.remove())
   const sharp = createRequire(new URL('../../site/package.json', import.meta.url))('sharp')
@@ -64,7 +64,8 @@ test('the strict path rejects additions and the explicit path verifies them in b
   for (const [path, batches] of [[base, [['mob:Goat', 'mob:Wolf']]], [next, [['mob:Moth'], ['mob:Goat', 'mob:Wolf']]]]) {
     mkdirSync(path)
     writeFileSync(join(path, 'roster.json'), JSON.stringify(batches))
-    for (const look of ['classic', 'storybook']) {
+    {
+      const look = 'classic'
       for (const [index, keys] of batches.entries()) {
         const batch = join(path, look + '-' + index)
         mkdirSync(batch)
@@ -77,9 +78,9 @@ test('the strict path rejects additions and the explicit path verifies them in b
   await assert.rejects(main(['compare', base, next, out('strict')]), /Different inspector inventories/)
   const compare = name => main(['compare-added', base, next, out(name), 'mob:Moth'])
   assert.equal(await compare('match'), 0)
-  assert.deepEqual(JSON.parse(readFileSync(join(out('match'), 'summary.json'))).counts, { added: 2, equal: 4 })
+  assert.deepEqual(JSON.parse(readFileSync(join(out('match'), 'summary.json'))).counts, { added: 1, equal: 2 })
   writeFileSync(join(next, 'classic-1/0.png'), await pixel(10))
   assert.equal(await compare('diff'), 1)
-  writeFileSync(join(next, 'storybook-0/0.png'), 'not an image')
+  writeFileSync(join(next, 'classic-0/0.png'), 'not an image')
   assert.equal(await compare('bad'), 2)
 })

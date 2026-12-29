@@ -1,6 +1,6 @@
 //! One extra GPU row for material variants. The PNG pack still has the
 //! same 384 faces. Material indices 400–433 select skins.
-use super::{Look, Rgba, RgbaImage, grain, pixel, storybook};
+use super::{Rgba, RgbaImage, grain, pixel};
 use rustcraft_voxel::Block::{self, *};
 
 pub(crate) const START: u32 = 384;
@@ -114,16 +114,13 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
             let slot = index(block, face).unwrap();
             let tile = id * 3 + face;
             let source = |x, y| pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
-            let builtin = super::builtin(pixels, id, face);
+            let original = super::is_original_face(pixels, id, face);
             for y in 0..16 {
                 for x in 0..16 {
                     let raw = source(x, y);
-                    row[(slot * 16 + x, y)] = if let Some(look) = builtin {
+                    row[(slot * 16 + x, y)] = if original {
                         let detailed = detail(block, face, x, y, pixel(id, face, x, y));
-                        Rgba(match look {
-                            Look::Classic => detailed,
-                            Look::Storybook => storybook::pixel(id, face, x, y, detailed),
-                        })
+                        Rgba(detailed)
                     } else if id == 6 && raw[0] > raw[1] {
                         raw
                     } else {

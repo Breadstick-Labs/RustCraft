@@ -20,7 +20,7 @@ fn visibly_different(a: &RgbaImage, b: &RgbaImage) -> bool {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn crop_stages_and_servings_in_both_looks() -> Result<()> {
+fn crop_stages_and_servings() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state.clone(), &Art::default());
     let output = export::Readback::new(&state, [320, 240]);

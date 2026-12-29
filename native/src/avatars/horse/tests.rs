@@ -9,19 +9,13 @@ fn signature(mesh: &[Vertex]) -> Vec<([u32; 3], [u32; 3], u32)> {
 }
 
 #[test]
-fn all_markings_and_ages_distinct_in_both_looks_and_legs_hinge_as_pairs() {
+fn all_markings_and_ages_distinct_and_legs_hinge_as_pairs() {
     let mut looks = HashSet::new();
-    for ornate in [false, true] {
+    {
         for young in [false, true] {
             for code in 0..35 {
                 let mut mesh = vec![];
-                draw(
-                    &mut mesh,
-                    [0.; 3],
-                    Coat::from_code(code).unwrap(),
-                    young,
-                    ornate,
-                );
+                draw(&mut mesh, [0.; 3], Coat::from_code(code).unwrap(), young);
                 assert!(mesh.len().is_multiple_of(36));
                 assert!(mesh.len() < 3_000);
                 let mut feet = HashSet::new();
@@ -44,15 +38,15 @@ fn all_markings_and_ages_distinct_in_both_looks_and_legs_hinge_as_pairs() {
             }
         }
     }
-    assert_eq!(looks.len(), 140);
+    assert_eq!(looks.len(), 35 * 2);
 }
 
 #[test]
 fn independent_tack_layers_keep_the_same_origin_and_dye_only_leather_plates() {
-    for ornate in [false, true] {
+    {
         let gear = |armor, saddle, ridden| {
             let mut mesh = vec![];
-            equipment(&mut mesh, [0.; 3], Tack { saddle, armor }, ridden, ornate);
+            equipment(&mut mesh, [0.; 3], Tack { saddle, armor }, ridden);
             assert!(
                 mesh.iter()
                     .all(|v| matches!(v.tile, u32::MAX | 26 | 27 | 30 | 31) && v.pos[1] > 0.)
@@ -91,7 +85,7 @@ fn independent_tack_layers_keep_the_same_origin_and_dye_only_leather_plates() {
 fn the_muzzle_reaches_grass_without_crossing_it_at_any_grazing_sample() {
     for young in [false, true] {
         let mut mesh = Vec::new();
-        draw(&mut mesh, [0.; 3], Coat::from_code(0).unwrap(), young, true);
+        draw(&mut mesh, [0.; 3], Coat::from_code(0).unwrap(), young);
         let scale = if young { 0.7 } else { 1. } / 32.;
         let root = Vec3::new(0., 29., -12.);
         let poll = Vec3::from(POLL);

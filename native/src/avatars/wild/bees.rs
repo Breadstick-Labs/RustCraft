@@ -2,13 +2,7 @@
 //! hinge at its own shoulder. Air between the veins is real open space.
 use super::*;
 
-pub(in crate::avatars) fn bee(
-    vertices: &mut Vec<Vertex>,
-    at: Point,
-    young: bool,
-    state: u8,
-    ornate: bool,
-) {
+pub(in crate::avatars) fn bee(vertices: &mut Vec<Vertex>, at: Point, young: bool, state: u8) {
     let start = vertices.len();
     let mut m = Model {
         vertices,
@@ -53,11 +47,7 @@ pub(in crate::avatars) fn bee(
         let eye = if young { 5 } else { 6 };
         m.block([eye * side, 8, -10], [4, 7, 4], iris);
         m.block([(eye - 1) * side, 10, -12], [2, 2, 1], shine);
-        if ornate {
-            m.block([7 * side, 4, -9], [2, 1, 3], [255, 173, 65]);
-            m.block([3 * side, 5, -11], [1, 2, 1], cocoa);
-            m.block([8 * side, 10, 6], [1, 4, 2], soot);
-        }
+
         // Both antennae slope outward in two steps, with a downturned
         // darker ridge in the alarm pose.
         m.block([3 * side, 14, -11], [2, 4, 3], cocoa);
@@ -75,9 +65,6 @@ pub(in crate::avatars) fn bee(
             m.block([4 * side, 15, 7], [4, 2, 4], [255, 232, 146]);
             m.block([5 * side, 14, 10], [4, 2, 2], [255, 240, 181]);
             m.block([6 * side, 10, 11], [2, 2, 2], [255, 227, 136]);
-            if ornate {
-                m.block([7 * side, 12, 9], [2, 2, 2], [255, 244, 175]);
-            }
         }
     }
     let body = if young { 50 } else { 48 };
@@ -97,9 +84,6 @@ pub(in crate::avatars) fn bee(
         m.block([11 * side, 15, 1], [2, 1, 4], [198, 226, 241]);
         m.block([13 * side, 15, 4], [6, 1, 2], vein);
         m.block([17 * side, 15, 1], [2, 1, 6], rim);
-        if ornate {
-            m.block([14 * side, 15, 1], [4, 1, 1], [203, 228, 239]);
-        }
     }
     for v in &mut m.vertices[hinge..] {
         v.tile = body + 1;
@@ -127,7 +111,7 @@ fn apiary_body_size_distinct_states_and_joint_namespace_are_stable() {
         let joint = if young { 50 } else { 48 };
         let unit = if young { 1. / 64. } else { 1. / 32. };
         let mut looks = BTreeSet::new();
-        for ornate in [false, true] {
+        {
             for state in 0..8 {
                 let mut bee = rustcraft_survival::life::form::Bee {
                     nectar: state & 1 != 0,
@@ -141,7 +125,7 @@ fn apiary_body_size_distinct_states_and_joint_namespace_are_stable() {
                 e.form = rustcraft_survival::life::Form::Bee(bee);
                 assert!(CreatureModel::of(e) == Some(model));
                 let mut mesh = Vec::new();
-                model.append_with_style(&mut mesh, [0.; 3], ornate);
+                model.append(&mut mesh, [0.; 3]);
                 assert!(mesh.iter().all(|v| v.tile == joint || v.tile == joint + 1));
                 let body = || mesh.iter().filter(|v| v.tile == joint);
                 assert_eq!(body().map(|v| v.pos[1]).fold(f32::MAX, f32::min), 0.);
@@ -160,7 +144,7 @@ fn apiary_body_size_distinct_states_and_joint_namespace_are_stable() {
                     .iter()
                     .map(|v| (v.pos.map(f32::to_bits), v.color.map(f32::to_bits), v.tile))
                     .collect::<Vec<_>>();
-                assert!(looks.insert(key), "duplicate state {state}/{ornate}");
+                assert!(looks.insert(key), "duplicate state {state}/ ");
             }
             for egg in rustcraft_survival::eggs::EGGS {
                 if egg.kind == Creature::Bee {
@@ -172,7 +156,7 @@ fn apiary_body_size_distinct_states_and_joint_namespace_are_stable() {
                     CreatureModel::Adult(egg.kind, 0)
                 };
                 let mut mesh = Vec::new();
-                other.append_with_style(&mut mesh, [0.; 3], ornate);
+                other.append(&mut mesh, [0.; 3]);
                 assert!(
                     mesh.iter().all(|v| !(48..=51).contains(&(v.tile & 255))),
                     "{}",

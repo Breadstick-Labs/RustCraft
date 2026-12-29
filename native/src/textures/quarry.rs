@@ -406,10 +406,10 @@ mod tests {
     }
 
     #[test]
-    fn stone_faces_survive_missing_sources_and_respond_to_both_packs() {
+    fn stone_faces_survive_missing_sources_and_respond_to_repairs() {
         let classic = Look::Classic.terrain();
         let original = sheet(&classic);
-        let painted = sheet(&Look::Storybook.terrain());
+        let painted = sheet(&crate::textures::repainted());
         let mut blank = RgbaImage::new(256, 384);
         for p in blank.pixels_mut() {
             *p = Rgba([209, 30, 227, 0]);

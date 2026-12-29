@@ -1,6 +1,6 @@
 //! Five swaying cutouts, a lichen crust, and the faces of a pickle colony.
 //! All drawings use the world grid, including the local cuts on short plants.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2633;
@@ -67,23 +67,11 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 }
 
 // Dark attachment, ribs, folded blade, vein, light edge, new growth.
-const PAINT: [[[u32; 6]; 2]; 4] = [
-    [
-        [0x23442c, 0x385e28, 0x59862e, 0x81a536, 0xabca4d, 0xdaea76],
-        [0x183f40, 0x316044, 0x548744, 0x85b04b, 0xb9d55c, 0xf6eb8f],
-    ],
-    [
-        [0x12463d, 0x19664c, 0x288d59, 0x47ac5b, 0x7ecf62, 0xbbea81],
-        [0x154056, 0x176960, 0x249674, 0x55b975, 0x92d872, 0xe3f98b],
-    ],
-    [
-        [0x305450, 0x46786c, 0x62957b, 0x8db599, 0xb2ddaf, 0xe2ffd0],
-        [0x224855, 0x397572, 0x57a08c, 0x86c6a1, 0xc0ecae, 0xfff9ca],
-    ],
-    [
-        [0x2f4127, 0x475b21, 0x72882b, 0xa1b33c, 0xc4d961, 0xd9ffa3],
-        [0x263634, 0x435e34, 0x769037, 0xacb942, 0xe3dd70, 0xeaffb6],
-    ],
+const PAINT: [[u32; 6]; 4] = [
+    [0x23442c, 0x385e28, 0x59862e, 0x81a536, 0xabca4d, 0xdaea76],
+    [0x12463d, 0x19664c, 0x288d59, 0x47ac5b, 0x7ecf62, 0xbbea81],
+    [0x305450, 0x46786c, 0x62957b, 0x8db599, 0xb2ddaf, 0xe2ffd0],
+    [0x2f4127, 0x475b21, 0x72882b, 0xa1b33c, 0xc4d961, 0xd9ffa3],
 ];
 
 const FROND: [&[u8; 16]; 16] = [
@@ -123,7 +111,7 @@ fn wave(frame: u32, height: i32) -> i32 {
     BEND[(frame as usize + (height.rem_euclid(16) * 10 / 16) as usize) % 10]
 }
 
-fn kelp(frame: u32, x: i32, h: i32, tip: bool, story: bool) -> Option<u8> {
+fn kelp(frame: u32, x: i32, h: i32, tip: bool) -> Option<u8> {
     let row = if tip {
         TIP.get((8 - h) as usize)?
     } else {
@@ -131,12 +119,12 @@ fn kelp(frame: u32, x: i32, h: i32, tip: bool, story: bool) -> Option<u8> {
     };
     let x = x - wave(frame, h);
     let ink = row.get(x as usize)?.checked_sub(b'0')?;
-    Some(if story && ink == 3 && x < 7 { 4 } else { ink })
+    Some(ink)
 }
 
 // Work upward from one set of roots, even when the drawing spans two
 // cells. End the back blades first to open pockets between the tips.
-fn grass(frame: u32, x: i32, h: i32, tall: bool, story: bool) -> Option<u8> {
+fn grass(frame: u32, x: i32, h: i32, tall: bool) -> Option<u8> {
     let mut ink = None;
     for (i, (root, drift, short, long)) in [
         (5, -3, 8, 23),
@@ -176,15 +164,12 @@ fn grass(frame: u32, x: i32, h: i32, tall: bool, story: bool) -> Option<u8> {
         if u == 1 && !tip {
             ink = Some(shade);
         }
-        if story && u == -1 && h * 3 > len && h * 3 < 2 * len && i % 2 == 0 {
-            ink = Some(shade + 2);
-        }
     }
     ink
 }
 
 // Lines of overlapping cups with a broken crescent of pale spores.
-fn crust(x: i32, y: i32, story: bool) -> Option<u8> {
+fn crust(x: i32, y: i32) -> Option<u8> {
     let mut ink = None;
     for (cx, cy, r) in [
         (1, 9, 2),
@@ -203,7 +188,7 @@ fn crust(x: i32, y: i32, story: bool) -> Option<u8> {
     ] {
         let (u, v) = (x - cx, y - cy);
         let d = u.abs() + v.abs();
-        if d > r + i32::from(story && r == 2 && v.abs() == 1) {
+        if d > r {
             continue;
         }
         ink = Some(match (u, v) {
@@ -217,7 +202,7 @@ fn crust(x: i32, y: i32, story: bool) -> Option<u8> {
     ink
 }
 
-fn tube(slot: u32, x: i32, y: i32, story: bool) -> u8 {
+fn tube(slot: u32, x: i32, y: i32) -> u8 {
     let local = |n: i32| {
         if slot >= 58 {
             if n < 8 { n - 3 } else { n - 9 }
@@ -233,7 +218,7 @@ fn tube(slot: u32, x: i32, y: i32, story: bool) -> u8 {
             _ => 3,
         },
         SIPHON => {
-            if (x + y) % 2 == 0 || story {
+            if (x + y) % 2 == 0 {
                 5
             } else {
                 4
@@ -252,7 +237,7 @@ fn tube(slot: u32, x: i32, y: i32, story: bool) -> u8 {
                 (1, _) if h == height as i32 - 1 => 4,
                 (0, 2) | (2, 1) => 1,
                 (1, _) => 3,
-                (2, _) if story => 3,
+
                 (3, _) => 1,
                 _ => 2,
             }
@@ -269,30 +254,28 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         (51..61, 4281, 3),
     ] {
         let tile = source(id);
-        let look = builtin(pack, tile / 3, 0);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, tile / 3, 0);
+
         for slot in range {
             for y in 0..16 {
                 for x in 0..16 {
                     let (u, v) = (x as i32, y as i32);
                     let frame = slot % 10;
                     let shade = match slot {
-                        0..=19 => kelp(frame, u, 15 - v, slot < 10, story),
+                        0..=19 => kelp(frame, u, 15 - v, slot < 10),
                         20..=49 => grass(
                             frame,
                             u,
                             if slot >= 40 { 31 - v } else { 15 - v },
                             slot >= 30,
-                            story,
                         ),
-                        LICHEN => crust(u, v, story),
-                        _ => Some(tube(slot, u, v, story)),
+                        LICHEN => crust(u, v),
+                        _ => Some(tube(slot, u, v)),
                     };
                     let Some(shade) = shade else { continue };
-                    let [_, r, g, b] =
-                        PAINT[material][story as usize][shade as usize].to_be_bytes();
+                    let [_, r, g, b] = PAINT[material][shade as usize].to_be_bytes();
                     let mut rgb = [r, g, b];
-                    if look.is_none() {
+                    if !look {
                         let edited = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                         let default = super::pixel(tile / 3, 0, x, y);
                         for c in 0..3 {
@@ -313,7 +296,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 #[test]
 fn ocean_frames_have_distinct_masks_and_join_across_the_waterline() {
     use crate::terrain::{face_tile, tile_index};
-    let [classic, story] = Look::ALL.map(|look| sheet(&look.terrain()));
+    let [classic, repaint] =
+        [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
     for slot in 0..=60 {
         let pixels = |atlas: &RgbaImage| {
             (0..256)
@@ -321,7 +305,7 @@ fn ocean_frames_have_distinct_masks_and_join_across_the_waterline() {
                 .collect::<Vec<_>>()
         };
         let a = pixels(&classic);
-        let b = pixels(&story);
+        let b = pixels(&repaint);
         assert_ne!(a, b, "{slot}");
         for tile in [&a, &b] {
             let covered = tile.iter().filter(|p| p[3] != 0).count();
@@ -329,7 +313,7 @@ fn ocean_frames_have_distinct_masks_and_join_across_the_waterline() {
             assert_eq!(covered == 256, slot > LICHEN);
         }
     }
-    for atlas in [classic, story] {
+    for atlas in [classic, repaint] {
         let painted =
             |slot: u32, x: u32, y: u32| atlas[(slot % 16 * 16 + x, slot / 16 * 16 + y)][3] != 0;
         for (base, top) in [(10, 0), (10, 10), (30, 40)] {

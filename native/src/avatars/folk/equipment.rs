@@ -8,7 +8,6 @@ pub(in crate::avatars) fn equipment(
     id: u16,
     young: bool,
     tall: bool,
-    ornate: bool,
 ) {
     let start = vertices.len();
     let mut m = Model {
@@ -26,13 +25,7 @@ pub(in crate::avatars) fn equipment(
                 (id - 298) % 4,
             ),
         };
-        let edge = if id >= 725 {
-            0x558e81
-        } else if ornate {
-            0x404456
-        } else {
-            0x55585c
-        };
+        let edge = if id >= 725 { 0x558e81 } else { 0x55585c };
         match slot {
             0 => {
                 let w = if young { 24 } else { 22 };
@@ -45,9 +38,6 @@ pub(in crate::avatars) fn equipment(
             1 => {
                 m.part([0, 31, 0], [20, 15, 18], metal);
                 m.part([0, 36, -9], [12, 3, 2], edge);
-                if ornate {
-                    m.part([0, 31, -10], [5, 5, 2], metal).art(Front, Buckle);
-                }
             }
             2 => {
                 m.part([0, 19, 0], [20, 7, 14], metal);

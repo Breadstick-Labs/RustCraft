@@ -6,11 +6,11 @@ To browse items, actors and structures, edit scripts and export previews without
 
 Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Structures** to tour generated landmarks. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All four views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
-## Choose a look
+## Customize Classic
 
-Open **Look** in Items, Actors, Structures or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
+The game and Studio use Classic artwork. Open a terrain PNG in **Terrain** or a folder of [mob repaints](mob-art.md) in **Mob skins**. Press **F5** to reload your edits. Use **Terrain → Use original** or **Mob skins → Use built-in skins** to restore one layer at a time.
 
-In the game, open **Settings → Packs**, choose a look and select **Done**. This preference stays on your device. Studio starts in Classic unless you pass `--look storybook`. It runs independently of the game's settings.
+Studio reads its own files independently of the game. To try an edit in the desktop game, open **Settings → Packs**, select a terrain PNG or update the mob folder, then choose **Done**.
 
 ## Try a scene
 
@@ -178,7 +178,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Villager librarian.png biome Taiga job Librarian walk frame 7
 ./rustcraft-studio preview mob:Villager child.png young biome Snowy
 ./rustcraft-studio preview mob:ZombieVillager patient.png biome Desert job Cleric curing front frame 3
-./rustcraft-studio --look storybook preview mob:Wolf wolf-book.png iso
+./rustcraft-studio preview mob:Wolf wolf.png iso
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
 ./rustcraft-studio preview mob:Sheep rainbow.png dye 14 jeb_ side frame 275
@@ -215,7 +215,7 @@ For a villager or zombie villager, choose **Appearance** in Actors to change the
 
 ## Test a terrain pack
 
-In Classic, choose **Terrain → Save original PNG…**. In Storybook, choose **Terrain → Save Storybook PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
+Choose **Terrain → Save original PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
 
 Open the new PNG in a pixel editor. For a bark test, edit tile `terrain:51`, the fourth tile in the fourth row. Counting from zero at the top left, that is X = 48–63 and Y = 48–63. The next two tiles hold the log’s cut ends. Retain the atlas dimensions and transparency. The game fills missing workshop tiles when loading older packs.
 
@@ -243,11 +243,11 @@ Stained glass uses the three clear glass faces at `terrain:60` through `terrain:
 
 Terracotta uses the clay faces at `terrain:246`, `terrain:247` and `terrain:248` for its grain. Glazed terracotta takes its fine shading from the clay top at `terrain:247`. Studio generates the 16 patterns in memory. To inspect all four directions of magenta glaze, search for `235:2` in the block states. Leave the PNG dimensions unchanged.
 
-Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** or **Use Storybook terrain** to return to the current look’s built-in terrain at the same frame. You can also load the pack at startup.
+Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** to return to Classic terrain at the same frame. You can also load the pack at startup.
 
 ```sh
 ./rustcraft-studio --pack wood.png
-./rustcraft-studio --look storybook --pack wood.png actors
+./rustcraft-studio --pack wood.png actors
 ```
 
 In **Items**, search for `17:0` to inspect a log or `terrain:51` for the items that use its bark. Hover over the source tiles to see the unlit pixels. Switch to **Scripts** and play **Workshop**. Save a change to `wood.png` in your pixel editor, then press **F5** in Studio. The new terrain appears in **Items**, **Scripts** and the **Field** stage in **Actors**. A failed reload leaves the last valid texture in place. [Compare two takes](shot-scripting.md#compare-two-takes) to check that the new artwork kept the staging and timing.

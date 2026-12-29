@@ -83,7 +83,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 }
 
 #[test]
-fn chest_models_use_one_shared_clasp_and_distinct_finishes_in_both_packs() {
+fn chest_models_use_one_shared_clasp_and_distinct_finishes() {
     use crate::textures::Look;
     for look in Look::ALL {
         let pack = look.terrain();

@@ -184,7 +184,7 @@ impl Desktop {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn poll_art(&mut self, ctx: &egui::Context) {
-        // A second open panel may still be editing the next look. Its close
+        // A second open panel may still be editing the terrain pack. Its close
         // will supersede the pending generation before it can be installed.
         if self.settings_open {
             return;
@@ -247,7 +247,7 @@ impl Desktop {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[test]
-fn game_repaints_are_per_look_and_startup_keeps_the_valid_layer() {
+fn game_repaints_use_the_classic_folder_and_startup_keeps_the_valid_layer() {
     use image::{Rgba, RgbaImage};
     use std::{fs, sync::Arc};
     let tmp = tempfile::tempdir().unwrap();
@@ -264,9 +264,7 @@ fn game_repaints_are_per_look_and_startup_keeps_the_valid_layer() {
         prefs.look = look;
         let folder = root.join("mobpacks").join(look.name().to_ascii_lowercase());
         fs::create_dir_all(&folder).unwrap();
-        let cow = crate::textures::mob::catalog(look == Look::Storybook)
-            .skin("Cow")
-            .unwrap();
+        let cow = crate::textures::mob::catalog().skin("Cow").unwrap();
         let file = folder.join("Cow.png");
         let paint = |value| {
             RgbaImage::from_pixel(cow.size.0, cow.size.1, Rgba([value, 0, 0, 255]))
@@ -301,17 +299,16 @@ fn game_repaints_are_per_look_and_startup_keeps_the_valid_layer() {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[test]
-fn failed_skin_edit_rolls_back_only_the_last_published_look_and_terrain() {
+fn failed_skin_edit_restores_the_published_art_and_preserves_other_options() {
     let dir = tempfile::tempdir().unwrap();
     let mut prefs = Preferences::load(dir.path());
-    prefs.look = Look::Storybook;
     prefs.texture_pack = "first.png".into();
     let mut last = Installed::new(&prefs, String::new());
     prefs.look = Look::Classic;
     prefs.texture_pack = "next.png".into();
     prefs.music = 0.24;
     last.rollback(&mut prefs, "Cow.mask.png is incomplete");
-    assert_eq!(prefs.look, Look::Storybook);
+    assert_eq!(prefs.look, Look::Classic);
     assert_eq!(prefs.texture_pack, "first.png");
     assert_eq!(prefs.music, 0.24);
     assert!(last.problem.contains("Cow.mask.png"));

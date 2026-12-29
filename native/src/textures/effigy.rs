@@ -1,7 +1,7 @@
 //! Cast copper, with inset glass eyes, a rolled collar and a stepped plinth.
 //! Each row holds four projections of each pose in block-space texels. Metal
 //! under wax keeps its color. Flooding adds water in the terrain pass.
-use super::{Look, Rgba, RgbaImage, builtin, chain};
+use super::{Rgba, RgbaImage, chain, is_original_face};
 use rustcraft_voxel::CopperStatue;
 
 pub(crate) const FIRST: u32 = 3081;
@@ -20,7 +20,7 @@ pub(crate) fn selector(s: CopperStatue, face: u32) -> u32 {
 }
 
 pub(crate) fn pigment(id: u16) -> [u8; 3] {
-    chain::inks(usize::from((id - 4309) % 4), false)[3]
+    chain::inks(usize::from((id - 4309) % 4))[3]
 }
 
 // Keep the three icon planes first. The back is only visible in 3D.
@@ -39,7 +39,7 @@ pub(crate) fn face(s: CopperStatue, axis: usize, positive: bool) -> u32 {
 
 // Half elevation, from the center seam outward. The face and jacket sit two
 // texels lower when seated. 6 and 7 are islands of patina on the casting.
-fn elevation(pose: u32, view: u32, u: u32, v: u32, story: bool) -> usize {
+fn elevation(pose: u32, view: u32, u: u32, v: u32) -> usize {
     let x = u.abs_diff(7).min(u.abs_diff(8)) as usize;
     let side = view == 2;
     let seated = pose == 1;
@@ -49,7 +49,7 @@ fn elevation(pose: u32, view: u32, u: u32, v: u32, story: bool) -> usize {
         (14, _) => b"33347531",
         (_, 0) => b"53222222",
         (_, 1) => b"12222222",
-        (_, 2) if story => b"55543333",
+
         (_, 2) => b"44533333",
         (_, 3) if view == 0 => b"30033333",
         (_, 4) if view == 0 => b"48843333",
@@ -105,23 +105,23 @@ fn horizontal(x: u32, z: u32) -> usize {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let look = builtin(pack, SOURCE / 3, 0);
-    let story = look == Some(Look::Storybook);
-    let ramps = [0, 1, 2, 3].map(|age| chain::inks(age, story));
+    let look = is_original_face(pack, SOURCE / 3, 0);
+
+    let ramps = [0, 1, 2, 3].map(chain::inks);
     RgbaImage::from_fn(256, HEIGHT, |x, y| {
         let (u, v) = (x % 16, y % 16);
         let view = x / 16 % 4;
         let mark = if view == 1 {
             horizontal(u, v)
         } else {
-            elevation(x / 64, view, u, v, story)
+            elevation(x / 64, view, u, v)
         };
         let mut rgb = if mark == 8 {
-            if story { [39, 23, 49] } else { [34, 26, 28] }
+            [34, 26, 28]
         } else {
             ramps[y as usize / 16][mark]
         };
-        if look.is_none() {
+        if !look {
             let grain = pack[(SOURCE % 16 * 16 + u, SOURCE / 16 * 16 + v)];
             for c in 0..3 {
                 let delta = i32::from(grain[c]) - i32::from(rgb[c]);

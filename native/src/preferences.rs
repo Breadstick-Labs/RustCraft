@@ -464,17 +464,8 @@ impl Preferences {
     }
 
     fn texture_packs(&mut self, ui: &mut egui::Ui, root: &Path) {
-        ui.horizontal_wrapped(|ui| {
-            ui.strong("Built-in look");
-            for look in Look::ALL {
-                ui.selectable_value(&mut self.look, look, look.name());
-            }
-        });
+        ui.strong("Classic");
         terrain_sample(ui, self.look);
-        ui.label(match self.look {
-            Look::Classic => "Simple shapes and natural colors.",
-            Look::Storybook => "Brighter terrain and patterned coats.",
-        });
         #[cfg(target_arch = "wasm32")]
         let _ = root;
         #[cfg(not(target_arch = "wasm32"))]
@@ -510,10 +501,7 @@ impl Preferences {
                 .button(format!("Export {} atlas", self.look.name()))
                 .clicked()
             {
-                let name = match self.look {
-                    Look::Classic => "Original.png",
-                    Look::Storybook => "Storybook.png",
-                };
+                let name = "Original.png";
                 let folder = root.join("texturepacks");
                 let result = fs::create_dir_all(&folder).and_then(|_| {
                     let file = fs::File::create_new(folder.join(name))?;
@@ -628,7 +616,6 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
         skin: "Orchard.png".into(),
         packs: vec!["Warm.png".into()],
         texture_pack: "Warm.png".into(),
-        look: Look::Storybook,
         view_chunks: 4,
         music: 0.,
         section: Section::Packs,
@@ -647,10 +634,11 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
 }
 
 #[test]
-fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
+fn loads_retired_art_settings_without_losing_preferences_and_clamps_the_view_on_old_or_edited_profiles()
+ {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("preferences.json");
-    fs::write(&path, r#"{"music":0.1}"#).unwrap();
+    fs::write(&path, r#"{"music":0.1,"look":"storybook"}"#).unwrap();
     let mut prefs = Preferences::load(root.path());
     assert_eq!(prefs.view_chunks, 8);
     assert_eq!(prefs.world_resolution, 100);
@@ -661,7 +649,6 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     assert_eq!(prefs.look, Look::Classic);
     assert_eq!(prefs.fov_effects, 1.);
     prefs.fov_effects = 0.35;
-    prefs.look = Look::Storybook;
     prefs.clouds = false;
     prefs.view_bobbing = false;
     prefs.vsync = true;
@@ -672,7 +659,11 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     prefs.world_resolution = 75;
     prefs.save(root.path()).unwrap();
     let restored = Preferences::load(root.path());
-    assert_eq!(restored.look, Look::Storybook);
+    assert_eq!(restored.look, Look::Classic);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap()["look"],
+        "classic"
+    );
     assert_eq!(restored.fov_effects, 0.35);
     assert_eq!(restored.view_chunks, 12);
     assert_eq!(restored.world_resolution, 75);
@@ -793,7 +784,7 @@ fn settings_navigation_and_close_are_always_visible() {
                 "Done",
             ];
             if page == Section::Packs {
-                labels.extend(["Classic", "Storybook"]);
+                labels.push("Classic");
             }
             for label in labels {
                 assert!(

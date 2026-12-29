@@ -4,7 +4,7 @@ use super::*;
 use rustcraft_survival::life::{Creature, MobSignal};
 use std::f32::consts::{PI, TAU};
 
-pub(super) fn skull(out: &mut Vec<Vertex>, ornate: bool, blue: bool) {
+pub(super) fn skull(out: &mut Vec<Vertex>, blue: bool) {
     let (bone, brow, spark) = if blue {
         ([0.13, 0.24, 0.48], [0.2, 0.43, 0.68], [0.43, 0.95, 1.])
     } else {
@@ -19,14 +19,6 @@ pub(super) fn skull(out: &mut Vec<Vertex>, ornate: bool, blue: bool) {
             [0.042, 0.032, 0.008],
             [0.05, 0.04, 0.08],
         );
-        if ornate {
-            block(
-                out,
-                [side * 0.114, 0.013, 0.098],
-                [0.041, 0.069, 0.057],
-                brow,
-            );
-        }
     }
     for x in [-0.066, 0., 0.066] {
         block(out, [x, -0.122, -0.105], [0.022, 0.031, 0.045], brow);
@@ -40,7 +32,7 @@ pub(super) fn skull(out: &mut Vec<Vertex>, ornate: bool, blue: bool) {
             spark,
         );
     }
-    if blue || ornate {
+    if blue {
         block(out, [0., 0.096, -0.152], [0.016, 0.018, 0.003], spark);
     }
     luminous(&mut out[start..]);
@@ -48,12 +40,8 @@ pub(super) fn skull(out: &mut Vec<Vertex>, ornate: bool, blue: bool) {
 
 // One side of the trap in local space. The tips meet at x=0 on the
 // damage tick. A half-turn gives the opposite jaw without reversing faces.
-pub(super) fn jaw(out: &mut Vec<Vertex>, ornate: bool) {
-    let ivory = if ornate {
-        [1., 0.86, 0.62]
-    } else {
-        [0.87, 0.89, 0.87]
-    };
+pub(super) fn jaw(out: &mut Vec<Vertex>) {
+    let ivory = [0.87, 0.89, 0.87];
     let root = [0.18, 0.14, 0.22];
     block(out, [0.11, 0.11, 0.], [0.105, 0.11, 0.23], root);
     block(
@@ -67,19 +55,9 @@ pub(super) fn jaw(out: &mut Vec<Vertex>, ornate: bool) {
         block(out, [0.089, 0.767, z], [0.057, 0.087, 0.057], ivory);
         block(out, [0.04, 0.899, z], [0.04, 0.045, 0.038], ivory);
     }
-    if ornate {
-        let start = out.len();
-        block(
-            out,
-            [0.218, 0.135, 0.],
-            [0.016, 0.052, 0.05],
-            [0.37, 1., 0.79],
-        );
-        luminous(&mut out[start..]);
-    }
 }
 
-pub(super) fn bite(out: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
+pub(super) fn bite(out: &mut Vec<Vertex>, e: &ActorView) {
     let Some((_, age @ 0..=21)) = e.projectile_sample() else {
         return;
     };
@@ -98,7 +76,7 @@ pub(super) fn bite(out: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
         let transform = Mat3::from_rotation_y(-facing + half)
             * Mat3::from_diagonal(Vec3::new(1., lift, 1.))
             * Mat3::from_rotation_z(-opening);
-        Model::Jaw.append(out, pivot, transform, ornate);
+        Model::Jaw.append(out, pivot, transform);
     }
 }
 
@@ -118,12 +96,12 @@ fn shaft(out: &mut Vec<Vertex>, start: Vec3, end: Vec3, width: f32, tint: Point)
 
 /// Draw only the current lock or its short, committed impact. The warden's
 /// voice crosses cover but is still depth-tested from the camera.
-pub(crate) fn casting(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: bool) {
+pub(crate) fn casting(out: &mut Vec<Vertex>, e: &ActorView, tick: u64) {
     if matches!(
         e.body,
         Body::Creature(Creature::Wither | Creature::Illusioner | Creature::Evoker)
     ) {
-        return aura(out, e, tick, ornate);
+        return aura(out, e, tick);
     }
     let Some((from, to)) = e.beam_line() else {
         return;
@@ -186,7 +164,7 @@ pub(crate) fn casting(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: b
             _ => return,
         };
         let radius = 0.028 + charge * 0.05;
-        let width = if ornate { 0.013 } else { 0.009 };
+        let width = 0.009;
         let hot = [0.37 + 0.52 * charge, 0.17, 0.60 - 0.24 * charge];
         shaft(out, start, end, radius, hot);
         for n in 0..12 {
@@ -207,7 +185,7 @@ pub(crate) fn casting(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: b
 
 /// Orbit fragments track the charge countdown or arrow-deflecting
 /// second phase. A ritual instead emits matching wisps at both palms.
-fn aura(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: bool) {
+fn aura(out: &mut Vec<Vertex>, e: &ActorView, tick: u64) {
     use rustcraft_survival::life::Spell;
     if e.health == 0 {
         return;
@@ -230,7 +208,7 @@ fn aura(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: bool) {
         } else {
             0.
         };
-        let count = if ornate { 20 } else { 14 };
+        let count = 14;
         for i in 0..count {
             let p = i as f32 / count as f32;
             let level = (p + rise).fract();
@@ -267,7 +245,7 @@ fn aura(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, ornate: bool) {
                 0.58 + (1.02 + 0.0055 * f32::from(n)) * lift,
                 -0.18,
             );
-            for i in 0..if ornate { 5 } else { 3 } {
+            for i in 0..3 {
                 let a = clock * 3. + i as f32 * 2.4;
                 let drift = Vec3::new(0.15 * a.sin(), 0.075 * i as f32, 0.15 * a.cos());
                 let at = origin + rotation * (hand + drift);
@@ -284,7 +262,7 @@ mod tests {
 
     #[test]
     fn only_live_charging_or_armored_heads_have_a_corona() {
-        for ornate in [false, true] {
+        {
             for (charge, hp, visible) in [
                 (220, 100, true),
                 (1, 300, true),
@@ -304,7 +282,7 @@ mod tests {
                 );
                 e.health = hp;
                 let mut out = Vec::new();
-                casting(&mut out, &e, 69, ornate);
+                casting(&mut out, &e, 69);
                 assert_eq!(!out.is_empty(), visible);
                 assert!(out.iter().all(|v| v.pos[1] > 0.
                     && v.pos[1] < 3.6
@@ -332,7 +310,7 @@ mod tests {
             e.set_spell(spell);
             e.health = 32;
             let mut out = Vec::new();
-            casting(&mut out, &e, 69, true);
+            casting(&mut out, &e, 69);
             assert_eq!(!out.is_empty(), visible);
             if visible {
                 assert!(out.iter().any(|v| v.pos[0] < -0.5));
@@ -343,7 +321,7 @@ mod tests {
 
     #[test]
     fn jaw_opens_above_ground_meets_at_damage_and_retracts() {
-        for ornate in [false, true] {
+        {
             let mut trap = ActorView::staged(
                 1,
                 [0.; 3],
@@ -355,7 +333,7 @@ mod tests {
             );
             for t in 0..=22 {
                 let mut mesh = vec![];
-                draw(&mut mesh, &trap, ornate);
+                draw(&mut mesh, &trap);
                 if t == 22 {
                     assert!(mesh.is_empty());
                     break;
@@ -378,7 +356,7 @@ mod tests {
                     let mut diagonal = trap.clone();
                     diagonal.form = rustcraft_survival::life::Form::Fangs { yaw: 32 };
                     let mut turned = vec![];
-                    draw(&mut turned, &diagonal, ornate);
+                    draw(&mut turned, &diagonal);
                     assert_eq!(turned.len(), mesh.len());
                     for (orig, angled) in mesh.iter().zip(turned) {
                         let [x, y, z] = orig.pos;
@@ -400,7 +378,7 @@ mod tests {
 
     #[test]
     fn beams_start_lit_on_lock_and_sonic_rings_wait_for_release() {
-        for ornate in [false, true] {
+        {
             for kind in [
                 Creature::Guardian,
                 Creature::ElderGuardian,
@@ -425,7 +403,7 @@ mod tests {
                     )
                     .with_mob_pose(signal, 0., 0., false);
                     e.set_beam_length(10.);
-                    casting(&mut mesh, &e, 67, ornate);
+                    casting(&mut mesh, &e, 67);
                     assert_eq!(mesh.is_empty(), far.is_none());
                     if let Some(far) = far {
                         assert_eq!(mesh.iter().any(|v| v.pos[2] < -9.9), far);

@@ -1,6 +1,6 @@
 //! A sea-glass reliquary and a spiral shell. Each inset piece uses the
 //! same crop on all six faces, both on the plinth and in the hand.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 3769;
 pub(crate) const TOP: u32 = 3472;
@@ -30,12 +30,8 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     }
 }
 
-fn glass(x: usize, y: usize, story: bool) -> (u32, u8) {
-    let [shadow, edge, gleam, white] = if story {
-        [0x56859d, 0x89c9d6, 0xd3fff4, 0xfffcec]
-    } else {
-        [0x509baa, 0xa2dce3, 0xdbfaff, 0xfcffff]
-    };
+fn glass(x: usize, y: usize) -> (u32, u8) {
+    let [shadow, edge, gleam, white] = [0x509baa, 0xa2dce3, 0xdbfaff, 0xfcffff];
     match (x.min(15 - x), y.min(15 - y)) {
         (0, 0..=1) | (1, 0) => (gleam, 255),
         (0, _) | (_, 0) if y == 15 || x == 15 => (shadow, 236),
@@ -44,23 +40,17 @@ fn glass(x: usize, y: usize, story: bool) -> (u32, u8) {
         _ => match (x + y, x) {
             (5, 2..=4) | (24, 11..=13) => (white, 182),
             (7, 2..=3) | (23, 11..=12) => (gleam, 105),
-            (6..=9 | 21..=23, _) if story => (edge, 43),
+
             _ => (edge, 13),
         },
     }
 }
 
-fn crystal(x: usize, y: usize, story: bool) -> u32 {
+fn crystal(x: usize, y: usize) -> u32 {
     // A four-point pin of white fire set into the central ten texels.
-    let ramp = if story {
-        [
-            0x156279, 0x20879a, 0x2bb3ae, 0x42d4c8, 0x84eedb, 0xbcffde, 0xfffdd7, 0xffffff,
-        ]
-    } else {
-        [
-            0x147080, 0x129caa, 0x1ec5bd, 0x3eddd5, 0x79f7ec, 0xaafff5, 0xe0ffff, 0xffffff,
-        ]
-    };
+    let ramp = [
+        0x147080, 0x129caa, 0x1ec5bd, 0x3eddd5, 0x79f7ec, 0xaafff5, 0xe0ffff, 0xffffff,
+    ];
     let u = x.min(15 - x);
     let v = y.min(15 - y);
     let shade = match (u.min(v), u.max(v)) {
@@ -69,7 +59,7 @@ fn crystal(x: usize, y: usize, story: bool) -> u32 {
         (3, _) if x == 3 || y == 3 => 5,
         (3, _) => 1,
         (4, 7) => 5,
-        (4, 4..=5) if story => 1,
+
         (4, _) => 2,
         (5, 7) => 6,
         (5, _) => 3,
@@ -79,17 +69,13 @@ fn crystal(x: usize, y: usize, story: bool) -> u32 {
     ramp[shade]
 }
 
-fn plinth(x: usize, y: usize, story: bool) -> u32 {
-    let ramp = if story {
-        [0x18132d, 0x2c1e43, 0x49315c, 0x695188, 0x9871a0]
-    } else {
-        [0x0c0d1d, 0x18162f, 0x2e2450, 0x503b72, 0x6e579a]
-    };
+fn plinth(x: usize, y: usize) -> u32 {
+    let ramp = [0x0c0d1d, 0x18162f, 0x2e2450, 0x503b72, 0x6e579a];
     let u = (x + y / 4 * 3) % 8;
     let v = y % 4;
     let shade = match (u, v) {
         (1..=3, 1) | (4..=5, 0) => 3,
-        (2, 2) if !story => 4,
+        (2, 2) => 4,
         (0, 2) | (2..=5, 2) | (6, 1) => 2,
         (6..=7, 2..=3) | (0, 0) => 0,
         _ => 1,
@@ -97,7 +83,7 @@ fn plinth(x: usize, y: usize, story: bool) -> u32 {
     ramp[shade]
 }
 
-fn shell(slot: usize, x: usize, y: usize, story: bool) -> u32 {
+fn shell(slot: usize, x: usize, y: usize) -> u32 {
     // Six-pixel spirals with a dark aperture and a broken coral rib.
     const CUTS: [[&[u8; 6]; 6]; 3] = [
         [
@@ -110,34 +96,18 @@ fn shell(slot: usize, x: usize, y: usize, story: bool) -> u32 {
             b"443233", b"322452", b"252362", b"263242", b"245321", b"322113",
         ],
     ];
-    let ramp = if story {
-        [
-            0x13233b, 0x523346, 0x874c48, 0xb57558, 0xe4966e, 0xf3bc8a, 0xffdaab, 0xfff2d5,
-        ]
-    } else {
-        [
-            0x1f252b, 0x594136, 0x86604a, 0xb58a6b, 0xde9272, 0xdeb990, 0xf5d7ad, 0xffefce,
-        ]
-    };
+    let ramp = [
+        0x1f252b, 0x594136, 0x86604a, 0xb58a6b, 0xde9272, 0xdeb990, 0xf5d7ad, 0xffefce,
+    ];
     let (u, v) = ((x + 1) % 6, (y + 1) % 6);
-    let ink = if story && slot == 3 && matches!((u, v), (1, 1) | (4, 4)) {
-        4
-    } else {
-        CUTS[slot - 3][v][u] - b'0'
-    };
+    let ink = CUTS[slot - 3][v][u] - b'0';
     ramp[ink as usize]
 }
 
-fn eye(open: bool, x: usize, y: usize, story: bool) -> (u32, u8) {
-    let ramp = if story {
-        [
-            0x19152f, 0x30415c, 0x4d9296, 0xbaedd0, 0xe54d2c, 0xffa836, 0xffea94, 0xffffff,
-        ]
-    } else {
-        [
-            0x131722, 0x245056, 0x30a7ad, 0x94fbe6, 0xd4411c, 0xff8622, 0xffd664, 0xffffff,
-        ]
-    };
+fn eye(open: bool, x: usize, y: usize) -> (u32, u8) {
+    let ramp = [
+        0x131722, 0x245056, 0x30a7ad, 0x94fbe6, 0xd4411c, 0xff8622, 0xffd664, 0xffffff,
+    ];
     let (u, v) = (7 - x.min(15 - x), 7 - y.min(15 - y));
     let ink = match (u + v, u, v) {
         (9.., _, _) | (_, _, 6..) => return (0, 0),
@@ -156,23 +126,22 @@ fn eye(open: bool, x: usize, y: usize, story: bool) -> (u32, u8) {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let looks = SOURCES.map(|tile| builtin(pack, tile / 3, tile % 3));
+    let looks = SOURCES.map(|tile| is_original_face(pack, tile / 3, tile % 3));
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for (slot, tile) in SOURCES.into_iter().enumerate() {
-        let story = looks[slot] == Some(Look::Storybook);
         for y in 0..16 {
             for x in 0..16 {
                 let (rgb, a) = match slot {
-                    0 => glass(x, y, story),
-                    1 => (crystal(x, y, story), 255),
-                    2 => (plinth(x, y, story), 255),
-                    3..=5 => (shell(slot, x, y, story), 255),
-                    _ => eye(slot == 7, x, y, story),
+                    0 => glass(x, y),
+                    1 => (crystal(x, y), 255),
+                    2 => (plinth(x, y), 255),
+                    3..=5 => (shell(slot, x, y), 255),
+                    _ => eye(slot == 7, x, y),
                 };
                 let [_, r, g, b] = rgb.to_be_bytes();
                 let mut ink = Rgba([r, g, b, a]);
                 let (x, y) = (x as u32, y as u32);
-                if looks[slot].is_none() && a != 0 {
+                if !looks[slot] && a != 0 {
                     let picked = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                     let default = super::pixel(tile / 3, tile % 3, x, y);
                     for i in 0..3 {

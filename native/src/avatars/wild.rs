@@ -9,7 +9,6 @@ mod glow;
 pub(super) mod hatchlings;
 mod hides;
 pub(super) use glow::glow_squid;
-mod tide;
 
 use super::{
     paint::{self, Face},
@@ -19,81 +18,55 @@ use glam::Vec3;
 use hides::Coat;
 use rustcraft_survival::life::{Creature, Point};
 
-pub(super) fn draw(
-    vertices: &mut Vec<Vertex>,
-    at: Point,
-    kind: Creature,
-    charged: bool,
-    ornate: bool,
-) {
+pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, charged: bool) {
     use Creature::*;
     // Finer grids for the two small crawlers keep the joints readable.
     let unit = match kind {
-        Silverfish if !ornate => 1. / 72.,
-        Silverfish => 1. / 64.,
-        CaveSpider if !ornate => 1. / 54.,
-        CaveSpider => 1. / 52.,
-        Squid if !ornate => 1. / 34.,
+        Silverfish => 1. / 72.,
+        CaveSpider => 1. / 54.,
+        Squid => 1. / 34.,
         _ => 1. / 32.,
     };
     let mut model = Model { vertices, at, unit };
     if kind == Breeze {
-        return elementals::breeze(&mut model, ornate);
+        return elementals::breeze(&mut model);
     }
     if kind == Slime {
         let first = model.vertices.len();
-        if ornate {
-            tide::slime(&mut model);
-        } else {
-            classic::draw(&mut model, kind, charged);
-        }
+
+        classic::draw(&mut model, kind, charged);
+
         model.element(first, 160);
         return;
     }
     if kind == Silverfish {
         let start = model.vertices.len();
-        if ornate {
-            crawlers::silverfish(&mut model);
-        } else {
-            classic::draw(&mut model, kind, charged);
-        }
+
+        classic::draw(&mut model, kind, charged);
+
         model.joint(start, 224);
         return;
     }
-    if !ornate {
-        return classic::draw(&mut model, kind, charged);
-    }
-    match kind {
-        Ghast => elementals::ghast(&mut model),
-        Blaze => elementals::blaze(&mut model),
-        MagmaCube => elementals::magma_cube(&mut model),
-        Squid => tide::squid(&mut model),
-        Spider | CaveSpider => crawlers::spider(&mut model, kind == CaveSpider),
-        Creeper => crawlers::seedpod(&mut model, charged),
-        _ => unreachable!("non-wild creature {kind:?}"),
-    }
+
+    classic::draw(&mut model, kind, charged)
 }
 
 // The rider folds at the hip, above the small gap between a spider's
 // head and abdomen. Arch the thorax under that pivot so the archer can
 // turn without lifting off the shell or sinking the bow into the ground.
-pub(super) fn arched_back(vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
+pub(super) fn arched_back(vertices: &mut Vec<Vertex>, at: Point) {
     let mut m = Model {
         vertices,
         at,
         unit: 1. / 32.,
     };
-    let (shell, coat) = if ornate {
-        ([91, 58, 56], Coat::OrbStripe)
-    } else {
-        ([85, 60, 55], Coat::Fleck)
-    };
+    let (shell, coat) = ([85, 60, 55], Coat::Fleck);
     m.block([0, 16, 1], [14, 12, 13], shell);
     m.wrap(coat);
     m.paint(Face::Top, coat);
     m.block([0, 23, 0], [11, 7, 9], shell);
     m.wrap(coat);
-    m.paint(Face::Top, if ornate { Coat::Rosette } else { coat });
+    m.paint(Face::Top, coat);
 }
 
 type Rgb = [u8; 3];
@@ -158,22 +131,6 @@ impl Model<'_> {
         for vertex in self.vertices.iter_mut().rev().take(36) {
             vertex.tile = paint::GLOW;
         }
-    }
-
-    /// Tilt the pupils far enough to show in profile, but keep both
-    /// visible together in the standard three-quarter view.
-    fn eye(&mut self, center: Grid, size: Grid, coat: Coat) {
-        let yaw = f32::from(center[0].signum()) * std::f32::consts::FRAC_PI_6;
-        let anchor = std::array::from_fn(|i| self.at[i] + f32::from(center[i]) * self.unit);
-        cuboid(
-            self.vertices,
-            anchor,
-            yaw,
-            [0.; 3],
-            size.map(|n| f32::from(n) * self.unit * 0.5),
-            [0.14, 0.18, 0.27],
-        );
-        self.paint(Face::Front, coat);
     }
 
     /// A square shaft between two points, one edge held horizontal.
@@ -263,16 +220,15 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
         } else {
             CreatureModel::Adult(kind, 0)
         };
-        for ornate in [false, true] {
-            // Classic's larger cloud fills more of the four-block
-            // selection volume. Storybook keeps its compact lantern.
-            let (reach, ceiling) = if kind == Ghast && !ornate {
+        {
+            // The ghast fills a four-block selection volume.
+            let (reach, ceiling) = if kind == Ghast {
                 (2., 4.)
             } else {
                 (reach, ceiling)
             };
             let mut mesh = vec![];
-            model.build(&mut mesh, [0.; 3], ornate);
+            model.build(&mut mesh, [0.; 3]);
             assert!(
                 !mesh.is_empty() && mesh.len().is_multiple_of(36),
                 "{kind:?}"
@@ -296,7 +252,7 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
                         || (matches!(kind, Spider | CaveSpider)
                             && matches!(v.tile & 255, 222..=223))
                         || (kind == Silverfish && v.tile & 255 == 224)
-                        || (kind == Squid && matches!(v.tile & 255, 225..=240))
+                        || (kind == Squid && matches!(v.tile & 255, 225..=232))
                         || (kind == Creeper && matches!(v.tile & 255, 86..=94))
                         || (kind == Ghast && matches!(v.tile & 255, 140..=147))
                         || (matches!(kind, Blaze | Breeze) && matches!(v.tile & 255, 148..=159))
@@ -307,7 +263,7 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
             }
             if kind == Creeper {
                 let has_joint = |joint: u32| mesh.iter().any(|v| v.tile & 255 == joint);
-                assert!(has_joint(if ornate { 87 } else { 86 }));
+                assert!(has_joint(86));
                 assert_eq!(has_joint(91), charged);
                 assert_eq!(has_joint(92), charged);
                 for side in [-1., 1.] {
@@ -330,44 +286,26 @@ fn wild_meshes_fit_their_stages_and_keep_expected_joints() {
 #[test]
 fn squid_arms_keep_their_sockets_and_paint_at_both_scales() {
     use super::CreatureModel;
-    for (ornate, first, grid, y, sockets) in [
-        (
-            false,
-            225u32,
-            34.,
-            16.,
-            [(2., -4.), (4., -1.), (4., 1.), (2., 4.)],
-        ),
-        (
-            true,
-            233,
-            32.,
-            12.,
-            [(3., -4.), (5., -1.), (5., 3.), (2., 5.)],
-        ),
-    ] {
+    {
+        let first = 225u32;
+        let grid = 34.;
+        let y = 16.;
+        let sockets = [(2., -4.), (4., -1.), (4., 1.), (2., 4.)];
         for (model, scale) in [
             (CreatureModel::Adult(Creature::Squid, 0), 1.),
             (CreatureModel::Young(Creature::Squid, 0), 0.58),
         ] {
             let mut mesh = vec![];
-            model.build(&mut mesh, [0.; 3], ornate);
+            model.build(&mut mesh, [0.; 3]);
             for arm in 0..8 {
                 let strip: Vec<_> = mesh
                     .iter()
                     .filter(|v| v.tile & 255 == first + arm)
                     .collect();
                 let pair = (arm % 4) as usize;
-                let pieces = if ornate {
-                    2 + usize::from(pair != 2)
-                } else {
-                    1
-                };
+                let pieces = 1;
                 assert_eq!(strip.len(), 36 * pieces);
-                assert_eq!(
-                    strip.iter().filter(|v| v.marking != 0).count(),
-                    if ornate { 24 } else { 0 }
-                );
+                assert_eq!(strip.iter().filter(|v| v.marking != 0).count(), 0);
                 // The first shaft's bottom face is its socket in section().
                 let root = strip[12..18]
                     .iter()
@@ -394,7 +332,7 @@ fn classic_bodies_stay_selectable_through_a_full_turn() {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(kind), 1);
         let mut mesh = vec![];
-        CreatureModel::Adult(kind, 0).append_with_style(&mut mesh, [0.; 3], false);
+        CreatureModel::Adult(kind, 0).append(&mut mesh, [0.; 3]);
         for v in mesh {
             // Rotate each vertex to its widest projection. The game applies
             // the same selection margin on both horizontal axes.

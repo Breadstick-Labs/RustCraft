@@ -29,7 +29,7 @@ pub(super) struct Bindings {
 
 // Retain only a weak handle to the previous page. If Studio is still
 // previewing it, a small change can use one bounded row upload. A lost
-// snapshot or different look gets a complete page, including empty cells.
+// snapshot gets a complete page, including empty cells.
 fn changed_rows(
     page: &image::RgbaImage,
     previous: Option<&image::RgbaImage>,

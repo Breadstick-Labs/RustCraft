@@ -1,5 +1,5 @@
 // Join the live, independent selectors to part names and dimensions only
-// after Studio has baked and reconciled the actual meshes in both looks.
+// after Studio has baked and reconciled the actual meshes in Classic.
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -18,10 +18,10 @@ const equal = (left, right, message) => {
   if (!isDeepStrictEqual(left, right)) throw Error(message)
 }
 
-export function nominal(skin, story) {
+export function nominal(skin) {
   const family = density.get(skin)
   if (!family) throw Error('No density profile for ' + skin)
-  return story ? family.storybook : family.classic
+  return family.classic
 }
 
 function load(look) {
@@ -104,7 +104,7 @@ export function surfaces(look, page, csv) {
   const counts = {}
   const coverage = {}
   for (const [skin, mapping] of Object.entries(page.skins)) {
-    const target = nominal(skin, look === 'storybook')
+    const target = nominal(skin)
     const parts = mapping.map(([u, v, size, extent, family, sockets, pivots, motion, directed]) => {
       const key = [skin, u, v].join(',')
       const part = index.get(key)
@@ -154,8 +154,8 @@ export function reconcile(roster, data) {
     if (!live.includes(key)) throw Error('Missing configured cage ' + key)
   }
   equal(data.eggs.filter(e => e.command).map(e => e.skin).sort(), ['Dragon', 'LanternMoth', 'Wither'], 'Command-only actors differ')
-  for (const look of ['classic', 'storybook']) {
-    const page = data.looks[look]
+  equal(Object.keys(data.looks), ['classic'], 'Unexpected built-in artwork')
+  for (const [look, page] of Object.entries(data.looks)) {
     equal(Object.keys(page.skins).sort(), [...live, ...page.gear].sort(), look + ' skin inventory differs')
   }
 }

@@ -1,6 +1,8 @@
 //! Marine masonry. Each shape, including its cut faces, keeps the same
 //! material and phase so a stair can meet a wall without a change of color.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 1929;
 pub(crate) const TOP: u32 = 1632;
@@ -82,20 +84,14 @@ const TIDE: [u32; BRICK as usize] = [
     0x41876f, 0x347885, 0x495a80, 0x335675,
 ];
 
-fn rough(x: u32, y: u32, slot: u32, story: bool) -> Rgb {
+fn rough(x: u32, y: u32, slot: u32) -> Rgb {
     let key = CHIPS[y as usize][x as usize] - b'0';
-    let palette = if story {
-        [0x39808b, 0x4a989a, 0x5eafa6, 0x7cc4b2, 0x9edfbf]
-    } else {
-        [0x488b88, 0x589e95, 0x6caea2, 0x80bdab, 0x99cfb5]
-    };
+    let palette = [0x488b88, 0x589e95, 0x6caea2, 0x80bdab, 0x99cfb5];
     if key > 1 {
         return rgb(palette[usize::from(key - 2)]);
     }
     let mut color = rgb(TIDE[slot as usize]);
-    if story {
-        color = [color[0] - 16, color[1] - 12, color[2] + 7];
-    }
+
     if key == 1 {
         color = color.map(|v| v + 16);
     }
@@ -104,7 +100,7 @@ fn rough(x: u32, y: u32, slot: u32, story: bool) -> Rgb {
 
 // Offset the second course by half a stone. A shallow wave scroll is
 // incised below each lip, with the return cut filled in glazed masonry.
-fn brick(x: u32, y: u32, story: bool) -> Rgb {
+fn brick(x: u32, y: u32) -> Rgb {
     let u = (x + 4 * (y / 8)) % 16;
     let rows: [&[u8; 16]; 8] = [
         b"1011111011101110",
@@ -116,23 +112,15 @@ fn brick(x: u32, y: u32, story: bool) -> Rgb {
         b"6544432154443321",
         b"3222221032222110",
     ];
-    let mut key = rows[y as usize % 8][u as usize] - b'0';
-    if story && matches!((u, y % 8), (3, 3) | (4, 3) | (11, 4) | (11, 5)) {
-        key = 6;
-    }
-    let ramp = if story {
-        [
-            0x265b69, 0x407d82, 0x49908a, 0x519f99, 0x62baaa, 0x78ceaf, 0x93dfbc, 0xcbf3ca,
-        ]
-    } else {
-        [
-            0x3c7575, 0x508f8a, 0x579e94, 0x60a999, 0x71b9a4, 0x82c5b1, 0x94cfb9, 0xaadfc6,
-        ]
-    };
+    let key = rows[y as usize % 8][u as usize] - b'0';
+
+    let ramp = [
+        0x3c7575, 0x508f8a, 0x579e94, 0x60a999, 0x71b9a4, 0x82c5b1, 0x94cfb9, 0xaadfc6,
+    ];
     rgb(ramp[usize::from(key)])
 }
 
-fn dark(x: u32, y: u32, story: bool) -> Rgb {
+fn dark(x: u32, y: u32) -> Rgb {
     // Small inlaid squares with varied cuts on their corners.
     let mosaic = [1, 0, 2, 1, 2, 1, 0, 0, 0, 1, 2, 1, 0, 2, 0, 1];
     let cut = mosaic[(y / 4 * 4 + x / 4) as usize];
@@ -145,25 +133,15 @@ fn dark(x: u32, y: u32, story: bool) -> Rgb {
         (1, 1) => 3 + cut,
         _ => 3,
     };
-    let ramp = if story {
-        [
-            0x142836, 0x183444, 0x1a4656, 0x22545e, 0x276162, 0x306e6b, 0x407e70, 0x58a284,
-        ]
-    } else {
-        [
-            0x183532, 0x20413f, 0x284d49, 0x305853, 0x365f58, 0x3f6c60, 0x497469, 0x588677,
-        ]
-    };
+    let ramp = [
+        0x183532, 0x20413f, 0x284d49, 0x305853, 0x365f58, 0x3f6c60, 0x497469, 0x588677,
+    ];
     rgb(ramp[key])
 }
 
-fn lantern(x: u32, y: u32, frame: u32, story: bool) -> Rgb {
+fn lantern(x: u32, y: u32, frame: u32) -> Rgb {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let rim = if story {
-        [0x226677, 0x378d8e, 0x61beb0, 0xaceaca, 0xffdb8e]
-    } else {
-        [0x497d7a, 0x6b9b91, 0x92bdb0, 0xadd7c5, 0xcde5cf]
-    };
+    let rim = [0x497d7a, 0x6b9b91, 0x92bdb0, 0xadd7c5, 0xcde5cf];
     let band = match (u.min(v), u.max(v)) {
         (0, 0..=1) => 0,
         (0, 2 | 5..=7) => 1,
@@ -178,11 +156,7 @@ fn lantern(x: u32, y: u32, frame: u32, story: bool) -> Rgb {
             // A wave of light travels from the pearl to the rim.
             let depth = (u.min(v) * 2 + u.max(v) - 8) / 3;
             let pulse = [12, 18, 22, 18, 10, 3, 0, 3][((frame + depth) % 8) as usize];
-            let tint = if story {
-                [188, 215, 203]
-            } else {
-                [193, 210, 202]
-            };
+            let tint = [193, 210, 202];
             let glow = pulse + depth * 8 + u.min(v) * 2;
             return tint.map(|v| (v + glow).min(255) as u8);
         }
@@ -195,12 +169,12 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (i, id) in PARENTS.into_iter().enumerate() {
         let range = START[i]..START.get(i + 1).copied().unwrap_or(COUNT);
         let parent = id * 3;
-        let look = builtin(pack, id, 0);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, id, 0);
+
         for y in 0..16 {
             for x in 0..16 {
                 let mut wash = [0; 3];
-                if look.is_none() {
+                if !look {
                     let pixel = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(id, 0, x, y);
                     for c in 0..3 {
@@ -210,10 +184,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 }
                 for slot in range.clone() {
                     let mut color = match slot {
-                        BRICK => brick(x, y, story),
-                        DARK => dark(x, y, story),
-                        LAMP.. => lantern(x, y, slot - LAMP, story),
-                        _ => rough(x, y, slot, story),
+                        BRICK => brick(x, y),
+                        DARK => dark(x, y),
+                        LAMP.. => lantern(x, y, slot - LAMP),
+                        _ => rough(x, y, slot),
                     };
                     for c in 0..3 {
                         color[c] = (i32::from(color[c]) + wash[c]).clamp(0, 255) as u8;

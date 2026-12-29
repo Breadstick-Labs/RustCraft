@@ -51,8 +51,8 @@ try {
         "$mobs/examples/bluebell/Cow.mask.png", "$mobs/examples/bluebell/Cow.coat.png",
         'scripts/gameqa/mob-blockbench.mjs')
     $manifest = Get-Content -Raw -LiteralPath "$mobs/manifest.json" | ConvertFrom-Json
-    if ($manifest.schema -ne 1) { throw 'Unsupported mob asset manifest.' }
-    foreach ($look in 'classic', 'storybook') {
+    if ($manifest.schema -ne 1 -or @($manifest.looks).Count -ne 1 -or $manifest.looks[0] -cne "classic") { throw 'Unsupported mob asset manifest.' }
+    foreach ($look in $manifest.looks) {
         $offlineAssets += "$mobs/$look/parts.csv"
         foreach ($skin in $manifest.families.skins) {
             if ($skin -cnotmatch '^[a-zA-Z][a-zA-Z0-9_]{0,63}$') { throw 'Invalid mob skin key.' }
@@ -113,10 +113,9 @@ $launch from the extracted folder. Studio runs on its own.
    Apply your changes and play again. Use Save as to keep your own copy.
 4. With FFmpeg installed, click Export, choose a filename and click Save.
    Watch progress below the preview. Studio saves one WebM video.
-5. Choose Actors to inspect the cast. Press 5 for the Iso view. Switch
-   between Classic and Storybook in Look. Use Terrain to save the selected
-   atlas or preview your own textures.
-   For a painted cow, select Classic and search for mob:Cow. Choose
+5. Choose Actors to inspect the cast. Press 5 for the Iso view. Use Terrain
+   to save the Classic atlas or preview your own textures.
+   For a painted cow, search for mob:Cow. Choose
    Mob skins, then Open folder, and pick native/assets/mobs/examples/bluebell.
    Open docs/mob-face-map.html in a browser to look up the paint panels.
    See docs/mob-art.md for editable sheets, F5 reload and the model bridge.
@@ -201,7 +200,7 @@ scripts with an agent, see docs/studio-agents.md for the built-in --mcp mode.
     }
     # Load the unpacked templates through the public override path. Listing
     # the catalog parses and validates art without a graphics adapter.
-    foreach ($look in 'classic', 'storybook') {
+    foreach ($look in $manifest.looks) {
         $folder = Join-Path $unpacked "$mobs/$look"
         $json = & (Join-Path $unpacked $executable) --look $look --skins $folder actors list
         $catalog = ($json -join [Environment]::NewLine) | ConvertFrom-Json

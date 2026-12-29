@@ -122,13 +122,13 @@ fn frog_and_tadpole_preview_the_right_age() {
 }
 
 #[test]
-fn every_configured_model_spins_inside_the_cage_in_both_looks() {
+fn every_configured_model_spins_inside_the_cage() {
     let mut mesh = Vec::new();
     let center = Vec3::new(8.5, 109.5, 8.5);
     for egg in rustcraft_survival::eggs::all() {
-        for ornate in [true, false] {
+        {
             mesh.clear();
-            preview_model(*egg).append_with_style(&mut mesh, [0.; 3], ornate);
+            preview_model(*egg).append(&mut mesh, [0.; 3]);
             assert!(!mesh.is_empty());
             let fit = Fit::new(mesh.iter().map(|v| v.pos));
             let first = fit.preview(center, 0, 0xea);
@@ -154,12 +154,12 @@ fn every_configured_model_spins_inside_the_cage_in_both_looks() {
 
 // A display has no entity, collision, pickup shadow or motion history. Use
 // the shared preview stream only while a vault is offering an opening.
-pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>, ornate: bool) {
+pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
     use rustcraft_survival::life::Life;
     for cage in frame.cages.iter().take(LIMIT) {
         if cage.occupant == SpawnSpec::Dragon {
             let center = Vec3::from(cage.cell.map(|n| n as f32 + 0.5));
-            crate::ending::cage_dragon(vertices, center, frame.tick, ornate);
+            crate::ending::cage_dragon(vertices, center, frame.tick);
         }
     }
     let mut dust = super::motes::Dust::new(vertices, frame);
@@ -254,7 +254,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
             assert!(render.is_none());
         }
         let mut out = Vec::new();
-        relics(&mut out, &frame, false);
+        relics(&mut out, &frame);
         let reward = rustcraft_survival::life::Life::vault_preview(cell, b, frame.tick);
         let preview: Vec<_> = out
             .iter()
@@ -295,11 +295,11 @@ fn the_tropical_cage_keeps_the_fallback_clownfish_without_an_instance_palette() 
     ));
     let preset = rustcraft_survival::fish::PRESETS[0].1;
     assert_eq!((preset.base(), preset.detail()), (1, 0));
-    for ornate in [false, true] {
+    {
         let mesh = |model: CreatureModel| {
             let mut source = Vec::new();
-            model.build(&mut source, [0.; 3], ornate);
-            crate::avatars::rig::bake(model, ornate, &source)
+            model.build(&mut source, [0.; 3]);
+            crate::avatars::rig::bake(model, &source)
         };
         let preview = mesh(selected);
         let fit = Fit::new(preview.iter().map(|v| v.pos));
@@ -307,7 +307,7 @@ fn the_tropical_cage_keeps_the_fallback_clownfish_without_an_instance_palette() 
         assert!(preview.iter().all(|p| p.color[3] & 7 == 0));
         assert!(preview.iter().any(|p| p.color[..3] == [254, 137, 53]));
         assert!(preview.iter().any(|p| p.color[..3] == [242, 244, 238]));
-        let (live, tint) = CreatureModel::Fish(Fish::Tropical(preset)).batch(ornate);
+        let (live, tint) = CreatureModel::Fish(Fish::Tropical(preset)).batch();
         assert_eq!(tint, 1);
         let live = mesh(live);
         assert!(live.iter().any(|p| p.color[3] & 7 == 4));

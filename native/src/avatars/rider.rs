@@ -21,14 +21,14 @@ pub(super) fn free_hand(peer: &Peer, side: f32) -> bool {
         }
 }
 
-fn seat(ornate: bool) -> f32 {
-    if ornate { 41.05 } else { 40.5 }
+fn seat() -> f32 {
+    40.5
 }
 
 // Reins for tall animals must rise with the seat. The rider's shoulders
 // are about 23 units above the pad and their arms reach just under 22.
 fn grip(base: f32) -> Vec3 {
-    GRIP + Vec3::Y * (base - seat(true)).max(0.)
+    GRIP + Vec3::Y * (base - seat()).max(0.)
 }
 
 fn legs(base: f32) -> [Vec3; 3] {
@@ -39,8 +39,8 @@ fn legs(base: f32) -> [Vec3; 3] {
     [hip, knee, sole]
 }
 
-pub(super) fn sole(ornate: bool) -> f32 {
-    legs(seat(ornate))[2].y
+pub(super) fn sole() -> f32 {
+    legs(seat())[2].y
 }
 
 fn elbow(shoulder: Vec3, grip: Vec3) -> Vec3 {
@@ -250,7 +250,7 @@ pub(crate) fn append(
     peer: &Peer,
     layer: u32,
     (view, mount): (&Appearance, Option<Creature>),
-    ornate: bool,
+
     moving: bool,
     tick: u64,
 ) {
@@ -268,7 +268,7 @@ pub(crate) fn append(
             kind.species().adult[1] * 32.
         }
     } else if view.tack.saddle.is_some() {
-        seat(ornate)
+        seat()
     } else {
         37.
     };
@@ -322,9 +322,9 @@ pub(crate) fn append(
 
 #[test]
 fn both_stirrups_and_reins_are_reachable_with_full_size_limbs() {
-    for ornate in [false, true] {
-        let [hip, knee, foot] = legs(seat(ornate));
-        assert_eq!(foot.y, sole(ornate));
+    {
+        let [hip, knee, foot] = legs(seat());
+        assert_eq!(foot.y, sole());
         for offset in [0., -0.12, -0.27] {
             let shoulder = Vec3::new(0., hip.y, hip.z)
                 + Quat::from_rotation_x(offset) * Vec3::new(10.8, 19.8, 0.);
@@ -337,7 +337,7 @@ fn both_stirrups_and_reins_are_reachable_with_full_size_limbs() {
 }
 
 #[test]
-fn harness_seats_keep_boots_above_the_deck_in_both_looks() {
+fn harness_seats_keep_boots_above_the_deck() {
     let mount = Creature::HappyGhast;
     let view = Appearance {
         id: 7,
@@ -367,10 +367,10 @@ fn harness_seats_keep_boots_above_the_deck_in_both_looks() {
         weapon_pose: None,
         armor: [306, 307, 308, 309],
     };
-    for ornate in [false, true] {
+    {
         for moving in [false, true] {
             let mut mesh = Vec::new();
-            append(&mut mesh, &peer, 0, (&view, Some(mount)), ornate, moving, 0);
+            append(&mut mesh, &peer, 0, (&view, Some(mount)), moving, 0);
             let min = mesh
                 .iter()
                 .map(|v| v.pos[1] - peer.feet[1])
@@ -527,15 +527,7 @@ fn camel_rider_keeps_one_rein_while_lowering_a_left_spear() {
         assert!(!free_hand(&peer, -1.));
         assert!(free_hand(&peer, 1.));
         let mut out = vec![];
-        append(
-            &mut out,
-            &peer,
-            0,
-            (&view, Some(Creature::Camel)),
-            false,
-            true,
-            12,
-        );
+        append(&mut out, &peer, 0, (&view, Some(Creature::Camel)), true, 12);
         assert!(out.iter().all(|v| Vec3::from(v.pos).is_finite()));
         out.into_iter().map(|v| v.pos).collect::<Vec<_>>()
     };

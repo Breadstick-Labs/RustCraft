@@ -24,9 +24,6 @@ pub(super) fn goat(m: &mut Model) {
             m.part(leg, [x, 12, z], [6, 10, 7], fleece);
             m.part(leg, [x, 6, z], [4, 7, 4], shadow);
             m.part(leg, [x, 2, z - 1], [5, 4, 6], hoof);
-            if m.ornate {
-                m.part(leg, [x - 1, 2, z - 4], [2, 2, 1], 0x847568);
-            }
         }
     }
     let w = if m.small { 17 } else { 15 };
@@ -39,11 +36,8 @@ pub(super) fn goat(m: &mut Model) {
     m.pair(head, [w / 2, 34, -21], [2, 2, 3], hoof);
     m.pair(head, [w / 2 + 3, 33, -15], [7, 4, 4], shadow);
     m.pair(head, [w / 2 + 3, 33, -17], [5, 2, 1], 0xd69283);
-    if !m.small && m.ornate {
+    if !m.small {
         m.imported(head, crate::avatars::rig::imported::GOAT_BEARD);
-    } else if !m.small {
-        m.part(head, [0, 22, -22], [7, 8, 5], 0xd5cbbb);
-        m.part(head, [0, 18, -22], [4, 4, 4], white);
     }
     for (s, missing) in [(-1, 2), (1, 1)] {
         if m.skin == missing || m.skin == 3 {
@@ -52,9 +46,6 @@ pub(super) fn goat(m: &mut Model) {
         if m.small {
             m.part(head, [s * 5, 39, -16], [5, 4, 5], horn);
             m.part(head, [s * 5, 42, -15], [3, 3, 4], hoof);
-            if m.ornate {
-                m.part(head, [s * 5, 40, -19], [3, 1, 1], 0x99816b);
-            }
         } else {
             // Sink the horn root a quarter unit into the skull. Without
             // the inset both outside faces share the exact ±7.5 plane.
@@ -66,16 +57,6 @@ pub(super) fn goat(m: &mut Model) {
             m.part(head, [s * 6, 43, -14], [4, 5, 5], 0x6a5443);
             m.part(head, [s * 7, 46, -11], [3, 4, 5], hoof);
             m.part(head, [s * 7, 47, -8], [2, 2, 3], COAL);
-            if m.ornate {
-                m.part(head, [s * 6, 42, -17], [4, 1, 1], 0x99816b);
-            }
         }
-    }
-    if m.ornate {
-        m.pair(body, [10, 19, -4], [2, 8, 4], white);
-        m.pair(body, [10, 16, 5], [2, 7, 5], 0xd8cfbe);
-        m.pair(body, [10, 23, 10], [2, 4, 7], 0xf6f1e6);
-        m.pair(head, [5, 36, -24], [5, 1, 1], shadow);
-        m.part(head, [0, 26, -27], [6, 1, 1], horn);
     }
 }

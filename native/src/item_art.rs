@@ -333,7 +333,7 @@ fn icon_pixel(pages: &[image::RgbaImage], tile: u32, x: u32, y: u32) -> image::R
 }
 
 #[test]
-fn honey_inventory_faces_keep_the_full_amber_layer_in_both_looks() {
+fn honey_inventory_faces_keep_the_full_amber_layer() {
     use crate::textures::{Look, apiary};
     use rustcraft_voxel::Block::HoneyBlock;
     for look in Look::ALL {
@@ -1173,7 +1173,7 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
 }
 
 #[test]
-fn bed_quilts_keep_their_color_in_both_looks_and_have_dedicated_item_sprites() {
+fn bed_quilts_keep_their_color_and_have_dedicated_item_sprites() {
     use rustcraft_voxel::Block;
     use std::collections::HashSet;
     let mut origins: HashSet<_> = rustcraft_survival::ITEMS
@@ -1251,7 +1251,7 @@ fn stone_slab_slots_still_honor_custom_faces_independently() {
 }
 
 #[test]
-fn plank_icons_retain_the_pack_grain_in_both_looks() {
+fn plank_icons_retain_the_pack_grain() {
     use rustcraft_voxel::Block::{BirchPlanks, Planks, SprucePlanks};
     for look in crate::textures::Look::ALL {
         let (pixels, visible) = icon_pixels(&look.terrain());
@@ -1375,8 +1375,7 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
     use crate::textures::{Look, variants};
     use rustcraft_voxel::Block;
     let mut seen = std::collections::HashSet::new();
-    for look in [Look::Classic, Look::Storybook] {
-        let pack = look.terrain();
+    for pack in [Look::Classic.terrain(), crate::textures::repainted()] {
         let (baked, visible) = icon_pixels(&pack);
         for (id, source) in [(251, 1), (252, 2)] {
             for meta in 0..16 {
@@ -1471,7 +1470,7 @@ fn flower_icons_keep_the_full_bloom_while_pots_use_the_smaller_cutout() {
 }
 
 #[test]
-fn resource_icons_and_turned_faces_match_the_packed_terrain_in_both_looks() {
+fn resource_icons_and_turned_faces_match_the_packed_terrain() {
     use crate::{
         terrain,
         textures::{Look, resources},
@@ -1519,7 +1518,7 @@ fn resource_icons_and_turned_faces_match_the_packed_terrain_in_both_looks() {
 }
 
 #[test]
-fn ore_inventory_and_world_share_all_27_faces_in_both_looks() {
+fn ore_inventory_and_world_share_all_27_faces() {
     use crate::{
         terrain,
         textures::{Look, ores, quarry},
@@ -1704,7 +1703,7 @@ fn masonry_faces_agree_across_cuts_icons_and_terrain() {
 }
 
 #[test]
-fn ocean_cuts_share_their_parent_swatch_in_both_packs() {
+fn ocean_cuts_share_their_parent_swatch() {
     use crate::{
         terrain,
         textures::{Look, prism},
@@ -1830,7 +1829,7 @@ fn wall_icons_keep_their_parent_faces_and_a_visible_profile_after_pack_changes()
 }
 
 #[test]
-fn masonry_slab_icons_read_extended_faces_in_both_looks() {
+fn masonry_slab_icons_read_extended_faces() {
     use rustcraft_voxel::Block;
     for look in crate::textures::Look::ALL {
         let pack = look.terrain();
@@ -1855,7 +1854,7 @@ fn masonry_slab_icons_read_extended_faces_in_both_looks() {
 }
 
 #[test]
-fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
+fn glazed_icons_and_miniatures_address_the_same_four_rotations() {
     use crate::{
         terrain,
         textures::{Look, glaze},
@@ -1918,7 +1917,7 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
 fn dark_glass_keeps_a_visible_rim_on_dark_slots() {
     use crate::textures::Look;
     use rustcraft_voxel::Block;
-    for look in [Look::Classic, Look::Storybook] {
+    for look in Look::ALL {
         let (atlas, _) = icon_pixels(&look.terrain());
         for id in [160, 253] {
             let block = Block::from_item(id, 15).unwrap();
@@ -1942,7 +1941,11 @@ fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
         1 => image::Rgba([255, 255, 255, 255]),
         _ => image::Rgba([0, 0, 0, 0]),
     });
-    for pack in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
+    for pack in [
+        Look::Classic.terrain(),
+        crate::textures::repainted(),
+        custom,
+    ] {
         let original = pack.clone();
         let (baked, visible) = icon_pixels(&pack);
         assert_eq!(pack, original);
@@ -1988,7 +1991,7 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
     use rustcraft_voxel::Block;
     for (idx, mut pack) in [
         Look::Classic.terrain(),
-        Look::Storybook.terrain(),
+        crate::textures::repainted(),
         Look::Classic.terrain(),
     ]
     .into_iter()
@@ -2077,7 +2080,7 @@ fn timber_keeps_both_end_faces_and_turns_the_grain_in_each_plane() {
 }
 
 #[test]
-fn switch_icons_reuse_the_full_plank_or_metal_face_in_both_looks() {
+fn switch_icons_reuse_the_full_plank_or_metal_face() {
     use rustcraft_voxel::Block;
     for look in crate::textures::Look::ALL {
         let (pixels, visible) = icon_pixels(&look.terrain());
@@ -2109,14 +2112,14 @@ fn switch_icons_reuse_the_full_plank_or_metal_face_in_both_looks() {
 }
 
 #[test]
-fn copper_icon_pixels_and_crops_follow_each_runtime_face_in_both_looks() {
+fn copper_icon_pixels_and_crops_follow_each_runtime_face() {
     use crate::textures::{Look, copper};
     use rustcraft_voxel::{Block, shape};
     let replace =
         |level| image::RgbaImage::from_pixel(256, 384, image::Rgba([level, level, level, 255]));
     for pack in [
         Look::Classic.terrain(),
-        Look::Storybook.terrain(),
+        crate::textures::repainted(),
         replace(12),
         replace(243),
     ] {
@@ -2215,7 +2218,7 @@ pub(crate) fn chest_wood(id: u16) -> [u8; 3] {
 }
 
 #[test]
-fn chest_inventory_and_held_models_cover_both_packs() {
+fn chest_inventory_and_held_models_cover_classic() {
     for look in crate::textures::Look::ALL {
         let (_, visible) = icon_pixels(&look.terrain());
         for id in [54, 95, 239, 240, 241, 342].into_iter().chain(621..=631) {
@@ -2531,7 +2534,7 @@ fn craft_station_inventory_and_wardrobe_preserve_each_face() {
 }
 
 #[test]
-fn kilns_bake_each_visible_face_from_its_own_row_in_both_looks() {
+fn kilns_bake_each_visible_face_from_its_own_row() {
     use crate::textures::{Look, kilns};
     use rustcraft_voxel::Block;
     for look in Look::ALL {
@@ -2558,7 +2561,7 @@ fn kilns_bake_each_visible_face_from_its_own_row_in_both_looks() {
 }
 
 #[test]
-fn wild_growth_icons_bake_all_three_projected_faces_in_both_looks() {
+fn wild_growth_icons_bake_all_three_projected_faces() {
     use crate::textures::{Look, wild_growth};
     use rustcraft_voxel::Block;
     for look in Look::ALL {
@@ -2588,7 +2591,7 @@ fn wild_growth_icons_bake_all_three_projected_faces_in_both_looks() {
 }
 
 #[test]
-fn pale_inventory_portraits_and_heart_faces_match_the_sheet_in_each_look() {
+fn pale_inventory_portraits_and_heart_faces_match_the_sheet() {
     use crate::textures::{Look, pale};
     use rustcraft_voxel::Block;
     for look in Look::ALL {
@@ -2680,7 +2683,7 @@ fn relic_inventory_preserves_every_visible_face_and_cutout_across_pack_changes()
     use rustcraft_voxel::Block;
     for pack in [
         Look::Classic.terrain(),
-        Look::Storybook.terrain(),
+        crate::textures::repainted(),
         image::RgbaImage::from_pixel(256, 384, image::Rgba([90, 140, 230, 255])),
     ] {
         let (pages, visible) = icon_pixels(&pack);

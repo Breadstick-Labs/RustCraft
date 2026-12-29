@@ -1,6 +1,8 @@
 //! End buds and bracket fungi. The shelf is painted in a south-facing
 //! coordinate system, from the woody attachment out to the soft lip.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2953;
@@ -68,11 +70,11 @@ const KNOT: [&[u8; 16]; 16] = [
     b"1122143322112211",
 ];
 
-fn chorus(slot: u32, x: usize, y: usize, story: bool) -> usize {
+fn chorus(slot: u32, x: usize, y: usize) -> usize {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let bark = usize::from(KNOT[y][x] - b'0');
     if slot == 2 || u.min(v) < 3 {
-        return if story && bark == 0 { 1 } else { bark };
+        return bark;
     }
     // Four rounded, cleft petals and a recessed throat. When dry only
     // the amber seed remains visible between the curled purple scales.
@@ -86,7 +88,7 @@ fn chorus(slot: u32, x: usize, y: usize, story: bool) -> usize {
         (_, 3, 7) | (_, 7, 7) => 4,
         (_, 3, _) | (_, 4, 4) => 6,
         (_, 6, 6..=7) => 7,
-        (_, 4, 5..=6) if story => 8,
+
         (_, 5, 5..=6) | (_, 4, 7) => 9,
         _ => 8,
     }
@@ -94,7 +96,7 @@ fn chorus(slot: u32, x: usize, y: usize, story: bool) -> usize {
 
 // Broad ribbons of flesh are interrupted by short, tapered fibers.
 // Recessed pores sit on staggered rows instead of sharing the grain.
-fn stem(pores: bool, x: usize, y: usize, story: bool) -> usize {
+fn stem(pores: bool, x: usize, y: usize) -> usize {
     if pores {
         let u = (x + [0, 5, 3, 1][y / 4]) % 8;
         let v = y % 4;
@@ -102,7 +104,7 @@ fn stem(pores: bool, x: usize, y: usize, story: bool) -> usize {
             (1..=2, 1) | (1, 2) => 0,
             (2, 2) | (6, 0) => 1,
             (1..=2, 3) | (6, 1) => 3,
-            (4..=5, 2..=3) if !story => 4,
+            (4..=5, 2..=3) => 4,
             _ => 2,
         };
     }
@@ -112,12 +114,12 @@ fn stem(pores: bool, x: usize, y: usize, story: bool) -> usize {
         (1 | 9, 2..=7) | (5 | 14, 10..=13) => 5,
         (2 | 10, 3..=8) | (6 | 15, 11..=14) => 9,
         (0..=2 | 8..=10, 0..=10) => 6,
-        (4..=6 | 12..=15, 6..=15) if story || v > 7 => 8,
+        (4..=6 | 12..=15, 6..=15) if v > 7 => 8,
         _ => 7,
     }
 }
 
-fn shelf(turn: u32, large: bool, face: u32, x: usize, y: usize, story: bool) -> usize {
+fn shelf(turn: u32, large: bool, face: u32, x: usize, y: usize) -> usize {
     let depth: usize = if large { 14 } else { 8 };
     let margin = if large { 0 } else { 2 };
     if face == 0 || face == 2 {
@@ -157,7 +159,7 @@ fn shelf(turn: u32, large: bool, face: u32, x: usize, y: usize, story: bool) -> 
         (_, 0) => 8,
         (_, 1) => 7,
         (_, 2) => 3,
-        (_, 3..=4) if story || !u.is_multiple_of(5) => 2,
+        (_, 3..=4) if !u.is_multiple_of(5) => 2,
         (_, 5) | (_, 9) => 0,
         (_, 6..=7) => 3,
         _ => 1,
@@ -168,46 +170,36 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut image = RgbaImage::new(256, HEIGHT);
     for (id, slots) in [(4301, 0..2), (4302, 2..3), (4303, 3..5), (4304, 8..40)] {
         let parent = source(id);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let colors: [u32; 10] = match (id, story) {
-            (4301 | 4302, false) => [
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let colors: [u32; 10] = match id {
+            4301 | 4302 => [
                 0x2a182e, 0x43294b, 0x5e3b66, 0x78537f, 0x976c9d, 0xe1ca88, 0xab88ae, 0xddc7de,
                 0xf3e5f7, 0xfff9ff,
             ],
-            (4301 | 4302, true) => [
-                0x301c43, 0x432752, 0x66386f, 0x8c508a, 0xba74a5, 0xffde81, 0xbc80bd, 0xf0badc,
-                0xffe0ee, 0xfffae8,
-            ],
-            (4303, false) => [
+
+            4303 => [
                 0xac885f, 0xc89f73, 0xe0bd90, 0xf2d5a7, 0xe7c595, 0xafa899, 0xc0b8aa, 0xcec6b7,
                 0xd7cfc3, 0xe6dfd4,
             ],
-            (4303, true) => [
-                0x9d6751, 0xbb825f, 0xe3ad78, 0xffda9f, 0xefbd87, 0xaf9588, 0xc5ac99, 0xdec9af,
-                0xecd8bd, 0xffefd6,
-            ],
-            (_, false) => [
+
+            _ => [
                 0x7a4023, 0xa8572b, 0xbf7036, 0xdf9349, 0xbb8c59, 0xd1a975, 0xe1bd85, 0xf2bc68,
                 0xffd78a, 0xffe5ae,
-            ],
-            (_, true) => [
-                0x6a2e29, 0xa34727, 0xd55e28, 0xec9137, 0xb67150, 0xe1a26b, 0xffc37e, 0xffac42,
-                0xffd573, 0xffebb1,
             ],
         };
         for slot in slots {
             for y in 0..16 {
                 for x in 0..16 {
                     let mark = match id {
-                        4301 | 4302 => chorus(slot, x, y, story),
-                        4303 => stem(slot == 4, x, y, story),
-                        _ => shelf((slot - 8) / 4 % 4, slot >= 24, slot % 4, x, y, story),
+                        4301 | 4302 => chorus(slot, x, y),
+                        4303 => stem(slot == 4, x, y),
+                        _ => shelf((slot - 8) / 4 % 4, slot >= 24, slot % 4, x, y),
                     };
                     let [_, r, g, b] = colors[mark].to_be_bytes();
                     let mut pixel = Rgba([r, g, b, 255]);
                     let (x, y) = (x as u32, y as u32);
-                    if look.is_none() {
+                    if !look {
                         let tint = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                         for c in 0..3 {
                             let delta = i32::from(tint[c]) - i32::from(pixel[c]);
@@ -264,7 +256,7 @@ mod tests {
         }
         assert_eq!(counts, [6, 1, 64, 8]);
         let a = sheet(&Look::Classic.terrain());
-        let b = sheet(&Look::Storybook.terrain());
+        let b = sheet(&crate::textures::repainted());
         for i in 0..64 {
             let x = (i % 16) * 16;
             let y = (i / 16) * 16;

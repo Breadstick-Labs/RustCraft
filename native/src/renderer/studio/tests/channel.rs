@@ -212,7 +212,7 @@ fn live(stage: &mut Stage, look: Look, rig: Rig) -> Result<RgbaImage> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn live_channel_gallery_in_both_looks() -> Result<()> {
+fn live_channel_gallery() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
     for look in Look::ALL {

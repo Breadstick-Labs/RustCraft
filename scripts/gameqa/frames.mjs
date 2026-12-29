@@ -11,7 +11,7 @@ const presets = new Map([
   ['block', '#286 underside'],
   ['actor', 'mob:Sheep young dye 3 walk side frame 7'],
 ])
-const usage = `node scripts/gameqa/frames.mjs capture --studio PATH --out NEW_DIR [--look classic|storybook] [--case CASE]...
+const usage = `node scripts/gameqa/frames.mjs capture --studio PATH --out NEW_DIR [--look classic] [--case CASE]...
 node scripts/gameqa/frames.mjs compare --baseline DIR --candidate DIR --out NEW_DIR
 Capture inside the GPU queue. By default run all three cases. Select item, block, actor
 or quote a Studio key and pose together, e.g. --case "mob:Wolf iso".
@@ -40,7 +40,7 @@ function readFile(path, maxBytes) {
 
 function manifest(dir) {
   const { format, look, host, frames, ...extra } = JSON.parse(readFile(join(dir, 'frames.json'), 65536))
-  if (Object.keys(extra).length || format !== 1 || !['classic', 'storybook'].includes(look) ||
+  if (Object.keys(extra).length || format !== 1 || look !== 'classic' ||
       typeof host?.platform !== 'string' || typeof host.arch !== 'string' ||
       !(host.backend === null || typeof host.backend === 'string') ||
       !Array.isArray(frames) || !frames.length || frames.length > limit) {
@@ -129,7 +129,6 @@ async function difference(before, after, out, file) {
 function mismatch(a, b, left, right) {
   if (!left) return 'absent from baseline'
   if (!right) return 'absent from candidate'
-  if (a.look !== b.look) return 'different look'
   if (!isDeepStrictEqual(a.host, b.host)) return 'different host settings'
   if (left.width !== right.width || left.height !== right.height) return 'different dimensions'
 }
@@ -202,7 +201,7 @@ export async function runFrames([command, ...args], run = spawnSync) {
   }
   if (command === 'capture') {
     if (!/^\d+$/.test(process.env.RUSTCRAFT_GPU_TICKET)) throw Error('Capture requires the shared GPU queue')
-    if (!['classic', 'storybook'].includes(look)) throw Error('Choose classic or storybook')
+    if (look !== 'classic') throw Error('Choose classic')
     const cases = values.case ?? [...presets.keys()]
     values.specs = cases.map(s => checkCase(presets.get(s) ?? s.trim().replace(/\s+/g, ' ')))
     if (cases.length > limit || new Set(values.specs).size !== cases.length) throw Error('Choose 1–32 distinct cases')

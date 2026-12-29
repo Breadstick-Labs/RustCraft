@@ -5,7 +5,7 @@ Run commands from the repository root. [Studio](../../docs/item-studio.md) runs 
 ## Find the source of a mismatch
 
 - **Wrong model or pose.** Start at [CLI dispatch](../../native/src/renderer/studio.rs). The [catalog](../../native/src/renderer/studio/catalog.rs) separates stacks like `260:0` from placed states like `'#286'`. Quote the latter in a shell. Counts, wear and enchantments are slot overlays. Check [actor options](../../native/src/renderer/studio/actors.rs) for case-sensitive mob and projectile keys. [Structures](../../native/src/renderer/studio/structures.rs) use their own camera presets.
-- **A moving mark slips or vanishes.** Find the face in the [offline map](../../docs/mob-face-map.html) and follow the [repaint guide](../../docs/mob-art.md). Compare the [skin vertex](../../native/src/avatars/rig.rs), [layout](../../native/src/renderer/pipeline.rs) and [shader](../../native/src/voxel.wgsl). Keep the motion word separate from face UVs. Check the same joint with both looks, an opaque skin and a cutout.
+- **A moving mark slips or vanishes.** Find the face in the [offline map](../../docs/mob-face-map.html) and follow the [repaint guide](../../docs/mob-art.md). Compare the [skin vertex](../../native/src/avatars/rig.rs), [layout](../../native/src/renderer/pipeline.rs) and [shader](../../native/src/voxel.wgsl). Keep the motion word separate from face UVs. Check the same joint in Classic, with an opaque repaint and with a cutout.
 - **Desktop and export differ.** Compare the [interactive controls](../../native/src/renderer/studio/ui.rs) and [batch exporter](../../native/src/renderer/studio/export.rs) with the same look, pack and view. For shifted rows, check [GPU readback](../../native/src/renderer/studio/readback.rs). WGPU pads rows to the copy alignment. RGBA output needs exactly four bytes per pixel.
 - **Timing changes after a cut.** Follow [`Script::compile`](../../native/src/renderer/studio/cinema/packs.rs) through [`Scene::advance`](../../native/src/renderer/studio/cinema/direction.rs). The [reader](../../native/src/renderer/studio/cinema/reader.rs) reloads the scene and replays from shot-local zero on a backward seek or shot change. Test a direct seek and sequential playback of the same output frame.
 - **A browser preview stalls.** The [editor](../../site/public/studio/studio.js) discards superseded seeks and serializes requests to the [module worker](../../site/public/studio/renderer.js). Only one call can borrow the [Wasm reader](../../native/src/renderer/studio/cinema/browser.rs) at once. Preserve the draft when replacing the worker. Use the [queued site example](site.md#run-a-local-browser-case-on-demand) with both bundles and `studio.spec.js --grep 'change the Bench camera'`.
@@ -51,7 +51,7 @@ Keep the original baseline. Record the failing key and verify intentional differ
 
 ## Verify a mob change
 
-Build Studio first. Check the live inventory before capturing. The [roster helper](../../scripts/gameqa/mob-frames.mjs) splits both looks into batches. Use the same binary for coverage and capture. Compare with a separate trusted reference, then inspect changed regions by eye.
+Build Studio first. Check the live inventory before capturing. The [roster helper](../../scripts/gameqa/mob-frames.mjs) splits the Classic roster into batches. Use the same binary for coverage and capture. Compare with a separate trusted reference, then inspect changed regions by eye.
 
 ```sh
 studio="${CARGO_TARGET_DIR:-target}/desktop/rustcraft-studio"

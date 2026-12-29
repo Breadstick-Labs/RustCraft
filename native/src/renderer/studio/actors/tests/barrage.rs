@@ -14,11 +14,11 @@ fn captain_variant_keeps_the_banner_and_crossbow_during_volley() -> Result<()> {
         assert!(e.patrol_captain());
         let model = CreatureModel::of(e).unwrap();
         assert!(model == CreatureModel::Adult(Pillager, 1));
-        for ornate in [false, true] {
+        {
             let mut normal = vec![];
             let mut captain = vec![];
-            CreatureModel::Adult(Pillager, 0).append_with_style(&mut normal, [0.; 3], ornate);
-            model.append_with_style(&mut captain, [0.; 3], ornate);
+            CreatureModel::Adult(Pillager, 0).append(&mut normal, [0.; 3]);
+            model.append(&mut captain, [0.; 3]);
             assert!(captain.len() > normal.len());
             let stock = |v: &crate::terrain::Vertex| (128..=134).contains(&(v.tile & 255));
             assert!(normal.iter().any(stock));
@@ -51,11 +51,11 @@ fn vindicator_captain_keeps_the_banner_on_both_models() -> Result<()> {
     assert!(!e.patrol_captain());
     let model = CreatureModel::of(e).unwrap();
     assert!(model == CreatureModel::Adult(Vindicator, 1));
-    for ornate in [false, true] {
+    {
         let mut normal = vec![];
         let mut captain = vec![];
-        CreatureModel::Adult(Vindicator, 0).append_with_style(&mut normal, [0.; 3], ornate);
-        model.append_with_style(&mut captain, [0.; 3], ornate);
+        CreatureModel::Adult(Vindicator, 0).append(&mut normal, [0.; 3]);
+        model.append(&mut captain, [0.; 3]);
         assert!(captain.len() > normal.len());
         assert!(captain.iter().any(|v| v.pos[1] > 2.3));
         assert!(
@@ -100,9 +100,9 @@ fn ranged_modes_scrub_both_ways_with_live_launches() -> Result<()> {
                     Body::ShulkerBullet { .. } => assert_eq!(name, "Shulker"),
                     _ => panic!("{name} fired {:?}", shot.body),
                 }
-                for ornate in [true, false] {
+                {
                     let mut mesh = vec![];
-                    crate::avatars::append_entity(&mut mesh, shot, ornate);
+                    crate::avatars::append_entity(&mut mesh, shot);
                     assert!(!mesh.is_empty(), "{name}");
                 }
             }
@@ -135,7 +135,7 @@ fn ranged_modes_scrub_both_ways_with_live_launches() -> Result<()> {
 }
 
 #[test]
-fn charge_and_drink_use_dedicated_hinges_in_both_packs() -> Result<()> {
+fn charge_and_drink_use_dedicated_hinges() -> Result<()> {
     for (mob, options, range) in [
         ("Piglin", "volley left", 128..=134),
         ("Pillager", "volley", 128..=134),
@@ -147,15 +147,11 @@ fn charge_and_drink_use_dedicated_hinges_in_both_packs() -> Result<()> {
         let (mut life, _) = d.actor.at_origin(77, 0);
         life.entities[0].kit = d.kit;
         d.attack.unwrap().enact(d.actor, 20, &mut life);
-        for ornate in [true, false] {
+        {
             let mut mesh = vec![];
-            crate::avatars::append_entity(&mut mesh, &life.entities[0], ornate);
+            crate::avatars::append_entity(&mut mesh, &life.entities[0]);
             for id in range.clone() {
-                let id = if mob == "Ghast" && ornate { id + 4 } else { id };
-                assert!(
-                    mesh.iter().any(|v| v.tile & 255 == id),
-                    "{mob} {ornate} joint {id}"
-                );
+                assert!(mesh.iter().any(|v| v.tile & 255 == id), "{mob} joint {id}");
             }
         }
     }
@@ -235,9 +231,9 @@ fn lobbers_acquire_launch_and_follow_through_at_both_sizes() -> Result<()> {
                 } else {
                     assert!(e.at[2] < -lead - 1.4);
                 }
-                for ornate in [false, true] {
+                {
                     let mut mesh = vec![];
-                    crate::avatars::append_entity(&mut mesh, e, ornate);
+                    crate::avatars::append_entity(&mut mesh, e);
                     assert!(!mesh.is_empty());
                 }
             }

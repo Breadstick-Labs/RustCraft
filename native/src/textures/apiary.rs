@@ -1,7 +1,7 @@
 //! New poses derive their grain from a pack's existing log and plank faces.
 //! The opening belongs to the outward face. Only level five shows a spill.
 //! The last three cells lend the pack's glass grain to a translucent amber core.
-use super::{Look, Rgba, RgbaImage, builtin, grain, storybook};
+use super::{Rgba, RgbaImage, grain, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1696;
@@ -190,23 +190,19 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
     }
     for face in 0..3 {
         let tile = source(Block::HoneyBlock, face);
-        let look = builtin(pack, tile / 3, face);
+        let look = is_original_face(pack, tile / 3, face);
         for y in 0..16 {
             for x in 0..16 {
                 let mut color = honey(face, x, y);
-                match look {
-                    Some(Look::Classic) => {}
-                    Some(Look::Storybook) => color = storybook::pixel(tile / 3, face, x, y, color),
-                    None => {
-                        // Respect the artist's glass highlights. Even a completely
-                        // clear pack must leave the syrup visible.
-                        let p = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
-                        let weight = u16::from(p[3]) / 2;
-                        for c in 0..3 {
-                            color[c] = ((u16::from(color[c]) * (255 - weight)
-                                + u16::from(p[c]) * weight)
-                                / 255) as u8;
-                        }
+                if !look {
+                    // Respect the artist's glass highlights. Even a completely
+                    // clear pack must leave the syrup visible.
+                    let p = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
+                    let weight = u16::from(p[3]) / 2;
+                    for c in 0..3 {
+                        color[c] = ((u16::from(color[c]) * (255 - weight)
+                            + u16::from(p[c]) * weight)
+                            / 255) as u8;
                     }
                 }
                 out.put_pixel((8 + face) * 16 + x, y, Rgba(color));
@@ -261,7 +257,7 @@ fn apiary_grain_follows_the_pack_and_preserves_the_ready_signal() {
     let light = RgbaImage::from_pixel(256, 384, Rgba([240, 232, 225, 255]));
     let packs = [
         super::Look::Classic.terrain(),
-        super::Look::Storybook.terrain(),
+        crate::textures::repainted(),
         dark,
         light,
     ];
@@ -285,7 +281,8 @@ fn apiary_grain_follows_the_pack_and_preserves_the_ready_signal() {
 
 #[test]
 fn honey_uses_three_glass_faces_with_a_visible_translucent_core() {
-    let [classic, story] = Look::ALL.map(|look| row(&look.terrain()));
+    let [classic, repaint] =
+        [crate::textures::original(), crate::textures::repainted()].map(|pack| row(&pack));
     let mut pack = RgbaImage::new(256, 384);
     let clear = row(&pack);
     let code = include_str!("../voxel.wgsl");
@@ -299,7 +296,7 @@ fn honey_uses_three_glass_faces_with_a_visible_translucent_core() {
             image::imageops::crop_imm(image, 16 * (8 + face), 0, 16, 16).to_image()
         };
         let a = crop(&classic);
-        let b = crop(&story);
+        let b = crop(&repaint);
         assert_ne!(a, b);
         assert_eq!(a, crop(&clear));
         assert!(

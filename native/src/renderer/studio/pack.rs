@@ -15,8 +15,7 @@ pub(super) fn parse<'a>(
             ensure!(look.is_none(), "Choose one built-in look");
             look = Some(match rest.first().and_then(|s| s.to_str()) {
                 Some("classic") => Look::Classic,
-                Some("storybook") => Look::Storybook,
-                _ => bail!("Choose --look classic or --look storybook"),
+                _ => bail!("Choose --look classic"),
             });
         } else if flag == "--texture" {
             let [key, file, tail @ ..] = rest else {
@@ -59,7 +58,6 @@ pub(super) fn parse<'a>(
 }
 
 pub(super) enum Action {
-    Look(Look),
     Open(PathBuf),
     Original,
     Template(PathBuf),
@@ -67,21 +65,8 @@ pub(super) enum Action {
     Skins(Option<PathBuf>),
 }
 
-pub(super) fn menu(ui: &mut egui::Ui, custom: bool, skins: bool, look: Look) -> Option<Action> {
+pub(super) fn menu(ui: &mut egui::Ui, custom: bool, skins: bool) -> Option<Action> {
     let mut action = None;
-    ui.menu_button(format!("Look  ·  {}", look.name()), |ui| {
-        ui.strong("Built-in look");
-        for choice in Look::ALL {
-            if ui.selectable_label(choice == look, choice.name()).clicked() {
-                ui.close_menu();
-                // Reselecting the active look can cancel a pending load.
-                action = Some(Action::Look(choice));
-            }
-        }
-        if custom {
-            ui.weak("The open PNG overrides terrain only.");
-        }
-    });
     ui.menu_button("Mob skins", |ui| {
         if ui.button("Open folder…").clicked() {
             ui.close_menu();
@@ -106,21 +91,13 @@ pub(super) fn menu(ui: &mut egui::Ui, custom: bool, skins: bool, look: Look) -> 
             action = dialog().pick_file().map(Action::Open);
         }
         if ui
-            .button(if look == Look::Classic {
-                "Save original PNG…"
-            } else {
-                "Save Storybook PNG…"
-            })
-            .on_hover_text("Save a fresh terrain PNG for this built-in look")
+            .button("Save original PNG…")
+            .on_hover_text("Save a fresh copy of the Classic terrain PNG")
             .clicked()
         {
             ui.close_menu();
             action = dialog()
-                .set_file_name(if look == Look::Classic {
-                    "terrain.png"
-                } else {
-                    "storybook.png"
-                })
+                .set_file_name("terrain.png")
                 .save_file()
                 .map(Action::Template);
         }
@@ -129,14 +106,7 @@ pub(super) fn menu(ui: &mut egui::Ui, custom: bool, skins: bool, look: Look) -> 
                 ui.close_menu();
                 action = Some(Action::Reload);
             }
-            if ui
-                .button(if look == Look::Classic {
-                    "Use original"
-                } else {
-                    "Use Storybook terrain"
-                })
-                .clicked()
-            {
+            if ui.button("Use original").clicked() {
                 ui.close_menu();
                 action = Some(Action::Original);
             }
@@ -180,7 +150,9 @@ fn a_custom_png_only_changes_the_terrain_layer() -> Result<()> {
     let args = |options: &[&str]| options.iter().map(OsString::from).collect::<Vec<_>>();
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("warm timber.png");
-    template(&path, Look::Storybook)?;
+    let mut custom = textures::original();
+    custom.get_pixel_mut(2, 2).0 = [72, 112, 54, 255];
+    custom.save(&path)?;
     let path = path.to_str().unwrap();
     assert_eq!(parse(&[], &mut Default::default())?.0, Art::default());
     for flags in [
@@ -191,7 +163,7 @@ fn a_custom_png_only_changes_the_terrain_layer() -> Result<()> {
         let (art, file, rest) = parse(&options, &mut Default::default())?;
         assert_eq!(rest, args(&["actors"]));
         assert_eq!(art.look, Look::Classic);
-        assert_eq!(art.terrain, Look::Storybook.terrain());
+        assert_eq!(art.terrain, custom);
         assert_ne!(art.terrain, textures::original());
         assert_eq!(file.as_deref(), Some(Path::new(path)));
     }
@@ -199,7 +171,7 @@ fn a_custom_png_only_changes_the_terrain_layer() -> Result<()> {
         &["--look"][..],
         &["--pack"],
         &["--look", "random"],
-        &["--look", "classic", "--look", "storybook"],
+        &["--look", "classic", "--look", "classic"],
         &["--pack", path, "--pack", path],
     ] {
         assert!(parse(&args(flags), &mut Default::default()).is_err());

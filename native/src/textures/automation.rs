@@ -1,6 +1,8 @@
 //! Four machine surfaces. The inset service plate closes both the bottom
 //! and the back. All arrowheads point at the edge nearest the outlet.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Automation;
 
 pub(crate) const FIRST: u32 = 3689;
@@ -81,12 +83,8 @@ const CLASSIC: [u32; 16] = [
     0x0f141e, 0x242e3c, 0x39495d, 0x55687a, 0x778c99, 0xa6b8be, 0xd9e2d9, 0x472623, 0x72402c,
     0x9d5d33, 0xcf873f, 0xf6bb64, 0x701f2e, 0xf34332, 0xff9a39, 0xfff6a8,
 ];
-const STORY: [u32; 16] = [
-    0x18122b, 0x302847, 0x465076, 0x536d90, 0x729caf, 0x95c9cc, 0xe0f7de, 0x52203a, 0x833a42,
-    0xbf5740, 0xe48548, 0xffcd7c, 0x8e1940, 0xff4757, 0xffad40, 0xffffc8,
-];
 
-fn paint(slot: u32, x: u32, y: u32, story: bool) -> usize {
+fn paint(slot: u32, x: u32, y: u32) -> usize {
     let u = x.min(15 - x);
     let v = y.min(15 - y);
     let crafter = slot >= 16;
@@ -126,9 +124,8 @@ fn paint(slot: u32, x: u32, y: u32, story: bool) -> usize {
     if u.min(v) == 2 {
         return if crafter { 8 } else { 3 };
     }
-    // Broader color clusters on the Storybook castings.
-    let steel = match (x / 3 + y / 4, story) {
-        (2 | 5, false) | (2..=3, true) => 5,
+    let steel = match x / 3 + y / 4 {
+        2 | 5 => 5,
         _ => 4,
     };
     match slot {
@@ -244,9 +241,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => (CRAFTER, 3, 0),
         };
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let palette = if story { STORY } else { CLASSIC };
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let palette = CLASSIC;
         for x in 0..16 {
             for y in 0..16 {
                 let (u, v) = match turn {
@@ -255,9 +252,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     3 => (15 - y, x),
                     _ => (x, y),
                 };
-                let [_, r, g, b] = palette[paint(slot, u, v, story)].to_be_bytes();
+                let [_, r, g, b] = palette[paint(slot, u, v)].to_be_bytes();
                 let mut color = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     let edit = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                     let base = super::pixel(parent / 3, parent % 3, u, v);
                     for c in 0..3 {

@@ -81,7 +81,6 @@ pub(crate) mod powder;
 pub(crate) mod power;
 pub(crate) mod quarry;
 pub(crate) mod shulker;
-mod storybook;
 pub(crate) mod straw;
 mod surfaces;
 pub(crate) mod test_blocks;
@@ -171,18 +170,11 @@ impl Tile {
 
 // Match each parent face independently. Reloading a built-in PNG must
 // preserve its details, even when a different face was hand-edited.
-fn builtin(pack: &RgbaImage, id: u32, face: u32) -> Option<Look> {
+fn is_original_face(pack: &RgbaImage, id: u32, face: u32) -> bool {
     let tile = id * 3 + face;
-    Look::ALL.into_iter().find(|look| {
-        (0..256).all(|i| {
-            let (x, y) = (i % 16, i / 16);
-            let base = pixel(id, face, x, y);
-            let expected = match look {
-                Look::Classic => base,
-                Look::Storybook => storybook::pixel(id, face, x, y, base),
-            };
-            pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0 == expected
-        })
+    (0..256).all(|i| {
+        let (x, y) = (i % 16, i / 16);
+        pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0 == pixel(id, face, x, y)
     })
 }
 
@@ -213,7 +205,7 @@ fn material(id: u32) -> u32 {
 
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     if id == 0 && face != 0 {
-        return concrete::pixel(face, x, y, false);
+        return concrete::pixel(face, x, y);
     }
     let n = grain(material(id), x, y);
     let rgb = match id {
@@ -526,13 +518,13 @@ mod tests {
     }
 
     #[test]
-    fn both_looks_share_cutouts_and_join_matching_materials() {
+    fn a_repaint_can_keep_cutouts_and_join_matching_materials() {
         let classic = Look::Classic.terrain();
-        let storybook = Look::Storybook.terrain();
-        for (a, b) in classic.pixels().zip(storybook.pixels()) {
+        let repaint = crate::textures::repainted();
+        for (a, b) in classic.pixels().zip(repaint.pixels()) {
             assert_eq!(a[3], b[3]);
         }
-        for art in [&classic, &storybook] {
+        for art in [&classic, &repaint] {
             for (id, parent) in [
                 (97, 1),
                 (67, 4),
@@ -643,4 +635,16 @@ fn original_atlas_covers_every_registered_block_face() {
             );
         }
     }
+}
+
+/// A reproducible custom terrain PNG for testing per-face overrides.
+#[cfg(test)]
+pub(crate) fn repainted() -> RgbaImage {
+    let mut atlas = original();
+    for p in atlas.pixels_mut() {
+        for (channel, ink) in p.0[..3].iter_mut().zip([127, 68, 171]) {
+            *channel = ((3 * u16::from(*channel) + ink) / 4) as u8;
+        }
+    }
+    atlas
 }

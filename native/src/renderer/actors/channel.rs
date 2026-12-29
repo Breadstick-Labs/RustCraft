@@ -35,7 +35,7 @@ impl Actors {
             {
                 let count = channel::conduit(frame.world, at);
                 if count >= 16 {
-                    orbit(vertices, center, count, frame.tick, self.ornate);
+                    orbit(vertices, center, count, frame.tick);
                     eyes += 1;
                 }
             }
@@ -83,7 +83,7 @@ fn beam(out: &mut Vec<Vertex>, [x, y, z]: [f32; 3], spans: &[(i32, [u8; 3])]) {
     }
 }
 
-fn orbit(out: &mut Vec<Vertex>, center: [f32; 3], count: u8, tick: u64, story: bool) {
+fn orbit(out: &mut Vec<Vertex>, center: [f32; 3], count: u8, tick: u64) {
     let tile = pack_tile(EYE + u32::from(count == 42)) | MINIATURE | BRIGHT;
     out.extend(
         [Vertex {
@@ -93,16 +93,8 @@ fn orbit(out: &mut Vec<Vertex>, center: [f32; 3], count: u8, tick: u64, story: b
         }; 6],
     );
     let phase = (tick % 160) as f32 * (std::f32::consts::TAU / 160.);
-    let sand = if story {
-        [1., 0.79, 0.57]
-    } else {
-        [0.97, 0.87, 0.71]
-    };
-    let coral = if story {
-        [0.95, 0.49, 0.35]
-    } else {
-        [0.87, 0.58, 0.42]
-    };
+    let sand = [0.97, 0.87, 0.71];
+    let coral = [0.87, 0.58, 0.42];
     // Split the outer shell into rotating corner clasps. Leave room
     // between the two crowns to see the iris through the frame.
     for i in 0..4 {
@@ -160,12 +152,12 @@ fn channel_art_activation_mesh() {
     assert_eq!(mesh[11].pos[1], 2007.);
     for n in [16, 41, 42] {
         mesh.clear();
-        orbit(&mut mesh, p, n, 0, false);
+        orbit(&mut mesh, p, n, 0);
         let bit = if n == 42 { 1 } else { 0 };
         assert_eq!(mesh[0].tile, pack_tile(EYE + bit) | MINIATURE | BRIGHT);
         let corner = mesh[6].pos;
         mesh.clear();
-        orbit(&mut mesh, p, n, 10, false);
+        orbit(&mut mesh, p, n, 10);
         assert_ne!(corner, mesh[6].pos);
         assert_eq!(mesh[0].pos, p);
     }

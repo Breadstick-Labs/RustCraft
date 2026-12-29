@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn cube_forms_scale_the_live_body_at_the_feet_in_both_packs() -> Result<()> {
+fn cube_forms_scale_the_live_body_at_the_feet() -> Result<()> {
     let mut seen = HashSet::new();
     for (name, choices) in [
         (
@@ -19,7 +19,7 @@ fn cube_forms_scale_the_live_body_at_the_feet_in_both_packs() -> Result<()> {
         ),
     ] {
         let key = format!("mob:{name}");
-        let mut unit = [Vec3::ZERO; 2];
+        let mut unit = Vec3::ZERO;
         for (i, option) in choices.iter().enumerate() {
             if option.is_empty() {
                 continue;
@@ -32,10 +32,10 @@ fn cube_forms_scale_the_live_body_at_the_feet_in_both_packs() -> Result<()> {
             assert_eq!(e.health, u16::from(units).pow(2));
             let model = CreatureModel::of(e).unwrap();
             assert!(seen.insert(model));
-            for ornate in [false, true] {
+            {
                 let mut vertices = Vec::new();
                 let anchor = Vec3::new(-5., 27., 13.);
-                model.append_with_style(&mut vertices, anchor.to_array(), ornate);
+                model.append(&mut vertices, anchor.to_array());
                 let mut lo = Vec3::splat(f32::INFINITY);
                 let mut hi = -lo;
                 for v in vertices {
@@ -45,7 +45,7 @@ fn cube_forms_scale_the_live_body_at_the_feet_in_both_packs() -> Result<()> {
                 }
                 assert!(lo.y.abs() < 0.001, "{name} {option} {lo:?}");
                 let side = hi - lo;
-                let expected = &mut unit[usize::from(ornate)];
+                let expected = &mut unit;
                 if units == 1 {
                     *expected = side;
                     assert!(
@@ -64,7 +64,7 @@ fn cube_forms_scale_the_live_body_at_the_feet_in_both_packs() -> Result<()> {
 
 #[test]
 fn the_poppy_and_material_are_visible_without_changing_ownership() -> Result<()> {
-    for ornate in [false, true] {
+    {
         let mut fingerprints = HashSet::new();
         for kind in [Creature::CopperGolem, Creature::SulfurCube] {
             let key = format!("mob:{}", kind.symbol());
@@ -97,7 +97,7 @@ fn the_poppy_and_material_are_visible_without_changing_ownership() -> Result<()>
                 }
                 assert!(!kind.bondable());
                 let mut mesh = vec![];
-                crate::avatars::append_entity(&mut mesh, e, ornate);
+                crate::avatars::append_entity(&mut mesh, e);
                 let bytes: &[u8] = bytemuck::cast_slice(&mesh);
                 assert!(fingerprints.insert(bytes.to_vec()), "{key} {option}");
             }

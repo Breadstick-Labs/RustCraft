@@ -62,7 +62,7 @@ function text(path, limit) {
 }
 
 function slots(look, skin, resolution) {
-  check(look === 'classic' || look === 'storybook', 'choose classic or storybook')
+  check(look === 'classic', 'use the Classic skin directory')
   check(/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(skin), 'invalid skin name')
   const path = join(assets, look, skin + '.png')
   check(lstatSync(path).isFile() && lstatSync(path).size <= 4 << 20, skin + '.png: invalid source')
@@ -116,7 +116,7 @@ function faces(cube, project, slot) {
   })
 }
 
-export function convert(project, look = 'storybook') {
+export function convert(project, look = 'classic') {
   check(project && /^4\.(?:8|9|10|11|12)$/.test(project.meta?.format_version) &&
     project.meta.model_format === 'free', 'expected a Blockbench 4.8–4.12 free project')
   for (const key of ['animations', 'animation_controllers', 'groups', 'meshes', 'locators']) {
@@ -230,8 +230,8 @@ export function rustSource({ skin, look, pivot, parts }) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [input, look = 'storybook', extra] = process.argv.slice(2)
-    check(input && !extra, 'usage: node scripts/gameqa/mob-blockbench.mjs FILE.bbmodel [classic|storybook]')
+    const [input, look = 'classic', extra] = process.argv.slice(2)
+    check(input && !extra, 'usage: node scripts/gameqa/mob-blockbench.mjs FILE.bbmodel [classic]')
     const data = JSON.parse(text(input, 1024 * 1024))
     process.stdout.write(rustSource(convert(data, look)))
   } catch (error) {

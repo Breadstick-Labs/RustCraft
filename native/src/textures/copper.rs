@@ -1,6 +1,8 @@
 //! Original metalwork and open lattice. Wax seals a face without changing its
 //! pattern. Only oxidation and a live lightning pulse change its pigment.
-use super::{Look, Rgba, RgbaImage, Tile, builtin, grain, storybook};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, grain, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1480;
@@ -526,7 +528,7 @@ fn paint(pack: &RgbaImage, height: u32, gap: u32) -> RgbaImage {
     for i in 0..COUNT {
         let tile = source(FIRST + i);
         let (id, face) = (tile / 3, tile % 3);
-        let look = *looks[tile as usize].get_or_insert_with(|| builtin(pack, id, face));
+        let look = *looks[tile as usize].get_or_insert_with(|| is_original_face(pack, id, face));
         for y in 0..16 {
             for x in 0..16 {
                 let (u, v) = panel_local(i, x, y);
@@ -538,9 +540,8 @@ fn paint(pack: &RgbaImage, height: u32, gap: u32) -> RgbaImage {
                 let Some([r, g, b]) = ink else { continue };
                 let color = [r, g, b, 255];
                 let sample = match look {
-                    Some(Look::Classic) => color,
-                    Some(Look::Storybook) => storybook::pixel(id, face, u, v, color),
-                    None => {
+                    true => color,
+                    false => {
                         let [rr, gg, bb, a] = pack[(tile % 16 * 16 + u, tile / 16 * 16 + v)].0;
                         let mix = |base: u8, tint: u8| {
                             (i32::from(base)
@@ -640,7 +641,7 @@ mod tests {
         let bright = RgbaImage::from_pixel(256, 384, Rgba([243, 243, 243, 255]));
         for pack in [
             Look::Classic.terrain(),
-            Look::Storybook.terrain(),
+            crate::textures::repainted(),
             dark,
             bright,
         ] {
@@ -744,7 +745,7 @@ fn copper_lattice_uses_the_same_holes_on_every_pack_and_keeps_the_old_selectors(
     let mut variants: Vec<[u8; 4]> = Vec::new();
     for pack in [
         Look::Classic.terrain(),
-        Look::Storybook.terrain(),
+        crate::textures::repainted(),
         RgbaImage::from_pixel(256, 384, Rgba([255, 255, 255, 255])),
         RgbaImage::from_pixel(256, 384, Rgba([0, 0, 0, 255])),
         RgbaImage::from_pixel(256, 384, Rgba([255, 0, 255, 0])),

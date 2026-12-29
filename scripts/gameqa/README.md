@@ -108,7 +108,7 @@ node "$gpu" run standalone frames my-agent -- node scripts/gameqa/frames.mjs cap
 node scripts/gameqa/frames.mjs compare --baseline target/gameqa/frames-base --candidate target/gameqa/frames-new --out target/gameqa/frame-diff
 ```
 
-By default the frame tool captures three poses in Classic. The `item`, `block` and `actor` presets show an apple meal, a block underside and a walking young sheep. Narrow both captures with matching options such as `--case actor` or `--case 'mob:Wolf iso' --look storybook`. Repeat `--case` for up to 32 distinct poses.
+By default the frame tool captures three poses in Classic. The `item`, `block` and `actor` presets show an apple meal, a block underside and a walking young sheep. Narrow both captures with matching options such as `--case actor` or `--case 'mob:Wolf iso'`. Repeat `--case` for up to 32 distinct poses.
 
 Each successful capture saves `frames.json` and PNGs. Comparison requires exact decoded RGBA equality. For changed frames, `report.json` gives the changed pixel count, maximum channel delta and zero-based bounds. White pixels in `diff-*.png` mark the changes.
 

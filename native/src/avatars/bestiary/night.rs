@@ -8,9 +8,6 @@ fn ingot(m: &mut Model, a: Joint, [x, y, z]: Grid) {
     m.part(a, [x, y, z], [10, 3, 6], 0xf5ad24);
     m.part(a, [x, y + 2, z], [8, 1, 4], 0xffed77);
     m.part(a, [x, y, z - 3], [8, 2, 1], 0xffcf38);
-    if m.ornate {
-        m.part(a, [x - 2, y + 1, z - 3], [3, 1, 2], 0xfffaad);
-    }
 }
 
 fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
@@ -53,9 +50,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             m.part(f, [x, 13, 0], [7, 6, 6], sleeve);
             m.part(f, [x, 10, 0], [7, 4, 7], skin);
             m.part(f, [x, 12, 0], [8, 2, 7], shade(coat, -35));
-            if m.ornate {
-                m.part(f, [x + s * 4, 12, 0], [1, 2, 3], HONEY);
-            }
+
             continue;
         }
         let a = arm([s * 11, 21, 0]);
@@ -70,9 +65,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             m.part(a, [x, 20, 0], [8, 7, 7], coat);
             m.part(a, [x, y, z / 2], [7, 5, -z + 1], skin);
             m.part(a, [x, y, z], [7, 5, 7], skin);
-            if m.ornate {
-                m.part(a, [x, y, z + 4], [8, 6, 2], shade(coat, -40));
-            }
+
             ingot(m, a, [x, y + 3, z - 1]);
             continue;
         }
@@ -82,9 +75,6 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
         m.part(a, [s * 11, 21 - reach / 2, 0], [w, reach, 6], skin);
         m.part(a, [s * 11, 20, 0], [w + 1, 6, 7], coat);
         m.part(a, [s * 11, 22 - reach, -1], [7, 5, 7], skin);
-        if m.ornate {
-            m.part(a, [s * 11, 25 - reach, 0], [w + 1, 2, 7], shade(coat, -40));
-        }
     }
     m.part(BODY, [0, (h + 23) / 2, 0], [15, 23 - h, 8], coat);
     m.part(BODY, [0, h + 1, 0], [16, 2, 9], shade(boots, -34));
@@ -118,9 +108,6 @@ fn stock(m: &mut Model) {
         m.part(a, [11 + side * 11, 12, -14], [4, 2, 3], EARTH);
         m.part(a, [11 + side * 13, 13, -12], [2, 3, 4], IRON);
         m.part(a, [11 + side * 2, 14, -6], [1, 1, 13], HONEY);
-        if m.ornate {
-            m.part(a, [11 + side * 3, 12, 6], [1, 3, 2], HONEY);
-        }
     }
     for x in [5, 17] {
         m.part(Joint(133, [0; 3]), [x, 14, -11], [12, 1, 1], SHELL);
@@ -141,9 +128,6 @@ pub(super) fn drink(m: &mut Model, milk: bool) {
     m.part(j, [11, 14, -3], [8, 1, 8], 0xfff9e8);
     for x in [6, 16] {
         m.part(j, [x, 12, -3], [1, 3, 2], IRON);
-    }
-    if m.ornate {
-        m.part(j, [11, 10, -7], [6, 1, 1], SHELL);
     }
 }
 
@@ -240,10 +224,7 @@ pub(super) fn cloak(m: &mut Model) {
     if matches!(m.kind, Pillager | Vindicator) && !m.small && m.skin == 1 {
         captain(m);
     }
-    if m.ornate {
-        m.pair(j, [6, 24, z], [3, 1, 1], shade(skin, -22));
-        m.pair(BODY, [5, 18, -5], [2, 2, 1], trim);
-    }
+
     if !m.small && matches!(m.kind, Evoker | Illusioner) {
         // Copy the local face and robe onto the two-handed rig. Never
         // interpret packed pivot bytes as painted material coordinates.
@@ -255,7 +236,7 @@ pub(super) fn cloak(m: &mut Model) {
                 _ => 67,
             };
         }
-        super::super::folk::sleeves(m.vertices, m.at, m.kind, m.ornate, m.skin == 0);
+        super::super::folk::sleeves(m.vertices, m.at, m.kind, m.skin == 0);
     }
 }
 
@@ -294,9 +275,6 @@ pub(super) fn wander(m: &mut Model) {
                 stock(m);
             }
         }
-    }
-    if m.ornate {
-        m.pair(BODY, [5, 21, -5], [3, 2, 2], shade(coat, 43));
     }
 
     // Adult raiders share the soldier's armor and melee grip. Strip

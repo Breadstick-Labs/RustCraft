@@ -86,9 +86,9 @@ fn gallery_forms_stay_distinct_from_live_offspring_and_command_only_mobs() -> Re
             );
             let model = CreatureModel::of(entity).unwrap();
             assert!(models.insert(model), "{kind:?} {young}");
-            for ornate in [false, true] {
+            {
                 let mut vertices = Vec::new();
-                model.append_with_style(&mut vertices, [0.; 3], ornate);
+                model.append(&mut vertices, [0.; 3]);
                 assert!(!vertices.is_empty());
                 assert!(vertices.iter().all(|v| v.pos.iter().all(|n| n.is_finite())));
             }
@@ -104,7 +104,7 @@ fn gallery_forms_stay_distinct_from_live_offspring_and_command_only_mobs() -> Re
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn gallery_forms_move_in_both_looks_without_reusing_an_adult_frame() -> Result<()> {
+fn gallery_forms_move_without_reusing_an_adult_frame() -> Result<()> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
@@ -142,7 +142,7 @@ fn gallery_forms_move_in_both_looks_without_reusing_an_adult_frame() -> Result<(
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn pig_voices_preserve_each_coat_and_walking_pose_in_both_looks() -> Result<()> {
+fn pig_voices_preserve_each_coat_and_walking_pose() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     let mut poses = HashSet::new();
@@ -208,7 +208,7 @@ fn crawler_steps_keep_their_speed_through_every_scrub_boundary() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn gallery_crawler_wrap_matches_a_full_stride_in_both_looks() -> Result<()> {
+fn gallery_crawler_wrap_matches_a_full_stride() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     for look in Look::ALL {

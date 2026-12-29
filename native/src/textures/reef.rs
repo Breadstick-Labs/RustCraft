@@ -1,6 +1,8 @@
 //! Original reef drawings. Inventory and terrain share the same body plan.
 //! Each porous rock surface repeats at both edges of its sixteen-pixel tile.
-use super::{Look, Rgba, RgbaImage, builtin, grain, storybook};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, grain, is_original_face};
 use rustcraft_voxel::{Coral, CoralForm};
 
 mod branches;
@@ -160,7 +162,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for i in 0..COUNT {
         let src = source(FIRST + i);
         let id = src / 3;
-        let look = *looks[src as usize].get_or_insert_with(|| builtin(pack, id, 0));
+        let look = *looks[src as usize].get_or_insert_with(|| is_original_face(pack, id, 0));
         let variant = (i % 10) as u8;
         let mut shades = palette(variant);
         if i / 10 == 1 {
@@ -179,9 +181,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 let [r, g, b] = shades[value];
                 let color = [r, g, b, 255];
                 let pixel = match look {
-                    Some(Look::Classic) => color,
-                    Some(Look::Storybook) => storybook::pixel(id, 0, x, y, color),
-                    None => {
+                    true => color,
+                    false => {
                         let old = pack[(src % 16 * 16 + x, src / 16 * 16 + y)].0;
                         let blend = |base: u8, tint: u8| {
                             ((7 * u16::from(base) + u16::from(tint)) / 8) as u8
@@ -254,6 +255,6 @@ mod tests {
             }
             assert!(sheets.insert(drawing.into_raw()));
         }
-        assert_eq!(sheets.len(), 4);
+        assert_eq!(sheets.len(), Look::ALL.len() + 2);
     }
 }

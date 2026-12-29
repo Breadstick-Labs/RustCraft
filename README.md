@@ -163,7 +163,7 @@ Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to t
 
 When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
 
-Open **Achievements and statistics** from the pause menu to see a player’s progress. Choose **Classic** or **Storybook** in **Settings → Packs** on desktop or in the browser. In Studio, use the [Look menu](docs/item-studio.md#choose-a-look). On desktop you can export either atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory and choose **Refresh packs**. A PNG replaces terrain only. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+Open **Achievements and statistics** from the pause menu to see a player’s progress. The game and Studio use Classic art. On desktop, open **Settings → Packs** to export the terrain atlas. Save your edited PNG under a new name in the profile’s `texturepacks` directory, choose **Refresh packs**, select the file and choose **Done**. [Mob repaints](docs/mob-art.md) use a separate folder. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
