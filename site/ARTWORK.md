@@ -23,14 +23,14 @@ The eight 1.5.0 cards give short instructions directly on the page. Four open si
 
 | Scene | Source | Poster frame | Clip frames, inclusive |
 | --- | --- | ---: | ---: |
-| Raise a chick | Gallery | 51 | 0–119 |
-| Build a lakeside home | Hero | 344 | 168–347 |
-| Find your first diamond | Native demo | 121 | 42–191 |
-| Share a meal | Gallery | 165 | 120–215 |
-| Settle in for the night | Gallery | 216 | |
-| Step into the Nether | Gallery | 217 | |
-| Grow a golden field | Gallery | 218 | |
-| Bridge the gorge | Hero | 485 | |
+| A growing family | Gallery | 51 | 0–119 |
+| Somewhere to call home | Hero | 344 | 168–347 |
+| Something glitters below | Native demo | 121 | 42–191 |
+| Dinner by the fire | Gallery | 165 | 120–215 |
+| A quiet night | Gallery | 216 | |
+| Into the unknown | Gallery | 217 | |
+| Fields of gold | Gallery | 218 | |
+| The long way across | Hero | 485 | |
 
 Keep the frames from the [hero shoot](HERO.md#direct-and-capture). [Gallery](../examples/shots/gallery.shot) uses the same in-engine recorder for the flock, meal, bed, portal and field. Its five shots total 219 frames. In [RustCraft Studio](../docs/shot-scripting.md), select **Scripts → Examples → Gallery** for a preview. The mining sequence comes from the native player’s first-person demo, including its HUD.
 
@@ -51,9 +51,20 @@ For the original capture test, replace the `cargo run` step with `RUSTCRAFT_FILM
 
 The [encoder](scripts/render-gallery.mjs) writes 1280 × 720 WebP images at quality 87 and silent VP9 videos at 30 fps. It checks each clip’s length. The Sharp fallback uses the same filtered RGB frame. Confirm the chick, the roof, the ore break and the two different meal gestures in the finished clips. Run `npm run test:browser -- tests/website.spec.js` from `site/` for the responsive gallery and opt-in audio checks.
 
+## Mob parade
+
+Run these commands from the repository root with the site dependencies installed.
+
+```sh
+cargo build --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio
+(cd site && STUDIO=../target/desktop/rustcraft-studio node scripts/parade.mjs)
+```
+
+The [generator](scripts/parade.mjs) reads Studio’s actor catalog, renders side views and packs them into a transparent WebP sheet with a JSON index. It also makes a repeating still for the page before playback. The first run can take a while because each preview starts Studio. It reuses PNGs in `site/test-results/parade` until Playwright clears the directory. Start with a clean cache when changing models or poses. Check new species against the landscape and adjust their size or lane if needed.
+
 ## Soundtrack
 
-The [turntable](public/turntable.svg) layers a wooden cabinet, vinyl, two illustrated labels and a pivoting arm. Both sides play audio rendered by RustCraft. Only Play starts the soundtrack. Changing sides during playback keeps the music going. The gallery and hero operate independently.
+Open the music note on the parade to choose a track. Both sides play audio rendered by RustCraft. Only Play starts the soundtrack. Changing sides during playback keeps the music going. The gallery and hero operate independently.
 
 - **Side A · Copper Lake** uses the second 128-step loop of `native/src/score.rs` at gain 0.66, encoded as 24 kHz stereo MP3.
 - **Side B · Gameplay Theme** uses the 12-second `Cue::Music` from `native/src/audio.rs` at gain 1.0, variant 0, encoded as 24 kHz mono MP3. The game varies the opening note and schedules the cue during exploration. The site loops a single take.

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/hero.js"></script>
   <script type="module" src="/play.js"></script>
+  <script type="module" src="/parade.js"></script>
 </head>
 <body id="top">
   <a href="#game" class="skip">Skip to content</a>
@@ -20,10 +21,9 @@
       </a>
       <nav aria-label="Main" class="flex items-center gap-8">
         <a href="#game">The game</a>
-        <a href="#music" hidden>Music</a>
         <a href="#screenshots">Gallery</a>
-        <a href="#studio">Studio</a>
         <a href="#server">Multiplayer</a>
+        <a href="#studio">Studio</a>
       </nav>
       <a href="{{github}}" class="repo inline-flex items-center gap-2">
         <svg aria-hidden="true"><use href="/icons.svg#github"/></svg>GitHub
@@ -45,7 +45,7 @@
         <div class="hero-copy">
           <a class="eyebrow version" href="{{release}}"><span></span>{{version}}</a>
           <h1><img src="/wordmark.svg" width="810" height="140" alt="RustCraft"></h1>
-          <p>Build a home, explore deep mines and survive the night in a voxel world of your own. Play solo or with friends.</p>
+          <p>A world of deep mines, quiet lakes and long nights. Make it yours, solo or with friends.</p>
           <div class="actions flex flex-wrap items-center gap-4">
             <a href="#download" class="button primary"><svg aria-hidden="true"><use href="/icons.svg#download"/></svg>Download game</a>
             {{play}}
@@ -55,7 +55,7 @@
             <a href="#mac"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>macOS</a>
             <a href="#linux"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>Linux</a>
             {{touch}}
-            <a href="#server" class="host-link"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Host a server</a>
+            <a href="#server" class="host-link"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Play with friends</a>
           </div>
         </div>
       </div>
@@ -63,27 +63,25 @@
         <svg aria-hidden="true"><use href="/icons.svg#pause"/></svg>
       </button>
     </section>
-    <section id="music" aria-labelledby="soundtrack" hidden>
-      <div class="wrap player">
-        <svg class="turntable" aria-hidden="true" viewBox="0 0 180 124">
-          <use href="/turntable.svg#cabinet"/>
-          <g class="record">
-            <use href="/turntable.svg#vinyl"/>
-            <use class="label" href="/turntable.svg#lake"/>
-          </g>
-          <use class="arm" href="/turntable.svg#arm"/>
-          <rect class="lamp" x="131" y="98" width="6" height="4"/>
-        </svg>
-        <div>
+    <section id="parade" aria-label="Mob parade">
+      <canvas aria-hidden="true"></canvas>
+      <div class="parade-buttons">
+        <button id="march" class="square" hidden aria-label="Pause parade"><svg aria-hidden="true"><use href="/icons.svg#pause"/></svg></button>
+        <button id="sound" class="square" hidden aria-label="Soundtrack" aria-expanded="false" aria-controls="music">
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5 3h4V2h5v10h-1v1h-3v-1H9v-2h1V9h2V5H9v1H7v7H6v1H3v-1H2v-2h1v-1h2z"/></svg>
+        </button>
+      </div>
+      <div id="music" hidden>
+        <div class="player">
           <audio preload="none" loop></audio>
           <h2 id="soundtrack" class="eyebrow flex items-center gap-3">
             <svg aria-hidden="true"><use href="/icons.svg#audio"/></svg>RustCraft soundtrack
           </h2>
           <div class="sides" role="group" aria-label="Record side">
-            <button aria-pressed="true" data-src="/copper-lake.mp3" data-label="lake" data-duration="51.2">
+            <button aria-pressed="true" data-src="/copper-lake.mp3" data-duration="51.2">
               <span>Side A</span> Copper Lake
             </button>
-            <button aria-pressed="false" data-src="/gameplay.mp3" data-label="forest" data-duration="12">
+            <button aria-pressed="false" data-src="/gameplay.mp3" data-duration="12">
               <span>Side B</span> Gameplay Theme
             </button>
           </div>
@@ -118,46 +116,46 @@
         <a href="/gallery/chicks-v3.webp" data-clip="/gallery/chicks-v3.webm">
           <img width="1280" height="720" src="/gallery/chicks-v3.webp" loading="lazy" decoding="async" alt="Two chickens turn toward a scout holding seeds as red hearts float over the pen.">
           <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:04</span>
-          <h3>Raise a chick</h3>
-          <p>Feed seeds to two adult chickens. When the hearts appear, watch for a chick between them.</p>
+          <h3>A growing family</h3>
+          <p>Two chickens, a handful of seeds and a new arrival.</p>
         </a>
         <a href="/gallery/homestead-v3.webp" data-clip="/gallery/homestead-v3.webm">
           <img width="1280" height="720" src="/gallery/homestead-v3.webp" loading="lazy" decoding="async" alt="Two explorers stand outside a timber cabin with a brick roof and a flower garden by the water.">
           <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:06</span>
-          <h3>Build a lakeside home</h3>
-          <p>Set a stone foundation, frame the corners with logs and fit glass between the posts. Plant flowers along the path.</p>
+          <h3>Somewhere to call home</h3>
+          <p>A lakeside cabin with room for a garden.</p>
         </a>
         <a href="/gallery/ore-v3.webp" data-clip="/gallery/ore-v3.webm">
           <img width="1280" height="720" src="/gallery/ore-v3.webp" loading="lazy" decoding="async" alt="An iron pickaxe cracks diamond ore at the foot of a grassy hill.">
           <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:05</span>
-          <h3>Find your first diamond</h3>
-          <p>Look for blue flecks in stone. Use an iron pickaxe or better to collect the diamond.</p>
+          <h3>Something glitters below</h3>
+          <p>Blue flecks in the stone mark a first diamond.</p>
         </a>
         <a href="/gallery/supper-v3.webp" data-clip="/gallery/supper-v3.webm">
           <img width="1280" height="720" src="/gallery/supper-v3.webp" loading="lazy" decoding="async" alt="The scout raises food and the keeper drinks milk in a timber kitchen.">
           <span class="clip" hidden><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>0:03</span>
-          <h3>Share a meal</h3>
-          <p>Hold F or the Eat button for 1.6 seconds. You can finish a meal even when you’re facing a furnace or chest.</p>
+          <h3>Dinner by the fire</h3>
+          <p>A warm meal after a day in the mines.</p>
         </a>
         <a href="/gallery/rest.webp">
           <img width="1280" height="720" src="/gallery/rest.webp" loading="lazy" decoding="async" alt="Two explorers rest in red beds beside a window and a bookcase in their torchlit cabin.">
-          <h3>Settle in for the night</h3>
-          <p>Leave room for both halves of your bed. Use it to set your return point, then settle in after dark.</p>
+          <h3>A quiet night</h3>
+          <p>A bed to come back to after the next adventure.</p>
         </a>
         <a href="/gallery/ravine.webp">
           <img width="1280" height="720" src="/gallery/ravine.webp" loading="lazy" decoding="async" alt="A torchlit wooden bridge carries two players above a river between steep cliffs.">
-          <h3>Bridge the gorge</h3>
-          <p>Crouch at the edge as you lay the next plank. Mark the crossing with torches so you can find it after sunset.</p>
+          <h3>The long way across</h3>
+          <p>A trail of torches leads across the gorge.</p>
         </a>
         <a href="/gallery/wheat.webp">
           <img width="1280" height="720" src="/gallery/wheat.webp" loading="lazy" decoding="async" alt="Two farmers inspect rows of green and gold wheat on a bluff above the sea.">
-          <h3>Grow a golden field</h3>
-          <p>Till the soil beside water and plant seeds. Wait until the wheat turns gold or use bone meal to ripen it.</p>
+          <h3>Fields of gold</h3>
+          <p>Wheat ripens on a bluff above the sea.</p>
         </a>
         <a href="/gallery/portal.webp">
           <img width="1280" height="720" src="/gallery/portal.webp" loading="lazy" decoding="async" alt="Two explorers approach a violet portal framed in obsidian and flanked by fire.">
-          <h3>Step into the Nether</h3>
-          <p>Frame a doorway with obsidian and spark it with flint and steel. Bring blocks to mark your way back.</p>
+          <h3>Into the unknown</h3>
+          <p>Beyond the obsidian lies the Nether.</p>
         </a>
       </div>
     </section>
@@ -175,7 +173,7 @@
         <div>
           <p class="eyebrow">{{version}}</p>
           <h2>Download RustCraft</h2>
-          <p>Choose your computer and extract the game. You can play solo, join friends or host a world right from the title screen.</p>
+          <p>Unpack the download and open RustCraft to play.</p>
           {{access}}
           <div class="flex flex-wrap gap-x-6 gap-y-2">
             <a class="text-link" href="{{release}}">Release notes ↗</a>
@@ -197,20 +195,96 @@
         </div>
       </div>
     </section>
+    <section id="server" class="wrap setup py-14" aria-labelledby="together">
+      <p class="eyebrow">Multiplayer</p>
+      <h2 id="together" class="my-3">Play together</h2>
+      <p>Bring a friend along for the adventure.</p>
+      <div class="choices">
+        <details>
+          <summary>
+            <img src="/gallery/ravine.webp" alt="" loading="lazy">
+            <span>Join friends <small>Jump into a friend’s world.</small></span>
+          </summary>
+          <p><strong>Desktop</strong> · In <strong>Join game</strong>, choose <strong>Find LAN games</strong> for nearby open worlds. For a private game, enter your friend’s address in <strong>Game address</strong>, paste their invite under <strong>Private game code</strong> and choose <strong>Direct connect</strong>.</p>
+          <p><strong>Browser</strong> · In <strong>Join game</strong>, enter the server’s web address and invite, then choose <strong>Connect</strong>. A remote world needs a <a href="{{guide}}#join-from-the-browser">secure browser address ↗</a>.</p>
+        </details>
+        <details>
+          <summary>
+            <img src="/gallery/homestead-v3.webp" alt="" loading="lazy">
+            <span>Host a game <small>Invite friends into your world.</small></span>
+          </summary>
+          <p>Choose <strong>Host game</strong> on desktop. Copy the invite before you start and send it privately to friends on your LAN or VPN along with your address and UDP port.</p>
+          <p>Your world stays open while you play. <a href="{{guide}}#invite-another-computer">Help with addresses ↗</a></p>
+        </details>
+      </div>
+      <details id="dedicated">
+        <summary><span>Dedicated server setup <small>Keep your world online while you’re away.</small></span></summary>
+        <div class="split">
+          <div>
+            <p>{{login}}</p>
+            <div class="flex flex-wrap gap-x-6 gap-y-2">
+              <a class="text-link" href="/server.env.example" download="server.env">Settings template ↓</a>
+              <a class="text-link" href="{{guide}}#server-settings">Settings and backups ↗</a>
+            </div>
+          </div>
+          <div class="methods">
+            <details name="server-setup" open>
+              <summary>Pull and run directly</summary>
+              <p>Open a terminal and run each command in order. Docker keeps your saves in the <code>rustcraft-world</code> volume.</p>
+              <div class="command"><code>docker pull {{image}}</code></div>
+              <label id="use-settings" hidden><input type="checkbox">Load settings from <code>server.env</code></label>
+              <noscript><p>To use the settings template, add <code>--env-file server.env</code> before the image name in the next command.</p></noscript>
+              <div class="command" id="run-command"><code>docker run -dit <span>--name rustcraft</span> <span>--stop-timeout 45</span> <span>-v rustcraft-world:/data</span> <span>-p 127.0.0.1:45210:45210/udp</span> <span>-p 127.0.0.1:45211:45211/tcp</span> <span id="env-option"></span>{{image}}</code></div>
+              <p>When <code>docker ps</code> shows <strong>healthy</strong>, read your private join code.</p>
+              <div class="command"><code>docker exec rustcraft cat /data/join-code</code></div>
+              <p>Stop with <code>docker stop rustcraft</code> and resume with <code>docker start rustcraft</code>.</p>
+            </details>
+            <details name="server-setup">
+              <summary>Use Docker Compose</summary>
+              <p>Save <a href="{{compose}}">compose.yaml</a> in an empty folder and open a terminal there. To customize the server, save the settings template as <code>.env</code> in that folder first.</p>
+              <div class="command"><code>docker compose up -d --wait</code></div>
+              <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
+              <p>Stop with <code>docker compose down</code>. Run the first command again in the same folder to resume or apply settings.</p>
+            </details>
+            <details name="server-setup" id="tools">
+              <summary>Download standalone tools</summary>
+              <p>Run a dedicated server or a headless player without Docker. Choose the tools that match your computer and game version.</p>
+              <div class="flex flex-wrap gap-x-6 gap-y-3">
+                <a href="{{toolsWindows}}">Windows x64 ↓</a>
+                <a href="{{toolsSilicon}}">Mac Apple silicon ↓</a>
+                <a href="{{toolsIntel}}">Mac Intel ↓</a>
+                <a href="{{toolsLinux}}">Linux x64 ↓</a>
+              </div>
+            </details>
+          </div>
+          <div class="join">
+            <h3>Join on this computer</h3>
+            <p>In <strong>Join game</strong>, enter the address below. On desktop, expand <strong>Private game code</strong>, paste the invite and choose <strong>Direct connect</strong>. In a browser, paste the invite and choose <strong>Connect</strong>. Allow local network access if prompted.</p>
+            <dl>
+              <dt>Desktop</dt><dd><code>127.0.0.1:45210</code></dd>
+              <dt>Browser</dt><dd><code>ws://127.0.0.1:45211</code></dd>
+            </dl>
+            <p>Playing on another device? <a href="{{guide}}#invite-another-computer">Invite a desktop player</a> or <a href="{{guide}}#join-from-the-browser">set up a secure <code>wss://</code> address</a> for browsers.</p>
+          </div>
+        </div>
+      </details>
+    </section>
     <section id="studio" aria-labelledby="studio-title" class="band">
       <div class="wrap split">
         <div>
           <p class="eyebrow">Optional download · {{version}}</p>
           <h2 id="studio-title"><img src="/studio.png" width="48" height="48" alt="" loading="lazy" decoding="async">RustCraft Studio</h2>
           {{browserStudio}}
-          <p>On desktop, open <strong>Before Nightfall</strong> in <strong>Scripts → Examples</strong> to remake the film above. Inspect the cast in <strong>Actors</strong>, move the camera and try new textures.</p>
-          <p>Studio runs without the game. Export PNG frames directly or use FFmpeg to save a single <a class="text-link" href="{{videoGuide}}">WebM or MP4 ↗</a> video.</p>
-          <p>Edit <code>.shot</code> scripts with an agent through Studio’s <a class="text-link" href="{{agentGuide}}">built-in MCP server ↗</a> (<code>--mcp</code>).</p>
+          <p>Cast your favorite mobs, animate a scene or make a short film. Studio runs without the game.</p>
+          <details class="studio-more">
+            <summary>Scripts and video export</summary>
+            <p>On desktop, open <strong>Before Nightfall</strong> in <strong>Scripts → Examples</strong> to remake the film above. Inspect the cast in <strong>Actors</strong>, move the camera and try new textures.</p>
+            <p>Export PNG frames directly or use FFmpeg to save a single <a class="text-link" href="{{videoGuide}}">WebM or MP4 ↗</a> video.</p>
+            <p>Edit <code>.shot</code> scripts with an agent through Studio’s <a class="text-link" href="{{agentGuide}}">built-in MCP server ↗</a> (<code>--mcp</code>).</p>
+            <a class="text-link mt-3" href="{{scriptGuide}}">Write a script ↗</a>
+          </details>
           {{access}}
-          <div class="flex flex-wrap gap-x-6 gap-y-2">
-            <a class="text-link" href="{{studioGuide}}">Studio guide ↗</a>
-            <a class="text-link" href="{{scriptGuide}}">Write a script ↗</a>
-          </div>
+          <a class="text-link" href="{{studioGuide}}">Studio guide ↗</a>
         </div>
         <div class="downloads">
           <a aria-label="Download RustCraft Studio for Windows x64, ZIP" href="{{studioWindows}}"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>
@@ -223,57 +297,6 @@
             <span>Linux <small>x64 · Run <code class="font-sans whitespace-nowrap">./rustcraft-studio</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
           <p class="mt-4 text-sm text-mist">Mac builds use ad hoc signatures. Apple has not notarized them.</p>
         </div>
-      </div>
-    </section>
-    <section id="server" class="wrap split">
-      <div>
-        <p class="eyebrow">Multiplayer</p>
-        <h2>Host a server</h2>
-        <p>For a quick session on desktop, choose <strong>Host game</strong>. To keep a private world online after you quit, run the dedicated server with Docker.</p>
-        <p>{{login}}</p>
-        <div class="flex flex-wrap gap-x-6 gap-y-2">
-          <a class="text-link" href="/server.env.example" download="server.env">Settings template ↓</a>
-          <a class="text-link" href="{{guide}}#server-settings">Settings and backups ↗</a>
-        </div>
-      </div>
-      <div class="setup methods">
-        <details name="server-setup" open>
-          <summary>Pull and run directly</summary>
-          <p>Open a terminal and run each command in order. Docker keeps your saves in the <code>rustcraft-world</code> volume.</p>
-          <div class="command"><code>docker pull {{image}}</code></div>
-          <label id="use-settings" hidden><input type="checkbox">Load settings from <code>server.env</code></label>
-          <noscript><p>To use the settings template, add <code>--env-file server.env</code> before the image name in the next command.</p></noscript>
-          <div class="command" id="run-command"><code>docker run -dit <span>--name rustcraft</span> <span>--stop-timeout 45</span> <span>-v rustcraft-world:/data</span> <span>-p 127.0.0.1:45210:45210/udp</span> <span>-p 127.0.0.1:45211:45211/tcp</span> <span id="env-option"></span>{{image}}</code></div>
-          <p>When <code>docker ps</code> shows <strong>healthy</strong>, read your private join code.</p>
-          <div class="command"><code>docker exec rustcraft cat /data/join-code</code></div>
-          <p>Stop with <code>docker stop rustcraft</code> and resume with <code>docker start rustcraft</code>.</p>
-        </details>
-        <details name="server-setup">
-          <summary>Use Docker Compose</summary>
-          <p>Save <a href="{{compose}}">compose.yaml</a> in an empty folder and open a terminal there. To customize the server, save the settings template as <code>.env</code> in that folder first.</p>
-          <div class="command"><code>docker compose up -d --wait</code></div>
-          <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
-          <p>Stop with <code>docker compose down</code>. Run the first command again in the same folder to resume or apply settings.</p>
-        </details>
-        <details name="server-setup" id="tools">
-          <summary>Download standalone tools</summary>
-          <p>Run a dedicated server or a headless player without Docker. Choose the tools that match your computer and game version.</p>
-          <div class="flex flex-wrap gap-x-6 gap-y-3">
-            <a href="{{toolsWindows}}">Windows x64 ↓</a>
-            <a href="{{toolsSilicon}}">Mac Apple silicon ↓</a>
-            <a href="{{toolsIntel}}">Mac Intel ↓</a>
-            <a href="{{toolsLinux}}">Linux x64 ↓</a>
-          </div>
-        </details>
-      </div>
-      <div class="setup join">
-        <h3>Join on this computer</h3>
-        <p>In <strong>Join game</strong>, enter the address below. On desktop, expand <strong>Private game code</strong>, paste the invite and choose <strong>Direct connect</strong>. In a browser, paste the invite and choose <strong>Connect</strong>. Allow local network access if prompted.</p>
-        <dl>
-          <dt>Desktop</dt><dd><code>127.0.0.1:45210</code></dd>
-          <dt>Browser</dt><dd><code>ws://127.0.0.1:45211</code></dd>
-        </dl>
-        <p>Playing on another device? <a href="{{guide}}#invite-another-computer">Invite a desktop player</a> or <a href="{{guide}}#join-from-the-browser">set up a secure <code>wss://</code> address</a> for browsers.</p>
       </div>
     </section>
   </main>

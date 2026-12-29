@@ -96,7 +96,7 @@ const volume = music.querySelector('#volume')
 const seek = music.querySelector('#seek')
 const sides = music.querySelectorAll('.sides button')
 const status = music.querySelector('[role=status]')
-const record = music.querySelector('.record')
+const sound = document.querySelector('#sound')
 let selected = sides[0]
 let loading
 
@@ -120,26 +120,9 @@ function updatePlayback() {
   const active = loading || (!audio.paused && !audio.error)
   const playing = !audio.paused && !audio.error && audio.readyState >= audio.HAVE_FUTURE_DATA
   music.classList.toggle('playing', playing)
+  sound.classList.toggle('playing', playing)
   play.querySelector('span').textContent = loading ? 'Cancel' : active ? 'Pause' : 'Play'
   play.querySelector('use').setAttribute('href', active ? '/icons.svg#pause' : '/icons.svg#play')
-}
-
-function flipRecord(resume) {
-  const label = record.querySelector('.label')
-  const showSide = () => label.setAttribute('href', '/turntable.svg#' + selected.dataset.label)
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return showSide()
-
-  // Lift the needle before turning the record. Only the artwork waits for the flip.
-  const delay = resume ? 220 : 0
-  if (resume) {
-    music.querySelector('.arm').animate([
-      { transform: 'rotate(36deg)' }, { transform: 'rotate(0)' },
-      { transform: 'rotate(0)' }, { transform: 'rotate(36deg)' },
-    ], { duration: 800, easing: 'ease-in-out' })
-  }
-  record.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(.04)' }, { transform: 'scaleX(1)' }],
-    { delay, duration: 360, easing: 'ease-in-out' })
-  setTimeout(showSide, delay + 180)
 }
 
 function unavailable() {
@@ -216,7 +199,6 @@ for (const side of sides) {
     selected = side
     selected.setAttribute('aria-pressed', 'true')
     resetTrack()
-    flipRecord(resume)
     if (resume) start()
   })
 }
@@ -244,13 +226,26 @@ volume.addEventListener('input', () => {
 audio.addEventListener('volumechange', updateVolume)
 updateVolume()
 updateTimeline()
-music.hidden = false
-document.querySelector('a[href="#music"]').hidden = false
+sound.hidden = false
+sound.addEventListener('click', () => {
+  music.hidden = !music.hidden
+  sound.setAttribute('aria-expanded', String(!music.hidden))
+})
+music.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    sound.click()
+    sound.focus()
+  }
+})
 
 const tools = document.querySelector('#tools')
-document.querySelector('a[href="#tools"]').addEventListener('click', () => { tools.open = true })
+function openTools() {
+  document.querySelector('#dedicated').open = true
+  tools.open = true
+}
+document.querySelector('a[href="#tools"]').addEventListener('click', openTools)
 function revealTools() {
-  if (location.hash === '#tools') tools.open = true
+  if (location.hash === '#tools') openTools()
 }
 window.addEventListener('hashchange', revealTools)
 revealTools()
