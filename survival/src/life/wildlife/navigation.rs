@@ -231,7 +231,7 @@ impl Navigation {
             || range <= 4. * 4.
             || range >= f32::from(me.kind.species().follow_range).powi(2)
             || w.loaded_block([x, y, z])
-                .is_none_or(|b| matches!(b, Block::HoneyBlock | Block::Lava | Block::FlowingLava))
+                .is_none_or(|b| b == Block::HoneyBlock || b.is_lava())
             || !(1..=4).all(|h| {
                 w.loaded_block([x, y + h, z])
                     .is_some_and(|b| b == Block::Air || water(b))

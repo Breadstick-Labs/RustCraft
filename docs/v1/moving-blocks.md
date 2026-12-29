@@ -41,3 +41,26 @@ cargo test --locked --profile desktop -p rustcraft-native held::
 The 1.1.1 run covered 243 saved states and 122 standard building stacks among 265 Creative entries. The counts come from the registry at test time. The rest of the palette includes tools, ingredients and items with special placement rules.
 
 These checks exercise common actions. Workstation recipes and specialized behaviors need their own tests. See the [browser suite](../../site/tests/game.spec.js) for a Creative countdown through a reload, the [inventory tests](../../survival/tests/inventory_gestures.rs) for full and invalid destinations, and the [stress suite](simulation-stress.md) for shared worlds under load.
+
+## Water and lava in 1.6.0
+
+An empty bucket can reach a source through a current or waterfall. A wall still stops the ray. The crosshair and the host use the same target. A full-looking fall is still a stream. A bottle or boat continues to target the visible surface.
+
+Two neighboring sources can refill a supported cell, even under a waterfall. This is enabled for water and disabled for lava by default. On a dedicated server, use `--water-source-conversion false` or `--lava-source-conversion true` to change either rule. The corresponding environment variables are `RUSTCRAFT_WATER_SOURCE_CONVERSION` and `RUSTCRAFT_LAVA_SOURCE_CONVERSION`. Each setting is saved with the world. Changing it affects subsequent updates and leaves existing sources intact.
+
+Lava destroys ordinary dropped items. Netherite equipment, including spears, and fire-resistant materials float. If you want to retrieve a drop, check whether it survived before draining the pool. A shallow flow only burns a body that touches the liquid. The camera follows the surface and gains underwater visibility over 30 seconds, with most of the improvement in the first five seconds.
+
+### Implementation and comparison
+
+The reference is [Horizon at cf84c3b](https://github.com/horizon-rust/horizon/tree/cf84c3b02eadb85192d12885216e9a70aab54a55). The comparison used its source code. No Java client or Horizon binary is needed to run the RustCraft tests.
+
+| Reference behavior | RustCraft check |
+| --- | --- |
+| [Levels, sources and falls](https://github.com/horizon-rust/horizon/blob/cf84c3b02eadb85192d12885216e9a70aab54a55/crates/horizon-world/src/fluid.rs) | [Level and timing checks](../../survival/tests/world_motion.rs) and [replicated depth](../../multiplayer/src/realm/fluid_tests.rs) |
+| [Renewal before falling, slope search, three adjacent sources and cooling](https://github.com/horizon-rust/horizon/blob/cf84c3b02eadb85192d12885216e9a70aab54a55/crates/horizon-world/src/level/fluids.rs) | [Channels, spring targeting and repeated generation](../../survival/tests/fluid_parity.rs) and [natural springs](../../survival/src/life/validation/liquids.rs) |
+| [Item contact after movement](https://github.com/horizon-rust/horizon/blob/cf84c3b02eadb85192d12885216e9a70aab54a55/crates/horizon-client/src/entities/item_environment.rs) | [Drain and recover after a checkpoint](../../survival/tests/ground_items.rs) |
+| [Underwater adaptation](https://github.com/horizon-rust/horizon/blob/cf84c3b02eadb85192d12885216e9a70aab54a55/crates/horizon-client-render/src/fog.rs) | [Viewer clock](../../native/src/game_app/view.rs) and [shared surface](../../voxel/src/water.rs) |
+
+Runtime and saved lava states follow the same distance convention as water. Level zero is a source, 1–7 are decreasing depths and 8 is a fall. The seven appended states preserve the historical registry prefix. On the first environment tick in each dimension, matching legacy lava edits take their depth from the saved flow map. This does not generate terrain or restart pending updates. Use matching 1.6.0 builds on all peers because earlier builds cannot decode the new states.
+
+RustCraft keeps its bounded batches, deterministic delays, one-health ordinary drops and quantized surface mesh. It uses a shared triangle surface for body contact and camera immersion. Horizon separates the physical height from its weighted mesh interpolation. RustCraft's underwater fog uses the adaptation curve with its own lighting and render distance. The checks above do not establish pixel, audio or exact tick parity across the two engines.

@@ -1,6 +1,8 @@
 //! TNT carts use the ordinary cart solver. Consume each impact just once,
 //! then remove detonated carts before applying any blast or chain ignition.
-use super::{Block, Fleet, Point, Vehicle, VehicleKind, VehicleView, World, activator, cell, d2};
+#[cfg(test)]
+use super::Block;
+use super::{Fleet, Point, Vehicle, VehicleKind, VehicleView, World, activator, cell, d2};
 use crate::machines::Blast;
 
 #[derive(Debug)]
@@ -131,7 +133,7 @@ impl Fleet {
                 v.fuel = 80;
             } else if matches!(
                 w.loaded_block(p),
-                Some(Block::Fire | Block::SoulFire | Block::FlowingLava | Block::Lava)
+                Some(b) if b.is_fire() || b.is_lava()
             ) {
                 v.short_fuse(time);
             }

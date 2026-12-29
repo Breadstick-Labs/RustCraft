@@ -268,7 +268,10 @@ pub fn body_contact(
                             }
                         }
                     }
-                    10 | 11 => result.lava = true,
+                    10 | 11 => {
+                        result.lava |=
+                            wet_top(&mut read, p, IVec3::new(x, y, z), radius) > p.y + EPS
+                    }
                     _ if b.is_fire() => {
                         result.fire = true;
                         result.soul_fire |= b == Block::SoulFire;

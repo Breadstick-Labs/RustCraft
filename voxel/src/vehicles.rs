@@ -300,12 +300,7 @@ impl VehicleView {
                         let base = cell.as_vec3();
                         if matches!(
                             block,
-                            Block::Fire
-                                | Block::SoulFire
-                                | Block::Lava
-                                | Block::FlowingLava
-                                | Block::NetherPortal
-                                | Block::EndPortal
+                            b if b.is_fire() || b.is_lava() || matches!(b,Block::NetherPortal | Block::EndPortal)
                         ) || block_shape(w, cell, block, true)
                             .parts()
                             .iter()

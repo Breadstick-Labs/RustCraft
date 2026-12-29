@@ -86,7 +86,14 @@ fn falling_sources_match_a_bucket_even_across_reload() {
             let (fall, side) = if liquid == Water {
                 (FallingWater, FlowingWater)
             } else {
-                (FlowingLava, FlowingLava)
+                (
+                    FallingLava,
+                    if g.is_nether() {
+                        FlowingLava
+                    } else {
+                        LavaFlow2
+                    },
+                )
             };
             for t in delay..=delay * 2 {
                 tick(&mut l, &mut w, t);
@@ -116,7 +123,7 @@ fn outlets_cross_a_late_seam_in_either_install_order() {
     for (liquid, delay, expected) in [
         (Water, 5, FlowingWater),
         (BubbleColumn, 5, FlowingWater),
-        (Lava, 30, FlowingLava),
+        (Lava, 30, LavaFlow2),
     ] {
         for reverse in [false, true] {
             let mut w = World::new(7);
@@ -179,10 +186,15 @@ fn downhill_search_obeys_lava_range_and_preserves_ties() {
             for t in 1..=delay {
                 tick(&mut life, &mut w, t);
             }
-            assert_eq!(w.get(9, 110, 8), FlowingLava);
+            let first = if g.is_nether() {
+                FlowingLava
+            } else {
+                LavaFlow2
+            };
+            assert_eq!(w.get(9, 110, 8), first);
             assert_eq!(
                 w.get(7, 110, 8),
-                if distance <= reach { Air } else { FlowingLava }
+                if distance <= reach { Air } else { first }
             );
         }
     }
@@ -312,7 +324,7 @@ fn a_falling_stream_waits_at_the_seam_then_restarts_from_its_foot() {
 fn spring_mouth_loaded_before_its_source_rechecks_the_next_outlet() {
     for (liquid, mouth, delay, next) in [
         (Water, FlowingWater, 5, WaterFlow2),
-        (Lava, FlowingLava, 30, FlowingLava),
+        (Lava, LavaFlow2, 30, LavaFlow4),
     ] {
         let mut w = World::new(7);
         let mut l = Life::default();
@@ -373,7 +385,7 @@ fn natural_springs_spread_from_the_foot_across_signed_column_seams() {
                 [1503, -33, -1311],
                 [0, -1],
                 Lava,
-                FlowingLava,
+                LavaFlow2,
                 30,
             ),
             (
@@ -382,7 +394,7 @@ fn natural_springs_spread_from_the_foot_across_signed_column_seams() {
                 [-859, 22, 400],
                 [0, 1],
                 Lava,
-                FlowingLava,
+                LavaFlow2,
                 30,
             ),
         ] {
@@ -399,7 +411,7 @@ fn natural_springs_spread_from_the_foot_across_signed_column_seams() {
                     if source == Water {
                         FallingWater
                     } else {
-                        FlowingLava
+                        FallingLava
                     }
                 );
                 let receiver = [mx + dx, floor, mz + dz];

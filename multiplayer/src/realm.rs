@@ -43,6 +43,8 @@ mod fish_tests;
 #[cfg(test)]
 mod fishing_tests;
 #[cfg(test)]
+mod fluid_tests;
+#[cfg(test)]
 mod glow_tests;
 #[cfg(test)]
 mod gravity_tests;

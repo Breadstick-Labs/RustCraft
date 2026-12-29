@@ -71,7 +71,7 @@ fn shaft(kind: Spring, y: i32, x: i64) -> Outlet {
 fn a_lower_vent_capped_from_above_never_emits_a_detached_tail() {
     for (top, lower, fall, solid) in [
         (Spring::Water, Spring::Lava, FallingWater, Cobblestone),
-        (Spring::Lava, Spring::Water, FlowingLava, Stone),
+        (Spring::Lava, Spring::Water, FallingLava, Stone),
     ] {
         for order in [false, true] {
             let mut col = Column::empty_for(Generator::Watersheds);
@@ -165,11 +165,11 @@ fn parallel_falls_cool_at_the_first_shared_face() {
         assert_eq!(w.get(-895, 16, 434), Lava);
         assert_eq!(w.get(-896, 11, 434), Water);
         assert_eq!(w.get(-896, 11, 433), FlowingWater);
-        assert_eq!(w.get(-895, 12, 433), FlowingLava);
+        assert_eq!(w.get(-895, 12, 433), FallingLava);
         assert_eq!(w.get(-895, 11, 433), Cobblestone);
         for y in -7..11 {
             assert_eq!(w.get(-896, y, 433), FallingWater);
-            assert_ne!(w.get(-895, y, 433), FlowingLava);
+            assert_ne!(w.get(-895, y, 433), FallingLava);
         }
     }
 }
@@ -180,7 +180,7 @@ fn adjacent_sources_do_not_replace_each_others_bank() {
         let mut w = World::with_generator((-2_830_835_560_183_094_113_i64) as u64, g);
         assert_eq!(w.get(-822, 45, 403), Lava);
         assert!(w.get(-821, 45, 403).is_solid());
-        assert_eq!(w.get(-822, 45, 404), FlowingLava);
-        assert_ne!(w.get(-821, 45, 404), FlowingLava);
+        assert_eq!(w.get(-822, 45, 404), LavaFlow2);
+        assert_ne!(w.get(-821, 45, 404), LavaFlow2);
     }
 }

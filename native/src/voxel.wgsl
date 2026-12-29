@@ -2147,7 +2147,7 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
-        if id <= 9u && (s.tile & TILE_MASK) % 3u == 1u {
+        if (id <= 9u || id == 10u) && (s.tile & TILE_MASK) % 3u == 1u {
             // Both triangles of a bend share the same height field. A
             // crest of constant phase travels downhill as time increases.
             // Do not scroll the whole pool or choose a UV axis per triangle.
@@ -2818,8 +2818,13 @@ fn world_light(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<
         let lava = camera.range_data.z > 1.5;
         let tint = select(vec3(0.45, 0.83, 0.98), vec3(1., 0.54, 0.24), lava);
         let light = max(f32(s.light & 15u), f32(s.light >> 4u) * camera.eye.w) / 15.;
-        let brightness = select(0.17 + 0.83 * light, 1., lava || s.light > 255u);
-        let transmission = exp2(-dist * select(0.13, 1.6, lava));
+        // Water vision reaches 60% at five seconds and 100% at thirty.
+        // Keep haze independent of terrain lighting and the lava curve.
+        let adaptation = camera.obscurity.w;
+        let floor_light = mix(0.17, 0.38, adaptation);
+        let brightness = select(mix(floor_light, 1., light), 1., lava || s.light > 255u);
+        let water_range = min(camera.range_data.x, 96. * max(0.25, adaptation));
+        let transmission = select(1. - smoothstep(0., water_range, dist), exp2(-dist * 1.6), lava);
         return vec4(mix(fluid_haze(), base * tint * vision(brightness), transmission), 1.);
     }
     if camera.realm.x > 0.5 {

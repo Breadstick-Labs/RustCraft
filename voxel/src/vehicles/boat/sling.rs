@@ -169,12 +169,7 @@ fn sweep(w: &World, from: Point, to: Point, radius: f32, height: f32) -> Option<
                 }
                 if matches!(
                     block,
-                    Block::Fire
-                        | Block::SoulFire
-                        | Block::Lava
-                        | Block::FlowingLava
-                        | Block::NetherPortal
-                        | Block::EndPortal
+                    b if b.is_fire() || b.is_lava() || matches!(b,Block::NetherPortal | Block::EndPortal)
                 ) {
                     return Some(false);
                 }

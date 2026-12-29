@@ -58,7 +58,7 @@ impl Navigation {
         let size = f32::from(me.cube_size().unwrap_or(1));
         let floor = floor_here(w, me).is_some_and(|top| (me.at[1] - top).abs() <= 0.001);
         let fluid = at(w, cell(me.at));
-        let swimming = water(fluid) || magma && matches!(fluid, Block::Lava | Block::FlowingLava);
+        let swimming = water(fluid) || magma && fluid.is_lava();
         let mut launching = false;
         if swimming {
             self.vertical = self

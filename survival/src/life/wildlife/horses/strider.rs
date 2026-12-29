@@ -11,7 +11,7 @@ use crate::{
     },
     progress::Mode,
 };
-use rustcraft_voxel::{Block, World};
+use rustcraft_voxel::World;
 
 impl Life {
     pub(in crate::life) fn boost_strider(&mut self, a: &mut Explorer, slot: usize) -> bool {
@@ -128,7 +128,7 @@ impl Horse {
         // mount must both clear a rise, even in shallow flowing lava.
         let float = matches!(
             w.loaded_block(cell(e.at)),
-            Some(Block::Lava | Block::FlowingLava)
+            Some(b) if b.is_lava()
         );
         let dy = if float {
             (e.at[1].floor() + 1. - e.at[1]).min(0.24)

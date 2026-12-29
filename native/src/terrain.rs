@@ -1489,9 +1489,9 @@ fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Bl
 
 mod visibility;
 
-// Water tops and exposed sides must meet at exactly the same four heights.
+// Fluid tops and exposed sides must meet at exactly the same four heights.
 // Only flat source tops and bottoms can use the rectangular greedy pass.
-fn water_face(
+fn fluid_face(
     mesh: &mut Vec<ColumnVertex>,
     pos: ChunkPos,
     p: [i32; 3],
@@ -1737,22 +1737,26 @@ fn mesh_groups(
                         }
                         continue;
                     }
-                    if block.is_water() && (axis != 1 || positive) {
+                    if block.is_fluid() && (axis != 1 || positive) {
                         let heights = water::corners(p, read);
                         if axis != 1
-                            || block != Block::Water
+                            || !matches!(block, Block::Water | Block::Lava)
                             || heights != [water::SOURCE_HEIGHT; 4]
                         {
                             let mut outside = p;
                             outside[axis] += if positive { 1 } else { -1 };
-                            water_face(
-                                &mut translucent,
+                            fluid_face(
+                                if block.is_lava() {
+                                    &mut mesh
+                                } else {
+                                    &mut translucent
+                                },
                                 pos,
                                 p,
                                 material,
                                 (axis, positive),
                                 heights,
-                                field.sample(outside),
+                                field.sample(outside) | block.emission(),
                             );
                             continue;
                         }
@@ -1835,7 +1839,7 @@ fn mesh_groups(
                         p[u] = (col + corners[index][0]) as f32;
                         p[v] = (row + corners[index][1]) as f32;
                         if axis == 1 && positive {
-                            if block == Block::Water {
+                            if matches!(block, Block::Water | Block::Lava) {
                                 p[1] = plane as f32 + water::SOURCE_HEIGHT;
                             } else if let Some(h) = rustcraft_voxel::shape::layer_height(block) {
                                 p[1] = plane as f32 + f32::from(h) / 16.;
@@ -2482,52 +2486,63 @@ mod tests {
 
     #[test]
     fn wet_faces_share_edges_and_match_physics_across_the_column_boundary() {
-        let mut w = World::with_generator(64, Generator::End);
-        for level in 0..=7 {
-            let x = -516 + level;
-            w.set(x, 109, 516, Block::Planks);
-            w.set(x, 110, 516, Block::water(level as u8));
-        }
-        let mut tops = Vec::new();
-        for x in [-516, -512] {
-            let pos = ChunkPos::at(x, 516);
-            let column = w.column(pos).clone();
-            let mut neighbors = [None; 8];
-            let i = usize::from(x < -512);
-            neighbors[i] = Some(w.column(ChunkPos::at(if i == 0 { -513 } else { -512 }, 516)));
-            let (mesh, _) = mesh_column(pos, &column, neighbors);
-            let start = mesh.iter().position(ColumnVertex::translucent).unwrap();
-            assert!(start > 0 && start.is_multiple_of(4));
-            assert!(mesh[start..].iter().all(ColumnVertex::translucent));
-            for face in mesh[start..].as_chunks::<4>().0 {
-                let points = face.map(ColumnVertex::position);
-                // No vertical wall where the water crosses into another chunk.
-                assert!(!points.iter().all(|p| p[0] == -512.));
-                if (face[0].material & 511) % 3 == 1 {
-                    let [a, b, c, _] = points.map(Vec3::from);
-                    assert!((b - a).cross(c - a).y > 0.);
-                    let [x, _, z] = points[0];
-                    let emitted = points.map(|p| p[1] - 110.);
-                    assert_eq!(
-                        emitted,
-                        water::corners([x as i32, 110, z as i32], |[x, y, z]| w.get(x, y, z))
-                    );
-                    tops.push((x as i32, emitted));
+        for liquid in [Block::water as fn(u8) -> Block, Block::lava] {
+            let lava = liquid(0).is_lava();
+            let mut w = World::with_generator(64, Generator::End);
+            for level in 0..=7 {
+                let x = -516 + level;
+                w.set(x, 109, 516, Block::Planks);
+                w.set(x, 110, 516, liquid(level as u8));
+            }
+            let mut tops = Vec::new();
+            for x in [-516, -512] {
+                let pos = ChunkPos::at(x, 516);
+                let column = w.column(pos).clone();
+                let mut neighbors = [None; 8];
+                let i = usize::from(x < -512);
+                neighbors[i] = Some(w.column(ChunkPos::at(if i == 0 { -513 } else { -512 }, 516)));
+                let (mesh, _) = mesh_column(pos, &column, neighbors);
+                if !lava {
+                    let start = mesh.iter().position(ColumnVertex::translucent).unwrap();
+                    assert!(start > 0 && start.is_multiple_of(4));
+                    assert!(mesh[start..].iter().all(ColumnVertex::translucent));
+                }
+                for face in mesh.as_chunks::<4>().0 {
+                    let points = face.map(ColumnVertex::position);
+                    if !points.iter().any(|p| p[1] > 110.) {
+                        continue;
+                    }
+                    assert!(face.iter().all(|v| v.translucent() != lava));
+                    if lava {
+                        assert_eq!(face[0].color_light[3] & 15, 15);
+                    }
+                    // No vertical wall where the liquid crosses into another chunk.
+                    assert!(!points.iter().all(|p| p[0] == -512.));
+                    if (face[0].material & 511) % 3 == 1 {
+                        let [a, b, c, _] = points.map(Vec3::from);
+                        assert!((b - a).cross(c - a).y > 0.);
+                        let [x, _, z] = points[0];
+                        let emitted = points.map(|p| p[1] - 110.);
+                        assert_eq!(
+                            emitted,
+                            water::corners([x as i32, 110, z as i32], |[x, y, z]| w.get(x, y, z))
+                        );
+                        tops.push((x as i32, emitted));
+                    }
                 }
             }
+            tops.sort_by_key(|t| t.0);
+            assert_eq!(tops.len(), 8);
+            assert_eq!(tops[0].1, [water::SOURCE_HEIGHT; 4]);
+            for pair in tops.windows(2) {
+                let [_, _, c, d] = pair[0].1;
+                let [a, b, _, end] = pair[1].1;
+                assert_eq!([d, c], [a, b]);
+                assert!(a > end && end > 0.);
+            }
+            assert!(tops[7].1[3] < 0.05);
         }
-        tops.sort_by_key(|t| t.0);
-        assert_eq!(tops.len(), 8);
-        assert_eq!(tops[0].1, [water::SOURCE_HEIGHT; 4]);
-        for pair in tops.windows(2) {
-            let [_, _, c, d] = pair[0].1;
-            let [a, b, _, end] = pair[1].1;
-            assert_eq!([d, c], [a, b]);
-            assert!(a > end && end > 0.);
-        }
-        assert!(tops[7].1[3] < 0.05);
     }
-
     #[test]
     fn moving_face_uvs_keep_each_tint_in_one_float() {
         for rgb in [[0, 0, 0], [1, 127, 254], [255, 255, 255]] {

@@ -219,8 +219,6 @@ impl Target {
 /// The host repeats this raycast from the authoritative position. Picking a
 /// slab's top can change the cell being filled without changing the hit face.
 pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
-    // A visible current must not let a player reach a different source
-    // behind it. Ordinary building and mining still see through fluids.
     let building = held.and_then(block);
     let mut height = 0.;
     let ray = if building.is_some_and(|b| b.launch_id() == 4390) {
@@ -231,7 +229,11 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         let (hit, local_y) = player.target_height(w)?;
         height = local_y;
         Some(hit)
-    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 621..=641 | 374 | 4374)) {
+    } else if held.is_some_and(|s| s.id == 325) {
+        // Only empty buckets look through a stream for a source. The
+        // ordinary block ray still stops at walls and wet fittings.
+        player.target_with_bucket(w, true)
+    } else if held.is_some_and(|s| matches!(s.id, 111 | 333 | 621..=641 | 374 | 4374)) {
         player.target_surface(w)
     } else if held.is_some_and(|s| s.id == 383) {
         // Target ordinary surfaces first. An open body of water or lava

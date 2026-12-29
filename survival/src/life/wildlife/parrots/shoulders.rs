@@ -42,9 +42,7 @@ fn unsafe_perch(w: &World, p: Observer) -> bool {
         (z0..=z1).any(|z| {
             (y0..=y1).any(|y| {
                 w.loaded_block([x, y, z]).is_some_and(|b| {
-                    b.is_water()
-                        || b.is_fire()
-                        || matches!(b, Block::Lava | Block::FlowingLava | Block::PowderSnow)
+                    b.is_water() || b.is_fire() || b.is_lava() || b == Block::PowderSnow
                 })
             })
         })
