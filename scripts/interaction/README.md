@@ -145,6 +145,13 @@ thousandths of a block and the blend uniform at view preparation.
 one. This measures motion supplied to rendering. Use the separate pixel
 probe for the fixture's visible edits and inventory.
 
+Compare `peer_blocks_per_second` at each frame cap. It divides displacement
+by the time between adjacent, presented uniform samples. It keeps stops
+and omits intervals with a missing draw, a superseded sample or no elapsed
+time. In network play `pose` records the simulation tick and the renderer's
+chosen blend duration in microseconds. `pose_span_ms` summarizes that
+duration. It excludes transport time and display latency.
+
 ## Two browsers at the last bridge block
 
 Run this correctness test separately from latency traces. Use the staged

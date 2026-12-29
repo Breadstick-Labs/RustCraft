@@ -279,6 +279,15 @@ take separate short arcs between poses. The local aim stays immediate.
 The renderer processes terrain, owner results and effects in order even when
 newer poses arrive in the same draw.
 
+At 30 FPS, two successive updates from the server can arrive one draw
+apart and then two draws apart. A fixed 50 ms blend would hurry the
+walker through the first step and leave them standing still at the
+end of the next. For remote views, an early update now carries the
+remaining travel time into the next blend. The renderer removes an
+eighth of the extra time with each update. Even a missed update
+adds less than one tick. Riders, mounts and equipment use the same clock.
+Local movement, reach, collision and saves use simulation positions.
+
 ## Limits and follow-up
 
 - The wire window covers up to eight sends. Pending placements and temporary
