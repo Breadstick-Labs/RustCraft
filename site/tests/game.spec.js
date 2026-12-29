@@ -1055,35 +1055,49 @@ test('inventory tooltips clear on blank slots and grow when a slot changes', asy
   })
   await page.keyboard.press('e')
   await screen(page, 'inventory')
-  // The opaque help strip immediately below the belt is static. The short
-  // name covers only the start, while the durability line reaches farther.
-  const strip = (x = 398, width = 185) => page.screenshot({ clip: { x, y: 607, width, height: 22 } })
+  // Measure the navy tooltip against the grey help strip. Comparing PNG
+  // bytes also picks up unrelated frame changes while the panel settles.
+  const { default: sharp } = await import('sharp')
+  const tooltip = async () => {
+    const clip = { x: 398, y: 607, width: 185, height: 16 }
+    const pixels = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer()
+    const covered = start => {
+      let dark = 0
+      for (let y = 0; y < clip.height; y++) {
+        for (let x = start; x < start + 30; x++) {
+          const i = 3 * (y * clip.width + x)
+          if (pixels[i] < 48 && pixels[i + 2] > pixels[i] + 6) dark++
+        }
+      }
+      return dark > 240
+    }
+    return [covered(0), covered(82)]
+  }
+  const checkTip = (near, far) => expect.poll(tooltip, { timeout: 15000 }).toEqual([near, far])
   await page.mouse.move(1100, 525)
   await frames(page)
-  const clear = await strip()
-  const far = await strip(504, 50)
+  await checkTip(false, false)
   await page.mouse.move(...packMenu.belt(0))
   await expect(page.locator('#game-activity')).toContainText('Stone', { timeout: 15000 })
-  await frames(page)
+  await checkTip(true, false)
   await page.screenshot({ path: test.info().outputPath('pack-stone.png') })
-  await expect.poll(async () => (await strip()).equals(clear), { timeout: 15000 }).toBe(false)
-  expect((await strip(504, 50)).equals(far)).toBe(true)
   await page.mouse.move(...packMenu.belt(1))
   await page.waitForTimeout(650) // Dwell past the tooltip delay on an empty slot.
   await frames(page)
-  expect((await strip()).equals(clear)).toBe(true)
+  await checkTip(false, false)
   await page.mouse.move(...packMenu.belt(0))
   await frames(page)
   await page.keyboard.press('3')
-  await expect.poll(async () => (await strip(504, 50)).equals(far), { timeout: 15000 }).toBe(false)
+  await expect(page.locator('#game-activity')).toContainText('Diamond Pickaxe', { timeout: 15000 })
+  await checkTip(true, true)
   await page.mouse.down()
   await page.mouse.move(...packMenu.belt(1))
   await frames(page)
-  expect((await strip()).equals(clear)).toBe(true)
+  await checkTip(false, false)
   await page.mouse.move(1100, 525)
   await page.mouse.up()
   await frames(page)
-  expect((await strip()).equals(clear)).toBe(true)
+  await checkTip(false, false)
 })
 
 test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
