@@ -60,6 +60,15 @@ fn simple(block: Block) -> bool {
 }
 
 impl Attempt {
+    // Both callers select the receipt for the host's resolved input.
+    // Match its local sample here. Coalescing allows several samples
+    // to share a packet, so the two sequence numbers can differ.
+    #[cfg(any(test, feature = "interaction-trace"))]
+    fn confirmed(&self, through: u64, receipt: Option<rustcraft_net::EditReceipt>) -> bool {
+        self.sequence == through
+            && receipt.is_some_and(|r| r.cell == self.cell && r.state == self.block.state_id())
+    }
+
     fn supported(&self, world: &World, earlier: &[(Cell, Block)]) -> bool {
         self.support.is_none_or(|base| {
             earlier.iter().any(|&(cell, _)| cell == base)
@@ -148,9 +157,7 @@ impl Placements {
     ) {
         for p in &self.attempts {
             if p.sequence <= through && p.cell == [8, 120, 5] && p.block == Block::Dirt {
-                let placed = receipt.is_some_and(|r| {
-                    r.sequence == p.sequence && r.cell == p.cell && r.state == p.block.state_id()
-                });
+                let placed = p.confirmed(through, receipt);
                 crate::interaction::mark(if placed { "confirm" } else { "rollback" }, 1, 0);
             }
         }
@@ -526,6 +533,56 @@ mod tests {
         assert!(remote.placements.cubes.is_empty());
         w.set(A[0], A[1], A[2], Block::Air);
         assert_eq!(w.loaded_block(A), Some(Block::Air));
+    }
+
+    #[test]
+    fn placement_trace_uses_the_local_press_covered_by_the_reply() {
+        use crate::connection::{Controls, Pace};
+        let now = web_time::Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        // Two neutral samples share a packet. A click gets the second packet.
+        controls.push(Input::default());
+        controls.push(Input::default());
+        pace.sent(now, controls.sample(now, now).unwrap());
+        controls.push(Input {
+            edit: Some(Edit::Place(A)),
+            command: Some(Command::Use),
+            ..Input::default()
+        });
+        let press = Attempt {
+            sequence: controls.sequence(),
+            cell: A,
+            block: Block::Dirt,
+            support: None,
+            cost: None,
+        };
+        let sample = controls.sample(now, now).unwrap();
+        assert_eq!(sample.sequence, press.sequence);
+        assert!(matches!(sample.input.edit, Some(Edit::Place(A))));
+        pace.sent(now, sample);
+        assert_eq!(pace.acknowledge_batch(now, None, 2).unwrap(), 0);
+        assert_eq!(pace.acknowledged, 3);
+        let receipt = rustcraft_net::EditReceipt {
+            sequence: 2,
+            cell: A,
+            state: Block::Dirt.state_id(),
+            tick: 108,
+        };
+        assert!(press.confirmed(pace.acknowledged, Some(receipt)));
+        assert!(!press.confirmed(pace.acknowledged, None));
+        assert!(!press.confirmed(
+            pace.acknowledged,
+            Some(rustcraft_net::EditReceipt { cell: B, ..receipt })
+        ));
+        assert!(!press.confirmed(
+            pace.acknowledged,
+            Some(rustcraft_net::EditReceipt {
+                state: Block::Stone.state_id(),
+                ..receipt
+            })
+        ));
+        assert!(!press.confirmed(pace.acknowledged + 1, Some(receipt)));
     }
 
     #[test]

@@ -396,8 +396,11 @@ by this frame. Legacy traces imply one. A fixture `predict` marks a successful
 local change. The code identifies placed dirt (1), a crack on that dirt (2),
 pack open (3), closed (4) or disappearance (5). Each prediction needs a matching
 `confirm` during application. For placement the receipt must belong to this
-player and match the requested cell and material. A `correct` marker records
-adjustment and `rollback` rejects the sample.
+player and match the requested cell and material. The host identifies the
+resolved packet. The sender maps it back to the last local sample it covered.
+Two neutral samples followed by a click can make that click sample 3 in
+packet 2. Compare sequence numbers only within the same stream. A `correct`
+marker records adjustment and `rollback` rejects the sample.
 
 Confirmation can follow presentation. A swing alone cannot pass. Predicted
 placement requires a matching `preview` draw before early presentation. The
