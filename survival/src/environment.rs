@@ -543,6 +543,9 @@ impl Environment {
             b
         };
         let changed = self.replace(w, t, p, old, b);
+        if changed && w.loaded_block(p) == Some(b) {
+            self.cool_contacts(w, t, p, b);
+        }
         if changed && old.frosted_age().is_some() && b.frosted_age().is_none() {
             self.thaw_neighbors(w, t, p, false);
         }
@@ -643,11 +646,11 @@ impl Environment {
             self.changed.insert(p);
             // A passive flow can reach the boundary of an isolated column.
             // Recheck the seam when it loads instead of generating a new
-            // ring of terrain for every wave. Keep normal edit wakes for
-            // structural blocks and player source placement.
+            // ring of terrain for every wave. A placed source also waits
+            // for unseen outlets. Structural edits still wake attachments.
             if loaded_only
-                || matches!(b.launch_id(), 8 | 10) && (old == Block::Air || old.is_fluid())
-                || b == Block::Air && matches!(old.launch_id(), 8 | 10)
+                || b.is_fluid() && (old == Block::Air || old.is_fluid())
+                || b == Block::Air && old.is_fluid()
             {
                 self.wake_loaded(w, t, p);
             } else {
@@ -703,12 +706,8 @@ impl Environment {
                 self.set(w, t, other, Block::Air);
             }
             if (b.is_water() && washable(old))
-                || (old.is_straw_bed()
-                    && matches!(
-                        b,
-                        Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava
-                    ))
-                || (matches!(b, Block::Lava | Block::FlowingLava)
+                || (old.is_straw_bed() && (b.is_fire() || b.is_lava()))
+                || (b.is_lava()
                     && matches!(
                         old.circuit_id(),
                         77 | 4177 | 4188 | 4192 | 4199 | 4302 | 4304
@@ -725,9 +724,12 @@ impl Environment {
                 // Reopening this outlet must start a fresh delay.
                 self.water.cancel(p);
             }
-            if b != Block::FlowingLava {
-                self.flow.remove(&p);
+            if old.is_lava() && !b.is_lava() {
+                self.lava_removed(w, p);
+            } else if !b.is_lava() && !fluids::admits_lava(b) {
+                self.lava.cancel(p);
             }
+            self.flow.remove(&p);
             self.growth.remove(&p);
             self.crops.remove(&p);
             // A replacement cannot inherit an earlier support's deadline.
@@ -905,9 +907,18 @@ impl Environment {
         players: &[Point],
         occupants: FarmOccupants<'_>,
     ) {
-        self.tick_weather(w, t, hour, players, occupants, |_, _| false);
+        self.tick_weather(
+            w,
+            t,
+            hour,
+            players,
+            occupants,
+            Default::default(),
+            |_, _| false,
+        );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn tick_weather(
         &mut self,
         w: &mut World,
@@ -915,11 +926,15 @@ impl Environment {
         hour: u64,
         players: &[Point],
         occupants: FarmOccupants<'_>,
+        rules: crate::rules::ServerRules,
         try_trap: impl FnOnce(&mut World, Cell) -> bool,
     ) {
         self.discharge_sculk(w, t);
         if self.migrate_1_2 {
             self.upgrade_states(w);
+        }
+        if !self.flow.is_empty() {
+            self.upgrade_lava(w);
         }
         let overworld = crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld;
         if overworld && t >= self.until {
@@ -957,7 +972,7 @@ impl Environment {
         self.tick_gravity(w, t, players);
         self.tick_currents(w, t, players);
         self.activate_liquids(w, t, players);
-        self.tick_fluids(w, t, players);
+        self.tick_fluids(w, t, players, rules);
         self.tick_corals(w, t, players);
         for _ in 0..96 {
             let Some(p) = self.compost.pop(t) else { break };
@@ -1397,7 +1412,7 @@ impl Environment {
             && SIDES
                 .into_iter()
                 .chain([[0, -1, 0]])
-                .any(|d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+                .any(|d| get(w, add(p, d)).is_lava())
             && let Some(site) = std::iter::once([0, 1, 0])
                 .chain(SIDES.into_iter().filter(|_| sign))
                 .map(|d| add(p, d))

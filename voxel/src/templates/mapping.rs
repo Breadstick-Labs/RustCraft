@@ -343,7 +343,7 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         "campfire" if flag("lit") => JackOLantern,
         "candle" | "white_candle" | "red_candle" if !flag("lit") => DeadBush,
         "water" => Block::water(number("level").min(8)),
-        "lava" if number("level") != 0 => FlowingLava,
+        "lava" if number("level") != 0 => Block::lava(number("level").min(8)),
         "snow" if number("layers") == 8 => Snow,
         "water_cauldron" => Block::cauldron(number("level")),
         "brewing_stand" => Block::brewing_stand(

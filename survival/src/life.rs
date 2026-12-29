@@ -1741,6 +1741,7 @@ impl Life {
                 entities: &self.entities,
                 user: None,
             },
+            self.rules,
             |world, at| {
                 let difficulty = self
                     .night_watch
@@ -1920,7 +1921,7 @@ impl Life {
                 }
                 // Lava destroys mounted torches without a portable drop.
                 // Retire their saved output even if no frame is consumed.
-                if matches!(at(w, p), Block::Lava | Block::FlowingLava) {
+                if at(w, p).is_lava() {
                     self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
                 }
                 self.machines.check_tripwire(p);

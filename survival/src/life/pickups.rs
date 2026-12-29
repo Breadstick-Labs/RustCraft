@@ -282,14 +282,11 @@ impl Motions {
                 v[1] = (v[1] - 0.02).max(-0.9);
             }
         } else if matches!(item.body, Body::Drop(stack) if stack.resists_fire())
-            && matches!(w.medium(item.at), Block::Lava | Block::FlowingLava)
+            && w.medium(item.at).is_lava()
         {
-            // Fire-resistant debris and its products float in lava. Both
-            // lava blocks occupy a full cell, unlike shallow water.
-            let [x, y, z] = cell(item.at);
-            let draft = (y + 1) as f32 - item.at[1];
-            if draft > BUOY_DRAFT || matches!(w.get(x, y + 1, z), Block::Lava | Block::FlowingLava)
-            {
+            // Keep the same draft on a sloping sheet as on a pool.
+            let draft = w.water_surface(item.at) - item.at[1];
+            if draft > BUOY_DRAFT {
                 v[1] = (v[1].max(0.) + BUOY_LIFT).min(0.08);
             } else {
                 v[1] = 0.;
@@ -764,7 +761,7 @@ mod tests {
             if matches!(id, 645 | 529) {
                 assert_eq!(y, 110.);
             } else {
-                assert!((111.8..112.).contains(&y), "{id} {y}");
+                assert!((111.73..111.83).contains(&y), "{id} {y}");
                 assert!(drop.health > 0);
             }
         }

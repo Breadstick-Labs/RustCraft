@@ -128,10 +128,10 @@ fn falling_pauses_outside_the_loaded_area_and_resumes_after_a_checkpoint() {
 
 #[test]
 fn floor_spread_obeys_range_speed_and_chunk_edges() {
-    for (generator, source, flowing, delay, reach) in [
-        (Generator::Launch, Block::Water, Block::FlowingWater, 5, 7),
-        (Generator::Launch, Block::Lava, Block::FlowingLava, 30, 3),
-        (Generator::Nether, Block::Lava, Block::FlowingLava, 10, 7),
+    for (generator, source, delay, reach) in [
+        (Generator::Launch, Block::Water, 5, 7),
+        (Generator::Launch, Block::Lava, 30, 3),
+        (Generator::Nether, Block::Lava, 10, 7),
     ] {
         let mut world = World::with_generator(12, generator);
         let mut life = Life::default();
@@ -160,7 +160,7 @@ fn floor_spread_obeys_range_speed_and_chunk_edges() {
                         if source == Block::Water {
                             Block::water(n as u8)
                         } else {
-                            flowing
+                            Block::lava(n as u8 * if generator.is_nether() { 1 } else { 2 })
                         }
                     } else {
                         Block::Air

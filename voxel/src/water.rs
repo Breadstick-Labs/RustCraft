@@ -15,7 +15,37 @@ const LEVELS: [Block; 9] = [
     Block::FallingWater,
 ];
 
+const LAVA: [Block; 9] = [
+    Block::Lava,
+    Block::FlowingLava,
+    Block::LavaFlow2,
+    Block::LavaFlow3,
+    Block::LavaFlow4,
+    Block::LavaFlow5,
+    Block::LavaFlow6,
+    Block::LavaFlow7,
+    Block::FallingLava,
+];
+
 impl Block {
+    pub const fn is_lava(self) -> bool {
+        matches!(self.launch_id(), 10 | 11)
+    }
+
+    /// As for water, zero is collectable and eight is a falling column.
+    pub const fn lava(level: u8) -> Self {
+        LAVA[level as usize]
+    }
+
+    pub const fn lava_level(self) -> Option<u8> {
+        match self {
+            Self::Lava => Some(0),
+            Self::FlowingLava => Some(1),
+            b if b.launch_id() == 10 => Some((b.state_id() - Self::LavaFlow2.state_id()) as u8 + 2),
+            _ => None,
+        }
+    }
+
     pub const fn is_waterlogged(self) -> bool {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
@@ -125,7 +155,17 @@ impl Block {
 /// A side is sealed when both touching quadrants of the partial
 /// layer are solid. Lava contact still reads water_material directly.
 pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
-    let b = w.get(x, y, z);
+    open_face([x, y, z], direction, |[x, y, z]| w.get(x, y, z))
+}
+
+/// Passive waves use a loaded-only reader, including the two neighbors
+/// that decide whether a stair is an inside or outside corner.
+pub fn open_face(
+    cell: [i32; 3],
+    direction: [i32; 3],
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> bool {
+    let b = read(cell);
     if matches!(b.launch_id(), 154 | 227 | 4389) {
         return false;
     }
@@ -142,7 +182,7 @@ pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> boo
         [0, 0, -1] => 3,
         _ => return false,
     };
-    let around = crate::shape::horizontal([x, y, z], |[x, y, z]| w.get(x, y, z));
+    let around = crate::shape::horizontal(cell, read);
     stair.quadrants(around) & face != face
 }
 
@@ -160,18 +200,25 @@ pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> 
     if (center.is_upper_slab() || center.is_upper_stair()) && center.is_waterlogged() {
         return [0.5; 4];
     }
+    let lava = center.is_lava();
     let mut depth = [0u16; 4];
     let mut weight = [0u16; 4];
     let mut high = [0f32; 4];
     for dz in -1..=1 {
         for dx in -1..=1 {
             let block = read([x + dx, y, z + dz]);
-            let level = block.water_level();
+            let level = if lava {
+                block.lava_level()
+            } else {
+                block.water_level()
+            };
             if level.is_none() && block != Block::Air {
                 continue;
             }
-            let above =
-                level.is_some() && read([x + dx, y + 1, z + dz]).downward_fluid().is_water();
+            let above = level.is_some() && {
+                let top = read([x + dx, y + 1, z + dz]).downward_fluid();
+                if lava { top.is_lava() } else { top.is_water() }
+            };
             for (i, [u, v]) in [[0, 0], [0, 1], [1, 1], [1, 0]].into_iter().enumerate() {
                 if !(u - 1..=u).contains(&dx) || !(v - 1..=v).contains(&dz) {
                     continue;
@@ -249,7 +296,7 @@ pub struct Contact {
 }
 
 impl World {
-    /// Surface Y for a position inside a known water cell.
+    /// Surface Y for a position inside a known water or lava cell.
     pub fn water_surface(&mut self, at: [f32; 3]) -> f32 {
         Self::surface_at(at, |[x, y, z]| self.get(x, y, z))
     }
@@ -315,7 +362,7 @@ impl World {
             return (block.with_waterlogged(false), None);
         }
         let b = block.water_material();
-        if !b.is_water() || y - y.floor() < 1. / 64. {
+        if !b.is_fluid() || y - y.floor() < 1. / 64. {
             return (b, None);
         }
         let surface = Self::surface_at([x, y, z], read);
@@ -621,5 +668,37 @@ mod tests {
         assert!((p.feet[0] - feet[0] - 1.39).abs() < 0.01);
         assert!(end[0] > start[0] + 1. && end[1] < start[1]);
         assert!((w.water_surface(end) - end[1] - 0.04).abs() < 0.001);
+    }
+}
+
+#[test]
+fn shallow_lava_matches_the_eye_ray_and_body_without_heating_the_air_above() {
+    use crate::{
+        Generator,
+        player::{Player, body_contact},
+    };
+    let mut w = World::with_generator(7, Generator::End);
+    for level in 0..=8 {
+        let b = Block::lava(level);
+        assert_eq!(b.lava_level(), Some(level));
+        assert_eq!(b.emission(), 15);
+        for x in 14..=16 {
+            for z in 4..=6 {
+                w.set(x, 110, z, b);
+            }
+        }
+        let surface = w.water_surface([15.5, 110., 5.5]);
+        let mut player = Player::in_world(&w);
+        player.relocate([15.5, 110., 5.5]);
+        let (_, distance) = player.sight(&mut w, -Vec3::Y, 5.).unwrap();
+        assert!((player.eye().y - distance - surface).abs() < 0.0001);
+        for dy in [-0.005, 0.005] {
+            let at = [15.5, surface + dy, 5.5];
+            assert_eq!(w.loaded_medium(at).is_lava(), dy < 0.);
+            assert_eq!(
+                body_contact(at, 0.125, 0.25, |p| w.loaded_block(p).unwrap()).lava,
+                dy < 0.
+            );
+        }
     }
 }

@@ -251,7 +251,7 @@ pub(super) fn exit_near(
         if [-0.01, 0., 1.].into_iter().any(|h| {
             matches!(
                 block(world, h),
-                Block::Fire | Block::SoulFire | Block::Cactus | Block::Lava | Block::FlowingLava
+                b if b.is_fire() || b == Block::Cactus || b.is_lava()
             )
         }) {
             continue;

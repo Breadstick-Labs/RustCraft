@@ -29,7 +29,7 @@ fn material(block: Block) -> String {
     let visible = match block {
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
-        Block::FlowingLava => Block::Lava,
+        b if b.is_lava() => Block::Lava,
         Block::PoweredRepeater => Block::Repeater,
         _ => Block::from_launch_id(block.launch_id()).unwrap_or(block),
     };

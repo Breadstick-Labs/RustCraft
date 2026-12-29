@@ -8,6 +8,8 @@ pub struct ServerRules {
     pub spawn_animals: bool,
     pub spawn_monsters: bool,
     pub mob_griefing: bool,
+    pub water_source_conversion: bool,
+    pub lava_source_conversion: bool,
     pub pvp: bool,
     pub natural_regeneration: bool,
     pub advance_time: bool,
@@ -20,6 +22,8 @@ impl Default for ServerRules {
             spawn_animals: true,
             spawn_monsters: true,
             mob_griefing: true,
+            water_source_conversion: true,
+            lava_source_conversion: false,
             pvp: true,
             natural_regeneration: true,
             advance_time: true,
@@ -32,6 +36,8 @@ impl Default for ServerRules {
 fn older_worlds_keep_food_recovery_enabled() {
     let rules: ServerRules = serde_json::from_str(r#"{"pvp":false}"#).unwrap();
     assert!(!rules.pvp);
+    assert!(rules.water_source_conversion);
+    assert!(!rules.lava_source_conversion);
     assert!(rules.natural_regeneration);
 }
 

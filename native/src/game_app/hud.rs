@@ -698,7 +698,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
         b if b.is_air() || b == Block::EndGateway => return None,
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
-        Block::FlowingLava => Block::Lava,
+        b if b.is_lava() => Block::Lava,
         _ => block,
     };
     let icon = crate::item_art::material_stack(block);

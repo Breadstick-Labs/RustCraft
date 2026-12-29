@@ -58,7 +58,7 @@ impl Navigation {
         // Gravity acts once, on the first active step before hovering.
         let (horizontal, vertical, fall) = if water(current) {
             (0.8, 0.8, 0.005)
-        } else if matches!(current, Block::Lava | Block::FlowingLava) {
+        } else if current.is_lava() {
             (0.5, 0.5, 0.02)
         } else {
             (0.91, 0.98, 0.08 * 0.98)

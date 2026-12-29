@@ -9,12 +9,7 @@ fn exposed(world: &mut World, [x, y, z]: [f32; 3]) -> bool {
         (y.floor() as i32 - 1..=(y + HEIGHT - 0.0001).floor() as i32).any(|h| {
             matches!(
                 world.get(x.floor() as i32 + dx, h, z.floor() as i32 + dz),
-                Block::Fire
-                    | Block::SoulFire
-                    | Block::MagmaBlock
-                    | Block::Lava
-                    | Block::FlowingLava
-                    | Block::Cactus
+                b if b.is_fire() || b.is_lava() || matches!(b,Block::MagmaBlock | Block::Cactus)
             )
         })
     })
@@ -143,12 +138,11 @@ impl Player {
                     || water.water_level().is_some_and(|level| level >= 8)
                     || world.get(u, h + 1, v) != Block::Air
                     || world.get(u, h + 2, v) != Block::Air
+                    || below.is_lava()
                     || below.campfire_lit()
                     || matches!(
                         below,
                         Block::MagmaBlock
-                            | Block::Lava
-                            | Block::FlowingLava
                             | Block::BubbleColumnDown
                             | Block::Cactus
                             | Block::Fire

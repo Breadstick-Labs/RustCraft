@@ -120,7 +120,7 @@ fn obscurity(vision: super::Vision, far: f32) -> [f32; 4] {
     let blind = f32::from(vision.blindness.min(20)) / 20.;
     let dark = f32::from(vision.darkness.min(22)) / 22.;
     if blind == 0. && dark == 0. {
-        return [0.; 4];
+        return [0., 0., 0., vision.water];
     }
     // Fading one effect cannot reveal terrain concealed by the other.
     let fog = |limit: f32, amount| far + (limit.min(far) - far) * amount;
@@ -132,7 +132,7 @@ fn obscurity(vision: super::Vision, far: f32) -> [f32; 4] {
     } else {
         near
     };
-    [near, blind_end.min(dark_end), blind.max(dark), 0.]
+    [near, blind_end.min(dark_end), blind.max(dark), vision.water]
 }
 
 impl CameraUniform {

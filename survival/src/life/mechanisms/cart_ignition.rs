@@ -35,9 +35,7 @@ pub(in crate::life) fn heat_arrow(
     let end = cell(dest);
     loop {
         match w.loaded_block(p) {
-            Some(Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava) => {
-                fire_ticks = fire_ticks.max(100)
-            }
+            Some(b) if b.is_fire() || b.is_lava() => fire_ticks = fire_ticks.max(100),
             Some(b) if b.is_water() || b.is_waterlogged() => fire_ticks = 0,
             _ => {}
         }

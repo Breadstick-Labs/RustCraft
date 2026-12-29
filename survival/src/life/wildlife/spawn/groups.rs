@@ -178,7 +178,7 @@ impl Life {
             }
             Category::Animal if kind == Strider => {
                 return (self.rules.spawn_animals
-                    && matches!(floor, Block::Lava | Block::FlowingLava)
+                    && floor.is_lava()
                     && w.get(x, y, z) == Block::Air)
                     .then_some(feet);
             }

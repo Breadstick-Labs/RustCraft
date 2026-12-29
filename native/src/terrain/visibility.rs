@@ -7,6 +7,7 @@ use rustcraft_voxel::shape::layer_height;
 enum Shape {
     Air,
     Water,
+    Lava,
     Waterlogged,
     Glass,
     Cutout,
@@ -26,6 +27,7 @@ static SHAPES: std::sync::LazyLock<[Shape; Block::ALL.len()]> = std::sync::LazyL
         table[i] = match Block::ALL[i] {
             b if b.is_air() => Shape::Air,
             b if b.is_water() => Shape::Water,
+            b if b.is_lava() => Shape::Lava,
             b if b.is_waterlogged() => Shape::Waterlogged,
             b if matches!(b.launch_id(), 4389..=4391) => Shape::Air,
             Block::Glass => Shape::Glass,
@@ -60,6 +62,7 @@ struct Row {
     cubes: u32,
     opaque: u32,
     water: u32,
+    lava: u32,
     glass: u32,
     models: u32,
     layers: u32,
@@ -71,6 +74,7 @@ impl Row {
         match shape {
             Shape::Air => return,
             Shape::Water => self.water |= bit,
+            Shape::Lava => self.lava |= bit,
             Shape::Waterlogged => {
                 self.water |= bit;
                 self.models |= bit;
@@ -94,6 +98,7 @@ impl Row {
         // Rotations only move the single border bit into the interior.
         let hidden = neighbor.opaque.rotate_right(shift)
             | (self.water & neighbor.water.rotate_right(shift))
+            | (self.lava & neighbor.lava.rotate_right(shift))
             | (self.glass & neighbor.glass.rotate_right(shift));
         self.cubes & !hidden
     }
@@ -164,7 +169,8 @@ impl Faces {
                     // A flat layer covers the cube underneath, while a
                     // recessed water surface can still show through the gap.
                     // Its own top always sits below the cell above it.
-                    (row.exposed(rows[i + STRIDE], 0) & (!rows[i + STRIDE].layers | row.water))
+                    (row.exposed(rows[i + STRIDE], 0)
+                        & (!rows[i + STRIDE].layers | row.water | row.lava))
                         | row.layers,
                     row.exposed(rows[i - 1], 0),
                     row.exposed(rows[i + 1], 0),
@@ -288,7 +294,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                     let neighbor = read(p).water_material();
                     if axis == 1
                         && positive
-                        && !block.is_water()
+                        && !block.is_fluid()
                         && layer_height(neighbor).is_some()
                     {
                         return false;
@@ -300,6 +306,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                             // mesher compares the two color identities.
                             || matches!(neighbor.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386)
                             || (neighbor.is_water() && !block.is_water())
+                            || (neighbor.is_lava() && !block.is_lava())
                             || (neighbor == Block::Glass && block != neighbor))
                 });
                 assert!(faces.plane(axis, positive, plane, area).eq(expected));

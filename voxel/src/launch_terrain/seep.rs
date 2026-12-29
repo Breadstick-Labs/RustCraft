@@ -82,8 +82,8 @@ impl Outlet {
             let block = match (s.water(), col.get_signed(x, s.y, z)) {
                 (true, Air) => FlowingWater,
                 (false, Air) if s.cooled == Some(s.y) => Cobblestone,
-                (false, Air) => FlowingLava,
-                (true, FlowingLava) | (false, FlowingWater) => Cobblestone,
+                (false, Air) => LavaFlow2,
+                (true, LavaFlow2 | FallingLava) | (false, FlowingWater) => Cobblestone,
                 _ => continue,
             };
             col.set_signed(x, s.y, z, block);
@@ -94,7 +94,7 @@ impl Outlet {
             };
             let falling = match col.get_signed(x, s.y, z) {
                 FlowingWater => FallingWater,
-                FlowingLava => FlowingLava,
+                LavaFlow2 => FallingLava,
                 _ => continue,
             };
             for y in (col.min_y()..s.y).rev() {
@@ -102,7 +102,7 @@ impl Outlet {
                     (_, Air | TallGrass) if s.cooled == Some(y) => Cobblestone,
                     (_, Air | TallGrass) => falling,
                     (true, Lava) => Obsidian,
-                    (true, FlowingLava) => Cobblestone,
+                    (true, LavaFlow2 | FallingLava) => Cobblestone,
                     (false, Water | FlowingWater | FallingWater) => Stone,
                     _ => break,
                 };
