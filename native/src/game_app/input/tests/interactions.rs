@@ -1263,15 +1263,25 @@ fn armorer_click_and_touch_choose_by_press_stance_with_or_without_offhand() {
 
 #[test]
 fn offhand_mouse_use_is_one_press_and_one_release_even_after_a_pickup() {
-    for id in ITEMS.iter().map(|d| d.id).filter(|&id| combat::holdable(id) || consumable(id)) {
+    for id in ITEMS
+        .iter()
+        .map(|d| d.id)
+        .filter(|&id| combat::holdable(id) || consumable(id))
+    {
         let mut a = Explorer::default();
         a.gear.offhand = Some(Stack::one(id));
         let (mut input, _) = sample(vec![secondary(true), secondary(false)], &mut a);
         assert!(matches!(input.next_command(), Some(Command::Use)), "{id}");
         if combat::holdable(id) {
-            assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)), "{id}");
+            assert!(
+                matches!(input.next_command(), Some(Command::ReleaseWeapon)),
+                "{id}"
+            );
         } else {
-            assert!(matches!(input.next_command(), Some(Command::EndMeal)), "{id}");
+            assert!(
+                matches!(input.next_command(), Some(Command::EndMeal)),
+                "{id}"
+            );
         }
         assert!(input.next_command().is_none());
     }
@@ -1289,7 +1299,9 @@ fn offhand_mouse_use_is_one_press_and_one_release_even_after_a_pickup() {
     s.explorer.pack.items.belt[0] = Some(Stack::one(278));
     s.input.touch_meal(&s.explorer, 0, true);
     s.frame(vec![]);
-    for _ in 0..=MEAL_TICKS { s.tick(); }
+    for _ in 0..=MEAL_TICKS {
+        s.tick();
+    }
     assert_eq!(s.explorer.vitals.food, 4);
     assert_eq!(s.explorer.gear.offhand, Some(Stack::one(260)));
     assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(278)));

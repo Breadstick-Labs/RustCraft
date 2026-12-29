@@ -14,7 +14,8 @@ pub(super) fn reel_hint(
     player: &Player,
     press: &str,
 ) -> Option<String> {
-    if actor.pack.items.belt[player.slot]?.id != 346
+    if actor.pack.items.belt[player.slot].is_none_or(|s| s.id != 346)
+        && actor.gear.offhand.is_none_or(|s| s.id != 346)
         || input::locked(actor)
         || actor.interaction.resting()
     {

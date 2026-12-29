@@ -266,7 +266,9 @@ fn interact_named(
             (DragSource::Slot(from), _) => Some(Command::MoveStack(from, index)),
             (DragSource::Catalog(i), Slot::Belt(slot)) => Some(Command::CreativeAssign(i, slot)),
             (DragSource::Catalog(i), Slot::Offhand) => Some(Command::CatalogSlot {
-                slot: Slot::Offhand, expected: value, index: Some(i)
+                slot: Slot::Offhand,
+                expected: value,
+                index: Some(i),
             }),
             _ => None,
         };
@@ -575,8 +577,9 @@ impl Palette {
                                     }
                                     if let Some(payload) =
                                         response.dnd_release_payload::<DragStack>()
-                                        && let DragSource::Slot(slot @ (Slot::Belt(_) | Slot::Offhand)) =
-                                            payload.source
+                                        && let DragSource::Slot(
+                                            slot @ (Slot::Belt(_) | Slot::Offhand),
+                                        ) = payload.source
                                     {
                                         cmd = Some(Command::QuickMove(slot));
                                     } else if let Some(key) = number(&response) {

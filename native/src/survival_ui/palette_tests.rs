@@ -64,14 +64,22 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
         let left = belt - egui::vec2(1.18 * belt_side, 0.);
         for changed in [false, true] {
             actor.gear.offhand = Some(Stack::one(700));
-            frame(&actor, vec![Event::PointerMoved(tile), button(tile, Primary, true)]);
+            frame(
+                &actor,
+                vec![Event::PointerMoved(tile), button(tile, Primary, true)],
+            );
             frame(&actor, vec![Event::PointerMoved(left)]);
-            if changed { actor.gear.offhand = None; }
+            if changed {
+                actor.gear.offhand = None;
+            }
             let result = frame(&actor, vec![button(left, Primary, false)]).0;
             if changed {
                 assert!(result.is_none());
             } else {
-                assert!(matches!(result, Some(Command::CatalogSlot {slot: Slot::Offhand, index: Some(_), expected: Some(s)}) if s == Stack::one(700)), "{result:?}");
+                assert!(
+                    matches!(result, Some(Command::CatalogSlot {slot: Slot::Offhand, index: Some(_), expected: Some(s)}) if s == Stack::one(700)),
+                    "{result:?}"
+                );
             }
         }
         for (src, dst) in [(belt, tile), (tile, belt)] {
