@@ -73,13 +73,54 @@ impl Input {
 #[derive(Default)]
 pub struct InputBuffer {
     latest: Input,
-    edges: std::collections::VecDeque<(u64, Input, bool)>,
+    edges: std::collections::VecDeque<Edge>,
     sequence: u64,
     pub(crate) applied: u64,
     pub(crate) use_sneak: Option<bool>,
     strides: crate::movement::Strides,
-    tap: Option<[i8; 2]>,
+    tap: Option<Tap>,
     jump: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    sequence: u64,
+    input: Input,
+    pulse: bool,
+    approach: Option<Tap>,
+}
+
+impl Edge {
+    fn new(sequence: u64, input: Input, pulse: bool) -> Self {
+        Self {
+            sequence,
+            input,
+            pulse,
+            approach: None,
+        }
+    }
+}
+
+// A short step can finish while both the sender and the host are
+// waiting to sample it. Releasing a modifier after stopping must not
+// change the distance of that step.
+#[derive(Clone, Copy)]
+struct Tap {
+    sequence: u64,
+    slot: u8,
+    yaw: f32,
+    pitch: f32,
+    movement: [i8; 2],
+    descend: bool,
+    sprint: bool,
+}
+
+impl Tap {
+    fn apply(self, input: &mut Input) {
+        input.movement = self.movement;
+        input.descend = self.descend;
+        input.sprint = self.sprint;
+    }
 }
 
 impl From<Input> for InputBuffer {
@@ -131,7 +172,8 @@ impl InputBuffer {
 
     /// A direction pressed and released between samples still owns one step.
     pub fn has_movement_tap(&self) -> bool {
-        self.latest.movement == [0, 0] && self.tap.is_some()
+        (self.latest.movement == [0, 0] && self.tap.is_some())
+            || self.edges.iter().any(|edge| edge.approach.is_some())
     }
 
     pub(crate) fn control_transition(&self, input: Input) -> bool {
@@ -173,7 +215,7 @@ impl InputBuffer {
             } else {
                 sample
             };
-            self.edges.push_back((self.sequence, edge, pulse));
+            self.edges.push_back(Edge::new(self.sequence, edge, pulse));
         }
         if pulse {
             self.latest = held.released();
@@ -181,8 +223,17 @@ impl InputBuffer {
         }
         // Repeated redraws of a held key are not new taps. Otherwise a
         // release lingers for an extra tick on high refresh rate displays.
-        if held.movement != [0, 0] && held.movement != self.latest.movement {
-            self.tap = Some(held.movement);
+        if held.movement != [0, 0] && (held.movement != self.latest.movement || self.tap.is_some())
+        {
+            self.tap = Some(Tap {
+                sequence: self.sequence,
+                slot: held.slot,
+                yaw: held.yaw,
+                pitch: held.pitch,
+                movement: held.movement,
+                descend: held.descend,
+                sprint: held.sprint,
+            });
         }
         self.jump |= held.jump && !self.latest.jump;
         self.latest = Input {
@@ -212,20 +263,17 @@ impl InputBuffer {
     // Both the camera and simulation look at the same next edge. Only
     // sample() advances the queue and acknowledges the input.
     pub(crate) fn preview(&self) -> Input {
-        let (_, mut input, pulse) =
-            self.edges
-                .front()
-                .copied()
-                .unwrap_or((self.sequence, self.latest, false));
-        if !pulse {
-            input.movement = if self.latest.movement == [0, 0] {
-                self.tap.unwrap_or_default()
-            } else {
-                self.latest.movement
-            };
+        let edge = self.edges.front();
+        let mut input = edge.map_or(self.latest, |edge| edge.input);
+        if !edge.is_some_and(|edge| edge.pulse) {
             input.jump = self.jump || self.latest.jump;
-            input.descend = self.latest.descend;
-            input.sprint = self.latest.sprint;
+            if let Some(tap) = self.tap {
+                tap.apply(&mut input);
+            } else {
+                input.movement = self.latest.movement;
+                input.descend = self.latest.descend;
+                input.sprint = self.latest.sprint;
+            }
         }
         input
     }
@@ -271,20 +319,77 @@ impl InputBuffer {
         }
     }
 
+    /// A crouched approach and a standing placement need two stances.
+    /// Pin the unsent step to the first action at or after it. This
+    /// preserves input order and leaves all 64 action slots available.
+    pub fn finish_approach(&mut self, last_sent: [i8; 2], last_stationary: u64) {
+        if let Some(tap) = self.tap.take()
+            && (tap.movement != last_sent || self.applied < last_stationary)
+            && let Some(edge) = self
+                .edges
+                .iter_mut()
+                .find(|edge| edge.sequence >= tap.sequence)
+        {
+            edge.approach = Some(tap);
+        }
+    }
+
+    /// A menu cancels unsent movement without discarding a click or slot.
+    pub fn cancel_tap(&mut self) {
+        self.tap = None;
+        for edge in &mut self.edges {
+            edge.approach = None;
+        }
+    }
+
     /// Send one queued action as of a stationary press. The sequence limit
     /// includes any earlier slot changes. Leave newer taps and controls
     /// untouched for the next packet.
     pub fn take_stationary_through(&mut self, through: u64) -> Option<Input> {
-        if self.edges.front()?.0 > through {
+        let first = self.edges.front_mut()?;
+        if first.sequence > through {
             return None;
         }
-        let (sequence, edge, _) = self.edges.pop_front()?;
-        self.applied = sequence;
-        Some(Input {
+        if let Some(tap) = first.approach
+            && tap.sequence < first.sequence
+        {
+            // The press still owns its original sequence and stance.
+            first.approach = None;
+            self.applied = tap.sequence;
+            let mut step = Input {
+                slot: tap.slot,
+                yaw: tap.yaw,
+                pitch: tap.pitch,
+                ..first.input.released()
+            };
+            tap.apply(&mut step);
+            return Some(step);
+        }
+        let edge = self.edges.pop_front()?;
+        self.applied = edge.sequence;
+        let mut sample = Input {
             movement: [0, 0],
             jump: false,
-            ..edge
-        })
+            ..edge.input
+        };
+        if let Some(tap) = edge.approach {
+            // An action and a step captured together stay together.
+            tap.apply(&mut sample);
+        } else if sample.edit.is_none()
+            && sample.command.is_none()
+            && let Some(next) = self.edges.front_mut()
+            && let Some(tap) = next.approach
+            && tap.sequence < next.sequence
+        {
+            // Coalesce an earlier slot selection with a movement-only
+            // sample. Never fold the motion of a later action into it.
+            next.approach = None;
+            self.applied = tap.sequence;
+            sample.yaw = tap.yaw;
+            sample.pitch = tap.pitch;
+            tap.apply(&mut sample);
+        }
+        Some(sample)
     }
 
     /// A client sends one stance per packet, so send the stance of the
@@ -299,17 +404,17 @@ impl InputBuffer {
 
     pub(crate) fn sample_for_tick(&mut self) -> Input {
         let input = self.preview();
-        let (sequence, edge, pulse) =
-            self.edges
-                .pop_front()
-                .unwrap_or((self.sequence, self.latest, false));
-        self.applied = sequence;
-        // A queued Use owns the stance for its ray. Movement still follows
-        // the most recent controls, including a later release of Sneak.
-        self.use_sneak = edge.is_use().then_some(edge.descend);
+        let edge = self
+            .edges
+            .pop_front()
+            .unwrap_or_else(|| Edge::new(self.sequence, self.latest, false));
+        self.applied = edge.sequence;
+        // The ray belongs to the Use press, even if this step came from
+        // an earlier tap with a different stance.
+        self.use_sneak = edge.input.is_use().then_some(edge.input.descend);
         // If all three strides were already shown, a late tap must
         // survive into the next tick instead of being silently discarded.
-        if !pulse && self.strides[2].is_none() {
+        if !edge.pulse && self.strides[2].is_none() {
             self.tap = None;
             self.jump = false;
         }

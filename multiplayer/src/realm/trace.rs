@@ -40,3 +40,79 @@ pub(super) fn bridge(layer: &mut Layer, player: &mut Player, actor: &mut Explore
     actor.reset_fall();
     actor.pack.items.belt[0] = rustcraft_survival::placement::pick(Block::Dirt);
 }
+
+#[test]
+fn a_slow_tap_before_a_standing_placement_survives_one_host_sample() -> anyhow::Result<()> {
+    use super::{Command, Dimension, Edit, Input, Simulation};
+    use rustcraft_survival::progress::Mode;
+    use rustcraft_voxel::Generator;
+
+    let site = [15, 119, -1];
+    let mut expected = None;
+    for split in [true, false] {
+        for place in [true, false] {
+            let mut game = Simulation::new(61, Generator::CURRENT, Mode::Survival)?;
+            let id = [17; 32];
+            let (_, mut baseline) = game.join(id, "Builder".into(), 1)?;
+            let player = &mut game.online.get_mut(&id).unwrap().player;
+            let actor = game.explorers.get_mut(&id).unwrap();
+            bridge(
+                game.layers.get_mut(&Dimension::Overworld).unwrap(),
+                player,
+                actor,
+                true,
+            );
+            player.relocate([15.5, 120., -0.2]);
+            let idle = Input {
+                pitch: player.pitch,
+                sprint: true,
+                ..Default::default()
+            };
+            game.input(&id, idle)?;
+            game.step();
+            // Fill the remaining request window with a slow approach,
+            // a stop while sneaking and a final standing press or idle.
+            for _ in 0..5 {
+                game.input(&id, idle)?;
+            }
+            let slow = Input {
+                descend: true,
+                ..idle
+            };
+            game.input(
+                &id,
+                Input {
+                    movement: [0, 1],
+                    ..slow
+                },
+            )?;
+            if split {
+                game.step();
+            }
+            game.input(&id, slow)?;
+            game.input(
+                &id,
+                Input {
+                    command: place.then_some(Command::Use),
+                    edit: place.then_some(Edit::Place(site)),
+                    ..idle
+                },
+            )?;
+            game.step();
+            let frame = game.frame(&id, &mut baseline)?;
+            assert_eq!(frame.resolved.through, 9);
+            assert_eq!(
+                frame.placed().map(|r| (r.sequence, r.cell)),
+                place.then_some((9, site))
+            );
+            assert_eq!(frame.explorer.pack.items.belt[0].is_none(), place);
+            assert!(frame.player.grounded() && frame.player.feet[2] < -0.2);
+            let feet = *expected.get_or_insert(frame.player.feet);
+            assert_eq!(frame.player.feet, feet);
+            game.step();
+            assert_eq!(game.online[&id].player.feet, feet);
+            assert!(!game.online[&id].player.sneaking);
+        }
+    }
+    Ok(())
+}

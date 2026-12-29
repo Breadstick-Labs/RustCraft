@@ -185,6 +185,69 @@ fn repeated_missed_ticks_cannot_accumulate_an_unbounded_camera_error() {
 }
 
 #[test]
+fn a_matched_reply_never_pulls_the_camera_through_a_low_ceiling() {
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    for lintel in [Block::Air, Block::Stone] {
+        for release in [182, 199, 208, 214] {
+            let (mut world, mut host, mut walk) = runway();
+            host.relocate([8.5, 121., 9.8]);
+            world.set(8, 122, 8, lintel);
+            walk.sprint = true;
+            let idle = Input {
+                movement: [0, 0],
+                ..walk
+            };
+            idle.step_player(&mut world, &mut host, &actor).unwrap();
+            let mut motion = Motion::default();
+            motion.receive(start, 0, host, 0, &actor, &mut world);
+            for ms in 0..=215 {
+                // The host folds two requests into one stride, then
+                // folds the next repeat and the stop into a single rest.
+                if ms == 166 || ms == 215 {
+                    let before = motion.position(t(ms)).unwrap();
+                    let step = if ms == 166 { walk } else { idle };
+                    step.step_player(&mut world, &mut host, &actor).unwrap();
+                    motion.receive(
+                        t(ms),
+                        if ms == 166 { 1 } else { 2 },
+                        host,
+                        0,
+                        &actor,
+                        &mut world,
+                    );
+                    let after = motion.position(t(ms)).unwrap();
+                    assert!(before.abs_diff_eq(after, 1e-5), "{before} -> {after}");
+                }
+                if [0, 116, 166, release].contains(&ms) {
+                    motion.sent(
+                        t(ms),
+                        if ms == release { idle } else { walk },
+                        None,
+                        &actor,
+                        &mut world,
+                    );
+                }
+                let drawn = motion.position(t(ms)).unwrap();
+                assert!(
+                    rustcraft_voxel::player::can_occupy_loaded(&world, drawn.into()),
+                    "{drawn}"
+                );
+            }
+            assert!(motion.pending.is_empty());
+            assert_eq!(motion.predicted_feet(), Some(host.feet));
+            assert!(
+                motion
+                    .position(t(1100))
+                    .unwrap()
+                    .abs_diff_eq(host.feet.into(), 1e-5)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_late_held_step_never_adds_a_burst_or_a_slow_tail_to_a_stop() {
     for extra in [1_u32, 2] {
         let (mut world, mut host, walk) = runway();
