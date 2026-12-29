@@ -90,15 +90,19 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev libudev-dev
       - name: Compile workspace tests and run representative regressions
         run: |
-          cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --features rustcraft-native/item-studio -- \
+          cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --no-fail-fast --features rustcraft-native/item-studio -- \
             game_app::input:: game_app::gamepad:: online:: lan_timeout_guidance hotbar transfer ::chat:: ::commands:: \
             block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol:: \
+            liquids:: fluid_tests:: legacy_lava flat_streams_cross contact_hardens water:: launch_terrain::seep wet_faces_share_edges water_vision_adapts \
             registry:: inventory::contracts:: migration:: life::cages::upgrade:: save::every_saved_state \
             life::identity:: life::creepers:: an_unloaded_mineshaft life::frog_gates:: life::wildlife::relic::trial::admission:: life::wildlife::tests::tusks::crossing:: \
             life::wildlife::brain::records:: life::wildlife::hostile::chase::history_tests:: life::wildlife::relic::trial::spent:: an_omen_retires_the_saddle \
             only_an_actual_shaft a_scavenged_container streaming::seams::tests:: connection::tests:: realm::trace:: wire::compact:: an_ordinary_update_saves crowd_exercises_the_visible_entity_cap \
             a_receipt_cannot_put_back placement_trace_uses_the_local_press mesh_publication_does_not_decide the_placement_receipt_and_the_final_terrain shared_sections_release a_high_edit_and_its_removal \
             realm::checkpoint::tests:: recovery::tests:: slots::upgrade:: active_tickets_cannot realm::stress::digests::
+
+      - name: Test fluid spread, bucket targeting and dropped items
+        run: cargo test --locked --workspace --features rustcraft-native/item-studio --no-fail-fast --test fluid_parity --test ground_items --test world_motion
 
   workspace:
     name: Check Windows workspace
