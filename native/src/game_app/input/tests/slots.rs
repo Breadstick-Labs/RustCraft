@@ -3,10 +3,14 @@ use rustcraft_net::{Edit, Input, InputBuffer};
 use rustcraft_survival::Stack;
 
 fn select(key: Key) -> egui::Event {
+    key_event(key, true)
+}
+
+fn key_event(key: Key, pressed: bool) -> egui::Event {
     egui::Event::Key {
         key,
         physical_key: None,
-        pressed: true,
+        pressed,
         repeat: false,
         modifiers: Default::default(),
     }
@@ -291,6 +295,109 @@ fn wheel_bursts_share_the_click_bound_and_leave_the_final_slot_selected() {
     assert_eq!(calls.len(), GESTURES);
     for (i, call) in calls.into_iter().enumerate() {
         assert_eq!(call, ("use", (i % 9) as u8));
+    }
+}
+
+#[test]
+fn a_click_and_a_step_in_one_draw_reach_the_sender_in_order() {
+    use crate::connection::Controls;
+    for key in [Key::W, Key::Space] {
+        for release in [false, true] {
+            for click_first in [false, true] {
+                let mut explorer = Explorer::default();
+                explorer.pack.items.belt[0] = Some(Stack::one(3));
+                let mut step = vec![select(key)];
+                if release {
+                    step.push(key_event(key, false));
+                }
+                let click = vec![secondary(true), secondary(false)];
+                let events = if click_first {
+                    [click, step]
+                } else {
+                    [step, click]
+                };
+                let (mut input, frame) = sample(events.concat(), &mut explorer);
+                let held = Input {
+                    movement: [0, i8::from(frame.walk == Vec2::Y)],
+                    jump: frame.jump,
+                    command: input.next_command(),
+                    edit: Some(Edit::Place([15, 119, -1])),
+                    ..Default::default()
+                };
+                let mut keys = Controls::default();
+                let tap = frame.tap(held).filter(|_| frame.walk_tap != Vec2::ZERO);
+                for (sample, jump) in frame.ordered(held, tap, vec![]) {
+                    keys.push_frame(sample, jump, false);
+                }
+                let now = Instant::now();
+                let first = keys.sample(now, now).unwrap().input;
+                assert!(first.is_use());
+                if click_first {
+                    assert_eq!((first.movement, first.jump), ([0, 0], false));
+                    assert!(keys.urgent());
+                }
+                let motion = if click_first {
+                    keys.sample(now, now).unwrap().input
+                } else {
+                    first
+                };
+                assert_eq!(motion.movement, [0, i8::from(key == Key::W)]);
+                assert_eq!(motion.jump, key == Key::Space);
+                assert_eq!(motion.is_use(), !click_first);
+                let last = keys.sample(now, now).unwrap().input;
+                assert_eq!((last.movement, last.jump), (held.movement, held.jump));
+                assert!(!last.is_use());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_jump_between_clicks_does_not_pull_forward_across_either_press() {
+    use crate::connection::Controls;
+    for held in [false, true] {
+        let mut events = vec![secondary(true), secondary(false), select(Key::Space)];
+        if !held {
+            events.push(key_event(Key::Space, false));
+        }
+        events.extend([
+            select(Key::Num2),
+            secondary(true),
+            secondary(false),
+            select(Key::W),
+        ]);
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(Stack::one(3));
+        explorer.pack.items.belt[1] = Some(Stack::one(4));
+        let (mut input, frame) = sample(events, &mut explorer);
+        let moving = Input {
+            slot: 1,
+            command: input.next_command(),
+            edit: Some(Edit::Place([15, 119, -1])),
+            movement: [0, 1],
+            jump: frame.jump,
+            ..Default::default()
+        };
+        let earlier = frame.earlier_clicks(moving, |_| moving.edit);
+        let mut keys = Controls::default();
+        for (sample, jump) in frame.ordered(moving, None, earlier) {
+            keys.push_frame(sample, jump, false);
+        }
+        let now = Instant::now();
+        for (slot, jump) in [(0, false), (1, true)] {
+            let click = keys.sample(now, now).unwrap().input;
+            assert!(click.is_use());
+            assert_eq!(
+                (click.slot, click.jump, click.movement),
+                (slot, jump, [0, 0])
+            );
+        }
+        let walk = keys.sample(now, now).unwrap().input;
+        assert_eq!(
+            (walk.is_use(), walk.jump, walk.movement),
+            (false, held, [0, 1])
+        );
+        assert!(!keys.urgent());
     }
 }
 

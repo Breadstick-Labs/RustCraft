@@ -31,7 +31,6 @@ pub struct SampledInput {
 #[derive(Default)]
 pub struct Controls {
     input: InputBuffer,
-    stationary_through: u64,
     brush_slot: Option<u8>,
     suppressed: bool,
     jump_held: bool,
@@ -95,14 +94,11 @@ impl Controls {
         // Capture a completed step before a fresh action takes its own aim.
         // Movement after the action belongs to a later sample.
         if input.movement == [0, 0]
-            && self.input.finish_approach(
-                self.last_sent,
-                self.stationary_through,
-                self.jump_pending || input.jump,
-            )
+            && self
+                .input
+                .finish_approach(self.last_sent, self.jump_pending || input.jump)
         {
             self.jump_pending = false;
-            self.stationary_through = self.sequence();
         }
         wake || !already_urgent && self.urgent()
     }
@@ -130,7 +126,7 @@ impl Controls {
         if now < deadline && !self.urgent() {
             return None;
         }
-        let queued = self.input.take_stationary_through(self.stationary_through);
+        let queued = self.input.take_stationary();
         let (input, turned) = if let Some(press) = queued {
             (press, None)
         } else {

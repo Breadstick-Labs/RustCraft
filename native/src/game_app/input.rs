@@ -36,6 +36,7 @@ pub(super) enum EditIntent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SlotPress {
+    edge: usize,
     pub slot: u8,
     pub intent: EditIntent,
     pub sneak: Option<bool>,
@@ -71,6 +72,8 @@ pub(super) struct FrameInput {
     pub edit: Option<EditIntent>,
     // Only allocated when a click precedes a different action, stance or slot.
     pub earlier: Vec<SlotPress>,
+    pub before_motion: usize,
+    pub before_jump: usize,
     // Only distinct releases followed by fresh presses of the same button.
     pub extra_clicks: usize,
     pub mine_restart: bool,
@@ -471,8 +474,21 @@ impl PlayInput {
             }
             _ => 0,
         };
+        let extra_clicks = extra_clicks.min(GESTURES.saturating_sub(1 + earlier.len()));
+        // Only count presses that survived cancellation, hotbar changes
+        // and the per-draw limit. Both buttons share a bounded sample.
+        let clicks = earlier.iter().map(|press| press.edge).chain(
+            actions
+                .clicks(first_use..actions.edges.len())
+                .filter(|&(_, intent)| Some(intent) == edit)
+                .take(1 + extra_clicks)
+                .map(|(index, _)| index),
+        );
+        let (before_motion, before_jump) = actions.order(clicks, &self.pad);
         FrameInput {
-            extra_clicks: extra_clicks.min(GESTURES.saturating_sub(1 + earlier.len())),
+            before_motion,
+            before_jump,
+            extra_clicks,
             earlier,
             mine_restart,
             mine_ended,
@@ -567,6 +583,7 @@ impl PlayInput {
                 continue;
             }
             earlier.push(SlotPress {
+                edge: index,
                 slot: slot as u8,
                 intent,
                 sneak: (intent == EditIntent::Use && explorer.mount.is_none() && !explorer.flying)

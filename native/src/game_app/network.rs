@@ -302,6 +302,56 @@ impl input::FrameInput {
             .chain(release.filter(|_| self.mine_ended))
     }
 
+    // An input batch can contain an entire press before the first step.
+    // Deliver that prefix at rest to both owners, then the tap (if any)
+    // and live controls. Each aim is resolved before prediction begins.
+    pub(super) fn ordered(
+        &self,
+        input: Input,
+        tap: Option<Input>,
+        earlier: Vec<Input>,
+    ) -> impl Iterator<Item = (Input, Option<bool>)> + use<> {
+        let mut clicks = earlier.into_iter().chain(self.clicks(input)).peekable();
+        let mut stationary = Vec::new();
+        let mut count = 0;
+        let mut jump = self.jump_press;
+        while count < self.before_motion {
+            let Some(mut press) = clicks.next() else {
+                break;
+            };
+            let with_jump = count >= self.before_jump && press.command.is_some();
+            let rising = with_jump && jump == Some(true);
+            press.movement = [0, 0];
+            press.jump = rising || (with_jump && input.jump);
+            stationary.push((press, Some(rising)));
+            count += usize::from(press.command.is_some());
+            if rising {
+                jump = Some(false);
+            }
+        }
+        let next_slot = clicks.peek().map_or(input.slot, |click| click.slot);
+        let restore = (!stationary.is_empty() && clicks.peek().is_none()).then_some(Input {
+            command: None,
+            edit: input
+                .edit
+                .filter(|edit| matches!(edit, Edit::Mine(_)) && !self.mine_ended),
+            ..input
+        });
+        let live = tap
+            .filter(|_| self.walk_tap != glam::Vec2::ZERO || jump == Some(true))
+            .map(|tap| Input {
+                slot: next_slot,
+                jump: input.jump || jump == Some(true),
+                ..tap
+            })
+            .into_iter()
+            .chain(clicks)
+            .chain(restore)
+            .enumerate()
+            .map(move |(i, sample)| (sample, jump.map(|pressed| i == 0 && pressed)));
+        stationary.into_iter().chain(live)
+    }
+
     // A complete down/up pair in one draw must never become held input
     // during a stall. Queue the press before the real state. Only the
     // latter can carry an action, so the tap cannot duplicate a use.
@@ -376,23 +426,27 @@ impl Desktop {
         view
     }
 
-    fn edit_hint(&mut self, press: input::SlotPress) -> Option<Edit> {
-        let player = self.press_view(press.slot, press.sneak);
-        self.aimed_block_in(&player).map(|hit| match press.intent {
+    fn edit_hint(
+        &mut self,
+        slot: u8,
+        intent: input::EditIntent,
+        sneak: Option<bool>,
+    ) -> Option<Edit> {
+        let player = self.press_view(slot, sneak);
+        self.aimed_block_in(&player).map(|hit| match intent {
             input::EditIntent::Mine => Edit::Mine(hit.hit.0),
             input::EditIntent::Use => Edit::Place(hit.destination),
         })
     }
 
-    pub(super) fn ordered_clicks(
+    pub(super) fn ordered_inputs(
         &mut self,
         frame: &input::FrameInput,
         input: Input,
-    ) -> impl Iterator<Item = Input> + use<> {
-        frame
-            .earlier_clicks(input, |press| self.edit_hint(press))
-            .into_iter()
-            .chain(frame.clicks(input))
+        tap: Option<Input>,
+    ) -> impl Iterator<Item = (Input, Option<bool>)> + use<> {
+        let earlier = frame.earlier_clicks(input, |p| self.edit_hint(p.slot, p.intent, p.sneak));
+        frame.ordered(input, tap, earlier)
     }
 
     pub(super) fn send_network_input(&mut self, ctx: &egui::Context, frame: input::FrameInput) {
@@ -401,13 +455,11 @@ impl Desktop {
         input.epoch = Some(self.remote.resolved.epoch);
         let command = input.command;
         // The sender already latches jump presses until the next packet.
-        if frame.walk_tap != glam::Vec2::ZERO {
-            self.online
-                .input(frame.tap(input).unwrap(), jump_press, false);
-        }
-        let mut jump = jump_press;
+        let tap = frame
+            .tap(input)
+            .filter(|_| frame.walk_tap != glam::Vec2::ZERO);
         let mut sequence = 0;
-        for click in self.ordered_clicks(&frame, input) {
+        for (click, jump) in self.ordered_inputs(&frame, input, tap) {
             #[cfg(feature = "interaction-trace")]
             crate::interaction::input("sample", click);
             let submitted = self.online.input(click, jump, self.input.brushing);
@@ -416,7 +468,6 @@ impl Desktop {
                 sequence = submitted;
             }
             self.predict_placement(click, submitted);
-            jump = jump.map(|_| false);
         }
         let mut movement = frame.tap(input).unwrap_or(input);
         movement.jump |= jump_press == Some(true);
@@ -477,11 +528,11 @@ impl Desktop {
                 )
         });
         let edit = edit.and_then(|intent| {
-            self.edit_hint(input::SlotPress {
-                slot: self.player.slot as u8,
+            self.edit_hint(
+                self.player.slot as u8,
                 intent,
-                sneak: (intent == input::EditIntent::Use).then_some(sneak),
-            })
+                (intent == input::EditIntent::Use).then_some(sneak),
+            )
         });
         use_stance(
             Input {
