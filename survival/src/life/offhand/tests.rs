@@ -33,8 +33,10 @@ fn catalog() -> impl Iterator<Item = Stack> {
 fn every_registered_item_variant_and_palette_stack_equips_saves_and_returns_intact() {
     let mut w = World::new(77);
     let mut life = Life::default();
-    let mut a = Explorer::default();
-    a.station = Station::Pack;
+    let mut a = Explorer {
+        station: Station::Pack,
+        ..Default::default()
+    };
     for stack in catalog() {
         assert!(stack.valid(), "{stack:?}");
         a.pack.cursor = Some(stack);
@@ -188,8 +190,10 @@ fn placement_repeats_only_from_the_original_hand_and_stations_take_priority() {
     for mode in [Mode::Survival, Mode::Creative] {
         let mut w = World::new(77);
         let mut life = Life::default();
-        let mut a = Explorer::default();
-        a.mode = mode;
+        let mut a = Explorer {
+            mode,
+            ..Default::default()
+        };
         a.gear.offhand = Some(Stack {
             count: 3,
             ..Stack::one(1)
@@ -224,9 +228,23 @@ fn placement_repeats_only_from_the_original_hand_and_stations_take_priority() {
 fn creative_offhand_assignment_checks_the_live_slot_and_rejects_hidden_destinations() {
     let mut w = World::new(77);
     let mut life = Life::default();
-    let mut a = Explorer {mode: Mode::Creative, station: Station::Pack, ..Default::default()};
+    let mut a = Explorer {
+        mode: Mode::Creative,
+        station: Station::Pack,
+        ..Default::default()
+    };
     let mut assign = |a: &mut Explorer, slot, expected, index| {
-        life.act(&mut w, a, AIR, false, Some(Command::CatalogSlot {slot, expected, index}));
+        life.act(
+            &mut w,
+            a,
+            AIR,
+            false,
+            Some(Command::CatalogSlot {
+                slot,
+                expected,
+                index,
+            }),
+        );
     };
     assign(&mut a, Slot::Bag(0), None, Some(0));
     assert!(a.pack.items.bag[0].is_none());
@@ -239,4 +257,28 @@ fn creative_offhand_assignment_checks_the_live_slot_and_rejects_hidden_destinati
     a.mode = Mode::Survival;
     assign(&mut a, Slot::Offhand, None, Some(0));
     assert!(a.gear.offhand.is_none());
+}
+
+#[test]
+fn creative_sweep_can_paint_the_offhand_but_cannot_include_a_hidden_slot() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut a = Explorer {
+        mode: Mode::Creative,
+        station: Station::Pack,
+        ..Default::default()
+    };
+    let held = Stack::one(1);
+    a.pack.cursor = Some(held);
+    let mut paint = crate::life::Spread::CREATIVE_ONE;
+    assert!(paint.visit(Slot::Offhand, held, None));
+    assert!(paint.visit(Slot::Belt(1), held, None));
+    let mut hidden = paint;
+    assert!(hidden.visit(Slot::Bag(1), held, None));
+    life.act(&mut w, &mut a, AIR, false, Some(Command::Spread(hidden)));
+    assert!(a.gear.offhand.is_none() && a.pack.items.bag[1].is_none());
+    life.act(&mut w, &mut a, AIR, false, Some(Command::Spread(paint)));
+    assert_eq!(a.gear.offhand, Some(held));
+    assert_eq!(a.pack.items.belt[1], Some(held));
+    assert_eq!(a.pack.cursor, Some(held));
 }

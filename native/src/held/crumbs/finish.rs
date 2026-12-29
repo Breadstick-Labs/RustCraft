@@ -33,7 +33,8 @@ impl Serving {
         let stack = match peer.offhand {
             Some(left) if left.active => Some(left.stack),
             _ => peer.held,
-        }.filter(|s| solid(*s))?;
+        }
+        .filter(|s| solid(*s))?;
         let duration = meal_ticks(stack.id);
         if tick >= MEAL_TICKS || !(tick * duration).is_multiple_of(MEAL_TICKS) {
             return None;

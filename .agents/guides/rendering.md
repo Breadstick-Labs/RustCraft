@@ -9,6 +9,12 @@ Run commands from the repository root. For a wrong or missing action, trace the 
 3. [`backdrop`](../../native/src/game_app/view.rs) prepares the scene and submits a `Landscape` callback. [`TerrainGpu`](../../native/src/renderer.rs) holds resources across frames. Check `upload_actors` and `ActorFrame` for missing peers, entities and animation inputs.
 4. Trace overlays through [HUD](../../native/src/game_app/hud.rs), [inventory](../../native/src/survival_ui/inventory.rs) and [belt](../../native/src/survival_ui/belt.rs). The belt scales independently from the inventory grid. Shared widget colors live in [theme](../../native/src/game_app/theme.rs). [Station layouts](../../native/src/survival_ui/classic.rs) use a 176-pixel sheet and 18-pixel cells. Use the same rectangle for drawing, interaction and drag targets. Check [rendered journeys](../../native/src/survival_ui/inventory/journeys.rs) and the browser coordinates in [game.spec.js](../../site/tests/game.spec.js) together.
 
+## Check both hands
+
+The personal pack accepts any valid stack in the offhand. [Use dispatch](../../survival/src/life.rs) tries the target and main hand before the other stack. A shield takes priority over a sword guard. Attack and mining stay on the hotbar. Both clients and the host use [the same targeting stack and visible equipment](../../survival/src/life/offhand.rs). Keep count, wear and private storage references out of the public hand view.
+
+Run `cargo test --locked -p rustcraft-survival -p rustcraft-net -p rustcraft-native --lib --bin rustcraft-native -- offhand world_resolves_pvp creative_drag_requires`. Check a torch with a pickaxe, a shield with a sword, and a serving interrupted by changing slots.
+
 ## Diagnose input regressions
 
 A quick press and release can both arrive before a 20 Hz survival tick. Preserve the priority in `next_command`. Drain inventory clicks first, then one-shot commands, then queued use edges. Check `suspend` and `cancel_use` when a gesture survives focus loss, pause or a slot switch.

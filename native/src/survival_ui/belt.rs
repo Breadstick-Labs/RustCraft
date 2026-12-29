@@ -58,7 +58,10 @@ pub(super) fn draw(
                 crate::vital_hud::draw(ui, actor);
             }
             ui.add_space(2. * rim);
-            let bar = ui.allocate_space(egui::vec2(width + 2. * margin, side)).1.shrink2(egui::vec2(margin, 0.));
+            let bar = ui
+                .allocate_space(egui::vec2(width + 2. * margin, side))
+                .1
+                .shrink2(egui::vec2(margin, 0.));
             #[cfg(target_arch = "wasm32")]
             if !interactive && crate::web::mobile_layout() {
                 let zoom = ctx.zoom_factor();
