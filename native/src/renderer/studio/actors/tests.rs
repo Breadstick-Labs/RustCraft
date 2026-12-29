@@ -1276,8 +1276,6 @@ fn old_meshes_are_evicted_and_rebuilt_without_changing_the_pose() -> Result<()> 
     let focus = preview("mob:Horse", "saddle armor Leather tint 11ff80 walk frame 7")?;
     let original = focus.image(&mut stage)?;
     let first = stage.gpu.actors.active_meshes();
-    let mut previous = 0;
-    let mut peak = 0;
     for (i, actor) in variants().into_iter().enumerate() {
         if !matches!(actor, Actor::Mob(_)) {
             continue;
@@ -1286,15 +1284,19 @@ fn old_meshes_are_evicted_and_rebuilt_without_changing_the_pose() -> Result<()> 
         if i % 50 == 0 {
             stage.state.queue.submit([]);
         }
-        let idle = stage.gpu.actors.idle_mesh_bytes();
-        peak = peak.max(idle);
-        assert!(idle <= 16 << 20);
-        if idle == 0 && previous > 15 << 20 {
-            break;
-        }
-        previous = idle;
+        assert!(stage.gpu.actors.idle_mesh_bytes() <= 16 << 20);
     }
-    assert!(peak > 15 << 20, "only reached {peak} bytes");
+    // Exercise the boundary independently of the size of the current gallery.
+    let actors = &mut stage.gpu.actors;
+    let idle = actors.idle_mesh_bytes();
+    assert!(idle > 0);
+    let active = actors.active_meshes();
+    assert!(!active.is_empty());
+    actors.trim_idle_models(idle);
+    assert_eq!(actors.idle_mesh_bytes(), idle);
+    actors.trim_idle_models(idle - 1);
+    assert_eq!(actors.idle_mesh_bytes(), 0);
+    assert_eq!(actors.active_meshes(), active);
     let rebuilt = focus.image(&mut stage)?;
     let current = stage.gpu.actors.active_meshes();
     assert!(!first.is_empty());
