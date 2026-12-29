@@ -45,6 +45,7 @@ test('all downloads are from one native release even without scripts', async ({ 
   await expect(icon).toHaveAttribute('src', '/studio.png')
   await expect(icon).toHaveAttribute('alt', '')
   await expect(icon).toBeVisible()
+  await section.getByText('Scripts and video export').click()
   await expect(section).toContainText('Export PNG frames directly')
   await expect(section).toContainText('Actors')
   await expect(section).toContainText('.shot scripts')
@@ -66,15 +67,17 @@ test('all downloads are from one native release even without scripts', async ({ 
   await expect(page.locator('#download .notice')).toHaveCount(notices)
   await expect(section.locator('.notice')).toHaveCount(notices)
   const image = 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1)
-  await expect(page.locator('details[open] summary')).toHaveText('Pull and run directly')
-  await expect(page.locator('details[open] .command code')).toHaveText([
+  await expect(page.locator('#run-command')).toBeHidden()
+  await page.locator('#dedicated > summary').click()
+  await expect(page.locator('.methods details[open] summary')).toHaveText('Pull and run directly')
+  await expect(page.locator('.methods details[open] .command code')).toHaveText([
     'docker pull ' + image,
     'docker run -dit --name rustcraft --stop-timeout 45 -v rustcraft-world:/data -p 127.0.0.1:45210:45210/udp -p 127.0.0.1:45211:45211/tcp ' + image,
     'docker exec rustcraft cat /data/join-code',
   ])
   await page.getByText('Use Docker Compose', { exact: true }).click()
   await expect(page.getByRole('link', { name: 'compose.yaml' })).toBeVisible()
-  await expect(page.locator('details[open] .command code')).toHaveText([
+  await expect(page.locator('.methods details[open] .command code')).toHaveText([
     'docker compose up -d --wait', 'docker compose exec server cat /data/join-code',
   ])
   await expect(page.locator('.reel a:visible')).toHaveCount(8)
@@ -97,6 +100,7 @@ test('the standalone tools link reveals the platform downloads without starting 
 
 test('server settings download provides safe defaults and the WSS options', async ({ page, request }) => {
   await page.goto('/#server')
+  await page.locator('#dedicated > summary').click()
   const template = page.getByRole('link', { name: /Settings template/ })
   await expect(template).toHaveAttribute('download', 'server.env')
   const settings = await request.get(await template.getAttribute('href'))
@@ -116,10 +120,13 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-    await page.getByRole('link', { name: 'Music' }).click()
+    await page.locator('#sound').click()
+    await page.locator('#music').scrollIntoViewIfNeeded()
     await expect(page.locator('#music')).toBeInViewport()
     await expect(page.locator('#play')).toBeInViewport()
-    await expect(page.locator('.turntable')).toBeInViewport()
+    await expect(page.locator('#march')).toHaveAccessibleName('Play parade')
+    await page.locator('#play').press('Escape')
+    await expect(page.locator('#sound')).toBeFocused()
     const visible = page.locator('.reel a:visible')
     await expect(visible).toHaveCount(columns)
     for (const card of await visible.all()) {
@@ -135,12 +142,12 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     await expect(page.locator('audio')).toHaveJSProperty('paused', true)
     await expect(page.locator('.reel video')).toHaveCount(0)
     await page.getByLabel('Next screenshot').click()
-    await expect(visible.first()).toContainText('Build a lakeside home')
+    await expect(visible.first()).toContainText('Somewhere to call home')
     await visible.first().click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(page.locator('dialog video')).toHaveJSProperty('paused', true)
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('#caption')).toHaveText('Find your first diamond')
+    await expect(page.locator('#caption')).toHaveText('Something glitters below')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(visible.first()).toBeFocused()
@@ -150,7 +157,13 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     await expect(page.locator('#studio-title')).toBeInViewport()
     await expect(page.getByRole('link', { name: /Download RustCraft Studio for Windows/ })).toBeInViewport()
     await expect(page.locator('audio')).toHaveJSProperty('paused', true)
-    await page.getByRole('link', { name: 'Host a server' }).click()
+    await page.getByRole('link', { name: 'Play with friends' }).click()
+    await expect(page.locator('#run-command')).toBeHidden()
+    await page.locator('summary').filter({ hasText: 'Join friends' }).click()
+    await expect(page.getByText('Find LAN games')).toBeVisible()
+    await page.locator('summary').filter({ hasText: 'Host a game' }).click()
+    await expect(page.getByText('Host game', { exact: true })).toBeVisible()
+    await page.locator('#dedicated > summary').click()
     const run = page.getByRole('button', { name: /Copy docker run/ })
     const settings = page.getByRole('checkbox', { name: /Load settings from server.env/ })
     await settings.check()
@@ -173,14 +186,14 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
 test('the viewer loads all eight screenshots, including offscreen ones, and wraps', async ({ page }) => {
   await page.goto('/')
   const labels = [
-    { src: '/gallery/chicks-v3.webp', caption: 'Raise a chick' },
-    { src: '/gallery/homestead-v3.webp', caption: 'Build a lakeside home' },
-    { src: '/gallery/ore-v3.webp', caption: 'Find your first diamond' },
-    { src: '/gallery/supper-v3.webp', caption: 'Share a meal' },
-    { src: '/gallery/rest.webp', caption: 'Settle in for the night' },
-    { src: '/gallery/ravine.webp', caption: 'Bridge the gorge' },
-    { src: '/gallery/wheat.webp', caption: 'Grow a golden field' },
-    { src: '/gallery/portal.webp', caption: 'Step into the Nether' },
+    { src: '/gallery/chicks-v3.webp', caption: 'A growing family' },
+    { src: '/gallery/homestead-v3.webp', caption: 'Somewhere to call home' },
+    { src: '/gallery/ore-v3.webp', caption: 'Something glitters below' },
+    { src: '/gallery/supper-v3.webp', caption: 'Dinner by the fire' },
+    { src: '/gallery/rest.webp', caption: 'A quiet night' },
+    { src: '/gallery/ravine.webp', caption: 'The long way across' },
+    { src: '/gallery/wheat.webp', caption: 'Fields of gold' },
+    { src: '/gallery/portal.webp', caption: 'Into the unknown' },
   ]
   await expect(page.locator('#current')).toHaveText('01 / 08')
   await page.locator('.reel a:visible').first().click()
@@ -219,6 +232,7 @@ test('the soundtrack loads on demand and keeps playing while browsing and changi
     if (request.url().endsWith('.mp3')) requests.push(request.url())
   })
   await page.goto('/')
+  await page.locator('#sound').click()
   const audio = page.locator('audio')
   const sideA = page.getByRole('button', { name: /Side A Copper Lake/i })
   const sideB = page.getByRole('button', { name: /Side B Gameplay Theme/i })
@@ -237,7 +251,7 @@ test('the soundtrack loads on demand and keeps playing while browsing and changi
   await expect(page.locator('#duration')).toHaveText('0:12')
   await expect(page.locator('#music')).toHaveClass('playing')
   expect(requests[1]).toMatch(/\/gameplay\.mp3$/)
-  await expect(page.locator('.label')).toHaveAttribute('href', '/turntable.svg#forest')
+  await expect(page.locator('#sound')).toHaveClass(/playing/)
   expect(await audio.evaluate(a => {
     a.currentTime = a.duration - 0.25
     return a.currentTime
@@ -254,11 +268,12 @@ test('the soundtrack loads on demand and keeps playing while browsing and changi
 test('keyboard controls seek, adjust volume and mute with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
+  await page.locator('#sound').click()
   const audio = page.locator('audio')
   await page.getByRole('button', { name: /Gameplay Theme/ }).press('Enter')
   await page.locator('#play').press('Space')
   await expect(page.locator('#music')).toHaveClass('playing')
-  expect(await page.locator('.turntable').evaluate(svg => svg.getAnimations({ subtree: true }).length)).toBe(0)
+  await expect(page.locator('#march')).toHaveAccessibleName('Play parade')
   await page.locator('#play').press('Space')
   const seek = page.getByRole('slider', { name: 'Seek' })
   await seek.press('Home')
@@ -277,6 +292,7 @@ test('keyboard controls seek, adjust volume and mute with reduced motion', async
 test('a failed audio request leaves playback retryable', async ({ page }) => {
   await page.route('**/copper-lake.mp3', route => route.abort(), { times: 1 })
   await page.goto('/')
+  await page.locator('#sound').click()
   await page.locator('#play').click()
   await expect(page.getByRole('status')).toContainText('Music unavailable')
   await expect(page.locator('#play')).toHaveText('Play')
@@ -292,6 +308,7 @@ test('switching sides while a track loads cancels the old request', async ({ pag
     await route.abort()
   })
   await page.goto('/')
+  await page.locator('#sound').click()
   const started = page.waitForRequest('**/copper-lake.mp3')
   await page.locator('#play').click()
   await started
@@ -314,7 +331,7 @@ for (const gesture of ['mouse', 'key', 'touch']) {
       await page.keyboard.press('Space')
     } else if (gesture === 'touch') await page.locator('.brand').tap()
     else await page.locator('h1').click()
-    await page.locator('a[href="#music"]').click()
+    await page.locator('#sound').click()
     await page.locator('.reel a:visible').first().click()
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: /Gameplay Theme/ }).click()
@@ -343,4 +360,43 @@ test('failed gallery playback leaves the still and closes cleanly', async ({ pag
   await expect(page.locator('dialog video')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.locator('dialog')).toBeHidden()
+})
+
+test('the parade moves, pauses independently and honors motion changes', async ({ page }) => {
+  await page.goto('/')
+  const canvas = page.locator('#parade canvas')
+  await canvas.scrollIntoViewIfNeeded()
+  await expect(canvas).toHaveClass('ready')
+  const frames = () => page.evaluate(async () => {
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame)
+  })
+  const snapshot = () => canvas.evaluate(c => c.toDataURL())
+  const start = await snapshot()
+  await expect.poll(async () => (await snapshot()) !== start).toBe(true)
+  await page.locator('footer').scrollIntoViewIfNeeded()
+  await expect(canvas).not.toBeInViewport()
+  await frames()
+  const offscreen = await snapshot()
+  await frames()
+  expect((await snapshot()) === offscreen).toBe(true)
+  await canvas.scrollIntoViewIfNeeded()
+  await expect.poll(async () => (await snapshot()) !== offscreen).toBe(true)
+  await page.getByRole('button', { name: 'Pause parade' }).click()
+  const paused = await snapshot()
+  await page.locator('#sound').click()
+  await expect(page.locator('audio')).toHaveJSProperty('paused', true)
+  expect(await snapshot()).toEqual(paused)
+  await page.getByRole('button', { name: 'Play parade' }).click()
+  await expect.poll(async () => (await snapshot()) !== paused).toBe(true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('#march')).toHaveAccessibleName('Play parade')
+})
+
+test('a missing sprite sheet leaves the still and soundtrack available', async ({ page }) => {
+  await page.route('**/parade.webp', route => route.abort())
+  await page.goto('/')
+  await page.locator('#sound').click()
+  await expect(page.locator('#play')).toBeVisible()
+  await expect(page.locator('#march')).toBeHidden()
+  await expect(page.locator('#parade canvas')).toHaveCSS('background-image', /parade-still/)
 })

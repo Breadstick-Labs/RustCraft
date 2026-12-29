@@ -99,23 +99,20 @@
   .systems a { @apply inline-flex items-center gap-2 hover:text-white }
   .systems svg { @apply size-4 }
   .host-link { color: #ffb67d }
-  #music {
-    @apply border-b border-line;
-    background: radial-gradient(ellipse at 33% 55%, #253651 0, transparent 55%), linear-gradient(#0c1421, #101e30);
+  #parade { @apply relative border-b border-line; background: #182d46 url(/parade-landscape.svg) repeat-x left top }
+  #parade canvas {
+    display: block;
+    width: 100%;
+    height: 200px;
+    image-rendering: pixelated;
+    background: url(/parade-still.webp) repeat-x left bottom;
   }
-  .player {
-    @apply grid items-center;
-    grid-template-columns: .9fr 1.1fr;
-    max-width: 990px;
-    gap: clamp(3rem, 8vw, 8rem);
-    padding-block: clamp(3rem, 5vw, 5rem);
-  }
-  .turntable { width: 100%; height: auto; filter: drop-shadow(0 9px 0 #060c1780) }
-  .record, .label { transform-origin: 67px 55px }
-  .arm { transform-origin: 145px 27px }
-  .lamp { fill: #794233 }
-  .playing .arm { transform: rotate(36deg) }
-  .playing .lamp { fill: #ffdf8a; filter: drop-shadow(0 0 3px #ff812b) }
+  #parade canvas.ready { background: none }
+  .parade-buttons { @apply absolute top-3 right-3 flex gap-2 }
+  #sound.playing, #sound[aria-expanded=true] { @apply text-copper border-copper }
+  #sound svg { @apply size-6 }
+  #music { @apply bg-night }
+  .player { @apply mx-auto px-4 py-5; max-width: 26rem }
   .sides { @apply grid gap-2 mt-5 }
   .sides button {
     @apply flex items-center gap-4 border border-line bg-night/60 text-left font-semibold text-mist;
@@ -185,16 +182,25 @@
   .downloads svg:first-child { @apply size-7 text-parchment }
   .downloads span { @apply grow font-sans text-xl font-semibold text-parchment }
   .downloads small { @apply block mt-0.5 text-sm font-normal text-mist }
-  #server { grid-template-rows: auto 1fr; row-gap: 2rem }
+  .choices { @apply grid gap-5 mb-6 items-start md:grid-cols-2 }
+  .choices details { @apply bg-ridge border border-line px-5 }
+  .choices summary img { @apply size-16 object-cover }
+  .choices summary span { flex: 1 }
+  .setup summary small { @apply block text-base font-normal text-mist }
+  #dedicated .split { grid-template-rows: auto 1fr; row-gap: 2rem; padding-block: 1rem 2rem }
+  .studio-more { @apply mb-5 text-mist }
+  .studio-more summary { @apply cursor-pointer font-semibold text-copper }
+  .studio-more p { @apply mt-3 }
+
   .methods { grid-column: 2; grid-row: 1 / span 2; min-width: 0 }
   .setup code { @apply text-[.9em] text-parchment; overflow-wrap: anywhere }
   .setup details { @apply border-y border-line }
-  .setup details + details { border-top: 0 }
+  .methods details + details { border-top: 0 }
   .setup summary, .join h3 { @apply text-xl font-bold text-parchment }
   .setup summary { @apply flex items-center justify-between gap-3 py-5 cursor-pointer hover:text-copper }
   .setup summary::-webkit-details-marker { display: none }
   .setup summary::after { content: "+"; @apply font-mono text-copper text-2xl }
-  .setup details[open] summary::after { content: "−" }
+  .setup details[open] > summary::after { content: "−" }
   #use-settings { @apply block cursor-pointer text-mist py-3 mb-2 }
   #use-settings input { @apply size-4 accent-copper align-middle mr-2 }
   .join h3 { @apply mb-3 }
@@ -265,8 +271,6 @@
   .actions { margin-top: 1.3rem; gap: .55rem }
   .button { min-height: 50px; padding-inline: 1rem; gap: .55rem }
   .systems { gap: 1rem; font-size: 13px; margin-top: 1.3rem }
-  .player { grid-template-columns: 1fr; max-width: 460px; gap: 2rem; padding-block: 2.5rem }
-  .turntable { width: 85%; margin-inline: auto }
   #soundtrack { justify-content: center }
   .gallery { padding-block: 2rem 3rem }
 }
@@ -296,11 +300,6 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
-  .label { animation: spin 4s linear infinite paused }
-  .playing .label { animation-play-state: running }
-  .arm { transition: transform .35s ease-in-out }
   .button, .square, .reel a { transition: filter .15s, border-color .15s, transform .15s }
   .reel a:hover { transform: translateY(-3px) }
 }
-
-@keyframes spin { to { transform: rotate(1turn) } }
