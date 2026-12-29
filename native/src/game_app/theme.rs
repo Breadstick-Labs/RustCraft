@@ -141,21 +141,6 @@ pub(crate) fn menu_frame() -> egui::Frame {
         })
 }
 
-pub(crate) fn slot_well(p: &egui::Painter, rect: egui::Rect, active: bool, selected: bool) {
-    if !p.clip_rect().intersects(rect) {
-        return;
-    }
-    p.rect_filled(rect, 0., if active || selected { SELECTED } else { NIGHT });
-    let stroke = if active {
-        (2., FOCUS)
-    } else if selected {
-        (2., GOLD)
-    } else {
-        (1., OUTLINE)
-    };
-    p.rect_stroke(rect, 0., stroke, StrokeKind::Inside);
-}
-
 pub(crate) fn heading(ui: &mut egui::Ui, title: &str) {
     ui.add(
         egui::Label::new(egui::RichText::new(title).heading().color(PAPER))

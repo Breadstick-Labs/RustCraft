@@ -1,6 +1,6 @@
 //! The two input wells are real inventory slots. Only a guarded Finish
 //! may leave the result well, even for a drag or a number-key swap.
-use super::{Command, Explorer, Slot, Stack, Station, grid_button_named, side, sweep, tooltip};
+use super::{Command, Explorer, Slot, Stack, Station, classic, side, slot_at, sweep, tooltip};
 use crate::item_art::banners::cloth;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, vec2};
 use rustcraft_survival::{
@@ -85,51 +85,62 @@ impl Selection {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, actor: &Explorer, grid: &mut sweep::Grid) {
         let slots = &actor.pack.grid.slots;
-        let size = side(ui.ctx());
         let loom = matches!(actor.station, Station::Loom(_));
-        let h = if loom { size * 4. } else { size * 3. };
-        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-        let left = area.left_center() - vec2(0., size + 2.);
-        let hints = if loom {
-            ["Banner", "Dye"]
-        } else {
-            ["Filled map", "Paper, blank map or glass pane"]
-        };
-        for (i, hint) in hints.into_iter().enumerate() {
-            let slot = Slot::Grid(i as u8);
-            let rect =
-                Rect::from_min_size(left + vec2(0., (size + 4.) * i as f32), Vec2::splat(size));
-            well(ui, grid, rect, slot, slots[i], hint);
-            if slots[i].is_none() {
-                let item = if loom { [4257, 351] } else { [358, 339] };
-                crate::item_art::icon(ui.painter(), rect.shrink(size * 0.13), Stack::one(item[i]));
+        let layout = classic::Layout::new(ui, if loom { 72. } else { 60. });
+        let inputs = if loom {
+            let frame = layout.rect(7., 5., 46., 54.);
+            ui.painter().rect_filled(frame, 0., classic::WELL);
+            for i in 0..12 {
                 ui.painter().rect_filled(
-                    rect.shrink(2.),
+                    layout.rect(9. + 3.5 * i as f32, 6., 1., 52.),
                     0.,
-                    crate::game_app::theme::RIDGE.gamma_multiply(0.62),
+                    classic::FACE,
                 );
             }
+            [(12., 18., "Banner"), (32., 18., "Dye")]
+        } else {
+            layout.plus(ui, 16., 22.);
+            layout.arrow(ui, 38., 20., 0.);
+            [
+                (14., 0., "Filled map"),
+                (14., 37., "Paper, blank map or glass pane"),
+            ]
+        };
+        for (i, (x, y, hint)) in inputs.into_iter().enumerate() {
+            let rect = layout.cell(x, y);
+            slot_at(ui, rect, slots[i], Slot::Grid(i as u8), grid, Some(hint));
+            if slots[i].is_none() {
+                let item = if loom { [4257, 351] } else { [358, 339] };
+                crate::item_art::icon(
+                    ui.painter(),
+                    rect.shrink(rect.width() * 0.13),
+                    Stack::one(item[i]),
+                );
+                ui.painter()
+                    .rect_filled(rect.shrink(2.), 0., Color32::from_black_alpha(64));
+            }
         }
-        let board = area.shrink2(vec2(size + 6., 0.));
-        let mut output = Rect::from_center_size(
-            area.right_center() - vec2(size * 0.5, 0.),
-            Vec2::splat(size),
-        );
+        let (board, output) = if loom {
+            (
+                layout.rect(56., 0., 78., 72.),
+                layout.rect(138., 45., 26., 26.),
+            )
+        } else {
+            (
+                layout.rect(63., 0., 72., 54.),
+                layout.rect(140., 20., 26., 26.),
+            )
+        };
+        ui.painter().rect_filled(board, 0., classic::BOARD);
         let (caption, hint) = match actor.station {
             Station::Loom(site) => {
-                output = output.translate(vec2(0., (h - size) * 0.5));
                 let caption = self.loom(ui, actor, site, board);
                 let result = self.result(actor, Target::Cursor).map(|(_, s)| s);
                 if let Some(banner) = result
                     .or(slots[0])
                     .filter(|s| (4257..=4272).contains(&s.id))
                 {
-                    let center = area.right_top() + vec2(-size * 0.5, (h - size) * 0.5);
-                    cloth(
-                        ui.painter(),
-                        Rect::from_center_size(center, vec2(size, size * 2.)),
-                        banner,
-                    );
+                    cloth(ui.painter(), layout.rect(141., 0., 20., 40.), banner);
                 }
                 (caption, "Woven banner")
             }
@@ -139,13 +150,13 @@ impl Selection {
             }
             _ => return,
         };
-        well(
+        slot_at(
             ui,
-            grid,
             output,
-            Slot::CraftResult,
             self.result(actor, Target::Cursor).map(|(_, s)| s),
-            hint,
+            Slot::CraftResult,
+            grid,
+            Some(hint),
         );
         if let Station::Cartography(_, info) = actor.station
             && map_action(info, slots[1]) == Some("Clone")
@@ -153,24 +164,14 @@ impl Selection {
         {
             // Two separate unstackable sheets, never a two-count stack.
             ui.painter().text(
-                output.center_bottom() + vec2(0., 2.),
+                output.center_bottom() + vec2(0., 1.),
                 Align2::CENTER_TOP,
                 "×2",
                 egui::FontId::proportional(13.),
-                Color32::WHITE,
+                classic::INK,
             );
         }
-        // The result well's child scope leaves the cursor at its lower
-        // edge. The survey and the input pair extend below that edge.
-        ui.advance_cursor_after_rect(area);
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(caption)
-                    .size(13.)
-                    .color(crate::game_app::HINT),
-            )
-            .wrap(),
-        );
+        ui.add(egui::Label::new(egui::RichText::new(caption).size(13.).color(classic::INK)).wrap());
     }
 
     fn loom(&mut self, ui: &mut egui::Ui, actor: &Explorer, site: Cell, board: Rect) -> String {
@@ -211,7 +212,7 @@ impl Selection {
                 egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label)
             });
             tooltip::show(&button, || label.to_owned());
-            crate::game_app::slot_well(ui.painter(), rect, active, selected);
+            classic::well(ui.painter(), rect, active, selected);
             // Keep the choices legible even for black dye on black fabric.
             let sample = preview([Stack::one(4257), Stack::one(351)], id).unwrap();
             let h = rect.height() - 5.;
@@ -232,19 +233,6 @@ impl Selection {
     }
 }
 
-fn well(
-    ui: &mut egui::Ui,
-    grid: &mut sweep::Grid,
-    rect: Rect,
-    slot: Slot,
-    value: Option<Stack>,
-    hint: &str,
-) {
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-        grid_button_named(ui, value, slot, false, grid, Some(hint));
-    });
-}
-
 fn chart(
     ui: &egui::Ui,
     area: Rect,
@@ -258,7 +246,10 @@ fn chart(
     };
     let width = WINDOW as usize;
     let cell = (area.height() / width as f32).floor();
-    let sheet = Rect::from_center_size(area.center(), Vec2::splat(cell * width as f32));
+    let sheet = Rect::from_center_size(
+        area.center() + vec2(area.width() * 0.085, 0.),
+        Vec2::splat(cell * width as f32),
+    );
     let paper = Color32::from_rgb(225, 207, 162);
     let action = map_action(info, actor.pack.grid.slots[1]);
     if action == Some("Clone") {
@@ -301,7 +292,7 @@ fn chart(
         egui::FontId::proportional(12.),
         Color32::WHITE,
     );
-    super::inventory::craft_arrow(ui, area.right_center() - vec2(11., 0.), 22.);
+
     (caption, hint)
 }
 

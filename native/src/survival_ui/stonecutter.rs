@@ -1,10 +1,10 @@
 //! Recipe buttons select a result. Only the input and
 //! the selected preview participate in ordinary inventory gestures.
 use super::{
-    Command, Explorer, Slot, Stack, Station, grid_button, inventory, paint_slot, side, sweep,
+    Command, Explorer, Slot, Stack, Station, classic, inventory, paint_slot, side, slot_at, sweep,
     tooltip,
 };
-use eframe::egui::{self, Align, Align2, Color32, Rect};
+use eframe::egui::{self, Align2, Color32, Rect};
 use rustcraft_survival::{
     life::Cell,
     stonecutting::{Cut, INPUT, choices},
@@ -58,76 +58,63 @@ impl Selection {
         }
         let input = actor.pack.grid.slots[0];
         let side = side(ui.ctx());
-        // Three rows at inventory-slot size, including deep rock's 17 choices.
-        // The widest layout shares the nine-slot panel's 24 px spacing budget.
         let count = input.map_or(0, |s| choices(s).count());
         let columns = count.div_ceil(3).max(4);
-        let gap = if columns > 5 { 2. } else { 3. };
-        let board = egui::vec2((side + gap) * columns as f32 - gap, side * 3. + gap * 2.);
-        let width = board.x + 3. * side + gap * 4.;
-        let (area, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), board.y),
-            egui::Sense::hover(),
+        let layout = classic::Layout::new(ui, 54.);
+        // Expand for long lists while keeping all 17 cuts accessible on touch.
+        let left = if columns == 4 { 51. } else { 35. };
+        let board = layout.rect(left, 0., 18. * columns as f32, 54.);
+        let input_x = if columns == 4 { 19. } else { 10. };
+        let result_x = if columns == 4 { 138. } else { 143. };
+        slot_at(
+            ui,
+            layout.cell(input_x, 18.),
+            input,
+            INPUT,
+            actions,
+            Some("Block to cut"),
         );
-        let layout = egui::Layout::left_to_right(Align::Center);
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_center_size(
-                    area.center(),
-                    egui::vec2(width, board.y),
-                ))
-                .layout(layout),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                grid_button(ui, input, INPUT, false, actions);
-                ui.add_space(side * 0.4);
-                let (board, _) = ui.allocate_exact_size(board, egui::Sense::hover());
-                if let Some(source) = input {
-                    for (i, output) in choices(source).enumerate() {
-                        let offset =
-                            egui::vec2((i % columns) as f32, (i / columns) as f32) * (side + gap);
-                        let rect = Rect::from_min_size(board.min + offset, egui::Vec2::splat(side));
-                        let id = ui.make_persistent_id((
-                            cell,
-                            source.id,
-                            source.meta,
-                            output.id,
-                            output.meta,
-                        ));
-                        let button = ui.interact(rect, id, egui::Sense::click());
-                        if !tooltip::item(&button, output, "Select this cut", true)
-                            && button.clicked()
-                        {
-                            self.selected = Some((cell, source, output));
-                        }
-                        let selected = self.selected.is_some_and(|(_, _, s)| s == output);
-                        crate::game_app::slot_well(
-                            ui.painter(),
-                            rect,
-                            button.hovered() || button.has_focus(),
-                            selected,
-                        );
-                        paint_slot(ui.painter(), rect, Slot::CraftResult, Some(output));
-                    }
+        ui.painter().rect_filled(board, 0., classic::BOARD);
+        if let Some(source) = input {
+            for (i, output) in choices(source).enumerate() {
+                let offset = egui::vec2((i % columns) as f32, (i / columns) as f32) * side;
+                let rect = Rect::from_min_size(board.min + offset, egui::Vec2::splat(side));
+                let id =
+                    ui.make_persistent_id((cell, source.id, source.meta, output.id, output.meta));
+                let button = ui.interact(rect, id, egui::Sense::click());
+                if !tooltip::item(&button, output, "Select this cut", true) && button.clicked() {
+                    self.selected = Some((cell, source, output));
                 }
-                if count == 0 {
-                    ui.painter().text(
-                        board.center(),
-                        Align2::CENTER_CENTER,
-                        if input.is_some() {
-                            "No cuts"
-                        } else {
-                            "Add a block"
-                        },
-                        egui::FontId::proportional(14.),
-                        Color32::LIGHT_GRAY,
-                    );
-                }
-                let (arrow, _) =
-                    ui.allocate_exact_size(egui::vec2(side * 0.6, side), egui::Sense::hover());
-                inventory::craft_arrow(ui, arrow.center(), side);
-                grid_button(ui, self.result(actor), Slot::CraftResult, false, actions);
-            },
+                let selected = self.selected.is_some_and(|(_, _, s)| s == output);
+                classic::well(
+                    ui.painter(),
+                    rect,
+                    button.hovered() || button.has_focus(),
+                    selected,
+                );
+                paint_slot(ui.painter(), rect, Slot::CraftResult, Some(output));
+            }
+        }
+        if count == 0 {
+            ui.painter().text(
+                board.center(),
+                Align2::CENTER_CENTER,
+                if input.is_some() {
+                    "No cuts"
+                } else {
+                    "Add a block"
+                },
+                egui::FontId::proportional(14.),
+                Color32::LIGHT_GRAY,
+            );
+        }
+        slot_at(
+            ui,
+            layout.rect(result_x, 14., 26., 26.),
+            self.result(actor),
+            Slot::CraftResult,
+            actions,
+            Some("Cut result"),
         );
     }
 }
