@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn spear_contacts_guard_and_creative_without_losing_the_far_target() -> anyhow::Result<()> {
         use rustcraft_survival::{Stack, life::combat::SHIELD, progress::Mode};
-        for guard in [true, false] {
+        for (guard, left) in [(true, false), (true, true), (false, false)] {
             let dir = tempfile::tempdir()?;
             let mut realm = Realm::open(dir.path(), "Pierce", None)?;
             let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
@@ -583,7 +583,13 @@ mod tests {
             assert_eq!(realm.explorers[&b].vitals.health, 20);
             assert_eq!(realm.explorers[&c].vitals.health, 17);
             assert_eq!(realm.explorers[&a].pack.items.belt[0].unwrap().meta, 2);
-            if guard {
+            if left {
+                assert_eq!(realm.explorers[&b].gear.offhand.unwrap().meta, 4);
+                assert_eq!(
+                    realm.explorers[&b].pack.items.belt[0],
+                    Some(Stack::one(267))
+                );
+            } else if guard {
                 assert_eq!(realm.explorers[&b].pack.items.belt[0].unwrap().meta, 4);
             }
         }
