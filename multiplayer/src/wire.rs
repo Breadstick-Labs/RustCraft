@@ -87,7 +87,7 @@ struct Edge {
     sequence: u64,
     input: Input,
     pulse: bool,
-    approach: Option<Tap>,
+    approach: Option<(Tap, bool)>,
 }
 
 impl Edge {
@@ -327,10 +327,23 @@ impl InputBuffer {
         }
     }
 
-    /// A crouched approach and a standing placement need two stances.
-    /// Pin the unsent step to the first action at or after it. This
-    /// preserves input order and leaves all 64 action slots available.
-    pub fn finish_approach(&mut self, last_sent: [i8; 2], last_stationary: u64) {
+    /// Pin a finished step and its jump to the first applicable action.
+    /// Only an actual press can close the approach. In particular, another
+    /// frame of held mining must not consume a step or postpone a release.
+    /// A true result means the sender can queue through this sequence and
+    /// the next live sample no longer needs to carry the pending jump.
+    pub fn finish_approach(
+        &mut self,
+        last_sent: [i8; 2],
+        last_stationary: u64,
+        jump: bool,
+    ) -> bool {
+        if !self.edges.back().is_some_and(|edge| {
+            edge.sequence == self.sequence
+                && (edge.input.command.is_some() || edge.input.edit.is_some())
+        }) {
+            return false;
+        }
         if let Some(tap) = self.tap.take()
             && (tap.movement != last_sent || self.applied < last_stationary)
             && let Some(edge) = self
@@ -338,8 +351,11 @@ impl InputBuffer {
                 .iter_mut()
                 .find(|edge| edge.sequence >= tap.sequence)
         {
-            edge.approach = Some(tap);
+            edge.approach = Some((tap, jump));
+            return true;
         }
+        // A jump without a step still belongs to the live controls.
+        !jump
     }
 
     /// A menu cancels unsent movement without discarding a click or slot.
@@ -358,14 +374,16 @@ impl InputBuffer {
         if first.sequence > through {
             return None;
         }
-        if let Some(tap) = first.approach
+        if let Some((tap, jump)) = first.approach
             && tap.sequence < first.sequence
+            && (tap.yaw != first.input.yaw || tap.descend != first.input.descend)
         {
             // The press still owns its original sequence and stance.
             first.approach = None;
             self.applied = tap.sequence;
             let mut step = Input {
                 slot: tap.slot,
+                jump,
                 yaw: tap.yaw,
                 pitch: tap.pitch,
                 ..first.input.released()
@@ -380,19 +398,21 @@ impl InputBuffer {
             jump: false,
             ..edge.input
         };
-        if let Some(tap) = edge.approach {
-            // An action and a step captured together stay together.
+        if let Some((tap, jump)) = edge.approach {
+            // Matching heading and stance fit in a single packet.
+            sample.jump = jump;
             tap.apply(&mut sample);
         } else if sample.edit.is_none()
             && sample.command.is_none()
             && let Some(next) = self.edges.front_mut()
-            && let Some(tap) = next.approach
+            && let Some((tap, jump)) = next.approach
             && tap.sequence < next.sequence
         {
             // Coalesce an earlier slot selection with a movement-only
             // sample. Never fold the motion of a later action into it.
             next.approach = None;
             self.applied = tap.sequence;
+            sample.jump = jump;
             sample.yaw = tap.yaw;
             sample.pitch = tap.pitch;
             tap.apply(&mut sample);
@@ -404,12 +424,12 @@ impl InputBuffer {
     /// queued Use with its aim. The next sample resumes live controls.
     pub fn sample(&mut self) -> Input {
         let step = self.completed_tap();
+        let held = self.edges.is_empty();
         let mut input = self.sample_for_tick();
-        // A movement-only packet can carry the step's direction.
-        // The following stop restores the current camera heading.
+        // A held target has no new press to aim. Keep the step's heading
+        // until the stop restores the current camera.
         if let Some(step) = step
-            && input.command.is_none()
-            && input.edit.is_none()
+            && (held || (input.command.is_none() && input.edit.is_none()))
         {
             input.yaw = step.yaw;
         }
