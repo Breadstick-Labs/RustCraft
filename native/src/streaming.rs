@@ -110,7 +110,7 @@ struct WorkerTime {
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub struct Transfer {
     remote: usize,
-    inline: usize,
+    pub(super) inline: usize,
     input: usize,
     output: usize,
     encode_us: u64,

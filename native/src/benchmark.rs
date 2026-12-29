@@ -260,6 +260,7 @@ struct Samples {
     max_columns: usize,
     max_jobs: usize,
     max_mesh_bytes: usize,
+    last_inline_progress: Option<f32>,
     terrain: TerrainTotals,
     stream_ms: Vec<f32>,
     edit_ms: Vec<f32>,
@@ -344,6 +345,21 @@ fn quantile(samples: &[f32], p: usize) -> f32 {
 }
 
 impl Samples {
+    // Without a Worker the browser can only generate, light or mesh once per
+    // draw. Give slow draws extra time only while new terrain is arriving.
+    fn loading_timed_out(&mut self, elapsed: f32, inline_progress: bool) -> bool {
+        let advancing = self
+            .last_inline_progress
+            .is_some_and(|last| elapsed - last <= 30.);
+        if elapsed > 300. || (elapsed > 120. && !advancing) {
+            return true;
+        }
+        if inline_progress {
+            self.last_inline_progress = Some(elapsed);
+        }
+        false
+    }
+
     fn observe_draw(&mut self, draw: Draw, target: [u32; 2]) {
         self.first_framebuffer_pixels
             .get_or_insert(draw.framebuffer);
@@ -612,6 +628,12 @@ impl Benchmark {
                 .simulation
                 .push(simulation.as_secs_f32() * 1000.);
         }
+        #[cfg(target_arch = "wasm32")]
+        let inline_progress = metrics.activity.transfer.inline > 0
+            && (metrics.columns > self.samples.max_columns
+                || metrics.meshes > self.samples.terrain.max_meshes);
+        #[cfg(not(target_arch = "wasm32"))]
+        let inline_progress = false;
         self.samples.max_jobs = self.samples.max_jobs.max(metrics.jobs);
         let totals = &mut self.samples.terrain;
         totals.max_meshes = totals.max_meshes.max(metrics.meshes);
@@ -637,10 +659,20 @@ impl Benchmark {
             self.last_rss = now;
         }
         let elapsed = (now - self.stage_start).as_secs_f32();
-        if self.phase == Phase::Loading && elapsed > 120. {
+        if self.phase == Phase::Loading && self.samples.loading_timed_out(elapsed, inline_progress)
+        {
+            let samples = &self.samples;
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "Terrain failed to settle for benchmark",
+                format!(
+                    "Terrain failed to settle for benchmark after {elapsed:.1}s \
+                     ({} frames, {} columns, {} meshes, {} pending jobs, last inline progress {:?})",
+                    samples.frames.len(),
+                    metrics.columns,
+                    metrics.meshes,
+                    metrics.jobs,
+                    samples.last_inline_progress,
+                ),
             ));
         }
         let ready = if self.phase == Phase::Loading {
@@ -928,6 +960,24 @@ fn distance_counts_rendered_motion_and_reversals_within_one_stage() {
     let mut next = Samples::default();
     next.observe_camera(origin - glam::Vec3::Y);
     assert_eq!(next.travel_blocks, 0.);
+}
+
+#[test]
+fn only_advancing_inline_terrain_can_extend_the_loading_deadline() {
+    let mut ordinary = Samples::default();
+    assert!(!ordinary.loading_timed_out(120., false));
+    assert!(ordinary.loading_timed_out(120.1, false));
+
+    let mut stalled = Samples::default();
+    assert!(!stalled.loading_timed_out(110., true));
+    assert!(!stalled.loading_timed_out(140., false));
+    assert!(stalled.loading_timed_out(140.1, false));
+
+    let mut slow = Samples::default();
+    for time in (100..=300).step_by(10) {
+        assert!(!slow.loading_timed_out(time as f32, true));
+    }
+    assert!(slow.loading_timed_out(300.1, true));
 }
 
 #[test]

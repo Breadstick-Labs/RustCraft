@@ -1196,6 +1196,8 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
 })
 
 test('Creative spreads one carried item across the belt and cancels an outside release', async ({ page }) => {
+  // Each of the six sweeps needs real draws between pointer events.
+  if (softwareGPU) test.setTimeout(480000)
   await page.goto('/play/')
   await screen(page, 'title')
   await page.mouse.click(640, 306)
