@@ -60,7 +60,7 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             pitch: 0.,
             yaw: 0.,
             held: None,
-            offhand_spear: None,
+            offhand: None,
             weapon_pose: None,
             armor: p.armor,
         };
@@ -106,7 +106,7 @@ pub(crate) fn append_explorer(
     body_yaw: f32,
     seated: bool,
     walk_tick: Option<u64>,
-) -> [std::ops::Range<usize>; 2] {
+) -> ([std::ops::Range<usize>; 2], usize) {
     let head_start = vertices.len();
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
@@ -144,9 +144,16 @@ pub(crate) fn append_explorer(
             Vec3::ZERO
         };
         let bend = glam::Quat::from_rotation_x(angle);
-        if origin == [40, 16] && p.gesture.meal_tick.is_some() {
-            let elbow = offset + Vec3::new(6., 23., 0.) - bend * Vec3::Y * 5.;
-            let forearm = crate::held::forearm(p, angle);
+        if pivot == 23.
+            && p.gesture.meal_tick.is_some()
+            && (center[0] < 0.) == p.offhand.is_some_and(|s| s.active)
+        {
+            let elbow = offset + Vec3::new(center[0], 23., 0.) - bend * Vec3::Y * 5.;
+            let mut forearm = crate::held::forearm(p, angle);
+            if center[0] < 0. {
+                forearm.y *= -1.;
+                forearm.z *= -1.;
+            }
             // Two six-texel sections keep the original sleeve and skin.
             // Reuse the original end caps at the new elbow joint.
             for (upper, part) in [(true, bend), (false, forearm)] {
@@ -277,8 +284,10 @@ pub(crate) fn append_explorer(
         );
     }
     crate::held::attach(vertices, p, body, hand, crouch);
+    // The portrait depth-sorts both hands together but uses separate block atlases.
+    let left_start = vertices.len();
     crate::held::attach_left(vertices, p, body, left, crouch);
-    [face, hat_start..hat_end]
+    ([face, hat_start..hat_end], left_start)
 }
 
 pub(crate) fn skin_box(

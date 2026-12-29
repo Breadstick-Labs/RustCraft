@@ -3,7 +3,7 @@ mod charge;
 mod pose;
 pub(in crate::life) use charge::{Contacts, Impact};
 use charge::{Drive, Victim};
-pub use pose::{DISENGAGED, EXPIRED, FIRST_TIRED, LAST_TIRED, OffhandSpear, hand_pose};
+pub use pose::{DISENGAGED, EXPIRED, FIRST_TIRED, LAST_TIRED, hand_pose};
 
 #[derive(Clone, Copy)]
 pub struct Tier {

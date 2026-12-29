@@ -15,7 +15,7 @@ impl Wardrobe {
             self.yaw,
             0.055 * (1.5 * t).sin(),
             0.18 * (t * 3.).sin(),
-            ([0; 4], None),
+            ([0; 4], None, None),
         );
         if ui.button("Turn around").clicked() {
             self.yaw += std::f32::consts::PI;
@@ -28,6 +28,7 @@ impl Wardrobe {
         size: egui::Vec2,
         armor: [u16; 4],
         held: Option<rustcraft_survival::Stack>,
+        offhand: Option<rustcraft_survival::life::Offhand>,
     ) {
         let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         ui.painter()
@@ -39,7 +40,7 @@ impl Wardrobe {
             .unwrap_or(egui::vec2(-70., 0.));
         let yaw = -(offset.x / 235.).atan() * 0.67;
         let pitch = -((offset.y + r.height() * 0.27) / 320.).atan() * 0.46;
-        self.draw(ui, r, yaw, pitch, 0., (armor, held));
+        self.draw(ui, r, yaw, pitch, 0., (armor, held, offhand));
     }
 
     // Project the same articulated model and UVs that appear in third person.
@@ -50,7 +51,11 @@ impl Wardrobe {
         yaw: f32,
         pitch: f32,
         stride: f32,
-        (armor, held): ([u16; 4], Option<rustcraft_survival::Stack>),
+        (armor, held, offhand): (
+            [u16; 4],
+            Option<rustcraft_survival::Stack>,
+            Option<rustcraft_survival::life::Offhand>,
+        ),
     ) {
         use glam::{Quat, Vec3};
         let peer = rustcraft_net::Peer {
@@ -65,12 +70,12 @@ impl Wardrobe {
             armor,
             held,
             swing: 0,
-            offhand_spear: None,
+            offhand,
             weapon_pose: None,
             sneak: false,
         };
         let mut model = Vec::with_capacity(432);
-        crate::avatars::append_peer(&mut model, &peer, 0, stride);
+        let (_, left_start) = crate::avatars::append_explorer(&mut model, &peer, 0, stride, yaw, false, None);
         let tilt = Quat::from_rotation_x(-0.125);
         for v in &mut model {
             v.pos = (tilt * Vec3::from(v.pos)).to_array();
@@ -88,35 +93,38 @@ impl Wardrobe {
             .as_chunks::<6>()
             .0
             .iter()
-            .filter(|face| {
+            .enumerate()
+            .map(|(index, face)| (face, usize::from(index * 6 >= left_start)))
+            .filter(|(face, _)| {
                 let [a, b, c, ..] = face.map(|v| Vec3::from(v.pos));
                 (b - a).cross(c - a).z < 0.
             })
             .collect();
-        faces.sort_by(|a, b| (b[0].pos[2] + b[2].pos[2]).total_cmp(&(a[0].pos[2] + a[2].pos[2])));
+        faces.sort_by(|(a, _), (b, _)| (b[0].pos[2] + b[2].pos[2]).total_cmp(&(a[0].pos[2] + a[2].pos[2])));
         // Project the hotbar atlas onto held blocks, including pack and
         // material variants. Keep the skin, armor and held faces depth sorted.
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
-        let block = held
+        let hands = [held, offhand.map(|s| s.stack)];
+        let blocks = hands.map(|stack| stack
             .and_then(crate::item_art::model_block)
             .map(crate::item_art::item_pose)
-            .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
+            .and_then(|b| crate::item_art::block_icon(ui.ctx(), b)));
         let worn = rustcraft_voxel::Block::from_launch_id(armor[0])
             .filter(|b| b.is_head())
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
-        let material_block = |face: &[crate::terrain::Vertex; 6]| {
+        let material_block = |face: &[crate::terrain::Vertex; 6], hand: usize| {
             let tile = crate::terrain::tile_index(face[0].tile);
             if crate::textures::heads::index(tile)
                 .is_some_and(|slot| 4320 + slot as u16 / 5 == armor[0])
             {
                 worn.as_ref()
             } else {
-                block.as_ref()
+                blocks[hand].as_ref()
             }
         };
         let sprites = crate::item_art::sprite_texture(ui.ctx()).id();
         let texture =
-            |face: &[crate::terrain::Vertex; 6]| match crate::terrain::tile_index(face[0].tile) {
+            |&(face, hand): &(&[crate::terrain::Vertex; 6], usize)| match crate::terrain::tile_index(face[0].tile) {
                 400 => Some(self.texture.id()),
                 480 => Some(sprites),
                 tile if tile < 400
@@ -136,19 +144,20 @@ impl Wardrobe {
                     || crate::textures::finishes::index(tile).is_some()
                     || crate::terrain::stonecutter::index(tile).is_some() =>
                 {
-                    material_block(face).map(|b| b.texture)
+                    material_block(face, hand).map(|b| b.texture)
                 }
                 _ => None,
             };
         for run in faces.chunk_by(|a, b| texture(a) == texture(b)) {
-            let material = texture(run[0]);
+            let material = texture(&run[0]);
             let mut mesh = material.map(egui::Mesh::with_texture).unwrap_or_default();
-            for face in run {
+            for &(face, hand) in run {
+                let held = hands[hand];
                 let points = [0, 5, 2, 1].map(|i| {
                     let [x, y, _] = face[i].pos;
                     r.center() - egui::vec2(x, y) * (r.height() / projected_height)
                 });
-                if let Some(block) = material_block(face)
+                if let Some(block) = material_block(face, hand)
                     && material == Some(block.texture)
                 {
                     // Miniature UVs in the terrain shader start at bottom left.
@@ -232,7 +241,7 @@ fn inventory_draws_equipped_panels_from_the_shared_sprite_sheet() {
     let armor = [298, 303, 308, 313];
     let frame = ctx.run(Default::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            outfit.inventory(ui, egui::vec2(192., 256.), armor, None);
+            outfit.inventory(ui, egui::vec2(192., 256.), armor, None, None);
         });
     });
     let mut seen = std::collections::BTreeSet::new();
@@ -275,7 +284,7 @@ fn glazed_and_logic_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
         let total = if held.id >= 4398 { 3 } else { 4 };
         let frame = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                outfit.inventory(ui, egui::vec2(192., 256.), [0; 4], Some(held));
+                outfit.inventory(ui, egui::vec2(192., 256.), [0; 4], Some(held), None);
             });
         });
         let mut count = 0;

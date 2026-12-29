@@ -76,7 +76,7 @@ impl Session {
             .tick_players(&mut self.world, [(&self.explorer, p)]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p.feet, false);
-        let target = placement::target(&mut self.world, p, self.explorer.pack.items.belt[p.slot]);
+        let target = placement::target(&mut self.world, p, self.explorer.targeting_stack(p.slot));
         let aim = Aim {
             feet: p.feet,
             direction: p.forward().to_array(),
@@ -1259,4 +1259,38 @@ fn armorer_click_and_touch_choose_by_press_stance_with_or_without_offhand() {
             }
         }
     }
+}
+
+#[test]
+fn offhand_mouse_use_is_one_press_and_one_release_even_after_a_pickup() {
+    for id in ITEMS.iter().map(|d| d.id).filter(|&id| combat::holdable(id) || consumable(id)) {
+        let mut a = Explorer::default();
+        a.gear.offhand = Some(Stack::one(id));
+        let (mut input, _) = sample(vec![secondary(true), secondary(false)], &mut a);
+        assert!(matches!(input.next_command(), Some(Command::Use)), "{id}");
+        if combat::holdable(id) {
+            assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)), "{id}");
+        } else {
+            assert!(matches!(input.next_command(), Some(Command::EndMeal)), "{id}");
+        }
+        assert!(input.next_command().is_none());
+    }
+    let mut s = Session::with_stack(260, 2);
+    s.explorer.gear.offhand = s.explorer.pack.items.belt[0].take();
+    assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "Eat");
+    s.frame(vec![secondary(true)]);
+    s.tick();
+    assert!(s.explorer.interaction.eating());
+    s.explorer.pack.items.belt[0] = Some(Stack::one(267));
+    s.frame(vec![secondary(false)]);
+    s.tick();
+    assert!(!s.explorer.interaction.eating());
+    assert_eq!(s.explorer.gear.offhand.unwrap().count, 2);
+    s.explorer.pack.items.belt[0] = Some(Stack::one(278));
+    s.input.touch_meal(&s.explorer, 0, true);
+    s.frame(vec![]);
+    for _ in 0..=MEAL_TICKS { s.tick(); }
+    assert_eq!(s.explorer.vitals.food, 4);
+    assert_eq!(s.explorer.gear.offhand, Some(Stack::one(260)));
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(278)));
 }

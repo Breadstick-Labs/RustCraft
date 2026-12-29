@@ -148,7 +148,7 @@ mod tests {
                 pitch: 0.,
                 swing: 0,
                 weapon_pose: None,
-                offhand_spear: None,
+                offhand: None,
                 sneak: true,
                 name: String::new(),
                 skin: None,

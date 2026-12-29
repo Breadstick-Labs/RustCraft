@@ -743,7 +743,7 @@ impl Role {
             feet: [0.; 3],
             armor: self.armor.at(frame).map_or([0; 4], |(_, armor)| *armor),
             swing: 0,
-            offhand_spear: None,
+            offhand: None,
             weapon_pose: None,
             sneak: matches!(self.crouch.at(frame), Some((_, true))),
             gesture: Default::default(),

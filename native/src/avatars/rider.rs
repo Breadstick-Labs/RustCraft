@@ -15,7 +15,7 @@ const HIP: Vec3 = Vec3::new(6.25, 0., 1.);
 pub(super) fn free_hand(peer: &Peer, side: f32) -> bool {
     peer.weapon_pose.is_none()
         && if side < 0. {
-            peer.offhand_spear.is_none()
+            peer.offhand.is_none()
         } else {
             peer.held.is_none() && peer.swing == 0
         }
@@ -203,12 +203,12 @@ pub(crate) fn craft(
         gesture: peer.gesture,
         armor: peer.armor,
         held: peer.held,
-        offhand_spear: peer.offhand_spear,
+        offhand: peer.offhand,
         weapon_pose: peer.weapon_pose,
         swing: peer.swing,
     };
     let start = out.len();
-    let head = append_explorer(out, &local, layer, 0., 0., true, None);
+    let (head, _) = append_explorer(out, &local, layer, 0., 0., true, None);
     let grip = if index == 0 && view.kind.boat() {
         stroke.map(crate::machine_art::oar_grip)
     } else {
@@ -305,7 +305,7 @@ pub(crate) fn append(
         armor: peer.armor,
         held: peer.held,
         pitch: peer.pitch,
-        offhand_spear: peer.offhand_spear,
+        offhand: peer.offhand,
         weapon_pose: peer.weapon_pose,
         swing: peer.swing,
     };
@@ -363,7 +363,7 @@ fn harness_seats_keep_boots_above_the_deck() {
         pitch: 0.15,
         yaw: 1.2,
         held: None,
-        offhand_spear: None,
+        offhand: None,
         weapon_pose: None,
         armor: [306, 307, 308, 309],
     };
@@ -454,7 +454,7 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
             pitch: 0.22,
             yaw: gaze,
             held: Some(rustcraft_survival::Stack::one(264)),
-            offhand_spear: None,
+            offhand: None,
             weapon_pose: None,
             armor: [306, 307, 308, 309],
         };
@@ -490,7 +490,7 @@ fn hull_yaw_carries_armor_and_held_item_without_dragging_the_gaze() {
 
 #[test]
 fn camel_rider_keeps_one_rein_while_lowering_a_left_spear() {
-    use rustcraft_survival::life::combat::spear::{DISENGAGED, OffhandSpear};
+    use rustcraft_survival::life::{Offhand, combat::spear::DISENGAGED};
     let view = Appearance {
         id: 1,
         tame: true,
@@ -515,13 +515,14 @@ fn camel_rider_keeps_one_rein_while_lowering_a_left_spear() {
         pitch: 0.15,
         yaw: 1.2,
         held: None,
-        offhand_spear: None,
+        offhand: None,
         weapon_pose: None,
         armor: [306, 307, 308, 309],
     };
     let mut pose = |charge| {
-        peer.offhand_spear = Some(OffhandSpear {
-            item: 536,
+        peer.offhand = Some(Offhand {
+            stack: rustcraft_survival::Stack::one(536),
+            active: true,
             pose: Some(charge),
         });
         assert!(!free_hand(&peer, -1.));
@@ -559,7 +560,7 @@ fn cart_grade_keeps_the_neck_over_the_seat_and_both_boots_above_the_floor() {
         pitch: 0.15,
         yaw: 1.2,
         held: None,
-        offhand_spear: None,
+        offhand: None,
         weapon_pose: None,
         armor: [306, 307, 308, 309],
     };

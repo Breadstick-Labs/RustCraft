@@ -253,7 +253,7 @@ fn delayed_catalog_actions_only_touch_the_displayed_stack() {
             for (what, index) in [("return", None), ("assign", Some(index))] {
                 a.pack.items.belt[pos] = live;
                 let command = |expected| Command::CatalogSlot {
-                    slot,
+                    slot: Slot::Belt(slot),
                     expected,
                     index,
                 };
@@ -294,7 +294,7 @@ fn delayed_catalog_actions_only_touch_the_displayed_stack() {
             &mut w,
             &mut a,
             Command::CatalogSlot {
-                slot: 0,
+                slot: Slot::Belt(0),
                 expected: None,
                 index: Some(index),
             },

@@ -91,7 +91,10 @@ impl Explorer {
         let held = *self.pack.items.belt.get(player.slot)?;
         let face = world.loaded_block(cell)?;
         if self.mode == crate::progress::Mode::Creative
-            || self.offhand_spear().is_some()
+            || self
+                .gear
+                .offhand
+                .is_some_and(|s| super::combat::spear::profile(s.id).is_some())
             || held.is_some_and(|s| !s.valid() || super::combat::spear::profile(s.id).is_some())
             || face.launch_id() == 4390
             || face.is_piston_head()

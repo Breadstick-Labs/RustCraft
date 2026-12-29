@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn world_resolves_pvp_before_the_wall_and_the_raised_shield_only_once() -> anyhow::Result<()> {
         use rustcraft_survival::{Stack, life::combat::SHIELD};
-        for (pvp, guard, expected) in [(false, false, 20), (true, true, 20), (true, false, 13)] {
+        for (pvp, guard, left, expected) in [(false, false, false, 20), (true, true, false, 20), (true, true, true, 20), (true, false, false, 13)] {
             let dir = tempfile::tempdir()?;
             let mut realm = Realm::open(dir.path(), "Archers", None)?;
             let a = [1; 32];
@@ -162,7 +162,9 @@ mod tests {
                     .relocate([x, 110., 0.5]);
             }
             if guard {
-                realm.explorers.get_mut(&b).unwrap().pack.items.belt[0] = Some(Stack::one(SHIELD));
+                let defender = realm.explorers.get_mut(&b).unwrap();
+                defender.pack.items.belt[0] = Some(Stack::one(if left { 267 } else { SHIELD }));
+                defender.gear.offhand = left.then_some(Stack::one(SHIELD));
                 realm.input(
                     &b,
                     Input {
@@ -189,9 +191,22 @@ mod tests {
                     realm.explorers[&b].vitals.health, expected,
                     "pvp {pvp}, guard {guard}"
                 );
-                if guard {
+                if left {
+                    assert_eq!(realm.explorers[&b].pack.items.belt[0], Some(Stack::one(267)));
+                    assert_eq!(realm.explorers[&b].gear.offhand.unwrap().meta, 8);
+                } else if guard {
                     assert_eq!(realm.explorers[&b].pack.items.belt[0].unwrap().meta, 8);
                 }
+            }
+            if left {
+                let scene = realm.frame(&a, &mut Default::default())?.decode_scene()?;
+                let peer = &scene.frame.peers[0];
+                assert_eq!(peer.weapon_pose, None);
+                assert_eq!(peer.held, Some(Stack::one(267)));
+                let shield = peer.offhand.unwrap();
+                assert_eq!(shield.stack, Stack::one(SHIELD));
+                assert_eq!(shield.pose, Some(0));
+                assert!(Frame::from_scene(scene).is_some());
             }
         }
         Ok(())
@@ -269,15 +284,15 @@ mod tests {
             let active = (!release).then_some(21);
             assert_eq!(runner.weapon_pose, if offhand { None } else { active });
             assert_eq!(
-                runner.offhand_spear.map(|s| (s.item, s.pose)),
+                runner.offhand.map(|s| (s.stack.id, s.pose)),
                 offhand.then_some((536, active))
             );
             assert!(Frame::from_scene(view).is_some());
             if offhand {
                 for (id, pose) in [(536, 0), (536, 25), (536, 37), (535, u8::MAX), (1, 21)] {
                     let mut invalid = frame.decode_scene()?;
-                    let left = invalid.frame.peers[0].offhand_spear.as_mut().unwrap();
-                    left.item = id;
+                    let left = invalid.frame.peers[0].offhand.as_mut().unwrap();
+                    left.stack.id = id;
                     left.pose = Some(pose);
                     assert!(Frame::from_scene(invalid).is_none());
                 }
@@ -346,7 +361,7 @@ mod tests {
                     let peer = &scene.frame.peers[0];
                     assert!(peer.valid());
                     assert!(peer.weapon_pose.is_none());
-                    assert_eq!(peer.offhand_spear.and_then(|s| s.pose).is_some(), keep);
+                    assert_eq!(peer.offhand.and_then(|s| s.pose).is_some(), keep);
                     assert_eq!(realm.explorers[&a].charging_spear(0), keep);
                     assert!(Frame::from_scene(scene).is_some());
                     // A toss of an empty main hand leaves the offhand in use.
@@ -531,7 +546,9 @@ mod tests {
             }
             realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(Stack::one(536));
             if guard {
-                realm.explorers.get_mut(&b).unwrap().pack.items.belt[0] = Some(Stack::one(SHIELD));
+                let defender = realm.explorers.get_mut(&b).unwrap();
+                defender.pack.items.belt[0] = Some(Stack::one(if left { 267 } else { SHIELD }));
+                defender.gear.offhand = left.then_some(Stack::one(SHIELD));
                 realm.input(
                     &b,
                     Input {

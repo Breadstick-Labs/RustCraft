@@ -61,6 +61,19 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
         };
         let belt = center(belt_side);
         let tile = center(tile_side);
+        let left = belt - egui::vec2(1.18 * belt_side, 0.);
+        for changed in [false, true] {
+            actor.gear.offhand = Some(Stack::one(700));
+            frame(&actor, vec![Event::PointerMoved(tile), button(tile, Primary, true)]);
+            frame(&actor, vec![Event::PointerMoved(left)]);
+            if changed { actor.gear.offhand = None; }
+            let result = frame(&actor, vec![button(left, Primary, false)]).0;
+            if changed {
+                assert!(result.is_none());
+            } else {
+                assert!(matches!(result, Some(Command::CatalogSlot {slot: Slot::Offhand, index: Some(_), expected: Some(s)}) if s == Stack::one(700)), "{result:?}");
+            }
+        }
         for (src, dst) in [(belt, tile), (tile, belt)] {
             for case in [
                 "normal", "changed", "cursor", "gone", "focus", "second", "closed",
@@ -103,11 +116,11 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
                     assert!(cmd.is_none(), "{case} {cmd:?}");
                 } else if src == belt {
                     assert!(
-                        matches!(cmd, Some(Command::CatalogSlot {slot:0, index:None,expected:Some(s)}) if s == Stack::one(17))
+                        matches!(cmd, Some(Command::CatalogSlot {slot:Slot::Belt(0), index:None,expected:Some(s)}) if s == Stack::one(17))
                     );
                 } else {
                     assert!(
-                        matches!(cmd, Some(Command::CatalogSlot {slot:0,index:Some(_),expected:Some(s)}) if s == Stack::one(17))
+                        matches!(cmd, Some(Command::CatalogSlot {slot:Slot::Belt(0),index:Some(_),expected:Some(s)}) if s == Stack::one(17))
                     );
                 }
                 if release == Secondary {
@@ -142,7 +155,7 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
         assert!(matches!(
             frame(&actor, vec![Event::PointerMoved(tile), assign(true)]).0,
             Some(Command::CatalogSlot {
-                slot: 8,
+                slot: Slot::Belt(8),
                 index: Some(_),
                 expected: None
             })

@@ -77,6 +77,8 @@ pub use leads::LeadView;
 mod legacy;
 mod loot;
 mod maps;
+mod offhand;
+pub use offhand::Offhand;
 mod mechanisms;
 mod names;
 mod passage;
@@ -197,7 +199,7 @@ pub enum Command {
     /// A graphical catalog gesture can replace a slot or return its contents.
     /// Never discard a different stack that arrived before the gesture.
     CatalogSlot {
-        slot: u8,
+        slot: Slot,
         expected: Option<Stack>,
         index: Option<u16>,
     },
@@ -400,7 +402,7 @@ pub struct Explorer {
     #[serde(skip)]
     guard_facing: [f32; 2],
     /// Zero is a guard, 1–21 a draw, 22–26 a rising shield, then spear
-    /// fatigue. Use main_pose and offhand_spear to select the active hand.
+    /// fatigue. Use main_pose and offhand_view to select the active hand.
     #[serde(default)]
     pub weapon_pose: Option<u8>,
 }
@@ -3172,7 +3174,7 @@ impl Life {
             return;
         }
         let held = a.pack.items.belt.get(slot).copied().flatten();
-        if held.is_none_or(|s| s.id != 346) {
+        if held.is_none_or(|s| s.id != 346) && a.gear.offhand.is_none_or(|s| s.id != 346) {
             self.stop_fishing(a.owner);
         }
     }
@@ -3276,10 +3278,15 @@ impl Life {
         if active {
             a.track_hand(original.map_or(0, |s| s.id), self.time);
         }
+        let placing = if a.interaction.offhand {
+            a.gear.offhand
+        } else {
+            original
+        };
         if !active
             || mining
             || !matches!(cmd, None | Some(Command::RepeatUse))
-            || a.placing != original.map(|s| (aim.slot, s.id, s.meta))
+            || a.placing != placing.map(|s| (aim.slot, s.id, s.meta))
         {
             a.placing = None;
         }
@@ -3300,8 +3307,7 @@ impl Life {
             a.swing = 6;
         }
         if a.weapon.is_some_and(|held| {
-            !held.matches(a, aim.slot)
-                || (held.offhand && matches!(cmd, Some(Command::EndMeal | Command::ReleaseWeapon)))
+            !held.matches(a, aim.slot) || (held.offhand && matches!(cmd, Some(Command::EndMeal)))
         }) || !matches!(a.station, Station::Closed)
             || matches!(
                 cmd,
@@ -3312,7 +3318,15 @@ impl Life {
         {
             a.weapon = None;
         }
-        if let Some(outcome) = self.advance_activity(w, a, aim, mining, cmd, active) {
+        let advance =
+            |actor: &mut Explorer| self.advance_activity(w, actor, aim, mining, cmd, active);
+        let activity = if a.interaction.offhand && a.holding_meal() {
+            a.with_offhand(aim.slot, advance)
+        } else {
+            let mut advance = advance;
+            advance(a)
+        };
+        if let Some(outcome) = activity {
             // A finished drink can be fatal. Settle after the bottle
             // changes hands and before the next checkpoint or frame.
             if a.vitals.health == 0 {
@@ -3359,10 +3373,55 @@ impl Life {
                 ..Default::default()
             };
         }
+        // Run clocks, interruptions, movement and mining exactly once. Only an
+        // unclaimed press may try a second stack. Held actions stay on the
+        // original hand, even if a pickup fills an empty hotbar slot.
+        let continuing = match cmd {
+            Some(Command::RepeatUse) => a.interaction.offhand,
+            Some(Command::ReleaseWeapon) => a.weapon.is_some_and(|held| held.offhand),
+            _ => false,
+        };
+        if pressed || using && !continuing || matches!(cmd, Some(Command::Eat)) {
+            a.interaction.offhand = false;
+        }
+        if !continuing {
+            if let Some(out) = self.dispatch_hand(w, a, aim, mining, cmd, player) {
+                return out;
+            }
+            if a.weapon.is_some() || !a.gear.offhand.is_some_and(Stack::valid) {
+                return Outcome::default();
+            }
+        }
+        a.interaction.offhand = true;
+        a.with_offhand(aim.slot, |actor| {
+            self.dispatch_hand(w, actor, aim, mining, cmd, player)
+                .unwrap_or_default()
+        })
+    }
+
+    // None means neither a target nor this item claimed Use or Eat. A
+    // handled action can legitimately have no world edit (e.g. a guard).
+    fn dispatch_hand(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        mining: bool,
+        cmd: Option<Command>,
+        player: Option<&Player>,
+    ) -> Option<Outcome> {
+        let active =
+            a.station == Station::Closed && a.journey.ending != crate::encounter::Ending::Reading;
+        let original = a.pack.items.belt[aim.slot];
+        let using = matches!(cmd, Some(Command::Use | Command::RepeatUse));
+        let pressed = matches!(cmd, Some(Command::Attack));
         if active && matches!(cmd, Some(Command::Eat)) {
+            if !original.is_some_and(consumable_stack) {
+                return None;
+            }
             a.start_meal(aim.slot, self.time);
             a.reset_mining();
-            return Outcome::default();
+            return Some(Outcome::default());
         }
         if active
             && matches!(cmd, Some(Command::Use | Command::Attack))
@@ -3371,7 +3430,7 @@ impl Life {
             && self.handle_lead(w, a, aim, player, pressed)
         {
             a.reset_mining();
-            return Outcome::default();
+            return Some(Outcome::default());
         }
         if active
             && matches!(cmd, Some(Command::PickBlock))
@@ -3382,7 +3441,7 @@ impl Life {
             if let Some(old) = a.pack.items.belt[aim.slot].replace(egg) {
                 self.discard_home(old);
             }
-            return Outcome::default();
+            return Some(Outcome::default());
         }
         if active
             && matches!(cmd, Some(Command::Use))
@@ -3391,7 +3450,7 @@ impl Life {
             && let Some(index) = self.animal_target(w, aim, player)
         {
             if let Some(out) = self.treat_copper(a, aim.slot, index) {
-                return out;
+                return Some(out);
             }
             if self.use_tag(a, aim.slot, index)
                 || self.duplicate_allay(w, a, aim.slot, index)
@@ -3402,10 +3461,10 @@ impl Life {
                 || self.capture_fish(w, a, aim.slot, index)
                 || self.capture_sulfur_cube(a, aim.slot, index)
             {
-                return Outcome::default();
+                return Some(Outcome::default());
             }
             if let Some(out) = self.horse_use(w, a, aim, index, player) {
-                return out;
+                return Some(out);
             }
         }
         // An animal in front of an interactive block gets the first
@@ -3442,7 +3501,7 @@ impl Life {
             {
                 a.pack.items.belt[aim.slot] = original;
             }
-            return Outcome::default();
+            return Some(Outcome::default());
         }
         if active
             && matches!(cmd, Some(Command::Use))
@@ -3453,7 +3512,7 @@ impl Life {
                 self.machines
                     .vibrate_from(w, cell(aim.feet), self.time, 6, Some(a.owner));
             }
-            return out;
+            return Some(out);
         }
         // Touching the face lights it even when a held item handles Use
         // or placement continues onto a different block. Leave the item action intact.
@@ -3476,7 +3535,7 @@ impl Life {
                 .is_some_and(|(p, _)| at(w, p).brush_host().is_some())
             && self.animal_target(w, aim, player).is_none()
         {
-            return self.brush(w, a, aim);
+            return Some(self.brush(w, a, aim));
         }
         if active
             && matches!(cmd, Some(Command::Use))
@@ -3485,7 +3544,7 @@ impl Life {
             && !(original.is_some() && player.is_some_and(|p| p.sneaking))
             && let Some(out) = self.use_earthen(w, a, aim, player)
         {
-            return out;
+            return Some(out);
         }
         // Sneaking with an item gives it priority over pots and village blocks.
         if active
@@ -3497,7 +3556,7 @@ impl Life {
                 .use_flower_pot(w, a, aim, target)
                 .or_else(|| self.use_village(w, a, aim, target, player))
         {
-            return out;
+            return Some(out);
         }
         if active
             && matches!(cmd, Some(Command::Use))
@@ -3508,7 +3567,7 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && let Some(out) = self.use_passage(w, a, aim, target)
         {
-            return out;
+            return Some(out);
         }
         // Sneaking with a sign targets the face even on usable blocks.
         // Animals and vehicles still get first use. A normal press follows
@@ -3518,7 +3577,7 @@ impl Life {
             && player.is_some_and(|p| p.sneaking)
             && original.is_some_and(|s| matches!(s.id, 323 | 600))
         {
-            return self.place_sign(w, a, aim, player);
+            return Some(self.place_sign(w, a, aim, player));
         }
         if active
             && using
@@ -3541,27 +3600,27 @@ impl Life {
                 if a.mode == crate::progress::Mode::Creative && !self.retired_home(stack) {
                     a.pack.items.belt[aim.slot] = original;
                 }
-                return out;
+                return Some(out);
             }
             if on_device && matches!(cmd, Some(Command::Use)) {
                 self.open_automation(a, target, block);
                 self.validate_station(w, a, aim.feet);
-                return Outcome::default();
+                return Some(Outcome::default());
             }
             if on_hopper && matches!(cmd, Some(Command::Use)) {
                 self.open_hopper(a, target);
                 self.validate_station(w, a, aim.feet);
-                return Outcome::default();
+                return Some(Outcome::default());
             }
         }
         if active && matches!(cmd, Some(Command::Use)) && self.load_device(w, a, aim) {
-            return Outcome::default();
+            return Some(Outcome::default());
         }
         if let Some(cmd) = cmd
             && let Some(out) = self.field_action(w, a, aim, cmd, player)
         {
             a.reset_mining();
-            return out;
+            return Some(out);
         }
         if let Some(Command::Beacon {
             at,
@@ -3581,19 +3640,19 @@ impl Life {
                 self.close(a, aim.feet);
                 out.changed = Some(at);
             }
-            return out;
+            return Some(out);
         }
         if let Some(Command::NameTag(offer, target)) = cmd {
-            return self.take_tag(w, a, aim.feet, offer, target);
+            return Some(self.take_tag(w, a, aim.feet, offer, target));
         }
         if let Some(Command::Workshop(offer, target)) = cmd {
-            return self.take_workshop(w, a, aim.feet, offer, target);
+            return Some(self.take_workshop(w, a, aim.feet, offer, target));
         }
         if let Some(cmd) = cmd
             && self.transfer_action(w, a, aim.feet, cmd)
         {
             self.refresh_chart(w, a);
-            return Outcome::default();
+            return Some(Outcome::default());
         }
         if a.mode == crate::progress::Mode::Creative {
             match cmd {
@@ -3604,13 +3663,13 @@ impl Life {
                     {
                         self.discard_home(old);
                     }
-                    return Outcome::default();
+                    return Some(Outcome::default());
                 }
                 Some(Command::ToggleFlight)
                     if matches!(a.station, Station::Closed) && a.mount.is_none() =>
                 {
                     a.flying = !a.flying;
-                    return Outcome::default();
+                    return Some(Outcome::default());
                 }
                 _ => {}
             }
@@ -3620,7 +3679,7 @@ impl Life {
         } else {
             None
         };
-        let result = self.act_survival(w, a, aim, mining, cmd, player);
+        let result = self.act_survival(w, a, aim, mining, cmd, player)?;
         if matches!(cmd, Some(Command::Click(..) | Command::Use)) {
             self.refresh_chart(w, a);
         }
@@ -3658,7 +3717,7 @@ impl Life {
         {
             a.pack.items.belt[aim.slot] = Some(s);
         }
-        result
+        Some(result)
     }
     fn act_survival(
         &mut self,
@@ -3668,20 +3727,20 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
-    ) -> Outcome {
+    ) -> Option<Outcome> {
         let mut out = Outcome::default();
         if a.journey.ending == crate::encounter::Ending::Reading {
             if matches!(cmd, Some(Command::DismissEnding)) {
                 a.journey.ending = crate::encounter::Ending::Seen;
             }
-            return out;
+            return Some(out);
         }
         let Some(held) = a.pack.items.belt.get(aim.slot).copied() else {
-            return out;
+            return Some(out);
         };
         let id = held.map_or(0, |s| s.id);
         if self.equipment(w, a, aim, cmd, &mut out, player) {
-            return out;
+            return Some(out);
         }
         if matches!(a.station, Station::Closed)
             && let Some(tier) = combat::spear::profile(a.weapon.map_or(id, |u| u.item))
@@ -3699,7 +3758,7 @@ impl Life {
             } else {
                 a.reset_mining();
             }
-            return out;
+            return Some(out);
         }
         // An interactive target gets first refusal before a sword starts
         // guarding. Attack and sustained mining never enter this Use path.
@@ -3709,7 +3768,18 @@ impl Life {
             && crate::equipment(id).kind == crate::EquipmentKind::Sword
             && self.use_target(w, a, aim, held, &mut out, player)
         {
-            return out;
+            return Some(out);
+        }
+        // A sword has its own guard, but the equipped shield takes precedence
+        // after an interactive target has had its usual first refusal.
+        if a.station == Station::Closed
+            && matches!(cmd, Some(Command::Use))
+            && crate::equipment(id).kind == crate::EquipmentKind::Sword
+            && a.gear
+                .offhand
+                .is_some_and(|s| s.id == combat::SHIELD && s.valid())
+        {
+            return None;
         }
         if matches!(a.station, Station::Closed)
             && (self.wield(
@@ -3719,10 +3789,10 @@ impl Life {
                 player.map_or([0.; 3], rustcraft_voxel::player::Player::throw_motion),
             ) || self.encounter_act(w, a, aim, cmd))
         {
-            return out;
+            return Some(out);
         }
         if matches!(a.station, Station::Closed) && self.travel(w, a, aim, cmd, &mut out, player) {
-            return out;
+            return Some(out);
         }
         match cmd {
             Some(Command::Inventory) => {
@@ -3749,11 +3819,11 @@ impl Life {
                 if self.animal_target(w, aim, player).is_none() {
                     self.try_placement(w, a, aim, held, &mut out, player);
                 }
-                return out;
+                return Some(out);
             }
             Some(Command::Use) if matches!(a.station, Station::Closed) => {
                 if self.use_target(w, a, aim, held, &mut out, player) {
-                    return out;
+                    return Some(out);
                 }
                 if let Some(horn) = held.and_then(GoatHorn::from_stack) {
                     if a.horn_cooldown.start() {
@@ -3761,24 +3831,14 @@ impl Life {
                     }
                 } else {
                     a.start_meal(aim.slot, self.time);
-                    // Only a press declined by the main hand can start an
-                    // offhand charge. Remember the selected slot for cancellation.
-                    if !a.interaction.eating()
+                    if !a.holding_meal()
                         && !self.boost_pig(a, aim.slot)
                         && !self.boost_strider(a, aim.slot)
-                        && let Some(s) = a.gear.offhand
-                        && combat::spear::profile(s.id).is_some()
-                        && s.valid()
                     {
-                        a.weapon.get_or_insert(combat::WeaponUse {
-                            offhand: true,
-                            slot: aim.slot,
-                            item: s.id,
-                            since: self.time,
-                        });
+                        return None;
                     }
                 }
-                return out;
+                return Some(out);
             }
             _ => {}
         }
@@ -3808,7 +3868,7 @@ impl Life {
                     crate::wear_on_hit(&mut a.pack.items.belt[aim.slot], self.time);
                     a.vitals.exhaust(0.1);
                 }
-                return out;
+                return Some(out);
             }
             if attack && aim.hit.is_none() {
                 a.record_attack(self.time);
@@ -3836,6 +3896,6 @@ impl Life {
         } else {
             a.reset_mining();
         }
-        out
+        Some(out)
     }
 }
