@@ -40,7 +40,7 @@ node --test scripts/gameqa/client.test.mjs
 
 The Node fixtures exercise the [pixel checks](../../scripts/gameqa/client.mjs) without a GPU. For an intentional layout change, update the region checks and add negative fixtures for missing, stale or duplicate indicators.
 
-For an opt-in browser reproduction, complete [integration setup](../../scripts/gameqa/README.md#prepare-the-checkout) and coordinate with active testers. The runner queues itself. Factory testers append `--queue RUN CARD OWNER` with assigned IDs.
+For an opt-in browser reproduction, complete [integration setup](../../scripts/gameqa/README.md#prepare-the-checkout) and coordinate with active testers. The runner queues itself.
 
 ```sh
 node scripts/gameqa/gpu.mjs status

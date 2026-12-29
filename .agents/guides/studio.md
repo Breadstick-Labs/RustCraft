@@ -33,7 +33,7 @@ For [frame tool](../../scripts/gameqa/frames.mjs) changes, use Node.js 24, `npm 
 
 For new captures, build the trusted baseline in a separate checkout with a separate target directory. Record both revisions, GPU, driver and backend. Match the machine, look and pose on both sides. The host fields in `frames.json` cover only platform, architecture and the backend override.
 
-Check for GPU work outside the queue and wait for it to finish. Factory workers use the assigned run, card and owner IDs. The standalone example selects a walking young sheep on frame 7. Use new local output paths for every run.
+Check for GPU work outside the queue and wait for it to finish. The standalone example selects a walking young sheep on frame 7. Use new local output paths for every run.
 
 ```sh
 before=../rustcraft-base/target/desktop/rustcraft-studio

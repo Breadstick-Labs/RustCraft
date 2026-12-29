@@ -1,6 +1,6 @@
 # RustCraft engineering handbook
 
-For new feature work targeting a version, [start or resume the version stack](factory.md#start-a-versioned-feature-stack) before branching. Start with the row that matches the requested change. Read the linked code on your branch and choose a check that can fail for the reported reason. This handbook is for coding agents. For controlling a running game, see [playing through MCP](../../docs/agents.md).
+For new feature work targeting a version, [start or resume the version stack](delivery.md#start-a-versioned-feature-stack) before branching. Start with the row that matches the requested change. Read the linked code on your branch and choose a check that can fail for the reported reason. This handbook is for coding agents. For controlling a running game, see [playing through MCP](../../docs/agents.md).
 
 ## Find the owner of a change
 
@@ -17,7 +17,6 @@ For new feature work targeting a version, [start or resume the version stack](fa
 | Untrusted inputs, keys, reports, release trust | [Security](security.md) | Rejection behavior and [private disclosure](../../SECURITY.md) |
 | Browser packaging, Worker, downloads | [Website](site.md) | The actual files staged in the built site |
 | Regressions, local automation, visual checks | [Testing](testing.md) | One reproducible case and its machine verdict |
-| A coordinated backlog, review queue or interrupted run | [Breadstick Factory](factory.md) | Current claims, exact revisions and the agreed delivery point |
 | PRs, branches, CI routing, releases | [Delivery](delivery.md) | The exact revision and checks that ran |
 
 ## Start a session

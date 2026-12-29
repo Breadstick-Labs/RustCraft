@@ -51,7 +51,7 @@ node scripts/gameqa/gpu.mjs status
 python3 scripts/gameqa/integration.py
 ```
 
-Factory testers append `--queue RUN CARD OWNER` with their assigned IDs. The runner builds on the CPU, serves the new client on loopback and queues only the GPU phases. It reuses an existing outer reservation. Avoid wrapping it in another queue command.
+The runner builds on the CPU, serves the new client on loopback and queues only the GPU phases. It reuses an existing outer reservation. Avoid wrapping it in another queue command.
 
 ### Read the verdict and reproduce failures
 
@@ -91,7 +91,7 @@ cargo build --locked --profile desktop -p rustcraft-native --features item-studi
 
 Use the same machine, GPU, driver, backend and look for both sides. Record both revisions and the render environment. Frame manifests record the platform, architecture and backend override only.
 
-Check with active testers about work outside the [shared GPU queue](../../CONTRIBUTING.md#check-game-changes) and wait for release. Queue each capture or export once. The examples use a sibling baseline checkout and standalone IDs. Factory workers use the assigned run, card and owner IDs.
+Check with active testers about work outside the [shared GPU queue](../../CONTRIBUTING.md#check-game-changes) and wait for release. Queue each capture or export once. The examples use a sibling baseline checkout and standalone IDs.
 
 ```sh
 before=../rustcraft-base/target/desktop/rustcraft-studio
