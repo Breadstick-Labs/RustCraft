@@ -1649,7 +1649,9 @@ fn creature_surface(
             let after = unpack4x8unorm(u32(look.z)).rgb;
             dye = mix(before, after, camera.range_data.y);
         }
-        out.color = min(vec3(ink.r), dye * ink.r + vec3(ink.g));
+        // Limit the highlight to the same face light as fixed paint.
+        // A white fiber then matches its neighbor even on shaded sides.
+        out.color = min(vec3(shade), dye * ink.r + vec3(ink.g));
     } else if pigment == 2u || pigment == 3u {
         var dye = unpack4x8unorm(tint).rgb;
         if pigment == 3u {

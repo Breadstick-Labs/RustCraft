@@ -104,8 +104,10 @@ fn swatches_change_only_instance_data() {
             let (model, tint) = wool.batch(ornate);
             assert!(model == CreatureModel::Adult(Sheep, 32));
             assert_ne!(tint, 0);
-            let (shorn, _) = CreatureModel::Adult(Sheep, 16 | code).batch(ornate);
-            assert!(shorn == CreatureModel::Adult(Sheep, if code == 0 { 16 } else { 48 }));
+            let (shorn, dye) = CreatureModel::Adult(Sheep, 16 | code).batch(ornate);
+            assert!(shorn == CreatureModel::Adult(Sheep, 48));
+            assert_eq!(dye, if code == 0 { u32::MAX } else { tint });
+            assert!(shorn.batch(ornate) == (shorn, 0));
             let (lamb, _) = CreatureModel::Young(Sheep, 16 | code).batch(ornate);
             assert!(lamb == CreatureModel::Young(Sheep, 16));
         }

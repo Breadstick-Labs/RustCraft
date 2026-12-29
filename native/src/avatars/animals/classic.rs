@@ -143,16 +143,7 @@ impl Animal<'_> {
 
     pub(super) fn classic_sheep(&mut self, fleece: u8) {
         let full = fleece & 16 == 0;
-        let wool = match fleece & 15 {
-            0 => [248, 248, 248],
-            n => crate::item_art::DYES[usize::from(n)],
-        };
-        let rainbow = fleece & 32 != 0;
-        let wool = if rainbow {
-            Tint::Wool
-        } else {
-            Tint::Solid(wool)
-        };
+        let wool = self.wool_tint(fleece, false);
         // Head, trunk and all four legs remain in place under the fleece.
         // The lamb has a shorter trunk and legs but keeps the flat face.
         let (front, chin, belly, back, hips, radius) = if self.young {
@@ -176,20 +167,11 @@ impl Animal<'_> {
                 wool,
             );
         } else {
-            self.section(
-                [-4., belly, shoulder],
-                [4., belly + 6., back],
-                [179, 148, 124],
-            )
-            .sides(Shorn)
-            .paint(Top, ShornBack)
-            .paint(Front, ShornEnd)
-            .paint(Back, ShornEnd);
-            if let Some(tuft) = self.stubble(fleece) {
-                self.section([-4.12, 15., -5.], [4.12, 16., -2.], tuft);
-                self.section([-4.12, 14., 4.], [4.12, 15., 6.], tuft);
-                self.section([-2., 17., 1.], [2., 18.12, 3.], tuft);
-            }
+            self.section([-4., belly, shoulder], [4., belly + 6., back], wool)
+                .sides(Shorn)
+                .paint(Top, ShornBack)
+                .paint(Front, ShornEnd)
+                .paint(Back, ShornEnd);
         }
         self.section([-3., chin, front], [3., crown, front + 8.], bone)
             .paint(Front, EweEyes)

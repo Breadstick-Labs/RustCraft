@@ -287,16 +287,11 @@ impl CreatureModel {
                 let young = matches!(self, Self::Young(..));
                 let clipped = (code & 16) != 0;
                 let rainbow = (code & 32) != 0;
-                let white = code & 15 == 0;
                 let form = if young { Self::Young } else { Self::Adult };
-                if clipped && (young || white && !rainbow) {
+                if clipped && young {
                     return (form(Creature::Sheep, 16), 0);
                 }
-                let rgb = if white && !ornate {
-                    [248; 3]
-                } else {
-                    crate::item_art::DYES[usize::from(code & 15)]
-                };
+                let rgb = super::animals::wool_rgb(code, ornate);
                 (
                     form(Creature::Sheep, 32 | (code & 16)),
                     if rainbow { 0 } else { color(rgb) },

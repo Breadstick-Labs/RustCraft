@@ -337,6 +337,31 @@ fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble_in_both_looks()
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for form in ["shorn", "young shorn"] {
+            let neutral = preview("mob:Sheep", &format!("{form} side"))?.image(&mut stage)?;
+            let bg = neutral[(0, 0)];
+            let visible = neutral.pixels().filter(|&&p| p != bg).count();
+            let mut swatches = HashSet::new();
+            for dye in 0..16 {
+                let dyed =
+                    preview("mob:Sheep", &format!("{form} dye {dye} side"))?.image(&mut stage)?;
+                let mut flecks = Vec::new();
+                for (a, b) in neutral.pixels().zip(dyed.pixels()) {
+                    if a != b {
+                        assert_eq!(a[3], b[3]);
+                        assert_ne!(*a, bg);
+                        assert_ne!(*b, bg);
+                        flecks.push(*b);
+                    }
+                }
+                if form == "young shorn" || dye == 0 {
+                    assert!(flecks.is_empty());
+                } else {
+                    assert!(flecks.len() > 40 && flecks.len() * 10 < visible);
+                    assert!(swatches.insert(flecks), "duplicate dye {dye} in {look:?}");
+                }
+            }
+        }
         for form in ["", "young", "shorn", "young shorn"] {
             let mut display = preview("mob:Sheep", &format!("{form} jeb_ dye 14 side"))?;
             let white = display.image(&mut stage)?;
