@@ -646,6 +646,11 @@ pub(crate) fn repainted() -> RgbaImage {
             *channel = ((3 * u16::from(*channel) + ink) / 4) as u8;
         }
     }
+    // Custom concrete masks must keep their marker pixel and grayscale.
+    // Change a grain in each so the icon tests can detect stale masks.
     concrete::restore_masks(&mut atlas);
+    for x in [27, 43] {
+        atlas[(x, 5)] = Rgba([80, 80, 80, 255]);
+    }
     atlas
 }
