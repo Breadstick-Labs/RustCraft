@@ -108,13 +108,7 @@ impl Life {
         let Some(Ride::Pig(id)) = a.mount else {
             return false;
         };
-        let main = &mut a.pack.items.belt[slot];
-        let hand = if main.is_some_and(|s| s.id == 643) {
-            main
-        } else {
-            &mut a.gear.offhand
-        };
-        if !hand.is_some_and(|s| s.id == 643 && s.valid())
+        if !a.held(slot).is_some_and(|s| s.id == 643 && s.valid())
             || a.interaction.resting()
             || self.arrivals.contains_key(&a.owner)
             || !matches!(self.saddles.get(&id), Some(Some((owner,_))) if *owner == a.owner)
@@ -125,7 +119,7 @@ impl Life {
             && brain.start_boost(id, self.time)
         {
             if a.mode != crate::progress::Mode::Creative {
-                crate::equipment::use_steering_rod(hand, self.time);
+                crate::equipment::use_steering_rod(a.held_mut(slot), self.time);
             }
             a.journal.use_item(643);
         }
@@ -144,7 +138,7 @@ impl Life {
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
             return None;
         }
-        let held = a.pack.items.belt.get(aim.slot).copied()?;
+        let held = a.held(aim.slot);
         let id = held.map_or(0, |s| s.id);
         if let Command::WriteSign(row, text) | Command::EditSign { row, text, .. } = cmd {
             if let Station::Sign(p) = a.station
@@ -181,7 +175,7 @@ impl Life {
         match cmd {
             Command::Toss => {
                 if let Some(mut s) = held.filter(|&s| self.exact_home(s)) {
-                    consume(&mut a.pack.items.belt[aim.slot]);
+                    consume(a.held_mut(aim.slot));
                     s.count = 1;
                     let [x, y, z] = aim.feet;
                     self.drop_stack([x, y + 1.25, z], s);
@@ -208,7 +202,7 @@ impl Life {
                     };
                     if let Some(stack) = picked
                         && stack.valid_for_transfer()
-                        && let Some(old) = a.pack.items.belt[aim.slot].replace(stack)
+                        && let Some(old) = a.held_mut(aim.slot).replace(stack)
                     {
                         self.discard_home(old);
                     }
@@ -234,7 +228,7 @@ impl Life {
                         if !free {
                             let xp = 1 + ((roll >> 32) % 6) as u32;
                             self.encounter.drop_experience(xp, aim.feet, self.time);
-                            crate::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                            crate::use_tool(a.held_mut(aim.slot), self.time);
                         }
                     }
                     self.stop_fishing(a.owner);
@@ -295,7 +289,7 @@ impl Life {
                     if id == 603 {
                         if self.furnishings.signs.wax(h) {
                             if !free {
-                                consume(&mut a.pack.items.belt[aim.slot]);
+                                consume(a.held_mut(aim.slot));
                             }
                             a.journal.use_item(id);
                             out.field_action = Some(FieldAction::Wax);
@@ -310,7 +304,7 @@ impl Life {
                         && self.furnishings.signs.apply_ink(h, back, ink.id == 602)
                     {
                         if !free {
-                            consume(&mut a.pack.items.belt[aim.slot]);
+                            consume(a.held_mut(aim.slot));
                         }
                         a.journal.use_item(id);
                         let glow = ink.id == 602;
@@ -320,7 +314,7 @@ impl Life {
                         && self.furnishings.signs.apply_dye(h, back, u64::from(dye))
                     {
                         if !free {
-                            consume(&mut a.pack.items.belt[aim.slot]);
+                            consume(a.held_mut(aim.slot));
                         }
                         a.journal.use_item(id);
                         a.interaction.tell(Feedback::Dyed, self.time);
@@ -354,7 +348,7 @@ impl Life {
                             && self.change(w, h, next)
                         {
                             if !free {
-                                consume(&mut a.pack.items.belt[aim.slot]);
+                                consume(a.held_mut(aim.slot));
                             }
                             a.journal.use_item(id);
                             self.machines.vibrate(w, h, self.time, 11, true);
@@ -409,7 +403,7 @@ impl Life {
                         );
                         a.journal.use_item(id);
                         if !free {
-                            consume(&mut a.pack.items.belt[aim.slot]);
+                            consume(a.held_mut(aim.slot));
                         }
                     }
                 } else if id == 321
@@ -423,7 +417,7 @@ impl Life {
                     {
                         a.journal.use_item(id);
                         if !free {
-                            consume(&mut a.pack.items.belt[aim.slot]);
+                            consume(a.held_mut(aim.slot));
                         }
                     }
                 } else {

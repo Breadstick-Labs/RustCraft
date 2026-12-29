@@ -78,7 +78,7 @@ mod legacy;
 mod loot;
 mod maps;
 mod offhand;
-pub use offhand::Offhand;
+pub use offhand::{Hand, Offhand};
 mod mechanisms;
 mod names;
 mod passage;
@@ -245,6 +245,8 @@ pub enum Command {
         expected: Option<Stack>,
         cursor: Option<Stack>,
     },
+    /// Swap the selected hotbar stack with the offhand during play.
+    SwapHands,
 }
 
 // Only active simulation time charges a weapon. World clocks can be
@@ -267,6 +269,8 @@ fn rejoining() -> AttackClock {
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(skip)]
+    acting: Hand,
     /// Set only for the duration of one authenticated host action.
     #[serde(skip)]
     logic_access: bool,
@@ -311,7 +315,7 @@ pub struct Explorer {
     )]
     wind_cooldown: gesture::WindCooldown,
     #[serde(skip)]
-    placing: Option<(usize, u16, u64)>,
+    placing: Option<(Hand, usize, u16, u64)>,
     #[serde(default)]
     pub trail: trail::Trail,
     #[serde(default)]
@@ -3268,6 +3272,22 @@ impl Life {
                 ..Default::default()
             };
         }
+        if matches!(cmd, Some(Command::SwapHands)) {
+            if active
+                && !rowing
+                && !a.interaction.resting()
+                && a.pack.items.belt[aim.slot].is_none_or(Stack::valid)
+                && a.gear.offhand.is_none_or(Stack::valid)
+            {
+                a.weapon = None;
+                a.placing = None;
+                a.reset_mining();
+                a.interaction.hand = Hand::Main;
+                a.swing = 0;
+                std::mem::swap(&mut a.pack.items.belt[aim.slot], &mut a.gear.offhand);
+            }
+            return Outcome::default();
+        }
         // Bind before Creative snapshots the hand for Use or Attack.
         if active {
             self.survey_map(w, a, aim.slot, aim.feet);
@@ -3278,15 +3298,11 @@ impl Life {
         if active {
             a.track_hand(original.map_or(0, |s| s.id), self.time);
         }
-        let placing = if a.interaction.offhand {
-            a.gear.offhand
-        } else {
-            original
-        };
+        let placing = a.stack_in(a.interaction.hand, aim.slot);
         if !active
             || mining
             || !matches!(cmd, None | Some(Command::RepeatUse))
-            || a.placing != placing.map(|s| (aim.slot, s.id, s.meta))
+            || a.placing != placing.map(|s| (a.interaction.hand, aim.slot, s.id, s.meta))
         {
             a.placing = None;
         }
@@ -3307,7 +3323,8 @@ impl Life {
             a.swing = 6;
         }
         if a.weapon.is_some_and(|held| {
-            !held.matches(a, aim.slot) || (held.offhand && matches!(cmd, Some(Command::EndMeal)))
+            !held.matches(a, aim.slot)
+                || (held.hand == Hand::Off && matches!(cmd, Some(Command::EndMeal)))
         }) || !matches!(a.station, Station::Closed)
             || matches!(
                 cmd,
@@ -3318,14 +3335,14 @@ impl Life {
         {
             a.weapon = None;
         }
-        let advance =
-            |actor: &mut Explorer| self.advance_activity(w, actor, aim, mining, cmd, active);
-        let activity = if a.interaction.offhand && a.holding_meal() {
-            a.with_offhand(aim.slot, advance)
+        let hand = if a.holding_meal() {
+            a.interaction.hand
         } else {
-            let mut advance = advance;
-            advance(a)
+            Hand::Main
         };
+        let activity = a.with_hand(hand, |actor| {
+            self.advance_activity(w, actor, aim, mining, cmd, active)
+        });
         if let Some(outcome) = activity {
             // A finished drink can be fatal. Settle after the bottle
             // changes hands and before the next checkpoint or frame.
@@ -3377,26 +3394,41 @@ impl Life {
         // unclaimed press may try a second stack. Held actions stay on the
         // original hand, even if a pickup fills an empty hotbar slot.
         let continuing = match cmd {
-            Some(Command::RepeatUse) => a.interaction.offhand,
-            Some(Command::ReleaseWeapon) => a.weapon.is_some_and(|held| held.offhand),
-            _ => false,
+            Some(Command::RepeatUse) => Some(a.interaction.hand),
+            Some(Command::ReleaseWeapon) => a.weapon.map(|held| held.hand),
+            _ => None,
         };
-        if mining || pressed || using && !continuing || matches!(cmd, Some(Command::Eat)) {
-            a.interaction.offhand = false;
+        if let Some(hand) = continuing {
+            return a.with_hand(hand, |actor| {
+                self.dispatch_hand(w, actor, aim, mining, cmd, player)
+                    .unwrap_or_default()
+            });
         }
-        if !continuing {
-            if let Some(out) = self.dispatch_hand(w, a, aim, mining, cmd, player) {
+        if mining || pressed {
+            a.interaction.hand = Hand::Main;
+        }
+        let trying_use = matches!(cmd, Some(Command::Use | Command::Eat));
+        for hand in Hand::BOTH {
+            if hand == Hand::Off
+                && (!trying_use || a.weapon.is_some() || !a.gear.offhand.is_some_and(Stack::valid))
+            {
+                break;
+            }
+            if trying_use {
+                a.interaction.hand = hand;
+            }
+            if let Some(out) = a.with_hand(hand, |actor| {
+                self.dispatch_hand(w, actor, aim, mining, cmd, player)
+            }) {
                 return out;
             }
-            if a.weapon.is_some() || !a.gear.offhand.is_some_and(Stack::valid) {
-                return Outcome::default();
-            }
         }
-        a.interaction.offhand = true;
-        a.with_offhand(aim.slot, |actor| {
-            self.dispatch_hand(w, actor, aim, mining, cmd, player)
-                .unwrap_or_default()
-        })
+        if trying_use {
+            a.swing = 0;
+            // An air click may arm placement without changing a block.
+            a.interaction.hand = a.placing.map_or(Hand::Main, |(hand, ..)| hand);
+        }
+        Outcome::default()
     }
 
     // None means neither a target nor this item claimed Use or Eat. A
@@ -3412,7 +3444,7 @@ impl Life {
     ) -> Option<Outcome> {
         let active =
             a.station == Station::Closed && a.journey.ending != crate::encounter::Ending::Reading;
-        let original = a.pack.items.belt[aim.slot];
+        let original = a.held(aim.slot);
         let using = matches!(cmd, Some(Command::Use | Command::RepeatUse));
         let pressed = matches!(cmd, Some(Command::Attack));
         if active && matches!(cmd, Some(Command::Eat)) {
@@ -3438,7 +3470,7 @@ impl Life {
             && let Some(i) = self.animal_target(w, aim, player)
             && let Some(egg) = self.pick_egg(i).filter(|s| s.valid_for_transfer())
         {
-            if let Some(old) = a.pack.items.belt[aim.slot].replace(egg) {
+            if let Some(old) = a.held_mut(aim.slot).replace(egg) {
                 self.discard_home(old);
             }
             return Some(Outcome::default());
@@ -3484,7 +3516,7 @@ impl Life {
                 || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id))
                 || self.mount_pig(w, a, index))
         {
-            if (original != a.pack.items.belt[aim.slot] || a.mount.is_some())
+            if (original != a.held(aim.slot) || a.mount.is_some())
                 && let Some(e) = self.entities.get(index)
             {
                 self.machines
@@ -3499,7 +3531,7 @@ impl Life {
                         .get(index)
                         .is_some_and(|e| matches!(e.body, Body::Creature(Creature::Wolf))))
             {
-                a.pack.items.belt[aim.slot] = original;
+                *a.held_mut(aim.slot) = original;
             }
             return Some(Outcome::default());
         }
@@ -3598,7 +3630,7 @@ impl Life {
                 let mut out = Outcome::default();
                 self.try_placement(w, a, aim, original, &mut out, player);
                 if a.mode == crate::progress::Mode::Creative && !self.retired_home(stack) {
-                    a.pack.items.belt[aim.slot] = original;
+                    *a.held_mut(aim.slot) = original;
                 }
                 return Some(out);
             }
@@ -3704,18 +3736,20 @@ impl Life {
             )
             && let Some(s) = original
             && !self.retired_home(s)
+            // Equipping armor transfers ownership even in Creative.
+            && crate::equipment(s.id).armor_slot().is_none()
             // Configuring a cage spends one egg even in Creative. Hatching
             // on terrain and a rejected reassignment keep the original stack.
             && !(s.id == 383 && result.changed.is_some_and(|p| at(w, p).launch_id() == 52))
             // Firing spends the charge even when ammo and durability are free.
-            && !(s.loaded_arrow().is_some() && a.pack.items.belt[aim.slot]
+            && !(s.loaded_arrow().is_some() && a.held(aim.slot)
                 .is_some_and(|now| now.id == 532 && now.loaded_arrow().is_none()))
             // Washing modifies the selected item itself. Replacing it with
             // the snapshot would restore the dye after spending water.
-            && !(s.is_shulker_box() && a.pack.items.belt[aim.slot] == Some(Stack {id: 4337, ..s}))
-            && !(s.id == 512 && s.meta != 0 && a.pack.items.belt[aim.slot] == Some(Stack::one(512)))
+            && !(s.is_shulker_box() && a.held(aim.slot) == Some(Stack {id: 4337, ..s}))
+            && !(s.id == 512 && s.meta != 0 && a.held(aim.slot) == Some(Stack::one(512)))
         {
-            a.pack.items.belt[aim.slot] = Some(s);
+            *a.held_mut(aim.slot) = Some(s);
         }
         Some(result)
     }
@@ -3735,9 +3769,7 @@ impl Life {
             }
             return Some(out);
         }
-        let Some(held) = a.pack.items.belt.get(aim.slot).copied() else {
-            return Some(out);
-        };
+        let held = a.held(aim.slot);
         let id = held.map_or(0, |s| s.id);
         if self.equipment(w, a, aim, cmd, &mut out, player) {
             return Some(out);
@@ -3774,6 +3806,7 @@ impl Life {
         // after an interactive target has had its usual first refusal.
         if a.station == Station::Closed
             && matches!(cmd, Some(Command::Use))
+            && a.acting == Hand::Main
             && crate::equipment(id).kind == crate::EquipmentKind::Sword
             && a.gear
                 .offhand
@@ -3825,7 +3858,25 @@ impl Life {
                 if self.use_target(w, a, aim, held, &mut out, player) {
                     return Some(out);
                 }
-                if let Some(horn) = held.and_then(GoatHorn::from_stack) {
+                // A matching piece already worn declines the swap. Let the
+                // other hand try its item against the same target.
+                if let Some(piece) = held
+                    && let Some(index) = crate::equipment(piece.id).armor_slot()
+                    && piece.valid_for_transfer()
+                {
+                    let mut source = held;
+                    if !crate::Pack::deposit(
+                        Slot::Armor(index),
+                        &mut source,
+                        &mut a.gear.armor[usize::from(index)],
+                        false,
+                    ) {
+                        return None;
+                    }
+                    *a.held_mut(aim.slot) = source;
+                    self.machines
+                        .vibrate_from(w, cell(aim.feet), self.time, 5, Some(a.owner));
+                } else if let Some(horn) = held.and_then(GoatHorn::from_stack) {
                     if a.horn_cooldown.start() {
                         a.interaction.last_sound = Some((self.time, ActionSound::GoatHorn(horn)));
                     }
@@ -3865,7 +3916,7 @@ impl Life {
                     && self.attack(w, aim, id, a, target)
                     && a.mode != crate::progress::Mode::Creative
                 {
-                    crate::wear_on_hit(&mut a.pack.items.belt[aim.slot], self.time);
+                    crate::wear_on_hit(a.held_mut(aim.slot), self.time);
                     a.vitals.exhaust(0.1);
                 }
                 return Some(out);

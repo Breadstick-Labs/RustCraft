@@ -33,7 +33,7 @@ fn spear_all_stage_transitions_are_inclusive_after_windup() {
     ]) {
         let tier = profile(id).unwrap();
         a.weapon = Some(WeaponUse {
-            offhand: false,
+            hand: crate::life::Hand::Main,
             slot: 0,
             item: id,
             since: 51,
@@ -229,7 +229,7 @@ fn offhand_spear_defers_to_main_hand_placement_meal_guard_and_spear() {
             AIM
         };
         l.act(&mut w, &mut a, aim, false, Some(Command::Use));
-        assert!(!a.weapon.is_some_and(|u| u.offhand));
+        assert!(!a.weapon.is_some_and(|u| u.hand == Hand::Off));
         match id {
             1 => assert_eq!(w.loaded_block([7, 112, 7]), Some(Block::Stone)),
             260 => assert!(a.interaction.eating()),
@@ -349,7 +349,7 @@ fn spear_cart_ejection_frees_the_ticket_and_blocks_immediate_pickup() {
         l.spawn_creature([7.5, 112., 3.9], Creature::Horse);
         a.mount = Some(Ride::Horse(l.entities[1].id));
         a.weapon = Some(WeaponUse {
-            offhand: false,
+            hand: crate::life::Hand::Main,
             slot: 0,
             item: 536,
             since: 0,
@@ -389,7 +389,7 @@ fn spear_riding_velocity_ejects_passenger_without_hitting_own_mount() {
     });
     a.mount = Some(Ride::Horse(own));
     a.weapon = Some(WeaponUse {
-        offhand: false,
+        hand: crate::life::Hand::Main,
         slot: 0,
         item: 536,
         since: 0,
@@ -403,4 +403,33 @@ fn spear_riding_velocity_ejects_passenger_without_hitting_own_mount() {
     assert!(l.entities[1].at[2] > 7.5);
     assert_eq!(l.entities[1].health, 9);
     assert_eq!(a.pack.items.belt[0].unwrap().meta, 1);
+}
+
+#[test]
+fn offhand_spear_uses_its_own_enchantments_and_only_blocks_mining_during_charge() {
+    let mut w = open_lane();
+    let mut player = rustcraft_voxel::player::Player::new(77);
+    player.relocate(AIM.feet);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(278));
+    let mut spear = Stack::one(536);
+    let mut spells = spear.spells();
+    spells.add(16, 3);
+    spear.enchant(spells);
+    assert!(spear.valid());
+    let preview =
+        |a: &Explorer, w: &mut World| a.mining_increment(w, &player, [7, 111, 7], true, false);
+    let increment = preview(&a, &mut w);
+    assert!(increment.is_some());
+    a.gear.offhand = Some(spear);
+    assert_eq!(preview(&a, &mut w), increment);
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(a.charging_spear(0));
+    assert_eq!(preview(&a, &mut w), None);
+    l.time = 12;
+    let thrust = l.act(&mut w, &mut a, AIM, false, None).thrust.unwrap();
+    assert_eq!(thrust.damage, 3);
+    l.act(&mut w, &mut a, AIM, false, Some(Command::ReleaseWeapon));
+    assert_eq!(preview(&a, &mut w), increment);
 }

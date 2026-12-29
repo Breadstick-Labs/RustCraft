@@ -155,7 +155,7 @@ impl Life {
             return None;
         }
         let mut out = Outcome::default();
-        let held = actor.pack.items.belt[aim.slot];
+        let held = actor.held(aim.slot);
         if let Some(stack) = held
             && let Some(plant) = crate::placement::block(stack)
             && let Some(filled) = plant.in_flower_pot()
@@ -168,7 +168,7 @@ impl Life {
                 && self.change(world, target, filled)
             {
                 if actor.mode != crate::progress::Mode::Creative {
-                    consume(&mut actor.pack.items.belt[aim.slot]);
+                    consume(actor.held_mut(aim.slot));
                 }
                 actor.journal.use_item(stack.id);
                 out.changed = Some(target);
@@ -177,7 +177,7 @@ impl Life {
             let plant = pot.potted_plant().and_then(crate::placement::pick)?;
             if self.change(world, target, Block::FlowerPot) {
                 if held.is_none() {
-                    actor.pack.items.belt[aim.slot] = Some(plant);
+                    *actor.held_mut(aim.slot) = Some(plant);
                 } else if let Some(left) = actor.pack.items.insert(plant) {
                     self.drop_stack(aim.feet, left);
                 }
@@ -257,7 +257,7 @@ impl Life {
                             self.names.insert(self.next_id, name.to_string());
                         }
                         if actor.mode != crate::progress::Mode::Creative {
-                            crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
+                            crate::use_tool(actor.held_mut(aim.slot), self.time);
                         }
                         actor.journal.use_item(item_id);
                         out.field_action = Some(super::FieldAction::Scrape);
@@ -417,7 +417,7 @@ impl Life {
         }
         // A press into air still expresses placement intent. Keep it armed
         // while the crosshair moves onto a surface or clears the player.
-        actor.placing = Some((aim.slot, stack.id, stack.meta));
+        actor.placing = Some((actor.acting, aim.slot, stack.id, stack.meta));
         if let Some(hit) = aim.hit
             && let Some(placed) = self.place_stack(world, aim, hit, stack, player)
         {
@@ -434,7 +434,7 @@ impl Life {
                 self.machines
                     .vibrate_from(world, placed, self.time, 13, Some(actor.owner));
             }
-            consume(&mut actor.pack.items.belt[aim.slot]);
+            consume(actor.held_mut(aim.slot));
             actor.journal.use_item(stack.id);
             if actor.mode != crate::progress::Mode::Creative
                 && matches!(

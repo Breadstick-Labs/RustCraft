@@ -270,13 +270,13 @@ impl Life {
         attack: bool,
     ) -> bool {
         let ticket = actor.craft_ticket();
-        let hand = &mut actor.pack.items.belt[aim.slot];
+        let creative = actor.mode == crate::progress::Mode::Creative;
+        let owner = Anchor::Player(actor.owner);
+        let hand = actor.held_mut(aim.slot);
         let held = hand.map_or(0, |s| s.id);
         if self.leads.is_empty() && (attack || held != LEAD) {
             return false;
         }
-        let creative = actor.mode == crate::progress::Mode::Creative;
-        let owner = Anchor::Player(actor.owner);
         let carrying = self.leads.iter().any(|l| l.holder == owner);
         let sneak = player.is_some_and(|p| p.sneaking);
         let animal = self.animal_target(w, aim, player);

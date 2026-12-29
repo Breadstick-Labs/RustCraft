@@ -3,6 +3,19 @@
 use super::{Explorer, Stack, combat};
 use crate::EquipmentKind;
 
+/// An action addresses a hand. The selected hotbar index always stays a
+/// hotbar index, including while the offhand is using an item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Hand {
+    #[default]
+    Main,
+    Off,
+}
+
+impl Hand {
+    pub const BOTH: [Self; 2] = [Self::Main, Self::Off];
+}
+
 pub(super) const LEFT: u8 = 0x80;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -80,27 +93,67 @@ impl Explorer {
                 .weapon_pose
                 .filter(|pose| pose & LEFT != 0)
                 .map(combat::spear::hand_pose),
-            active: self.interaction.offhand,
+            active: self.interaction.hand == Hand::Off,
         })
     }
 
-    // Existing actions operate on the selected physical slot. Exchange the
-    // two owners only around one action, including its Creative restoration
-    // and container returns. Never advance the world or send a frame here.
-    pub(super) fn with_offhand<T>(
+    pub fn stack_in(&self, hand: Hand, slot: usize) -> Option<Stack> {
+        match hand {
+            Hand::Main => self.pack.items.belt.get(slot).copied().flatten(),
+            Hand::Off => self.gear.offhand,
+        }
+    }
+
+    pub(crate) fn held(&self, slot: usize) -> Option<Stack> {
+        self.stack_in(self.acting, slot)
+    }
+
+    pub(crate) fn held_mut(&mut self, slot: usize) -> &mut Option<Stack> {
+        self.stack_in_mut(self.acting, slot)
+    }
+
+    pub(super) fn stack_in_mut(&mut self, hand: Hand, slot: usize) -> &mut Option<Stack> {
+        match hand {
+            Hand::Main => &mut self.pack.items.belt[slot],
+            Hand::Off => &mut self.gear.offhand,
+        }
+    }
+
+    /// A trade may free the selected slot, but an empty offhand is not
+    /// storage for the output. Commit both changes only if the goods fit.
+    pub(super) fn exchange_held(
         &mut self,
         slot: usize,
-        action: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        std::mem::swap(&mut self.pack.items.belt[slot], &mut self.gear.offhand);
-        if let Some(weapon) = &mut self.weapon {
-            weapon.offhand = !weapon.offhand;
+        count: u8,
+        give: impl FnOnce(&mut crate::Inventory) -> bool,
+    ) -> bool {
+        let Some(payment) = self.held(slot).filter(|s| s.count >= count) else {
+            return false;
+        };
+        let rest = (payment.count > count).then_some(Stack {
+            count: payment.count - count,
+            ..payment
+        });
+        let mut items = self.pack.items.clone();
+        if self.acting == Hand::Main {
+            items.belt[slot] = rest;
         }
+        if !give(&mut items) {
+            return false;
+        }
+        self.pack.items = items;
+        if self.acting == Hand::Off {
+            self.gear.offhand = rest;
+        }
+        true
+    }
+
+    /// Keep inventory order stable while resolving an action. Pickups,
+    /// crafting returns, ammunition and rescue can inspect either hand.
+    pub(super) fn with_hand<T>(&mut self, hand: Hand, action: impl FnOnce(&mut Self) -> T) -> T {
+        let prior = std::mem::replace(&mut self.acting, hand);
         let result = action(self);
-        if let Some(weapon) = &mut self.weapon {
-            weapon.offhand = !weapon.offhand;
-        }
-        std::mem::swap(&mut self.pack.items.belt[slot], &mut self.gear.offhand);
+        self.acting = prior;
         result
     }
 }

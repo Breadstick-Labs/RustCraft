@@ -124,7 +124,7 @@ pub enum Feedback {
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Interaction {
     /// Hand that owns the current gesture. The hotbar slot still binds cancellation.
-    pub offhand: bool,
+    pub hand: super::Hand,
     pub activity: Activity,
     pub notice: Option<(Feedback, u64)>,
     /// A hint such as Hold can replace the label before the next frame.
@@ -174,7 +174,7 @@ impl Explorer {
     }
 
     pub(super) fn start_meal(&mut self, slot: usize, now: u64) {
-        let Some(stack) = self.pack.items.belt[slot].filter(|s| consumable_stack(*s)) else {
+        let Some(stack) = self.held(slot).filter(|s| consumable_stack(*s)) else {
             return;
         };
         let item = stack.id;
@@ -236,7 +236,7 @@ impl Life {
                 && can_repeat
                 && let Some((slot, fruit)) = serving
                 && slot == aim.slot
-                && a.pack.items.belt[slot].is_some_and(|s| s.valid() && fruit.matches(s))
+                && a.held(slot).is_some_and(|s| s.valid() && fruit.matches(s))
             {
                 if a.fruit_cooldown.ready() {
                     a.start_meal(slot, self.time);
@@ -263,7 +263,7 @@ impl Life {
                 item,
             } => {
                 a.interaction.activity = Activity::Idle;
-                let hand = a.pack.items.belt.get(aim.slot).copied().flatten();
+                let hand = a.held(aim.slot);
                 if usize::from(slot) != aim.slot
                     || hand.is_none_or(|s| {
                         s.id != item
@@ -317,7 +317,7 @@ impl Life {
                     }
                 }
                 if a.mode == Mode::Creative {
-                    a.pack.items.belt[aim.slot] = hand;
+                    *a.held_mut(aim.slot) = hand;
                 }
                 let gain = a.vitals.food.saturating_sub(before);
                 // The receipt describes the serving alone. The next hold
@@ -330,7 +330,7 @@ impl Life {
                     && a.vitals.health > 0
                     && a.mode != Mode::Creative
                     && (a.vitals.food < 20 || can_eat_full(item))
-                    && a.pack.items.belt[aim.slot].is_some_and(|s| s.id == item)
+                    && a.held(aim.slot).is_some_and(|s| s.id == item)
                 {
                     if item == 650 {
                         a.serving = serving;

@@ -1332,3 +1332,28 @@ fn camel_jockey_observers_keep_both_seats_in_order_after_restart() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn offhand_swap_updates_both_views_without_sharing_counts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "42", None)?;
+    let _views = join(&mut game)?;
+    pen(&mut game, Creature::Sheep, Block::Air);
+    let actor = game.explorers.get_mut(&FIRST).unwrap();
+    let torches = Stack {
+        count: 17,
+        ..Stack::one(50)
+    };
+    let pick = Stack::one(278);
+    actor.pack.items.belt[0] = Some(torches);
+    actor.gear.offhand = Some(pick);
+    press(&mut game, &FIRST, Command::SwapHands)?;
+    game.step();
+    let owner = frame(&game, &FIRST, &mut Default::default())?.explorer;
+    assert_eq!(owner.gear.offhand, Some(torches));
+    assert_eq!(owner.pack.items.belt[0], Some(pick));
+    let observer = frame(&game, &SECOND, &mut Default::default())?;
+    assert_eq!(observer.peers[0].held, Some(pick));
+    assert_eq!(observer.peers[0].offhand.unwrap().stack, Stack::one(50));
+    Ok(())
+}

@@ -47,7 +47,11 @@ mod tests {
                 let mut a = Explorer::default();
                 a.gear.offhand = Some(Stack::one(item));
                 a.weapon = Some(WeaponUse {
-                    offhand,
+                    hand: if offhand {
+                        crate::life::Hand::Off
+                    } else {
+                        crate::life::Hand::Main
+                    },
                     item,
                     slot: 0,
                     since: 60,

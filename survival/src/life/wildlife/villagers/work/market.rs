@@ -174,13 +174,17 @@ impl MarketOffer {
         for _ in 0..self.cost.count {
             consume(&mut result.belt[slot]);
         }
+        self.deliver(&mut result).then_some(result)
+    }
+
+    pub(super) fn deliver(self, result: &mut Inventory) -> bool {
         if let Some(mut needed) = self.ingredient {
             // Prefer a stack we can finish. Otherwise a partial withdrawal
             // from a larger stack can leave no room for the result.
             if let Some(held) = result.belt.iter_mut().chain(&mut result.bag).find(|slot| {
                 slot.is_some_and(|s| s.valid() && s.matches(needed) && s.count <= needed.count)
             }) {
-                needed.count -= held.take()?.count;
+                needed.count -= held.take().unwrap().count;
             }
             for held in result.belt.iter_mut().chain(&mut result.bag) {
                 if needed.count == 0 {
@@ -199,10 +203,10 @@ impl MarketOffer {
                 }
             }
             if needed.count > 0 {
-                return None;
+                return false;
             }
         }
-        result.insert(self.goods).is_none().then_some(result)
+        result.insert(self.goods).is_none()
     }
 }
 

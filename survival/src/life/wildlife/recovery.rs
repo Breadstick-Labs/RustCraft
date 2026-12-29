@@ -650,8 +650,9 @@ impl Life {
         player: Option<&Player>,
     ) -> bool {
         let e = &self.entities[index];
-        let Some(hand) =
-            a.pack.items.belt[aim.slot].filter(|s| s.id == 322 && e.zombie_villager().is_some())
+        let Some(hand) = a
+            .held(aim.slot)
+            .filter(|s| s.id == 322 && e.zombie_villager().is_some())
         else {
             return false;
         };
@@ -682,7 +683,7 @@ impl Life {
             left: 3600 + (draw % 2401) as u16,
         });
         self.alchemy.lift_weakness(e.id);
-        consume(&mut a.pack.items.belt[aim.slot]);
+        consume(a.held_mut(aim.slot));
         a.journal.use_item(322);
         true
     }

@@ -1331,3 +1331,25 @@ fn offhand_mouse_use_is_one_press_and_one_release_even_after_a_pickup() {
     assert_eq!(s.explorer.gear.offhand, Some(Stack::one(260)));
     assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(278)));
 }
+
+#[test]
+fn offhand_swap_binding_cancels_guard_and_does_not_replay_use() {
+    let mut s = Session::with_stack(278, 1);
+    let shield = Some(Stack::one(combat::SHIELD));
+    s.explorer.gear.offhand = shield;
+    s.frame(vec![secondary(true)]);
+    s.tick();
+    assert!(s.explorer.offhand_view().unwrap().pose.is_some());
+    let mut swap = f_key(true);
+    if let egui::Event::Key { key, .. } = &mut swap {
+        *key = Key::X;
+    }
+    s.frame(vec![swap]);
+    s.tick();
+    assert_eq!(s.explorer.pack.items.belt[0], shield);
+    assert_eq!(s.explorer.gear.offhand, Some(Stack::one(278)));
+    assert!(s.explorer.main_pose().is_none());
+    assert!(s.explorer.offhand_view().unwrap().pose.is_none());
+    s.frame(vec![secondary(false)]);
+    assert!(s.input.next_command().is_none());
+}
