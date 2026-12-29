@@ -40,7 +40,8 @@ pub(super) fn draw(
     let interactive = matches!(actor.station, Station::Pack);
     // Reserve the actual hit area in the palette. The nine selectable
     // slots stay centered for touch and number-key selection.
-    let margin = if interactive { 1.18 * side } else { 0. };
+    let offset = (1.18 * side).round();
+    let margin = if interactive { offset } else { 0. };
     egui::Area::new("survival_belt".into())
         .movable(false)
         .interactable(interactive)
@@ -115,7 +116,7 @@ pub(super) fn draw(
                 }
             }
             if show_left {
-                let rect = slot(0).translate(egui::vec2(-1.18 * side, 0.));
+                let rect = slot(0).translate(egui::vec2(-offset, 0.));
                 let stack = actor.gear.offhand;
                 let painter = p.with_clip_rect(ctx.screen_rect());
                 painter.rect_filled(rect, 0., Color32::from_rgba_unmultiplied(22, 24, 32, 190));

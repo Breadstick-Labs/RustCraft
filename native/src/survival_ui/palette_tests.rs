@@ -59,9 +59,24 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
                 })
                 .unwrap()
         };
-        let belt = center(belt_side);
+        // Use the actual painted cells. Computing the extra slot from
+        // another rect can hide a layout error or select the hotbar.
+        let mut cells: Vec<_> = shapes
+            .iter()
+            .filter_map(|shape| {
+                let egui::Shape::Rect(r) = &shape.shape else {
+                    return None;
+                };
+                ((r.rect.size() - Vec2::splat(belt_side)).length() < 0.01
+                    && r.rect.center().y > size.y - belt_side)
+                    .then_some(r.rect.center())
+            })
+            .collect();
+        cells.sort_by(|a, b| a.x.total_cmp(&b.x));
+        cells.dedup();
+        assert_eq!(cells.len(), 10, "{cells:?}");
+        let [left, belt] = [cells[0], cells[1]];
         let tile = center(tile_side);
-        let left = belt - egui::vec2(1.18 * belt_side, 0.);
         for changed in [false, true] {
             actor.gear.offhand = Some(Stack::one(700));
             frame(
@@ -78,7 +93,7 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
             } else {
                 assert!(
                     matches!(result, Some(Command::CatalogSlot {slot: Slot::Offhand, index: Some(_), expected: Some(s)}) if s == Stack::one(700)),
-                    "{result:?}"
+                    "{size:?} {tile:?} to {left:?} with {cells:?} returned {result:?}"
                 );
             }
         }
