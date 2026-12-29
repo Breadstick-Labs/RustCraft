@@ -30,6 +30,13 @@ See the [trace recipe](../scripts/interaction/README.md) and
    down. The client and host pick from the same eye height for that press,
    even if the player stands up before the tick.
 
+   During a stall, sweeping across blocks with Mine held can produce a
+   new target every draw. For consecutive unsent changes with the same
+   tool, the sampler keeps the first target, a change away and the latest
+   aim. Turning back still interrupts the old swing. Wheel movement between
+   presses works the same way. Clicks, releases and completed approaches
+   stay in order.
+
    A held direction follows the camera. A tap that ends before a tick
    keeps its own heading, Sneak and Sprint. For example, take a short step
    along a bank, stop, turn to face the gap and place a block. Even if
