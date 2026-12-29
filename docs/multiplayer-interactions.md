@@ -36,11 +36,16 @@ See the [trace recipe](../scripts/interaction/README.md) and
    the requests arrive together, the host walks along the bank and picks
    across the gap. The host and local preview use the same stride controls.
 
-   When a stationary placement waits for a send slot, the client finishes
-   the earlier tap, then sends the click before any later step or jump.
-   Each queued action keeps its original order. Opening a menu cancels
-   unsent movement. The client checks every target before any preview
-   changes the world. The server may reject an occupied destination.
+   When a stationary action waits for a send slot, the client keeps the
+   earlier step and its jump with the first applicable action. One packet
+   can carry both when the heading and stance agree. Otherwise the step
+   goes first. This applies to attacks, mining and item use, including a
+   Use without a placement hint. Holding Mine over the same target does
+   not queue extra attacks. A later step or jump waits behind the press.
+
+   Opening a menu cancels unsent movement. The client checks every target
+   before any preview changes the world. The server may reject an occupied
+   destination.
 3. The [host reader](../multiplayer/src/host/link.rs) keeps decoding into a
    bounded channel while the session waits on a tick or writes a view.
    [Admission](../multiplayer/src/host/session.rs) folds redundant controls into

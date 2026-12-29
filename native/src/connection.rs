@@ -91,19 +91,17 @@ impl Controls {
         }
         let already_urgent = self.urgent();
         self.mining = mine_cell(input);
-        // The host walks before picking the block. Finish a prior tap
-        // first, but leave a step that starts after the click for later.
-        let stationary = input.is_use()
-            && matches!(input.edit, Some(rustcraft_net::Edit::Place(_)))
-            && input.movement == [0, 0]
-            && !input.jump
-            && !self.jump_pending;
         self.input.push_remote(input);
-        if stationary {
-            if !self.suppressed {
-                self.input
-                    .finish_approach(self.last_sent, self.stationary_through);
-            }
+        // Capture a completed step before a fresh action takes its own aim.
+        // Movement after the action belongs to a later sample.
+        if input.movement == [0, 0]
+            && self.input.finish_approach(
+                self.last_sent,
+                self.stationary_through,
+                self.jump_pending || input.jump,
+            )
+        {
+            self.jump_pending = false;
             self.stationary_through = self.sequence();
         }
         wake || !already_urgent && self.urgent()
@@ -354,36 +352,130 @@ mod tests {
 
     #[test]
     fn a_turn_after_a_stop_cannot_redirect_the_unsent_step() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+
         let now = Instant::now();
-        let right = Input {
-            movement: [0, 1],
-            yaw: std::f32::consts::FRAC_PI_2,
-            sprint: true,
+        let cell = [15, 119, -1];
+        for (edit, command) in [
+            (None, None),
+            (Some(Edit::Place(cell)), Some(Command::Use)),
+            (Some(Edit::Mine(cell)), Some(Command::Attack)),
+            (Some(Edit::Mine(cell)), None),
+            (None, Some(Command::Attack)),
+            (None, Some(Command::Use)),
+            (None, Some(Command::RepeatUse)),
+        ] {
+            for side in [-1., 1.] {
+                for (sneak, jump) in [(true, false), (false, false), (false, true)] {
+                    let along = Input {
+                        movement: [0, 1],
+                        yaw: side * std::f32::consts::FRAC_PI_2,
+                        sprint: !sneak,
+                        descend: sneak,
+                        jump,
+                        ..Default::default()
+                    };
+                    let facing = Input {
+                        pitch: -1.2,
+                        edit,
+                        command,
+                        ..Default::default()
+                    };
+                    let mut keys = Controls::default();
+                    keys.push_frame(along, Some(jump), false);
+                    keys.push_frame(
+                        Input {
+                            movement: [0, 0],
+                            jump: false,
+                            ..along
+                        },
+                        Some(false),
+                        false,
+                    );
+                    keys.push_frame(facing, Some(false), false);
+                    let step = keys.sample(now, now).unwrap().input;
+                    assert_eq!((step.movement, step.yaw), (along.movement, along.yaw));
+                    assert_eq!(
+                        (step.sprint, step.descend, step.jump),
+                        (!sneak, sneak, jump)
+                    );
+                    assert!(step.command.is_none() && step.edit.is_none());
+                    let press = keys.sample(now, now).unwrap().input;
+                    assert_eq!((press.movement, press.jump), ([0, 0], false));
+                    assert_eq!((press.yaw, press.pitch), (facing.yaw, facing.pitch));
+                    assert_eq!(
+                        press.command.as_ref().map(std::mem::discriminant),
+                        command.as_ref().map(std::mem::discriminant)
+                    );
+                    assert_eq!(press.is_use(), facing.is_use());
+                    assert_eq!(mine_cell(press), mine_cell(facing));
+                    assert!(!keys.urgent());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn turning_while_holding_a_mine_target_keeps_one_step_and_one_release() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let mut keys = Controls::default();
+        let held = Input {
+            edit: Some(Edit::Mine([0, 0, 1])),
             ..Default::default()
         };
-        for click in [false, true] {
-            let mut controls = Controls::default();
-            controls.push(right);
-            controls.push(Input {
-                movement: [0, 0],
-                ..right
-            });
-            let facing = Input {
-                pitch: -1.2,
-                edit: click.then_some(rustcraft_net::Edit::Place([15, 119, -1])),
-                command: click.then_some(rustcraft_survival::life::Command::Use),
-                ..Default::default()
-            };
-            controls.push(facing);
-            let step = controls.sample(now, now).unwrap().input;
-            assert_eq!((step.movement, step.yaw), (right.movement, right.yaw));
-            assert!(step.sprint && step.command.is_none() && step.edit.is_none());
-            let stop = controls.sample(now, now).unwrap().input;
-            assert_eq!(stop.movement, [0, 0]);
-            assert_eq!((stop.yaw, stop.pitch), (facing.yaw, facing.pitch));
-            assert_eq!(stop.is_use(), click);
-            assert!(!controls.urgent());
+        let along = Input {
+            movement: [0, 1],
+            yaw: -0.75,
+            ..held
+        };
+        // The first step and attack share an aim. Neither needs to wait
+        // for an extra send slot.
+        keys.push_frame(
+            Input {
+                edit: None,
+                ..along
+            },
+            Some(false),
+            false,
+        );
+        keys.push_frame(
+            Input {
+                command: Some(Command::Attack),
+                yaw: along.yaw,
+                ..held
+            },
+            Some(false),
+            false,
+        );
+        let press = keys.sample(now, next).unwrap().input;
+        assert!(matches!(press.command, Some(Command::Attack)));
+        assert_eq!((press.movement, press.yaw), (along.movement, along.yaw));
+        assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 0]);
+        assert!(!keys.urgent());
+
+        // Holding Mine over the second step does not generate a new attack.
+        keys.push_frame(along, Some(false), false);
+        for _ in 0..5 {
+            keys.push_frame(held, Some(false), false);
         }
+        for expected in [along, held] {
+            let packet = keys.sample(now, next).unwrap().input;
+            assert_eq!(
+                (packet.movement, packet.yaw),
+                (expected.movement, expected.yaw)
+            );
+            assert_eq!(mine_cell(packet), mine_cell(held));
+            assert!(packet.command.is_none());
+        }
+        assert!(!keys.urgent());
+        keys.push_frame(Input::default(), Some(false), false);
+        assert!(keys.sample(now, next).unwrap().input.edit.is_none());
+        assert!(!keys.urgent());
     }
 
     #[test]
