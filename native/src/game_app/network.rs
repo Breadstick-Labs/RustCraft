@@ -672,9 +672,10 @@ impl Desktop {
 
     fn apply_frame(&mut self, ctx: &egui::Context, mut frame: Frame, pending: usize, newest: bool) {
         self.record_peer_probe(&frame);
-        // Only the current action's result can confirm a prediction. Old
-        // sound cues and another player's matching patch are independent.
-        let receipt = frame.placed().and_then(placement::confirmed);
+        #[cfg(feature = "interaction-trace")]
+        self.remote
+            .placements
+            .trace_outcome(self.remote.through, frame.placed());
         frame.explorer.interaction = frame.interaction;
         if self
             .remote
@@ -795,8 +796,6 @@ impl Desktop {
         if self.remote.placements.reconcile(
             &mut self.world,
             self.remote.through,
-            receipt,
-            self.life.time,
             &self.explorer.pack.items.belt,
         ) {
             self.remote.motion.correct();
@@ -912,9 +911,6 @@ impl Desktop {
         if let Some(cells) = cells
             && self.world.apply_edits(pos, &cells)
         {
-            self.remote
-                .placements
-                .patch(pos, self.world.min_y(), &cells);
             self.scene.invalidate_patch(pos, &cells);
             #[cfg(feature = "interaction-trace")]
             if pos == ChunkPos::at(8, 5) {

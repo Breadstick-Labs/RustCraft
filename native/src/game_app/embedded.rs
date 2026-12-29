@@ -225,11 +225,14 @@ impl Desktop {
             self.palette.cancel_drag();
         }
         self.present_survival(ctx, before, alive, self.player.feet);
+        #[cfg(feature = "interaction-trace")]
+        self.remote.placements.trace_outcome(
+            tick.effects.owner_resolution.through,
+            tick.effects.owner_placement,
+        );
         self.remote.owner_step(
             tick.effects.owner_resolution,
-            tick.effects.owner_placement,
             &mut self.world,
-            self.life.time,
             &self.explorer,
         );
     }

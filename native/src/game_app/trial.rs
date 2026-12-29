@@ -278,6 +278,13 @@ impl Trial {
             let confirmed = (world.loaded_cell(cell) == Some(Block::Dirt)) as u8;
             let current = scene.cell_current(cell) as u8;
             let state = cover | (confirmed << 1) | (current << 2);
+            // Put the actual collision query and draw bits on the same
+            // clock as the accepted reply, including unchanged Air.
+            mark(
+                "bridge",
+                u64::from(state),
+                u64::from(world.loaded_block(cell) == Some(Block::Dirt)),
+            );
             let _ = js_sys::Reflect::set(&js_sys::global(), &"bridgeDraw".into(), &state.into());
         }
     }

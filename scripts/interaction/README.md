@@ -191,6 +191,14 @@ from the sprint to the end of mesh checks. Login, the initial world
 download and rejoin are outside this interval. This check observes
 client state supplied to rendering. The separate pixel test reads the canvas.
 
+Each browser `bridge` trace event records a draw at the destination. In
+column `a` the low three bits indicate temporary faces (1), actual Dirt (2)
+and a current mesh (4). Column `b` records whether collision sees Dirt.
+For a successful placement removed before the next view, check the first
+draw after `applied`. With no newer placement, both the temporary faces and
+the collision cube must be gone. Repeating an earlier empty cell can leave
+the terrain delta empty even when the builder used the last Dirt.
+
 To add latency after the sprint to the edge, repeat both orders with
 `TRACE_RTT_MS=40`, `80` and `150` on the browser command. Each profile
 holds gameplay messages for half this interval per direction. The initial

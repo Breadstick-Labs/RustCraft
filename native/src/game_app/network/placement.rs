@@ -1,6 +1,6 @@
 //! Pending speculative cubes are distinct from the replicated terrain.
 //! Keep an accepted preview only until the mesh containing its patch is ready.
-use super::{Block, ChunkPos, Desktop, Edit, Input, Stack, WIDTH, World, input, mining};
+use super::{Block, Desktop, Edit, Input, Stack, World, input, mining};
 use rustcraft_survival::{
     life::{Cell, Command},
     placement,
@@ -9,19 +9,12 @@ use rustcraft_survival::{
 
 type Belt = [Option<Stack>; 9];
 
-pub(super) fn confirmed(receipt: rustcraft_net::EditReceipt) -> Option<(u64, Cell, Block)> {
-    let block = Block::from_state_id(receipt.state)?;
-    Some((receipt.tick, receipt.cell, block))
-}
-
 struct Attempt {
     sequence: u64,
     cell: Cell,
     block: Block,
     support: Option<Cell>,
     cost: Option<(usize, Stack)>,
-    accepted: Option<u64>,
-    patched: bool,
 }
 
 #[derive(Default)]
@@ -116,8 +109,6 @@ impl Placements {
             block,
             support,
             cost,
-            accepted: None,
-            patched: false,
         });
         true
     }
@@ -148,15 +139,20 @@ impl Placements {
         world.preview_blocks(&[]);
     }
 
-    pub(super) fn patch(&mut self, pos: ChunkPos, min_y: i32, cells: &[(u32, Block)]) {
-        for p in &mut self.attempts {
-            let [x, y, z] = p.cell;
-            if ChunkPos::at(x, z) != pos {
-                continue;
+    // Report the outcome of the action separately from the current terrain.
+    #[cfg(feature = "interaction-trace")]
+    pub(in crate::game_app) fn trace_outcome(
+        &self,
+        through: u64,
+        receipt: Option<rustcraft_net::EditReceipt>,
+    ) {
+        for p in &self.attempts {
+            if p.sequence <= through && p.cell == [8, 120, 5] && p.block == Block::Dirt {
+                let placed = receipt.is_some_and(|r| {
+                    r.sequence == p.sequence && r.cell == p.cell && r.state == p.block.state_id()
+                });
+                crate::interaction::mark(if placed { "confirm" } else { "rollback" }, 1, 0);
             }
-            let local = |n: i32| n.rem_euclid(WIDTH as i32) as usize;
-            let i = (((y - min_y) as usize * WIDTH + local(z)) * WIDTH + local(x)) as u32;
-            p.patched |= cells.iter().any(|(index, _)| *index == i);
         }
     }
 
@@ -171,14 +167,7 @@ impl Placements {
 
     // Only a change to support invalidates motion. Losing a reservation
     // to the same confirmed cube still leaves the player standing on it.
-    pub(super) fn reconcile(
-        &mut self,
-        world: &mut World,
-        through: u64,
-        receipt: Option<(u64, Cell, Block)>,
-        now: u64,
-        belt: &Belt,
-    ) -> bool {
+    pub(super) fn reconcile(&mut self, world: &mut World, through: u64, belt: &Belt) -> bool {
         self.cubes.clear();
         let mut lost_support = self.discard_changed(world);
         if self.attempts.is_empty() {
@@ -187,45 +176,23 @@ impl Placements {
         // Rebuild in press order, without consulting the previous overlay.
         // A refused parent invalidates its children, not unrelated actions.
         let mut available = *belt;
-        self.attempts.retain_mut(|p| {
+        self.attempts.retain(|p| {
             let exact = world.loaded_cell(p.cell).map(Block::effective);
-            if p.accepted.is_none() && through >= p.sequence {
-                p.cost = None;
-                let accepted = receipt.filter(|&(_, cell, block)| {
-                    through == p.sequence && cell == p.cell && block == p.block
-                });
-                #[cfg(feature = "interaction-trace")]
-                if p.cell == [8, 120, 5] && p.block == Block::Dirt {
-                    crate::interaction::mark(
-                        if accepted.is_some() {
-                            "confirm"
-                        } else {
-                            "rollback"
-                        },
-                        1,
-                        0,
-                    );
-                }
-                p.accepted = accepted.map(|(tick, _, _)| tick);
-            }
             if exact == Some(p.block) {
                 // Whether we won or another player got there first, real
                 // terrain now supplies collision. Release our reservation.
                 self.draw_only.push((p.cell, p.block));
                 return false;
             }
-            let waiting = if exact != Some(Block::Air) {
-                false
-            } else if through < p.sequence {
-                // A dense older snapshot may repeat the original empty cell.
-                p.patched = false;
-                p.supported(world, &self.cubes) && p.debit(&mut available)
-            } else {
-                // A late receipt can precede its patch. Never cover an
-                // explicit removal, or wait indefinitely for a missing cell.
-                !p.patched && p.accepted.is_some_and(|tick| now.saturating_sub(tick) < 40)
-            };
-            if waiting {
+            // The host prioritizes the resolved cell in this view. A
+            // successful placement followed by a break can leave Air
+            // unchanged, with no delta to come. Only unresolved presses
+            // can still supply predicted collision or spend a belt item.
+            if p.sequence > through
+                && exact == Some(Block::Air)
+                && p.supported(world, &self.cubes)
+                && p.debit(&mut available)
+            {
                 self.cubes.push((p.cell, p.block));
                 return true;
             }
@@ -245,7 +212,7 @@ impl Placements {
         let mut lost_support = self.discard_changed(world);
         self.attempts.retain(|p| {
             if world.loaded_cell(p.cell).map(Block::effective) != Some(Block::Air)
-                || (p.accepted.is_none() && !p.supported(world, &self.cubes))
+                || !p.supported(world, &self.cubes)
             {
                 lost_support = true;
                 return false;
@@ -275,21 +242,14 @@ impl super::RemoteView {
     pub(in crate::game_app) fn owner_step(
         &mut self,
         result: rustcraft_net::Resolution,
-        placed: Option<rustcraft_net::EditReceipt>,
         world: &mut World,
-        now: u64,
         actor: &super::Explorer,
     ) {
         self.resolved = result;
         self.mining = Default::default();
         self.mining_cell = actor.mining_cell();
-        self.placements.reconcile(
-            world,
-            result.through,
-            placed.and_then(confirmed),
-            now,
-            &actor.pack.items.belt,
-        );
+        self.placements
+            .reconcile(world, result.through, &actor.pack.items.belt);
     }
 
     pub(in crate::game_app) fn visible_previews(
@@ -373,6 +333,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustcraft_voxel::{ChunkPos, WIDTH};
 
     const A: Cell = [0, 100, 0];
     const B: Cell = [0, 100, 1];
@@ -416,18 +377,17 @@ mod tests {
         assert_eq!(p.belt(&belt).unwrap()[2], None);
         let pos = ChunkPos::at(0, 0);
         let index = ((A[1] - w.min_y()) as usize * WIDTH * WIDTH) as u32;
-        p.patch(pos, w.min_y(), &[(index, Block::Air)]);
-        p.reconcile(&mut w, 1, None, 1, &belt);
-        assert!(!p.attempts[0].patched);
+        assert!(w.apply_edits(pos, &[(index, Block::Air)]));
+        p.reconcile(&mut w, 1, &belt);
         assert_eq!(p.belt(&belt).unwrap()[2], None);
         assert_eq!(w.loaded_block(A), Some(Block::Dirt));
-        p.reconcile(&mut w, 2, None, 2, &belt);
+        p.reconcile(&mut w, 2, &belt);
         assert_eq!(w.loaded_block(A), Some(Block::Air));
         assert_eq!(w.loaded_block(B), Some(Block::Dirt));
         assert_eq!(p.belt(&belt).unwrap()[2], Some(Stack::one(3)));
         assert_eq!(belt[2], Some(stack));
-        // Same block but the host placed at another position.
-        p.reconcile(&mut w, 4, Some((3, A, Block::Dirt)), 3, &belt);
+        // The host changed a different position, leaving B empty.
+        p.reconcile(&mut w, 4, &belt);
         assert_eq!(w.loaded_block(B), Some(Block::Air));
         assert!(p.belt(&belt).is_none());
     }
@@ -443,8 +403,7 @@ mod tests {
             let pos = ChunkPos::at(0, 0);
             let patch = [(((A[1] - w.min_y()) as usize * WIDTH * WIDTH) as u32, block)];
             assert!(w.apply_edits(pos, &patch));
-            p.patch(pos, w.min_y(), &patch);
-            p.reconcile(&mut w, 2, None, 3, &belt);
+            p.reconcile(&mut w, 2, &belt);
             assert!(p.attempts.is_empty());
             assert_eq!(w.loaded_block(A), Some(block));
         }
@@ -467,7 +426,7 @@ mod tests {
                 p.sync(&mut w);
                 assert_eq!(p.belt(&belt).unwrap()[0], None);
                 w.set(A[0], A[1], A[2], Block::Dirt);
-                assert!(!p.reconcile(&mut w, through, None, 3, &belt));
+                assert!(!p.reconcile(&mut w, through, &belt));
                 assert!(p.belt(&belt).is_none());
                 assert!(p.attempts.is_empty());
                 assert!(!p.retire(&mut w, |_| false));
@@ -504,7 +463,7 @@ mod tests {
         assert!(p.reserve(2, B, Block::Dirt, Some(A), cost));
         p.sync(&mut w);
         w.set(A[0], A[1], A[2], Block::Dirt);
-        assert!(!p.reconcile(&mut w, 1, None, 4, &belt));
+        assert!(!p.reconcile(&mut w, 1, &belt));
         assert_eq!(p.belt(&belt).unwrap()[0], Some(Stack::one(3)));
         assert!(!p.retire(&mut w, |_| false));
         assert_eq!(p.cubes.len(), 2);
@@ -527,7 +486,7 @@ mod tests {
             assert!(p.reserve(i as u64 + 1, cell, Block::Dirt, None, None));
             w.set(cell[0], cell[1], cell[2], Block::Dirt);
         }
-        assert!(!p.reconcile(&mut w, 0, None, 1, &[None; 9]));
+        assert!(!p.reconcile(&mut w, 0, &[None; 9]));
         assert!(p.attempts.is_empty());
         assert_eq!(p.draw_only.len(), crate::connection::MAX_PENDING);
         assert!(!p.reserve(9, B, Block::Dirt, None, None));
@@ -543,11 +502,7 @@ mod tests {
         assert!(remote.placements.reserve(1, A, Block::Dirt, None, None));
         assert!(remote.placements.reserve(2, B, Block::Dirt, Some(A), None));
         w.set(A[0], A[1], A[2], Block::Dirt);
-        assert!(
-            !remote
-                .placements
-                .reconcile(&mut w, 1, Some((2, A, Block::Dirt)), 2, &[None; 9])
-        );
+        assert!(!remote.placements.reconcile(&mut w, 1, &[None; 9]));
         assert_eq!(w.loaded_block(B), Some(Block::Dirt));
         remote.cancel_local(&mut w);
         assert_eq!(w.loaded_block(B), Some(Block::Air));
@@ -564,7 +519,7 @@ mod tests {
         assert!(remote.placements.reserve(2, A, Block::Dirt, None, None));
         remote.placements.sync(&mut w);
         w.set(A[0], A[1], A[2], Block::Dirt);
-        remote.placements.reconcile(&mut w, 2, None, 2, &[None; 9]);
+        remote.placements.reconcile(&mut w, 2, &[None; 9]);
         assert_eq!(remote.placements.draw_only, [(A, Block::Dirt)]);
         assert!(remote.owner_reset(1));
         assert!(remote.placements.draw_only.is_empty());
@@ -574,21 +529,63 @@ mod tests {
     }
 
     #[test]
-    fn accepted_preview_bridges_delayed_patch_without_spending_twice() {
-        let belt = [None; 9];
-        let mut w = world();
-        let mut p = Placements::default();
-        p.reserve(2, A, Block::Dirt, None, Some((0, Stack::one(3))));
-        p.sync(&mut w);
-        p.reconcile(&mut w, 2, Some((1, A, Block::Dirt)), 1, &belt);
-        assert_eq!(w.loaded_block(A), Some(Block::Dirt));
-        assert_eq!(w.loaded_cell(A).unwrap().effective(), Block::Air);
-        assert!(p.attempts[0].cost.is_none());
-        p.reconcile(&mut w, 4, None, 1 + rustcraft_voxel::SOUND_WINDOW, &belt);
-        assert_eq!(w.loaded_block(A), Some(Block::Dirt));
-        p.reconcile(&mut w, 5, None, 41, &belt);
-        assert_eq!(w.loaded_block(A), Some(Block::Air));
-        assert!(p.cubes.is_empty());
+    fn a_receipt_cannot_put_back_a_block_removed_before_the_reply() {
+        use rustcraft_net::Resolution;
+        use rustcraft_voxel::player::support;
+        let cell = [15, 100, -1];
+        let feet = [15.5, 101., -0.5];
+        for removed in [false, true] {
+            let mut w = world();
+            let mut remote = super::super::RemoteView::default();
+            let mut actor = super::super::Explorer::default();
+            let last = Stack::one(3);
+            actor.pack.items.belt[0] = Some(last);
+            w.set(15, 100, -1, Block::Stone);
+            w.set(15, 100, -1, Block::Air);
+            w.set(15, 100, 0, Block::Stone);
+            assert!(remote.placements.reserve(
+                2,
+                cell,
+                Block::Dirt,
+                Some([15, 100, 0]),
+                Some((0, last)),
+            ));
+            remote.placements.sync(&mut w);
+            assert_eq!(support(&mut w, feet), Some(Block::Dirt));
+            assert_eq!(
+                remote.placements.belt(&actor.pack.items.belt).unwrap()[0],
+                None
+            );
+            // The last item was spent in both cases. Air back to Air
+            // produces no delta, but the placement still succeeded.
+            actor.pack.items.belt[0] = None;
+            if !removed {
+                w.set(15, 100, -1, Block::Dirt);
+            }
+            let outcome = Resolution {
+                through: 2,
+                sampled_at: 2,
+                epoch: 0,
+            };
+            remote.owner_step(outcome, &mut w, &actor);
+            let p = &mut remote.placements;
+            let expected = (!removed).then_some(Block::Dirt);
+            assert_eq!(support(&mut w, feet), expected);
+            assert!(p.belt(&actor.pack.items.belt).is_none());
+            assert_eq!(actor.pack.items.belt[0], None);
+            assert!(!p.retire(&mut w, |_| false));
+            assert_eq!(p.cubes.len(), usize::from(!removed));
+            assert!(!p.retire(&mut w, |_| true));
+            assert!(p.cubes.is_empty());
+            assert_eq!(support(&mut w, feet), expected);
+            let mut body = rustcraft_voxel::player::Player::new(7);
+            body.relocate(feet);
+            for _ in 0..4 {
+                body.step(&mut w, Default::default(), false, 0.05);
+            }
+            assert_eq!(body.grounded(), !removed);
+            assert_eq!(body.feet[1] < feet[1], removed);
+        }
     }
 
     #[test]
@@ -607,13 +604,13 @@ mod tests {
         assert!(p.reserve(2, B, Block::Dirt, Some(A), cost));
         assert!(p.reserve(3, other, Block::Dirt, None, cost));
         p.sync(&mut w);
-        assert!(p.reconcile(&mut w, 1, None, 10, &belt));
+        assert!(p.reconcile(&mut w, 1, &belt));
         assert_eq!(w.loaded_block(A), Some(Block::Air));
         assert_eq!(w.loaded_block(B), Some(Block::Air));
         assert_eq!(w.loaded_block(other), Some(Block::Dirt));
         assert_eq!(p.belt(&belt).unwrap()[0].unwrap().count, 2);
         belt[0] = Some(Stack::one(1));
-        assert!(p.reconcile(&mut w, 2, None, 11, &belt));
+        assert!(p.reconcile(&mut w, 2, &belt));
         assert_eq!(w.loaded_block(other), Some(Block::Air));
         assert!(p.belt(&belt).is_none());
     }
@@ -641,14 +638,14 @@ mod tests {
         let mut p = Placements::default();
         assert!(p.reserve(2, A, Block::Dirt, None, None));
         w.set(A[0], A[1], A[2], Block::Dirt);
-        assert!(!p.reconcile(&mut w, 2, Some((1, A, Block::Dirt)), 50, &[None; 9]));
+        assert!(!p.reconcile(&mut w, 2, &[None; 9]));
         assert!(p.attempts.is_empty());
         assert!(!p.retire(&mut w, |_| false));
         assert_eq!(p.cubes, [(A, Block::Dirt)]);
-        assert!(!p.reconcile(&mut w, 3, None, 200, &[None; 9]));
+        assert!(!p.reconcile(&mut w, 3, &[None; 9]));
         w.set(A[0], A[1], A[2], Block::Air);
         assert_eq!(w.loaded_block(A), Some(Block::Air));
-        assert!(p.reconcile(&mut w, 4, None, 201, &[None; 9]));
+        assert!(p.reconcile(&mut w, 4, &[None; 9]));
         assert!(p.cubes.is_empty());
         assert!(!p.retire(&mut w, |_| false));
         assert!(p.cubes.is_empty());
@@ -704,13 +701,7 @@ mod tests {
         assert_eq!(tick.effects.owner_placement.unwrap().cell, destination);
         assert_eq!(slot.world.loaded_cell(destination), Some(Block::Dirt));
         assert_eq!(slot.explorer.pack.items.belt[0], None);
-        remote.owner_step(
-            tick.effects.owner_resolution,
-            tick.effects.owner_placement,
-            slot.world,
-            slot.life.time,
-            slot.explorer,
-        );
+        remote.owner_step(tick.effects.owner_resolution, slot.world, slot.explorer);
         assert!(remote.placements.attempts.is_empty());
         assert_eq!(remote.placements.draw_only, [(destination, Block::Dirt)]);
         let retry = slot.advance(&mut driver);
