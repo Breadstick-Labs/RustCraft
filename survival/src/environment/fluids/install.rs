@@ -129,12 +129,16 @@ impl Outlets<'_> {
                     let p = [x0 + x, y, z0 + z];
                     let mouth = add(p, d);
                     self.connect(p, fluid, mouth, table[target as usize]);
-                    // Supplies can be cut or replaced while the stream's
-                    // column is away. Never restart a saved deadline.
+                    // A source can be scooped or poured while the downstream
+                    // column is away. Equal streams meeting at a seam are
+                    // settled terrain, not a reason to drain the whole pool.
                     if source.is_lava() && target.water_material().is_water() {
                         self.lava.schedule(self.tick, p);
                     } else if matches!(source.launch_id(), 8 | 10)
                         && self.world.edited_block(p).is_some()
+                        && (self.world.edited_block(mouth) == Some(Block::Air)
+                            || (fluid == WET && target.water_material() == Block::Water)
+                            || (fluid == HOT && target == Block::Lava))
                     {
                         let (queue, delay) = if fluid == WET {
                             (&mut self.water, 5)

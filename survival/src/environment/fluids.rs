@@ -408,9 +408,16 @@ impl Environment {
                     queue.schedule(t + 100, p);
                     continue;
                 }
-                let Some(block) = w.loaded_block(p) else {
-                    queue.schedule(t + 20, p);
-                    continue;
+                // A checkpoint can resume exactly on the deadline, before
+                // the adjacent edited column has streamed back in. Only
+                // restore known receivers. Never generate an unseen outlet.
+                let block = match w.loaded_block(p) {
+                    Some(b) => b,
+                    None if w.edited_block(p).is_some() => get(w, p),
+                    None => {
+                        queue.schedule(t + 20, p);
+                        continue;
+                    }
                 };
                 if Self::supplied_by(w, p, block, source)
                     && let Some(change) = Self::flow_change(w, p, block, source, &mut paths, rules)
