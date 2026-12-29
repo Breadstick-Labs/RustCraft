@@ -3381,7 +3381,7 @@ impl Life {
             Some(Command::ReleaseWeapon) => a.weapon.is_some_and(|held| held.offhand),
             _ => false,
         };
-        if pressed || using && !continuing || matches!(cmd, Some(Command::Eat)) {
+        if mining || pressed || using && !continuing || matches!(cmd, Some(Command::Eat)) {
             a.interaction.offhand = false;
         }
         if !continuing {

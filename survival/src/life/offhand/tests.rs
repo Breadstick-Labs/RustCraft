@@ -21,11 +21,7 @@ fn catalog() -> impl Iterator<Item = Stack> {
     ITEMS
         .iter()
         .map(|def| def.fresh())
-        .chain(
-            creative::VARIANTS
-                .iter()
-                .map(|&(_, (id, meta))| creative::resolve(id, meta)),
-        )
+        .chain(creative::variants())
         .chain((0..creative::PALETTE.len()).filter_map(creative::stack))
 }
 
@@ -281,4 +277,42 @@ fn creative_sweep_can_paint_the_offhand_but_cannot_include_a_hidden_slot() {
     assert_eq!(a.gear.offhand, Some(held));
     assert_eq!(a.pack.items.belt[1], Some(held));
     assert_eq!(a.pack.cursor, Some(held));
+}
+
+#[test]
+fn offhand_bow_and_crossbow_spend_one_arrow_and_keep_the_projectile_payload() {
+    for id in [261, 532] {
+        let mut w = World::new(77);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        let arrow = Stack::one(crate::alchemy::SPECTRAL);
+        a.gear.offhand = Some(Stack::one(id));
+        a.pack.items.belt[2] = Some(arrow);
+        a.pack.items.bag[0] = Some(Stack::one(262));
+        life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        assert_eq!(a.offhand_view().unwrap().pose, Some(1));
+        life.time += 25;
+        if id == 532 {
+            // The automatic load runs outside the Use handler.
+            life.finish_loading(&mut a);
+            assert_eq!(a.gear.offhand.unwrap().loaded_arrow(), Some(arrow));
+            assert_eq!(
+                a.offhand_view().unwrap().stack.loaded_arrow(),
+                Some(Stack::one(262))
+            );
+            assert!(life.entities.is_empty());
+            life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        } else {
+            life.act(&mut w, &mut a, AIR, false, Some(Command::ReleaseWeapon));
+        }
+        assert!(a.pack.items.belt[2].is_none());
+        assert_eq!(a.pack.items.bag[0], Some(Stack::one(262)));
+        assert_eq!(a.gear.offhand.unwrap().id, id);
+        assert!(a.gear.offhand.unwrap().loaded_arrow().is_none());
+        assert_eq!(life.entities.len(), 1);
+        assert_eq!(
+            life.alchemy.payloads.get(&life.entities[0].id),
+            Some(&arrow)
+        );
+    }
 }

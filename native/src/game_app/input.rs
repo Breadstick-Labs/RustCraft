@@ -692,7 +692,15 @@ impl PlayInput {
         first_use: usize,
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
-        let gesture = self.use_gesture(explorer, slot, true);
+        // Direct Eat is independent of the main weapon's Use gesture.
+        let gesture = if !self.weapon_pressed
+            && explorer.gear.offhand.is_some_and(consumable_stack)
+            && actions.edges[first_use..].contains(&(Binding::Eat, true))
+        {
+            UseGesture::Meal
+        } else {
+            self.use_gesture(explorer, slot, true)
+        };
         let meal = matches!(gesture, UseGesture::Meal | UseGesture::OffhandMeal);
         let weapon = matches!(gesture, UseGesture::Offhand | UseGesture::Weapon);
         if cancelled {
