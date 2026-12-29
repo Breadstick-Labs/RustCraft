@@ -29,8 +29,7 @@ type Grid = [i16; 3];
 enum Tint {
     Solid(Rgb),
     Plate(Rgb, u8, u8),
-    Wool,
-    WoolHighlight,
+    Wool(u8),
 }
 
 impl From<Rgb> for Tint {
@@ -43,9 +42,17 @@ impl Tint {
     fn channels(self) -> [f32; 3] {
         match self {
             Self::Solid(rgb) | Self::Plate(rgb, ..) => rgb.map(|c| f32::from(c) / 255.),
-            Self::Wool => [-1., 0., 0.],
-            Self::WoolHighlight => [-1., 12. / 255., 0.],
+            Self::Wool(lift) => [-1., f32::from(lift) / 255., 0.],
         }
+    }
+}
+
+// White flecks in a shorn coat show the artist's original paint.
+pub(super) fn wool_rgb(fleece: u8, ornate: bool) -> Rgb {
+    match fleece & 15 {
+        0 if fleece & 16 != 0 => [255; 3],
+        0 if !ornate => [248; 3],
+        dye => crate::item_art::DYES[usize::from(dye)],
     }
 }
 
@@ -316,17 +323,18 @@ impl Animal<'_> {
         .paint(Top, if brown { CapSpots } else { RussetCap });
     }
 
-    // Thin tufts survive the shears on a dyed adult. White and lamb
-    // skins stay clear. The same tufts follow the rainbow effect.
-    fn stubble(&self, fleece: u8) -> Option<Tint> {
-        if self.young {
-            return None;
+    fn wool_tint(&self, fleece: u8, ornate: bool) -> Tint {
+        let clipped = fleece & 16 != 0;
+        if self.young && clipped {
+            return Tint::Solid([255; 3]);
         }
+        // The last few fibers take less color than a full coat.
+        let lift = if clipped { 48 } else { 0 };
         if fleece & 32 != 0 {
-            return Some(Tint::Wool);
+            Tint::Wool(lift)
+        } else {
+            Tint::Solid(wool_rgb(fleece, ornate).map(|v| v.saturating_add(lift)))
         }
-        let dye = usize::from(fleece & 15);
-        (dye != 0).then(|| Tint::Solid(crate::item_art::DYES[dye]))
     }
 
     fn sheep(&mut self, fleece: u8) {
@@ -336,19 +344,18 @@ impl Animal<'_> {
             [147, 97, 76]
         };
         let wool = fleece & 16 == 0;
+        let dye = self.wool_tint(fleece, true);
+        // The clipped torso has a sparse dye mask. Keep the legs, tail
+        // and forehead neutral after shearing.
         let coat = if wool {
-            crate::item_art::DYES[usize::from(fleece & 15)]
+            dye
         } else {
-            [196, 172, 149]
+            Tint::Solid([196, 172, 149])
         };
-        let rainbow = fleece & 32 != 0;
-        let (coat, light) = if rainbow && wool {
-            (Tint::Wool, Tint::WoolHighlight)
+        let light = if let Tint::Solid(rgb) = coat {
+            Tint::Solid(rgb.map(|v| v.saturating_add(12)))
         } else {
-            (
-                Tint::Solid(coat),
-                Tint::Solid(coat.map(|v| v.saturating_add(12))),
-            )
+            Tint::Wool(12)
         };
         if wool {
             self.part([-12, 14, -14], [12, 29, 14], coat)
@@ -369,18 +376,12 @@ impl Animal<'_> {
             self.part([-3, 17, 16], [3, 24, 20], light)
                 .paint(Back, Locks);
         } else {
-            self.part([-10, 14, -14], [10, 29, 14], coat)
+            self.part([-10, 14, -14], [10, 29, 14], dye)
                 .sides(Clipped)
                 .paint(Front, Clipped)
                 .paint(Back, Clipped)
                 .paint(Top, Clipped);
             self.part([-2, 18, 14], [2, 23, 17], light);
-            if let Some(tuft) = self.stubble(fleece) {
-                // Short patches of stubble leave the clipped hide exposed.
-                self.pair([9, 22, -10], [11, 25, -5], tuft);
-                self.pair([9, 19, 4], [11, 21, 9], tuft);
-                self.part([-4, 28, 1], [5, 30, 6], tuft);
-            }
         }
         self.legs(6, 8, coat, face, [66, 46, 43]);
         self.part([-7, 21, -20], [7, 34, -12], face)

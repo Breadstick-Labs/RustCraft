@@ -28,7 +28,7 @@ Run commands from the extracted Studio folder with the [launcher for your platfo
 ./rustcraft-studio --look classic preview mob:Dragon wing.png front frame 6
 ```
 
-Use `actors list` for the live choices. **Shorn** lets you see the adult sheep’s sparse colored stubble. Compare red (14), blue (11) and white (0) on the same stride. A shorn lamb has no colored stubble. Regrowth reveals the selected color. **Rainbow** cycles the visible hue while keeping the selected dye.
+Use `actors list` for the live choices. **Shorn** lets you see the adult sheep’s sparse colored stubble. Compare red (14), blue (11) and white (0) on the same stride. To move a fleck, edit the `AdultShornCoat` panels of `Sheep.mask.png`. Mark the new spot red and reset the old spot to black. White leaves the skin color visible. A shorn lamb has no colored stubble. Regrowth reveals the selected color. **Rainbow** cycles the visible hue while keeping the selected dye.
 
 ## Read the sheets
 

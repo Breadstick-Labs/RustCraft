@@ -168,13 +168,11 @@ fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
                 let wool = animated.iter().filter(|v| v.color[0] < 0.).count();
                 assert_eq!(wool > 0, !shorn || matches!(body, Body::Creature(_)));
                 assert!(wool < animated.len());
-                if !shorn {
-                    assert_eq!(plain.len(), animated.len());
-                    for (a, b) in plain.iter().zip(&animated) {
-                        assert_eq!((a.tile, a.pos), (b.tile, b.pos));
-                        if b.color[0] >= 0. {
-                            assert_eq!(a.color, b.color);
-                        }
+                assert_eq!(plain.len(), animated.len());
+                for (a, b) in plain.iter().zip(&animated) {
+                    assert_eq!((a.tile, a.pos), (b.tile, b.pos));
+                    if b.color[0] >= 0. {
+                        assert_eq!(a.color, b.color);
                     }
                 }
             }
@@ -187,24 +185,25 @@ fn only_dyed_adults_keep_short_tufts_and_regrow_the_whole_coat() {
     for ornate in [false, true] {
         for size in [CreatureModel::Adult, CreatureModel::Young] {
             let clipped = mesh(ornate, size(Sheep, 16));
+            let mut parts = Vec::new();
+            size(Sheep, 16).build(&mut parts, [0.; 3], ornate);
+            let coat = if ornate { super::Clipped } else { super::Shorn } as u8;
+            let torso = parts
+                .as_chunks::<36>()
+                .0
+                .iter()
+                .position(|part| part.iter().any(|v| v.marking == coat))
+                .expect("clipped torso");
             let mut wool = std::collections::HashSet::new();
             let mut stubble = std::collections::HashSet::new();
             let adult = matches!(size(Sheep, 0), CreatureModel::Adult(..));
             for color in 0..16 {
                 let shorn = mesh(ornate, size(Sheep, color | 16));
                 stubble.insert(bytemuck::cast_slice::<_, u8>(&shorn).to_vec());
-                let tufts = if adult && color != 0 {
-                    if ornate { 5 } else { 3 }
-                } else {
-                    0
-                };
-                assert_eq!(shorn.len(), clipped.len() + 36 * tufts);
-                for v in &clipped {
-                    assert!(
-                        shorn
-                            .iter()
-                            .any(|p| p.pos == v.pos && p.tile == v.tile && p.color == v.color)
-                    );
+                assert_eq!(shorn.len(), clipped.len());
+                for (i, (a, b)) in clipped.iter().zip(&shorn).enumerate() {
+                    assert_eq!((a.pos, a.tile), (b.pos, b.tile));
+                    assert_eq!(a.color != b.color, adult && color != 0 && i / 36 == torso);
                 }
                 let dyed = mesh(ornate, size(Sheep, color));
                 assert!(wool.insert(bytemuck::cast_slice::<_, u8>(&dyed).to_vec()));
