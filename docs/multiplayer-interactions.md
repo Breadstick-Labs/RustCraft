@@ -41,7 +41,8 @@ See the [trace recipe](../scripts/interaction/README.md) and
    can carry both when the heading and stance agree. Otherwise the step
    goes first. This applies to attacks, mining and item use, including a
    Use without a placement hint. Holding Mine over the same target does
-   not queue extra attacks. A later step or jump waits behind the press.
+   not queue extra attacks. A later step or jump waits behind the press,
+   even if the player jumped straight up just before clicking.
 
    Opening a menu cancels unsent movement. The client checks every target
    before any preview changes the world. The server may reject an occupied
