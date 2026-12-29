@@ -761,6 +761,52 @@ fn a_jump_and_release_against_a_wall_survive_a_burst_of_delayed_views() {
 }
 
 #[test]
+fn a_turn_before_sending_a_jump_keeps_the_preview_off_the_ground() {
+    use crate::connection::Controls;
+    use rustcraft_survival::life::Command;
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let at = |tick| start + TICK_DURATION * tick;
+    for click in [false, true] {
+        let (mut world, mut host, walk) = runway();
+        let idle = Input::default();
+        idle.step_player(&mut world, &mut host, &actor);
+        assert!(host.grounded());
+        let mut keys = Controls::default();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        let jump = Input { jump: true, ..idle };
+        keys.push_frame(jump, Some(true), false);
+        motion.live(start, jump, &actor, &mut world);
+        let up = motion.position(at(1)).unwrap();
+        assert!(up.y > host.feet[1]);
+        let released = Input {
+            command: click.then_some(Command::Attack),
+            ..idle
+        };
+        keys.push_frame(released, Some(false), false);
+        motion.live(at(1), released, &actor, &mut world);
+        for (tick, input) in [(2, walk), (3, idle)] {
+            keys.push_frame(input, Some(false), false);
+            motion.live(at(tick), input, &actor, &mut world);
+            assert!(motion.position(at(tick + 1)).unwrap().y >= up.y);
+        }
+        for tick in 4..=6 {
+            let packet = keys.sample(at(tick), at(tick)).unwrap();
+            assert_eq!(packet.input.jump, tick == 4);
+            packet.input.step_player(&mut world, &mut host, &actor);
+            motion.sent_sample(at(tick), packet, &actor, &mut world);
+            assert!(motion.position(at(tick)).unwrap().y >= up.y);
+            if tick > 4 || !click {
+                assert_eq!(motion.predicted_feet(), Some(host.feet));
+            }
+        }
+        assert!(motion.draft.is_none());
+        assert!(!keys.urgent());
+    }
+}
+
+#[test]
 fn prediction_tracks_jump_and_landing_with_authoritative_velocity() {
     let (mut world, mut player, _) = runway();
     let actor = Explorer::default();

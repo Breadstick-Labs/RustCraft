@@ -202,6 +202,12 @@ impl Motion {
         self.trace.control(input);
         let sent = self.pending.back().map_or(self.held, |s| s.input);
         let current = self.draft.as_ref().map_or(sent, |d| d.input);
+        // A released jump still owns its first stride. A new direction
+        // can change that preview while the sender waits for a reply.
+        let mut input = input;
+        if input.movement != [0, 0] && !sent.jump {
+            input.jump |= current.jump;
+        }
         if same_controls(current, input) {
             return;
         }
@@ -262,6 +268,11 @@ impl Motion {
             self.pending.push_back(Sample { input, expected });
             if let Some(base) = expected {
                 draft.base = base;
+            }
+            // A vertical launch has now moved into the pending queue.
+            // Preview only the remaining direction from that height.
+            if input.jump {
+                draft.input.jump = false;
             }
             let Draft { input, base } = *draft;
             if self.advance(at, input, None, actor, world).is_some() {

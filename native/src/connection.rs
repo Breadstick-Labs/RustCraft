@@ -142,7 +142,11 @@ impl Controls {
         Some(SampledInput {
             input,
             turned,
-            before_motion: queued.is_some() && input.movement == [0, 0],
+            // A queued jump can be the visible motion itself. Only
+            // resample a stride behind it when a later step is waiting.
+            before_motion: queued.is_some()
+                && input.movement == [0, 0]
+                && (!input.jump || self.latest != [0, 0] || self.pending_tap()),
             sequence: self.input.sampled_sequence(),
         })
     }
@@ -758,6 +762,64 @@ mod tests {
         assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 1]);
         assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 0]);
         assert!(!keys.urgent());
+    }
+
+    #[test]
+    fn a_jump_before_a_click_never_pulls_a_later_step_in_front_of_it() {
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        for slot in [0, 2] {
+            let idle = Input {
+                slot,
+                ..Default::default()
+            };
+            let jump = Input { jump: true, ..idle };
+            let step = Input {
+                yaw: std::f32::consts::FRAC_PI_2,
+                movement: [0, 1],
+                ..idle
+            };
+            for held in [false, true] {
+                for (walk, menu) in [(false, false), (true, false), (true, true)] {
+                    let mut keys = Controls::default();
+                    keys.push_frame(idle, Some(false), false);
+                    keys.push_frame(jump, Some(true), false);
+                    let click = Input {
+                        jump: held,
+                        command: Some(Command::Use),
+                        ..idle
+                    };
+                    keys.push_frame(click, Some(false), false);
+                    if walk {
+                        keys.push_frame(step, Some(false), false);
+                    }
+                    keys.push_frame(idle, (!menu).then_some(false), false);
+                    let first = keys.sample(now, now).unwrap();
+                    assert_eq!(first.input.slot, slot);
+                    assert_eq!(first.input.jump, !menu);
+                    assert_eq!(first.input.movement, [0, 0]);
+                    assert_eq!(first.before_motion, menu || walk);
+                    let press = if slot == 0 {
+                        first.input
+                    } else {
+                        assert!(first.input.command.is_none());
+                        let next = keys.sample(now, now).unwrap().input;
+                        assert!(!next.jump);
+                        next
+                    };
+                    assert!(matches!(press.command, Some(Command::Use)));
+                    assert_eq!((press.yaw, press.movement), (idle.yaw, [0, 0]));
+                    if walk && !menu {
+                        let sent = keys.sample(now, now).unwrap().input;
+                        assert_eq!((sent.yaw, sent.movement), (step.yaw, step.movement));
+                        assert!(sent.command.is_none() && !sent.jump);
+                    }
+                    let stop = keys.sample(now, now).unwrap().input;
+                    assert_eq!(stop.movement, [0, 0]);
+                    assert!(stop.command.is_none() && !stop.jump && !keys.urgent());
+                }
+            }
+        }
     }
 
     #[test]

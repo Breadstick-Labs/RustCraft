@@ -87,7 +87,9 @@ struct Edge {
     sequence: u64,
     input: Input,
     pulse: bool,
-    approach: Option<(Tap, bool)>,
+    approach: Option<Tap>,
+    // A vertical jump can precede a press without any direction.
+    jump: bool,
 }
 
 impl Edge {
@@ -97,6 +99,7 @@ impl Edge {
             input,
             pulse,
             approach: None,
+            jump: false,
         }
     }
 }
@@ -344,18 +347,26 @@ impl InputBuffer {
         }) {
             return false;
         }
-        if let Some(tap) = self.tap.take()
-            && (tap.movement != last_sent || self.applied < last_stationary)
-            && let Some(edge) = self
-                .edges
-                .iter_mut()
-                .find(|edge| edge.sequence >= tap.sequence)
+        let tap = self
+            .tap
+            .take()
+            .filter(|tap| tap.movement != last_sent || self.applied < last_stationary);
+        // A jump alone can ride an unsent slot selection, but never an
+        // older press. Close the action even when both feet stayed still.
+        if (tap.is_some() || jump)
+            && let Some(edge) = self.edges.iter_mut().find(|edge| match tap {
+                Some(step) => edge.sequence >= step.sequence,
+                None => {
+                    edge.sequence > last_stationary
+                        && (edge.sequence == self.sequence
+                            || (edge.input.command.is_none() && edge.input.edit.is_none()))
+                }
+            })
         {
-            edge.approach = Some((tap, jump));
-            return true;
+            edge.approach = tap;
+            edge.jump = jump;
         }
-        // A jump without a step still belongs to the live controls.
-        !jump
+        true
     }
 
     /// A menu cancels unsent movement without discarding a click or slot.
@@ -363,6 +374,7 @@ impl InputBuffer {
         self.tap = None;
         for edge in &mut self.edges {
             edge.approach = None;
+            edge.jump = false;
         }
     }
 
@@ -374,7 +386,7 @@ impl InputBuffer {
         if first.sequence > through {
             return None;
         }
-        if let Some((tap, jump)) = first.approach
+        if let Some(tap) = first.approach
             && tap.sequence < first.sequence
             && (tap.yaw != first.input.yaw || tap.descend != first.input.descend)
         {
@@ -383,7 +395,7 @@ impl InputBuffer {
             self.applied = tap.sequence;
             let mut step = Input {
                 slot: tap.slot,
-                jump,
+                jump: std::mem::take(&mut first.jump),
                 yaw: tap.yaw,
                 pitch: tap.pitch,
                 ..first.input.released()
@@ -395,24 +407,23 @@ impl InputBuffer {
         self.applied = edge.sequence;
         let mut sample = Input {
             movement: [0, 0],
-            jump: false,
+            jump: edge.jump,
             ..edge.input
         };
-        if let Some((tap, jump)) = edge.approach {
+        if let Some(tap) = edge.approach {
             // Matching heading and stance fit in a single packet.
-            sample.jump = jump;
             tap.apply(&mut sample);
         } else if sample.edit.is_none()
             && sample.command.is_none()
             && let Some(next) = self.edges.front_mut()
-            && let Some((tap, jump)) = next.approach
+            && let Some(tap) = next.approach
             && tap.sequence < next.sequence
         {
             // Coalesce an earlier slot selection with a movement-only
             // sample. Never fold the motion of a later action into it.
             next.approach = None;
             self.applied = tap.sequence;
-            sample.jump = jump;
+            sample.jump |= std::mem::take(&mut next.jump);
             sample.yaw = tap.yaw;
             sample.pitch = tap.pitch;
             tap.apply(&mut sample);
