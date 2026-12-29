@@ -123,6 +123,19 @@ fn placed_source_wakes_a_dry_column_only_when_it_arrives() {
                 Some(if t == delay { expected } else { Air })
             );
         }
+
+        // Remove the supply while the downstream edit is off the server.
+        let east = ChunkPos { x: 1, z: 0 };
+        w.unload(east);
+        life.change(&mut w, [15, 110, 8], Air);
+        assert_eq!(w.loaded_count(), 1);
+        w.install(east, Column::empty_for(w.generator()));
+        assert_eq!(w.loaded_block([16, 110, 8]), Some(expected));
+        for t in 1..=delay {
+            life.environment.tick(&mut w, 2 * delay + t, &[NEAR]);
+        }
+        assert_eq!(w.loaded_block([16, 110, 8]), Some(Air));
+        assert_eq!(w.loaded_block([15, 110, 8]), Some(Air));
     }
 }
 
