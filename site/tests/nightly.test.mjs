@@ -20,7 +20,7 @@ function stack(version, id) {
 
 test('nightly follows the newest version stack through drafts to the native tip', () => {
   const pulls = [...stack('1.10.0', 1).reverse(), ...stack('1.9.0', 2)]
-  assert.deepEqual(source(pulls, repo, main), { label: '#97', sha: 'd'.repeat(40), version: '1.10.0' })
+  assert.deepEqual(source(pulls, repo, main, () => true), { label: '#97', sha: 'd'.repeat(40), version: '1.10.0' })
 })
 
 test('no release stack uses main, ignoring forks and unrelated PRs', () => {
@@ -33,10 +33,21 @@ test('nightly fails on partial, forked or changing stacks', () => {
   const [root, middle, tip] = stack('1.6.0', 1)
   assert.throws(() => source([root, tip], repo, main), /Incomplete/)
   assert.throws(() => source([{ ...root, stack: null }], repo, main), /Invalid/)
-  tip.base.sha = main
+  tip.base.ref = 'another-branch'
   assert.throws(() => source([root, middle, tip], repo, main), /changing/)
+  tip.base.ref = middle.head.ref
   tip.head.repo.full_name = 'someone/RustCraft'
   assert.throws(() => source([root, middle, tip], repo, main), /Incomplete/)
+})
+
+test('a lower fix can land directly at the tip while an intermediate PR still reports an old base', () => {
+  const [root, middle, tip] = stack('1.6.0', 1)
+  middle.base.sha = main
+  const ancestry = new Set([middle.head.sha])
+  const contains = (sha, target) => target === tip.head.sha && ancestry.has(sha)
+  assert.throws(() => source([root, middle, tip], repo, main, contains), /missing a layer/)
+  ancestry.add(root.head.sha)
+  assert.equal(source([root, middle, tip], repo, main, contains).sha, tip.head.sha)
 })
 
 function temp(t) {

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { tagPattern, workspaceTag } from './release.mjs'
@@ -7,7 +7,11 @@ const revision = /^[0-9a-f]{40}$/
 
 // Use the native stack order. PR numbers and branch names above the root
 // need not be chronological, and a draft can be an intermediate layer.
-export function source(pulls, repo, main) {
+function isAncestor(sha, tip) {
+  return spawnSync('git', ['merge-base', '--is-ancestor', sha, tip]).status === 0
+}
+
+export function source(pulls, repo, main, contains = isAncestor) {
   if (!revision.test(main)) throw Error('Invalid main revision')
   const local = pulls.filter(p => p.head.repo?.full_name === repo && p.base.repo?.full_name === repo)
   const roots = local.filter(p => p.base.ref === 'main' && p.head.ref.startsWith('version/') &&
@@ -20,10 +24,15 @@ export function source(pulls, repo, main) {
   const layers = local.filter(p => p.stack?.id === stack.id).sort((a, b) => a.stack.position - b.stack.position)
   if (layers.length !== stack.size || layers.some((p, i) =>
     p.stack.position !== i + 1 || p.stack.size !== stack.size || !revision.test(p.head.sha) ||
-    (i && (p.base.ref !== layers[i - 1].head.ref || p.base.sha !== layers[i - 1].head.sha)))) {
+    (i && p.base.ref !== layers[i - 1].head.ref))) {
     throw Error('Incomplete or changing release stack')
   }
   const tip = layers.at(-1)
+  // GitHub can report an old base.sha when a lower fix was merged
+  // directly into the tip. Check every head against the full checkout.
+  if (layers.slice(0, -1).some(p => !contains(p.head.sha, tip.head.sha))) {
+    throw Error('Release stack tip is missing a layer')
+  }
   return { sha: tip.head.sha, label: '#' + tip.number, version: root.head.ref.slice(8) }
 }
 
