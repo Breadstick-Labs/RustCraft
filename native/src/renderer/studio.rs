@@ -1198,7 +1198,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
         } else {
             (6. * (1. - controls.swing)).round() as u8
         },
-        offhand_spear: None,
+        offhand: None,
         weapon_pose: controls.pose,
         sneak: false,
         skin: None,

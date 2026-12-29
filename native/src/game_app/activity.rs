@@ -622,7 +622,11 @@ impl Desktop {
         presented_interaction(
             self.explorer.interaction,
             slot,
-            self.explorer.pack.items.belt[slot],
+            if self.explorer.interaction.offhand {
+                self.explorer.gear.offhand
+            } else {
+                self.explorer.pack.items.belt[slot]
+            },
         )
     }
     fn visible_notice(&self) -> Option<Feedback> {

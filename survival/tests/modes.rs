@@ -96,7 +96,7 @@ fn invalid_creative_slots_preserve_inventory_and_cursor() {
             Command::CreativePick(index, false),
             Command::CreativePick(index, true),
             Command::CatalogSlot {
-                slot: 0,
+                slot: rustcraft_survival::Slot::Belt(0),
                 expected: before.items.belt[0],
                 index: Some(index),
             },

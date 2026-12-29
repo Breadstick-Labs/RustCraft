@@ -115,14 +115,17 @@ enum Output {
     Slot(Slot),
 }
 
-// Only the belt is visible alongside the Creative catalog. A late
+// Only the belt and offhand are visible alongside the Creative catalog. A late
 // transfer from the table must not move items into an invisible grid.
 pub(super) fn on_palette(cmd: Command) -> bool {
     match cmd {
         Command::Click(s, _) | Command::QuickMove(s) | Command::SwapBelt(s, _) => {
-            matches!(s, Slot::Belt(_))
+            matches!(s, Slot::Belt(_) | Slot::Offhand)
         }
-        Command::MoveStack(from, to) => matches!((from, to), (Slot::Belt(_), Slot::Belt(_))),
+        Command::MoveStack(from, to) => {
+            matches!(from, Slot::Belt(_) | Slot::Offhand)
+                && matches!(to, Slot::Belt(_) | Slot::Offhand)
+        }
         Command::TakeOutput(_) => false,
         // The first nine addresses are the only writable palette cells.
         Command::Spread(targets) => {
@@ -166,16 +169,24 @@ impl Life {
                 expected,
                 index,
             } => {
-                if actor.mode != Mode::Creative
-                    || !matches!(actor.station, Station::Pack)
-                    || actor.pack.items.belt.get(usize::from(slot)) != Some(&expected)
+                if actor.mode == Mode::Creative
+                    && actor.station == Station::Pack
+                    && matches!(slot, Slot::Belt(_) | Slot::Offhand)
+                    && let Some(dest) = self.slot(actor, slot)
+                    && *dest == expected
                 {
-                    return true;
+                    let next = match index {
+                        None => None,
+                        Some(index) => {
+                            let Some(stack) = crate::creative::stack(usize::from(index)) else { return true };
+                            Some(stack)
+                        }
+                    };
+                    if let Some(old) = std::mem::replace(dest, next) {
+                        self.discard_home(old);
+                    }
                 }
-                match index {
-                    Some(index) => Command::CreativeAssign(index, slot),
-                    None => Command::QuickMove(Slot::Belt(slot)),
-                }
+                return true;
             }
             other => other,
         };
@@ -502,7 +513,7 @@ impl Life {
         }
         if actor.mode == Mode::Creative
             && matches!(actor.station, Station::Pack)
-            && matches!(from, Slot::Belt(_))
+            && matches!(from, Slot::Belt(_) | Slot::Offhand)
         {
             // The catalog has no backpack row. Return this stack to it.
             if let Some(place) = self.slot(actor, from)

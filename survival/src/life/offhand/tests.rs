@@ -1,0 +1,242 @@
+use crate::{
+    ITEMS, Slot, Stack, creative,
+    life::{Aim, Command, Explorer, Life, Station, combat, consumable_stack, meal_ticks},
+    progress::Mode,
+};
+use rustcraft_voxel::{Block, World};
+
+const AIR: Aim = Aim {
+    feet: [7.5, 112., 4.5],
+    direction: [0., 0., 1.],
+    slot: 2,
+    hit: None,
+    can_place: true,
+};
+const FLOOR: Aim = Aim {
+    hit: Some(([7, 111, 7], [7, 112, 7])),
+    ..AIR
+};
+
+fn catalog() -> impl Iterator<Item = Stack> {
+    ITEMS
+        .iter()
+        .map(|def| def.fresh())
+        .chain(
+            creative::VARIANTS
+                .iter()
+                .map(|&(_, (id, meta))| creative::resolve(id, meta)),
+        )
+        .chain((0..creative::PALETTE.len()).filter_map(creative::stack))
+}
+
+#[test]
+fn every_registered_item_variant_and_palette_stack_equips_saves_and_returns_intact() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.station = Station::Pack;
+    for stack in catalog() {
+        assert!(stack.valid(), "{stack:?}");
+        a.pack.cursor = Some(stack);
+        life.act(
+            &mut w,
+            &mut a,
+            AIR,
+            false,
+            Some(Command::Click(Slot::Offhand, false)),
+        );
+        assert_eq!(a.gear.offhand, Some(stack));
+        assert_eq!(a.pack.cursor, None);
+        let view = a.offhand_view().unwrap();
+        assert!(view.valid(), "{stack:?} -> {view:?}");
+        assert_eq!(view.stack.id, stack.id);
+        assert_eq!(view.stack.count, 1);
+        let saved = serde_json::to_vec(&a.gear).unwrap();
+        a.gear = serde_json::from_slice(&saved).unwrap();
+        life.act(
+            &mut w,
+            &mut a,
+            AIR,
+            false,
+            Some(Command::SwapBelt(Slot::Offhand, 2)),
+        );
+        assert_eq!(a.pack.items.belt[2].take(), Some(stack));
+        assert_eq!(a.gear.offhand, None);
+        assert_eq!(a.offhand_view(), None);
+    }
+}
+
+#[test]
+fn every_catalog_use_matches_the_same_item_in_the_main_hand() {
+    // Reuse a pair of identical loaded columns. Clear the fixture between
+    // trials and give each interaction a fresh world simulation and player.
+    let mut worlds = [World::new(77), World::new(77)];
+    let mut seen = std::collections::BTreeSet::new();
+    for stack in catalog().filter(|s| seen.insert((s.id, s.meta))) {
+        for aim in [AIR, FLOOR] {
+            let run = |w: &mut World, left: bool| {
+                w.set(7, 111, 7, Block::Stone);
+                w.set(7, 112, 7, Block::Air);
+                w.set(7, 113, 7, Block::Air);
+                let mut life = Life::default();
+                let mut a = Explorer::default();
+                a.vitals.food = 5;
+                a.pack.items.bag[0] = Some(Stack::one(262));
+                if left {
+                    a.gear.offhand = Some(stack);
+                } else {
+                    a.pack.items.belt[2] = Some(stack);
+                }
+                let out = life.act(w, &mut a, aim, false, Some(Command::Use));
+                let pose = if left {
+                    assert_eq!(a.main_pose(), None);
+                    a.offhand_view().and_then(|s| s.pose)
+                } else {
+                    a.main_pose()
+                };
+                if a.interaction.eating() {
+                    life.time += meal_ticks(stack.id);
+                    life.act(w, &mut a, aim, false, Some(Command::EndMeal));
+                } else if pose.is_some() {
+                    life.time += 25;
+                    life.act(w, &mut a, aim, false, Some(Command::ReleaseWeapon));
+                }
+                if left {
+                    std::mem::swap(&mut a.pack.items.belt[2], &mut a.gear.offhand);
+                }
+                (
+                    out.changed,
+                    w.get(7, 111, 7),
+                    w.get(7, 112, 7),
+                    a.pack.items,
+                    a.gear.offhand,
+                    a.gear.armor,
+                    a.vitals.food,
+                    a.station,
+                    pose,
+                    life.entities.len(),
+                    a.interaction.notice,
+                )
+            };
+            let main = run(&mut worlds[0], false);
+            let left = run(&mut worlds[1], true);
+            assert_eq!(left, main, "{stack:?} on {:?}", aim.hit);
+        }
+    }
+}
+
+#[test]
+fn shield_replaces_sword_guard_and_only_the_shield_takes_wear() {
+    let mut w = World::new(77);
+    for main in [None, Some(Stack::one(267)), Some(Stack::one(278))] {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[2] = main;
+        a.gear.offhand = Some(Stack::one(combat::SHIELD));
+        life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        assert_eq!(a.main_pose(), None);
+        assert_eq!(
+            a.offhand_view().unwrap().pose,
+            Some(combat::FIRST_GUARD_POSE)
+        );
+        assert!(!a.guard_hit(4, [0., 0., -1.], 4));
+        assert!(!a.guard_hit(5, [0., 0., 1.], 4));
+        assert!(a.guard_hit(5, [0., 0., -1.], 4));
+        assert_eq!(a.gear.offhand.unwrap().meta, 5);
+        life.act(&mut w, &mut a, AIR, false, Some(Command::ReleaseWeapon));
+        assert!(!a.guard_hit(6, [0., 0., -1.], 4));
+        assert_eq!(a.pack.items.belt[2], main);
+        a.gear.offhand.as_mut().unwrap().meta = 331;
+        life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        assert!(a.guard_hit(7, [0., 0., -1.], 4));
+        assert_eq!(a.gear.offhand, None);
+        assert_eq!(a.pack.items.belt[2], main);
+    }
+}
+
+#[test]
+fn all_meals_obey_release_and_selection_then_finish_from_the_correct_stack() {
+    let mut w = World::new(77);
+    for food in catalog().filter(|&s| consumable_stack(s)) {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.vitals.food = 5;
+        let pick = Some(Stack::one(278));
+        a.pack.items.belt[2] = pick;
+        a.gear.offhand = Some(food);
+        for (aim, end) in [
+            (AIR, Some(Command::EndMeal)),
+            (Aim { slot: 3, ..AIR }, None),
+        ] {
+            life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+            assert!(a.interaction.eating() && a.interaction.offhand, "{food:?}");
+            life.time += meal_ticks(food.id) - 1;
+            life.act(&mut w, &mut a, aim, false, end);
+            assert!(!a.interaction.eating());
+            assert_eq!(a.gear.offhand, Some(food));
+        }
+        life.act(&mut w, &mut a, AIR, false, Some(Command::Eat));
+        life.time += meal_ticks(food.id);
+        life.act(&mut w, &mut a, AIR, false, Some(Command::EndMeal));
+        assert_ne!(a.gear.offhand, Some(food), "{food:?}");
+        assert_eq!(a.pack.items.belt[2], pick);
+    }
+}
+
+#[test]
+fn placement_repeats_only_from_the_original_hand_and_stations_take_priority() {
+    for mode in [Mode::Survival, Mode::Creative] {
+        let mut w = World::new(77);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.mode = mode;
+        a.gear.offhand = Some(Stack {
+            count: 3,
+            ..Stack::one(1)
+        });
+        a.pack.items.belt[2] = Some(Stack::one(278));
+        for (z, command) in [(7, Command::Use), (8, Command::RepeatUse)] {
+            w.set(7, 111, z, Block::Stone);
+            w.set(7, 112, z, Block::Air);
+            let aim = Aim {
+                hit: Some(([7, 111, z], [7, 112, z])),
+                ..AIR
+            };
+            let out = life.act(&mut w, &mut a, aim, false, Some(command));
+            assert_eq!(out.changed, Some([7, 112, z]));
+            assert_eq!(w.get(7, 112, z), Block::Stone);
+        }
+        assert_eq!(
+            a.gear.offhand.unwrap().count,
+            if mode == Mode::Creative { 3 } else { 1 }
+        );
+        assert_eq!(a.pack.items.belt[2], Some(Stack::one(278)));
+        w.set(7, 111, 7, Block::CraftingTable);
+        w.set(7, 112, 7, Block::Air);
+        a.gear.offhand = Some(Stack::one(combat::SHIELD));
+        life.act(&mut w, &mut a, FLOOR, false, Some(Command::Use));
+        assert_ne!(a.station, Station::Closed);
+        assert!(a.weapon.is_none());
+    }
+}
+
+#[test]
+fn creative_offhand_assignment_checks_the_live_slot_and_rejects_hidden_destinations() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut a = Explorer {mode: Mode::Creative, station: Station::Pack, ..Default::default()};
+    let mut assign = |a: &mut Explorer, slot, expected, index| {
+        life.act(&mut w, a, AIR, false, Some(Command::CatalogSlot {slot, expected, index}));
+    };
+    assign(&mut a, Slot::Bag(0), None, Some(0));
+    assert!(a.pack.items.bag[0].is_none());
+    assign(&mut a, Slot::Offhand, None, Some(0));
+    assert_eq!(a.gear.offhand, creative::stack(0));
+    assign(&mut a, Slot::Offhand, None, None);
+    assert_eq!(a.gear.offhand, creative::stack(0));
+    assign(&mut a, Slot::Offhand, creative::stack(0), None);
+    assert!(a.gear.offhand.is_none());
+    a.mode = Mode::Survival;
+    assign(&mut a, Slot::Offhand, None, Some(0));
+    assert!(a.gear.offhand.is_none());
+}

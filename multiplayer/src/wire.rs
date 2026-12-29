@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size is a quick filter. A separate registry digest checks
 /// mappings, including equal-sized remaps. Bits 7 and 31 are native-only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 43;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 44;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -611,7 +611,7 @@ pub struct Peer {
     pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
-    pub offhand_spear: Option<rustcraft_survival::life::combat::spear::OffhandSpear>,
+    pub offhand: Option<rustcraft_survival::life::Offhand>,
     /// Ticks remaining in the six-tick hand animation.
     pub swing: u8,
     pub weapon_pose: Option<u8>,
@@ -648,7 +648,7 @@ impl Peer {
                     || (pose <= spear::EXPIRED
                         && self.held.is_some_and(|s| spear::profile(s.id).is_some()))
             })
-            && self.offhand_spear.is_none_or(|left| {
+            && self.offhand.is_none_or(|left| {
                 left.valid() && (left.pose.is_none() || self.weapon_pose.is_none())
             })
             && self.pitch.is_finite()

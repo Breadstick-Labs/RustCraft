@@ -208,6 +208,7 @@ fn interact_hint(
     let label = hint
         .unwrap_or_else(|| match (value, index) {
             (None, Slot::Armor(i)) => ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize],
+            (None, Slot::Offhand) => "Offhand",
             (None, Slot::CraftResult) => "",
             (None, Slot::SmeltInput) => "Add an item to smelt",
             (None, Slot::Fuel) => "Add fuel or one empty bucket",
@@ -264,6 +265,9 @@ fn interact_named(
         *cmd = match (payload.source, index) {
             (DragSource::Slot(from), _) => Some(Command::MoveStack(from, index)),
             (DragSource::Catalog(i), Slot::Belt(slot)) => Some(Command::CreativeAssign(i, slot)),
+            (DragSource::Catalog(i), Slot::Offhand) => Some(Command::CatalogSlot {
+                slot: Slot::Offhand, expected: value, index: Some(i)
+            }),
             _ => None,
         };
     } else if let Some(key) = number(&response) {
@@ -287,6 +291,7 @@ struct PalettePress {
     saw_touch: bool,
     cursor: Option<Stack>,
     belt: [Option<Stack>; 9],
+    offhand: Option<Stack>,
 }
 
 #[derive(Default)]
@@ -303,11 +308,11 @@ pub struct Palette {
 impl Palette {
     fn valid_gesture(&mut self, ctx: &egui::Context, actor: &Explorer) -> bool {
         use egui::{Event, PointerButton};
-        if self
-            .press
-            .as_ref()
-            .is_some_and(|p| p.cursor != actor.pack.cursor || p.belt != actor.pack.items.belt)
-        {
+        if self.press.as_ref().is_some_and(|p| {
+            p.cursor != actor.pack.cursor
+                || p.belt != actor.pack.items.belt
+                || p.offhand != actor.gear.offhand
+        }) {
             self.press = None;
         }
         let valid = ctx.input(|input| {
@@ -361,6 +366,7 @@ impl Palette {
                                 saw_touch: false,
                                 cursor: actor.pack.cursor,
                                 belt: actor.pack.items.belt,
+                                offhand: actor.gear.offhand,
                             });
                         }
                     }
@@ -569,7 +575,7 @@ impl Palette {
                                     }
                                     if let Some(payload) =
                                         response.dnd_release_payload::<DragStack>()
-                                        && let DragSource::Slot(slot @ Slot::Belt(_)) =
+                                        && let DragSource::Slot(slot @ (Slot::Belt(_) | Slot::Offhand)) =
                                             payload.source
                                     {
                                         cmd = Some(Command::QuickMove(slot));
@@ -740,12 +746,17 @@ pub fn hud(
         // frame. Bind destructive catalog actions to the displayed stack.
         return match action {
             Some(Command::CreativeAssign(index, slot)) => Some(Command::CatalogSlot {
-                slot,
+                slot: Slot::Belt(slot),
                 index: Some(index),
                 expected: *actor.pack.items.belt.get(usize::from(slot))?,
             }),
+            Some(Command::QuickMove(Slot::Offhand)) => Some(Command::CatalogSlot {
+                slot: Slot::Offhand,
+                expected: actor.gear.offhand,
+                index: None,
+            }),
             Some(Command::QuickMove(Slot::Belt(slot))) => Some(Command::CatalogSlot {
-                slot,
+                slot: Slot::Belt(slot),
                 index: None,
                 expected: *actor.pack.items.belt.get(usize::from(slot))?,
             }),

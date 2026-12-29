@@ -36,48 +36,9 @@ pub(super) fn rest(pose: Option<u8>) -> Pose {
     result
 }
 
-pub(super) fn first_person(out: &mut Vec<Vertex>, hand: Hand, left: OffhandSpear) {
-    let other = Hand {
-        stack: Some(Stack::one(left.item)),
-        left: None,
-        meal: None,
-        pose: left.pose,
-        swing: 0.,
-        lower: 0.,
-        sway: Vec2::new(-hand.sway.x, hand.sway.y),
-        ..hand
-    };
-    let mut pose = other.transform();
-    // Reflect the grip about the camera, preserving mesh winding.
-    pose.wrist.x *= -1.;
-    let q = pose.rotation;
-    let rotation = Quat::from_xyzw(q.x, -q.y, -q.z, q.w);
-    model::append(
-        out,
-        other.stack,
-        left.pose,
-        false,
-        pose.wrist,
-        rotation,
-        pose.size,
-    );
-}
-
 pub(super) fn arm(pose: Option<u8>, rest: f32, pitch: f32) -> f32 {
     let (_, shake, drop) = fatigue(pose);
     rest + (1.12 + 0.6 * pitch - rest + shake - 0.46 * drop) * windup(pose)
-}
-
-pub(crate) fn attach_left(
-    out: &mut Vec<Vertex>,
-    p: &rustcraft_net::Peer,
-    body: Quat,
-    arm: f32,
-    crouch: f32,
-) {
-    if let Some(left) = p.offhand_spear {
-        attach(out, p, body, arm, crouch, Some(left));
-    }
 }
 
 pub(super) fn attach(
@@ -86,10 +47,10 @@ pub(super) fn attach(
     body: Quat,
     arm: f32,
     crouch: f32,
-    left: Option<OffhandSpear>,
+    left: Option<Offhand>,
 ) {
     let (side, stack, pose) = match left {
-        Some(s) => (-1., Some(Stack::one(s.item)), s.pose),
+        Some(s) => (-1., Some(s.stack), s.pose),
         None => (1., p.held, p.weapon_pose),
     };
     let scale = 1.8 / 32.;
