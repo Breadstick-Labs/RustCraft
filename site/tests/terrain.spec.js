@@ -5,8 +5,14 @@ import { existsSync } from 'node:fs'
 import sharp from 'sharp'
 
 test.skip(!process.env.RUSTCRAFT_TEST_URL && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
+// Inline recovery takes about 280 draws (one generation, light solve or
+// mesh per frame). Keep the full 81-mesh workload and its loading deadline,
+// but rasterize fewer pixels on the Linux software renderer. Use the same
+// viewport and lake sample for the healthy Worker and every failure mode.
+const lakeScale = process.platform === 'linux' ? 0.5 : 1
+const lake = { width: 854 * lakeScale, height: 480 * lakeScale }
 test.use({
-  viewport: { width: 854, height: 480 },
+  viewport: lake,
   launchOptions: {
     ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
     args: [
@@ -90,10 +96,13 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
     }
     // Sample the rendered lake after settlement. Avoid the reticle,
     // hotbar and pointer hint. Keep a small image for paired review.
-    await page.waitForFunction(() => performance.getEntriesByName('rustcraft-settled').length,
-      null, { timeout: 140000 })
+    await page.waitForFunction(() => {
+      if (performance.getEntriesByName('rustcraft-settled').length) return true
+      if (document.querySelector('#frame-report')) throw Error(document.querySelector('main p').textContent)
+      return false
+    }, null, { timeout: 140000 })
     const screenshot = await page.screenshot({
-      clip: { x: 32, y: 120, width: 360, height: 240 },
+      clip: { x: 32 * lakeScale, y: 120 * lakeScale, width: 360 * lakeScale, height: 240 * lakeScale },
       path: test.info().outputPath('lake-' + failure + '.png'),
     })
     const stats = await sharp(screenshot).removeAlpha().stats()
@@ -110,7 +119,8 @@ for (const failure of ['none', 'startup', 'mid-job', 'corrupt', 'silent', 'resum
     expect(result.error).toBeUndefined()
     expect(result.interrupted).toBe(failure === 'resume')
     expect(result.world_resolution_percent).toBe(75)
-    expect(result.world_pixels).toEqual([641, 360])
+    expect(result.framebuffer_pixels).toEqual([lake.width, lake.height])
+    expect(result.world_pixels).toEqual([Math.ceil(lake.width * 0.75), Math.ceil(lake.height * 0.75)])
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences'))))
       .toEqual({ world_resolution: 50 })
     expect(result.stages).toHaveLength(2)
