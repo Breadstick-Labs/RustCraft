@@ -51,7 +51,7 @@ impl Life {
                     if actor
                         .pack
                         .cursor
-                        .is_some_and(|s| !actor.station.fits_input(slot, s))
+                        .is_some_and(|s| !actor.accepts_slot_item(slot, s))
                     {
                         return;
                     }
@@ -89,14 +89,14 @@ impl Life {
                     && actor
                         .pack
                         .cursor
-                        .is_none_or(|s| actor.station.fits_input(slot, s))
+                        .is_none_or(|s| actor.accepts_slot_item(slot, s))
                 {
                     actor.pack.click(slot, right, false, None);
                 }
             }
             Station::Workshop(_, kind) => {
                 if matches!(slot, Slot::Belt(_) | Slot::Bag(_))
-                    || matches!(slot,Slot::Grid(i) if i<kind.inputs() && actor.pack.cursor.is_none_or(|s|kind.accepts(i,s,actor.pack.grid.slots[0])))
+                    || matches!(slot,Slot::Grid(i) if i<kind.inputs() && actor.pack.cursor.is_none_or(|s|actor.accepts_slot_item(slot,s)))
                 {
                     actor.pack.click(slot, right, true, None);
                 }
@@ -122,7 +122,7 @@ impl Life {
                     && actor
                         .pack
                         .cursor
-                        .is_some_and(|s| !super::transfers::accepts(slot, s))
+                        .is_some_and(|s| !actor.accepts_slot_item(slot, s))
                 {
                     return;
                 }

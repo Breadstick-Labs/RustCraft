@@ -176,13 +176,33 @@ impl Selection {
             };
             ui.add_sized(
                 [step * 2. + 3., 18.],
-                egui::Label::new(egui::RichText::new(heading).size(14.).strong()),
+                egui::Label::new(
+                    egui::RichText::new(heading)
+                        .color(classic::INK)
+                        .size(14.)
+                        .strong(),
+                ),
             );
             ui.add_sized(
                 [step, 18.],
-                egui::Label::new(egui::RichText::new("Secondary").size(13.).strong()),
+                egui::Label::new(
+                    egui::RichText::new("Secondary")
+                        .color(classic::INK)
+                        .size(13.)
+                        .strong(),
+                ),
             );
         });
+        let board = Rect::from_min_size(ui.cursor().min, vec2(width, height * 3. + 6.));
+        ui.painter()
+            .rect_filled(board.expand(2.), 0., Color32::from_gray(34));
+        classic::bevel(
+            ui.painter(),
+            board.expand(2.),
+            2.,
+            classic::INK,
+            Color32::WHITE,
+        );
         let powers = [
             (Speed, "Speed"),
             (Haste, "Haste"),

@@ -83,8 +83,7 @@ impl Screen {
             .into_iter()
             .filter_map(|shape| {
                 if let egui::Shape::Rect(rect) = shape.shape
-                    && rect.rect.size() == egui::Vec2::splat(side(&self.ctx))
-                    && rect.stroke.width > 0.
+                    && crate::survival_ui::classic::is_slot(&self.ctx, &rect)
                 {
                     return Some(rect.rect.center());
                 }

@@ -4,6 +4,7 @@ use crate::{game_app::tooltip, item_art::paint_slot};
 mod beacon;
 mod belt;
 mod catalog;
+mod classic;
 mod guide;
 mod inventory;
 #[cfg(test)]
@@ -31,10 +32,10 @@ type MountGear = (
 fn side(ctx: &egui::Context) -> f32 {
     // Leave room for equipment, three bag rows and the belt in a short window.
     let screen = ctx.screen_rect();
-    ((screen.width() - 86.) / 9.)
-        .min((screen.height() - 112.) / 9.)
+    ((screen.width() - 16.) / 10.)
+        .min((screen.height() - 110.) / 9.)
         .floor()
-        .clamp(21., 40.)
+        .clamp(21., 54.)
 }
 
 pub(crate) fn touch() -> bool {
@@ -134,15 +135,51 @@ fn slot_button(
 ) -> egui::Response {
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
-    let painter = ui.painter();
+    draw_button(ui, button, rect, value, index, selected, grid)
+}
 
-    crate::game_app::slot_well(
+fn button_at(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    value: Option<Stack>,
+    index: Slot,
+    grid: &mut sweep::Grid,
+) -> egui::Response {
+    let response = ui.interact(rect, ui.id().with(index), slot_sense());
+    draw_button(ui, response, rect, value, index, false, grid)
+}
+
+fn slot_at(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    value: Option<Stack>,
+    index: Slot,
+    grid: &mut sweep::Grid,
+    hint: Option<&str>,
+) {
+    let response = button_at(ui, rect, value, index, grid);
+    interact_hint(response, value, index, &mut grid.cmd, hint);
+}
+
+fn draw_button(
+    ui: &egui::Ui,
+    button: egui::Response,
+    rect: egui::Rect,
+    value: Option<Stack>,
+    index: Slot,
+    selected: bool,
+    grid: &mut sweep::Grid,
+) -> egui::Response {
+    let painter = ui.painter();
+    classic::well(
         painter,
         rect,
         button.contains_pointer() || button.has_focus(),
-        selected || matches!(index, Slot::CraftResult | Slot::SmeltResult),
+        selected,
     );
-    paint_slot(painter, rect, index, value);
+    // Large output wells keep the same icon and count scale as their inputs.
+    let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(side(ui.ctx())));
+    paint_slot(painter, icon, index, value);
     grid.slots
         .push((index, rect.intersect(ui.clip_rect()), value));
     if pad_ui::navigation(ui.ctx()).active {
@@ -406,9 +443,14 @@ impl Palette {
         } else {
             (height - 520.).clamp(0., 100.) * 0.2
         };
+        // The catalog has its own cell size and independent HUD belt.
+        let offset = ((ctx.screen_rect().width() - 86.) / 9.)
+            .min((height - 112.) / 9.)
+            .floor()
+            .clamp(21., 40.);
         egui::Area::new("creative".into())
             .movable(false)
-            .anchor(Align2::CENTER_CENTER, [0., -(side(ctx) + 12.) / 2. - bias])
+            .anchor(Align2::CENTER_CENTER, [0., -(offset + 12.) / 2. - bias])
             .show(ctx, |ui| {
                 let frame =
                     crate::game_app::menu_frame().inner_margin(if compact { 10 } else { 16 });
@@ -489,7 +531,7 @@ impl Palette {
                                 {
                                     let (r, response) = ui
                                         .allocate_exact_size(egui::Vec2::splat(side), slot_sense());
-                                    crate::game_app::slot_well(
+                                    classic::well(
                                         ui.painter(),
                                         r,
                                         response.hovered() || response.has_focus(),
