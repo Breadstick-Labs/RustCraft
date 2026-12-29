@@ -182,3 +182,76 @@ fn cooling_resolves_on_contact_in_both_placement_orders() {
         }
     }
 }
+
+#[test]
+fn open_floors_settle_into_the_expected_diamonds() {
+    use rustcraft_voxel::{Block, ChunkPos, Column};
+    for (g, source, delay, radius, total) in [
+        (Generator::Trials, Water, 5, 7, 113),
+        (Generator::Trials, Lava, 30, 3, 25),
+        (Generator::TallNether, Lava, 10, 7, 113),
+    ] {
+        let mut w = World::with_generator(7, g);
+        for x in -1..=1 {
+            for z in -1..=1 {
+                w.install(ChunkPos { x, z }, Column::empty_for(g));
+            }
+        }
+        for x in -16..=16 {
+            for z in -16..=16 {
+                w.set(x, 109, z, Stone);
+            }
+        }
+        let mut life = Life::default();
+        life.change(&mut w, [0, 110, 0], source);
+        for t in 1..=delay * 12 {
+            life.environment.tick(&mut w, t, &[NEAR]);
+            if t == delay - 1 {
+                assert_eq!(w.get(1, 110, 0), Air);
+            }
+            if t == delay {
+                for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    assert!(w.get(x, 110, z).is_fluid());
+                }
+                assert_eq!(w.get(1, 110, 1), Air);
+            }
+        }
+        let mut wet = 0;
+        for x in -9_i32..=9 {
+            for z in -9_i32..=9 {
+                let distance = x.abs() + z.abs();
+                let expected = if distance > radius {
+                    Air
+                } else if source == Water {
+                    Block::water(distance as u8)
+                } else {
+                    Block::lava(distance as u8 * if g.is_nether() { 1 } else { 2 })
+                };
+                let cell = w.get(x, 110, z);
+                assert_eq!(cell, expected, "{g:?} {source:?} at {x},{z}");
+                wet += i32::from(cell.is_fluid());
+            }
+        }
+        assert_eq!(wet, total);
+    }
+}
+
+#[test]
+fn three_adjacent_sources_open_a_side_exit_during_the_first_drop() {
+    for feeds in [2, 3] {
+        let (mut life, mut w) = trench();
+        w.set(8, 109, 8, Air);
+        for (x, z) in [(7, 8), (8, 7), (8, 9)].into_iter().take(feeds) {
+            life.change(&mut w, [x, 110, z], Water);
+        }
+        life.change(&mut w, [8, 110, 8], Water);
+        for _ in 0..5 {
+            life.tick(&mut w, &[NEAR]);
+        }
+        assert_eq!(w.get(8, 109, 8), FallingWater);
+        assert_eq!(
+            w.get(9, 110, 8),
+            if feeds == 3 { FlowingWater } else { Air }
+        );
+    }
+}
