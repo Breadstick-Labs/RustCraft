@@ -73,6 +73,9 @@ impl Controls {
         // Closing a menu before a send slot opens must not resurrect a
         // tap from before it opened. Only a fresh direction supersedes it.
         self.suppressed = jump_press.is_none() || (self.suppressed && input.movement == [0, 0]);
+        if jump_press.is_none() {
+            self.input.cancel_tap();
+        }
         self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
         let transition = self.jump_held != input.jump || jump_press == Some(true);
         self.push(input) || transition
@@ -88,17 +91,19 @@ impl Controls {
         }
         let already_urgent = self.urgent();
         self.mining = mine_cell(input);
-        self.input.push_remote(input);
-        // The host walks before picking the block. A step that starts
-        // after a stationary press must not change its ray. Keep taps
-        // and jumps that already belong to this draw in their usual order.
-        if input.is_use()
+        // The host walks before picking the block. Finish a prior tap
+        // first, but leave a step that starts after the click for later.
+        let stationary = input.is_use()
             && matches!(input.edit, Some(rustcraft_net::Edit::Place(_)))
             && input.movement == [0, 0]
-            && !self.pending_tap()
             && !input.jump
-            && !self.jump_pending
-        {
+            && !self.jump_pending;
+        self.input.push_remote(input);
+        if stationary {
+            if !self.suppressed {
+                self.input
+                    .finish_approach(self.last_sent, self.stationary_through);
+            }
             self.stationary_through = self.sequence();
         }
         wake || !already_urgent && self.urgent()
@@ -139,7 +144,7 @@ impl Controls {
         Some(SampledInput {
             input,
             turned,
-            before_motion: queued.is_some(),
+            before_motion: queued.is_some() && input.movement == [0, 0],
             sequence: self.input.sampled_sequence(),
         })
     }
@@ -344,6 +349,175 @@ mod tests {
             let next = controls.sample(now, now).unwrap().input;
             assert!(next.command.is_none());
             assert_eq!((next.descend, next.pitch), (!sneak, 0.6));
+        }
+    }
+
+    #[test]
+    fn a_queued_approach_keeps_its_modifiers_and_leaves_all_click_slots_available() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+
+        let now = Instant::now();
+        let mut keys = Controls::default();
+        let idle = Input {
+            sprint: true,
+            ..Default::default()
+        };
+        for n in 0..64 {
+            let walk = Input {
+                movement: [0, 1],
+                descend: true,
+                sprint: false,
+                yaw: 0.25,
+                ..idle
+            };
+            keys.push_frame(walk, Some(false), false);
+            keys.push_frame(
+                Input {
+                    descend: true,
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+            keys.push_frame(
+                Input {
+                    edit: Some(Edit::Place([15, 119, -1])),
+                    command: Some(Command::Use),
+                    pitch: -(n as f32) / 64.,
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+        }
+        // A new jump and direction must stay behind every queued click.
+        keys.push_frame(
+            Input {
+                jump: true,
+                movement: [1, 0],
+                ..idle
+            },
+            Some(true),
+            false,
+        );
+        for n in 0..64 {
+            let step = keys.sample(now, now).unwrap();
+            assert_eq!(step.sequence, 3 * n + 1);
+            assert_eq!((step.input.movement, step.input.yaw), ([0, 1], 0.25));
+            assert!(step.input.descend && !step.input.sprint && !step.input.jump);
+            assert!(step.input.command.is_none() && step.input.edit.is_none());
+            let click = keys.sample(now, now).unwrap();
+            assert_eq!(click.sequence, 3 * n + 3);
+            assert!(click.input.is_use() && !click.input.descend && !click.input.jump);
+            assert_eq!((click.input.movement, click.input.slot), ([0, 0], 0));
+            assert_eq!(click.input.pitch, -(n as f32) / 64.);
+        }
+        let fresh = keys.sample(now, now).unwrap().input;
+        assert_eq!((fresh.movement, fresh.slot), ([1, 0], 0));
+        assert!(fresh.jump && !fresh.is_use());
+    }
+
+    #[test]
+    fn delayed_placements_preserve_the_order_of_earlier_taps_and_actions() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let at = Instant::now();
+        let idle = Input::default();
+        let walk = Input {
+            movement: [0, 1],
+            descend: true,
+            yaw: 0.6,
+            ..idle
+        };
+        let click = Input {
+            edit: Some(Edit::Place([15, 119, -1])),
+            ..idle
+        };
+        let attack = Input {
+            command: Some(Command::Attack),
+            ..idle
+        };
+        for frames in [[attack, walk, click], [walk, attack, click]] {
+            let mut keys = Controls::default();
+            for input in frames {
+                keys.push(input);
+            }
+            for (n, original) in frames.iter().enumerate() {
+                let sent = keys.sample(at, at).unwrap();
+                assert_eq!(sent.sequence, (n + 1) as u64);
+                assert_eq!(sent.input.movement, original.movement);
+                assert_eq!(sent.input.descend, original.descend);
+                assert_eq!(sent.input.yaw, original.yaw);
+                assert_eq!(sent.input.command.is_some(), original.command.is_some());
+                assert_eq!(sent.input.is_use(), original.is_use());
+            }
+            assert!(!keys.urgent());
+        }
+        // The first press releases an already sent walk. A subsequent
+        // short step in that same direction is fresh.
+        let mut keys = Controls::default();
+        keys.push(walk);
+        keys.sample(at, at).unwrap();
+        for input in [click, walk, click] {
+            keys.push(input);
+        }
+        for original in [click, walk, click] {
+            let sent = keys.sample(at, at).unwrap().input;
+            assert_eq!(sent.movement, original.movement);
+            assert_eq!(sent.is_use(), original.is_use());
+        }
+        assert!(!keys.urgent());
+    }
+
+    #[test]
+    fn a_stalled_approach_can_use_spare_credit_or_be_canceled_by_a_menu() {
+        use rustcraft_net::Edit;
+        let now = Instant::now();
+        for cancel in [false, true] {
+            let mut pace = Pace::new(now);
+            send(&mut pace, now);
+            pace.acknowledge(now + Duration::from_millis(16), None)
+                .unwrap();
+            send(&mut pace, now + TICK_DURATION);
+            send(&mut pace, now + TICK_DURATION * 2);
+            assert!(pace.deadline().is_none());
+            let mut keys = Controls::default();
+            let idle = Input::default();
+            keys.push_frame(
+                Input {
+                    movement: [0, 1],
+                    descend: true,
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+            keys.push_frame(idle, Some(false), false);
+            keys.push_frame(
+                Input {
+                    edit: Some(Edit::Place([15, 119, -1])),
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+            let at = now + TICK_DURATION * 2;
+            if cancel {
+                keys.push_frame(idle, None, false);
+                keys.push_frame(idle, Some(false), false);
+                assert!(pace.deadline_for(&keys).is_none());
+                pace.acknowledge(at, None).unwrap();
+            } else {
+                let step = keys.sample(at, pace.deadline_for(&keys).unwrap()).unwrap();
+                assert!(step.input.descend && !step.input.is_use());
+                assert_eq!(step.input.movement, [0, 1]);
+                pace.sent(at, step);
+            }
+            let click = keys.sample(at, pace.deadline_for(&keys).unwrap()).unwrap();
+            assert!(click.input.is_use() && !click.input.descend);
+            assert_eq!(click.input.movement, [0, 0]);
+            assert!(!keys.urgent());
         }
     }
 

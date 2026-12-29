@@ -84,6 +84,21 @@ fn correction_seconds(delta: Vec3, stride: f32) -> f32 {
 }
 
 impl Path {
+    // An unfinished turn can aim past the physical endpoint. Keep that
+    // extra travel out of solid terrain. Only trim it when a new segment
+    // has already captured the visible pose, so no draw jumps on receipt.
+    fn bound_lead(&mut self, now: Instant, world: &World) {
+        let lead = self.residual(now).xz();
+        if lead == Vec2::ZERO || self.travel.stride == 0. {
+            return;
+        }
+        let [x, y, z] = self.to.feet;
+        if !rustcraft_voxel::player::can_occupy_loaded(world, [x + lead.x, y, z + lead.y]) {
+            self.correction.x = 0.;
+            self.correction.z = 0.;
+        }
+    }
+
     fn resume(&mut self, now: Instant) {
         self.travel.from = self.position(now).xz();
         self.travel.at = now;
@@ -387,6 +402,9 @@ impl Motion {
             path.from_y = path.height(at);
             path.to = next;
             path.at = at;
+            if stride > 0. {
+                path.bound_lead(at, world);
+            }
             Some(next)
         })
     }
@@ -601,6 +619,9 @@ impl Motion {
                 path.from_y += shift.y;
             }
             path.to = end;
+            if shift.xz() != Vec2::ZERO {
+                path.bound_lead(now, world);
+            }
         }
     }
 }

@@ -92,7 +92,7 @@ mod stand_tests;
 mod storage_tests;
 #[cfg(test)]
 mod stress;
-#[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
+#[cfg(any(test, all(feature = "interaction-trace", not(target_arch = "wasm32"))))]
 mod trace;
 #[cfg(test)]
 mod vessel_tests;
