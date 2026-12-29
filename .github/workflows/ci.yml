@@ -178,18 +178,18 @@ jobs:
     name: Package on ${{ matrix.runner }}
     needs: changes
     if: needs.changes.outputs.suite == 'full'
-    runs-on: ${{ matrix.runner }}
+    # Keep the matrix identity and artifact names stable on partial reruns.
+    # If the first arm64 pool is full, retry on the other standard image.
+    runs-on: ${{ matrix.runner == 'macos-arm64' && (github.run_attempt == '1' && 'macos-15' || 'macos-26') || matrix.runner }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         # Test packaged DirectX and Vulkan clients before merge.
-        # Keep stable on its existing image. Use the newer standard arm64
-        # image for nightlies, with the previous pool available on retry.
         runner: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' ||
-              (needs.changes.outputs.nightly != '' && github.run_attempt == '1' &&
-               '["windows-2025","ubuntu-24.04","macos-26","macos-15-intel"]') ||
+              (needs.changes.outputs.nightly != '' &&
+               '["windows-2025","ubuntu-24.04","macos-arm64","macos-15-intel"]') ||
               '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

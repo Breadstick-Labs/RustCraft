@@ -20,6 +20,8 @@ The first job records one commit. The normal full matrix builds and tests that r
 
 Check **Publish nightly downloads and preview** for the release and verified site links. For a new tip dispatch again. A failed build leaves the previous preview in place. If Pages fails, check the latest deployment against the two files on `nightly-site` and retry that deployment. Before updating Pages, the workflow downloads every public archive and the checksums without signing in and compares them byte for byte with the build. After deployment it checks live HTML, security headers and both Wasm binaries.
 
+If a runner is unavailable, wait for the run to finish and use **Re-run jobs** on that job. This retains the selected revision and successful packages. A retry of the Apple silicon job requests the other standard macOS image. A fresh dispatch selects the latest source again.
+
 ### Cloudflare Pages configuration
 
 The `rustcraft-nightly` Pages project follows only the `nightly-site` branch of this public repository. Disable preview branches and PR comments, use the repository root and set the output directory to `dist`. No Cloudflare credentials are passed to Actions. The branch stores only a prerelease tag and the SHA-256 of the site archive. Configure this build command in Pages.
