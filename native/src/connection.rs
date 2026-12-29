@@ -1066,6 +1066,104 @@ mod tests {
         assert!(c.sample(now, next).is_none());
     }
 
+    fn stall_during(changes: impl IntoIterator<Item = Input>) -> VecDeque<SampledInput> {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let mut c = Controls::default();
+        let mut pace = Pace::new(now);
+        for _ in 0..MAX_PENDING {
+            c.push(Input::default());
+            pace.sent(now, c.sample(now, now).unwrap());
+        }
+        let place = Input {
+            command: Some(Command::Use),
+            edit: Some(Edit::Place([15, 119, -1])),
+            yaw: 1.25,
+            ..Default::default()
+        };
+        c.push_frame(place, Some(false), false);
+        let press = c.sequence();
+        for change in changes {
+            c.push_frame(change, Some(change.jump && !c.jump_held), false);
+        }
+        let use_item = Input {
+            slot: 4,
+            edit: None,
+            ..place
+        };
+        c.push_frame(use_item, Some(false), false);
+        assert!(pace.deadline_for(&c).is_none());
+        let resumed = now + Duration::from_secs(2);
+        pace.acknowledge_batch(resumed, None, MAX_PENDING as u8)
+            .unwrap();
+        assert_eq!(pace.acknowledged, press - 1);
+        let first = c.sample(resumed, resumed).unwrap();
+        assert_eq!(first.sequence, press, "lost placement to {:?}", first.input);
+        assert!(matches!(first.input.command, Some(Command::Use)));
+        assert!(matches!(first.input.edit, Some(Edit::Place([15, 119, -1]))));
+        assert_eq!((first.input.yaw, first.input.slot), (place.yaw, place.slot));
+
+        let mut rest = VecDeque::new();
+        while let Some(sent) = c.sample(resumed, resumed + TICK_DURATION) {
+            rest.push_back(sent);
+            assert!(rest.len() < MAX_PENDING);
+        }
+        let last = rest.pop_back().unwrap();
+        assert_eq!((last.sequence, last.input.slot), (c.sequence(), 4));
+        assert!(matches!(last.input.command, Some(Command::Use)));
+        rest
+    }
+
+    #[test]
+    fn a_mining_sweep_keeps_the_clicks_interruption_and_release() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        for jump in [false, true] {
+            let sweep = (0..=120).map(|i| Input {
+                jump,
+                command: (i == 0).then_some(Command::Attack),
+                edit: Some(Edit::Mine([i % 5, 2, 3])),
+                yaw: i as f32 / 100.,
+                ..Default::default()
+            });
+            let mut sent = stall_during(sweep.chain([Input::default()]));
+            let start = sent.pop_front().unwrap().input;
+            assert!(matches!(start.command, Some(Command::Attack)));
+            assert!(matches!(start.edit, Some(Edit::Mine([0, 2, 3]))));
+            let release = sent.pop_back().unwrap().input;
+            assert!(release.command.is_none() && release.edit.is_none() && !release.jump);
+            assert_eq!(start.jump, jump);
+            assert!(sent.len() <= 3);
+            assert!(
+                sent.iter()
+                    .all(|s| s.input.command.is_none() && s.input.jump == jump)
+            );
+            assert!(matches!(
+                sent.front().unwrap().input.edit,
+                Some(Edit::Mine([1, 2, 3]))
+            ));
+            let end = sent.back().unwrap().input;
+            assert!(matches!(end.edit, Some(Edit::Mine([0, 2, 3]))));
+            assert_eq!(end.yaw, 1.2);
+        }
+    }
+
+    #[test]
+    fn fast_scrolling_keeps_the_clicks_and_the_switch_away_and_back() {
+        let sent = stall_during((1..=120).map(|i| Input {
+            slot: i % 2,
+            ..Default::default()
+        }));
+        assert!(
+            sent.iter()
+                .all(|s| s.input.command.is_none() && s.input.edit.is_none())
+        );
+        assert!(sent.len() <= 3);
+        assert_eq!(sent.front().unwrap().input.slot, 1);
+        assert_eq!(sent.back().unwrap().input.slot, 0);
+    }
+
     #[test]
     fn retire_only_the_input_sequences_sent_in_this_batch() {
         let now = Instant::now();

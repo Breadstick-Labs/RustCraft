@@ -148,15 +148,56 @@ impl InputBuffer {
         self.enqueue(sample, false);
     }
 
-    /// A blocked sender must deliver each mining transition, even when a
-    /// second press targets the same cell before the next send.
+    /// Preserve the start and interruption of a swing, even if the player
+    /// returns to the same block before the next send.
     pub fn push_remote(&mut self, sample: Input) {
         let transition = match (self.latest.edit, sample.edit) {
             (Some(Edit::Mine(a)), Some(Edit::Mine(b))) => a != b,
             (Some(Edit::Mine(_)), _) => true,
             _ => false,
         };
+        if transition || self.latest.slot != sample.slot {
+            self.shorten_sweep(sample);
+        }
         self.queue(sample, false, transition);
+    }
+
+    // A blocked window can see hundreds of targets or wheel steps between
+    // presses. Keep the first, the switch away and the current aim. Never
+    // cross a release, a tool change during mining or a completed step.
+    fn shorten_sweep(&mut self, sample: Input) {
+        let len = self.edges.len();
+        if len < 3 || sample.command.is_some() {
+            return;
+        }
+        // A held jump can accompany every target. A jump tap pinned
+        // to an action after release must keep that action.
+        let first = &self.edges[len - 3];
+        if first.jump && !sample.jump {
+            return;
+        }
+        let same_sweep = |edge: &Edge| {
+            !edge.pulse
+                && edge.approach.is_none()
+                && edge.jump == first.jump
+                && edge.input.jump == sample.jump
+                && edge.input.command.is_none()
+                && edge.input.epoch == sample.epoch
+                && match (edge.input.edit, sample.edit) {
+                    (Some(Edit::Mine(_)), Some(Edit::Mine(_))) => edge.input.slot == sample.slot,
+                    (None, None) => true,
+                    _ => false,
+                }
+        };
+        if self.edges.iter().rev().take(3).all(same_sweep) {
+            // A B C D becomes A B D. A B C B needs only the newer B.
+            let second = self.edges[len - 2].input;
+            let revisited = match (second.edit, sample.edit) {
+                (Some(Edit::Mine(a)), Some(Edit::Mine(b))) => a == b,
+                _ => second.slot == sample.slot,
+            };
+            self.edges.truncate(len - 1 - usize::from(revisited));
+        }
     }
 
     /// Local draws and host requests have independent sequence spaces.
