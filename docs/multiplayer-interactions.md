@@ -51,6 +51,13 @@ See the [trace recipe](../scripts/interaction/README.md) and
    not queue extra attacks. A later step or jump waits behind the press,
    even if the player jumped straight up just before clicking.
 
+   The same order applies inside a single draw. For example, press Use
+   at rest and then Forward. The local player and a guest both place
+   before taking the step, even when the next tick is still pending.
+   A jump between two clicks belongs with the second. A step already
+   shown before the click keeps its original direction. The host still
+   checks the actual ray, occupancy and stack on the placement tick.
+
    Opening a menu cancels unsent movement. The client checks every target
    before any preview changes the world. The server may reject an occupied
    destination.

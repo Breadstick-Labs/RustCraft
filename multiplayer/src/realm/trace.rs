@@ -140,3 +140,109 @@ fn compare_approach(yaw: f32, sneak: bool) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_stationary_placement_precedes_the_next_draws_step() -> anyhow::Result<()> {
+    use super::{Command, Edit, Input, World, embedded::SlotState};
+    let cell = [15, 119, -1];
+    for jump in [false, true] {
+        let mut layer = Layer::new(World::new(79), Default::default());
+        let mut player = Player::new(79);
+        let mut actor = Explorer::default();
+        bridge(&mut layer, &mut player, &mut actor, true);
+        player.relocate([15.5, 120., -0.2]);
+        let idle = Input {
+            pitch: player.pitch,
+            // Keep the sprint-jump impulse out of the single-stride check.
+            sprint: !jump,
+            ..Default::default()
+        };
+        let mut slot = SlotState {
+            player: &mut player,
+            world: &mut layer.world,
+            life: &mut layer.life,
+            explorer: &mut actor,
+            parked: &mut Default::default(),
+            other_life: &mut Default::default(),
+        };
+        let mut driver = slot.open()?;
+        driver.submit(idle)?;
+        slot.advance(&mut driver);
+        let start = slot.player.feet;
+        let serial = driver.submit(Input {
+            command: Some(Command::Use),
+            edit: Some(Edit::Place(cell)),
+            ..idle
+        })?;
+        slot.world.preview_blocks(&[(cell, Block::Dirt)]);
+        let draw = |driver: &mut super::embedded::Embedded, s: &mut SlotState<'_>, time| {
+            driver
+                .frame_feet(s.world, *s.player, s.explorer, time)
+                .unwrap()
+        };
+        assert_eq!(draw(&mut driver, &mut slot, 1. / 60.), start);
+        driver.submit(Input {
+            movement: [0, 1],
+            jump,
+            ..idle
+        })?;
+        let pending = draw(&mut driver, &mut slot, 2. / 60.);
+        driver.submit(idle)?;
+        let first = slot.advance(&mut driver);
+        let receipt = first
+            .effects
+            .owner_placement
+            .expect("step overtook placement");
+        assert_eq!((receipt.cell, receipt.sequence), (cell, serial));
+        assert_eq!(slot.world.loaded_cell(cell), Some(Block::Dirt));
+        assert!(slot.explorer.pack.items.belt[0].is_none());
+        assert_eq!(pending, start);
+        assert_eq!(slot.player.feet, start);
+
+        // The whole tap was released before the placement tick.
+        let next = draw(&mut driver, &mut slot, 1. / 60.);
+        assert!(next[2] < start[2]);
+        assert_eq!(next[1] > start[1], jump);
+        assert!(slot.advance(&mut driver).actions.is_empty());
+        assert_eq!(slot.player.feet[2], next[2]);
+        assert_eq!(slot.explorer.journal.jumps, if jump { 1 } else { 0 });
+        slot.advance(&mut driver);
+        assert_eq!(slot.player.feet[2], next[2]);
+    }
+    Ok(())
+}
+
+#[test]
+fn the_last_visible_stride_does_not_let_a_step_overtake_a_second_click() {
+    use super::{Command, Input};
+    let mut pending = crate::InputBuffer::default();
+    let idle = Input::default();
+    pending.record_strides(3);
+    for slot in [0, 1] {
+        pending.submit(Input {
+            slot,
+            command: Some(Command::Use),
+            ..idle
+        });
+    }
+    let step = Input {
+        slot: 1,
+        movement: [0, 1],
+        jump: true,
+        ..idle
+    };
+    pending.submit(step);
+    pending.submit(Input { slot: 1, ..idle });
+    // The first tick already has all of its movement on screen.
+    assert!(pending.sample_for_tick().is_use());
+    let second = pending.sample_for_tick();
+    assert!(second.is_use());
+    assert_eq!(
+        (second.slot, second.movement, second.jump),
+        (1, [0, 0], false)
+    );
+    let next = pending.sample_for_tick();
+    assert_eq!((next.movement, next.jump), (step.movement, true));
+    let stopped = pending.sample_for_tick();
+    assert_eq!((stopped.movement, stopped.jump), ([0, 0], false));
+}

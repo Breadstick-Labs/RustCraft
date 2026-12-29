@@ -705,7 +705,7 @@ impl<S> Simulation<S> {
         let transition = inbox.pending.control_transition(input);
         // A private draw can deliver multiple presses around a release
         // before a single tick. Retain that release just like the sender.
-        inbox.pending.push_remote(input);
+        inbox.pending.submit(input);
         let sequence = inbox.pending.latest_sequence();
         inbox.input_at = self.tick;
         Ok((sequence, transition || inbox.pending.has_edges()))

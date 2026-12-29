@@ -11,6 +11,8 @@ pub(in crate::game_app) struct Actions {
     // Index the Use presses made while Sneak was down. A later edge in
     // the same draw may already have changed the live movement keys.
     sneaking_uses: Vec<usize>,
+    step: Option<usize>,
+    jump: Option<usize>,
     held: u64,
     wheel_remainder: f32,
 }
@@ -86,7 +88,46 @@ impl Actions {
         self.sneaking_uses.binary_search(&index).is_ok()
     }
 
+    // A jump can start in between two stationary clicks. Keep the step
+    // behind both presses and the jump with the second.
+    pub(super) fn order(
+        &self,
+        clicks: impl Iterator<Item = usize>,
+        pad: &super::gamepad::Frame,
+    ) -> (usize, usize) {
+        let Some(start) = self.step.or(self.jump) else {
+            return (0, 0);
+        };
+        if start == 0 || pad.walk != glam::Vec2::ZERO {
+            return (0, 0);
+        }
+        let jump = if pad.held(super::gamepad::A) || pad.hit(super::gamepad::A) {
+            0
+        } else {
+            self.jump.unwrap_or(0)
+        };
+        clicks
+            .take_while(|&edge| edge < start)
+            .fold((0, 0), |(count, prior), edge| {
+                (count + 1, prior + usize::from(edge < jump))
+            })
+    }
+
     fn edge(&mut self, a: Binding, pressed: bool, modifier: Option<bool>) {
+        use Binding::{Back, Forward, Left, Right};
+        const WALK: [Binding; 4] = [Forward, Back, Left, Right];
+        if pressed {
+            if WALK.contains(&a) {
+                self.step.get_or_insert(self.edges.len());
+            } else if a == Binding::Jump {
+                self.jump.get_or_insert(self.edges.len());
+            } else if matches!(a, Binding::Attack | Binding::Use)
+                && WALK.iter().any(|key| self.held(*key))
+            {
+                // Already moving when this draw began.
+                self.step.get_or_insert(0);
+            }
+        }
         if pressed && a == Binding::Use && modifier.unwrap_or_else(|| self.held(Binding::Sneak)) {
             self.sneaking_uses.push(self.edges.len());
         }

@@ -19,10 +19,9 @@ impl Desktop {
         let steps = ticks(&mut elapsed, dt);
         let (controls, resume) = self.authoritative_input(&frame, steps == 0);
         self.elapsed = elapsed;
-        let samples = frame
-            .tap(controls)
-            .into_iter()
-            .chain(self.ordered_clicks(&frame, controls))
+        let samples = self
+            .ordered_inputs(&frame, controls, frame.tap(controls))
+            .map(|(sample, _)| sample)
             .chain(resume);
         for sample in samples {
             let sequence = match self.embedded.as_mut().unwrap().submit(sample) {

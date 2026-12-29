@@ -75,6 +75,7 @@ pub struct InputBuffer {
     latest: Input,
     edges: std::collections::VecDeque<Edge>,
     sequence: u64,
+    stationary_through: u64,
     pub(crate) applied: u64,
     pub(crate) use_sneak: Option<bool>,
     strides: crate::movement::Strides,
@@ -304,19 +305,48 @@ impl InputBuffer {
         };
     }
 
+    // A single simulation step can receive several owner draws or host
+    // requests. A stationary press closes its approach before later steps
+    // arrive, just as it does while waiting for a send slot.
+    pub(crate) fn submit(&mut self, input: Input) {
+        self.push_remote(input);
+        if input.movement == [0, 0]
+            && (input.is_use()
+                || matches!(
+                    input.command,
+                    Some(rustcraft_survival::life::Command::Attack)
+                )
+                || matches!(input.edit, Some(Edit::Mine(_))))
+            && self.finish_approach([0, 0], self.jump || input.jump)
+        {
+            self.jump = false;
+        }
+    }
+
+    fn stationary(&self) -> Option<&Edge> {
+        self.edges
+            .front()
+            .filter(|edge| edge.sequence <= self.stationary_through)
+    }
+
     // Both the camera and simulation look at the same next edge. Only
     // sample() advances the queue and acknowledges the input.
     pub(crate) fn preview(&self) -> Input {
         let edge = self.edges.front();
         let mut input = edge.map_or(self.latest, |edge| edge.input);
         if !edge.is_some_and(|edge| edge.pulse) {
-            input.jump = self.jump || self.latest.jump;
-            if let Some(tap) = self.tap {
-                tap.apply(&mut input);
+            let tap = if let Some(press) = self.stationary() {
+                input.jump = press.jump || (press.input.jump && self.latest.jump);
+                press.approach
             } else {
+                input.jump = self.jump || self.latest.jump;
                 input.movement = self.latest.movement;
-                input.descend = self.latest.descend;
-                input.sprint = self.latest.sprint;
+                self.tap
+            };
+            input.descend = self.latest.descend;
+            input.sprint = self.latest.sprint;
+            if let Some(tap) = tap {
+                tap.apply(&mut input);
             }
         }
         input
@@ -328,8 +358,15 @@ impl InputBuffer {
         for i in 0..count {
             if self.strides[i].is_none() {
                 self.strides[i] = Some(self.stride_controls());
-                self.tap = None;
-                self.jump = false;
+                if let Some(press) = self.edges.front_mut()
+                    && press.sequence <= self.stationary_through
+                {
+                    press.approach = None;
+                    press.jump = false;
+                } else {
+                    self.tap = None;
+                    self.jump = false;
+                }
             }
         }
     }
@@ -337,6 +374,9 @@ impl InputBuffer {
     // A held key follows the live camera. A completed step belongs
     // to the heading at release, even if the player has since turned.
     fn completed_tap(&self) -> Option<Tap> {
+        if let Some(press) = self.stationary() {
+            return press.approach;
+        }
         self.tap.filter(|_| {
             self.latest.movement == [0, 0] && !self.edges.front().is_some_and(|edge| edge.pulse)
         })
@@ -376,18 +416,20 @@ impl InputBuffer {
     /// frame of held mining must not consume a step or postpone a release.
     /// A true result means the sender can queue through this sequence and
     /// the next live sample no longer needs to carry the pending jump.
-    pub fn finish_approach(
-        &mut self,
-        last_sent: [i8; 2],
-        last_stationary: u64,
-        jump: bool,
-    ) -> bool {
+    pub fn finish_approach(&mut self, last_sent: [i8; 2], jump: bool) -> bool {
         if !self.edges.back().is_some_and(|edge| {
             edge.sequence == self.sequence
                 && (edge.input.command.is_some() || edge.input.edit.is_some())
         }) {
             return false;
         }
+        // When all strides are on screen, the front press cannot carry a
+        // late tap. A second queued press still has its own tick to move.
+        let shown = usize::from(self.strides[2].is_some());
+        if self.edges.len() == shown {
+            return false;
+        }
+        let last_stationary = std::mem::replace(&mut self.stationary_through, self.sequence);
         let tap = self
             .tap
             .take()
@@ -395,7 +437,7 @@ impl InputBuffer {
         // A jump alone can ride an unsent slot selection, but never an
         // older press. Close the action even when both feet stayed still.
         if (tap.is_some() || jump)
-            && let Some(edge) = self.edges.iter_mut().find(|edge| match tap {
+            && let Some(edge) = self.edges.iter_mut().skip(shown).find(|edge| match tap {
                 Some(step) => edge.sequence >= step.sequence,
                 None => {
                     edge.sequence > last_stationary
@@ -422,9 +464,9 @@ impl InputBuffer {
     /// Send one queued action as of a stationary press. The sequence limit
     /// includes any earlier slot changes. Leave newer taps and controls
     /// untouched for the next packet.
-    pub fn take_stationary_through(&mut self, through: u64) -> Option<Input> {
+    pub fn take_stationary(&mut self) -> Option<Input> {
         let first = self.edges.front_mut()?;
-        if first.sequence > through {
+        if first.sequence > self.stationary_through {
             return None;
         }
         if let Some(tap) = first.approach
@@ -503,7 +545,7 @@ impl InputBuffer {
         self.use_sneak = edge.input.is_use().then_some(edge.input.descend);
         // If all three strides were already shown, a late tap must
         // survive into the next tick instead of being silently discarded.
-        if !edge.pulse && self.strides[2].is_none() {
+        if !edge.pulse && edge.sequence > self.stationary_through && self.strides[2].is_none() {
             self.tap = None;
             self.jump = false;
         }
