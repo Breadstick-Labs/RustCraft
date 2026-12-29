@@ -40,6 +40,78 @@ fn place(dx: f32) -> Input {
     }
 }
 
+#[test]
+fn the_placement_receipt_and_the_final_terrain_can_disagree() -> Result<()> {
+    // Simulate both users before collecting the builder's first view.
+    // A guest can remove the block later in the same tick. A slow
+    // recipient can also miss a whole Survival mining operation.
+    let builder = session::OWNER;
+    let miner = [2; 32];
+    let dim = Dimension::Overworld;
+    for (mode, remove) in [
+        (Mode::Creative, true),
+        (Mode::Survival, true),
+        (Mode::Survival, false),
+    ] {
+        let mut sim = Simulation::new(79, Generator::EmeraldHighlands, mode)?;
+        let mut world = bridge();
+        world.set(13, 119, -1, Block::Stone);
+        sim.layers.insert(dim, Layer::new(world, Life::default()));
+        let (_, mut baseline) = sim.join(builder, "Builder".into(), 2)?;
+        sim.join(miner, "Miner".into(), 2)?;
+        for (id, feet) in [(builder, [15.5, 120., -0.2]), (miner, [13.5, 120., -0.8])] {
+            sim.online.get_mut(&id).unwrap().player.relocate(feet);
+            let actor = sim.explorers.get_mut(&id).unwrap();
+            actor.reset_fall();
+            actor.pack.items.belt[0] = (id == builder).then_some(Stack::one(3));
+            sim.input(&id, Input::default())?;
+        }
+        sim.step();
+        let base = sim.frame(&builder, &mut baseline)?;
+        let empty = Block::Air.state_id();
+        assert_eq!(patch(&base, SITE), Some(empty));
+        let strike = Input {
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: -2.12_f32.atan2(2.),
+            edit: Some(Edit::Mine(SITE)),
+            ..Default::default()
+        };
+        sim.input(&builder, place(0.))?;
+        if mode == Mode::Creative {
+            sim.input(&miner, strike)?;
+        }
+        let tick = sim.advance_with_stream(Some(dim));
+        let placed = tick.effects.owner_placement.unwrap();
+        assert_eq!(
+            (placed.cell, placed.sequence, placed.state),
+            (SITE, 2, Block::Dirt.state_id())
+        );
+        if mode == Mode::Creative {
+            let mined = sim.online[&miner].mined.unwrap();
+            assert_eq!((mined.cell, mined.tick), (SITE, placed.tick));
+        } else if remove {
+            for _ in 0..30 {
+                sim.input(&miner, strike)?;
+                sim.step();
+                if sim.online[&miner].mined.is_some() {
+                    break;
+                }
+            }
+            assert!(sim.online[&miner].mined.unwrap().tick > placed.tick);
+        }
+        let expected = if remove { Block::Air } else { Block::Dirt };
+        assert_eq!(sim.layers[&dim].world.loaded_cell(SITE), Some(expected));
+        let view = sim.frame(&builder, &mut baseline)?;
+        assert_eq!(view.placed(), Some(placed));
+        assert_eq!(patch(&view, SITE).unwrap_or(empty), expected.state_id());
+        assert_eq!(
+            view.explorer.pack.items.belt[0],
+            (mode == Mode::Creative).then_some(Stack::one(3))
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn last_block_support_and_ownership_survive_a_contest_and_rejoin() -> Result<()> {
     for native_first in [false, true] {

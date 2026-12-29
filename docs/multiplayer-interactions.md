@@ -88,9 +88,9 @@ connection can still delay a new action.
 of presses, releases and sampled rays. A private or LAN owner can see an
 eligible cube before the next tick, and a later press can aim at it.
 [SlotState](../multiplayer/src/realm/embedded.rs) removes the overlay before
-admitting guests and running gameplay. After the step, the owner reconciles
-the actual placement receipt against the same temporary belt and support
-chain. Only the UI projects a pending personal window. Pausing or entering
+admitting guests and running gameplay. After the step, the owner uses
+the resulting world and belt to check any presses that are still pending.
+Only the UI projects a pending personal window. Pausing or entering
 chat drops uncommitted input while preserving temporary faces over a real
 block that is still waiting for a mesh. [Session clocks](integrated-server.md)
 describe how the world behaves while menus are open.
@@ -188,8 +188,17 @@ owner's actual placement cell and invalidates that column's baseline.
 If the server ray hits the requested cube itself, the occupied cell gets
 the same priority on denial. A hint alone cannot select that cell.
 A later complete snapshot replaces the partial update even if a second edit
-undoes the first. An unpatched receipt expires after 40 world ticks.
-Once the matching patch is present, the overlay stays until every column
+undoes the first.
+
+A successful placement and an empty cell can arrive together. For example,
+a guest may mine the replacement before the builder sees the result.
+If the builder's last view also held air, there is no change to send.
+The receipt records the successful use. The updated belt still reflects
+the cost. Both the host and remote player immediately stop using that
+preview for collision and discard any dependent previews. Only a press
+that has yet to run can contribute speculative support.
+
+For a confirmed cube the temporary faces stay until every column
 touching the cell's one-block apron has published its current mesh. This
 includes all four columns at a corner. The replicated terrain supplies
 final lighting and neighbor geometry. The placement sound follows the host
