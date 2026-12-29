@@ -1,3 +1,4 @@
+use super::Hand;
 use crate::{
     ITEMS, Slot, Stack, creative,
     life::{Aim, Command, Explorer, Life, Station, combat, consumable_stack, meal_ticks},
@@ -167,7 +168,10 @@ fn all_meals_obey_release_and_selection_then_finish_from_the_correct_stack() {
             (Aim { slot: 3, ..AIR }, None),
         ] {
             life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
-            assert!(a.interaction.eating() && a.interaction.offhand, "{food:?}");
+            assert!(
+                a.interaction.eating() && a.interaction.hand == Hand::Off,
+                "{food:?}"
+            );
             life.time += meal_ticks(food.id) - 1;
             life.act(&mut w, &mut a, aim, false, end);
             assert!(!a.interaction.eating());
@@ -195,14 +199,17 @@ fn placement_repeats_only_from_the_original_hand_and_stations_take_priority() {
             ..Stack::one(1)
         });
         a.pack.items.belt[2] = Some(Stack::one(278));
-        for (z, command) in [(7, Command::Use), (8, Command::RepeatUse)] {
+        let miss = life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        assert_eq!(miss.changed, None);
+        assert_eq!(a.swing, 0);
+        for z in [7, 8] {
             w.set(7, 111, z, Block::Stone);
             w.set(7, 112, z, Block::Air);
             let aim = Aim {
                 hit: Some(([7, 111, z], [7, 112, z])),
                 ..AIR
             };
-            let out = life.act(&mut w, &mut a, aim, false, Some(command));
+            let out = life.act(&mut w, &mut a, aim, false, Some(Command::RepeatUse));
             assert_eq!(out.changed, Some([7, 112, z]));
             assert_eq!(w.get(7, 112, z), Block::Stone);
         }
@@ -287,6 +294,7 @@ fn offhand_bow_and_crossbow_spend_one_arrow_and_keep_the_projectile_payload() {
         let mut a = Explorer::default();
         let arrow = Stack::one(crate::alchemy::SPECTRAL);
         a.gear.offhand = Some(Stack::one(id));
+        a.pack.items.belt[0] = Some(Stack::one(262));
         a.pack.items.belt[2] = Some(arrow);
         a.pack.items.bag[0] = Some(Stack::one(262));
         life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
@@ -306,6 +314,7 @@ fn offhand_bow_and_crossbow_spend_one_arrow_and_keep_the_projectile_payload() {
             life.act(&mut w, &mut a, AIR, false, Some(Command::ReleaseWeapon));
         }
         assert!(a.pack.items.belt[2].is_none());
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(262)));
         assert_eq!(a.pack.items.bag[0], Some(Stack::one(262)));
         assert_eq!(a.gear.offhand.unwrap().id, id);
         assert!(a.gear.offhand.unwrap().loaded_arrow().is_none());
@@ -314,5 +323,155 @@ fn offhand_bow_and_crossbow_spend_one_arrow_and_keep_the_projectile_payload() {
             life.alchemy.payloads.get(&life.entities[0].id),
             Some(&arrow)
         );
+    }
+}
+
+#[test]
+fn hand_context_keeps_both_slots_in_place_and_nested_actions_restore_the_owner() {
+    let mut a = Explorer::default();
+    let pick = Some(Stack::one(278));
+    let food = Some(Stack::one(260));
+    a.pack.items.belt[2] = pick;
+    a.gear.offhand = food;
+    a.with_hand(Hand::Off, |a| {
+        assert_eq!(a.held(2), food);
+        assert_eq!(a.pack.items.belt[2], pick);
+        assert_eq!(a.gear.offhand, food);
+        a.with_hand(Hand::Main, |a| assert_eq!(a.held(2), pick));
+        assert_eq!(a.held_mut(2).take(), food);
+    });
+    assert_eq!(a.held(2), pick);
+    assert_eq!(a.gear.offhand, None);
+}
+
+#[test]
+fn swap_hands_transfers_the_complete_stack_and_ends_active_use() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    let pick = Some(Stack {
+        meta: 7,
+        ..Stack::one(278)
+    });
+    a.pack.items.belt[2] = pick;
+    for stack in catalog().map(Some).chain([None]) {
+        a.gear.offhand = stack;
+        for (main, off) in [(stack, pick), (pick, stack)] {
+            life.act(&mut w, &mut a, AIR, false, Some(Command::SwapHands));
+            assert_eq!(a.pack.items.belt[2], main);
+            assert_eq!(a.gear.offhand, off);
+        }
+    }
+    a.gear.offhand = Some(Stack::one(combat::SHIELD));
+    life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+    assert!(a.weapon.is_some());
+    life.act(&mut w, &mut a, AIR, false, Some(Command::SwapHands));
+    assert!(a.weapon.is_none() && a.weapon_pose.is_none());
+    assert_eq!(a.gear.offhand, pick);
+    a.station = Station::Pack;
+    life.act(&mut w, &mut a, AIR, false, Some(Command::SwapHands));
+    assert_eq!(a.gear.offhand, pick);
+}
+
+#[test]
+fn partial_offhand_vessels_return_products_to_the_first_free_hotbar_slot() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    let water = [7, 111, 7];
+    a.pack.items.belt[..2].fill(Some(Stack::one(278)));
+    a.gear.offhand = Some(Stack {
+        count: 2,
+        ..Stack::one(325)
+    });
+    for remaining in [325, 326] {
+        w.set(water[0], water[1], water[2], Block::Water);
+        life.act(&mut w, &mut a, FLOOR, false, Some(Command::Use));
+        assert_eq!(a.interaction.hand, Hand::Off);
+        assert_eq!(
+            a.pack.items.belt[2],
+            (remaining == 325).then_some(Stack::one(326))
+        );
+        assert!(a.pack.items.belt[3].is_none());
+        assert_eq!(a.gear.offhand, Some(Stack::one(remaining)));
+        a.pack.items.belt[2] = None;
+    }
+    assert_eq!(a.gear.offhand, Some(Stack::one(326)));
+}
+
+#[test]
+fn offhand_payment_cannot_free_a_hotbar_slot_for_the_goods() {
+    let mut a = Explorer::default();
+    let full = Some(Stack {
+        count: 64,
+        ..Stack::one(1)
+    });
+    a.pack.items.belt.fill(full);
+    a.pack.items.bag.fill(full);
+    a.gear.offhand = Some(Stack::one(388));
+    let buy =
+        |a: &mut Explorer| a.exchange_held(2, 1, |items| items.insert(Stack::one(297)).is_none());
+    assert!(!a.with_hand(Hand::Off, buy));
+    assert_eq!(a.gear.offhand, Some(Stack::one(388)));
+    a.pack.items.belt[2] = None;
+    assert!(a.with_hand(Hand::Off, buy));
+    assert_eq!(a.gear.offhand, None);
+    assert_eq!(a.pack.items.belt[2], Some(Stack::one(297)));
+}
+
+#[test]
+fn refused_main_hand_armor_swap_passes_the_cake_to_every_offhand_candle() {
+    let mut w = World::new(77);
+    let helmet = Some(Stack::one(310));
+    for main in [Some(Stack::one(280)), helmet] {
+        for id in 4200..=4216 {
+            let mut life = Life::default();
+            let mut a = Explorer::default();
+            a.gear.armor[0] = helmet;
+            a.pack.items.belt[2] = main;
+            a.gear.offhand = Some(Stack::one(id));
+            w.set(7, 110, 7, Block::Stone);
+            w.set(7, 111, 7, Block::Cake);
+            w.set(7, 112, 7, Block::Air);
+            let out = life.act(&mut w, &mut a, FLOOR, false, Some(Command::Use));
+            assert_eq!(out.changed, Some([7, 111, 7]));
+            assert_eq!(w.get(7, 111, 7).cake_candle(), Some((id, false)));
+            assert_eq!(w.get(7, 112, 7), Block::Air);
+            assert_eq!(a.gear.armor[0], helmet);
+            assert_eq!(a.pack.items.belt[2], main);
+            assert_eq!(a.gear.offhand, None);
+            assert_eq!(a.interaction.hand, Hand::Off);
+            assert_eq!(a.swing, 6);
+        }
+    }
+}
+
+#[test]
+fn every_armor_piece_can_swap_from_either_hand_and_preserves_the_worn_piece() {
+    let mut w = World::new(77);
+    for piece in ITEMS.iter().map(|d| d.fresh()) {
+        let Some(index) = crate::equipment(piece.id).armor_slot() else {
+            continue;
+        };
+        for mode in [Mode::Creative, Mode::Survival] {
+            for hand in Hand::BOTH {
+                let mut life = Life::default();
+                let mut a = Explorer {
+                    mode,
+                    ..Default::default()
+                };
+                let worn = Stack { meta: 1, ..piece };
+                a.gear.armor[usize::from(index)] = Some(worn);
+                *a.stack_in_mut(hand, AIR.slot) = Some(piece);
+                life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+                assert_eq!(
+                    a.stack_in(hand, AIR.slot),
+                    Some(worn),
+                    "{piece:?} {mode:?} {hand:?}"
+                );
+                assert_eq!(a.gear.armor[usize::from(index)], Some(piece));
+                assert_eq!(a.interaction.hand, hand);
+            }
+        }
     }
 }

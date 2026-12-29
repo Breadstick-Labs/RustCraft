@@ -114,7 +114,7 @@ impl Life {
             return false;
         }
         let creative = actor.mode == crate::progress::Mode::Creative;
-        let held = &mut actor.pack.items.belt[aim.slot];
+        let held = actor.held_mut(aim.slot);
         if hand.meta == 0 && product(hand.id).is_some() {
             let rack = self.campfires.entry(p).or_insert(Rack {
                 block: fire.launch_id(),

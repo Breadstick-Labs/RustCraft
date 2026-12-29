@@ -78,7 +78,7 @@ impl Life {
         if !kind.companion() && kind != Ocelot {
             return false;
         }
-        let hand = a.pack.items.belt[slot];
+        let hand = a.held(slot);
         if e.health == 0 || a.vitals.health == 0 || hand.is_some_and(|s| !s.valid()) {
             return true;
         }
@@ -92,7 +92,7 @@ impl Life {
             return true;
         }
         if kind == Parrot && held == 357 {
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
             a.journal.use_item(held);
             // This interaction is a lethal player hit. The ordinary death pass
             // consumes credit and pays the drops and experience exactly once.
@@ -138,7 +138,7 @@ impl Life {
             } else if !meal {
                 return false;
             }
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
             a.journal.use_item(held);
             if matches!(kind, Cat | Parrot) {
                 self.pet_meals.insert(id, self.time);
@@ -193,7 +193,7 @@ impl Life {
             } else {
                 self.families.collars.insert(id, dye);
             }
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
             a.journal.use_item(held);
             a.interaction.tell(Feedback::Dyed, self.time);
             return true;

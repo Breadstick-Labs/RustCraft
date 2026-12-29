@@ -90,7 +90,7 @@ impl Life {
             Feedback::Fed
         };
         if a.mode != crate::progress::Mode::Creative {
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
         }
         self.affection.insert(me.id, self.time + 16);
         a.journal.use_item(held);

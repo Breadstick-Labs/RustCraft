@@ -220,14 +220,13 @@ impl Life {
     }
 
     pub(in crate::life) fn drink_omen(&mut self, actor: &mut Explorer, aim: Aim) {
-        let Some(stack) = actor.pack.items.belt[aim.slot].filter(|s| s.id == 677 && s.valid())
-        else {
+        let Some(stack) = actor.held(aim.slot).filter(|s| s.id == 677 && s.valid()) else {
             return;
         };
         let omen = self.relics.omens.entry(actor.owner).or_default();
         omen.bad_until[stack.meta as usize] = self.time.saturating_add(120_000);
         if actor.mode != crate::progress::Mode::Creative {
-            consume(&mut actor.pack.items.belt[aim.slot]);
+            consume(actor.held_mut(aim.slot));
             actor.record_meal(677);
         }
     }
@@ -295,7 +294,7 @@ impl Life {
         } else {
             return true;
         }
-        consume(&mut actor.pack.items.belt[aim.slot]);
+        consume(actor.held_mut(aim.slot));
         actor.journal.use_item(stack.id);
         out.changed = Some(p);
         true

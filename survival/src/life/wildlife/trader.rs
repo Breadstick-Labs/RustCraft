@@ -154,7 +154,7 @@ impl Life {
             return true;
         }
         let eye = player.map_or_else(|| above(aim.feet, 1.62), |p| p.eye().to_array());
-        let Some(hand) = a.pack.items.belt[aim.slot] else {
+        let Some(hand) = a.held(aim.slot) else {
             if customer.is_some() {
                 self.families.browsing.remove(&e.id);
             } else if at_counter(w, e, aim.feet) && terrain::loaded_line(w, eye, above(e.at, 1.)) {
@@ -184,14 +184,11 @@ impl Life {
         }
         // Payment may release a slot. Commit the inventory and the shared
         // stock together only if the entire shipment fits.
-        let mut items = a.pack.items.clone();
-        for _ in 0..quote.cost.count {
-            consume(&mut items.belt[aim.slot]);
-        }
-        if items.insert(quote.goods).is_some() {
+        if !a.exchange_held(aim.slot, quote.cost.count, |items| {
+            items.insert(quote.goods).is_none()
+        }) {
             return true;
         }
-        a.pack.items = items;
         a.journal.use_item(quote.cost.id);
         let market = self.families.markets.entry(e.id).or_default();
         market.used[aim.slot] += 1;

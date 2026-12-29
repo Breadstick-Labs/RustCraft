@@ -46,19 +46,14 @@ impl Life {
     ) -> bool {
         let e = &self.entities[index];
         if !matches!(e.body, Body::Creature(SulfurCube) | Body::Young(SulfurCube))
-            || actor
-                .pack
-                .items
-                .belt
-                .get(slot)
-                .is_none_or(|s| !s.is_some_and(|s| s.id == 325))
+            || actor.held(slot).is_none_or(|s| s.id != 325)
         {
             return false;
         }
         if !matches!(e.body, Body::Creature(SulfurCube))
             || e.health == 0
             || self.families.primer.contains_key(&e.id)
-            || !actor.pack.items.belt[slot].is_some_and(Stack::valid)
+            || !actor.held(slot).is_some_and(Stack::valid)
         {
             return true;
         }

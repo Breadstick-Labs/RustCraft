@@ -41,7 +41,7 @@ impl Life {
     /// An emptied hand keeps the product. A partial stack stays selected
     /// and excess bottles fall at the actor's feet.
     pub(super) fn exchange_bottle(&mut self, a: &mut Explorer, aim: Aim, product: Stack) {
-        let slot = &mut a.pack.items.belt[aim.slot];
+        let slot = a.held_mut(aim.slot);
         consume(slot);
         if slot.is_none() {
             *slot = Some(product);
@@ -154,7 +154,8 @@ impl Explorer {
     pub(super) fn consume_meal(&mut self, slot: usize, id: u16, seed: u64) {
         if id == 373 {
             use crate::alchemy::{Delivery, Formula};
-            let Some((formula, Delivery::Drink)) = self.pack.items.belt[slot]
+            let Some((formula, Delivery::Drink)) = self
+                .held(slot)
                 .filter(|s| s.count == 1)
                 .and_then(Formula::read)
             else {
@@ -164,7 +165,7 @@ impl Explorer {
                 self.apply(dose);
             }
             if self.mode != Mode::Creative {
-                self.pack.items.belt[slot] = Some(Stack::one(374));
+                *self.held_mut(slot) = Some(Stack::one(374));
                 self.record_meal(id);
             }
             return;
@@ -173,7 +174,7 @@ impl Explorer {
             self.gear.clear_effects();
             self.poison = 0;
             if self.mode != Mode::Creative {
-                self.pack.items.belt[slot] = Some(Stack::one(325));
+                *self.held_mut(slot) = Some(Stack::one(325));
                 self.record_meal(id);
             }
             return;
@@ -186,7 +187,7 @@ impl Explorer {
         if !self.vitals.eat_meal(points, modifier, true) {
             return;
         }
-        if let Some(dose) = self.pack.items.belt[slot].and_then(Stack::stew_effect) {
+        if let Some(dose) = self.held(slot).and_then(Stack::stew_effect) {
             self.apply(dose);
         }
         // Retain Creative servings and apply effects without recording a Survival use.
@@ -194,9 +195,9 @@ impl Explorer {
             0
         } else {
             if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
-                self.pack.items.belt[slot] = Some(Stack::one(281));
+                *self.held_mut(slot) = Some(Stack::one(281));
             } else {
-                consume(&mut self.pack.items.belt[slot]);
+                consume(self.held_mut(slot));
             }
             self.record_meal(id)
         };

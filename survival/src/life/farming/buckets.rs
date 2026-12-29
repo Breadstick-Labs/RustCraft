@@ -10,8 +10,8 @@ impl Life {
         at: Point,
         product: Stack,
     ) {
-        let items = &mut actor.pack.items;
         if actor.mode == crate::progress::Mode::Creative {
+            let items = &mut actor.pack.items;
             // Offer one sample per vessel and contents. Each bowl of stew and each
             // captured sulfur cube still gets its own slot if available.
             if matches!(product.id, 325..=327 | 335 | 373 | 374 | 652)
@@ -27,10 +27,10 @@ impl Life {
             let _ = items.insert(product);
             return;
         }
-        consume(&mut items.belt[slot]);
-        if items.belt[slot].is_none() {
-            items.belt[slot] = Some(product);
-        } else if let Some(extra) = items.insert(product) {
+        consume(actor.held_mut(slot));
+        if actor.held(slot).is_none() {
+            *actor.held_mut(slot) = Some(product);
+        } else if let Some(extra) = actor.pack.items.insert(product) {
             self.drop_stack(at, extra);
         }
     }

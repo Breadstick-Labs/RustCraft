@@ -6,7 +6,7 @@ impl Life {
     pub(super) fn wolf_gear_use(&mut self, a: &mut Explorer, slot: usize, index: usize) -> bool {
         let e = &self.entities[index];
         let id = e.id;
-        let Some(hand) = a.pack.items.belt[slot] else {
+        let Some(hand) = a.held(slot) else {
             return false;
         };
         if !matches!(e.body, Body::Creature(Creature::Wolf)) {
@@ -18,7 +18,7 @@ impl Life {
             703 if !armor.contains_key(&id) => {
                 armor.insert(id, hand);
                 if survival {
-                    consume(&mut a.pack.items.belt[slot]);
+                    consume(a.held_mut(slot));
                 }
             }
             702 if self.environment.sitting.contains(&id) => {
@@ -26,14 +26,14 @@ impl Life {
                     return false;
                 };
                 piece.repair(8);
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
             }
             359 => {
                 let Some(piece) = armor.remove(&id) else {
                     return false;
                 };
                 if survival {
-                    crate::use_tool(&mut a.pack.items.belt[slot], self.time);
+                    crate::use_tool(a.held_mut(slot), self.time);
                 }
                 self.drop_stack(e.at, piece);
                 a.interaction.tell(Feedback::Sheared, self.time);

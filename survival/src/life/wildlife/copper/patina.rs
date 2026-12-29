@@ -40,8 +40,7 @@ impl Life {
         if !matches!(e.body, Body::Creature(Creature::CopperGolem)) || e.health == 0 {
             return None;
         }
-        let hand = a.pack.items.belt.get_mut(slot)?;
-        let held = hand.filter(|s| s.valid())?;
+        let held = a.held(slot).filter(|s| s.valid())?;
         let waxed = self.copper_weather.get(&e.id) == Some(&Patina::Waxed);
         let action = if held.id == 603 {
             if waxed {
@@ -49,7 +48,7 @@ impl Life {
             }
             self.copper_weather.insert(e.id, Patina::Waxed);
             if a.mode != crate::progress::Mode::Creative {
-                consume(hand);
+                consume(a.held_mut(slot));
             }
             FieldAction::Wax
         } else if crate::equipment(held.id).kind == crate::EquipmentKind::Axe {
@@ -64,7 +63,7 @@ impl Life {
             };
             self.copper_weather.remove(&e.id);
             if a.mode != crate::progress::Mode::Creative {
-                crate::use_tool(hand, self.time);
+                crate::use_tool(a.held_mut(slot), self.time);
             }
             action
         } else {

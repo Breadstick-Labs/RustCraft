@@ -20,7 +20,7 @@ pub fn guard_lift(pose: Option<u8>) -> f32 {
 /// The host records the first pressed tick and owns ammunition, wear and release.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WeaponUse {
-    pub offhand: bool,
+    pub hand: Hand,
     pub slot: usize,
     pub item: u16,
     pub since: u64,
@@ -28,11 +28,7 @@ pub(super) struct WeaponUse {
 
 impl WeaponUse {
     pub(super) fn matches(self, actor: &Explorer, slot: usize) -> bool {
-        let stack = if self.offhand {
-            actor.gear.offhand
-        } else {
-            actor.pack.items.belt.get(slot).copied().flatten()
-        };
+        let stack = actor.stack_in(self.hand, slot);
         self.slot == slot && stack.is_some_and(|s| s.id == self.item)
     }
 }
@@ -116,7 +112,7 @@ impl Explorer {
             }
             _ => 0,
         };
-        Some(if held.offhand {
+        Some(if held.hand == Hand::Off {
             pose | super::offhand::LEFT
         } else {
             pose
@@ -183,15 +179,12 @@ impl Explorer {
         {
             return false;
         }
-        let slot = if held.offhand {
-            &mut self.gear.offhand
-        } else {
-            &mut self.pack.items.belt[held.slot]
-        };
+        let survival = self.mode != crate::progress::Mode::Creative;
+        let slot = self.stack_in_mut(held.hand, held.slot);
         if slot.is_none_or(|stack| stack.id != SHIELD) {
             return false;
         }
-        if damage >= 3 && self.mode != crate::progress::Mode::Creative {
+        if damage >= 3 && survival {
             crate::equipment::spend_tool_points(slot, damage.saturating_add(1), now);
         }
         let sound = if slot.is_none() {
@@ -222,19 +215,16 @@ impl Life {
         }
         a.weapon = None;
         let load = |actor: &mut Explorer| {
-            if actor.pack.items.belt[held.slot]
+            if actor
+                .held(held.slot)
                 .is_some_and(|s| s.id == 532 && s.loaded_arrow().is_none() && s.valid())
                 && let Some(arrow) = actor.ammunition(false)
-                && let Some(tool) = &mut actor.pack.items.belt[held.slot]
+                && let Some(tool) = actor.held_mut(held.slot)
             {
                 tool.load_arrow(arrow);
             }
         };
-        if held.offhand {
-            a.with_offhand(held.slot, load);
-        } else {
-            load(a);
-        }
+        a.with_hand(held.hand, load);
     }
 
     fn discharge(&mut self, a: &mut Explorer, aim: Aim, motion: Point, arrow: Stack) {
@@ -243,7 +233,7 @@ impl Life {
         }
         a.weapon = None;
         let creative = a.mode == crate::progress::Mode::Creative;
-        let slot = &mut a.pack.items.belt[aim.slot];
+        let slot = a.held_mut(aim.slot);
         if let Some(tool) = slot {
             tool.unload_arrow();
         }
@@ -268,15 +258,17 @@ impl Life {
         cmd: Option<Command>,
         motion: Point,
     ) -> bool {
-        let item = actor.pack.items.belt[aim.slot].map_or(0, |s| s.id);
+        let item = actor.held(aim.slot).map_or(0, |s| s.id);
         match cmd {
             Some(Command::Use) if holdable(item) => {
-                if let Some(arrow) = actor.pack.items.belt[aim.slot].and_then(Stack::loaded_arrow) {
+                if let Some(arrow) = actor.held(aim.slot).and_then(Stack::loaded_arrow) {
                     self.discharge(actor, aim, motion, arrow);
                     return true;
                 }
                 if item == 531
-                    && actor.pack.items.belt[aim.slot].is_none_or(|s| !arrows::Trident::ready(s))
+                    && actor
+                        .held(aim.slot)
+                        .is_none_or(|s| !arrows::Trident::ready(s))
                 {
                     return true;
                 }
@@ -296,7 +288,7 @@ impl Life {
                     actor.guard_facing = [aim.direction[0], aim.direction[2]];
                 }
                 actor.weapon.get_or_insert(WeaponUse {
-                    offhand: false,
+                    hand: actor.acting,
                     slot: aim.slot,
                     item,
                     since: self.time,
@@ -334,7 +326,7 @@ impl Life {
                     return true;
                 }
                 let creative = actor.mode == crate::progress::Mode::Creative;
-                let Some(weapon) = actor.pack.items.belt[aim.slot] else {
+                let Some(weapon) = actor.held(aim.slot) else {
                     return true;
                 };
                 let infinity = weapon.spells().level(crate::enchant::INFINITY) != 0;
@@ -342,7 +334,7 @@ impl Life {
                     return true;
                 };
                 if !creative {
-                    crate::use_tool(&mut actor.pack.items.belt[aim.slot], self.time);
+                    crate::use_tool(actor.held_mut(aim.slot), self.time);
                 }
                 let origin = [
                     aim.feet[0],

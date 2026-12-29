@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size is a quick filter. A separate registry digest checks
 /// mappings, including equal-sized remaps. Bits 7 and 31 are native-only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 44;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 45;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]

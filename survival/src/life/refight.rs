@@ -64,7 +64,7 @@ impl Life {
         }
         a.journal.use_item(724);
         if a.mode != crate::progress::Mode::Creative {
-            crate::inventory::take_one(&mut a.pack.items.belt[aim.slot]);
+            crate::inventory::take_one(a.held_mut(aim.slot));
         }
     }
 

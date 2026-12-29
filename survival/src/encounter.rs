@@ -387,7 +387,7 @@ impl Life {
         aim: Aim,
         cmd: Option<Command>,
     ) -> bool {
-        let item = actor.pack.items.belt[aim.slot].map_or(0, |s| s.id);
+        let item = actor.held(aim.slot).map_or(0, |s| s.id);
         let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
         if matches!(cmd, Some(Command::Use | Command::Attack))
             && let Some((p, _)) = aim.hit
@@ -448,7 +448,7 @@ impl Life {
                     return true;
                 }
                 actor.journal.use_item(item);
-                crate::inventory::take_one(&mut actor.pack.items.belt[aim.slot]);
+                crate::inventory::take_one(actor.held_mut(aim.slot));
                 true
             }
             Some(Command::Attack)
@@ -457,7 +457,7 @@ impl Life {
                 let damage = u16::from(actor.contact_damage(
                     item,
                     self.time,
-                    actor.pack.items.belt[aim.slot].map_or(0, |s| s.spells().level(16)),
+                    actor.held(aim.slot).map_or(0, |s| s.spells().level(16)),
                     false,
                 ));
                 for step in 1..=24 {
@@ -470,7 +470,7 @@ impl Life {
                     if self.encounter.strike_dragon(w.seed(), p, damage, false) {
                         actor.record_attack(self.time);
                         if actor.mode != crate::progress::Mode::Creative {
-                            crate::wear_on_hit(&mut actor.pack.items.belt[aim.slot], self.time);
+                            crate::wear_on_hit(actor.held_mut(aim.slot), self.time);
                         }
                         return true;
                     }

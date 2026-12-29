@@ -120,7 +120,7 @@ impl Life {
     }
 
     pub(in crate::life) fn throw_trident(&mut self, a: &mut Explorer, aim: Aim, motion: Point) {
-        if a.pack.items.belt[aim.slot].is_none_or(|s| !Trident::ready(s)) {
+        if a.held(aim.slot).is_none_or(|s| !Trident::ready(s)) {
             return;
         }
         let origin = [
@@ -131,7 +131,7 @@ impl Life {
         let stack = if a.mode == crate::progress::Mode::Creative {
             None
         } else {
-            let slot = &mut a.pack.items.belt[aim.slot];
+            let slot = a.held_mut(aim.slot);
             crate::use_tool(slot, self.time);
             slot.take()
         };

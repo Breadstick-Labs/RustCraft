@@ -126,7 +126,7 @@ impl Life {
         index: usize,
     ) -> bool {
         use Creature::*;
-        let Some(held) = actor.pack.items.belt[slot].filter(|s| s.id == 383) else {
+        let Some(held) = actor.held(slot).filter(|s| s.id == 383) else {
             return false;
         };
         // A mob in front of a cage or wall gets first refusal. Never apply
@@ -293,7 +293,7 @@ impl Life {
             if infected {
                 self.recovery.admit(self.entities.last().unwrap().id);
             }
-            consume(&mut actor.pack.items.belt[slot]);
+            consume(actor.held_mut(slot));
             actor.journal.use_item(383);
         }
         true
@@ -307,7 +307,7 @@ impl Life {
         out: &mut Outcome,
     ) {
         let Some((hit, mut p)) = aim.hit else { return };
-        let Some(held) = actor.pack.items.belt[aim.slot].filter(|s| s.valid()) else {
+        let Some(held) = actor.held(aim.slot).filter(|s| s.valid()) else {
             return;
         };
         let egg = from_meta(held.meta);
@@ -367,7 +367,7 @@ impl Life {
                 return;
             }
         }
-        consume(&mut actor.pack.items.belt[aim.slot]);
+        consume(actor.held_mut(aim.slot));
         actor.journal.use_item(383);
     }
 

@@ -7,8 +7,7 @@ pub(super) fn igniter(id: u16) -> bool {
 impl Explorer {
     /// Settle a successful ignition once, after the target accepts the use.
     pub(super) fn finish_ignition(&mut self, slot: usize, time: u64) {
-        let hand = &mut self.pack.items.belt[slot];
-        let Some(item) = *hand else { return };
+        let Some(item) = self.held(slot) else { return };
         let sound = match item.id {
             259 => ActionSound::FlintAndSteel,
             385 => ActionSound::FireCharge,
@@ -16,9 +15,9 @@ impl Explorer {
         };
         if self.mode != crate::progress::Mode::Creative {
             if item.id == 259 {
-                crate::use_tool(hand, time);
+                crate::use_tool(self.held_mut(slot), time);
             } else {
-                consume(hand);
+                consume(self.held_mut(slot));
             }
         }
         self.interaction.last_sound = Some((time, sound));

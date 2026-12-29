@@ -13,6 +13,10 @@ Run commands from the repository root. For a wrong or missing action, trace the 
 
 The personal pack accepts any valid stack in the offhand. [Use dispatch](../../survival/src/life.rs) tries the target and main hand before the other stack. A shield takes priority over a sword guard. Attack and mining stay on the hotbar. Both clients and the host use [the same targeting stack and visible equipment](../../survival/src/life/offhand.rs). Keep count, wear and private storage references out of the public hand view.
 
+[Hand selection](../../survival/src/life/offhand.rs) leaves inventory slots in place during Use. Read and mutate the acting stack through `held` and `held_mut`. Use `stack_in` for a stored action that outlives the press. The rebindable **Swap hands** action (X) cancels held actions and exchanges the complete stacks. F still eats or drinks directly.
+
+[First-person equipment](../../native/src/held.rs) lowers each wrist independently. Drawing a bow or crossbow hides the opposite item. A charged main-hand crossbow hides the idle offhand until it starts another action.
+
 Run `cargo test --locked -p rustcraft-survival -p rustcraft-net -p rustcraft-native --lib --bin rustcraft-native -- offhand world_resolves_pvp creative_drag_requires`. Check a torch with a pickaxe, a shield with a sword, and a serving interrupted by changing slots.
 
 ## Diagnose input regressions

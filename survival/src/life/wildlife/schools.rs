@@ -190,7 +190,7 @@ impl Life {
         slot: usize,
         index: usize,
     ) -> bool {
-        if actor.pack.items.belt.get(slot) != Some(&Some(Stack::one(326))) {
+        if actor.held(slot) != Some(Stack::one(326)) {
             return false;
         }
         let e = &self.entities[index];

@@ -439,7 +439,7 @@ impl Life {
         slot: usize,
         index: usize,
     ) -> bool {
-        if actor.pack.items.belt.get(slot) != Some(&Some(Stack::one(326))) {
+        if actor.held(slot) != Some(Stack::one(326)) {
             return false;
         }
         let e = &self.entities[index];
@@ -493,7 +493,7 @@ impl Life {
         if actor.mode == crate::progress::Mode::Creative {
             actor.pack.items.insert(bucket);
         } else {
-            actor.pack.items.belt[slot] = Some(bucket);
+            *actor.held_mut(slot) = Some(bucket);
         }
         actor.journal.use_item(326);
         actor.interaction.tell(Feedback::DrewWater, self.time);

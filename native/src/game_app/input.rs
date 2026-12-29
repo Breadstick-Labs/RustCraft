@@ -131,7 +131,13 @@ impl PlayInput {
         self.suspend_actions(input);
         if matches!(
             self.command,
-            Some(Command::Attack | Command::PickBlock | Command::Toss | Command::ToggleFlight)
+            Some(
+                Command::Attack
+                    | Command::PickBlock
+                    | Command::Toss
+                    | Command::SwapHands
+                    | Command::ToggleFlight
+            )
         ) {
             self.command = None;
         }
@@ -525,6 +531,17 @@ impl PlayInput {
             } else if self.double_jump() && explorer.mode == Mode::Creative {
                 self.command = Some(Command::ToggleFlight);
             }
+        }
+        if actions.pressed(Binding::SwapHands) {
+            self.use_edges.clear();
+            self.weapon_pressed = false;
+            self.meal_buttons = 0;
+            self.brushing = false;
+            self.ordinary_press = None;
+            self.repeat_placement = false;
+            self.placement = Default::default();
+            self.command = Some(Command::SwapHands);
+            return;
         }
         if self.pad.hit(gamepad::B) || actions.pressed(Binding::Drop) {
             self.command = Some(Command::Toss);
