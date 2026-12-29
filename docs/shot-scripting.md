@@ -81,14 +81,14 @@ Preview frames are at most 640 pixels on the longer side. Movie exports, **PNG s
 | --- | --- |
 | [Workshop](../examples/shots/workshop.shot) | A moving camera, two hand actions, wood chips at frame 30 and a torch at 53. |
 | [Homecoming](../examples/shots/doorway.shot) | First person. Open a door, walk inside, close it and start a meal. Check both halves of the door after opening. |
-| [Pack changes](../examples/shots/swatches.shot) | A six-second camera move with a cut, two horizontal swipes and a diagonal return to the selected pack. |
+| [Pack changes](../examples/shots/swatches.shot) | A six-second camera move between a custom terrain PNG and Classic, ending with a diagonal return to Classic. |
 | [First Flight](../examples/shots/flight.shot) | A four-second camera move follows an egg over a farm and settles at the chick’s height. |
 | [Before Nightfall](../examples/shots/before-nightfall.shot) | The 24-second homepage film. Six staged shots, an orbit around a time-lapse build and a loop point inside a moving shot. |
 | [Gallery](../examples/shots/gallery.shot) | A flock, a meal, a bed pose and single-frame stills. The chick appears at frame 74. |
 
 ### Change packs during a shot
 
-Open **Examples → Pack changes**. Pause at frame 42 and choose **Pack changes…**. Set the target to **classic**, select **Swipe Left** and set the duration to 18 frames. Choose **Update change**. Step through frames 42, 51 and 60 to see the old look, the halfway point and the new look. **Go to change** selects another cue in the current shot. You can also move the local frame to add a cue or select **Remove change**. These controls edit the source. Use **Save as…** to keep your changes.
+In desktop Studio, open a custom terrain PNG in **Terrain**. Choose **Examples → Pack changes**. Pause at frame 42 and choose **Pack changes…**. Set the target to **classic**, select **Swipe Left** and set the duration to 18 frames. Choose **Update change**. Step through frames 42, 51 and 60 to see the custom terrain, the halfway point and Classic. **Go to change** selects another cue in the current shot. You can also move the local frame to add a cue or select **Remove change**. These controls edit the source. Use **Save as…** to keep your changes.
 
 ```text
 pack classic
@@ -385,9 +385,16 @@ Declare each actor before its first cue. Every actor who starts outside a seat n
 
 Player poses use feet position and radians. Yaw 0 faces −Z. Yaw `pi/2` faces +X. Positive pitch looks up. Keep pitch between `-pi/2` and `pi/2`. Use a single cue per property per actor per frame. `hold` and `meal` share the hand track.
 
-Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `GlowSquid`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf`, `Zombie` and `ZombieVillager`.
+Choose a creature in [Actors](item-studio.md#inspect-actors). Select **Copy actor** to add it to a scene or **Open in Scripts** for a complete shot. For example, put these lines in a shot after the camera cue to have a Lantern Moth bob as it flies.
 
-Projectile kinds are `Eye`, `Arrow`, `Snowball`, `Egg`, `Pearl`, `Splash`, `GhastFireball`, `BlazeFireball`, `SkeletonArrow`, `GolemSnowball`, `Spit`, `ShulkerBullet`, `WindCharge`, `Trident`, `IceBall`, `Skull`, `BlueSkull`, `DragonFireball` and `Fangs`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
+```text
+mob Wick LanternMoth
+pose Wick 0.37-0.26*u,1.47+0.16*sin(2*pi*u),0.55-0.56*u
+```
+
+For a list of accepted kinds, run `./rustcraft-studio actors list`. Use the case-sensitive `name` in each `mobs` entry. Entries with `young` set to `true` also accept the `young` command. For example, use `young Fern Cow` for a calf. Give it a separate `pose` line.
+
+Use a name from `projectiles` in the same list for a moving prop, such as `projectile pip Egg`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
 
 ### Expressions and timing
 

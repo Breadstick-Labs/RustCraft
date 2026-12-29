@@ -4,7 +4,7 @@ Use the same build for the game, server and any agents. Desktop and browser play
 
 If you see **RustCraft version mismatch**, check the build on both ends. Two previews can show the same release label while using different wire revisions or registry mappings. A content mismatch can change what an ID means even when the number of entries stays the same. The server rejects an incompatible join before adding the player. Update the older installation and reload any open browser game before trying again.
 
-For 1.6.0, update the server, desktop game, browser files and text agents together. Wire revision 36 requires matching game definitions. Players can choose different looks and local artwork.
+For 1.6.0, update the server, desktop game, browser files and text agents together. Wire revision 36 requires matching game definitions. The game includes Classic. Desktop players can use local terrain and mob artwork without changing what other players see.
 
 [Back up the world](#keep-and-manage-your-world) before switching builds. See [world upgrades and rollback](world-upgrades.md#stopped-server) for offline inspection, dry runs and the automatic recovery folder. To roll back, keep the upgraded world separate and [restore a pre-upgrade backup](#verify-and-restore-a-private-backup) with the matching server, game and agents. The restored copy loses any play since that backup. Preview saves may be incompatible or lack new features. Start a fresh world for the latest terrain and structures.
 

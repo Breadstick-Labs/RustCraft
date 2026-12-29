@@ -41,7 +41,9 @@ See the [trace recipe](../scripts/interaction/README.md) and
    keeps its own heading, Sneak and Sprint. For example, take a short step
    along a bank, stop, turn to face the gap and place a block. Even if
    the requests arrive together, the host walks along the bank and picks
-   across the gap. The host and local preview use the same stride controls.
+   across the gap. If you sneak along the bank, stop and stand up before
+   placing, the approach stays slow and the placement uses your standing
+   eye height. The host and local preview use the same stride controls.
 
    When a stationary action waits for a send slot, the client keeps the
    earlier step and its jump with the first applicable action. One packet
@@ -124,7 +126,10 @@ once, even when the host combined several requests into one tick.
 
 A reversal can begin even while a previous step is in flight. The camera
 limits the turn to the distance that can survive one missed send interval.
-It never adds an extra stride to the physical player.
+It never adds an extra stride to the physical player. A late reply can
+leave the view ahead of the next step. When that would put the player
+inside a low ceiling, the camera eases from the last visible position
+toward the collision limit.
 
 Each reply includes vertical velocity, contact and impulse state. The client
 compares the pose at the sampled step, folding redundant input and accounting
