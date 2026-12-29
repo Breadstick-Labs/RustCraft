@@ -285,8 +285,9 @@ impl Motions {
             && w.medium(item.at).is_lava()
         {
             // Keep the same draft on a sloping sheet as on a pool.
-            let draft = w.water_surface(item.at) - item.at[1];
-            if draft > BUOY_DRAFT {
+            // A submerged cell boundary is never a resting surface.
+            let [x, y, z] = cell(item.at);
+            if w.get(x, y + 1, z).is_lava() || w.water_surface(item.at) - item.at[1] > BUOY_DRAFT {
                 v[1] = (v[1].max(0.) + BUOY_LIFT).min(0.08);
             } else {
                 v[1] = 0.;
