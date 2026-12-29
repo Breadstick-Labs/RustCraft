@@ -29,28 +29,106 @@ fn brew_status(b: &BrewingStand) -> String {
     }
 }
 
-pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand) {
-    // Reserve the same row while idle so that finishing a batch never shifts the bag.
-    let progress = if b.remaining == 0 {
-        0.
-    } else {
-        1. - f32::from(b.remaining) / f32::from(BREW_TICKS)
-    };
-    let font = if ui.available_width() < 240. {
-        13.
-    } else {
-        15.
-    };
-    ui.add(meter(progress).text(egui::RichText::new(brew_status(b)).size(font)));
+fn label(ui: &egui::Ui, rect: egui::Rect, text: impl ToString) {
+    let text = text.to_string();
+    let size = (classic::scale(ui.ctx()) * 7.).clamp(12., 17.);
+    let p = ui.painter();
+    let font = egui::FontId::proportional(size);
+    let galley = p.layout_no_wrap(text.clone(), font, classic::INK);
+    let size = size.min(size * rect.width() / galley.size().x);
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(size),
+        classic::INK,
+    );
 }
 
-// egui paints a round cap even at 0%. Keep an idle track empty.
-fn meter(progress: f32) -> egui::ProgressBar {
-    let bar = egui::ProgressBar::new(progress);
-    if progress > 0. {
-        bar
-    } else {
-        bar.fill(Color32::TRANSPARENT)
+pub(super) fn brewing(ui: &mut egui::Ui, b: &BrewingStand, grid: &mut sweep::Grid) {
+    let layout = classic::Layout::new(ui, 72.);
+    let p = ui.painter().clone();
+    let pipe = |x, y, w, h| {
+        let r = layout.rect(x, y, w, h);
+        p.rect_filled(r, 0., classic::WELL);
+        classic::bevel(&p, r, 1., classic::INK, Color32::WHITE);
+    };
+    pipe(31., 12., 16., 4.);
+    pipe(43., 12., 4., 19.);
+    pipe(43., 28., 36., 4.);
+    for x in [80., 85., 90.] {
+        pipe(x, 15., 3., 29.);
+    }
+    pipe(64., 30., 18., 4.);
+    pipe(91., 30., 19., 4.);
+    let fill = (18. * f32::from(b.fuel.charges) / 20.).ceil();
+    p.rect_filled(layout.rect(16., 21., 18., 3.), 0., classic::WELL);
+    if fill > 0. {
+        p.rect_filled(
+            layout.rect(16., 21., fill, 3.),
+            0.,
+            Color32::from_rgb(226, 121, 17),
+        );
+    }
+    let arrow = layout.rect(100., 1., 5., 25.);
+    p.rect_filled(arrow, 0., classic::WELL);
+    for i in 0..4 {
+        p.rect_filled(
+            layout.rect(98. + i as f32, 24. + i as f32, 9. - 2. * i as f32, 1.),
+            0.,
+            classic::WELL,
+        );
+    }
+    if b.remaining > 0 {
+        let progress = 1. - f32::from(b.remaining) / f32::from(BREW_TICKS);
+        p.rect_filled(
+            layout.rect(100., 1., 5., (25. * progress).ceil()),
+            0.,
+            Color32::WHITE,
+        );
+        for i in 0..4 {
+            let y = (b.remaining / 2 + i * 6) % 24;
+            let bubble = layout.rect(63. + f32::from(y % 5), y.into(), 3., 3.);
+            p.rect_filled(bubble, 0., Color32::WHITE);
+            p.rect_filled(bubble.shrink(layout.unit), 0., classic::WELL);
+        }
+    }
+    label(
+        ui,
+        layout.rect(7., 36., 44., 10.),
+        format!("Fuel {}/20", b.fuel.charges),
+    );
+    label(ui, layout.rect(109., 0., 56., 10.), "Ingredient");
+    label(ui, layout.rect(121., 37., 45., 11.), "Bottles");
+    label(ui, layout.rect(7., 60., 162., 12.), brew_status(b));
+    slot_at(
+        ui,
+        layout.cell(16., 0.),
+        b.fuel.powder,
+        Slot::Brew(4),
+        grid,
+        None,
+    );
+    slot_at(
+        ui,
+        layout.cell(78., 0.),
+        b.ingredient,
+        Slot::Brew(3),
+        grid,
+        None,
+    );
+    for (i, (x, y)) in [(55., 34.), (78., 41.), (101., 34.)]
+        .into_iter()
+        .enumerate()
+    {
+        slot_at(
+            ui,
+            layout.cell(x, y),
+            b.bottles[i],
+            Slot::Brew(i as u8),
+            grid,
+            None,
+        );
     }
 }
 
@@ -85,80 +163,156 @@ fn cook_progress(block: Block, f: &Furnace) -> f32 {
     f32::from(f.cook_ticks) / f32::from(f.recipe_ticks(block))
 }
 
-pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace) {
-    let width = ui.available_width().min(110.);
-    ui.vertical(|ui| {
-        ui.add(
-            meter(cook_progress(block, f))
-                .desired_width(width)
-                .text(egui::RichText::new(furnace_status(block, f)).size(14.)),
+pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace, grid: &mut sweep::Grid) {
+    let layout = classic::Layout::new(ui, 54.);
+    layout.arrow(ui, 80., 18., cook_progress(block, f));
+    let active = f.burn_left > 0;
+    let phase = if active {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(125));
+        ui.input(|i| (i.time * 8.) as usize % 4)
+    } else {
+        0
+    };
+    // Three tongues of flame. The host reports remaining ticks, not the
+    // initial fuel duration, so display the exact time alongside the fire.
+    for (i, x) in [57., 61., 65.].into_iter().enumerate() {
+        let height = [10, 13, 11, 9][(phase + i) % 4];
+        for row in 0..height {
+            let bend = [1., 0., 1., 2., 1.][row / 3];
+            let y = 32. - row as f32;
+            if !active {
+                let steam = layout.rect(x + bend, y, 2., 1.);
+                ui.painter().rect_filled(steam, 0., classic::WELL);
+                ui.painter()
+                    .rect_filled(layout.rect(x + bend + 2., y, 1., 1.), 0., Color32::WHITE);
+                continue;
+            }
+            let (offset, width) = if row < 5 {
+                (0., 4.)
+            } else if row < 8 {
+                (bend - 1., 3.)
+            } else {
+                (bend, 2.)
+            };
+            ui.painter().rect_filled(
+                layout.rect(x + offset, y, width, 1.),
+                0.,
+                Color32::from_rgb(239, 88, 12),
+            );
+            if row < height / 2 {
+                ui.painter().rect_filled(
+                    layout.rect(x + bend, y, 2., 1.),
+                    0.,
+                    Color32::from_rgb(255, 197, 30),
+                );
+            }
+        }
+    }
+    if active {
+        ui.painter().rect_filled(
+            layout.rect(58., 30., 10., 3.),
+            0.,
+            Color32::from_rgb(255, 231, 100),
         );
-        ui.label(egui::RichText::new(format!("Fuel {}s", f.burn_left.div_ceil(20))).size(14.));
-    });
+    }
+    label(ui, layout.rect(8., 3., 42., 12.), "Input");
+    label(ui, layout.rect(8., 39., 42., 12.), "Fuel");
+    label(ui, layout.rect(139., 21., 30., 12.), "Result");
+    label(ui, layout.rect(77., 1., 74., 11.), furnace_status(block, f));
+    label(
+        ui,
+        layout.rect(77., 42., 74., 11.),
+        format!("Fuel {}s", f.burn_left.div_ceil(20)),
+    );
+    slot_at(
+        ui,
+        layout.cell(55., 0.),
+        f.input,
+        Slot::SmeltInput,
+        grid,
+        None,
+    );
+    slot_at(ui, layout.cell(55., 36.), f.fuel, Slot::Fuel, grid, None);
+    slot_at(
+        ui,
+        layout.rect(111., 14., 26., 26.),
+        f.output,
+        Slot::SmeltResult,
+        grid,
+        None,
+    );
 }
 
 pub(super) fn horse(
     ui: &mut egui::Ui,
     id: u64,
     tack: Option<MountGear>,
-    cmd: &mut Option<Command>,
+    cargo: Option<&[Option<Stack>]>,
+    grid: &mut sweep::Grid,
 ) {
     use rustcraft_survival::life::horses::TackSlot;
     let Some((kind, tack)) = tack else {
-        ui.label("Waiting for the mount…");
+        ui.colored_label(classic::INK, "Waiting for the mount…");
         return;
     };
-    ui.horizontal(|ui| {
-        for (slot, caption, ghost) in [
-            (TackSlot::Saddle, "Saddle", 329),
-            (
-                TackSlot::Armor,
-                "Armor",
-                if kind.nautilus() { 527 } else { 417 },
-            ),
-        ] {
-            let (caption, ghost) = if slot == TackSlot::Armor && TackSlot::can_decorate(kind) {
-                ("Carpet", 171)
-            } else if slot.allowed(kind) {
-                (caption, ghost)
-            } else {
-                continue;
-            };
-            let stack = tack.get(slot);
-            ui.push_id((id, ghost), |ui| {
-                let size = side(ui.ctx());
-                let (rect, response) =
-                    ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
-                let p = ui.painter();
-                crate::game_app::slot_well(
-                    p,
-                    rect,
-                    response.contains_pointer() || response.has_focus(),
-                    false,
-                );
-                crate::item_art::icon(
-                    p,
-                    rect.shrink(size * 0.1),
-                    stack.unwrap_or(Stack::one(ghost)),
-                );
-                if stack.is_none() {
-                    p.rect_filled(rect.shrink(2.), 0., Color32::from_black_alpha(152));
-                }
-                let inspecting = match stack {
-                    Some(item) => tooltip::item(&response, item, "", true),
-                    None => tooltip::hint(&response, caption, true),
-                };
-                if !inspecting && (response.clicked() || response.secondary_clicked()) {
-                    *cmd = Some(Command::HorseSlot {
-                        id,
-                        slot,
-                        expected: stack,
-                    });
-                }
-            });
-            ui.label(egui::RichText::new(caption).size(14.));
+    let layout = classic::Layout::new(ui, 54.);
+    let mut y = 0.;
+    for (slot, caption, ghost) in [
+        (TackSlot::Saddle, "Saddle", 329),
+        (
+            TackSlot::Armor,
+            "Armor",
+            if kind.nautilus() { 527 } else { 417 },
+        ),
+    ] {
+        let (caption, ghost) = if slot == TackSlot::Armor && TackSlot::can_decorate(kind) {
+            ("Carpet", 171)
+        } else if slot.allowed(kind) {
+            (caption, ghost)
+        } else {
+            continue;
+        };
+        let stack = tack.get(slot);
+        let rect = layout.cell(7., y);
+        let response = ui.interact(rect, ui.id().with((id, ghost)), egui::Sense::click());
+        let size = rect.width();
+        let p = ui.painter();
+        classic::well(
+            p,
+            rect,
+            response.contains_pointer() || response.has_focus(),
+            false,
+        );
+        crate::item_art::icon(
+            p,
+            rect.shrink(size * 0.1),
+            stack.unwrap_or(Stack::one(ghost)),
+        );
+        if stack.is_none() {
+            p.rect_filled(rect.shrink(2.), 0., Color32::from_black_alpha(152));
         }
-    });
+        let inspecting = match stack {
+            Some(item) => tooltip::item(&response, item, "", true),
+            None => tooltip::hint(&response, caption, true),
+        };
+        if !inspecting && (response.clicked() || response.secondary_clicked()) {
+            grid.cmd = Some(Command::HorseSlot {
+                id,
+                slot,
+                expected: stack,
+            });
+        }
+        label(ui, layout.rect(26., y, 47., 18.), caption);
+        y += 18.;
+    }
+    if let Some(slots) = cargo {
+        let columns = (slots.len() / 3).max(1);
+        for (i, &value) in slots.iter().enumerate() {
+            let rect = layout.cell(79. + 18. * (i % columns) as f32, 18. * (i / columns) as f32);
+            slot_at(ui, rect, value, Slot::Chest(i as u8), grid, None);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -289,9 +443,7 @@ mod tests {
                     );
                     found.push(t.galley.text().to_owned());
                 }
-                egui::Shape::Rect(r)
-                    if r.rect.size() == egui::Vec2::splat(side(ctx)) && r.stroke.width > 0. =>
-                {
+                egui::Shape::Rect(r) if crate::survival_ui::classic::is_slot(ctx, &r) => {
                     slots.push(r.rect)
                 }
                 _ => {}
@@ -425,8 +577,7 @@ mod tests {
                         .rev()
                         .filter_map(|s| match &s.shape {
                             egui::Shape::Rect(r)
-                                if r.rect.size() == egui::Vec2::splat(side(&ctx))
-                                    && r.stroke.width > 0. =>
+                                if crate::survival_ui::classic::is_slot(&ctx, r) =>
                             {
                                 Some((r.rect, s.clip_rect.intersect(screen)))
                             }
@@ -434,7 +585,12 @@ mod tests {
                         })
                         .take(expected)
                         .collect();
-                    assert_eq!(slots.len(), expected);
+                    assert_eq!(
+                        slots.len(),
+                        expected,
+                        "{:?} {screen:?} {touch}",
+                        actor.station
+                    );
                     for (i, (r, clip)) in slots.into_iter().enumerate() {
                         assert!(
                             clip.contains_rect(r),
@@ -541,8 +697,7 @@ mod tests {
                 for s in settled.shapes {
                     match s.shape {
                         egui::Shape::Rect(r)
-                            if r.rect.size() == egui::Vec2::splat(side(&ctx))
-                                && r.stroke.width > 0.
+                            if crate::survival_ui::classic::is_slot(&ctx, &r)
                                 && s.clip_rect.contains_rect(r.rect)
                                 && screen.contains_rect(r.rect) =>
                         {

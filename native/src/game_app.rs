@@ -43,7 +43,7 @@ mod world_tools;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
 pub(crate) use theme::{
-    GOLD, HINT, control_edges, dialog, heading, menu_frame, menu_style, primary, slot_well,
+    GOLD, HINT, control_edges, dialog, heading, menu_frame, menu_style, primary,
 };
 
 use crate::{

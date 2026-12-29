@@ -13,28 +13,15 @@ pub(super) fn show(
         _ => return,
     };
     let side = side(ui.ctx());
-    let pitch = side + ui.spacing().item_spacing.x;
-    let height = pitch * 2. + side;
-    let (area, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), height),
-        egui::Sense::hover(),
-    );
     let Some(slots) = storage.filter(|s| s.len() == 9) else {
-        ui.painter().text(
-            area.center(),
-            Align2::CENTER_CENTER,
-            "Waiting for inventory…",
-            egui::FontId::proportional(15.),
-            crate::game_app::HINT,
-        );
+        waiting(ui);
         return;
     };
-    let extra = if disabled.is_some() { 3. * pitch } else { 0. };
-    let start = area.center() - egui::vec2(height + extra, height) * 0.5;
+    let layout = classic::Layout::new(ui, 54.);
+    let left = if disabled.is_some() { 25. } else { 61. };
     for (i, &value) in slots.iter().enumerate() {
         let slot = Slot::Chest(i as u8);
-        let offset = egui::vec2((i % 3) as f32, (i / 3) as f32) * pitch;
-        let rect = egui::Rect::from_min_size(start + offset, egui::Vec2::splat(side));
+        let rect = layout.cell(left + 18. * (i % 3) as f32, 18. * (i / 3) as f32);
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             if disabled.is_some_and(|mask| mask & (1 << i) != 0) {
                 locked(ui, slot, actor.pack.cursor.is_none(), actions);
@@ -45,9 +32,9 @@ pub(super) fn show(
     }
     if disabled.is_some() {
         let result = rustcraft_survival::life::crafter_result(slots);
-        let center = start + egui::vec2(5. * pitch, height * 0.5);
-        craft_arrow(ui, center - egui::vec2(1.25 * pitch, 0.), side * 1.25);
-        let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
+        let rect = layout.rect(129., 14., 26., 26.);
+        let center = rect.center();
+        layout.arrow(ui, 91., 18., 0.);
         let preview = ui.interact(rect, ui.id().with("preview"), egui::Sense::click());
         if let Some(stack) = result {
             tooltip::item(&preview, stack, "Requires a redstone pulse", false);
@@ -55,16 +42,16 @@ pub(super) fn show(
             tooltip::hint(&preview, "No recipe", false);
         }
         let p = ui.painter();
-        crate::game_app::slot_well(p, rect, false, result.is_some());
-        paint_slot(p, rect, Slot::CraftResult, result);
+        classic::well(p, rect, false, result.is_some());
+        paint_slot(p, rect.shrink(4. * layout.unit), Slot::CraftResult, result);
         let font = egui::FontId::proportional((side * 0.5).clamp(12., 16.));
-        let offset = egui::vec2(0., pitch);
+        let offset = egui::vec2(0., 20. * layout.unit);
         p.text(
             center - offset,
             Align2::CENTER_CENTER,
             "Preview",
             font.clone(),
-            crate::game_app::HINT,
+            classic::INK,
         );
         p.text(
             center + offset,
@@ -75,7 +62,7 @@ pub(super) fn show(
                 "No recipe"
             },
             font,
-            crate::game_app::HINT,
+            classic::INK,
         );
     }
 }
@@ -84,7 +71,7 @@ fn locked(ui: &mut egui::Ui, slot: Slot, empty_hand: bool, actions: &mut sweep::
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click());
     let p = ui.painter();
-    crate::game_app::slot_well(
+    classic::well(
         p,
         rect,
         button.contains_pointer() || button.has_focus(),

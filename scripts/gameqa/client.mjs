@@ -14,30 +14,29 @@ export function checkFrame(rgb, expected) {
     return Math.abs(rgb[i] - r) <= 4 && Math.abs(rgb[i + 1] - g) <= 4 && Math.abs(rgb[i + 2] - b) <= 4
   }
 
-  // Find each row of 40px inventory slots from its top and bottom
-  // outlines. Leave room for a hovered slot and the selected one.
+  // Nine touching 54px wells, with a three-pixel bevel and an inner
+  // selection outline. Check all four edges so partial frames fail.
   const rows = [], highlights = []
-  const gold = (x, y) => near(x, y, 255, 172, 110)
-  for (let y = 310; y < 570; y++) {
+  const gold = (x, y) => near(x, y, 255, 232, 148)
+  for (let y = 310; y < 610; y++) {
     let wells = 0
-    for (let x = 448; x < 832; x += 43) {
-      if (near(x + 20, y, 81, 103, 125) && near(x + 20, y + 39, 81, 103, 125) &&
-          near(x + 20, y + 20, 12, 20, 33)) wells++
-      if (!gold(x + 20, y) || !gold(x + 20, y + 39)) continue
+    for (let x = 397; x < 883; x += 54) {
+      if (!near(x + 27, y, 55, 55, 55) || near(x + 27, y - 1, 55, 55, 55)) continue
+      if (near(x + 27, y + 52, 255, 255, 255) && near(x + 27, y + 27, 139, 139, 139)) wells++
+      if (!gold(x + 27, y + 4) || !gold(x + 27, y + 49)) continue
       let edges = 0
-      for (let d = 4; d < 36; d++) {
-        if (gold(x + d, y) && gold(x + d, y + 39) && gold(x, y + d) && gold(x + 39, y + d)) edges++
+      for (let d = 6; d < 48; d++) {
+        if (gold(x + d, y + 4) && gold(x + d, y + 49) && gold(x + 4, y + d) && gold(x + 49, y + d)) edges++
       }
-      if (edges >= 28) highlights.push([x, y])
+      if (edges >= 38) highlights.push([x, y])
     }
     if (wells >= 7) rows.push(y)
   }
   if (expected === 'inventory') {
-    // Three rows at 3px spacing, then the belt below a 6px separator.
     const [first, second, third, belt] = rows
-    if (rows.length !== 4 || second - first !== 43 || third - second !== 43 ||
-        belt - third !== 52 || highlights.length !== 1 || highlights[0][0] !== 620 || highlights[0][1] !== belt ||
-        !near(640, belt + 20, 40, 57, 75)) {
+    if (rows.length !== 4 || second - first !== 54 || third - second !== 54 ||
+        belt - third !== 66 || highlights.length !== 1 || highlights[0][0] !== 613 || highlights[0][1] !== belt ||
+        !near(640, belt + 27, 139, 139, 139)) {
       throw Error('Expected inventory grid and only belt slot 5 selected: ' + JSON.stringify({ rows, highlights }))
     }
     return expected

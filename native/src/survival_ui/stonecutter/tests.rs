@@ -135,8 +135,7 @@ fn check_panel(source: Stack, choice: usize, expected: Stack) {
                 .into_iter()
                 .filter_map(|s| {
                     if let egui::Shape::Rect(r) = s.shape
-                        && r.rect.size() == egui::Vec2::splat(side(&ctx))
-                        && r.stroke.width > 0.
+                        && crate::survival_ui::classic::is_slot(&ctx, &r)
                         && s.clip_rect.contains_rect(r.rect)
                         && screen.contains_rect(r.rect)
                     {

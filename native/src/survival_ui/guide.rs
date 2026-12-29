@@ -412,7 +412,7 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
             },
         );
         let hot = enabled && (response.hovered() || response.has_focus());
-        crate::game_app::slot_well(ui.painter(), r, hot, id == 9);
+        classic::well(ui.painter(), r, hot, id == 9);
         if let Some(s) = stack {
             paint_slot(ui.painter(), r, Slot::CraftResult, Some(s));
             let hint = plan

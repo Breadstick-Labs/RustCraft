@@ -92,11 +92,17 @@ fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
     })
 }
 
-fn station_accepts(actor: &Explorer, slot: Slot, s: Stack) -> bool {
-    let station = &actor.station;
-    match (station, slot) {
-        (Station::Workshop(_, kind), Slot::Grid(i)) => kind.accepts(i, s, actor.pack.grid.slots[0]),
-        _ => station.fits_input(slot, s) && accepts(slot, s),
+impl Explorer {
+    /// Item policy for an already resolved address, shared by drag previews
+    /// and live transfers. The host separately resolves container bounds,
+    /// disabled cells, shulker nesting and ownership against the world.
+    pub fn accepts_slot_item(&self, slot: Slot, stack: Stack) -> bool {
+        match (&self.station, slot) {
+            (Station::Workshop(_, kind), Slot::Grid(i)) => {
+                kind.accepts(i, stack, self.pack.grid.slots[0])
+            }
+            _ => self.station.fits_input(slot, stack) && accepts(slot, stack),
+        }
     }
 }
 
@@ -239,7 +245,7 @@ impl Life {
                         && !(held.is_shulker_box() && self.shulker_slot(actor, slot))
                         && let Some(dest) = self.slot_value(actor, slot)
                         && let Some(next) = targets.placement(slot, held, dest)
-                        && station_accepts(actor, slot, next)
+                        && actor.accepts_slot_item(slot, next)
                         && next.valid_for_transfer()
                     {
                         self.set_slot(actor, slot, Some(next));
@@ -384,8 +390,8 @@ impl Life {
         };
         if source.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, to)
             || target.is_some_and(Stack::is_shulker_box) && self.shulker_slot(actor, from)
-            || source.is_some_and(|s| !station_accepts(actor, to, s))
-            || target.is_some_and(|s| !station_accepts(actor, from, s))
+            || source.is_some_and(|s| !actor.accepts_slot_item(to, s))
+            || target.is_some_and(|s| !actor.accepts_slot_item(from, s))
         {
             return;
         }
@@ -569,7 +575,20 @@ impl Life {
                 Station::Brew(_) if accepts(Slot::Brew(0), stack) => {
                     targets.extend((0..3).map(Slot::Brew))
                 }
-                Station::Brew(_) if accepts(Slot::Brew(4), stack) => targets.push(Slot::Brew(4)),
+                Station::Brew(p) if accepts(Slot::Brew(4), stack) => {
+                    // Blaze powder is also a reagent. Only fall back when
+                    // none fits as fuel, never split one transfer across roles.
+                    let full = self
+                        .stand(p)
+                        .fuel
+                        .powder
+                        .is_some_and(|s| !s.can_merge(stack));
+                    targets.push(if full && accepts(Slot::Brew(3), stack) {
+                        Slot::Brew(3)
+                    } else {
+                        Slot::Brew(4)
+                    });
+                }
                 Station::Brew(_) if accepts(Slot::Brew(3), stack) => targets.push(Slot::Brew(3)),
                 Station::Brew(_) => return,
                 _ if matches!(from, Slot::Bag(_)) => targets.extend((0..9).map(Slot::Belt)),
