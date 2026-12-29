@@ -39,6 +39,10 @@ class Shore(TestCase):
         base = dict(hit=[4, 99, 4], boat=None, support=9, edit=None, water_bottles=0)
         for key, before, after in [
             ("Survival/high/Water/6/325", dict(held=326, support=0, edit=[4, 99, 4]), dict(held=325)),
+            ("Survival/bank/FlowingWater/1/325", dict(held=325, support=8, hit=[4, 98, 3]),
+             dict(hit=[4, 99, 4])),
+            ("Creative/high/FallingWater/3/325", dict(held=325, support=8, hit=None),
+             dict(hit=[4, 96, 4])),
             ("Creative/bank/Water/5/374", dict(held=374, water_bottles=1), dict(water_bottles=0)),
             ("Survival/low/Ice/1/111", dict(held=111, support=79), dict(edit=[4, 100, 4])),
             ("Survival/bank/PackedIce/2/333", dict(held=0, support=4171, boat=[4.5, 100, 4.5]),
