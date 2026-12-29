@@ -106,15 +106,20 @@ impl Explorer {
     pub(super) fn weapon_progress(&self, now: u64) -> Option<u8> {
         let held = self.weapon?;
         let elapsed = now.saturating_sub(held.since);
-        Some(match crate::equipment(held.item).kind {
+        let pose = match crate::equipment(held.item).kind {
             crate::EquipmentKind::Bow => 1 + elapsed.min(20) as u8,
             crate::EquipmentKind::Crossbow => 1 + (elapsed.min(25) * 4 / 5) as u8,
             crate::EquipmentKind::Trident => 1 + 2 * elapsed.min(10) as u8,
-            crate::EquipmentKind::Spear => spear::profile(held.item)?.pose(elapsed, held.offhand),
+            crate::EquipmentKind::Spear => spear::profile(held.item)?.pose(elapsed),
             crate::EquipmentKind::Shield if elapsed < u64::from(GUARD_DELAY) => {
                 FIRST_GUARD_POSE + elapsed as u8
             }
             _ => 0,
+        };
+        Some(if held.offhand {
+            pose | super::offhand::LEFT
+        } else {
+            pose
         })
     }
 
@@ -178,7 +183,11 @@ impl Explorer {
         {
             return false;
         }
-        let slot = &mut self.pack.items.belt[held.slot];
+        let slot = if held.offhand {
+            &mut self.gear.offhand
+        } else {
+            &mut self.pack.items.belt[held.slot]
+        };
         if slot.is_none_or(|stack| stack.id != SHIELD) {
             return false;
         }
@@ -209,6 +218,10 @@ impl Life {
     pub(super) fn finish_loading(&self, a: &mut Explorer) {
         let Some(held) = a.weapon else { return };
         if held.item != 532 || self.time.saturating_sub(held.since) < 25 {
+            return;
+        }
+        if held.offhand {
+            a.with_offhand(held.slot, |actor| self.finish_loading(actor));
             return;
         }
         a.weapon = None;

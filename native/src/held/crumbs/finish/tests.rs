@@ -28,7 +28,7 @@ fn snapshot(actor: &Explorer, now: u64) -> Peer {
         pitch: 0.05,
         swing: 0,
         weapon_pose: None,
-        offhand_spear: None,
+        offhand: None,
         sneak: true,
         name: "Guest".into(),
         skin: None,

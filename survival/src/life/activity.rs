@@ -123,6 +123,8 @@ pub enum Feedback {
 /// Sent to the controlling client only. A loaded save has no held buttons.
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Interaction {
+    /// Hand that owns the current gesture. The hotbar slot still binds cancellation.
+    pub offhand: bool,
     pub activity: Activity,
     pub notice: Option<(Feedback, u64)>,
     /// A hint such as Hold can replace the label before the next frame.

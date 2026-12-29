@@ -1032,7 +1032,7 @@ impl Actors {
                 } else {
                     gait.look.sample(peer, moving, frame.tick)
                 };
-                let ranges = avatars::append_explorer(
+                let (ranges, _) = avatars::append_explorer(
                     vertices,
                     peer,
                     layer,

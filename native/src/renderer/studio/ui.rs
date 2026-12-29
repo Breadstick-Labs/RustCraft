@@ -1111,6 +1111,7 @@ impl Studio {
                     vec2(ui.available_width(), 184.),
                     peer.armor,
                     peer.held,
+                    peer.offhand,
                 );
             });
         heading(ui, "STACK DATA");

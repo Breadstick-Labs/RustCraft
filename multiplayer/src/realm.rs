@@ -738,7 +738,7 @@ impl<S> Simulation<S> {
                 held: actor.pack.items.belt[v.player.slot],
                 swing: actor.swing,
                 weapon_pose: actor.main_pose(),
-                offhand_spear: actor.offhand_spear(),
+                offhand: actor.offhand_view(),
                 sneak: v.player.sneaking,
                 pitch: v.player.pitch,
                 skin: {

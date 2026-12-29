@@ -3,8 +3,8 @@
 pub(crate) mod crumbs;
 mod model;
 mod spear;
-use rustcraft_survival::life::combat::spear::OffhandSpear;
-pub(crate) use spear::attach_left;
+use rustcraft_survival::life::Offhand;
+
 #[cfg(test)]
 mod stonecutter;
 #[cfg(feature = "item-studio")]
@@ -156,7 +156,7 @@ impl Equip {
 
 #[derive(Clone, Copy)]
 pub struct Hand {
-    left: Option<OffhandSpear>,
+    left: Option<Offhand>,
     stack: Option<Stack>,
     equipped: bool,
     meal: Option<f32>,
@@ -312,16 +312,17 @@ impl Hand {
         self
     }
 
-    pub fn with_spear(mut self, left: Option<OffhandSpear>) -> Self {
+    pub fn with_offhand(mut self, left: Option<Offhand>) -> Self {
         self.left = left;
         self
     }
     pub fn eating(mut self, item: u16, progress: f32) -> Self {
         // The previous bottle can still be lowering when a new drink starts.
-        if self.equipped
-            && self
-                .stack
-                .is_some_and(|s| s.id == item && rustcraft_survival::life::consumable_stack(s))
+        if self.left.is_some_and(|s| s.active && s.stack.id == item)
+            || self.equipped
+                && self
+                    .stack
+                    .is_some_and(|s| s.id == item && rustcraft_survival::life::consumable_stack(s))
         {
             self.meal = Some(progress);
         }
@@ -529,11 +530,36 @@ impl Hand {
         pose
     }
 
-    pub fn vertices(self, out: &mut Vec<Vertex>) {
+    pub fn vertices(mut self, out: &mut Vec<Vertex>) {
         if let Some(left) = self.left {
-            spear::first_person(out, self, left);
+            let mut other = Hand {
+                stack: Some(left.stack),
+                left: None,
+                meal: None,
+                pose: left.pose,
+                swing: 0.,
+                lower: 0.,
+                sway: Vec2::new(-self.sway.x, self.sway.y),
+                ..self
+            };
+            if left.active {
+                other.meal = self.meal.take();
+                other.swing = std::mem::take(&mut self.swing);
+            }
+            other.append(out, true);
         }
-        let pose = self.transform();
+        self.append(out, false);
+        if let Some(burst) = self.burst {
+            burst.camera(out, self.aspect);
+        }
+    }
+
+    fn append(self, out: &mut Vec<Vertex>, left: bool) {
+        let mut pose = self.transform();
+        if left {
+            pose.wrist.x *= -1.;
+            pose.rotation = mirrored(pose.rotation);
+        }
         model::append(
             out,
             self.stack,
@@ -548,10 +574,12 @@ impl Hand {
             let origin = pose.wrist + Vec3::new(-3.6, 5.6, 3.1) * pose.size;
             crumbs::append(out, stack, t, origin, Quat::IDENTITY, pose.size);
         }
-        if let Some(burst) = self.burst {
-            burst.camera(out, self.aspect);
-        }
     }
+}
+
+// Reflect the grip about the camera while preserving mesh winding.
+fn mirrored(q: Quat) -> Quat {
+    Quat::from_xyzw(q.x, -q.y, -q.z, q.w)
 }
 
 fn bite_motion(progress: f32) -> (f32, f32) {
@@ -577,39 +605,50 @@ fn windup(pose: Option<u8>) -> f32 {
 }
 
 pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
-    let (right, left) = main_angles(p, stride);
-    let left = p
-        .offhand_spear
-        .map_or(left, |s| spear::arm(s.pose, 0.30 - 0.5 * stride, p.pitch));
+    let left_active = p.offhand.is_some_and(|s| s.active);
+    let (right, free) = hand_angles(p, p.held, p.weapon_pose, stride, !left_active);
+    let left = p.offhand.map_or(free, |s| {
+        hand_angles(p, Some(s.stack), s.pose, -stride, left_active).0
+    });
     (right, left)
 }
 
-fn main_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
-    let swing = 1. - f32::from(p.swing.min(6)) / 6.;
-    let resting = if p.held.is_some() {
+fn hand_angles(
+    p: &rustcraft_net::Peer,
+    stack: Option<Stack>,
+    pose: Option<u8>,
+    stride: f32,
+    active: bool,
+) -> (f32, f32) {
+    let swing = if active {
+        1. - f32::from(p.swing.min(6)) / 6.
+    } else {
+        0.
+    };
+    let resting = if stack.is_some() {
         0.30 + 0.5 * stride
     } else {
         stride
     };
-    if p.gesture.meal_tick.is_some() {
+    if active && p.gesture.meal_tick.is_some() {
         let (lift, bite) = meal_motion(p);
         let angle = 0.57 + p.pitch.clamp(-0.8, 0.8) * 0.12 + 0.043 * bite;
         return (resting + (angle - resting) * lift, -stride);
     }
     let right = resting + arc(swing) * (1.6 + p.pitch * 0.7) - 0.36 * (swing * PI).sin();
-    if grip(p.held) == Grip::Spear {
-        return (spear::arm(p.weapon_pose, right, p.pitch), -stride);
+    if grip(stack) == Grip::Spear {
+        return (spear::arm(pose, right, p.pitch), -stride);
     }
-    if grip(p.held) == Grip::Trident {
-        let draw = windup(p.weapon_pose);
+    if grip(stack) == Grip::Trident {
+        let draw = windup(pose);
         return (right + (2.42 + 0.28 * p.pitch - right) * draw, -stride);
     }
-    if p.held.and_then(Stack::loaded_arrow).is_some() {
+    if stack.and_then(Stack::loaded_arrow).is_some() {
         return (FRAC_PI_2 + p.pitch, 1.34 + p.pitch);
     }
-    match p.weapon_pose {
+    match pose {
         Some(0 | 22..) => {
-            let lift = rustcraft_survival::life::combat::guard_lift(p.weapon_pose);
+            let lift = rustcraft_survival::life::combat::guard_lift(pose);
             (
                 right + (1.2 + p.pitch * 0.45 - right) * lift,
                 -stride * (1. - 0.6 * lift),
@@ -623,15 +662,46 @@ fn main_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
 /// The wrist and the object use the same shoulder rotation, including when
 /// the player is crouching. The model origin lies on the handle.
 pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f32, crouch: f32) {
-    let Some(stack) = p.held else { return };
+    attach_hand(out, p, body, arm, crouch, None);
+}
+
+pub(crate) fn attach_left(
+    out: &mut Vec<Vertex>,
+    p: &rustcraft_net::Peer,
+    body: Quat,
+    arm: f32,
+    crouch: f32,
+) {
+    if let Some(left) = p.offhand {
+        attach_hand(out, p, body, arm, crouch, Some(left));
+    }
+}
+
+fn attach_hand(
+    out: &mut Vec<Vertex>,
+    p: &rustcraft_net::Peer,
+    body: Quat,
+    arm: f32,
+    crouch: f32,
+    left: Option<Offhand>,
+) {
+    let (stack, pose) = match left {
+        Some(s) => (s.stack, s.pose),
+        None => {
+            let Some(stack) = p.held else { return };
+            (stack, p.weapon_pose)
+        }
+    };
+    let active = left.is_some() == p.offhand.is_some_and(|s| s.active);
+    let meal = p.gesture.meal_tick.filter(|_| active);
     let bend = Quat::from_rotation_x(arm);
     // Distance is from the arm's center to the grip. Lift is along the
     // model's own axis, so a stem or torch handle stays inside the fist.
     let (offset, lift, tilt, yaw, size) = match grip(Some(stack)) {
         Grip::Tool => (0.85, 0., -1.39, 1.42, 0.84),
-        Grip::Spear => return spear::attach(out, p, body, arm, crouch, None),
+        Grip::Spear => return spear::attach(out, p, body, arm, crouch, left),
         Grip::Trident => {
-            let draw = windup(p.weapon_pose);
+            let draw = windup(pose);
             let tilt = (1.38 - arm).min(1.) - 0.85 * arc(1. - f32::from(p.swing.min(6)) / 6.);
             (0.45, 0., tilt + (p.pitch - arm - tilt) * draw, 0., 0.69)
         }
@@ -641,7 +711,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
             2.7,
             0.,
             -arm,
-            -1.19 + rustcraft_survival::life::combat::guard_lift(p.weapon_pose),
+            -1.19 + rustcraft_survival::life::combat::guard_lift(pose),
             0.96,
         ),
         Grip::Block if matches!(stack.id, 4257..=4272) => (2.0, 4.1, -0.18, -0.42, 0.47),
@@ -662,7 +732,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
     let mut wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
     let guard = if grip(Some(stack)) == Grip::Shield {
         0.05
-    } else if p.weapon_pose == Some(0) {
+    } else if pose == Some(0) {
         0.89
     } else {
         0.06
@@ -672,7 +742,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         * Quat::from_rotation_x(tilt)
         * Quat::from_rotation_y(yaw);
     let mut raised = false;
-    if p.gesture.meal_tick.is_some() {
+    if meal.is_some() {
         let (weight, bite) = meal_motion(p);
         raised = weight >= 0.5;
         let lower = forearm(p, arm);
@@ -690,18 +760,22 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
         orientation = orientation.slerp(face, weight);
     }
     let scale = 1.8 / 32.;
+    if left.is_some() {
+        wrist.x *= -1.;
+        orientation = mirrored(orientation);
+    }
     let center = Vec3::from(p.feet) + body * wrist * scale;
     let orientation = body * grip_rotation(Some(stack), orientation);
     model::append(
         out,
         Some(stack),
-        p.weapon_pose,
+        pose,
         raised,
         center + orientation * Vec3::Y * lift * scale,
         orientation,
         scale * size,
     );
-    if let Some(tick) = p.gesture.meal_tick {
+    if let Some(tick) = meal {
         let t = f32::from(tick) / rustcraft_survival::life::MEAL_TICKS as f32;
         let mouth = Vec3::new(0.7, 24.8 - crouch, -8.);
         let origin = Vec3::from(p.feet) + body * mouth * scale;
@@ -728,7 +802,7 @@ mod tests {
                 yaw: 0.,
                 pitch: 0.,
                 swing: 0,
-                offhand_spear: None,
+                offhand: None,
                 weapon_pose: None,
                 sneak: crouch != 0.,
                 name: String::new(),
@@ -1141,7 +1215,7 @@ mod tests {
                     yaw: 0.8,
                     pitch: 0.,
                     swing,
-                    offhand_spear: None,
+                    offhand: None,
                     weapon_pose: None,
                     sneak: false,
                     name: String::new(),
@@ -1194,7 +1268,7 @@ mod tests {
         }
     }
 
-    fn projected_extents(vertices: &[Vertex], aspect: f32) -> (Vec2, Vec2) {
+    pub(super) fn projected_extents(vertices: &[Vertex], aspect: f32) -> (Vec2, Vec2) {
         let mut low = Vec2::splat(f32::INFINITY);
         let mut high = -low;
         for v in vertices {
@@ -1273,8 +1347,12 @@ mod tests {
                     let mut right = Vec::new();
                     hand.vertices(&mut right);
                     let mut both = Vec::new();
-                    hand.with_spear(Some(OffhandSpear { item, pose }))
-                        .vertices(&mut both);
+                    hand.with_offhand(Some(Offhand {
+                        stack: Stack::one(item),
+                        pose,
+                        active: true,
+                    }))
+                    .vertices(&mut both);
                     assert_eq!(both.len(), 2 * right.len());
                     let (lo, hi) = projected_extents(&right, aspect);
                     let (l, h) = projected_extents(&both[..right.len()], aspect);
@@ -1336,7 +1414,7 @@ mod tests {
                 yaw: 0.3,
                 pitch,
                 swing: 0,
-                offhand_spear: None,
+                offhand: None,
                 weapon_pose: None,
                 sneak: false,
                 name: String::new(),
@@ -1908,7 +1986,7 @@ mod tests {
                         yaw: 0.8,
                         pitch,
                         swing: 0,
-                        offhand_spear: None,
+                        offhand: None,
                         weapon_pose: None,
                         sneak: true,
                         name: String::new(),
@@ -2050,7 +2128,7 @@ mod tests {
                 yaw: 0.,
                 pitch: 0.,
                 swing: 0,
-                offhand_spear: None,
+                offhand: None,
                 weapon_pose: None,
                 sneak: false,
                 name: String::new(),
@@ -2107,3 +2185,6 @@ mod tests {
         assert_eq!(hand.lower, 0.);
     }
 }
+
+#[cfg(test)]
+mod offhand;
