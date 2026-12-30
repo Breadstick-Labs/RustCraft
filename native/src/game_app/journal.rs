@@ -1,4 +1,6 @@
 //! Player statistics and achievement notifications.
+mod badge;
+
 use super::Desktop;
 use crate::audio::JournalCue;
 use eframe::egui::{self, Color32};
@@ -182,9 +184,45 @@ impl Journal {
                     .then_some("New recipes in the recipe guide"),
             )
     }
+
+    /// Small touch notices share a narrow gap with the action prompt.
+    /// Only full size award rows have room for their journal icon.
+    pub(super) fn message_row(
+        &self,
+        ui: &mut egui::Ui,
+        index: usize,
+        label: egui::RichText,
+        compact: bool,
+    ) {
+        if !compact && index < self.visible && ui.available_width() >= 260. {
+            ui.horizontal_top(|ui| {
+                badge::show(ui, self.pending[index].goal, true);
+                ui.add(egui::Label::new(label).wrap());
+            });
+        } else {
+            ui.label(label);
+        }
+    }
 }
 
-fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
+fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) -> egui::Rect {
+    ui.horizontal_top(|ui| {
+        let badge = badge::show(ui, g, j.has(g));
+        super::tooltip::show(&badge, || {
+            let kind = match g.kind() {
+                AchievementKind::Task => "Task",
+                AchievementKind::Goal => "Goal",
+                AchievementKind::Challenge => "Challenge",
+            };
+            format!("{kind} · {}", g.section())
+        });
+        ui.vertical(|ui| goal_text(ui, j, g));
+        badge.rect
+    })
+    .inner
+}
+
+fn goal_text(ui: &mut egui::Ui, j: &Progress, g: Goal) {
     let done = j.has(g);
     let color = if done {
         Color32::LIGHT_GREEN
@@ -339,8 +377,8 @@ impl Journal {
         if self.paths {
             let rows = branches(&visible.collect::<Vec<_>>());
             ui.scope(|ui| {
-                ui.spacing_mut().indent = 12.;
-                ui.visuals_mut().indent_has_left_vline = true;
+                ui.spacing_mut().indent = 20.;
+                ui.visuals_mut().indent_has_left_vline = false;
                 draw_branch(ui, j, &rows, None);
             });
         } else {
@@ -384,12 +422,23 @@ fn draw_branch(
     ui: &mut egui::Ui,
     j: &Progress,
     rows: &[(Goal, Option<Goal>)],
-    parent: Option<Goal>,
+    parent: Option<(Goal, egui::Pos2)>,
 ) {
+    let (parent, mut from) = parent.unzip();
     for &(goal, _) in rows.iter().filter(|(_, p)| *p == parent) {
-        goal_row(ui, j, goal);
+        let icon = goal_row(ui, j, goal);
+        if let Some(start) = from {
+            let end = icon.left_center();
+            let elbow = egui::pos2(start.x, end.y);
+            let edge = egui::Stroke::new(2_f32, Color32::from_gray(110));
+            ui.painter().line_segment([start, elbow], edge);
+            ui.painter().line_segment([elbow, end], edge);
+            from = Some(elbow);
+        }
         if rows.iter().any(|(_, p)| *p == Some(goal)) {
-            ui.indent(goal.key(), |ui| draw_branch(ui, j, rows, Some(goal)));
+            ui.indent(goal.key(), |ui| {
+                draw_branch(ui, j, rows, Some((goal, icon.center_bottom())))
+            });
         }
     }
 }
