@@ -63,7 +63,7 @@ impl From<Vertex> for Point {
 }
 
 /// Byte offsets shared with renderer/pipeline.rs and voxel.wgsl.
-///  0..12 XYZ in blocks. 12..16 RGB8 and packed face (high 5 bits) plus pigment (low 3).
+///  0..12 XYZ in blocks. 12..16 RGB8 and layer (2 bits), face (3), pigment (3).
 /// 16..20 Motion code + 24 bits of joint-local data.
 /// 20..24 Independent UV pair in 1/16ths of a texel.
 /// No change to the terrain, actor or first-person hand layouts.
@@ -124,6 +124,7 @@ impl CreatureModel {
 }
 
 mod address;
+mod overlap;
 pub(crate) use address::{BoxKey, STRIDE};
 
 impl BoxKey {
@@ -165,11 +166,12 @@ pub(crate) fn opaque_count(points: &mut [Vertex]) -> u32 {
 pub(crate) fn bake(model: CreatureModel, points: &[Vertex]) -> Vec<SkinVertex> {
     let boxes = crate::textures::mob::catalog().boxes(model.skin());
     let mut vertices = Vec::with_capacity(points.len());
+    let mut panels = overlap::Panels::default();
     let mut rest = points;
     while let Some(first) = rest.first() {
         if first.projectile {
             let face = uv::Face::ALL[vertices.len() / 6 % 6];
-            vertices.push(SkinVertex::new(*first, [0; 2], face));
+            vertices.push(SkinVertex::new(*first, [0; 2], face, 0));
             rest = &rest[1..];
             continue;
         }
@@ -184,6 +186,7 @@ pub(crate) fn bake(model: CreatureModel, points: &[Vertex]) -> Vec<SkinVertex> {
         let (origin, size) = uv::unpack(region);
         for (face, panel) in uv::Face::ALL.into_iter().zip(part.as_chunks::<6>().0) {
             let rect = uv::net(origin, size, face);
+            let layer = panels.add(face, panel);
             for (i, &source) in panel.iter().enumerate() {
                 let mut corner = face.corner(i);
                 if source.mirror {
@@ -193,7 +196,7 @@ pub(crate) fn bake(model: CreatureModel, points: &[Vertex]) -> Vec<SkinVertex> {
                     Some(def) => def.texel(face, origin, corner),
                     None => rect.texel(corner),
                 };
-                vertices.push(SkinVertex::new(source, texel, face));
+                vertices.push(SkinVertex::new(source, texel, face, layer));
             }
         }
     }
@@ -229,7 +232,7 @@ pub(crate) fn compact(mesh: &mut Vec<SkinVertex>) -> bool {
 }
 
 impl SkinVertex {
-    fn new(vertex: Vertex, uv: [u16; 2], face: uv::Face) -> Self {
+    fn new(vertex: Vertex, uv: [u16; 2], face: uv::Face, layer: u8) -> Self {
         let channel = |v: f32| (v * 255.).round() as u8;
         let [r, g, b] = vertex.color;
         let mut color = if vertex.shell != [0; 2] {
@@ -244,7 +247,7 @@ impl SkinVertex {
                 Pigment::Reef { accent, factor } => [factor, 0, 0, 4 + u8::from(accent)],
             }
         };
-        color[3] |= (face as u8) << 3;
+        color[3] |= (face as u8) << 3 | layer << 6;
         Self {
             pos: vertex.pos,
             color,
