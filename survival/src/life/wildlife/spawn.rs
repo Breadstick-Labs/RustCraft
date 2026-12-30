@@ -81,11 +81,14 @@ impl Creature {
     }
 }
 impl Life {
+    pub(super) fn difficulty_allows(&self, kind: Creature) -> bool {
+        self.rules.difficulty != Difficulty::Peaceful || kind.allowed_in_peaceful()
+    }
+
     // A category turn can draw a peaceful resident from a monster table.
     // The server switch still controls the whole table, even in Peaceful.
     pub(super) fn monster_enabled(&self, kind: Creature) -> bool {
-        self.rules.spawn_monsters
-            && (self.rules.difficulty != Difficulty::Peaceful || kind.allowed_in_peaceful())
+        self.rules.spawn_monsters && self.difficulty_allows(kind)
     }
 
     /// Breaking a host releases its resident even with natural spawning off.
