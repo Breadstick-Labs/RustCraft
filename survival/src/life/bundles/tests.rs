@@ -34,6 +34,75 @@ fn packed(life: &mut Life) -> Stack {
 }
 
 #[test]
+fn an_offhand_bundle_leaves_a_missed_main_hand_placement_armed() {
+    for full in [false, true] {
+        let mut world = World::with_generator(17, rustcraft_voxel::Generator::Void);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        let mut bundle = Stack::one(783);
+        if full {
+            life.bundles
+                .insert(Overworld, &mut bundle, &mut Some(stack(264, 64)))
+                .unwrap();
+        }
+        actor.pack.items.belt[0] = Some(Stack::one(1));
+        actor.gear.offhand = Some(bundle);
+        life.act(&mut world, &mut actor, aim(), false, Some(Command::Use));
+        assert_eq!(actor.interaction.hand, Hand::Main);
+        assert!(life.entities.is_empty());
+
+        world.set(0, 116, -3, Block::Stone);
+        let face = Aim {
+            hit: Some(([0, 116, -3], [0, 116, -2])),
+            can_place: true,
+            ..aim()
+        };
+        life.time += 4;
+        let placed = life.act(
+            &mut world,
+            &mut actor,
+            face,
+            false,
+            Some(Command::RepeatUse),
+        );
+        assert_eq!(placed.changed, Some([0, 116, -2]));
+        assert_eq!(world.get(0, 116, -2), Block::Stone);
+        assert_eq!(actor.pack.items.belt[0], None);
+        assert_eq!(actor.gear.offhand, Some(bundle));
+        assert!(valid(&life, &actor));
+    }
+}
+
+#[test]
+fn an_offhand_bundle_still_empties_when_a_tool_or_refused_meal_passes_use() {
+    let mut world = World::new(17);
+    for main in [Stack::one(278), Stack::one(297)] {
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.vitals.food = 20;
+        actor.pack.items.belt[0] = Some(main);
+        actor.gear.offhand = Some(packed(&mut life));
+        life.act(&mut world, &mut actor, aim(), false, Some(Command::Use));
+        assert_eq!(actor.interaction.hand, Hand::Off);
+        assert_eq!(life.entities.len(), 1);
+        for tick in [12, 14] {
+            life.time = tick;
+            life.act(
+                &mut world,
+                &mut actor,
+                aim(),
+                false,
+                Some(Command::RepeatUse),
+            );
+        }
+        assert_eq!(life.entities.len(), 3);
+        assert_eq!(actor.gear.offhand, Some(Stack::one(783)));
+        assert_eq!(actor.pack.items.belt[0], Some(main));
+        assert!(valid(&life, &actor));
+    }
+}
+
+#[test]
 fn held_bundle_empties_in_order_on_host_ticks_in_either_hand() {
     let mut world = World::new(17);
     for hand in Hand::BOTH {
