@@ -1,6 +1,7 @@
 // Run under the GPU queue against a locally served browser build. Screenshots
 // stay in memory. Only the composited pixels can confirm what the player saw.
 import { createRequire } from 'node:module'
+import { savedWorldRow } from './menu.mjs'
 
 const viewport = { width: 1280, height: 720 }
 const seed = 64
@@ -215,7 +216,7 @@ async function exercise(page, url, sharp) {
   await screen('title')
   await page.mouse.click(640, 356)
   await screen('load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   const restored = await rendered('restored', 5)
   await page.mouse.wheel(0, 120)
   const scrolled = await rendered('scrolled', 6)
@@ -259,7 +260,7 @@ async function exercise(page, url, sharp) {
   await screen('title')
   await page.mouse.click(640, 356)
   await screen('load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen('solo')
   await page.setViewportSize({ width: 844, height: 390 })
   await settle()
