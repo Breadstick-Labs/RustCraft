@@ -306,6 +306,50 @@ fn skeleton_distance_is_horizontal_and_measured_at_impact() {
 }
 
 #[test]
+fn a_projectile_can_finish_a_recent_hunters_skeleton_without_becoming_their_arrow() {
+    for missile in [false, true] {
+        for (age, distance, earns) in [(99, 50., true), (99, 49., false), (100, 50., false)] {
+            let mut w = range();
+            let mut l = Life {
+                time: 199,
+                ..Default::default()
+            };
+            let mut a = player(17);
+            let mut avatar = Player::new(7);
+            avatar.feet = [0.5, 116., distance - 2.5];
+            l.entity([0.5, 116., -2.5], Body::Creature(Creature::Skeleton), 1);
+            l.recent_hits
+                .credit(l.next_id, 200 - age, a.owner, true, false);
+            let at = [0.5, 117., 0.5];
+            let velocity = [0., 0., -4.];
+            if missile {
+                l.entity(
+                    at,
+                    Body::Missile {
+                        velocity,
+                        arrow: true,
+                    },
+                    1,
+                );
+            } else {
+                l.launch_projectile(at, velocity, 262, None);
+            }
+            let mut l = reload(&l);
+            l.tick_players(&mut w, [(&a, &avatar)]);
+            l.record_progress(&mut a, avatar.feet);
+            assert_eq!(a.journal.has(Goal::Enemy), age < 100, "{missile} {age}");
+            assert_eq!(
+                a.journal.has(Goal::Snipe),
+                earns,
+                "{missile} {age} {distance}"
+            );
+            assert!(!a.journal.has(Goal::ShootArrow));
+            a.gear.assert_xp(if earns { 50 } else { 0 });
+        }
+    }
+}
+
+#[test]
 fn the_wind_charge_bullseye_needs_a_distant_player_owner() {
     for (owner, distance, earns) in [
         (Some(17), 31., true),

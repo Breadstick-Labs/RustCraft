@@ -227,6 +227,59 @@ fn only_a_crossbow_can_load_the_offhand_rocket_and_the_bolt_survives_a_save() {
 }
 
 #[test]
+fn a_tipped_bolt_separates_direct_hits_from_instant_magic() {
+    use crate::{
+        alchemy::{Grade, Kind},
+        progress::Goal,
+    };
+    use rustcraft_voxel::player::Player;
+
+    for (kind, tip) in [
+        (Creature::Pillager, Kind::Harming),
+        (Creature::Skeleton, Kind::Healing),
+    ] {
+        // The bolt deals 7–11, then the tip tops up to 12. A fresh
+        // 11-point hit can leave only the magical point unblocked.
+        for (hp, recovering, direct_kill) in
+            [(1, false, true), (12, false, false), (1, true, false)]
+        {
+            let (mut w, mut l) = range();
+            w.set(2, 113, 0, Block::Air);
+            let mut a = Explorer {
+                owner: 75,
+                ..Default::default()
+            };
+            let mut avatar = Player::new(77);
+            avatar.feet = [52.5, 112., 0.5];
+            l.entity([2.5, 112., 0.5], Body::Creature(kind), hp);
+            if recovering {
+                l.creature_recovery.insert(l.next_id, (l.time, 11));
+            }
+            let arrow = Formula::find(tip, Grade::Strong)
+                .unwrap()
+                .stack(Delivery::Tipped);
+            let mut tool = Stack::one(532);
+            tool.load_arrow(arrow);
+            a.pack.items.belt[0] = Some(tool);
+            input(&mut l, &mut a, 0, Command::Use);
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            l.tick_players(&mut w, [(&a, &avatar)]);
+            l.record_progress(&mut a, avatar.feet);
+            assert!(a.journal.has(Goal::Enemy), "{kind:?} {hp} {recovering}");
+            assert_eq!(a.journal.has(Goal::ShootArrow), !recovering);
+            assert_eq!(
+                a.journal.has(Goal::PillagerShot),
+                direct_kill && kind == Creature::Pillager
+            );
+            assert_eq!(
+                a.journal.has(Goal::Snipe),
+                direct_kill && kind == Creature::Skeleton
+            );
+        }
+    }
+}
+
+#[test]
 fn a_pillager_requires_a_crossbow_kill_even_after_a_shaft_is_saved() {
     use crate::progress::Goal;
     for (charged, kind) in [

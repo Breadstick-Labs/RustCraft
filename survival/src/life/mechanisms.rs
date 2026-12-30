@@ -2103,6 +2103,9 @@ impl Life {
                             *end = (*end).max(self.time + 100);
                         }
                         rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+                        // The coating can deal a second, magical hit. A death
+                        // from that hit still earns ordinary kill credit.
+                        let projectile_kill = landed && e.health == 0;
                         let damage = if item == 262 && self.alchemy.payloads.contains_key(&id) {
                             let cap = splash::vitality_cap(
                                 e,
@@ -2128,7 +2131,7 @@ impl Life {
                         if (landed || damage > 0)
                             && let Some(owner) = self.throwers.get(&id)
                         {
-                            if item == 262 {
+                            if item == 262 && landed {
                                 self.achievements
                                     .shaft_hit(*owner, self.tridents.contains_key(&id));
                             }
@@ -2152,12 +2155,24 @@ impl Life {
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                             ));
                         }
+                        if projectile_kill
+                            && kind == Creature::Skeleton
+                            && let Some(owner) = self.recent_hits.credited_player(e.id, self.time)
+                        {
+                            self.achievements.skeleton_shot(
+                                owner,
+                                observers,
+                                before_push,
+                                self.arrow_starts.get(&id),
+                            );
+                        }
                         if damage > 0
                             && e.health == 0
                             && let Some(&owner) = self.throwers.get(&id)
                         {
-                            killed = Some((e.clone(), owner, kind, before_push));
-                            if kind == Creature::Pillager
+                            killed = Some((e.clone(), owner, kind));
+                            if projectile_kill
+                                && kind == Creature::Pillager
                                 && item == 262
                                 && self.arrow_flights.get(&id).is_some_and(|f| f.crossbow)
                             {
@@ -2172,14 +2187,8 @@ impl Life {
             if let Some(at) = broken_stand {
                 self.drop_stack(at, Stack::one(816));
             }
-            if let Some((victim, owner, kind, before_push)) = killed {
+            if let Some((victim, owner, kind)) = killed {
                 self.ranged_loss(w, &victim, owner, observers);
-                if kind == Creature::Skeleton
-                    && shooter_distance(observers, owner, before_push, self.arrow_starts.get(&id))
-                        >= 50.
-                {
-                    self.ranged_kills.entry(owner).or_default().1 = true;
-                }
                 if kind == Creature::Ghast && item == 51 {
                     self.ranged_kills.entry(owner).or_default().2 = true;
                 }
