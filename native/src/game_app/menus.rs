@@ -149,7 +149,9 @@ impl Desktop {
                 && !self.palette.typing
                 && !ctx.wants_keyboard_input();
             crate::web::menu_keys(
-                (self.settings_open && self.prefs.waiting_for_binding()) || inventory,
+                self.journal.open
+                    || (self.settings_open && self.prefs.waiting_for_binding())
+                    || inventory,
             );
         }
     }
