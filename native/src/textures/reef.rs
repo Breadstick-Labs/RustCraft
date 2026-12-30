@@ -2,10 +2,11 @@
 //! Each porous rock surface repeats at both edges of its sixteen-pixel tile.
 #[cfg(test)]
 use super::Look;
-use super::{Rgba, RgbaImage, grain, is_original_face};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::{Coral, CoralForm};
 
 mod branches;
+mod relief;
 
 pub(crate) const FIRST: u32 = 1440;
 pub(crate) const HEIGHT: u32 = 48;
@@ -13,16 +14,16 @@ const COUNT: u32 = 40;
 
 // In species order, six values for the shadow, body and growing edge.
 const PIGMENT: [[u32; 6]; 10] = [
-    [0x12245f, 0x1f378e, 0x274cb8, 0x385fe5, 0x5687ff, 0x93c7ff],
-    [0x671e54, 0x943069, 0xbb4386, 0xdf5e9f, 0xf78fc1, 0xffc5da],
-    [0x4b104f, 0x701576, 0x901b94, 0xb327b7, 0xd849d5, 0xf38fe7],
-    [0x580f25, 0x89152c, 0xb31f33, 0xd83138, 0xf75048, 0xff9273],
-    [0x754519, 0xa77619, 0xcfa521, 0xe3ca3c, 0xf8e761, 0xfff3a0],
-    [0x39373c, 0x514f57, 0x6c6970, 0x858389, 0xa6a5aa, 0xcac9c9],
-    [0x413b3d, 0x595152, 0x74696a, 0x908383, 0xb1a4a1, 0xd3c7c2],
-    [0x3b353e, 0x544f55, 0x70696f, 0x8b8387, 0xaba5a6, 0xd4cdce],
-    [0x403736, 0x5a504d, 0x746865, 0x90857e, 0xafa49f, 0xd7c9c1],
-    [0x413d35, 0x5b564f, 0x736f64, 0x8f897e, 0xafa99d, 0xd6d0c2],
+    [0x193174, 0x1e42a3, 0x2956cc, 0x3966e5, 0x608dff, 0x99ceff],
+    [0x7e295f, 0xab3b76, 0xd35391, 0xe973a3, 0xfa99c4, 0xffcbdc],
+    [0x58125f, 0x75177e, 0x9b1a9f, 0xb52ab8, 0xdd4dd2, 0xf699eb],
+    [0x681220, 0x8f1925, 0xb31b27, 0xd72c34, 0xf64a3e, 0xffa168],
+    [0x8a5718, 0xb8871b, 0xd4b42e, 0xead545, 0xf8e966, 0xfff7ad],
+    [0x4d4c55, 0x65636b, 0x79797f, 0x939299, 0xaba9a9, 0xd7cfc6],
+    [0x51494c, 0x685f62, 0x817574, 0x968a86, 0xb3a49e, 0xd7cec2],
+    [0x48444d, 0x645f67, 0x78747c, 0x8c8a8b, 0xb2aba7, 0xdbd4c6],
+    [0x51494a, 0x655e5d, 0x807470, 0x998c85, 0xb2a89f, 0xded5c9],
+    [0x504d46, 0x69655c, 0x827c72, 0x979083, 0xb5ada2, 0xdbd6c5],
 ];
 
 pub(crate) fn palette(meta: u8) -> [[u8; 3]; 7] {
@@ -70,75 +71,11 @@ pub(crate) fn source(tile: u32) -> u32 {
     }
 }
 
-// The tubes have sockets, the brain a winding ridge, and the bubble
-// a chain of rounded lobes. Fire and horn form channels and scales.
-fn relief(species: u32, x: u32, y: u32) -> usize {
-    let noise = grain(0x133 + species, x, y);
-    let columns = (x + 4 * (y / 4 % 2)) % 8;
-    let wave = [0, 1, 1, 2, 2, 1, 1, 0, 0, -1, -2, -2, -1, -1, -1, 0];
-    let row = y as i32;
-    let ridge = (x as i32 + wave[y as usize]).rem_euclid(8);
-    let level = match species {
-        0 => {
-            let a = columns % 4;
-            let b = (y + 2 * (columns / 4)) % 4;
-            match (a, b) {
-                (1 | 2, 1 | 2) => 1 + i32::from(noise & 3 != 0),
-                (1 | 2, 0) | (0, 1) => 5,
-                (3, _) | (_, 3) => 3,
-                _ => 4,
-            }
-        }
-        1 => {
-            let winding = (row + wave[x as usize] + if x / 8 == 0 { 1 } else { -1 }).rem_euclid(8);
-            match winding {
-                0 | 1 => 2,
-                2 => 3,
-                3 | 4 => 5,
-                5 => 4,
-                _ => 3,
-            }
-        }
-        2 => {
-            let dx = (2 * columns as i32 - 7).abs();
-            let dy = (2 * (row % 8) - 7).abs();
-            let d = dx * dx + dy * dy;
-            if d <= 10 && columns < 4 {
-                6
-            } else if d <= 28 {
-                4
-            } else if d <= 50 {
-                3
-            } else {
-                2
-            }
-        }
-        3 => {
-            let side = (ridge + row).rem_euclid(5);
-            match (ridge, side) {
-                (2 | 6, _) => 5,
-                (3 | 7, _) => 2,
-                (_, 1) => 4,
-                _ => 3,
-            }
-        }
-        _ => {
-            let lip = (row + (columns as i32 - 3).abs() / 2).rem_euclid(4);
-            [5, 4, 3, 2][lip as usize]
-        }
-    };
-    let grain = match noise % 10 {
-        0..=1 => -1,
-        2..=3 => 1,
-        _ => 0,
-    };
-    (level + grain).clamp(1, 6) as usize
-}
-
 fn rank(i: u32, x: u32, y: u32) -> Option<usize> {
     let group = i / 10;
     if group == 1 {
-        return Some(relief(i % 5, x, y));
+        let value = relief::FACES[(i % 5) as usize][y as usize][x as usize];
+        return Some(usize::from(value - b'0'));
     }
     if !(1..=14).contains(&x) {
         return None;
@@ -171,7 +108,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             let body = shades[if matches!(variant, 2 | 3) { 3 } else { 4 }];
             for shade in &mut shades[1..] {
                 for (channel, base) in shade.iter_mut().zip(body) {
-                    *channel = channel.midpoint(base);
+                    *channel = channel.midpoint(channel.midpoint(base));
                 }
             }
         }
