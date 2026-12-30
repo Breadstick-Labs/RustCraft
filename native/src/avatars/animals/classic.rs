@@ -105,6 +105,8 @@ impl Animal<'_> {
             } else {
                 self.mushroom(4, 9, top, 6, cap);
                 self.mushroom(-5, -4, top, 5, cap);
+                // Tuck the smallest cap between the horns.
+                self.mushroom(0, front + 5, crown, 4, cap);
             }
         }
     }

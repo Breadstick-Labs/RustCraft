@@ -985,15 +985,21 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     } else if j == 100u || j == 101u {
         let reach = select(0., 1.44 * strike, pose == 2u);
         q = root + archer_tilt(v, reach + 0.48 * swing + select(0.034 * sin(clock), 0., tree));
-    } else if bat && (j == 102u || j == 103u || j == 108u || j == 109u) {
-        // A ten-tick downstroke leads the outer fan. At rest the wrist
-        // folds back along the forearm and both panels wrap the flanks.
+    } else if style == 5u && (j == 102u || j == 103u || j == 108u || j == 109u) {
+        // The bat and moth fold back at the wrist. The phantom fans out
+        // on the downstroke, with the tips following the shoulder.
         let side = sign(root.x);
-        let roll = side * mix(0.13 - 0.87 * cos(2. * clock), -1.34, fold);
+        let phase = 2. * clock;
+        let spread = select(0.18 - 0.68 * cos(phase), 0.13 - 0.87 * cos(phase), bat);
+        let roll = side * mix(spread, -1.34, fold);
         var fan = v;
         if j >= 108u {
-            let elbow = vec3(side * 0.1875, 0., 0.);
-            let bend = side * mix(-0.34 * sin(2. * clock), 2.75, fold);
+            // In the phantom's rest mesh the first two panels touch at
+            // (26.4, 5.5) above a packed shoulder of (7, 4) in 32nds.
+            let wrist = select(vec2(19.4, 1.5) / 32., vec2(0.1875, 0.), bat);
+            let elbow = vec3(side * wrist.x, wrist.y, 0.);
+            let lag = -0.34 * sin(phase) - select(0.16, 0., bat);
+            let bend = side * mix(lag, 2.75, fold);
             let tip = v - elbow;
             fan = elbow + vec3(mat2x2f(cos(bend), sin(bend), -sin(bend), cos(bend)) * tip.xy, tip.z);
         }
@@ -1004,7 +1010,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
     } else if j == 102u || j == 103u {
         // Sweep the whole fan and all of its inlays about the same root.
-        let beat = select(select(4., 2., style == 5u), 6., style == 4u);
+        let beat = select(4., 6., style == 4u);
         let roll = sign(root.x) * (0.18 - 0.68 * cos(beat * clock));
         q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
     } else if style == 2u && (j == 104u || j == 110u) {
@@ -2006,9 +2012,9 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
             let pivot = vec2(side * 5., 7.);
             let arm = p.xy - pivot;
             let xy = arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle);
-            let sweep = vec2(xy.x, p.z - 2.);
+            let sweep = vec2(xy.x, p.z - 1.);
             let xz = sweep * cos(0.39) + vec2(sweep.y, -sweep.x) * side * sin(0.39);
-            p = vec3(pivot.x + xz.x, pivot.y + xy.y, 2. + xz.y);
+            p = vec3(pivot.x + xz.x, pivot.y + xy.y, 1. + xz.y);
         }
         if (flags & 1u) != 0u {
             p.y += 4.;

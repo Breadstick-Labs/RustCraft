@@ -71,6 +71,8 @@ The PNG origin is the top left. Count pixels from zero, rightward and downward. 
 
 On `Cow.png`, choose `Fringe_02`. The front starts at (61,72) and spans **9 × 4**. The top starts at (61,69) and spans **9 × 3**. Check both views with `variant Cold`. Let a lock of hair cross the edge between them, keeping the width of each strand.
 
+To cut a notch around a corner, follow the same edge onto the adjacent faces. On `Sheep.png`, look at `LambWestFrontLegFleece`. The clear pixels at (155,89) on the front, (156,89) on the west side and (156,86) underneath all meet at the same corner. Turn the walking lamb and look up at its knees. A strip left on the underside can appear to float when the leg swings forward.
+
 ### Change an eye or one coat
 
 For a Classic adult cow, copy [Cow.png](../native/assets/mobs/classic/Cow.png) into an empty folder. In `CowEyes_02`, the front panel runs from (36,75) to (43,82) inclusive. Keep the dark pupils at (36,78) and (43,78). Change only the cream highlights at (37,78) and (42,78) to pale gold, preserving full opacity. Open the folder, choose **Front**, then toggle **Young**. The calf still uses its own panel, `CowEyes_01`.
@@ -136,6 +138,8 @@ If Studio adds a mob between captures, compare the shared cases with `node scrip
 
 The build validates the versioned manifest, sheet pairs, names, material masks and UV bounds. It packs sheets deterministically into one immutable page. The executable stores the box records losslessly compressed and decodes them once. A cuboid has its own motion word plus independent fixed-point U and V coordinates. Sharing a pose between paint layers leaves the socket unchanged. Replace a PNG for a color change, a named model part for a change in silhouette, or a joint profile for a new motion.
 
+For the built-in sheets, the build also checks the `mode` column in `parts.csv`. A `fixed` part can glow but cannot contain tinted paint. A `tint` part needs at least one visible tinted pixel and may keep fixed details. If the build names a part, check the red channel of the mask against that part’s mapped faces. Custom skins can still override the material of individual pixels.
+
 ### Renderer contract
 
 Each ordinary model uses two vertex buffers and twelve attributes. The vertex layout is 24 bytes, down from 28. The instance layout is 64 bytes, up from 60. Each value begins on a four-byte boundary.
@@ -143,11 +147,13 @@ Each ordinary model uses two vertex buffers and twelve attributes. The vertex la
 | Buffer | Byte offset | Meaning |
 | --- | --- | --- |
 | Vertex | 0 | Three 32-bit position values in blocks |
-| Vertex | 12 | Three normalized color or shading bytes. The fourth byte holds the face index above a three-bit pigment code |
+| Vertex | 12 | Three normalized color or shading bytes. The fourth byte holds pigment (bits 0–2), face (3–5) and depth layer (6–7) |
 | Vertex | 16 | Joint byte plus 24 motion bits for a pivot, tail hinge or arm socket |
 | Vertex | 20 | Two unsigned 16-bit texel coordinates in sixteenths of a pixel |
 | Instance | 0–59 | Current and previous pose, lighting, heading and attachment data |
 | Instance | 60 | Four color bytes or two four-bit reef palette indices |
+
+The mesh builder assigns a depth layer where painted faces point the same way and overlap in the same plane. The shader uses that layer to break depth ties. It leaves the silhouette, hinges, attachment points and skin coordinates in place.
 
 A single extra instance word costs 2,048 bytes for 512 bodies. A static per-color mesh would multiply the stored geometry. A separate palette table for arbitrary leather dyes would still need an instance index, along with an upload whenever the palette changed. The packed word permits one shared mesh across those dyes. Tropical fish reuse the palette in the top row of the same 2048-wide RGBA page. Fixed-point UVs have a sixteenth-pixel edge guard. Point reads preserve small markings and avoid sampling a neighboring panel.
 

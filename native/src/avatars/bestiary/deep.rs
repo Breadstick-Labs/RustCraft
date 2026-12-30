@@ -77,6 +77,7 @@ fn dolphin(m: &mut Model) {
     m.part(j, [0, 16, -13], [wide + 1, brow, 13], flank);
     let forehead = m.vertices.len();
     m.part(j, [0, 25, -12], [wide - 1, brow - 12, 13], back);
+    m.part(j, [0, if m.small { 30 } else { 29 }, -11], [3, 1, 2], dark);
     m.tilt(forehead, [0, 26, -8], [-9, 0, 0]);
     m.part(j, [0, 8, -14], [wide - 1, 7, 12], milk);
     m.part(j, [0, 14, tip], [5, 4, nose], flank);
@@ -85,7 +86,6 @@ fn dolphin(m: &mut Model) {
     m.pair(j, [wide / 2 - 2, 18, -20], [3, 4, 1], COAL);
     m.pair(j, [wide / 2 + 1, 18, -18], [1, 4, 3], COAL);
     m.pair(j, [wide / 2 - 2, 19, -21], [1, 1, 1], SHELL);
-    m.part(j, [0, if m.small { 30 } else { 29 }, -11], [3, 1, 2], dark);
     for s in [-1, 1] {
         let w = wing([s * 5, 13, -4]);
         m.part(w, [s * 8, 12, -2], [7, 3, 7], dark);

@@ -114,7 +114,9 @@ fn cloud(m: &mut Model, young: bool) {
         for z in [-10i16, 0, 10] {
             let tip = (x / 10 + z / 5).rem_euclid(3);
             let width = if tip == 0 { 5. } else { 4. };
-            m.taper([x, 7, z], [x + 1 - tip, 3, z + 1], [width, 3.5], snow);
+            // Reach the top of the longest tip even at full extension.
+            let end = if tip == 0 { 2 } else { 3 };
+            m.taper([x, 7, z], [x + 1 - tip, end, z + 1], [width, 3.5], snow);
             m.block(
                 [x + 1 - tip, 1 + tip, z + 1],
                 [3, 2 + i16::from(tip > 0), 3],
