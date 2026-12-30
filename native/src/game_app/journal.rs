@@ -43,6 +43,7 @@ impl Journal {
     ) -> bool {
         use crate::preferences::{Binding, Button};
         self.open
+            && !super::pad_ui::navigation(ctx).active
             && ctx.input(|input| {
                 !super::input::lost_focus(input)
                     && input

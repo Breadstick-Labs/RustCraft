@@ -314,6 +314,39 @@ fn shortcut_returns_to_play_only_when_opened_from_play() {
 }
 
 #[test]
+fn controller_focus_cannot_trigger_a_rebound_journal_key() {
+    use crate::{game_app::pad_ui, preferences::Preferences};
+    let prefs: Preferences =
+        serde_json::from_str(r#"{"bindings":{"achievements":"Tab"}}"#).unwrap();
+    let ctx = egui::Context::default();
+    let mut journal = Journal::default();
+    journal.open_from_play();
+    ctx.begin_pass(egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    });
+    assert!(journal.shortcut_pressed(&ctx, &prefs));
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            pad_ui::id(),
+            pad_ui::Navigation {
+                active: true,
+                initial_focus: true,
+                ..Default::default()
+            },
+        )
+    });
+    assert!(!journal.shortcut_pressed(&ctx, &prefs));
+    let _ = ctx.end_pass();
+}
+
+#[test]
 fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries() {
     use Goal::*;
     assert_eq!(
