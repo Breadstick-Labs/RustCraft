@@ -434,7 +434,8 @@ impl Preferences {
             return;
         }
         let key = change.button.name();
-        let modal = egui::Modal::new("binding-choice".into()).show(ctx, |ui| {
+        let contents = |ui: &mut egui::Ui| {
+            crate::game_app::theme::menu_visuals(ui);
             ui.set_width((ctx.screen_rect().width() - 64.).clamp(186., 375.));
             ui.heading(format!("Use {key} for {}?", change.action.label()));
             if cfg!(target_arch = "wasm32") && change.button.browser_shortcut() {
@@ -450,7 +451,11 @@ impl Preferences {
                 let can_swap = self.button(change.action).is_some()
                     && change.apply(&self.bindings, true).is_some();
                 if can_swap {
-                    ui.label(format!("Swap gives {} the {} control.", other.label(), self.hint(change.action)));
+                    ui.label(format!(
+                        "Swap gives {} the {} control.",
+                        other.label(),
+                        self.hint(change.action)
+                    ));
                 }
                 ui.label(format!("Replace leaves {} unbound.", other.label()));
                 ui.horizontal_wrapped(|ui| {
@@ -474,7 +479,14 @@ impl Preferences {
                     }
                 });
             }
-        });
+        };
+        let modal = egui::Modal::new("binding-choice".into())
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                crate::game_app::menu_frame()
+                    .inner_margin(12)
+                    .show(ui, contents)
+            });
         if modal.should_close() {
             self.pending = None;
         }

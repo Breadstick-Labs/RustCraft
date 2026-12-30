@@ -91,7 +91,7 @@ jobs:
       - name: Compile workspace tests and run representative regressions
         run: |
           cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --no-fail-fast --features rustcraft-native/item-studio -- \
-            game_app::input:: game_app::gamepad:: online:: lan_timeout_guidance hotbar transfer ::chat:: ::commands:: \
+            game_app::input:: game_app::gamepad:: game_app::theme:: online:: lan_timeout_guidance hotbar transfer ::chat:: ::commands:: \
             block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol:: \
             liquids:: fluid_tests:: legacy_lava flat_streams_cross contact_hardens water:: launch_terrain::seep wet_faces_share_edges water_vision_adapts \
             registry:: inventory::contracts:: survival_ui:: migration:: life::cages::upgrade:: save::every_saved_state \

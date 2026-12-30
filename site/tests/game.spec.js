@@ -149,6 +149,70 @@ function observeAudio(page, holdOutput = false) {
   }, holdOutput)
 }
 
+// Menus are painted into the WebGPU canvas. Verify the opposing highlights of
+// the stone frame as well as its dark interior, including overlays that keep
+// the title screen's data-screen value.
+async function expectMenuFrame(page, width) {
+  const { default: sharp } = await import('sharp')
+  const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw()
+    .toBuffer({ resolveWithObject: true })
+  const left = (info.width - width - 36) / 2
+  const near = (x, y, gray) => {
+    const i = (y * info.width + x) * info.channels
+    return [0, 1, 2].every(c => Math.abs(data[i + c] - gray) <= 4)
+  }
+  let rows = 0
+  for (let y = 0; y < info.height; y++) {
+    const right = info.width - 1 - left
+    if (near(left + 2, y, 255) && near(left + 5, y, 198) && near(left + 12, y, 42) &&
+        near(right - 2, y, 85) && near(right - 5, y, 198)) rows++
+  }
+  expect(rows, 'Opposing stone bevels should flank the menu').toBeGreaterThan(90)
+}
+
+test('home opens the character and settings menus and keeps the chosen outfit', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  const prefs = () => page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
+  await page.mouse.click(640, 461)
+  await frames(page, 6)
+  await expectMenuFrame(page, 600)
+  await page.mouse.click(690, 262) // Shore scout
+  await expect.poll(async () => (await prefs())?.skin).toBe('coast')
+  await page.keyboard.press('Escape')
+  await frames(page, 5)
+  await page.mouse.click(530, 523)
+  await frames(page, 6)
+  await expectMenuFrame(page, 516)
+  await page.mouse.click(534, 229) // Audio
+  await frames(page, 4)
+  await page.mouse.click(420, 272) // Music
+  await frames(page, 4)
+  await page.mouse.click(771, 531) // Done
+  await expect.poll(async () => (await prefs())?.music).toBeLessThan(0.25)
+  expect((await prefs()).skin).toBe('coast')
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 461)
+  await frames(page, 6)
+  await expectMenuFrame(page, 600)
+  await page.mouse.click(690, 313) // Orchard hand
+  await expect.poll(async () => (await prefs())?.skin).toBe('grove')
+})
+
+test('home reaches world selection, creation and the join form and returns safely', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  for (const [y, menu, width] of [[356, 'load', 492], [306, 'new', 430], [410, 'join', 430]]) {
+    await page.mouse.click(640, y)
+    await screen(page, menu)
+    await expectMenuFrame(page, width)
+    await page.keyboard.press('Escape')
+    await screen(page, 'title')
+  }
+  expect(await savedRecords(page, 'worlds')).toHaveLength(0)
+})
+
 test('an early click opens the menu and audio recovers if the browser declines output selection', async ({ page }) => {
   await observeAudio(page, true)
   await page.goto('/play/')
