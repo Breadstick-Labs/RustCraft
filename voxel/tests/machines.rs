@@ -357,6 +357,59 @@ fn bell_rings_only_when_live_dust_turns_toward_it() {
 }
 
 #[test]
+fn only_dust_pointing_at_the_track_drives_rails_and_turns_junctions() {
+    use Block::*;
+    let wire = [15, 119, 8];
+    let track = [16, 119, 8];
+    let branch = [15, 119, 7];
+    for (off, on) in [
+        (PoweredRailEastWest, ActivePoweredRailEastWest),
+        (ActivatorRailEastWest, ActiveActivatorRailEastWest),
+        (RailSouthEast, RailNorthEast),
+        // An unshaped legacy T samples power on cart entry and keeps its old ID.
+        (Rail, Rail),
+    ] {
+        let (mut w, mut m) = (World::new(813), Machines::default());
+        for [x, y, z] in [wire, track, branch] {
+            place(&mut w, &mut m, [x, y - 1, z], Stone);
+        }
+        if off.launch_id() == 66 {
+            for (x, z, arm) in [
+                (16, 7, RailNorthSouth),
+                (16, 9, RailNorthSouth),
+                (17, 8, RailEastWest),
+            ] {
+                place(&mut w, &mut m, [x, 118, z], Stone);
+                place(&mut w, &mut m, [x, 119, z], arm);
+            }
+        }
+        place(&mut w, &mut m, track, off);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        place(&mut w, &mut m, [15, 120, 8], RedstoneBlock);
+        for (tick, connected) in [(0, false), (1, true), (2, false)] {
+            place(
+                &mut w,
+                &mut m,
+                branch,
+                if connected { Air } else { RedstoneWire },
+            );
+            m.tick(&mut w, tick);
+            assert_eq!(m.signal(wire), 15);
+            assert_eq!(
+                m.adjacent(&mut w, track),
+                if connected { 15 } else { 0 },
+                "{off:?} at {tick}"
+            );
+            assert_eq!(
+                w.loaded_block(track),
+                Some(if connected { on } else { off }),
+                "{off:?} at {tick}"
+            );
+        }
+    }
+}
+
+#[test]
 fn isolated_dust_toggles_lateral_output_without_changing_strength_or_support_power() {
     use Block::*;
     let (mut w, mut m) = (World::new(811), Machines::default());
