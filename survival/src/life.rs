@@ -971,7 +971,11 @@ impl Explorer {
     }
 
     fn can_interact(&self) -> bool {
-        matches!(self.mount, None | Some(Ride::Craft(_) | Ride::Cushion(_)))
+        self.mount.is_none() || self.uses_seated_eye()
+    }
+
+    fn uses_seated_eye(&self) -> bool {
+        matches!(self.mount, Some(Ride::Craft(_) | Ride::Cushion(_)))
     }
 
     fn prone(&self) -> bool {
@@ -1002,7 +1006,11 @@ impl Explorer {
     }
 
     fn aim_anchor(&self, mut feet: Point) -> Point {
-        feet[1] -= 1.62 - self.eye_height(false);
+        // A prone player's own eye is already low. Shifting their feet
+        // here would make a current projectile sample look stale.
+        if self.uses_seated_eye() {
+            feet[1] -= 1.62 - self.eye_height(false);
+        }
         feet
     }
 
@@ -1022,7 +1030,7 @@ impl Explorer {
     /// Raycasts use the seated eye while collision and saves keep the seat anchor.
     pub fn aiming_player(&self, player: &Player) -> Player {
         let mut view = *player;
-        if matches!(self.mount, Some(Ride::Craft(_) | Ride::Cushion(_))) {
+        if self.uses_seated_eye() {
             view.sneaking = false;
             view.feet = self.aim_anchor(player.feet);
         }
@@ -4042,13 +4050,16 @@ impl Life {
         {
             return None;
         }
+        let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+            p.eye().to_array()
+        });
         if matches!(a.station, Station::Closed)
             && (self.wield(
                 a,
                 aim,
                 cmd,
                 player.map_or([0.; 3], rustcraft_voxel::player::Player::throw_motion),
-            ) || self.encounter_act(w, a, aim, cmd))
+            ) || self.encounter_act(w, a, aim, cmd, eye))
         {
             return Some(out);
         }
@@ -4157,9 +4168,6 @@ impl Life {
         }
         let attack = matches!(cmd, Some(Command::Attack));
         if (attack || mining) && matches!(a.station, Station::Closed) {
-            let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
-                p.eye().to_array()
-            });
             let limit = aim
                 .hit
                 .and_then(|(cell, _)| {

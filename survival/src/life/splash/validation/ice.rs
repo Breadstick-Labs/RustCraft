@@ -301,6 +301,29 @@ fn airborne_bottle(l: &Life, stack: Stack, owner: Option<u64>) -> (Point, Point)
 }
 
 #[test]
+fn a_glider_throws_from_the_low_eye_with_inherited_motion() {
+    let mut w = arena();
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.gear.armor[1] = Some(Stack::one(842));
+    let mut p = player([0.5, 112.4, 0.5]);
+    p.reconcile_launch(Some([0., -1., -12.]));
+    a.move_player(&mut w, &mut p, [0.; 2], true, false, false)
+        .apply(&mut a);
+    let motion = p.throw_motion();
+    assert!(p.gliding() && motion[2] < -0.5);
+    let stack = Formula::find(Kind::NightVision, Grade::Long)
+        .unwrap()
+        .stack(Delivery::Splash);
+    a.pack.items.belt[0] = Some(stack);
+    release(&mut l, &mut w, &mut a, &p);
+    let (start, velocity) = airborne_bottle(&l, stack, Some(a.owner));
+    assert_eq!(start[1], p.eye().y - 0.1);
+    let speed = 0.5 / 20.0_f32.to_radians().sin().hypot(1.);
+    assert!((velocity[2] - motion[2] + speed).abs() < 0.01);
+}
+
+#[test]
 fn splash_and_lingering_share_player_motion_and_dispenser_spread() {
     let recipe = Formula::find(Kind::NightVision, Grade::Long).unwrap();
     for delivery in [Delivery::Splash, Delivery::Lingering] {
