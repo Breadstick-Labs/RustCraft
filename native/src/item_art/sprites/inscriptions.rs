@@ -40,55 +40,53 @@ pub(super) fn board(c: &mut Sprite, s: Stack) {
     let Some(wood) = rustcraft_voxel::wood::get(s.meta) else {
         return;
     };
-    let plank = crate::textures::joinery::pigment(wood.planks).map(|v| (255. * v).round() as u8);
-    let palette = [
-        shade(plank, 106),
-        shade(plank, 157),
-        shade(plank, 213),
-        plank,
-        light(plank, 61),
-        light(plank, 96),
-        [64, 70, 88],
-        [123, 137, 158],
-        [187, 202, 213],
-        [226, 237, 231],
-    ];
-    if s.id == 600 {
+    let hanging = s.id == 600;
+    let (start, end) = if hanging { (6, 14) } else { (2, 9) };
+    for y in start..=end {
+        for x in 1..15 {
+            let v = (y - start).min(7) + 8 * usize::from(hanging);
+            let grain = crate::textures::timber::sanded(u32::from(wood.meta), x as u32, v as u32);
+            let color = if y == end {
+                shade(grain, 133)
+            } else if y == start {
+                light(grain, 34)
+            } else if x == 14 || y == start + 4 {
+                shade(grain, 192)
+            } else if x == 1 {
+                light(grain, 18)
+            } else {
+                shade(grain, 237)
+            };
+            c.pixels[y][x] = Some(color);
+        }
+    }
+    if hanging {
         c.stamp(
             [1, 1],
             &[
-                b"..87......87..",
-                b".9_6......8_6.",
-                b"..78......78..",
-                b"..6_7....6_7..",
-                b"..87......87..",
-                b"55599444449943",
-                b"43376233337632",
-                b"33332223322222",
-                b"32223333333231",
-                b"21111121111111",
-                b"43334333332432",
-                b"33332224333322",
-                b"32333233332221",
-                b"11101111011110",
+                b".43........34.",
+                b".2_1......2_1.",
+                b".13........31.",
+                b"..2_1....2_1..",
+                b"..34......43..",
+                b"..21......12..",
+                b"..0........0..",
             ],
-            &palette,
+            &[
+                [62, 53, 55],
+                [76, 76, 87],
+                [108, 111, 128],
+                [152, 157, 172],
+                [203, 210, 222],
+            ],
         );
     } else {
         c.stamp(
-            [1, 2],
-            &[
-                b"55554444443443",
-                b"43333233333332",
-                b"32822332222821",
-                b"34333323333321",
-                b"21121111111110",
-                b"44333433322432",
-                b"32823332332821",
-                b"11101111011110",
-            ],
-            &palette,
+            [2, 5],
+            &[b"1..........1", b"0..........0"],
+            &[[70, 52, 38], [118, 101, 80]],
         );
+
         let post = crate::textures::joinery::sign_post(wood).map(|v| (255. * v).round() as u8);
         c.stamp(
             [7, 10],
@@ -143,14 +141,14 @@ pub(super) fn nugget(c: &mut Sprite) {
 #[test]
 fn standing_sign_icons_keep_their_bark_below_the_writing_area() {
     let sprites = sheet();
-    // The original oak icon has its own handwritten design.
-    for wood in &rustcraft_voxel::wood::ALL[1..] {
+    for wood in rustcraft_voxel::wood::ALL {
         let [x, y] = origin(Stack {
             id: 323,
             meta: u64::from(wood.meta),
             count: 1,
         });
         let post = match wood.origin {
+            rustcraft_voxel::Block::Log => [0.41, 0.26, 0.15],
             rustcraft_voxel::Block::BambooBlock => crate::textures::joinery::pigment(wood.planks),
             log => crate::textures::timber::pigment(log),
         };

@@ -194,37 +194,54 @@ pub(super) fn bamboo(c: &mut Sprite) {
 
 // Sample the rails explicitly. A uniform 16-to-7 resize loses the bindings
 // at rows 4 and 11 and can turn a pierced panel into a solid one.
-pub(super) fn wood_door(c: &mut Sprite, species: u32) {
-    if species == 0 {
+pub(super) fn door(c: &mut Sprite, species: u32) {
+    if matches!(species, 0 | 13) {
+        let colors = if species == 0 {
+            [
+                [66, 48, 31],
+                [98, 74, 46],
+                [132, 103, 61],
+                [158, 131, 79],
+                [181, 151, 96],
+                [212, 178, 120],
+                [240, 193, 72],
+            ]
+        } else {
+            [
+                [75, 72, 74],
+                [113, 111, 111],
+                [145, 143, 144],
+                [177, 177, 175],
+                [213, 213, 211],
+                [245, 245, 239],
+                [101, 104, 103],
+            ]
+        };
+        // Leave four clear lights. Suggest all four lower fields with
+        // paired shadow and highlight steps, even at hotbar resolution.
         c.stamp(
             [3, 1],
             &[
-                b"4443333320",
-                b"3211111120",
-                b"31__30__20",
-                b"31__20__20",
-                b"31__20__20",
-                b"3223332220",
-                b"31__30__20",
-                b"31__20__20",
-                b"31__20__20",
-                b"3222222250",
-                b"3111111120",
-                b"3142242120",
-                b"3121121120",
-                b"3211111120",
+                b"5554455442",
+                b"4211122112",
+                b"32__41__32",
+                b"01__31__42",
+                b"42__31__32",
+                b"4355444452",
+                b"32__42__32",
+                b"32__32__32",
+                b"42__42__42",
+                b"4322322162",
+                b"3233123402",
+                b"0144134412",
+                b"3232123212",
+                b"3443444342",
             ],
-            &[
-                [69, 49, 35],
-                [109, 80, 46],
-                [165, 128, 73],
-                [191, 154, 91],
-                [224, 188, 117],
-                GOLD,
-            ],
+            &colors,
         );
         return;
     }
+
     let columns = [0, 2, 3, 5, 7, 10, 12, 13, 15];
     let rows = [0, 2, 4, 6, 8, 11, 13, 0, 2, 4, 7, 11, 13, 15];
     for (y, v) in rows.into_iter().enumerate() {
@@ -244,6 +261,13 @@ pub(super) fn wood_door(c: &mut Sprite, species: u32) {
         }
     }
     // Keep glazing and hardware legible at belt scale.
+    if !matches!(species, 1 | 8) {
+        c.stamp(
+            [10, 8],
+            &[b"01", b"22"],
+            &[[234, 189, 91], [169, 114, 52], [66, 42, 29]],
+        );
+    }
     let metal = [[57, 50, 53], [129, 116, 105], [187, 169, 149]];
     match species {
         1 | 8 => {
@@ -311,37 +335,6 @@ pub(super) fn wood_door(c: &mut Sprite, species: u32) {
     }
 }
 
-pub(super) fn iron_door(c: &mut Sprite) {
-    let palette = [
-        [49, 58, 68],
-        [94, 115, 130],
-        [154, 169, 172],
-        [204, 216, 213],
-        [244, 250, 237],
-        GOLD,
-    ];
-    c.stamp(
-        [2, 1],
-        &[
-            b"44433333232",
-            b"33222222221",
-            b"010__30__21",
-            b"310__21__21",
-            b"310__21__21",
-            b"33222222221",
-            b"310__21__21",
-            b"310__21__21",
-            b"310__21__21",
-            b"32111111051",
-            b"32433332201",
-            b"01222221101",
-            b"31111111101",
-            b"33222222211",
-        ],
-        &palette,
-    );
-}
-
 pub(super) fn painting(c: &mut Sprite) {
     c.stamp(
         [1, 2],
@@ -377,33 +370,6 @@ pub(super) fn painting(c: &mut Sprite) {
     );
 }
 
-pub(super) fn sign(c: &mut Sprite) {
-    c.stamp(
-        [1, 2],
-        &[
-            b"44333333332232",
-            b"32222233222221",
-            b"32000022000011",
-            b"33222222222211",
-            b"21111111111121",
-            b"33222222222211",
-            b"32000200022121",
-            b"12111111111110",
-            b"......21......",
-            b"......21......",
-            b"......21......",
-            b"......21......",
-            b"......11......",
-        ],
-        &[
-            [80, 47, 36],
-            [129, 73, 43],
-            [191, 126, 67],
-            [219, 157, 89],
-            [248, 200, 123],
-        ],
-    );
-}
 pub(super) fn bucket(c: &mut Sprite, id: u16) {
     c.stamp(
         [1, 2],

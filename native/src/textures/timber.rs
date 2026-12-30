@@ -112,7 +112,7 @@ pub(crate) fn writing_tile(species: u8) -> u32 {
 
 // Two courses per board. A light wash keeps black lettering legible on
 // dark grain. Reserve the sharper contrast for the unlettered rim.
-fn sanded(species: u32, x: u32, y: u32) -> Rgb {
+pub(crate) fn sanded(species: u32, x: u32, y: u32) -> Rgb {
     let base = plank(species, x, y);
     let core = log(species, 3, x, y);
     let edge = match (x, y % 8) {

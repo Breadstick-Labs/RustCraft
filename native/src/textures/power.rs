@@ -91,56 +91,21 @@ fn turn(slot: u32, x: u32, y: u32) -> (u32, u32) {
     }
 }
 
-// Two pinned hinge barrels, drawn steel lips around four punched holes
-// and a flush latch. The underside shows the latch's backing plate.
+// The hinge barrels use the same iron as the tall door. The rear of
+// the pull is a small backing plate, visible when the hatch folds up.
 fn iron(slot: u32, x: u32, y: u32) -> Option<u32> {
-    let inks = [
-        0x303943, 0x505c6a, 0x788592, 0x919fab, 0xb6c3ca, 0xd3dbdf, 0xf8f8ed, 0x9e7855,
-    ];
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let shade = if slot == EDGE {
-        match u.min(v) {
-            0 => 2,
-            1 if matches!(u.max(v), 3 | 4) => 1,
-            1 => 5,
-            _ => 3,
-        }
-    } else if (3..=6).contains(&u) && (3..=6).contains(&v) {
-        return None;
+    let [r, g, b, a] = if slot == EDGE {
+        super::joinery::edge(13, x, y)
     } else {
-        match (u, y) {
-            (2..=5, 0..=2) => match (u, y) {
-                (3..=4, 0) => 6,
-
-                (3..=4, 1) => 3,
-                _ => 0,
-            },
-            (5..=7, 13..=14) if slot >= 6 => {
-                if u == 5 {
-                    1
-                } else {
-                    3
-                }
-            }
-            (5..=7, 13..=14) => {
-                if u >= 6 && y == 13 {
-                    7
-                } else {
-                    0
-                }
-            }
-            (0, _) | (_, 0 | 15) => 2,
-            (1, 1 | 14) => 1,
-            (1, _) | (_, 1 | 14) => 5,
-            (2..=6, 2 | 9) => 1,
-            (3..=6, 7 | 13) => 6,
-            (2, _) => 3,
-            (7, _) if x == 8 => 2,
-            (7, _) => 5,
-            _ => 4,
-        }
+        super::joinery::panel(13, true, true, x, y)
     };
-    Some(inks[shade])
+    if a == 0 {
+        return None;
+    }
+    if (6..EDGE).contains(&slot) && (6..=9).contains(&x) && (13..=14).contains(&y) {
+        return Some(if y == 13 { 0x929292 } else { 0xbebfbc });
+    }
+    Some(u32::from_be_bytes([0, r, g, b]))
 }
 
 // Unequal facets meet at a broad, offset crystal. The small facets run
