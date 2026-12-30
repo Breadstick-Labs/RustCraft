@@ -257,6 +257,29 @@ fn part_bounds(model: CreatureModel, scale: f32) -> Vec<(Vec3, Vec3)> {
 }
 
 #[test]
+fn cattle_keep_the_crown_above_the_back_and_clear_of_the_courtship_marker() {
+    for kind in [Cow, Mooshroom] {
+        for coat in 0..kind.coats().len() as u8 {
+            let parts = part_bounds(CreatureModel::Adult(kind, coat), 32.);
+            let bounds = |size: [f32; 3]| {
+                parts
+                    .iter()
+                    .copied()
+                    .find(|&(lo, hi)| hi - lo == Vec3::from(size))
+                    .unwrap_or_else(|| panic!("{kind:?} coat {coat} lacks {size:?}"))
+            };
+            let (chest, back) = bounds([24., 20., 32.]);
+            let (chin, crown) = bounds([16., 16., 12.]);
+            let (_, udder) = bounds([8., 3., 7.]);
+            assert!(crown.z > chest.z && chin.y < back.y);
+            assert!(crown.y > back.y);
+            assert_eq!(udder.y, chest.y);
+            assert!(parts.iter().all(|(_, hi)| hi.y <= 45.));
+        }
+    }
+}
+
+#[test]
 fn classic_pig_and_wolf_keep_their_profiles_at_world_scale() {
     let dimensions = |model, scale| {
         let parts = part_bounds(model, scale);
