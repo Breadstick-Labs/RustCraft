@@ -289,7 +289,10 @@ impl Life {
             if block.is_banner() && self.mark_banner(world, actor, aim, target) {
                 return true;
             }
-            if Block::is_logic_item(block.launch_id()) && held.is_none() {
+            if Block::is_logic_item(block.launch_id())
+                && held.is_none()
+                && !actor.sneaking_with_item(aim.slot, player)
+            {
                 if actor.logic_access && self.cycle_logic(world, target, block) {
                     out.changed = Some(target);
                 }
@@ -344,7 +347,7 @@ impl Life {
                     }
                     return true;
                 }
-                if held.is_none() || !player.is_some_and(|p| p.sneaking) {
+                if !actor.sneaking_with_item(aim.slot, player) {
                     let next = statue.next_pose().block().unwrap();
                     let occupants = super::FarmOccupants {
                         players: &self.growth_players,

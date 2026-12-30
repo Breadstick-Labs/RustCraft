@@ -779,7 +779,7 @@ impl Life {
                     }
                     return true;
                 }
-                if held.is_none() && lit {
+                if held.is_none() && lit && !a.sneaking_with_item(slot, player) {
                     if self.change(w, h, block.with_candles(count, false, false).unwrap()) {
                         out.changed = Some(h);
                     }
