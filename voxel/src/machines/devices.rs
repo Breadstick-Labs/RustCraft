@@ -320,12 +320,34 @@ impl Machines {
             )
     }
 
+    // Reserve space only for possible piston harvests. Chance drops such
+    // as leaves still need an exit. Shears and Silk Touch are unavailable.
     fn needs_outlet(block: Block) -> bool {
-        !block.is_fluid()
-            && block.coral().is_none()
-            && block.brush_host().is_none()
-            && !matches!(block.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
-            && !block.is_fire()
+        use crate::GardenDrop;
+        use Block::*;
+        if let Some(material) = block.garden() {
+            return match material.drop {
+                GardenDrop::Clip | GardenDrop::ClipOrSilk => block.is_leaves(),
+                GardenDrop::Berries => block.berries(),
+                _ => block.moss_fringe_mask() == 0,
+            };
+        }
+        match Block::from_launch_id(block.launch_id()).unwrap_or(block) {
+            Sapling => !matches!(block.hanging_propagule(), Some(0..=3)),
+            Cake => block.cake_candle().is_some(),
+            SweetBerryBush => matches!(block.sweet_berry_age(), Some(2..=3)),
+            SnowLayer | Vines | BuddingAmethyst | LargeAmethystBud | MediumAmethystBud
+            | SmallAmethystBud | GlowLichen | Seagrass | TallSeagrass | ChorusFlower
+            | SculkVein | Frogspawn | TurtleEgg | BrittleIce | Light | StructureVoid => false,
+            _ => {
+                block != NetherSprouts
+                    && !block.is_fluid()
+                    && !block.is_fire()
+                    && !block.dry_grass()
+                    && block.coral().is_none()
+                    && block.brush_host().is_none()
+            }
+        }
     }
 
     pub(super) fn displaced_partner(p: Cell, block: Block) -> Option<(Cell, Block)> {

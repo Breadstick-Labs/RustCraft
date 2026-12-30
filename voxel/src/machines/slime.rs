@@ -162,6 +162,24 @@ mod tests {
     }
 
     #[test]
+    fn a_chorus_flower_leaves_no_pickup_for_the_next_piston_to_avoid() {
+        for age in 0..=5 {
+            let (mut w, mut m) = setup();
+            let upper = [14, 113, 0];
+            w.set(14, 113, 0, Block::StickyPistonEast);
+            m.nodes.insert(upper, Node::new(Block::StickyPistonEast));
+            w.set(15, 111, 0, Block::EndStone);
+            w.set(15, 112, 0, Block::chorus_flower(age));
+            for [x, y, z] in [[16, 112, 0], [15, 112, -1], [15, 112, 1]] {
+                w.set(x, y, z, Block::Bedrock);
+            }
+            assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert!(m.piston(&mut w, upper, true, 1, &mut |_, _| true));
+            assert!(w.get(15, 113, 0).is_piston_head());
+        }
+    }
+
+    #[test]
     fn pending_outlets_only_block_strokes_that_seal_a_live_exit() {
         let (mut w, mut m) = setup();
         let at = [15, 112, 0];
