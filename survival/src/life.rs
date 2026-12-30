@@ -3031,12 +3031,15 @@ impl Life {
         } else {
             actor.strike_damage(held, self.time, bonus)
         };
-        let (mut damage, fresh) = combat::creature_impact(
-            &mut self.creature_recovery,
-            self.entities[i].id,
-            self.time,
-            damage,
-        );
+        let (mut damage, fresh) = self
+            .alchemy
+            .accepted_impact(
+                &mut self.creature_recovery,
+                &self.entities[i],
+                self.time,
+                damage,
+            )
+            .unwrap_or_default();
         if damage == 0 {
             let dismounted = eject.is_some_and(|id| self.unseat_creature(id));
             if charge.is_some_and(|hit| hit.push) {

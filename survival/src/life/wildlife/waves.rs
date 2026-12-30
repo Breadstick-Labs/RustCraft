@@ -396,7 +396,8 @@ impl Life {
                 let mut landed = false;
                 if !roar || !illager {
                     let base =
-                        combat::creature_hit(&mut self.creature_recovery, e.id, self.time, 6);
+                        self.alchemy
+                            .creature_hit(&mut self.creature_recovery, e, self.time, 6);
                     let (damage, hit) = if roar {
                         self.alchemy.physical_hit(e, base, &mut self.recovery)
                     } else {

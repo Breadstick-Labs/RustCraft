@@ -130,9 +130,9 @@ impl Life {
         } else {
             2
         };
-        let damage = combat::creature_hit(
+        let damage = self.alchemy.creature_hit(
             &mut self.creature_recovery,
-            id,
+            target,
             self.time,
             self.alchemy.attack(bee, base, false),
         );
