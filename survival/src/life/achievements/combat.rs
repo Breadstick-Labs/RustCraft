@@ -155,8 +155,39 @@ impl Pending {
         defeated(w, e, |g, i| self.criterion(owner, g, i));
     }
 
-    pub(in crate::life) fn defeated_dragon(&mut self, owner: u64) {
-        dragon_killed(|g, i| self.criterion(owner, g, i));
+    pub(in crate::life) fn dragon_projectile(
+        &mut self,
+        contact: crate::encounter::DragonContact,
+        shooter: Option<u64>,
+        trident: bool,
+        difficulty: crate::Difficulty,
+        observers: &[Observer],
+    ) {
+        if contact.direct_damage > 0
+            && let Some(owner) = shooter
+        {
+            self.shaft_hit(owner, trident);
+        }
+        if !contact.killed {
+            return;
+        }
+        // Only lethal healing-crystal recoil falls back to the nearest
+        // eligible player. The crystal's own blast remains unclaimed.
+        let closest = || {
+            let at = contact.crystal?.map(|n| n as f32);
+            if difficulty == crate::Difficulty::Peaceful {
+                return None;
+            }
+            let distance = |p: &Observer| crate::life::dist(p.feet, at);
+            observers
+                .iter()
+                .filter(|p| p.vulnerable && !p.position_only)
+                .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                .map(|p| p.owner)
+        };
+        if let Some(owner) = shooter.or_else(closest) {
+            dragon_killed(|g, i| self.criterion(owner, g, i));
+        }
     }
 
     /// Sniper Duel checks the source of the killing blow, then measures

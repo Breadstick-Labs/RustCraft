@@ -1177,7 +1177,14 @@ impl Life {
     }
 
     pub(crate) fn crystal_blast(&mut self, w: &mut World, point: Point) {
-        let blast = self.machines.detonate_at(w, point, 6, self.time);
+        let owners = &mut self.encounter.crystal_owners;
+        let player = owners
+            .iter()
+            .position(|(p, _)| *p == cell(point))
+            .map(|i| owners.swap_remove(i).1);
+        let blast = self
+            .machines
+            .detonate_at_from(w, point, 6, self.time, player);
         self.apply_blast_from(w, blast, BlastSource::BlockOrMob);
     }
 
@@ -1583,15 +1590,15 @@ impl Life {
                             point,
                             u16::from(arrow_damage),
                             true,
+                            shooter,
                         ) {
-                            if let Some(&owner) = self.throwers.get(&projectile.id) {
-                                if contact.direct_damage > 0 {
-                                    self.achievements.shaft_hit(owner, cast.is_some());
-                                }
-                                if contact.killed {
-                                    self.achievements.defeated_dragon(owner);
-                                }
-                            }
+                            self.achievements.dragon_projectile(
+                                contact,
+                                shooter,
+                                cast.is_some(),
+                                self.rules.difficulty,
+                                observers,
+                            );
                             dest = point;
                             boss_hit = true;
                             cart = None;
