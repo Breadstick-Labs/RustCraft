@@ -1962,13 +1962,20 @@ impl Life {
                     // Age continues in distant pens. Check clearance when the
                     // column is available without forcing it back into memory.
                     let [x, _, z] = cell(mob.at);
+                    let reserved = growing.get(&mob.id).copied();
                     let mut adult = Mob {
                         young: false,
+                        at: reserved.unwrap_or(mob.at),
                         ..mob
                     };
+                    let read = if reserved.is_some() {
+                        terrain::TerrainRead::Loaded
+                    } else {
+                        adult.terrain_read()
+                    };
                     if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
-                        && (!mob.kind.horse_mount() || growing.contains(&mob.id))
-                        && terrain::fits(w, adult, adult.at)
+                        && (!mob.kind.horse_mount() || reserved.is_some())
+                        && terrain::fits_read(w, adult, adult.at, read)
                     {
                         if mob.kind == Creature::Turtle {
                             shed.push((e.at, Stack::one(589)));
@@ -1987,6 +1994,9 @@ impl Life {
                                 && !self.families.fox_chew.contains_key(&mob.id))
                         {
                             self.families.eject(mob.id);
+                        }
+                        if let Some(at) = reserved {
+                            e.at = at;
                         }
                         e.body = Body::Creature(mob.kind);
                         mob = adult;
