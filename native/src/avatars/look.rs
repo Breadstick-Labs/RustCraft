@@ -81,6 +81,28 @@ mod tests {
     }
 
     #[test]
+    fn a_level_glide_and_a_low_landing_keep_the_head_below_the_ceiling() {
+        let mut peer = player();
+        for (gliding, crawling) in [(true, false), (false, true), (false, false)] {
+            peer.gesture.gliding = gliding;
+            peer.gesture.crawling = crawling;
+            peer.armor[1] = if gliding { 842 } else { 0 };
+            let mut mesh = Vec::new();
+            let ([face, _], _) =
+                crate::avatars::append_explorer(&mut mesh, &peer, 2, 0., 0., false, None);
+            assert!(!face.is_empty());
+            let height = if gliding || crawling {
+                0.0..1.0
+            } else {
+                1.0..2.0
+            };
+            for vertex in &mesh[face] {
+                assert!(height.contains(&(vertex.pos[1] - peer.feet[1])));
+            }
+        }
+    }
+
+    #[test]
     fn slow_glances_return_freely_and_turns_follow_across_both_seams() {
         for sign in [-1., 1.] {
             let mut p = player();
