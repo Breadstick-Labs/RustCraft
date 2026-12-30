@@ -373,15 +373,24 @@ fn pod(slot: u32, x: u32, y: u32) -> usize {
     }
 
     if slot >= 11 {
+        // Fold the ends onto the same ribs as the sides. The center
+        // of the upper shoulder moves with the hook at each age.
         let u = x.min(15 - x);
         let v = y.min(15 - y);
-        return match (u.min(v), u.max(v)) {
-            (1, _) | (_, 4) => 2,
-            (3, 6) | (5, 7) => 5,
-            (2, _) | (5, 5) | (7, 7) => 3,
+        let rim = u.min(v);
+        let across = u.max(v);
+        let neck = slot - 9;
+        return match (rim, across) {
+            (1, 5 | 6) | (2, 4) => 2,
+            (n, 7) if n == neck => 1,
+            (n, 6) if n == neck => 3,
+            (2..=4, 5) | (3, 6) | (5, 5) => 5,
+            (3 | 6, 7) | (4, 4) | (1, _) => 3,
+            (7, 7) => 2,
             _ => 4,
         };
     }
+
     // A narrow glint on alternating shoulders turns into longer ribs
     // on the older pods. Round off the ends toward the umber base.
     let base = 8 + 2 * (slot - 8);
