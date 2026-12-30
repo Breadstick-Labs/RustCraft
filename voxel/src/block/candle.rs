@@ -31,6 +31,15 @@ impl Block {
         Self::from_state_id(base + offset)
     }
 
+    /// Direct ignition keeps the facing, smoke signal, wax color and cluster size.
+    pub fn ignite_fixture(self) -> Option<Self> {
+        if self.is_campfire() {
+            return (!self.campfire_lit() && !self.is_waterlogged())
+                .then(|| self.with_campfire_lit(true));
+        }
+        self.ignite_candle()
+    }
+
     pub fn ignite_candle(self) -> Option<Self> {
         if let Some((id, lit)) = self.cake_candle() {
             return if lit {
