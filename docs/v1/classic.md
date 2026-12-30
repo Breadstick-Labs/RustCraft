@@ -2,6 +2,19 @@
 
 Each pair shows the same subject in RustCraft Studio before and after the Classic art changes during 1.6 development. Start with the built-in look. Load one override at a time and compare it from the same angle. Keep a copy of your older pack until you have checked it in motion.
 
+## Compare the same moment
+
+Save [First Light](first-light.shot) and open it in [Studio’s script editor](../shot-scripting.md#play-and-edit). The ten shots use the built-in assets. Set **Frame** to the number below, then step forward and back. The frame counter starts at zero and runs through 839.
+
+| Frame | What to watch |
+| ---: | --- |
+| 46 | Compare the piglet’s nose and feet with the adult’s as both cross the grass. |
+| 130 | Follow each oar from the gunwale to the blade. Check that the compass stays in the passenger’s hand. |
+| 284 | Watch the chips fly as the pickaxe breaks the first diamond ore block. |
+| 384 | Follow the gap between the book and the table as the camera turns. |
+| 465 | Look through the Breeze’s wind rings as it launches a charge. |
+| 718 | Follow the smoke up past the lantern moth. Check its edges against the leaves and the sky. |
+
 ## Mob skins
 
 ![RustCraft pigs, cows, skeletons, zombies, creepers and wind spirits before and after the Classic revisions](classic-creatures.webp)

@@ -1,0 +1,364 @@
+// RustCraft Classic · study of moving parts and materials
+// Studio uses the built-in Classic look. Frame numbers start at zero.
+// Advance the sky and animated tiles at 20 world ticks per second.
+// Allow 12 frames for motion to settle at the start of each shot.
+// Keep local frames 12 through 83 for a 30-second cut at 24 fps.
+film 1
+fps 24
+size 1280 720
+
+// A line of animals moving through the new grass, petals and orchard leaves.
+shot Orchard 84
+world 16427 805 69 -660 2
+stage meadow 12 12
+fill -3 0 -2 3 0 6 Air
+stage tree -5 -3 4
+stage tree 4 -4 5
+stage tree -1 -8 4
+stage tree -6 -9 6
+stage tree 5 -10 5
+stage tree -9 -5 5
+fill -8 0 -11 7 0 -9 Grass
+fill -8 1 -11 -2 1 -10 PlacedCherryLeaves
+fill 0 1 -11 6 1 -10 PlacedLeaves
+fill -10 0 -8 -9 0 -1 PlacedLeaves
+fill -9 1 -7 -9 1 -3 PlacedLeaves
+fill -6 2 -4 -3 3 -2 PlacedCherryLeaves
+fill -5 4 -4 -4 4 -2 PlacedCherryLeaves
+place -3 0 0 Poppy
+place 3 0 1 BlueOrchid
+place -2 0 -3 Cornflower
+place 3 0 -2 Cornflower
+place -3 0 -2 Sunflower
+place -2 0 2 PinkPetals
+place 2 0 2 PinkPetals
+place 2 0 -5 FloweringAzalea
+clock 2500 + 20*t/24
+let beat = (t-12)/72
+let a = ease(beat)
+camera 1.84-2.5*a,1.24+0.23*a,4.32+1.28*beat | -0.23+0.21*a,0.7,-0.29+1.65*beat | 35
+mob Tinker Pig
+young Bit Pig
+mob Daisy Cow
+mob Hive Bee
+pose Tinker -0.85+0.35*beat,0,-0.46+1.71*beat
+pose Bit -1.63+0.46*beat,0,0.24+1.8*beat
+pose Daisy 1.22-0.34*beat,0,-1.06+1.73*beat
+pose Hive -1.89+1.62*beat,1.33+0.1*sin(beat*3*pi),0.24-0.85*beat
+
+// Riding, moving oars, a changing shoreline and the player's top layer.
+shot Narrows 84
+world 16427 805 69 -660 2
+stage meadow 12 12
+fill -3 0 -2 3 0 6 Air
+stage tree -5 -3 5
+stage tree 5 2 5
+stage tree 2 -9 6
+stage tree -5 5 4
+stage tree -9 1 5
+stage tree -9 -5 4
+stage tree -8 -10 6
+stage tree -3 -11 4
+stage tree 4 -10 5
+stage tree 8 -8 6
+stage tree -5 -8 3
+fill -11 0 -12 10 0 -11 Grass
+fill -11 1 -12 -4 1 -12 PlacedLeaves
+fill -3 1 -12 7 1 -12 PlacedLeaves
+fill -11 0 -10 -10 0 1 Grass
+fill -11 1 -9 -11 1 -6 PlacedLeaves
+fill -11 1 -3 -11 1 2 PlacedLeaves
+fill -8 0 -8 -7 0 1 PlacedLeaves
+fill -7 1 -8 -7 1 -6 PlacedLeaves
+fill -6 0 -9 -4 0 -7 Grass
+place -5 1 -7 Cornflower
+place -5 1 -8 Poppy
+place -4 1 -9 FloweringAzalea
+place -4 0 -5 SugarCane
+place -4 1 -5 SugarCane
+place 3 0 -6 SugarCane
+fill -3 0 -10 2 0 10 Air
+fill -3 -2 -10 2 -1 11 Water
+fill 3 0 -3 3 1 -3 SugarCane
+fill -4 0 1 -4 2 1 SugarCane
+fill -4 0 3 -4 1 3 SugarCane
+place 3 0 3 Poppy
+place 3 0 2 FloweringAzalea
+place -4 0 -4 FloweringAzalea
+place 1 0 -3 LilyPad
+place -3 0 4 LilyPad
+place 2 0 1 LilyPad
+clock 4700 + 20*t/24
+let beat = (t-12)/72
+let a = ease(beat)
+let z = -2.4+5.5*beat
+camera 3.15-2.1*a,1.6+0.56*a,2.96+z+0.87*a | 0,0.65,z | 39
+vehicle cutter 333
+pose cutter 0.21*sin(pi*beat),-0.14,z | 0.13-0.26*beat,0
+player Lee coast
+mob Gale Chicken
+board Lee cutter 0
+board Gale cutter 1
+gaze Lee 0.36*cos(beat*2*pi),0
+hold Lee 345
+
+// Swim alongside the two fish as the glow squid passes.
+shot Shoal 84
+world 16427 805 69 -660 2
+stage meadow 12 12
+fill -8 -2 -7 8 -1 8 Sand
+fill -8 0 -7 8 4 8 Water
+fill -7 0 -6 7 3 -6 DarkPrismarine
+fill -7 3 -5 7 3 -5 Prismarine
+fill -4 0 -5 -4 3 -5 Prismarine
+fill 4 0 -5 4 3 -5 Prismarine
+fill -2 0 -4 -2 4 -4 Kelp
+fill 3 0 -3 3 3 -3 Kelp
+fill -4 0 -1 -3 0 0 FireCoralBlock
+fill -3 0 -1 -3 1 -1 FireCoralBlock
+fill 2 0 -1 4 0 0 TubeCoralBlock
+place 3 1 -1 TubeCoralBlock
+place -3 2 -1 FireCoral
+place 3 2 -1 TubeCoral
+place 2 1 0 BubbleCoral
+place -4 1 0 HornCoral
+place -2 0 0 Seagrass
+place -2 0 1 SeaPickle
+place 1 0 0 Seagrass
+place 0 0 -3 BrainCoralBlock
+place 0 1 -3 BrainCoral
+place -2 0 2 HornCoralBlock
+place 2 0 2 BubbleCoralBlock
+place -2 1 2 HornCoral
+place 2 1 2 BubbleCoral
+place -4 3 -4 SeaLantern
+place 4 3 -4 SeaLantern
+place -2 -1 -1 SeaLantern
+place 2 -1 -1 SeaLantern
+place -2 -1 2 SeaLantern
+place 2 -1 2 SeaLantern
+place 0 3 -5 SeaLantern
+place 0 -1 -3 SeaLantern
+place -1 4 1 SeaLantern
+place 1 4 1 SeaLantern
+clock 5400 + 20*t/24
+daylight 1
+let beat = (t-12)/72
+let a = ease(beat)
+camera -1.55+2.68*a,1.35+0.57*a,3.79-0.36*a | 0,1.48,-0.31 | 48
+mob Ink GlowSquid ink
+pose Ink 0.28-0.67*beat,1.27+0.25*sin(pi*beat),-1.58+1.79*beat
+mob Reef TropicalFish preset Blue_Tang
+pose Reef 1.78-2.96*beat,1.06+0.15*sin(pi*beat*2),0.65+0.23*beat
+mob Gill TropicalFish pattern Stripey base 1 accent 0
+pose Gill -1.95+3.54*beat,1.96+0.11*sin(pi*beat*3),0.38-0.14*beat
+
+// Pick marks and chips in front of the wall. The loose gem inherits the light.
+shot Lode 84
+world 16427 805 69 -660 2
+stage meadow 9 9
+fill -7 0 -6 7 0 7 Air
+fill -9 -2 -9 9 0 9 Stone
+fill -9 0 -5 9 5 -2 Stone
+fill -9 0 -3 9 1 -2 DeepslateTiles
+fill -8 1 -1 8 1 -1 DeepslateTiles
+fill -5 2 -1 5 2 -1 Stone
+fill 0 1 -1 1 2 -1 DiamondOre
+fill -4 1 -1 -4 4 -1 StrippedOakLog
+fill 3 1 -1 3 4 -1 StrippedOakLog
+fill -4 4 -1 3 4 -1 StrippedOakLog
+place 2 1 0 Lantern
+place 1 1 1 AmethystCluster
+clock 9000 + 20*t/24
+let beat = (t-12)/72
+let a = ease(beat)
+camera -1.42+1.92*a,2.67-0.60*a,3.83 | 0.09,1.98,0.17 | 41
+player Winn keeper
+pose Winn -0.9,1,0.65 | 1.18,-0.15
+hold Winn 278
+swing Winn
+at 28 swing Winn
+at 32 break 0 2 -1 DiamondOre
+at 46 swing Winn
+at 56 swing Winn
+at 59 break 0 1 -1 DiamondOre
+drop prism 264
+show prism off
+at 60 show prism on
+pose prism 0.53,1.2+0.47*sin(pi*max(0,beat-0.65)/0.35),0.38
+
+// The open book floats above the table between two lanterns.
+shot ReadingRoom 84
+world 16427 805 69 -660 2
+stage meadow 9 9
+fill -7 0 -6 7 0 7 Air
+fill -7 -1 -6 7 -1 6 DarkOakPlanks
+fill -6 0 -3 6 2 -3 Bookshelf
+fill -6 3 -3 6 3 -3 DarkOakPlanks
+fill -3 0 -2 -3 2 2 Bookshelf
+fill 3 0 -2 3 2 2 Bookshelf
+fill -2 0 -2 -2 0 0 Bookshelf
+fill 2 0 -2 2 0 0 Bookshelf
+place 0 0 0 EnchantingTable
+place -2 1 -1 Lantern
+place 2 1 -1 Lantern
+place 2 1 0 PottedOrangeTulip
+place -2 1 0 Candle
+clock 11820 + 20*t/24
+let beat = (t-12)/72
+let a = ease(beat)
+let s,c = sincos(0.77-1.31*a)
+camera 0.06+2.49*s,2.18-0.48*a,0.1+2.49*c | 0.04,0.76,0.04 | 44
+
+// Pass an active spawner as the Breeze fires a wind charge.
+shot Updraft 84
+world 16427 805 69 -660 2
+stage meadow 10 10
+fill -7 0 -6 7 0 7 Air
+fill -8 -1 -7 8 -1 7 ChiseledTuff
+fill -6 0 -4 6 4 -4 StoneBricks
+fill -6 0 -3 6 0 -3 OxidizedCutCopper
+fill -3 0 -3 -3 4 -3 OxidizedCutCopper
+fill 3 0 -3 3 4 -3 OxidizedCutCopper
+fill -2 2 -3 2 3 -3 CopperGrate
+fill -2 2 -4 2 3 -4 Glowstone
+fill -3 1 -2 -3 1 -2 SoulLantern
+fill 3 1 -2 3 1 -2 SoulLantern
+place -1 0 -1 BreezeTrialActive
+place -2 0 -1 Sculk
+place 2 0 0 SoulLantern
+place 2 0 -1 OxidizedCutCopper
+clock 9900 + 20*t/24
+let beat = (t-12)/72
+let a = ease(beat)
+camera 1.12-1.59*a,1.16+0.69*a,3.96-0.32*a | 0.28,1.06,0 | 41
+mob Jet Breeze
+pose Jet 1.15-0.70*beat,0.23+0.17*sin(pi*beat),-0.25+1.12*beat
+
+projectile Gust WindCharge
+pose Gust 1.00-0.085*(t-45),1.24+0.16*sin(pi*(t-45)/24),0.54+0.089*(t-45)
+show Gust off
+at 45 show Gust on
+at 75 show Gust off
+
+// Trigger the sensor, shrieker and catalyst as the Warden moves past.
+shot Echo 84
+world 16427 805 69 -660 2
+stage meadow 9 9
+fill -7 0 -6 7 0 7 Air
+fill -9 -1 -9 9 -1 9 Sculk
+fill -8 0 -6 8 5 -5 DeepslateTiles
+fill -7 0 -4 -7 5 2 DeepslateTiles
+fill 7 0 -4 7 5 2 DeepslateTiles
+fill -4 0 -4 -4 4 -4 Sculk
+fill 4 0 -4 4 4 -4 Sculk
+fill -5 0 -4 5 0 -4 Sculk
+place -3 0 -3 Sculk
+place 3 0 -3 Sculk
+place -2 0 0 SculkSensor
+place 0 0 0 SculkShrieker
+place 2 0 0 SculkCatalyst
+place -3 1 -3 SoulLantern
+place 3 1 -3 SoulLantern
+at 18 place -2 0 0 SculkSensorActive
+at 36 place 0 0 0 SculkShriekerActive
+at 56 place 2 0 0 SculkCatalystBloom
+clock 16000 + 20*t/24
+daylight 0.69
+let beat = (t-12)/72
+let a = ease(beat)
+camera -1.7+2.57*a,1.1+0.45*a,3.55+0.6*a | -0.77+1.1*a,0.94+0.52*a,0.03-1.68*a | 47
+mob Delver Warden
+pose Delver 0.29,0,-2.47+0.98*beat
+
+// Basalt columns frame drifting cinders and a passing fireball.
+shot Kiln 84
+world 16427 805 69 -660 2
+stage meadow 10 10
+fill -8 -2 -8 8 -1 8 NetherBricks
+fill -7 0 -7 7 0 7 Air
+fill -7 0 -6 7 6 -4 NetherBricks
+fill -7 5 -6 7 6 -2 NetherBricks
+fill -4 0 -3 -3 5 -3 Basalt
+fill 3 0 -3 4 5 -3 Basalt
+fill -2 0 -4 2 3 -4 Blackstone
+fill -2 0 -3 -2 4 -3 Lava
+fill 2 0 -3 2 4 -3 Lava
+fill -3 -1 -2 -2 -1 3 MagmaBlock
+fill 2 -1 -2 3 -1 3 MagmaBlock
+fill -1 0 -3 1 1 -3 NetherFence
+place 0 3 -3 ChiseledNetherBricks
+place -1 0 -2 GildedBlackstone
+place -2 0 1 Fire
+place 3 0 1 Fire
+place 2 0 -1 Fire
+clock 15240 + 20*t/24
+daylight 0.66
+let beat = (t-12)/72
+let a = ease(beat)
+camera -1.13+2.42*a,1.14+1.17*a,4.54-0.67*a | 0.22,1.43,-0.19 | 43
+mob Wick Blaze
+pose Wick -0.61+1.31*beat,0.27+0.24*sin(2*pi*beat),-0.94+1.18*beat
+projectile Torch BlazeFireball
+pose Torch -0.27-0.057*(t-35),1.42-0.013*(t-35),0.12+0.135*(t-35)
+show Torch off
+at 35 show Torch on
+at 63 show Torch off
+
+// The last daylight and the rising plumes share a small clearing.
+shot Firelight 84
+world 16427 805 69 -660 2
+stage meadow 12 12
+fill -3 0 -2 3 0 6 Air
+stage tree 5 -4 6
+stage tree -4 -3 4
+stage tree 0 -8 6
+stage tree 7 2 4
+stage tree -9 -8 6
+stage tree 5 -10 5
+stage tree -7 -5 4
+fill -10 0 -12 9 0 -10 Grass
+fill -10 1 -12 -3 1 -11 PlacedLeaves
+fill 2 1 -11 9 1 -10 PlacedLeaves
+fill -9 0 -8 -7 0 -4 PlacedLeaves
+place -2 0 -2 FireflyBush
+place 2 0 -3 FireflyBush
+place -3 0 1 FireflyBush
+place 4 0 1 FireflyBush
+place -1 0 0 Campfire
+place -3 0 -1 Fern
+place -4 0 1 FloweringAzalea
+place 3 0 -2 Poppy
+place 2 0 -1 Lantern
+clock 12960 + 20*t/24
+daylight 0.87
+at 84 daylight smooth 0.37
+let beat = (t-12)/72
+let a = ease(beat)
+camera 1.25-1.98*a,1.19+0.35*a,4.07 | 0.26,1.01,0.24 | 40
+player Sam grove
+pose Sam 1.22,0,0.06 | -1.96,-0.29
+at 18 meal Sam 260
+mob Flint Wolf
+pose Flint 1.93+0.02*beat,0,-1.58+1.93*beat
+mob Wing LanternMoth
+pose Wing -1.60+1.32*beat,1.10+0.13*sin(4*pi*beat),0.16+0.24*beat
+
+// A pass between the two pillars.
+shot Beyond 84
+world 16427 805 83 -660 2
+stage meadow 16 16
+fill -16 0 -16 16 0 16 Air
+fill -16 -1 -16 16 -1 16 PolishedBlackstone
+fill -4 -1 -5 4 -1 4 EndPortal
+fill -8 0 -6 -8 6 -6 Obsidian
+fill 8 0 -6 8 6 -6 Obsidian
+place -8 7 -6 EndRod
+place 8 7 -6 EndRod
+clock 17100 + 20*t/24
+daylight 0.73
+let beat = (t-12)/72
+let a = ease(beat)
+camera -1.77+3.18*a,1.31+1.15*a,6.52+1.84*a | 0,1.13+3.86*a,-2.51+1.2*a | 55
+mob Sail Dragon
+pose Sail -0.96+1.44*beat,2.28+2.37*beat,-10.3+9.11*beat
