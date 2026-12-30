@@ -52,6 +52,14 @@ pub(crate) fn append(
             }
             _ if matches!(stack.id, 280 | 352 | 369 | 591) => super::carved::shaft(out, stack.id),
             _ if stack.id == 704 => super::carved::horn(out, stack),
+            _ if stack.id == rustcraft_survival::fireworks::ROCKET => {
+                avatars::projectiles::rocket(
+                    out,
+                    stack.meta,
+                    Vec3::Y * 2.,
+                    glam::Mat3::from_rotation_x(std::f32::consts::FRAC_PI_2) * 22.,
+                );
+            }
             _ if matches!(stack.id, 262 | 581 | 582) => {
                 // In a loose grip, the nock hangs six texels below the
                 // palm. The same point and vanes ride the crossbow rail.

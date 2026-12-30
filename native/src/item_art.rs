@@ -190,6 +190,25 @@ pub(crate) const DYES: [Rgb; 16] = [
     [35, 33, 43],
 ];
 
+// Dye bits are ordered from black to white. The fabric swatches run the
+// other way, just as in the live rocket burst. Mix each selected dye once.
+pub(crate) fn firework_dye(colors: u16) -> Option<Rgb> {
+    let count = colors.count_ones();
+    if count == 0 {
+        return None;
+    }
+    Some(std::array::from_fn(|channel| {
+        let sum: u32 = DYES
+            .iter()
+            .rev()
+            .enumerate()
+            .filter(|(i, _)| colors & (1u16 << *i) != 0)
+            .map(|(_, rgb)| u32::from(rgb[channel]))
+            .sum();
+        (sum / count) as u8
+    }))
+}
+
 // Bedding uses a denser dye than the translucent glass. The first
 // mattress also supplies the editable red quilt on the terrain sheet.
 pub(crate) fn quilt(meta: u8) -> Rgb {
