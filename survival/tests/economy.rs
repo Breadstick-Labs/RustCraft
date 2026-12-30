@@ -196,6 +196,9 @@ fn personal_grid_and_full_inventory_do_not_consume_ingredients() {
     for idx in [0, 3, 6] {
         grid.slots[idx] = Some(Stack::one(339));
     }
+    assert_eq!(grid.result(true), None, "three papers alone lack leather");
+    grid.slots[1] = Some(Stack::one(334));
+    let ingredients = grid.slots;
     assert_eq!(grid.result(false), None);
     assert_eq!(grid.result(true), Some(Stack::one(340)));
     let mut pack = Inventory {
@@ -203,7 +206,7 @@ fn personal_grid_and_full_inventory_do_not_consume_ingredients() {
         bag: [Some(stack(4, 0, 64)); 27],
     };
     assert!(grid.collect(true, &mut pack).is_none());
-    assert_eq!(grid.slots[3], Some(Stack::one(339)));
+    assert_eq!(grid.slots, ingredients);
 }
 
 #[test]

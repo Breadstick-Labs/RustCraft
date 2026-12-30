@@ -273,6 +273,8 @@ fn a_single_empty_creative_shelf_copies_plain_items_and_moves_private_cargo() {
         panic!()
     };
     assert!(packed.has_payload());
+    // The shulker still needs exactly one owner while trading plain stacks.
+    actor.pack.items.belt[1] = Some(packed);
     let stone = Stack {
         count: 32,
         ..Stack::one(1)
@@ -284,6 +286,9 @@ fn a_single_empty_creative_shelf_copies_plain_items_and_moves_private_cargo() {
         (Some(packed), Some(packed), None),
         (None, None, Some(packed)),
     ] {
+        if offer == Some(packed) {
+            assert_eq!(actor.pack.items.belt[1].take(), offer);
+        }
         actor.pack.items.belt[0] = offer;
         let out = life.act(&mut w, &mut actor, AIM, false, Some(Command::Use));
         assert_eq!(out.changed, Some(P));
