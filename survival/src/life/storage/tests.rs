@@ -48,11 +48,15 @@ fn only_the_opener_who_generates_bastion_loot_earns_the_achievement() {
     assert_eq!(visitor.station, Station::Closed);
     assert!(!visitor.journal.has(Goal::BastionLoot));
     assert!(life.chest(p).is_none());
-    w.set(x, y + 1, z, Block::Air);
+    // The nonconducting egg leaves the lid accessible. Seeing it above
+    // the chest is separate from obtaining the egg in an inventory.
+    w.set(x, y + 1, z, Block::DragonEgg);
     command(&mut life, &mut w, &mut finder, p, Command::Use);
     assert_eq!(finder.station, Station::Chest(p));
     assert!(finder.journal.has(Goal::BastionLoot));
+    assert!(!finder.journal.has(Goal::DragonEgg));
     let rolled = *life.chest(p).unwrap();
+    w.set(x, y + 1, z, Block::Air);
     reload(&mut life, &mut w);
     command(&mut life, &mut w, &mut visitor, p, Command::Use);
     assert_eq!(visitor.station, Station::Chest(p));
