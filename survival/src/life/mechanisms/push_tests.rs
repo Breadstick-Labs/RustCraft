@@ -128,6 +128,7 @@ fn posture_keeps_shared_coordinates_separate_during_a_stroke() {
             let mut standing = Player::from_pose(feet, 0., 0., 0);
             let mut low = glider(&mut w, feet);
             low.fold_wings();
+            let glide = low.launch_velocity().expect("folding keeps glide momentum");
             let (a, b) = (
                 Explorer::default(),
                 Explorer {
@@ -148,7 +149,9 @@ fn posture_keeps_shared_coordinates_separate_during_a_stroke() {
             assert_eq!(bodies[usize::from(!standing_first)], standing.body());
             assert_eq!(bodies[usize::from(standing_first)], low.body());
             assert_eq!(standing.launch_velocity(), slime.then_some([20., 0., 0.]));
-            assert_eq!(low.launch_velocity(), None);
+            // An overhead stroke preserves the crawl's momentum. Being pushed
+            // by the stone clears it without inheriting the slime launch.
+            assert_eq!(low.launch_velocity(), (!slime).then_some(glide));
         }
     }
 }
