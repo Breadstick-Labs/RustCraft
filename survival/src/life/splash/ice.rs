@@ -51,7 +51,7 @@ impl Shot {
             let id = observer
                 .filter(|o| o.owner != 0 || o.gaze != [0.; 3])
                 .map(|o| o.owner);
-            let body = Bounds::player(feet, id);
+            let body = Bounds::player(feet, observer, id);
             if let Some(owner) = self.owner {
                 if id.is_some_and(|other| other != owner) {
                     if !pvp {

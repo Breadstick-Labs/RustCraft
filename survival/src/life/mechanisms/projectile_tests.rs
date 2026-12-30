@@ -219,6 +219,59 @@ fn a_returned_pearl_uses_loaded_room_on_the_incoming_side_only() {
 }
 
 #[test]
+fn rockets_bottles_and_snowballs_clear_a_glider_but_low_shots_still_hit() {
+    use crate::alchemy::{Delivery, Formula, Grade, Kind};
+    use crate::fireworks::ROCKET;
+    use rustcraft_voxel::player::Player;
+
+    let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+    let mut player = Player::from_pose([6.5, 116., 6.5], 0., 0., 0);
+    assert!(
+        player
+            .glide_step(&mut w, true, false, false)
+            .unwrap()
+            .airborne
+    );
+    let low = wildlife::Observer::new(&Explorer::default(), &player);
+    let [x, y, z] = low.feet;
+    let gliding: &[wildlife::Observer] = &[low];
+    let standing: &[wildlife::Observer] = &[wildlife::Observer::at(low.feet)];
+    let potion = Formula::find(Kind::NightVision, Grade::Long).unwrap();
+    for stack in [
+        Stack::one(ROCKET),
+        Stack::one(841),
+        potion.stack(Delivery::Splash),
+        Stack::one(332),
+        Stack::one(ICE_BALL),
+    ] {
+        for (observers, height, hits) in [
+            (gliding, 1.5, false),
+            (gliding, 0.45, true),
+            (standing, 1.5, true),
+            (&[], 1.5, true),
+        ] {
+            let mut l = Life::default();
+            let start = [x - 0.85, y + height, z];
+            let east = [1., 0., 0.];
+            match stack.id {
+                ROCKET => l.fire_rocket(stack, start, [1.6, 0., 0.], None),
+                332 => l.throw_stack(start, east, [0.; 3], stack, None),
+                ICE_BALL => {
+                    l.cast_ice(start, east, [0.; 3], None);
+                }
+                _ => l.cast_bottle(start, east, stack, None, [0.; 3]),
+            }
+            l.dispenser_flight(&mut w, &[low.feet], observers);
+            let shot = &l.entities[0];
+            assert_eq!(shot.health == 0, hits, "{stack:?} at {height}");
+            if !hits {
+                assert!(shot.at[0] > x && l.impacts.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn experience_bottles_fall_faster_than_potions_from_either_source() {
     use crate::alchemy::{Delivery, Formula, Grade, Kind};
     let potion = Formula::find(Kind::NightVision, Grade::Long).unwrap();
