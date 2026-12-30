@@ -65,3 +65,17 @@ fn floor_and_wall_heads_keep_their_pose_when_a_live_wire_turns() {
         }
     }
 }
+
+#[test]
+fn tnt_only_starts_a_fuse_when_the_wire_reaches_it() {
+    for b in [Tnt, UnstableTnt] {
+        let (mut w, mut m) = circuit();
+        place(&mut w, &mut m, LOAD, b);
+        branch(&mut w, &mut m, 0, true);
+        assert_eq!(w.loaded_block(LOAD), Some(b));
+        assert_eq!(m.primed(0).next(), None);
+        branch(&mut w, &mut m, 1, false);
+        assert_eq!(w.loaded_block(LOAD), Some(Air));
+        assert_eq!(m.primed(1).collect::<Vec<_>>(), [(LOAD, 80)]);
+    }
+}

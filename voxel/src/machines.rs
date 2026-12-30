@@ -1205,10 +1205,12 @@ impl Machines {
             receiver,
             Some(
                 27
+                | 46
                 | 64
                 | 71
                 | 96
                 | 107
+                | 210
                 | 211
                 | 228
                 | 229
@@ -1232,10 +1234,10 @@ impl Machines {
                 // also retain their use as gauges directly above a wire.
                 if level > 0
                     && source.is_some_and(|n| n.id == 55)
-                    // Legacy rail junctions, commands and test markers can
-                    // sample circuits without registering a receiver node.
+                    // A rail junction, dripleaf, command or test marker
+                    // can sample power without a registered receiver node.
                     && (directional || w.loaded_block(p).or_else(|| w.edited_block(p))
-                        .is_some_and(|b| matches!(b.launch_id(), 66 | 4394..=4396 | 4399)))
+                        .is_some_and(|b| matches!(b.launch_id(), 66 | 201 | 4394..=4396 | 4399)))
                     && ((d[1] < 0 && receiver != Some(96)) || (d[1] == 0 && !self.wire_end(w, q, d)))
                 {
                     return 0;

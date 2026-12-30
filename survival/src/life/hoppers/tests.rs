@@ -157,6 +157,50 @@ fn cover_stops_loose_stacks_above_but_not_inside_and_partial_merges_conserve() {
 }
 
 #[test]
+fn a_passing_wire_does_not_lock_the_hopper_but_a_powered_neighbor_still_does() {
+    let (mut l, mut w) = scene();
+    let branch = offset(EAST, [0, 0, 1]);
+    let support = offset(P, [-1, 0, 0]);
+    let lever = offset(support, [0, 1, 0]);
+    put(&mut l, &mut w, UP, Block::Chest);
+    l.prepare_storage(&mut w, UP);
+    *l.storage_slot(UP, 0).unwrap() = stack(4, 3);
+    for p in [EAST, branch] {
+        put(&mut l, &mut w, offset(p, [0, -1, 0]), Block::Stone);
+        put(&mut l, &mut w, p, Block::RedstoneWire);
+    }
+    put(
+        &mut l,
+        &mut w,
+        offset(EAST, [0, 1, 0]),
+        Block::RedstoneBlock,
+    );
+    put(&mut l, &mut w, support, Block::Stone);
+    put(&mut l, &mut w, lever, Block::Lever);
+    assert!(l.machines.interact(&mut w, lever, 0));
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.machines.signal(EAST), 15);
+    assert_eq!(at(&mut w, P), Block::DisabledHopper);
+    assert_eq!(l.hopper(P).unwrap()[0], None);
+    assert_eq!(l.chest(UP).unwrap()[0], stack(4, 3));
+
+    assert!(l.machines.interact(&mut w, lever, l.time));
+    step(&mut l, &mut w, 1);
+    assert_eq!(at(&mut w, P), Block::Hopper);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 1));
+    put(&mut l, &mut w, branch, Block::Air);
+    step(&mut l, &mut w, 8);
+    assert_eq!(l.machines.signal(EAST), 15);
+    assert_eq!(at(&mut w, P), Block::DisabledHopper);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 1));
+    assert_eq!(l.chest(UP).unwrap()[0], stack(4, 2));
+    put(&mut l, &mut w, branch, Block::RedstoneWire);
+    step(&mut l, &mut w, 1);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(4, 2));
+    assert_eq!(l.chest(UP).unwrap()[0], stack(4, 1));
+}
+
+#[test]
 fn chunk_entry_order_survives_a_restart_and_differs_from_landing_order() {
     let (mut l, mut w) = scene();
     let lever = [-2, 111, 3];

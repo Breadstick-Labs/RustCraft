@@ -158,6 +158,38 @@ mod tests {
     }
 
     #[test]
+    fn a_passing_line_allows_tilt_until_the_live_wire_points_at_the_leaf() {
+        let mut env = Environment::default();
+        let mut w = World::new(12);
+        let mut machines = Machines::default();
+        let wire = [15, 110, 8];
+        let branch = [15, 110, 9];
+        let leaf = [16, 110, 8];
+        let feet = [16.5, 110.9375, 8.5];
+        w.set(16, 109, 8, Block::MossBlock);
+        w.set(16, 110, 8, Block::BigDripleaf);
+        for [x, y, z] in [wire, branch] {
+            w.set(x, y - 1, z, Block::Stone);
+            w.set(x, y, z, Block::RedstoneWire);
+            machines.edit(&mut w, [x, y, z], [0.; 3], [0, -1, 0]);
+        }
+        w.set(15, 111, 8, Block::RedstoneBlock);
+        machines.tick(&mut w, 0);
+        assert_eq!(machines.signal(wire), 15);
+        env.leaf_contact(&mut w, 0, &machines, feet, PressureBody::Player);
+        assert_eq!(w.loaded_block(leaf), Some(Block::BigDripleafUnstable));
+
+        w.set(15, 110, 9, Block::Air);
+        machines.edit(&mut w, branch, [0.; 3], [0, -1, 0]);
+        machines.tick(&mut w, 1);
+        assert_eq!(machines.signal(wire), 15);
+        env.advance_leaves(&mut w, 1, &mut machines);
+        env.leaf_contact(&mut w, 1, &machines, feet, PressureBody::Player);
+        assert_eq!(w.loaded_block(leaf), Some(Block::BigDripleaf));
+        assert!(env.tilts.is_empty());
+    }
+
+    #[test]
     fn unrelated_lever_does_not_reload_a_neighbor_for_a_tilting_leaf() {
         use Tilt::*;
         let mut env = Environment::default();
