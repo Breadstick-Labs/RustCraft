@@ -123,10 +123,7 @@ impl Desktop {
         else {
             return false;
         };
-        if matches!(book, Book::Held(_))
-            && !self.player.sneaking
-            && let Some(hit) = hit
-        {
+        if matches!(book, Book::Held(_)) && !self.player.sneaking {
             let player = self.aiming_view();
             if BookView::foreground_use(
                 &self.furnishings,

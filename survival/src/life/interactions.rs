@@ -42,28 +42,33 @@ impl super::BookView {
             || matches!(block.circuit_id(), 25 | 55 | 64 | 69 | 77 | 93 | 94 | 96 | 107 | 228 | 229 | 4284 | 4285)
     }
 
-    /// A plain support can still carry a display or sit behind a usable
-    /// entity. Keep those presses on the ordinary host interaction path.
+    /// A support can carry a display. Entities can also be used against
+    /// open sky, where no block clips the ordinary interaction ray.
     pub fn foreground_use(
         furnishings: &crate::furnishings::Furnishings,
         subjects: &[super::ActorView],
         world: &mut World,
         player: &super::Player,
-        (hit, adjacent): (Cell, Cell),
+        hit: Option<(Cell, Cell)>,
     ) -> bool {
-        if furnishings
-            .frames
-            .get(&adjacent)
-            .is_some_and(|f| f.support(adjacent) == hit)
-            || adjacent == [hit[0], hit[1] + 1, hit[2]]
-                && furnishings.cushions.contains_key(&adjacent)
-            || super::ActorView::nearest(subjects, world, player, Some(hit)).is_some()
-        {
+        if hit.is_some_and(|(cell, adjacent)| {
+            furnishings
+                .frames
+                .get(&adjacent)
+                .is_some_and(|f| f.support(adjacent) == cell)
+                || adjacent == [cell[0], cell[1] + 1, cell[2]]
+                    && furnishings.cushions.contains_key(&adjacent)
+        }) {
+            return true;
+        }
+        let surface = hit.map(|(cell, _)| cell);
+        if super::ActorView::nearest(subjects, world, player, surface).is_some() {
             return true;
         }
         let eye = player.eye().to_array();
         let look = player.forward().to_array();
-        let reach = rustcraft_voxel::player::surface_distance(world, hit, eye, look)
+        let reach = surface
+            .and_then(|cell| rustcraft_voxel::player::surface_distance(world, cell, eye, look))
             .unwrap_or(5.)
             .min(5.);
         subjects.iter().any(|e| {

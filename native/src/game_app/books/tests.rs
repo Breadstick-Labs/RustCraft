@@ -292,7 +292,7 @@ fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
     player.feet = AIM.feet;
     player.yaw = 0.;
     player.pitch = 0.;
-    for z in 1..=3 {
+    for z in -3..=3 {
         world.set(15, 116, z, Block::Air);
     }
     world.set(15, 116, 0, Block::Stone);
@@ -304,7 +304,7 @@ fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
         &[],
         &mut world,
         &player,
-        hit
+        Some(hit)
     ));
     decor.frames.insert(
         hit.1,
@@ -320,7 +320,7 @@ fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
         &[],
         &mut world,
         &player,
-        hit
+        Some(hit)
     ));
     decor.frames.get_mut(&hit.1).unwrap().normal = [1, 0, 0];
     assert!(!BookView::foreground_use(
@@ -328,10 +328,11 @@ fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
         &[],
         &mut world,
         &player,
-        hit
+        Some(hit)
     ));
     for (body, y) in [
         (Body::Creature(Creature::Villager), 115.),
+        (Body::Creature(Creature::Horse), player.eye().y - 0.9),
         (
             Body::Vehicle(VehicleKind::ChestCart, 0.),
             player.eye().y - 0.32,
@@ -343,18 +344,43 @@ fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
             &[subject(1.5)],
             &mut world,
             &player,
-            hit
+            Some(hit)
         ));
         assert!(!BookView::foreground_use(
             &decor,
             &[subject(-0.5)],
             &mut world,
             &player,
-            hit
+            Some(hit)
         ));
+        // With the wall removed, the same body is reachable without a
+        // backing block. Empty air and distant subjects still open the book.
+        world.set(15, 116, 0, Block::Air);
+        assert!(player.target(&mut world).is_none());
+        assert!(BookView::foreground_use(
+            &decor,
+            &[subject(-0.5)],
+            &mut world,
+            &player,
+            None
+        ));
+        assert!(!BookView::foreground_use(
+            &decor,
+            &[subject(-3.)],
+            &mut world,
+            &player,
+            None
+        ));
+        world.set(15, 116, 0, Block::Stone);
     }
     world.set(15, 116, 0, Block::Air);
-    world.set(15, 116, -1, Block::Air);
+    assert!(!BookView::foreground_use(
+        &decor,
+        &[],
+        &mut world,
+        &player,
+        None
+    ));
     world.set(15, 116, -2, Block::Stone);
     player.feet[2] = 3.9;
     let far = ([15, 116, -2], [15, 116, -1]);
@@ -371,7 +397,7 @@ fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
         &[out_of_reach],
         &mut world,
         &player,
-        far
+        Some(far)
     ));
 }
 
