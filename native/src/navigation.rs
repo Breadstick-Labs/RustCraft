@@ -1,4 +1,4 @@
-use eframe::egui::{self, Align2, Color32, Pos2, Stroke};
+use eframe::egui::{self, Align2, Color32, Stroke};
 use rustcraft_survival::{Stack, life::Explorer};
 use rustcraft_voxel::{World, maps::WINDOW, player::Player};
 
@@ -178,28 +178,11 @@ pub fn hud(ctx: &egui::Context, actor: &Explorer, player: &Player, time: u64, wo
                         ui.label(label);
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(82., 69.), egui::Sense::hover());
-                        let c = r.center();
-                        ui.painter()
-                            .circle_filled(c, 29., Color32::from_rgb(54, 60, 60));
-                        let rim = match held.id {
-                            819 => Some(Color32::from_rgb(66, 219, 205)),
-                            692 => Some(Color32::from_rgb(201, 145, 255)),
-                            _ => None,
-                        };
-                        if let Some(color) = rim {
-                            ui.painter()
-                                .circle_stroke(c, 29., Stroke::new(2_f32, color));
-                        }
-                        ui.painter().line_segment(
-                            [c, Pos2::new(c.x + dx * 23., c.y + dy * 23.)],
-                            Stroke::new(
-                                3_f32,
-                                if held.id != 347 {
-                                    Color32::LIGHT_RED
-                                } else {
-                                    Color32::GOLD
-                                },
-                            ),
+                        crate::item_art::live_dial(
+                            ui.painter(),
+                            r.center(),
+                            held.id,
+                            egui::vec2(dx, dy),
                         );
                     }
                 });

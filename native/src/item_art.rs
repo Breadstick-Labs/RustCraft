@@ -1170,12 +1170,51 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         });
         return;
     }
-    let [x, y] = sprite_origin(s).map(|v| v as f32);
+    blit(p, r, sprite_origin(s));
+}
+
+fn blit(p: &Painter, r: Rect, origin: [u32; 2]) {
+    let [x, y] = origin.map(|v| v as f32);
     let uv = Rect::from_min_size(
         sprite_uv(x + 0.01, y + 0.01),
         sprite_uv(15.98, 15.98).to_vec2(),
     );
     p.image(sprite_texture(p.ctx()).id(), r, uv, Color32::WHITE);
+}
+
+/// Use the same dial as the held instrument, with its moving parts
+/// aligned to the real bearing, including between cardinal directions.
+pub(crate) fn live_dial(p: &Painter, center: egui::Pos2, id: u16, heading: egui::Vec2) {
+    let r = Rect::from_center_size(center, egui::Vec2::splat(64.));
+    blit(p, r, sprites::face(id));
+    let clock = id == 347;
+    let dark = Color32::from_rgb(37, 22, 40);
+    let gold = Color32::from_rgb(255, 222, 92);
+    let tip = center + heading * 23.;
+    if clock {
+        p.line_segment([center, tip], Stroke::new(5_f32, dark));
+        p.line_segment([center, tip], Stroke::new(2_f32, gold));
+        p.rect_filled(Rect::from_center_size(tip, egui::Vec2::splat(8.)), 0., gold);
+        p.rect_filled(
+            Rect::from_center_size(tip, egui::Vec2::splat(4.)),
+            0.,
+            Color32::WHITE,
+        );
+    } else if heading.length_sq() > 0. {
+        let side = heading.rot90() * 4.;
+        for (end, ink) in [
+            (center - heading * 19., Color32::from_rgb(224, 238, 240)),
+            (tip, Color32::from_rgb(255, 70, 79)),
+        ] {
+            p.add(egui::Shape::convex_polygon(
+                vec![center - side, end, center + side],
+                ink,
+                Stroke::new(1_f32, dark),
+            ));
+        }
+    }
+    p.circle_filled(center, 3.5, dark);
+    p.circle_filled(center, 2., gold);
 }
 
 #[test]
