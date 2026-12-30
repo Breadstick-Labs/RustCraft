@@ -38,7 +38,7 @@ pub const NAMES: [&str; 7] = ["Stone", "Dirt", "Grass", "Log", "Leaves", "Sand",
 
 /// The space reserved by one avatar for an edit. A remote view needs
 /// the player's own posture, independent of the player making the edit.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerBody {
     pub feet: [f32; 3],
     pub height: f32,
@@ -238,7 +238,7 @@ impl Player {
     /// Resolve a stroke without changing input or inventory. A vertical
     /// push interrupts the current jump or fall.
     pub fn apply_push(&mut self, world: &World) {
-        let next = world.after_push(self.feet);
+        let next = world.pushed_feet(self.body());
         if next[1] != self.feet[1] {
             self.velocity = 0.;
             self.grounded = false;
@@ -250,7 +250,7 @@ impl Player {
             }
         }
         if next != self.feet {
-            self.reconcile_launch(world.slime_launch(next));
+            self.reconcile_launch(world.slime_launch_for(next, self.body().pressure_body()));
         }
         self.feet = next;
     }
@@ -1814,18 +1814,19 @@ impl World {
     /// Apply a short wind impulse to an observer through the normal body
     /// sweep. Compose with earlier piston displacements from the same step.
     pub fn wind_push(&mut self, start: [f32; 3], impulse: [f32; 3]) {
+        self.wind_push_body(PlayerBody::at(start, false), impulse);
+    }
+
+    pub fn wind_push_body(&mut self, start: PlayerBody, impulse: [f32; 3]) {
         if !impulse.iter().all(|v| v.abs() <= 4.) {
             return;
         }
         let mut probe = Player::new(self.seed());
-        probe.relocate(self.after_push(start));
+        probe.relocate(self.pushed_feet(start));
+        probe.wings = wings::Wings::folded(start.height == PRONE_HEIGHT);
         let from = probe.feet.into();
         probe.move_by(self, from, impulse.into(), false, None);
-        if let Some(pair) = self.pushes.iter_mut().find(|(p, _)| *p == start) {
-            pair.1 = probe.feet;
-        } else if probe.feet != start {
-            self.pushes.push((start, probe.feet));
-        }
+        self.record_push(start, probe.feet);
     }
 }
 

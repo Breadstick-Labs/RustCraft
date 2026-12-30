@@ -92,7 +92,7 @@ impl Life {
         // sheltered explorer's draw to another player in the same dimension.
         let mut observers: Vec<_> = players
             .iter()
-            .map(|p| (p.owner, cell(w.after_push(p.feet)), p.active))
+            .map(|p| (p.owner, cell(p.pushed_body(w).feet), p.active))
             .collect();
         observers.sort_unstable();
         let (_, p, active) = observers[(roll(2) % observers.len() as u64) as usize];

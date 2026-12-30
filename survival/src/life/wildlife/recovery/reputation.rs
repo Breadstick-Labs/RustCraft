@@ -189,7 +189,7 @@ mod tests {
             life.recovery.traded(1, 0, 20);
         }
         life.recovery.traded(1, 71, 20);
-        life.recovery.assign_solo_owner(42);
+        life.restore_local_records(42);
         let mut r: Recovery =
             serde_json::from_slice(&serde_json::to_vec(&life.recovery).unwrap()).unwrap();
         assert_eq!(r.reputation(1, 0, 20), 0);

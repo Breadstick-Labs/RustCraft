@@ -43,6 +43,135 @@ fn save(w: &mut World, l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
 
+fn glider(w: &mut World, feet: Point) -> Player {
+    let mut p = Player::from_pose(feet, 0., 0., 0);
+    assert!(p.glide_step(w, true, false, false).unwrap().airborne);
+    p.feet = feet;
+    p
+}
+
+#[test]
+fn posture_clears_an_overhead_piston_and_allows_a_push_through_a_low_tunnel() {
+    let d = [1, 0, 0];
+    let [x, y, z] = pos(d, 1);
+    for overhead in [true, false] {
+        for crawling in [true, false] {
+            let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+            let mut life = build(&mut w, d, Piston, 0);
+            let floor = if overhead { y - 1 } else { y };
+            let feet = [x as f32 + 0.5, floor as f32, z as f32 + 0.5];
+            let mut p = glider(&mut w, feet);
+            if crawling {
+                p.fold_wings();
+            }
+            for column in x..=x + 1 {
+                place(&mut w, [column, floor - 1, z], Stone);
+                if !overhead {
+                    place(&mut w, [column, floor + 1, z], Stone);
+                }
+            }
+            let observed = life.tick_players(&mut w, [(&Explorer::default(), &p)]);
+            p.apply_push(&w);
+            let mut expected = feet;
+            if !overhead {
+                expected[0] += 1.;
+            }
+            assert_eq!(life.machines.signal(BASE), 15);
+            assert_eq!(p.feet, expected);
+            assert_eq!(observed[0].feet, expected);
+            assert_eq!(observed[0].height, rustcraft_voxel::player::PRONE_HEIGHT);
+        }
+    }
+}
+
+#[test]
+fn posture_only_launches_a_player_who_reaches_the_moving_slime_face() {
+    let d = [1, 0, 0];
+    let [x, y, z] = pos(d, 1);
+    for prone in [true, false] {
+        let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+        let mut life = build(&mut w, d, Piston, 0);
+        place(&mut w, [x, y, z], SlimeBlock);
+        place(&mut w, [x, y - 1, z], Stone);
+        let feet = [x as f32 + 1.5, (y - 1) as f32, z as f32 + 0.5];
+        let mut p = if prone {
+            glider(&mut w, feet)
+        } else {
+            Player::from_pose(feet, 0., 0., 0)
+        };
+        life.tick_players(&mut w, [(&Explorer::default(), &p)]);
+        p.apply_push(&w);
+        assert_eq!(p.feet[0], feet[0] + 1.);
+        assert_eq!(p.launch_velocity(), (!prone).then_some([20., 0., 0.]));
+    }
+}
+
+#[test]
+fn posture_keeps_shared_coordinates_separate_during_a_stroke() {
+    let d = [1, 0, 0];
+    let [x, y, z] = pos(d, 1);
+    for slime in [false, true] {
+        for standing_first in [false, true] {
+            let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+            let mut life = build(&mut w, d, Piston, 0);
+            if slime {
+                // Stone pushes both players to the same destination. Only
+                // the taller player touches the moving slime above it.
+                place(&mut w, [x, y, z], SlimeBlock);
+                place(&mut w, [x, y - 1, z], Stone);
+            }
+            let feet = [
+                (x + i32::from(slime)) as f32 + 0.5,
+                (y - 1) as f32,
+                z as f32 + 0.5,
+            ];
+            let mut standing = Player::from_pose(feet, 0., 0., 0);
+            let mut low = glider(&mut w, feet);
+            low.fold_wings();
+            let (a, b) = (
+                Explorer::default(),
+                Explorer {
+                    owner: 17,
+                    ..Default::default()
+                },
+            );
+            let mut players = [(&a, &standing), (&b, &low)];
+            if !standing_first {
+                players.reverse();
+            }
+            let bodies = life.tick_players(&mut w, players);
+            standing.apply_push(&w);
+            low.apply_push(&w);
+            let moved = [feet[0] + 1., feet[1], feet[2]];
+            assert_eq!(standing.feet, moved);
+            assert_eq!(low.feet, if slime { moved } else { feet });
+            assert_eq!(bodies[usize::from(!standing_first)], standing.body());
+            assert_eq!(bodies[usize::from(standing_first)], low.body());
+            assert_eq!(standing.launch_velocity(), slime.then_some([20., 0., 0.]));
+            assert_eq!(low.launch_velocity(), None);
+        }
+    }
+}
+
+#[test]
+fn posture_trips_only_wires_at_the_players_height() {
+    let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+    let mut life = Life::default();
+    let feet = [15.5, 108., -15.5];
+    let p = glider(&mut w, feet);
+    let high = pos([0, 1, 0], 1);
+    for cell in [BASE, high] {
+        place(&mut w, cell, Tripwire);
+        life.machines.edit(&mut w, cell, [1., 0., 0.], [0, -1, 0]);
+    }
+    life.tick_players(&mut w, [(&Explorer::default(), &p)]);
+    assert!(at(&mut w, BASE).tripwire_powered());
+    assert!(!at(&mut w, high).tripwire_powered());
+    // Without a pose sample the legacy tick still assumes a standing player.
+    life.tick(&mut w, &[feet]);
+    assert!(at(&mut w, high).tripwire_powered());
+}
+
 #[test]
 fn contact_is_atomic_and_a_stalled_stroke_retries_after_reload() {
     for d in AXES {
@@ -221,18 +350,72 @@ fn a_fence_arm_cannot_grow_through_a_neighbouring_pickup() {
     assert_eq!(at(&mut w, [x, y, z + 1]), Fence);
 }
 
+fn enclose_part(w: &mut World, part: Cell, block: Block) {
+    place(w, part, block);
+    for v in AXES {
+        if v != [-1, 0, 0] {
+            place(w, std::array::from_fn(|i| part[i] + v[i]), Bedrock);
+        }
+    }
+}
+
+#[test]
+fn a_sealed_piston_waits_only_for_materials_with_a_possible_drop() {
+    let d = [1, 0, 0];
+    let part = pos(d, 2);
+    for (block, waits) in [
+        (ChorusFlower, false),
+        (NetherSprouts, false),
+        (ShortDryGrass, false),
+        (TallDryGrass, false),
+        (PaleMossFringe, false),
+        (PaleHangingMoss, false),
+        (SmallDripleaf, false),
+        (GlowLichen, false),
+        (Seagrass, false),
+        (TallSeagrass, false),
+        (SculkVein, false),
+        (Frogspawn, false),
+        (TurtleEgg, false),
+        (BrittleIce, false),
+        (Cake, false),
+        (CandleCake, true),
+        (CaveVines, false),
+        (FruitCaveVines, true),
+        (HangingPropagule3, false),
+        (HangingPropagule4, true),
+        (SweetBerryBush1, false),
+        (SweetBerryBush2, true),
+        (PaleMossCarpet, true),
+        (AzaleaLeaves, true),
+        (ChorusPlant, true),
+    ] {
+        let mut w = World::with_generator(14, rustcraft_voxel::Generator::Void);
+        let mut l = build(&mut w, d, Piston, 1);
+        enclose_part(&mut w, part, block);
+        l.time = 1;
+        l.step_machines(&mut w, &[]);
+        assert_eq!(
+            at(&mut w, part),
+            if waits { block } else { Stone },
+            "{block:?}"
+        );
+        assert_eq!(
+            l.machines.signal(BASE),
+            if waits { 0 } else { 15 },
+            "{block:?}"
+        );
+        assert!(l.entities.is_empty(), "{block:?}");
+    }
+}
+
 #[test]
 fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
     let d = [1, 0, 0];
     let mut w = World::new(14);
     let mut l = build(&mut w, d, Piston, 1);
     let part = pos(d, 2);
-    place(&mut w, part, RedstoneWire);
-    for v in AXES {
-        if v != [-1, 0, 0] {
-            place(&mut w, std::array::from_fn(|i| part[i] + v[i]), Bedrock);
-        }
-    }
+    enclose_part(&mut w, part, RedstoneWire);
     l.time = 1;
     l.step_machines(&mut w, &[]);
     assert_eq!(at(&mut w, part), RedstoneWire);
@@ -251,6 +434,136 @@ fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
         assert_eq!(l.entities.len(), 1);
         assert_eq!(l.entities[0].at, center(exit));
         assert!(matches!(l.entities[0].body,Body::Drop(s) if s==Stack::one(331)));
+    }
+}
+
+#[test]
+fn a_closed_door_can_drop_through_its_own_vacated_upper_half() {
+    let d = [1, 0, 0];
+    for adhesive in [false, true] {
+        let mut w = World::new(121);
+        let mut life = build(&mut w, d, StickyPiston, 0);
+        let foot = pos(d, if adhesive { 2 } else { 1 });
+        let [x, y, z] = foot;
+        let (top, upper) = IronDoor.door_partner(foot).unwrap();
+        if adhesive {
+            place(&mut w, pos(d, 1), SlimeBlock);
+        }
+        for p in [[x + 1, y, z], [x, y - 1, z], [x, y, z - 1], [x, y, z + 1]] {
+            place(&mut w, p, Bedrock);
+        }
+        place(&mut w, foot, IronDoor);
+        place(&mut w, top, upper);
+        life.time = 1;
+        life.step_machines(&mut w, &[]);
+        assert_eq!(
+            at(&mut w, foot),
+            if adhesive { SlimeBlock } else { PistonHeadEast }
+        );
+        assert_eq!(at(&mut w, top), Air);
+        assert_eq!(life.entities.len(), 1);
+        assert_eq!(life.entities[0].at, center(top));
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+    }
+}
+
+fn enclosed_iron_door(w: &mut World, foot: Cell) -> (Cell, Block) {
+    let [x, y, z] = foot;
+    let (top, upper) = IronDoor.door_partner(foot).unwrap();
+    for level in [y, y + 1] {
+        place(w, [x + 1, level, z], Bedrock);
+        place(w, [x, level, z - 1], Bedrock);
+        place(w, [x, level, z + 1], Bedrock);
+    }
+    place(w, [x, y - 1, z], Bedrock);
+    place(w, [x, y + 2, z], Bedrock);
+    place(w, foot, IronDoor);
+    place(w, top, upper);
+    (top, upper)
+}
+
+#[test]
+fn two_branches_wait_for_one_real_door_outlet_across_reload() {
+    let d = [1, 0, 0];
+    for open_top in [false, true] {
+        let mut w = World::new(121);
+        let mut life = build(&mut w, d, StickyPiston, 0);
+        let foot = pos(d, 2);
+        let [x, y, z] = foot;
+        let (top, upper) = enclosed_iron_door(&mut w, foot);
+        for level in [y, y + 1] {
+            place(&mut w, [x - 1, level, z], SlimeBlock);
+        }
+        life.time = 1;
+        life.step_machines(&mut w, &[]);
+        assert_eq!(at(&mut w, foot), IronDoor);
+        assert_eq!(at(&mut w, top), upper);
+        assert!(life.entities.is_empty());
+        save(&mut w, &mut life);
+        let exit = [x + 1, y + i32::from(open_top), z];
+        place(&mut w, exit, Air);
+        for step in 2..=3 {
+            life.time = step;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, foot), SlimeBlock);
+            assert_eq!(at(&mut w, top), SlimeBlock);
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(life.entities[0].at, center(exit));
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+        }
+    }
+}
+
+#[test]
+fn a_second_piston_leaves_an_outlet_for_a_pending_door_drop() {
+    let d = [1, 0, 0];
+    for payload in [Stone, SlimeBlock] {
+        for side_open in [false, true] {
+            let mut w = World::new(121);
+            let mut life = build(&mut w, d, Piston, 1);
+            let foot = pos(d, 2);
+            let [x, y, z] = foot;
+            let (top, _) = enclosed_iron_door(&mut w, foot);
+            let side = [x, y, z + 1];
+            if side_open {
+                place(&mut w, side, Air);
+            }
+            // The lower piston releases the door first. The upper piston
+            // would fill the vacated half before the pickup exists.
+            let switch = [x - 3, y + 1, z];
+            let base = [x - 2, y + 1, z];
+            for (p, b) in [(switch, Lever), (base, Piston)] {
+                place(&mut w, p, b);
+                life.machines.edit(&mut w, p, [1., 0., 0.], [-1, 0, 0]);
+            }
+            place(&mut w, [x - 1, y + 1, z], payload);
+            assert!(life.machines.interact(&mut w, switch, 0));
+            life.time = 1;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, foot), Stone);
+            assert_eq!(at(&mut w, top), if side_open { payload } else { Air });
+            assert_eq!(life.machines.signal(base), if side_open { 15 } else { 0 });
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(
+                life.entities[0].at,
+                center(if side_open { side } else { top })
+            );
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+
+            save(&mut w, &mut life);
+            let exit = [x + 1, y + 1, z];
+            place(&mut w, exit, Air);
+            life.time = 2;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, top), payload);
+            assert_eq!(life.machines.signal(base), 15);
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(
+                life.entities[0].at,
+                center(if side_open { side } else { exit })
+            );
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+        }
     }
 }
 
