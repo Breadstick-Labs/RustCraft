@@ -2,7 +2,11 @@
 //! Inventory goals check the belt, bag, armor and offhand. The two original
 //! collection goals also track receipts into private slots, but exclude copies.
 use super::{Explorer, Goal};
-use crate::{Stack, life::Command, progress::GOALS};
+use crate::{
+    Inventory, Stack,
+    life::{Command, Station},
+    progress::GOALS,
+};
 
 fn receipt(stack: Stack) -> Option<Goal> {
     match (stack.id, stack.meta) {
@@ -39,12 +43,57 @@ fn item_receipt(id: u16) -> Option<Goal> {
     })
 }
 
-pub(in crate::life) struct Holdings([u16; GOALS.len()]);
+// Aggregate counts lose equal-count swaps and changes to the same stack.
+// Keep the actual slots for the duration of an action only.
+pub(in crate::life) struct Holdings {
+    items: Inventory,
+    armor: [Option<Stack>; 4],
+    offhand: Option<Stack>,
+    collected: [u16; 2],
+    container: bool,
+}
 
 impl Holdings {
+    fn slots(&self) -> impl Iterator<Item = (Option<Stack>, bool)> + '_ {
+        self.items
+            .belt
+            .iter()
+            .chain(&self.items.bag)
+            .map(|&s| (s, true))
+            .chain(
+                self.armor
+                    .iter()
+                    .chain([&self.offhand])
+                    .map(|&s| (s, false)),
+            )
+    }
+
     pub(in crate::life) fn changed(self, player: &mut Explorer, command: Option<Command>) {
         let after = player.holdings();
-        if after.0 != self.0 {
+        // An external menu starts listening to the belt and bag anew.
+        // Armor and the offhand are not part of that initial inventory.
+        let opened = after.container && !self.container;
+        let mut changed = false;
+        for ((old, _), (new, in_pack)) in self.slots().zip(after.slots()) {
+            if old == new && !(opened && in_pack && new.is_some()) {
+                continue;
+            }
+            changed = true;
+            if let Some(stack) = new
+                && stack.count != 0
+                && let Some(goal) = receipt(stack)
+                && !matches!(goal, Goal::Wood | Goal::Leather)
+            {
+                player.record_receipt(goal);
+            }
+        }
+        if changed {
+            player.check_sets();
+        }
+
+        // The original collection goals need a new receipt. Moving a copy
+        // between slots, the cursor and the grid does not prove collection.
+        if after.collected != self.collected {
             let copied = matches!(
                 command,
                 Some(
@@ -55,11 +104,11 @@ impl Holdings {
                         | Command::PickBlock
                 )
             ) || matches!(command, Some(Command::Spread(targets)) if targets.is_creative());
-            for &goal in GOALS {
-                if after.0[goal as usize] > self.0[goal as usize]
-                    && !(copied && matches!(goal, Goal::Wood | Goal::Leather))
-                {
-                    player.record_receipt(goal);
+            if !copied {
+                for (i, goal) in [Goal::Wood, Goal::Leather].into_iter().enumerate() {
+                    if after.collected[i] > self.collected[i] {
+                        player.record_receipt(goal);
+                    }
                 }
             }
         }
@@ -108,23 +157,38 @@ impl Explorer {
             .without(self.marks.recovered.unwrap_or_default())
     }
 
+    /// Pickups and dispensers report their own receipts. Only a revoked
+    /// entry can need a recheck on an ordinary tick, e.g. armor damage.
+    pub(in crate::life) fn passive_holdings(&self) -> Option<Holdings> {
+        self.journal.has_unfinished_edits().then(|| self.holdings())
+    }
+
     pub(in crate::life) fn holdings(&self) -> Holdings {
-        let mut counts = self.inventory_counts();
-        // Moving logs or leather out of the grid or off the cursor does
-        // not prove collection. A catalog copy can also start there.
-        for &s in self
-            .pack
-            .grid
-            .slots
-            .iter()
-            .chain([&self.pack.cursor])
-            .flatten()
+        let mut result = Holdings {
+            items: self.pack.items.clone(),
+            armor: self.gear.armor,
+            offhand: self.gear.offhand,
+            collected: [0; 2],
+            container: !matches!(
+                self.station,
+                Station::Pack | Station::Closed | Station::Sign(_)
+            ),
+        };
+        let mut collected = [0; 2];
+        for stack in result
+            .slots()
+            .filter_map(|(s, _)| s)
+            .chain(self.pack.grid.slots.iter().copied().flatten())
+            .chain(self.pack.cursor)
         {
-            if let Some(goal @ (Goal::Wood | Goal::Leather)) = receipt(s) {
-                counts[goal as usize] += u16::from(s.count);
+            match item_receipt(stack.id) {
+                Some(Goal::Wood) => collected[0] += u16::from(stack.count),
+                Some(Goal::Leather) => collected[1] += u16::from(stack.count),
+                _ => (),
             }
         }
-        Holdings(counts)
+        result.collected = collected;
+        result
     }
 
     fn inventory_counts(&self) -> [u16; GOALS.len()] {
@@ -163,9 +227,22 @@ impl Explorer {
         }
     }
 
-    /// A pickup or grant can enter any slot outside the command handler.
-    /// Check the item that actually fit and recheck simultaneous sets only
-    /// when one of their members arrived.
+    /// A set tests the entire carried inventory after a slot changes.
+    /// A single-item goal only tests the particular stack that changed.
+    fn check_sets(&mut self) {
+        let sets = [Goal::NetheriteArmor, Goal::Froglights];
+        if sets.iter().all(|&g| self.journal.has(g)) {
+            return;
+        }
+        let counts = self.inventory_counts();
+        for goal in sets {
+            if counts[goal as usize] != 0 {
+                self.achieve(goal);
+            }
+        }
+    }
+
+    /// A pickup, grant or dispenser can deliver an item outside an action.
     pub fn received_item(&mut self, stack: Stack) {
         if stack.count == 0 {
             return;
@@ -173,13 +250,6 @@ impl Explorer {
         if let Some(goal) = receipt(stack) {
             self.record_receipt(goal);
         }
-        let set = match stack.id {
-            668..=671 => Goal::NetheriteArmor,
-            4224 | 4225 | 4228 => Goal::Froglights,
-            _ => return,
-        };
-        if !self.journal.has(set) && self.inventory_counts()[set as usize] != 0 {
-            self.achieve(set);
-        }
+        self.check_sets();
     }
 }

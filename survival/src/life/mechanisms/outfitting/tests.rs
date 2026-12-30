@@ -82,6 +82,36 @@ fn a_dispenser_equips_its_player_once_without_an_inventory_stop() {
 }
 
 #[test]
+fn dispensed_armor_counts_on_equip_and_never_on_reservation() {
+    use crate::progress::Goal;
+    for (id, goal) in [
+        (306, Goal::IronArmor),
+        (313, Goal::DiamondArmor),
+        (842, Goal::Elytra),
+        (671, Goal::NetheriteArmor),
+    ] {
+        let (mut life, mut w, mut a, mut p) = rig(Stack::one(id));
+        if goal == Goal::NetheriteArmor {
+            for i in 0..3 {
+                a.pack.items.belt[i] = Some(Stack::one(668 + i as u16));
+            }
+        }
+        // The initial inventory pass ran well before this dispenser fired.
+        a.recover_inventory_progress();
+        pulse(&mut life, &mut w, &a, &p);
+        assert!(!a.journal.has(goal));
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert!(a.journal.has(goal), "{goal:?}");
+        let reward = (a.gear.levels, a.gear.progress);
+        if goal == Goal::NetheriteArmor {
+            assert_eq!(reward, (6, 7));
+        }
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!((a.gear.levels, a.gear.progress), reward);
+    }
+}
+
+#[test]
 fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
     let piece = Stack::one(306);
     for occupied in [false, true] {
@@ -94,6 +124,7 @@ fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
         a.gear.armor[0] = Some(Stack::one(298));
         life.equip_dispensed_armor(&mut a);
         assert_eq!(a.gear.armor[0], Some(Stack::one(298)));
+        assert!(!a.journal.has(crate::progress::Goal::IronArmor));
         assert_eq!(drops(&life), [piece]);
     }
     let (mut life, mut w, mut a, p) = rig(piece);
@@ -101,6 +132,7 @@ fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
     life.tick_players(&mut w, [(&a, &p)]);
     life.equip_dispensed_armor(&mut a);
     assert!(a.gear.armor[0].is_none());
+    assert!(!a.journal.has(crate::progress::Goal::IronArmor));
     assert_eq!(drops(&life), [piece]);
 }
 

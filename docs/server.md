@@ -140,13 +140,15 @@ RustCraft uses numeric IDs and its own aimed block editor and test actions. Try 
 | Example | Effect |
 | --- | --- |
 | `/advancement grant Pat only balancedDiet 4` | Credit the fourth food on Pat’s checklist. You can also select a step by name. |
-| `/advancement revoke Pat only diamonds` | Remove one award. Pat keeps the item and can earn the award again on a new pickup. |
+| `/advancement revoke Pat only diamonds` | Remove one award. Pat keeps the diamond and can earn the award again by picking up another or moving it into a different inventory slot. |
 | `/advancement grant Pat until diamonds` | Include the workbench, stone, stone pick, iron and iron pick on the path to diamonds. |
 | `/advancement grant Pat from diamonds` | Include the diamond armor and enchanting branches. The separate path to obsidian and the Nether stays unchanged. |
 | `/advancement grant Pat through diamonds` | Include the path to diamonds and every goal that follows it. |
 | `/advancement grant Pat everything` | Complete the journal without sending a burst of notices. |
 
 Both `grant` and `revoke` accept these scopes. A group grant requires every selected player to be alive. Earning a challenge pays its XP once per completion. Revoking it keeps the XP, statistics and recipes. Completing it again pays the reward again. Normal gameplay never requires you to complete earlier goals first.
+
+Reloading leaves a correction in place. Changing a slot checks the item in that slot and any complete sets you carry. For example, moving a stone can recheck a full set of netherite armor while a diamond in an untouched slot stays revoked. Opening a chest also checks the items in your belt and bag.
 
 In Creative with the appropriate operator permissions, try the following in a spare world.
 

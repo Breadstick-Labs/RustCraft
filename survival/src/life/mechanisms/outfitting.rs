@@ -74,6 +74,7 @@ impl Life {
                 && actor.gear.armor[usize::from(slot)].is_none()
             {
                 actor.gear.armor[usize::from(slot)] = Some(piece);
+                actor.received_item(piece);
                 self.entities.remove(i);
             }
             false

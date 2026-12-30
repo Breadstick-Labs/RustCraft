@@ -2198,6 +2198,7 @@ impl Life {
         player: &mut Player,
         moving: bool,
     ) {
+        let inventory = a.passive_holdings();
         self.equip_dispensed_armor(a);
         a.visible_blindness(self.blindness(a.owner));
         a.horn_cooldown.tick();
@@ -2248,13 +2249,20 @@ impl Life {
             self.trample_field(w, a, player, soil, distance);
         }
         self.finish_rescue(a);
+        if let Some(before) = inventory {
+            before.changed(a, None);
+        }
     }
 
     /// Position-only callers have no intermediate motion to report.
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
+        let inventory = a.passive_holdings();
         self.ice_damage(w, a, feet, None);
         self.tick_motion(w, a, feet, moving, Descent::default(), None);
         self.finish_rescue(a);
+        if let Some(before) = inventory {
+            before.changed(a, None);
+        }
     }
 
     fn tick_motion(
@@ -3304,7 +3312,7 @@ impl Life {
             None
         };
         let view = player.map(|p| a.aiming_player(p));
-        let before = cmd.map(|_| a.holdings());
+        let before = cmd.map(|_| a.holdings()).or_else(|| a.passive_holdings());
         let quiet_use = view
             .as_ref()
             .filter(|p| {

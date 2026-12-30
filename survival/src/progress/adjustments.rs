@@ -17,6 +17,14 @@ pub(super) struct Adjustments {
 }
 
 impl Progress {
+    /// A correction can leave a qualifying item equipped with its
+    /// achievement unearned. Its next change can be ordinary wear.
+    pub(crate) fn has_unfinished_edits(&self) -> bool {
+        self.adjustments
+            .as_ref()
+            .is_some_and(|a| a.goals.keys().any(|&goal| !self.has(goal)))
+    }
+
     pub(crate) fn can_recover(&self, goal: Goal) -> bool {
         self.adjustments
             .as_ref()
