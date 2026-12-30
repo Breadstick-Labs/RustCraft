@@ -90,7 +90,7 @@ pub(crate) mod test_blocks;
 pub(crate) mod timber;
 pub(crate) mod variants;
 mod workshop;
-use classic::Sheet;
+pub(crate) use classic::Sheet;
 // Rind, crown, base, cut face and lantern. The second strip holds
 // melon skin and scar, then the three faces of a sponge cake.
 // The plate, collars and slides use the same wood and stone as the

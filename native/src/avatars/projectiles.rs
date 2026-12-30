@@ -130,21 +130,40 @@ fn spit(out: &mut Vec<Vertex>) {
 // The middle point is at the swept contact, with the grip one block
 // behind. The thrown and held fork share all their geometry and color.
 fn trident(out: &mut Vec<Vertex>) {
-    let bronze = [0.26, 0.58, 0.57];
-    let edge = [0.49, 0.87, 0.82];
-    block(out, [0., 0., 0.88], [0.029, 0.029, 0.58], bronze);
-    block(out, [0., 0., 0.31], [0.173, 0.039, 0.045], bronze);
-    for x in [-0.143, 0., 0.143] {
+    let patina = [0.065, 0.36, 0.39];
+    let bronze = [0.17, 0.66, 0.62];
+    let edge = [0.56, 0.95, 0.82];
+    let brass = [0.95, 0.67, 0.27];
+    // A dark grip between beaten collars. The head and the pommel
+    // share the same green metal, including the band on the back.
+    block(out, [0., 0., 0.881], [0.026, 0.026, 0.557], bronze);
+    block(
+        out,
+        [0., 0., 1.],
+        [0.032, 0.032, 0.14],
+        [0.095, 0.215, 0.26],
+    );
+    for z in [0.39, 0.86, 1.14, 1.4] {
+        block(out, [0., 0., z], [0.037, 0.037, 0.017], brass);
+    }
+    block(out, [0., 0., 1.44], [0.038, 0.038, 0.02], patina);
+    block(out, [0., 0., 0.321], [0.17, 0.038, 0.032], patina);
+    block(out, [0., 0., 0.293], [0.166, 0.043, 0.016], bronze);
+    block(out, [0., 0., 0.323], [0.052, 0.053, 0.044], bronze);
+    block(out, [0., 0., 0.325], [0.027, 0.059, 0.023], edge);
+    for x in [-0.14, 0., 0.14] {
         let tip = if x == 0. { 0. } else { 0.048 };
-        block(out, [x, 0., 0.19], [0.029, 0.024, 0.103], bronze);
+        block(out, [x, 0., 0.194], [0.027, 0.026, 0.102], bronze);
+        block(out, [x, 0., 0.192], [0.012, 0.03, 0.08], patina);
+        let shoulder = tip + 0.061;
         block(
             out,
-            [x, 0., (tip + 0.115) * 0.5],
-            [0.036, 0.03, (0.115 - tip) * 0.5],
-            edge,
+            [x, 0., (shoulder + 0.124) / 2.],
+            [0.035, 0.031, (0.124 - shoulder) / 2.],
+            bronze,
         );
+        block(out, [x, 0., tip + 0.031], [0.024, 0.024, 0.031], edge);
     }
-    block(out, [0., 0., 1.], [0.034, 0.034, 0.134], [0.17, 0.29, 0.32]);
 }
 
 /// Oak shaft, wrapped grip and a ridged point. Model units are texels
@@ -152,16 +171,29 @@ fn trident(out: &mut Vec<Vertex>) {
 pub(crate) fn spear(out: &mut Vec<Vertex>, id: u16) {
     let [shadow, face, edge] =
         crate::item_art::spear_head(id).map(|rgb| rgb.map(|v| f32::from(v) / 255.));
-    block(out, [0., 0., -5.], [0.78, 0.78, 24.], [0.55, 0.31, 0.16]);
-    block(out, [0., 0., 0.], [0.88, 0.88, 5.], [0.24, 0.12, 0.1]);
+    let ferrule = [0.9, 0.62, 0.28];
+    block(out, [0., 0., -5.], [0.74, 0.74, 24.], [0.58, 0.31, 0.14]);
+    block(out, [0., 0., 0.], [0.87, 0.87, 5.], [0.26, 0.12, 0.105]);
     for z in [-27., -5., 5., 18.] {
-        block(out, [0., 0., z], [1., 1., 0.52], [0.84, 0.62, 0.35]);
+        block(out, [0., 0., z], [0.98, 0.98, 0.5], ferrule);
     }
-    for (z, width) in [(-30., 2.2), (-33., 1.5), (-36., 0.75)] {
-        block(out, [0., 0., z], [width, 0.55, 1.5], face);
-        block(out, [0., 0.6, z], [width * 0.38, 0.14, 1.5], edge);
-        block(out, [0., -0.6, z], [width * 0.38, 0.14, 1.5], shadow);
+    // Bind the socket into the shaft. A broad leaf tapers to a
+    // bright tip with a raised central ridge on both faces.
+    block(out, [0., 0., -28.3], [0.94, 0.94, 0.8], shadow);
+    block(out, [0., 0., -29.45], [1.45, 0.53, 0.5], face);
+    for (z, width, half) in [
+        (-31., 2.22, 1.06),
+        (-33., 1.7, 0.94),
+        (-34.72, 1.1, 0.78),
+        (-36.16, 0.55, 0.66),
+    ] {
+        block(out, [0., 0., z], [width, 0.48, half], face);
+        block(out, [0., 0., z], [width * 0.33, 0.68, half - 0.01], edge);
+        for sign in [-1., 1.] {
+            block(out, [sign * width, 0., z], [0.18, 0.29, half - 0.02], edge);
+        }
     }
+    block(out, [0., 0., -37.16], [0.34, 0.35, 0.34], edge);
 }
 
 pub(crate) fn in_hand(out: &mut Vec<Vertex>, fork: bool) {
@@ -503,6 +535,32 @@ pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
         (nock - Vec3::X * (NOCK * scale)).to_array(),
         turn * scale,
     );
+}
+
+// The bow points along -X, but the crossbow channel and world shots
+// both point along -Z. Seat the actual payload against the moving string.
+pub(crate) fn on_rail(out: &mut Vec<Vertex>, nock: Vec3, ammo: Stack) {
+    if ammo.id == rustcraft_survival::fireworks::ROCKET {
+        // Rest the bottom of the paper cylinder on the stock. The
+        // stabilizer sits at the string and the fuse is still unlit.
+        static SHELL: OnceLock<Vec<Vertex>> = OnceLock::new();
+        let shell = SHELL.get_or_init(|| {
+            let mut mesh = Vec::new();
+            fireworks::casing(&mut mesh);
+            mesh
+        });
+        out.extend(shell.iter().map(|v| Vertex {
+            pos: (nock + Vec3::new(0., 0.74, -3.56) + Vec3::from(v.pos) * 14.).into(),
+            ..*v
+        }));
+        return;
+    }
+    let mesh = loaded(ammo).unwrap_or_else(|| Model::Arrow.mesh());
+    let scale = 16. / (POINT + NOCK);
+    out.extend(mesh.iter().map(|v| Vertex {
+        pos: (nock + (Vec3::from(v.pos) - Vec3::Z * NOCK) * scale).into(),
+        ..*v
+    }));
 }
 
 // Validated payloads extend the original arrow, snowball and splash bodies.

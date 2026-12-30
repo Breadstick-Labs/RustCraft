@@ -7,7 +7,7 @@ use rustcraft_survival::{
 };
 use std::f32::consts::TAU;
 
-pub(super) fn shell(out: &mut Vec<Vertex>) {
+pub(super) fn casing(out: &mut Vec<Vertex>) {
     let red = [0.88, 0.13, 0.08];
     let cream = [0.99, 0.91, 0.7];
     let gold = [1., 0.63, 0.14];
@@ -20,8 +20,13 @@ pub(super) fn shell(out: &mut Vec<Vertex>) {
     }
     block(out, [0., 0., 0.16], [0.16, 0.015, 0.043], red);
     block(out, [0., 0., 0.16], [0.015, 0.16, 0.043], red);
+    block(out, [0., 0., 0.215], [0.052, 0.052, 0.039], gold);
+}
+
+pub(super) fn shell(out: &mut Vec<Vertex>) {
+    casing(out);
     let start = out.len();
-    block(out, [0., 0., 0.221], [0.052, 0.052, 0.048], gold);
+    block(out, [0., 0., 0.265], [0.04, 0.04, 0.012], [1., 0.65, 0.15]);
     block(out, [0., 0., 0.30], [0.02, 0.02, 0.04], [1., 0.91, 0.49]);
     luminous(&mut out[start..]);
 }
