@@ -154,30 +154,34 @@ function observeAudio(page, holdOutput = false) {
 // the title screen's data-screen value.
 async function expectMenuFrame(page, width) {
   const { default: sharp } = await import('sharp')
-  const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw()
-    .toBuffer({ resolveWithObject: true })
-  const left = (info.width - width - 36) / 2
-  const near = (x, y, gray) => {
-    const i = (y * info.width + x) * info.channels
-    return [0, 1, 2].every(c => Math.abs(data[i + c] - gray) <= 4)
-  }
-  let rows = 0
-  for (let y = 0; y < info.height; y++) {
-    const right = info.width - 1 - left
-    if (near(left + 2, y, 255) && near(left + 5, y, 198) && near(left + 12, y, 42) &&
-        near(right - 2, y, 85) && near(right - 5, y, 198)) rows++
-  }
-  expect(rows, 'Opposing stone bevels should flank the menu').toBeGreaterThan(90)
+  // On fast displays the first painted frames may still be fading in.
+  await expect.poll(async () => {
+    const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw()
+      .toBuffer({ resolveWithObject: true })
+    const left = (info.width - width - 36) / 2
+    const near = (x, y, gray) => {
+      const i = (y * info.width + x) * info.channels
+      return [0, 1, 2].every(c => Math.abs(data[i + c] - gray) <= 4)
+    }
+    let rows = 0
+    for (let y = 0; y < info.height; y++) {
+      const right = info.width - 1 - left
+      if (near(left + 2, y, 255) && near(left + 5, y, 198) && near(left + 12, y, 42) &&
+          near(right - 2, y, 85) && near(right - 5, y, 198)) rows++
+    }
+    return rows
+  }, { message: 'Opposing stone bevels should flank the menu', timeout: 15000 }).toBeGreaterThan(90)
 }
 
 test('home opens the character and settings menus and keeps the chosen outfit', async ({ page }) => {
+  await scaleSoftwareWorld(page)
   await page.goto('/play/')
   await screen(page, 'title')
   const prefs = () => page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
   await page.mouse.click(640, 461)
   await frames(page, 6)
   await expectMenuFrame(page, 600)
-  await page.mouse.click(690, 262) // Shore scout
+  await page.mouse.click(690, 298) // Shore scout
   await expect.poll(async () => (await prefs())?.skin).toBe('coast')
   await page.keyboard.press('Escape')
   await frames(page, 5)
@@ -196,11 +200,12 @@ test('home opens the character and settings menus and keeps the chosen outfit', 
   await page.mouse.click(640, 461)
   await frames(page, 6)
   await expectMenuFrame(page, 600)
-  await page.mouse.click(690, 313) // Orchard hand
+  await page.mouse.click(690, 349) // Orchard hand
   await expect.poll(async () => (await prefs())?.skin).toBe('grove')
 })
 
 test('home reaches world selection, creation and the join form and returns safely', async ({ page }) => {
+  await scaleSoftwareWorld(page)
   await page.goto('/play/')
   await screen(page, 'title')
   for (const [y, menu, width] of [[356, 'load', 492], [306, 'new', 430], [410, 'join', 430]]) {
