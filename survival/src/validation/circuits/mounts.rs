@@ -299,7 +299,7 @@ fn moving_a_floor_frees_its_part_even_with_a_solid_replacement() {
 }
 
 #[test]
-fn a_powered_stroke_breaks_a_wooden_door_or_retries_after_the_other_pair_is_removed() {
+fn a_powered_stroke_breaks_either_door_or_retries_after_the_bed_is_removed() {
     use Block::*;
     let first = [15, 115, 0];
     let floor = [15, 114, 0];
@@ -347,13 +347,13 @@ fn a_powered_stroke_breaks_a_wooden_door_or_retries_after_the_other_pair_is_remo
                 };
                 step(&mut w, &mut life);
                 let intact = pair.map(|p| read(&mut w, p)) == original;
-                assert_eq!(intact, block != WoodDoor, "{key} on contact");
-                let expected = if block == WoodDoor {
+                assert_eq!(intact, block == Bed, "{key} on contact");
+                let expected = if block == Bed {
+                    original
+                } else {
                     let mut removed = [Air; 2];
                     removed[half] = PistonHeadSouth;
                     removed
-                } else {
-                    original
                 };
                 assert_eq!(
                     pair.map(|p| read(&mut w, p)),
@@ -362,7 +362,7 @@ fn a_powered_stroke_breaks_a_wooden_door_or_retries_after_the_other_pair_is_remo
                 );
                 assert_eq!(
                     life.entities.len(),
-                    usize::from(block == WoodDoor),
+                    usize::from(block != Bed),
                     "{key} pickup"
                 );
                 w.save(&path).unwrap();
