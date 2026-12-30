@@ -17,6 +17,30 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             &BEACON
         }
         4320..=4326 => super::heads::parts(block),
+        4304 => {
+            // Three steps narrow towards the fruiting edge. The flat
+            // back sits flush with its log in each of the eight poses.
+            const fn bracket(turn: u8, large: bool) -> [Bounds; 3] {
+                let (w, y, z) = if large { (0, 4, 2) } else { (2, 6, 8) };
+                [
+                    rotate(piece([w, y, z + 3], [16 - w, 10, 16]), turn),
+                    rotate(piece([w + 1, y, z + 1], [15 - w, 10, z + 3]), turn),
+                    rotate(piece([w + 3, y + 1, z], [13 - w, 10, z + 1]), turn),
+                ]
+            }
+            const SHELVES: [[Bounds; 3]; 8] = [
+                bracket(0, false),
+                bracket(1, false),
+                bracket(2, false),
+                bracket(3, false),
+                bracket(0, true),
+                bracket(1, true),
+                bracket(2, true),
+                bracket(3, true),
+            ];
+            let (turn, large) = block.shelf().unwrap();
+            &SHELVES[turn as usize + 4 * usize::from(large)]
+        }
         107 => gate(block, shape),
         50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],

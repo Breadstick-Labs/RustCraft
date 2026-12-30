@@ -13,6 +13,7 @@ pub(crate) mod canopy;
 pub(crate) mod chain;
 pub(crate) mod channel;
 pub(crate) mod chests;
+mod classic;
 pub(crate) mod concrete;
 pub(crate) mod copper;
 pub(crate) mod crafts;
@@ -88,6 +89,7 @@ pub(crate) mod test_blocks;
 pub(crate) mod timber;
 pub(crate) mod variants;
 mod workshop;
+use classic::Sheet;
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
     fs, io,

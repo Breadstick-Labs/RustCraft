@@ -2444,7 +2444,7 @@ fn block_color(
         let color = pixel.rgb * face * (1. + mottling);
         return vec4(mix(base, color, pixel.a * (1. - smoothstep(36., 95., dist))), 1.);
     }
-    let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
+    let id = select(tile / 3u, select(6u, 18u, tile >= 639u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
     if tile >= 1460u && tile < 1480u && (s.tile & MINIATURE) == 0u {
@@ -3188,6 +3188,13 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     // its neighbors or the portrait carried by an explorer.
     if (tile == 3018u || tile == 3020u) && (s.tile & MINIATURE) == 0u && base.r - base.b > 0.3 {
         surface_light.light = 512u;
+    }
+    // The awake heart pulses inside its bark. The ember does not cast
+    // light on nearby blocks and dormant grain stays in shadow.
+    if tile >= 3028u && tile <= 3030u && (s.tile & MINIATURE) == 0u
+        && base.r - base.b > 0.55 && base.g > 0.20 {
+        surface_light.light = 512u;
+        base *= 0.85 + 0.15 * sin(camera.realm.y * 24000. * 0.15708);
     }
     // Only the lit lamps glow in darkness. Preserve fog and ambient
     // occlusion on the lattice and on the moving miniature behind it.
