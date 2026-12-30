@@ -4,6 +4,8 @@ use Creature::{Piglin, PiglinBrute, Pigman};
 
 mod food;
 mod guard;
+mod nuggets;
+mod stash;
 mod view;
 
 fn reload(l: &mut Life) {
