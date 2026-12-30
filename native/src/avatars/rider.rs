@@ -79,13 +79,16 @@ impl Limb {
 fn armor(out: &mut Vec<Vertex>, id: u16, a: Vec3, b: Vec3, finish: worn::Finish) {
     let start = out.len();
     let rotation = Quat::from_rotation_arc(-Vec3::Y, (b - a).normalize());
-    worn::plate(
-        out,
-        id,
-        [0.; 3],
-        [2.42, 0.5 * a.distance(b) / UNIT, 2.45],
-        finish,
-    );
+    // The outer skin is 0.23 texels proud of each joint. Wrap both
+    // caps so a bent elbow or knee never exposes coplanar skin. Flare
+    // the boot slightly where it overlaps the straight shin.
+    let half_len = 0.5 * a.distance(b) / UNIT + 0.30;
+    let radius = if matches!(finish, worn::Finish::Boot) {
+        2.54
+    } else {
+        2.42
+    };
+    worn::plate(out, id, [0.; 3], [radius, half_len, radius + 0.03], finish);
     for v in &mut out[start..] {
         v.pos = (a.lerp(b, 0.5) + rotation * Vec3::from(v.pos) * UNIT).to_array();
     }
@@ -354,6 +357,25 @@ fn seated_pose(
     limbs(out, peer, layer, waist, lean, [hip, knee, sole], [hand; 2]);
     for v in &mut out[start..] {
         v.pos = (anchor + yaw * Vec3::from(v.pos) / 32.).to_array();
+    }
+}
+
+#[test]
+fn seated_armor_wraps_both_ends_of_each_skin_segment() {
+    let a = Vec3::new(7., 19., 1.);
+    let b = a + Vec3::new(0.2, -0.75, -0.45).normalize() * LINK;
+    for (piece, panel) in [
+        (307, worn::Finish::Sleeve),
+        (308, worn::Finish::Leg),
+        (309, worn::Finish::Boot),
+    ] {
+        let mut mesh = Vec::new();
+        armor(&mut mesh, piece, a, b, panel);
+        let axis = (b - a).normalize();
+        for v in mesh {
+            let end = (Vec3::from(v.pos) - a.lerp(b, 0.5)).dot(axis).abs();
+            assert!(end > 0.5 * LINK + 0.23 * UNIT);
+        }
     }
 }
 

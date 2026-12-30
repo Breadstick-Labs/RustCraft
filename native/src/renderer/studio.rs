@@ -1024,6 +1024,11 @@ impl Stage {
                 framing.zoom -= 0.16;
             }
         }
+        // Start at the shoulder for folded elytra. Orbit controls still
+        // describe an offset from the initial view, as for other wearables.
+        if view == View::Explorer && stack.is_some_and(|s| s.id == 842) {
+            framing.yaw -= 2.24;
+        }
         let (eye, view_proj) = camera(view, block, aspect, framing);
         // Reinstall particle sources for the actor pass. The terrain
         // preview removes its temporary blocks once the mesh is built.
@@ -1181,9 +1186,12 @@ impl Stage {
 fn explorer(stack: Stack, controls: Controls) -> Peer {
     let mut armor = [0; 4];
     let trophy = Block::from_launch_id(stack.id).is_some_and(Block::is_head);
-    let wearable = trophy || stack.id == 4256 || item_art::armor_tile(stack.id).is_some();
+    let wearable =
+        trophy || matches!(stack.id, 4256 | 842) || item_art::armor_tile(stack.id).is_some();
     if trophy || matches!(stack.id, 4256 | rustcraft_survival::alchemy::SHELL) {
         armor[0] = stack.id;
+    } else if stack.id == 842 {
+        armor[1] = stack.id;
     } else if wearable {
         let slot = u16::from(
             rustcraft_survival::equipment(stack.id)
