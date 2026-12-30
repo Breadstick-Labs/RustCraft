@@ -54,11 +54,16 @@ impl Life {
                 ray.sphere(key, dragon.head(), 2.5_f32.sqrt());
             }
         }
-        for &(owner, index) in &self.growth_slots {
-            if owner != a.owner
-                && let Some(i) = index
+        for slot in &self.growth_slots {
+            if slot.owner != a.owner
+                && let Some(i) = slot.index
             {
-                ray.test(BodyHit::Player(owner), self.growth_players[i], 0.3, 1.8);
+                ray.test(
+                    BodyHit::Player(slot.owner),
+                    self.growth_players[i],
+                    0.3,
+                    slot.height,
+                );
             }
         }
         ray.cart(&self.fleet);

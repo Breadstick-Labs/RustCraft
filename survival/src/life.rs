@@ -563,6 +563,13 @@ struct Defeated {
     powered: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct BodySlot {
+    owner: u64,
+    index: Option<usize>,
+    height: f32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
     #[serde(skip)]
@@ -643,7 +650,7 @@ pub struct Life {
     // Map each observed player to a body. A dead observer can regain a
     // body on this tick without displacing someone at the old position.
     #[serde(skip)]
-    growth_slots: Vec<(u64, Option<usize>)>,
+    growth_slots: Vec<BodySlot>,
     // An action can run between world ticks or without a preceding tick.
     #[serde(skip)]
     acting_player: Option<(u64, Point)>,
@@ -1825,6 +1832,23 @@ impl Life {
             .collect()
     }
 
+    fn observe_bodies(&mut self, observers: &[wildlife::Observer]) {
+        self.growth_players.clear();
+        self.growth_slots.clear();
+        for o in observers {
+            if !o.position_only {
+                self.growth_slots.push(BodySlot {
+                    owner: o.owner,
+                    index: o.active.then_some(self.growth_players.len()),
+                    height: o.height,
+                });
+            }
+            if o.active {
+                self.growth_players.push(o.feet);
+            }
+        }
+    }
+
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
         self.gusts.clear();
         self.wind_departures.clear();
@@ -1879,17 +1903,7 @@ impl Life {
         } else {
             players
         };
-        self.growth_players.clear();
-        self.growth_slots.clear();
-        for o in observers {
-            if !o.position_only {
-                self.growth_slots
-                    .push((o.owner, o.active.then_some(self.growth_players.len())));
-            }
-            if o.active {
-                self.growth_players.push(o.feet);
-            }
-        }
+        self.observe_bodies(observers);
         if w.generator().is_end() && observers.iter().any(|o| !o.position_only) {
             let owners: Vec<_> = observers
                 .iter()
@@ -3369,15 +3383,16 @@ impl Life {
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
             return;
         }
-        if let Some((_, slot)) = self
+        if let Some(slot) = self
             .growth_slots
             .iter_mut()
-            .find(|(owner, _)| *owner == a.owner)
+            .find(|slot| slot.owner == a.owner)
         {
-            if let Some(i) = *slot {
+            slot.height = a.body_height();
+            if let Some(i) = slot.index {
                 self.growth_players[i] = to;
             } else {
-                *slot = Some(self.growth_players.len());
+                slot.index = Some(self.growth_players.len());
                 self.growth_players.push(to);
             }
         } else if self.growth_slots.is_empty()

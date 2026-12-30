@@ -68,8 +68,10 @@ fn dragon_refight_waits_for_all_four_sides_and_survives_restart() {
             owner: 7,
             ..Default::default()
         };
-        l.growth_players = vec![AIM.feet, [193., 128., 0.]];
-        l.growth_slots = vec![(a.owner, Some(0)), (visitor.owner, Some(1))];
+        l.witnesses_at(&[
+            (a.owner, Some(AIM.feet)),
+            (visitor.owner, Some([193., 128., 0.])),
+        ]);
         l.encounter_tick(&mut w, &[AIM.feet], &[]);
         l.achievements.deliver(&mut a);
         l.achievements.deliver(&mut visitor);

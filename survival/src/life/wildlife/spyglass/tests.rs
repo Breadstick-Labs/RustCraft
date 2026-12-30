@@ -136,11 +136,15 @@ fn an_active_spyglass_in_either_hand_can_see_the_island_or_summoned_dragon() {
         l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
         assert!(!a.journal.has(SpyDragon));
         a.station = Station::Closed;
-        l.growth_players.push([0.5, 116., -12.]);
-        l.growth_slots.push((11, Some(0)));
+        let mut blocker = Observer::at([0.5, 116., -12.]);
+        blocker.owner = 11;
+        blocker.position_only = false;
+        l.observe_bodies(&[blocker]);
         l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
         assert!(!a.journal.has(SpyDragon));
-        l.growth_slots.clear();
+        // Crawling or gliding below the ray no longer obscures the dragon.
+        blocker.height = rustcraft_voxel::player::PRONE_HEIGHT;
+        l.observe_bodies(&[blocker]);
         l.act(&mut w, &mut a, AIM, false, None);
         assert!(a.journal.has(SpyDragon));
         assert!(!a.journal.has(SpyGhast));
