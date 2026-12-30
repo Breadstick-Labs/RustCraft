@@ -393,9 +393,9 @@ impl Life {
         actor: &mut Explorer,
         aim: Aim,
         cmd: Option<Command>,
+        origin: Point,
     ) -> bool {
         let item = actor.held(aim.slot).map_or(0, |s| s.id);
-        let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
         if matches!(cmd, Some(Command::Use | Command::Attack))
             && let Some((p, _)) = aim.hit
             && w.get(p[0], p[1], p[2]) == Block::DragonEgg
@@ -678,6 +678,50 @@ mod tests {
             hit,
             can_place: true,
         }
+    }
+
+    #[test]
+    fn low_flight_aims_flying_eyes_and_dragon_strikes_under_a_ledge() {
+        use rustcraft_voxel::player::Player;
+        let mut world = World::new(73);
+        for x in 0..=5 {
+            for y in 109..=112 {
+                world.set(x, y, 0, Block::Air);
+            }
+        }
+        world.set(1, 111, 0, Block::Stone);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.gear.armor[1] = Some(Stack::one(842));
+        let mut p = Player::from_pose([0.5, 110.22, 0.5], std::f32::consts::FRAC_PI_2, 0., 0);
+        p.reconcile_launch(Some([12., -1., 0.]));
+        actor
+            .move_player(&mut world, &mut p, [0.; 2], true, false, false)
+            .apply(&mut actor);
+        assert!(p.gliding() && p.eye().y < 111.);
+        let ray = aim(p.feet, None);
+        actor.pack.items.belt[0] = Some(Stack::one(381));
+        life.act_from(
+            &mut world,
+            &mut actor,
+            ray,
+            false,
+            Some(Command::Use),
+            Some(&p),
+        );
+        assert_eq!(life.encounter.eyes[0].position, p.eye().to_array());
+
+        assert!(life.encounter.summon(world.seed(), [5.5, 110.5, 0.5]));
+        actor.pack.items.belt[0] = Some(Stack::one(267));
+        life.act_from(
+            &mut world,
+            &mut actor,
+            ray,
+            false,
+            Some(Command::Attack),
+            Some(&p),
+        );
+        assert!(life.encounter.summons[0].health < 200);
     }
 
     #[test]
