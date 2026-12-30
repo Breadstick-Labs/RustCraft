@@ -1037,6 +1037,64 @@ fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path
 }
 
 #[test]
+fn pending_glide_turns_lose_rocket_thrust_on_the_same_tick_as_the_host() {
+    let (mut world, _, _) = runway();
+    let mut host = Player::from_pose([8.5, 130., 12.5], 0., 0., 0);
+    let mut actor = Explorer::default();
+    actor.gear.armor[1] = Some(rustcraft_survival::Stack::one(842));
+    actor
+        .move_player(&mut world, &mut host, [0.; 2], true, false, false)
+        .apply(&mut actor);
+    assert!(host.gliding());
+    actor.rocket_boost = 6;
+    let mut motion = Motion::default();
+    let now = Instant::now();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    let mut actual = actor.clone();
+    let mut first = None;
+    for t in 0..3 {
+        // Turn on the first unpowered tick. A stale boost would pull
+        // the player sharply sideways instead of banking gradually.
+        let input = Input {
+            yaw: if t == 2 {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.
+            },
+            ..Default::default()
+        };
+        motion.sent(now + TICK_DURATION * t, input, None, &actor, &mut world);
+        host.yaw = input.yaw;
+        for _ in 0..STEPS_PER_TICK {
+            actual
+                .move_player(&mut world, &mut host, [0.; 2], false, false, false)
+                .apply(&mut actual);
+        }
+        assert_eq!(motion.predicted_feet(), Some(host.feet));
+        if t == 0 {
+            first = Some((host, actual.clone()));
+        }
+    }
+    assert_eq!(actor.rocket_boost, 6);
+    let (confirmed, remaining) = first.unwrap();
+    motion.receive(
+        now + TICK_DURATION * 3,
+        1,
+        confirmed,
+        2,
+        &remaining,
+        &mut world,
+    );
+    assert_eq!(remaining.rocket_boost, 3);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    // A delayed acknowledgement spans the last powered tick and the turn.
+    assert_eq!(actual.rocket_boost, 0);
+    let replay = motion.retire(3, 2, &actual, &mut world).unwrap();
+    assert_eq!(replay.feet, host.feet);
+    assert_eq!(replay.launch_velocity(), host.launch_velocity());
+}
+
+#[test]
 fn soul_speed_jumps_keep_up_with_each_confirmed_launch_and_landing() {
     use rustcraft_survival::Stack;
     for sprint in [false, true] {
