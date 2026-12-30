@@ -158,6 +158,9 @@ fn only_present_contributors_share_victory_even_far_outside_the_village() {
                 participant.journal.has(crate::progress::Goal::Hero),
                 matches!(id, 0 | 17)
             );
+            participant
+                .gear
+                .assert_xp(if matches!(id, 0 | 17) { 100 } else { 0 });
         }
         for id in [0, 17] {
             assert_eq!(level(&l, id), u64::from(power));

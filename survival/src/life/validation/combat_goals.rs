@@ -301,7 +301,7 @@ fn skeleton_distance_is_horizontal_and_measured_at_impact() {
         assert!(a.journal.has(Goal::ShootArrow));
         assert!(a.journal.has(Goal::Enemy));
         assert_eq!(a.journal.has(Goal::Snipe), distance >= 50.);
-        assert_eq!(a.gear.levels > 0, distance >= 50.);
+        a.gear.assert_xp(if distance >= 50. { 50 } else { 0 });
     }
 }
 
@@ -328,6 +328,7 @@ fn the_wind_charge_bullseye_needs_a_distant_player_owner() {
         l.record_progress(&mut a, avatar.feet);
         assert_eq!(w.loaded_block([0, 117, -3]), Some(Block::target(15)));
         assert_eq!(a.journal.has(Goal::Bullseye), earns, "{owner:?} {distance}");
+        a.gear.assert_xp(if earns { 50 } else { 0 });
     }
 }
 
@@ -348,6 +349,7 @@ fn only_a_live_center_hit_from_thirty_metres_triggers_the_target() {
         l.tick_players(&mut w, [(&a, &avatar)]);
         l.record_progress(&mut a, avatar.feet);
         assert_eq!(a.journal.has(Goal::Bullseye), expected, "{d} {y}");
+        a.gear.assert_xp(if expected { 50 } else { 0 });
         assert!(!a.journal.has(Goal::ShootArrow));
     }
 }
@@ -379,6 +381,7 @@ fn crossbow_rockets_score_at_the_target_face_before_their_burst() {
         l.record_progress(&mut a, avatar.feet);
         assert_eq!(w.loaded_block([0, 117, -3]), Some(Block::target(15)));
         assert_eq!(a.journal.has(Goal::Bullseye), earns);
+        a.gear.assert_xp(if earns { 50 } else { 0 });
         assert!(!a.journal.has(Goal::ShootArrow));
     }
 }
