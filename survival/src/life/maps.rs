@@ -66,7 +66,25 @@ impl Life {
         actor.depart_combat(self.time);
         self.leave_bed(world, actor);
         self.depart_in(world, actor, feet);
-        let origin = tag(Dimension::of(world));
+        let inventory = &mut actor.pack.items;
+        let carried = inventory
+            .belt
+            .iter_mut()
+            .chain(&mut inventory.bag)
+            .chain([&mut actor.gear.offhand])
+            .chain(&mut actor.ender)
+            .flatten();
+        self.bind_departing_maps(Dimension::of(world), carried);
+    }
+
+    /// Players and scavengers can carry an unopened sheet inside a container.
+    /// Bind only the departing cargo while the source atlas is available.
+    pub(super) fn bind_departing_maps<'a>(
+        &mut self,
+        source: Dimension,
+        carried: impl Iterator<Item = &'a mut Stack>,
+    ) {
+        let origin = tag(source);
         let bind = |stack: &mut Stack| {
             if stack.id == MAP
                 && let Ok(id) = u16::try_from(stack.meta)
@@ -82,17 +100,7 @@ impl Life {
                 bind(stack);
             }
         };
-        // A sheet can leave in a container without ever having been held.
-        // Visit only the departing player's cargo, including Ender storage.
-        let inventory = &mut actor.pack.items;
-        for stack in inventory
-            .belt
-            .iter_mut()
-            .chain(&mut inventory.bag)
-            .chain([&mut actor.gear.offhand])
-            .chain(&mut actor.ender)
-            .flatten()
-        {
+        for stack in carried {
             if stack.is_shulker_box()
                 && let Some(slots) = self.shulkers.packed.get_mut(&stack.meta)
             {

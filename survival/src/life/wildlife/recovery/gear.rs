@@ -17,11 +17,13 @@ pub(super) struct Worn {
 impl Life {
     pub(in crate::life::wildlife) fn transfer_gear(
         &mut self,
+        source: crate::travel::Dimension,
         id: u64,
         dest: &mut Self,
         new_id: u64,
     ) {
-        if let Some(gear) = self.recovery.scavengers.remove(&id) {
+        if let Some(mut gear) = self.recovery.scavengers.remove(&id) {
+            self.bind_departing_maps(source, gear.items.iter_mut().flatten());
             dest.bring_cargo(self.take_cargo(|| gear.items.into_iter().flatten()));
             dest.recovery.scavengers.insert(new_id, gear);
         }
