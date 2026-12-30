@@ -2,7 +2,7 @@
 //! sample these directly, so a painting costs one quad at any distance.
 use crate::terrain::{BRIGHT, Vertex};
 
-const TOP: u32 = 1168;
+const TOP: u32 = super::particles::END;
 pub(super) const END: u32 = TOP + 32;
 
 pub(super) fn install(sheet: &mut image::RgbaImage) {
@@ -49,7 +49,7 @@ fn pictures_are_distinct_and_do_not_share_item_addresses() {
         .iter()
         .filter(|i| sprite_item(i.id))
     {
-        assert!(sprite_origin(Stack::one(item.id))[1] < TOP);
+        assert!(sprite_origin(Stack::one(item.id))[1] < super::particles::TOP);
     }
     let mut pictures = std::collections::HashSet::new();
     for motif in 0..26 {

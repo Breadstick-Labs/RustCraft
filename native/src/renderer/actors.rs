@@ -1216,7 +1216,8 @@ impl Actors {
                 self.death_clouds.remove(&entity.id);
             }
         }
-        self.cart_smoke.append(vertices, frame.tick);
+        self.cart_smoke
+            .append(&mut motes::Dust::new(vertices, frame));
         self.death_clouds.retain(|&id, cloud| {
             let Some(age) = frame.tick.checked_sub(cloud.start) else {
                 return cloud.start - frame.tick <= u64::from(DEATH_TICKS);

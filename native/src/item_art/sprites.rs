@@ -163,6 +163,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
     ATLAS.get_or_init(|| {
         let mut sheet = image::RgbaImage::new(SPRITE_SIZE[0], SPRITE_SIZE[1]);
         gear::fabric(&mut sheet);
+        particles::install(&mut sheet);
         panels::install(&mut sheet);
         for def in rustcraft_survival::ITEMS
             .iter()

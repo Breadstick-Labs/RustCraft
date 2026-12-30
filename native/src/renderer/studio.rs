@@ -1024,6 +1024,15 @@ impl Stage {
             }
         }
         let (eye, view_proj) = camera(view, block, aspect, framing);
+        // Reinstall particle sources for the actor pass. The terrain
+        // preview removes its temporary blocks once the mesh is built.
+        let particles = |b: Block| {
+            b.is_bubble_column()
+                || matches!(b, Block::SporeBlossom | Block::FireflyBush)
+                || matches!(b.dried_ghast_state(), Some((_, _, true)))
+                || b.honey() == Some(5)
+                || b.campfire_lit()
+        };
         let actor_block = block.filter(|b| {
             placed
                 && (matches!(b.launch_id(), 4389..=4391)
@@ -1034,8 +1043,7 @@ impl Stage {
                     || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
                     || pot.is_some()
-                    || matches!(b.dried_ghast_state(), Some((_, _, true)))
-                    || b.campfire_lit()
+                    || particles(*b)
                     || b.bell_state().is_some())
         });
         // Powered previews show the same initial strike as an in-game edge.
@@ -1100,7 +1108,7 @@ impl Stage {
                     .audible_devices(life.time, [8.5, y as f32 + 0.5, 8.5])
                     .collect(),
                 listener: match actor_block {
-                    Some(b) if b.campfire_lit() => (eye - Vec3::Y * 1.62).into(),
+                    Some(b) if particles(b) => (eye - Vec3::Y * 1.62).into(),
                     Some(_) => [8.5, y as f32 + 0.5, 8.5],
                     None => [0.; 3],
                 },

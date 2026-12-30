@@ -7,6 +7,7 @@ mod atlas;
 pub(crate) mod banners;
 mod fixtures;
 pub(crate) mod panels;
+pub(crate) mod particles;
 #[cfg(test)]
 mod projection_tests;
 pub(crate) mod slot;
