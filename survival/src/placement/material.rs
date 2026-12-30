@@ -137,6 +137,18 @@ mod tests {
     }
 
     #[test]
+    fn repeater_direction_and_power_share_one_inventory_stack() {
+        let stack = Stack::one(356);
+        for facing in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]] {
+            for powered in [false, true] {
+                let pose = Block::repeater(facing, powered);
+                assert_eq!(pick(pose), Some(stack));
+                assert_eq!(material(pose), material(Block::Repeater));
+            }
+        }
+    }
+
+    #[test]
     fn a_state_change_can_preserve_material_without_erasing_different_colors() {
         for (a, b) in [
             (Block::Cauldron, Block::CauldronFull),

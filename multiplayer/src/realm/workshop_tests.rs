@@ -96,6 +96,7 @@ fn workshop() -> Layer {
 
 #[derive(Debug, PartialEq)]
 struct Observation {
+    repeater: Block,
     output: Block,
     cake: Block,
     water: Vec<Block>,
@@ -109,6 +110,7 @@ struct Observation {
 
 fn observe(w: &mut World, entities: &[rustcraft_survival::life::ActorView]) -> Observation {
     Observation {
+        repeater: w.get(0, 110, 4),
         output: w.get(OUTPUT[0], OUTPUT[1], OUTPUT[2]),
         cake: w.get(0, 110, 3),
         water: (-2..=5).map(|x| w.get(x, 110, 1)).collect(),
@@ -196,9 +198,11 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
         }
         expected.insert(time, view);
     }
+    assert_eq!(expected[&23].repeater, Block::PoweredRepeaterEast);
     assert_eq!(expected[&23].output, Block::LitWire);
     assert!(expected[&26].falling > 0);
     let end = &expected[&140];
+    assert_eq!(end.repeater, Block::RepeaterEast);
     assert_eq!(end.output, Block::RedstoneWire);
     assert_eq!(end.cake.cake_slices(), Some(3));
     assert_eq!(end.water[0], Block::Stone);

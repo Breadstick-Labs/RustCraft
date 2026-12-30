@@ -187,7 +187,8 @@ fn receiver_active(
     use Block::*;
     let b = read(world, load);
     if output == Repeater {
-        assert!(matches!(b, Repeater | PoweredRepeater), "{case}");
+        let facing = std::array::from_fn(|i| front[i] - load[i]);
+        assert_eq!(b.repeater_output_face(), Some(facing), "{case}");
     } else {
         assert_eq!(b.launch_id(), output.launch_id(), "{case}");
     }
@@ -216,7 +217,7 @@ fn receiver_active(
         }
         PoweredRail => b == ActiveRail,
         RedstoneWire => b == LitWire,
-        Repeater => b == PoweredRepeater,
+        Repeater => b.launch_id() == 94,
         NoteBlock | Dispenser => return None, // One-shot effects are recorded separately.
         _ => panic!("unexpected receiver {case}"),
     })

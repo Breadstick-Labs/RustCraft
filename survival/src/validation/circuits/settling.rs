@@ -191,7 +191,9 @@ fn facing_side_repeaters_cancel_pending_edges_and_hold_either_output() {
                         m.signal(lock) > 0,
                         (3..8).contains(&t) || (17..24).contains(&t)
                     );
+                    assert_eq!(read(&mut w, lock), Block::repeater(f, m.signal(lock) > 0));
                     let expected = if inward { 12..28 } else { 4..20 };
+                    assert_eq!(read(&mut w, p), Block::repeater(d, expected.contains(&t)));
                     if m.signal(p) > 0 {
                         high.push(t);
                     }
@@ -445,6 +447,8 @@ fn load_legacy_dirty_devices_and_due_work_together() {
     place(&mut w, &mut m, wire, RedstoneWire, EAST);
     place(&mut w, &mut m, note, NoteBlock, EAST);
     place(&mut w, &mut m, relay, Repeater, EAST);
+    // A legacy world kept the axis only in the machine node.
+    w.set(relay[0], relay[1], relay[2], Repeater);
     assert!(m.interact(&mut w, lever, 0));
     let mut save = serde_json::to_value(&m).unwrap();
     let obj = save.as_object_mut().unwrap();
@@ -461,6 +465,10 @@ fn load_legacy_dirty_devices_and_due_work_together() {
     for t in 1..=4 {
         m.tick(&mut w, t);
         assert_eq!(m.signal(relay) > 0, t < 3);
+        assert_eq!(
+            read(&mut w, relay),
+            if t < 3 { PoweredRepeater } else { Repeater }
+        );
         assert_eq!(m.take_effects().len(), usize::from(t == 1));
         resume(&mut m);
     }

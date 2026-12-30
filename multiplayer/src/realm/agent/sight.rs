@@ -31,7 +31,7 @@ fn material(block: Block) -> String {
         Block::InfestedStone => Block::Stone,
         b if b.is_water() => Block::Water,
         b if b.is_lava() => Block::Lava,
-        Block::PoweredRepeater => Block::Repeater,
+        b if matches!(b.launch_id(), 93 | 94) => Block::Repeater,
         _ => Block::from_launch_id(block.launch_id()).unwrap_or(block),
     };
     format!("{visible:?}")
@@ -312,4 +312,9 @@ fn visible_harvest_cues_never_leak_hidden_growth_or_machine_state() {
     assert_eq!(material(Block::WaterFlow7), "Water");
     assert_eq!(material(Block::PlacedLeaves), "Leaves");
     assert_eq!(material(Block::DispenserDown), "Dispenser");
+    for &state in Block::ALL {
+        if matches!(state.launch_id(), 93 | 94) {
+            assert_eq!(material(state), "Repeater", "{state:?}");
+        }
+    }
 }
