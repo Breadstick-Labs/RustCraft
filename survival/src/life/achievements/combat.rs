@@ -55,6 +55,10 @@ fn defeated(world: &World, victim: &Entity, mut record: impl FnMut(Goal, u8)) {
     let (Body::Creature(kind) | Body::Young(kind)) = victim.body else {
         return;
     };
+    // As for melee, breaking a display does not defeat a creature.
+    if kind.is_display() {
+        return;
+    }
     record(Goal::Adventure, 0);
     let index = if victim.zombie_villager().is_some() {
         Some(INFECTED)
@@ -119,6 +123,21 @@ impl Pending {
 mod tests {
     use super::*;
     use crate::life::{Form, Life, villagers::Outfit};
+
+    #[test]
+    fn damaging_a_display_cannot_earn_a_delayed_combat_kill() {
+        let world = World::new(7);
+        let mut life = Life::default();
+        let mut hunter = Explorer::default();
+        for kind in [Creature::Mannequin, Creature::ArmorStand] {
+            life.entity([0.; 3], Body::Creature(kind), 1);
+            let victim = life.entities.pop().unwrap();
+            life.achievements.defeated(hunter.owner, &world, &victim);
+        }
+        life.deliver_progress(&mut hunter);
+        assert!(!hunter.journal.has(Goal::Adventure));
+        assert!(!hunter.journal.has(Goal::Enemy));
+    }
 
     #[test]
     fn monster_list_separates_infected_villagers_and_does_not_include_every_spawn_category() {
