@@ -1,4 +1,4 @@
-//! Each half owns four sides, one outer cap and one recessed lining.
+//! Each piece owns four sides, one outer cap and one recessed lining.
 //! All poses share the same local UV order, even on a ceiling.
 use super::{Block, ColumnVertex, color, face_tile, pack_tile};
 use glam::Vec3;
@@ -28,8 +28,12 @@ pub(super) fn append(
     // cell it opens into so that side doesn't rotate with the floor shadow.
     let face = block.shulker_face();
     let opening = field.sample(std::array::from_fn(|i| p[i] + face[i]));
+    // The cap wraps two texels past the equator, matching the side tile.
+    // Both linings meet on this plane until the lid starts to turn.
+    let joint = -up * (2. / 16.);
     for lid in [false, true] {
         let outward = if lid { up } else { -up };
+        let half_height = if lid { 5. / 16. } else { 3. / 16. };
         let mut panel = |u: Vec3, v: Vec3, origin: Vec3, face: u32| {
             let n = u.cross(v);
             let axis = axis_of(n);
@@ -50,7 +54,7 @@ pub(super) fn append(
             // planar faces always use the rectangle layout in ColumnQuad.
             let direction = |d: Vec3| 2 * axis_of(d) as u8 + u8::from(d.min_element() < 0.);
             let axes = direction(u) | direction(v) << 3;
-            let half_v = if face == 0 { 0.25 } else { 0.5 };
+            let half_v = if face == 0 { half_height } else { 0.5 };
             for (i, (s, t)) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
                 .into_iter()
                 .enumerate()
@@ -65,7 +69,7 @@ pub(super) fn append(
             }
         };
         for u in [right, front, -right, -front] {
-            panel(u, up, u.cross(up) * 0.5 + outward * 0.25, 0);
+            panel(u, up, u.cross(up) * 0.5 + joint + outward * half_height, 0);
         }
         panel(
             right,
@@ -73,7 +77,7 @@ pub(super) fn append(
             outward * 0.5,
             if lid { 1 } else { 2 },
         );
-        panel(right, right.cross(outward), Vec3::ZERO, 3);
+        panel(right, right.cross(outward), joint, 3);
     }
 }
 
@@ -91,7 +95,15 @@ fn shulker_lids_recover_only_their_own_cell_at_touching_edges() {
             let mut mesh = vec![];
             append(&mut mesh, base, [0, base[1], 15], b, &field);
             assert_eq!(mesh.len(), 48);
+            let up = Vec3::from(b.shulker_face().map(|v| v as f32));
+            let origin = Vec3::from(base.map(|v| v as f32)) + Vec3::splat(0.5);
             for (index, face) in mesh.as_chunks::<4>().0.iter().enumerate() {
+                if index % 6 == 5 {
+                    for v in face {
+                        let height = (Vec3::from(v.position()) - origin).dot(up);
+                        assert_eq!(height, -2. / 16., "{b:?} lining at {base:?}");
+                    }
+                }
                 let mut bits = 0;
                 for (i, v) in face.iter().enumerate() {
                     assert_eq!(v.material & (1 << 15) != 0, index >= 6);
