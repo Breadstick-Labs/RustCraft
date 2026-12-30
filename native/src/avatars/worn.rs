@@ -22,13 +22,35 @@ pub(super) fn outline(mut plate: impl FnMut(usize, [f32; 3], [f32; 3], f32, Fini
     // Keep all headgear contiguous for seated gaze interpolation.
     for side in [-1., 1.] {
         plate(0, [4.45 * side, 27.5, 0.], [0.38, 2.9, 4.6], 24., Cap);
+        // Front returns frame the face without covering the eyes.
+        plate(
+            0,
+            [4.02 * side, 27.25, -4.49],
+            [0.81, 2.74, 0.25],
+            24.,
+            Solid(0.93),
+        );
+        plate(
+            0,
+            [4.02 * side, 25., -4.56],
+            [0.82, 0.42, 0.24],
+            24.,
+            Solid(0.57),
+        );
     }
-    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., Torso);
-    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., Solid(0.53));
-    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., Clasp);
-    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., Solid(0.73));
+    plate(1, [0., 18.38, 0.], [4.4, 5.97, 2.5], 18., Torso);
+    plate(1, [0., 13.43, 0.], [4.48, 1.17, 2.55], 18., Solid(0.53));
+    plate(1, [0., 13.43, -2.65], [1.14, 0.91, 0.15], 18., Clasp);
+    plate(1, [0., 23.62, -2.59], [2.66, 0.76, 0.15], 18., Solid(0.73));
     for side in [-1., 1.] {
         plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., Sleeve);
+        plate(
+            1,
+            [6.15 * side, 24.56, 0.],
+            [2., 0.42, 2.13],
+            23.,
+            Solid(1.12),
+        );
         plate(
             1,
             [6. * side, 20., 0.],
@@ -44,11 +66,18 @@ pub(super) fn outline(mut plate: impl FnMut(usize, [f32; 3], [f32; 3], f32, Fini
             12.,
             Solid(1.13),
         );
-        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., Boot);
+        plate(3, [2. * side, 2.25, 0.], [2.34, 2.24, 2.46], 12., Boot);
         plate(
             3,
-            [2. * side, 0.47, -0.3],
-            [2.43, 0.47, 2.81],
+            [2. * side, 1.5, -2.59],
+            [2.37, 1.03, 0.7],
+            12.,
+            Solid(0.91),
+        );
+        plate(
+            3,
+            [2. * side, 0.47, -0.43],
+            [2.43, 0.47, 2.92],
             12.,
             Solid(0.52),
         );

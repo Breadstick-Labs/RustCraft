@@ -14,6 +14,21 @@ mod weaving;
 use super::*;
 
 #[test]
+fn explorer_straps_wings_on_in_both_gear_modes() {
+    for armor_set in [false, true] {
+        let peer = explorer(
+            Stack::one(842),
+            Controls {
+                armor_set,
+                ..Controls::default()
+            },
+        );
+        assert_eq!(peer.armor, [0, 842, 0, 0]);
+        assert_eq!(peer.held, None);
+    }
+}
+
+#[test]
 fn window_icons_are_distinct_transparent_marks() {
     let game = crate::preview::app_icon();
     let studio = studio_icon();
