@@ -1,40 +1,6 @@
 //! The operator wand and clock controller keep separate silhouettes in the belt.
 use super::Sprite;
 
-pub(super) fn command_cart(c: &mut Sprite) {
-    // Copper console over a silver chassis, with three instrument lights.
-    c.stamp(
-        [1, 1],
-        &[
-            b"....666666....",
-            b"...65555554...",
-            b"..6554444454..",
-            b"..4500000044..",
-            b"..4517281344..",
-            b"..4523231144..",
-            b"..4500000044..",
-            b"33555554444333",
-            b"23333333333321",
-            b"12321222212321",
-            b".122222222221.",
-            b"..1001111001..",
-            b"..0230..0230..",
-            b"...01....01...",
-        ],
-        &[
-            [30, 32, 56],
-            [60, 75, 98],
-            [126, 152, 165],
-            [219, 232, 232],
-            [134, 51, 43],
-            [220, 92, 49],
-            [255, 191, 116],
-            [127, 251, 215],
-            [252, 222, 117],
-        ],
-    );
-}
-
 pub(super) fn debug_stick(c: &mut Sprite) {
     // A violet prism above an inlaid handle, with two detached sparks.
     c.stamp(

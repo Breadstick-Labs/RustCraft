@@ -58,6 +58,10 @@ pub(super) const WOOD: [[Rgb; 3]; 12] = [
     [[65, 37, 75], [55, 148, 144], [46, 111, 105]],
 ];
 
+pub(crate) fn boards(species: usize) -> [u8; 3] {
+    WOOD[species][2]
+}
+
 pub(crate) fn pigment(block: Block) -> [f32; 3] {
     let part = match block.launch_id() {
         5 => 2,

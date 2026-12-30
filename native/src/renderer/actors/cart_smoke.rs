@@ -40,7 +40,7 @@ impl Smoke {
         }
         let [x, y, z] = e.at;
         self.puffs.push(Puff {
-            origin: [x, y + if furnace { 0.68 } else { 0.78 }, z],
+            origin: [x, y + crate::machine_art::cart_top(kind) + 0.065, z],
             born: tick,
             phase: ((e.id ^ tick) % 257) as f32 * 2.4,
             furnace,

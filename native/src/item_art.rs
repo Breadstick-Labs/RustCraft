@@ -6,6 +6,7 @@ use rustcraft_survival::Stack;
 mod atlas;
 pub(crate) mod banners;
 mod fixtures;
+pub(crate) mod panels;
 #[cfg(test)]
 mod projection_tests;
 pub(crate) mod slot;
@@ -47,7 +48,7 @@ pub(crate) fn spear_head(id: u16) -> [[u8; 3]; 3] {
 
 // Grow downward only. Each row keeps all 16 historical tile addresses,
 // and the RGBA sheet stays below the mobile texture limits.
-pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1168];
+pub(crate) const SPRITE_SIZE: [u32; 2] = [256, panels::END];
 pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) as usize;
 
 /// Icons for placed states normally have their own material entry.
@@ -2228,19 +2229,12 @@ fn copper_panel_icons_follow_the_material_across_power_and_water_states() {
 }
 
 pub(crate) fn chest_wood(id: u16) -> [u8; 3] {
-    [
-        [164, 114, 64],
-        [104, 68, 39],
-        [212, 195, 132],
-        [174, 105, 74],
-        [193, 94, 51],
-        [72, 45, 28],
-        [135, 55, 46],
-        [231, 162, 161],
-        [216, 211, 196],
-        [187, 157, 80],
-        [204, 181, 66],
-    ][usize::from(id.saturating_sub(621).min(10))]
+    let species = usize::from(id.saturating_sub(621).min(10));
+    if species == 10 {
+        [198, 179, 72] // Bamboo
+    } else {
+        crate::textures::timber::boards(species)
+    }
 }
 
 #[test]

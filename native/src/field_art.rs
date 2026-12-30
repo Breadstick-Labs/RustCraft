@@ -364,49 +364,36 @@ fn decorations(
             f32::from(painting.normal[1]),
         );
         let base = Vec3::from_array(p.map(|v| v as f32)) + Vec3::splat(0.5) - normal * 0.478;
-        let yaw = normal.x.atan2(normal.z);
-        cuboid(
-            vertices,
-            base.to_array(),
-            yaw,
-            [0.; 3],
-            [0.48, 0.48, 0.018],
-            [0.33, 0.21, 0.12],
-        );
-        let hue = f32::from(painting.motif) / 25.;
-        let at = (base + normal * 0.021).to_array();
-        cuboid(
-            vertices,
-            at,
-            yaw,
-            [0.; 3],
-            [0.43, 0.43, 0.002],
-            [0.27 + 0.3 * hue, 0.44, 0.53 - 0.12 * hue],
-        );
+        // The bevel catches light along the top and the left of the frame.
+        // Work in wall coordinates so a side wall has the same handedness.
+        let yaw = -normal.x.atan2(normal.z);
         let tangent = Vec3::new(normal.z, 0., -normal.x);
-        for i in 0..8 {
-            let offset = (i as f32 - 3.5) * 0.102;
-            let height = 0.10 + (hue * 18. + i as f32 * 0.6).sin().abs() * 0.28;
-            let hill = base + normal * 0.026 + tangent * offset + Vec3::Y * (-0.42 + height * 0.5);
-            cuboid(
-                vertices,
-                hill.to_array(),
-                yaw,
-                [0.; 3],
-                [0.052, height * 0.5, 0.002],
-                [0.14 + 0.14 * hue, 0.29 + 0.03 * i as f32, 0.22],
-            );
+        let mut rail =
+            |offset, half, color| cuboid(vertices, base.to_array(), yaw, offset, half, color);
+        rail([0.; 3], [0.49, 0.49, 0.018], [0.25, 0.15, 0.095]);
+        for side in [-1., 1.] {
+            let edge = if side > 0. {
+                [0.73, 0.48, 0.24]
+            } else {
+                [0.46, 0.26, 0.13]
+            };
+            rail([0., side * 0.456, 0.023], [0.47, 0.018, 0.009], edge);
+            rail([-side * 0.456, 0., 0.023], [0.018, 0.437, 0.009], edge);
         }
-        let sun =
-            base + tangent * (-0.25 + 0.5 * hue) + normal * 0.028 + Vec3::Y * (0.19 + 0.12 * hue);
-        cuboid(
-            vertices,
-            sun.to_array(),
-            yaw,
-            [0.; 3],
-            [0.07, 0.07, 0.002],
-            [0.96, 0.76, 0.41],
-        );
+        let panel = crate::item_art::panels::Panel::Painting(painting.motif);
+        for (u, v) in [(0., 1.), (1., 1.), (1., 0.), (0., 1.), (1., 0.), (0., 0.)] {
+            let point = base
+                + normal * 0.019
+                + tangent * ((u - 0.5) * 0.855)
+                + Vec3::Y * ((0.5 - v) * 0.855);
+            let mut vertex = Vertex {
+                pos: point.to_array(),
+                tile: 0,
+                color: [0.; 3],
+            };
+            panel.map(&mut vertex, [u * 16., v * 16.]);
+            vertices.push(vertex);
+        }
         illuminate(&mut vertices[start..], p.map(|v| v as f32 + 0.5));
     }
     for line in view.lines.values() {

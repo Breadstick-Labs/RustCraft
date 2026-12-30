@@ -2,29 +2,40 @@
 use super::grain;
 type Rgb = [u8; 3];
 
+// The courses break at four and eight texels for stairs and slabs.
+// Let the latewood cross the repeating edge, with one closed knot.
 pub(super) fn plank(x: u32, y: u32) -> Rgb {
-    // Two alternating courses meet at the half-slab seam. Break up
-    // the long grain with a single small knot in the third board.
-    let seam = [0, 8, 0, 8][(y / 4) as usize];
-    let i = (x + seam) % 16;
-    match (i, y % 4) {
-        (0, _) => [118, 81, 51],
-        (_, 3) => [132, 89, 54],
-        (1..=11, 0) if y != 8 => [194, 149, 94],
-        (9..=10, 1) if y == 9 => [133, 90, 54],
-        (8..=11, 2) if y == 10 => [188, 135, 74],
-        (1, 1) | (15, 2) => [150, 103, 63],
-        (_, 0) => [182, 134, 81],
-        _ => match grain(22, i / 3, y) % 6 {
-            0 => [162, 117, 69],
-            1 | 2 => [181, 133, 79],
-            _ => [173, 126, 75],
-        },
-    }
+    const GRAIN: [&[u8; 16]; 16] = [
+        b"0244444333334553",
+        b"1333322233444443",
+        b"1233334444333332",
+        b"0111222111122111",
+        b"4433355431344444",
+        b"3333322230333333",
+        b"3223443331332222",
+        b"1111221110111111",
+        b"4455444333344444",
+        b"3322333322333333",
+        b"4433223444444333",
+        b"1221111111122111",
+        b"4433144333445554",
+        b"3333033222333433",
+        b"2333133334443332",
+        b"1111011122111111",
+    ];
+    let swatch = GRAIN[y as usize][x as usize] - b'0';
+    [
+        [111, 81, 50],
+        [133, 99, 61],
+        [150, 115, 72],
+        [166, 132, 83],
+        [180, 145, 96],
+        [192, 158, 108],
+    ][swatch as usize]
 }
 
-// A small square speaker and a round, dark turntable. A slotted top
-// and a brass spindle make the two music blocks readable from above.
+// A small square speaker and a round, dark turntable.
+
 pub(super) fn music(record: bool, face: u32, x: u32, y: u32) -> Rgb {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let rim = u.min(v);
@@ -67,28 +78,58 @@ pub(super) fn music(record: bool, face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn bundle(face: u32, x: u32, y: u32) -> Rgb {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
     if face == 0 {
-        // A single warning diamond on the paper band, still visible
-        // at the small scale of an inventory slot.
-        let mark = (7 - u) + (7 - v);
-        return match (y, x % 4) {
-            (5..=10, _) if mark <= 1 => [65, 43, 40],
-            (5..=10, _) if mark == 2 => [151, 61, 44],
-            (5..=10, _) => [239, 216, 174],
-            (4 | 11, _) => [131, 44, 37],
-            (_, 0) => [147, 45, 41],
-            (_, 1) => [227, 91, 61],
-            (_, 2) => [206, 69, 50],
-            _ => [180, 55, 45],
+        // The warning occupies the upper part of the band. It remains
+        // readable over the gunmetal edge of an explosive cart.
+        const LABEL: [&[u8; 16]; 5] = [
+            b".TTTTT.N..N.TTT.",
+            b"...T...NN.N..T..",
+            b"...T...N.NN..T..",
+            b"...T...N..N..T..",
+            b"...T...N..N..T..",
+        ];
+        if (4..9).contains(&y) {
+            return if LABEL[(y - 4) as usize][x as usize] == b'.' {
+                if x.is_multiple_of(4) {
+                    [207, 193, 180]
+                } else {
+                    [244, 235, 213]
+                }
+            } else if y == 4 {
+                [63, 51, 55]
+            } else {
+                [39, 32, 39]
+            };
+        }
+        let sticks = [[137, 32, 34], [232, 74, 50], [201, 46, 38], [177, 37, 36]];
+        return match y {
+            3 => [239, 202, 178],
+            9 => [205, 184, 165],
+            10 => [127, 30, 32],
+            0 | 14 => sticks[x as usize % 4].map(|v: u8| v.saturating_add(14)),
+            _ => sticks[x as usize % 4],
         };
     }
+    let rim = (x.min(15 - x), y.min(15 - y));
+    if face == 1 {
+        match rim {
+            (7, 7) => return [37, 30, 37],
+            (6, 6..=7) | (7, 6) => return [86, 72, 71],
+            (5, 7) | (7, 5) => return [164, 155, 142],
+            _ => {}
+        }
+    }
     match (x % 4, y % 4) {
-        _ if u.min(v) >= 6 => [67, 50, 47],
-        (0 | 3, 0 | 3) => [128, 40, 37],
-        (1 | 2, 1) => [232, 102, 65],
-        (1 | 2, 2) => [177, 54, 41],
-        _ => [205, 72, 49],
+        (0 | 3, 0 | 3) => [99, 29, 35],
+        (1 | 2, 1 | 2) => {
+            if face == 1 {
+                [148, 45, 40]
+            } else {
+                [194, 55, 43]
+            }
+        }
+        (0, _) | (_, 0) => [247, 100, 68],
+        _ => [195, 48, 38],
     }
 }
 
@@ -131,27 +172,39 @@ pub(super) fn shelf(x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn chest(face: u32, x: u32, y: u32) -> Rgb {
-    if face == 0 && (6..=9).contains(&x) && (5..=10).contains(&y) {
-        return match (x, y) {
-            (6 | 9, _) | (_, 10) => [73, 53, 42],
-            (7 | 8, 5 | 6) => [255, 215, 126],
-            (7, 8 | 9) => [93, 62, 42],
-            _ => [208, 142, 57],
-        };
-    }
     let edge = x.min(15 - x);
-    let end = y.min(15 - y);
-    let base = if face == 1 { x } else { y };
-    match (edge, end) {
-        (1, 1) => [197, 137, 78],
-        (0, _) | (_, 0) => [72, 43, 30],
-        (1, _) | (_, 1) => [100, 58, 34],
-        _ if face != 1 && y == 6 => [79, 44, 28],
-        _ if y == 2 || x == 2 || face != 1 && y == 7 => [224, 158, 77],
-        _ if base == 10 || face == 1 && base == 5 => [145, 84, 39],
-        _ if base == 11 || face == 1 && base == 6 => [205, 136, 64],
-        _ if grain(54, x / 4, y).is_multiple_of(5) => [166, 98, 43],
-        _ => [183, 112, 48],
+    if face == 0 && (5..=10).contains(&y) {
+        match (edge, y) {
+            (7, 5) => return [245, 249, 243],
+            (7, 6..=8) => {
+                return if x == 7 {
+                    [196, 203, 201]
+                } else {
+                    [148, 159, 164]
+                };
+            }
+            (7, _) | (6, 6..=9) => return [59, 45, 40],
+            _ => {}
+        }
+    }
+    let top = face == 1;
+    let lip = if top { y.min(15 - y) } else { y.min(16 - y) };
+    match (edge, lip) {
+        (0..=1, _) | (_, 0..=1) => [55, 36, 27],
+        (2, 2) => [94, 60, 37],
+        (2, _) if x > 7 => [104, 63, 31],
+        (2, _) => [134, 83, 42],
+        (_, 2) if top || y > 7 => [104, 63, 31],
+        _ if !top && y == 7 => [64, 40, 27],
+        _ if !top && y == 8 => [136, 76, 30],
+        _ if !top && y == 6 => [201, 127, 45],
+        _ if y == 3 || !top && y == 9 || x == 3 && top && y < 4 => [224, 157, 73],
+        _ if edge == 3 && x > 7 => [158, 90, 30],
+        _ => match grain(54, x / 4, y) % 10 {
+            0 | 1 => [180, 107, 36],
+            2..=4 => [199, 126, 49],
+            _ => [193, 117, 40],
+        },
     }
 }
 
@@ -161,6 +214,7 @@ pub(super) fn strongbox(face: u32, x: u32, y: u32) -> Rgb {
         match (dx, y) {
             // A steel shackle and a broad brass lock with a dark keyhole.
             (6 | 7, 3) | (5, 4 | 5) => return [204, 209, 186],
+            (4 | 5, 7 | 10) => return [245, 212, 148],
             (6, 7..=8) | (7, 7..=9) => return [55, 35, 29],
             (5..=7, 6) => return [255, 232, 149],
             (5..=7, 7..=10) => return [231, 154, 51],
@@ -170,8 +224,8 @@ pub(super) fn strongbox(face: u32, x: u32, y: u32) -> Rgb {
     }
     match (dx, y) {
         (2, 2 | 13) => [222, 180, 96],
-        (2, _) => [110, 110, 101],
-        (1 | 3, _) => [50, 47, 47],
+        (2, _) => [129, 100, 69],
+        (1 | 3, _) => [80, 55, 40],
         (_, 6) if face != 1 => [60, 34, 29],
         (_, 7) if face != 1 => [186, 110, 54],
         (_, 0 | 15) | (0, _) => [65, 34, 24],
@@ -302,40 +356,62 @@ pub(super) fn table(face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn furnace(lit: bool, face: u32, x: u32, y: u32) -> Rgb {
+    // Ashlar on the casing, smoke at the mouth, a broad shadow under
+    // the lintel. The live fire grows from a broken line of coals.
     let edge = x.min(15 - x);
     if face == 0 {
-        if (3..=5).contains(&y) && edge >= 3 {
-            return if y == 5 {
-                [157, 151, 133]
-            } else {
-                [43, 40, 44]
-            };
-        }
-        if (8..=13).contains(&y) && edge >= 2 + u32::from(y == 8) {
-            return if !lit || edge == 2 || y == 8 {
-                [44, 37, 40]
-            } else if y == 13 {
-                [154, 54, 30]
-            } else if y + (x * 7) % 4 > 13 {
-                [255, 219, 96]
-            } else if y >= 10 || matches!(x, 5 | 10) {
-                [249, 123, 37]
-            } else {
-                [144, 48, 29]
-            };
+        match (edge, y) {
+            (3.., 2) | (2.., 3) => return [73, 71, 70],
+            (3.., 3..=5) => return if y == 5 { [47, 45, 45] } else { [27, 25, 29] },
+            (2.., 6) => return [159, 155, 145],
+            (3.., 7) => return [78, 76, 73],
+            (4.., 8) | (3.., 9) | (2.., 10..=13) => {
+                if edge == 2 || y == 8 || (edge == 3 && y == 9) {
+                    return if lit { [91, 50, 39] } else { [55, 52, 54] };
+                }
+                if lit {
+                    let tip = [11, 10, 12, 10, 9, 11, 12, 10, 9, 11][x as usize - 3];
+                    if y >= tip {
+                        return match y - tip {
+                            0 => [235, 82, 22],
+                            1 => [253, 149, 29],
+                            2 => [255, 212, 55],
+                            _ => [255, 245, 167],
+                        };
+                    }
+                    return [121, 43, 26];
+                }
+                return if y == 13 { [44, 41, 43] } else { [23, 22, 25] };
+            }
+            (2.., 14) => return if lit { [190, 122, 65] } else { [119, 114, 111] },
+            (3, 8) | (2, 9) | (1, 10..=13) => return [152, 147, 142],
+            _ => {}
         }
     }
-    if face == 0 && matches!((edge, y), (2, 8) | (3, 7) | (1, 9..=12)) {
-        [168, 167, 151]
-    } else if edge == 0 || y == 15 || y == 7 || (x + (y / 4) * 3).is_multiple_of(9) && face != 0 {
-        [78, 78, 78]
-    } else if y == 0 || edge == 1 || y == 6 {
-        [150, 147, 139]
-    } else if grain(61, x / 3, y / 2).is_multiple_of(4) {
-        [110, 109, 110]
-    } else if y < 7 {
-        [125, 123, 118]
-    } else {
-        [97, 98, 102]
-    }
+    const STONE: [&[u8; 16]; 16] = [
+        b"1112222111222211",
+        b"1344443223444331",
+        b"2333333244433332",
+        b"2333222233322332",
+        b"1222111323222221",
+        b"2122334432233311",
+        b"2233343322344322",
+        b"2333333212322332",
+        b"1323222112222231",
+        b"1212122234321112",
+        b"2134332433332332",
+        b"2333322333233432",
+        b"1223212232133322",
+        b"1232112221222321",
+        b"1122222122232211",
+        b"0111110111211110",
+    ];
+    let n = STONE[y as usize][x as usize] - b'0';
+    [
+        [64, 63, 65],
+        [85, 84, 85],
+        [109, 108, 108],
+        [127, 126, 123],
+        [148, 147, 141],
+    ][n as usize]
 }
