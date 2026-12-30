@@ -2256,7 +2256,16 @@ fn chip(
     let xy = (out.face_uv - 0.5) * size * smoothstep(0.14, 0.52, out.clip.w);
     out.pos = center + right * xy.x + up * xy.y;
     out.clip = project_world(out.pos);
-    out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
+    if (out.tile & TILE_MASK) == 480u {
+        // A blast uses a complete item-sheet mask, with a stable pair
+        // of flips to keep the openings from all facing the same way.
+        let frame = quadrant & 65535u;
+        let mirror = vec2((quadrant & 65536u) != 0u, (quadrant & 131072u) != 0u);
+        let uv = select(out.face_uv, 1. - out.face_uv, mirror);
+        out.face_uv = vec2<f32>(f32(frame % 16u), f32(frame / 16u)) * 16. + 0.01 + uv * 15.98;
+    } else {
+        out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
+    }
     return out;
 }
 

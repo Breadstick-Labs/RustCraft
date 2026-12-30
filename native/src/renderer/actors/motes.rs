@@ -5,7 +5,7 @@ use glam::Vec3;
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World};
 use std::f32::consts::TAU;
 
-pub(super) const SPRITE: u32 = 480 | crate::terrain::MINIATURE | crate::terrain::BRIGHT;
+pub(super) use crate::item_art::particles::SPRITE;
 
 pub(super) struct Dust<'a> {
     pub(super) vertices: &'a mut Vec<Vertex>,
