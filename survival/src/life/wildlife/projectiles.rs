@@ -229,7 +229,7 @@ impl arrows::flight::Flight {
         true
     }
 
-    fn spell_owner(self, shot: Option<ShotKind>) -> Option<u64> {
+    pub(in crate::life) fn spell_owner(self, shot: Option<ShotKind>) -> Option<u64> {
         match shot {
             Some(ShotKind::Fireball) => self.deflected,
             Some(ShotKind::WindCharge) => self.wind_owner(),

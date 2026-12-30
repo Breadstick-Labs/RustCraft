@@ -693,6 +693,8 @@ pub struct Life {
     arrow_starts: std::collections::BTreeMap<u64, Point>,
     #[serde(default, skip_serializing_if = "achievements::Pending::is_empty")]
     achievements: achievements::Pending,
+    #[serde(skip)]
+    combat_roster: Vec<u64>,
     #[serde(default)]
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
     /// Victim to Looting rank until this turn's wildlife cleanup.
@@ -2597,11 +2599,12 @@ impl Life {
                     self.arrow_flights.remove(&e.id);
                     continue;
                 }
-                // Resolve the incoming source before reflection changes it.
-                // An ownerless device cannot replace the last combatant.
-                let source = flight
-                    .wind_owner()
-                    .or_else(|| self.throwers.get(&e.id).copied());
+                // A shield bounce skips the defender on the return path.
+                // Only redirected spells change their actual owner.
+                let source = match e.body {
+                    Body::Shot { kind, .. } => flight.spell_owner(Some(kind)),
+                    _ => self.throwers.get(&e.id).copied(),
+                };
                 let incoming = if let Some(owner) = source {
                     Some(Combatant::Player(owner))
                 } else if let Some((id, _)) = flight.source {

@@ -599,6 +599,52 @@ fn turned_shaft_does_not_hit_the_guard_again_or_apply_poison_after_reload() {
 }
 
 #[test]
+fn a_rebounding_skeleton_arrow_never_makes_the_shield_wearer_a_shooter() {
+    use crate::progress::Goal;
+    let (mut l, mut w) = arena();
+    l.rules.pvp = false;
+    let (mut guard, mut p) = player(11, 0);
+    p.yaw = -std::f32::consts::FRAC_PI_2;
+    guard.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+    l.act(
+        &mut w,
+        &mut guard,
+        Aim {
+            feet: p.feet,
+            direction: [-1., 0., 0.],
+            ..aim(0.)
+        },
+        false,
+        Some(Command::Use),
+    );
+    l.time += 5;
+    let archer = add(&mut l, Skeleton, -7, 0);
+    let shot = fast_arrow(&mut l, Skeleton);
+    l.arrow_flights.get_mut(&shot).unwrap().source = Some((archer, Skeleton));
+    l.tick_players(&mut w, [(&guard, &p)]);
+    l.tick_avatar(&mut w, &mut guard, &mut p, false);
+    assert!(guard.journal.has(Goal::DeflectArrow));
+    reload(&mut l);
+
+    // A second player steps into the arrow's short path back.
+    let (mut other, mut q) = player(12, -1);
+    other.vitals.health = 1;
+    for _ in 0..3 {
+        l.tick_players(&mut w, [(&guard, &p), (&other, &q)]);
+        l.tick_avatar(&mut w, &mut guard, &mut p, false);
+        l.tick_avatar(&mut w, &mut other, &mut q, false);
+        if other.vitals.health == 0 {
+            break;
+        }
+    }
+    assert_eq!(other.vitals.health, 0);
+    assert!(other.journal.has(Goal::Adventure));
+    l.deliver_progress(&mut guard);
+    assert!(!guard.journal.has(Goal::ShootArrow));
+    assert!(!guard.journal.has(Goal::Adventure));
+}
+
+#[test]
 fn raised_shield_stops_the_first_normal_shot_at_ten_blocks_exactly_once() {
     // Seed 1093 draws on spawn. In seed 64 the later shot clears the
     // shield, so a release alone must not cause wear.

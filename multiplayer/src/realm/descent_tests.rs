@@ -69,6 +69,62 @@ fn checkpoints_keep_the_fall_and_frames_agree_with_the_input_replay() -> Result<
 }
 
 #[test]
+fn a_lethal_fall_requires_a_connected_attacker_even_across_dimensions() -> Result<()> {
+    use rustcraft_survival::progress::Goal;
+    let attacker = [43; 32];
+    for presence in [None, Some(Dimension::Overworld), Some(Dimension::Nether)] {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "77", None)?;
+        realm.join(A, "Traveler".into(), 2)?;
+        realm.join(attacker, "Rival".into(), 2)?;
+        let owner = realm.explorers[&attacker].owner;
+        let feet = [8.5, 120., 8.5];
+        realm.online.get_mut(&A).unwrap().player.relocate(feet);
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.life.rules.spawn_animals = false;
+        layer.life.rules.spawn_monsters = false;
+        for y in 110..=125 {
+            layer.world.set(8, y, 8, Block::Air);
+        }
+        layer.world.set(8, 109, 8, Block::Stone);
+        let victim = realm.explorers.get_mut(&A).unwrap();
+        victim.vitals.food = 10;
+        assert!(
+            layer
+                .life
+                .hit_player_from(victim, feet, 15, false, Some(owner))
+        );
+        realm.step();
+        assert!(!realm.explorers[&A].journal.has(Goal::Adventure));
+        if let Some(dim) = presence {
+            realm
+                .explorers
+                .get_mut(&attacker)
+                .unwrap()
+                .journey
+                .dimension = dim;
+        } else {
+            realm.leave(&attacker);
+        }
+        for _ in 0..36 {
+            realm.step();
+            if realm.explorers[&A].vitals.health == 0 {
+                break;
+            }
+        }
+        assert_eq!(realm.explorers[&A].vitals.health, 0);
+        for id in [A, attacker] {
+            assert_eq!(
+                realm.explorers[&id].journal.has(Goal::Adventure),
+                presence.is_some(),
+                "{presence:?}, {id:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn levitation_predicts_from_the_wire_across_a_midair_rejoin() -> Result<()> {
     use rustcraft_survival::alchemy::Effect;
     let dir = tempfile::tempdir()?;

@@ -77,10 +77,20 @@ impl Explorer {
 }
 
 impl Life {
+    /// A shared tick supplies connected players from every dimension.
+    /// Standalone combat calls may have no session table.
+    pub fn set_combat_roster(&mut self, owners: impl Iterator<Item = u64>) {
+        self.combat_roster.clear();
+        self.combat_roster.extend(owners);
+    }
+
     pub(in crate::life) fn player_died(&mut self, victim: &mut Explorer) -> Option<u64> {
         victim.marks.last_block = None;
         if let Some(hit) = victim.marks.attacker.take()
             && victim.journal.ticks.saturating_sub(hit.tick) <= 100
+            && hit
+                .player
+                .is_none_or(|id| self.combat_roster.is_empty() || self.combat_roster.contains(&id))
             && hit.mob.is_none_or(|(dimension, id)| {
                 // Entity IDs are local to a realm. A visible death animation
                 // still represents the killer, but a despawned mob does not.

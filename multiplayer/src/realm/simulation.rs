@@ -183,6 +183,9 @@ impl<S> Simulation<S> {
             let Some(ids) = members.get(&dim) else {
                 continue;
             };
+            layer
+                .life
+                .set_combat_roster(self.online.keys().map(|id| self.explorers[id].owner));
             let mut terrain = layer.world.prepare_columns(
                 ids.iter()
                     .filter(|id| Input::can_stride(&self.explorers[*id]))
