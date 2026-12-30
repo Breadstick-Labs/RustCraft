@@ -187,9 +187,13 @@ impl Stroke {
     }
 
     pub(super) fn has_outlet(self, w: &mut World, p: Cell) -> bool {
+        self.has_outlet_for(w, p, self.delta.to_array())
+    }
+
+    fn has_outlet_for(self, w: &mut World, p: Cell, direction: Cell) -> bool {
         NEIGHBORS
             .into_iter()
-            .filter(|&d| IVec3::from(d) != -self.delta)
+            .filter(|&d| d != direction.map(|n| -n))
             .any(|d| {
                 let q = IVec3::from(offset(p, d, 1));
                 if !w.contains_y(q.y) {
@@ -358,6 +362,34 @@ impl Stroke {
 }
 
 impl Machines {
+    pub(super) fn push_stroke(
+        &self,
+        w: &mut World,
+        stroke: Stroke,
+        push: &mut Contact<'_>,
+    ) -> bool {
+        // Effects run after all pistons. A stroke can close a pending
+        // outlet only one cell from its destinations. Allow another exit
+        // and ignore a drop that was already sealed before this stroke.
+        if !self.pending_drops.is_empty() {
+            let lo = stroke.low - IVec3::ONE;
+            let hi = stroke.high + IVec3::ONE;
+            let range = (lo.to_array(), [i32::MIN; 3])..=(hi.to_array(), [i32::MAX; 3]);
+            for &(at, direction) in self.pending_drops.range(range) {
+                let p = IVec3::from(at);
+                if p.cmpge(lo).all()
+                    && p.cmple(hi).all()
+                    && let Some(outlet) = Self::drop_outlet(w, at, direction)
+                    && stroke.changes(outlet.into())
+                    && !stroke.has_outlet_for(w, at, direction)
+                {
+                    return false;
+                }
+            }
+        }
+        push(w, stroke)
+    }
+
     /// Keep a detached part on the outlet side, or use a free neighbouring
     /// cell if a wall closes the outlet. The rear cell belongs to the stroke.
     pub fn drop_outlet(w: &mut World, p: Cell, d: Cell) -> Option<Cell> {

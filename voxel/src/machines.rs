@@ -396,6 +396,10 @@ pub struct Machines {
     changed: BTreeSet<Cell>,
     #[serde(skip)]
     effects: Vec<Effect>,
+    // Until the host delivers piston drops, later strokes must leave an
+    // outlet for each one. Index the source and its original push direction.
+    #[serde(skip)]
+    pending_drops: BTreeSet<(Cell, Cell)>,
     #[serde(skip)]
     sounds: VecDeque<DeviceEvent>,
 }
@@ -594,6 +598,7 @@ impl Machines {
         std::mem::take(&mut self.lost_supports)
     }
     pub fn take_effects(&mut self) -> Vec<Effect> {
+        self.pending_drops.clear();
         std::mem::take(&mut self.effects)
     }
     /// Items awaiting a dispenser pulse or a spill into the world. The

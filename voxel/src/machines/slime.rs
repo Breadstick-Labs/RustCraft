@@ -115,7 +115,7 @@ impl Machines {
             return false;
         };
         let stroke = Stroke::assembly(extend.then_some(head), delta, &plan.moving);
-        if !plan.check_outlets(w, stroke) || !push(w, stroke) {
+        if !plan.check_outlets(w, stroke) || !self.push_stroke(w, stroke, push) {
             if extend {
                 self.due
                     .entry(time.saturating_add(1))
@@ -130,16 +130,8 @@ impl Machines {
             if read(w, at) != block {
                 continue;
             }
-            self.release_pair(w, at, block);
-            self.remove_node(at);
-            let site_pot = block.launch_id() == 4328 && w.edited_block(at).is_none();
+            self.displace_part(w, at, block, delta);
             self.write(w, at, Block::Air);
-            self.effects.push(Effect::PistonDisplaced {
-                at,
-                site_pot,
-                block,
-                direction: delta,
-            });
         }
         for from in plan.moving {
             self.shift(w, from, offset(from, delta, 1), time);
@@ -168,6 +160,42 @@ mod tests {
         assert_eq!(m.nodes[&BASE].facing, [1, 0, 0]);
         (world, m)
     }
+
+    #[test]
+    fn pending_outlets_only_block_strokes_that_seal_a_live_exit() {
+        let (mut w, mut m) = setup();
+        let at = [15, 112, 0];
+        let upper = [14, 113, 0];
+        let beside = [14, 113, 1];
+        for [x, y, z] in [upper, beside] {
+            w.set(x, y, z, Block::StickyPistonEast);
+            m.nodes
+                .insert([x, y, z], Node::new(Block::StickyPistonEast));
+        }
+        w.set(15, 112, 0, Block::RedstoneWire);
+        for [x, y, z] in [[16, 112, 0], [15, 111, 0], [15, 112, -1], [15, 112, 1]] {
+            w.set(x, y, z, Block::Bedrock);
+        }
+        assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+        assert_eq!(
+            Machines::drop_outlet(&mut w, at, [1, 0, 0]),
+            Some([15, 113, 0])
+        );
+        assert!(!m.piston(&mut w, upper, true, 1, &mut |_, _| panic!("moved actors")));
+
+        // A separate edit seals the drop. The adjacent stroke can't help
+        // or hurt it, so it must still run.
+        w.set(15, 113, 0, Block::Bedrock);
+        assert_eq!(Machines::drop_outlet(&mut w, at, [1, 0, 0]), None);
+        assert!(m.piston(&mut w, beside, true, 1, &mut |_, _| true));
+        w.set(15, 113, 0, Block::Air);
+        assert!(matches!(
+            m.take_effects().as_slice(),
+            [Effect::PistonDisplaced { .. }]
+        ));
+        assert!(m.piston(&mut w, upper, true, 2, &mut |_, _| true));
+    }
+
     #[test]
     fn operator_blocks_pistons_displace_markers_and_move_through_air() {
         for block in [

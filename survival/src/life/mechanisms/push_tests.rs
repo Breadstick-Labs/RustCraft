@@ -413,6 +413,21 @@ fn a_closed_door_can_drop_through_its_own_vacated_upper_half() {
     }
 }
 
+fn enclosed_iron_door(w: &mut World, foot: Cell) -> (Cell, Block) {
+    let [x, y, z] = foot;
+    let (top, upper) = IronDoor.door_partner(foot).unwrap();
+    for level in [y, y + 1] {
+        place(w, [x + 1, level, z], Bedrock);
+        place(w, [x, level, z - 1], Bedrock);
+        place(w, [x, level, z + 1], Bedrock);
+    }
+    place(w, [x, y - 1, z], Bedrock);
+    place(w, [x, y + 2, z], Bedrock);
+    place(w, foot, IronDoor);
+    place(w, top, upper);
+    (top, upper)
+}
+
 #[test]
 fn two_branches_wait_for_one_real_door_outlet_across_reload() {
     let d = [1, 0, 0];
@@ -421,17 +436,10 @@ fn two_branches_wait_for_one_real_door_outlet_across_reload() {
         let mut life = build(&mut w, d, StickyPiston, 0);
         let foot = pos(d, 2);
         let [x, y, z] = foot;
-        let (top, upper) = IronDoor.door_partner(foot).unwrap();
+        let (top, upper) = enclosed_iron_door(&mut w, foot);
         for level in [y, y + 1] {
             place(&mut w, [x - 1, level, z], SlimeBlock);
-            place(&mut w, [x + 1, level, z], Bedrock);
-            place(&mut w, [x, level, z - 1], Bedrock);
-            place(&mut w, [x, level, z + 1], Bedrock);
         }
-        place(&mut w, [x, y - 1, z], Bedrock);
-        place(&mut w, [x, y + 2, z], Bedrock);
-        place(&mut w, foot, IronDoor);
-        place(&mut w, top, upper);
         life.time = 1;
         life.step_machines(&mut w, &[]);
         assert_eq!(at(&mut w, foot), IronDoor);
@@ -447,6 +455,59 @@ fn two_branches_wait_for_one_real_door_outlet_across_reload() {
             assert_eq!(at(&mut w, top), SlimeBlock);
             assert_eq!(life.entities.len(), 1);
             assert_eq!(life.entities[0].at, center(exit));
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+        }
+    }
+}
+
+#[test]
+fn a_second_piston_leaves_an_outlet_for_a_pending_door_drop() {
+    let d = [1, 0, 0];
+    for payload in [Stone, SlimeBlock] {
+        for side_open in [false, true] {
+            let mut w = World::new(121);
+            let mut life = build(&mut w, d, Piston, 1);
+            let foot = pos(d, 2);
+            let [x, y, z] = foot;
+            let (top, _) = enclosed_iron_door(&mut w, foot);
+            let side = [x, y, z + 1];
+            if side_open {
+                place(&mut w, side, Air);
+            }
+            // The lower piston releases the door first. The upper piston
+            // would fill the vacated half before the pickup exists.
+            let switch = [x - 3, y + 1, z];
+            let base = [x - 2, y + 1, z];
+            for (p, b) in [(switch, Lever), (base, Piston)] {
+                place(&mut w, p, b);
+                life.machines.edit(&mut w, p, [1., 0., 0.], [-1, 0, 0]);
+            }
+            place(&mut w, [x - 1, y + 1, z], payload);
+            assert!(life.machines.interact(&mut w, switch, 0));
+            life.time = 1;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, foot), Stone);
+            assert_eq!(at(&mut w, top), if side_open { payload } else { Air });
+            assert_eq!(life.machines.signal(base), if side_open { 15 } else { 0 });
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(
+                life.entities[0].at,
+                center(if side_open { side } else { top })
+            );
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+
+            save(&mut w, &mut life);
+            let exit = [x + 1, y + 1, z];
+            place(&mut w, exit, Air);
+            life.time = 2;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, top), payload);
+            assert_eq!(life.machines.signal(base), 15);
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(
+                life.entities[0].at,
+                center(if side_open { side } else { exit })
+            );
             assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
         }
     }
