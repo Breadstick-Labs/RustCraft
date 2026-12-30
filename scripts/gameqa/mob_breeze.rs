@@ -79,6 +79,7 @@ fn breeze_returns_the_same_coated_bolt_unless_cover_stops_either_leg() {
 
 #[test]
 fn breeze_returns_a_pearl_to_the_near_side_of_cover_or_cancels_an_unsafe_arrival() {
+    use rustcraft_survival::progress::Goal;
     for (wall, cramped) in [(false, false), (true, false), (true, true)] {
         let mut g = Game::new(39);
         for x in [7, 9] {
@@ -93,13 +94,12 @@ fn breeze_returns_a_pearl_to_the_near_side_of_cover_or_cancels_an_unsafe_arrival
         g.actor.pack.items.belt[0] = stack(368, 1);
         g.press(0, Command::Use);
         assert_eq!(g.actor.pack.items.belt[0], None);
-        g.wait(7);
-        assert!(
-            g.life
-                .entities
-                .iter()
-                .any(|e| matches!(e.body,Body::Thrown{item:368,velocity} if velocity[2]>0.))
-        );
+        // Insert the wall after the deflection, before the return crosses it.
+        g.wait(3);
+        assert!(g.life.entities.iter().any(|e| {
+            e.at[2] < 6.
+                && matches!(e.body, Body::Thrown { item: 368, velocity } if velocity[2] > 0.)
+        }));
         if wall {
             for y in 116..119 {
                 g.world.set(8, y, 6, Block::Stone);
@@ -143,6 +143,8 @@ fn breeze_returns_a_pearl_to_the_near_side_of_cover_or_cancels_an_unsafe_arrival
         assert_eq!(impacts, 1);
         assert_eq!(arrived, !cramped);
         assert_eq!(g.actor.vitals.health, if cramped { 20 } else { 15 });
+        assert!(!g.actor.journal.has(Goal::Blowback));
+        assert!(!g.actor.journal.has(Goal::ShootArrow));
         g.reload();
         assert_eq!(g.step(None).teleport, None);
     }
@@ -150,13 +152,14 @@ fn breeze_returns_a_pearl_to_the_near_side_of_cover_or_cancels_an_unsafe_arrival
 
 #[test]
 fn pearl_wall_contacts_relocate_once_only_if_the_avatar_has_room() {
-    for (wall, cover, landing) in [
-        (4, Block::Air, Some(5.41)),
-        (5, Block::Air, Some(6.3184)),
-        (6, Block::Air, Some(7.39)),
-        (7, Block::Air, Some(8.30)),
-        (5, Block::IronBars, None),
-        (5, Block::Stone, None),
+    use rustcraft_survival::progress::Goal;
+    for (wall, cover) in [
+        (4, Block::Air),
+        (5, Block::Air),
+        (6, Block::Air),
+        (7, Block::Air),
+        (5, Block::IronBars),
+        (5, Block::Stone),
     ] {
         let mut g = Game::new(39);
         for y in 116..119 {
@@ -183,18 +186,18 @@ fn pearl_wall_contacts_relocate_once_only_if_the_avatar_has_room() {
             }
         }
         let contact = impact.unwrap();
-        assert_eq!(arrival.is_some(), landing.is_some(), "{cover:?} {wall}");
-        if let Some(z) = landing {
-            let feet = arrival.unwrap();
-            assert!((feet[2] - z).abs() < 0.001, "{feet:?} {wall}");
-            if matches!(wall, 4 | 6) {
-                assert_eq!(feet, contact);
-            }
+        let face = wall as f32 + 1.;
+        assert!((contact[2] - face).abs() < 0.001, "{contact:?} {wall}");
+        assert_eq!(arrival.is_some(), cover == Block::Air, "{cover:?} {wall}");
+        if let Some(feet) = arrival {
+            // Swept pearls hit the face, then back up in sixteenths until the avatar fits.
+            assert!((feet[2] - face - 5. / 16.).abs() < 0.001, "{feet:?} {wall}");
         }
         assert_eq!(
             g.actor.vitals.health,
-            if landing.is_some() { 15 } else { 20 }
+            if arrival.is_some() { 15 } else { 20 }
         );
+        assert!(!g.actor.journal.has(Goal::Adventure));
         g.reload();
         assert!(g.step(None).teleport.is_none());
     }

@@ -1,6 +1,9 @@
 #[test]
 fn endermite_pearl_leaves_one_passenger_at_the_departure_point() {
-    use rustcraft_survival::{Difficulty, progress::Mode};
+    use rustcraft_survival::{
+        Difficulty,
+        progress::{Goal, Mode},
+    };
     // At contact on tick six, these seeds draw 0, 1 and 19 of 20.
     for (seed, enabled, peaceful, blocked, creative, admitted) in [
         (24, true, false, false, false, true),
@@ -20,10 +23,10 @@ fn endermite_pearl_leaves_one_passenger_at_the_departure_point() {
             g.actor.mode = Mode::Creative;
         }
         for y in 116..119 {
-            g.world.set(8, y, 4, Block::Stone);
+            g.world.set(8, y, 1, Block::Stone);
         }
         if blocked {
-            g.world.set(8, 118, 5, Block::Stone);
+            g.world.set(8, 118, 2, Block::Stone);
         }
         g.actor.pack.items.belt[0] = stack(368, 1);
         g.press(0, Command::Use);
@@ -59,6 +62,8 @@ fn endermite_pearl_leaves_one_passenger_at_the_departure_point() {
         assert_eq!(mites(&g), found);
         assert!(g.step(None).teleport.is_none());
         assert_eq!(mites(&g).len(), found.len());
+        assert!(!g.actor.journal.has(Goal::Enemy));
+        assert_eq!(g.actor.journal.count(Goal::Monsters), 0);
     }
 }
 
