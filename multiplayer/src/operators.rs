@@ -218,12 +218,8 @@ impl Operators {
             return;
         }
         let name = session.name.clone();
-        for goal in now.since(old).filter(|g| g.announce_to_chat()) {
-            self.broadcast(&format!(
-                "{} · {name} · {}",
-                goal.kind().notice(),
-                goal.title()
-            ));
+        for message in now.since(old).filter_map(|g| g.announcement(&name)) {
+            self.broadcast(&message);
         }
     }
     fn target(&self, query: &str) -> Result<Id> {

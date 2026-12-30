@@ -70,6 +70,25 @@ impl Journal {
     }
 
     pub(super) fn observe(&mut self, progress: &Progress) {
+        self.observe_each(progress, |_| {});
+    }
+
+    pub(super) fn observe_local(
+        &mut self,
+        actor: &rustcraft_survival::life::Explorer,
+        mut chat: Option<&mut super::chat::Chat>,
+    ) {
+        self.observe_each(&actor.journal, |goal| {
+            if let Some(chat) = &mut chat
+                && actor.public_achievements().has(goal)
+                && let Some(line) = goal.announcement("Owner")
+            {
+                chat.receive(&[line]);
+            }
+        });
+    }
+
+    fn observe_each(&mut self, progress: &Progress, mut earned: impl FnMut(Goal)) {
         let learned = progress.learned_recipes();
         if learned > self.seen_recipes {
             // One discovery banner shares spare slots with the journal.
@@ -91,6 +110,7 @@ impl Journal {
         if old != now {
             self.seen = old.union(now);
             for g in now.since(old).filter(|g| g.show_toast()) {
+                earned(g);
                 self.pending.push_back(Notice {
                     goal: g,
                     label: format!("{} · {}", g.kind().notice(), g.title()),

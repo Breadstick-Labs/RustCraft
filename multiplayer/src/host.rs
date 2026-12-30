@@ -135,6 +135,9 @@ impl GameHost {
             Action::Time(t) => self.realm.set_time(t),
             Action::AdvancementMessages(value) => {
                 if value.is_some() {
+                    // A command between ticks can earn an award, for example
+                    // by closing a menu during teleport. Use the old rule for it.
+                    self.realm.announce_achievements(&mut self.operators);
                     self.realm.configure(RuleOptions {
                         show_advancement_messages: value,
                         ..Default::default()
