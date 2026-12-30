@@ -36,9 +36,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 55
             | 59
             | 65
-            | 69
-            | 70
-            | 72
+            | 69..=72
             | 75..=78
             | 81
             | 83
@@ -66,7 +64,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4229
             | 4233
             | 4235..=4239
-            | 4253..=4256
+            | 4249
+            | 4252..=4256
             | 4273
             | 4274
             | 4278..=4284
@@ -84,8 +83,10 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4367..=4371
             | 4374
             | 4376
+            | 4379
             | 4385
             | 4387
+            | 4388
             | 4390
             | 4391 => ("displace", PistonHeadEast, Air, Air),
             7
@@ -103,7 +104,6 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4294
             | 4295
             | 68
-            | 71
             | 84
             | 90
             | 116

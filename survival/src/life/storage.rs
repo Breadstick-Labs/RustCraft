@@ -1,6 +1,6 @@
 use super::*;
 use crate::environment::{Chest, mix};
-use rustcraft_voxel::ChestSource;
+use rustcraft_voxel::{ChestSource, shape::conducts_redstone};
 use std::collections::BTreeMap;
 
 mod finds;
@@ -227,16 +227,6 @@ fn roll_contents(
         }
     }
     chest
-}
-
-// A lid needs clearance from a full, opaque ceiling. Glass, foliage,
-// stacked chests and partial shapes may be walked on without sealing it.
-fn blocks_lid(b: Block) -> bool {
-    b.is_solid()
-        && b.launch_id() != 4286
-        && !matches!(b, Block::Glowstone | Block::TintedGlass)
-        && rustcraft_voxel::lighting::opacity(b) == 15
-        && rustcraft_voxel::shape::at(b, [Block::Air; 4], true).full()
 }
 
 fn pair(p: Cell, mate: Option<Cell>) -> [Option<Cell>; 2] {
@@ -473,7 +463,7 @@ impl Life {
 
     pub(super) fn golem_chest_lid_clear(&self, w: &World, halves: [Option<Cell>; 2]) -> bool {
         halves.into_iter().flatten().all(|p @ [x, y, z]| {
-            !w.loaded_block([x, y + 1, z]).is_some_and(blocks_lid) && !self.cat_blocks_lid(p)
+            !w.loaded_block([x, y + 1, z]).is_some_and(conducts_redstone) && !self.cat_blocks_lid(p)
         })
     }
 
@@ -510,8 +500,10 @@ impl Life {
         }
         if block.is_chest() && block != Block::Chest {
             let cells = explicit_pair(p, block, |q| Some(at(w, q)))?;
-            return (!cells.into_iter().flatten().any(|[x, y, z]| {
-                blocks_lid(w.get(x, y + 1, z)) || self.cat_blocks_lid([x, y, z])
+            // Ender chests check only the conductor above their single lid.
+            return (!cells.into_iter().flatten().any(|q @ [x, y, z]| {
+                conducts_redstone(w.get(x, y + 1, z))
+                    || block.launch_id() != 240 && self.cat_blocks_lid(q)
             }))
             .then_some(cells);
         }
@@ -552,7 +544,7 @@ impl Life {
         if cells
             .into_iter()
             .flatten()
-            .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z)) || self.cat_blocks_lid([x, y, z]))
+            .any(|q @ [x, y, z]| conducts_redstone(w.get(x, y + 1, z)) || self.cat_blocks_lid(q))
         {
             return None;
         }

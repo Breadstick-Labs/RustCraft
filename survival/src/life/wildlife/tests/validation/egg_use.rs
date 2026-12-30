@@ -72,6 +72,7 @@ fn peaceful_hatches_keep_the_same_residents_as_a_difficulty_change() {
         ZombieHorse,
         ZombieNautilus,
         Zombie,
+        Wither,
     ] {
         let egg = kind.egg().unwrap();
         let mut life = Life::default();
@@ -80,11 +81,9 @@ fn peaceful_hatches_keep_the_same_residents_as_a_difficulty_change() {
         life.rules.spawn_monsters = false;
         assert!(!life.hatch_at(&mut w, egg, site, face), "{kind:?}");
         life.rules.spawn_monsters = true;
-        let allowed = kind != Zombie;
+        let allowed = !matches!(kind, Zombie | Wither);
         assert_eq!(life.may_spawn(kind), allowed, "{kind:?} cage");
-        // An otherwise legal hostile use still spends the egg, without
-        // exposing a short-lived resident to another client.
-        assert!(life.hatch_at(&mut w, egg, site, face), "{kind:?}");
+        assert_eq!(life.hatch_at(&mut w, egg, site, face), allowed, "{kind:?}");
         assert_eq!(life.entities.len(), usize::from(allowed), "{kind:?}");
         if allowed {
             let mut restored = reload(&life);
@@ -96,6 +95,58 @@ fn peaceful_hatches_keep_the_same_residents_as_a_difficulty_change() {
                     && matches!(e.body, Body::Creature(k) | Body::Young(k) if k == kind)),
                 "{kind:?} lost after reload"
             );
+        }
+    }
+}
+
+#[test]
+fn peaceful_rejections_keep_both_hands_and_configured_cages_unchanged() {
+    let (_, mut w) = arena();
+    let hit = [0, Y, 0];
+    let aim = Aim {
+        feet: point(0, 3),
+        direction: [0., -0.35, -0.94],
+        slot: 2,
+        hit: Some((hit, [0, Y, 1])),
+        can_place: true,
+    };
+    for block in [Block::Stone, Block::EmptySpawner, Block::TrialSpawner] {
+        let mut life = Life::default();
+        life.rules.difficulty = Difficulty::Peaceful;
+        assert!(life.change(&mut w, hit, block));
+        if block != Block::Stone {
+            // Start with an assigned occupant. Another egg would change
+            // the saved occupant even when the block pose remains the same.
+            let mut setter = Explorer::default();
+            setter.pack.items.belt[aim.slot] = Stack::checked(383, 91, 1);
+            let out = life.act(&mut w, &mut setter, aim, false, Some(Command::Use));
+            assert_eq!(out.changed, Some(hit));
+            assert!(setter.pack.items.belt[aim.slot].is_none());
+        }
+        let pose = w.block_state(hit);
+        for egg in [Zombie.egg().unwrap(), eggs::ZOMBIE_VILLAGER, eggs::WITHER] {
+            for (mode, offhand) in [(Mode::Survival, false), (Mode::Creative, true)] {
+                let mut actor = Explorer {
+                    mode,
+                    ..Default::default()
+                };
+                let stack = Stack {
+                    meta: egg.meta.into(),
+                    ..Stack::one(383)
+                };
+                actor.pack.items.belt[aim.slot] = (!offhand).then_some(stack);
+                actor.gear.offhand = offhand.then_some(stack);
+                let out = life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+                assert_eq!(out.changed, None, "{block:?} {egg:?} {mode:?}");
+                assert_eq!(actor.pack.items.belt[aim.slot], (!offhand).then_some(stack));
+                assert_eq!(actor.gear.offhand, offhand.then_some(stack));
+                assert!(!actor.journal.used.contains_key(&383));
+                assert!(life.entities.is_empty());
+                assert_eq!(w.block_state(hit), pose);
+            }
+        }
+        if block != Block::Stone {
+            assert_eq!(reload(&life).configured_egg(hit, pose).unwrap().kind, Sheep);
         }
     }
 }

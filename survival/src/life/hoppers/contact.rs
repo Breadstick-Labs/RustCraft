@@ -165,14 +165,14 @@ impl Life {
                 continue;
             }
             debug_assert_eq!(id, e.id);
-            if self.take_drop(i, slots) {
+            if self.take_drop(i, slots, None) {
                 return true;
             }
         }
         false
     }
 
-    pub(super) fn take_drop(&mut self, i: usize, slots: &mut Slots) -> bool {
+    pub(super) fn take_drop(&mut self, i: usize, slots: &mut Slots, cart: Option<u64>) -> bool {
         let e = &mut self.entities[i];
         let id = e.id;
         if e.health == 0 {
@@ -181,6 +181,14 @@ impl Life {
         let Body::Drop(stack) = e.body else {
             return false;
         };
+        // The world ages drops after this pass. On the last tick only a
+        // cart that joined first gets a turn before expiry. Legacy drops
+        // keep cart priority. Wildlife still retires any nested contents.
+        let lifetime = pickups::lifetime(stack.id);
+        let earlier_cart = cart.is_some_and(|id| e.fleet_at_drop.is_none_or(|last| id <= last));
+        if e.age >= lifetime || (e.age == lifetime - 1 && !earlier_cart) {
+            return false;
+        }
         if !stack.valid() {
             return false;
         }

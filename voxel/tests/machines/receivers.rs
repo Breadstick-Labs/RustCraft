@@ -28,6 +28,34 @@ fn branch(w: &mut World, m: &mut Machines, tick: u64, present: bool) {
 }
 
 #[test]
+fn comparator_looks_through_conductors_across_the_seam() {
+    let (mut w, mut m) = (World::new(815), Machines::default());
+    for [x, y, z] in [WEST, WIRE, LOAD] {
+        place(&mut w, &mut m, [x, y - 1, z], Stone);
+    }
+    place(&mut w, &mut m, WEST, Cake);
+    place(&mut w, &mut m, LOAD, Comparator);
+    let mut tick = 0;
+    for (bridge, expected) in [
+        (SlimeBlock, 14),
+        (Piston, 0),
+        (Mud, 14),
+        (StickyPiston, 0),
+        (SoulSand, 14),
+        (Tnt, 0),
+        (MangroveRoots, 14),
+        (UnstableTnt, 0),
+    ] {
+        place(&mut w, &mut m, WIRE, bridge);
+        for _ in 0..3 {
+            m.tick(&mut w, tick);
+            tick += 1;
+        }
+        assert_eq!(m.signal(LOAD), expected, "{bridge:?}");
+    }
+}
+
+#[test]
 fn shelf_links_follow_dust_direction_without_losing_the_neighbor() {
     for wood in 0..13 {
         let (mut w, mut m) = circuit(ABOVE);

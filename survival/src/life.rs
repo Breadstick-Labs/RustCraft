@@ -518,6 +518,10 @@ pub struct Entity {
     // Carry it with the resident, including across a change of local ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     carried_hp: Option<u16>,
+    // Cart tickets already issued when this item joined. Zero means
+    // the fleet was new. Older saves have no record of this order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fleet_at_drop: Option<u64>,
     age: u32,
 }
 
@@ -1480,6 +1484,7 @@ impl Life {
             actor: Actor::new(self.next_id, at, body, health),
             birth: None,
             carried_hp: None,
+            fleet_at_drop: matches!(body, Body::Drop(_)).then_some(self.fleet.last_issued_ticket()),
             age: 0,
         });
     }
@@ -2111,12 +2116,17 @@ impl Life {
         // iteratively, so removing a long run never recurses.
         while !self.environment.lost_supports.is_empty() {
             for p in std::mem::take(&mut self.environment.lost_supports) {
-                if self.torches.contains(&p) && at(w, p).circuit_id() != 50 {
+                let block = at(w, p);
+                // Fire can remove a shelf or lectern without a player edit.
+                // A queued support loss may already have a replacement.
+                self.release_shelf(p, block);
+                self.release_book(p, block);
+                if self.torches.contains(&p) && block.circuit_id() != 50 {
                     self.torches.remove(&p);
                 }
                 // Lava destroys mounted torches without a portable drop.
                 // Retire their saved output even if no frame is consumed.
-                if at(w, p).is_lava() {
+                if block.is_lava() {
                     self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
                 }
                 self.machines.check_tripwire(p);
@@ -4308,15 +4318,18 @@ impl Life {
             if attack && aim.hit.is_none() {
                 a.record_attack(self.time);
             }
-            // A fresh press can arrive between mining samples. Holding on
-            // the same face advances the break without repeating the note.
+            // A held swing can reach a new block without a fresh press.
+            // Trigger its attack once, after nearer creatures and frames.
             if let Some((p, _)) = aim.hit
                 && (attack || a.mining_cell() != Some(p))
                 && a.break_delay == 0
                 && a.mode != crate::progress::Mode::Creative
             {
                 let block = at(w, p);
-                if block == Block::NoteBlock {
+                if block == Block::DragonEgg && self.teleport_dragon_egg(w, p) {
+                    a.reset_mining();
+                    return Some(out);
+                } else if block == Block::NoteBlock {
                     self.play_note(w, p, self.machines.note_pitch(p));
                 } else if attack
                     && !mining

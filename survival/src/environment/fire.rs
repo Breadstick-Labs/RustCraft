@@ -13,7 +13,67 @@ impl Environment {
             })
     }
 
-    pub(super) fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
+    fn spread_to_air(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        age: u8,
+        difficulty: crate::Difficulty,
+    ) {
+        // A spark can travel one cell sideways and up to four cells up.
+        // Roll before looking at neighbors so most sparks need no world reads.
+        let heat = 40 + 7 * difficulty as u64;
+        let age_scale = u64::from(age) + 30;
+        let strongest = (60 + heat) / age_scale;
+        let mut roll = Self::fire_roll(w, t, p) ^ (p[1] as u64).rotate_left(29);
+        for dy in -1..=4 {
+            if !w.contains_y(p[1] + dy) {
+                continue;
+            }
+            let scale = 100 * dy.max(1) as u64;
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    if [dx, dy, dz] == [0; 3] {
+                        continue;
+                    }
+                    roll = mix(roll.wrapping_add(1));
+                    let draw = roll % scale;
+                    if draw > strongest {
+                        continue;
+                    }
+                    let q = add(p, [dx, dy, dz]);
+                    if w.loaded_block(q) != Some(Block::Air) {
+                        continue;
+                    }
+                    let fuel = ADJ
+                        .into_iter()
+                        .filter_map(|d| w.loaded_block(add(q, d)))
+                        .map(|b| b.fire_odds().0)
+                        .max()
+                        .unwrap_or(0);
+                    let chance = (u64::from(fuel) + heat) / age_scale;
+                    if fuel == 0 || chance == 0 || draw > chance || self.near_rain(w, q) {
+                        continue;
+                    }
+                    let extra = u8::from(mix(roll).is_multiple_of(5));
+                    let next = Block::fire((age + extra).min(15)).unwrap();
+                    if self.set(w, t, q, next) && w.loaded_block(q) == Some(next) {
+                        self.schedule_flame(t, q, roll);
+                    }
+                }
+            }
+        }
+    }
+
+    fn schedule_flame(&mut self, t: u64, p: Cell, roll: u64) {
+        // Placing a new flame wakes neighbors on the next tick. That
+        // must not count as another spread tick for its source.
+        self.pending.cancel(p);
+        self.pending.schedule(t + 30 + roll % 10, p);
+    }
+
+    pub(super) fn burn(&mut self, w: &mut World, t: u64, p: Cell, difficulty: crate::Difficulty) {
         let Some(age) = get(w, p).fire_age() else {
             return;
         };
@@ -41,42 +101,32 @@ impl Environment {
         {
             self.changed.insert(p);
         }
-        self.pending.schedule(t + 30 + r % 10, p);
         if !fuel {
+            self.schedule_flame(t, p, r);
             return;
         }
         for (i, q) in nearby.into_iter().enumerate() {
             let candidate = get(w, q);
             let spark = r.rotate_left(i as u32 * 7);
-            let catches = match candidate.launch_id() {
-                236 | 4098 | 4290 => spark % 300 < 30,
-                237 | 4096 | 4289 => spark % 300 < 5,
-                4099 => spark % 300 < 60,
-                4287 => spark % 300 < 15,
-                _ if candidate.stalk().is_some() => spark % 300 < 60,
-                _ => spark % 12 < 2,
-            };
-            if catches && flammable(candidate) {
+            let denominator = if q[1] == p[1] { 300 } else { 250 };
+            if spark % denominator < u64::from(candidate.fire_odds().1) {
                 if candidate.is_tnt() {
                     if self.set(w, t, q, Block::Air) {
                         self.ignited_tnt.push(q);
                     }
                     continue;
                 }
-                let roll = r.rotate_left(i as u32);
-                // Within the shared spread tick use carpet's relative
-                // ignition and burnout weights for flame versus ash.
+                // Replacing straw with a flame releases the matching bed half and its drop.
                 if candidate.is_straw_bed() {
-                    self.set(w, t, q, Block::Fire);
+                    if self.set(w, t, q, Block::Fire) && w.loaded_block(q) == Some(Block::Fire) {
+                        self.schedule_flame(t, q, spark);
+                    }
                     continue;
                 }
-                let burned_out = if get(w, q).launch_id() == 171 {
-                    const IGNITE: u64 = 60;
-                    const BURN: u64 = 20;
-                    roll.rotate_left(11) % (IGNITE + BURN) < BURN
-                } else {
-                    roll.is_multiple_of(3)
-                };
+                let roll = mix(spark);
+                let burned_out = roll % (10 + u64::from(age)) >= 5
+                    || self.weather.precipitation_from(w, add(q, [0, 1, 0]))
+                        == Some(Precipitation::Rain);
                 let untouched = candidate == Block::BeeNestSouth && w.edited_block(q).is_none();
                 let next = if burned_out {
                     Block::Air
@@ -84,14 +134,21 @@ impl Environment {
                     let extra = u8::from(mix(roll).is_multiple_of(5));
                     Block::fire((age + extra).min(15)).unwrap()
                 };
-                if self.set(w, t, q, next) && candidate.bee_home() {
-                    if untouched {
-                        self.grown_nests.insert(q);
+                if self.set(w, t, q, next) {
+                    if next.is_fire() && w.loaded_block(q) == Some(next) {
+                        self.schedule_flame(t, q, roll);
                     }
-                    self.burned_homes.insert(q);
+                    if candidate.bee_home() {
+                        if untouched {
+                            self.grown_nests.insert(q);
+                        }
+                        self.burned_homes.insert(q);
+                    }
                 }
             }
         }
+        self.spread_to_air(w, t, p, age, difficulty);
+        self.schedule_flame(t, p, r);
     }
 }
 
@@ -117,13 +174,13 @@ mod tests {
         let t = (1..1000)
             .find(|&t| mix(Environment::fire_roll(&w, t, P) ^ 2).is_multiple_of(3))
             .unwrap();
-        e.burn(&mut w, t, P);
+        e.burn(&mut w, t, P, crate::Difficulty::Normal);
         assert_eq!(get(&mut w, P).fire_age(), Some(4));
         assert_eq!(e.take_changes(), [P]);
         let mut e: Environment = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
         assert_eq!(e.pending.pop(t + 29), None);
         assert_eq!(e.pending.pop(t + 39), Some(P));
-        e.burn(&mut w, t + 39, P);
+        e.burn(&mut w, t + 39, P, crate::Difficulty::Normal);
         assert_eq!(get(&mut w, P), Block::Air);
     }
 
@@ -131,19 +188,138 @@ mod tests {
     fn unsupported_fire_expires_and_steady_sources_retain_the_last_age() {
         let mut e = Environment::default();
         let mut w = site(Block::Air, 0);
-        e.burn(&mut w, 1, P);
+        e.burn(&mut w, 1, P, crate::Difficulty::Normal);
         assert_eq!(get(&mut w, P), Block::Air);
         for floor in [Block::Netherrack, Block::MagmaBlock] {
             w = site(floor, 15);
             for t in 1..32 {
-                e.burn(&mut w, t, P);
+                e.burn(&mut w, t, P, crate::Difficulty::Normal);
                 assert_eq!(get(&mut w, P).fire_age(), Some(15));
             }
         }
         w = site(Block::SoulSoil, 2);
         assert!(e.set(&mut w, 1, P, Block::fire(6).unwrap()));
-        e.burn(&mut w, 2, P);
+        e.burn(&mut w, 2, P, crate::Difficulty::Normal);
         assert_eq!(get(&mut w, P), Block::SoulFire);
+    }
+
+    #[test]
+    fn flames_cling_to_and_consume_bushes_and_flowers_but_spare_pots_and_shelf_mushrooms() {
+        let mut w = site(Block::Air, 0);
+        let tick = (1..10000)
+            .find(|&t| Environment::fire_roll(&w, t, P).is_multiple_of(300))
+            .unwrap();
+        let plants = [
+            Block::DeadBush,
+            Block::Flower,
+            Block::PottedDeadBush,
+            Block::PottedDandelion,
+        ];
+        let shelves = Block::ALL.iter().copied().filter(|b| b.launch_id() == 4304);
+        for block in plants.into_iter().chain(shelves) {
+            let fuel = matches!(block, Block::DeadBush | Block::Flower);
+            w.set(8, 116, 8, Block::Fire);
+            w.set(9, 116, 8, block);
+            let faces = shape::fire_faces(|d| get(&mut w, add(P, d)));
+            assert_eq!(faces != 0, fuel, "{block:?}");
+            Environment::default().burn(&mut w, tick, P, crate::Difficulty::Normal);
+            assert_eq!(get(&mut w, P).is_fire(), fuel, "{block:?}");
+            assert_eq!(get(&mut w, Q) != block, fuel, "{block:?}");
+        }
+    }
+
+    #[test]
+    fn a_spark_four_cells_up_uses_the_best_adjacent_ignition_weight() {
+        use crate::Difficulty::{Hard, Normal};
+        // On tick 12 this upper cell draws 3 out of 400. Hay draws a
+        // flame more readily than dried kelp, even though it burns slower.
+        for (fuel, age, difficulty, expected) in [
+            (Block::HayBlock, 0, Normal, true),
+            (Block::HayBlock, 15, Normal, false),
+            (Block::DriedKelpBlock, 0, Normal, false),
+            (Block::DriedKelpBlock, 0, Hard, true),
+            (Block::Stone, 0, Hard, false),
+            (Block::WetOakSlab, 0, Hard, false),
+        ] {
+            let mut w = site(Block::Netherrack, age);
+            let mut env = Environment::default();
+            w.set(8, 121, 8, fuel);
+            w.set(7, 120, 8, Block::Log);
+            env.burn(&mut w, 12, P, difficulty);
+            assert_eq!(
+                w.get(8, 120, 8).is_fire(),
+                expected,
+                "{fuel:?} age {age} {difficulty:?}"
+            );
+            assert_eq!(w.get(8, 121, 8), fuel);
+            assert_eq!(w.get(8, 122, 8), Block::Air);
+            assert!(env.pending.live().scheduled[&P] >= 42);
+            if expected {
+                assert!(env.pending.live().scheduled[&[8, 120, 8]] >= 42);
+            }
+        }
+    }
+
+    #[test]
+    fn neighboring_sparks_keep_independent_spread_deadlines() {
+        let mut w = site(Block::Netherrack, 0);
+        let mut env = Environment::default();
+        w.set(10, 116, 8, Block::HayBlock);
+        w.set(10, 116, 9, Block::HayBlock);
+        env.burn(&mut w, 518, P, crate::Difficulty::Normal);
+        let mut env: Environment =
+            serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
+        for cell in [P, Q, [9, 116, 9]] {
+            assert!(get(&mut w, cell).is_fire(), "{cell:?}");
+            let deadline = env.pending.deadline(cell).unwrap();
+            assert!(
+                (548..=557).contains(&deadline),
+                "{cell:?} due at {deadline}"
+            );
+        }
+    }
+
+    #[test]
+    fn rising_sparks_require_empty_space_and_avoid_rain_even_over_a_steady_flame() {
+        let mut w = World::with_generator(79, Generator::Uplands);
+        let origin = [0, 116, 0];
+        w.set(0, 115, 0, Block::Netherrack);
+        w.set(1, 120, 0, Block::HayBlock);
+        for (weather, occupied, expected) in [
+            (Weather::Rain, Block::Air, false),
+            (Weather::Clear, Block::Glass, false),
+            (Weather::Clear, Block::Air, true),
+        ] {
+            w.set(0, 116, 0, Block::Fire);
+            w.set(0, 120, 0, occupied);
+            let mut env = Environment {
+                weather,
+                ..Environment::default()
+            };
+            env.burn(&mut w, 34, origin, crate::Difficulty::Normal);
+            let result = w.get(0, 120, 0);
+            assert_eq!(result.is_fire(), expected);
+            if !expected {
+                assert_eq!(result, occupied);
+            }
+        }
+    }
+
+    #[test]
+    fn direct_vertical_hits_roll_against_two_hundred_fifty() {
+        for (index, dy) in [(4, -1), (5, 1)] {
+            let mut w = site(Block::Netherrack, 0);
+            for draw in [20, 19] {
+                let t = (1..10000)
+                    .find(|&t| {
+                        Environment::fire_roll(&w, t, P).rotate_left(7 * index) % 250 == draw
+                    })
+                    .unwrap();
+                w.set(8, 116 + dy, 8, Block::HayBlock);
+                Environment::default().burn(&mut w, t, P, crate::Difficulty::Normal);
+                assert_eq!(w.get(8, 116 + dy, 8) == Block::HayBlock, draw == 20);
+            }
+        }
     }
 
     #[test]
@@ -175,7 +351,7 @@ mod tests {
                 env.weather.precipitation_from(&mut w, [1, 117, 0]),
                 (cover == Block::Air).then_some(Precipitation::Rain)
             );
-            env.burn(&mut w, tick, p);
+            env.burn(&mut w, tick, p, crate::Difficulty::Normal);
             assert_eq!(get(&mut w, p), expected, "{cover:?}/{tick}/{flame:?}");
         }
     }
@@ -187,15 +363,15 @@ mod tests {
         let t = (1..1000)
             .find(|&t| {
                 let r = Environment::fire_roll(&w, t, P);
-                mix(r).is_multiple_of(4) && r.rotate_left(28) % 12 >= 2
+                mix(r).is_multiple_of(4) && r.rotate_left(28) % 250 >= 20
             })
             .unwrap();
         w.set(9, 116, 8, Block::Planks);
-        e.burn(&mut w, t, P);
+        e.burn(&mut w, t, P, crate::Difficulty::Normal);
         assert_eq!(get(&mut w, P), Block::Air);
         w.set(8, 116, 8, Block::fire(15).unwrap());
         w.set(8, 115, 8, Block::Planks);
-        e.burn(&mut w, t, P);
+        e.burn(&mut w, t, P, crate::Difficulty::Normal);
         assert_eq!(get(&mut w, P).fire_age(), Some(15));
     }
 
@@ -206,7 +382,7 @@ mod tests {
             w.set(9, 116, 8, tnt);
             let mut life = Life::default();
             let t = (1..1000)
-                .find(|&t| Environment::fire_roll(&w, t, P) % 12 < 2)
+                .find(|&t| Environment::fire_roll(&w, t, P) % 300 < 100)
                 .unwrap();
             life.time = t - 1;
             life.environment.pending.schedule(t, P);

@@ -226,13 +226,17 @@ fn fox_guard_reacts_to_either_feeder_being_hurt_but_not_to_a_stranger() {
 
 #[test]
 fn fox_den_shelter_needs_daylight_and_wakes_after_a_visitor_stands() {
-    for kit in [false, true] {
+    for (kit, roof) in [
+        (false, Block::Stone),
+        (true, Block::Stone),
+        (false, Block::BrickSlab),
+    ] {
         let (mut l, mut w) = arena();
         l.set_world_time(6000);
         let id = hunter(&mut l, kit, kit);
         let (a, mut p) = player(51, 1);
         p.sneaking = true;
-        w.set(0, Y + 2, 0, Block::Stone);
+        w.set(0, Y + 2, 0, roof);
         assert_eq!(w.light_at([0, Y, 0], 15), 14);
         l.tick_players(&mut w, [(&a, &p)]);
         assert_eq!(l.brains[&id].plan.goal, Goal::Shelter);

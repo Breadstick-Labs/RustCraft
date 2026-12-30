@@ -27,17 +27,7 @@ impl Life {
         self.reconcile_station(p, at(w, p));
     }
 
-    pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
-        self.release_book(p, block);
-        if self.automation.get(&p).is_some_and(|d| !d.matches(block))
-            && let Some(device) = self.automation.remove(&p)
-        {
-            self.windows.ids.remove(&p);
-            for stack in device.slots.into_iter().flatten() {
-                self.drop_stack(center(p), stack);
-            }
-        }
-        self.retire_earthen(p, block);
+    pub(in crate::life) fn release_shelf(&mut self, p: Cell, block: Block) {
         if self
             .furnishings
             .shelves
@@ -49,6 +39,20 @@ impl Life {
                 self.drop_stack(center(p), stack);
             }
         }
+    }
+
+    pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
+        self.release_book(p, block);
+        if self.automation.get(&p).is_some_and(|d| !d.matches(block))
+            && let Some(device) = self.automation.remove(&p)
+        {
+            self.windows.ids.remove(&p);
+            for stack in device.slots.into_iter().flatten() {
+                self.drop_stack(center(p), stack);
+            }
+        }
+        self.retire_earthen(p, block);
+        self.release_shelf(p, block);
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
         // Windows without shared storage also expire on replacement.

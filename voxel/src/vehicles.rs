@@ -582,6 +582,11 @@ impl Fleet {
     pub fn views(&self) -> impl Iterator<Item = VehicleView> + '_ {
         self.crafts.iter().map(|v| v.view)
     }
+    /// Vehicles and seats take consecutive tickets. New carts always get
+    /// a higher number, even after a vehicle has been removed.
+    pub fn last_issued_ticket(&self) -> u64 {
+        self.next
+    }
     pub fn launch(
         &mut self,
         w: &mut World,

@@ -101,9 +101,8 @@ impl BundleView {
                 && line.stacks != 0
                 && (1..=kind.limit).contains(&line.count)
                 && u16::from(line.stacks) + u16::from(line.count) <= u16::from(used) + 1
-                && (line.variant == 0
-                    || (line.id == 403 && line.variant == MIXED_BOOK)
-                    || crate::creative::variant_key(line.id, u64::from(line.variant)).is_some())
+                && (crate::creative::valid_icon(line.id, line.variant)
+                    || (line.id == 403 && line.variant == MIXED_BOOK))
         }) && expected.next().is_none()
     }
 
@@ -134,6 +133,39 @@ mod tests {
         let mut item = Some(stack);
         life.bundles.insert(Overworld, bundle, &mut item).unwrap();
         assert!(item.is_none());
+    }
+
+    #[test]
+    fn every_egg_keeps_its_species_in_the_bundle_preview() {
+        let mut life = Life::default();
+        let mut actor = Explorer {
+            station: Station::Pack,
+            ..Default::default()
+        };
+        let mut bundle = Stack::one(780);
+        for (code, species) in crate::eggs::all()
+            .map(|egg| (egg.meta, egg.name))
+            .chain([(crate::eggs::DRAGON, "Ender Dragon")])
+        {
+            let egg = Stack {
+                id: 383,
+                meta: code.into(),
+                count: 2,
+            };
+            pack(&mut life, &mut bundle, egg);
+            actor.pack.cursor = Some(bundle);
+            let mut view = life.bundle_view(&actor, None);
+            assert!(view.valid_for(&actor, None));
+            assert_eq!(
+                view.next_out(bundle),
+                Some((format!("{species} Spawn Egg"), 2, 0))
+            );
+            for invalid in [0, 193, u16::MAX] {
+                view.0[0].variant = invalid;
+                assert!(!view.valid_for(&actor, None));
+            }
+            assert_eq!(life.bundles.pop(Overworld, &mut bundle), Some(egg));
+        }
     }
 
     #[test]
