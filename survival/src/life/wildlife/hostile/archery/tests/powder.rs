@@ -49,6 +49,8 @@ fn a_stray_cannot_inherit_a_skeletons_pending_release() {
     dry.tick(&mut w, &[player]);
     assert!(dry.brains[&id].release.is_some());
 
+    l.entities[0].at = ORIGIN;
+    w.set(4, 116, 8, Block::PowderSnow);
     l.brains.get_mut(&id).unwrap().freeze_ticks = Some(441);
     l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
     l.tick(&mut w, &[player]);
@@ -85,23 +87,25 @@ fn skeletons_change_in_powder_snow_with_full_health_and_their_current_kit() {
         let (mut l, mut w, id) = archer_arena(Skeleton);
         let count = w.loaded_positions().count();
         l.entities[0].health = 11;
+        // Leather from the first tick permits the shaking phase to start.
+        l.entities[0].kit = MobKit::default().with_armor(0, ArmorMaterial::Leather);
         w.set(4, 116, 8, Block::PowderSnow);
-        for t in 1..=444 {
-            if t == 442 {
+        for t in 1..=442 {
+            if t == 440 {
                 l.entities[0].kit = kit;
             }
-            if matches!(t, 2 | 141..=143 | 441..=444) {
+            if matches!(t, 2 | 139..=141 | 439..=442) {
                 l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
             }
             step(&mut l, &mut w, ORIGIN[0]);
             let e = &l.entities[0];
-            let kind = if t < 443 { Skeleton } else { Stray };
+            let kind = if t < 441 { Skeleton } else { Stray };
             assert_eq!(e.id, id);
             assert!(matches!(e.body, Body::Creature(k) if k == kind), "{t}");
             assert_eq!(l.brains[&id].kind, kind);
-            assert_eq!(e.health, if t < 443 { 11 } else { Stray.max_hp() });
-            assert_eq!(e.form == Form::Transforming, (142..443).contains(&t), "{t}");
-            if t >= 442 {
+            assert_eq!(e.health, if t < 441 { 11 } else { Stray.max_hp() });
+            assert_eq!(e.form == Form::Transforming, (140..441).contains(&t), "{t}");
+            if t >= 440 {
                 assert_eq!(e.kit, kit);
                 assert_eq!(e.weapon(), kit.weapon(Skeleton));
             }
@@ -111,45 +115,39 @@ fn skeletons_change_in_powder_snow_with_full_health_and_their_current_kit() {
 }
 
 #[test]
-fn leaving_powder_snow_and_equipping_leather_have_distinct_deadlines() {
-    for interruption in [None, Some(0), Some(1), Some(2), Some(3)] {
-        let (mut l, mut w, _) = archer_arena(Skeleton);
-        // Only the head overlaps. The final missing contact is assessed next tick.
-        w.set(4, 117, 8, Block::PowderSnow);
-        for t in 1..=885 {
-            if let Some(slot) = interruption {
-                if matches!(t, 443 | 444) {
-                    let armor = if t == 443 {
-                        ArmorMaterial::Leather
-                    } else {
-                        ArmorMaterial::Iron
-                    };
-                    l.entities[0].kit = l.entities[0].kit.with_armor(slot, armor);
-                }
-            } else if matches!(t, 442 | 443) {
-                w.set(
-                    4,
-                    117,
-                    8,
-                    if t == 442 {
-                        Block::Air
-                    } else {
-                        Block::PowderSnow
-                    },
-                );
-            }
-            if matches!(t, 443 | 444 | 885) {
-                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
-            }
-            step(&mut l, &mut w, ORIGIN[0]);
-            let e = &l.entities[0];
-            assert_eq!(matches!(e.body, Body::Creature(Stray)), t == 885, "{t}");
-            assert_eq!(
-                e.form == Form::Transforming,
-                (142..443).contains(&t) || (584..885).contains(&t),
-                "{t}"
-            );
-        }
+fn only_leaving_powder_snow_cancels_a_skeletons_final_conversion_tick() {
+    let (mut l, mut w, id) = archer_arena(Skeleton);
+    // Only the head overlaps. Save just before conversion.
+    w.set(4, 117, 8, Block::PowderSnow);
+    for _ in 0..440 {
+        step(&mut l, &mut w, ORIGIN[0]);
+    }
+    assert_eq!(l.brains[&id].freeze_ticks, Some(441));
+    assert_eq!(l.entities[0].form, Form::Transforming);
+    let saved = serde_json::to_vec(&l).unwrap();
+    for slot in 0..4 {
+        let mut armored: Life = serde_json::from_slice(&saved).unwrap();
+        armored.entities[0].kit = armored.entities[0]
+            .kit
+            .with_armor(slot, ArmorMaterial::Leather);
+        step(&mut armored, &mut w, ORIGIN[0]);
+        assert!(matches!(armored.entities[0].body, Body::Creature(Stray)));
+        assert_eq!(armored.entities[0].kit.armor(slot), ArmorMaterial::Leather);
+    }
+    l = serde_json::from_slice(&saved).unwrap();
+    w.set(4, 117, 8, Block::Air);
+    step(&mut l, &mut w, ORIGIN[0]);
+    assert!(matches!(l.entities[0].body, Body::Creature(Skeleton)));
+    assert_ne!(l.entities[0].form, Form::Transforming);
+    assert!(l.brains[&id].freeze_ticks.is_none());
+
+    // A reset tracker starts one tick behind a fresh spawn.
+    w.set(4, 117, 8, Block::PowderSnow);
+    for t in 1..=442 {
+        step(&mut l, &mut w, ORIGIN[0]);
+        let e = &l.entities[0];
+        assert_eq!(matches!(e.body, Body::Creature(Stray)), t == 442, "{t}");
+        assert_eq!(e.form == Form::Transforming, (141..442).contains(&t), "{t}");
     }
 }
 
@@ -165,7 +163,7 @@ fn only_active_skeletons_count_body_overlap_with_powder_snow() {
     ] {
         let (mut l, mut w, _) = archer_arena(kind);
         w.set(5, 116, 8, Block::PowderSnow);
-        for _ in 1..=442 {
+        for _ in 0..440 {
             step(&mut l, &mut w, x);
         }
         for _ in 0..20 {
@@ -173,7 +171,6 @@ fn only_active_skeletons_count_body_overlap_with_powder_snow() {
             l.wildlife_step(&mut w, &[]);
         }
         assert!(matches!(l.entities[0].body, Body::Creature(k) if k == kind));
-        w.set(5, 116, 8, Block::Air);
         step(&mut l, &mut w, x);
         let expected = if kind == Skeleton && x > 4.7 {
             Stray

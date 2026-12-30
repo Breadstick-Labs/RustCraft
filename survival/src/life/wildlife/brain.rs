@@ -514,12 +514,12 @@ impl Brain {
     pub(super) fn new(me: Mob, now: u64) -> Self {
         // Undead start at zero exposure, one tick ahead of a reset
         // tracker. Age can advance before the first simulated update.
-        let initial_exposure = (me.kind.zombie_family() && !me.infected).then_some(1);
+        let fresh_zombie = me.kind.zombie_family() && !me.infected;
         Self {
             kind: me.kind,
             patrol: None,
             johnny: false,
-            drown_ticks: initial_exposure,
+            drown_ticks: fresh_zombie.then_some(1),
             home: me.at,
             plan: Plan::wait(Goal::Rest, me.at).until(now),
             alarm: None,
@@ -564,7 +564,7 @@ impl Brain {
             flight: None,
             cube_contacts: Vec::new(),
             pond_air: None,
-            freeze_ticks: initial_exposure,
+            freeze_ticks: (fresh_zombie || me.kind == Creature::Skeleton).then_some(1),
             dolphin: None,
             nautilus: None,
             bird: None,

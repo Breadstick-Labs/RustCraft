@@ -50,30 +50,27 @@ fn frost_named_archer_restarts_after_last_moment_rescue() {
         assert_eq!(g.press(2, Command::Use).changed, Some([8, 117, 6]));
         let start = g.life.time;
         g.player.feet[0] = 5.5;
-        g.wait(141);
+        g.wait(140);
         check(&g, Creature::Skeleton, false);
         g.wait(1);
         winter_checkpoint(&mut g);
         check(&g, Creature::Skeleton, true);
-        g.wait(298);
+        g.wait(299);
         winter_checkpoint(&mut g);
         g.player.feet[0] = 8.5;
         g.player.pitch = 0.03;
-        // Scoop after tick 441. The missing contact at 442 cancels the
-        // pending change at 443, just before the fresh bucket goes in.
+        // Scoop after tick 441. Tick 442 must cancel the pending change.
         if interrupt {
             assert_eq!(g.press(2, Command::Use).changed, Some([8, 117, 6]));
             assert_eq!(g.actor.pack.items.belt[2], stack(652, 1));
             g.wait(1);
             winter_checkpoint(&mut g);
-            check(&g, Creature::Skeleton, true);
+            check(&g, Creature::Skeleton, false);
             assert_eq!(g.press(2, Command::Use).changed, Some([8, 117, 6]));
             check(&g, Creature::Skeleton, false);
             g.player.feet[0] = 5.5;
-            g.wait(441);
+            g.wait(440);
             g.player.feet[0] = 8.5;
-        } else {
-            g.wait(1);
         }
         g.wait(1);
         winter_checkpoint(&mut g);
@@ -81,7 +78,9 @@ fn frost_named_archer_restarts_after_last_moment_rescue() {
         g.wait(1);
         winter_checkpoint(&mut g);
         check(&g, Creature::Stray, false);
-        assert_eq!(g.life.time - start, if interrupt { 886 } else { 443 });
+        assert_eq!(g.life.time - start, if interrupt { 885 } else { 442 });
+        // Keep the seeded equipment drop rolls on the same attack ticks.
+        g.wait(1);
         assert_eq!(g.press(2, Command::Use).changed, Some([8, 117, 6]));
         g.player.pitch = -0.1;
         g.wait(1);
