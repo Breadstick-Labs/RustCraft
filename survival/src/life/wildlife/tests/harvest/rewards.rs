@@ -196,3 +196,61 @@ fn ranged_kills_roll_nonmonster_rares_once_without_counting_a_monster() {
         }
     }
 }
+
+#[test]
+fn a_delayed_arrow_reads_only_the_shooters_live_main_hand_for_both_pools() {
+    let (mut initial, mut w) = arena();
+    initial.entity(point(0, 0), Body::Creature(Rabbit), 1);
+    let victim = &initial.entities[0];
+    // Hold the draw fixed. The foot requires Looting to win, and the
+    // ordinary rabbit meat must receive a bonus on the same turn.
+    let (at, meat) = (200..4096)
+        .find_map(|time| {
+            let foot =
+                |level| crate::life::loot::player_drop(victim, time, level, &initial.burning);
+            if foot(0).is_some() || foot(3).is_none() {
+                return None;
+            }
+            let mut probe = Life {
+                time,
+                ..Life::default()
+            };
+            probe.creature_loot(victim, 3);
+            let n = count(&probe, 411);
+            (n > 1).then_some((time, n))
+        })
+        .unwrap();
+    let mut levels = crate::enchant::Enchantments::default();
+    levels.add(21, 3);
+    let mut sword = Stack::one(276);
+    let mut book = Stack::one(403);
+    sword.enchant(levels);
+    book.enchant(levels);
+    assert!(sword.valid() && book.valid());
+    let (mut peer, other) = player(11, 10);
+    peer.pack.items.belt[other.slot] = Some(sword);
+    for (before, after, bonus) in [(0, 1, true), (1, 0, false), (1, 2, false)] {
+        let (mut actor, mut p) = player(7, -6);
+        actor.pack.items.belt[0] = Some(Stack::one(261));
+        actor.pack.items.belt[1] = Some(sword);
+        actor.pack.items.belt[2] = Some(book);
+        actor.gear.offhand = Some(sword);
+        let mut life = initial.clone();
+        life.time = at - 2;
+        p.slot = before;
+        life.launch_projectile(
+            above(point(-2, 0), 0.25),
+            [1.1, 0., 0.],
+            262,
+            Some(actor.owner),
+        );
+        life.tick_players(&mut w, [(&peer, &other), (&actor, &p)]);
+        assert_eq!(mob(&life, victim.id).health, 1);
+        p.slot = after;
+        life.tick_players(&mut w, [(&peer, &other), (&actor, &p)]);
+        assert!(!life.entities.iter().any(|e| e.id == victim.id));
+        assert_eq!(count(&life, 586), u32::from(bonus));
+        assert_eq!(count(&life, 411), if bonus { meat } else { 1 });
+        assert!(life.ranged_looting.is_empty());
+    }
+}

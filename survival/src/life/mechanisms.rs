@@ -2091,7 +2091,7 @@ impl Life {
                 self.drop_stack(at, Stack::one(816));
             }
             if let Some((victim, owner, kind)) = killed {
-                self.ranged_loss(&victim, owner);
+                self.ranged_loss(&victim, owner, observers);
                 if kind == Creature::Skeleton
                     && self
                         .arrow_starts
