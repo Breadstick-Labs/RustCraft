@@ -417,9 +417,9 @@ impl Hand {
             pose = Pose::new([x, y, -24.], [0.01, -0.94, -0.03], size);
         }
         if self.stack.is_some_and(|s| matches!(s.id, 4389..=4391)) {
-            // Let the socket meet the hand even on a light badge with a
-            // one-pixel clear margin. Keep both sides of the outline visible.
-            pose = Pose::new([16.1, -8.45, -24.], [0.13, 0., 0.], 0.88);
+            // Keep the narrow socket of the light in the hand. A steeper
+            // roll lands on the transparent corner of the badge instead.
+            pose = Pose::new([16.1, -8.75, -24.], [0.045, 0., 0.], 0.88);
         }
         if self.stack.is_some_and(|s| matches!(s.id, 4377 | 4378)) {
             // Hold the machine by its base so the outlet clears the wrist.
@@ -438,7 +438,8 @@ impl Hand {
             pose.wrist.y += 5.5 * pose.size;
             pose.rotation *= Quat::from_rotation_y(0.24);
         }
-        if self.stack.is_some_and(|s| matches!(s.id, 4320..=4326)) {
+        let trophy = self.stack.is_some_and(|s| matches!(s.id, 4320..=4326));
+        if trophy {
             // Lift the face above the wrist. The horns and ears reach
             // well beyond the common eight-unit selection box.
             pose = Pose::new([14.2, -10.1, -24.], [0.01, -0.35, -0.08], 0.83);
@@ -540,6 +541,13 @@ impl Hand {
         pose.wrist.x += self.sway.x * 0.62 * anchor;
         pose.wrist.y += self.sway.y * 0.49 * anchor;
         pose.wrist.x = pose.wrist.x * compact + depth * (wide - 1.).max(0.) / 1.8 * anchor;
+        // Keep the trophy centered horizontally, but leave more room
+        // for the face in portrait. The ears set the widest silhouette.
+        let compact = if trophy {
+            compact * (1. + 0.3 * (1. - compact))
+        } else {
+            compact
+        };
         // Short fixtures can float clear of the hand on compact screens.
         // Shrink them toward the bottom of the hand projection (1.6*y/depth).
         // Taller models already run offscreen and need their full height.
@@ -554,14 +562,16 @@ impl Hand {
         // handle below the wrist. Keep that base at the bottom of the
         // smaller frame. Vines and flowers keep their full stem height.
         let short = (grip == Grip::Crossbow && !ready && self.pose.is_none())
-            || self
-                .stack
-                .is_some_and(|s| matches!(s.id, 844 | 4304 | 4320..=4326));
+            || self.stack.is_some_and(|s| matches!(s.id, 844 | 4304));
         let edge = if fixture || raised_fixture.is_some() || candle || tack || produce || ominous || short {
             1. / 1.6
+        } else if trophy {
+            0.59
         } else if self.stack.is_some_and(|s| {
             matches!(s.id, 39 | 40 | 119 | 171 | 188 | 189 | 4173 | 4257..=4272 | 4302 | 4309..=4317)
-                || s.id == 158 && s.meta <= 1
+                // Short blossoms and sprouts have clear margins under
+                // the petals. Lower the palm as the viewport narrows.
+                || matches!((s.id, s.meta), (158, 0 | 1 | 4) | (250, 1))
         }) {
             // Leave more of the cap, cloth and figure above the hand.
             0.55
