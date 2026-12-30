@@ -183,6 +183,9 @@ fn check_partial_pickup(mode: Mode) {
     let (mut world, mut life, mut actor) = field();
     actor.mode = mode;
     actor.journal.award(Goal::Pack);
+    // Start the player with empty hands. The full stacks below are test
+    // fixtures, not evidence of a log collected before joining the world.
+    life.tick_actor(&mut world, &mut actor, FEET, false);
     let logs = |count| {
         Some(Stack {
             count,

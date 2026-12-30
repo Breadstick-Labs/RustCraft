@@ -30,8 +30,8 @@ fn a_crawling_builder_cannot_place_through_a_standing_visitors_head() -> Result<
     let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;
     let builder = [41; 32];
     let visitor = [42; 32];
-    game.join(builder, "Builder".into(), 1)?;
-    game.join(visitor, "Visitor".into(), 1)?;
+    game.join(builder, "Builder".into(), 2)?;
+    game.join(visitor, "Visitor".into(), 2)?;
     let dim = Dimension::Overworld;
     let world = &mut game.layers.get_mut(&dim).unwrap().world;
     for x in 8..=9 {

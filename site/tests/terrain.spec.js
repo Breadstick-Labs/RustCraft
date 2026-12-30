@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import sharp from 'sharp'
+import { savedWorldRow } from '../../scripts/gameqa/menu.mjs'
 
 test.skip(!process.env.RUSTCRAFT_TEST_URL && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
 // Inline recovery takes about 280 draws (one generation, light solve or
@@ -196,7 +197,7 @@ test('changing worlds retires the old Worker even when its replies are late', as
   await screen('title')
   await page.mouse.click(640, 356)
   await screen('load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen('solo')
   const workers = await page.evaluate(() => window.streams)
   expect(workers.length).toBeGreaterThanOrEqual(4)
@@ -247,7 +248,9 @@ test.describe('touch display', () => {
       await expect(canvas).toHaveJSProperty('width', width * 3)
       await expect(canvas).toHaveJSProperty('height', height * 3)
       const size = [width, height].map(n => Math.ceil(n * 3 * 0.75))
-      await expect.poll(() => page.evaluate(() => window.worldSizes)).toContainEqual(size)
+      // The canvas can resize before the next WebGPU draw allocates its
+      // world texture, especially on the software renderer.
+      await expect.poll(() => page.evaluate(() => window.worldSizes), { timeout: 30000 }).toContainEqual(size)
       const slot = page.getByRole('button', { name: 'Hotbar slot 9' })
       await expect(slot).toBeInViewport({ ratio: 0.99 })
       await slot.tap()

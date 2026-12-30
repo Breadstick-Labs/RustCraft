@@ -4,6 +4,7 @@ import { chromium } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { savedWorldRow } from '../../scripts/gameqa/menu.mjs'
 
 const origin = process.env.RUSTCRAFT_TEST_URL || 'http://127.0.0.1:8793'
 const directory = resolve(process.argv[2] || '../target/pack-trace')
@@ -63,7 +64,7 @@ async function reopen() {
   await screen('title')
   await page.mouse.click(640, 356)
   await screen('load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen('solo')
 }
 async function capture(width, height) {

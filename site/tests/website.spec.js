@@ -274,9 +274,14 @@ test('keyboard controls seek, adjust volume and mute with reduced motion', async
   await page.locator('#play').press('Space')
   await expect(page.locator('#music')).toHaveClass('playing')
   await expect(page.locator('#march')).toHaveAccessibleName('Play parade')
-  await page.locator('#play').press('Space')
   const seek = page.getByRole('slider', { name: 'Seek' })
+  // Home only fires input if the slider has moved off zero. Otherwise
+  // the final timeupdate from pausing can move it before PageUp.
+  await expect(seek).not.toHaveValue('0')
+  await page.locator('#play').press('Space')
+  await expect(audio).toHaveJSProperty('paused', true)
   await seek.press('Home')
+  await expect(audio).toHaveJSProperty('currentTime', 0)
   await seek.press('PageUp')
   await expect(seek).toHaveAttribute('aria-valuetext', '0:01')
   expect(await audio.evaluate(a => a.currentTime)).toBeCloseTo(1.2, 1)

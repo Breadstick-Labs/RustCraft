@@ -157,6 +157,40 @@ fn shield_replaces_sword_guard_and_only_the_shield_takes_wear() {
 }
 
 #[test]
+fn a_held_placement_cannot_mark_an_offhand_map_or_spend_a_book() {
+    let mut world = World::with_generator(371, rustcraft_voxel::Generator::Fields);
+    let blank = Stack::one(822);
+    for other in [
+        blank,
+        blank.mark_map([0, 9]).unwrap(),
+        Stack::knowledge_book("SPYGLASS").unwrap(),
+    ] {
+        let mut actor = Explorer::default();
+        let mut life = Life::default();
+        actor.pack.items.belt[AIR.slot] = Some(Stack::one(1));
+        actor.gear.offhand = Some(other);
+        world.set(7, 111, 7, Block::Stone);
+        world.set(7, 112, 7, Block::Air);
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        assert_eq!(actor.interaction.hand, Hand::Main, "{other:?}");
+        assert_eq!(actor.gear.offhand, Some(other));
+        assert!(!actor.journal.used.contains_key(&other.id));
+        life.time += 4;
+        let out = life.act(
+            &mut world,
+            &mut actor,
+            FLOOR,
+            false,
+            Some(Command::RepeatUse),
+        );
+        assert_eq!(out.changed, Some([7, 112, 7]));
+        assert_eq!(world.get(7, 112, 7), Block::Stone);
+        assert_eq!(actor.pack.items.belt[AIR.slot], None);
+        assert_eq!(actor.gear.offhand, Some(other));
+    }
+}
+
+#[test]
 fn a_placement_press_in_air_does_not_raise_the_offhand_spyglass() {
     let mut world = World::with_generator(77, rustcraft_voxel::Generator::Void);
     let mut actor = Explorer::default();

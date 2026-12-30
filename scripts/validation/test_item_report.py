@@ -148,11 +148,12 @@ class ItemReportTests(unittest.TestCase):
         panes = {k: str(i)*64 for i, k in enumerate(("inner-left", "inner-right", "outer-left", "outer-right"))}
         row = self.manifest["states"][1]
         record = row["stair_turns"] = dict(sheet=name, row=0, sha256=panes)
-        for item in (164, 166, 169, 173, 175, 177, 224, 244, 246):
+        for item in (164, 166, 169, 173, 175, 177, 224, 244, 246, 4117, 4221):
             row["item_id"] = item
             with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
                 self.check()
-        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225, 245):
+        for item in (53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225, 245,
+                     4118, 4119, 4120, 4129, 4130, 4131, 4142, 4143, 4144, 4151, 4157, 4161, 4220):
             row["item_id"] = item
             self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
         (self.old / name).write_bytes(header)
@@ -213,17 +214,63 @@ class ItemReportTests(unittest.TestCase):
     def test_sprite_growth_preserves_the_original_indices_and_requires_every_new_tile(self):
         name = "sprites.png"
         path = self.new / name
-        header = path.read_bytes()[:16] + struct.pack(">II", 256, 1024)
-        path.write_bytes(header)
-        self.manifest["files"][name] = hashlib.sha256(header).hexdigest()
-        with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
-            self.check()
         hashes = self.manifest["tile_sha256"]
-        hashes.update({f"sprite:{i}": "d"*64 for i in range(256, 1024)})
-        self.assertEqual(self.check(), 0)
-        del hashes["sprite:256"]
-        with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
+
+        def resize(height):
+            header = path.read_bytes()[:16] + struct.pack(">II", 256, height)
+            path.write_bytes(header)
+            self.manifest["files"][name] = hashlib.sha256(header).hexdigest()
+
+        for old, new in ((256, 1024), (1024, 1168)):
+            resize(new)
+            with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
+                self.check()
+            hashes.update({f"sprite:{i}": "d"*64 for i in range(old, new)})
+            self.assertEqual(self.check(), 0)
+            digest = hashes.pop(f"sprite:{old}")
+            with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
+                self.check()
+            hashes[f"sprite:{old}"] = digest
+        resize(1184)
+        with self.assertRaisesRegex(ValueError, "Invalid sprite dimensions"):
             self.check()
+
+    def test_only_the_complete_retired_state_range_can_be_omitted(self):
+        states = self.manifest["states"]
+        for i, key in enumerate([*range(2, 243), 266], 2):
+            states.append(dict(states[1], key=str(key), rect=[448*(i % 4), 168*(i // 4), 448, 168]))
+        self.manifest["counts"]["states"] = len(states)
+        path = self.new / "states-01.png"
+        header = path.read_bytes()[:16] + struct.pack(">II", 1792, 61*168)
+        path.write_bytes(header)
+        self.manifest["files"][path.name] = hashlib.sha256(header).hexdigest()
+        self.write()
+        self.assertIn("266", report.read_export(self.new, self.new)["states"])
+        for key in ("265", "267"):
+            states[-1]["key"] = key
+            self.write()
+            with self.assertRaisesRegex(ValueError, "Incomplete state IDs"):
+                report.read_export(self.new, self.new)
+
+    def test_only_air_and_operator_guides_can_omit_source_tiles(self):
+        tiles = dict(sprite=None, terrain=None)
+        row = dict(key="11561", item_id=4390, tiles=tiles)
+        hashes = self.manifest["tile_sha256"]
+        with self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+            report.validate_tiles(row, "states", hashes)
+        for material in (4392, 4393):
+            report.validate_tiles(dict(row, item_id=material), "states", hashes)
+        tiles["procedural"] = "textures::indicators"
+        for material in (4389, 4390, 4391):
+            report.validate_tiles(dict(row, item_id=material), "states", hashes)
+            report.validate_tiles(dict(row, key=f"{material}:0"), "items", hashes)
+        tiles["water"] = 4
+        report.validate_tiles(row, "states", hashes)
+        with self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+            report.validate_tiles(dict(row, item_id=1), "states", hashes)
+        tiles["water"] = 999
+        with self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+            report.validate_tiles(row, "states", hashes)
 
     def test_rejects_duplicate_missing_and_out_of_bounds_rows(self):
         for group, key, value in [
@@ -454,6 +501,48 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "extra .*35:3"):
             self.match(sim)
 
+    def test_simulation_retains_the_retired_palette_but_studio_omits_it(self):
+        sim = self.simulation()
+        cases = sim["cases"]
+        for key, material in enumerate([123]*16 + [124, 125, 125, 126, 126, 127, 127], 243):
+            cases["item"][str(material)] = {}
+            cases["state"][str(key)] = dict(material=material, name="Retired", variant=0, pick=None)
+        sim["registry"].update(items=len(cases["item"]), states=len(cases["state"]))
+        self.assertEqual(set(self.match(sim)["links"]), {"1"})
+        cases["state"]["243"]["material"] = 1
+        with self.assertRaisesRegex(ValueError, "Unexpected material"):
+            self.match(sim)
+        cases["state"]["243"]["material"] = 123
+        self.catalog["items"]["123:0"] = {"creative": False}
+        with self.assertRaisesRegex(ValueError, "Item IDs differ"):
+            self.match(sim)
+        for key, state in cases["state"].items():
+            if key not in self.catalog["states"]:
+                self.catalog["states"][key] = dict(item_id=state["material"], name=state["name"])
+                self.catalog["items"][f'{state["material"]}:0'] = {"creative": False}
+        self.assertEqual(self.match(sim)["links"]["243"]["material"], "123:0")
+
+    def test_studio_material_pages_include_itemless_states_and_explicit_light_levels(self):
+        sim = self.simulation()
+        cases = sim["cases"]
+        for key, (material, variant, page) in enumerate([
+            (64, 2, "324:2"), (75, 0, "76:0"), (4178, 0, "652:0"), (4229, 0, "9:0"),
+            (4233, 0, "51:0"), (4253, 0, "657:0"), (4283, 0, "4282:0"), (4308, 0, "653:0"),
+            (4371, 0, "688:0"), (4386, 0, "79:0"), (4390, 0, "4390:16"), (4390, 1, "4390:1"),
+            (4382, 0, None), (4392, 0, None), (4393, 0, None),
+        ], 2):
+            state = dict(material=material, name=str(material), variant=variant, base=False, pick=None)
+            cases["state"][str(key)] = state
+            self.catalog["states"][str(key)] = dict(item_id=material, name=state["name"])
+            if page:
+                item_id = page.partition(":")[0]
+                cases["item"][item_id] = {}
+                self.catalog["items"].update({item_id + ":0": {"creative": False}, page: {"creative": False}})
+            sim["registry"].update(items=len(cases["item"]), states=len(cases["state"]))
+            with self.subTest(material=material, variant=variant):
+                link = self.match(sim)["links"].get(str(key))
+                self.assertEqual(link, dict(material=page, pick=None) if page else None)
+
     def test_spawn_eggs_require_the_complete_creative_roster_and_no_zero_stack(self):
         sim = self.simulation()
         sim["registry"]["items"] += 1
@@ -562,6 +651,22 @@ class ItemReportTests(unittest.TestCase):
         self.match(sim)
         items["620:0"]["meal"]["tick"] = 16
         with self.assertRaisesRegex(ValueError, "620:0 misses the midpoint"):
+            self.match(sim)
+
+    def test_every_ominous_bottle_strength_requires_the_same_drinking_pose(self):
+        sim = self.simulation()
+        sim["registry"]["items"] += 1
+        sim["cases"]["item"]["677"] = {}
+        sim["cases"].update(meal_cue={"677/32": dict(item=677, active=32, completed=True)}, bottle_use={})
+        items = self.catalog["items"]
+        for meta in range(5):
+            items[f"677:{meta}"] = {"creative": True, "meal": {"tick": 16}}
+        self.match(sim)
+        items["677:4"]["meal"]["tick"] = 17
+        with self.assertRaisesRegex(ValueError, "677:4 misses the midpoint"):
+            self.match(sim)
+        del items["677:4"]["meal"]
+        with self.assertRaisesRegex(ValueError, "Missing .*677:4"):
             self.match(sim)
 
     def test_notes_cover_stacks_and_states_separately(self):

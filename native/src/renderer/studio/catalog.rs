@@ -749,7 +749,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     || matches!(block.launch_id(), 4097 | 4099 | 4149)
                     || matches!(
                         block.launch_id(),
-                        64 | 72 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
+                        64 | 69 | 72 | 77 | 96 | 107 | 117 | 178 | 179 | 206..=208 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
                     ) {
                     " "
                 } else {
@@ -1517,6 +1517,7 @@ pub(super) fn items() -> Vec<Entry> {
             let key = format!("{id}:{meta}");
             let name = labels::name(Some(stack));
             let compact = match id {
+                403 => name.strip_prefix("Enchanted ").map(str::to_owned),
                 662 => Some("Netherite Upgrade Template".to_owned()),
                 id if rustcraft_survival::trim::is_template(id) => {
                     Some(name.replace(" Smithing", ""))
@@ -1812,6 +1813,23 @@ mod tests {
             assert!(entry.tiles.sprite.is_some());
         }
         assert!(find(214).tiles.sprite.is_some());
+    }
+
+    #[test]
+    fn book_rows_keep_the_spell_and_rank_visible_and_full_names_searchable() {
+        let entries = items();
+        let mut names = BTreeSet::new();
+        for entry in entries.iter().filter(|entry| entry.stack.id == 403) {
+            let name = entry.list_name();
+            assert!(name.starts_with("Book · "));
+            assert_eq!(format!("Enchanted {name}"), entry.name);
+            assert_eq!(entry.name, labels::name(Some(entry.stack)));
+            assert!(entry.matches(&entry.name.to_lowercase()));
+            assert!(entry.matches(&name.to_lowercase()));
+            assert!(names.insert(name), "{name}");
+        }
+        assert!(names.contains("Book · Projectile Protection I"));
+        assert!(names.contains("Book · Projectile Protection IV"));
     }
 
     #[test]
