@@ -261,7 +261,12 @@ impl Thrust {
         defender.select_hand(player.slot);
         let hurt = damage > 0
             && defender.mode != crate::progress::Mode::Creative
-            && !defender.guard_hit(life.time, self.ray.dir, damage)
+            && !defender.guard_against(
+                life.time,
+                self.ray.dir,
+                damage,
+                Combatant::Player(self.owner),
+            )
             && life.hit_player_from(defender, player.feet, damage, false, Some(self.owner));
         if hurt && defender.vitals.health > 0 {
             life.defend_player(defender.owner, self.owner, player.feet);

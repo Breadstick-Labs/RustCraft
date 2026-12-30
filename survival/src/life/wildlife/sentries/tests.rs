@@ -326,6 +326,35 @@ fn guard() -> (Life, World) {
 }
 
 #[test]
+fn a_lethal_shulker_bullet_can_finish_a_distant_hunters_skeleton() {
+    use crate::progress::Goal;
+    for (age, distance, earns) in [(99, 50., true), (99, 49., false), (100, 50., false)] {
+        let (mut l, mut w) = guard();
+        l.time = 200;
+        let mut hunter = Explorer {
+            owner: 17,
+            ..Default::default()
+        };
+        let mut p = Player::new(1);
+        let victim = [3.5, 198., 0.5];
+        p.feet = [victim[0], victim[1], victim[2] + distance];
+        l.entity(victim, Body::Creature(Creature::Skeleton), 1);
+        let id = l.next_id;
+        l.recent_hits
+            .credit(id, l.time - age, hunter.owner, true, false);
+        let target = Observer::at(TARGET);
+        l.launch_bullet(above(victim, 0.7), target);
+        l.entities.last_mut().unwrap().age = 12;
+        l.shulker_bullets(&mut w, &[Observer::new(&hunter, &p), target]);
+        assert_eq!(l.entities.iter().find(|e| e.id == id).unwrap().health, 0);
+        l.deliver_progress(&mut hunter);
+        assert_eq!(hunter.journal.has(Goal::Snipe), earns);
+        assert!(!hunter.journal.has(Goal::ShootArrow));
+        hunter.gear.assert_xp(if earns { 50 } else { 0 });
+    }
+}
+
+#[test]
 fn sentry_preserves_shell_color_when_opening_and_reloading() {
     let (mut l, mut w) = guard();
     for color in 0..16 {

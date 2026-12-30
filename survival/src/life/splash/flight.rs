@@ -199,17 +199,17 @@ impl Life {
     }
 }
 
-/// Keep the cell that actually stopped the sweep. The visible impact is
-/// just outside the face and can lie in the adjacent cell.
+/// Keep the face contact for target scoring. The visible impact is
+/// offset slightly into the adjacent cell to keep the burst unobstructed.
 pub(super) enum Strike {
-    Block(Cell),
+    Block(Cell, Point),
     Body(Bounds),
 }
 
 #[derive(Clone, Copy)]
 pub(in crate::life) struct Contact {
     pub at: Point,
-    pub support: Option<Cell>,
+    pub support: Option<(Cell, Point)>,
     pub reflector: Option<u64>,
     pub creature: Option<u64>,
 }
@@ -234,7 +234,7 @@ pub(in crate::life) fn contact(
         _ => None,
     };
     let (at, support, reflector) = match direct {
-        Strike::Block(p) => (at, Some(p), None),
+        Strike::Block(p, face) => (at, Some((p, face)), None),
         Strike::Body(b) if b.reflector.is_some() => (at, None, b.reflector),
         Strike::Body(b) => (if lingering { b.feet } else { b.surface(at) }, None, None),
     };
@@ -254,8 +254,12 @@ pub(super) fn sweep(
     players: impl Iterator<Item = Bounds>,
     shooter: Option<u64>,
 ) -> Option<(Point, Strike)> {
-    let mut nearest = arrows::contact(world, start, velocity)
-        .map(|hit| ((hit.fraction - 0.0001).max(0.), Strike::Block(hit.support)));
+    let mut nearest = arrows::contact(world, start, velocity).map(|hit| {
+        (
+            (hit.fraction - 0.0001).max(0.),
+            Strike::Block(hit.support, hit.at),
+        )
+    });
     for body in targets.chain(players) {
         if shooter.is_some() && body.riders.contains(&shooter) {
             continue;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::alchemy::Dose;
-use rustcraft_voxel::structures::preview;
+use rustcraft_voxel::{Block, structures::preview};
 use serde_json::{from_value, json, to_value};
 
 fn reload(a: &Explorer) -> Explorer {
@@ -60,7 +60,7 @@ fn real_sites_use_all_three_axes_and_the_player_clock_without_loading_columns() 
         let [x, y, z] = site.origin.map(|v| v as f32 + 0.5);
         let mut a = Explorer::default();
         a.journal.ticks = 19;
-        life.explore(&w, &mut a, [x, y, z], Descent::default());
+        life.explore(&w, &mut a, [x, y, z], Descent::default(), None);
         assert!(!a.journal.has(goal));
         a.journal.ticks += 1;
         for feet in [
@@ -68,10 +68,10 @@ fn real_sites_use_all_three_axes_and_the_player_clock_without_loading_columns() 
             [x + site.radius as f32 + 1., y, z],
             [x, y - 64., z],
         ] {
-            life.explore(&w, &mut a, feet, Descent::default());
+            life.explore(&w, &mut a, feet, Descent::default(), None);
             assert!(!a.journal.has(goal), "{kind:?} {feet:?}");
         }
-        life.explore(&w, &mut a, [x, y, z], Descent::default());
+        life.explore(&w, &mut a, [x, y, z], Descent::default(), None);
         assert!(a.journal.has(goal), "{kind:?}");
         assert_eq!(w.loaded_count(), start);
     }
@@ -79,7 +79,6 @@ fn real_sites_use_all_three_axes_and_the_player_clock_without_loading_columns() 
 
 #[test]
 fn a_honey_slide_is_caught_between_avatar_ticks_and_is_distinct_from_a_landing() {
-    use rustcraft_voxel::player::Player;
     // Honey faces are inset by 1/16. A body overlapping the footprint
     // lands on top, while one just touching the side slides.
     for (x, slides) in [
@@ -123,13 +122,81 @@ fn powder_requires_the_surface_and_equipped_leather_boots() {
     let life = Life::default();
     let mut a = Explorer::default();
     a.pack.items.belt[0] = Some(crate::Stack::one(301));
-    life.explore(&w, &mut a, [0.5, 116., 0.5], Descent::default());
+    life.explore(&w, &mut a, [0.5, 116., 0.5], Descent::default(), None);
     assert!(!a.journal.has(Goal::PowderWalk));
     a.gear.armor[3] = a.pack.items.belt[0].take();
-    life.explore(&w, &mut a, [0.5, 117., 0.5], Descent::default());
+    life.explore(&w, &mut a, [0.5, 117., 0.5], Descent::default(), None);
     assert!(!a.journal.has(Goal::PowderWalk));
-    life.explore(&w, &mut a, [0.5, 116., 0.5], Descent::default());
+    life.explore(&w, &mut a, [0.5, 116., 0.5], Descent::default(), None);
     assert!(a.journal.has(Goal::PowderWalk));
+}
+
+#[test]
+fn powder_walk_needs_ground_contact_and_uses_the_closest_support() {
+    use rustcraft_voxel::player::Motion;
+
+    let mut w = World::new(77);
+    w.set(0, 115, 0, Block::PowderSnow);
+    let mut life = Life::default();
+    for (x, y, beside, grounded, expected) in [
+        (0.5, 115.5, Block::Air, false, false),
+        (0.5, 116., Block::Air, false, false),
+        (1.1, 116., Block::Stone, true, false),
+        (1.0, 116., Block::Stone, true, false),
+        (0.9, 116., Block::Stone, true, true),
+        (1.1, 116., Block::Air, true, true),
+    ] {
+        w.set(1, 115, 0, beside);
+        let mut p = Player::new(77);
+        p.relocate([x, y, 0.5]);
+        if grounded {
+            p.step_with_motion(
+                &mut w,
+                Default::default(),
+                false,
+                0.05,
+                Motion {
+                    leather_boots: true,
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(p.grounded(), grounded);
+        let mut a = Explorer::default();
+        a.gear.armor[3] = Some(crate::Stack::one(301));
+        a.journal.ticks = 19;
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(
+            a.journal.has(Goal::PowderWalk),
+            expected,
+            "{x} {y} {beside:?}"
+        );
+    }
+}
+
+#[test]
+fn gateway_contact_includes_the_body_and_a_sweep_between_ticks() {
+    let mut w = World::with_generator(70, Generator::End);
+    w.set(0, 115, 0, Block::EndGateway);
+    let mut life = Life::default();
+    for (feet, expected) in [
+        ([1.5, 115., 0.5], false),
+        ([1.15, 115., 0.5], true),
+        ([0.5, 113., 0.5], false),
+        ([0.5, 114., 0.5], true),
+    ] {
+        let mut a = Explorer::default();
+        life.tick_actor(&mut w, &mut a, feet, false);
+        assert_eq!(a.journal.has(Goal::Gateway), expected, "{feet:?}");
+    }
+    let mut a = Explorer::default();
+    let mut p = Player::new(70);
+    p.relocate([-0.5, 115., 0.5]);
+    p.knockback(&mut w, [2., 0., 0.].into());
+    assert!(p.feet[0] > 1.4);
+    life.tick_avatar(&mut w, &mut a, &mut p, true);
+    assert!(a.journal.has(Goal::Gateway));
+    assert!(!p.take_descent().gateway);
 }
 
 #[test]
@@ -150,8 +217,9 @@ fn levitation_is_one_continuous_effect_and_lava_one_continuous_mount() {
         } else {
             a.gear.effects.clear();
         }
-        life.explore(&w, &mut a, [0., y, 0.], Descent::default());
+        life.explore(&w, &mut a, [0., y, 0.], Descent::default(), None);
         assert_eq!(a.journal.has(Goal::Levitate), done);
+        a.gear.assert_xp(if done { 50 } else { 0 });
         a.reset_fall();
         a = reload(&a);
     }
@@ -215,7 +283,6 @@ fn fall_needs_both_height_bounds_full_distance_and_a_living_finish() {
 
 #[test]
 fn a_creative_landing_counts_only_after_a_real_fall_on_foot() {
-    use rustcraft_voxel::player::Player;
     let p = Player::from_pose([0.5, -61., 0.5], 0., 0., 0);
     for flying in [false, true] {
         let mut a = Explorer {

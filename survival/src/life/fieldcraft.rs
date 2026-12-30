@@ -157,7 +157,7 @@ impl Life {
                 );
                 if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
                     if line.hooked() {
-                        if let Some(wear) = self.reel_hook(w, a.owner, aim.feet, eye)
+                        if let Some(wear) = self.reel_hook(w, a, aim.feet, eye)
                             && !free
                         {
                             crate::equipment::spend_tool_points(
@@ -177,12 +177,7 @@ impl Life {
                                 ^ a.owner.rotate_left(37),
                         );
                         let fish = self.alchemy.retrieve(w, a, line, roll);
-                        if matches!(
-                            fish.id,
-                            349 | crate::fish::RAW_SALMON | crate::fish::REEF | crate::fish::PUFFER
-                        ) {
-                            a.achieve(crate::progress::Goal::CatchFish);
-                        }
+                        a.reeled_item(fish);
                         self.drop_stack(aim.feet, fish);
                         if !free {
                             let xp = 1 + ((roll >> 32) % 6) as u32;

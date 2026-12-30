@@ -1,7 +1,7 @@
 //! Player-specific work that runs after the shared world tick.
 use super::{
-    Body, Command, Difficulty, Explorer, Life, Outcome, Player, Point, Ride, Vitals, World, cell,
-    combat, dist,
+    Body, Combatant, Command, Difficulty, Explorer, Life, Outcome, Player, Point, Ride, Vitals,
+    World, cell, combat, dist,
 };
 use crate::vitals::Hazard;
 use rustcraft_voxel::machines::ResourceSound;
@@ -305,8 +305,10 @@ impl Life {
         if actor.vitals.health == 0 {
             return false;
         }
-        self.alchemy.actor(actor, feet, self.rules.pvp);
-        self.alchemy.live_actor(actor, feet, self.rules.pvp);
+        self.alchemy
+            .actor(actor, feet, self.rules.pvp, &self.combat_roster);
+        self.alchemy
+            .live_actor(actor, feet, self.rules.pvp, &self.combat_roster);
         if actor.vitals.health == 0 {
             return false;
         }
@@ -482,7 +484,7 @@ impl Life {
         {
             actor.guard_facing = [player.yaw.sin(), -player.yaw.cos()];
             let incoming = std::array::from_fn(|i| player.feet[i] - origin[i]);
-            if actor.guard_hit(now, incoming, damage) {
+            if actor.guard_against(now, incoming, damage, Combatant::Player(attacker)) {
                 if disables_shield {
                     actor.weapon = None;
                     actor.weapon_pose = None;
@@ -517,8 +519,8 @@ impl Life {
         if !actor.apply_hit(damage, if projectile { 4 } else { 0 }, true) {
             return false;
         }
-        if source.is_some() {
-            actor.attacked_by(source);
+        if let Some(owner) = source {
+            actor.attacked_by(Combatant::Player(owner));
         }
         // The host's melee pass precedes the next simulation clock.
         // Statuses must already be gone if a checkpoint falls in between.
@@ -544,7 +546,7 @@ impl Life {
         if self.acting_player.is_some_and(|(id, ..)| id == actor.owner) {
             self.acting_player = None;
         }
-        let killer = self.achievements.player_died(actor);
+        let killer = self.player_died(actor);
         self.shell_breath.remove(&actor.owner);
         actor.awake_ticks = 0;
         // Hits can arrive without a World borrow. Resolve the catalyst on
@@ -624,6 +626,7 @@ impl Life {
         self.release_life(actor, feet);
         actor.awake_ticks = 0;
         actor.vitals = Vitals::default();
+        actor.marks.restart_location_clock(actor.journal.ticks);
         actor.settle_achievement_xp();
         actor.recover_inventory_progress();
         let here = Dimension::of(world);

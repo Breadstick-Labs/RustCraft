@@ -113,6 +113,7 @@ pub(in crate::life) fn touch(
         _ => 3,
     };
     if actor.apply_hit(damage, 0, true) {
+        actor.attacked_by(Combatant::Mob(e.id));
         actor.apply(dose(e.form.puff()));
     }
 }

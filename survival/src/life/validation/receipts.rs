@@ -17,6 +17,29 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
 }
 
 #[test]
+fn opening_a_chest_leaves_the_inventory_milestone_for_the_pack() {
+    let mut w = World::with_generator(11, Generator::End);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    w.set(0, 116, -2, Block::Chest);
+    let aim = Aim {
+        hit: Some((SITE, [0, 116, -1])),
+        ..AIM
+    };
+    l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+    assert_eq!(a.station, Station::Chest(SITE));
+    act(&mut l, &mut w, &mut a, Command::Close);
+    assert!(!a.journal.has(Goal::Pack));
+    act(&mut l, &mut w, &mut a, Command::Inventory);
+    assert_eq!(a.station, Station::Pack);
+    assert!(a.journal.has(Goal::Pack));
+    act(&mut l, &mut w, &mut a, Command::Close);
+    let restored: Explorer = reload(&a);
+    assert!(restored.journal.has(Goal::Pack));
+    restored.gear.assert_xp(0);
+}
+
+#[test]
 fn a_changed_slot_checks_its_own_item_and_every_complete_set() {
     let mut a = Explorer {
         station: Station::Pack,
@@ -119,6 +142,49 @@ fn a_chest_delays_offhand_changes_but_the_pack_still_sees_complete_sets() {
         }
         Life::default().close(&mut a, [0., 116., 0.]);
         assert_eq!(a.journal.has(Goal::Diamonds), !undo);
+    }
+}
+
+#[test]
+fn a_drop_merges_into_selected_then_offhand_and_reports_only_visible_changes() {
+    for (main, offhand, count, immediate) in [
+        (0, 1, 1, false),
+        (0, 63, 2, true),
+        (63, 1, 2, true),
+        (64, 1, 1, false),
+    ] {
+        let mut w = World::with_generator(11, Generator::End);
+        let mut l = Life::default();
+        w.set(0, 116, -2, Block::Chest);
+        assert!(l.open_storage(&mut w, SITE));
+        let mut a = Explorer::default();
+        a.select_hand(3);
+        a.pack.items.belt[0] = Some(Stack::one(264));
+        a.pack.items.belt[3] = Stack::checked(264, 0, main);
+        a.gear.offhand = Stack::checked(264, 0, offhand);
+        a.recover_inventory_progress();
+        let before = a.holdings();
+        a.station = Station::Chest(SITE);
+        before.changed(&mut a, Some(Command::Use));
+        assert!(a.journal.revoke(Goal::Diamonds, None));
+        l.drop_stack(AIM.feet, Stack::checked(264, 0, count).unwrap());
+        l.entities.last_mut().unwrap().age = 10;
+        l.tick_actor(&mut w, &mut a, AIM.feet, false);
+        assert_eq!(a.station, Station::Chest(SITE));
+        assert_eq!(a.journal.has(Goal::Diamonds), immediate);
+        let selected = if main == 0 { 0 } else { count.min(64 - main) };
+        let tucked = (count - selected).min(64 - offhand);
+        assert_eq!(
+            a.pack.items.belt[3],
+            Stack::checked(264, 0, main + selected)
+        );
+        assert_eq!(a.gear.offhand.unwrap().count, offhand + tucked);
+        assert_eq!(
+            a.pack.items.belt[0].unwrap().count,
+            1 + count - selected - tucked
+        );
+        l.close(&mut a, AIM.feet);
+        assert!(a.journal.has(Goal::Diamonds));
     }
 }
 

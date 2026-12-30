@@ -227,6 +227,9 @@ mod tests {
         let mut w = World::new(67);
         let mut nether = World::with_generator(67, Generator::Nether);
         let origin = portals::build_gate(&mut w, [0, 95, 0]);
+        let mut away = Life::default();
+        away.gates
+            .push(portals::build_gate(&mut nether, [0, 95, 0]));
         portals::build_gate(&mut nether, [875, 95, 0]);
         for (distance, interrupt, earns) in [
             (6999, false, false),
@@ -242,6 +245,9 @@ mod tests {
             }
             let out = a.journey.contact(&mut w, [0.5, 95., 0.5]).unwrap();
             assert_eq!(out.dest, Dimension::Nether);
+            assert!(!a.journal.has(Goal::Nether));
+            away.arrive(&mut nether, &mut a, out);
+            assert!(a.journal.has(Goal::Nether));
             a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
             if interrupt {
                 a.journey.teleported(Dimension::Nether);
@@ -256,6 +262,7 @@ mod tests {
             let landing = home.arrive(&mut w, &mut a, inbound);
             assert_eq!(landing[0], distance as f32 + 0.5);
             assert_eq!(a.journal.has(Goal::FastTravel), earns);
+            a.gear.assert_xp(if earns { 100 } else { 0 });
             assert!(a.journey.nether_origin.is_none());
             w.set(distance, 95, 0, Block::Air);
         }

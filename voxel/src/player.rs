@@ -9,7 +9,9 @@ mod pickup;
 #[cfg(test)]
 mod platform_tests;
 pub use camera::third_person_eye;
-pub use contact::{Contact, Descent, body_contact, contact, prone_contact, soul_surface, support};
+pub use contact::{
+    Contact, Descent, body_contact, contact, powder_support, prone_contact, soul_surface, support,
+};
 pub use kinematics::Kinematics;
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
@@ -55,6 +57,13 @@ impl PlayerBody {
     pub fn overlaps(self, cell: IVec3) -> bool {
         let (a, b) = body_bounds(self.feet.into(), HALF, self.height);
         cell.cmpge(a).all() && cell.cmple(b).all()
+    }
+
+    /// A gateway can touch a shoulder or the edge of a foot without
+    /// receiving the player's center or being ready to teleport again.
+    pub fn touches_gateway(self, world: &World) -> bool {
+        body_cells(self.feet, HALF, self.height)
+            .any(|cell| world.loaded_block(cell) == Some(Block::EndGateway))
     }
 
     pub fn pressure_body(self) -> crate::machines::PressureBody {
@@ -809,7 +818,14 @@ impl Player {
         self.grounded = false;
         let descending = delta.y < 0. && !self.sneaking && self.velocity < 0.;
         let mut stride = delta / steps as f32;
+        let in_end = world.generator().is_end();
         for _ in 0..steps {
+            // Capture contacts that start and end between simulation ticks.
+            // Survival also samples the final position, including at rest.
+            if in_end && !self.descent.gateway {
+                self.descent.gateway =
+                    PlayerBody::at(p.to_array(), self.prone()).touches_gateway(world);
+            }
             // A fast fall can enter and leave a single rung between two
             // input samples. Slow it within the same sweep.
             if stride.y < 0. && self.velocity < -0.8 && (!started_grounded || p.y != self.feet[1]) {
@@ -904,7 +920,7 @@ impl Player {
         }
         self.feet = p.to_array();
         self.stand_if_clear(world);
-        if world.generator().is_end() {
+        if in_end {
             self.feet[1] = self.feet[1].max(-70.);
         } else if p.y < world.min_y() as f32 - 20. {
             *self = Self::in_world(world);

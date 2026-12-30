@@ -94,6 +94,32 @@ fn guard_delay_and_contact_half_plane_are_authoritative() {
 }
 
 #[test]
+fn blocking_melee_starts_the_personal_combat_window_without_taking_damage() {
+    use crate::progress::Goal;
+    for age in [100, 101] {
+        let (mut life, mut actor, aim) = raise();
+        let mut player = Player::new(64);
+        player.relocate(aim.feet);
+        player.yaw = 0.;
+        life.time += u64::from(GUARD_DELAY);
+        assert!(!life.hit_player_melee(&mut actor, &player, [0.5, 116., -2.5], 6, false, 77));
+        assert_eq!(actor.vitals.health, 20);
+        assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 7);
+        assert!(!actor.journal.has(Goal::Adventure));
+        actor.journal.ticks += age;
+        assert!(life.hit_player(&mut actor, aim.feet, 50, false));
+        assert_eq!(actor.journal.has(Goal::Adventure), age == 100);
+        let mut attacker = Explorer {
+            owner: 77,
+            ..Default::default()
+        };
+        life.deliver_progress(&mut attacker);
+        assert_eq!(attacker.journal.has(Goal::Adventure), age == 100);
+        assert!(!attacker.journal.has(Goal::Enemy));
+    }
+}
+
+#[test]
 fn all_axes_disable_a_ready_player_shield_for_one_hundred_ticks() {
     for id in [258, 271, 275, 279, 286, 666, 764] {
         let (mut life, mut actor, aim) = raise();
@@ -403,16 +429,26 @@ fn blast_protection_stacks_on_the_impulse_without_erasing_existing_motion() {
         player.feet = feet;
         if scale == 0. {
             let mut still = actor.clone();
-            still.blast_hit(0, Difficulty::Normal, &mut world, feet, &burst, |impulse| {
-                impulse.apply(&mut player)
-            });
+            still.blast_hit(
+                0,
+                Difficulty::Normal,
+                &mut world,
+                feet,
+                (&burst, None),
+                |impulse| impulse.apply(&mut player),
+            );
             assert!(player.launch_velocity().is_none());
         }
         player.reconcile_launch(Some(moving));
         assert_eq!(
-            actor.blast_hit(0, Difficulty::Normal, &mut world, feet, &burst, |impulse| {
-                impulse.apply(&mut player)
-            }),
+            actor.blast_hit(
+                0,
+                Difficulty::Normal,
+                &mut world,
+                feet,
+                (&burst, None),
+                |impulse| { impulse.apply(&mut player) }
+            ),
             10
         );
         let after = player.launch_velocity().unwrap();

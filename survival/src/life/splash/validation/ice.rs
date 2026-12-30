@@ -211,6 +211,43 @@ fn player_damage_selects_one_victim_and_respects_pvp_and_death() {
 }
 
 #[test]
+fn a_lethal_ice_ball_resolves_the_thrower_at_impact() {
+    use crate::progress::Goal;
+    for connected in [true, false] {
+        let mut w = arena();
+        let mut l = Life::default();
+        l.rules.pvp = true;
+        let mut shooter = Explorer {
+            owner: 1,
+            ..Default::default()
+        };
+        let mut victim = Explorer {
+            owner: 2,
+            ..Default::default()
+        };
+        let mut first = Explorer {
+            owner: 3,
+            ..Default::default()
+        };
+        let mut p = player([0.5, 112., -0.8]);
+        victim.vitals.health = 2;
+        assert!(l.hit_player_from(&mut victim, p.feet, 1, false, Some(first.owner)));
+        shooter.pack.items.belt[0] = Some(Stack::one(ICE_BALL));
+        release(&mut l, &mut w, &mut shooter, &player(AIM.feet));
+        let roster = [first.owner, victim.owner, shooter.owner];
+        l.set_combat_roster(roster.into_iter().take(if connected { 3 } else { 2 }));
+        l.tick_players(&mut w, [(&victim, &p)]);
+        l.tick_avatar(&mut w, &mut victim, &mut p, false);
+        assert_eq!(victim.vitals.health, 0);
+        assert!(victim.journal.has(Goal::Adventure));
+        l.deliver_progress(&mut shooter);
+        l.deliver_progress(&mut first);
+        assert_eq!(shooter.journal.has(Goal::Adventure), connected);
+        assert_eq!(first.journal.has(Goal::Adventure), !connected);
+    }
+}
+
+#[test]
 fn a_returning_ball_can_hit_the_thrower_even_when_pvp_is_disabled() {
     let mut w = arena();
     let mut l = Life::default();

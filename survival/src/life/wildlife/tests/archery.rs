@@ -599,6 +599,52 @@ fn turned_shaft_does_not_hit_the_guard_again_or_apply_poison_after_reload() {
 }
 
 #[test]
+fn a_rebounding_skeleton_arrow_never_makes_the_shield_wearer_a_shooter() {
+    use crate::progress::Goal;
+    let (mut l, mut w) = arena();
+    l.rules.pvp = false;
+    let (mut guard, mut p) = player(11, 0);
+    p.yaw = -std::f32::consts::FRAC_PI_2;
+    guard.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+    l.act(
+        &mut w,
+        &mut guard,
+        Aim {
+            feet: p.feet,
+            direction: [-1., 0., 0.],
+            ..aim(0.)
+        },
+        false,
+        Some(Command::Use),
+    );
+    l.time += 5;
+    let archer = add(&mut l, Skeleton, -7, 0);
+    let shot = fast_arrow(&mut l, Skeleton);
+    l.arrow_flights.get_mut(&shot).unwrap().source = Some((archer, Skeleton));
+    l.tick_players(&mut w, [(&guard, &p)]);
+    l.tick_avatar(&mut w, &mut guard, &mut p, false);
+    assert!(guard.journal.has(Goal::DeflectArrow));
+    reload(&mut l);
+
+    // A second player steps into the arrow's short path back.
+    let (mut other, mut q) = player(12, -1);
+    other.vitals.health = 1;
+    for _ in 0..3 {
+        l.tick_players(&mut w, [(&guard, &p), (&other, &q)]);
+        l.tick_avatar(&mut w, &mut guard, &mut p, false);
+        l.tick_avatar(&mut w, &mut other, &mut q, false);
+        if other.vitals.health == 0 {
+            break;
+        }
+    }
+    assert_eq!(other.vitals.health, 0);
+    assert!(other.journal.has(Goal::Adventure));
+    l.deliver_progress(&mut guard);
+    assert!(!guard.journal.has(Goal::ShootArrow));
+    assert!(!guard.journal.has(Goal::Adventure));
+}
+
+#[test]
 fn raised_shield_stops_the_first_normal_shot_at_ten_blocks_exactly_once() {
     // Seed 1093 draws on spawn. In seed 64 the later shot clears the
     // shield, so a release alone must not cause wear.
@@ -878,7 +924,8 @@ fn a_creature_in_front_of_a_player_intercepts_even_the_legacy_pvp_query() {
 
 #[test]
 fn pvp_guard_deflects_once_and_an_unguarded_lethal_shot_keeps_its_cause() {
-    for shield in [false, true] {
+    use crate::progress::Goal;
+    for (shield, owner) in [(false, Some(4)), (true, Some(4)), (true, None)] {
         let (mut l, mut w) = arena();
         l.rules.pvp = true;
         let (mut a, mut p) = player(7, 0);
@@ -899,7 +946,7 @@ fn pvp_guard_deflects_once_and_an_unguarded_lethal_shot_keeps_its_cause() {
             );
             l.time += 5;
         }
-        let id = l.launch_projectile(above(point(-2, 0), 1.), [3., 0., 0.], 262, Some(4));
+        let id = l.launch_projectile(above(point(-2, 0), 1.), [3., 0., 0.], 262, owner);
         for _ in 0..4 {
             l.tick_players(&mut w, [(&a, &p)]);
             l.tick_avatar(&mut w, &mut a, &mut p, false);
@@ -911,6 +958,57 @@ fn pvp_guard_deflects_once_and_an_unguarded_lethal_shot_keeps_its_cause() {
                 assert_eq!(a.vitals.health, 0);
                 assert_eq!(a.vitals.death_message(), "Struck by an arrow");
             }
+        }
+        if shield {
+            assert!(!a.journal.has(Goal::Adventure));
+            assert!(l.hit_player(&mut a, p.feet, 100, false));
+        }
+        assert_eq!(a.journal.has(Goal::Adventure), owner.is_some());
+        let (mut shooter, _) = player(4, -2);
+        l.deliver_progress(&mut shooter);
+        assert_eq!(shooter.journal.has(Goal::Adventure), owner.is_some());
+        assert_eq!(shooter.journal.has(Goal::ShootArrow), !shield);
+    }
+}
+
+#[test]
+fn shield_wear_during_recovery_is_not_a_second_damage_criterion() {
+    use crate::progress::Goal;
+    for (age, counts) in [(9, false), (10, true)] {
+        let (mut l, mut w) = arena();
+        l.rules.pvp = true;
+        let (mut a, mut p) = player(7, 0);
+        p.yaw = -std::f32::consts::FRAC_PI_2;
+        a.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+        l.act(
+            &mut w,
+            &mut a,
+            Aim {
+                feet: p.feet,
+                direction: [-1., 0., 0.],
+                ..aim(0.)
+            },
+            false,
+            Some(Command::Use),
+        );
+        l.time += 5;
+        assert!(!l.hit_player_melee(&mut a, &p, point(-2, 0), 6, false, 3));
+        assert_eq!(a.pack.items.belt[0].unwrap().meta, 7);
+        for _ in 1..age {
+            l.tick_players(&mut w, [(&a, &p)]);
+            l.tick_avatar(&mut w, &mut a, &mut p, false);
+        }
+        l.launch_projectile(above(point(-2, 0), 1.), [3., 0., 0.], 262, Some(4));
+        l.tick_players(&mut w, [(&a, &p)]);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(a.vitals.health, 20);
+        assert_eq!(a.pack.items.belt[0].unwrap().meta, 14);
+        assert_eq!(a.journal.has(Goal::DeflectArrow), counts);
+        assert!(l.hit_player(&mut a, p.feet, 100, false));
+        for owner in [3, 4] {
+            let (mut hitter, _) = player(owner, -2);
+            l.deliver_progress(&mut hitter);
+            assert_eq!(hitter.journal.has(Goal::Adventure), (owner == 4) == counts);
         }
     }
 }

@@ -581,35 +581,55 @@ impl Machines {
         true
     }
     pub fn prime(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
+        self.prime_from(w, p, time, None)
+    }
+
+    pub fn prime_from(&mut self, w: &mut World, p: Cell, time: u64, player: Option<u64>) -> bool {
         if !read(w, p).is_tnt() {
             return false;
         }
         self.write(w, p, Block::Air);
-        self.prime_removed_tnt(w, p, time);
+        self.arm_tnt(w, p, time, player);
         true
     }
 
     /// Begin a normal fuse after the caller has removed the block. Mining
     /// must first run its own edit and support cleanup for unstable TNT.
     pub fn prime_removed_tnt(&mut self, w: &mut World, p: Cell, time: u64) {
+        self.arm_tnt(w, p, time, None);
+    }
+
+    fn arm_tnt(&mut self, w: &mut World, p: Cell, time: u64, player: Option<u64>) {
         self.remove_node(p);
         self.vibrate(w, p, time, 10, false);
-        self.start_fuse(p, time);
+        self.start_fuse(p, time, player);
         self.wake(p);
     }
 
     /// A dispensed charge is an entity. A circuit or container already
     /// occupying the outlet must retain its node until the explosion.
     pub fn dispense_tnt(&mut self, w: &mut World, p: Cell, time: u64) {
-        self.start_fuse(p, time);
+        self.start_fuse(p, time, None);
         self.vibrate(w, p, time, 14, false);
     }
 
-    fn start_fuse(&mut self, p: Cell, time: u64) {
+    fn start_fuse(&mut self, p: Cell, time: u64, player: Option<u64>) {
         self.fuses
             .entry(time.saturating_add(80))
             .or_default()
-            .push_back(p);
+            .push_back(Fuse::new(p, player));
+    }
+
+    /// A first tame can bind a solo player to a permanent ID mid-fuse.
+    pub fn assign_solo_fuses(&mut self, owner: u64) {
+        for fuse in self.fuses.values_mut().flatten() {
+            if let Fuse::Lit {
+                player: player @ 0, ..
+            } = fuse
+            {
+                *player = owner;
+            }
+        }
     }
 }
 
