@@ -2285,12 +2285,18 @@ mod tests {
                         .iter()
                         .filter(|v| crate::terrain::tile_index(v.tile) == front)
                         .collect();
-                    assert_eq!(entrance.len(), 6);
-                    assert!(
+                    // Four pieces form the rim. Honey fills one texel
+                    // of the two-texel recess when the home is full.
+                    let depth = if level == 5 { 1. } else { 2. };
+                    let at = |z: f32| {
                         entrance
                             .iter()
-                            .all(|v| (v.pos[axis] - sign * 0.14).abs() < 0.0001)
-                    );
+                            .filter(|v| (v.pos[axis] - sign * z).abs() < 0.0001)
+                            .count()
+                    };
+                    assert_eq!(entrance.len(), 5 * 6);
+                    assert_eq!(at(0.14), 4 * 6);
+                    assert_eq!(at(0.14 - depth * 0.28 / 16.), 6);
                 }
             }
         }
