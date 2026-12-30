@@ -108,7 +108,9 @@ Use a workstation to open its menu even when you are carrying a throwable item. 
 | Vines | Place vines on two walls that meet at a corner. Remove one wall and check that the other side stays in place. Shear the remaining vines to recover one cutting from the cell. |
 | Infested stone | In Survival above Peaceful difficulty, break infested stone to release a silverfish. A Silk Touch pickaxe recovers ordinary stone and leaves the fish undisturbed. |
 | End portal frame | In a Creative Overworld, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. If the portal stays closed, check the frame directions. |
-| Dragon egg | After the first dragon victory, use the egg on the exit fountain to move it to a nearby ledge. Dig out space under the supporting block, put a torch below it, then remove the support. The falling egg breaks into a collectible item. |
+| Dragon egg | After the first dragon victory, use the egg on the exit fountain to move it to a nearby ledge. In Survival, starting to mine the egg also makes it try to teleport. It can move up or down by up to seven blocks. If it finds no landing, keep mining to collect it. Dig out space under the supporting block, put a torch below it, then remove the support. The falling egg breaks into a collectible item. |
+
+A lower slab shades the soil directly below it even when its top is in full sun. Grass survives under an upper slab or a single snow layer. Two layers smother it. Place a torch beside a shelf to see its solid back block the light.
 
 ## Sounds and switches
 
@@ -134,5 +136,9 @@ A powered dust line running past a bell stays silent. Point the line at the bell
 Check older storage circuits before relying on their locks. Remove valuable items in the previous version or test in a copy first. A hopper beside a passing wire can now move items. Turn the wire toward the hopper or lock it with a lever.
 
 For a row of pistons, run dust on a row of stone beside the pistons. Each stone carries power from the dust above it to the piston at its side. A line running past newly placed pistons, dispensers and note blocks no longer powers them from the side. New wooden trapdoors ignore dust directly beneath them. Devices saved with the older behavior keep it until replaced.
+
+When a wire steps down a block, try swapping the riser between slime and glass. Slime conducts power. Glass leaves the downward path disconnected. A comparator can read a container through mud or soul sand. Pistons and TNT block that reading.
+
+A chest needs room for its lid. A conductor such as slime above either half of a double chest blocks the whole chest. Glass leaves it accessible. A sitting cat can guard an ordinary chest, but you can still open an Ender chest under a cat.
 
 A jukebox gives a redstone signal while a record plays. Use a comparator to read which record is loaded. A trapped chest powers the block directly underneath it while someone is looking inside.
