@@ -251,6 +251,8 @@ impl Desktop {
         crate::game_app::heading(ui, "Saved worlds");
         let clicked = ui
             .horizontal_wrapped(|ui| {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.folder_actions(ui);
                 let import = ui
                     .button("Import world…")
                     .on_hover_text(
@@ -315,12 +317,18 @@ impl Desktop {
                     selected = Some(path.clone());
                 }
                 ui.vertical(|ui| {
-                    if ui.button("Rename").clicked() {
+                    // Stack the two actions within the height of the world entry.
+                    ui.spacing_mut().button_padding = egui::vec2(6., 2.);
+                    let size = [
+                        ui.available_width(),
+                        (58. - ui.spacing().item_spacing.y) / 2.,
+                    ];
+                    if ui.add_sized(size, egui::Button::new("Rename")).clicked() {
                         self.rename = Some((i, summary.name.clone()));
                         self.error.clear();
                     }
                     if ui
-                        .button("Export")
+                        .add_sized(size, egui::Button::new("Export"))
                         .on_hover_text("Save a .rcworld file for browser or desktop")
                         .clicked()
                     {
@@ -356,7 +364,7 @@ impl Desktop {
     }
 
     fn fallen_menu(&mut self, ui: &mut egui::Ui) {
-        crate::game_app::heading(ui, "This Hardcore world has ended");
+        crate::game_app::heading(ui, "Hardcore world ended");
         if self.confirm_delete {
             ui.label("Permanently delete this world and its saved dimensions?");
             // The first focus target should be safe to confirm.

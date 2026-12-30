@@ -148,6 +148,7 @@ impl Settings {
             *self = Self::default();
         }
         ui.separator();
+        ui.add_space(7.);
         ui.label("Choose an action and press a button to swap. Menu cancels.");
         for (i, label) in ACTIONS.iter().enumerate() {
             if i == 9 {

@@ -182,6 +182,7 @@ pub(crate) fn menu_style(ui: &mut egui::Ui) {
         style.spacing.button_padding = egui::vec2(8., 5.);
     }
     for (kind, size) in [
+        (egui::TextStyle::Small, 14.),
         (egui::TextStyle::Body, 17.),
         (egui::TextStyle::Button, 17.),
         (egui::TextStyle::Monospace, 15.),

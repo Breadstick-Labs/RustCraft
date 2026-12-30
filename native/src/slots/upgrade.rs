@@ -242,9 +242,15 @@ impl Slot {
         let opened = Opened::read(path, &bytes)?;
         let (recovery, backup) = opened.recovery(path, &bytes)?;
         let mut message = format!(
-            "{} dimensions. {} migration steps. {} bytes in the committed checkpoint.",
+            "{} dimension{}. {} migration step{}. {} bytes in the committed checkpoint.",
             opened.parked.len() + 1,
+            if opened.parked.is_empty() { "" } else { "s" },
             opened.plan.applied.len(),
+            if opened.plan.applied.len() == 1 {
+                ""
+            } else {
+                "s"
+            },
             recovery.bytes()
         );
         if !opened.plan.applied.is_empty() {

@@ -597,7 +597,7 @@ impl Preferences {
                 if !narrow {
                     ui.add_sized([width - 254., 26.], egui::Label::new(a.label()).wrap());
                 }
-                let title = if waiting { "Press input…" } else { key };
+                let title = if waiting { "Waiting…" } else { key };
                 let r = ui
                     .add_sized(
                         [94., 26.],

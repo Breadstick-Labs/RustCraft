@@ -591,6 +591,27 @@ mod tests {
                         "{:?} {screen:?} {touch}",
                         actor.station
                     );
+                    if matches!(actor.station, Station::Workshop(..)) && h >= 500. {
+                        let hint = out
+                            .shapes
+                            .iter()
+                            .find_map(|s| match &s.shape {
+                                egui::Shape::Text(t) if t.galley.text().starts_with("Add ") => {
+                                    let rect = t.visual_bounding_rect();
+                                    assert!(s.clip_rect.intersect(screen).contains_rect(rect));
+                                    Some(rect)
+                                }
+                                _ => None,
+                            })
+                            .expect("workshop input hint");
+                        // The result and inputs precede the bag in paint order.
+                        assert!(
+                            slots[36..].iter().all(|(r, _)| r.bottom() < hint.top()),
+                            "{:?} {screen:?} hint overlaps the diagram",
+                            actor.station
+                        );
+                        assert!(slots[..36].iter().all(|(r, _)| r.top() > hint.bottom()));
+                    }
                     for (i, (r, clip)) in slots.into_iter().enumerate() {
                         assert!(
                             clip.contains_rect(r),

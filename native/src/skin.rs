@@ -245,6 +245,7 @@ mod tests {
     fn compact_picker_keeps_the_outfits_preview_and_done_visible() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = egui::Context::default();
+        crate::game_app::theme::configure_theme(&ctx);
         let mut wardrobe = Wardrobe::new(&ctx, ranger());
         let mut selection = String::new();
         wardrobe.show(dir.path());
