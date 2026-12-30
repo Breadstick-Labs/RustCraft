@@ -127,6 +127,8 @@ Put a creeper, dragon, piglin, skeleton, wither skeleton or zombie head on top t
 
 Use a piece of dust with no connections to change a cross into a dot. Connect a neighboring wire to see it rejoin the circuit. Try a sticky piston with a block in front of it. A pulse of one or two game ticks pushes the block and leaves it there. Hold power for at least three ticks to pull the block back when power stops.
 
+Place a repeater facing along a wire to carry the signal forward. Its output direction stays visible when it lights up. A powered repeater can lock another repeater from the side. Older repeaters keep working with the direction saved in their circuit.
+
 A powered dust line running past a bell stays silent. Point the line at the bell to ring it. The same direction check applies to doors, trapdoors, fence gates, powered and activator rails, rail junctions, shelves, heads, hoppers, TNT and big dripleaves. A powered block beside a hopper can still lock it.
 
 Check older storage circuits before relying on their locks. Remove valuable items in the previous version or test in a copy first. A hopper beside a passing wire can now move items. Turn the wire toward the hopper or lock it with a lever.
