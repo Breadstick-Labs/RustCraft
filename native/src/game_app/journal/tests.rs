@@ -387,23 +387,23 @@ fn secrets_can_be_revealed_and_completed_ones_move_to_the_regular_list() {
     let ctx = egui::Context::default();
     crate::game_app::theme::configure_theme(&ctx);
     let journal = Journal::default();
-    let render = |p: &Progress| {
+    let render = |p: &Progress, section: &str| {
         // Revealing everything also expands the monster and biome lists
         // above the secrets. Include those rows in the painted viewport.
         draw(&ctx, egui::vec2(320., 4096.), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 crate::game_app::theme::menu_style(ui);
-                journal.section_rows(ui, p, Goal::Hero.section());
+                journal.section_rows(ui, p, section);
             });
         })
     };
     let mut p = Progress::default();
     assert_eq!(GOALS.iter().filter(|g| g.secret()).count(), 8);
-    let hidden = render(&p);
+    let hidden = render(&p, Goal::Hero.section());
     assert!(hidden.contains(&"2 secrets".to_owned()));
     assert!(!hidden.iter().any(|s| s.contains(Goal::Hero.title())));
     p.award(Goal::Hero);
-    let found = render(&p);
+    let found = render(&p, Goal::Hero.section());
     assert!(
         found
             .iter()
@@ -416,7 +416,18 @@ fn secrets_can_be_revealed_and_completed_ones_move_to_the_regular_list() {
             .any(|s| s.contains(Goal::VoluntaryExile.title()))
     );
     ctx.memory_mut(|m| m.set_everything_is_visible(true));
-    assert!(render(&p).contains(&Goal::VoluntaryExile.title().to_owned()));
+    assert!(render(&p, Goal::Hero.section()).contains(&Goal::VoluntaryExile.title().to_owned()));
+    let empty = Progress::default();
+    for section in Goal::SECTIONS {
+        let revealed = render(&empty, section);
+        for goal in GOALS
+            .iter()
+            .filter(|g| g.secret() && g.section() == section)
+        {
+            let shown = revealed.iter().filter(|s| s.starts_with(goal.title()));
+            assert_eq!(shown.count(), 1, "{section} {goal:?}");
+        }
+    }
 }
 
 #[test]
