@@ -7,6 +7,14 @@ use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use web_time::SystemTime;
 
+// The spyglass and pumpkin masks paint over all middle-layer windows.
+// Notices must stay readable without taking a click away from gameplay.
+pub(super) fn feedback_area() -> egui::Area {
+    egui::Area::new("player_feedback".into())
+        .order(egui::Order::Foreground)
+        .interactable(false)
+}
+
 impl Desktop {
     pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context, actions: &Actions) {
         if actions.pressed(Binding::Hud) {
@@ -86,7 +94,13 @@ impl Desktop {
             self.journal
                 .observe_local(&self.explorer, announce.then_some(&mut self.chat));
         }
-        let locked = self.menu == Menu::Play && super::input::locked(&self.explorer);
+        // Books and rest replace the HUD without opening a station. Follow
+        // the inventory the player sees, including a pending local window.
+        let locked = self.menu == Menu::Play
+            && (self.controls_locked()
+                || self.book.is_some()
+                || self.chat.open
+                || self.sleep_transition().is_some());
         let room = ctx.screen_rect().size();
         let slots = if self.menu != Menu::Play
             || locked
@@ -149,27 +163,25 @@ impl Desktop {
             } else {
                 (anchor, width, msg, margin, font)
             };
-            egui::Area::new("player_feedback".into())
-                .anchor(anchor.0, anchor.1)
-                .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(Color32::from_black_alpha(215))
-                        .inner_margin(margin)
-                        .show(ui, |ui| {
-                            ui.set_max_width(width);
-                            for (index, line) in std::iter::once(msg)
-                                .chain(self.journal.messages().skip(1))
-                                .enumerate()
-                            {
-                                self.journal.message_row(
-                                    ui,
-                                    index,
-                                    egui::RichText::new(line).font(font.clone()),
-                                    gap.is_some(),
-                                );
-                            }
-                        });
-                });
+            feedback_area().anchor(anchor.0, anchor.1).show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_black_alpha(215))
+                    .inner_margin(margin)
+                    .show(ui, |ui| {
+                        ui.set_max_width(width);
+                        for (index, line) in std::iter::once(msg)
+                            .chain(self.journal.messages().skip(1))
+                            .enumerate()
+                        {
+                            self.journal.message_row(
+                                ui,
+                                index,
+                                egui::RichText::new(line).font(font.clone()),
+                                gap.is_some(),
+                            );
+                        }
+                    });
+            });
         }
     }
 

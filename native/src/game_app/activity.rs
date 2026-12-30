@@ -407,6 +407,19 @@ fn wake_tick(notice: Option<(Feedback, u64)>) -> Option<u64> {
     }
 }
 
+// The foreground fade replaces the HUD. Keep the visibility test for
+// timed journal notices and the fade itself on the same animation frame.
+fn sleep_overlay(
+    interaction: Interaction,
+    fraction: impl Fn(u64, u64) -> f32,
+) -> Option<(f32, bool)> {
+    if let Activity::Resting { started, .. } = interaction.activity {
+        return Some((fraction(started, REST_TICKS), true));
+    }
+    let wake = fraction(wake_tick(interaction.notice)?, 14);
+    (wake < 1.).then_some((1. - wake, false))
+}
+
 // Keep screen-reader announcements and the on-screen HUD in sync.
 fn sleep_caption(note: Option<Feedback>) -> std::borrow::Cow<'static, str> {
     match note {
@@ -717,17 +730,14 @@ impl Desktop {
         }
     }
 
+    pub(super) fn sleep_transition(&self) -> Option<(f32, bool)> {
+        sleep_overlay(self.explorer.interaction, |at, ticks| {
+            self.action_fraction(at, ticks)
+        })
+    }
+
     pub(super) fn sleep_hud(&self, ctx: &egui::Context) -> bool {
-        let interaction = self.explorer.interaction;
-        let (t, closing) = if let Activity::Resting { started, .. } = interaction.activity {
-            (self.action_fraction(started, REST_TICKS), true)
-        } else if let Some(at) = wake_tick(interaction.notice) {
-            let wake = self.action_fraction(at, 14);
-            if wake >= 1. {
-                return false;
-            }
-            (1. - wake, false)
-        } else {
+        let Some((t, closing)) = self.sleep_transition() else {
             return false;
         };
         let area = ctx.screen_rect();
@@ -775,7 +785,7 @@ impl Desktop {
                 7.6,
                 Color32::from_rgb(18, 25, 47),
             );
-            let caption = sleep_caption(interaction.message(self.life.time));
+            let caption = sleep_caption(self.explorer.interaction.message(self.life.time));
             let wake = format!(
                 "{} to wake",
                 self.prefs.use_hint(crate::survival_ui::touch())
@@ -1937,6 +1947,37 @@ mod tests {
             notice_text(Feedback::AimBed),
             notice_text(Feedback::BedSite)
         );
+    }
+
+    #[test]
+    fn sleep_keeps_notices_hidden_until_the_wake_overlay_has_cleared() {
+        let mut rest = Interaction {
+            activity: Activity::Resting {
+                started: 10,
+                head: [0, 80, 0],
+                foot: [0, 80, 1],
+                day: 0,
+                health: 20,
+            },
+            ..Default::default()
+        };
+        let at = |interaction, now: u64| {
+            sleep_overlay(interaction, |start, ticks| {
+                (now.saturating_sub(start) as f32 / ticks as f32).min(1.)
+            })
+        };
+        // A player can wait in a multiplayer bed beyond the normal timer.
+        assert_eq!(at(rest, 10), Some((0., true)));
+        assert_eq!(at(rest, 500), Some((1., true)));
+        rest.activity = Activity::Idle;
+        for outcome in [Feedback::Morning, Feedback::Rested, Feedback::NoSkip] {
+            rest.notice = Some((outcome, 500));
+            assert_eq!(at(rest, 500), Some((1., false)));
+            assert!(at(rest, 513).is_some());
+            assert_eq!(at(rest, 514), None);
+        }
+        rest.notice = Some((Feedback::Interrupted, 500));
+        assert_eq!(at(rest, 500), None);
     }
 
     #[test]
