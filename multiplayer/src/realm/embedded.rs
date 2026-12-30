@@ -142,6 +142,17 @@ impl SlotState<'_> {
                 }
                 Ok(format!("Achievement changes · {count}"))
             }
+            crate::commands::OwnerEdit::AdvancementMessages(value) => {
+                if let Some(show) = value {
+                    self.life.rules.show_advancement_messages = show;
+                    for life in self.other_life.values_mut() {
+                        life.rules.show_advancement_messages = show;
+                    }
+                }
+                Ok(crate::commands::advancement_messages(
+                    self.life.rules.show_advancement_messages,
+                ))
+            }
             crate::commands::OwnerEdit::Time(time) => {
                 self.life.set_world_time(time);
                 for life in self.other_life.values_mut() {
@@ -226,6 +237,45 @@ mod tests {
     use super::*;
     use rustcraft_survival::{Stack, progress::Mode};
     use rustcraft_voxel::Block;
+
+    #[test]
+    fn the_private_owner_can_mute_achievement_chat_before_sharing() -> Result<()> {
+        use crate::commands::{Role, solo};
+        let mut slot = SlotState {
+            player: &mut Player::new(71),
+            explorer: &mut Explorer::default(),
+            world: &mut World::new(71),
+            life: &mut Life::default(),
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        for dim in [Dimension::Nether, Dimension::End] {
+            slot.parked.insert(
+                dim,
+                World::with_generator(71, dim.generator_for(Generator::CURRENT)),
+            );
+            slot.other_life.insert(dim, Life::default());
+        }
+        let mut driver = slot.open()?;
+        for show in [false, true] {
+            let query = "/gamerule show_advancement_messages";
+            for line in [format!("{query} {show}"), query.to_owned()] {
+                let reply = solo(&line, Role::SoloCheats, |edit| {
+                    slot.private_command(&driver, edit)
+                        .map_err(anyhow::Error::msg)
+                })?;
+                assert_eq!(reply, format!("show_advancement_messages = {show}"));
+            }
+            slot.advance(&mut driver);
+            assert_eq!(slot.life.rules.show_advancement_messages, show);
+            assert!(
+                slot.other_life
+                    .values()
+                    .all(|l| l.rules.show_advancement_messages == show)
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn saved_profiles_follow_the_original_home_even_when_away() -> Result<()> {

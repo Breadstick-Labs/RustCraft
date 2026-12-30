@@ -146,6 +146,9 @@ struct Options {
     /// Allow food-based healing and Peaceful recovery.
     #[arg(long, env = "RUSTCRAFT_NATURAL_REGENERATION", action=clap::ArgAction::Set)]
     natural_regeneration: Option<bool>,
+    /// Announce new public achievements in shared chat.
+    #[arg(long, env = "RUSTCRAFT_SHOW_ADVANCEMENT_MESSAGES", action=clap::ArgAction::Set)]
+    show_advancement_messages: Option<bool>,
     /// Let the sun move and allow sleeping to advance the world clock.
     #[arg(long, env = "RUSTCRAFT_ADVANCE_TIME", action=clap::ArgAction::Set)]
     advance_time: Option<bool>,
@@ -283,7 +286,7 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         source("capacity"),
     );
     println!(
-        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) natural_regeneration={} ({}) advance_time={} ({}) sleep_percentage={} ({}) water_source_conversion={} ({}) lava_source_conversion={} ({})",
+        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) natural_regeneration={} ({}) advance_time={} ({}) sleep_percentage={} ({}) water_source_conversion={} ({}) lava_source_conversion={} ({}) show_advancement_messages={} ({})",
         rules.difficulty,
         rule("difficulty"),
         rules.spawn_animals,
@@ -302,6 +305,8 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         rule("water_source_conversion"),
         rules.lava_source_conversion,
         rule("lava_source_conversion"),
+        rules.show_advancement_messages,
+        rule("show_advancement_messages"),
     );
 }
 
@@ -353,6 +358,7 @@ async fn main() -> Result<()> {
         lava_source_conversion: o.lava_source_conversion,
         pvp: o.pvp,
         natural_regeneration: o.natural_regeneration,
+        show_advancement_messages: o.show_advancement_messages,
         advance_time: o.advance_time,
         sleep_percentage: o.sleep_percentage,
     };

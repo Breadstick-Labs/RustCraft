@@ -400,6 +400,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
             .env("RUSTCRAFT_DIFFICULTY", "easy")
             .env("RUSTCRAFT_SPAWN_ANIMALS", "false")
             .env("RUSTCRAFT_NATURAL_REGENERATION", "false")
+            .env("RUSTCRAFT_SHOW_ADVANCEMENT_MESSAGES", "false")
             .env("RUSTCRAFT_ADVANCE_TIME", "false")
             .env("RUSTCRAFT_SLEEP_PERCENTAGE", "55")
             .env("RUSTCRAFT_WATER_SOURCE_CONVERSION", "false")
@@ -500,6 +501,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
         serde_json::json!({
             "difficulty": "Easy", "spawn_animals": false, "spawn_monsters": false, "pvp": false,
             "natural_regeneration": false, "advance_time": false, "sleep_percentage": 55,
+            "show_advancement_messages": false,
             "mob_griefing": true, "water_source_conversion": false, "lava_source_conversion": true
         })
     );

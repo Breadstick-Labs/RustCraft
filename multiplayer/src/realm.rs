@@ -377,8 +377,12 @@ impl Realm {
 impl<S> Simulation<S> {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn announce_achievements(&self, chat: &mut crate::operators::Operators) {
+        let announce = self.layers[&Dimension::Overworld]
+            .life
+            .rules
+            .show_advancement_messages;
         for id in self.online.keys() {
-            chat.observe_achievements(id, self.explorers[id].public_achievements());
+            chat.observe_achievements(id, self.explorers[id].public_achievements(), announce);
         }
     }
 

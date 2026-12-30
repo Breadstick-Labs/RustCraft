@@ -38,6 +38,7 @@ pub(crate) enum Action {
     Stop,
     Kick(Id),
     Advancement(Vec<Id>, rustcraft_survival::life::AchievementEdit),
+    AdvancementMessages(Option<bool>),
     Give(Id, rustcraft_survival::Stack),
     Logic(Id, rustcraft_survival::life::logic::Edit),
     Teleport(Id, Id),
@@ -205,14 +206,15 @@ impl Operators {
     }
     /// Start from the welcome snapshot so nobody hears about a returning
     /// player's history. Only the title of a new public award goes to chat.
-    pub(crate) fn observe_achievements(&mut self, id: &Id, now: Completed) {
+    pub(crate) fn observe_achievements(&mut self, id: &Id, now: Completed, announce: bool) {
         let Some(session) = self.sessions.get_mut(id) else {
             return;
         };
+        // Keep up while muted so enabling announcements never replays history.
         let Some(old) = session.completed.replace(now) else {
             return;
         };
-        if old == now || session.role == Role::Agent {
+        if !announce || old == now || session.role == Role::Agent {
             return;
         }
         let name = session.name.clone();
@@ -308,6 +310,9 @@ impl Operators {
         let (verb, rest) = match commands::parse(command, role)? {
             Parsed::Time(time) => {
                 return Ok((Action::Time(time), format!("Set world time to {time}")));
+            }
+            Parsed::AdvancementMessages(value) => {
+                return Ok((Action::AdvancementMessages(value), String::new()));
             }
             Parsed::Advancement(args, change) => {
                 let targets = match args.split_ascii_whitespace().next() {
@@ -494,16 +499,16 @@ mod tests {
         ops.drained(&guest);
         let mut journal = rustcraft_survival::progress::Progress::default();
         journal.award(Goal::Iron);
-        ops.observe_achievements(&guest, journal.completed());
+        ops.observe_achievements(&guest, journal.completed(), true);
         for g in [Goal::Pack, Goal::Adventure, Goal::Bench, Goal::Eat] {
             journal.award(g);
         }
-        ops.observe_achievements(&guest, journal.completed());
+        ops.observe_achievements(&guest, journal.completed(), true);
         for g in [Goal::Froglights, Goal::TrimSet] {
             journal.award(g);
         }
-        ops.observe_achievements(&guest, journal.completed());
-        ops.observe_achievements(&guest, journal.completed());
+        ops.observe_achievements(&guest, journal.completed(), true);
+        ops.observe_achievements(&guest, journal.completed(), true);
         let expected = [Goal::Froglights, Goal::TrimSet]
             .map(|g| format!("Challenge complete · Scout · {}", g.title()));
         for id in [host, guest] {
@@ -511,7 +516,7 @@ mod tests {
         }
         ops.restrict_agent(&guest);
         journal.award(Goal::Nether);
-        ops.observe_achievements(&guest, journal.completed());
+        ops.observe_achievements(&guest, journal.completed(), true);
         assert!(ops.drained(&host).is_empty());
     }
 

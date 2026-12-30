@@ -110,7 +110,8 @@ impl GameHost {
             .join(id, name.clone(), self.admissions.capacity)?;
         self.realm.set_skin(id, skin);
         self.operators.joined(id, name);
-        self.operators.observe_achievements(&id, joined.0.completed);
+        self.operators
+            .observe_achievements(&id, joined.0.completed, false);
         self.connections.insert(id, session.clone());
         Ok(joined)
     }

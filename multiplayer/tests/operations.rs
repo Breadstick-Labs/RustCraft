@@ -6,11 +6,8 @@ use rustcraft_net::{
 };
 use tempfile::tempdir;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn advancement_edits_use_live_permissions_and_survive_reconnect() -> Result<()> {
-    use rustcraft_survival::progress::{GOALS, Goal};
-    let root = tempdir()?;
-    let cfg = Config {
+fn journal_world(root: &tempfile::TempDir) -> Result<Config> {
+    Ok(Config {
         bind: "127.0.0.1:0".parse()?,
         name: "Journal".into(),
         seed: "Milestones".into(),
@@ -19,7 +16,79 @@ async fn advancement_edits_use_live_permissions_and_survive_reconnect() -> Resul
         capacity: 2,
         code: String::new(),
         lan: false,
-    };
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn muting_achievement_chat_keeps_the_reward_and_never_replays_it() -> Result<()> {
+    use rustcraft_survival::{life::Explorer, progress::Goal};
+
+    let root = tempdir()?;
+    let cfg = journal_world(&root)?;
+    let rule = "gamerule show_advancement_messages";
+    let host = RunningHost::start(cfg.clone()).await?;
+    assert_eq!(
+        host.console(rule).await?,
+        "show_advancement_messages = true"
+    );
+    host.console("cheats off").await?;
+    assert!(host.console(&format!("{rule} false")).await.is_err());
+    host.console("cheats on").await?;
+    host.console(&format!("{rule} false")).await?;
+    host.shutdown().await?;
+
+    let host = RunningHost::start(cfg).await?;
+    assert!(!host.settings.rules.show_advancement_messages);
+    let target = || Target::direct(host.address, String::new());
+    let (mut a, _) = Client::connect(target(), "Miner", &root.path().join("miner")).await?;
+    let (mut b, _) = Client::connect(target(), "Scout", &root.path().join("scout")).await?;
+    let input = Input::default();
+    let enable = format!("/{rule} true");
+    let denied = a.exchange_chat(input, Some(enable.clone())).await?;
+    assert!(
+        denied
+            .chat
+            .iter()
+            .any(|m| m.contains("permission required"))
+    );
+    host.console("give Scout 667").await?;
+    let earned = b.exchange(input).await?;
+    let mut expected = Explorer::default();
+    expected.gear.gain(100);
+    let gear = earned.explorer.gear;
+    assert_eq!(
+        (gear.levels, gear.progress),
+        (expected.gear.levels, expected.gear.progress)
+    );
+    assert!(earned.explorer.journal.has(Goal::NetheriteHoe));
+    host.console("op Miner").await?;
+    let enabled = a.exchange_chat(input, Some(enable)).await?;
+    assert!(
+        enabled
+            .chat
+            .iter()
+            .any(|s| s == "show_advancement_messages = true")
+    );
+    assert!(!enabled.explorer.journal.has(Goal::NetheriteHoe));
+    host.console("give Scout 264").await?;
+    let message = format!("Achievement unlocked · Scout · {}", Goal::Diamonds.title());
+    let miner = a.exchange(input).await?;
+    let scout = b.exchange(input).await?;
+    for chat in [&earned.chat, &enabled.chat, &miner.chat, &scout.chat] {
+        assert!(!chat.iter().any(|s| s.contains(Goal::NetheriteHoe.title())));
+    }
+    for chat in [miner.chat, scout.chat] {
+        assert_eq!(chat.iter().filter(|s| **s == message).count(), 1);
+    }
+    drop((a, b));
+    host.shutdown().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn advancement_edits_use_live_permissions_and_survive_reconnect() -> Result<()> {
+    use rustcraft_survival::progress::{GOALS, Goal};
+    let root = tempdir()?;
+    let cfg = journal_world(&root)?;
     let host = RunningHost::start(cfg.clone()).await?;
     let scout = root.path().join("scout");
     let target = || Target::direct(host.address, String::new());

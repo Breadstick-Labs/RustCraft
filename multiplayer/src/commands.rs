@@ -60,6 +60,7 @@ commands! {
     "say" => Operator, "<message>", "say Welcome";
     "cheats" => Operator, "<on|off>", "cheats off";
     "time" => Cheat, "[set] <day|night|ticks>", "time set night";
+    "gamerule" => Cheat, "show_advancement_messages [true|false]", "gamerule show_advancement_messages false";
     "advancement" => Cheat, "<grant|revoke> <player> <only|until|from|through|everything> [goal] [step]", "advancement grant Scout only diamonds";
     "give" => CreativeOrOperator, "<player> <item-id> [count]", "give Scout 264 3";
     "logic" => CreativeOrOperator, "[edit|help]", "logic help items";
@@ -173,10 +174,17 @@ fn help(role: Role, query: &str) -> Result<String> {
 pub(crate) enum Parsed<'a> {
     Help(String),
     Advancement(&'a str, rustcraft_survival::life::AchievementEdit),
+    AdvancementMessages(Option<bool>),
     Give(&'a str, Stack),
     Time(u64),
     Logic(&'static str, Edit),
     Words(&'static str, &'a str),
+}
+
+const ADVANCEMENT_MESSAGES: &str = "show_advancement_messages";
+
+pub(crate) fn advancement_messages(enabled: bool) -> String {
+    format!("{ADVANCEMENT_MESSAGES} = {enabled}")
 }
 
 pub(crate) fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
@@ -259,6 +267,21 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
     *token = rest;
     let valid = match spec.name {
         "advancement" => return advancement::parse(rest, role, token),
+        "gamerule" => {
+            *token = first;
+            ensure!(
+                first.strip_prefix("minecraft:").unwrap_or(first) == ADVANCEMENT_MESSAGES,
+                "Use /gamerule {ADVANCEMENT_MESSAGES} [true|false]"
+            );
+            *token = tail;
+            let value = match tail {
+                "" => None,
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => bail!("Expected true or false"),
+            };
+            return Ok(Parsed::AdvancementMessages(value));
+        }
         "help" => {
             *token = tail;
             ensure!(
@@ -378,6 +401,7 @@ pub fn correction(text: &str, role: Role) -> Option<String> {
 pub enum OwnerEdit<'a> {
     Time(u64),
     Advancement(rustcraft_survival::life::AchievementEdit),
+    AdvancementMessages(Option<bool>),
     Creative(&'a str),
 }
 
@@ -407,6 +431,7 @@ pub fn solo(
         Parsed::Words("me", action) => Ok(format!("* Owner {action}")),
         Parsed::Time(time) => edit(OwnerEdit::Time(time)),
         Parsed::Advancement(_, change) => edit(OwnerEdit::Advancement(change)),
+        Parsed::AdvancementMessages(value) => edit(OwnerEdit::AdvancementMessages(value)),
         Parsed::Give(rest, _) => {
             let item = split(rest).1;
             edit(OwnerEdit::Creative(&format!("/give @s {item}")))
@@ -477,6 +502,10 @@ pub fn suggest(line: &str, caret: usize, role: Role, players: &[String]) -> Sugg
             ("cheats", []) => &["on", "off"],
             ("time", []) => &["set", "day", "night"],
             ("time", ["set"]) => &["day", "night"],
+            ("gamerule", []) => &[ADVANCEMENT_MESSAGES],
+            ("gamerule", [ADVANCEMENT_MESSAGES | "minecraft:show_advancement_messages"]) => {
+                &["true", "false"]
+            }
             ("whitelist", []) => &["on", "off", "list", "add", "remove"],
             ("logic" | "test", []) if role == Role::Console => &["help"],
             ("logic", []) => &[

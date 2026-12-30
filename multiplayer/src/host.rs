@@ -133,6 +133,17 @@ impl GameHost {
             }
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
+            Action::AdvancementMessages(value) => {
+                if value.is_some() {
+                    self.realm.configure(RuleOptions {
+                        show_advancement_messages: value,
+                        ..Default::default()
+                    });
+                }
+                return Ok(crate::commands::advancement_messages(
+                    self.realm.settings().rules.show_advancement_messages,
+                ));
+            }
             Action::Kick(target) => {
                 if let Some(conn) = self.connections.remove(&target) {
                     conn.send_replace(());
