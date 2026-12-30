@@ -4,47 +4,76 @@ use super::{grain, grove::soil};
 type Rgb = [u8; 3];
 
 pub(super) fn farmland(face: u32, x: u32, y: u32) -> Rgb {
-    let n = grain(60, x, y);
-    let lip = 2 + grain(60, x / 2, 0) % 2;
-    if face == 2 || (face == 0 && y > lip) {
-        return soil(x, y);
+    let ground = soil(x, y);
+    let cut = [3, 4, 3, 3, 4, 2, 3, 4, 4, 3, 3, 2, 3, 3, 4, 2][x as usize];
+    if face == 2 || face == 0 && y > cut {
+        return ground;
     }
     if face == 0 {
-        return if y == lip {
-            [97, 54, 40]
+        return if y == cut {
+            ground.map(|v| v - v / 5)
         } else {
-            [119, 72, 48]
+            ground.map(|v| v - v / 8)
         };
     }
-    // Dark furrows run the full length. Vary the broken clods on the ridges.
-    let clod = grain(63, x / 2, y / 2) % 5;
-    match (x % 4, n % 9) {
-        (0, 0..=2) => [92, 53, 38],
-        (0, _) | (1, 4..=6) => [68, 40, 34],
-        (1, _) => [94, 54, 38],
-        (_, 0) => [150, 111, 82],
-        (_, 1) => [95, 57, 42],
-        (2, _) if clod >= 2 => [155, 99, 60],
-        _ if clod == 1 => [141, 81, 47],
-        _ => [116, 69, 46],
+    // Each furrow loosens into the neighbouring clods. A lifted
+    // shoulder catches light across the top but stops at the edge.
+    let drift = grain(64, x / 4, y / 3) % 9;
+    let channel = (x + u32::from(drift == 0)) % 4;
+    match (channel, drift) {
+        (0, 0..=6) => ground.map(|v| v - v / 3),
+        (1, 2..=4) => [86, 53, 35],
+        (2, 0..=4) => ground.map(|v| v + v / 7),
+        _ => ground,
     }
 }
 
 pub(super) fn mycelium(face: u32, x: u32, y: u32) -> Rgb {
-    let n = grain(110, x, y);
-    let lip = 3 + grain(90, x / 2, 0) % 3 + u32::from(x % 5 == 1);
-    if face == 2 || (face == 0 && y > lip) {
+    let lip = [4, 5, 3, 4, 7, 5, 3, 3, 4, 4, 6, 5, 3, 4, 5, 4][x as usize];
+    if face == 2 || face == 0 && y > lip {
         return soil(x, y);
     }
     if face == 0 && y == lip {
-        return [90, 66, 78];
+        return [76, 54, 46];
     }
-    let vein = (x + y / 2 + grain(2, x / 4, y / 3) % 7) % 7;
-    match (vein, n % 9) {
-        (0, 0..=4) => [214, 188, 164],
-        (0 | 1, _) => [177, 147, 157],
-        (2, _) | (_, 0) => [119, 95, 125],
-        _ => [148, 122, 142],
+    let strand = if face == 0 {
+        matches!(
+            (x, y),
+            (3, 2..=3) | (4, 3..=5) | (9, 2..=3) | (10, 4) | (13, 2) | (14, 3)
+        )
+    } else {
+        matches!(
+            (x, y),
+            (2..=4, 4)
+                | (4, 5)
+                | (5, 6)
+                | (3, 3)
+                | (6, 7..=9)
+                | (5, 10)
+                | (7..=8, 7)
+                | (12, 1..=2)
+                | (11, 3)
+                | (10, 4)
+                | (13, 3)
+                | (14, 4)
+                | (11, 12)
+                | (12, 13..=14)
+                | (13, 12)
+                | (10, 11)
+                | (9, 11)
+                | (0..=1, 12)
+                | (2, 13)
+        )
+    };
+    let cluster = grain(110, x / 2, y / 2) % 9;
+    if strand && cluster != 0 {
+        return [164, 134, 122];
+    }
+    match (cluster, grain(111, x, y) % 7) {
+        (_, 0) => [105, 83, 75],
+        (0..=2, 1..=3) => [122, 102, 101],
+        (3..=5, 2..=4) => [96, 85, 93],
+        _ => [115, 96, 100],
     }
 }
 

@@ -3101,8 +3101,8 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     let view = s.pos - camera.eye.xyz;
     let dist = length(view);
     let fine = floor(inside * 8.);
-    let noise = (hash(fine) - 0.5) * 0.085 * (1. - smoothstep(18., 48., dist));
-    let mottling = (hash(floor(inside)) - 0.5) * 0.065;
+    let noise = (hash(fine) - 0.5) * 0.052 * (1. - smoothstep(18., 48., dist));
+    let mottling = (hash(floor(inside)) - 0.5) * 0.038;
     var base = s.color * (1. + noise + mottling);
 
     // Grass overhang follows the voxel top. Bark varies in vertical strips.

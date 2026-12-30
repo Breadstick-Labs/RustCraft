@@ -999,12 +999,11 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Bricks if wall => [0.66, 0.37, 0.28],
         Block::Sandstone if wall => [0.86, 0.76, 0.55],
         Block::MossyCobblestone if wall => [0.36, 0.43, 0.30],
-        Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
-        Block::Grass => [0.52, 0.34, 0.22],
-        Block::Dirt => [0.48, 0.34, 0.22],
-        Block::Stone => [0.54, 0.56, 0.55],
-        Block::EndStone => [0.84, 0.83, 0.58],
-        Block::Obsidian => [0.185, 0.145, 0.26],
+        Block::Grass if axis == 1 && positive => [0.38, 0.54, 0.23],
+        Block::Grass | Block::Dirt => [0.54, 0.37, 0.24],
+        Block::Stone => [0.48, 0.48, 0.49],
+        Block::EndStone => [0.90, 0.87, 0.64],
+        Block::Obsidian => [0.082, 0.055, 0.13],
         b if matches!(b.launch_id(), 4382..=4384) => {
             crate::textures::passage::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
@@ -1013,8 +1012,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::DragonEgg => [0.15, 0.09, 0.21],
         Block::Bedrock => [0.25, 0.26, 0.27],
         Block::CoalOre => [0.35, 0.35, 0.34],
-        Block::Sand => [0.86, 0.77, 0.54],
-        Block::Gravel => [0.55, 0.51, 0.48],
+        Block::Sand => [0.89, 0.82, 0.63],
+        Block::Gravel => [0.52, 0.49, 0.50],
         Block::Water => [0.22, 0.52, 0.64],
         Block::Log => [0.41, 0.29, 0.17],
         Block::Leaves | Block::PlacedLeaves => [0.24, 0.45, 0.19],
@@ -1027,7 +1026,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
                     0.41 + strength * 0.45,
                 ]
             }
-            4 | 48 => [0.41, 0.45, 0.44],
+            4 => [0.47, 0.46, 0.48],
+            48 => [0.40, 0.44, 0.35],
             78 | 80 => [0.89, 0.94, 0.97],
             151..=153 => crate::textures::timber::pigment(block),
             154 | 155 => [0.29, 0.22, 0.14],
@@ -1730,6 +1730,9 @@ fn mesh_groups(
                     if partial_block(block) {
                         if axis == 1 && positive {
                             debug_assert!(rustcraft_voxel::shape::layer_height(block).is_some());
+                            if models::buried_soil(block, p, &read) {
+                                continue;
+                            }
                             let light = if OCCLUDES[block as usize] {
                                 p[1] += 1;
                                 models::surface_light(p, axis, &field, &read)
