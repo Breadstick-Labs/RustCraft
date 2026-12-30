@@ -264,8 +264,8 @@ pub(super) fn append(
         };
         pod = [
             walls.shape_at(p, block, read).parts()[0],
-            stem([7, 12, 2 + age], [9, 14, 4 + age]),
-            stem([7, 14, 0], [9, 16, 4 + age]),
+            stem([7, 12, 2 + age], [8, 14, 3 + age]),
+            stem([7, 14, 0], [8, 15, 3 + age]),
         ];
         &pod[..]
     } else if block.launch_id() == 203 {
