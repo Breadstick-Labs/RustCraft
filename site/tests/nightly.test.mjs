@@ -72,20 +72,29 @@ test('the preview keeps the real website and points all downloads at one prerele
   const dir = temp(t)
   const identity = { repo, sha: main, tag: 'nightly-123-1', version: '1.6.0' }
   const github = 'https://github.com/' + repo
+  const stable = 'https://rustcraft.breadsticklabs.com'
+  const preview = 'https://rustcraft-preview.breadsticklabs.com'
   const downloads = [...packages.filter(name => name !== web), sums]
   const links = downloads.map(name => '<a href="' + github + '/releases/download/v1.6.0/' + name + '">').join('')
   for (const folder of ['play', 'studio']) {
     mkdirSync(join(dir, folder))
-    writeFileSync(join(dir, folder, 'index.html'), github + '/blob/v1.6.0/docs/touch.md')
+    writeFileSync(join(dir, folder, 'index.html'), stable + '/' + folder + '/ ' + github + '/blob/v1.6.0/docs/touch.md')
   }
   for (const file of ['_headers', 'sitemap.xml', 'play.js']) writeFileSync(join(dir, file), '')
-  writeFileSync(join(dir, 'index.html'), 'Version 1.6.0 ' + github + '/releases/tag/v1.6.0' +
+  writeFileSync(join(dir, 'sitemap.xml'), stable + '/play/')
+  writeFileSync(join(dir, 'index.html'), stable + '/ Version 1.6.0 ' + github + '/releases/tag/v1.6.0' +
     '<details name="server-setup" open>ghcr.io/image</details>' + links)
   assert.throws(() => prepare(dir, { ...identity, tag: 'v1.6.0' }), /Invalid/)
   prepare(dir, identity)
   const html = readFileSync(join(dir, 'index.html'), 'utf8')
   assert.match(html, /Nightly 1.6.0 · aaaaaaa/)
   assert.doesNotMatch(html, /v1.6.0|ghcr.io/)
+  for (const path of ['', 'play/', 'studio/']) {
+    const page = readFileSync(join(dir, path, 'index.html'), 'utf8')
+    assert.ok(page.includes(preview + '/' + path))
+    assert.ok(!page.includes(stable))
+  }
+  assert.equal(readFileSync(join(dir, 'sitemap.xml'), 'utf8'), preview + '/play/')
   for (const name of downloads) assert.ok(html.includes('/download/nightly-123-1/' + name))
   assert.ok(readFileSync(join(dir, 'play/index.html'), 'utf8').includes('/blob/' + main + '/'))
 })
