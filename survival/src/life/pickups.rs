@@ -7,6 +7,31 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const DROP_DELAY: u32 = 10;
 const TOSS_DELAY: u32 = 40;
+
+impl super::Explorer {
+    /// First top up matching hands, then try the rest of the inventory.
+    /// A chest hides offhand changes until its inventory listener closes.
+    pub(super) fn pick_up_drop(&mut self, stack: crate::Stack) -> Option<crate::Stack> {
+        let mut rest = Some(stack);
+        let mut merge = |slot: &mut Option<crate::Stack>| {
+            rest.is_some()
+                && slot.is_some_and(|held| held.matches(stack))
+                && crate::Pack::transfer(&mut rest, slot, false)
+        };
+        let selected = self
+            .pack
+            .items
+            .belt
+            .get_mut(self.selected)
+            .is_some_and(&mut merge);
+        let offhand = merge(&mut self.gear.offhand);
+        let left = rest.and_then(|s| self.pack.items.reclaim(s));
+        if selected || rest != left || offhand && !self.external_menu() {
+            self.received_item(stack);
+        }
+        left
+    }
+}
 // Still-water flotation: a drop floats with its bottom center a draft
 // below the waterline; LIFT nudges it back inside the rest band.
 const BUOY_LIFT: f32 = 0.02;

@@ -2905,9 +2905,8 @@ impl Life {
             if !self.pickups.can_collect(e, feet) {
                 return true;
             }
-            let left = a.pack.items.reclaim(stack);
+            let left = a.pick_up_drop(stack);
             if left != Some(stack) {
-                a.received_item(stack);
                 if left.is_none()
                     && let Some(id) = self.pickups.delivering_allay(e.id)
                 {
