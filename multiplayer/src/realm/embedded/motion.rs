@@ -23,7 +23,7 @@ impl Phase {
         })
     }
 
-    fn position(self, path: [[f32; 3]; 4]) -> Option<[f32; 3]> {
+    fn position(&self, path: [[f32; 3]; 4]) -> Option<[f32; 3]> {
         // Reject a discontinuity in any step shown so far. A Creative
         // sprint can legitimately cover more than a block in a whole tick.
         for pair in path[..=self.count].windows(2) {
