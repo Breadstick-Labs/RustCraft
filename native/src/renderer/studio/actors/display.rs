@@ -1141,6 +1141,21 @@ impl Display {
             (center, radius)
         };
         let focus = FEET + Vec3::Y * lift(lo) + center;
+        let framing = Model {
+            center: focus,
+            radius,
+            size,
+            clock: time,
+            daylight,
+        };
+        let listener = match self.actor {
+            Actor::Mob(Mob::Creature {
+                kind: Creature::Blaze | Creature::Enderman | Creature::Endermite | Creature::Wither,
+                ..
+            }) => (framing.camera(self).0 - Vec3::Y * 1.62).into(),
+            _ if self.actor.glow_squid() => focus.into(),
+            _ => [0.; 3],
+        };
         let mut village = rustcraft_survival::life::recovery::VillageView::default();
         let carrying = self.actor.name() == "Allay"
             && matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
@@ -1200,11 +1215,7 @@ impl Display {
                         elixirs: mirrors.as_ref(),
                         notes: &[],
                         devices: Default::default(),
-                        listener: if self.actor.glow_squid() {
-                            focus.into()
-                        } else {
-                            [0.; 3]
-                        },
+                        listener,
                         view_yaw: 0.,
                         encounter: view,
                         furnishings: &furnishings,
@@ -1314,13 +1325,7 @@ impl Display {
             };
             update(&cast, &view, count, time, burst);
         }
-        Model {
-            center: focus,
-            radius,
-            size,
-            clock: time,
-            daylight,
-        }
+        framing
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1340,7 +1345,9 @@ pub(in crate::renderer::studio) struct Model {
 }
 
 impl Model {
-    pub fn draw(&self, stage: &mut Stage, target: &Target, display: Display) {
+    // The billboard and mesh passes use the same turntable, including
+    // the raised viewpoint in a low field shot.
+    fn camera(&self, display: Display) -> (Vec3, f32, f32) {
         let pitch = if display.field {
             display.pitch.max(0.)
         } else {
@@ -1354,13 +1361,18 @@ impl Model {
         } else {
             1.16
         };
-        let distance = self.radius * padding / ((fov * 0.5).sin() * display.zoom.exp());
+        let half = self.radius * padding / display.zoom.exp();
+        let distance = half / (fov * 0.5).sin();
         let mut eye = self.center + orbit * Vec3::Z * distance;
         if display.field {
             eye.y = eye.y.max(FEET.y + 0.045);
         }
+        (eye, fov, half)
+    }
+
+    pub fn draw(&self, stage: &mut Stage, target: &Target, display: Display) {
+        let (eye, fov, half) = self.camera(display);
         let projection = if display.parallel {
-            let half = self.radius * padding / display.zoom.exp();
             let width = half * target.aspect;
             Mat4::orthographic_rh(-width, width, -half, half, 0.01, 150.)
         } else {

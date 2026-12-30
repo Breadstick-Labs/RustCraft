@@ -15,9 +15,18 @@ pub(super) struct Dust<'a> {
 }
 impl<'a> Dust<'a> {
     pub(super) fn new(vertices: &'a mut Vec<Vertex>, frame: &ActorFrame<'_>) -> Self {
+        let eye = Vec3::from(frame.listener) + Vec3::Y * 1.62;
+        // A film has no local player. Its listener is already at the
+        // camera, including for a passenger or a first-person shot.
+        #[cfg(feature = "item-studio")]
+        let eye = if frame.shot_seats.is_some() {
+            Vec3::from(frame.listener)
+        } else {
+            eye
+        };
         Self {
             vertices,
-            eye: Vec3::from(frame.listener) + Vec3::Y * 1.62,
+            eye,
             tick: frame.tick,
             left: 4096,
         }
@@ -235,6 +244,7 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swa
     dust.bubbles(frame.world);
     super::bees::append(&mut dust, frame);
     swarm.draw(&mut dust);
+    super::auras::append(&mut dust, frame);
 }
 
 #[test]
