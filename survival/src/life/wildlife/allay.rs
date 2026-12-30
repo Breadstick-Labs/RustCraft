@@ -140,6 +140,7 @@ impl Life {
             *a.held_mut(slot) = Some(sample);
             if let Some(cargo) = c.cargo.take() {
                 self.drop_stack(at, cargo);
+                self.pickups.allay_delivery(self.next_id, id, [0.; 3]);
             }
             true
         }

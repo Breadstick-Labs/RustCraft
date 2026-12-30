@@ -361,6 +361,35 @@ fn allay_keeps_the_route_and_cargo_while_only_the_depot_column_is_absent() {
 }
 
 #[test]
+fn a_player_delivery_checks_the_block_directly_under_the_actual_target() {
+    use crate::progress::Goal as Award;
+
+    for prone in [false, true] {
+        let (mut l, mut w, id) = pen();
+        let cake = Stack::one(354);
+        give(&mut l, cake);
+        l.families.allays.get_mut(&id).unwrap().cargo = Some(cake);
+        w.set(0, 101, 0, Block::NoteBlock);
+        l.entities[0].at = [0.5, 102.1, -1.5];
+        let mut player = Observer::at([0.5, 102., 0.5]);
+        player.owner = 7;
+        player.position_only = false;
+        if prone {
+            player.height = rustcraft_voxel::player::PRONE_HEIGHT;
+            player.eye = above(player.feet, rustcraft_voxel::player::PRONE_EYE);
+        }
+        l.time += 1;
+        l.wildlife_step(&mut w, &[player]);
+        let courier = &l.families.allays[&id];
+        assert!(courier.rhythm.depot().is_none());
+        assert!(courier.cargo.is_none());
+        let mut owner = actor(7, None);
+        l.deliver_progress(&mut owner);
+        assert_eq!(owner.journal.has(Award::AllayCake), prone);
+    }
+}
+
+#[test]
 fn cake_requires_note_delivery_and_retrieval_credits_the_actual_collector() {
     use crate::progress::Goal as Award;
     for item in [354, 1] {

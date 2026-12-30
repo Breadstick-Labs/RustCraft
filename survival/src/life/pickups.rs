@@ -24,8 +24,10 @@ struct Motion {
     tossed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thrower: Option<u64>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    from_allay: bool,
+    // Creature and player IDs are separate namespaces. Only a player
+    // thrower can be reassigned when a solo world moves to a server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    allay: Option<u64>,
     // Dolphin play delays retrieval without extending the drop's lifetime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     play_until: Option<u32>,
@@ -221,16 +223,16 @@ impl Motions {
         }
     }
 
-    pub(super) fn was_delivered_by_allay(&self, id: u64) -> bool {
-        self.0.get(&id).is_some_and(|m| m.from_allay)
+    pub(super) fn delivering_allay(&self, id: u64) -> Option<u64> {
+        self.0.get(&id)?.allay
     }
 
-    pub(super) fn allay_delivery(&mut self, id: u64, velocity: Point) {
+    pub(super) fn allay_delivery(&mut self, id: u64, courier: u64, velocity: Point) {
         self.0.insert(
             id,
             Motion {
                 velocity,
-                from_allay: true,
+                allay: Some(courier),
                 ..Default::default()
             },
         );
@@ -406,7 +408,7 @@ impl Motions {
         if *v == [0.; 3]
             && !motion.tossed
             && motion.play_until.is_none()
-            && !motion.from_allay
+            && motion.allay.is_none()
             && motion.thrower.is_none()
         {
             self.remove(item.id);
@@ -440,7 +442,7 @@ impl Motions {
                 Some(m) if m.play_until.is_some_and(|end| entities[i].age < end) => continue,
                 // Never merge a delivery into an unrelated pile. A player
                 // picking up a single item must know which one it was.
-                Some(m) if m.from_allay || m.tossed && m.thrower.is_none() => continue,
+                Some(m) if m.allay.is_some() || m.tossed && m.thrower.is_none() => continue,
                 Some(m) => m.thrower,
                 None => None,
             };
