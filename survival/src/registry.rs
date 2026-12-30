@@ -279,7 +279,7 @@ mod tests {
             ("state 11786 SnowLayer2 78", "state 11786 SnowLayer3 78"),
             (
                 "state 12110 RepeaterNorth 93",
-                "state 12110 RepeaterEast 93",
+                "state 12110 RepeaterSouth 93",
             ),
             ("slot 1902 844 0 1", "slot 1902 843 0 1"),
             ("bundle 780 1 320 1", "bundle 780 1 321 1"),
@@ -322,7 +322,7 @@ mod tests {
             ),
         ] {
             let changed = rows.replace(original, remapped);
-            assert_eq!(rows.len(), changed.len());
+            assert_eq!(rows.len(), changed.len(), "{original} -> {remapped}");
             assert_ne!(
                 wire_fingerprint(),
                 <[u8; 32]>::from(Sha256::digest(changed)),
