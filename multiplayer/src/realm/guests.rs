@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn first_tame_cannot_claim_an_online_or_saved_guests_credit() -> Result<()> {
         use rustcraft_survival::progress::Goal;
-        for connected in [true, false] {
+        for (at_hit, at_delivery) in [(true, true), (true, false), (false, true), (false, false)] {
             let mut sim = Simulation::new(91, Generator::CURRENT, Mode::Survival)?;
             let player =
                 Player::at_spawn(&mut sim.layers.get_mut(&Dimension::Overworld).unwrap().world);
@@ -242,7 +242,7 @@ mod tests {
             let guest = [1; 32];
             sim.admit_guest(guest, "Visitor".into(), 2)?;
             assert_eq!(sim.explorers[&guest].owner, 1);
-            if !connected {
+            if !at_hit {
                 sim.leave(&guest);
             }
             sim.step();
@@ -261,7 +261,15 @@ mod tests {
             let mut victim = Explorer::default();
             victim.owner = 9;
             assert!(life.hit_player_from(&mut victim, feet, 50, false, Some(1)));
-            assert!(life.has_pending_progress());
+            // A saved owner ID alone cannot identify a live attacker.
+            // Credit queued for a real attacker cannot pass to the host.
+            assert_eq!(victim.journal.has(Goal::Adventure), at_hit);
+            assert_eq!(life.has_pending_progress(), at_hit);
+            if !at_hit && at_delivery {
+                sim.admit_guest(guest, "Visitor".into(), 2)?;
+            } else if at_hit && !at_delivery {
+                sim.leave(&guest);
+            }
             sim.step();
             let host = &sim.explorers[&OWNER];
             assert!(host.journal.has(Goal::Tame));
@@ -271,8 +279,13 @@ mod tests {
             assert_ne!(host.owner, sim.explorers[&guest].owner);
             assert!(!host.journal.has(Goal::Adventure));
             let visitor = &sim.explorers[&guest];
-            assert_eq!(visitor.journal.has(Goal::Adventure), connected);
+            assert_eq!(visitor.journal.has(Goal::Adventure), at_hit && at_delivery);
             assert!(!visitor.journal.has(Goal::Tame));
+            assert!(
+                !sim.layers[&Dimension::Overworld]
+                    .life
+                    .has_pending_progress()
+            );
         }
         Ok(())
     }
