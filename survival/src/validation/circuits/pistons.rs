@@ -179,6 +179,18 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
         // This matrix checks a full stroke including the return trip.
         assert!(m.interact(&mut w, switch, 3));
         m.tick(&mut w, 3);
+        if let Some((sensor, strength)) = sensor_two_blocks_away(b) {
+            // The first lever click reaches a resting sensor during the stroke.
+            // It must stay in place through its pulse and cooldown.
+            assert_eq!(read(&mut w, head), sensor, "{b:?}");
+            assert_eq!(m.signal(head), strength, "{b:?}");
+            assert_eq!(m.sculk_frequency(head), 10, "{b:?}");
+            assert_eq!(read(&mut w, end), Air, "{b:?}");
+            let cooldown = 3 + if b.launch_id() == 4329 { 10 } else { 30 };
+            m.tick(&mut w, cooldown);
+            assert_eq!(m.signal(head), 0, "{b:?}");
+            m.tick(&mut w, cooldown + 10);
+        }
         assert_eq!(
             (read(&mut w, head), read(&mut w, end)),
             (restored, if response == "push_only" { b } else { Air }),
