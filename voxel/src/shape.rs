@@ -473,6 +473,15 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
         }
 }
 
+/// Distance in sixteenths that dust sits below its saved cell. Only
+/// these two recessed surfaces can support a redstone trail.
+pub const fn wire_recess(base: Block) -> u8 {
+    match base {
+        Block::SoulSand | Block::Mud => 16 - layer_height(base).unwrap(),
+        _ => 0,
+    }
+}
+
 /// The same rule for passive signal transmission, dust steps and bat roosts.
 /// Barriers conduct despite being transparent to light.
 /// Glowstone and sea lanterns block skylight but behave like glass in a circuit.

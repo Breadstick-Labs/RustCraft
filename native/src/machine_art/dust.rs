@@ -148,8 +148,7 @@ fn direction(face: &shape::Bounds) -> usize {
 }
 
 fn bed(base: Block) -> f32 {
-    // Soul sand supports a trail two texels below the usual plane.
-    f32::from(shape::layer_height(base).unwrap_or(16)) / 16. - 1. + LIFT
+    LIFT - f32::from(shape::wire_recess(base)) / 16.
 }
 
 fn patch(out: &mut Vec<Vertex>, p: Vec3, u: Vec3, v: Vec3, color: [f32; 3]) {

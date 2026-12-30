@@ -959,18 +959,34 @@ impl Player {
                     !b.is_fluid() || bucket && (b.is_water_source() || b == Block::Lava)
                 }
             };
-            if b != Block::Air
-                && targetable
-                && let Some((distance, face)) = ray_hit(
-                    world,
-                    cell,
-                    b,
-                    origin - cell.as_vec3(),
-                    direction,
-                    range,
-                    matches!(ray, Ray::Pick { bucket: true } | Ray::Sight),
-                )
+            if !targetable || b == Block::Air {
+                continue;
+            }
+            let local = origin - cell.as_vec3();
+            let hit = ray_hit(
+                world,
+                cell,
+                b,
+                local,
+                direction,
+                range,
+                matches!(ray, Ray::Pick { bucket: true } | Ray::Sight),
+            );
+            // A shallow ray can enter the gap above mud or soul sand
+            // without ever crossing the cell that owns the dust.
+            if crate::shape::wire_recess(b) != 0
+                && let Some(wire) = world.loaded_block((cell + IVec3::Y).to_array())
+                && wire.launch_id() == 55
+                && let Some((distance, axis)) =
+                    wire_bed_hit(wire, b, local - Vec3::Y, direction, range)
+                && hit.is_none_or(|(floor, _)| distance < floor)
             {
+                let cell = cell + IVec3::Y;
+                let mut previous = cell;
+                previous[axis] -= step[axis];
+                return Some((Hit { cell, previous }, distance));
+            }
+            if let Some((distance, face)) = hit {
                 let previous = cell + face;
                 return Some((Hit { cell, previous }, distance));
             }
@@ -1163,6 +1179,22 @@ pub fn surface_distance(
     .map(|(distance, _)| distance)
 }
 
+// Shift only the flat deposit. Climbing strands have their own bounds.
+fn wire_bed_hit(
+    wire: Block,
+    base: Block,
+    local: Vec3,
+    dir: Vec3,
+    range: f32,
+) -> Option<(f32, usize)> {
+    let recess = f32::from(crate::shape::wire_recess(base)) / 16.;
+    crate::shape::at(wire, [Block::Air; 4], false).parts()[0].intersection(
+        local + Vec3::Y * recess,
+        dir,
+        range,
+    )
+}
+
 // The surface of a partial block can be behind the boundary crossed on
 // entering its cell. The distance query and the primary ray must agree.
 fn ray_hit(
@@ -1197,16 +1229,21 @@ fn ray_hit(
     };
     let (distance, axis) = if b.is_fluid() {
         water
+    } else if b.launch_id() == 55 {
+        let base = w.get(cell.x, cell.y - 1, cell.z);
+        let bed = wire_bed_hit(b, base, local, dir, range);
+        let strands = crate::shape::wire_faces(cell.to_array(), |[x, y, z]| w.get(x, y, z))
+            .filter_map(|part| part.intersection(local, dir, range));
+        bed.into_iter()
+            .chain(strands)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
     } else {
         let shape = block_shape(w, cell, b, false);
-        let strands = (b.launch_id() == 55)
-            .then(|| crate::shape::wire_faces(cell.to_array(), |[x, y, z]| w.get(x, y, z)));
         shape
             .parts()
             .iter()
             .copied()
             .chain(crate::shape::cauldron_contents(b))
-            .chain(strands.into_iter().flatten())
             .filter_map(|part| part.intersection(local, dir, range))
             .chain(water)
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -1556,6 +1593,58 @@ mod tests {
             assert_eq!(p.feet[0] > 1., exits, "{:?}", p.feet);
         }
     }
+    #[test]
+    fn dust_picking_tracks_the_support_height_and_leaves_the_floor_accessible() {
+        use Block::*;
+        let mut w = World::with_generator(42, crate::Generator::Void);
+        let cell = IVec3::new(4, 101, 0);
+        for (base, floor) in [(Stone, 101.), (SoulSand, 100.875), (Mud, 100.875)] {
+            w.set(4, 100, 0, base);
+            for wire in [RedstoneDot, LitRedstoneDot, RedstoneWire, LitWire] {
+                w.set(4, 101, 0, wire);
+                let mut p = Player::from_pose([4.5, 100., 3.5], 0., 0., 0);
+                p.pitch = ((floor + 2. / 256. - p.eye().y) / 3.).atan();
+                let (hit, local) = p.target_local(&mut w).unwrap();
+                assert_eq!(hit.cell, cell);
+                assert_eq!(hit.previous, cell + IVec3::Y);
+                let top = floor + 1. / 16.;
+                assert!((local[1] + 101. - top).abs() < 0.0001);
+                let d = surface_distance(
+                    &mut w,
+                    cell.to_array(),
+                    p.eye().to_array(),
+                    p.forward().to_array(),
+                )
+                .unwrap();
+                assert!((p.eye().y + d * p.forward().y - top).abs() < 0.0001);
+                if wire.is_wire_dot() {
+                    p.relocate([4.1, 100., 3.5]);
+                    assert_eq!(p.target(&mut w).unwrap().cell, cell - IVec3::Y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn recessed_dust_is_pickable_from_the_side_without_hiding_its_support() {
+        let mut w = World::with_generator(42, crate::Generator::Void);
+        let cell = IVec3::new(4, 101, 0);
+        w.set(4, 101, 0, Block::RedstoneDot);
+        w.set(4, 101, -1, Block::Stone);
+        for base in [Block::SoulSand, Block::Mud] {
+            w.set(4, 100, 0, base);
+            let mut p = Player::from_pose([4.5, 99.29, 3.5], 0., 0., 0);
+            let hit = p.target(&mut w).unwrap();
+            assert_eq!(hit.cell, cell);
+            assert_eq!(hit.previous, cell + IVec3::Z);
+            assert_eq!(p.sight(&mut w, -Vec3::Z, 5.), Some((cell, 2.6875)));
+            p.relocate([4.5, 99.2, 3.5]);
+            assert_eq!(p.target(&mut w).unwrap().cell, cell - IVec3::Y);
+            p.relocate([4.5, 99.41, 3.5]);
+            assert_eq!(p.target(&mut w).unwrap().cell, cell - IVec3::Z);
+        }
+    }
+
     #[test]
     fn clinging_fire_only_intercepts_rays_along_its_fuel_faces() {
         use crate::shape::Bounds;
