@@ -138,6 +138,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             [0, 0, 1] => &RODS[4],
             _ => &RODS[5],
         },
+        236 | 237 => entrance(block),
         4301 => &COROLLA,
         4328 => &POT,
         122 => &EGG,
@@ -254,6 +255,43 @@ const fn rotate(mut part: Bounds, mut turn: u8) -> Bounds {
         turn -= 1;
     }
     part
+}
+
+// The opening is recessed on the outward face only. Its floor
+// continues out to the lip. When ready, honey rises to one pixel
+// behind the rim. The casing still fills the other five faces.
+fn entrance(block: Block) -> &'static [Bounds] {
+    const fn home(turn: u8, margin: u8, floor: u8, depth: u8) -> [Bounds; 5] {
+        [
+            rotate(piece([0, 0, depth], [16; 3]), turn),
+            rotate(piece([0, 0, 0], [16, floor, depth]), turn),
+            rotate(piece([0, floor, 0], [margin, floor + 2, depth]), turn),
+            rotate(piece([16 - margin, floor, 0], [16, floor + 2, depth]), turn),
+            rotate(piece([0, floor + 2, 0], [16, 16, depth]), turn),
+        ]
+    }
+    const fn homes(margin: u8, floor: u8, depth: u8) -> [[Bounds; 5]; 4] {
+        [
+            home(0, margin, floor, depth),
+            home(1, margin, floor, depth),
+            home(2, margin, floor, depth),
+            home(3, margin, floor, depth),
+        ]
+    }
+    const HIVES: [[[Bounds; 5]; 4]; 4] = [
+        homes(5, 9, 2),
+        homes(5, 9, 1),
+        homes(3, 11, 2),
+        homes(3, 11, 1),
+    ];
+    let turn = match block.hive_face().unwrap() {
+        [0, 0, -1] => 0,
+        [1, 0, 0] => 1,
+        [0, 0, 1] => 2,
+        _ => 3,
+    };
+    let kind = 2 * usize::from(block.launch_id() == 237) + usize::from(block.honey() == Some(5));
+    &HIVES[kind][turn]
 }
 
 // Each leaf carries its two rails and tie through a quarter turn. The
@@ -1068,4 +1106,47 @@ fn both_gate_leaves_have_openings_through_every_turn_and_wall_offset() {
         }
     }
     assert_eq!(count, 8 * rustcraft_voxel::wood::ALL.len());
+}
+
+#[test]
+fn only_the_inward_pocket_of_the_hive_opening_is_empty() {
+    let mut checked = 0;
+    for &home in Block::ALL {
+        let Some(normal) = home.hive_face() else {
+            continue;
+        };
+        let axis = if normal[0] == 0 { 2 } else { 0 };
+        let depth = if home.honey() == Some(5) { 1 } else { 2 };
+        let (margin, floor) = if home.launch_id() == 236 {
+            (5, 9)
+        } else {
+            (3, 11)
+        };
+        let mut occupied = [false; 4096];
+        for b in visual_parts(home, &rustcraft_voxel::shape::item(home)) {
+            for x in b.min[0]..b.max[0] {
+                for y in b.min[1]..b.max[1] {
+                    for z in b.min[2]..b.max[2] {
+                        let at = usize::from(x) + 16 * usize::from(y) + 256 * usize::from(z);
+                        assert!(!occupied[at]);
+                        occupied[at] = true;
+                    }
+                }
+            }
+        }
+        for (i, full) in occupied.into_iter().enumerate() {
+            let p = [i % 16, i / 16 % 16, i / 256];
+            let d = if normal[axis] < 0 {
+                p[axis]
+            } else {
+                15 - p[axis]
+            };
+            let entry = d < depth
+                && (floor..floor + 2).contains(&p[1])
+                && (margin..16 - margin).contains(&p[2 - axis]);
+            assert_ne!(full, entry, "{home:?} at {p:?}");
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 48);
 }
