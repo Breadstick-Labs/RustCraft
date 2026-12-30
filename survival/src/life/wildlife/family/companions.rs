@@ -37,6 +37,16 @@ fn the_first_tame_preserves_earlier_kill_credit_and_live_projectiles_across_relo
     l.achievements.award(0, Goal::Enemy);
     l.achievements.award(23, Goal::Bullseye);
     l.ranged_kills.insert(0, (2, true, false));
+    l.fishing_hooks.insert(0, zombie);
+    l.furnishings.lines.insert(
+        0,
+        crate::furnishings::FishingLine {
+            hand: at,
+            float: at,
+            cast: 0,
+            nibble: 0,
+        },
+    );
     l.bond_to(pet, &mut a);
     assert_ne!(a.owner, 0);
     let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
@@ -50,6 +60,9 @@ fn the_first_tame_preserves_earlier_kill_credit_and_live_projectiles_across_relo
     assert_eq!(l.throwers[&spear], a.owner);
     assert_eq!(l.tridents[&spear].owner, a.owner);
     assert_eq!(l.throwers[&guest], 23);
+    assert_eq!(l.fishing_hooks.get(&a.owner), Some(&zombie));
+    assert!(l.furnishings.lines[&a.owner].hooked());
+    assert!(!l.furnishings.lines.contains_key(&0));
     l.record_progress(&mut a, at);
     assert!(a.journal.has(Goal::Enemy));
     assert!(a.journal.has(Goal::Snipe));
@@ -69,7 +82,10 @@ impl Life {
 
     pub(super) fn bond_to(&mut self, id: u64, a: &mut Explorer) {
         if a.owner == 0 {
-            a.owner = mix(self.time ^ id ^ 49311).max(1);
+            a.owner = a
+                .reserved_owner
+                .take()
+                .unwrap_or_else(|| mix(self.time ^ id ^ 49311).max(1));
             self.assign_solo_owner(a.owner);
             self.achievements.deliver(a);
         }

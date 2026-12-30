@@ -71,11 +71,21 @@ impl Life {
         }
     }
 
-    /// The first tame or guest binds a solo player to a permanent ID. Keep delayed
+    /// The first tame binds a solo player to a permanent ID. Keep delayed
     /// events and their sources together, including in parked dimensions.
     /// Zero is a real solo thrower. A dispenser has no thrower at all.
     pub fn assign_solo_owner(&mut self, owner: u64) {
         self.restore_local_records(owner);
+        self.assign_solo_leads(owner);
+        if let Some(line) = self.furnishings.lines.remove(&0) {
+            self.furnishings.lines.insert(owner, line);
+        }
+        if let Some(hook) = self.fishing_hooks.remove(&0) {
+            self.fishing_hooks.insert(owner, hook);
+        }
+        if let Some(feet) = self.arrivals.remove(&0) {
+            self.arrivals.insert(owner, feet);
+        }
         for seat in self.furnishings.cushions.values_mut() {
             if seat.rider == Some(0) {
                 seat.rider = Some(owner);

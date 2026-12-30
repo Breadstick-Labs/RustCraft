@@ -133,7 +133,6 @@ impl<S> Simulation<S> {
     }
 
     fn bind_local_owner(&mut self, owner: u64) {
-        self.explorers.get_mut(&session::OWNER).unwrap().owner = owner;
         for layer in self.layers.values_mut() {
             layer.life.assign_solo_owner(owner);
         }
@@ -155,10 +154,17 @@ impl<S> Simulation<S> {
             .is_some_and(|a| a.owner == 0);
         // A private world's first tame normally derives an ID from the pet
         // and clock. In a shared save that ID could already belong to a
-        // guest. Reserve it against every player, including offline guests,
-        // before any player can resolve a hit, a birth or a tame.
-        if solo && self.explorers.len() > 1 {
-            self.bind_local_owner(self.available_owner(1));
+        // guest. Reserve a free number, including offline players in the
+        // search, without dismounting the host or interrupting a cast.
+        if solo
+            && self.explorers.len() > 1
+            && self.explorers[&session::OWNER].reserved_owner.is_none()
+        {
+            let reserved = self.available_owner(1);
+            self.explorers
+                .get_mut(&session::OWNER)
+                .unwrap()
+                .reserved_owner = Some(reserved);
         }
         self.locations.take();
         self.tick = self.tick.wrapping_add(1);
@@ -730,8 +736,8 @@ impl<S> Simulation<S> {
             let layer = self.layers.get_mut(&shot.destination()).unwrap();
             shot.arrive_loaded(&mut layer.life, &layer.world);
         }
-        // A first tame in a private world also reaches parked dimensions.
-        if solo && self.explorers.len() == 1 && self.explorers[&session::OWNER].owner != 0 {
+        // The first tame in a local slot also reaches parked dimensions.
+        if solo && self.explorers[&session::OWNER].owner != 0 {
             self.bind_local_owner(self.explorers[&session::OWNER].owner);
         }
         // Finish the tick for every connected player before publishing any
