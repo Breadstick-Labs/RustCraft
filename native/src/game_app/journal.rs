@@ -206,7 +206,7 @@ impl Journal {
     }
 }
 
-fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) -> egui::Rect {
+fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal, section: &str) -> egui::Rect {
     ui.horizontal_top(|ui| {
         let badge = badge::show(ui, g, j.has(g));
         super::tooltip::show(&badge, || {
@@ -215,15 +215,15 @@ fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) -> egui::Rect {
                 AchievementKind::Goal => "Goal",
                 AchievementKind::Challenge => "Challenge",
             };
-            format!("{kind} · {}", g.section())
+            format!("{kind} · {section}")
         });
-        ui.vertical(|ui| goal_text(ui, j, g));
+        ui.vertical(|ui| goal_text(ui, j, g, section));
         badge.rect
     })
     .inner
 }
 
-fn goal_text(ui: &mut egui::Ui, j: &Progress, g: Goal) {
+fn goal_text(ui: &mut egui::Ui, j: &Progress, g: Goal, section: &str) {
     let done = j.has(g);
     let color = if done {
         Color32::LIGHT_GREEN
@@ -274,7 +274,7 @@ fn goal_text(ui: &mut egui::Ui, j: &Progress, g: Goal) {
         g.path_parent()
             .filter(|p| !p.secret() || j.has(*p))
             .map_or_else(
-                || g.section().to_owned(),
+                || section.to_owned(),
                 |p| format!("Related · {}", p.title()),
             )
     });
@@ -356,35 +356,69 @@ impl Journal {
         }
     }
 
+    fn section(&self, goal: Goal) -> &'static str {
+        if self.paths {
+            path_section(goal)
+        } else {
+            goal.section()
+        }
+    }
+
     fn goals(&self, ui: &mut egui::Ui, j: &Progress) {
         for section in Goal::SECTIONS {
-            let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
-            let total = goals().count();
-            let done = goals().filter(|&g| j.has(g)).count();
-            if self.remaining_only && done == total {
+            let goals = GOALS
+                .iter()
+                .copied()
+                .filter(|&g| self.section(g) == section);
+            let total = goals.clone().count();
+            let done = goals.filter(|&g| j.has(g)).count();
+            if total == 0 || (self.remaining_only && done == total) {
                 continue;
             }
             egui::CollapsingHeader::new(format!("{section}   {done}/{total}"))
-                .id_salt(("journal", section))
+                .id_salt(("journal", self.paths, section))
                 .default_open(section == Goal::SECTIONS[0])
                 .show(ui, |ui| self.section_rows(ui, j, section));
         }
     }
 
     fn section_rows(&self, ui: &mut egui::Ui, j: &Progress, section: &str) {
-        let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
+        let goals = || {
+            GOALS
+                .iter()
+                .copied()
+                .filter(|&g| self.section(g) == section)
+        };
         let secret = |g: Goal| g.secret() && !j.has(g);
         let visible = goals().filter(|&g| !secret(g) && (!self.remaining_only || !j.has(g)));
         if self.paths {
+            // The arrival belongs to the main story. Name it at the start
+            // of its dimension branch without adding a second completion.
+            if let Some(entry) = [Goal::Nether, Goal::End]
+                .into_iter()
+                .find(|g| g.section() == section)
+                && !(self.remaining_only && j.has(entry))
+            {
+                ui.label(format!(
+                    "Related · {} ({})",
+                    entry.title(),
+                    path_section(entry)
+                ));
+            }
             let rows = branches(&visible.collect::<Vec<_>>());
             ui.scope(|ui| {
-                ui.spacing_mut().indent = 20.;
+                // Leave room for eight levels and a wrapping caption on phones.
+                ui.spacing_mut().indent = if ui.available_width() < 330. {
+                    14.
+                } else {
+                    20.
+                };
                 ui.visuals_mut().indent_has_left_vline = false;
                 draw_branch(ui, j, &rows, None);
             });
         } else {
             for g in visible {
-                goal_row(ui, j, g);
+                goal_row(ui, j, g, section);
             }
         }
         let secrets = || goals().filter(|&g| secret(g));
@@ -399,21 +433,34 @@ impl Journal {
                 .id_salt(("secrets", section))
                 .show(ui, |ui| {
                     for g in secrets() {
-                        goal_row(ui, j, g);
+                        goal_row(ui, j, g, section);
                     }
                 });
         }
     }
 }
 
-// A filter can hide a parent. Keep its children in the current section
-// and link them to the next visible ancestor without revealing a secret.
+// The ordinary list groups by subject. Paths keeps the full chain together
+// even when, for example, the iron pick is filed under Equipment. An
+// arrival opens its dimension branch as well as continuing the main story.
+fn path_section(mut goal: Goal) -> &'static str {
+    while let Some(parent) = goal.path_parent() {
+        if matches!(parent, Goal::Nether | Goal::End) && goal.section() == parent.section() {
+            return parent.section();
+        }
+        goal = parent;
+    }
+    goal.section()
+}
+
+// Rows already belong to the same branch. Skip hidden parents without
+// disclosing a secret or dropping any of the remaining children.
 fn branches(visible: &[Goal]) -> Vec<(Goal, Option<Goal>)> {
     visible
         .iter()
         .map(|&goal| {
             let parent = std::iter::successors(goal.path_parent(), |p| p.path_parent())
-                .find(|p| p.section() == goal.section() && visible.contains(p));
+                .find(|p| visible.contains(p));
             (goal, parent)
         })
         .collect()
@@ -427,7 +474,7 @@ fn draw_branch(
 ) {
     let (parent, mut from) = parent.unzip();
     for &(goal, _) in rows.iter().filter(|(_, p)| *p == parent) {
-        let icon = goal_row(ui, j, goal);
+        let icon = goal_row(ui, j, goal, path_section(goal));
         if let Some(start) = from {
             let end = icon.left_center();
             let elbow = egui::pos2(start.x, end.y);
