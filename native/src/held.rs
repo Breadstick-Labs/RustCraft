@@ -417,8 +417,9 @@ impl Hand {
             pose = Pose::new([x, y, -24.], [0.01, -0.94, -0.03], size);
         }
         if self.stack.is_some_and(|s| matches!(s.id, 4389..=4391)) {
-            // Keep the entire level badge and both sides of each outline in view.
-            pose = Pose::new([16.1, -7.8, -24.], [0.13, 0., 0.], 0.88);
+            // Let the socket meet the hand even on a light badge with a
+            // one-pixel clear margin. Keep both sides of the outline visible.
+            pose = Pose::new([16.1, -8.45, -24.], [0.13, 0., 0.], 0.88);
         }
         if self.stack.is_some_and(|s| matches!(s.id, 4377 | 4378)) {
             // Hold the machine by its base so the outlet clears the wrist.
@@ -549,8 +550,21 @@ impl Hand {
             ) || rustcraft_voxel::Block::is_logic_item(s.id) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture || raised_fixture.is_some() || candle || tack || produce || ominous {
+        // A stowed crossbow and the short, raised models have little
+        // handle below the wrist. Keep that base at the bottom of the
+        // smaller frame. Vines and flowers keep their full stem height.
+        let short = (grip == Grip::Crossbow && !ready && self.pose.is_none())
+            || self
+                .stack
+                .is_some_and(|s| matches!(s.id, 844 | 4304 | 4320..=4326));
+        let edge = if fixture || raised_fixture.is_some() || candle || tack || produce || ominous || short {
             1. / 1.6
+        } else if self.stack.is_some_and(|s| {
+            matches!(s.id, 39 | 40 | 119 | 171 | 188 | 189 | 4173 | 4257..=4272 | 4302 | 4309..=4317)
+                || s.id == 158 && s.meta <= 1
+        }) {
+            // Leave more of the cap, cloth and figure above the hand.
+            0.55
         } else {
             0.5
         };
@@ -1896,6 +1910,34 @@ mod tests {
                 assert_eq!(pillow.len(), 36);
                 let (lo, _) = projected_extents(&pillow, aspect);
                 assert!(lo.y < 0.91 && lo.x < 1., "{meta} at {aspect}: {lo:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn raised_models_stay_in_contact_when_the_wrist_scales_down() {
+        for (id, meta) in [
+            (532, 0),
+            (844, 2),
+            (4173, 0),
+            (4257, 0),
+            (4302, 0),
+            (4304, 0),
+            (4309, 0),
+            (4309, 1),
+            (4317, 0),
+            (4320, 0),
+            (4321, 0),
+            (4322, 0),
+            (4324, 0),
+        ] {
+            let stack = Stack { id, meta, count: 1 };
+            for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+                let (lo, hi) = projected_extents(&model(Some(stack), 0., aspect), aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.97 && hi.max_element() >= 1.,
+                    "{stack:?} {aspect} {lo:?}..{hi:?}"
+                );
             }
         }
     }
