@@ -200,6 +200,16 @@ pub fn scale_nether([x, y, z]: Cell, to_nether: bool) -> Cell {
 
 /// Match the twelve frame blocks bordering a 3×3 interior.
 pub fn end_frame(world: &mut World, clicked: Cell) -> Option<(Cell, [Cell; 12])> {
+    end_frame_where(world, clicked, |_| true)
+}
+
+/// Search all rings through the clicked frame. Two rings can share a
+/// side, so a missing eye disqualifies only the current candidate.
+pub fn end_frame_where(
+    world: &mut World,
+    clicked: Cell,
+    eligible: impl Fn(Cell) -> bool,
+) -> Option<(Cell, [Cell; 12])> {
     let [x, y, z] = clicked;
     for dz in -2..=2 {
         for dx in -2..=2 {
@@ -219,6 +229,7 @@ pub fn end_frame(world: &mut World, clicked: Cell) -> Option<(Cell, [Cell; 12])>
             // fixes the polarity for every other marked frame in this ring.
             let mut inward = None;
             if cells.contains(&clicked)
+                && cells.iter().copied().all(&eligible)
                 && cells.iter().enumerate().all(|(i, &p)| {
                     let frame = at(world, p);
                     let Some(turn) = frame.end_frame_turn() else {

@@ -93,9 +93,7 @@ impl PortalEyes {
         if !self.inserted.insert(p) {
             return InsertResult::Duplicate;
         }
-        if let Some((center, frames)) = portals::end_frame(w, p)
-            && frames.iter().all(|cell| self.inserted.contains(cell))
-        {
+        if let Some((center, _)) = portals::end_frame_where(w, p, |cell| self.filled(cell)) {
             for cell in portals::end_interior(center) {
                 self.forget(cell);
             }
@@ -260,6 +258,37 @@ mod tests {
                     }
                 }
                 assert_eq!(w.get(-16, 115, 15) == Block::EndPortal, wrong.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_shared_frame_opens_the_ring_with_all_twelve_eyes() {
+        use Block::*;
+
+        let mut w = World::with_generator(1, Generator::Void);
+        let mut eyes = PortalEyes::default();
+        // The west ring faces out and the east ring faces in.
+        for offset in -1..=1 {
+            w.set(-2, 100, offset, EndPortalFrameWest);
+            w.set(offset, 100, -2, EndPortalFrameNorth);
+            w.set(offset, 100, 2, EndPortalFrameSouth);
+            w.set(2, 100, offset, EndPortalFrameEast);
+            w.set(4 + offset, 100, -2, EndPortalFrameSouth);
+            w.set(4 + offset, 100, 2, EndPortalFrameNorth);
+            w.set(6, 100, offset, EndPortalFrameWest);
+        }
+        let shared = [2, 100, 0];
+        let (west, _) = portals::end_frame(&mut w, [-2, 100, 0]).unwrap();
+        let (east, frames) = portals::end_frame(&mut w, [6, 100, 0]).unwrap();
+        for p in frames.into_iter().filter(|&p| p != shared) {
+            assert_eq!(eyes.insert(&mut w, p), InsertResult::Added);
+        }
+        assert_eq!(eyes.insert(&mut w, shared), InsertResult::Opened(east));
+        assert_eq!(eyes.insert(&mut w, shared), InsertResult::Duplicate);
+        for (center, expected) in [(west, Air), (east, EndPortal)] {
+            for [x, y, z] in portals::end_interior(center) {
+                assert_eq!(w.get(x, y, z), expected);
             }
         }
     }
