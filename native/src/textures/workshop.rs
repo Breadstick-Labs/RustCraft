@@ -284,36 +284,12 @@ pub(super) fn piston(sticky: bool, face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn pumpkin(lit: bool, face: u32, x: u32, y: u32) -> Rgb {
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    if face == 1 {
-        return match (u, v) {
-            (7, 7) => [150, 144, 63],
-            (6..=7, 6..=7) => [101, 82, 39],
-            _ if u == v || u == 7 || v == 7 => [179, 79, 24],
-            _ if u.abs_diff(v) == 1 => [242, 148, 42],
-            _ => [212, 110, 28],
-        };
-    }
-    if lit
-        && face == 0
-        && matches!(
-            (u, y),
-            (3..=4, 4) | (3..=5, 5..=6) | (2, 9) | (2..=4, 10) | (4..=7, 11) | (6, 10)
-        )
-    {
-        return if matches!(y, 6 | 11) {
-            [255, 182, 48]
-        } else {
-            [255, 241, 152]
-        };
-    }
-    match (u, v) {
-        (_, 0) => [165, 69, 19],
-        (0 | 4, _) => [173, 76, 24],
-        (1 | 5, _) => [241, 140, 39],
-        _ => [219, 111, 26],
-    }
+    let slot = match (face, lit) {
+        (0, true) => 4,
+        (1, _) => 1,
+        _ => 0,
+    };
+    super::HARVEST.opaque(slot, x, y)
 }
 
 pub(super) fn table(face: u32, x: u32, y: u32) -> Rgb {

@@ -80,50 +80,7 @@ pub(super) fn mycelium(face: u32, x: u32, y: u32) -> Rgb {
 // The cake occupies x/z 1..15 and the bottom eight side rows. Keep
 // berries in from the rim so even the last serving carries a garnish.
 pub(super) fn cake(face: u32, x: u32, y: u32) -> Rgb {
-    let cream = [250, 235, 206];
-    let crust = [138, 70, 38];
-    let crumb = grain(92, x, y);
-    if face == 2 {
-        return if crumb % 4 == 1 { [170, 97, 52] } else { crust };
-    }
-    if face == 1 {
-        for (cx, cy) in [(3, 4), (13, 4), (7, 8), (3, 11), (12, 11)] {
-            if x == cx + 1 && y == cy - 1 {
-                return [111, 149, 65];
-            }
-            if x.abs_diff(cx) <= 1 && (y == cy || y == cy - 1 && x <= cx || y == cy + 1 && x == cx)
-            {
-                return if y < cy && x < cx {
-                    [252, 123, 99]
-                } else if y > cy || x > cx {
-                    [157, 32, 52]
-                } else {
-                    [211, 48, 60]
-                };
-            }
-        }
-        return if x.min(15 - x).min(y.min(15 - y)) == 1 {
-            if (x + y) % 2 == 1 {
-                [255, 247, 226]
-            } else {
-                [230, 195, 159]
-            }
-        } else if crumb.is_multiple_of(17) {
-            [200, 143, 91]
-        } else {
-            cream
-        };
-    }
-    if y <= 9 + u32::from(matches!(x, 2 | 6 | 7 | 12)) {
-        return if y == 8 { [255, 248, 231] } else { cream };
-    }
-    match y {
-        10 | 15 => crust,
-        12 if crumb.is_multiple_of(3) => [213, 95, 79],
-        12 => [250, 204, 143],
-        _ if crumb.is_multiple_of(6) => [169, 93, 48],
-        _ => [211, 137, 71],
-    }
+    super::HARVEST.opaque(7 + face, x, y)
 }
 
 const INK: Rgb = [34, 27, 48];

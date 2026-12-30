@@ -390,57 +390,6 @@ fn pod(slot: u32, x: u32, y: u32) -> usize {
     }
 }
 
-// The lower lip of each cut catches a narrow band of light. Mirror the
-// teeth so the grin reads the same from either horizontal UV direction.
-fn squash(slot: u32, x: u32, y: u32) -> usize {
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    if slot == 15 {
-        match (u, y) {
-            (3, 3)
-            | (3..=4, 4)
-            | (2..=5, 5..=6)
-            | (2, 9)
-            | (2..=4 | 6..=7, 10)
-            | (3..=7, 11)
-            | (4..=5 | 7, 12) => return 0,
-            (2..=5, 7) | (6, 12) | (4..=5 | 7, 13) | (2, 11) => return 6,
-            _ => {}
-        }
-    }
-    if matches!(slot, 16 | 17 | 24..=26) {
-        if slot != 17 {
-            match (x, y) {
-                (7..=9, 4) | (7, 5..=6) => return 9,
-                (6, 5..=7) | (10, 4..=5) | (6..=9, 9) => return 1,
-                (8..=9, 5..=6) | (7..=9, 7) | (7..=8, 8) => return 8,
-                (5 | 10, 7) | (5 | 6 | 9 | 10, 8) => return 7,
-                _ => {}
-            }
-        }
-        // Each octant folds back into the stalk in short, offset ribs.
-        const END: [&[u8; 8]; 8] = [
-            b"23432443",
-            b".2345454",
-            b"..235445",
-            b"...24444",
-            b"....2434",
-            b".....523",
-            b"......22",
-            b".......2",
-        ];
-        return usize::from(END[v.min(u) as usize][u.max(v) as usize] - b'0');
-    }
-    let rind = match (u, y) {
-        (0 | 4, _) => 3,
-        (1, 3..=8) | (5, 5..=11) => 6,
-        (1 | 5, _) | (2, 5..=9) => 5,
-        (3, 10..=14) | (7, 2..=6) => 3,
-        _ => 4,
-    };
-    rind - usize::from(v < 2) - usize::from(v == 0)
-}
-
 fn palette(slot: u32) -> &'static [u32] {
     match slot {
         0..=3 | 19 => &[
@@ -477,10 +426,7 @@ fn palette(slot: u32) -> &'static [u32] {
             0xfff2ad,
         ],
 
-        _ => &[
-            0x28161a, 0x562519, 0x873618, 0xb44f1b, 0xda701d, 0xed8b26, 0xffb64b, 0x643a21,
-            0x948433, 0xd1ba51,
-        ],
+        _ => unreachable!(),
     }
 }
 
@@ -513,7 +459,6 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let tile = parent(slot);
         let look = is_original_face(pack, tile / 3, tile % 3);
 
-        let colors = palette(slot);
         for x in 0..16 {
             for y in 0..16 {
                 let (u, v) = match slot {
@@ -523,16 +468,24 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     26 => (15 - y, x),
                     _ => (x, y),
                 };
-                let shade = match slot {
-                    8..=14 => pod(slot, u, v),
-                    15..=18 | 24..=26 => squash(slot, u, v),
-                    _ => match cutout(slot, u, v) {
-                        Some(i) => i,
-                        None => continue,
-                    },
+                let [r, g, b] = match slot {
+                    15 => super::HARVEST.opaque(3, u, v),
+                    16 | 24..=26 => super::HARVEST.opaque(1, u, v),
+                    17 => super::HARVEST.opaque(2, u, v),
+                    18 => super::HARVEST.opaque(0, u, v),
+                    _ => {
+                        let shade = if matches!(slot, 8..=14) {
+                            pod(slot, u, v)
+                        } else if let Some(i) = cutout(slot, u, v) {
+                            i
+                        } else {
+                            continue;
+                        };
+                        let [_, r, g, b] = palette(slot)[shade].to_be_bytes();
+                        [r, g, b]
+                    }
                 };
 
-                let [_, r, g, b] = colors[shade].to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
                 if !look {
                     let edit = pack[(tile % 16 * 16 + u, tile / 16 * 16 + v)];
