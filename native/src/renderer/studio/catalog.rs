@@ -135,7 +135,7 @@ impl Tiles {
                         || matches!(b.launch_id(), 4329..=4334)
                         || b.coral().is_some()
                         || b.is_copper_addition()
-                        || b.is_copper_chain()
+                        || b.chain_axis().is_some()
                         || b.copper_statue().is_some()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
@@ -205,7 +205,7 @@ impl Tiles {
                     b if b.is_straw_bed() => "textures::straw",
                     Block::PowderSnow => "textures::powder",
                     b if matches!(b.launch_id(), 4174..=4177 | 4179..=4186) => "textures::fixtures",
-                    b if b.is_copper_chain() => "textures::chain",
+                    b if b.chain_axis().is_some() => "textures::chain",
                     b if b.is_copper_addition() => "textures::copper",
                     b if b.launch_id() == 149 => "terrain::stonecutter",
                     b if crate::textures::timber::selector(b, 0).is_some() || crate::textures::timber::board_selector(b, 0).is_some() => "textures::timber",
@@ -2776,7 +2776,7 @@ mod tests {
             } else if block.copper_bulb().is_some() {
                 assert_eq!(tiles.terrain, Some([89 * 3; 3]), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::bulb"));
-            } else if block.is_copper_chain() {
+            } else if block.chain_axis().is_some() {
                 assert_eq!(tiles.procedural, Some("textures::chain"));
                 assert_eq!(
                     tiles.terrain,
@@ -3408,20 +3408,14 @@ mod tests {
                         material.tiles.sprite,
                         Some(945 + (material.stack.meta % 4) as u32)
                     );
-                    assert_eq!(row.tiles.procedural, Some("textures::chain"));
-                    assert_eq!(
-                        row.tiles.terrain,
-                        Some([0, 1, 2].map(|face| {
-                            let tile = crate::textures::chain::selector(b, face);
-                            crate::textures::chain::source(tile)
-                        }))
-                    );
-                } else {
-                    assert_eq!(
-                        row.tiles.terrain,
-                        Tiles::new(None, Some(Block::IronBlock)).terrain
-                    );
                 }
+                assert_eq!(row.tiles.procedural, Some("textures::chain"));
+                assert_eq!(
+                    row.tiles.terrain,
+                    Some([0, 1, 2].map(|face| {
+                        crate::textures::chain::source(crate::textures::chain::selector(b, face))
+                    }))
+                );
             }
         }
         assert_eq!(seen.len(), 1462 + 48);

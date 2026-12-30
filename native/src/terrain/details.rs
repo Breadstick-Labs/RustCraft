@@ -770,8 +770,8 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         // the input side in sync with the other three sides.
         4329 if axis != 1 && part.min[1] >= 8 => 2,
         4329 if axis == 1 && !positive && part.min[1] == 0 => 3,
-        // Copper links have distinct projected planes along all three axes.
-        254 => axis as u32,
+        // Chain links have distinct projected planes along all three axes.
+        214 | 254 => axis as u32,
         4354..=4366 => super::shelves::face(block, part, axis, positive),
         4246 | 4247 => super::hearth::face(part, axis, positive),
         // The icon samples the collar on face two. Reserve the fourth

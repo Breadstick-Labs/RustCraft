@@ -1,5 +1,4 @@
-//! Forged links. Each view uses the four central texels of the same
-//! 16-unit grid as the iron model, including its overlapping shoulders.
+//! One shared set of link projections across four copper finishes and iron.
 #[cfg(test)]
 use super::Look;
 use super::{Rgba, RgbaImage, copper, is_original_face};
@@ -9,11 +8,17 @@ pub(crate) const FIRST: u32 = 1873;
 pub(crate) const TOP: u32 = 1568;
 pub(crate) const HEIGHT: u32 = 32;
 const VIEWS: u32 = 6;
+// The ore atlas follows the original copper selectors. Map the six
+// projections of iron into spaces at the end of the chain sheet.
+const IRON: u32 = 1625;
+const COPPER: u32 = 4 * VIEWS;
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    (FIRST..FIRST + 4 * VIEWS)
-        .contains(&tile)
-        .then(|| tile - FIRST)
+    if (IRON..IRON + VIEWS).contains(&tile) {
+        Some(COPPER + tile - IRON)
+    } else {
+        tile.checked_sub(FIRST).filter(|i| *i < COPPER)
+    }
 }
 
 // Rows are the chain axis, columns are the face normal (both XYZ).
@@ -22,37 +27,58 @@ pub(crate) fn index(tile: u32) -> Option<u32> {
 const VIEW: [[u32; 3]; 3] = [[5, 3, 2], [1, 4, 0], [3, 0, 4]];
 
 pub(crate) fn selector(b: Block, face: u32) -> u32 {
-    FIRST + u32::from(b.variant() % 4) * VIEWS + VIEW[b.chain_axis().unwrap()][face as usize]
+    let first = if b.is_copper_chain() {
+        FIRST + u32::from(b.variant() % 4) * VIEWS
+    } else {
+        IRON
+    };
+    first + VIEW[b.chain_axis().unwrap()][face as usize]
 }
 
 pub(crate) fn source(tile: u32) -> u32 {
-    42 * 3 + u32::from(index(tile).unwrap() % VIEWS >= 4)
+    let slot = index(tile).unwrap();
+    // Retain the broad, end and narrow iron-pack faces on every axis.
+    let face = match slot % VIEWS {
+        4 | 5 => 1,
+        0 | 2 if slot >= COPPER => 2,
+        _ => 0,
+    };
+    42 * 3 + face
 }
 
 pub(crate) fn pigment(b: Block) -> [u8; 3] {
     copper::patina(usize::from(b.variant() % 4))[3]
 }
 
-// Indices 6 and 7 are islands of oxide, then the last bare flecks,
-// then lighter green deposits on the fully oxidized links.
+// The outer link has two exposed shoulders. Save most of the
+// contrast for the one-pixel turns, with muted tarnish at the joints.
 pub(crate) fn inks(age: usize) -> [[u8; 3]; 8] {
-    let ramp = |i: usize| copper::patina(i);
-    let [a, b, c, d, e, f] = ramp(age);
-    let accent = ramp([0, 2, 1, 2][age]);
-    [a, b, c, d, e, f, accent[2], accent[4]]
+    let [a, b, c, d, e, f] = copper::patina(age);
+    let accent = copper::patina([0, 2, 1, 2][age]);
+    let worn = |r: [u8; 3], s: [u8; 3]| std::array::from_fn(|i| (r[i] / 2) + (s[i] / 2));
+    [a, b, c, d, e, f, worn(d, accent[2]), worn(d, accent[3])]
 }
 
-// At a crossing one link is seen edge-on through the other. Darken the
-// contact, leaving a bright ridge on each side of the central opening.
+const STEEL: [[u8; 3]; 8] = [
+    [26, 25, 36],
+    [39, 40, 56],
+    [50, 52, 71],
+    [67, 71, 89],
+    [89, 94, 109],
+    [144, 151, 165],
+    [73, 78, 97],
+    [58, 61, 80],
+];
+
 const OUTER: [&[u8; 4]; 16] = [
-    b"3542", b"4223", b"3226", b"6227", b"3113", b"2102", b"1551", b"1441", b"1331", b"1221",
-    b"2013", b"6114", b"7225", b"4223", b"5222", b"2432",
+    b"3442", b"4322", b"3222", b"6227", b"3112", b"3212", b"2421", b"1321", b"1321", b"1221",
+    b"4112", b"3212", b"3226", b"4323", b"5323", b"2432",
 ];
 const INNER: [&[u8; 4]; 16] = [
-    b"1221", b"1331", b"1441", b"1661", b"3012", b"4113", b"5226", b"4227", b"3223", b"6224",
-    b"7113", b"2102", b"1331", b"1661", b"1441", b"1221",
+    b"1221", b"1321", b"1321", b"1221", b"3212", b"3212", b"4323", b"5322", b"4322", b"6227",
+    b"3212", b"3102", b"1321", b"1221", b"1321", b"1221",
 ];
-const END: [&[u8; 4]; 4] = [b"2463", b"3542", b"3542", b"1632"];
+const END: [&[u8; 4]; 4] = [b"2433", b"4342", b"3322", b"1221"];
 
 fn mark(view: u32, x: u32, y: u32) -> usize {
     let across = |i: u32| (i.clamp(6, 9) - 6) as usize;
@@ -69,12 +95,20 @@ fn mark(view: u32, x: u32, y: u32) -> usize {
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
-    let looks = [0, 1].map(|face| is_original_face(pack, 42, face));
-    for slot in 0..4 * VIEWS {
-        let tile = source(FIRST + slot);
+    let looks = [0, 1, 2].map(|face| is_original_face(pack, 42, face));
+    for slot in 0..COPPER + VIEWS {
+        let tile = source(if slot < COPPER {
+            FIRST + slot
+        } else {
+            IRON + slot - COPPER
+        });
         let look = looks[(tile % 3) as usize];
 
-        let palette = inks((slot / VIEWS) as usize);
+        let palette = if slot < COPPER {
+            inks((slot / VIEWS) as usize)
+        } else {
+            STEEL
+        };
 
         for y in 0..16 {
             for x in 0..16 {
@@ -131,9 +165,9 @@ mod tests {
         for look in Look::ALL {
             let art = sheet(&look.terrain());
             assert_eq!(art.dimensions(), (256, HEIGHT));
-            for slot in 0..24 {
+            for slot in 0..COPPER + VIEWS {
                 let age = (slot / VIEWS) as usize;
-                let palette = inks(age);
+                let palette = if slot < COPPER { inks(age) } else { STEEL };
                 let pixel = |x, y| art[(slot % 16 * 16 + x, slot / 16 * 16 + y)].0;
                 let tile: Vec<_> = (0..256).map(|i| pixel(i % 16, i / 16)).collect();
                 assert!(tile.iter().all(|p| p[3] == 255));
@@ -155,9 +189,14 @@ mod tests {
         let sample = (7, 8);
         pack[(side % 16 * 16 + sample.0, side / 16 * 16 + sample.1)] = Rgba([255; 4]);
         let after = sheet(&pack);
-        for slot in 0..24 {
+        for slot in 0..COPPER + VIEWS {
             let p = (slot % 16 * 16 + sample.0, slot / 16 * 16 + sample.1);
-            assert_eq!(before[p] != after[p], slot % VIEWS < 4);
+            let altered = if slot < COPPER {
+                slot % VIEWS < 4
+            } else {
+                matches!(slot % VIEWS, 1 | 3)
+            };
+            assert_eq!(before[p] != after[p], altered);
             assert_eq!(after[p][3], 255);
         }
     }
