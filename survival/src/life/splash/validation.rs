@@ -94,7 +94,8 @@ fn actual_drinks_and_throws_survive_reload_and_apply_at_the_right_instant() {
                 if form == Delivery::Lingering && formula.kind() != Kind::Water {
                     assert_eq!(life.alchemy.clouds.len(), 1);
                     for elapsed in 0..20 {
-                        life.alchemy.live_actor(&mut actor, AIM.feet, true);
+                        life.alchemy
+                            .live_actor(&mut actor, AIM.feet, true, &life.combat_roster);
                         assert_eq!(actor.vitals.health, 12);
                         assert!(actor.gear.effects.is_empty());
                         if elapsed == 12 {
@@ -106,7 +107,8 @@ fn actual_drinks_and_throws_survive_reload_and_apply_at_the_right_instant() {
                 } else {
                     assert!(life.alchemy.clouds.is_empty());
                 }
-                life.alchemy.live_actor(&mut actor, AIM.feet, true);
+                life.alchemy
+                    .live_actor(&mut actor, AIM.feet, true, &life.combat_roster);
             }
             let mut hp = 12;
             let mut doses = Vec::new();
@@ -152,7 +154,8 @@ fn legacy_and_live_flights_do_not_retime_each_other() {
     let mut a = Explorer::default();
     for _ in 0..4 {
         life.tick(&mut world, &[AIM.feet]);
-        life.alchemy.actor(&mut a, AIM.feet, true);
+        life.alchemy
+            .actor(&mut a, AIM.feet, true, &life.combat_roster);
     }
     let legacy = a.gear.effects[0].ticks;
     assert!((2000..=2701).contains(&legacy));
@@ -169,7 +172,8 @@ fn legacy_and_live_flights_do_not_retime_each_other() {
     life = reload(&life);
     for _ in 0..4 {
         life.tick(&mut world, &[AIM.feet]);
-        life.alchemy.live_actor(&mut a, AIM.feet, true);
+        life.alchemy
+            .live_actor(&mut a, AIM.feet, true, &life.combat_roster);
     }
     assert_eq!(a.gear.effects[0].ticks, 3600);
     assert_eq!(restored.gear.effects[0].ticks, 2701);
@@ -187,7 +191,8 @@ fn half_potency_cloud_reapplies_only_after_cooldown_and_exhausts() {
     a.vitals.health = 1;
     for t in 1..=125 {
         l.tick(&mut world, &[AIM.feet]);
-        l.alchemy.live_actor(&mut a, AIM.feet, true);
+        l.alchemy
+            .live_actor(&mut a, AIM.feet, true, &l.combat_roster);
         if t == 21 {
             l = reload(&l);
         }
@@ -328,6 +333,119 @@ fn dragon_fireball_creates_collectable_breath_and_preserves_surplus_glass() {
 }
 
 #[test]
+fn the_first_water_splash_keeps_its_place_among_lethal_potion_hits() {
+    for (first, second, effect, expected) in [
+        (Some(17), Some(18), Kind::Water, Some(17)),
+        (Some(17), Some(19), Kind::Water, Some(17)),
+        (Some(18), Some(17), Kind::Harming, Some(18)),
+        (None, Some(17), Kind::Water, None),
+        (Some(19), Some(17), Kind::Water, None),
+    ] {
+        let mut l = Life::default();
+        l.set_combat_roster([17, 18].into_iter());
+        l.entity(AIM.feet, Body::Creature(Creature::Blaze), 1);
+        l.entity(AIM.feet, Body::Creature(Creature::Blaze), 2);
+        for (owner, kind) in [(first, Kind::Water), (second, effect)] {
+            l.alchemy.sprays.push(Spray {
+                at: AIM.feet,
+                margin: 0.,
+                formula: Formula::find(kind, Grade::Base).unwrap(),
+                owner,
+                witch: None,
+            });
+        }
+        let kills = l.apply_bottles();
+        let credit = |index: usize| {
+            kills
+                .iter()
+                .find(|kill| kill.victim.id == l.entities[index].id)
+                .map(|kill| kill.owner)
+        };
+        assert_eq!(l.entities[0].health, 0);
+        assert_eq!(credit(0), expected);
+        if effect == Kind::Water {
+            assert_eq!(l.entities[1].health, 1);
+            assert_eq!(credit(1), None);
+        } else {
+            assert_eq!(l.entities[1].health, 0);
+            assert_eq!(credit(1), second);
+        }
+    }
+}
+
+#[test]
+fn a_second_spray_in_the_same_turn_keeps_the_last_connected_attacker() {
+    use crate::progress::Goal;
+    for second in [None, Some(18)] {
+        let mut l = Life::default();
+        let mut w = World::new(92);
+        let mut first = Explorer {
+            owner: 17,
+            ..Default::default()
+        };
+        l.entity(AIM.feet, Body::Creature(Creature::Pillager), 10);
+        l.set_combat_roster(std::iter::once(first.owner));
+        for (owner, grade) in [(Some(first.owner), Grade::Base), (second, Grade::Strong)] {
+            l.alchemy.sprays.push(Spray {
+                at: AIM.feet,
+                margin: 0.,
+                formula: Formula::find(Kind::Harming, grade).unwrap(),
+                owner,
+                witch: None,
+            });
+        }
+        // The six-point first dose earns ordinary credit. Only the
+        // unclaimed second dose is lethal, so there is no direct kill.
+        assert!(l.apply_bottles().is_empty());
+        let victim = l.entities.remove(0);
+        assert_eq!(victim.health, 0);
+        l.finish_creature(&mut w, victim, 0);
+        l.deliver_progress(&mut first);
+        assert!(first.journal.has(Goal::Enemy));
+        assert!(!first.journal.has(Goal::Hero));
+    }
+}
+
+#[test]
+fn a_thrower_who_left_cannot_replace_a_live_attacker_at_splash_impact() {
+    use crate::progress::Goal;
+    for connected in [true, false] {
+        let mut l = Life::default();
+        let mut victim = Explorer {
+            owner: 11,
+            ..Default::default()
+        };
+        let mut first = Explorer {
+            owner: 17,
+            ..Default::default()
+        };
+        let mut thrower = Explorer {
+            owner: 23,
+            ..Default::default()
+        };
+        assert!(l.hit_player_from(&mut victim, AIM.feet, 1, false, Some(first.owner)));
+        l.alchemy.sprays = vec![Spray {
+            at: AIM.feet,
+            margin: 0.,
+            formula: Formula::find(Kind::Harming, Grade::Strong).unwrap(),
+            owner: Some(thrower.owner),
+            witch: None,
+        }];
+        let players = [victim.owner, first.owner, thrower.owner];
+        l.set_combat_roster(players.into_iter().take(if connected { 3 } else { 2 }));
+        l.alchemy
+            .live_actor(&mut victim, AIM.feet, true, &l.combat_roster);
+        assert_eq!(victim.vitals.health, 8);
+        assert!(l.hit_player(&mut victim, AIM.feet, 100, false));
+        assert!(victim.journal.has(Goal::Adventure));
+        l.deliver_progress(&mut first);
+        l.deliver_progress(&mut thrower);
+        assert_eq!(first.journal.has(Goal::Adventure), !connected);
+        assert_eq!(thrower.journal.has(Goal::Adventure), connected);
+    }
+}
+
+#[test]
 fn splash_uses_nearest_body_surface_and_clips_short_effects_without_changing_their_grade() {
     let mut state = Alchemy::default();
     let f = Formula::find(Kind::Slowness, Grade::Strong).unwrap();
@@ -344,9 +462,9 @@ fn splash_uses_nearest_body_surface_and_clips_short_effects_without_changing_the
             owner: Some(9),
             witch: None,
         }];
-        state.live_actor(&mut a, [0.; 3], false);
+        state.live_actor(&mut a, [0.; 3], false, &Default::default());
         assert!(a.gear.effects.is_empty());
-        state.live_actor(&mut a, [0.; 3], true);
+        state.live_actor(&mut a, [0.; 3], true, &Default::default());
         assert_eq!(a.gear.effects.first().map_or(0, |d| d.ticks), ticks);
         if ticks > 0 {
             assert_eq!(a.gear.active(Effect::Slowness), Some(3));
@@ -386,7 +504,8 @@ fn water_douses_the_cross_at_impact_and_hurts_only_sensitive_targets() {
         l.release_bottles(&mut w);
         l.alchemy
             .tick(&l.impacts, &mut l.entities, &l.environment.owner, &l.horses);
-        l.alchemy.live_actor(&mut a, AIM.feet, true);
+        l.alchemy
+            .live_actor(&mut a, AIM.feet, true, &l.combat_roster);
         for [x, z] in fires {
             assert_eq!(w.get(x, 112, z) == Block::Fire, x == 1 && z == 1);
         }

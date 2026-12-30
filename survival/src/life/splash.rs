@@ -209,6 +209,7 @@ impl Life {
             &self.impacts,
             &mut self.entities,
             &mut rescue::hands!(self),
+            &self.combat_roster,
             |e, kind| {
                 let cap = vitality_cap(e, kind, &self.environment.owner, &self.horses);
                 (
@@ -456,7 +457,13 @@ impl Alchemy {
         }
         base.saturating_add(3 * strength).saturating_sub(weakness)
     }
-    pub(super) fn actor(&self, actor: &mut Explorer, feet: Point, pvp: bool) {
+    pub(super) fn actor(
+        &self,
+        actor: &mut Explorer,
+        feet: Point,
+        pvp: bool,
+        roster: &achievements::CombatRoster,
+    ) {
         for (pos, dose, owner) in &self.burst {
             if actor.vitals.health == 0 {
                 break;
@@ -474,8 +481,10 @@ impl Alchemy {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => {
-                        if actor.apply_hit(instant, 0, false) && owner.is_some() {
-                            actor.attacked_by(*owner);
+                        if actor.apply_hit(instant, 0, false)
+                            && let Some(owner) = roster.resolve(*owner)
+                        {
+                            actor.attacked_by(Combatant::Player(owner));
                         }
                         actor.vitals.fatal(crate::vitals::FatalHit::Harming);
                     }
@@ -501,6 +510,7 @@ impl Alchemy {
                 parcels: &mut BTreeMap::new(),
                 flowers: &mut flowers::Flowers::default(),
             },
+            &Default::default(),
             |e, kind| (vitality_cap(e, kind, owners, mounts), false),
         )
         .into_iter()
@@ -618,6 +628,7 @@ impl Alchemy {
         impacts: &[Impact],
         entities: &mut [Entity],
         hands: &mut rescue::Hands<'_>,
+        roster: &achievements::CombatRoster,
         defenses: impl Fn(&Entity, Creature) -> (u16, bool),
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
@@ -648,9 +659,8 @@ impl Alchemy {
             };
             let before = e.health;
             let (cap, protected) = defenses(e, kind);
-            let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead, hands, protected);
+                let killer = self.live_creature(e, kind, cap, hands, protected, roster);
                 if e.health == 0 {
                     if let Some(owner) = killer {
                         kills.push(PotionKill::new(owner, kind, e));
@@ -665,11 +675,12 @@ impl Alchemy {
                 };
                 match d.effect {
                     Effect::Healing | Effect::Harming => {
-                        let harm = (d.effect == Effect::Harming) ^ undead;
+                        let harm = (d.effect == Effect::Harming) ^ conditions::undead(kind);
                         if harm {
                             if owner.is_some_and(|player| hands.families.liked_by(e.id, player)) {
                                 continue;
                             }
+                            let owner = roster.resolve(owner);
                             self.magic_damage(e, instant, owner, hands, protected);
                             if e.health == 0 {
                                 if let Some(owner) = owner {
@@ -784,9 +795,9 @@ mod tests {
         };
         for (distance, health) in [(0., 8), (2., 14), (3.5, 18), (4., 20)] {
             let mut actor = Explorer::default();
-            splash.actor(&mut actor, [distance, 0., 0.], false);
+            splash.actor(&mut actor, [distance, 0., 0.], false, &Default::default());
             assert_eq!(actor.vitals.health, 20);
-            splash.actor(&mut actor, [distance, 0., 0.], true);
+            splash.actor(&mut actor, [distance, 0., 0.], true, &Default::default());
             assert_eq!(actor.vitals.health, health);
         }
         let mut actor = Explorer::default();
@@ -804,7 +815,7 @@ mod tests {
         spells.add(0, 4);
         chest.enchant(spells);
         actor.gear.armor[1] = Some(chest);
-        splash.actor(&mut actor, [0.; 3], true);
+        splash.actor(&mut actor, [0.; 3], true, &Default::default());
         assert!((actor.vitals.exact_health() - 13.952).abs() < 1e-4);
         assert_eq!(actor.gear.armor[1], Some(chest));
     }

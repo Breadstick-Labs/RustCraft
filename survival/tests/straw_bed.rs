@@ -4,6 +4,7 @@ use rustcraft_survival::{
     harvest, item,
     life::{Aim, Body, Command, Explorer, Feedback, Life, REST_TICKS},
     placement,
+    progress::Goal,
 };
 use rustcraft_voxel::{
     Block::{self, *},
@@ -193,6 +194,8 @@ fn straw_bed_uses_one_night_without_moving_the_respawn_point() {
     assert_eq!(a.bed, Some(HOME));
     l.environment.weather = Weather::Thunder;
     l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(a.interaction.resting());
+    assert!(!a.journal.has(Goal::Sleep));
     let mut peer = Explorer::default();
     l.begin_sleep_tick([&a, &peer].into_iter());
     l.act(&mut w, &mut peer, AIM, false, Some(Command::Use));
@@ -207,6 +210,7 @@ fn straw_bed_uses_one_night_without_moving_the_respawn_point() {
     assert_eq!(a.interaction.message(l.time), Some(Feedback::Morning));
     assert_eq!(l.environment.weather, Weather::Clear);
     assert_eq!(l.world_time(), 24000);
+    assert!(!a.journal.has(Goal::Sleep));
     assert_eq!(a.bed, Some(HOME));
     assert_eq!(w.get(0, 116, -3), Air);
     assert_eq!(w.get(0, 116, -2), Air);
@@ -402,12 +406,14 @@ fn straw_bed_and_permanent_bed_share_a_sleep_vote_but_only_one_is_consumed() {
     l.rules.sleep_percentage = 100;
     l.begin_sleep_tick([&a, &peer].into_iter());
     l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(!a.journal.has(Goal::Sleep));
     l.time += REST_TICKS;
     l.finish_sleep_tick(&mut w, [&mut a, &mut peer].into_iter());
     assert_eq!(a.interaction.message(l.time), Some(Feedback::Waiting(1, 2)));
     assert_eq!(w.get(0, 116, -2), StrawBedFootNorth);
     l.begin_sleep_tick([&a, &peer].into_iter());
     l.act(&mut w, &mut peer, aim, false, Some(Command::Use));
+    assert!(peer.journal.has(Goal::Sleep));
     l.time += REST_TICKS;
     l.finish_sleep_tick(&mut w, [&mut a, &mut peer].into_iter());
     for actor in [&a, &peer] {
@@ -419,5 +425,7 @@ fn straw_bed_and_permanent_bed_share_a_sleep_vote_but_only_one_is_consumed() {
     assert_eq!(w.get(1, 116, -3), YellowBedHeadNorth);
     assert_eq!(a.bed, Some(HOME));
     assert_eq!(peer.bed, Some([1, 116, -3]));
+    assert!(!a.journal.has(Goal::Sleep));
+    assert!(peer.journal.has(Goal::Sleep));
     assert!(drops(&l).is_empty());
 }

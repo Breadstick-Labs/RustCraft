@@ -2,7 +2,7 @@ use rustcraft_survival::{
     CraftGrid, Stack, creative, harvest,
     life::{Aim, Body, Command, Explorer, Life, brush_loot},
     placement,
-    progress::Mode,
+    progress::{Goal, Mode},
 };
 use rustcraft_voxel::{Block, Block::*, World};
 
@@ -219,6 +219,7 @@ fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
 fn shared_dig(seed: u64, source: Block, prize: Stack) {
     let (mut w, mut life, mut a) = setup_seed(seed, source);
     let mut other = Explorer::default();
+    other.owner = a.owner + 1;
     other.pack.items.belt[0] = Some(Stack::one(679));
     let opposite = Aim {
         feet: [12.5, 115., 0.5],
@@ -246,6 +247,8 @@ fn shared_dig(seed: u64, source: Block, prize: Stack) {
             reload(&mut w, &mut life);
         }
         let block = w.get(15, 116, 0);
+        assert_eq!(a.journal.count(Goal::SalvageSherd), u32::from(i >= 6));
+        assert_eq!(other.journal.count(Goal::SalvageSherd), 0);
         if i < 96 {
             let stage = match i {
                 1..=5 => 0,
@@ -267,6 +270,32 @@ fn shared_dig(seed: u64, source: Block, prize: Stack) {
     reload(&mut w, &mut life);
     life.act(&mut w, &mut other, opposite, false, Some(Command::Use));
     assert_eq!(drops(&life), vec![([16.5, 116.3, 0.5], prize)]);
+}
+
+#[test]
+fn uncovering_loot_credits_the_first_stroke_once_even_when_the_dust_resets() {
+    for block in [DesertWellSand, SuspiciousSand, SuspiciousGravel] {
+        let (mut w, mut life, mut a) = setup(block);
+        let mut b = Explorer::default();
+        b.owner = a.owner + 1;
+        b.pack.items.belt[0] = Some(Stack::one(679));
+        b.received_item(Stack::one(680));
+        hold(&mut w, &mut life, &mut a, 5);
+        assert_eq!(a.journal.count(Goal::SalvageSherd), 0);
+        hold(&mut w, &mut life, &mut b, 1);
+        assert_eq!(b.journal.has(Goal::SalvageSherd), block == DesertWellSand);
+        for _ in 0..40 {
+            life.tick(&mut w, &[AIM.feet]);
+        }
+        assert_eq!(w.get(15, 116, 0), block);
+        reload(&mut w, &mut life);
+        hold(&mut w, &mut life, &mut a, 96);
+        assert_eq!(a.journal.count(Goal::SalvageSherd), 0);
+        assert_eq!(drops(&life).len(), usize::from(block == DesertWellSand));
+        life.change(&mut w, CELL, DesertWellSand);
+        hold(&mut w, &mut life, &mut a, 6);
+        assert_eq!(a.journal.count(Goal::SalvageSherd), 1);
+    }
 }
 
 #[test]

@@ -265,4 +265,5 @@ fn the_first_exit_finishes_the_journal_and_only_shows_the_ending_once() {
     }
 }
 
+mod crystals;
 mod refight;

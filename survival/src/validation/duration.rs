@@ -455,6 +455,7 @@ fn daylight_checkpoint_and_side_of_approach_survive_reload() {
         aim.feet[0] += side as f32;
         life.act(&mut w, &mut a, aim, false, Some(Command::Use));
         assert!(!a.interaction.resting());
+        assert!(!a.journal.has(crate::progress::Goal::Sleep));
         let mut a: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
         assert_eq!(a.bed, Some([0, 116, -3]));
         assert_eq!(a.home_position(&mut w), [side as f32 + 0.5, 116., -2.5]);

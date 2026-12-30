@@ -175,7 +175,9 @@ impl Progress {
             let name = match goal {
                 Goal::Diet => crate::item(DIET[i])?.name,
                 Goal::TrimSet => crate::trim::pattern(TRIMS[i])?,
-                Goal::SalvageSherd => ["Excavate a ruin or well", "Collect a pottery sherd"][i],
+                Goal::SalvageSherd => {
+                    ["Reveal buried loot with a brush", "Collect a pottery sherd"][i]
+                }
                 Goal::Monsters => match bit {
                     DRAGON => "Ender Dragon",
                     INFECTED => "Zombie Villager",

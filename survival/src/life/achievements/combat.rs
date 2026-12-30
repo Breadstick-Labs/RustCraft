@@ -1,10 +1,44 @@
 //! Credit the killing player at the point where death is final. Population
 //! classes also include peaceful or command-only mobs and are not the list.
-use super::{Explorer, Goal, Pending};
-use crate::life::{Body, Creature, Entity, World};
+use super::{Explorer, Goal, Life, Pending};
+use crate::life::{
+    Body, Creature, Entity, Point, World, mechanisms::shooter_distance, wildlife::Observer,
+};
 
 use crate::progress::checklists::{DRAGON, INFECTED, SPECIES};
+use crate::travel::Dimension;
 use serde::{Deserialize, Serialize};
+
+/// Only sessions, never saved owner IDs or the observers in just one
+/// dimension, decide who can deal an attributed hit this turn.
+#[derive(Clone, Debug, Default)]
+pub(in crate::life) struct CombatRoster(Vec<u64>);
+
+impl CombatRoster {
+    pub(in crate::life) fn online(&self, owner: u64) -> bool {
+        // Standalone combat calls may have no session table.
+        self.0.is_empty() || self.0.contains(&owner)
+    }
+
+    pub(in crate::life) fn resolve(&self, owner: Option<u64>) -> Option<u64> {
+        owner.filter(|&id| self.online(id))
+    }
+
+    pub(super) fn bind(&mut self, owner: u64) {
+        // Guests can still have hits from zero until the end of this turn.
+        if self.0.contains(&0) && !self.0.contains(&owner) {
+            self.0.push(owner);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::life) enum Combatant {
+    Player(u64),
+    Mob(u64),
+    // Some old projectiles and shared effects have no entity handle.
+    UnidentifiedMob,
+}
 
 /// A player can die from a fall or fire shortly after an attack. Keep the
 /// credit in personal ticks so a layer change does not reset the clock.
@@ -12,6 +46,8 @@ use serde::{Deserialize, Serialize};
 pub(in crate::life) struct Attacker {
     tick: u64,
     player: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mob: Option<(Dimension, u64)>,
 }
 
 impl Explorer {
@@ -26,24 +62,63 @@ impl Explorer {
 
     /// Called only for accepted hits with a living source. Environmental
     /// damage neither starts nor extends the combat window.
-    pub(in crate::life) fn attacked_by(&mut self, player: Option<u64>) {
-        if player != Some(self.owner) {
-            self.marks.attacker = Some(Attacker {
-                tick: self.journal.ticks,
-                player,
-            });
+    pub(in crate::life) fn attacked_by(&mut self, source: Combatant) {
+        let (player, mob) = match source {
+            Combatant::Player(owner) if owner == self.owner => return,
+            Combatant::Player(owner) => (Some(owner), None),
+            Combatant::Mob(id) => (None, Some((self.journey.dimension, id))),
+            Combatant::UnidentifiedMob => (None, None),
+        };
+        self.marks.attacker = Some(Attacker {
+            tick: self.journal.ticks,
+            player,
+            mob,
+        });
+    }
+
+    /// A shield can wear even if hurt recovery rejects a second hit. The
+    /// first block reaches the damage criteria despite costing no hearts.
+    pub(in crate::life) fn record_block(&mut self, source: Option<Combatant>, projectile: bool) {
+        let tick = self.journal.ticks;
+        if self.mode == crate::progress::Mode::Creative
+            || self.vitals.hurt_phase() > 0.
+            || self
+                .marks
+                .last_block
+                .is_some_and(|last| tick.saturating_sub(last) < 10)
+        {
+            return;
+        }
+        self.marks.last_block = Some(tick);
+        if let Some(source) = source {
+            self.attacked_by(source);
+        }
+        if projectile {
+            self.achieve(Goal::DeflectArrow);
         }
     }
 }
 
-impl Pending {
+impl Life {
+    /// A shared tick supplies connected players from every dimension.
+    pub fn set_combat_roster(&mut self, owners: impl Iterator<Item = u64>) {
+        self.combat_roster.0.clear();
+        self.combat_roster.0.extend(owners);
+    }
+
     pub(in crate::life) fn player_died(&mut self, victim: &mut Explorer) -> Option<u64> {
+        victim.marks.last_block = None;
         if let Some(hit) = victim.marks.attacker.take()
             && victim.journal.ticks.saturating_sub(hit.tick) <= 100
+            && hit.player.is_none_or(|id| self.combat_roster.online(id))
+            && hit.mob.is_none_or(|(dimension, id)| {
+                // Entity IDs are local to a realm.
+                dimension == victim.journey.dimension && self.loaded_creatures().any(|e| e.id == id)
+            })
         {
             victim.achieve(Goal::Adventure);
             if let Some(owner) = hit.player {
-                self.award(owner, Goal::Adventure);
+                self.achievements.award(owner, Goal::Adventure);
                 return Some(owner);
             }
         }
@@ -103,8 +178,53 @@ impl Pending {
         defeated(w, e, |g, i| self.criterion(owner, g, i));
     }
 
-    pub(in crate::life) fn defeated_dragon(&mut self, owner: u64) {
-        dragon_killed(|g, i| self.criterion(owner, g, i));
+    pub(in crate::life) fn dragon_projectile(
+        &mut self,
+        contact: crate::encounter::DragonContact,
+        shooter: Option<u64>,
+        trident: bool,
+        difficulty: crate::Difficulty,
+        observers: &[Observer],
+    ) {
+        if contact.direct_damage > 0
+            && let Some(owner) = shooter
+        {
+            self.shaft_hit(owner, trident);
+        }
+        if !contact.killed {
+            return;
+        }
+        // Only lethal healing-crystal recoil falls back to the nearest
+        // eligible player. The crystal's own blast remains unclaimed.
+        let closest = || {
+            let at = contact.crystal?.map(|n| n as f32);
+            if difficulty == crate::Difficulty::Peaceful {
+                return None;
+            }
+            let distance = |p: &Observer| crate::life::dist(p.feet, at);
+            observers
+                .iter()
+                .filter(|p| p.vulnerable && !p.position_only)
+                .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                .map(|p| p.owner)
+        };
+        if let Some(owner) = shooter.or_else(closest) {
+            dragon_killed(|g, i| self.criterion(owner, g, i));
+        }
+    }
+
+    /// Sniper Duel checks the source of the killing blow, then measures
+    /// the skeleton's distance from the player receiving kill credit.
+    pub(in crate::life) fn skeleton_shot(
+        &mut self,
+        owner: u64,
+        observers: &[Observer],
+        victim: Point,
+        start: Option<&Point>,
+    ) {
+        if shooter_distance(observers, owner, victim, start) >= 50. {
+            self.award(owner, Goal::Snipe);
+        }
     }
 
     pub(in crate::life) fn shaft_hit(&mut self, owner: u64, trident: bool) {
@@ -122,7 +242,7 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::life::{Form, Life, villagers::Outfit};
+    use crate::life::{Form, villagers::Outfit};
 
     #[test]
     fn damaging_a_display_cannot_earn_a_delayed_combat_kill() {

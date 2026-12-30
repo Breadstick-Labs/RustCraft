@@ -207,6 +207,15 @@ fn a_live_crossbow_arrow_keeps_its_owner_and_checks_shield_direction_once() {
         let (hp, wear) = contact.unwrap();
         assert_eq!(hp == 20, guarding);
         assert_eq!(wear > 0, guarding);
+        // The shooter, not the removed projectile or an absent mob, must
+        // still be available to resolve the killing entity at death.
+        let mut absent = l.clone();
+        absent.entities.retain(|e| e.id != id);
+        let mut other = a.clone();
+        assert!(absent.hit_player(&mut other, p.feet, 100, false));
+        assert!(!other.journal.has(crate::progress::Goal::Adventure));
+        assert!(l.hit_player(&mut a, p.feet, 100, false));
+        assert!(a.journal.has(crate::progress::Goal::Adventure));
     }
 }
 

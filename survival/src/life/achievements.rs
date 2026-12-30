@@ -11,6 +11,7 @@ mod edit;
 mod exploration;
 mod husbandry;
 mod inventory;
+pub(super) use combat::{CombatRoster, Combatant};
 pub use edit::{AchievementEdit, Selection};
 pub(super) use exploration::JourneyMarks;
 
@@ -64,6 +65,20 @@ impl Explorer {
 pub(super) struct Pending(BTreeMap<u64, BTreeMap<Goal, u64>>);
 
 impl Life {
+    /// During the death animation the original entity still exists for
+    /// criteria that resolve an attacker or a dropped item's thrower.
+    pub(super) fn loaded_creatures(&self) -> impl Iterator<Item = &super::Entity> {
+        self.entities
+            .iter()
+            .filter(|e| matches!(e.body, super::Body::Creature(_) | super::Body::Young(_)))
+            .chain(
+                self.defeated
+                    .iter()
+                    .filter(|e| self.time < e.until)
+                    .map(|e| &e.resident),
+            )
+    }
+
     /// A shared world may finish a kill or a birth after its owner has
     /// already taken a turn, or while the owner is in another dimension.
     pub fn has_pending_progress(&self) -> bool {
@@ -103,6 +118,7 @@ impl Life {
     /// events and their sources together, including in parked dimensions.
     /// Zero is a real solo thrower. A dispenser has no thrower at all.
     pub fn assign_solo_owner(&mut self, owner: u64) {
+        self.combat_roster.bind(owner);
         self.restore_local_records(owner);
         self.assign_solo_leads(owner);
         if let Some(line) = self.furnishings.lines.remove(&0) {
@@ -125,6 +141,7 @@ impl Life {
         self.raids.assign_solo_owner(owner);
         self.pickups.assign_solo_owner(owner);
         self.recent_hits.assign_solo_owner(owner);
+        self.machines.assign_solo_fuses(owner);
         self.alchemy.assign_solo_owner(owner);
         self.relics.assign_solo_owner(owner);
         self.afflictions.assign_solo_owner(owner);
@@ -147,6 +164,12 @@ impl Life {
             .chain(self.tridents.values_mut().map(|shot| &mut shot.owner))
             .chain(self.growth_slots.iter_mut().map(|slot| &mut slot.owner))
             .chain(self.acting_player.iter_mut().map(|player| &mut player.0))
+            .chain(
+                self.encounter
+                    .crystal_owners
+                    .iter_mut()
+                    .map(|(_, owner)| owner),
+            )
         {
             if *id == 0 {
                 *id = owner;

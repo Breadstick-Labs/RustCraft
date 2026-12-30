@@ -191,5 +191,6 @@ fn only_a_returned_breeze_bolt_counts_as_blowback() {
             "returned {returned}"
         );
         assert_eq!(a.journal.has(crate::progress::Goal::Blowback), returned);
+        a.gear.assert_xp(if returned { 40 } else { 0 });
     }
 }

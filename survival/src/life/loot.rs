@@ -129,6 +129,12 @@ impl RecentHits {
         (now.wrapping_sub(hit.time()) < 100).then_some(hit)
     }
 
+    /// Inspect kill credit without consuming loot or the general death event.
+    pub(super) fn credited_player(&self, id: u64, now: u64) -> Option<u64> {
+        let hit = *self.0.get(&id)?;
+        hit.owner().filter(|_| now.wrapping_sub(hit.time()) < 100)
+    }
+
     pub(super) fn transfer(&mut self, id: u64, now: u64) -> Option<(u64, LastHit)> {
         self.claim(id, now)
             .map(|hit| (now.wrapping_sub(hit.time()), hit))
@@ -368,11 +374,16 @@ impl Life {
         victim: &Entity,
         owner: u64,
         players: &[wildlife::Observer],
+        direct: bool,
     ) {
         self.achievements.defeated(owner, w, victim);
         self.recovery.reward(&mut self.encounter, victim, self.time);
-        self.raids.killed(victim, owner);
-        self.families.assist(&self.brains, victim, owner, self.time);
+        // A lethal magic effect on a surviving target still pays ordinary
+        // credit to the archer. These reactions require the killing blow.
+        if direct {
+            self.raids.killed(victim, owner);
+            self.families.assist(&self.brains, victim, owner, self.time);
+        }
         self.ranged_loot(victim, owner, players);
         if matches!(victim.body, Body::Creature(k) | Body::Young(k) if k.monster()) {
             self.ranged_kills.entry(owner).or_default().0 += 1;

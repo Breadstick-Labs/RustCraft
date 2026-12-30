@@ -165,7 +165,7 @@ impl Explorer {
             .without(self.marks.recovered.unwrap_or_default())
     }
 
-    fn external_menu(&self) -> bool {
+    pub(in crate::life) fn external_menu(&self) -> bool {
         !matches!(
             self.station,
             Station::Pack | Station::Closed | Station::Sign(_)

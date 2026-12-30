@@ -54,7 +54,7 @@ struct Treatment {
     dose: Dose,
     scale: f32,
     owner: Option<u64>,
-    from_witch: bool,
+    witch: Option<u64>,
 }
 
 impl Treatment {
@@ -64,8 +64,13 @@ impl Treatment {
     }
 }
 
+enum Exposure {
+    Water(Option<u64>),
+    Potion(Treatment),
+}
+
 impl Alchemy {
-    fn incoming(&mut self, body: BodyBox, pvp: bool, mut apply: impl FnMut(Treatment)) -> bool {
+    fn incoming(&mut self, body: BodyBox, pvp: bool, mut apply: impl FnMut(Exposure)) {
         let mut water = false;
         for &Spray {
             at,
@@ -76,7 +81,12 @@ impl Alchemy {
         } in &self.sprays
         {
             if formula.kind() == Kind::Water {
-                water |= body.water_fraction(at) > 0.;
+                // Water deals one point per turn. Keep the first qualifying
+                // bottle in impact order, even when it has no thrower.
+                if !water && body.water_fraction(at) > 0. {
+                    water = true;
+                    apply(Exposure::Water(owner));
+                }
                 continue;
             }
             let scale = body.splash_fraction(at, margin);
@@ -100,12 +110,12 @@ impl Alchemy {
                         continue;
                     }
                 }
-                apply(Treatment {
+                apply(Exposure::Potion(Treatment {
                     dose,
                     scale,
                     owner,
-                    from_witch: witch.is_some(),
-                });
+                    witch,
+                }));
             }
         }
         for cloud in &mut self.clouds {
@@ -115,19 +125,24 @@ impl Alchemy {
             };
             for dose in doses {
                 if allowed(dose.effect, owner, body.target, pvp) {
-                    apply(Treatment {
+                    apply(Exposure::Potion(Treatment {
                         dose,
                         scale: 0.5,
-                        from_witch: false,
+                        witch: None,
                         owner,
-                    });
+                    }));
                 }
             }
         }
-        water
     }
 
-    pub(in crate::life) fn live_actor(&mut self, actor: &mut Explorer, feet: Point, pvp: bool) {
+    pub(in crate::life) fn live_actor(
+        &mut self,
+        actor: &mut Explorer,
+        feet: Point,
+        pvp: bool,
+        roster: &achievements::CombatRoster,
+    ) {
         if actor.vitals.health == 0 || self.sprays.is_empty() && self.clouds.is_empty() {
             return;
         }
@@ -137,7 +152,11 @@ impl Alchemy {
             radius: 0.3,
             height: 1.8,
         };
-        let wet = self.incoming(body, pvp, |hit| {
+        self.incoming(body, pvp, |exposure| {
+            let Exposure::Potion(hit) = exposure else {
+                actor.vitals.fire_ticks = 0;
+                return;
+            };
             if actor.vitals.health == 0 {
                 return;
             }
@@ -145,11 +164,14 @@ impl Alchemy {
                 Effect::Healing => actor.vitals.heal(hit.instant(false)),
                 Effect::Harming if actor.mode != crate::progress::Mode::Creative => {
                     if actor.apply_hit(hit.instant(true), 0, false)
-                        && (hit.from_witch || hit.owner.is_some())
+                        && let Some(source) = roster
+                            .resolve(hit.owner)
+                            .map(Combatant::Player)
+                            .or_else(|| hit.witch.map(Combatant::Mob))
                     {
-                        actor.attacked_by(hit.owner);
+                        actor.attacked_by(source);
                     }
-                    actor.vitals.fatal(if hit.from_witch {
+                    actor.vitals.fatal(if hit.witch.is_some() {
                         crate::vitals::FatalHit::WitchPotion
                     } else {
                         crate::vitals::FatalHit::Harming
@@ -159,9 +181,6 @@ impl Alchemy {
                 _ => actor.apply(hit.dose),
             }
         });
-        if wet {
-            actor.vitals.fire_ticks = 0;
-        }
     }
 
     pub(super) fn live_creature(
@@ -169,9 +188,9 @@ impl Alchemy {
         e: &mut Entity,
         kind: Creature,
         cap: u16,
-        undead: bool,
         hands: &mut rescue::Hands<'_>,
         protected: bool,
+        roster: &achievements::CombatRoster,
     ) -> Option<u64> {
         let PressureBody::Creature { radius, height } = e.pressure_body() else {
             return None;
@@ -184,21 +203,32 @@ impl Alchemy {
         };
         let mut effects = Vec::new();
         let mut killed_by = None;
-        let mut doused_by = None;
-        for s in &self.sprays {
-            if s.formula.kind() == Kind::Water && body.water_fraction(s.at) > 0. {
-                doused_by = s.owner;
-            }
-        }
         let mut incoming = Vec::new();
-        let wet = self.incoming(body, true, |hit| incoming.push(hit));
-        for hit in incoming {
+        self.incoming(body, true, |hit| incoming.push(hit));
+        for exposure in incoming {
             if e.health == 0 {
                 break;
             }
+            let hit = match exposure {
+                Exposure::Potion(hit) => hit,
+                Exposure::Water(owner) => {
+                    if matches!(
+                        kind,
+                        Creature::Enderman | Creature::SnowGolem | Creature::Blaze
+                    ) {
+                        let owner = roster.resolve(owner);
+                        let damage = self.damage(e, 1);
+                        self.potion_damage(e, damage, owner, hands);
+                        if e.health == 0 {
+                            killed_by = owner;
+                        }
+                    }
+                    continue;
+                }
+            };
             match hit.dose.effect {
                 Effect::Healing | Effect::Harming => {
-                    let harm = (hit.dose.effect == Effect::Harming) ^ undead;
+                    let harm = (hit.dose.effect == Effect::Harming) ^ conditions::undead(kind);
                     let delta = hit.instant(harm);
                     if harm {
                         if hit
@@ -207,13 +237,16 @@ impl Alchemy {
                         {
                             continue;
                         }
-                        if self.magic_damage(e, delta, hit.owner, hands, protected)
-                            && hit.from_witch
+                        // A disconnected thrower's dose can hurt without
+                        // replacing a live player's hit from this same tick.
+                        let owner = roster.resolve(hit.owner);
+                        if self.magic_damage(e, delta, owner, hands, protected)
+                            && hit.witch.is_some()
                         {
                             self.witch_hits.insert(e.id);
                         }
                         if e.health == 0 {
-                            killed_by = hit.owner;
+                            killed_by = owner;
                         }
                     } else {
                         self.potion_heal(e, delta, cap);
@@ -221,19 +254,6 @@ impl Alchemy {
                 }
                 _ if conditions::accepts(kind, hit.dose.effect) => effects.push(hit.dose),
                 _ => {}
-            }
-        }
-        if wet
-            && e.health > 0
-            && matches!(
-                kind,
-                Creature::Enderman | Creature::SnowGolem | Creature::Blaze
-            )
-        {
-            let damage = self.damage(e, 1);
-            self.potion_damage(e, damage, doused_by, hands);
-            if e.health == 0 {
-                killed_by = doused_by;
             }
         }
         for effect in effects {

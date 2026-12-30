@@ -173,7 +173,11 @@ impl<S> Simulation<S> {
         let mut charges = Vec::new();
         let mut promotions = BTreeSet::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
+        // A first tame can bind owner zero on the first layer's turn.
+        // Later layers still use the original IDs until bind_local_owner.
+        let mut roster = Vec::with_capacity(self.online.len());
         for id in self.online.keys() {
+            roster.push(self.explorers[id].owner);
             members
                 .entry(self.explorers[id].journey.dimension)
                 .or_default()
@@ -183,6 +187,7 @@ impl<S> Simulation<S> {
             let Some(ids) = members.get(&dim) else {
                 continue;
             };
+            layer.life.set_combat_roster(roster.iter().copied());
             let mut terrain = layer.world.prepare_columns(
                 ids.iter()
                     .filter(|id| Input::can_stride(&self.explorers[*id]))

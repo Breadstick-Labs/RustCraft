@@ -168,17 +168,23 @@ Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to t
 
 When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
 
+The game and Studio use Classic art. On desktop, open **Settings → Packs** to export the terrain atlas. Save your edited PNG under a new name in the profile’s `texturepacks` directory, choose **Refresh packs**, select the file and choose **Done**. [Mob repaints](docs/mob-art.md) use a separate folder. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+
+Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
+
+### Achievements and statistics
+
 Press **L** to check achievements and press it again to return to play. You can also open **Achievements** or **Statistics** from the pause menu. Expand a section and select an unfinished checklist to see what you still need. **Hide completed** keeps only the goals you have left.
 
 Turn on **Paths** to see how achievements connect. You can earn them in any order. Icons have a gray rim for tasks, gold for goals and purple for challenges. Hover over an icon to check its type. Each challenge pays its listed XP once per completion, even when several finish in the same turn.
 
+- **Crafting** counts when you take the recipe result. You can earn **Make a wooden pick** while the pick is still on your cursor.
+- **Inventory** goals check your belt, bag, armor and offhand, including in Creative. Put your workbench, stone pick or iron ingot into a player slot to earn its goal. When you unpack a diamond block, depositing just one diamond is enough. For sets such as netherite armor, carry every piece at the same time.
+- **Logs and leather** count when you pick them up or take them from storage. Copying them from the Creative catalog skips those two goals.
+
 Achievement and recipe notices stay on screen for five seconds by default. In **Settings → Display**, change **Notice time** (**Notices** on small screens) to any half-second interval from 2.5 to 50 seconds. Each notice gets the full time you choose. Opening a menu or hiding the HUD pauses the timer.
 
-Inventory goals check your belt, bag, armor and offhand, including in Creative. For sets such as netherite armor, carry every piece at the same time. Crafting a workbench or stone pick and unpacking a diamond block also count as soon as you take the result. Collect logs and leather through play. Copying them from the Creative catalog skips those two collection goals.
-
-The game and Studio use Classic art. On desktop, open **Settings → Packs** to export the terrain atlas. Save your edited PNG under a new name in the profile’s `texturepacks` directory, choose **Refresh packs**, select the file and choose **Done**. [Mob repaints](docs/mob-art.md) use a separate folder. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
-
-Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
+The journal records **Obtain a workbench**, **Finish a meal or drink** and **Defeat a creature or fall in combat** without a notice or chat message.
 
 ### Chat and server operators
 

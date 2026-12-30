@@ -10,6 +10,7 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod achievements;
+use achievements::Combatant;
 pub use achievements::{AchievementEdit, Selection as AchievementSelection};
 mod activity;
 mod actor;
@@ -692,6 +693,8 @@ pub struct Life {
     arrow_starts: std::collections::BTreeMap<u64, Point>,
     #[serde(default, skip_serializing_if = "achievements::Pending::is_empty")]
     achievements: achievements::Pending,
+    #[serde(skip)]
+    combat_roster: achievements::CombatRoster,
     #[serde(default)]
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
     /// Victim to Looting rank until this turn's wildlife cleanup.
@@ -820,7 +823,7 @@ pub struct Life {
     // The direct skull impact is resolved through the normal guard path.
     // Exclude only its own blast, never another simultaneous explosion.
     #[serde(skip)]
-    mob_blasts: std::collections::BTreeMap<usize, mechanisms::MobBlast>,
+    blast_attacks: std::collections::BTreeMap<usize, mechanisms::BlastAttack>,
     // The simulation resolves damage once. Keep a short window of locations
     // for spectators whose next network frame skips the exact tick.
     #[serde(skip)]
@@ -1880,7 +1883,7 @@ impl Life {
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
-        self.mob_blasts.clear();
+        self.blast_attacks.clear();
         self.blasts.clear();
         self.action_blasts = 0;
         self.recent_blasts
@@ -2345,7 +2348,7 @@ impl Life {
         }
         self.record_progress(a, feet);
         self.channel_effects(w, a, feet);
-        self.explore(w, a, feet, motion);
+        self.explore(w, a, feet, motion, player.as_deref());
         a.sprint_swim = false;
         a.sprinting_now = false;
         if self.swimmers_in_tow.remove(&a.owner) && a.vitals.health > 0 {
@@ -2363,7 +2366,8 @@ impl Life {
             a.creative_fall(player.as_deref(), motion);
             a.pending_fall = 0;
             a.falling = false;
-            self.alchemy.live_actor(a, feet, self.rules.pvp);
+            self.alchemy
+                .live_actor(a, feet, self.rules.pvp, &self.combat_roster);
             self.tick_effects(a, feet);
             self.collect_experience(a, feet);
             if w.sulfur_gas(feet, 0.3, a.body_height()) {
@@ -2433,8 +2437,8 @@ impl Life {
             .take(self.blasts.len().saturating_sub(self.action_blasts))
             .enumerate()
             .filter_map(|(i, burst)| {
-                let attacker = self.mob_blasts.get(&i).copied();
-                if attacker.is_some_and(|a| a.direct_player == Some(owner)) {
+                let attacker = self.blast_attacks.get(&i).copied();
+                if attacker.is_some_and(|a| a.hit_directly(owner)) {
                     return None;
                 }
                 let damage = a.blast_hit(
@@ -2442,7 +2446,7 @@ impl Life {
                     self.rules.difficulty,
                     w,
                     feet,
-                    burst,
+                    (burst, attacker),
                     |impulse| {
                         if let Some(body) = player.as_deref_mut() {
                             impulse.apply(body);
@@ -2456,7 +2460,7 @@ impl Life {
             && a.apply_hit(damage, 3, true)
         {
             if let Some(hit) = attacker {
-                a.attacked_by(None);
+                a.attacked_by(hit.source());
                 hit.record(&mut self.flowers.rose_players, owner, self.time);
             }
             a.vitals.fatal(FatalHit::Blast);
@@ -2476,7 +2480,7 @@ impl Life {
                 0,
                 true,
             ) {
-                a.attacked_by(None);
+                a.attacked_by(Combatant::UnidentifiedMob);
             }
             if let Some(body) = player.as_deref_mut() {
                 body.knockback(w, push.into());
@@ -2523,8 +2527,11 @@ impl Life {
                 if !flight.ready || flight.pending != Some((self.time, a.owner)) {
                     continue;
                 }
+                let source = flight
+                    .source
+                    .map_or(Combatant::UnidentifiedMob, |(id, _)| Combatant::Mob(id));
                 self.arrow_flights.remove(&e.id);
-                e.bullet_contact(a, self.time, self.rules.difficulty);
+                e.bullet_contact(a, self.time, self.rules.difficulty, source);
                 if e.health == 0 {
                     self.sentries.discard(e.id);
                 }
@@ -2593,8 +2600,27 @@ impl Life {
                     self.arrow_flights.remove(&e.id);
                     continue;
                 }
+                // A shield bounce skips the defender on the return path.
+                // Only redirected spells change their actual owner.
+                let shooter = match e.body {
+                    Body::Shot { kind, .. } => flight.spell_owner(Some(kind)),
+                    _ => self.throwers.get(&e.id).copied(),
+                };
+                let source = self.combat_roster.resolve(shooter);
+                let incoming = if shooter.is_some() {
+                    source.map(Combatant::Player)
+                } else if let Some((id, _)) = flight.source {
+                    Some(Combatant::Mob(id))
+                } else if matches!(e.body, Body::Thrown { .. })
+                    || flight.mechanical_fire
+                    || flight.unclaimed_charge()
+                {
+                    None
+                } else {
+                    Some(Combatant::UnidentifiedMob)
+                };
                 if a.guard_hit(self.time, velocity, damage) {
-                    a.achieve(crate::progress::Goal::DeflectArrow);
+                    a.record_block(incoming, true);
                     if matches!(
                         e.body,
                         Body::Shot {
@@ -2635,22 +2661,9 @@ impl Life {
                         a.arrow_hit(damage, coating)
                     };
                     if landed {
-                        // An ownerless dispenser hit cannot replace the last attacker.
-                        let device = match e.body {
-                            Body::Thrown { .. } => !self.throwers.contains_key(&e.id),
-                            Body::Shot {
-                                kind: ShotKind::WindCharge,
-                                ..
-                            } => flight.unclaimed_charge(),
-                            _ => false,
-                        };
-                        let source = flight
-                            .deflected
-                            .or_else(|| flight.wind_owner())
-                            .or_else(|| self.throwers.get(&e.id).copied());
-                        if !device || source.is_some() {
+                        if let Some(attacker) = incoming {
                             self.flowers.rose_players.remove(&owner);
-                            a.attacked_by(source);
+                            a.attacked_by(attacker);
                         }
                         if matches!(
                             e.body,
@@ -2703,8 +2716,8 @@ impl Life {
                                 self.achievements
                                     .shaft_hit(player, self.tridents.contains_key(&e.id));
                             }
-                        } else if let Some((source, _)) = flight.source {
-                            attacker = Some(source);
+                        } else if let Some(Combatant::Mob(id)) = incoming {
+                            attacker = Some(id);
                         }
                     }
                     a.vitals.fatal(match (e.body, flight.source) {
@@ -2749,7 +2762,7 @@ impl Life {
                     .active(crate::alchemy::Effect::FireResistance)
                     .is_none()
             {
-                a.hurt(1, 1, true);
+                landed = a.apply_hit(1, 1, true);
             } else if matches!(
                 e.body,
                 Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
@@ -2849,7 +2862,9 @@ impl Life {
             if landed || a.vitals.exact_health() < before {
                 self.flowers.rose_players.remove(&owner);
                 attacker = Some(e.id);
-                a.attacked_by(None);
+            }
+            if landed {
+                a.attacked_by(Combatant::Mob(e.id));
             }
             if before > 0.
                 && a.vitals.health == 0
@@ -2879,11 +2894,7 @@ impl Life {
                 && a.vitals.health != 0
                 && matches!(e.body, Body::Creature(Creature::Pufferfish))
             {
-                let before = a.vitals.exact_health();
                 schools::touch(w, e, a, feet, self.rules.difficulty);
-                if a.vitals.exact_health() < before {
-                    a.attacked_by(None);
-                }
                 a.vitals.fatal(FatalHit::Mob(Creature::Pufferfish));
             }
         }
@@ -2891,6 +2902,7 @@ impl Life {
 
     fn collect_drops(&mut self, a: &mut Explorer, feet: Point) {
         self.collect_arrows(a, feet);
+        let mut couriers = std::collections::BTreeSet::new();
         self.entities.retain_mut(|e| {
             if e.health == 0 {
                 // Settle dead carriers and damaged containers once during
@@ -2904,11 +2916,12 @@ impl Life {
             if !self.pickups.can_collect(e, feet) {
                 return true;
             }
-            let left = a.pack.items.reclaim(stack);
+            let left = a.pick_up_drop(stack);
             if left != Some(stack) {
-                a.received_item(stack);
-                if self.pickups.was_delivered_by_allay(e.id) {
-                    a.achieve(crate::progress::Goal::AllayDelivery);
+                if left.is_none()
+                    && let Some(id) = self.pickups.delivering_allay(e.id)
+                {
+                    couriers.insert(id);
                 }
                 self.receipts.record(
                     self.time,
@@ -2933,6 +2946,14 @@ impl Life {
                 false
             }
         });
+        // The thrower must still exist when someone takes the last item.
+        if !couriers.is_empty()
+            && self.loaded_creatures().any(|e| {
+                matches!(e.body, Body::Creature(Creature::Allay)) && couriers.contains(&e.id)
+            })
+        {
+            a.achieve(crate::progress::Goal::AllayDelivery);
+        }
     }
 
     fn attack(
@@ -3058,7 +3079,7 @@ impl Life {
             && self.brains.get(&e.id).is_none_or(wildlife::Brain::spines)
         {
             if actor.apply_hit(arrows::flight::scaled(2, self.rules.difficulty), 0, false) {
-                actor.attacked_by(None);
+                actor.attacked_by(Combatant::Mob(e.id));
             }
             actor.vitals.fatal(crate::vitals::FatalHit::Mob(kind));
         }
@@ -4094,6 +4115,8 @@ impl Life {
             // Configuring a cage spends one egg even in Creative. Hatching
             // on terrain and a rejected reassignment keep the original stack.
             && !(s.id == 383 && result.changed.is_some_and(|p| at(w, p).launch_id() == 52))
+            // Harvesting a full hive exchanges one glass bottle in both modes.
+            && !(s.id == 374 && result.changed.is_some_and(|p| at(w, p).bee_home()))
             // Firing spends the charge even when ammo and durability are free.
             && !(s.loaded_arrow().is_some() && a.held(aim.slot)
                 .is_some_and(|now| now.id == 532 && now.loaded_arrow().is_none()))

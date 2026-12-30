@@ -3,6 +3,7 @@ use super::*;
 use rustcraft_survival::progress::Goal;
 
 mod field;
+mod opening;
 
 #[test]
 fn simultaneous_pickups_unlock_before_opening_the_pack_and_pay_once() {

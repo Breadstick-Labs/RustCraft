@@ -20,7 +20,7 @@ fn launch_weakness_keeps_its_penalty_and_remaining_clock_until_replaced() {
     let mut d = dose(16456).unwrap();
     assert_eq!(d.effect, Effect::Weakness);
     l.alchemy.burst.push((AIM.feet, d, None));
-    l.alchemy.actor(&mut a, AIM.feet, true);
+    l.alchemy.actor(&mut a, AIM.feet, true, &l.combat_roster);
     l.alchemy.absorb(1, d, false);
     (l, a) = reload(&(l, a));
     assert_eq!(a.gear.weakness(), 2);

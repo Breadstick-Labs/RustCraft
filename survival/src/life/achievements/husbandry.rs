@@ -63,6 +63,10 @@ mod tests {
             assert!(player.journal.has(Goal::Breed));
             assert_eq!(player.journal.count(Goal::BreedAll), i as u32 + 1);
             assert_eq!(visitor.journal.count(Goal::BreedAll), 1);
+            player
+                .gear
+                .assert_xp(if i + 1 == ANIMALS.len() { 100 } else { 0 });
+            visitor.gear.assert_xp(0);
         }
         assert!(player.journal.has(Goal::BreedAll));
         assert!(!visitor.journal.has(Goal::BreedAll));

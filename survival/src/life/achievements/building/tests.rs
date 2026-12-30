@@ -165,10 +165,9 @@ fn an_excavation_and_a_sherd_can_arrive_in_either_order() {
         }
         for t in 1..=96 {
             l.time = t;
-            assert!(!a.journal.has(Goal::SalvageSherd));
             use_item(&mut l, &mut w, &mut a, false, 679);
+            assert_eq!(a.journal.has(Goal::SalvageSherd), item_first && t >= 6);
         }
-        assert_eq!(a.journal.has(Goal::SalvageSherd), item_first);
         a.received_item(Stack::one(699));
         assert!(a.journal.has(Goal::SalvageSherd));
     }

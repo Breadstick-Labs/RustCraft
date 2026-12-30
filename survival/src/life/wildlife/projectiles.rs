@@ -1,6 +1,6 @@
 //! Resolve creature interactions after every member of the group has decided.
 use super::*;
-use crate::life::mechanisms::cart_ignition;
+use crate::life::mechanisms::{TargetHit, cart_ignition};
 use brain::Focus;
 use rustcraft_voxel::machines::Blast;
 
@@ -13,7 +13,7 @@ pub(super) enum Action {
     Summon(Mob),
     Awaken(u64, Cell),
     Sunder(Cell, bool),
-    Roar(Point),
+    Roar(Point, u64),
     Ravage(Point, bool),
     Fangs(Mob, Point),
     Dye(u64),
@@ -229,7 +229,7 @@ impl arrows::flight::Flight {
         true
     }
 
-    fn spell_owner(self, shot: Option<ShotKind>) -> Option<u64> {
+    pub(in crate::life) fn spell_owner(self, shot: Option<ShotKind>) -> Option<u64> {
         match shot {
             Some(ShotKind::Fireball) => self.deflected,
             Some(ShotKind::WindCharge) => self.wind_owner(),
@@ -287,7 +287,7 @@ impl Life {
         let mut cart_hits = Vec::new();
         let mut skulls = Vec::new();
         enum ImpactEffect {
-            Fireball(Point),
+            Fireball(Point, Option<u64>),
             Flame(Point, bool),
             Wind(wind::Burst),
         }
@@ -506,7 +506,7 @@ impl Life {
                         cart_hits.push(cart_ignition::Hit::Ignite(view.id, None));
                     }
                     if shot == Some(ShotKind::Fireball) {
-                        effects.push(ImpactEffect::Fireball(e.at));
+                        effects.push(ImpactEffect::Fireball(e.at, flight.deflected));
                     }
                 }
                 self.apiary.shooters.remove(&e.id);
@@ -540,20 +540,21 @@ impl Life {
                 && let Some(hit) = &wall
                 && w.loaded_block(hit.support)
                     .is_some_and(|b| b.launch_id() == 4287)
-                && self
-                    .machines
-                    .hit_target(w, hit.support, hit.at, arrow, self.time)
-                && w.loaded_block(hit.support) == Some(Block::target(15))
-                && let Some(owner) = flight.spell_owner(shot)
-                && crate::life::mechanisms::shooter_distance(
-                    players,
-                    owner,
-                    hit.at,
-                    Some(&flight.wind_start(hit.at)),
-                ) >= 30.
             {
-                self.achievements
-                    .award(owner, crate::progress::Goal::Bullseye);
+                TargetHit {
+                    block: hit.support,
+                    at: hit.at,
+                    arrow,
+                    owner: flight.spell_owner(shot),
+                    origin: Some(flight.wind_start(hit.at)),
+                }
+                .apply(
+                    w,
+                    self.time,
+                    &mut self.machines,
+                    players,
+                    &mut self.achievements,
+                );
             }
             if spells && (wall.is_some() || sweep.hit.is_some()) {
                 match shot {
@@ -577,7 +578,9 @@ impl Life {
                             .and_then(|(id, kind)| (kind == Creature::Wither).then_some(id));
                         skulls.push((e.at, shot == Some(ShotKind::BlueSkull), sweep.hit, shooter))
                     }
-                    Some(ShotKind::Fireball) => effects.push(ImpactEffect::Fireball(e.at)),
+                    Some(ShotKind::Fireball) => {
+                        effects.push(ImpactEffect::Fireball(e.at, flight.deflected))
+                    }
                     Some(ShotKind::WindCharge) => {
                         let origin = wall
                             .as_ref()
@@ -832,7 +835,16 @@ impl Life {
             if shot != Some(ShotKind::WindCharge) || !flight.unclaimed_charge() {
                 self.flowers.rose_mobs.remove(&id);
             }
-            if let Some(owner) = flight.spell_owner(shot) {
+            let attacker = self.combat_roster.resolve(flight.spell_owner(shot));
+            if e.health == 0
+                && me.kind == Creature::Skeleton
+                && let Some(owner) =
+                    attacker.or_else(|| self.recent_hits.credited_player(id, self.time))
+            {
+                self.achievements
+                    .skeleton_shot(owner, players, before_push, None);
+            }
+            if let Some(owner) = attacker {
                 let player = players
                     .iter()
                     .find(|p| !p.position_only && p.owner == owner)
@@ -857,13 +869,8 @@ impl Life {
                         self.achievements
                             .award(owner, crate::progress::Goal::Blowback);
                     }
-                    if me.kind == Creature::Skeleton
-                        && (player[0] - before_push[0]).hypot(player[2] - before_push[2]) >= 50.
-                    {
-                        self.achievements.award(owner, crate::progress::Goal::Snipe);
-                    }
                     let victim = e.clone();
-                    self.ranged_loss(w, &victim, owner, players);
+                    self.ranged_loss(w, &victim, owner, players, true);
                     if shot == Some(ShotKind::Fireball) && me.kind == Creature::Ghast {
                         self.ranged_kills.entry(owner).or_default().2 = true;
                         self.drop_stack(victim.at, Stack::one(crate::furnishings::Record::TEARS));
@@ -964,7 +971,7 @@ impl Life {
         for effect in effects {
             match effect {
                 ImpactEffect::Wind(burst) => self.wind_impact(w, burst, players),
-                ImpactEffect::Fireball(point) => self.large_fireball_impact(w, point),
+                ImpactEffect::Fireball(point, owner) => self.large_fireball_impact(w, point, owner),
                 ImpactEffect::Flame(point, mechanical) => {
                     self.ignite_fireball(w, cell(point), mechanical)
                 }
@@ -987,12 +994,14 @@ impl Life {
         }
     }
 
-    fn large_fireball_impact(&mut self, w: &mut World, point: Point) {
+    fn large_fireball_impact(&mut self, w: &mut World, point: Point, owner: Option<u64>) {
         let (blast, reached) = if self.rules.mob_griefing {
-            self.machines.detonate_fireball(w, point, self.time)
+            self.machines
+                .detonate_fireball_from(w, point, self.time, owner)
         } else {
             let mut blast = self.mob_blast(w, point, 1);
             blast.loaded_only = true;
+            blast.player = owner;
             (blast, Default::default())
         };
         self.apply_blast_from(w, blast, mechanisms::BlastSource::OtherMob);
@@ -1045,7 +1054,7 @@ impl Life {
                     self.warn_zombies(caller, owner, origin, false)
                 }
                 Action::Engage(id, focus) => self.engage(id, focus),
-                Action::Roar(at) => self.waves.roar(at),
+                Action::Roar(at, id) => self.waves.roar(at, id),
                 Action::Ravage(at, hit) => self.ravage(w, at, hit, mob_griefing),
                 Action::Summon(me) => self.summon(w, me),
                 Action::Fangs(me, target) => {
@@ -1078,6 +1087,10 @@ impl Life {
                 Action::Nest(id) => self.lay_clutch(w, id),
                 Action::Bullet(origin, target, source) => {
                     self.launch_bullet(origin, target);
+                    // Launch immunity expires as soon as the shot clears
+                    // the shell. The original attacker lasts until impact.
+                    self.arrow_flights.entry(self.next_id).or_default().source =
+                        Some((source, Creature::Shulker));
                     self.sentries
                         .launching
                         .get_or_insert_default()

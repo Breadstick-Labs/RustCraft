@@ -229,6 +229,18 @@ impl Gear {
             self.levels += 1;
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn assert_xp(&self, points: u32) {
+        let mut expected = Self::default();
+        expected.gain(points);
+        assert_eq!(
+            (self.levels, self.progress),
+            (expected.levels, expected.progress),
+            "expected {points} XP"
+        );
+    }
+
     pub fn active(&self, e: Effect) -> Option<u8> {
         self.effects
             .iter()
@@ -549,6 +561,7 @@ impl Life {
         let assists = self.pond_support(a.owner, feet);
         if assists > 0 && a.vitals.health > 0 {
             self.afflictions.lift_fatigue(a.owner);
+            a.achieve(crate::progress::Goal::AxolotlAssist);
             for _ in 0..assists {
                 let previous = active_effects(&a.gear.effects)
                     .find(|d| d.effect == Effect::Regeneration)
@@ -556,7 +569,6 @@ impl Life {
                 if previous >= 2400 {
                     break;
                 }
-                a.achieve(crate::progress::Goal::AxolotlAssist);
                 a.apply(Dose {
                     effect: Effect::Regeneration,
                     ticks: (previous + 100).min(2400),
@@ -871,7 +883,7 @@ impl Life {
                 // Using the target takes priority over placing fire on its
                 // adjacent face, even if that space is occupied.
                 (_, Block::Tnt | Block::UnstableTnt) if igniting => {
-                    if self.machines.prime(w, h, self.time) {
+                    if self.machines.prime_from(w, h, self.time, Some(a.owner)) {
                         a.finish_ignition(slot, self.time);
                         out.changed = Some(h);
                     }

@@ -430,9 +430,12 @@ impl Brain {
         self.goat = None;
         let young = matches!(e.body, Body::Young(_));
         let raw = arrows::flight::scaled(if young { 1 } else { 2 }, difficulty);
-        let blocked = a.guard_hit(now, line, raw);
+        let blocked = a.guard_against(now, line, raw, Combatant::Mob(e.id));
         if !blocked && !a.apply_hit(raw, 0, true) {
             return None;
+        }
+        if !blocked {
+            a.attacked_by(Combatant::Mob(e.id));
         }
         let scale = a.gear.knockback_scale() * if blocked { 0.5 } else { 1. };
         let force = if young { 9. } else { 20. };
