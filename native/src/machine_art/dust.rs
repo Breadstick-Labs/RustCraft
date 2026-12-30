@@ -179,9 +179,8 @@ pub(super) fn placed(
     for face in shape::wire_faces([0; 3], &mut read) {
         links |= 1 << direction(&face);
     }
-    // Match the visible sources in Machines::wire_end. Repeater
-    // direction lives only in the circuit node, so leave its ends free
-    // instead of guessing that a side face can transmit.
+    // Match the visible contacts in Machines::wire_end. Only repeaters
+    // with a saved facing can show which ends connect to the trail.
     for (i, [x, _, z]) in SIDES.into_iter().enumerate() {
         let side = read([x, 0, z]);
         let below = [x, -1, z];

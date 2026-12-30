@@ -60,8 +60,7 @@ pub fn device(
     b: Block,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
-    let powered =
-        b.rail_powered() || b.control_powered() || b.wire_lit() || b == Block::PoweredRepeater;
+    let powered = b.rail_powered() || b.control_powered() || b.wire_lit() || b.launch_id() == 94;
     let red = if powered {
         [1., 0.23, 0.09]
     } else {
@@ -265,11 +264,31 @@ pub fn device(
         93 | 94 => {
             part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);
             part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.82, 0.79, 0.70]);
-            part([0.5, 0.118, 0.5], [0.035, 0.006, 0.39], red);
-            for z in [0.27, 0.73] {
-                part([0.5, 0.18, z], [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
+            let output = b.repeater_output_face();
+            let [dx, _, dz] = output.unwrap_or([0, 0, 1]);
+            let mut on_axis = |along: f32, height, mut half: [f32; 3], color| {
+                if dx != 0 {
+                    half.swap(0, 2);
+                }
                 part(
-                    [0.5, 0.286, z],
+                    [0.5 + dx as f32 * along, height, 0.5 + dz as f32 * along],
+                    half,
+                    color,
+                );
+            };
+            on_axis(0., 0.118, [0.035, 0.006, 0.39], red);
+            // A stepped arrow points from the rear post to the output.
+            // Legacy states have no visible facing and keep the plain stripe.
+            if output.is_some() {
+                for (along, width) in [(-0.0625, 0.1875), (0., 0.125), (0.0625, 0.0625)] {
+                    on_axis(along, 0.124, [width, 0.012, 0.03125], ember);
+                }
+            }
+            for along in [-0.23, 0.23] {
+                on_axis(along, 0.18, [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
+                on_axis(
+                    along,
+                    0.286,
                     [0.078, 0.05, 0.078],
                     if powered { [1., 0.38, 0.12] } else { red },
                 );
@@ -1171,6 +1190,35 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 48);
+    }
+
+    #[test]
+    fn repeater_posts_follow_the_line_and_the_arrow_points_to_the_output() {
+        for face @ [dx, _, dz] in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]] {
+            for powered in [false, true] {
+                let b = Block::repeater(face, powered);
+                let mut mesh = Vec::new();
+                device(&mut mesh, [0.; 3], b, |_| Block::Air);
+                let mut posts = [false; 2];
+                let mut marker = [0.0_f32; 2];
+                for v in mesh {
+                    let [x, y, z] = v.pos;
+                    let (x, z) = (x - 0.5, z - 0.5);
+                    let along = x * dx as f32 + z * dz as f32;
+                    let across = (x * dz as f32 - z * dx as f32).abs();
+                    let end = usize::from(along > 0.);
+                    if y > 0.3 {
+                        assert!(across < 0.1 && along.abs() > 0.15, "{b:?}");
+                        assert_eq!(v.color[0] > 0.8, powered, "{b:?}");
+                        posts[end] = true;
+                    } else if y > 0.12 && along.abs() < 0.1 {
+                        marker[end] = marker[end].max(across);
+                    }
+                }
+                assert_eq!(posts, [true; 2], "{b:?}");
+                assert!(marker[0] > marker[1] && marker[1] > 0., "{b:?} {marker:?}");
+            }
+        }
     }
 
     #[test]

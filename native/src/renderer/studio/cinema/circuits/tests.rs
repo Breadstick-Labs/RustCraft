@@ -10,7 +10,11 @@ fn signal(scene: &Scene, [x, y, z]: [i32; 3]) -> u8 {
     scene.life.machines.signal(p.to_array())
 }
 
-fn verify_gate(source: &str, input: impl Fn(u64) -> bool) -> Result<()> {
+fn verify_gate(
+    source: &str,
+    input: impl Fn(u64) -> bool,
+    locked: impl Fn(u64) -> bool,
+) -> Result<()> {
     let film = Script::parse(source)?;
     let shot = &film.shots[0];
     let mut scene = Scene::new(shot)?;
@@ -18,12 +22,29 @@ fn verify_gate(source: &str, input: impl Fn(u64) -> bool) -> Result<()> {
     for f in 0..shot.length {
         let frame = step(&film, shot, &mut scene, f)?;
         let t = frame.tick;
+        let lock = [-25, 0, -1];
+        assert_eq!(signal(&scene, lock), if locked(t) { 15 } else { 0 });
+        assert_eq!(
+            read(&scene, lock),
+            Block::repeater([0, 0, 1], locked(t)),
+            "tick {t}, south-facing lock"
+        );
+        assert_eq!(
+            read(&scene, [-25, 0, 0]),
+            Block::repeater([1, 0, 0], t.checked_sub(2).is_some_and(&input)),
+            "tick {t}, entry relay"
+        );
         let mut banks = 0;
         for i in 0..16 {
             // Each bank taps another four-tick relay. Attenuation starts
             // at the center tap, independently on each side.
             let up = t.checked_sub(4 * (i + 1)).is_some_and(&input);
             let x = -22 + i as i32 * 3;
+            assert_eq!(
+                read(&scene, [x - 1, 0, 0]),
+                Block::repeater([1, 0, 0], up),
+                "tick {t}, bank {i} relay"
+            );
             for z in (-9_i32..=9).filter(|&z| z != 0) {
                 let head = read(&scene, [x + 1, 1, z]) == PistonHeadUp;
                 assert_eq!(head, up, "tick {t}, bank {i}, row {z}");
@@ -79,7 +100,8 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
                 let live = expected & (1 << bit) != 0;
                 assert_eq!(
                     read(&scene, [x - 1, 0, z]),
-                    if live { PoweredRepeater } else { Repeater }
+                    Block::repeater([1, 0, 0], live),
+                    "tick {t}, column {i}, bit {bit} relay"
                 );
                 for (tap, strength) in [(x, 15), (x + 1, 14)] {
                     let level = if live { strength } else { 0 };
@@ -92,16 +114,12 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
                         let lamp = read(&scene, [tap, 0, z + dz]);
                         assert_eq!(
                             lamp,
-                            if display & (1 << bit) != 0 {
-                                PoweredRepeater
-                            } else {
-                                Repeater
-                            },
+                            Block::repeater([0, 0, dz], display & (1 << bit) != 0),
                             "tick {t}, column {i}, bit {bit}"
                         );
                         // The display reads the powered texture. A powered
                         // repeater no longer adds block light to its neighbors.
-                        if lamp == PoweredRepeater {
+                        if lamp.launch_id() == 94 {
                             *word |= 1 << bit;
                         }
                     }
@@ -120,7 +138,12 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
 
 #[test]
 fn every_output_in_both_films_matches_the_input_history() -> Result<()> {
-    verify_gate(BREAKWATER, |t| matches!(t,10..34 | 110..190))?;
+    // The side lever toggles on ticks 80 and 108. Its relay takes two ticks.
+    verify_gate(
+        BREAKWATER,
+        |t| matches!(t, 10..34 | 110..190),
+        |t| (82..110).contains(&t),
+    )?;
     // Input oracle in 400 ms slots, starting with the idle word.
     let words = [
         0x00, 0x18, 0x24, 0x42, 0x81, 0x42, 0x24, 0x18, 0, 0x18, 0x3c, 0x7e, 0xff, 0x7e, 0x3c,
@@ -155,7 +178,7 @@ fn all_lanes_fill_and_drain_over_three_cycles() -> Result<()> {
             }
         }
     }
-    verify_gate(&gate, |t| (8..104).contains(&(t % 192)))?;
+    verify_gate(&gate, |t| (8..104).contains(&(t % 192)), |_| false)?;
     verify_loom(&loom, |t| {
         if (8..168).contains(&(t % 320)) {
             255
@@ -211,6 +234,14 @@ fn invalid_sets_inputs_and_checks_fail_with_context() -> Result<()> {
             "expected PistonHeadUp",
         ),
         (
+            test_shot("loom", 8, 20, 1) + "at 2 break -23 0 -10 RepeaterWest\n",
+            "expected RepeaterWest",
+        ),
+        (
+            test_shot("loom", 8, 20, 1) + "at 2 expect -23 0 -10 PoweredRepeater\n",
+            "expected PoweredRepeater",
+        ),
+        (
             test_shot("meadow 8 8", 8, 20, 1) + "place 0 0 0 Lever\nat 2 use 0 0 0\n",
             "found Lever",
         ),
@@ -222,6 +253,38 @@ fn invalid_sets_inputs_and_checks_fail_with_context() -> Result<()> {
             error.contains("Test frame 2") && error.contains(reason),
             "{error}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn directed_repeaters_keep_their_aim_and_accept_legacy_shot_cues() -> Result<()> {
+    let source = test_shot("loom", 7, 20, 1)
+        + "place 1 0 -13 Lever
+place 0 0 -13 RepeaterWest
+place -1 0 -13 RedstoneWire
+at 0 expect 0 0 -13 Repeater
+at 0 expect 0 0 -13 RepeaterWest
+at 1 use 1 0 -13
+at 3 expect 0 0 -13 PoweredRepeater
+at 3 expect 0 0 -13 PoweredRepeaterWest
+at 3 expect -1 0 -13 LitWire
+at 4 break 0 0 -13 PoweredRepeater
+at 4 expect -1 0 -13 RedstoneWire
+at 5 place 0 0 -13 Repeater
+at 5 expect 0 0 -13 RepeaterEast
+at 6 break 0 0 -13 Repeater\n";
+    let film = Script::parse(&source)?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    let cell = (scene.origin + IVec3::new(0, 0, -13)).to_array();
+    for f in 0..shot.length {
+        let frame = step(&film, shot, &mut scene, f)?;
+        match f {
+            4 => assert_eq!(frame.effects, [(cell, PoweredRepeaterWest)]),
+            6 => assert_eq!(frame.effects, [(cell, RepeaterEast)]),
+            _ => assert!(frame.effects.is_empty()),
+        }
     }
     Ok(())
 }
