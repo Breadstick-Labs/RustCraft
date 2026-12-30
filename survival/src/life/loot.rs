@@ -129,6 +129,12 @@ impl RecentHits {
         (now.wrapping_sub(hit.time()) < 100).then_some(hit)
     }
 
+    /// Inspect kill credit without consuming loot or the general death event.
+    pub(super) fn credited_player(&self, id: u64, now: u64) -> Option<u64> {
+        let hit = *self.0.get(&id)?;
+        hit.owner().filter(|_| now.wrapping_sub(hit.time()) < 100)
+    }
+
     pub(super) fn transfer(&mut self, id: u64, now: u64) -> Option<(u64, LastHit)> {
         self.claim(id, now)
             .map(|hit| (now.wrapping_sub(hit.time()), hit))

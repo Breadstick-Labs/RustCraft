@@ -833,6 +833,15 @@ impl Life {
             if shot != Some(ShotKind::WindCharge) || !flight.unclaimed_charge() {
                 self.flowers.rose_mobs.remove(&id);
             }
+            if e.health == 0
+                && me.kind == Creature::Skeleton
+                && let Some(owner) = flight
+                    .spell_owner(shot)
+                    .or_else(|| self.recent_hits.credited_player(id, self.time))
+            {
+                self.achievements
+                    .skeleton_shot(owner, players, before_push, None);
+            }
             if let Some(owner) = flight.spell_owner(shot) {
                 let player = players
                     .iter()
@@ -857,11 +866,6 @@ impl Life {
                     {
                         self.achievements
                             .award(owner, crate::progress::Goal::Blowback);
-                    }
-                    if me.kind == Creature::Skeleton
-                        && (player[0] - before_push[0]).hypot(player[2] - before_push[2]) >= 50.
-                    {
-                        self.achievements.award(owner, crate::progress::Goal::Snipe);
                     }
                     let victim = e.clone();
                     self.ranged_loss(w, &victim, owner, players);

@@ -1,7 +1,9 @@
 //! Credit the killing player at the point where death is final. Population
 //! classes also include peaceful or command-only mobs and are not the list.
 use super::{Explorer, Goal, Pending};
-use crate::life::{Body, Creature, Entity, World};
+use crate::life::{
+    Body, Creature, Entity, Point, World, mechanisms::shooter_distance, wildlife::Observer,
+};
 
 use crate::progress::checklists::{DRAGON, INFECTED, SPECIES};
 use serde::{Deserialize, Serialize};
@@ -105,6 +107,20 @@ impl Pending {
 
     pub(in crate::life) fn defeated_dragon(&mut self, owner: u64) {
         dragon_killed(|g, i| self.criterion(owner, g, i));
+    }
+
+    /// Sniper Duel checks the source of the killing blow, then measures
+    /// the skeleton's distance from the player receiving kill credit.
+    pub(in crate::life) fn skeleton_shot(
+        &mut self,
+        owner: u64,
+        observers: &[Observer],
+        victim: Point,
+        start: Option<&Point>,
+    ) {
+        if shooter_distance(observers, owner, victim, start) >= 50. {
+            self.award(owner, Goal::Snipe);
+        }
     }
 
     pub(in crate::life) fn shaft_hit(&mut self, owner: u64, trident: bool) {
