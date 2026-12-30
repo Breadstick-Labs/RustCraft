@@ -219,41 +219,6 @@ pub(super) fn map(c: &mut Sprite, id: u16) {
     c.stamp([4, 3], &mark, &[color, [249, 220, 148]]);
 }
 
-// Three interlocking copper sections and the light caught on the objective.
-
-pub(super) fn experience(c: &mut Sprite) {
-    c.stamp(
-        [2, 1],
-        &[
-            b"....1111....",
-            b"....2211....",
-            b"...455543...",
-            b"....3443....",
-            b"....3443....",
-            b"...453343...",
-            b"..45666743..",
-            b".4568776643.",
-            b".4577877763.",
-            b".3467776763.",
-            b".3466676633.",
-            b"..34666633..",
-            b"...344443...",
-            b"....3333....",
-        ],
-        &[
-            [75, 51, 38],
-            [142, 87, 53],
-            [224, 167, 96],
-            [37, 92, 114],
-            [102, 182, 185],
-            [222, 250, 254],
-            [80, 169, 58],
-            [163, 223, 54],
-            [245, 253, 134],
-        ],
-    );
-}
-
 #[test]
 fn spyglass_and_experience_bottles_have_distinct_lenses() {
     let [x, y] = origin(Stack::one(840));

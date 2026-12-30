@@ -169,51 +169,9 @@ pub(super) fn arrow(c: &mut Sprite, stack: Stack) {
     }
 }
 
-pub(super) fn ingredient(c: &mut Sprite, id: u16) {
-    match id {
-        583 => c.stamp(
-            [2, 1],
-            &[
-                b"....3322....",
-                b"....2110....",
-                b"...A99876...",
-                b"....9.76....",
-                b"....94A6....",
-                b"...A85476...",
-                b"..A9854486..",
-                b".A9BA54C986.",
-                b"A9A965BC9986",
-                b"99BAABCDC876",
-                b"89AAA9CC8876",
-                b".89AB998877.",
-                b"..89A99876..",
-                b"...877776...",
-            ],
-            &[
-                [69, 35, 44],
-                [111, 61, 55],
-                [165, 103, 65],
-                [221, 160, 110],
-                [126, 47, 132],
-                [216, 92, 201],
-                [79, 85, 136],
-                [113, 145, 187],
-                [161, 192, 223],
-                [206, 227, 242],
-                [250, 246, 252],
-                [244, 181, 227],
-                [223, 157, 222],
-                [168, 96, 186],
-            ],
-        ),
-
-        588 => {
-            c.open.fill(u16::MAX);
-            c.stamp([0, 0], &TURTLE, &SHELL);
-        }
-
-        _ => unreachable!("ingredient art for {id}"),
-    }
+pub(super) fn shell(c: &mut Sprite) {
+    c.open.fill(u16::MAX);
+    c.stamp([0, 0], &TURTLE, &SHELL);
 }
 
 const TURTLE: [&[u8; 16]; 16] = [
