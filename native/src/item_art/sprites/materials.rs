@@ -274,40 +274,6 @@ fn check_unique_sprite(stack: Stack, tile_index: u32) {
     assert!(filled > 100);
 }
 
-// Etched basalt with stepped surf, a teal inlay and a copper rim.
-pub(super) fn tide(c: &mut Sprite) {
-    c.stamp(
-        [2, 1],
-        &[
-            b"..78888777..",
-            b".8233333327.",
-            b"823222221127",
-            b"823111111217",
-            b"822166611117",
-            b"821651466117",
-            b"816511115618",
-            b"815414411518",
-            b"821166561117",
-            b"821541145117",
-            b"821111111127",
-            b".7212221127.",
-            b".0711111170.",
-            b"..00000000..",
-        ],
-        &[
-            [27, 37, 49],
-            [43, 58, 67],
-            [62, 80, 89],
-            [109, 134, 135],
-            [14, 124, 140],
-            [39, 199, 191],
-            [156, 255, 226],
-            [155, 82, 59],
-            [247, 163, 99],
-        ],
-    );
-}
-
 #[test]
 fn tide_template_has_its_own_tile() {
     check_unique_sprite(Stack::one(729), 689);

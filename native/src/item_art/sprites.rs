@@ -6,6 +6,7 @@ mod ancient;
 mod aquatic;
 pub(super) use aquatic::painted_bucket;
 mod archaeology;
+use archaeology::RELICS;
 mod barding;
 mod binding;
 mod bottles;
@@ -29,7 +30,6 @@ mod materials;
 mod ocean;
 #[cfg(test)]
 mod operator;
-mod relic;
 mod shields;
 pub(crate) use shields::painted_shield;
 mod resources;
@@ -431,7 +431,7 @@ fn draw(c: &mut Sprite, s: Stack) {
 
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
-        675 | 676 => relic::draw(c, id),
+        675 | 676 => c.cutout(&RELICS, 23 + u32::from(id - 675)),
         680 | 681 | 693..=699 | 730..=743 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
 
@@ -447,7 +447,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         679 => c.cutout(&IMPLEMENTS, 10),
         837 => c.cutout(&IMPLEMENTS, 11),
         840 => c.cutout(&IMPLEMENTS, 12),
-        729 => materials::tide(c),
+        729 => c.cutout(&RELICS, 26),
         744..=760 => inlays::template(c, id),
         765..=774 => stencils::draw(c, id),
         780..=796 => travel::bundle(c, id),
@@ -484,7 +484,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         262 => elixirs::arrow(c, s),
 
         684 | 687 | 688 => ancient::draw(c, id),
-        662 => gear::upgrade(c),
+        662 => c.cutout(&RELICS, 25),
         298..=317 | 668..=671 | 725..=728 => gear::armor(c, id),
         321 => fittings::painting(c),
         323 | 600 => inscriptions::board(c, s),
