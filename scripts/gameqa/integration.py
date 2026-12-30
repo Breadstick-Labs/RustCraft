@@ -21,6 +21,9 @@ GPU = HERE / "gpu.mjs"
 JOURNEYS = {
     "expedition::mix_pack_recolor_and_launch_after_a_checkpoint",
     "journal::simultaneous_pickups_unlock_before_opening_the_pack_and_pay_once",
+    "journal::habitat_tours_use_personal_ticks_across_saves_and_dimensions",
+    "journal::the_world_height_fall_checks_both_ends_and_survival_after_reload",
+    "journal::repeated_levitation_hits_keep_one_origin_and_one_reward",
     "sip::final_sip_before_starvation_and_rescue",
     "sip::apple_after_rescue",
     "fishing_gear::lunge_and_fishing_ranks_survive_anvil_restart",
