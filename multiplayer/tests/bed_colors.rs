@@ -211,6 +211,16 @@ async fn survival_player_can_dye_a_harvested_bed_and_place_it_for_a_peer() -> Re
         click(Slot::Belt(0)),
         click(Slot::Grid(1)),
     ] {
+        if matches!(cmd, Command::TakeOutput(Slot::CraftResult)) {
+            // One dandelion produces exactly the dye needed for this bed.
+            assert_eq!(
+                frame.explorer.pack.grid.result(false),
+                Some(Stack {
+                    meta: 11,
+                    ..Stack::one(351)
+                })
+            );
+        }
         frame = builder
             .exchange(Input {
                 command: Some(cmd),
@@ -236,13 +246,8 @@ async fn survival_player_can_dye_a_harvested_bed_and_place_it_for_a_peer() -> Re
             .await?;
     }
     assert_eq!(frame.explorer.pack.items.belt[0], Some(yellow));
-    assert_eq!(
-        frame.explorer.pack.items.belt[1],
-        Some(Stack {
-            meta: 11,
-            ..Stack::one(351)
-        })
-    );
+    assert_eq!(frame.explorer.pack.items.belt[1], None);
+    assert_eq!(frame.explorer.pack.cursor, None);
     let (mut peer, view) =
         Client::connect(target(), "Observer", &folder.path().join("observer")).await?;
     let mut local = World::with_generator(view.seed, view.generator);
