@@ -7,6 +7,7 @@ use super::{Sprite, draw, origin, sheet};
 static GOODS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/minerals.png"), 6, 5);
 static DROPS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/trophies.png"), 8, 6);
 
+static SPROUTS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/sprouts.png"), 4, 4);
 static MEALS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/pantry.png"), 7, 6);
 
 pub(super) fn portrait(stack: Stack) -> Option<(&'static Sheet, u32)> {
@@ -14,6 +15,20 @@ pub(super) fn portrait(stack: Stack) -> Option<(&'static Sheet, u32)> {
         .map(|i| (&GOODS, i))
         .or_else(|| drops(stack).map(|i| (&DROPS, i)))
         .or_else(|| pantry(stack.id).map(|i| (&MEALS, i)))
+        .or_else(|| sprout(stack.id).map(|i| (&SPROUTS, i)))
+}
+
+fn sprout(id: u16) -> Option<u32> {
+    Some(match id {
+        190 => 0,
+        195..=201 => 1 + u32::from(id - 195),
+        203 => 8,
+        4278 | 4279 => 9 + u32::from(id - 4278),
+        4281 | 4282 => 11 + u32::from(id - 4281),
+        684 => 13,
+        687 | 688 => 14 + u32::from(id - 687),
+        _ => return None,
+    })
 }
 
 fn minerals(stack: Stack) -> Option<u32> {

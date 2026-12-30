@@ -2,7 +2,6 @@
 //! Each icon is rasterized once. A portrait includes its own colored edge.
 use super::*;
 use crate::textures::Sheet;
-mod ancient;
 mod aquatic;
 pub(super) use aquatic::painted_bucket;
 mod archaeology;
@@ -24,9 +23,7 @@ mod inlays;
 pub(crate) use inlays::engraving;
 mod inscriptions;
 mod keepsakes;
-mod lush;
 mod materials;
-mod ocean;
 #[cfg(test)]
 mod operator;
 mod sewing;
@@ -441,10 +438,8 @@ fn draw(c: &mut Sprite, s: Stack) {
     }
 
     match id {
-        4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
         675 | 676 => c.cutout(&RELICS, 23 + u32::from(id - 675)),
         680 | 681 | 693..=699 | 730..=743 => archaeology::draw(c, id),
-        190 | 195..=201 => lush::draw(c, id),
 
         259 => c.cutout(&IMPLEMENTS, 0),
         359 => c.cutout(&IMPLEMENTS, 1),
@@ -494,14 +489,12 @@ fn draw(c: &mut Sprite, s: Stack) {
 
         262 => elixirs::arrow(c, s),
 
-        684 | 687 | 688 => ancient::draw(c, id),
         662 => c.cutout(&RELICS, 25),
         298..=317 | 668..=671 | 725..=728 => gear::armor(c, id),
         323 | 600 => inscriptions::board(c, s),
         214 => inscriptions::chain(c),
         254 => copper::chain(c, s.meta as usize % 4),
         228 => copper::door(c, s.meta as usize % 4),
-        203 => fittings::bamboo(c),
         210 => hopper::draw(c),
         249 => fittings::flower_pot(c),
         215 | 217 if s.meta < 10 => {
