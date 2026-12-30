@@ -50,6 +50,17 @@ pub(crate) fn append(
                 crate::ending::crystal(out, [0.; 3], 0.);
                 size *= 8.3;
             }
+            _ if matches!(stack.id, 280 | 352 | 369 | 591) => super::carved::shaft(out, stack.id),
+            _ if stack.id == 704 => super::carved::horn(out, stack),
+            _ if matches!(stack.id, 262 | 581 | 582) => {
+                // In a loose grip, the nock hangs six texels below the
+                // palm. The same point and vanes ride the crossbow rail.
+                avatars::projectiles::on_rail(out, Vec3::ZERO, stack);
+                for vertex in &mut out[start..] {
+                    let [x, y, z] = vertex.pos;
+                    vertex.pos = [x * 1.25, -z * 1.25 - 6., y * 1.25];
+                }
+            }
             Grip::Bow => bow(out, pose),
             Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow()),
             Grip::Trident => avatars::projectiles::in_hand(out, true),

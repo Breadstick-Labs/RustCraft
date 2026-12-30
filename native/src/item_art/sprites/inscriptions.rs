@@ -1,41 +1,6 @@
 //! Sign materials, mounting hardware and raw ink.
 use super::*;
 
-// A curved sac with a silver lip above its narrow neck. The cool
-// reflection distinguishes it from the dish of loose black dye.
-pub(super) fn ink(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
-        &[
-            b"..........22..",
-            b".........6742.",
-            b"........655542",
-            b".......2531122",
-            b".......3655541",
-            b".......254332.",
-            b".....24554321.",
-            b"...2456753221.",
-            b"..35786543310.",
-            b".256654332110.",
-            b"265543322110..",
-            b"36433211100...",
-            b".22111000.....",
-            b"..0000........",
-        ],
-        &[
-            [29, 28, 43],
-            [37, 37, 55],
-            [48, 48, 71],
-            [61, 62, 86],
-            [77, 81, 105],
-            [96, 105, 134],
-            [124, 140, 165],
-            [163, 188, 200],
-            [216, 228, 228],
-        ],
-    );
-}
-
 pub(super) fn board(c: &mut Sprite, s: Stack) {
     let Some(wood) = rustcraft_voxel::wood::get(s.meta) else {
         return;

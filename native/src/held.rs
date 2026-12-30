@@ -1,5 +1,6 @@
 //! Grip-relative models shared by the first-person camera, articulated
 //! explorers and the inventory preview. Dimensions are in source texels.
+mod carved;
 pub(crate) mod crumbs;
 mod model;
 mod spear;
@@ -54,7 +55,7 @@ fn grip(stack: Option<Stack>) -> Grip {
         Some(s) if (533..=539).contains(&s.id) => Grip::Spear,
         Some(s) if s.id == rustcraft_survival::life::combat::SHIELD => Grip::Shield,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 761..=764 | 678 | 352 | 369 | 581 | 582 | 679) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 761..=764 | 678 | 352 | 369 | 581 | 582 | 591 | 679) => {
             Grip::Tool
         }
         Some(s) => match crate::item_art::model_block(s) {

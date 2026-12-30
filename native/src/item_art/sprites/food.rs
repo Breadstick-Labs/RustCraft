@@ -113,33 +113,6 @@ pub(super) fn cookie(c: &mut Sprite) {
     );
 }
 
-pub(super) fn spider_eye(c: &mut Sprite) {
-    // The short trailing stem meets the hand during a bite in portrait view.
-    c.stamp(
-        [4, 4],
-        &[
-            b"..3321...",
-            b".354332..",
-            b"34533221.",
-            b"34332211.",
-            b"23221110.",
-            b"12211100.",
-            b".10001320",
-            b".....0211",
-            b"......120",
-            b"......10.",
-        ],
-        &[
-            [40, 19, 40],
-            [78, 23, 46],
-            [126, 30, 50],
-            [171, 38, 62],
-            [229, 82, 102],
-            [255, 186, 176],
-        ],
-    );
-}
-
 pub(super) fn bowl(c: &mut Sprite, stew: bool) {
     c.stamp(
         [1, 4],
