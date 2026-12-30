@@ -7,8 +7,17 @@ use super::{Sprite, draw, origin, sheet};
 static GOODS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/minerals.png"), 6, 5);
 static DROPS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/trophies.png"), 8, 6);
 
+static MEALS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/pantry.png"), 7, 6);
+
 pub(super) fn portrait(stack: Stack) -> Option<(&'static Sheet, u32)> {
-    let tile = match stack.id {
+    minerals(stack)
+        .map(|i| (&GOODS, i))
+        .or_else(|| drops(stack).map(|i| (&DROPS, i)))
+        .or_else(|| pantry(stack.id).map(|i| (&MEALS, i)))
+}
+
+fn minerals(stack: Stack) -> Option<u32> {
+    Some(match stack.id {
         263 => u32::from(stack.is_variant("charcoal")),
         264..=266 => 2 + u32::from(stack.id - 264),
         318 => 5,
@@ -28,46 +37,84 @@ pub(super) fn portrait(stack: Stack) -> Option<(&'static Sheet, u32)> {
         818 => 27,
         653 => 28,
         656 => 29,
-        _ => {
-            return Some((
-                &DROPS,
-                match stack.id {
-                    280 => 0,
-                    288 => 1,
-                    289 => 2,
-                    332 => 3,
-                    334 => 4,
-                    341 => 5,
-                    344 if stack.is_variant("blue_egg") => 7,
-                    344 if stack.is_variant("brown_egg") => 8,
-                    344 => 6,
-                    352 => 9,
-                    353 => 10,
-                    368..=370 => 11 + u32::from(stack.id - 368),
-                    375..=378 => 14 + u32::from(stack.id - 375),
-                    381 => 18,
-                    385 => 19,
-                    415 => 20,
-                    586 => 21,
-                    587 => 22,
-                    589..=591 => 23 + u32::from(stack.id - 589),
-                    601 => 26,
-                    602 => 27,
-                    683 => 28,
-                    689..=691 => 29 + u32::from(stack.id - 689),
-                    702 => 32,
-                    704 => 33 + u32::from(super::horn_index(stack)),
-                    705 => 41,
-                    723 => 42,
-                    287 => 43,
-                    331 => 44,
-                    724 => 45,
-                    _ => return None,
-                },
-            ));
-        }
-    };
-    Some((&GOODS, tile))
+        _ => return None,
+    })
+}
+
+fn drops(stack: Stack) -> Option<u32> {
+    Some(match stack.id {
+        280 => 0,
+        288 => 1,
+        289 => 2,
+        332 => 3,
+        334 => 4,
+        341 => 5,
+        344 if stack.is_variant("blue_egg") => 7,
+        344 if stack.is_variant("brown_egg") => 8,
+        344 => 6,
+        352 => 9,
+        353 => 10,
+        368..=370 => 11 + u32::from(stack.id - 368),
+        375..=378 => 14 + u32::from(stack.id - 375),
+        381 => 18,
+        385 => 19,
+        415 => 20,
+        586 => 21,
+        587 => 22,
+        589..=591 => 23 + u32::from(stack.id - 589),
+        601 => 26,
+        602 => 27,
+        683 => 28,
+        689..=691 => 29 + u32::from(stack.id - 689),
+        702 => 32,
+        704 => 33 + u32::from(super::horn_index(stack)),
+        705 => 41,
+        723 => 42,
+        287 => 43,
+        331 => 44,
+        724 => 45,
+        _ => return None,
+    })
+}
+
+fn pantry(id: u16) -> Option<u32> {
+    Some(match id {
+        260 => 0,
+        281 => 1,
+        282 => 2,
+        296 => 3,
+        297 => 4,
+        319 => 5,
+        320 => 6,
+        322 => 7,
+        349 => 8,
+        350 => 9,
+        357 => 10,
+        360 => 11,
+        363..=367 => 12 + u32::from(id - 363),
+        382 => 17,
+        411..=413 => 18 + u32::from(id - 411),
+        423 => 21,
+        424 => 22,
+        515..=518 => 23 + u32::from(id - 515),
+        584 => 27,
+        650 => 28,
+        651 => 29,
+        // All flower effects have the same unmarked surface.
+        682 => 30,
+        685 => 31,
+        686 => 32,
+        701 => 33,
+        720 => 34,
+        354 => 35,
+        585 => 36,
+        295 => 37,
+        361 => 38,
+        362 => 39,
+        338 => 40,
+        372 => 41,
+        _ => return None,
+    })
 }
 
 #[test]
@@ -153,4 +200,35 @@ fn scrap_keeps_a_torn_gap_after_outlining() {
     assert_eq!(icon[(10, 5)][3], 255);
     assert_eq!(icon[(10, 7)][3], 0);
     assert_eq!(icon[(10, 9)][3], 255);
+}
+
+#[test]
+fn seed_clusters_have_distinct_cutouts_and_leave_room_around_the_grains() {
+    let atlas = sheet();
+    let mut shapes = std::collections::HashSet::new();
+    for id in [295, 361, 362] {
+        let [x, y] = origin(Stack::one(id));
+        let mask = std::array::from_fn::<_, 256, _>(|i| {
+            atlas[(x + i as u32 % 16, y + i as u32 / 16)][3] > 0
+        });
+        let area = mask.iter().filter(|&&opaque| opaque).count();
+        assert!((40..100).contains(&area), "seed cluster {id}: {area}");
+        assert!(shapes.insert(mask), "shared seed silhouette {id}");
+    }
+}
+
+#[test]
+fn roasting_opens_the_fruit_and_keeps_room_for_an_outline() {
+    let [raw, popped] = [650, 651].map(|id| {
+        let mut image = Sprite::default();
+        draw(&mut image, Stack::one(id));
+        let mask = image.pixels.map(|row| row.map(|p| p.is_some()));
+        for i in 0..16 {
+            assert!(!mask[i][0] && !mask[i][15]);
+            assert!(!mask[0][i] && !mask[15][i]);
+        }
+        mask
+    });
+    assert!(raw[1][8] && !popped[1][8]);
+    assert!(popped[1][5] && !raw[1][5]);
 }

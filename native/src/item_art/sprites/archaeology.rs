@@ -1,45 +1,7 @@
-//! Broken terracottas and a bowl
-//! with floating petals. Keep a different chipped edge on each fragment.
+//! Chipped edges and motifs for the terracotta fragments.
 use super::Sprite;
 
 pub(super) fn draw(c: &mut Sprite, id: u16) {
-    match id {
-        680 | 681 | 693..=699 | 730..=743 => sherd(c, id),
-        682 => c.stamp(
-            [1, 4],
-            &[
-                b"....333333....",
-                b"..34665b5643..",
-                b".35a956b65d53.",
-                b"24a95665cd6542",
-                b"12344564453421",
-                b"02223553332210",
-                b".013342222110.",
-                b"..0122221100..",
-                b"....000000....",
-            ],
-            &[
-                [69, 37, 26],
-                [100, 55, 29],
-                [146, 82, 39],
-                [185, 120, 53],
-                [232, 169, 87],
-                [226, 148, 102],
-                [255, 208, 146],
-                [132, 60, 29],
-                [167, 105, 54],
-                [102, 63, 140],
-                [207, 148, 236],
-                [255, 242, 139],
-                [68, 148, 80],
-                [163, 225, 107],
-            ],
-        ),
-        _ => unreachable!(),
-    }
-}
-
-fn sherd(c: &mut Sprite, id: u16) {
     let mut clay = [
         [67, 33, 38],
         [98, 44, 35],
