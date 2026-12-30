@@ -129,6 +129,7 @@ fn a_group_achievement_grant_checks_every_target_before_paying_anyone() -> Resul
 
 #[test]
 fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
+    use super::rest_tests::received;
     use rustcraft_survival::progress::Goal;
     let dir = tempfile::tempdir()?;
     let mut game = Realm::open(dir.path(), "Lookout", None)?;
@@ -175,8 +176,8 @@ fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
             },
         )?;
         game.step();
-        let view = frame(&game, &FIRST, &mut viewer)?;
-        let other = frame(&game, &SECOND, &mut bystander)?;
+        let view = received(&game, &FIRST, &mut viewer)?;
+        let other = received(&game, &SECOND, &mut bystander)?;
         assert_eq!(view.explorer.journal.has(Goal::SpyGhast), earns);
         assert!(!other.explorer.journal.has(Goal::SpyGhast));
     }

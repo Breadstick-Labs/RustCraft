@@ -54,15 +54,19 @@ pub(super) fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
     Ok(postcard::from_bytes(&postcard::to_allocvec(&f)?)?)
 }
 
+pub(super) fn received(r: &Realm, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
+    let f = r.frame(id, baseline)?;
+    // Clients receive the scene envelope. Serializing the bare frame first
+    // would lose the home market and the player's private side tables.
+    Ok(Frame::from_scene(f.decode_scene()?).expect("valid client scene"))
+}
+
 #[test]
 fn spyglass_peers_see_only_the_raised_hand_until_release_or_input_timeout() -> Result<()> {
     use rustcraft_survival::life::combat::SPYGLASS;
 
     fn client_view(r: &Realm, id: Id) -> Result<Frame> {
-        // A bare Frame round trip loses the home progression flag and other
-        // scene fields before the client can validate them.
-        let frame = r.frame(&id, &mut Baseline::default())?;
-        Ok(Frame::from_scene(frame.decode_scene()?).expect("valid spyglass scene"))
+        received(r, &id, &mut Baseline::default())
     }
 
     let dir = tempfile::tempdir()?;
