@@ -162,6 +162,10 @@ struct Node {
     signal: u8,
     setting: u8,
     manual: bool,
+    // Older receivers keep their original dust inputs until replaced.
+    // The setting travels with the device when a piston moves it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    directed_dust: bool,
     /// Uphill connection under a parked cart, while its terrain is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     detector_rise: Option<pressure::DetectorRise>,
@@ -206,8 +210,9 @@ impl Node {
     }
 
     fn new(b: Block) -> Self {
+        let id = tag(b);
         Self {
-            id: tag(b),
+            id,
             facing: b
                 .comparator_output_face()
                 .or_else(|| b.observer_face().map(|face| face.map(|d| -d)))
@@ -218,7 +223,7 @@ impl Node {
             } else {
                 [0, -1, 0]
             },
-            signal: if matches!(tag(b), 4284..=4287) {
+            signal: if matches!(id, 4284..=4287) {
                 b.sensor_power()
             } else if matches!(b, Block::RedstoneBlock | Block::LitRedstoneLamp)
                 || (b.launch_id() == 76 && b.support().is_some())
@@ -237,6 +242,7 @@ impl Node {
             },
             setting: 0,
             manual: b.mounted_control() && b.launch_id() == 69 && b.control_powered(),
+            directed_dust: matches!(id, 23 | 25 | 29 | 33 | 96),
             detector_rise: None,
             pending: None,
             crafting_until: None,
@@ -1074,7 +1080,21 @@ impl Machines {
     fn wake_wire_loads(&mut self, p: Cell, mut world: Option<&mut World>) {
         for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
             let q = offset(p, d, 1);
-            if self.nodes.get(&q).is_some_and(|n| n.id != 4277) {
+            if let Some(n) = self.nodes.get(&q)
+                && n.id != 4277
+            {
+                // A step can turn a live arm from three cells away. Don't
+                // wake an idle piston on quasi-power or at its front.
+                if n.directed_dust
+                    && matches!(n.id, 23 | 25 | 29 | 33 | 96)
+                    && !(matches!(n.id, 29 | 33) && n.facing == d.map(|v| -v))
+                    && (n.signal > 0
+                        || world
+                            .as_deref()
+                            .is_some_and(|w| self.signal(p) > 0 && self.wire_end(w, p, d)))
+                {
+                    self.receivers.insert(q);
+                }
                 continue;
             }
             for e in NEIGHBORS {
@@ -1198,52 +1218,57 @@ impl Machines {
         }
         best
     }
+    // Dust can sit on a load or point into it. Its support still relays
+    // weak power independently of the shape of the horizontal arms.
+    fn input_power(&self, w: &mut World, p: Cell, d: Cell, receiver: Option<&Node>) -> u8 {
+        let q = offset(p, d, 1);
+        let source = self.nodes.get(&q);
+        let level = self.power_from(w, q, p, source);
+        if level == 0 || d[1] > 0 || source.is_none_or(|n| n.id != 55) {
+            return level;
+        }
+        let directional = receiver.is_some_and(|n| match n.id {
+            23 | 25 | 29 | 33 => n.directed_dust,
+            // A legacy wooden trapdoor can still gauge the wire underneath.
+            96 => n.directed_dust || d[1] == 0,
+            27
+            | 46
+            | 64
+            | 71
+            | 107
+            | 210
+            | 211
+            | 228
+            | 229
+            | 4163
+            | 4275
+            | 4277
+            | 4288
+            | 4320..=4326
+            | 4354..=4366
+            | 4377
+            | 4378 => true,
+            _ => false,
+        });
+        // A rail junction, dripleaf, command or test marker can sample
+        // power without a registered receiver node.
+        if (directional
+            || w.loaded_block(p)
+                .or_else(|| w.edited_block(p))
+                .is_some_and(|b| matches!(b.launch_id(), 66 | 201 | 4394..=4396 | 4399)))
+            && (d[1] < 0 || !self.wire_end(w, q, d))
+        {
+            return 0;
+        }
+        level
+    }
+
     /// Strongest incoming signal, including directional and indirect power.
     pub fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
-        let receiver = self.nodes.get(&p).map(|n| n.id);
-        let directional = matches!(
-            receiver,
-            Some(
-                27
-                | 46
-                | 64
-                | 71
-                | 96
-                | 107
-                | 210
-                | 211
-                | 228
-                | 229
-                | 4163
-                | 4275
-                | 4277
-                | 4288
-                | 4320..=4326
-                | 4354..=4366
-                | 4377
-                | 4378,
-            )
-        );
+        let receiver = self.nodes.get(&p);
         NEIGHBORS
             .into_iter()
-            .map(|d| {
-                let q = offset(p, d, 1);
-                let source = self.nodes.get(&q);
-                let level = self.power_from(w, q, p, source);
-                // Dust can sit on a load or point into it. Wooden trapdoors
-                // also retain their use as gauges directly above a wire.
-                if level > 0
-                    && source.is_some_and(|n| n.id == 55)
-                    // A rail junction, dripleaf, command or test marker
-                    // can sample power without a registered receiver node.
-                    && (directional || w.loaded_block(p).or_else(|| w.edited_block(p))
-                        .is_some_and(|b| matches!(b.launch_id(), 66 | 201 | 4394..=4396 | 4399)))
-                    && ((d[1] < 0 && receiver != Some(96)) || (d[1] == 0 && !self.wire_end(w, q, d)))
-                {
-                    return 0;
-                }
-                level
-            })
+            .map(|d| self.input_power(w, p, d, receiver))
             .max()
             .unwrap_or(0)
     }
