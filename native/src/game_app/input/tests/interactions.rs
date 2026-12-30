@@ -430,23 +430,34 @@ fn quick_slot_round_trip(s: &mut Session) {
 }
 
 #[test]
-fn a_quick_slot_round_trip_cancels_an_offhand_draw_behind_a_refused_meal() {
-    let mut s = Session::with_stack(297, 1);
-    s.explorer.vitals.food = 20;
-    s.explorer.gear.offhand = Some(Stack::one(261));
-    s.explorer.pack.items.belt[1] = Some(Stack::one(262));
-    s.frame(vec![secondary(true)]);
-    for _ in 0..20 {
+fn an_offhand_draw_after_a_refused_meal_fires_on_release_unless_the_slot_changed() {
+    for switch in [false, true] {
+        let mut s = Session::with_stack(297, 1);
+        s.explorer.vitals.food = 20;
+        s.explorer.gear.offhand = Some(Stack::one(261));
+        s.explorer.pack.items.belt[1] = Some(Stack::one(262));
+        s.frame(vec![secondary(true)]);
+        for _ in 0..20 {
+            s.tick();
+        }
+        assert!(s.explorer.offhand_view().unwrap().pose.is_some());
+        if switch {
+            quick_slot_round_trip(&mut s);
+            s.tick();
+        }
+        s.frame(vec![secondary(false)]);
         s.tick();
+        assert_eq!(s.explorer.offhand_view().unwrap().pose, None);
+        assert_eq!(
+            s.explorer.pack.items.belt[1],
+            switch.then_some(Stack::one(262))
+        );
+        assert_eq!(
+            s.explorer.gear.offhand.unwrap().damage(),
+            u16::from(!switch)
+        );
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(297)));
     }
-    assert!(s.explorer.offhand_view().unwrap().pose.is_some());
-    quick_slot_round_trip(&mut s);
-    s.tick();
-    s.frame(vec![secondary(false)]);
-    s.tick();
-    assert_eq!(s.explorer.offhand_view().unwrap().pose, None);
-    assert_eq!(s.explorer.pack.items.belt[1], Some(Stack::one(262)));
-    assert_eq!(s.explorer.gear.offhand, Some(Stack::one(261)));
 }
 
 #[test]
@@ -1010,6 +1021,29 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
             .unwrap();
         assert!((cost - 0.05).abs() < 1e-6);
         assert_eq!(*baseline.get_or_insert_with(|| heights.clone()), heights);
+    }
+}
+
+#[test]
+fn offhand_brushing_continues_only_when_bread_did_not_start_a_meal() {
+    for full in [true, false] {
+        let mut s = Session::with_stack(297, 1);
+        s.explorer.vitals.food = if full { 20 } else { 10 };
+        s.explorer.gear.offhand = Some(Stack::one(679));
+        s.world.set(0, 114, 0, Block::Stone);
+        s.world.set(0, 115, 0, Block::SuspiciousSand);
+        s.player.pitch = -1.55;
+        s.frame(vec![secondary(true)]);
+        for _ in 0..6 {
+            s.tick();
+        }
+        assert_eq!(s.world.get(0, 115, 0).dusted(), Some(u8::from(full)));
+        assert_eq!(s.explorer.interaction.eating(), !full);
+        s.frame(vec![secondary(false)]);
+        s.tick();
+        assert!(!s.explorer.interaction.eating());
+        assert!(s.input.next_command().is_none());
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(297)));
     }
 }
 

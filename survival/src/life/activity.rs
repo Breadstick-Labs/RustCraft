@@ -178,6 +178,10 @@ impl Explorer {
         }
     }
 
+    pub(super) fn hunger_allows_meal(&self, item: u16) -> bool {
+        self.mode == Mode::Creative || self.vitals.food < 20 || can_eat_full(item)
+    }
+
     pub(super) fn start_meal(&mut self, slot: usize, now: u64) {
         let Some(stack) = self.held(slot).filter(|s| consumable_stack(*s)) else {
             return;
@@ -191,7 +195,7 @@ impl Explorer {
             }
             return;
         }
-        if self.mode != Mode::Creative && self.vitals.food >= 20 && !can_eat_full(item) {
+        if !self.hunger_allows_meal(item) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
@@ -334,7 +338,7 @@ impl Life {
                     && can_repeat
                     && a.vitals.health > 0
                     && a.mode != Mode::Creative
-                    && (a.vitals.food < 20 || can_eat_full(item))
+                    && a.hunger_allows_meal(item)
                     && a.held(aim.slot).is_some_and(|s| s.id == item)
                 {
                     if item == 650 {

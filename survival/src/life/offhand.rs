@@ -140,6 +140,7 @@ impl Explorer {
 
     /// Client and host must agree on the placement shape and liquid ray.
     /// Main-hand blocks, vessels and special surface targets retain priority.
+    /// Plantable foods can still use the block ray when the player is full.
     pub fn targeting_stack(&self, slot: usize) -> Option<Stack> {
         let main = *self.pack.items.belt.get(slot)?;
         if main.is_some_and(|s| {
@@ -147,7 +148,7 @@ impl Explorer {
                 || crate::placement::block(s).is_some()
                 || matches!(s.id, 325 | 326 | 327 | 333 | 374 | 383 | 621..=641 | 679 | 780..=796 | 800..=816 | 820..=842 | 844..=846 | 4374)
                 || combat::holdable(s.id)
-                || super::consumable_stack(s)
+                || super::consumable_stack(s) && self.hunger_allows_meal(s.id)
         }) {
             return main;
         }

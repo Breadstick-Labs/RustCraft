@@ -813,13 +813,18 @@ impl PlayInput {
         let use_edge = actions.edges[first_use..]
             .iter()
             .position(|&e| e == (Binding::Use, true));
+        // Keep the meal's single Use/release pair. If hunger gives the
+        // offhand priority, also start its zoom, brush or placement hold.
+        let target = explorer.targeting_stack(slot);
+        let fallback = gesture == UseGesture::Meal && target != explorer.pack.items.belt[slot];
         let pressed = !self.mine_held
-            && matches!(
-                gesture,
-                UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
-            )
+            && (fallback
+                || matches!(
+                    gesture,
+                    UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
+                ))
             && (self.pad.hit(gamepad::LT) || use_edge.is_some());
-        self.scoping = explorer.targeting_stack(slot).is_some_and(|s| s.id == 840)
+        self.scoping = target.is_some_and(|s| s.id == 840)
             && !cancelled
             && !self.mine_held
             && !explorer.interaction.resting()
@@ -1158,6 +1163,35 @@ mod tests {
             explorer.pack.items.belt[0] = item.map(rustcraft_survival::Stack::one);
             let (input, _) = sample(vec![secondary(true)], &mut explorer);
             assert_eq!(input.scoping, scopes, "{item:?}");
+        }
+    }
+
+    #[test]
+    fn offhand_zoom_and_placement_start_only_when_the_main_food_yields_use() {
+        use rustcraft_survival::Stack;
+        for (mode, food, main, yields) in [
+            (Mode::Survival, 20, 297, true),
+            (Mode::Survival, 19, 297, false),
+            (Mode::Creative, 20, 297, false),
+            (Mode::Survival, 20, 322, false), // golden apple
+            (Mode::Survival, 20, 585, false), // plantable carrot
+        ] {
+            for left in [840, 4] {
+                let mut explorer = Explorer::default();
+                explorer.mode = mode;
+                explorer.vitals.food = food;
+                explorer.pack.items.belt[0] = Some(Stack::one(main));
+                explorer.gear.offhand = Some(Stack::one(left));
+                assert_eq!(
+                    explorer.targeting_stack(0).unwrap().id,
+                    if yields { left } else { main }
+                );
+                let (mut input, _) = sample(vec![secondary(true)], &mut explorer);
+                assert_eq!(input.scoping, yields && left == 840);
+                assert_eq!(input.placement.0.is_some(), yields && left == 4);
+                assert!(matches!(input.next_command(), Some(Command::Use)));
+                assert!(input.next_command().is_none());
+            }
         }
     }
 
