@@ -367,6 +367,12 @@ fn simultaneous_effects_include_independent_player_and_world_timers() {
     // Revoking only the potion challenge keeps the larger effect award.
     // Drinking the missing potion again must still count and pay just 100.
     assert!(a.journal.revoke(Goal::AllPotions, None));
+    a = reload(&a);
+    l.effect_goals(&mut a);
+    assert!(!a.journal.has(Goal::AllPotions));
+    crate::alchemy::age_effects(&mut a.gear.effects);
+    l.effect_goals(&mut a);
+    assert!(!a.journal.has(Goal::AllPotions));
     a.gear.effects.retain(|d| d.effect != NightVision);
     l.effect_goals(&mut a);
     assert!(!a.journal.has(Goal::AllPotions));
@@ -375,6 +381,22 @@ fn simultaneous_effects_include_independent_player_and_world_timers() {
     assert!(a.journal.has(Goal::AllPotions));
     assert!(a.journal.has(Goal::AllEffects));
     expected.gear.gain(100);
+    assert_eq!(
+        (a.gear.levels, a.gear.progress),
+        (expected.gear.levels, expected.gear.progress)
+    );
+
+    assert!(a.journal.revoke(Goal::AllEffects, None));
+    a = reload(&a);
+    l.effect_goals(&mut a);
+    grant(&mut a, NightVision); // Unchanged duration and amplifier.
+    l.effect_goals(&mut a);
+    assert!(!a.journal.has(Goal::AllEffects));
+    grant(&mut a, Strength); // Refresh the dose that aged by one tick.
+    l.effect_goals(&mut a);
+    assert!(a.journal.has(Goal::AllEffects));
+    expected.gear.gain(1000);
+    l.effect_goals(&mut a);
     assert_eq!(
         (a.gear.levels, a.gear.progress),
         (expected.gear.levels, expected.gear.progress)
