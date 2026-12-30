@@ -1043,7 +1043,7 @@ fn held_bundle_repeats_only_until_release_empty_or_slot_change() {
         assert!(s.input.next_command().is_none());
         s.frame(vec![secondary(true)]);
         assert!(matches!(s.input.next_command(), Some(Command::Use)));
-        s.frame(vec![key(Key::Num2, true)]);
+        quick_slot_round_trip(&mut s);
         assert!(!s.input.repeating_use());
     }
     let mut s = Session::with_stack(780, 1);
