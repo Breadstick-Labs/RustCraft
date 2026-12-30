@@ -37,18 +37,36 @@ pub(super) fn glass(x: u32, y: u32) -> Option<Rgb> {
     })
 }
 
-pub(super) fn ice(x: u32, y: u32) -> Rgb {
-    // A pale, irregular fissure one layer below the polished surface.
-    let bend = [1, 1, 1, 2, 2, 3, 2, 1, 1, 0, 0, 0, 0, 1, 0, 1][y as usize];
-    let seam = (x + y + bend) % 16;
-    match (seam, x, y) {
-        (2, 3..=8, _) | (2, 10..=12, _) => [190, 226, 239],
-        (3, _, _) => [123, 171, 205],
-        (1, _, _) | (11, 6..=10, _) | (12, 7..=9, _) => [165, 207, 226],
-        (_, 3, 4) | (_, 6, 6) | (_, 7, 5) | (_, 2, 12) | (_, 13, 10) => [213, 241, 246],
-        (4..=9, _, _) => [139, 184, 210],
-        _ => [148, 194, 218],
-    }
+pub(super) fn ice(x: u32, y: u32) -> [u8; 4] {
+    // Thin windows between short, offset stress lines.
+    const PLANE: [&[u8; 16]; 16] = [
+        b"3433333344554344",
+        b"4433434434453443",
+        b"4333344545544445",
+        b"3233343444535644",
+        b"3332233444556534",
+        b"3322223345364333",
+        b"3232244333544333",
+        b"2323334455433343",
+        b"3333364554412332",
+        b"3343655575433433",
+        b"2336545655333333",
+        b"4354555544343333",
+        b"4344555333433433",
+        b"3544564444343434",
+        b"4555655544333443",
+        b"4555544433444333",
+    ];
+    let tone = PLANE[y as usize][x as usize] - b'1';
+    [
+        [104, 142, 197, 140],
+        [117, 158, 222, 147],
+        [126, 168, 228, 158],
+        [132, 175, 234, 169],
+        [141, 183, 238, 177],
+        [161, 195, 245, 189],
+        [187, 215, 251, 201],
+    ][usize::from(tone)]
 }
 
 pub(super) fn wool(x: u32, y: u32) -> Rgb {
@@ -106,4 +124,17 @@ pub(super) fn quilt(face: u32, x: u32, y: u32) -> Rgb {
         _ if weave.is_multiple_of(4) => [198, 59, 54],
         _ => [190, 52, 49],
     }
+}
+
+#[test]
+fn clear_ice_leaves_more_windows_than_bright_fissures() {
+    let mut windows = 0;
+    let mut glints = 0;
+    for i in 0..256 {
+        let [_, _, _, opacity] = ice(i % 16, i / 16);
+        assert!((1..255).contains(&opacity));
+        windows += u32::from(opacity < 170);
+        glints += u32::from(opacity > 180);
+    }
+    assert!(windows > 128 && (4..32).contains(&glints));
 }

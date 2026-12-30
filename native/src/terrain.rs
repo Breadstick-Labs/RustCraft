@@ -56,7 +56,7 @@ fn translucent(material: u16) -> bool {
         return true;
     }
     match index / 3 {
-        8 | 9 => true,
+        8 | 9 | 79 => true,
         20 | 102 => material & 512 != 0,
         _ => {
             crate::textures::garden::GEL.contains(&u32::from(index))
@@ -1790,7 +1790,7 @@ fn mesh_groups(
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
-                    if matches!(block.launch_id(), 4385 | 4386)
+                    if matches!(block.launch_id(), 79 | 4385 | 4386)
                         && read(p).launch_id() == block.launch_id()
                     {
                         // Adjacent stages share the same transparent body.
@@ -1858,7 +1858,7 @@ fn mesh_groups(
                         )
                     };
                     let out = if block.is_water()
-                        || matches!(block.launch_id(), 181 | 238 | 253 | 4227 | 4385 | 4386)
+                        || matches!(block.launch_id(), 79 | 181 | 238 | 253 | 4227 | 4385 | 4386)
                     {
                         &mut translucent
                     } else {
@@ -2159,7 +2159,8 @@ mod tests {
     }
 
     #[test]
-    fn rime_blends_both_sheets_and_keeps_the_boundary_between_materials() {
+    fn rime_blends_all_sheets_and_keeps_the_boundary_between_materials() {
+        check_gel_interfaces(Block::Ice, Block::FrostedIce, 237..240);
         check_gel_interfaces(Block::BrittleIce1, Block::FrostedIce2, 3882..3883);
         check_gel_interfaces(Block::FrostedIce3, Block::BrittleIce, 3888..3889);
     }
@@ -2673,7 +2674,7 @@ mod tests {
                     assert_eq!((tile >> 9) & 255, 0xba);
                     assert_eq!(
                         v.translucent(),
-                        matches!(i / 3, 8 | 9)
+                        matches!(i / 3, 8 | 9 | 79)
                             || (868..=870).contains(&i)
                             || i == crate::textures::channel::FIRST
                             || (1704..=1706).contains(&i)

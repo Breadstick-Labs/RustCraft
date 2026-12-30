@@ -266,7 +266,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        79 => building::ice(x, y),
+        79 => return building::ice(x, y),
         35 => building::wool(x, y),
         // Keep the two launch slots editable in packs. Built-in stone
         // slabs expose the same rough cut as their source block. The
