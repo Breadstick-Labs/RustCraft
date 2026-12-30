@@ -148,7 +148,9 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
                 assert_eq!(mesh.len(), 14 * 36);
                 // The lowest course of the lid is only four corner teeth.
                 let on_lip = mesh
-                    .chunks_exact(36)
+                    .as_chunks::<36>()
+                    .0
+                    .iter()
                     .filter(|part| {
                         part[0].tile == 63
                             && part.iter().any(|v| {

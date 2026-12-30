@@ -14,7 +14,7 @@ pub(super) enum Cut {
     SandstoneCap,
     ChiseledStone,
     SmoothStone,
-    CutSandstone,
+    DressedSandstone,
     SmoothSandstone,
     ChiseledSandstone,
     EndBricks,
@@ -42,7 +42,7 @@ pub(super) enum Cut {
 
     // Row 3
     ChiseledRedSandstone,
-    CutRedSandstone,
+    DressedRedSandstone,
     SmoothRedSandstone,
     CobbledDeepslate,
     PolishedDeepslate,

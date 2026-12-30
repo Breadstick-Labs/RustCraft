@@ -121,7 +121,7 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
             _ => timber(x, y),
         },
         5 => {
-            if y % 4 == 0 {
+            if y.is_multiple_of(4) {
                 0x3f281c
             } else {
                 0x5a3622

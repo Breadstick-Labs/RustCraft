@@ -233,7 +233,7 @@ fn rail(kind: u32, gate: bool, x: u32, y: u32) -> [u8; 4] {
         (true, 4 | 11) if kind == 12 => 22,
         (true, 0) => 13,
         (true, 5 | 12) => -18,
-        (true, 2 | 9) if x % 2 == 0 => -7,
+        (true, 2 | 9) if x.is_multiple_of(2) => -7,
         (true, _) if matches!(x, 0 | 6 | 14) => 11,
         (true, _) if matches!(x, 1 | 9 | 15) => -9,
         (false, 4 | 11) => -17,
@@ -369,7 +369,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 for (c, ink) in mixed.iter_mut().zip([r, g, b]) {
                     *c = ((2 * u16::from(*c) + 3 * u16::from(ink)) / 5) as u8;
                 }
-                if original < CANE + 10 || original >= CAPS {
+                if !(CANE + 10..CAPS).contains(&original) {
                     mixed[3] = a;
                 }
                 mixed

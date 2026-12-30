@@ -99,7 +99,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
                     2 => piece([0, 13, 14], [16, 14, 16]),
                     _ => piece([0, 13, 0], [2, 14, 16]),
                 };
-                let book = if turn % 2 == 0 {
+                let book = if turn.is_multiple_of(2) {
                     piece([1, 13, 3], [15, 14, 13])
                 } else {
                     piece([3, 13, 1], [13, 14, 15])

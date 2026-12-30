@@ -66,7 +66,7 @@ const STEEL: [f32; 3] = [0.70, 0.72, 0.71];
 // Polish the running surface but keep a dark web visible in profile.
 // This shares the runner's own vertices across a straight or a bend.
 fn runner(faces: &mut [Vertex], brass: bool) {
-    for (side, face) in faces.chunks_exact_mut(6).enumerate() {
+    for (side, face) in faces.as_chunks_mut::<6>().0.iter_mut().enumerate() {
         let tint = match (side, brass) {
             (3, true) => [1., 0.801, 0.286],
             (3, false) => STEEL,
@@ -384,7 +384,12 @@ pub fn device(
                 }
             }
             for along in [-0.224, 0.248] {
-                on_axis(along, 0.18, [0.052, 0.067, 0.052], [0.507, 0.318, 0.185]);
+                on_axis(
+                    along,
+                    0.18,
+                    [0.052, 0.067, 0.052],
+                    [129., 81., 47.].map(|n| n / 255.),
+                );
                 on_axis(
                     along,
                     0.251,
@@ -1117,7 +1122,7 @@ mod tests {
         let covered = |b: Block, x: f32, z: f32| {
             // Test each face separately. A row of six exposed pin heads
             // must not count as one solid box across the open ties.
-            portable(b).chunks_exact(6).any(|part| {
+            portable(b).as_chunks::<6>().0.iter().any(|part| {
                 [(0, x), (2, z)].into_iter().all(|(axis, p)| {
                     part.iter().any(|v| v.pos[axis] <= p) && part.iter().any(|v| v.pos[axis] >= p)
                 })

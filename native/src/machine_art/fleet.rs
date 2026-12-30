@@ -32,7 +32,12 @@ fn plank(mesh: &mut Vec<Vertex>, at: [f32; 3], half: [f32; 3], kind: Kind, gain:
     let species = usize::from(chest_id(kind).saturating_sub(621).min(9));
     let tile = face_tile(rustcraft_voxel::wood::ALL[species].planks, 0);
     let end_to_end = half[2] > half[0];
-    for (face, quad) in piece(mesh, at, half, tint).chunks_exact_mut(6).enumerate() {
+    for (face, quad) in piece(mesh, at, half, tint)
+        .as_chunks_mut::<6>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
         let (u, v) = match face / 2 {
             0 => (2, 1),
             1 if end_to_end => (2, 0),
@@ -166,7 +171,9 @@ fn bamboo(mesh: &mut Vec<Vertex>) {
     for i in -3..=3 {
         let x0 = i as f32 / 7.;
         for (face, quad) in piece(mesh, [x0, 0.078, 0.], [radius, 0.078, 0.8], [1.; 3])
-            .chunks_exact_mut(6)
+            .as_chunks_mut::<6>()
+            .0
+            .iter_mut()
             .enumerate()
         {
             for v in quad {
@@ -214,7 +221,9 @@ fn cart(mesh: &mut Vec<Vertex>) {
             (2, [0., 0.302, side * 0.443], [0.497, 0.23, 0.047]),
         ] {
             for (face, q) in piece(mesh, at, half, [0.42, 0.45, 0.48])
-                .chunks_exact_mut(6)
+                .as_chunks_mut::<6>()
+                .0
+                .iter_mut()
                 .enumerate()
             {
                 if face / 2 == 1 {

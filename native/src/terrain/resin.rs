@@ -100,7 +100,7 @@ fn every_grounded_fire_has_a_tilted_center_and_a_complete_foot() {
         blaze(&mut mesh, [-1, 5, 4], block, block.emission());
         assert_eq!(mesh.len(), 48);
         let mut crossings = [0; 2];
-        for face in mesh.chunks_exact(8) {
+        for face in mesh.as_chunks::<8>().0 {
             let mut bounds = [[16., 0.]; 2];
             for j in 0..4 {
                 assert_eq!(face[j].position(), face[7 - j].position());
@@ -122,10 +122,7 @@ fn every_grounded_fire_has_a_tilted_center_and_a_complete_foot() {
     }
 }
 
-/// An unsupported flame follows the flammable faces
-
-/// An unsupported flame
-/// follows the flammable faces, including the lower face of a ceiling.
+/// A suspended flame follows each flammable face, including the underside of a ceiling.
 pub(super) fn flame(
     mesh: &mut Vec<ColumnVertex>,
     base: [i32; 3],

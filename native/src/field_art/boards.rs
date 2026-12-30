@@ -24,7 +24,7 @@ fn writing_surface(vertices: &mut [Vertex], board: Board) {
     use crate::terrain::{BRIGHT, MINIATURE};
     let tile = crate::textures::timber::writing_tile(board.kind);
     let bottom = if board.mount.hanging() { 0. } else { 0.5 };
-    for quad in vertices.chunks_exact_mut(6).skip(4) {
+    for quad in vertices.as_chunks_mut::<6>().0.iter_mut().skip(4) {
         for (v, (u, t)) in
             quad.iter_mut()
                 .zip([(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)])

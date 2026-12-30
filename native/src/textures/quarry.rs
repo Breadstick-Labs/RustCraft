@@ -251,7 +251,7 @@ fn finish(rock: Block, face: u32, x: u32, y: u32) -> [u8; 3] {
         RedSand => Cut::RedSand,
         RedSandstone => Cut::RedSandstone,
         ChiseledRedSandstone => Cut::ChiseledRedSandstone,
-        CutRedSandstone => Cut::CutRedSandstone,
+        CutRedSandstone => Cut::DressedRedSandstone,
         SmoothRedSandstone => Cut::SmoothRedSandstone,
         CobbledDeepslate => Cut::CobbledDeepslate,
         PolishedDeepslate => Cut::PolishedDeepslate,

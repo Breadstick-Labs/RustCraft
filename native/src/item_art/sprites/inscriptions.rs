@@ -7,9 +7,9 @@ pub(super) fn board(c: &mut Sprite, s: Stack) {
     };
     let hanging = s.id == 600;
     let (start, end) = if hanging { (6, 14) } else { (2, 9) };
-    for y in start..=end {
-        for x in 1..15 {
-            let v = (y - start).min(7) + 8 * usize::from(hanging);
+    for (y, row) in c.pixels.iter_mut().enumerate().take(end + 1).skip(start) {
+        let v = (y - start).min(7) + 8 * usize::from(hanging);
+        for (x, pixel) in row.iter_mut().enumerate().take(15).skip(1) {
             let grain = crate::textures::timber::sanded(u32::from(wood.meta), x as u32, v as u32);
             let color = if y == end {
                 shade(grain, 133)
@@ -22,7 +22,7 @@ pub(super) fn board(c: &mut Sprite, s: Stack) {
             } else {
                 shade(grain, 237)
             };
-            c.pixels[y][x] = Some(color);
+            *pixel = Some(color);
         }
     }
     if hanging {
