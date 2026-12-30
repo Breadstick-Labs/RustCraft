@@ -36,7 +36,7 @@ fn first_press_and_held_scope_use_the_same_seated_eyes() {
         Some(&player),
     );
     assert!(!a.journal.has(SpyParrot));
-    l.observe_spyglass(&mut w, &mut a, AIM, Some(&player));
+    l.act_from(&mut w, &mut a, AIM, false, None, Some(&player));
     assert!(!a.journal.has(SpyParrot));
     l.entities[0].at[1] += 1.;
     l.act_from(
@@ -68,9 +68,32 @@ fn the_first_creature_in_view_must_be_alive_and_visible() {
     assert!(a.journal.has(SpyParrot));
     assert!(!a.journal.has(SpyGhast));
     l.entities[1].health = 0;
-    l.observe_spyglass(&mut w, &mut a, AIM, None);
+    l.act(&mut w, &mut a, AIM, false, None);
     assert!(a.journal.has(SpyGhast));
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(840)));
+}
+
+#[test]
+fn the_target_must_enter_view_before_the_host_ends_the_hold() {
+    let away = Aim {
+        direction: [0., 0., 1.],
+        ..AIM
+    };
+    for (delay, command, earns) in [
+        (1199, None, true),
+        (1200, None, false),
+        (1, Some(Command::Attack), false),
+        (1, Some(Command::CancelWeapon), false),
+        (1, Some(Command::ReleaseWeapon), false),
+    ] {
+        let (mut l, mut w, mut a) = observation();
+        l.entity([0.5, 116., -30.], Body::Creature(Creature::Ghast), 10);
+        l.act(&mut w, &mut a, away, false, Some(Command::Use));
+        assert!(a.using_spyglass(0) && !a.journal.has(SpyGhast));
+        l.time += delay;
+        l.act(&mut w, &mut a, AIM, false, command);
+        assert_eq!(a.journal.has(SpyGhast), earns);
+    }
 }
 
 #[test]
@@ -83,11 +106,12 @@ fn range_is_to_the_near_face_and_a_spyglass_cannot_load_remote_terrain() {
             10,
         );
         let mut unloaded = World::with_generator(15, Generator::Void);
+        unloaded.get(0, 116, 0);
         let count = unloaded.loaded_count();
-        l.observe_spyglass(&mut unloaded, &mut a, AIM, None);
+        l.act(&mut unloaded, &mut a, AIM, false, Some(Command::Use));
         assert!(!a.journal.has(SpyGhast));
         assert_eq!(unloaded.loaded_count(), count);
-        l.observe_spyglass(&mut w, &mut a, AIM, None);
+        l.act(&mut w, &mut a, AIM, false, None);
         assert_eq!(a.journal.has(SpyGhast), earns, "{distance}");
     }
 }
@@ -102,22 +126,22 @@ fn an_active_spyglass_in_either_hand_can_see_the_island_or_summoned_dragon() {
             l.encounter.summons.push(dragon);
             a.gear.offhand = a.pack.items.belt[0].take();
             a.pack.items.belt[0] = Some(Stack::one(4));
-            l.observe_spyglass(&mut w, &mut a, AIM, None);
+            l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
             assert!(!a.journal.has(SpyDragon));
             a.pack.items.belt[0] = None;
         } else {
             l.encounter.dragon = Some(dragon);
         }
         a.station = Station::Pack;
-        l.observe_spyglass(&mut w, &mut a, AIM, None);
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
         assert!(!a.journal.has(SpyDragon));
         a.station = Station::Closed;
         l.growth_players.push([0.5, 116., -12.]);
         l.growth_slots.push((11, Some(0)));
-        l.observe_spyglass(&mut w, &mut a, AIM, None);
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
         assert!(!a.journal.has(SpyDragon));
         l.growth_slots.clear();
-        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        l.act(&mut w, &mut a, AIM, false, None);
         assert!(a.journal.has(SpyDragon));
         assert!(!a.journal.has(SpyGhast));
         assert!(!a.journal.has(SpyParrot));

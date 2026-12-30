@@ -8,14 +8,13 @@ use crate::{
 use rustcraft_voxel::player::Player;
 
 impl Life {
-    /// Called for the initial press and each subsequent held camera sample.
-    /// A client cannot nominate an entity or claim an unobstructed view.
-    pub fn observe_spyglass(
+    /// The action view already accounts for riding, sitting and sneaking.
+    pub(in crate::life) fn observe_spyglass(
         &self,
         world: &mut World,
         a: &mut Explorer,
         aim: Aim,
-        player: Option<&Player>,
+        view: Option<&Player>,
     ) {
         use Achievement::{SpyDragon, SpyGhast, SpyParrot};
         if a.vitals.health == 0
@@ -23,18 +22,15 @@ impl Life {
             || a.interaction.resting()
             || a.journey.ending == crate::encounter::Ending::Reading
             || self.arrivals.contains_key(&a.owner)
-            || !a
-                .targeting_stack(aim.slot)
-                .is_some_and(|s| s.id == 840 && s.valid())
             || [SpyDragon, SpyGhast, SpyParrot]
                 .into_iter()
                 .all(|g| a.journal.has(g))
         {
             return;
         }
-        let eye = player.map_or_else(
+        let eye = view.map_or_else(
             || terrain::above(aim.feet, a.eye_height(false)),
-            |p| a.aiming_player(p).eye().to_array(),
+            |p| p.eye().to_array(),
         );
         // Use unpadded body bounds. Indices span both ordinary bodies and
         // encounters in this snapshot, including separately summoned dragons.
