@@ -150,6 +150,9 @@ impl Explorer {
             let levels = self.gear.armor_enchantment(3);
             let remaining = 100u16.saturating_sub(15 * u16::from(levels));
             if remaining > 0 {
+                // The explosion supersedes any earlier wind launch without
+                // removing its protection against landing damage.
+                self.marks.wind_spent = self.wind_height.is_some();
                 launch(BlastImpulse {
                     origin,
                     strength: strength * (f32::from(remaining) / 100.),

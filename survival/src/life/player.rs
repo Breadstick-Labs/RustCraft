@@ -369,17 +369,18 @@ impl Life {
         let peak = actor.fall_peak(feet[1], motion);
         if falling
             && !actor.falling
-            && !actor.flying
-            && !motion.interrupted
-            && actor
-                .wind_height
-                .is_some_and(|launch| feet[1] - launch >= 7.)
+            && !actor.marks.wind_spent
+            && let Some(launch) = actor.wind_height
         {
-            actor.achieve(crate::progress::Goal::WindJump);
+            actor.marks.wind_spent = true;
+            if !actor.flying && !motion.interrupted && feet[1] - launch >= 7. {
+                actor.achieve(crate::progress::Goal::WindJump);
+            }
         }
         actor.falling = falling;
         if motion.interrupted || actor.last_height.is_none() {
             actor.wind_height = None;
+            actor.marks.wind_spent = false;
         }
         if let Some((y, springy)) = landing
             && actor.mount.is_none()
@@ -474,6 +475,7 @@ impl Life {
         }
         actor.last_height = Some(if stopped || landing.is_some() {
             actor.wind_height = None;
+            actor.marks.wind_spent = false;
             feet[1]
         } else {
             peak.max(feet[1])

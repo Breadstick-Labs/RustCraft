@@ -246,6 +246,31 @@ fn wind_launch_is_measured_at_the_start_of_descent() {
     }
 }
 
+#[test]
+fn a_short_charge_cannot_claim_a_second_ascent_even_across_a_reload() {
+    let mut life = Life::default();
+    let mut w = World::new(4);
+    for save in [false, true] {
+        let mut a = Explorer {
+            last_height: Some(110.),
+            wind_height: Some(110.),
+            ..Default::default()
+        };
+        for y in [112., 111.9] {
+            life.tick_actor(&mut w, &mut a, [0.5, y, 0.5], true);
+        }
+        assert!(!a.journal.has(Goal::WindJump));
+        if save {
+            a = reload(&a);
+        }
+        for y in [115., 117.2, 117.] {
+            life.tick_actor(&mut w, &mut a, [0.5, y, 0.5], true);
+        }
+        assert!(!a.journal.has(Goal::WindJump));
+        assert_eq!(a.wind_height, Some(110.), "landing protection persists");
+    }
+}
+
 fn grant(actor: &mut Explorer, effect: Effect) {
     actor.apply(Dose {
         effect,
