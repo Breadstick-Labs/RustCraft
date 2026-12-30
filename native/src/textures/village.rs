@@ -97,6 +97,45 @@ fn oak(x: u32, y: u32) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
+// Rust-colored scraps settle into dark soil. The same bed stays in
+// place while three small clusters of bone meal appear on the surface.
+fn compost(ready: bool, x: u32, y: u32) -> u32 {
+    if ready {
+        match (x, y) {
+            (3..=4, 5) | (5, 4) | (4, 6) | (11..=12, 7) | (10, 8) | (7, 11) | (6, 12) => {
+                return 0xfff4d7;
+            }
+            (3, 6) | (5, 5) | (10, 9) | (11..=12, 8) | (7..=8, 12) | (6, 13) => return 0xd5bd95,
+            _ => {}
+        }
+    }
+    let clods = [
+        b"1000111110100011",
+        b"0121211232223210",
+        b"0123321102112321",
+        b"0112232211121210",
+        b"0122111223320110",
+        b"0221332101221110",
+        b"0112222131212320",
+        b"0122110232211231",
+        b"0112232211012221",
+        b"0212231233210110",
+        b"0122111222223210",
+        b"0112320111233210",
+        b"0122223132011120",
+        b"0121102122112321",
+        b"0012121101122110",
+        b"1100101100101010",
+    ];
+    match (x, y) {
+        (7..=8, 4) | (9, 3) | (4, 10) => 0xa3a551,
+        (9, 4) | (7, 5) | (4..=5, 11) => 0x6b752f,
+        (3, 8) | (9..=10, 10) | (12, 5) => 0xb47b41,
+        _ => [0x382114, 0x512e1d, 0x6f4126, 0x915732]
+            [usize::from(clods[y as usize][x as usize] - b'0')],
+    }
+}
+
 fn surface(slot: u32, x: u32, y: u32) -> u32 {
     let edge = x.min(15 - x).min(y.min(15 - y));
     match slot {
@@ -128,21 +167,7 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
             }
         }
 
-        6 | 7 => {
-            let soil = [0x452514, 0x673719, 0x884e2d, 0xad6c36];
-            let patch = ((x + y / 3) / 3 + (y + x / 5) / 2 * 3) % 4;
-            match (x, y) {
-                (3..=4, 5) | (5, 4) | (9..=10, 11) | (11, 10) | (8..=9, 3) | (5..=6, 9)
-                    if slot == 7 =>
-                {
-                    0xfff4ce
-                }
-                (3..=4, 6) | (11, 11) | (7..=8, 4) | (5, 10) if slot == 7 => 0xcfbfa0,
-                (5..=6, 6) | (7, 5) | (10..=11, 8) | (9, 9) => 0x94a63d,
-                (6..=7, 7) | (10..=11, 9) => 0x595f25,
-                _ => soil[patch as usize],
-            }
-        }
+        6 | 7 => compost(slot == 7, x, y),
 
         8 => match (x, y) {
             (5..=10, 6..=12) => {
@@ -222,4 +247,29 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         }
     }
     art
+}
+
+#[test]
+fn compost_rises_as_one_bed_and_only_shows_bone_meal_when_ready() {
+    let tile = |level| selector(Block::composter(level), 2);
+    let fill = tile(1);
+    assert_ne!(tile(0), fill);
+    for level in 2..=7 {
+        assert_eq!(tile(level), fill)
+    }
+    assert_ne!(tile(8), fill);
+    let image = sheet(&crate::textures::original());
+    let count = |level| {
+        let n = index(tile(level)).unwrap();
+        // The rim hides two pixels around the filled bed.
+        (2..14)
+            .flat_map(|x| (2..14).map(move |y| (x, y)))
+            .filter(|&(x, y)| {
+                let [r, g, b, _] = image[(n % 16 * 16 + x, n / 16 * 16 + y)].0;
+                r > 200 && g > 174 && b > 128
+            })
+            .count()
+    };
+    assert_eq!(count(7), 0);
+    assert!(count(8) >= 12);
 }

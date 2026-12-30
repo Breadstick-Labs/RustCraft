@@ -101,18 +101,21 @@ fn lantern(id: u16, face: u32, x: u32, y: u32) -> Rgb {
     };
     let u = x.min(15 - x);
     if face != 0 {
-        let v = y.min(15 - y);
-        return ink(match (face, u.min(v), u + v) {
-            (1, 7, _) => 1,
-
-            (1, 6, _) => 4,
-            (1, _, _) => 2,
-            (_, 7, _) => 3,
-            (_, 6, _) => 0,
-            (_, _, 10) => 1,
-            _ => 2,
-        });
+        // The bail takes two pixels in the folded cap. A dark return
+        // on the opposite rim keeps the edge visible from below.
+        let cap = [
+            b"344443", b"235432", b"341142", b"231132", b"232222", b"122221",
+        ];
+        let foot = [
+            b"122221", b"230031", b"103201", b"102201", b"120021", b"011110",
+        ];
+        if u < 5 || y.min(15 - y) < 5 {
+            return ink(2);
+        }
+        let plate = if face == 1 { cap } else { foot };
+        return ink(usize::from(plate[y as usize - 5][x as usize - 5] - b'0'));
     }
+
     // A pale heart catches the glass along a diagonal. The corners
     // pick up the color of the flame behind the posts.
     if u >= 6 && (10..=14).contains(&y) {
