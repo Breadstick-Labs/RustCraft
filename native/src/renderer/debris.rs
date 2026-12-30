@@ -1,6 +1,7 @@
-//! A chip is a camera-facing four-texel patch of the broken material. Keep
-//! the simulation on the game clock and interpolate flight in the shader.
+//! Camera-facing patches of broken material and expanding blast plumes.
+//! Simulate on the game clock and interpolate flight in the shader.
 use super::columns::Columns;
+use crate::item_art::particles;
 use crate::terrain::{BRIGHT, MINIATURE, color, face_tile};
 use glam::Vec3;
 use rustcraft_voxel::{Block, shape};
@@ -33,22 +34,50 @@ pub(super) struct Burst {
     tint: [f32; 3],
 }
 
+// Both effects can be reconstructed from the start tick and cell.
+fn jitter(origin: Vec3, tick: u64) -> impl FnMut() -> f32 {
+    let mut seed = origin
+        .to_array()
+        .into_iter()
+        .fold(tick as u32, |seed, n| seed.rotate_left(7) ^ n.to_bits());
+    move || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / 16_777_216.
+    }
+}
 impl Burst {
     pub fn dust(cell: [i32; 3], tick: u64) -> Self {
-        let mut burst = Self {
-            tick,
-            shards: Vec::with_capacity(64),
-            material: face_tile(Block::Stone, 0) | MINIATURE | BRIGHT,
-            tint: [0.86, 0.82, 0.77],
-        };
-        let origin = Vec3::from(cell.map(|i| i as f32));
-        burst.scatter(origin, Block::Stone, None, [Block::Air; 4]);
-        for shard in &mut burst.shards {
-            let direction = (shard.start - origin - 0.5).normalize_or_zero();
-            shard.velocity += direction * 0.29 + Vec3::Y * 0.08;
-            shard.size *= 3.6;
+        let center = Vec3::from(cell.map(|n| n as f32)) + 0.5;
+        let mut random = jitter(center, tick);
+        let angle = random() * std::f32::consts::TAU;
+        // Spread successive puffs around the golden angle so the
+        // expanding edge is even without rings at the poles.
+        const COUNT: u32 = 36;
+        let mut shards = Vec::with_capacity(COUNT as usize);
+        for i in 0..COUNT {
+            let y = (i as f32 + 0.5) * (2. / COUNT as f32) - 1.;
+            let radius = (1. - y * y).sqrt();
+            let (sin, cos) = (angle + i as f32 * 2.399_963 + 0.28 * random()).sin_cos();
+            let dir = Vec3::new(radius * cos, y, radius * sin);
+            let speed = if i % 3 == 0 {
+                0.4 + 0.09 * random()
+            } else {
+                0.14 + 0.21 * random()
+            };
+            shards.push(Shard {
+                start: center + dir * (0.12 + 0.28 * random()),
+                velocity: dir * speed + Vec3::Y * 0.045,
+                life: LIFETIME - (speed * 8.) as u64,
+                size: (0.51 - speed) * 1.26 + 0.28 + random() * 0.3,
+                patch: (random() * 16.) as u32,
+            });
         }
-        burst
+        Self {
+            tick,
+            shards,
+            material: particles::SPRITE,
+            tint: [1.; 3],
+        }
     }
 
     pub fn new(
@@ -117,16 +146,7 @@ impl Burst {
         impact: Option<[f32; 3]>,
         neighbors: [Block; 4],
     ) {
-        let mut seed = origin
-            .to_array()
-            .into_iter()
-            .fold(self.tick as u32, |seed, n| {
-                seed.rotate_left(7) ^ n.to_bits()
-            });
-        let mut random = || {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            (seed >> 8) as f32 / 16_777_216.
-        };
+        let mut random = jitter(origin, self.tick);
         let mut emit = |start: Vec3, velocity: Vec3, size: f32| {
             let jitter = Vec3::new(random() - 0.5, random(), random() - 0.5);
             self.shards.push(Shard {
@@ -185,15 +205,36 @@ impl Burst {
             if age >= shard.life {
                 continue;
             }
-            let gravity = Vec3::Y * 0.017;
             let remaining = (shard.life - age) as f32;
+            let (patch, tint, size, gravity) = if self.material == particles::SPRITE {
+                // A warm flash, then pale expanding lobes shedding darker
+                // crescents. Faster outer plumes break up first.
+                let f = t / shard.life as f32;
+                let glow = (1. - 4. * f).max(0.);
+                let smoke = 1. - 0.44 * f - 0.145 * (shard.patch as f32 / 15.);
+                let tint = [smoke + 0.17 * glow, smoke, smoke - 0.22 * glow];
+                (
+                    particles::blast_patch(age, shard.life, shard.patch),
+                    tint,
+                    shard.size * (0.84 + 0.49 * f),
+                    // Drag on the initial impulse, with a little buoyancy.
+                    shard.velocity * 0.044 - Vec3::Y * 0.004,
+                )
+            } else {
+                (
+                    shard.patch,
+                    self.tint,
+                    shard.size * (remaining * 0.45).min(1.),
+                    Vec3::Y * 0.017,
+                )
+            };
             chips.push(Chip {
                 at: (shard.start + t * (shard.velocity - t * gravity)).to_array(),
                 step: (shard.velocity - (2. * t + 1.) * gravity).to_array(),
-                tint: self.tint,
+                tint,
                 material: self.material,
-                size: shard.size * (remaining * 0.45).min(1.),
-                patch: shard.patch,
+                size,
+                patch,
             });
         }
     }
@@ -296,6 +337,27 @@ mod tests {
         chips.clear();
         burst.append(&mut chips, 30);
         assert!(chips.is_empty());
+    }
+
+    #[test]
+    fn blast_plumes_change_frame_without_flipping_or_jumping() {
+        let burst = Burst::dust([1, 2, 3], 100);
+        let mut flight = Vec::new();
+        burst.append(&mut flight, 100);
+        let count = flight.len();
+        burst.append(&mut flight, 101);
+        assert!((1..=64).contains(&count));
+        for (a, b) in flight[..count].iter().zip(&flight[count..]) {
+            assert_eq!(a.material, particles::SPRITE);
+            assert_eq!(a.patch >> 16, b.patch >> 16);
+            assert!(b.size > a.size);
+            assert!((Vec3::from(a.at) + Vec3::from(a.step)).abs_diff_eq(b.at.into(), 0.0001));
+        }
+        flight.clear();
+        burst.append(&mut flight, 105);
+        for shard in flight {
+            assert!(shard.patch & 0xffff >= particles::blast_patch(5, LIFETIME, 0));
+        }
     }
 
     #[test]
