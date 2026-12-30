@@ -57,13 +57,27 @@ impl Pack {
             if self.cursor == cursor && self.personal_slot(slot) == Some(&expected))
     }
 
+    /// Only the host has the private contents needed to resolve this click.
+    pub(crate) fn bundle_gesture(cursor: Option<Stack>, slot: Option<Stack>, right: bool) -> bool {
+        cursor.is_some_and(Stack::is_bundle) && slot.is_some() != right
+            || slot.is_some_and(Stack::is_bundle) && cursor.is_some() != right
+    }
+
     /// Apply the ordinary transfer to live stacks only. A delayed or
     /// rejected gesture cannot supply either of the transferred stacks.
     pub fn apply_guarded_click(&mut self, cmd: Command) -> bool {
-        let Command::PackClick { slot, right, .. } = cmd else {
+        let Command::PackClick {
+            slot,
+            right,
+            expected,
+            cursor,
+        } = cmd
+        else {
             return false;
         };
-        self.matches_click(cmd) && self.click(slot, right, false, None)
+        self.matches_click(cmd)
+            && !Self::bundle_gesture(cursor, expected, right)
+            && self.click(slot, right, false, None)
     }
 
     pub(crate) fn craft_click(

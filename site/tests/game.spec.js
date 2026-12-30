@@ -1443,6 +1443,64 @@ test('Creative categories reset an empty search and keep the selected palette ID
   expect(info.explorer.pack.cursor).toBeNull()
 })
 
+test('a spyglass zooms only while held and lowers on a hotbar switch', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(568, 346)
+  await page.keyboard.type('64')
+  await frames(page)
+  await page.mouse.click(750, 512)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.click(565, 175)
+  await page.keyboard.type('spyglass')
+  await frames(page)
+  await page.mouse.click(433, 219)
+  await frames(page)
+  await page.mouse.click(416, 686)
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.press('1')
+  await page.mouse.move(640, 360)
+  await frames(page)
+
+  // Both sides should be covered by the eyepiece, with terrain visible
+  // through the lens. Sample above the horizon and clear of HUD labels.
+  const { default: sharp } = await import('sharp')
+  async function edges() {
+    const frame = await page.screenshot()
+    return Promise.all([100, 1040].map(async left => {
+      const sample = await sharp(frame).extract({ left, top: 166, width: 140, height: 80 })
+        .removeAlpha().greyscale().raw().toBuffer()
+      return sample.reduce((a, b) => a + b, 0) / sample.length
+    }))
+  }
+  const bright = await edges()
+  expect(Math.min(...bright)).toBeGreaterThan(30)
+  for (const cancel of ['release', 'switch']) {
+    await page.mouse.down({ button: 'right' })
+    await frames(page, 6)
+    expect(Math.max(...await edges())).toBeLessThan(25)
+    await expectRenderedWorld(page, { x: 480, y: 240, width: 320, height: 240 })
+    if (cancel === 'switch') await page.keyboard.press('2')
+    else await page.mouse.up({ button: 'right' })
+    await frames(page, 6)
+    expect(Math.min(...await edges())).toBeGreaterThan(30)
+    if (cancel === 'switch') await page.mouse.up({ button: 'right' })
+  }
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toMatchObject({ id: 840, count: 1 })
+  expect(info.player.slot).toBe(1)
+})
+
 test('Creative can use Flint and Steel on TNT and resume a single countdown', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
   await page.goto('/play/')

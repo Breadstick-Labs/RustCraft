@@ -17,6 +17,9 @@ const STEPS: [isize; 6] = [
     PLANE as isize,
 ];
 pub const fn opacity(b: Block) -> u8 {
+    if matches!(b, Block::SnowLayer8) {
+        return 15;
+    }
     match b.water_material().launch_id() {
         137
         | 138
@@ -513,6 +516,28 @@ mod tests {
                 assert_eq!(passes_sky(block), opacity(block) == 0, "{block:?}");
                 assert!(!changes_occlusion(block, block), "{block:?}");
             }
+        }
+    }
+
+    #[test]
+    fn enchanting_tables_light_the_next_column_and_repeaters_stay_dark() {
+        use Block::*;
+        let mut world = crate::World::with_generator(73, crate::Generator::Void);
+        let east = [16, 80, 8];
+        world.get(16, 80, 8);
+        for (block, emission) in [
+            (Repeater, 0u8),
+            (PoweredRepeater, 0),
+            (EnchantingTable, 7),
+            (PoweredRepeater, 0),
+        ] {
+            world.set(15, 80, 8, block);
+            assert_eq!(block.emission(), emission);
+            assert_eq!(
+                world.loaded_light_at(east, 0),
+                Some(emission.saturating_sub(1))
+            );
+            assert_eq!(receives_block_light(&world, east, 6), emission == 7);
         }
     }
 

@@ -8,6 +8,9 @@ const CEILING: Cell = [0, 1, 0];
 
 pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell) -> bool {
     let base = w.get(p[0], p[1], p[2]);
+    if part.snow_layers().is_some() {
+        return offset == FLOOR && super::supports_snow(base);
+    }
     if part.launch_id() == 171 {
         return offset == FLOOR && base != Block::Air;
     }

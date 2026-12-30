@@ -74,7 +74,7 @@ fn apiary_hand_feeding_separates_growth_from_harmful_flowers() {
             let bee = l.entities[0].id;
             let mut a = Explorer::default();
             a.pack.items.belt[0] = Some(item);
-            assert!(Observer::new(&a, &p).bee_lure);
+            assert!(Observer::new(&a, &p).offers(food));
             assert_eq!(
                 l.feeding_target_stack(&mut w, &p, None, item),
                 Some(Creature::Bee)
@@ -484,7 +484,7 @@ fn apiary_pursuit_alone_allows_rest_but_a_landed_sting_wakes_the_sleeper() {
     w.set(0, 115, -2, Block::Stone);
     w.set(0, 116, -2, Block::Bed);
     l.entity(above(feet, 1.), Body::Creature(Creature::Bee), 10);
-    assert!(l.safe_to_rest(bed, a.mode));
+    assert!(l.safe_to_rest(bed, &a));
     l.bee_alarm(feet, a.owner);
     assert!(l.entities[0].form.bee().angry);
     let id = l.entities[0].id;
@@ -605,7 +605,7 @@ fn apiary_exact_flower_prompt_and_aerial_birth() {
         None
     );
     a.pack.items.belt[0] = Some(item);
-    assert!(Observer::new(&a, &p).bee_lure);
+    assert!(Observer::new(&a, &p).offers(food));
     assert!(l.pet_use(&mut a, 0, 0, 6));
     assert_eq!(a.pack.items.belt[0], None);
     l.entity(above(point, 1.), Body::Creature(Creature::Bee), 10);

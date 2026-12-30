@@ -5,6 +5,13 @@ use rustcraft_voxel::Block;
 
 #[test]
 fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()> {
+    for block in [Block::StandingSign, Block::WallSign] {
+        check_writing_faces(block)?;
+    }
+    Ok(())
+}
+
+fn check_writing_faces(block: Block) -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut r = Realm::open(root.path(), "111", None)?;
     let id = [63; 32];
@@ -16,7 +23,11 @@ fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()
     let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
     let world = &mut layer.world;
     let life = &mut layer.life;
-    life.change(world, p, Block::StandingSign);
+    life.change(world, p, block);
+    if block == Block::WallSign {
+        world.set(0, 115, -17, Block::OakSlab);
+        life.furnishings.attachments.insert(p, [0, 115, -17]);
+    }
     let line: [String; 4] = ["South".into(), String::new(), String::new(), String::new()];
     life.furnishings.signs.insert(p, line.clone());
     let plain = postcard::to_allocvec(&vec![(p, line.clone())])?;
@@ -63,6 +74,9 @@ fn sign_frames_restore_text_dyes_glow_and_the_active_writing_side() -> Result<()
     assert_eq!(postcard::to_allocvec(&f.furnishings.signs)?, plain);
     let viewer = Frame::from_scene(f.decode_scene()?).unwrap();
     assert!(viewer.explorer.editing_back());
+    let board = viewer.furnishings.board(p, block).unwrap();
+    assert!(board.back_from(p, eye));
+    assert!(!board.back_from(p, front.feet));
     assert_eq!(viewer.furnishings.signs[&p], line);
     assert_eq!(viewer.furnishings.signs.dye(&p, false), 4);
     assert_eq!(viewer.furnishings.signs.dye(&p, true), 12);

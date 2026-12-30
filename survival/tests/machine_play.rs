@@ -451,3 +451,54 @@ fn piston_recipes_and_legacy_parts_keep_distinct_inventory_paths() {
         assert_eq!(placement::block(saved), portable.then_some(base));
     }
 }
+
+#[test]
+fn dust_use_repeats_and_saved_dot_preserve_the_chosen_shape() {
+    let (mut w, mut life, mut actor) = (World::new(814), Life::default(), Explorer::default());
+    let wire = [8, Y, 0];
+    let support = [8, Y - 1, 0];
+    let use_wire = aim(wire, [7, Y, 0]);
+    w.set(8, Y - 1, 0, Block::Stone);
+    actor.pack.items.belt[0] = Some(Stack::one(331));
+    let placed = life.act(
+        &mut w,
+        &mut actor,
+        aim(support, wire),
+        false,
+        Some(Command::Use),
+    );
+    assert_eq!(placed.changed, Some(wire));
+    assert_eq!(w.get(8, Y, 0), Block::RedstoneWire);
+    life.act(&mut w, &mut actor, use_wire, false, Some(Command::Use));
+    life.act(
+        &mut w,
+        &mut actor,
+        use_wire,
+        false,
+        Some(Command::RepeatUse),
+    );
+    life.tick(&mut w, &[]);
+    assert_eq!(w.get(8, Y, 0), Block::RedstoneDot);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("world");
+    w.save(&path).unwrap();
+    let mut w = World::load(&path).unwrap();
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(w.get(8, Y, 0), Block::RedstoneDot);
+    let mut view = rustcraft_voxel::player::Player::new(w.seed());
+    view.feet = use_wire.feet;
+    view.sneaking = true;
+    actor.pack.items.belt[0] = Some(Stack::one(1));
+    let placed = life.act_from(
+        &mut w,
+        &mut actor,
+        use_wire,
+        false,
+        Some(Command::Use),
+        Some(&view),
+    );
+    assert_eq!(placed.changed, Some([7, Y, 0]));
+    assert_eq!(w.get(8, Y, 0), Block::RedstoneDot);
+    life.act(&mut w, &mut actor, use_wire, false, Some(Command::Use));
+    assert_eq!(w.get(8, Y, 0), Block::RedstoneWire);
+}

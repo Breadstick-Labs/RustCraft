@@ -50,10 +50,17 @@ impl Block {
     }
     pub(super) const fn door_slot(self) -> usize {
         match self {
-            WoodDoor => 0,
-            OpenWoodDoor => 1,
-            UpperWoodDoor => 2,
-            UpperOpenWoodDoor => 3,
+            WoodDoor | IronDoor => 0,
+            OpenWoodDoor | OpenIronDoor => 1,
+            UpperWoodDoor | UpperIronDoor => 2,
+            UpperOpenWoodDoor | UpperOpenIronDoor => 3,
+            _ if self.launch_id() == 71 => {
+                if (self as usize) < IronLeftDoorNorth as usize {
+                    self as usize - IronDoorEast as usize + 4
+                } else {
+                    self as usize - IronLeftDoorNorth as usize + 16
+                }
+            }
             WoodDoorEast
             | OpenWoodDoorEast
             | UpperWoodDoorEast
@@ -88,7 +95,22 @@ impl Block {
         if let Some(p) = self.copper_fixture() {
             return !p.hatch && !p.right;
         }
-        self.launch_id() == 64 && self.door_slot() & 16 != 0
+        matches!(self.launch_id(), 64 | 71) && self.door_slot() & 16 != 0
+    }
+    /// Wood and iron share the same hinge, heading and half layout. Each
+    /// retained its four original north-facing states in the launch palette.
+    pub(super) const fn door_pose(self, turn: usize, left: bool, upper: bool, open: bool) -> Self {
+        if self.launch_id() == 64 {
+            return Self::wood_door(self.door_slot() / 32, turn, left, upper, open);
+        }
+        let slot = (turn % 4) * 4 + upper as usize * 2 + open as usize;
+        if left {
+            Self::ALL[IronLeftDoorNorth as usize + slot]
+        } else if slot < 4 {
+            [IronDoor, OpenIronDoor, UpperIronDoor, UpperOpenIronDoor][slot]
+        } else {
+            Self::ALL[IronDoorEast as usize + slot - 4]
+        }
     }
     pub fn with_hinge(self, left: bool) -> Self {
         if let Some(mut p) = self.copper_fixture()
@@ -97,9 +119,8 @@ impl Block {
             p.right = !left;
             return p.block().unwrap();
         }
-        if self.launch_id() == 64 {
-            Self::wood_door(
-                self.door_slot() / 32,
+        if matches!(self.launch_id(), 64 | 71) {
+            self.door_pose(
                 self.rotation(),
                 left,
                 self.is_upper_door(),

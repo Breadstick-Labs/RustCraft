@@ -6,12 +6,15 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, Block::*, World};
 
-const BRUSHABLE: [Block; 5] = [
+const BRUSHABLE: [Block; 8] = [
     SuspiciousSand,
     SuspiciousGravel,
     DesertWellSand,
     WarmRuinSand,
     ColdRuinGravel,
+    TrailGravel,
+    RareTrailGravel,
+    DesertPyramidSand,
 ];
 const CELL: [i32; 3] = [15, 116, 0];
 const AIM: Aim = Aim {
@@ -122,6 +125,8 @@ fn brush_recipe_and_portability() {
         assert!(!placed.is_well_sand());
         assert!(!placed.is_warm_ruin_sand());
         assert!(!placed.is_cold_ruin_gravel());
+        assert!(!placed.is_trail_gravel() && !placed.is_rare_trail_gravel());
+        assert!(!placed.is_pyramid_sand());
         assert_eq!(placed.dusted(), Some(0));
         assert_eq!(brush_loot(43, CELL, placed), None);
         assert_eq!(
@@ -131,7 +136,7 @@ fn brush_recipe_and_portability() {
         assert_eq!(harvest(item.id, 277, false, true).unwrap().drop, None);
         assert!(!Stack { meta: 1, ..item }.valid());
     }
-    assert_eq!(poses, 65);
+    assert_eq!(poses, 8 + 6 * 19);
 }
 
 #[test]
@@ -206,6 +211,9 @@ fn two_diggers_share_one_clock_one_face_and_one_payout_across_reload() {
     shared_dig(43, DesertWellSand, Stack::one(388));
     shared_dig(9, WarmRuinSand, Stack::one(4375));
     shared_dig(9, ColdRuinGravel, Stack::one(698));
+    shared_dig(2, RareTrailGravel, Stack::one(2278));
+    shared_dig(56, TrailGravel, Stack::checked(160, 2, 1).unwrap());
+    shared_dig(18, DesertPyramidSand, Stack::one(740));
 }
 
 fn shared_dig(seed: u64, source: Block, prize: Stack) {
@@ -590,3 +598,96 @@ fn brush_generated_well_through_water_with_a_mid_dig_reload() {
 
 #[path = "archaeology/egg_to_seed.rs"]
 mod egg_to_seed;
+
+#[test]
+fn trail_and_pyramid_tickets_are_stable_at_every_stage_and_face() {
+    let check = |seed, base: Block, award| {
+        let stack = brush_loot(seed, CELL, base).unwrap();
+        assert_eq!(stack, award);
+        assert!(stack.valid_for_transfer());
+        for &pose in &Block::ALL[base as usize..base as usize + 19] {
+            assert_eq!(brush_loot(seed, CELL, pose), Some(award));
+        }
+    };
+    for (seed, id) in [8, 4, 20, 37, 1, 24, 0, 12, 14, 6, 18, 2]
+        .into_iter()
+        .zip([731, 732, 734, 736, 737, 738, 742, 759, 750, 753, 749, 2278])
+    {
+        check(seed, RareTrailGravel, Stack::one(id));
+    }
+    for (seed, id) in [1, 6, 18, 27, 8, 4, 0, 2]
+        .into_iter()
+        .zip([730, 739, 740, 743, 264, 46, 289, 388])
+    {
+        check(seed, DesertPyramidSand, Stack::one(id));
+    }
+    let seeds = [
+        6, 4, 28, 16, 10, 48, 308, 71, 17, 0, 31, 103, 41, 21, 36, 61, 7, 2, 98, 53, 63, 30, 18,
+        38, 5, 3, 20, 9, 56, 88, 11, 12, 100, 19, 15, 132, 13, 133, 24, 8, 1, 51, 131, 50, 91,
+    ];
+    let mut common = std::collections::BTreeMap::new();
+    for seed in seeds {
+        let award = brush_loot(seed, CELL, TrailGravel).unwrap();
+        check(seed, TrailGravel, award);
+        *common.entry((award.id, award.meta)).or_insert(0) += 1;
+    }
+    assert_eq!(common.len(), 31);
+    assert_eq!(common.values().filter(|&&n| n == 2).count(), 14);
+    for (key, count) in [
+        ((351, 4), 2),
+        ((721, 0), 2),
+        ((4215, 0), 2),
+        ((600, 0), 1),
+        ((600, 1), 1),
+        ((160, 6), 1),
+        ((684, 0), 1),
+    ] {
+        assert_eq!(common[&key], count);
+    }
+}
+
+#[test]
+fn accepted_fields_digs_match_studio_and_never_restore_a_looted_cell() {
+    use rustcraft_voxel::{
+        Generator,
+        structures::{Kind, preview},
+    };
+    for (kind, sources) in [
+        (Kind::TrailRuins, &[TrailGravel, RareTrailGravel][..]),
+        (Kind::DesertPyramid, &[DesertPyramidSand][..]),
+    ] {
+        let view = preview(kind);
+        let mut w = World::with_generator(view.seed, Generator::Fields);
+        let mut edits = Vec::new();
+        for &source in sources {
+            let mut count = 0;
+            for &(offset, b) in &view.blocks {
+                if b != source {
+                    continue;
+                }
+                let cell = std::array::from_fn(|i| view.origin[i] + offset[i]);
+                assert_eq!(w.block_state(cell), source);
+                assert!(brush_loot(w.seed(), cell, source).unwrap().valid());
+                if count == 0 {
+                    let host = source.brush_host().unwrap();
+                    assert!(w.set(cell[0], cell[1], cell[2], host));
+                    edits.push((cell, host));
+                }
+                count += 1;
+            }
+            let limit = match source {
+                TrailGravel => 1..=26,
+                RareTrailGravel => 1..=9,
+                _ => 6..=8,
+            };
+            assert!(limit.contains(&count), "{kind:?} {source:?} {count}");
+        }
+        let mut saved = Vec::new();
+        w.snapshot().write_to(&mut saved).unwrap();
+        let mut restored = World::from_bytes(&saved).unwrap();
+        for (p, b) in edits {
+            assert_eq!(restored.block_state(p), b);
+            assert_eq!(brush_loot(view.seed, p, b), None);
+        }
+    }
+}

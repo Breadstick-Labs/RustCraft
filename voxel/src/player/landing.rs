@@ -140,13 +140,10 @@ impl Player {
                     || world.get(u, h + 2, v) != Block::Air
                     || below.is_lava()
                     || below.campfire_lit()
+                    || below.is_fire()
                     || matches!(
                         below,
-                        Block::MagmaBlock
-                            | Block::BubbleColumnDown
-                            | Block::Cactus
-                            | Block::Fire
-                            | Block::SoulFire
+                        Block::MagmaBlock | Block::BubbleColumnDown | Block::Cactus
                     )
                 {
                     continue;

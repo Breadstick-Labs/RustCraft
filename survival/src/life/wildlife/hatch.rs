@@ -25,11 +25,7 @@ impl Life {
     /// Ordinary undead eggs draw the same age and equipment in a hand,
     /// dispenser or cage. Fixed trial encounters keep their own loadouts.
     pub(super) fn spawn_from_egg(&mut self, w: &World, mob: Mob, roll: u64) {
-        use Creature::*;
-        if matches!(
-            mob.kind,
-            Husk | Stray | Bogged | Parched | Frostbite | Drowned
-        ) {
+        if !mob.infected && !mob.young && mob.kind.can_scavenge() {
             self.entity(mob.at, Body::Creature(mob.kind), mob.kind.max_hp());
             self.equip_raider(roll, mob.kind);
         } else {
@@ -84,15 +80,19 @@ impl Life {
     pub(super) fn may_spawn(&self, kind: Creature) -> bool {
         self.entities.len() < 256
             && if kind.monster() {
-                self.rules.allows_monsters()
+                self.monster_enabled(kind)
             } else {
                 self.rules.spawn_animals
             }
     }
 
     pub(super) fn spawn_room(&self, w: &mut World, mob: Mob) -> bool {
+        self.spawn_room_with(w, mob, mob.terrain_read())
+    }
+
+    fn spawn_room_with(&self, w: &mut World, mob: Mob, read: terrain::TerrainRead) -> bool {
         mob.at[1] >= w.min_y() as f32
-            && terrain::fits(w, mob, mob.at)
+            && terrain::fits_read(w, mob, mob.at, read)
             && self.room_for(mob)
             && !self.growth_players.iter().any(|&player| {
                 mob.pressure_body()
@@ -100,9 +100,40 @@ impl Life {
             })
     }
 
+    /// These two adults have no egg or natural group. Check the whole
+    /// body before admitting one, including the giant's twelve-block height.
+    pub(in crate::life) fn summon_monster(
+        &mut self,
+        w: &mut World,
+        [x, y, z]: Cell,
+        kind: Creature,
+        mut visitors: impl Iterator<Item = Point>,
+    ) -> Result<String, &'static str> {
+        if !matches!(kind, Creature::Giant | Creature::Illusioner) || !self.may_spawn(kind) {
+            return Err("Monster spawning is disabled or the entity limit is full");
+        }
+        let feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+        let mob = Mob::unowned(kind, feet, false);
+        let read = terrain::TerrainRead::Loaded;
+        if !self.spawn_room_with(w, mob, read)
+            || terrain::surface_contact_read(w, feet, mob.radius(), feet[1], feet[1], read)
+                .is_none()
+            || !self.clear_of_travelers(w, mob, &[])
+            || visitors.any(|p| {
+                mob.pressure_body()
+                    .overlaps(feet, PressureBody::Player, w.after_push(p))
+            })
+        {
+            return Err("Aim at a flat block with clear space around and above it");
+        }
+        self.spawn_creature(feet, kind);
+        Ok(format!("Summoned {}", kind.species().name))
+    }
+
     pub(in crate::life) fn pick_egg(&self, index: usize) -> Option<Stack> {
         let resident = &self.entities[index];
         let egg = match resident.body {
+            Body::Creature(Creature::ArmorStand) => return Some(Stack::one(816)),
             Body::Young(Creature::Frog) => eggs::TADPOLE,
             _ if resident.zombie_villager().is_some() => eggs::ZOMBIE_VILLAGER,
             Body::Creature(k) | Body::Young(k)
@@ -141,50 +172,16 @@ impl Life {
             infected,
             ..Mob::unowned(kind, parent.at, true)
         };
-        if (infected
-            || matches!(
-                kind,
-                Sheep
-                    | Pig
-                    | Cow
-                    | Mooshroom
-                    | Chicken
-                    | Wolf
-                    | Villager
-                    | Horse
-                    | GlowSquid
-                    | Bee
-                    | Armadillo
-                    | Ocelot
-                    | PolarBear
-                    | Piglin
-                    | Hoglin
-                    | Zoglin
-                    | Strider
-                    | Sniffer
-                    | Donkey
-                    | Mule
-                    | Llama
-                    | TraderLlama
-                    | Camel
-                    | SkeletonHorse
-                    | ZombieHorse
-                    | HappyGhast
-                    | Turtle
-                    | Dolphin
-                    | Axolotl
-                    | Nautilus
-                    | Fox
-                    | Panda
-                    | Rabbit
-                    | Goat
-                    | Cat
-            ))
+        // A tadpole needs its own egg. Slime and magma cube bounds encode
+        // size rather than age, and wandering traders have no offspring.
+        if parent.health > 0
+            && kind.species().young.is_some()
+            && !matches!(kind, Frog | Slime | MagmaCube | WanderingTrader)
             && held.valid()
             && from_meta(held.meta)
                 .is_some_and(|egg| egg.kind == kind && infected == egg.infected())
             && self.may_spawn(kind)
-            && let Some(feet) = (if kind == GlowSquid {
+            && let Some(feet) = (if matches!(kind, Squid | GlowSquid) {
                 self.glow_baby_site(w, child)
             } else if kind == HappyGhast {
                 // The adult is four blocks across. Give the ghastling
@@ -205,13 +202,15 @@ impl Life {
                 })
             } else if kind == Bee {
                 self.bee_baby_site(w, child)
-            } else if matches!(kind, Turtle | Axolotl | Dolphin | Nautilus) {
+            } else if matches!(kind, Turtle | Axolotl | Dolphin | Nautilus | Drowned) {
                 self.pond_baby_site(w, child)
                     .or_else(|| self.newborn_landing(w, child, [parent.at; 2]))
             } else {
                 self.newborn_landing(w, child, [parent.at; 2])
             })
         {
+            let seed = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
+            let roll = mix(seed);
             let form = if kind == Villager || infected {
                 let origin = parent
                     .villager()
@@ -227,22 +226,22 @@ impl Life {
                         exhausted: false,
                     }
                 }
-            } else if matches!(kind, Pig | Goat | Rabbit | Cat | Wolf) {
-                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+            } else if matches!(kind, Pig | Goat | Rabbit | Cat | Wolf | Mooshroom) {
                 family::offspring_coat(w, kind, parent, parent.form, roll)
             } else {
                 Form::breed(kind, parent.form.coat(), 0)
             };
-            let genes = (kind == Panda).then(|| {
-                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
-                self.families.cub(parent, parent, roll)
-            });
+            let genes = (kind == Panda).then(|| self.families.cub(parent, parent, roll));
             let parent_id = parent.id;
             if kind == Horse {
-                let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
-                self.wild_horse(feet, true, roll);
+                // Coat colour is inherited. Markings and tack belong to
+                // the parent, and this foal has its own birth traits.
+                let coat = horses::Coat {
+                    color: parent.form.horse().expect("horse coat").color,
+                    marking: horses::Marking::Plain,
+                };
+                self.horse_arrival(feet, true, coat, horses::Traits::wild(seed));
             } else if kind.inherits_horse_traits() {
-                let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
                 let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
                 self.equine_arrival(feet, Body::Young(kind), form, animal);
             } else if kind == Rabbit && form.coat() == rabbits::KILLER {
@@ -251,18 +250,21 @@ impl Life {
                 let owner = self.environment.owner.get(&parent_id).copied();
                 let health = if kind == Wolf && owner.is_some() {
                     farming::TAMED_WOLF_HEALTH
+                } else if kind == SulfurCube {
+                    4 // Size one, as for the two halves of a defeated adult.
                 } else {
                     kind.max_hp()
                 };
                 self.entity(feet, Body::Young(kind), health);
-                if kind == Piglin {
+                if matches!(kind, Piglin | Pigman) {
                     let baby = self.entities.last_mut().unwrap();
                     baby.kit = baby.kit.with_weapon(Weapon::Bare);
                 }
                 if infected
                     || matches!(
                         kind,
-                        Cow | Chicken
+                        Cow | Mooshroom
+                            | Chicken
                             | Sheep
                             | Pig
                             | Villager
@@ -280,6 +282,9 @@ impl Life {
                     self.families
                         .newborn_panda(self.entities.last_mut().unwrap(), genes);
                 }
+                if kind == Fox {
+                    self.families.trust.insert(self.next_id, [actor.owner; 2]);
+                }
                 // An egg used by a visitor does not transfer a pet to them.
                 if matches!(kind, Cat | Wolf)
                     && let Some(owner) = owner
@@ -292,6 +297,16 @@ impl Life {
             }
             if infected {
                 self.recovery.admit(self.entities.last().unwrap().id);
+            } else if kind.zombie_family() || kind == Pigman {
+                // A baby rolls its own chance to scavenge, without the
+                // equipment, jockey or age rolls of a natural spawn.
+                self.recovery.roll_scavenger(
+                    self.next_id,
+                    kind,
+                    roll,
+                    self.rules.difficulty,
+                    self.time,
+                );
             }
             consume(actor.held_mut(slot));
             actor.journal.use_item(383);
@@ -387,7 +402,7 @@ impl Life {
         face: Cell,
     ) -> bool {
         let kind = egg.kind;
-        let peaceful = kind.monster()
+        let peaceful = !kind.allowed_in_peaceful()
             && self.rules.spawn_monsters
             && self.rules.difficulty == Difficulty::Peaceful;
         if !w.contains_y(y) || !(peaceful || self.may_spawn(kind)) {

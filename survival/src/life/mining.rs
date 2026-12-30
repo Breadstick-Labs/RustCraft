@@ -1,7 +1,6 @@
 //! Server and solo mining share progress, tool wear and drop rules.
 use super::{Aim, Block, Cell, Explorer, Life, Outcome, Player, Stack, World, at, center};
 use crate::{
-    Equipment,
     enchant::Enchantments,
     equipment::spend_tool_points,
     mining::{Digging, HarvestRoll, digging_with},
@@ -21,7 +20,6 @@ pub(super) struct Mining {
 
 struct Swing {
     rate: Digging,
-    profile: Equipment,
     spells: Enchantments,
     step: u32,
     thousandths: u32,
@@ -70,7 +68,6 @@ impl Explorer {
         let thousandths = step * if fatigue && threshold > 0 { 27 } else { 1000 };
         Some(Swing {
             rate,
-            profile,
             spells,
             step,
             thousandths,
@@ -153,6 +150,10 @@ impl Life {
             && harvest.0.pack.items.belt[aim.slot].is_some_and(|s| s.id == 359)
         {
             self.machines.shear_tripwire(position);
+            // Shears send a distinct event before the break. A sensor
+            // tuned to six can hear the cut despite filtering destruction.
+            self.machines
+                .vibrate_from(world, position, self.time, 6, Some(harvest.0.owner));
         } else {
             self.machines
                 .edit(world, position, aim.direction, [0, -1, 0]);
@@ -215,8 +216,9 @@ impl Life {
             return;
         }
         if creative {
+            use crate::EquipmentKind::{Mace, Sword, Trident};
             actor.reset_mining();
-            if crate::equipment(tool_id).kind == crate::EquipmentKind::Sword {
+            if matches!(crate::equipment(tool_id).kind, Sword | Mace | Trident) {
                 return;
             }
             if mined_block != Block::Air
@@ -245,7 +247,6 @@ impl Life {
         });
         let Some(Swing {
             rate,
-            profile,
             spells,
             step,
             thousandths,
@@ -261,7 +262,6 @@ impl Life {
             actor.reset_mining();
             return;
         };
-        let wear = profile.block_cost;
         let material = if face.is_piston_head() {
             mined_block
         } else {
@@ -316,7 +316,7 @@ impl Life {
         } else {
             Block::Air
         };
-        let pot = self.pot_item(position, mined_block);
+        let pot = self.pot_at(world, position, mined_block);
         let portable = rate
             .drop
             .map(|s| self.furnishings.mounted(world, position, s));
@@ -329,6 +329,9 @@ impl Life {
             (actor, spells.level(33) > 0),
         ) {
             return;
+        }
+        if mined_block == Block::UnstableTnt {
+            self.machines.prime_removed_tnt(world, position, self.time);
         }
         if super::interactions::guarded_storage(block)
             || matches!(
@@ -386,13 +389,8 @@ impl Life {
                 self.time,
             );
         }
-        // Even shears take no damage when dousing fire or lifting a pot.
-        if wear > 0
-            && block != 4328
-            && (rate.required > 0
-                || profile.kind == crate::EquipmentKind::Shears && !mined_block.is_fire())
-        {
-            spend_tool_points(&mut actor.pack.items.belt[aim.slot], wear, self.time);
+        if rate.wear > 0 {
+            spend_tool_points(&mut actor.pack.items.belt[aim.slot], rate.wear, self.time);
         }
         actor.vitals.exhaust(0.005);
     }

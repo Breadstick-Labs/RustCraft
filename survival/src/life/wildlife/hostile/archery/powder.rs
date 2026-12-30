@@ -5,32 +5,6 @@ use super::*;
 const SHAKE: u16 = 140 + 1;
 const CONVERT: u16 = SHAKE + 300 + 1;
 
-impl Mob {
-    pub(in crate::life::wildlife) fn touches_powder(self, w: &World) -> bool {
-        // Exclude touching faces. A head or a shoulder in snow counts even
-        // when the center of the feet is clear. Never generate a neighbor.
-        // Keep the extent until after flooring. At distant coordinates a
-        // single-precision sum can round a clear shoulder onto the next cell.
-        const INSET: f64 = 0.00001;
-        let [x, y, z] = self.at.map(f64::from);
-        let r = f64::from(self.radius()) - INSET;
-        let floor = |v: f64| v.floor() as i32;
-        let [x0, y0, z0] = [x - r, y + INSET, z - r].map(floor);
-        let [x1, y1, z1] = [x + r, y + f64::from(self.height()) - INSET, z + r].map(floor);
-        for x in x0..=x1 {
-            for z in z0..=z1 {
-                for y in y0..=y1 {
-                    let p = [x, y, z];
-                    if w.loaded_block(p).or_else(|| w.edited_block(p)) == Some(Block::PowderSnow) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-}
-
 impl Brain {
     pub(in crate::life::wildlife) fn freeze_skeleton(
         &mut self,

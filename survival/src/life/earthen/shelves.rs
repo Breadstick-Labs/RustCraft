@@ -77,7 +77,8 @@ impl Life {
         let (p, _) = aim.hit?;
         let cells = group(w, p, b)?;
         let belt = &mut a.pack.items.belt;
-        let (first, slots) = if b.shelf_power() == 0 {
+        let powered = b.shelf_power() != 0;
+        let (first, slots) = if !powered {
             (aim.slot, col..col + 1)
         } else {
             (belt.len() - cells.len() * 3, 0..3)
@@ -96,19 +97,38 @@ impl Life {
         {
             return None;
         }
-        // Exchange entire stacks even in Creative. A packed hive or book
-        // must keep exactly one physical owner, including on an empty click.
+        let mut swapped = false;
         for (i, (q, id)) in cells.into_iter().enumerate() {
             let shelf = shelves.entry(q).or_insert(Shelf {
                 id,
                 slots: [None; 3],
             });
             let start = first + i * 3;
-            belt[start..start + slots.len()].swap_with_slice(&mut shelf.slots[slots.clone()]);
+            let offered = &mut belt[start..start + slots.len()];
+            let stored = &mut shelf.slots[slots.clone()];
+            swapped |= offered.iter().chain(stored.iter()).any(Option::is_some);
+            // Only a single empty slot can take a Creative copy. Packed
+            // cargo, written books and finite grants retain one owner.
+            if !powered
+                && a.mode == crate::progress::Mode::Creative
+                && stored[0].is_none()
+                && offered[0].is_some_and(Stack::creative_copyable)
+            {
+                stored[0] = offered[0];
+            } else {
+                offered.swap_with_slice(stored);
+            }
+            if powered {
+                self.machines.vibrate(w, q, self.time, 6, false);
+            } else if offered[0].is_none_or(|s| combat::spear::profile(s.id).is_none()) {
+                // A spear returned to the selected hand suppresses the
+                // ordinary item interaction vibration.
+                self.machines.vibrate(w, q, self.time, 3, false);
+            }
             if shelf.slots.iter().all(Option::is_none) {
                 shelves.remove(&q);
             }
         }
-        Some(p)
+        swapped.then_some(p)
     }
 }

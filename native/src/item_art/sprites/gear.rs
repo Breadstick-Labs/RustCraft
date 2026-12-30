@@ -227,12 +227,25 @@ pub(super) fn fabric(sheet: &mut image::RgbaImage) {
 }
 
 pub(super) fn armor(c: &mut Sprite, id: u16) {
+    draw_armor(c, id, None);
+}
+
+pub(super) fn draw_armor(c: &mut Sprite, id: u16, dye: Option<Rgb>) {
     let (kind, slot) = match id {
         725..=728 => (6, id - 725),
         668..=671 => (5, id - 668),
         _ => ((id - 298) / 4, (id - 298) % 4),
     };
-    let ramp = palette(kind);
+    let mut ramp = palette(kind);
+    if let Some(rgb) = dye {
+        // Preserve the seams, fasteners and silhouette. Tone the hide
+        // around the exact center swatch with a little light on the folds.
+        ramp[0] = rgb.map(|v| v / 4);
+        ramp[1] = rgb.map(|v| v - v / 3);
+        ramp[2] = rgb;
+        ramp[3] = rgb.map(|v| v + (255 - v) / 5);
+        ramp[4] = rgb.map(|v| v + (255 - v) / 3);
+    }
     match slot {
         0 => {
             c.stamp(

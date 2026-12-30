@@ -82,6 +82,9 @@ enum Match {
     OtherColor(u64),
     Group(&'static IngredientGroup),
     MixedPlanks,
+    Dye,
+    BareShield,
+    ShieldBanner,
     Charcoal,
     PotSide,
 }
@@ -111,6 +114,29 @@ impl Ingredient {
         }
     }
 
+    /// Choose a sample pigment without making its color a requirement.
+    pub fn any_dye(example: u8) -> Option<Self> {
+        Some(Self {
+            stack: Stack::dye(example)?,
+            kind: Match::Dye,
+        })
+    }
+
+    /// The guide accepts the same bare shield and representable banner
+    /// designs as the crafting grid, regardless of wear or enchantments.
+    pub fn shield_materials() -> [Self; 2] {
+        [
+            Self {
+                stack: Stack::one(crate::life::combat::SHIELD),
+                kind: Match::BareShield,
+            },
+            Self {
+                stack: Stack::ominous_banner(),
+                kind: Match::ShieldBanner,
+            },
+        ]
+    }
+
     pub fn accepts(self, stack: Stack) -> bool {
         self.matches(stack) && stack.valid()
     }
@@ -118,6 +144,9 @@ impl Ingredient {
     pub(crate) fn rule(self) -> &'static str {
         match self.kind {
             Match::Exact => "exact",
+            Match::Dye => "dye",
+            Match::BareShield => "bare_shield",
+            Match::ShieldBanner => "shield_banner",
             Match::Any => "any",
             Match::Charcoal => "overworld_wood",
             Match::MixedPlanks => "mixed_planks",
@@ -128,6 +157,15 @@ impl Ingredient {
     }
 
     fn matches(self, stack: Stack) -> bool {
+        if self.kind == Match::ShieldBanner {
+            return stack.is_banner()
+                && Stack::one(crate::life::combat::SHIELD)
+                    .decorate_shield(stack)
+                    .is_some();
+        }
+        if self.kind == Match::Dye {
+            return stack.dye_color().is_some();
+        }
         if self.kind == Match::PotSide {
             return pottery::accepts(stack);
         }
@@ -138,6 +176,7 @@ impl Ingredient {
             && stack.count > 0
             && match self.kind {
                 Match::Exact => stack.meta == self.stack.meta,
+                Match::BareShield => stack.shield_bits() == 0,
                 Match::Any if matches!(self.stack.id, 5 | 138) => {
                     rustcraft_voxel::wood::get(stack.meta).is_some()
                 }
@@ -145,7 +184,9 @@ impl Ingredient {
                 Match::Charcoal => stack.meta < 10,
                 Match::MixedPlanks => rustcraft_voxel::wood::get(stack.meta).is_some(),
                 Match::OtherColor(output) => stack.meta < 16 && stack.meta != output,
-                Match::Group(_) | Match::PotSide => unreachable!(),
+                Match::Group(_) | Match::PotSide | Match::Dye | Match::ShieldBanner => {
+                    unreachable!()
+                }
             }
     }
 
@@ -188,6 +229,9 @@ impl Ingredient {
             Match::Group(group) => group.label(),
             Match::Charcoal => format!("Any Overworld {}", item(self.stack.id).unwrap().name),
             Match::PotSide => "Brick or Pottery Sherd".into(),
+            Match::Dye => "Any Dye".into(),
+            Match::BareShield => "Undecorated Shield".into(),
+            Match::ShieldBanner => "Banner of any base color".into(),
             Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
@@ -338,20 +382,56 @@ pub struct CraftGrid {
     pub slots: [Option<Stack>; 9],
 }
 
-pub(crate) fn container_item(ingredient: Stack) -> Option<Stack> {
+pub(crate) fn container_item(ingredient: Stack, output: Stack) -> Option<Stack> {
     match ingredient.id {
         335 => Some(Stack::one(325)),
         620 => Some(Stack::one(374)),
         // A crafter ejects the template as well as the new copy.
-        4257..=4272 if ingredient.banner_layers().next().is_some() => Some(Stack {
-            count: 1,
-            ..ingredient
-        }),
+        4257..=4272 if output.is_banner() && ingredient.banner_layers().next().is_some() => {
+            Some(Stack {
+                count: 1,
+                ..ingredient
+            })
+        }
         _ => None,
     }
 }
 
 impl CraftGrid {
+    fn shield_inputs(&self) -> Option<(Stack, Stack)> {
+        let mut cells = self.slots.iter().flatten().copied();
+        let (a, b) = (cells.next()?, cells.next()?);
+        if cells.next().is_some() {
+            return None;
+        }
+        match (a.id, b.id) {
+            (crate::life::combat::SHIELD, _) if b.is_banner() => Some((a, b)),
+            (_, crate::life::combat::SHIELD) if a.is_banner() => Some((b, a)),
+            _ => None,
+        }
+    }
+
+    /// Explain a rejected decoration next to the empty output slot.
+    pub fn shield_hint(&self) -> Option<&'static str> {
+        let mut pair = self.slots.iter().flatten().copied();
+        if let (Some(a), Some(b), None) = (pair.next(), pair.next(), pair.next())
+            && a.shield_bits() != 0
+            && b.shield_bits() != 0
+            && a.shield_bits() != b.shield_bits()
+        {
+            return Some(
+                "Repair with plain planks at an anvil, or use a shield with the same design.",
+            );
+        }
+        let (shield, banner) = self.shield_inputs()?;
+        if shield.shield_bits() != 0 {
+            return Some("Use a shield without a banner.");
+        }
+        shield.decorate_shield(banner).is_none().then_some(
+            "Use up to three pattern colors for five layers, or two for six. Wash off a layer at a cauldron.",
+        )
+    }
+
     pub fn result(&self, table: bool) -> Option<Stack> {
         if self.slots.iter().flatten().any(|stack| !stack.valid()) {
             return None;
@@ -363,23 +443,76 @@ impl CraftGrid {
             .slots
             .iter()
             .flatten()
+            .any(|s| s.id == 358 && s.meta != 0 || s.marked_route())
+        {
+            // One filled map plus one blank per occupied ingredient slot.
+            // Consume the original with the blanks, then return all copies
+            // with the same sheet or destination. No new chart is allocated.
+            let mut source = None;
+            let mut blanks = 0;
+            for &s in self.slots.iter().flatten() {
+                if s.id == 358 && s.meta == 0 {
+                    blanks += 1;
+                } else if source.is_none() && (s.id == 358 || s.marked_route()) {
+                    source = Some(s);
+                } else {
+                    return None;
+                }
+            }
+            return (blanks > 0).then_some(Stack {
+                count: 1 + blanks,
+                ..source?
+            });
+        }
+        if self
+            .slots
+            .iter()
+            .flatten()
             .any(|s| s.id == crate::life::horses::Armor::Leather as u16)
-            || (self.slots.iter().flatten().any(|s| s.id == 703)
+            || (self
+                .slots
+                .iter()
+                .flatten()
+                .any(|s| matches!(s.id, 298..=301 | 703))
                 && self.slots.iter().flatten().any(|s| s.dye_color().is_some()))
         {
             return horse_dye::mix(&self.slots);
         }
-        if let Some(&shell) = self.slots.iter().flatten().find(|s| s.is_shulker_box()) {
-            let dye = self
-                .slots
-                .iter()
-                .flatten()
-                .find(|s| !s.is_shulker_box())?
-                .dye_color()?;
-            return (self.slots.iter().flatten().count() == 2 && shell.valid()).then(|| Stack {
-                id: 4353 - u16::from(dye),
-                ..shell
+        if self
+            .slots
+            .iter()
+            .flatten()
+            .any(|s| matches!(s.id, 289 | 843))
+            && let Some(out) = crate::fireworks::craft(&self.slots)
+        {
+            return Some(out);
+        }
+        // Like the other recipes that carry components forward, changing
+        // a color must produce a different stack. Keep storage tickets
+        // and bundle weight while rejecting a redundant dye before spending it.
+        if let Some(&base) = self
+            .slots
+            .iter()
+            .flatten()
+            .find(|s| s.is_cushion() || s.is_bundle() || s.is_shulker_box())
+        {
+            let dye = self.slots.iter().flatten().find_map(|s| s.dye_color())?;
+            let first = if base.is_cushion() {
+                815
+            } else if base.is_bundle() {
+                796
+            } else {
+                4353
+            };
+            let id = first - u16::from(dye);
+            return (self.slots.iter().flatten().count() == 2 && id != base.id).then_some(Stack {
+                id,
+                count: 1,
+                ..base
             });
+        }
+        if let Some((shield, banner)) = self.shield_inputs() {
+            return shield.decorate_shield(banner);
         }
         let mut it = self.slots.iter().flatten();
         if let (Some(&a), Some(&b), None) = (it.next(), it.next(), it.next())
@@ -401,7 +534,8 @@ impl CraftGrid {
                 let remaining = first.remaining + second.remaining + first.total / 20;
                 return Some(Stack {
                     id: a.id,
-                    meta: u64::from(first.total.saturating_sub(remaining)),
+                    meta: u64::from(first.total.saturating_sub(remaining))
+                        | a.repair_face(b)?.shield_bits(),
                     count: 1,
                 });
             }
@@ -421,7 +555,7 @@ impl CraftGrid {
         if after.insert(out).is_some() {
             return None;
         }
-        self.consume_ingredients(&mut after)?;
+        self.consume_ingredients(&mut after, out)?;
         *inv = after;
         Some(out)
     }
@@ -429,15 +563,17 @@ impl CraftGrid {
     /// The result already has its destination in the candidate inventory.
     /// An emptied ingredient cell holds its own container. For stacked bottles,
     /// reserve room in the pack before committing any changes to the grid.
-    fn consume_ingredients(&mut self, after: &mut Inventory) -> Option<()> {
+    fn consume_ingredients(&mut self, after: &mut Inventory, output: Stack) -> Option<()> {
         let mut slots = self.slots;
         let mut glass = 0;
         for slot in &mut slots {
             // A banner copy leaves the patterned stack in its own grid cell.
-            if slot.is_some_and(|s| s.is_banner() && s.banner_layers().next().is_some()) {
+            if output.is_banner()
+                && slot.is_some_and(|s| s.is_banner() && s.banner_layers().next().is_some())
+            {
                 continue;
             }
-            if let Some(empty) = take_one(slot).and_then(container_item) {
+            if let Some(empty) = take_one(slot).and_then(|s| container_item(s, output)) {
                 if slot.is_none() {
                     *slot = Some(empty);
                 } else {
@@ -485,7 +621,7 @@ impl Pack {
             return None;
         }
         *dest = Some(stack);
-        self.grid.consume_ingredients(&mut after)?;
+        self.grid.consume_ingredients(&mut after, out)?;
         self.cursor = cursor;
         self.items = after;
         Some(out)

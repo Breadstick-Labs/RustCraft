@@ -90,6 +90,7 @@ fn actors_with_mounts(
             fish: None,
             elixirs: view,
             notes: &[],
+            devices: Default::default(),
             listener: (eye - Vec3::Y * 1.62).to_array(),
             view_yaw: 0.,
             encounter: &Default::default(),

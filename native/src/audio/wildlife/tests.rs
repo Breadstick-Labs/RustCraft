@@ -747,3 +747,31 @@ fn axolotl_plays_dead_quietly_without_losing_the_hurt_or_defeat_event() {
         assert!(listen(&mut scene, &e, 202).is_none());
     }
 }
+
+#[test]
+fn ominous_item_warnings_cross_sparse_frames_once_and_ignore_frame_ids() {
+    use rustcraft_survival::life::OminousLoad;
+    let mut scene = Nearby::default();
+    let first = ActorView::staged(11, [1., 0., 0.], Body::Creature(Cow), Form::Natural);
+    listen(&mut scene, &first, 0);
+    let mut heard = Vec::new();
+    for now in (3..80).step_by(3) {
+        let item = ActorView::staged(
+            now,
+            [1., 0., 0.],
+            Body::OminousItem {
+                load: OminousLoad::Arrow,
+                age: (now - 2) as u8,
+                delay: 80,
+            },
+            Form::Natural,
+        );
+        listen(&mut scene, &item, now);
+        if let Some((_, armed, _)) = scene.warning {
+            heard.push((now, armed));
+        }
+        listen(&mut scene, &item, now);
+        assert!(scene.warning.is_none());
+    }
+    assert_eq!(heard, [(3, false), (48, true)]);
+}

@@ -196,6 +196,16 @@ impl Brain {
                 return Plan::escape(me, enemy.at, 0.15);
             }
         }
+        if !me.young
+            && let Some(food) = s.work
+        {
+            self.panda = None;
+            return if food == me.at {
+                Plan::wait(Goal::Sit, me.at).until(now + 1)
+            } else {
+                Plan::go(Goal::Gather, food, 0.15).within(1.).until(now + 1)
+            };
+        }
         let draw = s.draw(w);
         let decide = now % 2 == me.id % 2;
         self.panda = match self.panda {

@@ -586,3 +586,119 @@ fn automation_windows_share_locks_and_items_across_frames_and_host_restart() -> 
     }
     Ok(())
 }
+
+#[test]
+fn a_cushion_saves_its_rider_but_both_peers_receive_only_the_pose() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "77", None)?;
+    game.mode = Mode::Survival;
+    station(&mut game, Block::Stone)?;
+    let seat = [15, 110, 16];
+    game.explorers.get_mut(&READER).unwrap().pack.items.belt[0] = Some(Stack::one(811));
+    let press = |game: &mut Realm| -> Result<()> {
+        game.input(
+            &READER,
+            Input {
+                pitch: -0.68,
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        Ok(())
+    };
+    press(&mut game)?;
+    let empty = game.layers[&Dimension::Overworld].life.furnishings.cushions[&seat];
+    press(&mut game)?;
+    let occupied = game.layers[&Dimension::Overworld].life.furnishings.cushions[&seat];
+    assert_ne!(occupied, empty);
+    assert_eq!(game.explorers[&READER].mount, Some(Ride::Cushion(seat)));
+
+    game.checkpoint().write()?;
+    drop(game);
+    let mut game = Realm::open(dir.path(), "ignored", None)?;
+    game.join(READER, "Reader".into(), 2)?;
+    game.join(BUILDER, "Builder".into(), 2)?;
+    for id in [READER, BUILDER] {
+        let mut frame = game.frame(&id, &mut Baseline::default())?;
+        let decoded = hopper_tests::decode(&frame)?.unwrap();
+        assert_eq!(decoded.furnishings.cushions[&seat], empty);
+        assert_eq!(
+            decoded.explorer.mount,
+            (id == READER).then_some(Ride::Cushion(seat))
+        );
+        assert_eq!(decoded.peers.len(), 1);
+        assert_eq!(decoded.peers[0].gesture.sitting, id == BUILDER);
+        frame.furnishings.cushions.insert(seat, occupied);
+        assert!(hopper_tests::decode(&frame)?.is_none());
+    }
+    assert_eq!(
+        game.layers[&Dimension::Overworld].life.furnishings.cushions[&seat],
+        occupied
+    );
+    Ok(())
+}
+
+#[test]
+fn bundle_preview_belongs_to_the_active_window_and_rejects_a_replayed_ticket() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "77", None)?;
+    game.mode = Mode::Survival;
+    let mut view = station(&mut game, Block::Chest)?;
+    game.online
+        .get_mut(&BUILDER)
+        .unwrap()
+        .player
+        .relocate([15.85, 110., 18.5]);
+    let actor = game.explorers.get_mut(&READER).unwrap();
+    actor.pack.items.belt[0] = Some(Stack::one(780));
+    actor.pack.items.belt[1] = Some(Stack {
+        count: 3,
+        ..Stack::one(4)
+    });
+    let send = |r: &mut Realm, id, command| -> Result<()> {
+        r.input(
+            &id,
+            Input {
+                command: Some(command),
+                ..Default::default()
+            },
+        )?;
+        r.step();
+        Ok(())
+    };
+    send(&mut game, READER, Command::Inventory)?;
+    send(&mut game, READER, Command::Click(Slot::Belt(1), false))?;
+    send(&mut game, READER, Command::Click(Slot::Belt(0), false))?;
+    let mut frame = game.frame(&READER, &mut view)?;
+    let packed = frame.explorer.pack.items.belt[0].unwrap();
+    assert_eq!(packed.bundle_weight(), Some(3));
+    let decoded = hopper_tests::decode(&frame)?.unwrap();
+    let expected = Some((rustcraft_survival::labels::name(Some(Stack::one(4))), 3, 0));
+    assert_eq!(decoded.explorer.bundle_preview.next_out(packed), expected);
+    frame.explorer.pack.items.belt[0] = Some(Stack::one(780));
+    assert!(hopper_tests::decode(&frame)?.is_none());
+    send(&mut game, BUILDER, Command::Inventory)?;
+    let other = game.frame(&BUILDER, &mut view)?;
+    assert!(
+        hopper_tests::decode(&other)?
+            .unwrap()
+            .explorer
+            .bundle_preview
+            .next_out(packed)
+            .is_none()
+    );
+
+    send(&mut game, READER, Command::Close)?;
+    let closed = game.frame(&READER, &mut view)?;
+    assert!(closed.explorer.bundle_preview.next_out(packed).is_none());
+    send(&mut game, READER, Command::Use)?;
+    send(&mut game, READER, Command::QuickMove(Slot::Belt(0)))?;
+    send(&mut game, BUILDER, Command::Close)?;
+    send(&mut game, BUILDER, Command::Use)?;
+    let open = game.frame(&BUILDER, &mut view)?;
+    let decoded = hopper_tests::decode(&open)?.unwrap();
+    assert!(decoded.chest.as_ref().unwrap().contains(&Some(packed)));
+    assert_eq!(decoded.explorer.bundle_preview.next_out(packed), expected);
+    Ok(())
+}

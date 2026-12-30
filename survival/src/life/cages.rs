@@ -14,6 +14,14 @@ pub enum SpawnSpec {
     Dragon,
 }
 
+pub(super) fn valid_vehicle(kind: rustcraft_voxel::vehicles::VehicleKind) -> bool {
+    use rustcraft_voxel::vehicles::VehicleKind;
+    match kind {
+        VehicleKind::SpawnerCart { egg: Some(egg) } => eggs::valid(u64::from(egg)),
+        _ => true,
+    }
+}
+
 impl SpawnSpec {
     pub fn from_egg(egg: Egg) -> Self {
         if egg.infected() {

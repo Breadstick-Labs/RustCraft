@@ -145,6 +145,30 @@ impl Machines {
         }
     }
 
+    /// An item frame faces away from the comparator on the opposite
+    /// side of its support. Only a change in an observed frame queues work.
+    pub fn update_frame_readings(&mut self, any: bool, lookup: impl Fn(Cell, Cell) -> Option<u8>) {
+        if !any && self.frame_readings.is_empty() {
+            return;
+        }
+        let mut next = HashMap::new();
+        if any {
+            for &p in &self.comparators {
+                let Some(node) = self.nodes.get(&p) else {
+                    continue;
+                };
+                let q = offset(p, node.facing, -2);
+                if let Some(level) = lookup(q, node.facing.map(|n| -n)) {
+                    next.insert(p, level.min(8));
+                }
+            }
+        }
+        if self.frame_readings != next {
+            self.receivers.extend(&self.comparators);
+            self.frame_readings = next;
+        }
+    }
+
     fn measurement(&self, q: Cell, b: Block, facing: Cell) -> Option<u8> {
         if b.is_wood_shelf() {
             let [x, _, z] = b.shelf_right();
@@ -177,9 +201,13 @@ impl Machines {
             let power = self.power(w, rear, p);
             if power < 15 && crate::shape::conducts_redstone(block) {
                 let beyond = offset(rear, facing, -1);
-                return self
-                    .measurement(beyond, read(w, beyond), facing)
-                    .unwrap_or(power);
+                let target = read(w, beyond);
+                if target == Block::Air
+                    && let Some(&value) = self.frame_readings.get(&p)
+                {
+                    return value;
+                }
+                return self.measurement(beyond, target, facing).unwrap_or(power);
             }
             power
         });

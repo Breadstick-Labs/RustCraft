@@ -474,9 +474,6 @@ fn one_comb_locks_both_sign_faces_across_reloads_stale_writers_and_axes() {
         life.change(&mut w, p, b);
         let mut before = Vec::new();
         for (side, c, dye) in [(1., 'F', 14), (-1., 'B', 8)] {
-            if mount == Mount::Wall && side < 0. {
-                continue;
-            }
             let mut actor = Explorer::default();
             life.act(&mut w, &mut actor, aim(side), false, Some(Command::Use));
             assert_eq!(actor.station, Station::Sign(p));

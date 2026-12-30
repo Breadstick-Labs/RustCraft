@@ -7,7 +7,7 @@ fn master(id: u64) -> MarketStock {
         id,
         level: 5,
         sold_out: 0,
-        expanded_armorer: false,
+        expanded_draw: false,
         prices: None,
     }
 }
@@ -88,7 +88,7 @@ fn the_loom_carries_each_tint_and_the_saw_retains_its_original_draw() {
             let choices = master(id).choices(profession);
             let mut requests = BTreeSet::new();
             let mut sales = BTreeSet::new();
-            for (_, q) in listings::offers(outfit, id, 0, choices) {
+            for (_, q) in listings::offers(outfit, id, 0, choices, false) {
                 if q.cost.id == EMERALD {
                     assert!(sales.insert((q.goods.id, q.goods.meta)));
                     match q.goods.id {
@@ -188,8 +188,8 @@ fn guild_orders_deplete_separately_across_promotion_and_reload() {
         (
             Cartographer,
             Block::CartographyTable,
-            &[12; 6][..],
-            &[2u8, 1, 10, 20, 15, 15][..],
+            &[12; 13][..],
+            &[2u8, 1, 10, 20, 15, 15, 5, 10, 30, 30, 15, 5, 10][..],
         ),
         (
             Mason,
@@ -215,13 +215,20 @@ fn guild_orders_deplete_separately_across_promotion_and_reload() {
         ),
     ] {
         for (index, &limit) in limits.iter().enumerate() {
+            let fresh = |id| MarketStock {
+                expanded_draw: job == Cartographer,
+                ..master(id)
+            };
             let id = (1..=512)
-                .find(|&id| master(id).choices(job) & (1 << index) != 0)
+                .find(|&id| fresh(id).choices(job) & (1 << index) != 0)
                 .unwrap();
-            let mut board = master(id);
+            let mut board = fresh(id);
             board.level = (1..=5)
                 .find(|&level| MarketStock { level, ..board }.choices(job) & (1 << index) != 0)
                 .unwrap();
+            if board.level == 1 {
+                board.expanded_draw = false;
+            }
             let start = [0, 10, 70, 150, 250][usize::from(board.level - 1)];
             let (mut w, mut life) = food_stall(id, start, post, job);
             let look = life.entities[0].villager().unwrap();
@@ -235,6 +242,9 @@ fn guild_orders_deplete_separately_across_promotion_and_reload() {
                 })
                 .unwrap();
             assert_eq!(q.stock, limit);
+            if matches!(q.goods.id, 298..=301) {
+                assert!(q.goods.leather_tint().is_some());
+            }
             if q.goods.id == 512 {
                 assert!(crate::life::horses::Armor::tint(q.goods).is_some());
             }
@@ -245,6 +255,9 @@ fn guild_orders_deplete_separately_across_promotion_and_reload() {
             for n in 1..=limit {
                 // Independent first-time customers share the same base price and stock.
                 customer.owner = u64::from(n);
+                if let Some(ingredient) = q.ingredient {
+                    customer.pack.items.bag[0] = Some(ingredient);
+                }
                 assert_eq!(
                     trade(&mut w, &mut life, &mut customer, slot, q.cost),
                     Some(q.goods)
@@ -369,24 +382,37 @@ fn legacy_armorer_does_not_reroll_an_old_request_or_refill_the_last_piece() {
 }
 
 #[test]
-fn only_distinct_armorer_rows_can_signal_an_alternative_draw() {
+fn alternative_draws_require_distinct_rows_for_the_actual_profession() {
     let expanded = MarketStock {
-        expanded_armorer: true,
+        expanded_draw: true,
         ..master(19)
     };
     assert!(expanded.fits(Armorer));
     assert!(!expanded.fits(Mason));
+    let apprentice = MarketStock {
+        level: 2,
+        ..expanded
+    };
+    assert!(!apprentice.fits(Armorer));
+    assert!(apprentice.fits(Cartographer));
     assert!(
         !MarketStock {
-            level: 2,
+            level: 1,
             ..expanded
         }
-        .well_formed()
+        .fits(Cartographer)
     );
-    assert!(!MarketStock { id: 1, ..expanded }.well_formed());
+    assert!(!MarketStock { id: 1, ..expanded }.fits(Armorer));
     assert!(
         !MarketStock {
             sold_out: 1024,
+            ..expanded
+        }
+        .fits(Armorer)
+    );
+    assert!(
+        !MarketStock {
+            sold_out: 32768,
             ..expanded
         }
         .well_formed()
@@ -397,5 +423,141 @@ fn only_distinct_armorer_rows_can_signal_an_alternative_draw() {
             ..expanded
         }
         .fits(Armorer)
+    );
+}
+
+#[test]
+fn chart_stock_migration_preserves_depleted_rows_and_rejects_partial_arrays() {
+    let old = serde_json::json!({"cartographer":[1,2,3,4,12,6]});
+    let counts: Supply = serde_json::from_value(old).unwrap();
+    assert_eq!(counts.used(), [1, 2, 3, 4, 12, 6, 0, 0, 0, 0]);
+    let saved = serde_json::to_vec(&counts).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Supply>(&saved).unwrap().used(),
+        counts.used()
+    );
+    for n in [0, 1, 5, 7, 8, 9, 11, 12, 14, 16] {
+        let data = serde_json::json!({"cartographer":vec![0;n]});
+        assert!(serde_json::from_value::<Supply>(data).is_err());
+    }
+    for n in [6, 10, 13] {
+        let mut stock = vec![0; n];
+        stock[n - 1] = 13;
+        let malformed = serde_json::json!({"cartographer":stock});
+        assert!(serde_json::from_value::<Supply>(malformed).is_err());
+    }
+    let mut career = Career {
+        experience: 250,
+        traded: true,
+        produce: Some(counts),
+        ..Default::default()
+    };
+    let old = career.market_stock(9, Cartographer).unwrap();
+    assert!(!old.expanded_draw);
+    assert_eq!(old.sold_out, 1 << 4);
+    let outfit = Outfit {
+        profession: Cartographer,
+        ..FARMER
+    };
+    for (slot, row) in [(1, 4), (2, 5)] {
+        let (i, quote) = old.quote(outfit, slot, Some(Stack::one(EMERALD))).unwrap();
+        assert_eq!(i, row);
+        assert_eq!(quote.sold_out, row == 4);
+    }
+    career.produce.as_mut().unwrap().restock();
+    assert_eq!(career.market_stock(9, Cartographer), Some(master(9)));
+}
+
+#[test]
+fn promotions_append_exact_regional_maps_and_only_adjust_the_emerald_cost() {
+    use Origin::*;
+    let mut seen = BTreeSet::new();
+    for (origin, routes) in [
+        (Plains, &[830, 833][..]),
+        (Desert, &[827, 829, 830]),
+        (Jungle, &[826, 830, 832]),
+        (Savanna, &[826, 827, 829]),
+        (Snowy, &[829, 832, 833]),
+        (Swamp, &[827, 831, 833]),
+        (Taiga, &[829, 831, 832]),
+    ] {
+        let outfit = Outfit {
+            origin,
+            profession: Cartographer,
+        };
+        let mut local = BTreeSet::new();
+        for id in 1..=128 {
+            let mut previous = vec![];
+            for level in 1..=5 {
+                let board = MarketStock {
+                    level,
+                    expanded_draw: level >= 2,
+                    ..master(id)
+                };
+                assert!(board.fits(Cartographer));
+                let choices = board.choices(Cartographer);
+                let rows: Vec<_> =
+                    listings::offers(outfit, id, 0, choices, board.expanded_draw).collect();
+                assert_eq!(rows.len(), 2 * usize::from(level));
+                assert!(rows.starts_with(&previous));
+                previous = rows;
+                let mut destinations = BTreeSet::new();
+                let sales = previous.iter().filter(|(_, q)| q.cost.id == EMERALD);
+                for (slot, &(index, q)) in sales.enumerate() {
+                    assert_eq!(board.quote(outfit, slot, Some(q.cost)), Some((index, q)));
+                    let (price, compass) = match index {
+                        6 | 11 => {
+                            assert!(routes.contains(&q.goods.id));
+                            assert!(destinations.insert(q.goods.id));
+                            local.insert(q.goods.id);
+                            (8, true)
+                        }
+                        7 => {
+                            assert_eq!(q.goods.id, 824);
+                            (12, true)
+                        }
+                        12 => {
+                            assert_eq!(q.goods.id, 828);
+                            (13, true)
+                        }
+                        8 => {
+                            assert_eq!(q.goods.id, 835);
+                            (14, true)
+                        }
+                        9 => {
+                            assert_eq!(q.goods.id, 770);
+                            (8, false)
+                        }
+                        10 => {
+                            assert_eq!(q.goods.id, 838);
+                            (7, false)
+                        }
+                        _ => continue,
+                    };
+                    assert_eq!(q.goods, Stack::one(q.goods.id));
+                    assert_eq!(q.cost, stack(EMERALD, price));
+                    assert_eq!(q.ingredient, compass.then_some(Stack::one(345)));
+                    assert_eq!(q.priced(3, 0).cost, stack(EMERALD, price + 3));
+                    assert_eq!(q.priced(-2, 0).cost, stack(EMERALD, price - 2));
+                    assert_eq!(q.priced(3, 0).ingredient, q.ingredient);
+                    let mut buyer = Inventory::default();
+                    buyer.belt[slot] = Some(q.cost);
+                    if compass {
+                        assert!(q.exchange(&buyer, slot).is_none());
+                        buyer.bag[0] = Some(Stack::one(345));
+                    }
+                    let paid = q.exchange(&buyer, slot).unwrap();
+                    assert_eq!(paid.belt[0], Some(q.goods));
+                    assert_eq!(paid.bag[0], None);
+                    assert_eq!(paid.belt[slot], None);
+                    seen.insert(q.goods.id);
+                }
+            }
+        }
+        assert_eq!(local.into_iter().collect::<Vec<_>>(), routes);
+    }
+    assert_eq!(
+        seen.into_iter().collect::<Vec<_>>(),
+        [770, 824, 826, 827, 828, 829, 830, 831, 832, 833, 835, 838]
     );
 }

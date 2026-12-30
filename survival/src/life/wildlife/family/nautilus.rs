@@ -37,6 +37,9 @@ impl Life {
                 return Some(Feedback::Taming);
             }
             self.bond_to(id, actor);
+            if let Some(brain) = self.brains.get_mut(&id) {
+                brain.nautilus = None;
+            }
             return Some(Feedback::Tamed);
         }
         let max = Creature::Nautilus.max_hp();

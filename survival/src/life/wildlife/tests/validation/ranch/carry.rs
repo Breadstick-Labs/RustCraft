@@ -122,6 +122,11 @@ fn a_drop_can_feed_only_one_cube_and_shearing_delays_reabsorption() {
     step(&mut l, &mut w);
     assert!(l.families.carried.is_empty());
     l.entities[2].age = 50;
+    l.rules.mob_griefing = false;
+    step(&mut l, &mut w);
+    assert!(l.families.carried.is_empty());
+    assert_ne!(l.entities[2].health, 0);
+    l.rules.mob_griefing = true;
     step(&mut l, &mut w);
     assert_eq!(l.carried(mob(&l, id)), Some(item(35, 4)));
     assert_eq!(l.carried(mob(&l, other)), None);
@@ -215,4 +220,33 @@ fn only_an_uninterrupted_daytime_offer_equips_a_poppy() {
             assert!(!l.shear_outlet(&mut w, [0, Y, -2]));
         }
     }
+}
+
+#[test]
+fn a_block_or_flint_offer_passes_over_full_wrong_or_primed_cubes() {
+    let (mut life, _) = arena();
+    let at = [0, Y, -2];
+    let stone = Stack::one(1);
+    let tnt = Stack::one(46);
+    let first = add(&mut life, SulfurCube, 0, -2);
+    let second = add(&mut life, SulfurCube, 0, -2);
+    life.entities.reverse();
+    assert!(life.dispense_cube(at, stone));
+    assert_eq!(life.carried(mob(&life, first)), Some(stone));
+    assert!(life.dispense_cube(at, stone));
+    assert_eq!(life.carried(mob(&life, second)), Some(stone));
+    assert!(!life.dispense_cube(at, stone));
+    assert!(!life.prime_cube_outlet(at));
+    assert!(drops(&life).is_empty());
+    // The first cube still carries stone and cannot ignite.
+    assert!(life.give_block(0, tnt));
+    assert!(life.prime_cube_outlet(at));
+    assert_eq!(life.families.primer[&second], 120);
+    assert!(!life.prime_cube_outlet(at));
+    let mut life = reload(&life);
+    assert!(life.dispense_cube(at, tnt));
+    assert!(life.prime_cube_outlet(at));
+    assert_eq!(life.families.primer[&first], 120);
+    assert!(!life.dispense_cube(at, stone));
+    assert_eq!(drops(&life), [stone, stone]);
 }

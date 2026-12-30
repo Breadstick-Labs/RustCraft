@@ -142,7 +142,7 @@ impl Block {
             RedSand => (50, 0.5),
             NetherQuartzOre => (300, 3.),
             SmoothQuartz | SmoothRedSandstone | PolishedBlackstone => (200, 6.),
-            QuartzBlock | RedSandstone | CutRedSandstone if self.slab().is_some() => (200, 6.),
+            QuartzBlock | RedSandstone | CutRedSandstone if self.slab().is_some() => (200, 0.8),
             QuartzBlock | QuartzPillar | QuartzBricks | ChiseledQuartzBlock | RedSandstone
             | ChiseledRedSandstone | CutRedSandstone => (80, 0.8),
             Basalt | PolishedBasalt | SmoothBasalt => (125, 4.2),

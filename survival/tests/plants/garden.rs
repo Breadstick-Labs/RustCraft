@@ -56,6 +56,85 @@ fn item_poses_and_leaf_smelting_use_the_registered_material() {
 }
 
 #[test]
+fn pale_carpet_keeps_rolled_walls_and_meal_fills_only_missing_edges() {
+    let (mut w, mut life, mut actor) = garden();
+    life.time = 0;
+    for [dx, _, dz] in Block::MOSS_SIDES {
+        for y in [110, 111] {
+            w.set(15 + dx, y, dz, Stone);
+        }
+    }
+    actor.pack.items.belt[0] = Some(Stack::one(189));
+    assert_eq!(use_on(&mut w, &mut life, &mut actor, BELOW), Some(BASE));
+    assert_eq!(actor.pack.items.belt[0], None);
+    assert_eq!(w.get(15, 110, 0), PaleMossCarpet);
+    // At this seed and tick the west and east walls grow an upper strip.
+    assert_eq!(w.get(15, 111, 0).moss_fringe_mask(), 3);
+    reload(&mut w, &mut life);
+    assert_eq!(w.get(15, 111, 0).moss_fringe_mask(), 3);
+    actor.pack.items.belt[0] = Some(MEAL);
+    assert_eq!(use_on(&mut w, &mut life, &mut actor, ABOVE), None);
+    assert_eq!(actor.pack.items.belt[0], Some(MEAL));
+    assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), Some(BASE));
+    assert_eq!(w.get(15, 111, 0).moss_fringe_mask(), 15);
+    assert_eq!(actor.pack.items.belt[0], None);
+    actor.pack.items.belt[0] = Some(MEAL);
+    assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), None);
+    assert_eq!(actor.pack.items.belt[0], Some(MEAL));
+    // The east wall crosses a chunk boundary. Removing either half
+    // cuts only that side, and replacing the wall doesn't regrow it.
+    assert!(life.change(&mut w, [16, 110, 0], Air));
+    assert!(life.change(&mut w, [15, 111, -1], Slab));
+    for _ in 0..4 {
+        life.tick(&mut w, &[NEAR]);
+    }
+    assert_eq!(w.get(15, 111, 0).moss_fringe_mask(), 9);
+    assert!(life.change(&mut w, [16, 110, 0], Stone));
+    for _ in 0..4 {
+        life.tick(&mut w, &[NEAR]);
+    }
+    assert_eq!(w.get(15, 111, 0).moss_fringe_mask(), 9);
+    assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), Some(BASE));
+    assert_eq!(w.get(15, 111, 0).moss_fringe_mask(), 11);
+    assert!(life.change(&mut w, BELOW, Air));
+    for _ in 0..6 {
+        life.tick(&mut w, &[NEAR]);
+    }
+    assert_eq!(w.get(15, 110, 0), Air);
+    assert_eq!(w.get(15, 111, 0), Air);
+    assert_eq!(drops(&life, 189), [Stack::one(189)]);
+}
+
+#[test]
+fn pale_carpet_needs_the_same_wall_on_both_levels_and_clear_space_above() {
+    for obstruction in [Air, Stone, Water, PaleMossCarpet] {
+        let (mut w, mut life, mut actor) = garden();
+        w.set(15, 110, 0, PaleMossCarpet);
+        w.set(15, 111, 0, obstruction);
+        w.set(16, 110, 0, Stone);
+        w.set(14, 111, 0, Stone);
+        actor.pack.items.belt[0] = Some(MEAL);
+        assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), None);
+        assert_eq!(actor.pack.items.belt[0], Some(MEAL));
+        w.set(16, 111, 0, Stone);
+        let success = obstruction == Air;
+        assert_eq!(
+            use_on(&mut w, &mut life, &mut actor, BASE).is_some(),
+            success
+        );
+        assert_eq!(actor.pack.items.belt[0].is_none(), success);
+        assert_eq!(
+            w.get(15, 111, 0),
+            if success {
+                Block::moss_fringe(2).unwrap()
+            } else {
+                obstruction
+            }
+        );
+    }
+}
+
+#[test]
 fn path_and_tillage_reject_covered_soil_and_charge_one_successful_use() {
     for start in [Grass, Dirt, Mycelium, Podzol, CoarseDirt, RootedDirt] {
         let (mut w, mut life, mut actor) = garden();
@@ -271,6 +350,31 @@ fn lever(w: &mut World, life: &mut Life) {
     w.set(16, 110, 0, Lever);
     life.machines.edit(w, SWITCH, [1., 0., 0.], [0, -1, 0]);
     assert!(life.machines.interact(w, SWITCH, life.time));
+}
+
+#[test]
+fn dripleaf_extension_follows_the_stalk_and_preserves_each_source() {
+    use rustcraft_voxel::Tilt;
+    for (wet_base, wet_top) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (mut w, mut life, mut actor) = garden();
+        let leaf = Block::big_leaf(1, Tilt::Full, wet_base);
+        w.set(15, 110, 0, leaf);
+        w.set(15, 111, 0, Stone);
+        actor.pack.items.belt[0] = Some(Stack::one(201));
+        assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), None);
+        assert_eq!(w.get(15, 110, 0), leaf);
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(201)));
+        w.set(15, 111, 0, if wet_top { Water } else { Air });
+        assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), Some(ABOVE));
+        assert_eq!(actor.pack.items.belt[0], None);
+        let stem = Block::big_leaf(1, Tilt::Stem, wet_base);
+        let top = Block::big_leaf(1, Tilt::Flat, wet_top);
+        assert_eq!(w.get(15, 110, 0), stem);
+        assert_eq!(w.get(15, 111, 0), top);
+        reload(&mut w, &mut life);
+        assert_eq!(w.get(15, 110, 0), stem);
+        assert_eq!(w.get(15, 111, 0), top);
+    }
 }
 
 #[test]

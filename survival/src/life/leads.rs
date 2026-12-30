@@ -225,6 +225,22 @@ impl Life {
         }
     }
 
+    /// A dispenser cuts both sides of a carrier before trying its coat.
+    /// An offline player's last anchor can be far from the actual snip.
+    pub(super) fn shear_resident_leads(&mut self, id: u64, at: Point) -> bool {
+        if let Some(i) = self.on_lead(Subject::Mob(id)) {
+            self.leads[i].last = at;
+        } else if !self
+            .leads
+            .iter()
+            .any(|link| link.resident_holder() == Some(id))
+        {
+            return false;
+        }
+        self.unclip_resident(id);
+        true
+    }
+
     pub(super) fn retire_escort(&mut self, id: u64, trader: bool) {
         let resident = Subject::Mob(id);
         self.release_at(Anchor::Other(resident), !trader);
@@ -289,8 +305,11 @@ impl Life {
             if matches!(
                 e.body,
                 Body::Creature(
-                    Creature::ZombieNautilus | Creature::ZombieHorse | Creature::CamelHusk
-                )
+                    Creature::Nautilus
+                        | Creature::ZombieNautilus
+                        | Creature::ZombieHorse
+                        | Creature::CamelHusk
+                ) | Body::Young(Creature::Nautilus)
             ) {
                 // Lead gestures can finish here before reaching mount care.
                 if !attack && hand.is_none_or(|stack| stack.valid()) {
@@ -312,6 +331,11 @@ impl Life {
                 .angry
                 .get(&e.id)
                 .is_some_and(|&t| t > self.time);
+            let angry = angry
+                || self
+                    .brains
+                    .get(&e.id)
+                    .is_some_and(|brain| brain.nautilus_aggravated());
             Some((subject, e.at, angry))
         } else if let Some(v) = boat {
             if !v.kind.boat() {

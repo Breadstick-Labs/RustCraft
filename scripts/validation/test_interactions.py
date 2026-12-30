@@ -577,14 +577,15 @@ class SignDyes(TestCase):
                     rows[f"{mode}/{form}/false/{dye}"] = dict(
                         dyes=[dye, 0], hand=2 if mode == "Creative" else 1, uses=1, wet=True,
                         rows=["F1", "F2", "F3", "F4"])
-                    if form != "Wall":
-                        rows[f"{mode}/{form}/true/{dye}"] = dict(
-                            dyes=[1, dye], hand=2 if mode == "Creative" else 1, uses=1, wet=True,
-                            rows=["B1", "B2", "B3", "B4"])
+                    rows[f"{mode}/{form}/true/{dye}"] = dict(
+                        dyes=[1, dye], hand=2 if mode == "Creative" else 1, uses=1, wet=True,
+                        rows=["B1", "B2", "B3", "B4"])
         cases = dict(sign_dye=rows)
         interactions.validate_sign_dyes(cases)
         for key, field, bad in [
             ("Survival/Wall/false/6", "dyes", [6, 6]),
+            ("Hardcore/Wall/true/8", "dyes", [8, 0]),
+            ("Survival/Wall/true/11", "rows", ["F1", "B2", "B3", "B4"]),
             ("Creative/Bracket/true/0", "dyes", [0, 0]),
             ("Creative/Post/false/1", "hand", 1),
             ("Hardcore/Parallel/true/15", "wet", False),
@@ -593,6 +594,46 @@ class SignDyes(TestCase):
         ]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_sign_dyes(cases)
-        del rows["Hardcore/Bracket/true/15"]
+        for key in ["Hardcore/Bracket/true/15", "Survival/Wall/true/1"]:
+            row = rows.pop(key)
+            with self.assertRaisesRegex(ValueError, "coverage"):
+                interactions.validate_sign_dyes(cases)
+            rows[key] = row
+
+
+class LeatherDyes(TestCase):
+    def test_armor_stays_intact_through_crafting_and_washing(self):
+        # Fixed independent item words for the four pieces with the same wear,
+        # ranks and Wild resin trim. The peer word also encodes the slot.
+        samples = (
+            (0x8E88DF7FA4208111, [29, 29, 33]),
+            (0xD818DF7DC4C08111, [176, 46, 38]),
+            (0xAF38DF7F82C08111, [94, 124, 22]),
+            (0xC1A8DF7E86408111, [131, 84, 50]),
+            (0x9E28DF7C95408111, [60, 68, 170]),
+            (0xC498DF7E57008111, [137, 50, 184]),
+            (0x8B48DF7F93808111, [22, 156, 156]),
+            (0xCEC8DF7FB2E08111, [157, 157, 151]),
+            (0xA3A8DF7DEA408111, [71, 79, 82]),
+            (0xF9C8DF7D75408111, [243, 139, 170]),
+            (0xC068DF7CE3E08111, [128, 199, 31]),
+            (0xFF68DF7F07A08111, [254, 216, 61]),
+            (0x9D58DF7E7B408111, [58, 179, 218]),
+            (0xE3A8DF7DD7A08111, [199, 78, 189]),
+            (0xFCC8DF7C03A08111, [249, 128, 29]),
+            (0xFCF8DF7FFFC08111, [249, 255, 254]),
+        )
+        rows = {}
+        for mode, item in product(("Creative", "Survival", "Hardcore"), range(298, 302)):
+            for dye, (encoded, rgb) in enumerate(samples):
+                rows[f"{mode}/{item}/{dye}"] = dict(
+                    item=encoded, rgb=rgb, word=0x7180 + 4*dye + item - 298,
+                    washed=0x0808DF7C00006011, uses=1, water=dye % 3)
+        cases = dict(leather=rows)
+        interactions.validate_leather(cases)
+        for bad in ["item", "rgb", "word", "washed", "uses", "water"]:
+            with patch.dict(rows["Creative/301/8"], {bad: 0}), self.assertRaisesRegex(ValueError, bad):
+                interactions.validate_leather(cases)
+        del rows["Hardcore/301/15"]
         with self.assertRaisesRegex(ValueError, "coverage"):
-            interactions.validate_sign_dyes(cases)
+            interactions.validate_leather(cases)

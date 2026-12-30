@@ -73,37 +73,15 @@ impl Life {
         true
     }
 
-    // The dispenser checks the cell in front of its face. Include bodies
-    // straddling a cell boundary, but not those merely touching that face.
     pub(in crate::life) fn shear_outlet(&mut self, w: &mut World, at: Cell) -> bool {
-        let middle = at.map(|n| n as f32 + 0.5);
-        let Some((index, _)) = self
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                let Body::Creature(kind) = e.body else {
-                    return false;
-                };
-                if !self.ready_to_shear(e) {
-                    return false;
-                }
-                let [width, height, _] = kind.species().dimensions(false);
-                e.at[1] < middle[1] + 0.5
-                    && e.at[1] + height > middle[1] - 0.5
-                    && [0, 2]
-                        .iter()
-                        .all(|&axis| (e.at[axis] - middle[axis]).abs() < (1. + width) * 0.5)
-            })
-            .min_by(|(_, a), (_, b)| {
-                dist(a.at, middle)
-                    .total_cmp(&dist(b.at, middle))
-                    .then(a.id.cmp(&b.id))
-            })
-        else {
-            return false;
-        };
-        if !self.shear_animal(index) {
+        let sheared = self
+            .outlet_residents(at, |_, _| true)
+            .into_iter()
+            .any(|(i, _)| {
+                let e = &self.entities[i];
+                self.shear_resident_leads(e.id, e.at) || self.shear_animal(i)
+            });
+        if !sheared {
             return false;
         }
         self.machines

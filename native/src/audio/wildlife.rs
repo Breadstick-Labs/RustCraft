@@ -17,6 +17,7 @@ mod launch;
 mod perch;
 mod voice;
 pub(super) use bank::sample_clip;
+pub(crate) use perch::head_call;
 pub(super) use voice::render;
 #[cfg(test)]
 mod tests;
@@ -88,6 +89,8 @@ pub(super) struct Nearby {
     volley: Vec<(Voice, f32, f32)>,
     // Separate from launches so a nearby wall hit cannot swallow a bowstring.
     impact: Option<(f32, u32, f32)>,
+    // The chamber warning is independent of creature calls and attacks.
+    warning: Option<(f32, bool, f32)>,
     next_idle: u64,
 }
 
@@ -103,7 +106,7 @@ fn draw(id: u64, tick: u64) -> u32 {
 }
 
 impl Track {
-    fn listen(&mut self, now: u64, at: Vec3, health: u16, id: u64) -> Option<Sound> {
+    fn listen(&mut self, now: u64, at: Vec3, health: u16, id: u64, ridden: bool) -> Option<Sound> {
         let ticks = now - self.tick;
         if ticks == 0 {
             return None;
@@ -117,7 +120,7 @@ impl Track {
             return (before > 0).then_some(Sound::Lost);
         }
         if health < before {
-            self.idle = now.saturating_add(perch::pause(self.kind, id, now));
+            self.idle = now.saturating_add(perch::pause(self.kind, id, now, ridden));
             return Some(Sound::Hurt);
         }
         if self.kind == Bee {
@@ -147,6 +150,7 @@ impl Track {
                 .then_some(Sound::Motion);
         }
         if now >= self.idle
+            && !self.kind.is_display()
             && !matches!(
                 self.kind,
                 Creeper
@@ -162,7 +166,7 @@ impl Track {
             let roll = draw(id, self.idle);
             self.idle = self
                 .idle
-                .saturating_add(perch::pause(self.kind, id, self.idle));
+                .saturating_add(perch::pause(self.kind, id, self.idle, ridden));
             if self.kind != Bat || self.form != Form::Hanging || roll.is_multiple_of(4) {
                 return Some(Sound::Idle);
             }
@@ -281,6 +285,7 @@ impl Audio {
         }
     }
 
+    #[cfg(test)]
     pub fn wildlife(
         &mut self,
         entities: &[ActorView],
@@ -289,8 +294,23 @@ impl Audio {
         volume: f32,
         village: &VillageView,
     ) {
+        self.wildlife_with_riders(entities, now, feet, volume, village, |_| false);
+    }
+
+    pub fn wildlife_with_riders(
+        &mut self,
+        entities: &[ActorView],
+        now: u64,
+        feet: [f32; 3],
+        volume: f32,
+        village: &VillageView,
+        occupied: impl Fn(u64) -> bool,
+    ) {
         let fresh = self.wildlife.last.is_none_or(|(tick, _)| now > tick);
-        if let Some((voice, level)) = self.wildlife.sample(entities, now, feet, volume, village) {
+        if let Some((voice, level)) = self
+            .wildlife
+            .sample_with_riders(entities, now, feet, volume, village, occupied)
+        {
             let cue = match voice.sound {
                 Sound::Treatment => Cue::Ignite,
                 Sound::Recovered => Cue::Grow,
@@ -303,6 +323,15 @@ impl Audio {
                 self.play(Cue::Positioned(shot, pan), gain * volume.min(1.));
             }
         }
+        if let Some((gain, armed, pan)) = self.wildlife.warning {
+            use rustcraft_survival::life::ActionSound;
+            let sound = if armed {
+                ActionSound::FireCharge
+            } else {
+                ActionSound::Lunge
+            };
+            self.play(Cue::PositionedAction(sound, pan), gain * volume.min(1.));
+        }
         if let Some((gain, seed, pan)) = self.wildlife.impact {
             self.play(Cue::Lodged(seed, pan), gain * volume.min(1.));
         }
@@ -313,6 +342,7 @@ impl Audio {
 }
 
 impl Nearby {
+    #[cfg(test)]
     fn sample(
         &mut self,
         entities: &[ActorView],
@@ -321,8 +351,21 @@ impl Nearby {
         volume: f32,
         village: &VillageView,
     ) -> Option<(Voice, f32)> {
+        self.sample_with_riders(entities, now, feet, volume, village, |_| false)
+    }
+
+    fn sample_with_riders(
+        &mut self,
+        entities: &[ActorView],
+        now: u64,
+        feet: [f32; 3],
+        volume: f32,
+        village: &VillageView,
+        occupied: impl Fn(u64) -> bool,
+    ) -> Option<(Voice, f32)> {
         self.volley.clear();
         self.impact = None;
+        self.warning = None;
         let mut elapsed = 0;
         let listener = Vec3::from(feet);
         if let Some((tick, previous)) = self.last {
@@ -366,6 +409,21 @@ impl Nearby {
         let mut chosen: Option<(Voice, f32)> = None;
         // Match the Life::visible limit even for a larger incoming list.
         for e in entities.iter().take(512) {
+            if let Body::OminousItem { age, delay, .. } = e.body {
+                // The preview has a frame-local ID. Derive onset and final
+                // warning from its countdown instead of tracking that ID.
+                let armed = age
+                    .checked_sub(delay.saturating_sub(36))
+                    .is_some_and(|since| u64::from(since) < elapsed);
+                if armed || u64::from(age) < elapsed {
+                    let delta = Vec3::from(e.at) - listener;
+                    let gain = (1. - delta.length() / 16.) * if armed { 1. } else { 0.5 };
+                    if gain > 0. && self.warning.is_none_or(|(g, _, _)| gain > g) {
+                        self.warning = Some((gain, armed, balance(self.yaw, delta)));
+                    }
+                }
+                continue;
+            }
             if let Some(age) = e.arrow_impact_age() {
                 // The impact belongs to the interval (previous, now]. The
                 // same landed shaft may remain visible for a full minute.
@@ -552,21 +610,24 @@ impl Nearby {
             }
             let elapsed = now - track.tick;
             let due = track.idle;
-            let heard = track.listen(now, at, e.health, e.id).filter(|sound| {
-                // A feigning animal keeps its live track and hurt cues,
-                // but is as quiet as a tadpole between injuries.
-                if track.presence.busy() && *sound == Sound::Idle {
-                    return false;
-                }
-                !((young && kind == Frog
-                    || e.goat_airborne()
-                    || e.goat_crouching()
-                    || e.playing_dead()
-                    || e.villager_sleeping()
-                    || kind == Armadillo
-                        && e.form.armor().roll != rustcraft_survival::life::form::Roll::Open)
-                    && matches!(sound, Sound::Idle | Sound::Motion))
-            });
+            let ridden = kind == HappyGhast && occupied(e.id);
+            let heard = track
+                .listen(now, at, e.health, e.id, ridden)
+                .filter(|sound| {
+                    // A feigning animal keeps its live track and hurt cues,
+                    // but is as quiet as a tadpole between injuries.
+                    if *sound == Sound::Idle && (track.presence.busy() || young && kind == Turtle) {
+                        return false;
+                    }
+                    !((young && kind == Frog
+                        || e.goat_airborne()
+                        || e.goat_crouching()
+                        || e.playing_dead()
+                        || e.villager_sleeping()
+                        || kind == Armadillo
+                            && e.form.armor().roll != rustcraft_survival::life::form::Roll::Open)
+                        && matches!(sound, Sound::Idle | Sound::Motion))
+                });
             use rustcraft_survival::life::{
                 MobSignal::{Draw, Drink, Fuse, Strike},
                 Weapon,

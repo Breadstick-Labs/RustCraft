@@ -103,11 +103,24 @@ impl<S> Simulation<S> {
     // The local terrain streamer owns eviction for its visible layer.
     pub(super) fn advance_with_stream(&mut self, streamed: Option<Dimension>) -> Tick {
         let mut tick = Tick::default();
+        let unassigned = self
+            .explorers
+            .get(&session::OWNER)
+            .is_some_and(|a| a.owner == 0);
         self.drive(
             streamed.map(|dim| (dim, &mut tick.effects)),
             |change| tick.changes.push(change),
             |action| tick.actions.push(action),
         );
+        // The first tame updated the active layer in bond_to. Drafts
+        // and vault claims can be in any other dimension.
+        if unassigned
+            && let Some(actor) = self.explorers.get(&session::OWNER).filter(|a| a.owner != 0)
+        {
+            for layer in self.layers.values_mut() {
+                layer.life.restore_local_records(actor.owner);
+            }
+        }
         tick.tick = self.tick;
         if streamed.is_some()
             && let Some(owner) = self.online.get(&session::OWNER)
@@ -215,6 +228,7 @@ impl<S> Simulation<S> {
                     Some(
                         rustcraft_survival::life::Ride::Craft(_)
                             | rustcraft_survival::life::Ride::Pig(_)
+                            | rustcraft_survival::life::Ride::Cushion(_)
                     )
                 ) && p.input.descend
                     && p.input.command.is_none()
@@ -269,10 +283,14 @@ impl<S> Simulation<S> {
                     .life
                     .tick_avatar_for_action(&mut layer.world, actor, &mut p.player, moving);
                 let view = actor.action_view(p.player, inbox.pending.use_sneak);
+                let targeting = actor.targeting_for_use(
+                    p.player.slot,
+                    matches!(p.input.command, Some(Command::RepeatUse)),
+                );
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &actor.aiming_player(&view),
-                    actor.targeting_stack(p.player.slot),
+                    targeting,
                 );
                 let hit = target.map(|t| t.hit);
                 let edit = p.input.edit.take();
@@ -302,8 +320,7 @@ impl<S> Simulation<S> {
                 let stale = matches!(edit, Some(Edit::Place(_)))
                     && !place
                     && (matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
-                        || actor
-                            .targeting_stack(p.player.slot)
+                        || targeting
                             .and_then(rustcraft_survival::placement::block)
                             .is_some());
                 if stale

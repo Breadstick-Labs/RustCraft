@@ -1,11 +1,45 @@
-//! Each clump is a thin, two-sided deposit. Project the same cutout onto
+//! Vines, resin and clinging flames use two-sided faces. Project each cutout onto
 //! both sides so its back mirrors the front through a glass support.
 use super::{Block, ColumnVertex, color, face_tile};
 
 pub(super) fn append(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8) {
+    append_faces(
+        mesh,
+        base,
+        block,
+        light,
+        block.vine_faces() | block.resin_faces(),
+    );
+}
+
+/// A grounded fire uses the regular crossed planes. An unsupported flame
+/// follows the flammable faces, including the lower face of a ceiling.
+pub(super) fn flame(
+    mesh: &mut Vec<ColumnVertex>,
+    base: [i32; 3],
+    block: Block,
+    light: u8,
+    neighbor: impl Fn([i32; 3]) -> Block,
+) -> bool {
+    let down = [0, -1, 0];
+    let floor = neighbor(down);
+    if floor.feeds_fire() || rustcraft_voxel::shape::full_face(floor, down) {
+        return false;
+    }
+    let mut faces = 0;
+    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if offset != down && neighbor(offset).feeds_fire() {
+            faces |= 1 << i;
+        }
+    }
+    append_faces(mesh, base, block, light, faces);
+    faces != 0
+}
+
+fn append_faces(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8, faces: u8) {
     let tile = face_tile(block, 0);
-    for (i, offset) in Block::RESIN_SUPPORTS.into_iter().enumerate() {
-        if block.resin_faces() & (1 << i) == 0 {
+    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if faces & (1 << i) == 0 {
             continue;
         }
         let axis = i / 2;
@@ -67,5 +101,66 @@ fn pale_resin_keeps_every_mask_and_water_state_on_the_selected_faces() {
             );
             assert_eq!(water, if wet { 6 } else { 0 }, "{b:?}");
         }
+    }
+}
+
+#[test]
+fn vine_faces_mesh_both_sides_of_the_selected_backings() {
+    use super::{ChunkPos, mesh_column};
+    use rustcraft_voxel::{Generator, World};
+    let mut world = World::with_generator(64, Generator::End);
+    let pos = ChunkPos::at(-517, 516);
+    for mask in 1..64 {
+        let Some(b) = Block::vine(mask) else { continue };
+        world.set(-517, 110, 516, b);
+        let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let mut panels = mesh
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|quad| quad.iter().all(|v| v.position()[1] >= 110.));
+        for (i, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            let axis = i / 2;
+            let plane = [-517., 110., 516.][axis] + if d[axis] < 0 { 1. / 64. } else { 63. / 64. };
+            for _ in 0..2 {
+                let quad = panels.next().unwrap();
+                assert!(quad.iter().all(|v| v.position()[axis] == plane));
+                assert_eq!(quad[0].material & 511, face_tile(Block::Vines, 0) as u16);
+            }
+        }
+        assert!(panels.next().is_none());
+    }
+}
+
+#[test]
+fn fire_follows_adjacent_fuel_and_remains_grounded_on_a_full_floor() {
+    for age in [0, 8, 15] {
+        let b = Block::fire(age).unwrap();
+        for mask in 0u8..64 {
+            let mut mesh = Vec::new();
+            let attached = flame(&mut mesh, [0; 3], b, 15, |face| {
+                let i = Block::FACE_OFFSETS.iter().position(|&d| d == face).unwrap();
+                if mask & (1 << i) != 0 {
+                    Block::Planks
+                } else {
+                    Block::Air
+                }
+            });
+            let expected = if mask & 4 == 0 { mask } else { 0 };
+            assert_eq!(attached, expected != 0);
+            assert_eq!(mesh.len(), expected.count_ones() as usize * 8);
+        }
+        let mut mesh = Vec::new();
+        assert!(!flame(&mut mesh, [0; 3], b, 15, |d| {
+            if d == [0, -1, 0] {
+                Block::Stone
+            } else {
+                Block::Planks
+            }
+        }));
+        assert!(mesh.is_empty());
     }
 }

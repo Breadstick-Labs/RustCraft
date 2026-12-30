@@ -19,6 +19,7 @@ ROOT = HERE.parents[1]
 SITE = ROOT / "site"
 GPU = HERE / "gpu.mjs"
 JOURNEYS = {
+    "expedition::mix_pack_recolor_and_launch_after_a_checkpoint",
     "sip::final_sip_before_starvation_and_rescue",
     "sip::apple_after_rescue",
     "fishing_gear::lunge_and_fishing_ranks_survive_anvil_restart",
@@ -397,6 +398,7 @@ JOURNEYS = {
 }
 # Keep an explicit contract. A renamed, disabled or accidentally filtered test must fail.
 BROWSER = {
+    "spyglass": "a spyglass zooms only while held and lowers on a hotbar switch",
     "craft": "right-drag crosses slots once and crafts with the carried stack",
     "hopper": "a five-slot hopper merges glow berries and keeps the remainder across reloads",
     "retry": "the browser prevents leaving a failed local checkpoint and retries on save",

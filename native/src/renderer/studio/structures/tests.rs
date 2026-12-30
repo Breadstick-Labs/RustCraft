@@ -423,6 +423,7 @@ fn check_game_cage(
                 fish: None,
                 elixirs: None,
                 notes: &[],
+                devices: Default::default(),
                 listener: eye.into(),
                 view_yaw: 0.,
                 encounter: &Default::default(),

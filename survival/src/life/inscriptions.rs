@@ -43,6 +43,15 @@ pub(super) fn supported(w: &mut World, p: Cell, h: Cell) -> bool {
     }
 }
 
+/// A hanging board extends at the underside. A wall beam also accepts a
+/// chain at its ends, leaving both writing surfaces available for editing.
+pub(super) fn chains_on(board: Board, face: Cell) -> bool {
+    if board.mount == Mount::Bracket {
+        return face[1] != 0 || side(face).is_some_and(|s| s % 8 == board.rotation % 8);
+    }
+    board.mount.hanging() && face == [0, -1, 0]
+}
+
 fn orient(
     w: &mut World,
     h: Cell,
@@ -64,10 +73,14 @@ fn orient(
     }
     if delta == [0, -1, 0] {
         let mount = ceiling(w, h, base)?;
-        return if sneak || mount == Mount::Converging {
-            Some((Mount::Converging, turn(aim.direction, 1)))
+        let rotation = turn(aim.direction, 4);
+        let aligned = base
+            .sign()
+            .is_some_and(|s| s.mount.hanging() && s.facing_rotation() % 8 == rotation % 8);
+        return if !sneak && (mount == Mount::Parallel || aligned) {
+            Some((Mount::Parallel, rotation))
         } else {
-            Some((Mount::Parallel, turn(aim.direction, 4)))
+            Some((Mount::Converging, turn(aim.direction, 1)))
         };
     }
     let mut rotation = side(delta)?;

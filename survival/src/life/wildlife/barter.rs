@@ -6,6 +6,7 @@ mod guard;
 
 const INSPECTION: u8 = 120;
 const REFUSAL: u16 = 400;
+const AFTER_MEAL: u8 = 200;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Exchange {
@@ -14,6 +15,16 @@ pub(super) struct Exchange {
     // A juvenile keeps its last ingot in its main hand. Earlier payments
     // are spent, and cannot become a second drop or barter reward.
     kept: bool,
+    // A meal consumes one chop immediately. A full piglin can still
+    // accept payment. The shared record already follows portal guests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fed: Option<u8>,
+}
+
+impl Exchange {
+    fn idle(self) -> bool {
+        self.looking == 0 && self.refusing == 0 && !self.kept && self.fed.is_none()
+    }
 }
 
 pub(super) fn restore<'de, D: serde::Deserializer<'de>>(
@@ -21,7 +32,10 @@ pub(super) fn restore<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<Exchange>, D::Error> {
     let state = Option::<Exchange>::deserialize(d)?;
     if state.is_some_and(|s| {
-        s.looking > INSPECTION || s.refusing > REFUSAL || s.looking > 0 && s.refusing > 0
+        s.looking > INSPECTION
+            || s.refusing > REFUSAL
+            || s.looking > 0 && s.refusing > 0
+            || s.fed.is_some_and(|n| !(1..=AFTER_MEAL).contains(&n))
     }) {
         return Err(serde::de::Error::custom("invalid Piglin barter timer"));
     }
@@ -85,7 +99,7 @@ impl Brain {
         }
         if player {
             self.barter.get_or_insert_default().refusing = REFUSAL;
-        } else if self.barter.is_some_and(|s| !s.kept && s.refusing == 0) {
+        } else if self.barter.is_some_and(Exchange::idle) {
             self.barter = None;
         }
         self.next_thought = 0;
@@ -119,6 +133,7 @@ impl Life {
                         state.kept
                             && state.looking == 0
                             && state.refusing == 0
+                            && state.fed.is_none()
                             && e.weapon() == Weapon::Bare
                             && !e.kit.has_shell()
                     }
@@ -183,11 +198,17 @@ impl Life {
         if brain.kind != Creature::Piglin || !me.young && brain.barter.is_some_and(|s| s.kept) {
             return None;
         }
+        // A previous player alarm must not keep a now-peaceful piglin
+        // from eating or watching gold. A payment in progress still runs.
+        if self.rules.difficulty == Difficulty::Peaceful {
+            brain.alarm = None;
+        }
         let wait = Plan::wait(Goal::Rest, me.at);
         if let Some(s) = brain.barter.as_mut() {
+            s.fed = s.fed.and_then(|n| n.checked_sub(1)).filter(|&n| n > 0);
             if s.refusing > 0 {
                 s.refusing -= 1;
-                if s.refusing == 0 && !s.kept {
+                if s.idle() {
                     brain.barter = None;
                 }
                 return None;
@@ -198,13 +219,24 @@ impl Life {
                     if me.young {
                         s.kept = true;
                     } else {
-                        brain.barter = None;
+                        if s.idle() {
+                            brain.barter = None;
+                        }
                         self.pay_barter(w, me, players);
                     }
                 }
                 return Some(wait);
             }
+            if s.idle() {
+                brain.barter = None;
+            }
         }
+        // Disabling ground pickup must not cancel a direct offer, or
+        // swallow the payment for an inspection already in progress.
+        if !self.rules.mob_griefing {
+            return None;
+        }
+        let hungry = brain.barter.is_none_or(|s| s.fed.is_none()) && brain.free_to_hunt(self.time);
         let eye = above(me.at, me.eye_height());
         let (index, item) = self
             .entities
@@ -215,7 +247,7 @@ impl Life {
                     return None;
                 };
                 (e.health > 0
-                    && item.matches(Stack::one(266))
+                    && (item.matches(Stack::one(266)) || hungry && matches!(item.id, 319 | 320))
                     && item.valid()
                     && self.pickups.available(e)
                     && dist(me.at, e.at) <= 9. * 9.
@@ -223,22 +255,36 @@ impl Life {
                     && terrain::loaded_line(w, eye, above(e.at, 0.125)))
                 .then_some((index, item))
             })
-            .min_by_key(|&(i, _)| {
+            .min_by_key(|&(i, stack)| {
+                // Keep gold as the first choice, including when food was
+                // scattered nearer during a hunt.
                 (
+                    stack.id != 266,
                     dist(me.at, self.entities[i].at).to_bits(),
                     self.entities[i].id,
                 )
             })?;
         let pile = &mut self.entities[index];
-        if !(me.at[1] - 1.25..me.at[1] + me.height() + 1.).contains(&pile.at[1])
+        let gold = item.id == 266;
+        let reachable = if gold {
+            (me.at[1] - 1.25..me.at[1] + me.height() + 1.).contains(&pile.at[1])
+        } else {
+            pile.at[1] + 0.25 > me.at[1] && pile.at[1] < me.at[1] + me.height()
+        };
+        if !reachable
             || [0, 2]
                 .into_iter()
                 .any(|i| (me.at[i] - pile.at[i]).abs() >= me.radius() + 1.125)
         {
             return Some(Plan::go(Goal::Gather, pile.at, 0.2));
         }
-        if !brain.accept_gold(me.at) {
-            return None;
+        if gold {
+            if !brain.accept_gold(me.at) {
+                return None;
+            }
+        } else {
+            brain.barter.get_or_insert_default().fed = Some(AFTER_MEAL);
+            brain.navigation.clear_route();
         }
         if item.count == 1 {
             self.pickups.remove(pile.id);

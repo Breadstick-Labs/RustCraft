@@ -42,8 +42,9 @@ pub struct World {
     pub(crate) wither_roses: usize,
     pub(crate) channels: crate::spawners::Channels,
     pub(crate) spawners: crate::spawners::Index,
-    // Original banner mounts only. Rebuilt on column install, never saved.
+    // Original designs only. Rebuilt on column install, never saved.
     site_banners: BTreeSet<[i32; 3]>,
+    site_pots: BTreeSet<[i32; 3]>,
     // One notification per resident column, even on a client without a
     // simulation. The host consumes these in bounded batches.
     fresh: BTreeSet<ChunkPos>,
@@ -72,6 +73,7 @@ impl World {
             channels: Default::default(),
             spawners: Default::default(),
             site_banners: BTreeSet::new(),
+            site_pots: BTreeSet::new(),
             fresh: BTreeSet::new(),
             columns: HashMap::new(),
             prepared: HashMap::new(),
@@ -176,6 +178,7 @@ impl World {
             }
             self.fresh.insert(pos);
             self.site_banners.extend(column.site_banners(pos));
+            self.site_pots.extend(column.site_pots(pos));
             // Index final cells only, after replaying any broken or retuned cage.
             for (key, block) in column.cages() {
                 if block.indexed_device() {
@@ -201,6 +204,9 @@ impl World {
             self.fresh.remove(&pos);
             for p in column.site_banners(pos) {
                 self.site_banners.remove(&p);
+            }
+            for p in column.site_pots(pos) {
+                self.site_pots.remove(&p);
             }
             for (key, block) in column.cages() {
                 if block.indexed_device()
@@ -336,18 +342,40 @@ impl World {
     /// with the same pose, so resolve the design against live cells.
     pub fn site_banners_near(
         &self,
-        [x, y, z]: [i32; 3],
+        center: [i32; 3],
         radius: u8,
     ) -> impl Iterator<Item = ([i32; 3], BannerDesign)> + '_ {
+        Self::site_cells(&self.site_banners, center, radius)
+            .filter_map(|p| self.original_design(p).map(|design| (p, design)))
+    }
+
+    /// Live, unmodified trial pots. The host can show their designs before
+    /// opening a container without generating terrain or revealing loot.
+    pub fn site_pots_near(
+        &self,
+        center: [i32; 3],
+        radius: u8,
+    ) -> impl Iterator<Item = [i32; 3]> + '_ {
+        Self::site_cells(&self.site_pots, center, radius).filter(|&p| {
+            self.edited_block(p).is_none()
+                && self.loaded_block(p).is_some_and(|b| b.launch_id() == 4328)
+        })
+    }
+
+    fn site_cells(
+        sites: &BTreeSet<[i32; 3]>,
+        [x, y, z]: [i32; 3],
+        radius: u8,
+    ) -> impl Iterator<Item = [i32; 3]> + '_ {
         let r = i32::from(radius);
         let lo = [x.saturating_sub(r), i32::MIN, i32::MIN];
         let hi = [x.saturating_add(r), i32::MAX, i32::MAX];
-        self.site_banners
+        sites
             .range(lo..=hi)
             .filter(move |p| {
                 p[1].abs_diff(y) <= u32::from(radius) && p[2].abs_diff(z) <= u32::from(radius)
             })
-            .filter_map(|&p| self.original_design(p).map(|design| (p, design)))
+            .copied()
     }
 
     /// An explicit Chest override is a replacement even if the generated

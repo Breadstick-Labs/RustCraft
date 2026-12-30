@@ -134,6 +134,14 @@ impl<'de> Deserialize<'de> for Fleet {
             {
                 return Err(D::Error::custom("invalid vehicle or seat identity"));
             }
+            if kind == VehicleKind::CommandCart && (v.fuel != 0 || !v.cargo.is_empty()) {
+                return Err(D::Error::custom("invalid command cart"));
+            }
+            if let VehicleKind::SpawnerCart { egg } = kind
+                && (!v.cargo.is_empty() || v.fuel > 799 || egg.is_none() && v.fuel != 0)
+            {
+                return Err(D::Error::custom("invalid spawner cart"));
+            }
             if kind == VehicleKind::TntCart && (v.fuel > 80 || !v.cargo.is_empty()) {
                 return Err(D::Error::custom("invalid explosive cart"));
             }
@@ -192,6 +200,16 @@ impl<'de> Deserialize<'de> for Fleet {
 }
 
 impl Fleet {
+    /// Command output takes priority over inventory fullness on the same detector.
+    pub fn detected_command(&self, at: [i32; 3], w: &World, machines: &Machines) -> Option<u64> {
+        let rail = w.loaded_block(at).or_else(|| w.edited_block(at))?;
+        self.views()
+            .find(|v| {
+                v.kind == VehicleKind::CommandCart && machines.detects_cart(w, at, rail, v.at)
+            })
+            .map(|v| v.id)
+    }
+
     /// Slot capacity and stored stacks for a cart on a detector rail.
     pub fn cart_contents(
         &self,

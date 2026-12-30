@@ -72,6 +72,20 @@ pub(super) fn render(notes: &[(Note, f32, bool)], gain: f32) -> Vec<f32> {
             continue;
         }
         let first = delay as usize * TICK;
+        if let Instrument::Imitate(head) = note.instrument {
+            let call = crate::audio::head_call(head);
+            if call.is_empty() {
+                continue;
+            }
+            let end = first + call.len();
+            if end > samples.len() {
+                samples.resize(end, 0.);
+            }
+            for (sample, value) in samples[first..end].iter_mut().zip(call) {
+                *sample += value * level;
+            }
+            continue;
+        }
         let end = first + if village { RATE } else { LENGTH };
         if end > samples.len() {
             samples.resize(end, 0.);
@@ -177,6 +191,34 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
                     + 0.15 * (phase * 5.).sin();
                 ((phase.sin() + pick * (-26. * t).exp()) * 0.72, 11.)
             }
+            Instrument::Flute => {
+                let pipe = phase * 2.;
+                let breath = (1. - (-85. * t).exp()) * (0.89 + 0.05 * noise);
+                ((pipe.sin() + 0.08 * (pipe * 2.).sin()) * breath, 6.)
+            }
+            Instrument::Bell => {
+                let body = phase * 4.;
+                let rim = (2. * body).sin() * 0.14 * (-23. * t).exp();
+                ((body.sin() + rim) * 0.85, 5.)
+            }
+            Instrument::IronXylophone => {
+                let strike = 0.32 * (5. * phase).sin() * (-42. * t).exp();
+                ((phase.sin() + strike) * 0.75, 9.)
+            }
+            Instrument::CowBell => {
+                let clang = (phase * 3.).sin() * 0.29 + (phase * 4.).sin() * 0.1;
+                ((phase.sin() + clang * (-9. * t).exp()) * 0.72, 12.)
+            }
+            Instrument::Didgeridoo => {
+                let drone = phase * 0.25;
+                let reed = 0.28 * (3. * drone).sin() + 0.2 * (5. * drone).sin();
+                ((drone.sin() + reed) * 0.67, 5.)
+            }
+            Instrument::Pling => {
+                let pluck = (phase * 2.).sin() * 0.37 * (-33. * t).exp();
+                ((phase.sin() + pluck) * 0.8, 18.)
+            }
+            Instrument::Imitate(_) => unreachable!("head calls use the voice bank"),
             Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
             Instrument::Bass => (
                 ((phase * 0.25).sin() + 0.25 * (phase * 0.5).sin()) * 0.8,
@@ -274,6 +316,12 @@ mod tests {
             Xylophone,
             Banjo,
             Chime,
+            Flute,
+            Bell,
+            IronXylophone,
+            CowBell,
+            Didgeridoo,
+            Pling,
         ] {
             let base = render(&[(tone(instrument, 0), 1.)], 1.);
             assert!(voices.iter().all(|v| *v != base));
@@ -290,15 +338,12 @@ mod tests {
                         .zip(&full)
                         .all(|(a, b)| *a == b * 0.5)
                 );
-                if matches!(
-                    instrument,
-                    Harp | Bass | Bit | Guitar | Xylophone | Banjo | Chime
-                ) || instrument.trumpet().is_some()
-                {
+                if !matches!(instrument, Drum | Snare | Hat) {
                     let root = match instrument {
                         Guitar | WeatheredTrumpet | OxidizedTrumpet => 92.4986,
-                        Bass => 46.2493,
-                        Xylophone | Chime => 739.9888,
+                        Bass | Didgeridoo => 46.2493,
+                        Flute => 369.9944,
+                        Xylophone | Chime | Bell => 739.9888,
                         _ => 184.9972,
                     };
                     let expected = root * 2_f32.powf(pitch as f32 / 12.);
@@ -313,6 +358,23 @@ mod tests {
             }
             voices.push(base);
         }
+    }
+
+    #[test]
+    fn heads_play_distinct_fixed_calls_and_an_unconfigured_player_head_is_silent() {
+        use rustcraft_voxel::machines::HeadSound::*;
+        let mut voices = Vec::new();
+        for head in [Creeper, Dragon, Piglin, Skeleton, WitherSkeleton, Zombie] {
+            let call = Instrument::Imitate(head);
+            let sound = render(&[(tone(call, 0), 1.)], 1.);
+            assert!(sound.iter().any(|v| v.abs() > 0.001));
+            assert!(sound.iter().all(|v| v.abs() <= 1.));
+            assert_eq!(render(&[(tone(call, 24), 1.)], 1.), sound);
+            assert!(!voices.contains(&sound));
+            voices.push(sound);
+        }
+        let player = tone(Instrument::Imitate(Player), 12);
+        assert!(render(&[(player, 1.)], 1.).iter().all(|v| *v == 0.));
     }
 
     #[test]

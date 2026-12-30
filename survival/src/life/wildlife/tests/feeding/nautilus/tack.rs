@@ -152,16 +152,16 @@ fn dispensers_check_shell_extents_and_require_a_tame_adult() {
                 point_use(&mut l, &mut w, &mut a, &p);
                 assert_eq!(a.pack.items.belt[0], Some(Stack::one(piece)));
                 assert_eq!(a.mount, None);
-                assert!(!l.dispense_tack([0, Y, -2], Stack::one(piece)));
+                assert!(!l.dispense_resident(&w, [0, Y, -2], Stack::one(piece)));
             }
             assert!(l.horses.is_empty());
         }
         for piece in [530, 329] {
             for at in [[1, Y, -2], [0, Y + 1, -2]] {
-                assert!(!life.dispense_tack(at, Stack::one(piece)));
+                assert!(!life.dispense_resident(&w, at, Stack::one(piece)));
             }
-            assert!(life.dispense_tack([0, Y, -2], Stack::one(piece)));
-            assert!(!life.dispense_tack([0, Y, -2], Stack::one(piece)));
+            assert!(life.dispense_resident(&w, [0, Y, -2], Stack::one(piece)));
+            assert!(!life.dispense_resident(&w, [0, Y, -2], Stack::one(piece)));
             life = reload(&life);
             assert!(life.valid_horses());
         }
@@ -179,7 +179,7 @@ fn undead_armor_shades_and_unarmored_water_mounts_resist_attack_pushes() {
     }
     let bare = life.entities[0].id;
     let shaded = life.entities[1].id;
-    assert!(life.dispense_tack([2, Y, -2], Stack::one(527)));
+    assert!(life.dispense_resident(&w, [2, Y, -2], Stack::one(527)));
     for _ in 0..80 {
         life.time += 1;
         life.prepare_mobs(&mut w, &[Observer::at(point(0, 0))], false);
@@ -247,7 +247,7 @@ fn feeding_accounts_for_fractional_mount_wounds_even_at_displayed_maximum() {
 fn a_small_meal_leaves_the_fraction_of_a_wound_it_cannot_heal() {
     let (mut life, mut w, id) = stock(Nautilus);
     let (mut guest, p) = keeper(42, 0);
-    assert!(life.dispense_tack([0, Y, -2], Stack::one(529)));
+    assert!(life.dispense_resident(&w, [0, Y, -2], Stack::one(529)));
     strike(&mut life, &mut w, &mut guest, &p, 276);
     assert_eq!(mob(&life, id).health, 11);
     guest.pack.items.belt[0] = Some(Stack::one(349));
@@ -264,7 +264,7 @@ fn fractional_hits_still_apply_the_mounts_knockback_resistance_once() {
         for (armor, scale) in [(529, 0.7), (530, 0.6)] {
             let (mut life, mut w, id) = stock(kind);
             let (mut guest, p) = keeper(42, 0);
-            assert!(life.dispense_tack([0, Y, -2], Stack::one(armor)));
+            assert!(life.dispense_resident(&w, [0, Y, -2], Stack::one(armor)));
             let push = strike(&mut life, &mut w, &mut guest, &p, 0);
             assert_eq!(mob(&life, id).health, 15);
             assert!((push - 0.4 * p.pitch.cos() * scale).abs() < 1e-5);

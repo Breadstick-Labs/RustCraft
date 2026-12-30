@@ -514,7 +514,7 @@ impl State {
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
-                64 | 72 | 96 | 107 | 178 | 179 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
+                64 | 69 | 72 | 77 | 96 | 99 | 100 | 107 | 178 | 179 | 189 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -554,11 +554,23 @@ fn material_key(block: Block) -> (u16, u64) {
 }
 
 fn growth_pose(block: Block, search: &mut String) -> Option<String> {
+    if block.moss_fringe_mask() != 0 {
+        let mut edges = String::new();
+        for (i, side) in Block::MOSS_SIDES.into_iter().enumerate() {
+            if block.moss_fringe_mask() & (1 << i) != 0 {
+                let name = direction(side);
+                edges.push_str(&name[..1]);
+                search.push(' ');
+                search.push_str(&name.to_lowercase());
+            }
+        }
+        return Some(format!("Fringe {edges}"));
+    }
     if let Some(age) = block.chorus_age() {
         let phase = if age == 5 { "Dead" } else { "Living" };
         return Some(format!("{phase} Age {age}"));
     }
-    if let Some(pores) = block.stem_pores() {
+    if let Some(pores) = block.mushroom_pores() {
         if pores == 0 {
             return Some("Intact".into());
         }
@@ -732,6 +744,12 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     } else if block.is_cold_ruin_gravel() {
                         search.push_str(" ocean ruins");
                         "Cold Ruin"
+                    } else if block.is_trail_gravel() {
+                        "Trail Ruins"
+                    } else if block.is_rare_trail_gravel() {
+                        "Rare Trail Ruins"
+                    } else if block.is_pyramid_sand() {
+                        "Desert Pyramid"
                     } else {
                         "Empty"
                     };
@@ -1058,6 +1076,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 .or_else(|| block.loom_turn().map(usize::from))
                 .or_else(|| block.workshop_pose().map(|(_, turn)| usize::from(turn)))
                 .or_else(|| block.copper_statue().map(|s| usize::from(s.turn)))
+                .or_else(|| (block.launch_id() == 91).then(|| usize::from(block.plant_turn().unwrap())))
                 .or_else(|| (block.launch_id() == 149).then(|| block.stonecutter_turn()));
             if let Some(turn) = turn {
                 let side = ["North", "East", "South", "West"][turn];
@@ -1069,7 +1088,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 }
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
-            } else if matches!(block.launch_id(), 64 | 96 | 107 | 228 | 229 | 4275) {
+            } else if matches!(block.launch_id(), 64 | 71 | 96 | 107 | 228 | 229 | 4275) {
                 let side = match block.fixture_side().unwrap() {
                     [0, 0, -1] => "North",
                     [1, 0, 0] => "East",
@@ -1080,7 +1099,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     block.is_open_door() || block.is_open_gate() || block.is_open_trapdoor();
                 let pose = if opened { "Open" } else { "Shut" };
                 let state = match block.launch_id() {
-                    64 | 228 => {
+                    64 | 71 | 228 => {
                         let half = if block.is_upper_door() { "Top" } else { "Low" };
                         let hinge = if block.left_hinge() { "Left" } else { "Right" };
                         search.push_str(&format!(" {half} {hinge} hinge").to_lowercase());
@@ -1269,8 +1288,8 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let power = if block.tripwire_powered() { "On" } else { "Off" };
                 caption.push_str(&format!(" {tension} {power}"));
                 search.push_str(&format!(" {tension} {power}").to_lowercase());
-            } else if matches!(block.launch_id(), 72 | 178 | 179 | 206..=208) {
-                if let Some(turn) = block.button_turn() {
+            } else if matches!(block.launch_id(), 72 | 178 | 179 | 206..=208) || block.control_turn().is_some() {
+                if let Some(turn) = block.control_turn() {
                     let side = ["North", "East", "South", "West"][turn];
                     let mount = match block.support() {
                         Some([0, -1, 0]) => "Floor",
@@ -1280,7 +1299,11 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     caption.push_str(&format!("  {mount} {}", &side[..1]));
                     search.push_str(&format!(" {mount} {side}").to_lowercase());
                 }
-                if block.mining_state() == block {
+                if block.launch_id() == 69 {
+                    let power = if block.control_powered() { "On" } else { "Off" };
+                    caption.push_str(&format!(" · {power}"));
+                    search.push_str(&format!(" {power}").to_lowercase());
+                } else if block.mining_state() == block {
                     caption.push_str(" · Up");
                     search.push_str(" released");
                 } else {
@@ -1446,7 +1469,9 @@ pub(super) fn items() -> Vec<Entry> {
             let name = labels::name(Some(stack));
             let compact = match id {
                 662 => Some("Netherite Upgrade Template".to_owned()),
-                729 => Some("Tide Armor Trim Template".to_owned()),
+                id if rustcraft_survival::trim::is_template(id) => {
+                    Some(name.replace(" Smithing", ""))
+                }
                 4309..=4316 => Some(
                     name.replace(" Copper Golem Statue", " Statue")
                         .replace(" (", " · ")
@@ -1553,10 +1578,13 @@ mod tests {
             (Block::WarmRuinSand, "Warm Ruin"),
             (Block::ColdRuinGravel, "Cold Ruin"),
             (Block::DesertWellSand, "Well"),
+            (Block::TrailGravel, "Trail Ruins"),
+            (Block::RareTrailGravel, "Rare Trail Ruins"),
+            (Block::DesertPyramidSand, "Desert Pyramid"),
         ] {
             for i in 0..19 {
                 let row = &poses[base as usize + i];
-                let name = if base.is_cold_ruin_gravel() {
+                let name = if base.brush_host() == Some(Block::Gravel) {
                     "Suspicious Gravel"
                 } else {
                     "Suspicious Sand"
@@ -2270,6 +2298,8 @@ mod tests {
             (Block::DeadChorusFlower, "dead age 5"),
             (Block::ChorusPlant, "branches"),
             (Block::MushroomStem9, "west up pores"),
+            (Block::RedMushroomBlock9, "west up pores"),
+            (Block::FreshBrownMushroomBlock, "intact"),
             (Block::LargeShelfMushroomSouth, "large south"),
         ] {
             assert!(rows[block.state_id() as usize].matches(query, &entries));

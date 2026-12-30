@@ -45,7 +45,12 @@ fn homes_follow_the_local_style_and_exclude_the_mason() {
         seed,
         Kind::SavannaVillage,
         [-311, 68, -163],
-        &[(0, 325, 1, 0), (18, 265, 1, 0), (19, 257, 1, 0)],
+        &[
+            (0, 325, 1, 0),
+            (1, 780, 1, 0),
+            (18, 265, 1, 0),
+            (19, 257, 1, 0),
+        ],
     );
     store(
         "-6893613774500141334",
@@ -61,6 +66,7 @@ fn homes_follow_the_local_style_and_exclude_the_mason() {
             (0, 295, 5, 0),
             (1, 325, 1, 0),
             (2, 297, 1, 0),
+            (3, 780, 1, 0),
             (8, 257, 1, 0),
         ],
     );
@@ -92,6 +98,7 @@ fn camps_separate_barrel_supplies_from_equipment_and_hidden_drinks() {
             (1, 352, 2, 0),
             (2, 374, 3, 0),
             (3, 325, 1, 0),
+            (4, 820, 1, 0),
             (5, 265, 1, 0),
         ],
     );
@@ -105,6 +112,7 @@ fn camps_separate_barrel_supplies_from_equipment_and_hidden_drinks() {
             (2, 30, 1, 0),
             (3, 352, 2, 0),
             (4, 352, 3, 0),
+            (5, 820, 1, 0),
         ],
     );
     // This barrel's old generic bread occupied slot zero ahead of the rod.
@@ -125,20 +133,20 @@ fn camps_separate_barrel_supplies_from_equipment_and_hidden_drinks() {
         "-7407465778742464271",
         Kind::AbandonedCamp,
         [389, 91, 84],
-        &[(0, 373, 1, 4101), (1, 373, 1, 8194)],
+        &[(0, 373, 1, 4101), (1, 373, 1, 8194), (2, 822, 1, 0)],
     );
     // Neither of these stores selected any supplies. Keep one actual prize.
     store(
         "-6563081899685826520",
         Kind::AbandonedCamp,
         [29, 69, -454],
-        &[(0, 334, 2, 0)],
+        &[(0, 334, 2, 0), (1, 780, 1, 0)],
     );
     store(
         "-7745323188164827483",
         Kind::AbandonedCamp,
         [420, 89, -218],
-        &[(0, 345, 1, 0)],
+        &[(0, 345, 1, 0), (1, 840, 1, 0), (2, 820, 1, 0)],
     );
 }
 

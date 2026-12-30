@@ -89,13 +89,15 @@ fn variable_listings_price_only_the_first_item_and_leave_the_other_exact() {
             let board = MarketStock {
                 id,
                 level: 5,
-                expanded_armorer: false,
+                expanded_draw: false,
                 sold_out: 0,
                 prices: None,
             };
-            for (i, q) in listings::offers(look, id, 0, board.choices(profession)) {
+            for (i, q) in
+                listings::offers(look, id, 0, board.choices(profession), board.expanded_draw)
+            {
                 let adjusted = q.priced(3, 0);
-                let base = listings(profession)[i].first_count(id, i);
+                let base = listings(profession)[i].first_count(id, i, board.expanded_draw);
                 if matches!(q.goods.id, 350 | 517 | 318)
                     && let Some(raw) = q.ingredient
                 {

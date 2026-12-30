@@ -36,9 +36,7 @@ impl Collection {
             && dist(self.at, listener) < 16. * 16.
             && match self.kind {
                 Collected::Item { stack, .. } => {
-                    player::can_collect(self.feet, self.at)
-                        && crate::item(stack.id)
-                            .is_some_and(|def| (1..=def.limit).contains(&stack.count))
+                    player::can_collect(self.feet, self.at) && stack.valid_public_cargo()
                 }
                 Collected::Experience(points) => points > 0 && dist(self.at, self.feet) < 9.,
             }
@@ -55,8 +53,11 @@ impl Receipts {
         owner: u64,
         at: Point,
         feet: Point,
-        kind: Collected,
+        mut kind: Collected,
     ) {
+        if let Collected::Item { stack, .. } = &mut kind {
+            *stack = stack.public_cargo();
+        }
         if self.0.len() == Collection::LIMIT {
             self.0.pop_front();
         }
@@ -95,5 +96,85 @@ impl Life {
                 ..event
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::life::{ActorView, Body};
+    use crate::travel::Dimension::Overworld;
+
+    #[test]
+    fn loose_items_and_receipts_show_the_same_model_without_publishing_a_ticket() {
+        let mut life = Life::default();
+        let mut buyer = Explorer {
+            owner: 7,
+            ..Default::default()
+        };
+        let feet = [0.5, 100., 0.5];
+        let color = Stack::one(782);
+        let mut packed = Some(color);
+        let mut input = Some(Stack::one(264));
+        assert!(
+            life.bundles
+                .click(Overworld, &mut packed, &mut input, false)
+        );
+        let full = packed.unwrap();
+        assert!(full.has_payload());
+        let wool = Stack {
+            id: 35,
+            meta: 7,
+            count: 4,
+        };
+        life.time = 17;
+        for (item, appearance) in [(full, color), (wool, wool)] {
+            life.drop_stack(feet, item);
+            life.entities.last_mut().unwrap().age = 10;
+            let id = life.next_id;
+            let model = life.visible(feet).pop().unwrap();
+            let mut model: ActorView =
+                serde_json::from_slice(&serde_json::to_vec(&model).unwrap()).unwrap();
+            assert!(model.valid_for_play());
+            assert!(matches!(model.body, Body::Drop(s) if s == appearance));
+            if item.has_payload() {
+                model.body = Body::Drop(item);
+                assert!(!model.valid_for_play());
+            }
+            life.collect_drops(&mut buyer, feet);
+            assert!(buyer.pack.items.belt.contains(&Some(item)));
+            assert!(life.entities.is_empty());
+            for viewer in [&buyer, &Explorer::default()] {
+                let receipt = life.collections(viewer, feet).pop().unwrap();
+                let mut receipt: Collection =
+                    serde_json::from_slice(&serde_json::to_vec(&receipt).unwrap()).unwrap();
+                assert_eq!(receipt.local, viewer.owner == buyer.owner);
+                assert_eq!(
+                    receipt.kind,
+                    Collected::Item {
+                        entity: id,
+                        stack: appearance,
+                        complete: true
+                    }
+                );
+                assert!(receipt.confirmed(16, 17, feet));
+                if item.has_payload() {
+                    receipt.kind = Collected::Item {
+                        entity: id,
+                        stack: item,
+                        complete: true,
+                    };
+                    assert!(!receipt.confirmed(16, 17, feet));
+                }
+            }
+        }
+        Life::check_custody([(Overworld, &life)].into_iter(), [&buyer].into_iter()).unwrap();
+        let mut real = buyer.pack.items.belt[0].unwrap();
+        assert_eq!(
+            life.bundles.pop(Overworld, &mut real),
+            Some(Stack::one(264))
+        );
+        buyer.pack.items.belt[0] = Some(real);
+        Life::check_custody([(Overworld, &life)].into_iter(), [&buyer].into_iter()).unwrap();
     }
 }

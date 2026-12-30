@@ -77,6 +77,51 @@ pub enum Form {
     Fangs {
         yaw: u8,
     },
+    Display {
+        pose: DisplayPose,
+        yaw: u8,
+    },
+    Rocket {
+        meta: u64,
+        path: RocketPath,
+        fuse: u8,
+        sparks: u8,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum RocketPath {
+    Rising,
+    Straight,
+    Attached,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum DisplayPose {
+    #[default]
+    Standing,
+    Crouching,
+    Waving,
+    Striding,
+}
+
+impl DisplayPose {
+    pub const ALL: [Self; 4] = [
+        Self::Standing,
+        Self::Crouching,
+        Self::Waving,
+        Self::Striding,
+    ];
+    pub const NAMES: [&'static str; 4] = ["standing", "crouching", "waving", "striding"];
+}
+
+impl Form {
+    pub fn display_pose(self) -> DisplayPose {
+        match self {
+            Self::Display { pose, .. } => pose,
+            _ => DisplayPose::Standing,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -146,6 +191,7 @@ impl Form {
     pub fn coat(self) -> u8 {
         match self {
             Self::Breed { coat, .. } => coat,
+            Self::Display { pose, .. } => pose as u8,
             Self::Wool { dye, .. } => dye,
             Self::Goat { horns, .. } => horns as u8,
             Self::Captain | Self::Sheared => 1,
@@ -165,6 +211,12 @@ impl Form {
     pub fn breed(kind: Creature, coat: u8, voice: u8) -> Self {
         use Creature::*;
         match kind {
+            k if k.is_display() && voice == 0 && usize::from(coat) < DisplayPose::ALL.len() => {
+                Self::Display {
+                    pose: DisplayPose::ALL[usize::from(coat)],
+                    yaw: 0,
+                }
+            }
             Sheep => Self::Wool {
                 dye: coat,
                 shorn: false,
@@ -298,6 +350,27 @@ impl Actor {
     pub fn valid_form(&self) -> bool {
         use Creature::*;
         let kind = match self.body {
+            Body::OminousItem { age, delay, .. } => {
+                return self.form == Form::Natural && (60..=120).contains(&delay) && age < delay;
+            }
+            Body::Vehicle(kind, _) => {
+                return self.form == Form::Natural && super::cages::valid_vehicle(kind);
+            }
+            Body::Thrown {
+                item: crate::fireworks::ROCKET,
+                ..
+            } => {
+                let Form::Rocket {
+                    meta, fuse, sparks, ..
+                } = self.form
+                else {
+                    return false;
+                };
+                return crate::fireworks::Rocket::read(meta).is_some_and(|r| {
+                    (fuse > 0 && fuse <= (1 + r.flight) * 10 + 11 && sparks == 0)
+                        || (fuse == 0 && r.stars > 0 && (1..=20).contains(&sparks))
+                });
+            }
             _ if self.form == Form::Natural => return true,
             Body::Creature(kind) | Body::Young(kind) => kind,
             Body::Thrown { item: 344, .. } => {
@@ -316,17 +389,19 @@ impl Actor {
         match self.form {
             Form::Natural => true,
             Form::Breed { coat, voice } => {
-                !matches!(
-                    kind,
-                    Goat | Slime
-                        | MagmaCube
-                        | Bogged
-                        | SnowGolem
-                        | CopperGolem
-                        | IronGolem
-                        | Pillager
-                        | Vindicator
-                ) && usize::from(coat) < kind.coats().len()
+                !kind.is_display()
+                    && !matches!(
+                        kind,
+                        Goat | Slime
+                            | MagmaCube
+                            | Bogged
+                            | SnowGolem
+                            | CopperGolem
+                            | IronGolem
+                            | Pillager
+                            | Vindicator
+                    )
+                    && usize::from(coat) < kind.coats().len()
                     && (voice == 0 || usize::from(voice) < kind.voices().len())
             }
             Form::Wool { dye, .. } => kind == Sheep && dye < 16,
@@ -362,7 +437,10 @@ impl Actor {
             Form::Creaking { .. } => kind == Creaking,
             Form::Cube { units } => kind.permits_cube_size(units) && adult == (units != 1),
             Form::Wither { spawn_ticks } => kind == Wither && spawn_ticks <= 220,
-            Form::Arrow { .. } | Form::Egg { .. } | Form::Fangs { .. } => false,
+            Form::Display { .. } => adult && kind.is_display(),
+            Form::Arrow { .. } | Form::Egg { .. } | Form::Fangs { .. } | Form::Rocket { .. } => {
+                false
+            }
         }
     }
 

@@ -185,3 +185,109 @@ fn mixed_book_prior_work_survives_separate_boot_and_rod_quotes() {
         assert_eq!(actor.gear.levels, 20 - u32::from(offer.levels));
     }
 }
+
+fn graded(spell: u8, rank: u8) -> Stack {
+    let mut marks = Enchantments::default();
+    marks.add(spell, rank);
+    let mut book = Stack::one(403);
+    book.enchant(marks);
+    assert_eq!(book.spells(), marks);
+    book
+}
+
+#[test]
+fn every_book_grade_applies_to_compatible_equipment_and_grinds_to_a_plain_book() {
+    use crate::enchant::{FLAME, INFINITY, LUNGE, POWER, PUNCH, SOUL_SPEED};
+    let (_, _, mut smith) = open(Block::Anvil, &[]);
+    let (_, _, mut grind) = open(Block::Grindstone, &[]);
+    for (id, rank) in crate::enchant::ranks() {
+        let target = match id {
+            0 | 1 | 3 | 4 => 311,
+            2 | FROST_WALKER | SOUL_SPEED => 313,
+            5 | 6 => 310,
+            16..=21 => 276,
+            32..=35 => 278,
+            LUNGE => 538,
+            POWER | PUNCH | FLAME | INFINITY => 261,
+            LUCK_OF_THE_SEA | LURE => 346,
+            _ => panic!("missing destination for spell {id}"),
+        };
+        let donor = graded(id, rank);
+        let mut item = Stack::one(target);
+        item.set_damage(4);
+        smith.pack.grid.slots[0] = Some(item);
+        smith.pack.grid.slots[1] = Some(donor);
+        let quote = smith
+            .workshop()
+            .unwrap_or_else(|| panic!("{target} {id} {rank}"));
+        assert!(quote.levels >= rank && !quote.affordable);
+        assert_eq!(quote.result.damage(), 4);
+        assert_eq!(quote.result.previous_work(), 1);
+        assert_eq!(quote.result.spells(), donor.spells());
+        assert!(quote.result.valid_for_transfer());
+        grind.pack.grid.slots[0] = Some(donor);
+        let clean = grind.workshop().unwrap();
+        assert_eq!(clean.result, Stack::one(340));
+        assert!(clean.power > 0);
+    }
+}
+
+#[test]
+fn book_merges_preserve_every_rank_and_stale_or_incompatible_orders_pay_nothing() {
+    use crate::enchant::POWER;
+    let sharp = graded(16, 1);
+    let (mut life, mut world, mut actor) = open(Block::Anvil, &[sharp, sharp]);
+    actor.gear.levels = 1;
+    let quote = actor.workshop().unwrap();
+    assert_eq!(quote.levels, 2);
+    assert_eq!(quote.result.spells().level(16), 2);
+    let take = quote.command(Target::Cursor);
+    life.act(&mut world, &mut actor, AIM, false, Some(take));
+    assert_eq!(actor.workshop(), Some(quote));
+    assert_eq!(actor.gear.levels, 1);
+    actor.gear.levels = 30;
+    for (a, b) in [
+        (sharp, graded(17, 1)),
+        (graded(POWER, 2), book(1, 0, 0)),
+        (Stack::one(261), sharp),
+    ] {
+        actor.pack.grid.slots[0] = Some(a);
+        actor.pack.grid.slots[1] = Some(b);
+        assert!(actor.workshop().is_none());
+        life.act(
+            &mut world,
+            &mut actor,
+            AIM,
+            false,
+            Some(quote.command(Target::Cursor)),
+        );
+        assert_eq!(actor.gear.levels, 30);
+        assert_eq!(&actor.pack.grid.slots[..2], &[Some(a), Some(b)]);
+        assert_eq!(actor.pack.cursor, None);
+    }
+    actor.pack.grid.slots[0] = Some(sharp);
+    actor.pack.grid.slots[1] = Some(graded(34, 2));
+    let bundle = actor.workshop().unwrap();
+    assert_eq!(bundle.levels, 2);
+    assert_eq!(bundle.result.spells().level(16), 1);
+    assert_eq!(bundle.result.spells().level(34), 2);
+    assert_eq!(bundle.result.previous_work(), 1);
+    let encoded = serde_json::to_vec(&bundle.result).unwrap();
+    let restored: Stack = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(restored, bundle.result);
+    actor.pack.grid.slots[0] = Some(Stack::one(276));
+    actor.pack.grid.slots[1] = Some(restored);
+    let apply = actor.workshop().unwrap();
+    assert_eq!(apply.levels, 4);
+    life.act(
+        &mut world,
+        &mut actor,
+        AIM,
+        false,
+        Some(apply.command(Target::Cursor)),
+    );
+    assert_eq!(actor.gear.levels, 26);
+    assert_eq!(actor.pack.cursor, Some(apply.result));
+    assert_eq!(apply.result.spells(), bundle.result.spells());
+    assert!(actor.pack.grid.slots.iter().all(Option::is_none));
+}

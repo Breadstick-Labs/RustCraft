@@ -2,6 +2,27 @@
 use super::{Block, rod::FACING};
 
 impl Block {
+    /// Snowy soil follows the cover directly, including a single layer.
+    pub const fn is_snow_cover(self) -> bool {
+        self.snow_layers().is_some() || matches!(self, Self::Snow | Self::PowderSnow)
+    }
+
+    /// Packed snow is a different material, even when the drift fills the cell.
+    pub const fn snow_layers(self) -> Option<u8> {
+        if self.launch_id() == 78 {
+            Some(1 + self.pose(Self::SnowLayer2))
+        } else {
+            None
+        }
+    }
+
+    pub const fn snow_layer(count: u8) -> Option<Self> {
+        match count {
+            1..=8 => Some(Self::SnowLayer.at_pose(Self::SnowLayer2, count - 1)),
+            _ => None,
+        }
+    }
+
     pub const fn brittle_age(self) -> Option<u8> {
         if self.launch_id() == 4385 {
             Some((self.state_id() - Self::BrittleIce.state_id()) as u8)

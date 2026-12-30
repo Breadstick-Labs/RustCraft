@@ -98,7 +98,36 @@ fn targetable(m: &Mob) -> bool {
     !matches!(m.kind, Creature::Goat | Creature::Ghast) && !m.feigning()
 }
 
-fn acquire(w: &mut World, s: &Senses, difficulty: Difficulty) -> Option<Mark> {
+impl Life {
+    // Stands can be rammed but must stay out of the ordinary prey, panic
+    // and social lists. Use one snapshot for every goat this tick.
+    pub(super) fn ram_stands(
+        &self,
+        w: &World,
+        players: &[Observer],
+        mobs: &[(usize, Mob)],
+    ) -> Vec<Mob> {
+        if !self.rules.mob_griefing || !mobs.iter().any(|(_, m)| m.kind == Creature::Goat) {
+            return Vec::new();
+        }
+        self.entities
+            .iter()
+            .filter(|e| {
+                e.health > 0
+                    && matches!(e.body, Body::Creature(Creature::ArmorStand))
+                    && w.loaded_block(cell(e.at)).is_some()
+            })
+            .filter_map(|e| Mob::snapshot(e, &self.environment, false, self.time))
+            .filter(|m| m.in_simulation_range(w, players))
+            .collect()
+    }
+}
+
+fn sees_stand(w: &mut World, me: Mob, mark: Mark) -> bool {
+    terrain::loaded_sight(w, above(me.at, me.eye_height()), mark.eye)
+}
+
+fn acquire(w: &mut World, s: &Senses, difficulty: Difficulty, stands: &[Mob]) -> Option<Mark> {
     let range = 16f32.next_up();
     let player = if difficulty == Difficulty::Peaceful {
         None
@@ -109,6 +138,13 @@ fn acquire(w: &mut World, s: &Senses, difficulty: Difficulty) -> Option<Mark> {
     player
         .into_iter()
         .chain(s.visible_mob(w, range, targetable).map(Mark::creature))
+        .chain(
+            stands
+                .iter()
+                .copied()
+                .map(Mark::creature)
+                .filter(|&m| dist(s.me.at, m.feet) <= 16. * 16. && sees_stand(w, s.me, m)),
+        )
         .min_by(|a, b| dist(s.me.at, a.feet).total_cmp(&dist(s.me.at, b.feet)))
 }
 
@@ -120,7 +156,7 @@ fn touches(me: Mob, feet: Point) -> bool {
             .all(|i| (feet[i] - me.at[i]).abs() < me.radius() + 0.3)
 }
 
-fn collision(s: &Senses, me: Mob, difficulty: Difficulty) -> Option<Mark> {
+fn collision(s: &Senses, me: Mob, difficulty: Difficulty, stands: &[Mob]) -> Option<Mark> {
     let players = s
         .players
         .iter()
@@ -131,6 +167,7 @@ fn collision(s: &Senses, me: Mob, difficulty: Difficulty) -> Option<Mark> {
         .map(Mark::player);
     let creatures = s
         .neighbors()
+        .chain(stands.iter().copied())
         .filter(|m| targetable(m) && me.overlaps(*m))
         .map(Mark::creature);
     players
@@ -172,6 +209,12 @@ fn snap(w: &World, e: &mut Entity, me: Mob, line: Point, actions: &mut Vec<Actio
     actions.push(Action::Drop(e.at, GoatHorn::ALL[call].stack()));
 }
 
+pub(super) fn ram_impulse(source: Mob, victim: Point) -> Point {
+    let line = direction(source.at, victim);
+    let force = if source.young { 0.65 } else { 1.5 };
+    [line[0] * force, 0.4, line[2] * force]
+}
+
 impl Brain {
     fn finish_run(&mut self, e: &Entity, now: u64, completed: bool) {
         let (min, span) = if e.form.voice() != 0 {
@@ -196,7 +239,7 @@ impl Brain {
         w: &mut World,
         e: &mut Entity,
         s: &Senses,
-        (pace, difficulty): (f32, Difficulty),
+        (pace, difficulty, stands): (f32, Difficulty, &[Mob]),
         actions: &mut Vec<Action>,
         searches: &mut u8,
     ) -> bool {
@@ -216,7 +259,7 @@ impl Brain {
             || s.lead.is_some()
             || s.mate.is_some()
             || self.navigation.recoil.is_some()
-            || s.visible_player(w, 10., |p| p.held == 296).is_some()
+            || s.visible_player(w, 10., |p| p.holds(296)).is_some()
         {
             if self.goat.take().is_some() {
                 self.finish_run(e, s.now, false);
@@ -224,7 +267,7 @@ impl Brain {
             return false;
         }
         let Some(run) = self.goat.take().map(|g| *g).or_else(|| {
-            let Some(m) = acquire(w, s, difficulty) else {
+            let Some(m) = acquire(w, s, difficulty, stands) else {
                 self.next_attack = s.now + 10;
                 return None;
             };
@@ -244,12 +287,18 @@ impl Brain {
                 since,
                 expires,
             } => {
-                let Some(mark) = Mark::within(s, focus, 24.).filter(|m| {
-                    s.now < expires
-                        && !(difficulty == Difficulty::Peaceful
-                            && matches!(m.focus, Focus::Player(_)))
-                        && m.visible(w, s.me)
-                }) else {
+                let mark = Mark::within(s, focus, 24.)
+                    .filter(|m| {
+                        !(difficulty == Difficulty::Peaceful && matches!(m.focus, Focus::Player(_)))
+                            && m.visible(w, s.me)
+                    })
+                    .or_else(|| {
+                        let m = stands.iter().find(|m| Focus::Creature(m.id) == focus)?;
+                        let mark = Mark::creature(*m);
+                        (dist(s.me.at, m.at) <= 24. * 24. && sees_stand(w, s.me, mark))
+                            .then_some(mark)
+                    });
+                let Some(mark) = mark.filter(|_| s.now < expires) else {
                     self.finish_run(e, s.now, false);
                     return false;
                 };
@@ -321,7 +370,7 @@ impl Brain {
                     }
                     e.at = p;
                     let me = Mob { at: p, ..s.me };
-                    if let Some(hit) = collision(s, me, difficulty) {
+                    if let Some(hit) = collision(s, me, difficulty, stands) {
                         self.release = Some((s.now, above(hit.eye, -1.62)));
                         self.finish_run(e, s.now, true);
                         match hit.focus {
@@ -357,9 +406,7 @@ impl Brain {
         if matches!(self.kind, Creature::Shulker | Creature::IronGolem) || e.creaking_frozen() {
             return;
         }
-        let line = direction(source.at, e.at);
-        let force = if source.young { 0.65 } else { 1.5 };
-        self.navigation.recoil = Some([line[0] * force, 0.4, line[2] * force]);
+        self.navigation.recoil = Some(ram_impulse(source, e.at));
     }
 
     pub(in crate::life) fn ram_contact(

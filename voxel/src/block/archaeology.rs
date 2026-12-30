@@ -35,6 +35,21 @@ impl Block {
             && self.state_id() <= Self::ColdRuinGravel3West.state_id()
     }
 
+    pub const fn is_trail_gravel(self) -> bool {
+        self.state_id() >= Self::TrailGravel.state_id()
+            && self.state_id() <= Self::TrailGravel3West.state_id()
+    }
+
+    pub const fn is_rare_trail_gravel(self) -> bool {
+        self.state_id() >= Self::RareTrailGravel.state_id()
+            && self.state_id() <= Self::RareTrailGravel3West.state_id()
+    }
+
+    pub const fn is_pyramid_sand(self) -> bool {
+        self.state_id() >= Self::DesertPyramidSand.state_id()
+            && self.state_id() <= Self::DesertPyramidSand3West.state_id()
+    }
+
     // Each source stores a fresh block followed by six faces per stage.
     const fn generated_brush_base(self) -> Option<Self> {
         if self.is_well_sand() {
@@ -43,6 +58,12 @@ impl Block {
             Some(Self::WarmRuinSand)
         } else if self.is_cold_ruin_gravel() {
             Some(Self::ColdRuinGravel)
+        } else if self.is_trail_gravel() {
+            Some(Self::TrailGravel)
+        } else if self.is_rare_trail_gravel() {
+            Some(Self::RareTrailGravel)
+        } else if self.is_pyramid_sand() {
+            Some(Self::DesertPyramidSand)
         } else {
             None
         }

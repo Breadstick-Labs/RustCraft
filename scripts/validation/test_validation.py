@@ -457,6 +457,12 @@ class Probes(unittest.TestCase):
         variants = [(708, color, 1) for color in range(16)]
         variants += [(723, 0, 4), (724, 0, 1), (729, 0, 2)]
         variants += [(armor, 0, 1) for armor in range(725, 729)]
+        variants += [(template, 0, 2) for template in range(744, 761)]
+        variants += [(item, 0, 1) for item in (761, 762, 763, 764, 765, 766, 767, 769, 772, 774)]
+        variants += [(775, 0, 9)]
+        variants += [(item, 0, 1) for item in (780, 816, 819, 838, 839, 840, 2270)]
+        variants += [(item, 0, 1) for item in range(800, 816)]
+        variants += [(844, flight, 3) for flight in range(3)]
         # Isolate output encoding from the live recipe layouts.
         for item, meta, count in variants:
             with self.subTest(item=item, meta=meta):
@@ -487,11 +493,14 @@ class Probes(unittest.TestCase):
         for source, target in [("162:5:1", "560:0:1"), ("174:6:1", "174:7:1"),
                                ("218:0:1", "605:0:1"), ("218:1:1", "605:0:1"),
                                ("604:0:1", "605:0:1"), ("513:0:1", "606:0:1"),
+                               ("21:-1:1", "775:0:1"), ("4108:0:1", "775:0:1"),
+                               ("761:-1:1", "606:0:1"), ("762:-1:1", "606:0:1"),
+                               ("763:-1:1", "606:0:1"), ("764:-1:1", "606:0:1"),
                                ("18:-1:1", "198:0:1"), ("193:0:1", "198:0:1"), ("194:0:1", "198:0:1")]:
             rows = [dict(type="furnace", input_id_meta_count=source, output_id_meta_count=target)]
             item, meta, count = map(int, target.split(":"))
             stack = dict(id=item, meta={"material": meta}, count=count)
-            key = "18" if source == "18:-1:1" else source.rsplit(":", 1)[0]
+            key = source.split(":")[0] if source.endswith(":-1:1") else source.rsplit(":", 1)[0]
             cases = {"smelt": {key: dict(output=stack)}}
             run.validate_content(cases, [], rows)
             for bad in (meta, {"material": meta + 1}, {"horse_item": meta}):

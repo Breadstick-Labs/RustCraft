@@ -208,14 +208,10 @@ impl Brain {
         if let Some(mate) = s.mate {
             return herd::court(s.me, mate);
         }
-        if let Some(p) = s.visible_player(w, 10., |p| {
-            let item = Stack {
-                meta: p.held_meta,
-                ..Stack::one(p.held)
-            };
-            s.me.kind.accepts_food_stack(item) && item.valid()
+        if let Some(p) = s.closest_player(10., |p| {
+            p.offers(|s| self.kind.accepts_food_stack(s) && s.valid())
         }) {
-            return Plan::go(Goal::Follow, p.feet, 0.10).within(1.35);
+            return Plan::go(Goal::Follow, p.feet, 0.10).within(2.5_f32.next_down());
         }
         if self.kind == Axolotl {
             let visible = |w: &mut World, m: &Mob| {
@@ -381,8 +377,8 @@ impl Stack {
 }
 
 impl Explorer {
-    // Creative retains the water bucket. Reserve space for the unique fish
-    // or pond animal before issuing a ticket and removing the live animal.
+    // Creative retains the original bucket. Reserve space for a captured
+    // animal before issuing its name ticket and removing the live animal.
     pub(super) fn can_store_named_bucket(&self) -> bool {
         self.mode != crate::progress::Mode::Creative
             || self
@@ -432,6 +428,26 @@ impl Specimen {
 }
 
 impl Life {
+    // Capture and issue the unique name together. Leave a named animal
+    // intact if the pack is full in Creative or no more tickets can be issued.
+    pub(super) fn carry_bucket_name(
+        &mut self,
+        w: &World,
+        actor: &Explorer,
+        id: u64,
+        bucket: Stack,
+    ) -> Option<Stack> {
+        let Some(name) = self.names.get(&id) else {
+            return Some(bucket);
+        };
+        if !actor.can_store_named_bucket() {
+            return None;
+        }
+        let named = self.library.seal_pond(w, bucket, TagName::new(name)?)?;
+        self.names.remove(&id);
+        Some(named)
+    }
+
     pub(in crate::life) fn capture_pond(
         &mut self,
         w: &World,
@@ -461,22 +477,12 @@ impl Life {
             breeding: delay(self.environment.cooldown.get(&id)),
             hunting: delay(self.families.hunt_pause.get(&id)),
         };
-        let Some(mut bucket) = occupant.bucket() else {
+        let Some(bucket) = occupant.bucket() else {
             return true;
         };
-        if let Some(name) = self.names.get(&id) {
-            if !actor.can_store_named_bucket() {
-                return true;
-            }
-            let Some(name) = TagName::new(name) else {
-                return true;
-            };
-            let Some(named) = self.library.seal_pond(w, bucket, name) else {
-                return true;
-            };
-            bucket = named;
-            self.names.remove(&id);
-        }
+        let Some(bucket) = self.carry_bucket_name(w, actor, id, bucket) else {
+            return true;
+        };
         self.unclip_resident(id);
         self.wild_since.remove(&id);
         self.families.forget(id);

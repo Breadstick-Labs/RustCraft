@@ -1,7 +1,6 @@
 use super::{Feed, Horse, TackSlot, clear_seat};
 use crate::life::{
-    Aim, Body, Cell, Creature, Explorer, Feedback, Life, Outcome, Point, Ride, Station, consume,
-    dist,
+    Aim, Body, Creature, Explorer, Feedback, Life, Outcome, Point, Ride, Station, consume, dist,
     wildlife::terrain::{above, clear_line},
 };
 use crate::{Stack, progress::Mode, use_tool};
@@ -142,7 +141,7 @@ impl Life {
     ) -> Option<Outcome> {
         let e = &self.entities[index];
         let (kind, young) = match e.body {
-            Body::Young(k) if k.horse_mount() => (k, true),
+            Body::Young(k) if k.horse_mount() || k.nautilus() => (k, true),
             Body::Creature(k) if k.tack_mount() => (k, false),
             _ => return None,
         };
@@ -152,6 +151,14 @@ impl Life {
         // Spawn eggs for the same species are handled by egg_on_mob.
         if e.health == 0 || a.vitals.health == 0 || hand.is_some_and(|s| !s.valid()) {
             return Some(out);
+        }
+        // Even an empty hand or rejected meal keeps the clicked nautilus
+        // in the world. A juvenile still routes to feeding, never tack.
+        if kind.nautilus() {
+            self.wild_since.remove(&id);
+            if young {
+                return None;
+            }
         }
         // An adult riding its parent still has its own seat and saddle.
         let occupied = if kind == Creature::Strider {
@@ -177,10 +184,7 @@ impl Life {
         } else {
             None
         };
-        if matches!(
-            kind,
-            Creature::ZombieNautilus | Creature::ZombieHorse | Creature::CamelHusk
-        ) {
+        if matches!(kind, Creature::ZombieHorse | Creature::CamelHusk) {
             self.wild_since.remove(&id);
         }
         if hand.is_some_and(|s| s.id == 383) {
@@ -395,44 +399,40 @@ impl Life {
         }
     }
 
-    pub(in crate::life) fn dispense_tack(&mut self, at: Cell, stack: Stack) -> bool {
-        if TackSlot::payload(stack).is_none() {
+    pub(in crate::life::wildlife) fn dress_mount(
+        &mut self,
+        seed: u64,
+        id: u64,
+        kind: Creature,
+        stack: Stack,
+    ) -> bool {
+        if stack == Stack::one(54) && kind.pack_slots() > 0 {
+            let Some(h) = self.horses.get_mut(&id) else {
+                return false;
+            };
+            if !h.can_equip(false, None) || !h.cargo.is_empty() {
+                return false;
+            }
+            // Old llama records may not yet have rolled their pack size.
+            if kind.llama() && h.strength.is_none() {
+                h.strength = Some(super::llama_strength(None, seed, id));
+            }
+            return h.attach_chest(kind, stack);
+        }
+        if TackSlot::accepts_for(kind, stack).is_none() {
             return false;
         }
-        let center = at.map(|v| v as f32 + 0.5);
-        let mut choices = self
-            .entities
-            .iter()
-            .filter_map(|e| {
-                let Body::Creature(kind) = e.body else {
-                    return None;
-                };
-                TackSlot::accepts_for(kind, stack)?;
-                let body = e.collision_body()?;
-                (e.health > 0
-                    && [0, 2]
-                        .into_iter()
-                        .all(|i| (e.at[i] - center[i]).abs() < 0.5 + body.radius())
-                    && e.at[1] < center[1] + 0.5
-                    && e.at[1] + body.height() > center[1] - 0.5)
-                    .then_some((e.id, kind))
-            })
-            .collect::<Vec<_>>();
-        choices.sort_unstable_by_key(|&(id, _)| id);
-        choices.into_iter().any(|(id, kind)| {
-            let record = if kind.nautilus() {
-                self.shell_gear(id, kind)
-            } else if kind.camel() || matches!(kind, Creature::Strider | Creature::HappyGhast) {
-                self.wild_since.remove(&id);
-                Some(
-                    self.horses
-                        .entry(id)
-                        .or_insert_with(|| Horse::stock(kind, id)),
-                )
-            } else {
-                self.horses.get_mut(&id)
-            };
-            record.is_some_and(|h| h.equip(stack, false))
-        })
+        let record = if kind.nautilus() {
+            self.shell_gear(id, kind)
+        } else if kind.camel() || matches!(kind, Creature::Strider | Creature::HappyGhast) {
+            Some(
+                self.horses
+                    .entry(id)
+                    .or_insert_with(|| Horse::stock(kind, id)),
+            )
+        } else {
+            self.horses.get_mut(&id)
+        };
+        record.is_some_and(|h| h.equip(stack, false))
     }
 }

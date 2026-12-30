@@ -71,8 +71,10 @@ fn spawn_sites_fit_the_whole_animal_and_reject_unsafe_floors() {
     w.set(0, Y, 0, SnowLayer);
     assert_eq!(
         life.spawn_position(&mut w, p, Wolf),
-        Some([0.5, Y as f32 + 0.0625, 0.5])
+        Some([0.5, Y as f32, 0.5])
     );
+    w.set(0, Y, 0, SnowLayer2);
+    assert_eq!(life.spawn_position(&mut w, p, Wolf), None);
     w.set(0, Y, 0, Air);
     for hazard in [Lava, Fire, Cobweb, Water, NetherPortal] {
         w.set(0, Y + 1, 0, hazard);
@@ -377,7 +379,7 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
     for id in 1..=8192 {
         life.entities.clear();
         life.time = id;
-        life.hatch_egg(&mut w, id, 0, start, [1.64, start[1], 0.5]);
+        life.hatch_egg(&mut w, id, 0, start, [1.64, start[1], 0.5], false);
         totals[life.entities.len()] += 1;
         if life.entities.len() == 4 {
             brood = Some(id);
@@ -415,9 +417,14 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
     let mut sample = Life::default();
     for x in [0, -2] {
         let point = [x as f32 + 0.98, start[1], 0.5];
-        let end = [x as f32 + 1.64, start[1], point[2]];
         w.set(x + 1, Y, 0, Block::Stone);
-        for crowded in [false, true] {
+        // A swept egg can hit just 0.02 blocks beyond its previous sample.
+        for (crowded, swept) in [(false, false), (true, false), (false, true), (true, true)] {
+            let end = [
+                x as f32 + if swept { 0.9999 } else { 1.64 },
+                start[1],
+                point[2],
+            ];
             sample.entities.clear();
             sample.growth_players = if crowded {
                 vec![[x as f32 + 0.5, start[1], 0.5]]
@@ -425,7 +432,7 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
                 Vec::new()
             };
             sample.time = id;
-            sample.hatch_egg(&mut w, id, 1, point, end);
+            sample.hatch_egg(&mut w, id, 1, point, end, swept);
             assert_eq!(sample.entities.len(), 4);
             for (i, e) in sample.entities.iter().enumerate() {
                 assert_eq!(e.form.coat(), 2);

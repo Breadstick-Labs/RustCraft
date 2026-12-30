@@ -32,6 +32,255 @@ fn reload(life: &mut Life, w: &mut World) {
 }
 
 #[test]
+fn playlist_swaps_in_slot_order_with_a_single_cursor_across_reload() {
+    let (mut l, mut w, mut actor) = (Life::default(), World::new(77), Explorer::default());
+    let chest = [15, 116, 4];
+    place(&mut l, &mut w, P, Block::Jukebox);
+    actor.pack.items.belt[0] = Some(Stack::one(54));
+    let hit = Aim {
+        hit: Some((P, chest)),
+        ..aim(P)
+    };
+    assert_eq!(
+        l.act(&mut w, &mut actor, hit, false, Some(Command::Use))
+            .changed,
+        Some(chest)
+    );
+    assert!(l.open_storage(&mut w, chest));
+    *l.storage_slot(chest, 0).unwrap() = Some(DIAMONDS);
+    for (slot, id) in [(1, 2256), (5, 2257), (26, 2258)] {
+        *l.storage_slot(chest, slot).unwrap() = Some(Stack::one(id));
+    }
+    l.step_machines(&mut w, &[aim(P).feet; 2]);
+    assert_eq!(l.furnishings.records[&P].disc, 2256);
+    assert_eq!(l.chest(chest).unwrap()[1], None);
+    l.time = 2399;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(l.furnishings.records[&P].disc, 2256);
+    l.time = 2400;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(l.furnishings.records[&P].disc, 2257);
+    assert_eq!(l.chest(chest).unwrap()[5], Some(Stack::one(2256)));
+    reload(&mut l, &mut w);
+    assert_eq!(at(&mut w, P), Block::Jukebox);
+    l.check_storage(&w);
+    l.time += 2540;
+    l.step_machines(&mut w, &[aim(P).feet; 2]);
+    assert_eq!(l.furnishings.records[&P].disc, 2258);
+    assert_eq!(l.chest(chest).unwrap()[26], Some(Stack::one(2257)));
+    l.time += 2680;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(l.furnishings.records[&P].disc, 2256);
+    assert_eq!(l.chest(chest).unwrap()[5], Some(Stack::one(2258)));
+    assert_eq!(l.chest(chest).unwrap()[0], Some(DIAMONDS));
+    assert_eq!(l.chest(chest).unwrap().iter().flatten().count(), 3);
+    assert!(l.entities.is_empty());
+}
+
+#[test]
+fn playlist_rejects_paired_chests_and_unrelated_containers_without_loading_terrain() {
+    for (container, eligible) in [
+        (Block::Chest, true),
+        (Block::TrappedChest, true),
+        (Block::WaxedOxidizedCopperChest, true),
+        (Block::Chest.chest_pose(1, 1), false),
+        (Block::CopperChest.chest_pose(3, 2), false),
+        (Block::EnderChest, false),
+        (Block::Barrel, false),
+    ] {
+        let (mut l, mut w) = (Life::default(), World::new(77));
+        // Existing saves may have an inventory with no remembered cursor.
+        let chest = [15, 116, 4];
+        w.set(15, 115, 4, Block::Jukebox);
+        w.set(15, 116, 4, container);
+        let slot = Some(Stack::one(2256));
+        l.environment.chests.entry(chest).or_insert([None; 27])[3] = slot;
+        w.unload(ChunkPos::at(15, 4));
+        l.check_storage(&w);
+        l.tick_playlists(&mut w);
+        assert!(w.loaded_block(P).is_none());
+        assert_eq!(l.chest(chest).unwrap()[3], slot);
+        if container == Block::Chest {
+            w.set(16, 116, 4, Block::Chest);
+            assert_eq!(at(&mut w, P), Block::Jukebox);
+            l.tick_playlists(&mut w);
+            assert!(!l.furnishings.records.contains_key(&P));
+            w.set(16, 116, 4, Block::Air);
+        }
+        assert_eq!(at(&mut w, P), Block::Jukebox);
+        l.tick_playlists(&mut w);
+        assert_eq!(
+            l.furnishings.records.contains_key(&P),
+            eligible,
+            "{container:?}"
+        );
+        assert_eq!(
+            l.chest(chest).unwrap()[3],
+            if eligible { None } else { slot }
+        );
+    }
+}
+
+#[test]
+fn jukebox_drives_neighbors_only_during_playback_even_on_the_first_tick_after_reload() {
+    let mut w = World::with_generator(70, Generator::Void);
+    let (mut l, mut a) = (Life::default(), Explorer::default());
+    let indirect = [15, 115, 6];
+    place(&mut l, &mut w, P, Block::Jukebox);
+    place(&mut l, &mut w, Q, Block::RedstoneWire);
+    place(&mut l, &mut w, [15, 115, 5], Block::Stone);
+    place(&mut l, &mut w, indirect, Block::RedstoneWire);
+    w.set(14, 115, 4, Block::RedstoneLamp);
+    // Even a stopped tray connects to dust, so it can't become a dot.
+    assert!(!l.machines.interact(&mut w, Q, 0));
+    a.pack.items.belt[0] = Some(Stack::one(2256));
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(l.machines.signal(P), 15);
+    l.tick(&mut w, &[]);
+    assert_eq!(l.machines.signal(Q), 15);
+    assert_eq!(l.machines.signal(indirect), 0);
+    assert_eq!(w.get(14, 115, 4), Block::LitRedstoneLamp);
+
+    // A tray from a save predating playlist cursors still has a clock.
+    l.playlists.clear();
+    for (time, level) in [(2399, 15), (2400, 0)] {
+        reload(&mut l, &mut w);
+        assert_eq!(at(&mut w, P), Block::Jukebox);
+        assert!(at(&mut w, Q).wire_lit());
+        l.time = time - 1;
+        l.tick(&mut w, &[]);
+        assert_eq!(l.machines.signal(P), level);
+        assert_eq!(l.machines.signal(Q), level);
+        assert_eq!(l.machines.signal(indirect), 0);
+        assert_eq!(l.furnishings.records[&P].disc, 2256);
+    }
+    for _ in 0..5 {
+        l.tick(&mut w, &[]);
+    }
+    assert_eq!(w.get(14, 115, 4), Block::RedstoneLamp);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    a.pack.items.belt[0] = Some(Stack::one(2257));
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    l.tick(&mut w, &[]);
+    assert_eq!(l.machines.signal(Q), 15);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(l.machines.signal(P), 0);
+    l.tick(&mut w, &[]);
+    assert_eq!(l.machines.signal(Q), 0);
+}
+
+#[test]
+fn jukebox_occupancy_pulses_an_observer_and_vibrates_across_a_save() {
+    let (mut l, mut a) = (Life::default(), Explorer::default());
+    let mut w = World::with_generator(72, Generator::Void);
+    place(&mut l, &mut w, Q, Block::Jukebox);
+    place(&mut l, &mut w, P, Block::Observer);
+    let sensor = [17, 115, 4];
+    w.set(17, 115, 4, Block::SculkSensor);
+    l.step_machines(&mut w, &[]);
+    a.pack.items.belt[0] = Some(Stack::one(2256));
+    for start in [1, 2410] {
+        l.time = start;
+        command(&mut l, &mut w, &mut a, Q, Command::Use);
+        l.step_machines(&mut w, &[]);
+        assert_eq!(l.machines.signal(P), 0);
+        assert_eq!(l.furnishings.records.contains_key(&Q), start == 1);
+        reload(&mut l, &mut w);
+        assert_eq!(at(&mut w, Q), Block::Jukebox);
+        assert_eq!(at(&mut w, P), Block::observer([1, 0, 0], false));
+        l.check_storage(&w);
+        for elapsed in 1..=5 {
+            l.time = start + elapsed;
+            l.step_machines(&mut w, &[]);
+            assert_eq!(
+                l.machines.signal(P),
+                if matches!(elapsed, 2 | 3) { 15 } else { 0 }
+            );
+            if elapsed == 1 {
+                assert_eq!(l.machines.sculk_frequency(sensor), 11);
+            }
+        }
+        if start == 1 {
+            // Let the sensor finish its active and cooldown phases before
+            // skipping to the song's final ticks.
+            for t in [32, 42].into_iter().chain(2399..=2409) {
+                l.time = t;
+                l.step_machines(&mut w, &[]);
+                assert_eq!(l.machines.signal(P), 0);
+            }
+            assert_eq!(l.machines.signal(Q), 0);
+            assert!(l.furnishings.records.contains_key(&Q));
+        }
+    }
+}
+
+#[test]
+fn playlist_comparator_tracks_the_current_tray_across_a_chunk_seam() {
+    let (mut l, mut w) = (Life::default(), World::new(77));
+    let chest = [15, 116, 4];
+    place(&mut l, &mut w, P, Block::Jukebox);
+    place(&mut l, &mut w, Q, Block::Comparator);
+    let watcher = [14, 115, 4];
+    place(&mut l, &mut w, watcher, Block::Observer);
+    assert!(l.change(&mut w, chest, Block::Chest));
+    l.prepare_storage(&mut w, chest);
+    *l.storage_slot(chest, 0).unwrap() = Some(Stack::one(2256));
+    *l.storage_slot(chest, 9).unwrap() = Some(Stack::one(2262));
+    for (time, signal) in [(0, 1), (2400, 7)] {
+        for t in time..=time + 4 {
+            l.time = t;
+            l.step_machines(&mut w, &[]);
+            assert_eq!(l.machines.signal(P), 15);
+            // The first record fills the empty tray. Later swaps preserve occupancy.
+            assert_eq!(
+                l.machines.signal(watcher),
+                if matches!(t, 2 | 3) { 15 } else { 0 }
+            );
+        }
+        assert_eq!(l.machines.signal(Q), signal);
+    }
+    assert!(l.change(&mut w, chest, Block::Air));
+    for t in 5640..=5642 {
+        l.time = t;
+        l.step_machines(&mut w, &[]);
+    }
+    assert_eq!(l.machines.signal(P), 0);
+    assert_eq!(l.machines.signal(Q), 7);
+}
+
+#[test]
+fn playlist_ejection_advances_immediately_and_breaking_drops_only_the_tray() {
+    let (mut l, mut w, mut actor) = (Life::default(), World::new(77), Explorer::default());
+    let chest = [15, 116, 4];
+    place(&mut l, &mut w, P, Block::Jukebox);
+    actor.pack.items.belt[0] = Some(Stack::one(2256));
+    command(&mut l, &mut w, &mut actor, P, Command::Use);
+    assert!(actor.pack.items.belt[0].is_none());
+    assert!(l.change(&mut w, chest, Block::TrappedChest));
+    assert!(l.open_storage(&mut w, chest));
+    *l.storage_slot(chest, 6).unwrap() = Some(Stack::one(2257));
+    l.time = 8;
+    command(&mut l, &mut w, &mut actor, P, Command::Use);
+    assert_eq!(drops(&l, 2256), [Stack::one(2256)]);
+    assert!(l.entities[0].at[1] > 117.);
+    assert_eq!(l.furnishings.records[&P].disc, 2257);
+    assert_eq!(l.furnishings.records[&P].started, 8);
+    assert_eq!(l.machines.signal(P), 15);
+    assert!(l.chest(chest).unwrap()[6].is_none());
+    l.time += 2540;
+    l.tick_playlists(&mut w);
+    assert_eq!(l.furnishings.records[&P].started, l.time);
+    *l.storage_slot(chest, 1).unwrap() = Some(Stack::one(2258));
+    assert!(l.change(&mut w, P, Block::Air));
+    l.tick_playlists(&mut w);
+    assert_eq!(drops(&l, 2257), [Stack::one(2257)]);
+    assert_eq!(l.machines.signal(P), 0);
+    assert!(!l.playlists.contains_key(&P));
+    assert!(!l.furnishings.records.contains_key(&P));
+    assert_eq!(l.chest(chest).unwrap()[1], Some(Stack::one(2258)));
+}
+
+#[test]
 fn saved_chest_keeps_harness_colors_and_legacy_saddles_separate() {
     let mut life = Life::default();
     let saddle: Stack = serde_json::from_str(r#"{"id":329,"meta":0,"count":1}"#).unwrap();
@@ -635,6 +884,7 @@ fn editing_requires_a_live_sign_within_reach_and_an_explicit_reopen() {
     for block in [Block::StandingSign, Block::WallSign] {
         let (mut w, mut life, mut a) = (World::new(77), Life::default(), Explorer::default());
         let write = Command::WriteSign(3, ['B'; 15]);
+        let back = block == Block::WallSign;
         place(&mut life, &mut w, P, block);
         command(&mut life, &mut w, &mut a, P, Command::Use);
         assert!(matches!(a.station, Station::Sign(_)));
@@ -643,7 +893,10 @@ fn editing_requires_a_live_sign_within_reach_and_an_explicit_reopen() {
         life.act(&mut w, &mut a, lost, false, Some(write));
         assert!(!life.furnishings.signs.contains_key(&P));
         command(&mut life, &mut w, &mut a, P, write);
-        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        assert_eq!(
+            life.furnishings.signs.face(&P, back).unwrap()[3],
+            "B".repeat(15)
+        );
         let mut distant = aim(P);
         distant.feet[0] += 10.;
         life.act(
@@ -661,7 +914,10 @@ fn editing_requires_a_live_sign_within_reach_and_an_explicit_reopen() {
             P,
             Command::WriteSign(3, ['D'; 15]),
         );
-        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        assert_eq!(
+            life.furnishings.signs.face(&P, back).unwrap()[3],
+            "B".repeat(15)
+        );
         command(&mut life, &mut w, &mut a, P, Command::Use);
         assert!(life.change(&mut w, P, Block::Air));
         command(&mut life, &mut w, &mut a, P, write);
@@ -670,7 +926,10 @@ fn editing_requires_a_live_sign_within_reach_and_an_explicit_reopen() {
         place(&mut life, &mut w, P, block);
         command(&mut life, &mut w, &mut a, P, Command::Use);
         command(&mut life, &mut w, &mut a, P, write);
-        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        assert_eq!(
+            life.furnishings.signs.face(&P, back).unwrap()[3],
+            "B".repeat(15)
+        );
     }
 }
 
@@ -745,6 +1004,181 @@ fn chest_rows_keep_independent_pairs_facing_and_drops() {
 }
 
 #[test]
+fn copper_chests_require_stone_or_copper_but_always_release_their_contents() {
+    for finish in 0..8 {
+        let chest = Block::from_item(241, finish).unwrap().chest_pose(1, 0);
+        for (tool, recover) in [(270, false), (285, false), (274, true), (762, true)] {
+            let mut w = World::with_generator(42, Generator::Void);
+            let (mut l, mut a) = (Life::default(), Explorer::default());
+            place(&mut l, &mut w, P, chest);
+            assert!(l.open_storage(&mut w, P));
+            *l.storage_slot(P, 7).unwrap() = Some(DIAMONDS);
+            a.pack.items.belt[0] = Some(Stack::one(tool));
+            for _ in 0..400 {
+                if l.act(&mut w, &mut a, aim(P), true, None).changed == Some(P) {
+                    break;
+                }
+            }
+            assert_eq!(at(&mut w, P), Block::Air);
+            assert_eq!(drops(&l, 264), [DIAMONDS]);
+            let expected = Stack {
+                meta: finish,
+                ..Stack::one(241)
+            };
+            assert_eq!(
+                drops(&l, 241).as_slice(),
+                recover.then_some(expected).as_slice(),
+                "{chest:?} with {tool}"
+            );
+        }
+    }
+}
+
+#[test]
+fn placed_copper_chest_pairs_share_the_lighter_finish_and_keep_the_old_slots() {
+    for (existing, placed, finish) in [(3, 1, 1), (5, 7, 5), (6, 3, 2), (2, 4, 0)] {
+        let mut w = World::with_generator(42, Generator::Void);
+        let (mut l, mut a) = (Life::default(), Explorer::default());
+        let first = Block::from_item(241, existing).unwrap().chest_pose(2, 0);
+        place(&mut l, &mut w, P, first);
+        assert!(l.open_storage(&mut w, P));
+        *l.storage_slot(P, 7).unwrap() = Some(DIAMONDS);
+        let mut viewer = Explorer {
+            station: Station::Chest(P),
+            ..Default::default()
+        };
+        assert!(l.validate_station(&mut w, &mut viewer, aim(P).feet));
+
+        let ground = [16, 114, 4];
+        w.set(16, 114, 4, Block::Stone);
+        a.pack.items.belt[0] = Some(Stack {
+            meta: placed,
+            ..Stack::one(241)
+        });
+        let ray = Aim {
+            hit: Some((ground, Q)),
+            ..aim(Q)
+        };
+        assert_eq!(
+            l.act(&mut w, &mut a, ray, false, Some(Command::Use))
+                .changed,
+            Some(Q)
+        );
+        assert_eq!(a.pack.items.belt[0], None);
+        assert!(!l.validate_station(&mut w, &mut viewer, aim(P).feet));
+        assert_eq!(viewer.station, Station::Closed);
+        reload(&mut l, &mut w);
+        assert_eq!(at(&mut w, P).chest_partner(P), Some((Q, at(&mut w, Q))));
+        for p in [P, Q] {
+            let pick = crate::placement::pick(at(&mut w, p)).unwrap();
+            assert_eq!(
+                pick,
+                Stack {
+                    meta: finish,
+                    ..Stack::one(241)
+                }
+            );
+            assert!(l.open_storage(&mut w, p));
+            let view = l.chest_view(p).unwrap();
+            assert_eq!(view.len(), 54);
+            assert_eq!(view[7], Some(DIAMONDS));
+            assert_eq!(view.iter().flatten().count(), 1);
+        }
+    }
+}
+
+#[test]
+fn crouching_joins_only_a_matching_chest_side_and_aligns_to_the_selected_half() {
+    for (first, item, pair) in [
+        (Block::Chest.chest_pose(2, 0), 54, true),
+        (Block::TrappedChest.chest_pose(0, 0), 239, true),
+        (Block::CopperChest.chest_pose(2, 0), 241, true),
+        (Block::Chest.chest_pose(1, 0), 54, false),
+        (Block::Chest.chest_pose(2, 0), 239, false),
+        (Block::Chest.chest_pose(2, 1), 54, false),
+    ] {
+        let mut w = World::with_generator(42, Generator::Void);
+        let (mut l, mut a) = (Life::default(), Explorer::default());
+        place(&mut l, &mut w, P, first);
+        let mut player = Player::new(w.seed());
+        player.feet = [18.5, 114., 4.5];
+        player.yaw = -std::f32::consts::FRAC_PI_2;
+        player.pitch = 0.;
+        player.sneaking = true;
+        let hand = Some(Stack::one(item));
+        a.pack.items.belt[0] = hand;
+        let ray = crate::placement::target(&mut w, &player, hand).unwrap();
+        assert_eq!(ray.hit, (P, Q));
+        let aim = Aim {
+            feet: player.feet,
+            direction: player.forward().into(),
+            slot: 0,
+            hit: Some(ray.hit),
+            can_place: ray.clear_of(&player),
+        };
+        let out = l.act_from(
+            &mut w,
+            &mut a,
+            aim,
+            false,
+            Some(Command::Use),
+            Some(&player),
+        );
+        assert_eq!(out.changed, Some(Q));
+        assert_eq!(a.station, Station::Closed);
+        assert_eq!(a.pack.items.belt[0], None);
+        let placed = at(&mut w, Q);
+        assert_eq!(placed.launch_id(), item);
+        if pair {
+            assert_eq!(placed.chest_turn(), first.chest_turn());
+            assert_eq!(placed.chest_partner(Q), Some((P, at(&mut w, P))));
+        } else {
+            assert_eq!(placed.chest_turn(), 1);
+            assert_eq!(placed.chest_side(), 0);
+            assert_eq!(at(&mut w, P), first);
+        }
+    }
+}
+
+#[test]
+fn crouching_on_top_of_a_chest_does_not_join_a_neighboring_single() {
+    let mut w = World::with_generator(42, Generator::Void);
+    let (mut l, mut a) = (Life::default(), Explorer::default());
+    let single = Block::Chest.chest_pose(2, 0);
+    let below = [16, 114, 4];
+    place(&mut l, &mut w, below, single);
+    place(&mut l, &mut w, P, single);
+    let mut player = Player::new(w.seed());
+    player.feet = aim(Q).feet;
+    player.yaw = 0.;
+    player.pitch = (-0.625_f32).atan2(3.);
+    player.sneaking = true;
+    let hand = Some(Stack::one(54));
+    a.pack.items.belt[0] = hand;
+    let ray = crate::placement::target(&mut w, &player, hand).unwrap();
+    assert_eq!(ray.hit, (below, Q));
+    let aim = Aim {
+        direction: player.forward().into(),
+        hit: Some(ray.hit),
+        can_place: ray.clear_of(&player),
+        ..aim(Q)
+    };
+    let out = l.act_from(
+        &mut w,
+        &mut a,
+        aim,
+        false,
+        Some(Command::Use),
+        Some(&player),
+    );
+    assert_eq!(out.changed, Some(Q));
+    assert_eq!(a.pack.items.belt[0], None);
+    for cell in [below, P, Q] {
+        assert_eq!(at(&mut w, cell), single);
+    }
+}
+
+#[test]
 fn chest_private_inventory_and_trap_signal_follow_the_viewer() {
     let (mut l, mut w, mut a, mut b) = (
         Life::default(),
@@ -777,6 +1211,7 @@ fn chest_private_inventory_and_trap_signal_follow_the_viewer() {
     place(&mut l, &mut w, P, Block::TrappedChest);
     let dust = [15, 115, 5];
     place(&mut l, &mut w, dust, Block::RedstoneWire);
+    assert!(!l.machines.interact(&mut w, dust, 0));
     for player in [&mut a, &mut b] {
         command(&mut l, &mut w, player, P, Command::Use);
     }
@@ -788,6 +1223,43 @@ fn chest_private_inventory_and_trap_signal_follow_the_viewer() {
     assert_eq!(l.machines.signal(P), 1);
     l.close(&mut b, aim(P).feet);
     assert_eq!(l.machines.signal(P), 0);
+}
+
+#[test]
+fn trapped_chest_viewers_power_only_the_conductor_below_and_release_on_reload() {
+    for (floor, conducts) in [(Block::Stone, true), (Block::Glass, false)] {
+        let mut w = World::with_generator(8, Generator::Void);
+        let mut l = Life::default();
+        let mut viewers = [Explorer::default(), Explorer::default()];
+        let below = [16, 114, 4];
+        let side = [15, 115, 6];
+        place(&mut l, &mut w, P, Block::TrappedChest);
+        w.set(15, 114, 4, floor);
+        place(&mut l, &mut w, below, Block::RedstoneWire);
+        place(&mut l, &mut w, [15, 115, 5], Block::Stone);
+        place(&mut l, &mut w, side, Block::RedstoneWire);
+        l.machines.tick(&mut w, 0);
+        for (tick, index, count) in [(1, 0, 1), (2, 1, 2), (3, 1, 1), (4, 0, 0), (5, 0, 1)] {
+            let viewer = &mut viewers[index];
+            if viewer.station == Station::Closed {
+                command(&mut l, &mut w, viewer, P, Command::Use);
+            } else {
+                l.close(viewer, aim(P).feet);
+            }
+            l.machines.tick(&mut w, tick);
+            assert_eq!(l.machines.signal(P), count);
+            assert_eq!(l.machines.signal(below), if conducts { count } else { 0 });
+            assert_eq!(l.machines.signal(side), 0);
+        }
+        reload(&mut l, &mut w);
+        assert_eq!(at(&mut w, P), Block::TrappedChest);
+        assert_eq!(at(&mut w, below).wire_lit(), conducts);
+        l.check_storage(&w);
+        l.machines.tick(&mut w, 6);
+        assert_eq!(l.machines.signal(P), 0);
+        assert_eq!(l.machines.signal(below), 0);
+        assert!(!at(&mut w, below).wire_lit());
+    }
 }
 
 #[test]
@@ -844,7 +1316,7 @@ fn blast_leaves_one_chest_free_to_rejoin_without_losing_items() {
     assert_eq!(at(&mut w, Q).chest_side(), 0);
     let single = Block::Chest.chest_pose(2, 0);
     place(&mut l, &mut w, P, single);
-    l.join_chest(&mut w, P, single);
+    l.join_chest(&mut w, P, single, None);
     assert!(l.open_storage(&mut w, Q));
     assert_eq!(l.chest_view(Q).unwrap()[27], Some(DIAMONDS));
 }

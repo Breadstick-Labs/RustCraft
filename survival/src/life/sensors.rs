@@ -50,12 +50,15 @@ impl Life {
                         }
                     }),
                     23 => fullness(9, self.machines.dispenser_stacks(q).map(cargo)),
-                    28 => self
-                        .fleet
-                        .cart_contents(q, w, &self.machines)
-                        .map_or(0, |(slots, contents)| {
-                            fullness(slots, contents.iter().copied().map(cargo))
-                        }),
+                    28 => match self.fleet.detected_command(q, w, &self.machines) {
+                        Some(id) => self.logic.cart_output(id),
+                        None => self.fleet.cart_contents(q, w, &self.machines).map_or(
+                            0,
+                            |(slots, contents)| {
+                                fullness(slots, contents.iter().copied().map(cargo))
+                            },
+                        ),
+                    },
                     4290 => self.village_signal(q, b).unwrap_or(0),
                     4327 | 4328 | 4354..=4366 => {
                         if b.launch_id() == 4328 {
@@ -100,6 +103,12 @@ impl Life {
             })
             .collect();
         self.machines.update_readings(readings);
+        let frames = &self.furnishings.frames;
+        self.machines
+            .update_frame_readings(!frames.is_empty(), |p, normal| {
+                let frame = frames.get(&p)?;
+                (frame.normal.map(i32::from) == normal).then(|| frame.signal())
+            });
     }
 }
 

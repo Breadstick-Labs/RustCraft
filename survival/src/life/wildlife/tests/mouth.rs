@@ -187,6 +187,37 @@ fn fox_harvest_reserves_a_berry_only_if_free_and_respects_the_world_rule() {
 }
 
 #[test]
+fn fox_harvest_releases_one_loose_glow_berry_without_replacing_the_mouthful() {
+    let (initial, mut w) = arena();
+    let site = [0, Y, 1];
+    for age in [None, Some(9)] {
+        for held in [None, Some(Stack::one(388))] {
+            let mut life = initial.clone();
+            let a = add(&mut life, Creature::Fox, 0, 0);
+            let b = add(&mut life, Creature::Fox, 1, 0);
+            if let Some(item) = held {
+                life.fox_equip(a, item);
+            }
+            let ripe = Block::cave_vine(age, true);
+            w.set(0, Y, 1, ripe);
+            life.rules.mob_griefing = false;
+            life.forage_bite(&mut w, Creature::Fox, site, a);
+            assert_eq!(at(&mut w, site), ripe);
+            assert_eq!(life.entities.len(), 2);
+            life.rules.mob_griefing = true;
+            life.forage_bite(&mut w, Creature::Fox, site, a);
+            assert_eq!(at(&mut w, site), Block::cave_vine(age, false));
+            life = restart(&life);
+            life.forage_bite(&mut w, Creature::Fox, site, b);
+            assert_eq!(life.carried(mob(&life, a)), held);
+            assert_eq!(life.carried(mob(&life, b)), None);
+            assert_eq!(life.entities.len(), 3);
+            assert!(matches!(life.entities[2].body, Body::Drop(s) if s == Stack::one(199)));
+        }
+    }
+}
+
+#[test]
 fn fox_box_has_one_owner_after_pickup_exchange_and_void_loss() {
     let (mut l, mut w) = arena();
     let at = point(0, 0);
@@ -207,6 +238,11 @@ fn fox_box_has_one_owner_after_pickup_exchange_and_void_loss() {
     assert_eq!(l.entities.len(), 1);
     assert!(safe(&l));
     assert_eq!(l.shulkers.packed[&item.meta][1], Some(Stack::one(264)));
+    let mut view = l.village_view(player, 99, &l.visible(player));
+    assert_eq!(view.fox_item(id), Some(Stack::one(item.id)));
+    assert!(view.valid());
+    view.fox_items[0].1 = item;
+    assert!(!view.valid());
     let mut bad = restart(&l);
     bad.drop_stack(at, item);
     assert!(!safe(&bad));

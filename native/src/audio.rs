@@ -26,6 +26,7 @@ use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{self, SyncSender};
 use web_time::{Duration, Instant};
+pub(crate) use wildlife::head_call;
 
 mod ink;
 

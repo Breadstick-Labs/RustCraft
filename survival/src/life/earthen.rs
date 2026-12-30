@@ -51,7 +51,7 @@ pub(super) struct Stores {
 }
 
 fn is_book(s: Stack) -> bool {
-    matches!(s.id, 340 | 386 | 403)
+    matches!(s.id, 340 | 386 | 403 | 845 | 846)
 }
 
 fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Store>, D::Error> {
@@ -136,17 +136,23 @@ fn slot_at(b: Block, p: Cell, adjacent: Cell, eye: Point, ray: Point) -> Option<
     if t < 0. || !(0. ..=1.).contains(&x) || !(0. ..=1.).contains(&y) {
         return None;
     }
-    if b.is_wood_shelf() {
-        return Some(((x * 3.) as usize).min(2));
-    }
-    let col = if x < 5. / 16. {
-        0
-    } else if x < 11. / 16. {
-        1
-    } else {
-        2
-    };
-    Some(col + if y >= 0.5 { 0 } else { 3 })
+    // Both fronts divide into equal thirds. Book rows count down from
+    // the top, so a press exactly on the midline belongs to the lower row.
+    let column = ((x * 3.) as usize).min(2);
+    let lower = !b.is_wood_shelf() && y <= 0.5;
+    Some(column + 3 * usize::from(lower))
+}
+
+// Decoration and contents take separate draws. Looking at a shell never
+// opens a container or reveals which one has a trial key.
+fn trial_roll(seed: u64, p: Cell) -> u64 {
+    p.into_iter()
+        .fold(seed, |seed, n| crate::environment::mix(seed ^ n as u64))
+}
+
+fn trial_shell(seed: u64, p: Cell) -> Stack {
+    let front = [733, 735, 741][(trial_roll(seed ^ 0x706f_7473, p) % 3) as usize];
+    Stack::pot([336, 336, 336, front]).expect("trial sherd")
 }
 
 impl Life {
@@ -159,7 +165,12 @@ impl Life {
         actor: &Explorer,
     ) -> crate::furnishings::Furnishings {
         let mut view = self.furnishings.view_in(w, feet, actor);
-        if !self.earthen.cells.is_empty() {
+        let generated: Vec<_> = w
+            .site_pots_near(feet.map(|v| v.floor() as i32), 32)
+            .filter(|p| !self.earthen.cells.contains_key(p))
+            .map(|p| (p, trial_shell(w.seed(), p)))
+            .collect();
+        if !self.earthen.cells.is_empty() || !generated.is_empty() {
             let pots = crate::furnishings::near(&self.earthen.cells, feet)
                 .filter_map(|(cell, store)| {
                     let Store::PatternedPot { pot, .. } = store else {
@@ -167,6 +178,7 @@ impl Life {
                     };
                     (w.loaded_block(*cell)?.launch_id() == 4328).then_some((cell, pot))
                 })
+                .chain(generated.iter().map(|(cell, pot)| (cell, pot)))
                 .collect();
             view.pots = crate::furnishings::closest(pots, feet, None);
         }
@@ -190,6 +202,18 @@ impl Life {
                 .and_then(Store::pattern)
                 .unwrap_or(Stack::one(4328))
         })
+    }
+
+    /// Before the first hit the generated pot may have no saved store yet.
+    pub(super) fn pot_at(&self, w: &World, p: Cell, block: Block) -> Option<Stack> {
+        let shell = self.pot_item(p, block)?;
+        if w.generator().has_fields()
+            && w.edited_block(p).is_none()
+            && !self.earthen.cells.contains_key(&p)
+        {
+            return Some(trial_shell(w.seed(), p));
+        }
+        Some(shell)
     }
 
     pub(super) fn place_pattern(&mut self, p: Cell, stack: Stack) {
@@ -257,39 +281,47 @@ impl Life {
     // pot as an explicit empty record so returning to it never rerolls.
     pub(super) fn prepare_pot(&mut self, w: &World, p: Cell) {
         if w.edited_block(p).is_none() {
-            self.prepare_trial_pot(w.seed(), p);
+            self.prepare_trial_pot(w, p);
         } else {
             self.earthen.cells.entry(p).or_insert(Store::Pot(None));
         }
     }
 
-    pub(super) fn prepare_trial_pot(&mut self, seed: u64, p: Cell) {
+    pub(super) fn prepare_trial_pot(&mut self, w: &World, p: Cell) {
         self.earthen.cells.entry(p).or_insert_with(|| {
-            use crate::environment::mix;
-            let r = p.into_iter().fold(seed, |seed, n| mix(seed ^ n as u64));
-            // Keep the full corridor distribution. The unregistered Creator
-            // music box disc leaves its pot empty rather than rerolling.
+            let r = trial_roll(w.seed(), p);
+            // Keep the same corridor distribution, including the previous
+            // five empty tickets on older generator profiles.
             let (id, low, span) = match r % 351 {
                 0..125 => (388, 1, 3),
                 125..225 => (262, 2, 7),
                 225..325 => (265, 1, 2),
                 325..335 => (675, 1, 1),
+                335..340 if w.generator().has_fields() => (2273, 1, 1),
                 335..340 => return Store::Pot(None),
                 340..345 => (264, 1, 2),
                 345..350 => (144, 1, 1),
                 _ => (57, 1, 1),
             };
-            Store::Pot(Some(Stack {
+            let slot = Some(Stack {
                 count: low + ((r >> 32) % span) as u8,
                 ..Stack::one(id)
-            }))
+            });
+            if w.generator().has_fields() {
+                Store::PatternedPot {
+                    pot: trial_shell(w.seed(), p),
+                    slot,
+                }
+            } else {
+                Store::Pot(slot)
+            }
         });
     }
 
     fn storable(&self, s: Stack) -> bool {
         s.valid()
             && self.exact_home(s)
-            && (s.id != 386 || self.library.available(s))
+            && (!matches!(s.id, 386 | 845) || self.library.available(s))
             && (s.id != 421 || s.meta == 0 || self.library.tag_name(s).is_some())
     }
 
@@ -347,6 +379,7 @@ impl Life {
         }
         books[i] = Some(Stack { count: 1, ..s });
         *last = i as u8 + 1;
+        self.machines.vibrate(w, p, self.time, 11, false);
         true
     }
 
@@ -387,6 +420,7 @@ impl Life {
                     Block::chiseled_bookshelf(b.storage_turn(), mask & !(1 << i)),
                 )
             {
+                self.machines.vibrate(w, p, self.time, 11, false);
                 return book.take();
             }
         }
@@ -413,6 +447,10 @@ impl Life {
         let [x, y, z] = aim.feet;
         let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
         let slot = if b.is_wood_shelf() {
+            // A shelf trades with the hotbar, never with the offhand.
+            if a.acting != Hand::Main {
+                return None;
+            }
             let col = slot_at(b, p, adjacent, eye, aim.direction)?;
             out.changed = self.swap_shelves(w, a, aim, col, b);
             return Some(out);
@@ -429,8 +467,13 @@ impl Life {
                 }
                 return Some(out);
             }
-            if held.is_none_or(|s| !is_book(s)) {
+            // A vacant front slot takes the click even when a block is
+            // selected. Keep the empty-hand offer for an offhand book.
+            if held.is_none() && a.acting == Hand::Main && a.gear.offhand.is_some_and(is_book) {
                 return None;
+            }
+            if held.is_none_or(|s| !is_book(s)) {
+                return Some(out);
             }
             Some(i)
         } else {
@@ -443,10 +486,7 @@ impl Life {
             && self.fill_earthen(w, p, s, slot)
         {
             // Pots must transfer finite grants just like dispensers and carts.
-            if a.mode != crate::progress::Mode::Creative
-                || !s.creative_copyable()
-                || s.id == 386 && s.meta != 0
-            {
+            if a.mode != crate::progress::Mode::Creative || !s.creative_copyable() {
                 consume(a.held_mut(aim.slot));
             }
             a.journal.use_item(s.id);
@@ -469,7 +509,7 @@ fn earthen_trial_loot_is_lazy_deterministic_and_spent_across_reload() {
     let generated = life.earthen.stacks().next().unwrap();
     assert!(generated.valid());
     let mut copy = Life::default();
-    copy.prepare_trial_pot(w.seed(), p);
+    copy.prepare_trial_pot(&w, p);
     assert_eq!(copy.earthen.stacks().next(), Some(generated));
     life.earthen.cells.insert(p, Store::Pot(None));
     life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();

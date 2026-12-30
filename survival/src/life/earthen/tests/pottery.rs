@@ -122,7 +122,7 @@ fn earthen_rejects_malformed_materials_and_shells() {
         1 << 20,
         (1 << 20) | 1,
         (1 << 20) | 5 << 15,
-        (1 << 20) | 6 | 10 << 10,
+        (1 << 20) | 6 | 24 << 10,
         (1 << 21) | 9,
         u64::MAX,
     ] {
@@ -236,6 +236,29 @@ fn earthen_pattern_turns_with_placement_and_survives_storage_pick_and_mining() {
             assert_eq!(drops(&life), [Stack::one(264), shell]);
         } else {
             assert_eq!(drops(&life), [264, 680, 681, 693, 694].map(Stack::one));
+        }
+    }
+}
+
+#[test]
+fn earthen_tridents_and_mining_tools_shatter_the_pattern_but_shears_lift_it() {
+    let pot = grid([680, 681, 693, 694]).result(true).unwrap();
+    for tool in [531, 256, 257, 258, 267, 292, 678, 359] {
+        let (mut life, mut w, mut a) = (Life::default(), World::new(77), Explorer::default());
+        assert!(life.change(&mut w, P, Block::decorated_pot(2, false, false)));
+        life.place_pattern(P, pot);
+        assert!(life.fill_earthen(&mut w, P, Stack::one(264), None));
+        a.pack.items.belt[0] = Some(Stack::one(tool));
+        assert_eq!(life.act(&mut w, &mut a, AIM, true, None).changed, Some(P));
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(tool)));
+        if tool == 359 {
+            assert_eq!(drops(&life), [Stack::one(264), pot]);
+        } else {
+            assert_eq!(
+                drops(&life),
+                [264, 680, 681, 693, 694].map(Stack::one),
+                "tool {tool}"
+            );
         }
     }
 }
@@ -444,4 +467,129 @@ fn earthen_dragon_fireball_shatters_a_wet_pot_but_a_splash_bottle_does_not() {
             assert!(drops(&life).is_empty());
         }
     }
+}
+
+#[test]
+fn new_sherds_mix_with_both_saved_layouts_and_shatter_in_order() {
+    for id in 730..=743 {
+        let def = crate::item(id).unwrap();
+        assert!(def.name.ends_with(" Pottery Sherd"));
+        let (_, stack, name) = crate::creative::search(def.key.as_str()).next().unwrap();
+        assert_eq!(name, def.name);
+        assert_eq!(
+            stack,
+            Stack {
+                count: 64,
+                ..Stack::one(id)
+            }
+        );
+        assert!(!Stack { meta: 1, ..stack }.valid());
+        let sides = [id, 336, 681, 699];
+        let mut g = grid(sides);
+        let mut inventory = Inventory::default();
+        let pot = g.collect(true, &mut inventory).unwrap();
+        assert_eq!(g.slots, [None; 9]);
+        assert_eq!(
+            pot.meta,
+            (1 << 20) | u64::from(id - 720) | 2 << 10 | 9 << 15
+        );
+        let saved: Stack = serde_json::from_slice(&serde_json::to_vec(&pot).unwrap()).unwrap();
+        assert_eq!(saved.pot_sides(), Some(sides));
+        let details = crate::labels::tooltip::describe(saved, Default::default()).plain();
+        assert!(details.contains(&format!("Back · {name}")));
+        assert_eq!(saved.pot_faces(2), Some([699, 336, id, 681]));
+    }
+    let pot = grid([730, 731, 742, 743]).result(true).unwrap();
+    let (mut life, mut world, mut actor) = (Life::default(), World::new(77), Explorer::default());
+    assert!(life.change(&mut world, P, Block::decorated_pot(1, false, false)));
+    life.place_pattern(P, pot);
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(life.patterned_pots().collect::<Vec<_>>(), [(P, pot)]);
+    actor.pack.items.belt[0] = Some(Stack::one(278));
+    life.act(&mut world, &mut actor, AIM, true, None);
+    life.reconcile_cell(&mut world, P);
+    assert_eq!(drops(&life), [730, 731, 742, 743].map(Stack::one));
+}
+
+#[test]
+fn earthen_trial_shells_and_corridor_disc_survive_reload_without_duplicate_drops() {
+    let mut sherds = std::collections::BTreeSet::new();
+    for seed in 0..64 {
+        let shell = trial_shell(seed, P);
+        let [back, left, right, front] = shell.pot_sides().unwrap();
+        assert_eq!([back, left, right], [336; 3]);
+        assert!(shell.valid());
+        sherds.insert(front);
+    }
+    assert_eq!(sherds, [733, 735, 741].into_iter().collect());
+    let world = World::new(34);
+    let mut life = Life::default();
+    life.prepare_trial_pot(&world, P);
+    let prize = Stack::one(2273);
+    let shell = trial_shell(world.seed(), P);
+    assert_eq!(life.earthen.stacks().collect::<Vec<_>>(), [prize]);
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    life.prepare_trial_pot(&world, P);
+    assert_eq!(life.pot_item(P, Block::DecoratedPot), Some(shell));
+    life.retire_earthen(P, Block::Air);
+    life.retire_earthen(P, Block::Air);
+    assert_eq!(drops(&life), [prize]);
+}
+
+#[test]
+fn earthen_generated_pad_shows_the_same_sherd_before_pick_and_first_break() {
+    use rustcraft_voxel::{ChunkPos, seed_from_text};
+    let mut w = World::new(seed_from_text("-7407465778742464271"));
+    let mut life = Life::default();
+    let supply = [204, -18, 274];
+    assert!(at(&mut w, supply).is_chest());
+    let p @ [x, y, z] = w.site_pots_near(supply, 1).next().expect("chamber pot");
+    let block = at(&mut w, p);
+    let shell = trial_shell(w.seed(), p);
+    let aim = Aim {
+        feet: [x as f32 + 0.5, y as f32 - 1., z as f32 + 3.5],
+        hit: Some((p, [x, y, z + 1])),
+        ..AIM
+    };
+    let mut actor = Explorer {
+        mode: Mode::Creative,
+        ..Default::default()
+    };
+    let pos = ChunkPos::at(x, z);
+    let loaded = w.loaded_count();
+    let view = life.furnishing_view(&w, aim.feet, &actor);
+    assert_eq!(view.pots.get(&p), Some(&shell));
+    assert_eq!(w.loaded_count(), loaded);
+    assert!(life.earthen.is_empty());
+    w.unload(pos);
+    assert!(
+        !life
+            .furnishing_view(&w, aim.feet, &actor)
+            .pots
+            .contains_key(&p)
+    );
+    assert_eq!(at(&mut w, p), block);
+    life.act(&mut w, &mut actor, aim, false, Some(Command::PickBlock));
+    assert_eq!(actor.pack.items.belt[0], Some(shell));
+    assert!(life.earthen.is_empty());
+    actor.mode = Mode::Survival;
+    actor.pack.items.belt[0] = Some(Stack::one(278));
+    life.act(&mut w, &mut actor, aim, true, None);
+    assert_eq!(at(&mut w, p), Block::Air);
+    let broken = drops(&life);
+    assert!(broken.contains(&Stack {
+        count: 3,
+        ..Stack::one(336)
+    }));
+    assert!(broken.contains(&Stack::one(shell.pot_sides().unwrap()[3])));
+    assert_eq!(broken.len(), 3);
+    assert!(life.change(&mut w, p, block));
+    assert_eq!(life.pot_at(&w, p, block), Some(Stack::one(4328)));
+    assert_eq!(life.empty_earthen(&mut w, p, None, |_| true), None);
+    assert!(
+        !life
+            .furnishing_view(&w, aim.feet, &actor)
+            .pots
+            .contains_key(&p)
+    );
 }

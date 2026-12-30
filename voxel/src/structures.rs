@@ -25,9 +25,9 @@ mod view;
 use brush::Brush;
 pub(crate) use plan::sites_near;
 pub use plan::{
-    Site, allay_homes, bastion_posts, captive_groups, dolphin_site, in_ocean_monument,
-    in_pillager_outpost, mansion_residents, monument_residents, ruin_residents, sites_in,
-    village_camels,
+    Site, allay_homes, bastion_posts, captive_groups, dolphin_site, explorer_site,
+    in_ocean_monument, in_pillager_outpost, mansion_residents, monument_residents, ruin_residents,
+    sites_in, village_camels,
 };
 pub use template_land::{AllayHome, MansionResident};
 pub use template_realms::BastionPool;

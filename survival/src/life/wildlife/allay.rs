@@ -119,7 +119,7 @@ impl Life {
             // unrestricted player must move that claim rather than clone it.
             if a.mode != Mode::Creative
                 || !sample.creative_copyable()
-                || sample.id == 386 && sample.meta != 0
+                || matches!(sample.id, 386 | 845) && sample.meta != 0
             {
                 consume(a.held_mut(slot));
             }

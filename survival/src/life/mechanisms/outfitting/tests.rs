@@ -1,0 +1,193 @@
+use super::*;
+
+const NOZZLE: Cell = [3, 116, 4];
+const SWITCH: Cell = [3, 117, 4];
+const FRONT: Cell = [4, 116, 4];
+const EAST: Cell = [1, 0, 0];
+
+fn rig(piece: Stack) -> (Life, World, Explorer, Player) {
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    let mut w = World::with_generator(7, rustcraft_voxel::Generator::End);
+    w.set(4, 114, 4, Block::Stone);
+    for (at, block) in [(NOZZLE, Block::Dispenser), (SWITCH, Block::Lever)] {
+        assert!(life.change(&mut w, at, block));
+        life.machines.edit(&mut w, at, [1., 0., 0.], [0, -1, 0]);
+    }
+    assert!(
+        life.machines
+            .load_dispenser(&mut w, NOZZLE, piece.id, piece.meta, 1)
+    );
+    assert!(life.machines.interact(&mut w, SWITCH, life.time));
+    let a = Explorer {
+        owner: 44,
+        ..Explorer::default()
+    };
+    (life, w, a, Player::from_pose([4.5, 115., 4.5], 0., 0., 0))
+}
+
+fn pulse(life: &mut Life, w: &mut World, a: &Explorer, p: &Player) {
+    for _ in 0..8 {
+        life.tick_players(w, [(a, p)]);
+        if life.machines.dispenser_stacks(NOZZLE).next().is_none() {
+            return;
+        }
+    }
+    panic!("the magazine was not fired");
+}
+
+fn drops(life: &Life) -> Vec<Stack> {
+    life.entities
+        .iter()
+        .filter_map(|e| {
+            if let Body::Drop(s) = e.body {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_dispenser_equips_its_player_once_without_an_inventory_stop() {
+    let mut helmet = Stack::one(298).with_armor_tint([27, 91, 33]).unwrap();
+    helmet.set_damage(11);
+    let trimmed = Stack::one(311)
+        .with_trim(crate::trim::TEMPLATES[2], Stack::one(265))
+        .unwrap();
+    for piece in [
+        helmet,
+        trimmed,
+        Stack::one(312),
+        Stack::one(313),
+        Stack::one(4321),
+        Stack::one(4256),
+        Stack::one(842),
+    ] {
+        let (mut life, mut w, mut a, mut p) = rig(piece);
+        pulse(&mut life, &mut w, &a, &p);
+        let before: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert_eq!(drops(&before), [piece]);
+        assert!(before.dispensed_armor.is_empty());
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        let slot = piece.armor_slot().unwrap() as usize;
+        assert_eq!(a.gear.armor[slot], Some(piece));
+        assert!(drops(&life).is_empty());
+        a.gear.armor[slot] = None;
+        life.equip_dispensed_armor(&mut a);
+        assert_eq!(a.gear.armor[slot], None);
+    }
+}
+
+#[test]
+fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
+    let piece = Stack::one(306);
+    for occupied in [false, true] {
+        let (mut life, mut w, mut a, p) = rig(piece);
+        if occupied {
+            a.gear.armor[0] = Some(Stack::one(298));
+        }
+        pulse(&mut life, &mut w, &a, &p);
+        assert_eq!(life.dispensed_armor.is_empty(), occupied);
+        a.gear.armor[0] = Some(Stack::one(298));
+        life.equip_dispensed_armor(&mut a);
+        assert_eq!(a.gear.armor[0], Some(Stack::one(298)));
+        assert_eq!(drops(&life), [piece]);
+    }
+    let (mut life, mut w, mut a, p) = rig(piece);
+    pulse(&mut life, &mut w, &a, &p);
+    life.tick_players(&mut w, [(&a, &p)]);
+    life.equip_dispensed_armor(&mut a);
+    assert!(a.gear.armor[0].is_none());
+    assert_eq!(drops(&life), [piece]);
+}
+
+#[test]
+fn simultaneous_nozzles_reserve_one_piece_per_person_and_slot() {
+    let piece = Stack::one(306);
+    let (mut life, mut w, a, p) = rig(piece);
+    let b = Explorer {
+        owner: 22,
+        ..Explorer::default()
+    };
+    let mut fittings = Vec::new();
+    let players = [
+        wildlife::Observer::new(&a, &p),
+        wildlife::Observer::new(&b, &p),
+    ];
+    assert!(!life.dispense_equipment(
+        &mut fittings,
+        &[wildlife::Observer::at(p.feet)],
+        &mut w,
+        FRONT,
+        EAST,
+        piece
+    ));
+    assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, [5, 116, 4], EAST, piece));
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, piece));
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, piece));
+    assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, piece));
+    assert!(life.dispense_equipment(
+        &mut fittings,
+        &players,
+        &mut w,
+        FRONT,
+        EAST,
+        Stack::one(309)
+    ));
+    assert_eq!(
+        fittings.iter().map(|f| f.owner).collect::<Vec<_>>(),
+        [22, 44, 22]
+    );
+    life.stage_armor(fittings);
+    let (mut a, mut b) = (a, b);
+    life.equip_dispensed_armor(&mut a);
+    assert_eq!(a.gear.armor, [Some(piece), None, None, None]);
+    life.equip_dispensed_armor(&mut b);
+    assert_eq!(
+        b.gear.armor,
+        [Some(piece), None, None, Some(Stack::one(309))]
+    );
+    assert!(drops(&life).is_empty());
+}
+
+#[test]
+fn players_and_stands_share_section_and_id_order_and_skip_occupied_slots() {
+    let at = [0, 116, 0];
+    let piece = Stack::one(310);
+    for (stand_x, player_x, owner, player_first) in [
+        (-0.1, 0.5, 0, false),
+        (0.5, -0.1, 44, true),
+        (0.5, 0.5, 0, true),
+        (0.5, 0.5, 44, false),
+    ] {
+        let mut life = Life::default();
+        let mut w = World::new(7);
+        let stand = Creature::ArmorStand;
+        life.entity([stand_x, 116., 0.5], Body::Creature(stand), stand.max_hp());
+        life.entities[0].form = Form::Display {
+            pose: form::DisplayPose::Standing,
+            yaw: 0,
+        };
+        let id = life.next_id;
+        let mut a = Explorer {
+            owner,
+            ..Explorer::default()
+        };
+        let p = Player::from_pose([player_x, 116., 0.5], 0., 0., 0);
+        let players = [wildlife::Observer::new(&a, &p)];
+        let mut fittings = Vec::new();
+        assert!(life.dispense_equipment(&mut fittings, &players, &mut w, at, EAST, piece));
+        assert_eq!(!fittings.is_empty(), player_first);
+        assert!(life.dispense_equipment(&mut fittings, &players, &mut w, at, EAST, piece));
+        assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, at, EAST, piece));
+        assert_eq!(life.displays[&id].appearance().armor, [310, 0, 0, 0]);
+        assert_eq!(fittings.len(), 1);
+        life.stage_armor(fittings);
+        life.equip_dispensed_armor(&mut a);
+        assert_eq!(a.gear.armor[0], Some(piece));
+        assert!(drops(&life).is_empty());
+    }
+}

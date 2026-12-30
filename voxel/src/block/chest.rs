@@ -56,8 +56,8 @@ impl Block {
         }
         let [x, _, z] = self.chest_front();
         let sign = if self.chest_side() == 1 { 1 } else { -1 };
-        p[0] += z * sign;
-        p[2] -= x * sign;
+        p[0] = p[0].checked_add(z * sign)?;
+        p[2] = p[2].checked_sub(x * sign)?;
         Some((p, self.chest_pose(self.chest_turn(), 3 - self.chest_side())))
     }
 }

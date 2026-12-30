@@ -98,7 +98,12 @@ fn checked(values: ShelfView) -> Option<Storage> {
 
 impl Furnishings {
     pub fn receive_shelves(&mut self, values: ShelfView) -> Option<()> {
-        if values.len() > NEARBY_LIMIT {
+        if values.len() > NEARBY_LIMIT
+            || values
+                .iter()
+                .flat_map(|(_, s)| s.slots.iter().flatten())
+                .any(|&s| s.public_cargo() != s)
+        {
             return None;
         }
         self.shelves = checked(values)?;
@@ -158,4 +163,26 @@ fn wood_shelf_view_seeks_over_distant_rows_and_keeps_nearest_stacks() {
         view.keys()
             .all(|[x, y, z]| (x + 1).pow(2) + (y - 90).pow(2) + (z + 16).pow(2) <= 16)
     );
+}
+
+#[test]
+fn a_shelf_saves_the_real_stack_but_shows_only_the_public_one() {
+    let mut host = Furnishings::default();
+    let p = [5, 75, 11];
+    let item = Stack::checked(4337, 4, 1).unwrap();
+    let shelf = Shelf {
+        id: 4354,
+        slots: [None, Some(item), None],
+    };
+    host.shelves.insert(p, shelf);
+    let mut guest = Furnishings::default();
+    assert!(guest.receive_shelves(vec![(p, shelf)]).is_none());
+    let view = host.view([5.5, 75., 11.5]);
+    guest
+        .receive_shelves(view.shelves.into_iter().collect())
+        .unwrap();
+    assert_eq!(guest.shelves[&p].slots[1], Some(Stack::one(4337)));
+    let restored: Furnishings =
+        serde_json::from_slice(&serde_json::to_vec(&host).unwrap()).unwrap();
+    assert_eq!(restored.shelves[&p].slots[1], Some(item));
 }

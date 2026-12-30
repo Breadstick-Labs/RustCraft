@@ -334,3 +334,27 @@ fn only_a_seated_nautilus_rider_uses_loaded_water_for_survival() {
         );
     }
 }
+
+#[test]
+fn dolphins_follow_only_the_actual_moving_shell_driver_without_granting_grace() {
+    for kind in [Nautilus, ZombieNautilus] {
+        let (mut l, mut w, a, mut p, id) = dive(kind, true);
+        l.entity(point(2, -2), Body::Creature(Creature::Dolphin), 10);
+        let dolphin = l.next_id;
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_ne!(l.brains[&dolphin].plan.goal, Goal::Follow);
+        l.control_horse(&a, &p, Some(([0., 1.], false)));
+        l.tick_players(&mut w, [(&a, &p)]);
+        p.relocate(l.follow_horse(id, a.owner).unwrap());
+        assert!(l.horses[&id].moving_nautilus(a.owner, l.time));
+        let mut peer = keeper(17, 0).0;
+        peer.mount = a.mount;
+        l.tick_players(&mut w, [(&peer, &p), (&a, &p)]);
+        let plan = l.brains[&dolphin].plan;
+        assert_eq!(plan.goal, Goal::Follow, "{kind:?}");
+        assert_eq!(plan.focus, Some(brain::Focus::Player(a.owner)));
+        assert!(l.swimmers_in_tow.is_empty());
+        l.tick_players(&mut w, [(&peer, &p)]);
+        assert_ne!(l.brains[&dolphin].plan.goal, Goal::Follow);
+    }
+}

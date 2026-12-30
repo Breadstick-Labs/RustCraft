@@ -79,6 +79,13 @@ impl Machines {
             let id = n.id;
             let block = if matches!(id, 247 | 248) {
                 w.edited_block(p).unwrap_or_else(|| read(w, p))
+            } else if matches!(id, 55 | 69 | 77) {
+                // An adjacent update can wake dust or a switch across an unloaded
+                // seam. Sample its saved pose without generating terrain.
+                // A real power edge still goes through the normal write.
+                w.loaded_block(p)
+                    .or_else(|| w.edited_block(p))
+                    .unwrap_or_else(|| read(w, p))
             } else {
                 read(w, p)
             };
@@ -262,6 +269,12 @@ impl Machines {
 
     fn propagate(&mut self, w: &mut World, p: Cell, id: u16, block: Block) {
         let next = if id == 55 {
+            if block.is_wire_dot() && self.wire_connected(w, p) {
+                // Once joined, disconnected dust should return to a cross.
+                // A new arm can power receivers even at the same strength.
+                self.write(w, p, Block::wire_state(false, block.wire_lit()));
+                self.wake_neighbors(p, true);
+            }
             self.dust(w, p)
         } else if self.adjacent(w, p) > 0 {
             15
@@ -275,7 +288,7 @@ impl Machines {
                 .max()
                 .unwrap_or(0)
         };
-        if (block == Block::LitWire || block.rail_powered()) != (next != 0) {
+        if (block.wire_lit() || block.rail_powered()) != (next != 0) {
             self.receivers.insert(p);
         }
         let node = self.nodes.get_mut(&p).unwrap();
@@ -428,9 +441,12 @@ impl Machines {
             let block = read(w, head);
             if block == Block::PistonHead {
                 // Qualify a pre-1.5 head in place, without replaying the stroke.
+                self.nodes.get_mut(&p).unwrap().pushed = None;
                 self.write(w, head, Block::piston_head(facing));
             } else if block.head_direction() != Some(facing) {
-                self.nodes.get_mut(&p).unwrap().signal = 0;
+                let base = self.nodes.get_mut(&p).unwrap();
+                base.signal = 0;
+                base.pushed = None;
                 prev = 0;
             }
         }

@@ -148,6 +148,7 @@ impl Desktop {
             .life
             .encounter_view(&world, self.player.feet, &self.explorer);
         self.journal.seen_goals = self.explorer.journal.bits();
+        self.journal.seen_recipes = self.explorer.journal.learned_recipes();
         self.confirm_delete = false;
         self.input.reset_commands();
         self.slot = Some(slot);

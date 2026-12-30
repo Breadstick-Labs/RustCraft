@@ -39,7 +39,10 @@ pub(super) fn show(
         if let Some(stack) = result {
             tooltip::item(&preview, stack, "Requires a redstone pulse", false);
         } else {
-            tooltip::hint(&preview, "No recipe", false);
+            let grid = rustcraft_survival::CraftGrid {
+                slots: slots.try_into().expect("nine crafter cells"),
+            };
+            tooltip::hint(&preview, grid.shield_hint().unwrap_or("No recipe"), false);
         }
         let p = ui.painter();
         classic::well(p, rect, false, result.is_some());

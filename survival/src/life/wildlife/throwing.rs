@@ -136,7 +136,13 @@ impl Brain {
         .map(Mark::creature)
     }
 
-    pub(super) fn throw_plan(&mut self, w: &mut World, s: &Senses, difficulty: Difficulty) -> Plan {
+    pub(super) fn throw_plan(
+        &mut self,
+        w: &mut World,
+        s: &Senses,
+        difficulty: Difficulty,
+        caravan: Option<Plan>,
+    ) -> Plan {
         let target = (difficulty != Difficulty::Peaceful && !s.ridden)
             .then(|| self.opponent(w, s))
             .flatten();
@@ -147,6 +153,11 @@ impl Brain {
             self.defend = None;
             return if self.kind == SnowGolem {
                 self.roam(w, s, 0.046, 6.)
+            } else if let Some(plan) = caravan
+                && !s.ridden
+                && s.mate.is_none()
+            {
+                plan
             } else {
                 self.farm_animal(w, s)
             };

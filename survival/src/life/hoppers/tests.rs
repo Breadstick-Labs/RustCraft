@@ -34,6 +34,7 @@ fn scene() -> (Life, World) {
 fn step(l: &mut Life, w: &mut World, ticks: usize) {
     for _ in 0..ticks {
         l.time += 1;
+        l.tick_playlists(w);
         l.machines.tick(w, l.time);
         l.tick_hoppers(w, &[center(P)]);
     }

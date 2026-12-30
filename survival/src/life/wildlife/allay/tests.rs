@@ -359,6 +359,68 @@ fn courier_transfers_a_single_packed_home_claim_instead_of_deleting_its_contents
 }
 
 #[test]
+fn courier_matches_bundle_color_and_returns_each_nested_item_once_after_death() {
+    let (mut l, mut w, id) = pen();
+    let dim = crate::travel::Dimension::of(&w);
+    let wrap = |l: &mut Life, color, item| {
+        let mut cursor = Some(Stack::one(color));
+        let mut slot = Some(item);
+        assert!(l.bundles.click(dim, &mut cursor, &mut slot, false));
+        assert_eq!(slot, None);
+        cursor.unwrap()
+    };
+    // The same color and fullness can represent different physical bundles.
+    let sample = wrap(
+        &mut l,
+        781,
+        Stack {
+            count: 5,
+            ..Stack::one(266)
+        },
+    );
+    let inner = wrap(&mut l, 780, Stack::one(264));
+    let cargo = wrap(&mut l, 781, inner);
+    assert_eq!(sample.bundle_weight(), cargo.bundle_weight());
+    assert_ne!(sample.payload(), cargo.payload());
+    give(&mut l, sample);
+    pile(&mut l, Stack::one(782), NEST, 10);
+    pile(&mut l, cargo, NEST, 10);
+    visit(&mut l, &mut w, 99, HOME);
+    l = save(&l);
+    assert_eq!(l.allay_sample(id), Some(sample));
+    assert_eq!(l.families.allays[&id].cargo, Some(cargo));
+    let mut view = l.village_view(HOME, 99, &l.visible(HOME));
+    assert_eq!(view.allay_item(id), Some(Stack::one(sample.id)));
+    assert!(view.valid());
+    view.allay_items[0].1 = sample;
+    assert!(!view.valid());
+    Life::check_custody([(dim, &l)].into_iter(), std::iter::empty()).unwrap();
+
+    l.entities[0].health = 1;
+    let mut other = actor(8, None);
+    press(&mut l, &mut w, &mut other, Attack);
+    assert!(l.families.allays.is_empty());
+    for item in [sample, cargo, inner, Stack::one(782)] {
+        assert_eq!(l.physical_stacks().filter(|s| *s == item).count(), 1);
+    }
+    for e in &mut l.entities {
+        e.age = 10;
+    }
+    l.collect_drops(&mut other, NEST);
+    let copy = serde_json::to_vec(&(l, other)).unwrap();
+    let (mut l, mut other): (Life, Explorer) = serde_json::from_slice(&copy).unwrap();
+    Life::check_custody([(dim, &l)].into_iter(), [&other].into_iter()).unwrap();
+    let belt = &mut other.pack.items.belt;
+    assert!(belt.contains(&Some(sample)));
+    let loaded = belt.iter_mut().flatten().find(|s| **s == cargo).unwrap();
+    let mut nested = l.bundles.pop(dim, loaded).unwrap();
+    assert_eq!(nested, inner);
+    assert_eq!(l.bundles.pop(dim, &mut nested), Some(Stack::one(264)));
+    assert_eq!(l.bundles.pop(dim, &mut nested), None);
+    Life::check_custody([(dim, &l)].into_iter(), [&other].into_iter()).unwrap();
+}
+
+#[test]
 fn flight_changes_altitude_and_will_not_cross_walls_or_collect_through_cover() {
     let (mut l, mut w, id) = pen();
     give(&mut l, Stack::one(1));
@@ -489,4 +551,26 @@ fn allay_healing_counts_only_simulated_turns_across_a_restart() {
             assert_eq!(l.allay_sample(id), Some(Stack::one(705)));
         }
     }
+}
+
+#[test]
+fn mob_griefing_limits_new_pickups_but_never_strands_a_delivery() {
+    let (mut l, mut w, id) = pen();
+    let item = Stack::one(1);
+    give(&mut l, item);
+    pile(&mut l, item, NEST, 10);
+    l.rules.mob_griefing = false;
+    visit(&mut l, &mut w, 8, HOME);
+    assert_eq!(l.families.allays[&id].cargo, None);
+    assert_eq!(l.entities.len(), 2);
+    l.rules.mob_griefing = true;
+    visit(&mut l, &mut w, 8, HOME);
+    assert_eq!(l.families.allays[&id].cargo, Some(item));
+    assert_eq!(l.entities.len(), 1);
+    l.rules.mob_griefing = false;
+    l = save(&l);
+    visit(&mut l, &mut w, 7, HOME);
+    assert_eq!(l.families.allays[&id].cargo, None);
+    assert_eq!(l.families.allays[&id].pickup_delay, 60);
+    assert_eq!(l.physical_stacks().filter(|s| *s == item).count(), 2);
 }

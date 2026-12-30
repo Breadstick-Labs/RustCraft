@@ -345,7 +345,7 @@ fn a_cart_can_take_a_spider_along_its_wide_edge() {
 }
 
 #[test]
-fn every_living_species_can_ride_a_stationary_cart_through_a_save() {
+fn every_mobile_species_can_ride_a_stationary_cart_through_a_save() {
     let (empty, mut w) = stationary_cart();
     let cart = empty.fleet.views().next().unwrap();
     for (body, equipped) in Creature::ALL
@@ -356,6 +356,10 @@ fn every_living_species_can_ride_a_stationary_cart_through_a_save() {
         .chain([(Body::Creature(Creeper), true), (Body::Creature(Pig), true)])
     {
         let mut life = empty.clone();
+        if matches!(body, Body::Creature(k) | Body::Young(k) if k.is_display()) {
+            assert!(!body.can_ride_in(VehicleKind::Cart));
+            continue;
+        }
         assert!(body.can_ride_in(VehicleKind::Cart));
         assert!(!body.can_ride_in(VehicleKind::ChestCart));
         life.entity([5.5, 115., 0.5], body, 8);

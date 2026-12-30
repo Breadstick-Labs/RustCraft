@@ -235,6 +235,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
             fish: None,
             elixirs: None,
             notes: &[],
+            devices: Default::default(),
             campfires: &[],
             listener: [8.5, 116.5, 8.5],
             view_yaw: 0.,

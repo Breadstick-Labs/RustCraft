@@ -95,9 +95,10 @@ impl Life {
                     }
                     let p = [x + dx, y + dy, z + dz];
                     let b = at(w, p);
-                    if b == Block::Air
+                    if b.is_air()
                         || (!blue && b.is_fluid())
-                        || matches!(b.launch_id(), 7 | 36 | 90 | 119 | 120 | 4226 | 4382)
+                        || b == Block::NetherPortal
+                        || crate::encounter::boss_immune(b)
                     {
                         continue;
                     }
@@ -157,6 +158,44 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wither_body_and_blue_skulls_spare_operator_blocks_and_obey_griefing() {
+        use Block::*;
+        for blue in [false, true] {
+            let mut life = Life::default();
+            let mut w = World::with_generator(9, rustcraft_voxel::Generator::Void);
+            let p = [8, 115, 8];
+            for block in [
+                Bedrock,
+                MovingPiston,
+                NetherPortal,
+                EndPortal,
+                EndPortalFrameEast,
+                EndGateway,
+                ReinforcedDeepslate,
+                Barrier,
+                Light3,
+                CommandBlock1,
+                ChainCommandBlock5,
+                RepeatingCommandBlock8,
+                Jigsaw,
+                StructureSave,
+                TestLog,
+                TestPassed,
+            ] {
+                w.set(8, 115, 8, block);
+                w.set(9, 115, 8, IronBars);
+                for enabled in [false, true] {
+                    life.rules.mob_griefing = enabled;
+                    life.sunder(&mut w, p, blue);
+                    assert_eq!(at(&mut w, p), block);
+                    assert_eq!(w.get(9, 115, 8), if enabled { Air } else { IronBars });
+                }
+            }
+        }
+    }
+
     #[test]
     fn blocked_rose_drops_the_same_flower_that_grows_on_grass() {
         let mut life = Life::default();

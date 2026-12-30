@@ -94,10 +94,127 @@ fn sight_follows_partial_shapes_but_never_picks_through_an_occluder() {
     layer.world.set(0, 117, -2, Block::Water);
     assert_eq!(see(&mut layer, &player)["name"], "Water");
     assert_eq!(see(&mut layer, &player)["reachable"], false);
-    let bucket = sight::view(&mut layer, &player, std::iter::empty(), Some(325));
+    let bucket = sight::view(
+        &mut layer,
+        &player,
+        std::iter::empty(),
+        Some(Stack::one(325)),
+    );
     assert_eq!(bucket["crosshair"]["reachable"], true);
     layer.world.set(0, 117, 0, Block::Stone);
     assert_eq!(see(&mut layer, &player)["name"], "Stone");
+}
+
+#[test]
+fn agent_repeats_and_release_follow_the_press_even_after_a_pickup() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [5; 32];
+    realm.join(id, "Oak".into(), 1)?;
+    let action = Action {
+        action: Verb::Use,
+        ticks: Some(8),
+        ..Default::default()
+    };
+    for (item, tick) in [(679, 1), (4, 4), (combat::SHIELD, 8)] {
+        let actor = realm.explorers.get_mut(&id).unwrap();
+        actor.interaction.hand = rustcraft_survival::life::Hand::Off;
+        actor.gear.offhand = Some(Stack::one(item));
+        actor.pack.items.belt[0] = Some(Stack::one(278));
+        assert!(realm.agent_input(&id, &action, tick)?);
+        let pending = &mut realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .inbox
+            .get_mut()
+            .unwrap()
+            .pending;
+        let sample = pending.sample();
+        if tick == action.ticks() {
+            assert!(matches!(sample.command, Some(Command::ReleaseWeapon)));
+        } else {
+            assert!(matches!(sample.command, Some(Command::RepeatUse)));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn agent_mines_the_same_light_or_wall_as_the_host() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [6; 32];
+    realm.join(id, "Pine".into(), 1)?;
+    let (mut layer, player) = scene();
+    layer.world.set(0, 117, -2, Block::light(9, false));
+    layer.world.set(0, 117, -3, Block::Stone);
+    realm.layers.insert(Dimension::Overworld, layer);
+    realm.online.get_mut(&id).unwrap().player = player;
+    let action = Action {
+        action: Verb::Mine,
+        ..Default::default()
+    };
+    for (main, expected) in [(278, -2), (4, -3)] {
+        let actor = realm.explorers.get_mut(&id).unwrap();
+        actor.gear.offhand = Some(Stack::one(4390));
+        actor.pack.items.belt[player.slot] = Some(Stack::one(main));
+        assert!(realm.agent_input(&id, &action, 0)?);
+        let pending = &mut realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .inbox
+            .get_mut()
+            .unwrap()
+            .pending;
+        assert!(matches!(pending.sample().edit, Some(Edit::Mine([0, 117, z])) if z == expected));
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_book_result_tracks_live_blanks_without_exposing_the_manuscript() {
+    use rustcraft_survival::life::Aim;
+
+    let (mut layer, player) = scene();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(386));
+    actor.set_book_author("Private Author");
+    let aim = Aim {
+        feet: player.feet,
+        direction: player.forward().to_array(),
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    layer.life.act(
+        &mut layer.world,
+        &mut actor,
+        aim,
+        false,
+        Some(Command::SignBook {
+            slot: 0,
+            expected: 0,
+            revision: 0,
+            title: ['B'; 15],
+        }),
+    );
+    actor.pack.grid.slots[0] = actor.pack.items.belt[0].take();
+    actor.pack.grid.slots[1] = Some(Stack::one(386));
+    actor.pack.grid.slots[3] = Some(Stack::one(386));
+    for station in [Station::Pack, Station::Table([0, 117, -2])] {
+        actor.station = station;
+        let panel = menu::panel(&actor, &layer.life, &layer.world, &Action::default());
+        let preview = Stack::checked(845, 0, 2).unwrap();
+        assert_eq!(panel["slots"]["result"], json!(menu::label(Some(preview))));
+        assert!(!panel.to_string().contains("Private Author"));
+        assert!(!panel.to_string().contains("BBBB"));
+    }
+    actor.pack.grid.slots[1] = None;
+    actor.pack.grid.slots[3] = None;
+    let panel = menu::panel(&actor, &layer.life, &layer.world, &Action::default());
+    assert!(panel["slots"]["result"].is_null());
 }
 
 #[test]
@@ -122,6 +239,121 @@ fn held_instruments_only_show_their_own_dial_or_survey_colors() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn only_the_owner_sees_the_offhand_map_or_centered_lodestone_bearing() -> Result<()> {
+    use rustcraft_survival::life::Aim;
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let owner = [7; 32];
+    let peer = [8; 32];
+    realm.join(owner, "Lark".into(), 2)?;
+    realm.join(peer, "Wren".into(), 2)?;
+    let feet = [0.5, 116., 0.5];
+    let player = &mut realm.online.get_mut(&owner).unwrap().player;
+    player.relocate(feet);
+    player.yaw = 0.;
+    realm
+        .online
+        .get_mut(&peer)
+        .unwrap()
+        .player
+        .relocate([1.5, 116., 1.5]);
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(3, 117, 0, Block::Lodestone);
+    let actor = realm.explorers.get_mut(&owner).unwrap();
+    actor.gear.offhand = Some(Stack::one(345));
+    layer.life.act(
+        &mut layer.world,
+        actor,
+        Aim {
+            feet,
+            direction: [1., 0., 0.],
+            slot: 0,
+            hit: Some(([3, 117, 0], [2, 117, 0])),
+            can_place: true,
+        },
+        false,
+        Some(Command::Use),
+    );
+    actor.pack.items.belt[0] = Some(Stack::one(278));
+    let bound = actor.gear.offhand.unwrap();
+    assert_eq!(bound.lodestone_target(&layer.world), Some([3, 117, 0]));
+    let action = Action::default();
+    let view = realm.agent_view(&owner, &action)?;
+    assert_eq!(view["compass_turn"], 90);
+    assert!(!view.to_string().contains(&bound.meta.to_string()));
+    let observer = realm.frame(&peer, &mut Default::default())?;
+    assert_eq!(observer.peers[0].offhand.unwrap().stack, Stack::one(692));
+    assert!(
+        realm
+            .agent_view(&peer, &action)?
+            .get("compass_turn")
+            .is_none()
+    );
+    realm
+        .layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(3, 117, 0, Block::Air);
+    assert_eq!(realm.agent_view(&owner, &action)?["compass_spinning"], true);
+    let actor = realm.explorers.get_mut(&owner).unwrap();
+    actor.gear.offhand = Some(Stack::one(358));
+    actor.chart = vec![0, 17, 18, 254]; // Red banner on the visible grid.
+    let owner_view = realm.agent_view(&owner, &action)?;
+    assert_eq!(owner_view["map"]["north_up"][0], ".AAB");
+    assert_eq!(
+        owner_view["map"]["banners"],
+        json!([{"row":1,"column":4,"color":14}])
+    );
+    assert!(realm.agent_view(&peer, &action)?.get("map").is_none());
+    realm.explorers.get_mut(&owner).unwrap().pack.items.belt[0] = Some(Stack::one(347));
+    let view = realm.agent_view(&owner, &action)?;
+    assert!(view.get("clock_hour").is_some() && view.get("map").is_none());
+    Ok(())
+}
+
+#[test]
+fn route_marker_uses_the_visible_survey_grid_without_exporting_the_destination() {
+    use rustcraft_survival::life::Aim;
+    use rustcraft_voxel::Generator;
+    let mut layer = Layer::new(
+        World::with_generator(371, Generator::Fields),
+        Life::default(),
+    );
+    let mut actor = Explorer::default();
+    let mut player = Player::new(371);
+    player.feet = [0.5, 100., -0.25];
+    actor.pack.items.belt[0] = Some(Stack::one(822));
+    let mut view = json!({});
+    menu::instrument(&mut view, &layer, &player, &actor, Stack::one(822));
+    assert!(view.get("map").is_none());
+    layer.life.act(
+        &mut layer.world,
+        &mut actor,
+        Aim {
+            feet: player.feet,
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        },
+        false,
+        Some(Command::Use),
+    );
+    let route = actor.navigation_stack(0).unwrap();
+    let [x, z] = route.explorer_target().unwrap();
+    // The marker is six survey cells east and eight north.
+    player.feet = [x as f32 + 0.5 - 48., 100., z as f32 + 0.5 + 64.];
+    view = json!({});
+    menu::instrument(&mut view, &layer, &player, &actor, route);
+    assert_eq!(
+        view["map"]["marker"],
+        json!({"column":22, "row":8, "range":80})
+    );
+    assert!(!view.to_string().contains(&route.meta.to_string()));
 }
 
 #[test]

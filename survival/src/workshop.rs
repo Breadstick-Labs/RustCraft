@@ -43,10 +43,10 @@ impl Kind {
             Self::Anvil => index == 1 || (index == 0 && (equipment || stack.id == 421)),
             Self::Grindstone => index < 2 && equipment,
             Self::Smithing => match index {
-                0 => matches!(stack.id, 662 | crate::trim::TIDE),
+                0 => stack.id == 662 || crate::trim::is_template(stack.id),
                 1 => match template.map(|s| s.id) {
                     Some(662) => upgrade(stack.id).is_some(),
-                    Some(crate::trim::TIDE) => stack.trimmable(),
+                    Some(id) if crate::trim::is_template(id) => stack.trimmable(),
                     _ => upgrade(stack.id).is_some() || stack.trimmable(),
                 },
                 2 if template.is_some_and(|s| s.id == 662) => stack.id == 644,
@@ -75,18 +75,19 @@ fn upgrade(id: u16) -> Option<u16> {
 fn repairs(id: u16, material: Stack) -> bool {
     match id {
         256..=258 | 267 | 292 | 302..=309 | 536 => material == Stack::one(265),
-        268..=271 | 290 | 533 => material.id == 5,
+        268..=271 | 290 | 533 | crate::life::combat::SHIELD => material.id == 5,
         272..=275 | 291 | 534 => {
             matches!((material.id, material.meta), (4, 0) | (167, 1) | (174, 3))
         }
         276..=279 | 293 | 310..=313 | 538 => material == Stack::one(264),
         283..=286 | 294 | 314..=317 | 537 => material == Stack::one(266),
-        535 | 722 | 725..=728 => material == Stack::one(605),
+        535 | 722 | 725..=728 | 761..=764 => material == Stack::one(605),
         298..=301 => material == Stack::one(334),
         crate::alchemy::SHELL => material == Stack::one(crate::alchemy::SCUTE),
         539 | 663..=671 => material == Stack::one(644),
         678 => material == Stack::one(crate::alchemy::BREEZE_ROD),
         703 => material == Stack::one(702),
+        842 => material == Stack::one(587),
         _ => false,
     }
 }
@@ -106,6 +107,14 @@ impl Stack {
     }
 
     pub(crate) fn work_tag(self) -> u64 {
+        if self.shield_bits() != 0 {
+            let prior = (self.meta >> 11) & 7;
+            return if prior == 0 {
+                0
+            } else {
+                (7 | prior << 3) << 13
+            };
+        }
         let shift = self.work_shift();
         let bits = self.meta >> shift & 63;
         if bits & 7 == 7 && bits > 7 && (self.id == 403 || self.durability().is_some()) {
@@ -120,6 +129,10 @@ impl Stack {
     }
 
     pub(crate) fn record_work(&mut self, previous: u8) {
+        if self.shield_bits() != 0 {
+            self.meta = (self.meta & !(7 << 11)) | (u64::from((previous + 1).min(7)) << 11);
+            return;
+        }
         let shift = self.work_shift();
         let tag = 7 | (u64::from((previous + 1).min(7)) << 3);
         self.meta = (self.meta & !(63u64 << shift)) | tag << shift;
@@ -162,13 +175,18 @@ impl Explorer {
         let mut levels = 0u8;
         let mut power = 0;
         let mut result = first.or(second)?;
+        if let (Some(a), Some(b)) = (first, second)
+            && a.id == crate::life::combat::SHIELD
+            && b.id == a.id
+        {
+            result = a.repair_face(b)?;
+        }
         match kind {
             Kind::Smithing => {
                 result = second?;
                 match first?.id {
                     662 if third?.id == 644 => result.id = upgrade(result.id)?,
-                    crate::trim::TIDE => result = result.with_trim(third?)?,
-                    _ => return None,
+                    template => result = result.with_trim(template, third?)?,
                 }
             }
             Kind::Grindstone if result.id == 403 => {
@@ -205,16 +223,19 @@ impl Explorer {
                 let penalty = |n| (1u8 << n) - 1;
                 levels = penalty(work);
                 if b.id == 403 {
-                    let (spells, cost) = a.spells().merge(b.spells().book_for(a))?;
+                    let (spells, cost) = a.spells().merge_book(b.spells().book_for(a))?;
                     if spells == a.spells() {
                         return None;
                     }
-                    // A book costs half the equipment multiplier.
                     levels = levels
                         .saturating_add(penalty(b.previous_work()))
-                        .saturating_add(cost / 2);
+                        .saturating_add(cost);
                     work = work.max(b.previous_work());
                     result.enchant(spells);
+                    // An unsupported combination cannot consume either input.
+                    if result.spells() != spells {
+                        return None;
+                    }
                 } else if repairs(a.id, Stack { count: 1, ..b }) {
                     let total = a.durability()?.total;
                     let unit = total / 4;

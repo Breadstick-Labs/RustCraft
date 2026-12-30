@@ -20,7 +20,7 @@ impl Life {
                     slots
                         .into_iter()
                         .flatten()
-                        .filter_map(crate::crafting::container_item),
+                        .filter_map(|item| crate::crafting::container_item(item, result)),
                 );
             }
         } else {

@@ -38,6 +38,134 @@ fn reload(l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
 
+fn holder(owner: u64, x: f32, hand: usize, item: Stack) -> Observer {
+    let mut actor = Explorer {
+        owner,
+        ..Default::default()
+    };
+    let mut player = Player::new(467);
+    player.feet = [x, 109., 7.5];
+    actor.gear.armor[0] = Some(Stack::one(314));
+    if hand == 0 {
+        actor.pack.items.belt[player.slot] = Some(item);
+    } else {
+        actor.gear.offhand = Some(item);
+    }
+    Observer::new(&actor, &player)
+}
+
+#[test]
+fn either_hand_turns_an_idle_piglin_toward_the_nearest_visible_gold_only() {
+    for hand in [0, 1] {
+        for reverse in [false, true] {
+            let (mut w, mut life, _) = pen(&[(7.5, Adult(Piglin))]);
+            let mut players = [
+                holder(9, 4.5, hand, Stack::one(266)),
+                holder(2, 10.5, hand, Stack::one(266)),
+                holder(1, 6.5, hand, Stack::one(371)), // Gold nuggets do not count.
+            ];
+            if reverse {
+                players.reverse();
+            }
+            life.time = 1;
+            life.wildlife_step(&mut w, &players);
+            let piglin = &life.visible(players[0].feet)[0];
+            assert!(piglin.valid_for_play());
+            assert_eq!(piglin.mob_signal(), MobSignal::Rest);
+            assert!((piglin.aim_yaw().unwrap() - std::f32::consts::FRAC_PI_2).abs() < 0.03);
+            assert!(!life.brains[&1].inspecting_gold());
+            assert!(life.brains[&1].plan.focus.is_none());
+
+            // Start afresh to distinguish line of sight from the head turn rate.
+            let (mut w, mut life, _) = pen(&[(7.5, Adult(Piglin))]);
+            w.set(9, 110, 7, Block::Stone);
+            life.time = 1;
+            life.wildlife_step(&mut w, &players);
+            let yaw = life.brains[&1].gaze(life.time).unwrap().0;
+            assert!((yaw - 1.5 * std::f32::consts::PI).abs() < 0.03);
+            reload(&mut life);
+            for player in &mut players {
+                player.hands = [None; 2];
+            }
+            life.time += 1;
+            life.wildlife_step(&mut w, &players);
+            assert!(life.brains[&1].gaze(life.time).is_none());
+        }
+    }
+}
+
+#[test]
+fn wild_gold_attention_has_a_shorter_reach_for_hoglin_riders() {
+    for (riding, distance, visibility, watches) in [
+        (false, 14., 1., true),
+        (false, 14.01, 1., false),
+        (false, 8., 0.5, true),
+        (false, 8.01, 0.5, false),
+        (true, 7.5, 1., true),
+        (true, 8.5, 1., false),
+    ] {
+        let (mut w, mut life, _) = if riding {
+            pen(&[(1., Young(Piglin)), (1., Young(Hoglin))])
+        } else {
+            pen(&[(1., Adult(Piglin))])
+        };
+        for y in 109..=111 {
+            w.set(15, y, 7, Block::Air);
+        }
+        if riding {
+            life.jockeys.push(Jockey { rider: 1, mount: 2 });
+            life.brains.get_mut(&1).unwrap().play = Some(jockeys::Play::Ride(10));
+        }
+        let mut player = holder(13, 1. + distance, 1, Stack::one(347));
+        player.target_visibility = visibility;
+        life.time = 1;
+        life.wildlife_step(&mut w, &[player]);
+        assert_eq!(life.in_jockey_pair(1), riding);
+        assert_eq!(
+            life.brains[&1].gaze(life.time).is_some(),
+            watches,
+            "riding={riding}, distance={distance}"
+        );
+    }
+}
+
+#[test]
+fn held_gold_never_overrides_a_fight_a_retreat_or_a_barter() {
+    for reason in ["attack", "retreat", "barter", "brute", "inactive"] {
+        let kind = if reason == "brute" {
+            PiglinBrute
+        } else {
+            Piglin
+        };
+        let (mut w, mut life, _) = pen(&[(6.5, Adult(kind))]);
+        let mut player = holder(3, 10.5, 1, Stack::one(266));
+        match reason {
+            "attack" => {
+                life.entities[0].kit = life.entities[0].kit.with_weapon(Weapon::GoldenSword);
+                player.gold = false;
+            }
+            "retreat" => life.entity([4.5, 109., 7.5], Adult(Pigman), 20),
+            "barter" => {
+                let mut visitor = Explorer::default();
+                visitor.pack.items.belt[0] = Some(Stack::one(266));
+                assert!(life.offer_gold(&mut visitor, 0, 0));
+            }
+            "inactive" => player.active = false,
+            _ => {}
+        }
+        life.time = 1;
+        life.wildlife_step(&mut w, &[player]);
+        let b = &life.brains[&1];
+        assert!(b.gaze(life.time).is_none(), "{reason}");
+        match reason {
+            "attack" => assert_eq!(b.plan.focus, Some(Focus::Player(3))),
+            "retreat" => assert_eq!(b.plan.goal, Goal::Flee),
+            "barter" => assert!(b.inspecting_gold()),
+            _ => {}
+        }
+    }
+}
+
 #[test]
 fn initial_and_repeat_hunts_need_active_time_and_survive_restart() {
     let (mut w, mut l, mobs) = pen(&[(4.5, Adult(Piglin)), (10.5, Adult(Hoglin))]);
@@ -197,5 +325,40 @@ fn repellent_cache_rechecks_removed_blocks_and_vertical_bounds() {
         w.set(7, 114, 7, block);
         assert!(b.avoid_souls(&w, me).is_none());
         b.piglin = None;
+    }
+}
+
+#[test]
+fn peaceful_abandons_a_player_even_after_a_saved_alarm_and_never_fires() {
+    for weapon in [Weapon::Crossbow, Weapon::GoldenSword, Weapon::GoldenSpear] {
+        let (mut w, mut l, _) = pen(&[(4.5, Adult(Piglin))]);
+        let feet = [4.5, 109., 10.5];
+        l.entities[0].kit = l.entities[0].kit.with_weapon(weapon);
+        l.tick(&mut w, &[feet]);
+        assert_eq!(
+            l.brains[&1].plan.focus,
+            Some(Focus::Player(0)),
+            "{weapon:?}"
+        );
+        l.brains.get_mut(&1).unwrap().anger_at(0, feet, l.time);
+        l.rules.difficulty = Difficulty::Peaceful;
+        reload(&mut l);
+        for _ in 0..48 {
+            l.tick(&mut w, &[feet]);
+            let brain = &l.brains[&1];
+            assert!(
+                brain.alarm.is_none() && brain.plan.focus.is_none(),
+                "{weapon:?}"
+            );
+            assert!(
+                brain.barrage.is_none() && brain.pursuit.is_none(),
+                "{weapon:?}"
+            );
+            assert!(
+                !l.entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Missile { arrow: true, .. }))
+            );
+        }
     }
 }

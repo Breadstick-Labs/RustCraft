@@ -1180,7 +1180,7 @@ impl Studio {
                 .text("Swing")
                 .show_value(false),
         );
-        if stack.id == 261 || matches!(stack.id, 267 | 268 | 272 | 276 | 283) {
+        if stack.id == 261 || matches!(stack.id, 267 | 268 | 272 | 276 | 283 | 663 | 761) {
             let mut active = self.controls.pose.is_some();
             let bow = stack.id == 261;
             if ui

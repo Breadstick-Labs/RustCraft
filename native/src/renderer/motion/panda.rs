@@ -11,6 +11,10 @@ impl Motion {
         prior: Option<Gaze>,
         elapsed: u8,
     ) -> u32 {
+        if e.panda_chewing() {
+            instance.lighting |= 10 << 17;
+            return 13;
+        }
         let Some(pose) = e.panda_pose() else { return 0 };
         let mode = match pose {
             PandaPose::OnBack => 2,
@@ -104,4 +108,30 @@ fn panda_motion_tracks_the_host_and_clears_on_waking() {
             prior = Some(motion);
         }
     }
+}
+
+#[test]
+fn only_a_living_adult_panda_can_show_the_meal_pose() {
+    use rustcraft_survival::life::MobSignal::Rest;
+    let mut cast = crate::avatars::Cast::default();
+    cast.entity([0.; 3], Body::Creature(Creature::Panda), 20);
+    let actor = cast
+        .entities
+        .pop()
+        .unwrap()
+        .with_mob_pose(Rest, 0., 0., false);
+    let mut data = serde_json::to_value(actor).unwrap();
+    data["pose"]["posture"] = serde_json::json!("Sitting");
+    let mut e: ActorView = serde_json::from_value(data).unwrap();
+    assert!(e.valid_pose() && e.panda_chewing());
+    let (mut motion, mut i) = Motion::sample(None, e.at, 10, 0, 141);
+    i.react(&e);
+    motion.watch(&mut i, None, &e, 0);
+    assert_eq!((i.lighting >> 22) & 15, 13);
+    assert_eq!((i.lighting >> 17) & 31, 10);
+    e.body = Body::Young(Creature::Panda);
+    assert!(!e.valid_pose() && !e.panda_chewing());
+    e.body = Body::Creature(Creature::Panda);
+    e.health = 0;
+    assert!(!e.valid_pose() && !e.panda_chewing());
 }

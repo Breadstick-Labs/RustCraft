@@ -32,7 +32,7 @@ enum Grip {
 }
 
 fn is_axe(stack: Stack) -> bool {
-    matches!(stack.id, 258 | 271 | 275 | 279 | 286 | 666)
+    matches!(stack.id, 258 | 271 | 275 | 279 | 286 | 666 | 764)
 }
 
 // The upright axe sprite carries its blade on -X. Both grips swing +X
@@ -54,7 +54,7 @@ fn grip(stack: Option<Stack>) -> Grip {
         Some(s) if (533..=539).contains(&s.id) => Grip::Spear,
         Some(s) if s.id == rustcraft_survival::life::combat::SHIELD => Grip::Shield,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 678 | 352 | 369 | 581 | 582 | 679) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 761..=764 | 678 | 352 | 369 | 581 | 582 | 679) => {
             Grip::Tool
         }
         Some(s) => match crate::item_art::model_block(s) {
@@ -1236,7 +1236,7 @@ mod tests {
 
     #[test]
     fn axe_cutting_edge_leads_in_both_grips() {
-        for id in [271, 275, 258, 286, 279, 666] {
+        for id in [271, 275, 258, 286, 279, 666, 764] {
             let held = Some(Stack::one(id));
             // Track two points at equal height on the authored axe. The
             // bright bevel and the short poll are on opposite sides of the shaft.

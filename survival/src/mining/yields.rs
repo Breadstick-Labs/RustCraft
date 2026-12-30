@@ -141,6 +141,19 @@ impl HarvestRoll {
             return crate::placement::pick(material);
         }
         if silk {
+            if let Some(count) = material.snow_layers() {
+                // Silk Touch still requires a shovel. An entire drift
+                // compacts into the separate snow block on harvest.
+                base?;
+                return Some(if count == 8 {
+                    Stack::one(80)
+                } else {
+                    Stack {
+                        count,
+                        ..Stack::one(78)
+                    }
+                });
+            }
             if let Some(host) = material.infested_host() {
                 return crate::placement::pick(host);
             }
@@ -164,7 +177,8 @@ impl HarvestRoll {
                 | 143
                 | 73
                 | 74
-                | 78..=80
+                | 79
+                | 80
                 | 82
                 | 89
                 | 99
@@ -178,7 +192,14 @@ impl HarvestRoll {
                 | 4171
                 | 4172
                 | 4385
-                | 4329..=4334 => return crate::placement::pick(material),
+                | 4329..=4333 => return crate::placement::pick(material),
+                // Each vein face is placed separately in the same cell.
+                4334 => {
+                    return Some(Stack {
+                        count: material.sculk_faces().count() as u8,
+                        ..Stack::one(block)
+                    });
+                }
                 _ => {}
             }
         }
@@ -287,6 +308,7 @@ mod tests {
             .find(|s| s.level(33) == 1)
             .unwrap();
         let r = HarvestRoll::new(1, 0, CELL);
+        let mut vein_counts = [0; 7];
         for &b in Block::ALL
             .iter()
             .filter(|b| matches!(b.launch_id(), 4329..=4334))
@@ -294,9 +316,16 @@ mod tests {
             let ordinary = harvest_state(b, 293, false, true).unwrap();
             assert_eq!(ordinary.drop, None);
             assert!(ordinary.ticks < harvest_state(b, 0, false, true).unwrap().ticks);
+            let mut expected = crate::placement::pick(b).unwrap();
+            if b.launch_id() == 4334 {
+                assert_eq!(expected, Stack::one(4334));
+                expected.count = b.sculk_faces().count() as u8;
+                vein_counts[usize::from(expected.count)] += 1;
+            }
             assert_eq!(
                 r.product(b, 0, silk, ordinary.drop),
-                crate::placement::pick(b)
+                Some(expected),
+                "{b:?}"
             );
             assert_eq!(r.experience(b, true), 0);
             assert_eq!(
@@ -308,6 +337,8 @@ mod tests {
                 }
             );
         }
+        // Every nonempty subset of the six faces, both wet and dry.
+        assert_eq!(vein_counts, [0, 12, 30, 40, 30, 12, 2]);
     }
 
     #[test]

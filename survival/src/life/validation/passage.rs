@@ -128,18 +128,23 @@ fn binding_tracks_dimension_and_removal_even_in_an_unloaded_column() {
     assert_eq!(bound.lodestone_target(&w), Some(SITE));
     let mut a: Explorer = reload(&a);
     a.pack.items.belt[0] = Some(bound);
+    a.gear.offhand = Some(bound);
     let nether = World::with_generator(7, Generator::TallNether);
     assert_eq!(bound.lodestone_target(&nether), None);
     a.check_lodestones(&nether);
     let mut w = saved(&w);
     a.check_lodestones(&w);
     assert_eq!(a.pack.items.belt[0], Some(bound));
+    assert_eq!(a.gear.offhand, Some(bound));
+    assert_eq!(a.offhand_view().unwrap().stack, Stack::one(692));
     assert_eq!(bound.lodestone_target(&w), Some(SITE));
     w.set(0, 100, 0, Air);
     a.check_lodestones(&saved(&w));
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(692)));
+    assert_eq!(a.gear.offhand, Some(Stack::one(692)));
     w.set(0, 100, 0, Lodestone);
     assert_eq!(a.pack.items.belt[0].unwrap().lodestone_target(&w), None);
+    assert_eq!(a.gear.offhand.unwrap().lodestone_target(&w), None);
     l.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], Some(bound));
 }

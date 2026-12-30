@@ -4,11 +4,29 @@ use super::*;
 use brain::Focus;
 
 impl Life {
+    /// The local slot uses zero until its first tame. Guests always have
+    /// nonzero numbers. Drafts and vault claims may be in parked layers.
+    pub fn restore_local_records(&mut self, owner: u64) {
+        if owner != 0 {
+            self.library.assign_solo_author(owner);
+            self.relics.assign_solo_claims(owner);
+        }
+    }
+
     pub(super) fn bond_to(&mut self, id: u64, a: &mut Explorer) {
         if a.owner == 0 {
             a.owner = mix(self.time ^ id ^ 49311).max(1);
+            // A local player can tame their first pet while seated.
+            if let Some(Ride::Cushion(p)) = a.mount
+                && let Some(seat) = self.furnishings.cushions.get_mut(&p)
+                && seat.rider == Some(0)
+            {
+                seat.rider = Some(a.owner);
+            }
             self.families.assign_solo_owner(a.owner);
             self.recovery.assign_solo_owner(a.owner);
+            self.restore_local_records(a.owner);
+            self.assign_solo_hero(a.owner);
         }
         self.environment.owner.insert(id, a.owner);
     }

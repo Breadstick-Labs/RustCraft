@@ -407,10 +407,10 @@ impl<S> Simulation<S> {
     pub(crate) fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(
-            !rustcraft_voxel::Block::is_logic_item(item.id)
+            !rustcraft_voxel::Block::requires_operator(item.id)
                 || (item.valid()
                     && self.explorers[&id].mode == rustcraft_survival::progress::Mode::Creative),
-            "Logic blocks require Creative mode"
+            "Operator tools and logic blocks require Creative mode"
         );
         ensure!(item.grantable(), "Invalid item grant");
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
@@ -551,11 +551,11 @@ impl<S> Simulation<S> {
             && self.explorers.len() < 2;
         let actor = self.explorers.entry(id).or_default();
         actor.owner = owner;
+        actor.set_book_author(&name);
         actor.mode = self.mode;
-        actor.journey.home_emeralds = self.layers[&Dimension::Overworld]
-            .world
-            .generator()
-            .has_emeralds();
+        actor
+            .journey
+            .set_home(self.layers[&Dimension::Overworld].world.generator());
         let dim = actor.journey.dimension;
         let layer = self.layers.get_mut(&dim).expect("loaded dimension");
         let mut player = if let Some(player) = self.offline.remove(&id) {
@@ -730,12 +730,13 @@ impl<S> Simulation<S> {
             .map(|(i, (actor, v))| Peer {
                 session: v.session,
                 epoch: v.resolved.epoch,
-                gesture: actor.interaction.gesture(time),
+                gesture: actor.interaction.gesture(time).with_mount(actor.mount),
                 armor: actor
                     .gear
                     .armor
                     .map(|piece| piece.map_or(0, |s| s.worn_appearance())),
-                held: actor.pack.items.belt[v.player.slot],
+                held: actor.pack.items.belt[v.player.slot]
+                    .map(rustcraft_survival::Stack::public_cargo),
                 swing: actor.swing,
                 weapon_pose: actor.main_pose(),
                 offhand: actor.offhand_view(),
@@ -870,6 +871,8 @@ impl<S> Simulation<S> {
             .context("Unknown survival player")?
             .clone();
         explorer.books = layer.life.book_view(&explorer, &p.player);
+        let chest = layer.life.viewer_storage(&explorer);
+        explorer.bundle_preview = layer.life.bundle_view(&explorer, chest.as_deref());
         let furnace = if let Station::Furnace(pos) = explorer.station {
             layer.life.furnace_at(pos).cloned()
         } else {
@@ -966,7 +969,7 @@ impl<S> Simulation<S> {
                 notes.reverse();
                 notes
             },
-            chest: layer.life.viewer_storage(&explorer),
+            chest,
             weather: layer.life.environment.weather,
             lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),

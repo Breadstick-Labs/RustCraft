@@ -149,12 +149,20 @@ fn village_guild_cauldron_keeps_its_currency_across_reloads() {
             .entity([8.5, 116., 6.5], Body::Creature(Creature::Villager), 20);
         g.player.pitch = -0.22;
         g.wait(1);
+        let offer = g
+            .life
+            .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet))
+            .market_offer(&g.life.entities[0], 0, stack(money, price))
+            .unwrap();
+        assert_eq!(Some(offer.cost), stack(money, price));
+        assert_eq!((offer.goods.id, offer.goods.count), (gear, 1));
+        assert!(offer.goods.leather_tint().is_some());
         for (hand, result) in [
             (stack(other, price), stack(other, price)),
             (stack(334, 5), stack(334, 5)),
             (stack(334, 6), stack(money, 1)),
             (stack(money, price - 1), stack(money, price - 1)),
-            (stack(money, price), stack(gear, 1)),
+            (stack(money, price), Some(offer.goods)),
         ] {
             g.actor.pack.items.belt[0] = hand;
             g.press(0, Command::Use);

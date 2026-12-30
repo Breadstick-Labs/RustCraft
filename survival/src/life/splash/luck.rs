@@ -5,7 +5,10 @@ use crate::{environment::mix, furnishings::FishingLine};
 
 impl Alchemy {
     pub(in crate::life) fn observe_line(&mut self, w: &mut World, owner: u64, line: FishingLine) {
-        if self.closed_water.get(&owner) != Some(&line.cast) && !open_water(w, line.float) {
+        if !line.hooked()
+            && self.closed_water.get(&owner) != Some(&line.cast)
+            && !open_water(w, line.float)
+        {
             self.closed_water.insert(owner, line.cast);
         }
     }

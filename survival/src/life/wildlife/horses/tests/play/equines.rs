@@ -482,7 +482,7 @@ fn wrong_tack_is_rejected_in_hand_dispenser_station_and_snapshot() {
             let mut v = l.horse_view(FEET, &visible, &a, []);
             assert!(v.valid(&visible, &a, 0));
             if !allowed {
-                assert!(!l.dispense_tack([0, 109, -1], piece));
+                assert!(!l.dispense_resident(&w, [0, 109, -1], piece));
                 a.station = Station::Horse(id);
                 a.pack.cursor = Some(piece);
                 l.exchange_tack(&mut a, id, slot, None);
@@ -591,7 +591,7 @@ fn cloth(color: u64) -> Stack {
 #[test]
 fn all_carpet_tints_are_decor_only_and_both_carriers_validate_saved_and_live_slots() {
     for k in [Llama, TraderLlama] {
-        let (mut l, _, mut a) = yard();
+        let (mut l, w, mut a) = yard();
         let id = adult(&mut l, k, PLACE, true);
         assert!(TackSlot::can_decorate(k));
         assert!(!TackSlot::Armor.allowed(k));
@@ -599,8 +599,8 @@ fn all_carpet_tints_are_decor_only_and_both_carriers_validate_saved_and_live_slo
             let piece = cloth(color);
             assert!(piece.valid());
             assert_eq!(TackSlot::accepts_for(k, piece), Some(TackSlot::Armor));
-            assert!(l.dispense_tack([0, 109, -1], piece));
-            assert!(!l.dispense_tack([0, 109, -1], piece));
+            assert!(l.dispense_resident(&w, [0, 109, -1], piece));
+            assert!(!l.dispense_resident(&w, [0, 109, -1], piece));
             (l, a) = checkpoint(&l, &a);
             let visible = l.visible(FEET);
             let mut view = l.horse_view(FEET, &visible, &a, []);
@@ -709,7 +709,7 @@ fn hand_decor_requires_a_tame_adult_and_does_not_suppress_spit() {
             };
             a.pack.items.belt[0] = Some(stack);
             l.act(&mut w, &mut a, aim(FEET, PLACE), false, Some(Command::Use));
-            assert!(!l.dispense_tack([0, 109, -1], cloth(9)));
+            assert!(!l.dispense_resident(&w, [0, 109, -1], cloth(9)));
             assert_eq!(
                 a.pack.items.belt[0],
                 Some(if tame { cloth(14) } else { stack })

@@ -133,6 +133,8 @@ impl Life {
                         disc: s.id,
                         started: self.time,
                     });
+                    self.playlists.entry(p).or_default();
+                    self.machines.jukebox_record_changed(w, p, self.time, true);
                     true
                 } else {
                     false
@@ -217,6 +219,7 @@ impl Life {
                     && transfer(&mut Some(Stack::one(rec.disc)), slots)
                 {
                     self.furnishings.records.remove(&p);
+                    self.machines.jukebox_record_changed(w, p, self.time, false);
                     true
                 } else {
                     false

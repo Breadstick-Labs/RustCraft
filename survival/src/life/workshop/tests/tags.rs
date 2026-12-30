@@ -76,11 +76,11 @@ fn bounded_unicode_command_and_wire_names() {
     let old: BookView = serde_json::from_str(r#"{"held":null,"visible":[]}"#).unwrap();
     assert!(old.valid() && old.tags.is_empty());
     let mut v = BookView::default();
-    for i in 1..=38 {
+    for i in 1..=39 {
         v.tags.push((i * 4, "A".to_owned()));
     }
     assert!(v.valid());
-    v.tags.push((39 * 4, "A".to_owned()));
+    v.tags.push((40 * 4, "A".to_owned()));
     assert!(!v.valid());
     v.tags.remove(0);
     v.tags.swap(1, 2);
@@ -305,4 +305,34 @@ fn named_cube_children_inherit_their_label_but_the_dead_parent_does_not_resurfac
         assert!(young.len() >= 2, "{k:?}");
         assert!(young.iter().all(|e| l.names[&e.id] == "Pearl"));
     }
+}
+
+#[test]
+fn offhand_name_tags_are_visible_only_to_the_carrier_at_full_capacity() {
+    let mut life = Life::default();
+    let world = World::new(17);
+    let mut actor = Explorer::default();
+    for (i, dest) in actor
+        .pack
+        .items
+        .belt
+        .iter_mut()
+        .chain(&mut actor.pack.items.bag)
+        .chain([
+            &mut actor.pack.cursor,
+            &mut actor.pack.grid.slots[0],
+            &mut actor.gear.offhand,
+        ])
+        .enumerate()
+    {
+        *dest = Some(tag(&mut life, &world, &format!("Label {i}")));
+    }
+    let offhand = actor.gear.offhand.unwrap();
+    assert_eq!(actor.offhand_view().unwrap().stack, Stack::one(421));
+    let visible = life.book_view(&actor, &Player::new(17));
+    assert!(visible.valid());
+    assert_eq!(visible.tags.len(), 39);
+    assert_eq!(visible.tag_name(offhand), Some("Label 38"));
+    assert!(life.tag_view(&Explorer::default()).is_empty());
+    assert!(custody(&life, &actor));
 }

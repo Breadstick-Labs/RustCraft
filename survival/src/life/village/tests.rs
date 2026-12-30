@@ -126,6 +126,7 @@ fn bell_mounts_strikes_and_redstone_edges() {
     }
     assert_eq!(l.notes.last().unwrap().instrument, Instrument::Chime);
     projectile(
+        &mut l.bells,
         &mut l.notes,
         0,
         &mut w,
@@ -135,6 +136,7 @@ fn bell_mounts_strikes_and_redstone_edges() {
     );
     assert_eq!(l.notes.len(), 1);
     projectile(
+        &mut l.bells,
         &mut l.notes,
         0,
         &mut w,
@@ -216,6 +218,7 @@ fn compost_uses_the_plant_variant_and_spends_only_accepted_stacks() {
         (4256, 0, Some(65)), // carved pumpkin
         (4281, 0, Some(65)), // sea pickle
         (4303, 0, Some(65)), // mushroom stem
+        (4173, 0, Some(85)), // straw bed
         (4304, 0, Some(65)), // shelf mushroom
         (4305, 0, Some(65)), // closed eyeblossom
         (4306, 0, Some(65)), // open eyeblossom
@@ -609,4 +612,471 @@ fn blank_lecterns_and_malformed_books_do_not_bypass_page_limits() {
         .push("z".repeat(33));
     assert!(!Life::valid_books([(Dimension::Overworld, &l)], [&a]));
     assert!(!view(&l, &a).valid());
+}
+
+#[test]
+fn signing_checks_the_live_author_and_revision_and_survives_a_lectern() {
+    let (mut l, mut w, mut a) = setup(Block::Lectern);
+    a.owner = 7;
+    a.set_book_author(" Rowan ");
+    a.pack.items.belt[0] = Some(book(0));
+    l.act(&mut w, &mut a, AIM, false, Some(write(0, 0, 0, 'A')));
+    let draft = a.pack.items.belt[0].unwrap();
+    let id = draft.meta;
+    let sign = |revision, title| Command::SignBook {
+        slot: 0,
+        expected: id,
+        revision,
+        title,
+    };
+    let mut title = ['\0'; 15];
+    title[..4].copy_from_slice(&[' ', 'L', 'o', 'g']);
+    let mut gap = title;
+    gap[2] = '\0';
+    for (owner, cmd) in [
+        (8, sign(1, title)),
+        (7, sign(0, title)),
+        (7, sign(1, [' '; 15])),
+        (7, sign(1, gap)),
+        (7, sign(1, ['😄'; 15])),
+    ] {
+        a.owner = owner;
+        l.act(&mut w, &mut a, AIM, false, Some(cmd));
+        assert_eq!(a.pack.items.belt[0], Some(draft));
+    }
+    l.act(&mut w, &mut a, AIM, false, Some(sign(1, title)));
+    let sealed = Stack { id: 845, ..draft };
+    assert_eq!(a.pack.items.belt[0], Some(sealed));
+    assert_eq!(sealed.stack_limit(), Some(1));
+    assert_eq!(Stack::one(845).stack_limit(), Some(16));
+    assert!(!sealed.grantable());
+    assert!(Life::valid_books([(Dimension::Overworld, &l)], [&a]));
+    a.pack.items.belt[0] = Some(draft);
+    assert!(!Life::valid_books([(Dimension::Overworld, &l)], [&a]));
+    l.act(&mut w, &mut a, AIM, false, Some(write(id, 2, 0, 'B')));
+    assert!(view(&l, &a).held.is_none());
+    a.pack.items.belt[0] = Some(sealed);
+    l.act(&mut w, &mut a, AIM, false, Some(write(id, 2, 0, 'C')));
+    l.act(&mut w, &mut a, AIM, false, Some(sign(2, ['X'; 15])));
+    let m = view(&l, &a).held.unwrap();
+    assert_eq!(m.pages, ["A"]);
+    assert!(!m.editable);
+    let sig = m.signature.unwrap();
+    assert_eq!(sig.title, "Log");
+    assert_eq!(sig.author, "Rowan");
+    assert_eq!(sig.generation, 0);
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(a.pack.items.belt[0].is_none());
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    let shared = view(&l, &a);
+    assert!(shared.valid());
+    let reading = &shared.visible[0];
+    assert_eq!(reading.signature.as_ref(), Some(&sig));
+    assert_eq!(reading.text, "A");
+    l.act(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(Command::TakeBook {
+            at: P,
+            expected: reading.ticket,
+        }),
+    );
+    assert_eq!(a.pack.items.belt[0], Some(sealed));
+    assert!(Life::valid_books([(Dimension::Overworld, &l)], [&a]));
+}
+
+#[test]
+fn a_blank_book_can_be_signed_once_and_its_view_cannot_claim_edit_access() {
+    let (mut l, mut w, mut a) = setup(Block::Lectern);
+    a.pack.items.belt[0] = Some(book(0));
+    let cmd = Command::SignBook {
+        slot: 0,
+        expected: 0,
+        revision: 0,
+        title: ['A'; 15],
+    };
+    l.act(&mut w, &mut a, AIM, false, Some(cmd));
+    let id = l.library.issued();
+    l.act(&mut w, &mut a, AIM, false, Some(cmd));
+    assert_eq!(l.library.issued(), id);
+    let mut public = view(&l, &a);
+    assert!(public.valid());
+    let m = public.held.as_mut().unwrap();
+    assert_eq!(m.pages, [""]);
+    assert_eq!(m.signature.as_ref().unwrap().author, "Explorer");
+    m.editable = true;
+    assert!(!public.valid());
+    assert!(Life::valid_books([(Dimension::Overworld, &l)], [&a]));
+}
+
+#[test]
+fn copies_have_independent_custody_and_stop_after_two_generations() {
+    let (mut l, mut w, mut a) = setup(Block::Lectern);
+    a.set_book_author("Rowan");
+    a.pack.items.belt[0] = Some(book(0));
+    l.act(&mut w, &mut a, AIM, false, Some(write(0, 0, 0, 'Z')));
+    let ticket = a.pack.items.belt[0].unwrap().meta;
+    l.act(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(Command::SignBook {
+            slot: 0,
+            expected: ticket,
+            revision: 1,
+            title: ['B'; 15],
+        }),
+    );
+    let original = a.pack.items.belt[0].take().unwrap();
+    a.station = Station::Pack;
+    a.owner = 83;
+    a.pack.grid.slots[0] = Some(original);
+    a.pack.grid.slots[1] = Some(book(0));
+    a.pack.grid.slots[3] = Some(book(0));
+    a.pack.cursor = Some(Stack::one(1));
+    let take = Command::TakeOutput(Slot::CraftResult);
+    assert_eq!(view(&l, &a).paper_result, Stack::checked(845, 0, 2));
+    let high = l.library.issued();
+    l.act(&mut w, &mut a, AIM, false, Some(take));
+    assert_eq!(l.library.issued(), high);
+    assert_eq!(view(&l, &a).paper_result, Stack::checked(845, 0, 2));
+    a.pack.cursor = None;
+    l.act(&mut w, &mut a, AIM, false, Some(take));
+    let first = a.pack.cursor.take().unwrap();
+    let other = a.pack.items.belt[0].unwrap();
+    assert_ne!(first, other);
+    assert_eq!(first.id, 845);
+    assert_eq!(other.id, 845);
+    assert_eq!(a.pack.grid.slots[0], Some(original));
+    assert_eq!(view(&l, &a).paper_result, None);
+    a.pack.items.belt[1] = a.pack.grid.slots[0].replace(first);
+    a.pack.grid.slots[1] = Some(book(0));
+    assert_eq!(view(&l, &a).paper_result, Stack::checked(845, 0, 1));
+    l.act(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(Command::QuickMove(Slot::CraftResult)),
+    );
+    let second = a.pack.items.belt[2].unwrap();
+    a.pack.items.belt[2] = a.pack.grid.slots[0].replace(second);
+    a.pack.grid.slots[1] = Some(book(0));
+    assert_eq!(view(&l, &a).paper_result, None);
+    l.act(&mut w, &mut a, AIM, false, Some(take));
+    assert!(a.pack.cursor.is_none());
+    assert_eq!(a.pack.grid.slots[1], Some(book(0)));
+    for (s, generation) in [(original, 0), (first, 1), (other, 1), (second, 2)] {
+        let v = &l.library.books[&s.meta];
+        let sig = v.signature.as_ref().unwrap();
+        assert_eq!(v.pages, ["Z"]);
+        assert_eq!(sig.author, "Rowan");
+        assert_eq!(sig.generation, generation);
+    }
+    assert!(Life::valid_books([(Dimension::Overworld, &l)], [&a]));
+}
+
+#[test]
+fn learning_is_personal_and_persistent_even_when_the_page_was_already_known() {
+    use crate::progress::Mode;
+    let lesson = Stack::knowledge_book("C043+SPYGLASS").unwrap();
+    for mode in [Mode::Survival, Mode::Creative] {
+        let (mut l, mut w, mut a) = setup(Block::Lectern);
+        a.mode = mode;
+        let aim = Aim { hit: None, ..AIM };
+        for n in 1..=2 {
+            a.pack.items.belt[0] = Some(lesson);
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            assert_eq!(
+                a.pack.items.belt[0],
+                (mode == Mode::Creative).then_some(lesson)
+            );
+            assert_eq!(a.journal.learned_recipes(), 2);
+            assert_eq!(a.journal.used[&846], n);
+            a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+            for key in lesson.lessons().unwrap().into_iter().flatten() {
+                assert!(a.journal.knows(key));
+                assert!(!Explorer::default().journal.knows(key));
+            }
+        }
+        a.pack.items.belt[0] = Some(Stack::one(846));
+        l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert_eq!(
+            a.pack.items.belt[0],
+            (mode == Mode::Creative).then_some(Stack::one(846))
+        );
+        assert_eq!(a.journal.used[&846], 2);
+    }
+}
+
+#[test]
+fn offhand_name_tag_appears_once_in_the_owners_private_book_view() {
+    let mut life = Life::default();
+    let mut world = World::new(33);
+    let mut actor = Explorer::default();
+    let mut engrave = |label: &str| {
+        life.library
+            .engrave(&world, Stack::one(421), TagName::new(label).unwrap())
+            .unwrap()
+    };
+    let carried = engrave("Honey");
+    actor.pack.items.belt[AIM.slot] = Some(carried);
+    actor.ender[0] = Some(engrave("Nest"));
+    life.act(&mut world, &mut actor, AIM, false, Some(Command::SwapHands));
+    let save = serde_json::to_vec(&(life, actor)).unwrap();
+    let (life, actor): (Life, Explorer) = serde_json::from_slice(&save).unwrap();
+    assert_eq!(actor.gear.offhand, Some(carried));
+    assert_eq!(actor.pack.items.belt[AIM.slot], None);
+    let view = life.book_view(&actor, &Player::new(33));
+    assert!(view.valid());
+    assert_eq!(view.tags, [(carried.meta, "Honey".to_owned())]);
+}
+
+#[test]
+fn offhand_edits_follow_the_selected_slot_and_never_retarget_another_book() {
+    let (mut life, mut world, mut actor) = setup(Block::Lectern);
+    actor.owner = 7;
+    actor.gear.offhand = Some(book(0));
+    let (address, held) = actor.book_hand(0);
+    assert_eq!(held, Some(book(0)));
+    assert_ne!(address, 0);
+    let mut edit = write(0, 0, 0, 'L');
+    if let Command::WriteBook { ref mut slot, .. } = edit {
+        *slot = u8::try_from(address).unwrap();
+    }
+    let mut send = |a: &mut Explorer, aim, cmd| {
+        life.act(&mut world, a, aim, false, Some(cmd));
+    };
+    // An old command for hotbar slot zero must never edit a left-hand
+    // draft even when both items would have ticket zero.
+    send(&mut actor, AIM, write(0, 0, 0, 'R'));
+    send(&mut actor, Aim { slot: 1, ..AIM }, edit);
+    assert_eq!(actor.gear.offhand, Some(book(0)));
+    actor.pack.items.belt[0] = Some(book(0));
+    send(&mut actor, AIM, edit);
+    assert_eq!(actor.book_hand(0), (0, Some(book(0))));
+    assert_eq!(actor.gear.offhand, Some(book(0)));
+    actor.pack.items.belt[0] = Some(Stack::one(4));
+    send(&mut actor, AIM, edit);
+    assert_eq!(actor.book_hand(0), (0, Some(Stack::one(4))));
+    assert_eq!(actor.gear.offhand, Some(book(0)));
+    actor.pack.items.belt[0] = None;
+    send(&mut actor, AIM, edit);
+    let draft = actor.gear.offhand.unwrap();
+    assert_ne!(draft.meta, 0);
+    assert_eq!(view(&life, &actor).held.unwrap().pages, ["L"]);
+    assert_eq!(actor.pack.items.belt[0], None);
+    assert!(Life::valid_books([(Dimension::Overworld, &life)], [&actor]));
+
+    let mut title = ['\0'; 15];
+    title[0] = 'T';
+    let sign = Command::SignBook {
+        slot: address as u8,
+        expected: draft.meta,
+        revision: 1,
+        title,
+    };
+    std::mem::swap(&mut actor.gear.offhand, &mut actor.pack.items.belt[0]);
+    life.act(&mut world, &mut actor, AIM, false, Some(sign));
+    assert_eq!(actor.pack.items.belt[0], Some(draft));
+    std::mem::swap(&mut actor.gear.offhand, &mut actor.pack.items.belt[0]);
+    actor.owner = 8;
+    life.act(&mut world, &mut actor, AIM, false, Some(sign));
+    assert_eq!(actor.gear.offhand, Some(draft));
+    assert!(!view(&life, &actor).held.unwrap().editable);
+    actor.owner = 7;
+    life.act(&mut world, &mut actor, AIM, false, Some(sign));
+    let signed = Stack { id: 845, ..draft };
+    assert_eq!(actor.gear.offhand, Some(signed));
+    assert_eq!(actor.offhand_view().unwrap().stack, Stack::one(845));
+    reload(&mut life, &mut world);
+    let reading = view(&life, &actor).held.unwrap();
+    assert_eq!(reading.pages, ["L"]);
+    assert_eq!(reading.signature.as_ref().unwrap().title, "T");
+    assert!(!reading.editable);
+    assert!(view(&life, &Explorer::default()).held.is_none());
+
+    // A nested manuscript retains its private ticket. The bundle preview
+    // can name the item, never read its title or pages.
+    actor.station = Station::Pack;
+    actor.pack.cursor = Some(Stack::one(780));
+    let click = |right| Some(Command::Click(Slot::Offhand, right));
+    life.act(&mut world, &mut actor, AIM, false, click(false));
+    let bundle = actor.pack.cursor.unwrap();
+    assert_eq!(bundle.bundle_weight(), Some(64));
+    assert!(actor.gear.offhand.is_none() && view(&life, &actor).held.is_none());
+    assert!(Life::valid_books([(Dimension::Overworld, &life)], [&actor]));
+    let preview = life.bundle_view(&actor, None);
+    assert!(preview.valid_for(&actor, None));
+    assert_eq!(
+        preview.next_out(bundle).unwrap().0,
+        crate::item(845).unwrap().name
+    );
+    reload(&mut life, &mut world);
+    life.act(&mut world, &mut actor, AIM, false, click(true));
+    assert_eq!(actor.gear.offhand, Some(signed));
+    assert_eq!(view(&life, &actor).held, Some(reading));
+    assert!(Life::valid_books([(Dimension::Overworld, &life)], [&actor]));
+}
+
+#[test]
+fn bell_resonance_rechecks_the_original_raiders_and_refreshes_only_shorter_glows() {
+    use crate::alchemy::{Dose, Effect};
+    use Creature::*;
+    let (mut l, mut w, mut a) = setup(Block::Bell);
+    let origin = P.map(|v| v as f32 + 0.5);
+    let point = |d: f32| [origin[0] + d, origin[1], origin[2]];
+    let mut ids = Vec::new();
+    for (kind, range) in [
+        (Pillager, 31.75),
+        (Illusioner, 47.75),
+        (Witch, 37.),
+        (Ravager, 46.),
+        (Vindicator, 41.),
+        (Evoker, 44.),
+        (Vex, 2.),
+        (Pillager, 10.),
+        (Pillager, 12.),
+        (Pillager, 50.),
+        (Pillager, 20.),
+    ] {
+        l.entity(point(range), Body::Creature(kind), 10);
+        ids.push(l.next_id);
+    }
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    for tick in 1..45 {
+        l.time = tick;
+        l.tick_bells(&w);
+        assert!(l.alchemy.active(ids[0], Effect::Glowing).is_none());
+    }
+    // The triggering raider can leave the inner area. The final check
+    // excludes dead, escaped, newly spawned and originally distant mobs.
+    l.entities[0].at = point(47.);
+    l.entities[7].at = point(48.);
+    l.entities[8].health = 0;
+    l.entities[9].at = point(3.);
+    l.entity(point(8.), Body::Creature(Pillager), 10);
+    ids.push(l.next_id);
+    l.alchemy.apply_coating(
+        ids[10],
+        Pillager,
+        Dose {
+            effect: Effect::Glowing,
+            ticks: 200,
+            amplifier: 0,
+            splash: false,
+        },
+    );
+    l.time = 45;
+    l.tick_bells(&w);
+    let status = l.elixir_view(origin, &l.visible(origin), &a, []);
+    for (i, &id) in ids.iter().enumerate() {
+        let ticks = match i {
+            0..=5 => Some(60),
+            10 => Some(200),
+            _ => None,
+        };
+        assert_eq!(
+            l.alchemy.active(id, Effect::Glowing).map(|d| d.ticks),
+            ticks,
+            "{i}"
+        );
+        assert_eq!(status.creature(id).glowing, ticks.is_some(), "{i}");
+    }
+    for tick in 46..=105 {
+        l.time = tick;
+        l.alchemy.finish_step(&l.entities, tick);
+        l.tick_bells(&w);
+        assert_eq!(
+            l.alchemy.active(ids[0], Effect::Glowing).is_some(),
+            tick < 105
+        );
+    }
+}
+
+#[test]
+fn bell_listens_after_five_ticks_and_cancels_on_removal_or_reload() {
+    use crate::alchemy::Effect;
+    for event in [
+        "ordinary", "note", "outside", "late", "broken", "reload", "repeat",
+    ] {
+        let (mut l, mut w, mut a) = setup(Block::Bell);
+        let mut at = P.map(|v| v as f32 + 0.5);
+        at[0] += if matches!(event, "outside" | "late") {
+            32.
+        } else {
+            4.
+        };
+        l.entity(at, Body::Creature(Creature::Pillager), 20);
+        let id = l.next_id;
+        if event == "note" {
+            l.notes.push(Note {
+                tick: 0,
+                at: P,
+                pitch: 12,
+                instrument: Instrument::Chime,
+            });
+        } else {
+            l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        }
+        let mut first = None;
+        for tick in 1..=91 {
+            l.time = tick;
+            match (event, tick) {
+                ("broken", 12) => {
+                    assert!(l.change(&mut w, P, Block::Air));
+                    assert!(l.change(&mut w, P, Block::Bell));
+                }
+                ("reload", 12) => {
+                    reload(&mut l, &mut w);
+                    assert_eq!(w.get(P[0], P[1], P[2]), Block::Bell);
+                }
+                ("repeat", 12) => {
+                    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+                }
+                ("late", 49) | ("outside", 50) => l.entities[0].at = P.map(|v| v as f32 + 0.5),
+                _ => {}
+            }
+            l.tick_bells(&w);
+            if l.alchemy.active(id, Effect::Glowing).is_some() {
+                first = Some(tick);
+                break;
+            }
+        }
+        assert_eq!(
+            first,
+            match event {
+                "ordinary" => Some(45),
+                "late" => Some(89),
+                "repeat" => Some(52),
+                _ => None,
+            },
+            "{event}"
+        );
+    }
+}
+
+#[test]
+fn bell_reuses_the_first_search_for_sixty_ticks_even_with_repeated_strikes() {
+    use crate::alchemy::Effect;
+    let (mut l, w, _) = setup(Block::Bell);
+    ring(&mut l.bells, &mut l.notes, 0, P);
+    l.time = 1;
+    l.tick_bells(&w);
+    let strike = |l: &mut Life| ring(&mut l.bells, &mut l.notes, l.time, P);
+    strike(&mut l);
+    assert_eq!(l.bells.heard(1).collect::<Vec<_>>(), [P]);
+    l.entity(center(P), Body::Creature(Creature::Witch), 24);
+    let id = l.next_id;
+    for tick in 2..=106 {
+        l.time = tick;
+        if matches!(tick, 12 | 60 | 61) {
+            strike(&mut l);
+        }
+        l.tick_bells(&w);
+        assert_eq!(l.alchemy.active(id, Effect::Glowing).is_some(), tick == 106);
+    }
 }

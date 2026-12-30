@@ -281,3 +281,52 @@ fn guardian_replacement_requires_a_visible_departing_target_and_different_prey()
         }
     }
 }
+
+#[test]
+fn stationary_spines_answer_a_creature_blow_once_and_respect_armor() {
+    for kind in [Guardian, ElderGuardian] {
+        for (moving, armored) in [(false, false), (true, false), (false, true)] {
+            let (mut l, w) = arena();
+            let id = add(&mut l, kind, 0, 0);
+            let wolf = add(&mut l, Wolf, 1, 0);
+            let mut b = Brain::new(mob(&l, id).collision_body().unwrap(), l.time);
+            if moving {
+                b.plan = Plan::go(Goal::Swim, point(4, 0), 0.07);
+            }
+            l.brains.insert(id, b);
+            if armored {
+                l.environment.owner.insert(wolf, 17);
+                l.alchemy.wolf_armor.insert(wolf, Stack::one(703));
+            }
+            let source = Mob::snapshot(mob(&l, wolf), &l.environment, true, l.time).unwrap();
+            l.creature_strike(&w, id, source);
+            assert!(mob(&l, id).health < 20);
+            assert_eq!(
+                mob(&l, wolf).health,
+                if moving || armored { 20 } else { 18 }
+            );
+            if armored {
+                assert_eq!(l.alchemy.wolf_armor[&wolf].damage(), 2);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_displaced_elder_patrols_back_toward_its_saved_home_between_beams() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, ElderGuardian, 0, 0);
+    let home = point(0, 0);
+    let b = Brain::new(mob(&l, id).collision_body().unwrap(), l.time);
+    l.brains.insert(id, b);
+    l.entities[0].at = point(19, 0);
+    for x in 16..=21 {
+        w.set(x, Y, 0, Block::Water);
+    }
+    reload(&mut l);
+    let (mut a, p) = player(17, 19);
+    a.mode = crate::progress::Mode::Creative;
+    l.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(l.brains[&id].plan.destination, home);
+    assert!(mob(&l, id).at[0] < 19.5);
+}

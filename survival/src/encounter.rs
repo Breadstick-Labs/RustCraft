@@ -11,6 +11,13 @@ use crate::{
 use rustcraft_voxel::{Block, World};
 use serde::{Deserialize, Serialize};
 
+/// Both bosses can bypass blast resistance. Check the whole family so
+/// oriented frames, operator controls and their active poses stay protected.
+pub(crate) fn boss_immune(block: Block) -> bool {
+    let id = block.launch_id();
+    Block::is_logic_item(id) || matches!(id, 7 | 36 | 119 | 120 | 4226 | 4382 | 4389 | 4390)
+}
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ending {
     #[default]
@@ -158,7 +165,7 @@ impl Encounter {
         use Creature::*;
         match kind {
             Villager | WanderingTrader | SnowGolem | IronGolem | CopperGolem | Creaking | Allay
-            | Bat => 0,
+            | Bat | Mannequin | ArmorStand => 0,
             SulfurCube => 1 + (crate::environment::mix(seed) & 1) as u32,
             Endermite | Vex => 3,
             Blaze | Breeze | ElderGuardian | Evoker | Guardian => 10,
@@ -271,7 +278,7 @@ impl Life {
             } else {
                 targets
             };
-            let outcome = dragon.tick(w, observers);
+            let outcome = dragon.tick_with_griefing(w, observers, self.rules.mob_griefing);
             let victory = dragon.victories();
             if dragon.phase != Phase::Flying
                 || self.rules.difficulty == crate::Difficulty::Peaceful
@@ -393,20 +400,29 @@ impl Life {
             && let Some((p, _)) = aim.hit
             && w.get(p[0], p[1], p[2]) == Block::DragonEgg
         {
-            let mut r = w.seed() ^ self.time ^ self.encounter.sequence;
-            for _ in 0..128 {
-                r = r.wrapping_mul(6364136223846793005).wrapping_add(1);
-                let q = [
-                    p[0] + ((r >> 24) % 31) as i32 - 15,
-                    p[1] + ((r >> 40) % 15) as i32 - 7,
-                    p[2] + ((r >> 8) % 31) as i32 - 15,
-                ];
-                if (w.min_y() + 1..w.max_y() - 1).contains(&q[1])
-                    && w.get(q[0], q[1], q[2]) == Block::Air
+            // Favor nearby ledges. The egg itself cannot be the support
+            // for its new position once the original cell has been cleared.
+            let seed = w.seed() ^ self.time ^ self.encounter.sequence;
+            for attempt in 1..=1000 {
+                let bits = crate::environment::mix(seed.wrapping_add(attempt));
+                let offset = |shift: u32, mask: u64| {
+                    ((bits >> shift) & mask) as i32 - ((bits >> (shift + 4)) & mask) as i32
+                };
+                let Some(x) = p[0].checked_add(offset(0, 15)) else {
+                    continue;
+                };
+                let Some(z) = p[2].checked_add(offset(8, 15)) else {
+                    continue;
+                };
+                let y = p[1] + offset(16, 7);
+                if w.contains_y(y)
+                    && [x, y - 1, z] != p
+                    && w.get(x, y, z) == Block::Air
+                    && w.get(x, y - 1, z) != Block::Air
+                    && self.change(w, [x, y, z], Block::DragonEgg)
                 {
                     self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
                     self.change(w, p, Block::Air);
-                    self.change(w, q, Block::DragonEgg);
                     break;
                 }
             }
@@ -419,7 +435,7 @@ impl Life {
             }
             Some(Command::Use) if item == 381 && w.generator().is_overworld() => {
                 if let Some((p, _)) = aim.hit
-                    && w.get(p[0], p[1], p[2]) == Block::EndPortalFrame
+                    && w.get(p[0], p[1], p[2]).launch_id() == 120
                 {
                     let portal = self
                         .encounter
@@ -487,6 +503,25 @@ mod tests {
     use super::*;
     use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
     use rustcraft_voxel::{Generator, portals};
+
+    #[test]
+    fn end_encounter_respects_the_live_griefing_rule_on_dragon_passes() {
+        for enabled in [false, true] {
+            let mut life = Life::default();
+            let mut world = World::with_generator(13, Generator::End);
+            let players = [[0.5, 88., 0.5]];
+            world.set(0, 89, 0, Block::Stone);
+            for tick in 1..=5 {
+                life.time = tick;
+                life.rules.mob_griefing = if tick == 5 { enabled } else { !enabled };
+                life.encounter_players(&mut world, &players, &players, &[1]);
+            }
+            assert_eq!(
+                world.get(0, 89, 0),
+                if enabled { Block::Air } else { Block::Stone }
+            );
+        }
+    }
 
     #[test]
     fn only_an_orb_transfer_emits_a_collection_even_across_a_level_boundary() {
@@ -777,7 +812,7 @@ mod tests {
         (life, builder, visitor) = serde_json::from_slice(&save).unwrap();
         assert!(!visible(&life));
         press(&mut world, &mut life, &mut builder, back, use_item);
-        assert_eq!(world.get(-1, 111, -1), Block::EndPortalFrame);
+        assert_eq!(world.get(-1, 111, -1), Block::EndPortalFrameSouth);
         assert!(!visible(&life));
         assert_eq!(visitor.pack.items.belt[0], Some(Stack::one(381)));
         assert_eq!(visitor.journal.used.get(&381), Some(&1));
@@ -893,6 +928,41 @@ mod tests {
             .contact(&mut world, [feet[0], 25., feet[2]])
             .unwrap();
         assert_eq!(travel.dest, Dimension::End);
+    }
+    #[test]
+    fn egg_teleports_to_a_ledge_or_stays_put_with_no_landing() {
+        for command in [Command::Use, Command::Attack] {
+            let mut w = World::with_generator(42, Generator::Void);
+            let (mut life, mut actor) = (Life::default(), Explorer::default());
+            let source = [15, 115, 1];
+            let aim = Aim {
+                feet: [15.5, 115., 3.5],
+                direction: [0., -0.5, -1.],
+                slot: 0,
+                hit: Some((source, [15, 115, 2])),
+                can_place: true,
+            };
+            w.set(15, 114, 1, Block::Stone);
+            w.set(15, 115, 1, Block::DragonEgg);
+            life.act(&mut w, &mut actor, aim, false, Some(command));
+            assert_eq!(w.get(15, 115, 1), Block::DragonEgg);
+            assert_eq!(life.encounter.sequence, 0);
+
+            for x in 16..=22 {
+                for z in -3..=5 {
+                    w.set(x, 114, z, Block::Stone);
+                }
+            }
+            life.act(&mut w, &mut actor, aim, false, Some(command));
+            assert_eq!(w.get(15, 115, 1), Block::Air);
+            assert_eq!(life.encounter.sequence, 1);
+            let landed = (16..=22)
+                .flat_map(|x| (-3..=5).map(move |z| (x, z)))
+                .filter(|&(x, z)| w.get(x, 115, z) == Block::DragonEgg)
+                .count();
+            assert_eq!(landed, 1);
+            assert!(life.entities.is_empty());
+        }
     }
     #[test]
     fn egg_falls_onto_torch_and_becomes_one_collectible_trophy() {

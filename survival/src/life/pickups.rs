@@ -212,6 +212,14 @@ impl Motions {
         );
     }
 
+    /// Reeling changes momentum, never the pickup delay or the original thrower.
+    pub(super) fn reel(&mut self, id: u64, impulse: Point) {
+        let motion = self.0.entry(id).or_default();
+        for (speed, add) in motion.velocity.iter_mut().zip(impulse) {
+            *speed += add;
+        }
+    }
+
     pub(super) fn available(&self, item: &Entity) -> bool {
         item.age >= DROP_DELAY
             && self.0.get(&item.id).is_none_or(|m| {

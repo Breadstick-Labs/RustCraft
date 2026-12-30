@@ -36,7 +36,7 @@ fn merchant(job: Profession, index: usize) -> u64 {
                 id,
                 level: 5,
                 sold_out: 0,
-                expanded_armorer: false,
+                expanded_draw: false,
                 prices: None,
             }
             .choices(job)
@@ -274,7 +274,7 @@ fn order_selection_uses_two_random_listings_then_the_correct_late_tiers() {
                     id,
                     level: 1 + i as u8,
                     sold_out: 0,
-                    expanded_armorer: false,
+                    expanded_draw: false,
                     prices: None,
                 };
                 let open = stock.choices(job);
@@ -297,7 +297,7 @@ fn boat_variants_and_cooking_discounts_keep_their_own_costs() {
         id: merchant(Fisherman, 2),
         level: 5,
         sold_out: 0,
-        expanded_armorer: false,
+        expanded_draw: false,
         prices: None,
     };
     for (origin, boat) in [
@@ -342,7 +342,7 @@ fn each_unlocked_sale_keeps_its_slot_at_every_level() {
                     id,
                     level,
                     sold_out: 0,
-                    expanded_armorer: false,
+                    expanded_draw: false,
                     prices: None,
                 };
                 let after = MarketStock {

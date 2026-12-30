@@ -134,6 +134,9 @@ pub(super) fn trial(b: &mut Brush) {
             };
             b.stamp("trial_chambers/chests/supply", [x, 1, z], 0);
             b.set(x, 3, z, Air);
+            // The outboard tile of each supply pad is outside the approach
+            // to the chest. Stamp before the vaults so they retain priority.
+            b.trial_pot(x + x.signum(), z);
         }
     }
     if b.trials() && center.is_none() {

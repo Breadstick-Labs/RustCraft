@@ -27,8 +27,8 @@ pub struct Blast {
     pub interrupted_shrieks: Vec<(Cell, u8)>,
 }
 
-/// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
-/// Newer materials use their own resistance values.
+/// Use the placed material's resistance. Retained water shields a
+/// waterlogged shape, even when its dry form is easy to break.
 fn resistance(block: Block) -> f32 {
     if matches!(block.launch_id(), 4389 | 4390) {
         return 3_600_000.0 + 0.75;
@@ -162,9 +162,9 @@ fn resistance(block: Block) -> f32 {
         4305 | 4306 | 4308 => 0.0,
         215 | 217 | 247 | 248 | 4218 => 0.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
-        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 156 | 206..=208 | 252 => {
-            0.5
-        }
+        29 | 33 | 34 => 1.5,
+        4254 => 3.,
+        3 | 12 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 156 | 206..=208 | 252 => 0.5,
         159 | 172 => 4.2,
         210 => 4.8,
         171 => 0.1,
@@ -177,7 +177,7 @@ fn resistance(block: Block) -> f32 {
             3.0
         }
         7 | 119 | 120 | 4382 => 3600000.0,
-        8 | 9 | 11 => 100.0,
+        8..=11 => 100.0,
         17 | 118 | 151..=153 | 204 => 2.0,
         18 | 26 | 80 | 99 | 100 | 106 | 4173 | 4303 => 0.2,
         20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 | 4114 | 4224 | 4225 | 4227 | 4228 => 0.3,
@@ -204,6 +204,39 @@ fn resistance(block: Block) -> f32 {
         _ if block.infested_host().is_some() => 0.75,
         121 | 122 | 133 => 9.0,
         _ => 0.,
+    }
+}
+
+#[test]
+fn blast_strength_follows_piston_parts_cocoa_and_cut_slab_finishes() {
+    let mut counts = [0; 4];
+    for &b in Block::ALL {
+        let (group, strength) = match b.launch_id() {
+            29 | 33 => (0, 1.5),
+            34 => (1, 1.5),
+            4254 => (2, 3.0),
+            _ if b.slab().is_some_and(|s| {
+                matches!(
+                    s.lower,
+                    Block::QuartzSlab | Block::RedSandstoneSlab | Block::CutRedSandstoneSlab
+                )
+            }) =>
+            {
+                (3, if b.is_waterlogged() { 100. } else { 0.8 })
+            }
+            _ => continue,
+        };
+        assert_eq!(resistance(b), strength, "{b:?}");
+        counts[group] += 1;
+    }
+    assert!(counts.iter().all(|&n| n >= 6));
+    assert_eq!(counts[3], 15);
+    for b in [
+        Block::SmoothQuartzSlab,
+        Block::SmoothRedSandstoneSlab,
+        Block::CutSandstoneSlab,
+    ] {
+        assert_eq!(resistance(b), 6.);
     }
 }
 
@@ -734,7 +767,7 @@ impl Machines {
             }
             self.write(w, cell, Block::Air);
             self.edit(w, cell, [0., 0., 1.], [0, -1, 0]);
-            if block == Block::Tnt {
+            if block.is_tnt() {
                 let delay = 10
                     + (rng ^ u64::from(cell[0].abs_diff(p[0])) ^ u64::from(cell[2].abs_diff(p[2])))
                         % 20;
@@ -827,7 +860,7 @@ fn copper_profiles_use_their_actual_water_resistance() {
 }
 
 #[test]
-fn copper_source_attenuates_a_real_blast_before_the_block_behind_it() {
+fn blast_rays_stop_at_sources_currents_and_waterlogged_copper() {
     let shoot = |x: i32, barrier: Block| {
         let mut w = World::new(73);
         let mut machines = Machines::default();
@@ -844,6 +877,14 @@ fn copper_source_attenuates_a_real_blast_before_the_block_behind_it() {
             w.get(b[0], 114, -1),
         )
     };
+    for &b in Block::ALL.iter().filter(|b| b.is_fluid()) {
+        assert_eq!(resistance(b), resistance(Block::Water), "{b:?}");
+        assert_eq!(
+            shoot(15, b),
+            (false, false, Block::Glass),
+            "shielding behind {b:?}"
+        );
+    }
     for x in [-17, -1, 15] {
         let dry = shoot(x, Block::CopperBlock);
         assert_eq!(dry, (true, true, Block::Air));

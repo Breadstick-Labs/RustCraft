@@ -82,6 +82,10 @@ fn launch(id: u64, now: u64, at: Point, target: Point) -> Point {
 }
 
 impl Brain {
+    pub(in crate::life) fn pacified_hoglin(&self, now: u64) -> bool {
+        self.kind == Hoglin && self.herd.as_ref().is_some_and(|h| now < h.calm_until)
+    }
+
     // Conversion counts simulated ticks. Returning to the Nether interrupts
     // exposure completely, including when a save crosses dimensions.
     pub(in crate::life::wildlife) fn exposure(

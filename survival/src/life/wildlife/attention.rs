@@ -38,6 +38,20 @@ fn visible(w: &mut World, me: Mob, eye: Point) -> bool {
     terrain::archer_sight(w, above(me.at, me.eye_height()), eye)
 }
 
+/// Sensing range includes concealment and a matching disguise. A separate
+/// interaction radius, when present, is still a hard upper limit.
+pub(super) fn detection_range(me: Mob, p: &Observer, range: f32) -> f32 {
+    let disguise = if !me.infected
+        && (me.kind.head_item() == Some(p.helmet)
+            || me.kind == Creature::PiglinBrute && p.helmet == 4322)
+    {
+        0.5
+    } else {
+        1.
+    };
+    (range * disguise * p.target_visibility).max(2.)
+}
+
 pub(super) fn nearest(
     s: &Senses,
     range: f32,
@@ -48,17 +62,7 @@ pub(super) fn nearest(
         .iter()
         .copied()
         .filter(|p| {
-            let disguise = if !me.infected
-                && (me.kind.head_item() == Some(p.helmet)
-                    || me.kind == Creature::PiglinBrute && p.helmet == 4322)
-            {
-                0.5
-            } else {
-                1.
-            };
-            p.active
-                && dist(me.at, p.feet) <= (range * disguise * p.target_visibility).max(2.).powi(2)
-                && eligible(*p)
+            p.active && dist(me.at, p.feet) <= detection_range(me, p, range).powi(2) && eligible(*p)
         })
         .min_by(|a, b| {
             dist(me.at, a.feet)
@@ -100,7 +104,7 @@ impl Life {
 impl Attention {
     // A turn is measured in the host's aim convention, with yaw zero facing -Z.
     // Reduce to the short arc before applying the per-tick head speed.
-    fn face(&mut self, s: &Senses, eye: Option<Point>, rapid: bool) {
+    pub(super) fn face(&mut self, s: &Senses, eye: Option<Point>, rapid: bool) {
         let me = s.me;
         if self.updated.checked_add(1) != Some(s.now) {
             self.look = None;
@@ -186,9 +190,9 @@ impl Attention {
                 && self.ready[i] <= s.now
                 && let Some(p) = nearest(s, 10., |p| {
                     if i == 0 {
-                        p.carrot_rod
+                        p.holds(643)
                     } else {
-                        Creature::Pig.accepts_food(p.held)
+                        p.offers(|s| Creature::Pig.accepts_food_stack(s))
                     }
                 })
             {
@@ -303,7 +307,8 @@ impl Brain {
         };
         // A bone or meat wins a head tilt, never a steering command.
         if !busy {
-            let interested = |p: Observer| p.held == 352 || Creature::Wolf.accepts_food(p.held);
+            let interested =
+                |p: Observer| p.offers(|s| s.id == 352 || Creature::Wolf.accepts_food_stack(s));
             if let Some((id, until)) = previous
                 && s.now < until
                 && let Some(p) = s.player(id)

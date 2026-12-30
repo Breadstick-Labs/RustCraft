@@ -1199,6 +1199,7 @@ impl Display {
                         fish: Some(&fish),
                         elixirs: mirrors.as_ref(),
                         notes: &[],
+                        devices: Default::default(),
                         listener: if self.actor.glow_squid() {
                             focus.into()
                         } else {

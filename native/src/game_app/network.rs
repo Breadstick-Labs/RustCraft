@@ -55,6 +55,7 @@ pub(super) struct RemoteView {
     pub furnace: Option<Furnace>,
     pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
     pub campfires: rustcraft_survival::life::CampfireView,
+    pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
     pub courting: Vec<u64>,
@@ -409,14 +410,18 @@ impl Desktop {
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        self.aimed_block_in(&self.aiming_view())
+        self.aimed_block_in(&self.aiming_view(), false)
     }
 
-    fn aimed_block_in(&mut self, player: &Player) -> Option<rustcraft_survival::placement::Target> {
+    fn aimed_block_in(
+        &mut self,
+        player: &Player,
+        repeat: bool,
+    ) -> Option<rustcraft_survival::placement::Target> {
         rustcraft_survival::placement::target(
             &mut self.world,
             player,
-            self.explorer.targeting_stack(player.slot),
+            self.explorer.targeting_for_use(player.slot, repeat),
         )
     }
 
@@ -431,12 +436,14 @@ impl Desktop {
         slot: u8,
         intent: input::EditIntent,
         sneak: Option<bool>,
+        repeat: bool,
     ) -> Option<Edit> {
         let player = self.press_view(slot, sneak);
-        self.aimed_block_in(&player).map(|hit| match intent {
-            input::EditIntent::Mine => Edit::Mine(hit.hit.0),
-            input::EditIntent::Use => Edit::Place(hit.destination),
-        })
+        self.aimed_block_in(&player, repeat)
+            .map(|hit| match intent {
+                input::EditIntent::Mine => Edit::Mine(hit.hit.0),
+                input::EditIntent::Use => Edit::Place(hit.destination),
+            })
     }
 
     pub(super) fn ordered_inputs(
@@ -445,7 +452,8 @@ impl Desktop {
         input: Input,
         tap: Option<Input>,
     ) -> impl Iterator<Item = (Input, Option<bool>)> + use<> {
-        let earlier = frame.earlier_clicks(input, |p| self.edit_hint(p.slot, p.intent, p.sneak));
+        let earlier =
+            frame.earlier_clicks(input, |p| self.edit_hint(p.slot, p.intent, p.sneak, false));
         frame.ordered(input, tap, earlier)
     }
 
@@ -532,6 +540,7 @@ impl Desktop {
                 self.player.slot as u8,
                 intent,
                 (intent == input::EditIntent::Use).then_some(sneak),
+                matches!(command, Some(rustcraft_survival::life::Command::RepeatUse)),
             )
         });
         use_stance(
@@ -547,6 +556,7 @@ impl Desktop {
                         Some(
                             rustcraft_survival::life::Ride::Craft(_)
                                 | rustcraft_survival::life::Ride::Pig(_)
+                                | rustcraft_survival::life::Ride::Cushion(_)
                         )
                     ),
                 sprint: self.input.sprint,
@@ -759,6 +769,8 @@ impl Desktop {
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
         self.life.notes = frame.notes;
+        // Piston strokes remain visible when sound is turned off.
+        self.remote.devices = frame.devices;
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
@@ -777,7 +789,7 @@ impl Desktop {
                 self.prefs.sound,
             );
             self.audio.devices(
-                frame.devices.into_iter(),
+                self.remote.devices.iter().copied(),
                 since,
                 self.life.time,
                 self.player.feet,
@@ -839,10 +851,16 @@ impl Desktop {
         // A competing miner's patch is visible to both participants.
         // Only the recipient of the removal gets the local completion cue.
         if let Some((cell, block)) = mined {
-            if self.gameplay_audio() {
-                self.audio.edit(false, block, self.prefs.sound);
+            if super::living::ignition(block, self.explorer.mode, None) {
+                if self.gameplay_audio() {
+                    self.audio.ignite(self.prefs.sound);
+                }
+            } else {
+                if self.gameplay_audio() {
+                    self.audio.edit(false, block, self.prefs.sound);
+                }
+                self.break_effect(cell, block);
             }
-            self.break_effect(cell, block);
         }
         if self.remote.placements.reconcile(
             &mut self.world,

@@ -1012,6 +1012,7 @@ fn sign_replacement_expires_every_old_editor_before_the_next_write() -> Result<(
     layer.world.set(0, 118, 0, Block::Stone);
     layer.world.set(0, 120, -3, Block::Stone);
     layer.life.change(&mut layer.world, p, Block::WallSign);
+    layer.life.furnishings.attachments.insert(p, [0, 120, -3]);
     layer
         .life
         .furnishings

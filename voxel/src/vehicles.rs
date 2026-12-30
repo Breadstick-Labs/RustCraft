@@ -196,10 +196,17 @@ pub enum VehicleKind {
     Cart,
     ChestCart,
     FurnaceCart,
-    HopperCart { enabled: bool },
+    HopperCart {
+        enabled: bool,
+    },
     ChestBoat(u16),
     WoodBoat(u16),
     TntCart,
+    CommandCart,
+    /// Command-only. The simulation above the fleet resolves egg identities.
+    SpawnerCart {
+        egg: Option<u16>,
+    },
 }
 impl VehicleKind {
     pub fn seat_count(self) -> usize {
@@ -232,6 +239,7 @@ impl VehicleKind {
             342 => Some(Self::ChestCart),
             343 => Some(Self::FurnaceCart),
             407 => Some(Self::TntCart),
+            836 => Some(Self::CommandCart),
             408 => Some(Self::HopperCart { enabled: true }),
             _ => None,
         }
@@ -240,11 +248,12 @@ impl VehicleKind {
         match self {
             Self::Boat => 333,
             Self::ChestBoat(id) | Self::WoodBoat(id) => id,
-            Self::Cart => 328,
+            Self::Cart | Self::SpawnerCart { .. } => 328,
             Self::ChestCart => 342,
             Self::FurnaceCart => 343,
             Self::HopperCart { .. } => 408,
             Self::TntCart => 407,
+            Self::CommandCart => 836,
         }
     }
 }
@@ -259,6 +268,23 @@ pub struct VehicleView {
     pub yaw: f32,
 }
 impl VehicleView {
+    /// Use the same ray for a replicated vehicle and its authoritative fleet.
+    pub fn target_distance(self, eye: Point, look: Point, reach: f32) -> Option<f32> {
+        if !self.kind.boat() {
+            return contact::cart_hit(self.at, eye, look, reach);
+        }
+        let d = [
+            self.at[0] - eye[0],
+            self.at[1] + 0.32 - eye[1],
+            self.at[2] - eye[2],
+        ];
+        let depth = d.iter().zip(look).map(|(a, b)| a * b).sum::<f32>();
+        let ofs = (0..3)
+            .map(|i| (d[i] - depth * look[i]).powi(2))
+            .sum::<f32>();
+        ((0.0..=reach).contains(&depth) && ofs < 0.65).then_some(depth)
+    }
+
     /// Simulation feet, shared by stage direction and live riders. The bow
     /// points down local +Z. Cargo occupies the back of a chest boat.
     pub fn seat(self, index: usize) -> Option<Point> {
@@ -340,10 +366,13 @@ struct Vehicle {
     eject: bool,
     #[serde(skip)]
     hurt: u8,
+    /// Loaded simulation ticks since launch or the most recent rail pulse.
+    #[serde(skip)]
+    command_ticks: u8,
     #[serde(skip)]
     motion: contact::Motion,
-    // Remaining burn ticks on a furnace, remaining fuse ticks on TNT.
-    // Zero means cold or unprimed. Only a furnace can supply traction.
+    // Private to each engine, fuse or spawner. Only a furnace supplies
+    // traction. A zero spawn delay retries the next active tick.
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -494,7 +523,42 @@ impl RideState {
     }
 }
 
+/// Snapshot the moving cage while the simulation checks the current
+/// world and nearby residents. It may no longer be here after a removal.
+#[derive(Clone, Copy)]
+pub struct SpawnerClock {
+    slot: usize,
+    id: u64,
+    pub cell: Cell,
+    pub egg: u16,
+    pub delay: u16,
+}
+
 impl Fleet {
+    pub fn spawner_clocks(&self) -> impl Iterator<Item = SpawnerClock> + '_ {
+        self.crafts.iter().enumerate().filter_map(|(slot, v)| {
+            let VehicleKind::SpawnerCart { egg: Some(egg) } = v.view.kind else {
+                return None;
+            };
+            Some(SpawnerClock {
+                slot,
+                id: v.view.id,
+                cell: cell(v.view.at),
+                egg,
+                delay: v.fuel,
+            })
+        })
+    }
+
+    pub fn set_spawn_delay(&mut self, clock: SpawnerClock, ticks: u16) {
+        if let Some(v) = self.crafts.get_mut(clock.slot)
+            && v.view.id == clock.id
+            && matches!(v.view.kind, VehicleKind::SpawnerCart { egg: Some(_) })
+        {
+            v.fuel = ticks.min(799);
+        }
+    }
+
     pub fn occupied_views(&self) -> impl Iterator<Item = (VehicleView, RideState)> + '_ {
         self.crafts.iter().map(|v| {
             let seats = Seats {
@@ -540,6 +604,34 @@ impl Fleet {
                 p[2] as f32 + 0.5,
             ]
         };
+        self.launch_at(kind, at, look)
+    }
+
+    /// A dispenser launches only over open water. Keep the bow a quarter
+    /// block farther out than a hand placement and check the entire hull
+    /// there before issuing a ticket. The fleet owns the actual waterline.
+    pub fn dispense_boat(
+        &mut self,
+        w: &mut World,
+        kind: VehicleKind,
+        surface: Cell,
+        direction: Cell,
+    ) -> Option<u64> {
+        if !kind.boat()
+            || !matches!(direction, [-1 | 1, 0, 0] | [0, -1 | 1, 0] | [0, 0, -1 | 1])
+            || !w.get(surface[0], surface[1], surface[2]).is_water()
+        {
+            return None;
+        }
+        let look = direction.map(|d| d as f32);
+        let mut at = boat_position(w, surface);
+        at[0] += look[0] * 0.25;
+        at[2] += look[2] * 0.25;
+        boat::room(w, at, false)?;
+        self.launch_at(kind, at, look)
+    }
+
+    fn launch_at(&mut self, kind: VehicleKind, at: Point, look: Point) -> Option<u64> {
         if self.crafts.len() >= 1024
             || self.views().any(|v| {
                 d2(v.at, at) < 0.65
@@ -578,8 +670,13 @@ impl Fleet {
             submerged: 0,
             eject: false,
             hurt: 0,
+            command_ticks: 0,
             motion: Default::default(),
-            fuel: 0,
+            fuel: if matches!(kind, VehicleKind::SpawnerCart { egg: Some(_) }) {
+                20
+            } else {
+                0
+            },
             cargo: if matches!(kind, VehicleKind::ChestBoat(_) | VehicleKind::ChestCart) {
                 vec![cargo::EMPTY; cargo::CHEST_CART_SLOTS]
             } else if kind.hopper() {
@@ -609,17 +706,7 @@ impl Fleet {
             .iter()
             .filter(|v| ticket.is_none_or(|id| v.index(id).is_none()))
             .map(|v| v.view)
-            .filter_map(|v| {
-                if !v.kind.boat() {
-                    return contact::cart_hit(v.at, eye, look, reach).map(|entry| (entry, v));
-                }
-                let d = [v.at[0] - eye[0], v.at[1] + 0.32 - eye[1], v.at[2] - eye[2]];
-                let depth = d.iter().zip(look).map(|(a, b)| a * b).sum::<f32>();
-                let ofs = (0..3)
-                    .map(|i| (d[i] - depth * look[i]).powi(2))
-                    .sum::<f32>();
-                ((0.0..=reach).contains(&depth) && ofs < 0.65).then_some((depth, v))
-            })
+            .filter_map(|v| v.target_distance(eye, look, reach).map(|d| (d, v)))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
     }
@@ -938,7 +1025,13 @@ impl Fleet {
         if v.view.kind.fixed_slots() {
             v.cargo.retain(|s| *s != cargo::EMPTY);
         }
-        v.cargo.push((v.view.kind.item(), 0, 1));
+        // Breaking a privileged device recovers only the chassis.
+        let item = if v.view.kind == VehicleKind::CommandCart {
+            328
+        } else {
+            v.view.kind.item()
+        };
+        v.cargo.push((item, 0, 1));
         v.cargo
     }
     pub fn tick(&mut self, w: &mut World, m: &mut Machines, players: &[Point], time: u64) {

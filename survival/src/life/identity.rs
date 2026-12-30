@@ -100,7 +100,10 @@ impl Life {
                     || !e.at.iter().all(|v| v.is_finite())
                     || matches!(
                         e.body,
-                        Body::Vehicle(..) | Body::PrimedTnt(_) | Body::FallingBlock { .. }
+                        Body::Vehicle(..)
+                            | Body::PrimedTnt(_)
+                            | Body::FallingBlock { .. }
+                            | Body::OminousItem { .. }
                     )
                 {
                     return Err(error("invalid simulation body or position"));
@@ -135,6 +138,11 @@ impl Life {
                     || !keys.insert(key)
                 {
                     return Err(error("duplicate or missing birth record"));
+                }
+            }
+            for (&id, state) in &life.displays {
+                if !actors.get(&Handle(id)).is_some_and(|e| state.belongs_to(e)) {
+                    return Err(damaged(dim, id, "equipment without its display"));
                 }
             }
             // Each living player can control only one mount. Horse seats

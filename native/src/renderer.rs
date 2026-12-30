@@ -60,6 +60,7 @@ pub struct ActorFrame<'a> {
     pub cages: std::borrow::Cow<'a, [rustcraft_survival::life::CageView]>,
     pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
     pub notes: &'a [rustcraft_voxel::machines::Note],
+    pub devices: std::borrow::Cow<'a, [rustcraft_voxel::machines::DeviceEvent]>,
     pub listener: [f32; 3],
     pub view_yaw: f32,
     pub encounter: &'a View,
@@ -72,6 +73,9 @@ pub struct ActorFrame<'a> {
 // Position and signed age. The sign selects the exposed swing axis.
 // The newest strike at each cell wins, independent of speaker volume.
 type BellSwings = [[f32; 4]; 16];
+
+// XYZ and a presence flag. Only in-flight heads replace their fixed column mesh.
+type PistonCells = [[i32; 4]; 16];
 
 // The simulation intentionally shares the note wire format. A crystal
 // tuned to the same pitch must never acquire a village bell's voice.
@@ -613,6 +617,7 @@ impl Landscape {
         }
         camera.lids = gpu.lids;
         camera.bells = gpu.bells;
+        camera.pistons = gpu.actors.pistons;
         if let Some(height) = rim_height {
             camera.rim(height);
         }

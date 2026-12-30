@@ -8,8 +8,6 @@ use rustcraft_voxel::{
     wood,
 };
 
-pub(crate) const WALL_INSET: f32 = 0.44;
-
 /// Horizontal half extents used by both the board rim and the focus box.
 pub(crate) fn board_trim(mount: Mount) -> [f32; 2] {
     if mount.hanging() {
@@ -228,18 +226,11 @@ pub(super) fn append(
 ) {
     for (p, board, foot) in placements(view, world) {
         let normal = Vec3::from(board.normal());
-        let wall = board.mount == Mount::Wall;
-        let base = foot
-            - if wall {
-                normal * WALL_INSET
-            } else {
-                Vec3::ZERO
-            };
+        let base = foot - normal * board.inset();
         let start = vertices.len();
         sign_board(vertices, base, (-normal.x).atan2(normal.z), board);
         let back = board.back_from(*p, viewer);
-        if !wall
-            && let Some(planes) = planes.as_deref_mut()
+        if let Some(planes) = planes.as_deref_mut()
             && [false, true].into_iter().any(|reverse| {
                 view.signs
                     .face(p, reverse)
@@ -249,6 +240,7 @@ pub(super) fn append(
             planes.push(super::Side {
                 corner: [p[0] as f32, p[2] as f32],
                 normal: [normal.x, normal.z],
+                inset: board.inset(),
                 back,
             });
         }
@@ -326,12 +318,15 @@ mod tests {
             let s = b.sign().unwrap();
             let n = Vec3::from(s.normal());
             let wall = s.mount == Mount::Wall;
-            let origin = if wall { center - n * 0.44 } else { center };
+            let origin = if wall {
+                center - n * (7. / 16.)
+            } else {
+                center
+            };
             let size = crate::machine_art::portable(b).len();
-            for reverse in [false, true] {
-                let use_back = reverse && !wall;
+            for use_back in [false, true] {
                 let side = if use_back { -n } else { n };
-                let eye = if reverse { center - n } else { center + n };
+                let eye = if use_back { center - n } else { center + n };
                 mesh.clear();
                 append(&mut mesh, &f, &world, eye.to_array(), None, &|v, at| {
                     assert!(!v.is_empty());
@@ -377,9 +372,28 @@ mod tests {
         for [x, z] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             f.attachments.insert(p, [x, 110, z]);
             v.clear();
-            append(&mut v, &f, &w, [0.; 3], None, &|_, _| {});
-            let point = Vec3::from(v.last().unwrap().pos) - Vec3::new(0.5, 110., 0.5);
-            assert!((point.dot(Vec3::new(x as f32, 0., z as f32)) - 0.393).abs() < 0.0001);
+            let center = Vec3::new(0.5, 110., 0.5);
+            let toward_support = Vec3::new(x as f32, 0., z as f32);
+            append(
+                &mut v,
+                &f,
+                &w,
+                (center - toward_support).to_array(),
+                None,
+                &|_, _| {},
+            );
+            let point = Vec3::from(v.last().unwrap().pos) - center;
+            assert!((point.dot(toward_support) - (7. / 16. - 0.047)).abs() < 0.0001);
+            v.clear();
+            append(
+                &mut v,
+                &f,
+                &w,
+                (center + toward_support).to_array(),
+                None,
+                &|_, _| {},
+            );
+            assert_eq!(v.len(), crate::machine_art::portable(Block::WallSign).len());
         }
         w.set(0, 110, 0, Block::StandingSign);
         v.clear();

@@ -395,7 +395,10 @@ fn anvil_prior_work_cap_does_not_charge_creative() {
 fn frost_walker_books_apply_only_to_boots_and_keep_real_wear() {
     use crate::enchant::FROST_WALKER;
     let book = Stack::one(403);
-    assert_eq!(crate::labels::name(Some(book)), "Enchanted Book");
+    assert_eq!(
+        crate::labels::name(Some(book)),
+        "Enchanted Book · Frost Walker I"
+    );
     assert_eq!(
         book.spells().names().collect::<Vec<_>>(),
         [("Frost Walker", 1)]
@@ -673,4 +676,104 @@ fn spent_copper_hoes_cannot_be_transferred_or_restored_as_legacy_gear() {
     let saved = serde_json::to_value(stack).unwrap();
     assert_eq!(saved["meta"]["material"], 189);
     assert_eq!(serde_json::from_value::<Stack>(saved).unwrap(), stack);
+}
+
+#[test]
+fn smithing_rechecks_the_pattern_and_charges_once_for_a_replacement() {
+    use crate::trim::{BOLT, WILD};
+    let gold = Stack::one(266);
+    let armor = Stack::one(311).with_trim(BOLT, gold).unwrap();
+    let (mut life, mut world, mut actor) =
+        open(Block::SmithingTable, &[Stack::one(WILD), armor, gold]);
+    let offer = actor.workshop().unwrap();
+    let collect = offer.command(Target::Cursor);
+    assert_eq!(offer.result.trim().unwrap().template(), WILD);
+    actor.pack.grid.slots[0] = Some(Stack::one(BOLT));
+    assert!(actor.workshop().is_none());
+    life.act(&mut world, &mut actor, AIM, false, Some(collect));
+    assert_eq!(
+        &actor.pack.grid.slots[..3],
+        &[Some(Stack::one(BOLT)), Some(armor), Some(gold)]
+    );
+    assert!(actor.pack.cursor.is_none());
+    actor.pack.grid.slots[0] = Some(Stack::one(WILD));
+    for _ in 0..2 {
+        life.act(&mut world, &mut actor, AIM, false, Some(collect));
+    }
+    assert_eq!(actor.pack.cursor, Some(offer.result));
+    assert!(actor.pack.grid.slots.iter().all(Option::is_none));
+}
+
+#[test]
+fn copper_tools_are_forged_repaired_and_recycled_with_their_own_metal() {
+    use crate::{CraftGrid, Furnace, Inventory, creative};
+    for (id, key, shape) in [
+        (761, "copper_sword", b"C..C..S.."),
+        (762, "copper_pickaxe", b"CCC.S..S."),
+        (763, "copper_shovel", b"C..S..S.."),
+        (764, "copper_axe", b"CC.CS..S."),
+    ] {
+        let tool = Stack::one(id);
+        assert!(creative::search(key).any(|(_, s, _)| s == tool));
+        let mut grid = CraftGrid::default();
+        for mirrored in [false, true] {
+            grid.slots = std::array::from_fn(|i| {
+                let cell = if mirrored { i / 3 * 3 + 2 - i % 3 } else { i };
+                match shape[cell] {
+                    b'C' => Some(Stack::one(605)),
+                    b'S' => Some(Stack::one(280)),
+                    _ => None,
+                }
+            });
+            assert_eq!(grid.result(false), None);
+            let first = if mirrored { 2 } else { 0 };
+            grid.slots[first] = Some(Stack::one(606));
+            assert_eq!(grid.result(true), None);
+            grid.slots[first] = Some(Stack::one(605));
+            assert_eq!(grid.collect(true, &mut Inventory::default()), Some(tool));
+            assert_eq!(grid.slots, [None; 9]);
+        }
+        let mut worn = Stack { meta: 189, ..tool };
+        assert!(worn.valid_for_transfer());
+        let broken = Stack { meta: 190, ..tool };
+        assert!(!broken.valid_for_transfer());
+        let ranks = (0..100)
+            .find_map(|seed| crate::enchant::roll(id, 20, seed))
+            .unwrap();
+        worn.enchant(ranks);
+        let json = serde_json::to_value(worn).unwrap();
+        let saved: Stack = serde_json::from_value(json).unwrap();
+        assert_eq!(saved, worn);
+        let (_, _, actor) = open(Block::Anvil, &[saved, Stack::one(605)]);
+        let repaired = actor.workshop().unwrap().result;
+        assert_eq!(
+            (repaired.id, repaired.damage(), repaired.spells()),
+            (id, 142, ranks)
+        );
+        let (_, _, actor) = open(Block::Anvil, &[saved, Stack::one(265)]);
+        assert!(actor.workshop().is_none());
+        for station in [Block::Furnace, Block::BlastFurnace] {
+            assert_eq!(Furnace::result_at(station, saved), Some(Stack::one(606)));
+            assert_eq!(Furnace::result_at(station, broken), None);
+        }
+        assert_eq!(Furnace::result_at(Block::Smoker, saved), None);
+    }
+}
+
+#[test]
+fn fresh_lapis_and_historical_dye_pay_for_the_same_inlay_without_reapplying_it() {
+    let gear = Stack::one(310);
+    let lapis = Stack::one(775);
+    let dye = Stack::dye(4).unwrap();
+    for template in crate::trim::TEMPLATES {
+        let quote = |piece, gem| {
+            let (_, _, actor) = open(Block::SmithingTable, &[Stack::one(template), piece, gem]);
+            actor.workshop().map(|offer| offer.result)
+        };
+        let fresh = quote(gear, lapis).unwrap();
+        assert_eq!(fresh.trim().unwrap().name(), "Lapis Lazuli");
+        assert_eq!(quote(gear, dye), Some(fresh));
+        assert_eq!(quote(fresh, lapis), None);
+        assert_eq!(quote(fresh, dye), None);
+    }
 }

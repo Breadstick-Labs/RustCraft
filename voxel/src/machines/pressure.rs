@@ -254,10 +254,8 @@ impl Machines {
         // the supporting block lazily, before propagating the first edge.
         if block == Block::StonePlate {
             let support = offset(p, [0, -1, 0], 1);
-            if w.loaded_block(support) == Some(Block::Tnt) {
-                self.nodes
-                    .entry(support)
-                    .or_insert_with(|| Node::new(Block::Tnt));
+            if let Some(tnt) = w.loaded_block(support).filter(|b| b.is_tnt()) {
+                self.nodes.entry(support).or_insert_with(|| Node::new(tnt));
             }
         }
         let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));

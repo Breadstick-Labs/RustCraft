@@ -189,3 +189,34 @@ fn ready_creative_and_full_world_shots_never_produce_free_pickups() {
     assert_eq!(l.drawn_arrows[&l.entities[0].id], (true, false));
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(532)));
 }
+
+#[test]
+fn only_a_crossbow_can_load_the_offhand_rocket_and_the_bolt_survives_a_save() {
+    let (_, mut l) = range();
+    let mut a = Explorer::default();
+    a.gear.offhand = Stack::checked(844, 2, 2);
+    a.pack.items.belt[0] = Some(Stack::one(261));
+    input(&mut l, &mut a, 0, Command::Use);
+    assert!(a.weapon.is_none());
+    a.pack.items.belt[0] = Some(Stack::one(532));
+    input(&mut l, &mut a, 0, Command::Use);
+    l.time += 25;
+    input(&mut l, &mut a, 0, Command::ReleaseWeapon);
+    let mut a: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+    assert_eq!(a.gear.offhand, Stack::checked(844, 2, 1));
+    assert_eq!(a.pack.items.belt[0].unwrap().loaded_arrow(), a.gear.offhand);
+    input(&mut l, &mut a, 0, Command::Use);
+    assert_eq!(a.pack.items.belt[0], Stack::checked(532, 3, 1));
+    let shot = l.entities.last().unwrap();
+    assert!(matches!(shot.body, Body::Thrown { item: 844, .. }));
+    assert!(matches!(
+        shot.form,
+        Form::Rocket {
+            path: form::RocketPath::Straight,
+            meta: 2,
+            fuse: 40..=51,
+            ..
+        }
+    ));
+    assert_eq!(l.throwers[&shot.id], a.owner);
+}

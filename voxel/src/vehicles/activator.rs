@@ -45,12 +45,33 @@ pub(super) fn contact(w: &World, [x, y, z]: Point) -> Option<bool> {
 
 impl Fleet {
     pub fn activators(&mut self, w: &World, players: &[Point]) {
+        self.dispatch_activators(w, players, |_| {});
+    }
+
+    /// Command carts share the ordinary activator footprint and simulation
+    /// radius. Hand effects to the host only after the first four ticks.
+    pub fn dispatch_activators(
+        &mut self,
+        w: &World,
+        players: &[Point],
+        mut pulse: impl FnMut(u64),
+    ) {
         for cart in &mut self.crafts {
             if !matches!(
                 cart.view.kind,
-                VehicleKind::Cart | VehicleKind::HopperCart { .. }
+                VehicleKind::Cart | VehicleKind::HopperCart { .. } | VehicleKind::CommandCart
             ) || !players.iter().any(|&p| d2(p, cart.view.at) < 128. * 128.)
             {
+                continue;
+            }
+            if cart.view.kind == VehicleKind::CommandCart {
+                if w.loaded_block(cell(cart.view.at)).is_some() {
+                    cart.command_ticks = (cart.command_ticks + 1).min(4);
+                    if cart.command_ticks == 4 && contact(w, cart.view.at) == Some(true) {
+                        cart.command_ticks = 0;
+                        pulse(cart.view.id);
+                    }
+                }
                 continue;
             }
             if let Some(powered) = contact(w, cart.view.at) {
@@ -188,3 +209,23 @@ impl Vehicle {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn command_cart_shares_activator_contact_but_never_drops_operator_items() {
+    use crate::Block;
+    let mut w = World::new(99);
+    let mut fleet = Fleet::default();
+    w.set(0, 115, 0, Block::Stone);
+    w.set(0, 116, 0, Block::ActiveActivatorRail);
+    let id = fleet
+        .launch(&mut w, VehicleKind::CommandCart, [0, 116, 0], [0., 0., -1.])
+        .unwrap();
+    let players = [[0.5, 116., 1.5]];
+    let mut fired = Vec::new();
+    for i in 1..=12 {
+        fleet.dispatch_activators(&w, &players, |cart| fired.push(cart));
+        assert_eq!(fired, vec![id; i / 4]);
+    }
+    assert_eq!(fleet.break_vehicle(id), [(328, 0, 1)]);
+    assert!(fleet.break_vehicle(id).is_empty());
+}

@@ -1,11 +1,12 @@
 use super::*;
 pub(super) mod conditions;
+mod slots;
+pub(super) mod wear;
 use crate::vitals::Impact;
 use crate::{
     alchemy::{BrewingStand, Dose, Effect, Formula, active_effects, add_effect, age_effects},
     enchant,
 };
-use rustcraft_voxel::portals;
 
 #[derive(Clone, Copy)]
 enum Protection {
@@ -98,6 +99,10 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
             ("wash horse armor", Some((level - 1, 512)))
         }
         512 if hand.valid() && hand.meta != 0 => ("Cauldron empty", None),
+        298..=301 if hand.leather_tint().is_some() && level > 0 => {
+            ("wash leather armor", Some((level - 1, hand.id)))
+        }
+        298..=301 if hand.leather_tint().is_some() => ("Cauldron empty", None),
         703 if hand.wolf_tint().is_some() && level > 0 => {
             ("wash wolf armor", Some((level - 1, 703)))
         }
@@ -108,6 +113,19 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
         hint,
         exchange: exchange.map(|(level, id)| (Block::cauldron(level), id)),
     })
+}
+
+/// A wash edits one physical item in every mode. Use the same result
+/// both at the cauldron and when deciding whether Creative should refill.
+pub(super) fn washed(hand: Stack) -> Option<Stack> {
+    match hand.id {
+        4338..=4353 => Some(Stack { id: 4337, ..hand }),
+        512 if hand.meta != 0 => Some(Stack::one(512)),
+        298..=301 => hand.without_leather_tint(),
+        703 if hand.wolf_tint().is_some() => Some(hand.without_wolf_tint()),
+        4257..=4272 => hand.wash_banner(),
+        _ => None,
+    }
 }
 
 pub fn cauldron_hint(block: Block, hand: Stack, press: &str) -> Option<String> {
@@ -128,40 +146,46 @@ pub struct Gear {
     pub progress: u32,
     pub nonce: u64,
     pub offers: [u8; 3],
+    #[serde(default, deserialize_with = "slots::read_armor")]
     pub armor: [Option<Stack>; 4],
     pub effects: Vec<Dose>,
     pub stand: Option<BrewingStand>,
     absorption: Option<conditions::Absorption>,
-    #[serde(default, deserialize_with = "read_offhand")]
+    #[serde(default, deserialize_with = "slots::read_offhand")]
     pub offhand: Option<Stack>,
+    // Set by the host on every room validation. Older worlds retain the
+    // original level-only table even when opened by a current client.
+    #[serde(default)]
+    lapis_required: bool,
 }
 
-fn read_offhand<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Stack>, D::Error> {
-    let stack = Option::<Stack>::deserialize(de)?;
-    if stack.is_some_and(|s| !s.valid()) {
-        return Err(serde::de::Error::custom("invalid offhand stack"));
-    }
-    Ok(stack)
-}
 impl Gear {
+    /// The world controls offer eligibility even when a Creative player
+    /// owes no lapis. This flag is refreshed on every table validation.
+    pub fn can_enchant_books(&self) -> bool {
+        self.lapis_required
+    }
+
     /// Project the current offer without spending levels or advancing the
     /// nonce. Keep the level check separate to allow unaffordable previews.
     pub fn enchant_preview(&self, index: u8, target: Option<Stack>) -> Option<Stack> {
         let mut stack = target?;
-        if !stack.valid()
-            || stack.count != 1
-            || stack.spells().0 != 0
-            || stack.durability().is_none()
-        {
+        if !stack.valid() || stack.count != 1 || stack.spells().0 != 0 {
             return None;
         }
         let cost = *self.offers.get(usize::from(index))?;
-        stack.enchant(enchant::roll(
-            stack.id,
-            cost,
-            self.nonce ^ u64::from(index),
-        )?);
-        Some(stack)
+        let seed = self.nonce ^ u64::from(index);
+        let marks = if self.lapis_required {
+            enchant::table_roll(stack.id, cost, seed)?
+        } else {
+            enchant::roll(stack.id, cost, seed)?
+        };
+        if stack.id == 340 {
+            return Stack::checked(403, marks.book_data()?, 1);
+        }
+        stack.durability()?;
+        stack.enchant(marks);
+        (stack.valid() && stack.spells() == marks).then_some(stack)
     }
 
     /// Snapshot the entire menu as well as the cursor. The host may have
@@ -175,7 +199,13 @@ impl Gear {
         }
     }
 
-    pub(super) fn refresh_offers(&mut self, w: &mut World, p: Cell) {
+    pub(super) fn refresh_offers(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        journey: &crate::travel::Journey,
+    ) {
+        self.lapis_required = journey.fields_rules(w.generator());
         self.offers = enchant::offers(w.seed() ^ self.nonce, shelves(w, p));
     }
 
@@ -252,11 +282,23 @@ impl Gear {
         hit * (1. - protection / 25.)
     }
 
-    pub(super) fn reduce_damage(&mut self, damage: f32, special: u8, physical: bool) -> Impact {
-        self.mitigate(damage, Protection::Standard(special), physical)
+    pub(super) fn reduce_damage(
+        &mut self,
+        damage: f32,
+        special: u8,
+        physical: bool,
+        seed: u64,
+    ) -> Impact {
+        self.mitigate(damage, Protection::Standard(special), physical, seed)
     }
 
-    fn mitigate(&mut self, damage: f32, protection: Protection, physical: bool) -> Impact {
+    fn mitigate(
+        &mut self,
+        damage: f32,
+        protection: Protection,
+        physical: bool,
+        seed: u64,
+    ) -> Impact {
         if damage == 0. {
             return Impact::default();
         }
@@ -264,11 +306,14 @@ impl Gear {
             // The protection enchantment type selects the later magic reduction.
             // Every armor-reducible hit first pays the same toughness-adjusted cost.
             let cost = self.armor_cost(damage);
-            for piece in &mut self.armor {
-                if protection.fire() && piece.is_some_and(Stack::resists_fire) {
+            for (slot, piece) in self.armor.iter_mut().enumerate() {
+                // Gliders wear only during flight, never as body armor.
+                if piece.is_some_and(|s| s.id == 842)
+                    || protection.fire() && piece.is_some_and(Stack::resists_fire)
+                {
                     continue;
                 }
-                wear_tool(piece, (damage / 4.).max(1.) as u16);
+                wear::damage(piece, (damage / 4.).max(1.) as u16, seed, slot);
             }
             // Settle any fraction saved by the integer-health format once.
             cost + f32::from(std::mem::take(&mut self.remainders.armor)) / 25.
@@ -301,6 +346,56 @@ impl Gear {
     }
 }
 impl Explorer {
+    pub fn enchant_lapis_costs(&self) -> [u8; 3] {
+        if self.gear.lapis_required && self.mode != crate::progress::Mode::Creative {
+            [1, 2, 3]
+        } else {
+            [0; 3]
+        }
+    }
+
+    pub fn lapis_count(&self) -> u16 {
+        let items = &self.pack.items;
+        items
+            .bag
+            .iter()
+            .chain(&items.belt)
+            .flatten()
+            .filter(|s| s.id == 775 && s.valid())
+            .map(|s| u16::from(s.count))
+            .sum()
+    }
+
+    // Only called after all other offer checks. Count the whole payment
+    // before consuming, and leave the selected belt stacks until last.
+    fn pay_lapis(&mut self, index: u8) -> bool {
+        let mut needed = self.enchant_lapis_costs()[usize::from(index)];
+        if needed == 0 {
+            return true;
+        }
+        if self.lapis_count() < u16::from(needed) {
+            return false;
+        }
+        let items = &mut self.pack.items;
+        for slot in items.bag.iter_mut().chain(&mut items.belt) {
+            if let Some(stack) = slot
+                && stack.id == 775
+                && stack.valid()
+            {
+                let paid = needed.min(stack.count);
+                needed -= paid;
+                stack.count -= paid;
+                if stack.count == 0 {
+                    *slot = None;
+                }
+                if needed == 0 {
+                    break;
+                }
+            }
+        }
+        true
+    }
+
     pub(super) fn frost_walker(&self) -> Option<(u16, u8)> {
         let boots = self.gear.armor[3]?;
         let level = boots.frost_walker_boots();
@@ -368,7 +463,8 @@ impl Explorer {
         if accepted > 0. {
             self.gear.infested_hit(self.owner, self.vitals.health);
         }
-        let damage = self.gear.mitigate(accepted, protection, physical);
+        let seed = self.armor_seed();
+        let damage = self.gear.mitigate(accepted, protection, physical, seed);
         self.take_damage(damage);
         accepted > 0.
     }
@@ -621,17 +717,19 @@ impl Life {
                     target,
                 }),
             ) => {
+                let table = *p;
                 if nonce == a.gear.nonce
                     && prices == a.gear.offers
                     && target == a.pack.cursor
                     && let Some(stack) = a.gear.enchant_preview(index, target)
                     && let Some(&cost) = a.gear.offers.get(usize::from(index))
                     && a.gear.levels >= u32::from(cost)
+                    && a.pay_lapis(index)
                 {
                     a.pack.cursor = Some(stack);
                     a.gear.spend_levels(cost);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
-                    a.gear.refresh_offers(w, *p);
+                    a.gear.refresh_offers(w, table, &a.journey);
                 }
                 return true;
             }
@@ -725,20 +823,7 @@ impl Life {
                 {
                     a.journal.use_item(hand.id);
                     out.changed = Some(h);
-                    // Washing removes color from the same piece in any mode.
-                    if item == 4337 {
-                        *a.held_mut(slot) = Some(Stack { id: item, ..hand });
-                        return true;
-                    }
-                    if item == 512 {
-                        *a.held_mut(slot) = Some(Stack::one(item));
-                        return true;
-                    }
-                    if item == 703 {
-                        *a.held_mut(slot) = Some(hand.without_wolf_tint());
-                        return true;
-                    }
-                    if let Some(result) = hand.wash_banner() {
+                    if let Some(result) = washed(hand) {
                         if hand.count == 1 {
                             *a.held_mut(slot) = Some(result);
                         } else {
@@ -762,14 +847,14 @@ impl Life {
                 }
                 return true;
             }
-            if block.launch_id() == 117 {
+            if block.launch_id() == 117 && !a.sneaking_with_item(aim.slot, player) {
                 if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
                     self.stand(h);
                     a.station = Station::Brew(h);
                 }
                 return true;
             }
-            if block == Block::EnchantingTable {
+            if block == Block::EnchantingTable && !a.sneaking_with_item(aim.slot, player) {
                 if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
                     a.station = Station::Enchant(h);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
@@ -780,7 +865,7 @@ impl Life {
             match (held.map(|s| s.id), block) {
                 // Using the target takes priority over placing fire on its
                 // adjacent face, even if that space is occupied.
-                (_, Block::Tnt) if igniting => {
+                (_, Block::Tnt | Block::UnstableTnt) if igniting => {
                     if self.machines.prime(w, h, self.time) {
                         a.finish_ignition(slot, self.time);
                         out.changed = Some(h);
@@ -789,18 +874,8 @@ impl Life {
                 }
                 _ if igniting => {
                     if block == Block::Obsidian
-                        && !w.generator().is_end()
-                        && let Some(origin) = portals::ignite(w, p)
+                        && let Some(origin) = self.light_gate(w, p)
                     {
-                        if !self.gates.contains(&origin) {
-                            self.gates.push(origin);
-                        }
-                        if let Some(field) = portals::active_field(w, origin) {
-                            for cell in field {
-                                self.environment.mark(cell);
-                                self.environment.wake_in(w.generator(), self.time, cell);
-                            }
-                        }
                         a.finish_ignition(slot, self.time);
                         out.changed = Some(origin);
                     } else if aim.can_place
@@ -828,20 +903,6 @@ impl Life {
                 }
                 _ => {}
             }
-        }
-        if let Some(bottle) = held.filter(|s| crate::alchemy::throwable(*s)) {
-            let player = player.filter(|p| p.feet == a.aim_anchor(aim.feet));
-            let mut source = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
-                p.eye().to_array()
-            });
-            source[1] -= 0.1;
-            let motion = player.map_or([0.; 3], Player::throw_motion);
-            self.cast_bottle(source, aim.direction, bottle, Some(a.owner), motion);
-            if a.mode != crate::progress::Mode::Creative {
-                *a.held_mut(slot) = None;
-                a.journal.use_item(bottle.id);
-            }
-            return true;
         }
         false
     }

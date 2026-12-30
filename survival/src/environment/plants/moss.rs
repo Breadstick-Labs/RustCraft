@@ -104,7 +104,10 @@ impl Environment {
                     if foliage == DoubleTallGrass {
                         self.grow_double(w, t, top, foliage);
                     } else if !foliage.is_solid() || !occupants.blocks(top, foliage) {
-                        self.set(w, t, top, foliage);
+                        let placed = self.set(w, t, top, foliage);
+                        if placed && foliage == PaleMossCarpet {
+                            self.grow_moss_fringe(w, t, top, false);
+                        }
                     }
                 }
             }

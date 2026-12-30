@@ -9,9 +9,28 @@ mod fixtures;
 #[cfg(test)]
 mod projection_tests;
 mod slot;
-pub(crate) use slot::paint_slot;
+pub(crate) use slot::{paint_bar, paint_slot};
 mod sprites;
-pub(crate) use sprites::{dyed_tack, open_bottle, pigment, solution};
+pub(crate) use sprites::{engraving, open_bottle, pigment, solution};
+
+/// Per-stack colors share one painter across slots, hands and loose items.
+/// Keep the common unmodified stacks on the cached sprite sheet.
+pub(crate) fn painted_item(stack: Stack) -> Option<image::RgbaImage> {
+    if stack.meta == 0 {
+        return None;
+    }
+    if stack.id == rustcraft_survival::fireworks::STAR {
+        sprites::painted_star(stack)
+    } else {
+        painted_armor(stack)
+    }
+}
+
+pub(crate) fn painted_armor(stack: Stack) -> Option<image::RgbaImage> {
+    sprites::painted_shield(stack)
+        .or_else(|| sprites::trimmed_armor(stack))
+        .or_else(|| sprites::dyed_tack(stack))
+}
 
 /// Facets shared by the forged point on the inventory icon and in hand.
 pub(crate) fn spear_head(id: u16) -> [[u8; 3]; 3] {
@@ -27,8 +46,8 @@ pub(crate) fn spear_head(id: u16) -> [[u8; 3]; 3] {
 }
 
 // Grow downward only. Each row keeps all 16 historical tile addresses,
-// and the 1 MiB RGBA sheet stays below the mobile texture limits.
-pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1024];
+// and the RGBA sheet stays below the mobile texture limits.
+pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1168];
 pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) as usize;
 
 /// Icons for placed states normally have their own material entry.
@@ -1059,6 +1078,26 @@ fn block(c: &Canvas<'_>, s: Stack) {
         _ => {}
     }
 }
+
+/// Draw runs directly so an individual dyed or patterned item never
+/// allocates a persistent texture. The slot and world sprite agree exactly.
+pub(crate) fn painted_runs(image: &image::RgbaImage, mut paint: impl FnMut(u32, u32, u32, Rgb)) {
+    for y in 0..16 {
+        let mut x = 0;
+        while x < 16 {
+            let [red, green, blue, alpha] = image[(x, y)].0;
+            let start = x;
+            x += 1;
+            while x < 16 && image[(x, y)] == image[(start, y)] {
+                x += 1;
+            }
+            if alpha != 0 {
+                paint(start, x, y, [red, green, blue]);
+            }
+        }
+    }
+}
+
 pub fn icon(p: &Painter, r: Rect, s: Stack) {
     // Studio also exposes a placed-bed stack under the block number.
     let s = if s.id == 26 {
@@ -1073,30 +1112,17 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         block(&Canvas { p, r }, s);
         return;
     }
-    if let Some(image) = sprites::trimmed_armor(s).or_else(|| dyed_tack(s)) {
-        // At most one piece per slot. Painting runs directly avoids a new
-        // texture allocation for every one of the possible leather colors.
+    if let Some(image) = painted_item(s) {
         let cell = r.size() / 16.;
-        for y in 0..16 {
-            let mut x = 0;
-            while x < 16 {
-                let [red, green, blue, alpha] = image[(x, y)].0;
-                let start = x;
-                x += 1;
-                while x < 16 && image[(x, y)] == image[(start, y)] {
-                    x += 1;
-                }
-                if alpha != 0 {
-                    let a = r.min + cell * egui::vec2(start as f32, y as f32);
-                    let b = r.min + cell * egui::vec2(x as f32, (y + 1) as f32);
-                    p.rect_filled(
-                        Rect::from_min_max(a, b),
-                        0.,
-                        Color32::from_rgb(red, green, blue),
-                    );
-                }
-            }
-        }
+        painted_runs(&image, |start, end, y, [red, green, blue]| {
+            let a = r.min + cell * egui::vec2(start as f32, y as f32);
+            let b = r.min + cell * egui::vec2(end as f32, (y + 1) as f32);
+            p.rect_filled(
+                Rect::from_min_max(a, b),
+                0.,
+                Color32::from_rgb(red, green, blue),
+            );
+        });
         return;
     }
     let [x, y] = sprite_origin(s).map(|v| v as f32);

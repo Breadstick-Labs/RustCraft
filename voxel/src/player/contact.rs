@@ -423,14 +423,14 @@ mod tests {
     fn a_removed_support_cannot_launch_a_jump_from_the_last_ground_flag() {
         let mut w = World::with_generator(77, Generator::End);
         let mut p = Player::new(w.seed());
-        w.set(0, 110, 0, Block::SnowLayer);
-        p.relocate([0.5, 110.0625, 0.5]);
+        w.set(0, 110, 0, Block::SnowLayer2);
+        p.relocate([0.5, 110.125, 0.5]);
         p.step(&mut w, Default::default(), false, 1. / 60.);
         assert!(p.grounded());
         w.set(0, 110, 0, Block::Air);
         p.step(&mut w, Default::default(), true, 1. / 60.);
         assert!(!p.grounded());
-        assert!(p.feet[1] < 110.0625);
+        assert!(p.feet[1] < 110.125);
     }
 
     #[test]

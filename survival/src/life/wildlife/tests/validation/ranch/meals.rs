@@ -513,3 +513,92 @@ fn forest_birth_does_not_import_records_from_unallocated_ids() {
         }
     }
 }
+
+#[test]
+fn food_in_either_hand_lures_but_never_feeds_the_animal() {
+    let (arena, mut w) = arena();
+    for (kind, meal) in [
+        (Cow, 296),
+        (Chicken, 295),
+        (Pig, 585),
+        (Goat, 296),
+        (Rabbit, 585),
+        (Llama, 4099),
+        (Armadillo, 375),
+        (Sniffer, crate::orchard::TORCHFLOWER_SEEDS),
+        (Camel, 81),
+        (CamelHusk, 586),
+    ] {
+        let mut l = arena.clone();
+        let id = animal(&mut l, kind, false, 0);
+        let (mut a, mut p) = farmer(Survival);
+        p.feet = point(6, -2);
+        let lure = Some(Stack::one(meal));
+        a.gear.offhand = lure;
+        a.pack.items.belt[0] = Some(Stack::one(280));
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(l.brains[&id].plan.goal, Goal::Follow, "{kind:?}");
+        assert_eq!(a.gear.offhand, lure);
+        assert!(l.environment.love.is_empty());
+        a.gear.offhand = None;
+        for _ in 0..10 {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        assert_ne!(l.brains[&id].plan.goal, Goal::Follow, "{kind:?}");
+    }
+}
+
+#[test]
+fn camel_and_sniffer_adults_stop_one_block_before_their_young() {
+    let (arena, mut w) = arena();
+    for (kind, meal) in [
+        (Camel, 81),
+        (CamelHusk, 586),
+        (Sniffer, crate::orchard::TORCHFLOWER_SEEDS),
+    ] {
+        for young in [false, true] {
+            if young && kind == CamelHusk {
+                continue;
+            }
+            let gap = if young { 2.5 } else { 3.5 };
+            for d in [gap - 0.1, gap] {
+                let mut l = arena.clone();
+                let id = animal(&mut l, kind, young, 0);
+                let (mut a, mut p) = farmer(Survival);
+                p.feet = point(0, -2);
+                p.feet[0] += d;
+                a.pack.items.belt[0] = Some(Stack::one(meal));
+                l.tick_players(&mut w, [(&a, &p)]);
+                assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
+                assert_eq!(mob(&l, id).at[0] > 0.5, d == gap, "{kind:?} {young} {d}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pacified_hoglin_refuses_courtship_but_a_calf_can_still_grow() {
+    for young in [false, true] {
+        let (mut life, mut w) = arena();
+        let id = animal(&mut life, Hoglin, young, 0);
+        life.wild_since.insert(id, 0);
+        w.set(3, Y, -2, Block::WarpedFungus);
+        ticks(&mut life, &mut w, point(10, 0), 1);
+        assert!(life.brains[&id].pacified_hoglin(life.time));
+        life = reload(&life);
+        let (mut a, _) = farmer(Survival);
+        let food = fungus(0);
+        a.pack.items.belt[0] = Some(food);
+        let age = life.entities[0].age;
+        life.pet_use(&mut a, 0, 0, food.id);
+        assert_eq!(a.pack.items.belt[0].is_none(), young);
+        assert_eq!(life.entities[0].age > age, young);
+        assert!(life.environment.love.is_empty());
+        if !young {
+            life.time += 200;
+            life.pet_use(&mut a, 0, 0, food.id);
+            assert!(a.pack.items.belt[0].is_none());
+            assert!(life.environment.love.contains_key(&id));
+        }
+    }
+}

@@ -338,3 +338,5 @@ fn invalid_and_obstructed_uses_make_no_sound_and_grant_no_credit() {
     assert!(life.recent_hits.is_empty());
     assert_eq!(a.interaction.last_sound, None);
 }
+
+mod dispenser;

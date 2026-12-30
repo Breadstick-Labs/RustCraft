@@ -14,6 +14,7 @@ impl Life {
             return true;
         }
         let mut drops = self.fleet.break_vehicle(id);
+        self.logic.forget_cart(id);
         if creative {
             drops.pop();
         }

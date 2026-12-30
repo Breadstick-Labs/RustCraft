@@ -2,6 +2,8 @@ use super::*;
 use crate::furnishings::{FishingLine, Picture, Record, RodCast, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
 
+mod fishing;
+
 // The cake and candle share a cell, even when both are targeted from above.
 fn targets_candle(
     w: &mut World,
@@ -13,78 +15,6 @@ fn targets_candle(
     let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
     rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
         .is_some_and(|t| eye[1] + t * aim.direction[1] > cell[1] as f32 + 0.5)
-}
-
-impl FishingLine {
-    /// Check the line limit from the angler's feet, including the endpoint.
-    pub fn reachable(feet: Point, float: Point) -> bool {
-        dist(feet, float) <= 32. * 32.
-    }
-
-    pub(crate) fn landing(w: &mut World, eye: Point, aim: Point) -> Option<Point> {
-        // Bound both segment searches before converting coordinates to cells.
-        if !eye.iter().all(|v| v.abs() < 16_000_000.) || !aim.iter().all(|v| v.abs() <= 1.) {
-            return None;
-        }
-        let mut p = eye;
-        let mut velocity = aim.map(|d| d * 0.85);
-        for step in 0..39 {
-            let end = std::array::from_fn(|i| p[i] + velocity[i]);
-            let impact = arrows::contact(w, p, velocity);
-            let limit = impact.as_ref().map_or(f32::INFINITY, |hit| hit.fraction);
-            // A submerged cast travels one unobstructed step out of the hand.
-            let immersed = step == 0 && w.medium(eye).is_water();
-            if !immersed && let Some(q) = Self::first_water(w, p, end, velocity, limit) {
-                return Self::surface(w, q);
-            }
-            if impact.is_some() {
-                return None;
-            }
-            p = end;
-            velocity[1] -= 0.055;
-        }
-        None
-    }
-
-    // A single segment can cross a shallow pool and reach stone. Test the
-    // same water triangles as picking, including the water in aquatic plants.
-    fn first_water(
-        w: &mut World,
-        p: Point,
-        end: Point,
-        velocity: Point,
-        mut limit: f32,
-    ) -> Option<Point> {
-        use rustcraft_voxel::water;
-        let a = cell(p);
-        let b = cell(end);
-        let [xs, ys, zs] = std::array::from_fn(|i| a[i].min(b[i])..=a[i].max(b[i]));
-        let mut first = None;
-        for y in ys {
-            for x in xs.clone() {
-                for z in zs.clone() {
-                    if !Self::can_float(w.get(x, y, z)) {
-                        continue;
-                    }
-                    let pos = [x, y, z];
-                    let heights = water::corners(pos, |c| at(w, c));
-                    let origin: Point = std::array::from_fn(|i| p[i] - pos[i] as f32);
-                    if let Some((t, _)) =
-                        water::intersection(heights, origin.into(), velocity.into(), 1.)
-                        && t < limit
-                    {
-                        limit = t;
-                        // Keep a hit on a shared face in its actual wet cell.
-                        first = Some(std::array::from_fn(|i| {
-                            let low = pos[i] as f32;
-                            (p[i] + velocity[i] * t).clamp(low, (low + 1.).next_down())
-                        }));
-                    }
-                }
-            }
-        }
-        first
-    }
 }
 
 impl Explorer {
@@ -144,8 +74,9 @@ impl Life {
             if let Station::Sign(p) = a.station
                 && dist(aim.feet, center(p)) <= 36.
                 && aim.hit.is_some_and(|(h, _)| h == p)
-                && at(w, p)
-                    .sign()
+                && self
+                    .furnishings
+                    .board(p, at(w, p))
                     .is_some_and(|s| s.back_from(p, aim.feet) == a.editing_back())
             {
                 if let Command::EditSign { expected, .. } = cmd {
@@ -195,8 +126,16 @@ impl Life {
                             meta: u64::from(level) + 1,
                             ..stack
                         })
-                    } else if let Some(pot) = self.pot_item(p, block) {
+                    } else if let Some(pot) = self.pot_at(w, p, block) {
                         Some(pot)
+                    } else if block.is_piston_head() {
+                        // The head carries direction only. A verified extended
+                        // base supplies the sticky type. Orphans pick as plain.
+                        let owner = self
+                            .machines
+                            .piston_owner(w, p)
+                            .map_or(Block::Piston, |base| at(w, base));
+                        crate::placement::pick(owner)
                     } else {
                         crate::placement::pick(block).map(|s| self.furnishings.mounted(w, p, s))
                     };
@@ -212,8 +151,22 @@ impl Life {
                 self.boost_pig(a, aim.slot);
             }
             Command::Use if id == 346 => {
+                let eye = player.map_or_else(
+                    || [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]],
+                    |p| p.eye().to_array(),
+                );
                 if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
-                    if line.biting(self.time)
+                    if line.hooked() {
+                        if let Some(wear) = self.reel_hook(w, a.owner, aim.feet, eye)
+                            && !free
+                        {
+                            crate::equipment::spend_tool_points(
+                                a.held_mut(aim.slot),
+                                wear,
+                                self.time,
+                            );
+                        }
+                    } else if line.biting(self.time)
                         && line.in_water(w)
                         && FishingLine::reachable(aim.feet, line.float)
                     {
@@ -233,30 +186,7 @@ impl Life {
                     }
                     self.stop_fishing(a.owner);
                 } else {
-                    let eye = player.map_or_else(
-                        || [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]],
-                        |p| p.eye().to_array(),
-                    );
-                    let spells = held?.spells();
-                    let rod = RodCast {
-                        time: self.time,
-                        lure: spells.level(crate::enchant::LURE),
-                        luck: spells.level(crate::enchant::LUCK_OF_THE_SEA),
-                    };
-                    if let Some(start) = self.furnishings.cast_rod(
-                        w,
-                        a.owner,
-                        (aim.feet, eye),
-                        aim.direction,
-                        rod,
-                        self.environment.weather,
-                    ) {
-                        if rod.lure != 0 || rod.luck != 0 {
-                            self.alchemy.rods.insert(a.owner, rod);
-                        }
-                        self.alchemy.approaches.insert(a.owner, start);
-                        a.journal.use_item(id);
-                    }
+                    self.cast_line(w, a, aim, eye, held?);
                 }
             }
             Command::Use | Command::Attack => {
@@ -279,12 +209,10 @@ impl Life {
                     } else {
                         return None;
                     }
-                } else if let Some(s) = at(w, h).sign()
+                } else if let Some(s) = self.furnishings.board(h, at(w, h))
+                    && !a.sneaking_with_item(aim.slot, player)
                     && !matches!(id, 325..=327 | 652)
-                    && !(id == 600
-                        && s.mount.hanging()
-                        && (delta[1] == -1
-                            || delta[1] == 0 && s.mount == rustcraft_voxel::signs::Mount::Bracket))
+                    && !(id == 600 && inscriptions::chains_on(s, delta))
                 {
                     if id == 603 {
                         if self.furnishings.signs.wax(h) {
@@ -327,7 +255,7 @@ impl Life {
                     let ignition = candle.filter(|_| ignition::igniter(id));
                     // Secondary use gives the held item priority. Flint and
                     // steel acts on the wick itself, even while sneaking.
-                    if player.is_some_and(|p| p.sneaking) && held.is_some() && ignition.is_none() {
+                    if a.sneaking_with_item(aim.slot, player) && ignition.is_none() {
                         return None;
                     }
                     if cake == Block::Cake
@@ -391,9 +319,15 @@ impl Life {
                         out.changed = Some(h);
                     }
                 } else if at(w, h) == Block::Jukebox {
-                    if let Some(record) = self.furnishings.records.remove(&h) {
-                        self.drop_stack(center(h), Stack::one(record.disc));
+                    // Place the playlist chest on an empty jukebox, or
+                    // sneak to do so without ejecting a disc.
+                    if a.sneaking_with_item(aim.slot, player) {
+                        return None;
+                    }
+                    if self.furnishings.records.contains_key(&h) {
+                        self.eject_record(w, h);
                     } else if Record::DISCS.contains(&id) {
+                        self.playlists.entry(h).or_default();
                         self.furnishings.records.insert(
                             h,
                             Record {
@@ -401,10 +335,13 @@ impl Life {
                                 started: self.time,
                             },
                         );
+                        self.machines.jukebox_record_changed(w, h, self.time, true);
                         a.journal.use_item(id);
                         if !free {
                             consume(a.held_mut(aim.slot));
                         }
+                    } else {
+                        return None;
                     }
                 } else if id == 321
                     && delta[1] == 0
@@ -437,6 +374,9 @@ impl Life {
             &mut self.alchemy.approaches,
         );
         let check_supports = self.time.is_multiple_of(20);
+        if check_supports {
+            self.check_displays(w, players);
+        }
         if players.is_empty()
             || (self.furnishings.records.is_empty()
                 && (!check_supports
@@ -515,6 +455,8 @@ impl Life {
             }
         }
         for p in records {
+            self.playlists.remove(&p);
+            self.machines.jukebox_playback(w, p, false);
             if let Some(rec) = self.furnishings.records.remove(&p) {
                 self.drop_stack(center(p), Stack::one(rec.disc));
             }

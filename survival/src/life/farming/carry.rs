@@ -122,16 +122,16 @@ pub(in crate::life) const POPPY: Stack = Stack {
 };
 
 impl Life {
-    pub(in crate::life) fn cube_outlet(&self, at: [i32; 3]) -> Option<usize> {
-        self.entities.iter().position(|e| {
-            e.health > 0
-                && matches!(e.body, Body::Creature(Creature::SulfurCube))
-                && [0, 2]
-                    .into_iter()
-                    .all(|i| (e.at[i] - at[i] as f32 - 0.5).abs() < 0.99)
-                && e.at[1] + 0.98 > at[1] as f32
-                && e.at[1] < at[1] as f32 + 1.
-        })
+    pub(in crate::life) fn dispense_cube(&mut self, at: Cell, stack: Stack) -> bool {
+        self.outlet_residents(at, |kind, young| kind == Creature::SulfurCube && !young)
+            .into_iter()
+            .any(|(i, _)| self.give_block(i, stack))
+    }
+
+    pub(in crate::life) fn prime_cube_outlet(&mut self, at: Cell) -> bool {
+        self.outlet_residents(at, |kind, young| kind == Creature::SulfurCube && !young)
+            .into_iter()
+            .any(|(i, _)| self.families.prime_cube(self.entities[i].id, 120))
     }
 
     pub(in crate::life) fn carried(&self, e: &Actor) -> Option<Stack> {

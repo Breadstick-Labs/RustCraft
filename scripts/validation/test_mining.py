@@ -93,6 +93,27 @@ class BreakTimes(unittest.TestCase):
             })
         mining.validate_state_times(self.cases)
 
+    def test_only_vines_and_glow_lichen_use_double_shear_speed(self):
+        for material in (106, 4278, 1):
+            with self.subTest(material=material):
+                cases = copy.deepcopy(self.cases)
+                cases["state"]["1"]["material"] = material
+                cases["mining_state"]["1"]["material"] = material
+                cases["tools"][str(material)] = cases["tools"]["1"]
+                if material != 1:
+                    with self.assertRaisesRegex(ValueError, "invalid tool speed"):
+                        mining.validate_state_times(cases)
+                trials = cases["mining_state"]["1"]["tools"]
+                trials["359"] = trials["270"]
+                cases["tools"]["1"]["ticks"]["shears"] = trials["359"]["ground"]
+                for condition in mining.CONDITIONS:
+                    cases["mining_cycle"][f"359/{condition}"]["longest"] = trials["359"][condition]
+                if material == 1:
+                    with self.assertRaisesRegex(ValueError, "invalid tool speed"):
+                        mining.validate_state_times(cases)
+                else:
+                    mining.validate_state_times(cases)
+
     def test_slab_stair_and_wall_grades_use_their_own_material_clock(self):
         for item, meta, equivalent in [(43, 2, 5), (44, 2, 5), (137, 1, 1), (137, 3, 121),
                                        (140, 3, 24), (140, 4, 4), (140, 5, 121), (140, 6, 4),

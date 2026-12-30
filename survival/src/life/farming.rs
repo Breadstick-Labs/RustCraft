@@ -124,19 +124,6 @@ impl Creature {
     }
 }
 
-// Only flowers with an exact effect and duration in the stew palette.
-fn stew_from_flower(item: Stack) -> Option<Stack> {
-    let meta = match (item.id, item.meta) {
-        (250, 6 | 8 | 10 | 11) => 4, // Tulips
-        (250, 9) | (4370, 0) => 5,   // Poppy or torchflower
-        _ => return None,
-    };
-    Some(Stack {
-        meta,
-        ..Stack::one(682)
-    })
-}
-
 fn wolf_healing(id: u16) -> Option<u16> {
     // Meat and fish each restore one heart per food point. The player-only
     // poison and hunger rolls are never applied to the animal.
@@ -453,7 +440,7 @@ impl Life {
                 && let Some(held) = a.held(aim.slot)
                 && let Some(result) = self.release_sulfur_cube(w, p, held)
             {
-                if a.mode != crate::progress::Mode::Creative {
+                if a.mode != crate::progress::Mode::Creative || held.is_named_pond() {
                     *a.held_mut(aim.slot) = Some(Stack::one(result));
                 }
                 a.journal.use_item(id);
@@ -583,6 +570,31 @@ impl Life {
         e.accepts(kind, item, self.environment.owner.contains_key(&e.id))
     }
 
+    pub(super) fn pick_resident(
+        &self,
+        w: &mut World,
+        a: &Explorer,
+        aim: Aim,
+        player: Option<&rustcraft_voxel::player::Player>,
+    ) -> Option<Stack> {
+        if self.fleet.views().next().is_some() {
+            let (eye, reach) = mechanisms::craft_ray(w, aim, player);
+            let hit = aim.hit.map(|(p, _)| p);
+            let limit = Actor::near(&self.entities, w, eye, aim.direction, hit)
+                .map_or(reach, |(_, distance)| reach.min(distance));
+            if let Some(v) = self
+                .fleet
+                .target_except(eye, aim.direction, limit, a.craft_ticket())
+            {
+                // The spawner cart has no inventory form. Never copy a
+                // privileged load, cargo, fuel or a primed fuse.
+                let id = v.kind.item();
+                return (!Block::is_operator_item(id)).then_some(Stack::one(id));
+            }
+        }
+        self.pick_egg(self.animal_target(w, aim, player)?)
+    }
+
     /// Pick the nearest body before considering the held item. A different
     /// species in front must not let the player feed through it.
     pub fn animal_target(
@@ -611,7 +623,7 @@ impl Life {
         direction: Point,
         hit: Option<Cell>,
     ) -> Option<usize> {
-        let index = Actor::near(&self.entities, w, eye, direction, hit)?;
+        let (index, _) = Actor::near(&self.entities, w, eye, direction, hit)?;
         // Even in packed pens the host must not spend food on a hidden animal.
         if self.entities.len()
             + self.lodged_arrows.len()
@@ -619,6 +631,7 @@ impl Life {
             + self.fleet.views().count()
             + self.environment.falling_blocks().count()
             + self.machines.primed(self.time).count()
+            + self.relics.item_count()
             <= Self::VIEW_LIMIT
         {
             return Some(index);
@@ -682,6 +695,11 @@ impl Life {
             .cooldown
             .get(&id)
             .is_some_and(|&until| until > self.time)
+            || kind == Creature::Hoglin
+                && self
+                    .brains
+                    .get(&id)
+                    .is_some_and(|b| b.pacified_hoglin(self.time))
             || matches!(kind, Creature::Frog | Creature::Turtle)
                 && self
                     .brains
@@ -869,7 +887,7 @@ impl Life {
             && let Some(stew) = a
                 .held(slot)
                 .filter(|s| s.id == held && s.valid())
-                .and_then(stew_from_flower)
+                .and_then(Stack::stew_from_flower)
         {
             // A second offer is handled without spending or replacing anything.
             if let std::collections::btree_map::Entry::Vacant(serving) =
@@ -1038,7 +1056,7 @@ impl Life {
 impl Actor {
     fn food_offer(item: Stack) -> bool {
         item.valid()
-            && (stew_from_flower(item).is_some()
+            && (Stack::stew_from_flower(item).is_some()
                 || Creature::ALL.iter().any(|k| k.accepts_food_stack(item)))
     }
 
@@ -1052,7 +1070,7 @@ impl Actor {
         let kind = match self.body {
             Body::Creature(HappyGhast) => return None,
             Body::Creature(Mooshroom)
-                if self.form.coat() == 1 && stew_from_flower(item).is_some() =>
+                if self.form.coat() == 1 && Stack::stew_from_flower(item).is_some() =>
             {
                 return Some(Mooshroom);
             }
@@ -1069,7 +1087,7 @@ impl Actor {
         eye: Point,
         direction: Point,
         hit: Option<Cell>,
-    ) -> Option<usize> {
+    ) -> Option<(usize, f32)> {
         let limit = hit
             .and_then(|cell| rustcraft_voxel::player::surface_distance(w, cell, eye, direction))
             .unwrap_or(4.)
@@ -1123,8 +1141,7 @@ impl Actor {
                 closest = Some((index, d));
             }
         }
-        let (index, _) = closest?;
-        Some(index)
+        closest
     }
 }
 
@@ -1151,7 +1168,7 @@ impl ActorView {
         player: &rustcraft_voxel::player::Player,
         hit: Option<Cell>,
     ) -> Option<&'a Self> {
-        let i = Actor::near(
+        let (i, _) = Actor::near(
             entities,
             w,
             player.eye().to_array(),

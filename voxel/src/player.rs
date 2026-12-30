@@ -2,6 +2,8 @@ mod camera;
 pub mod checkpoint;
 mod contact;
 mod kinematics;
+mod wings;
+pub use wings::Glide;
 mod landing;
 mod pickup;
 #[cfg(test)]
@@ -41,6 +43,12 @@ pub struct Player {
     pub slot: usize,
     #[serde(default, with = "checkpoint")]
     velocity: f32,
+    #[serde(
+        default,
+        with = "checkpoint",
+        skip_serializing_if = "wings::Wings::idle"
+    )]
+    wings: wings::Wings,
     #[serde(default, with = "checkpoint")]
     grounded: bool,
     #[serde(default, with = "checkpoint")]
@@ -143,6 +151,7 @@ impl Player {
             pitch,
             slot,
             velocity: 0.,
+            wings: Default::default(),
             grounded: false,
             descent: Descent::default(),
             launch: None,
@@ -161,6 +170,7 @@ impl Player {
     pub fn relocate(&mut self, feet: [f32; 3]) {
         self.feet = feet;
         self.platform = None;
+        self.wings = Default::default();
         self.sweep = Default::default();
         self.soul_jump = false;
         self.launch = None;
@@ -302,6 +312,7 @@ impl Player {
         self.feet
             .iter()
             .all(|v| v.is_finite() && v.abs() < 16_000_000.)
+            && self.wings.valid()
             && self.velocity.is_finite()
             && self.velocity.abs() <= 35.
             && self
@@ -1050,11 +1061,10 @@ pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
     }
     let block = world.get(x, y, z);
     if block.is_fluid()
+        || block.is_fire()
         || matches!(
             block,
-            Block::Fire
-                | Block::SoulFire
-                | Block::MagmaBlock
+            Block::MagmaBlock
                 | Block::Cactus
                 | Block::NetherPortal
                 | Block::EndPortal
@@ -1085,11 +1095,10 @@ pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
     for level in feet.y.floor() as i32..=(feet.y + HEIGHT - 0.0001).floor() as i32 {
         let hit = world.get(x, level, z);
         if hit.is_fluid()
+            || hit.is_fire()
             || matches!(
                 hit,
-                Block::Fire
-                    | Block::SoulFire
-                    | Block::MagmaBlock
+                Block::MagmaBlock
                     | Block::Cactus
                     | Block::NetherPortal
                     | Block::EndPortal

@@ -112,7 +112,7 @@ fn paid_vault_levels_survive_reload_and_match_the_ejected_item() {
         assert_eq!(previews, levels.clone().collect());
         let mut seen = BTreeSet::new();
         for owner in 1..=256 {
-            let Some(index) = loot::payout(draw(P, 64 ^ owner, 1), ominous, loot::Table::Fields)
+            let Some(index) = loot::payout(draw(P, 64 ^ owner, 1), ominous, loot::Table::Designs)
                 .iter()
                 .position(|s| s.id == 677)
             else {

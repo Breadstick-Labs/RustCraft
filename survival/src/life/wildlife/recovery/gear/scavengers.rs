@@ -85,7 +85,7 @@ impl VillageView {
                     return true;
                 }
                 let (piece, style) = crate::trim::worn_piece(word);
-                style.is_some()
+                (style.is_some() || crate::trim::worn_dye(word).is_some())
                     && e.kit.armor(i) == material(piece)
                     && patient.map_or_else(
                         || loot::gear::armor(e.kit.armor(i), i) == Some(piece),
@@ -433,6 +433,49 @@ impl Life {
             }
         }
         seen.len() == saved.len()
+    }
+
+    /// A dispenser uses the same pickup roll and custody as loose armor.
+    /// It can fill a vacancy but must never trade for a better piece.
+    pub(in crate::life::wildlife) fn dress_scavenger(
+        &mut self,
+        seed: u64,
+        index: usize,
+        kind: Creature,
+        armor: usize,
+        piece: Stack,
+    ) -> bool {
+        let e = &self.entities[index];
+        let id = e.id;
+        let i = armor + 1;
+        if slot(piece.id) != Some(i)
+            || material(piece.id) == ArmorMaterial::None
+            || e.kit.armor(armor) != ArmorMaterial::None
+        {
+            return false;
+        }
+        if e.zombie_villager().is_some() {
+            if !self.patient_can_pick_up(seed, id) {
+                return false;
+            }
+            let gear = &mut self.recovery.patients.entry(id).or_default().gear;
+            return gear.items[i].is_none() && gear.take(piece).is_some();
+        }
+        let Some(gear) = self.recovery.scavengers.get_mut(&id) else {
+            return false;
+        };
+        let mut kit = e.kit;
+        if gear.generated_only
+            || gear.items[i].is_some()
+            || gear.equip(e, &mut kit, kind, piece).is_none()
+        {
+            return false;
+        }
+        self.entities[index].kit = kit;
+        if armor == 0 {
+            self.helmet_wear.remove(&id);
+        }
+        true
     }
 
     pub(super) fn equip_scavengers(

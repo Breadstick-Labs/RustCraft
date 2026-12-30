@@ -74,7 +74,7 @@ impl Life {
                 matches!(
                     e.body,
                     Body::Thrown {
-                        item: 332 | 344 | 368,
+                        item: 332 | 344 | 368 | 841 | crate::fireworks::ROCKET,
                         ..
                     }
                 )
@@ -118,7 +118,7 @@ impl Life {
         let (power, spread) = if owner.is_some() {
             let (sin, cos) = 20.0_f32.to_radians().sin_cos();
             direction[1] = direction[1] * cos + direction[0].hypot(direction[2]) * sin;
-            (0.5, 1.)
+            (if source.id == 841 { 0.7 } else { 0.5 }, 1.)
         } else {
             (1.375, 3.)
         };
@@ -130,7 +130,11 @@ impl Life {
             .max(0.001);
         let velocity =
             self.projectile_velocity(direction.map(|x| x / length), power, spread, motion);
-        self.launch_bottle(at, velocity, source, owner);
+        if source.id == 841 {
+            self.launch_projectile(at, velocity, source.id, owner);
+        } else {
+            self.launch_bottle(at, velocity, source, owner);
+        }
     }
 
     pub(super) fn launch_bottle(

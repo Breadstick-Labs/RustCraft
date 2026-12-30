@@ -218,6 +218,14 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
         .iter()
         .position(Option::is_none);
     let hint = match (kind, missing) {
+        (Kind::Anvil | Kind::Grindstone, None)
+            if actor.pack.grid.shield_hint().is_some()
+                && grid[..2].iter().all(|s| {
+                    s.is_some_and(|s| s.id == rustcraft_survival::life::combat::SHIELD)
+                }) =>
+        {
+            return ("Use matching designs or one plain shield".to_owned(), ERROR);
+        }
         (_, None) => return ("These items cannot combine".to_owned(), ERROR),
         (Kind::Anvil, Some(0)) => "Add gear, a book or a name tag",
         (Kind::Anvil, _) if grid[0].is_some_and(|s| s.id == 403) => "Add a matching book",
@@ -225,14 +233,27 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
             "Add material, boots or a Frost Walker book"
         }
         (Kind::Anvil, _) if grid[0].is_some_and(|s| s.id == 346) => "Add a rod or a fishing book",
+        (Kind::Anvil, _)
+            if grid[0].is_some_and(|s| s.id == rustcraft_survival::life::combat::SHIELD) =>
+        {
+            "Add planks or a matching shield"
+        }
         (Kind::Anvil, _) => "Add material or matching gear",
         (Kind::Grindstone, _) if grid[0].or(grid[1]).is_some() => {
             return ("Add matching gear to repair".to_owned(), ERROR);
         }
         (Kind::Grindstone, _) => "Add enchanted gear, a book or a repair pair",
         (Kind::Smithing, Some(0)) => "Add a smithing template",
-        (Kind::Smithing, Some(1)) if grid[0].is_some_and(|s| s.id == 729) => "Add armor",
-        (Kind::Smithing, Some(2)) if grid[0].is_some_and(|s| s.id == 729) => "Add a trim material",
+        (Kind::Smithing, Some(1))
+            if grid[0].is_some_and(|s| rustcraft_survival::trim::is_template(s.id)) =>
+        {
+            "Add armor"
+        }
+        (Kind::Smithing, Some(2))
+            if grid[0].is_some_and(|s| rustcraft_survival::trim::is_template(s.id)) =>
+        {
+            "Add a trim material"
+        }
         (Kind::Smithing, Some(1)) => "Add diamond gear",
         (Kind::Smithing, _) => "Add a netherite ingot",
     };
@@ -319,7 +340,7 @@ pub(super) fn show(
             ]
         }
         Kind::Smithing => &[
-            (7., 34., "Netherite upgrade or Tide armor trim"),
+            (7., 34., "Netherite upgrade or armor trim"),
             (25., 34., "Diamond gear or armor"),
             (43., 34., "Netherite ingot or trim material"),
         ],

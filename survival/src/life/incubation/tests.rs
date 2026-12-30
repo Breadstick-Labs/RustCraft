@@ -475,6 +475,9 @@ fn piston_moves_cracked_sniffer_but_breaks_the_other_eggs_without_drops() {
         assert_eq!(at(&mut w, SITE), Block::piston_head([1, 0, 0]));
         assert_eq!(at(&mut w, to), if b == SnifferEgg2 { b } else { Air });
         assert_eq!(drops(&l, b.launch_id()), 0);
+        for _ in 0..2 {
+            l.tick(&mut w, &[OBSERVER]);
+        }
         assert!(l.machines.interact(&mut w, switch, l.time));
         l.tick(&mut w, &[OBSERVER]);
         if b == SnifferEgg2 {

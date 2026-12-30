@@ -5,7 +5,10 @@ use super::{
     World, at, center,
 };
 use crate::progress::Mode;
-use rustcraft_voxel::player::standing_on;
+use rustcraft_voxel::{machines::PressureBody, player::standing_on};
+
+#[cfg(test)]
+mod tests;
 
 // The side used for waking must not overwrite the permanent checkpoint.
 // Like activity and occupancy this belongs to the live session only.
@@ -138,29 +141,32 @@ impl Life {
         }
     }
 
-    pub(super) fn safe_to_rest(&self, head: Cell, mode: Mode) -> bool {
-        if mode == Mode::Creative {
+    pub(super) fn safe_to_rest(&self, head: Cell, actor: &Explorer) -> bool {
+        if actor.mode == Mode::Creative {
             return true;
         }
-        let c = center(head);
+        let [x, _, z] = center(head);
+        let y = head[1] as f32;
         !self.entities.iter().any(|e| {
+            let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
+                return false;
+            };
             if e.health == 0
-                || (e.at[0] - c[0]).abs() > 8.
-                || (e.at[2] - c[2]).abs() > 8.
-                || (e.at[1] - c[1]).abs() > 5.
+                || !(kind.hostile()
+                    || kind == Creature::Pigman && self.pigman_angry_at(e.id, actor.owner))
             {
                 return false;
             }
-            match e.body {
-                Body::Creature(Creature::Pigman) => self
-                    .environment
-                    .angry
-                    .get(&e.id)
-                    .is_some_and(|&until| until > self.time),
-                Body::Creature(Creature::Blaze) => true,
-                Body::Creature(kind) => kind.hostile() && kind != Creature::Slime,
-                _ => false,
-            }
+            let PressureBody::Creature { radius, height } = e.pressure_body() else {
+                return false;
+            };
+            // Use the same changing envelope as collision checks. A head
+            // can intrude from below, and feet exactly five blocks above
+            // the bed remain a threat under the existing sleep rule.
+            (e.at[0] - x).abs() < 8. + radius
+                && (e.at[2] - z).abs() < 8. + radius
+                && e.at[1] <= y + 5.
+                && e.at[1] + height > y - 5.
         })
     }
 
@@ -207,7 +213,7 @@ impl Life {
         }
         if !self.sleep_window() {
             actor.interaction.tell(Feedback::NightOnly, self.time);
-        } else if !self.safe_to_rest(head, actor.mode) {
+        } else if !self.safe_to_rest(head, actor) {
             actor.interaction.tell(Feedback::Unsafe, self.time);
         } else {
             if let Some(seats) = &mut self.occupied {

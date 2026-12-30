@@ -3,7 +3,7 @@ use super::*;
 impl Life {
     // The magazine already spent one item. Return false on any failure
     // so the normal outlet ejects that exact stack once.
-    pub(super) fn dispense_cart(
+    pub(super) fn dispense_vehicle(
         &mut self,
         w: &mut World,
         outlet: Cell,
@@ -13,23 +13,28 @@ impl Life {
         let Some(kind) = VehicleKind::from_item(stack.id) else {
             return false;
         };
-        if kind.boat() || direction == [0; 3] || stack.meta != 0 || !stack.valid() {
-            return false;
-        }
-        // Only open air lets the dispenser reach a track one cell lower.
-        // Fleet::launch checks the rail, slope height and other vehicles.
-        let mut track = outlet;
-        if at(w, outlet).is_air() {
-            track[1] -= 1;
-        }
-        if self
-            .fleet
-            .launch(w, kind, track, direction.map(|d| d as f32))
-            .is_none()
+        if kind == VehicleKind::CommandCart
+            || direction == [0; 3]
+            || stack.meta != 0
+            || !stack.valid()
         {
             return false;
         }
-        self.machines.vibrate(w, track, self.time, 14, false);
+        // Only air lets the dispenser look one cell lower for rails or water.
+        let mut target = outlet;
+        if at(w, outlet).is_air() {
+            target[1] -= 1;
+        }
+        let ticket = if kind.boat() {
+            self.fleet.dispense_boat(w, kind, target, direction)
+        } else {
+            self.fleet
+                .launch(w, kind, target, direction.map(|d| d as f32))
+        };
+        if ticket.is_none() {
+            return false;
+        }
+        self.machines.vibrate(w, target, self.time, 14, false);
         true
     }
 }
@@ -83,6 +88,78 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn canal(front: Block, below: Block, machine: Block) -> (Life, World) {
+        let (life, mut world) = rig(front, below, machine);
+        // Clear the far side of the bow, beyond the outlet cell.
+        world.set(9, 115, 8, below);
+        world.set(9, 116, 8, front);
+        (life, world)
+    }
+
+    #[test]
+    fn all_boats_and_rafts_launch_over_water_with_their_original_hold_and_heading() {
+        for id in std::iter::once(333).chain(621..=641) {
+            for (front, below, level) in [
+                (Block::Water, Block::Stone, 116),
+                (Block::Air, Block::Water, 115),
+            ] {
+                let (mut life, mut world) = canal(front, below, Block::Dispenser);
+                let drops = fire(&mut life, &mut world, Stack::one(id));
+                assert!(drops.is_empty(), "{id} {front:?} {drops:?}");
+                let restored: Life =
+                    serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                let mut craft = restored.fleet.views();
+                let v = craft.next().unwrap();
+                assert!(craft.next().is_none());
+                assert_eq!(v.kind.item(), id);
+                assert_eq!(cell(v.at), [8, level, 8]);
+                assert_eq!([v.at[0], v.at[2]], [8.75, 8.5]);
+                assert_eq!(v.yaw, std::f32::consts::FRAC_PI_2);
+                let slots = restored.fleet.vehicle_chest_slots(v.id);
+                assert_eq!(
+                    slots.as_deref().map(<[_]>::len),
+                    (621..=631).contains(&id).then_some(27)
+                );
+                assert_eq!(world.get(8, level, 8), Block::Water);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_free_water_launch_spends_the_hull_without_ejecting_it() {
+        let dropper = Block::Dropper.automation_pose([1, 0, 0], [0, 1, 0], false, false);
+        let stack = Stack::one(631);
+        for (front, below, device) in [
+            (Block::Water, Block::Stone, dropper),
+            (Block::PackedIce, Block::Water, Block::Dispenser),
+            (Block::Air, Block::Air, Block::Dispenser),
+            (Block::Stone, Block::Water, Block::Dispenser),
+        ] {
+            let (mut life, mut world) = canal(front, below, device);
+            assert_eq!(fire(&mut life, &mut world, stack), [stack]);
+            assert!(life.fleet.views().next().is_none());
+        }
+        let (mut life, mut world) = canal(Block::Water, Block::Stone, Block::Dispenser);
+        world.set(9, 117, 8, Block::Stone);
+        assert_eq!(fire(&mut life, &mut world, stack), [stack]);
+        assert!(life.fleet.views().next().is_none());
+        let (mut life, mut world) = canal(Block::Water, Block::Stone, Block::Dispenser);
+        let existing = life
+            .fleet
+            .launch(&mut world, VehicleKind::Boat, OUTLET, EAST)
+            .unwrap();
+        assert_eq!(fire(&mut life, &mut world, stack), [stack]);
+        assert!(life.fleet.views().map(|v| v.id).eq([existing]));
+    }
+
+    #[test]
+    fn a_dispenser_cannot_authorize_a_command_cart() {
+        let (mut life, mut world) = rig(Block::RailEastWest, Block::Stone, Block::Dispenser);
+        let stack = Stack::one(836);
+        assert_eq!(fire(&mut life, &mut world, stack), [stack]);
+        assert!(life.fleet.views().next().is_none());
     }
 
     #[test]

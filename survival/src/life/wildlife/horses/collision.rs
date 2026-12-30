@@ -88,6 +88,29 @@ pub(super) fn sweep_in(
     Some(delta)
 }
 
+impl crate::life::Actor {
+    /// A fishing line pulls the actual body. Clip against the same faces
+    /// as mounted movement, with no rider clearance or step up.
+    pub(in crate::life) fn reel(&mut self, world: &mut World, delta: Point) {
+        let Some(me) = self.collision_body() else {
+            return;
+        };
+        for axis in [1, 0, 2] {
+            if delta[axis] != 0. {
+                self.at[axis] += sweep_in(
+                    world,
+                    self.at,
+                    [me.radius(), me.height()],
+                    axis,
+                    delta[axis],
+                    TerrainRead::Loaded,
+                )
+                .unwrap_or(0.);
+            }
+        }
+    }
+}
+
 pub(super) fn rider_limit(
     world: &mut World,
     me: crate::life::wildlife::Mob,

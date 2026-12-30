@@ -270,7 +270,7 @@ impl Slot {
             &info.other_life,
         )
         .map_err(io::Error::other)?;
-        info.explorer.journey.home_emeralds = home.has_emeralds();
+        info.explorer.journey.set_home(home);
         Ok(())
     }
     /// Only the display name changes. Keep the directory, terrain checkpoint,
@@ -350,6 +350,7 @@ impl Slot {
         let mut world = World::with_generator(seed, generator);
         let mut explorer = rustcraft_survival::life::Explorer::default();
         explorer.mode = mode;
+        explorer.journey.set_home(generator);
         let mut life = rustcraft_survival::life::Life::default();
         life.rules.difficulty = life.rules.difficulty.for_mode(mode);
         let slot = Self {
@@ -430,12 +431,12 @@ impl Slot {
         if old == travel.dest {
             return life.arrive(world, actor, travel);
         }
-        actor.journey.home_emeralds = actor.journey.emerald_market(world.generator());
         let home = self
             .parked
             .get(&Dimension::Overworld)
             .unwrap_or(world)
             .generator();
+        actor.journey.set_home(home);
         let next = self.parked.remove(&travel.dest).unwrap_or_else(|| {
             World::with_generator(world.seed(), travel.dest.generator_for(home))
         });
@@ -857,12 +858,26 @@ mod modes {
         json.as_object_mut().unwrap().remove("cheats");
         json["life"].as_object_mut().unwrap().remove("rules");
         let actor = json["explorer"].as_object_mut().unwrap();
+        if let Some(gear) = actor
+            .get_mut("gear")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            gear.remove("lapis_required");
+        }
         for name in ["mode", "journal", "flying", "rail_origin", "pig_peak"] {
             actor.remove(name);
         }
         serde_json::to_writer(File::create(&file)?, &json)?;
-        let (slot, _) = Slot::open(path)?;
+        let (slot, world) = Slot::open(path)?;
         assert_eq!(slot.info.explorer.mode, Mode::Survival);
+        // The legacy root carried no home marker. Check the derived rule
+        // before opening a station or simulating the first portal crossing.
+        assert!(
+            slot.info
+                .explorer
+                .journey
+                .fields_rules(world.generator().nether())
+        );
         assert!(slot.delete_fallen(&profile_folder(dir.path())).is_err());
         Ok(())
     }
@@ -1151,6 +1166,7 @@ mod dimension_tests {
         assert_eq!(world.get(1, 90, 1), Block::Bookshelf);
         let mut actor = slot.info.explorer.clone();
         assert!(actor.journey.emerald_market(world.generator()));
+        assert!(actor.journey.fields_rules(world.generator()));
         let mut life = slot.info.life.clone();
         slot.travel(
             &mut world,
@@ -1164,6 +1180,8 @@ mod dimension_tests {
         );
         assert_eq!(world.get(-17, 90, 11), Block::DiamondOre);
         assert!(actor.journey.emerald_market(world.generator()));
+        assert!(actor.journey.fields_rules(world.generator()));
+        assert!(actor.journey.fields_rules(world.generator().end()));
         Ok(())
     }
 }

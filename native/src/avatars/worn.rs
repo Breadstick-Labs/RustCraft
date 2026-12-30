@@ -13,6 +13,48 @@ pub(super) enum Finish {
     Boot,
 }
 
+/// The same silhouette and joint centers fit players and equipment displays.
+pub(super) fn outline(mut plate: impl FnMut(usize, [f32; 3], [f32; 3], f32, Finish)) {
+    use Finish::*;
+    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., Cap);
+    plate(0, [0., 30.6, -4.85], [4.84, 0.32, 0.14], 24., Solid(0.63));
+    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., Cap);
+    // Keep all headgear contiguous for seated gaze interpolation.
+    for side in [-1., 1.] {
+        plate(0, [4.45 * side, 27.5, 0.], [0.38, 2.9, 4.6], 24., Cap);
+    }
+    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., Torso);
+    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., Solid(0.53));
+    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., Clasp);
+    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., Solid(0.73));
+    for side in [-1., 1.] {
+        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., Sleeve);
+        plate(
+            1,
+            [6. * side, 20., 0.],
+            [2.58, 0.55, 2.63],
+            23.,
+            Solid(0.67),
+        );
+        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., Leg);
+        plate(
+            2,
+            [2. * side, 6., -2.38],
+            [1.65, 1.34, 0.23],
+            12.,
+            Solid(1.13),
+        );
+        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., Boot);
+        plate(
+            3,
+            [2. * side, 0.47, -0.3],
+            [2.43, 0.47, 2.81],
+            12.,
+            Solid(0.52),
+        );
+    }
+}
+
 pub(super) fn plate(
     mesh: &mut Vec<Vertex>,
     id: u16,
@@ -20,10 +62,21 @@ pub(super) fn plate(
     half: [f32; 3],
     finish: Finish,
 ) {
+    let dye = rustcraft_survival::trim::worn_dye(id);
     let (id, trim) = rustcraft_survival::trim::worn_piece(id);
     let Some(tile) = crate::item_art::armor_tile(id) else {
         return;
     };
+    if let Some(rgb) = dye
+        && !matches!(finish, Finish::Solid(_) | Finish::Clasp)
+    {
+        let tint = rgb.map(|v| f32::from(v) / 255.);
+        super::emit_cuboid(mesh, [0.; 3], 0., center, half, tint);
+        if let Some(style) = trim {
+            inlay(mesh, style, center, half, finish);
+        }
+        return;
+    }
     // Solid trim keeps the belt, knees and soles distinct from the fabric.
     let panel = match finish {
         Finish::Solid(tone) => {
@@ -100,6 +153,48 @@ pub(super) fn inlay<V: From<Vertex>>(
 ) {
     let [_, r, g, b] = style.color().to_be_bytes();
     let tint = [r, g, b].map(|v| f32::from(v) / 255.);
+    if style.template() != rustcraft_survival::trim::TIDE {
+        if matches!(finish, Finish::Clasp | Finish::Solid(_))
+            || matches!(finish, Finish::Cap) && half[1] >= 2.
+        {
+            return;
+        }
+        // Merge adjacent stitches into a single bar. Match the scale to
+        // the smaller axis so even a narrow sleeve keeps its full design.
+        let height = half[1].min(half[0]).min(3.) * 0.34;
+        let width = (half[0] * 0.34).min(height * 1.8);
+        for (y, row) in crate::item_art::engraving(style.template())
+            .iter()
+            .enumerate()
+        {
+            let mut x = 0;
+            while x < row.len() {
+                if row[x] != b'#' {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < row.len() && row[x] == b'#' {
+                    x += 1;
+                }
+                let dx = (start + x) as f32 * 0.5 - 2.5;
+                let dy = 2. - y as f32;
+                super::emit_cuboid(
+                    mesh,
+                    [0.; 3],
+                    0.,
+                    [center[0] + width * dx, center[1] + height * dy, center[2]],
+                    [
+                        width * (x - start) as f32 * 0.5,
+                        height * 0.5,
+                        half[2] + 0.055,
+                    ],
+                    tint,
+                );
+            }
+        }
+        return;
+    }
     // Follow the plate's local axes before the avatar applies gait,
     // head pitch, or the seated rider's individual arm transforms.
     match finish {
@@ -171,5 +266,61 @@ fn tide_inlay_follows_each_worn_piece_and_preserves_the_base_plate() {
             assert_eq!((a.pos, a.tile, a.color), (b.pos, b.tile, b.color));
         }
         assert!(copied[36..].iter().any(|v| v.color[0] > v.color[2]));
+    }
+}
+
+#[test]
+fn new_dies_change_the_mesh_on_the_helmet_chest_and_both_lower_layers() {
+    use rustcraft_survival::{
+        Stack,
+        life::{Explorer, Station},
+        trim::TEMPLATES,
+        workshop::Kind,
+    };
+    let mut actor = Explorer::default();
+    actor.station = Station::Workshop([0; 3], Kind::Smithing);
+    for (piece, finish) in [
+        (310, Finish::Cap),
+        (311, Finish::Torso),
+        (312, Finish::Leg),
+        (313, Finish::Boot),
+    ] {
+        let mut shapes = std::collections::BTreeSet::new();
+        for id in TEMPLATES {
+            actor.pack.grid.slots[..3]
+                .copy_from_slice(&[id, piece, 266].map(|i| Some(Stack::one(i))));
+            let gear = actor.workshop().unwrap().result;
+            let mut mesh = Vec::new();
+            plate(
+                &mut mesh,
+                gear.worn_appearance(),
+                [0.; 3],
+                [2., 1.25, 2.],
+                finish,
+            );
+            assert!(mesh.len() > 36);
+            let points: Vec<_> = mesh[36..].iter().map(|v| v.pos.map(f32::to_bits)).collect();
+            assert!(shapes.insert(points), "duplicate {piece} + {id}");
+        }
+    }
+}
+
+#[test]
+fn worn_leather_uses_the_same_palette_as_its_peer_word() {
+    use rustcraft_survival::{Stack, trim::worn_dye};
+    for (id, surface) in [
+        (298, Finish::Cap),
+        (299, Finish::Torso),
+        (300, Finish::Leg),
+        (301, Finish::Boot),
+    ] {
+        let piece = Stack::one(id).with_armor_tint([61, 68, 169]).unwrap();
+        let word = piece.worn_appearance();
+        assert_eq!(worn_dye(word), Some([60, 68, 170]));
+        let mut mesh = Vec::new();
+        plate(&mut mesh, word, [0.; 3], [4.; 3], surface);
+        assert_eq!(mesh.len(), 36);
+        let tint = [60., 68., 170.].map(|v| v / 255.);
+        assert!(mesh.iter().any(|v| v.color == tint));
     }
 }

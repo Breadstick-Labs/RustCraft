@@ -395,7 +395,7 @@ fn unloaded_farmland_is_skipped_without_loading_the_column() {
     let (l, mut w) = farm(Block::Wheat);
     let m = Mob::snapshot(&l.entities[0], &l.environment, false, l.time).unwrap();
     w.unload(rustcraft_voxel::ChunkPos::at(9, 8));
-    assert_eq!(plots(&mut w, m, true, true).next(), None);
+    assert_eq!(plots(&mut w, m, true, true, true).next(), None);
     assert_eq!(w.loaded_block(PLOT), None);
     assert_eq!(at(&mut w, PLOT), Block::Wheat);
 }
@@ -523,4 +523,41 @@ fn a_plot_below_the_floor_cannot_keep_a_farmer_from_walking() {
     assert_eq!(f.destination, Some(center([11, 116, 8])));
     assert_eq!(at(&mut w, [8, 114, 8]), Block::Air);
     assert_eq!(f.slots[0], Some(Stack::one(SEEDS)));
+}
+
+#[test]
+fn mob_griefing_protects_drops_sown_plots_and_ripe_crops_without_destroying_stock() {
+    for plant in [Block::Air, Block::Wheat] {
+        let (mut l, mut w) = farm(plant);
+        let feet = l.entities[0].at;
+        let mut f = Farm::default();
+        f.slots[0] = Some(Stack::one(SEEDS));
+        f.slots[1] = Some(BONE_MEAL);
+        l.drop_stack(feet, Stack::one(BREAD));
+        l.entities[1].age = 10;
+        l.rules.mob_griefing = false;
+        assert_eq!(
+            f.collect(&mut l, &mut w, feet, &[], Profession::Unemployed),
+            None
+        );
+        visit(&mut f, &mut l, &mut w);
+        assert_eq!(loose(&l, BREAD), 1);
+        assert_eq!(at(&mut w, PLOT), plant);
+        assert_eq!(f.count(SEEDS), 1);
+        assert_eq!(f.count(BONE_MEAL.id), 1);
+        assert_eq!(f.destination, None);
+        l.rules.mob_griefing = true;
+        l.time += SECOND;
+        visit(&mut f, &mut l, &mut w);
+        assert_eq!(at(&mut w, PLOT), Block::Wheat0);
+        assert_eq!(f.count(SEEDS), 0);
+        assert_eq!(f.count(BREAD), 1);
+    }
+    let (mut l, mut w) = farm(Block::Wheat0);
+    let mut f = Farm::default();
+    f.slots[0] = Some(BONE_MEAL);
+    l.rules.mob_griefing = false;
+    visit(&mut f, &mut l, &mut w);
+    assert!(at(&mut w, PLOT).wheat_age().unwrap() > 0);
+    assert_eq!(f.count(BONE_MEAL.id), 0);
 }

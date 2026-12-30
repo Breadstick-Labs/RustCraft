@@ -7,6 +7,18 @@ mod rooms;
 mod settlements;
 mod shoreline;
 
+// Retain the location and full count of the former blue mineral.
+fn fields_prize(s: Stack) -> Stack {
+    if (s.id, s.meta) == (351, 4) {
+        Stack {
+            count: s.count,
+            ..Stack::one(775)
+        }
+    } else {
+        s
+    }
+}
+
 #[test]
 fn only_new_unopened_stores_receive_provisions_without_displacing_prizes() {
     let p = [-28, -7, 19];
@@ -23,24 +35,33 @@ fn only_new_unopened_stores_receive_provisions_without_displacing_prizes() {
                 361,
                 362,
                 367,
+                403,
                 BEETROOT_SEEDS,
                 701,
+                2257,
+                2275,
             ][..],
         ),
         (
             ChestSource::Mine,
-            &[199, 297, 361, 362, BEETROOT_SEEDS, 322, 701],
+            &[199, 297, 361, 362, 403, BEETROOT_SEEDS, 322, 701, 2271],
         ),
         (
             ChestSource::Landmark(Kind::DesertPyramid),
-            &[287, 322, 352, 367, 375, 701],
+            &[287, 322, 352, 367, 375, 403, 701, 746],
         ),
         (
             ChestSource::Landmark(Kind::RuinedPortal),
             &[322, 382, 584, 701],
         ),
-        (ChestSource::Landmark(Kind::JunglePyramid), &[352, 367]),
-        (ChestSource::Landmark(Kind::Igloo), &[260, 296, 322, 367]),
+        (
+            ChestSource::Landmark(Kind::JunglePyramid),
+            &[352, 367, 403, 760],
+        ),
+        (
+            ChestSource::Landmark(Kind::Igloo),
+            &[260, 296, 322, 367, 2274],
+        ),
         (
             ChestSource::Landmark(Kind::TrialChambers),
             &[199, 262, BAKED_POTATO, 335, 351, 373],
@@ -51,7 +72,7 @@ fn only_new_unopened_stores_receive_provisions_without_displacing_prizes() {
         ),
         (
             ChestSource::Landmark(Kind::PillagerOutpost),
-            &[287, 296, crate::alchemy::CARROT, POTATO],
+            &[287, 296, crate::alchemy::CARROT, POTATO, 403, 752, 841],
         ),
     ] {
         let mut found = std::collections::BTreeSet::new();
@@ -63,12 +84,12 @@ fn only_new_unopened_stores_receive_provisions_without_displacing_prizes() {
             current.prepare_chest(seed, Generator::Fields, p, Some(source));
             let chest = *current.chest(p).unwrap();
             if source == ChestSource::Mine {
-                // A mine has just one draw for a name tag or either apple.
+                // A mine has just one draw for a book, a name tag or either apple.
                 assert!(
                     chest
                         .iter()
                         .flatten()
-                        .filter(|s| matches!(s.id, 322 | 421 | 701))
+                        .filter(|s| matches!(s.id, 322 | 403 | 421 | 701))
                         .count()
                         <= 1
                 );
@@ -90,7 +111,7 @@ fn only_new_unopened_stores_receive_provisions_without_displacing_prizes() {
                     _ => false,
                 });
                 if original.is_some() && !replaced {
-                    assert_eq!(original, actual);
+                    assert_eq!(original.map(fields_prize), actual);
                 } else if let Some(s) = actual {
                     assert!(s.valid() && expected.contains(&s.id));
                     found.insert(s.id);
@@ -419,6 +440,16 @@ fn full_pool_weights_and_quantities_include_misses_and_repeat_hits() {
             (701, 1, 2, 7.5 / 87.),
             (352, 1, 15, 37.5 / 87.),
             (373, 1, 1, 75. / 87.),
+            // A mean of 7.5 rolls for the regular pool. Ward and
+            // Silence use a separate single draw after the existing loot.
+            (2256, 1, 1, 15. / 87.),
+            (2257, 1, 1, 15. / 87.),
+            (2275, 1, 1, 7.5 / 87.),
+            (841, 1, 3, 22.5 / 87.),
+            (818, 1, 3, 30. / 87.),
+            (817, 1, 3, 30. / 87.),
+            (754, 1, 1, 1. / 80.),
+            (758, 1, 1, 4. / 80.),
         ],
     );
     check(
@@ -540,7 +571,12 @@ fn replaying_supply_and_sculk_rolls_preserves_unrelated_slots() {
             [-366, 63, -184],
             vec![POTATO, POTATO],
         ),
-        ("-5702636963522355570", Shipwreck, [-357, 63, -183], vec![]),
+        (
+            "-5702636963522355570",
+            Shipwreck,
+            [-357, 63, -183],
+            vec![823],
+        ),
         // All three chests roll a flesh ticket. Only the supply chest
         // can pay it, after the earlier potato and stew slots.
         (
@@ -549,8 +585,13 @@ fn replaying_supply_and_sculk_rolls_preserves_unrelated_slots() {
             [424, 63, 18],
             vec![POTATO, POISONOUS_POTATO, 367],
         ),
-        ("-7807763416794670390", Shipwreck, [423, 63, 27], vec![]),
-        ("-7807763416794670390", Shipwreck, [422, 60, 34], vec![]),
+        (
+            "-7807763416794670390",
+            Shipwreck,
+            [423, 63, 27],
+            vec![823, 745],
+        ),
+        ("-7807763416794670390", Shipwreck, [422, 60, 34], vec![745]),
         // A center chest would win the side chamber roll twice.
         (
             "-6418105097132774676",
@@ -562,7 +603,7 @@ fn replaying_supply_and_sculk_rolls_preserves_unrelated_slots() {
             "-6418105097132774676",
             AncientCity,
             [-340, -25, 109],
-            vec![701],
+            vec![701, 841, 754, 403],
         ),
         (
             "-9219852540383293424",
@@ -574,7 +615,7 @@ fn replaying_supply_and_sculk_rolls_preserves_unrelated_slots() {
             "-9219852540383293424",
             AncientCity,
             [76, -25, -3],
-            vec![199, 352, 199],
+            vec![199, 352, 199, 841],
         ),
     ] {
         let seed = seed_from_text(text);
@@ -592,12 +633,18 @@ fn replaying_supply_and_sculk_rolls_preserves_unrelated_slots() {
             if kind == Shipwreck && a.is_some_and(|s| s.id == 297) {
                 assert_eq!(b, None);
             } else if a.is_some_and(|s| kind != AncientCity || s.id != 287) {
-                assert_eq!(a, b);
+                assert_eq!(a.map(fields_prize), b);
             } else if let Some(stack) = b {
                 items.push(stack.id);
             }
         }
         assert_eq!(items, extra);
+        if p == [-340, -25, 109] {
+            // The two old stacks occupy slots three and four. The side
+            // chamber book follows the apple, experience and trim rewards.
+            assert_eq!(new[5], Stack::checked(403, 1041, 1));
+            assert_eq!(new[5].unwrap().spells().level(2), 1);
+        }
         if p == [-323, -26, 90] {
             assert!(
                 new.iter()
@@ -724,7 +771,7 @@ fn ocean_ruin_rods_follow_the_stamped_size_and_only_the_first_open() {
             [38, 50, -210],
             ColdOceanRuins,
             None,
-            &[(296, 2)],
+            &[(823, 1), (296, 2)],
         ),
         (
             "-6278528594389399810",
@@ -758,7 +805,7 @@ fn ocean_ruin_rods_follow_the_stamped_size_and_only_the_first_open() {
         }
         assert!(life.open_storage(&mut w, p));
         let original = *life.chest(p).unwrap();
-        let mut expected = baseline;
+        let mut expected = baseline.map(|slot| slot.map(fields_prize));
         if let Some((spell, level)) = prize {
             let rod = original
                 .iter()
@@ -799,12 +846,16 @@ fn ocean_ruin_rods_use_five_tickets_per_pool_and_one_supported_enchantment() {
     for (large, rolls) in [(false, 23), (true, 12)] {
         let mut spells = std::collections::BTreeSet::new();
         let mut hits = 0;
+        let mut maps = 0;
         for roll in 0..276 {
             let mut slots = [Some(Stack::one(265)); 27];
             slots[26] = None;
             ruin(&mut slots, roll, large);
             if large && roll.is_multiple_of(23) {
                 assert_eq!(slots[26], Some(Stack::one(322)));
+            } else if (large && roll % 23 >= 13) || (!large && roll % 12 >= 7) {
+                assert_eq!(slots[26], Some(Stack::one(823)));
+                maps += 1;
             } else if let Some(rod) = slots[26] {
                 assert!(rod.valid());
                 assert_eq!((rod.id, rod.count, rod.damage()), (346, 1, 0));
@@ -815,6 +866,7 @@ fn ocean_ruin_rods_use_five_tickets_per_pool_and_one_supported_enchantment() {
             assert_eq!(&slots[..26], &[Some(Stack::one(265)); 26]);
         }
         assert_eq!(hits, 5 * rolls);
+        assert_eq!(maps, if large { 10 * rolls } else { 5 * rolls });
         assert_eq!(spells.len(), 9);
     }
 }
@@ -875,6 +927,10 @@ fn regional_end_city_seeds_use_two_to_six_full_pool_draws() {
                 assert_eq!(before, after);
             } else if let Some(stack) = after {
                 assert!(stack.valid());
+                if stack.id == crate::trim::SPIRE {
+                    assert_eq!(stack, Stack::one(crate::trim::SPIRE));
+                    continue;
+                }
                 assert_eq!((stack.id, stack.meta), (BEETROOT_SEEDS, 0));
                 counts.insert(stack.count);
                 n += 1;

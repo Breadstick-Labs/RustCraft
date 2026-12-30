@@ -162,7 +162,7 @@ pub(crate) fn inventory() -> Vec<Model> {
                 shell: Some(left),
             });
         }
-        for id in 0..=728 {
+        for id in (0..=728).chain(761..=764) {
             let layer = Model::equipment(id, young, None, tall);
             if id == 0 || layer != Model::equipment(0, young, None, tall) {
                 out.push(layer);
@@ -187,6 +187,7 @@ pub(crate) fn inventory() -> Vec<Model> {
                             slot,
                             material,
                             trim,
+                            dye: None,
                             young,
                             archer,
                             tall,

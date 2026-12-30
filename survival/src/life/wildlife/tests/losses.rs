@@ -125,6 +125,45 @@ fn lightning_keeps_the_passenger_but_loses_the_saddle_without_loot() {
 }
 
 #[test]
+fn a_pig_struck_by_lightning_rolls_one_persistent_weapon_at_either_age() {
+    for young in [false, true] {
+        for (tick, expected) in [(8, Weapon::GoldenSword), (79, Weapon::GoldenSpear)] {
+            let (mut life, mut world) = arena();
+            life.rules.spawn_monsters = true;
+            life.time = tick;
+            let at = point(0, 0);
+            life.entity(
+                at,
+                if young {
+                    Body::Young(Pig)
+                } else {
+                    Body::Creature(Pig)
+                },
+                Pig.max_hp(),
+            );
+            let id = life.next_id;
+            life.wild_since.insert(id, 0);
+            life.strike_creatures(
+                &mut world,
+                crate::environment::Lightning { at: cell(at), tick },
+            );
+            let life = reload(&life);
+            let target = mob(&life, id);
+            assert!(matches!(
+                target.body,
+                Body::Creature(Pigman) | Body::Young(Pigman)
+            ));
+            assert_eq!(matches!(target.body, Body::Young(Pigman)), young);
+            assert_eq!(target.weapon(), expected);
+            assert!(!life.wild_since.contains_key(&id));
+            let view = life.visible(at);
+            assert!(view[0].valid_for_play());
+            assert_eq!(view[0].weapon(), expected);
+        }
+    }
+}
+
+#[test]
 fn a_named_piglet_converts_under_a_one_block_ceiling_and_stays_young() {
     let (mut life, mut w) = arena();
     life.rules.spawn_monsters = true;
@@ -542,27 +581,60 @@ fn the_host_renews_only_the_original_passenger_on_the_exposed_pig() {
 }
 
 #[test]
+fn lightning_extends_existing_fire_once_per_bolt_even_after_reloading() {
+    use crate::travel::Dimension::Overworld;
+    for (prior, end) in [
+        (None, 68),
+        (Some(8), 68),
+        (Some(9), 10),
+        (Some(600), 601),
+        (Some(u64::MAX), u64::MAX),
+    ] {
+        let (mut life, mut w) = arena();
+        life.time = 7;
+        life.spawn_creature(point(0, 0), Giant);
+        let id = life.next_id;
+        if let Some(until) = prior {
+            life.burning.insert(id, until);
+        }
+        strike(&mut life, &mut w);
+        assert_eq!(life.burning[&id], end);
+        assert_eq!(mob(&life, id).health, Giant.max_hp() - 5);
+        life = reload(&life);
+        Life::check_actors([(Overworld, &life)].into_iter()).unwrap();
+        strike(&mut life, &mut w);
+        assert_eq!(life.burning[&id], end.saturating_add(1));
+        assert_eq!(mob(&life, id).health, Giant.max_hp() - 10);
+    }
+}
+
+#[test]
 fn rain_clears_a_struck_cows_timer_between_pulses_without_undoing_the_hit() {
-    let mut w = World::new(79);
-    w.set(0, 115, 0, Block::Stone);
-    let mut life = Life::default();
-    life.rules.spawn_animals = false;
-    life.rules.spawn_monsters = false;
-    life.tick(&mut w, &[]);
-    life.environment.weather = crate::environment::Weather::Thunder;
-    life.environment.lightning = Some(crate::environment::Lightning {
-        at: [0, 116, 0],
-        tick: 2,
-    });
-    life.spawn_creature([0.5, 116., 0.5], Cow);
-    let id = life.next_id;
-    life.tick(&mut w, &[[3., 116., 0.]]);
-    assert_eq!(mob(&life, id).health, Cow.max_hp() - 5);
-    assert!(!life.burning.contains_key(&id));
-    life.environment.weather = crate::environment::Weather::Clear;
-    life.time = 19;
-    life.tick(&mut w, &[]);
-    assert_eq!(mob(&life, id).health, Cow.max_hp() - 5);
+    for already_alight in [false, true] {
+        let mut w = World::new(79);
+        w.set(0, 115, 0, Block::Stone);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        life.tick(&mut w, &[]);
+        life.environment.weather = crate::environment::Weather::Thunder;
+        life.environment.lightning = Some(crate::environment::Lightning {
+            at: [0, 116, 0],
+            tick: 2,
+        });
+        life.spawn_creature([0.5, 116., 0.5], Cow);
+        let id = life.next_id;
+        if already_alight {
+            life.burning.insert(id, 600);
+        }
+        life.tick(&mut w, &[[3., 116., 0.]]);
+        assert_eq!(mob(&life, id).health, Cow.max_hp() - 5);
+        assert!(!life.burning.contains_key(&id));
+        life.environment.weather = crate::environment::Weather::Clear;
+        life.time = 19;
+        life.tick(&mut w, &[]);
+        assert_eq!(mob(&life, id).health, Cow.max_hp() - 5);
+    }
 }
 
 #[test]
@@ -602,6 +674,50 @@ fn turtle_seagrass_can_be_collected_after_reload() {
             ..Stack::one(4282)
         })
     );
+}
+
+#[test]
+fn lightning_kills_turtles_and_adds_one_bowl_only_for_each_adult() {
+    let (mut life, mut w) = arena();
+    for (x, body) in [
+        (0, Body::Creature(Turtle)),
+        (-2, Body::Young(Turtle)),
+        (2, Body::Creature(Turtle)),
+    ] {
+        life.entity(point(x, 0), body, Turtle.max_hp());
+    }
+    strike(&mut life, &mut w);
+    assert_eq!(life.defeated.len(), 3);
+    assert_eq!(items(&life, 281), 2);
+    // The first adult's ordinary first-tick roll still yields seagrass.
+    assert!((1..=4).contains(&items(&life, 4282)));
+    life = reload(&life);
+    ticks(&mut life, &mut w, point(10, 0), 4);
+    assert_eq!(items(&life, 281), 2);
+    assert!(
+        life.entities
+            .iter()
+            .all(|e| matches!(e.body, Body::Drop(_)))
+    );
+}
+
+#[test]
+fn shelter_and_unrelated_turtle_deaths_grant_no_lightning_bowl() {
+    let (mut life, mut w) = arena();
+    life.entity(point(0, 0), Body::Creature(Turtle), Turtle.max_hp());
+    w.set(0, Y + 2, 0, Block::Stone);
+    life.strike_creatures(
+        &mut w,
+        crate::environment::Lightning {
+            at: [0, Y + 3, 0],
+            tick: life.time,
+        },
+    );
+    assert_eq!(life.entities[0].health, Turtle.max_hp());
+    let mut e = life.entities.pop().unwrap();
+    e.health = 0;
+    life.finish_creature(&mut w, e, 3);
+    assert_eq!(items(&life, 281), 0);
 }
 
 #[test]

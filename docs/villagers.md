@@ -8,7 +8,7 @@ Place a **pumpkin** on the ground with a **crafting table** on top. Give an unem
 
 **Existing worlds keep their original currency.** If the farmer offers a gold nugget, use nuggets for the prices below. New worlds use emeralds even when you switch off structures. The market follows the world you started in, including trips through portals. Importing or reopening an older world preserves its prices, stock and terrain.
 
-One press makes one trade. Use plain goods in a single hotbar stack and leave room for the result. Colored wool, charcoal and decorated items count as different goods. In Creative you can build a market and feed villagers, but trades require Survival or Hardcore.
+One press makes one trade. Pay from one stack and leave room for the result. To pay from your off hand, select an empty hotbar slot. Its number still chooses the offer. Colored wool, charcoal and decorated items count as different goods. In Creative you can build a market and feed villagers, but trades require Survival or Hardcore.
 
 Each worksite supports one adult. Place the two blocks in the order shown, with the worker next to the lower block. A brewing stand, cauldron or stonecutter works on any stable base. A resident can switch jobs if you dismantle the post before the first successful trade. After that, rebuild the same type nearby to resume deliveries. Green caps identify residents who do not take jobs.
 

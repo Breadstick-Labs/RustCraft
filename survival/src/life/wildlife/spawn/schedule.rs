@@ -297,7 +297,10 @@ impl Life {
                 }
             }
         }
-        let monster_turn = self.rules.allows_monsters() || overworld && self.rules.spawn_monsters;
+        // Sulfur caves and the Nether each have a peaceful resident in
+        // their monster table. The End table contains only Endermen.
+        let monster_turn =
+            self.rules.allows_monsters() || !w.generator().is_end() && self.rules.spawn_monsters;
         if !self.rules.spawn_animals && !monster_turn {
             return;
         }

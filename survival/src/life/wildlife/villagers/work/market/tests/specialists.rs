@@ -87,10 +87,10 @@ fn career_draws_never_replace_an_earlier_sale_or_hide_a_tenth_one() {
         (Armorer, [2, 4, 6, 8, 10], 18),
         (Toolsmith, [2, 4, 6, 8, 9], 16),
         (Fletcher, [2, 4, 6, 8, 10], 12),
-        (Cleric, [2, 4, 6, 8, 9], 10),
+        (Cleric, [2, 4, 6, 8, 10], 11),
         (Mason, [2, 4, 6, 8, 10], 16),
         (Shepherd, [2, 4, 6, 8, 9], 16),
-        (Cartographer, [2, 3, 4, 6, 6], 6),
+        (Cartographer, [2, 3, 4, 8, 10], 10),
         (Leatherworker, [2, 4, 6, 8, 10], 12),
         (Librarian, [2, 4, 6, 8, 10], 15),
         (Weaponsmith, [2, 4, 5, 7, 8], 9),
@@ -108,7 +108,7 @@ fn career_draws_never_replace_an_earlier_sale_or_hide_a_tenth_one() {
                     id,
                     level: level as u8 + 1,
                     sold_out: 0,
-                    expanded_armorer: false,
+                    expanded_draw: false,
                     prices: None,
                 };
                 let choices = board.choices(job);
@@ -117,7 +117,7 @@ fn career_draws_never_replace_an_earlier_sale_or_hide_a_tenth_one() {
                 previous = choices;
                 seen |= choices;
                 let mut slot = 0;
-                let offers = listings::offers(look, id, 0, choices);
+                let offers = listings::offers(look, id, 0, choices, board.expanded_draw);
                 assert_eq!(offers.clone().count(), target as usize);
                 for (i, listing) in offers {
                     let sale = listing.cost.id == EMERALD;
@@ -171,13 +171,14 @@ fn each_dedicated_offer_spends_only_its_own_stock_across_a_restart() {
                 (0, 367, 32, 388, 1, 16, 2u8),
                 (0, 388, 1, 331, 2, 12, 1),
                 (10, 266, 3, 388, 1, 12, 10),
-                (10, 388, 1, 351, 1, 12, 5),
+                (10, 388, 1, 775, 1, 12, 5),
                 (70, 586, 2, 388, 1, 12, 20),
                 (70, 388, 4, 89, 1, 12, 10),
                 (150, 589, 4, 388, 1, 12, 30),
                 (150, 374, 9, 388, 1, 12, 30),
                 (150, 388, 5, 368, 1, 12, 15),
                 (250, 372, 22, 388, 1, 12, 30),
+                (250, 388, 3, 841, 1, 12, 30),
             ][..],
         ),
         (
@@ -292,7 +293,7 @@ fn each_dedicated_offer_spends_only_its_own_stock_across_a_restart() {
                         id,
                         level: 5,
                         sold_out: 0,
-                        expanded_armorer: false,
+                        expanded_draw: false,
                         prices: None,
                     };
                     (0..9)
@@ -319,7 +320,7 @@ fn each_dedicated_offer_spends_only_its_own_stock_across_a_restart() {
             match item {
                 293 => assert_eq!(q.goods.spells().0, 0),
                 318 => assert_eq!(q.ingredient, Some(stack(13, 10))),
-                351 => assert_eq!(q.goods.meta, 4),
+                775 => assert_eq!(q.goods.meta, 0),
                 532 => assert_eq!(q.goods.loaded_arrow(), None),
                 581 => assert_eq!(q.ingredient, Some(stack(262, 5))),
                 _ => (),
@@ -514,7 +515,7 @@ fn fletcher_coatings_exclude_luck_and_discounts_use_the_first_input() {
             id,
             level: 5,
             sold_out: 0,
-            expanded_armorer: false,
+            expanded_draw: false,
             prices: None,
         };
         for slot in 0..9 {
@@ -540,4 +541,119 @@ fn fletcher_coatings_exclude_luck_and_discounts_use_the_first_input() {
     }
     assert!(gravel);
     assert_eq!(seen, (5..=48).filter(|&i| i != 37).collect());
+}
+
+#[test]
+fn old_cleric_stock_adds_a_fresh_bottle_row_without_refilling_other_rows() {
+    for old in [
+        serde_json::json!([16, 12]),
+        serde_json::json!({"cleric":[16,12,1,2,3,4,5,6,7,12]}),
+    ] {
+        let stock: Supply = serde_json::from_value(old.clone()).unwrap();
+        let count = if old.is_array() { 2 } else { 10 };
+        assert_eq!(stock.job(), Cleric);
+        assert_eq!(stock.used().len(), 11);
+        assert_eq!(
+            serde_json::json!(&stock.used()[..count]),
+            if count == 2 {
+                old
+            } else {
+                old["cleric"].clone()
+            }
+        );
+        assert_eq!(&stock.used()[count..], vec![0; 11 - count]);
+        let saved = serde_json::to_vec(&stock).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Supply>(&saved).unwrap().used(),
+            stock.used()
+        );
+    }
+    for n in [0, 1, 2, 9, 12] {
+        assert!(serde_json::from_value::<Supply>(serde_json::json!({"cleric":vec![0;n]})).is_err());
+    }
+    let bad = serde_json::json!({"cleric":[0,0,0,0,0,0,0,0,0,0,13]});
+    assert!(serde_json::from_value::<Supply>(bad).is_err());
+}
+
+#[test]
+fn existing_lecterns_keep_their_old_book_cost_and_exhaustion_after_reload() {
+    let (w, life) = food_stall(1, 0, Block::Lectern, Librarian);
+    let look = life.entities[0].villager().unwrap();
+    let mut resident = life.careers[&1].clone();
+    let stock = resident.market_stock(1, Librarian).unwrap();
+    assert!(stock.expanded_draw);
+    let (index, quote) = stock.quote(look, 0, Some(Stack::one(EMERALD))).unwrap();
+    assert_eq!(index, 1);
+    assert_eq!(quote.goods.spells().level(34), 1);
+    assert_eq!(quote.cost, stack(EMERALD, 12));
+    resident.traded = true;
+    let mut old = serde_json::to_value(&resident).unwrap();
+    old["produce"] = serde_json::json!({"librarian":vec![0;15]});
+    old["produce"]["librarian"][1] = 12.into();
+    let mut established: Career = serde_json::from_value(old.clone()).unwrap();
+    established.update_market(&w, Librarian);
+    assert_eq!(serde_json::to_value(&established).unwrap(), old);
+    let before = established.market_stock(1, Librarian).unwrap();
+    assert!(!before.expanded_draw);
+    let (_, quote) = before.quote(look, 0, Some(Stack::one(EMERALD))).unwrap();
+    assert!(quote.sold_out);
+    assert_eq!(quote.goods, Stack::one(403));
+    assert_eq!(quote.cost, stack(EMERALD, 24));
+    established.produce.as_mut().unwrap().restock();
+    let (_, ready) = established
+        .market_stock(1, Librarian)
+        .unwrap()
+        .quote(look, 0, Some(Stack::one(EMERALD)))
+        .unwrap();
+    assert_eq!(
+        ready,
+        MarketOffer {
+            sold_out: false,
+            ..quote
+        }
+    );
+}
+
+#[test]
+fn new_lecterns_offer_every_tradeable_rank_with_the_quoted_book_price() {
+    let outfit = Outfit {
+        profession: Librarian,
+        ..FARMER
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for id in 1..=2048 {
+        let mut board = MarketStock {
+            id,
+            level: 5,
+            sold_out: 0,
+            expanded_draw: false,
+            prices: None,
+        };
+        board.expanded_draw = board.alternative(Librarian);
+        assert!(board.fits(Librarian));
+        let rows = listings::offers(outfit, id, 0, board.choices(Librarian), board.expanded_draw);
+        for (i, q) in rows.filter(|(_, quote)| quote.goods.id == 403) {
+            let marks = q.goods.spells();
+            assert_eq!(marks.names().count(), 1);
+            let grade = crate::enchant::ranks()
+                .find(|&(id, rank)| marks.level(id) == rank)
+                .unwrap();
+            assert_ne!(grade.0, crate::enchant::SOUL_SPEED);
+            let multiplier = if grade.0 == FROST_WALKER { 2 } else { 1 };
+            let low = (2 + 3 * grade.1) * multiplier;
+            let high = ((6 + 13 * grade.1) * multiplier).min(64);
+            assert!((low..=high).contains(&q.cost.count));
+            assert_eq!(q.ingredient, Some(Stack::one(340)));
+            assert!(q.goods.valid_for_transfer());
+            assert_eq!(
+                listings(Librarian)[i].first_count(id, i, true),
+                q.cost.count
+            );
+            seen.insert(grade);
+        }
+    }
+    let expected: std::collections::BTreeSet<_> = crate::enchant::ranks()
+        .filter(|&(id, _)| id != crate::enchant::SOUL_SPEED)
+        .collect();
+    assert_eq!(seen, expected);
 }

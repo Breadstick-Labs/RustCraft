@@ -1,5 +1,5 @@
-//! Only a continuous run between opposing wall hooks is taut. Walk the
-//! registered nodes, never generate terrain while searching for a far end.
+//! Walk registered nodes between opposing hooks. Even a broken span can
+//! be rechecked at its deadline without loading the intervening terrain.
 use super::*;
 
 const AXES: [Cell; 2] = [[1, 0, 0], [0, 0, 1]];
@@ -11,13 +11,25 @@ struct Line {
 }
 
 impl Line {
+    fn between(ends: [Option<(Cell, i32)>; 2], step: Cell) -> Option<Self> {
+        let [Some((a, left)), Some((b, right))] = ends else {
+            return None;
+        };
+        let distance = left + right;
+        (2..=41).contains(&distance).then_some(Self {
+            hooks: [a, b],
+            step,
+            distance,
+        })
+    }
+
     fn wires(&self) -> impl Iterator<Item = Cell> {
         (1..self.distance).map(|i| offset(self.hooks[0], self.step, i))
     }
 }
 
 impl Machines {
-    fn tripwire_line(&self, p: Cell, step: Cell) -> Option<Line> {
+    fn tripwire_ends(&self, p: Cell, step: Cell) -> [Option<(Cell, i32)>; 2] {
         let end = |d: Cell| {
             for i in 0..=41 {
                 let q = offset(p, d, i);
@@ -32,38 +44,79 @@ impl Machines {
             }
             None
         };
-        let (a, left) = end(step.map(|v| -v))?;
-        let (b, right) = end(step)?;
-        let distance = left + right;
-        (2..=41).contains(&distance).then_some(Line {
-            hooks: [a, b],
-            step,
-            distance,
-        })
+        [end(step.map(|v| -v)), end(step)]
     }
 
-    /// Called after registration or just before removal, when the whole
-    /// line (if any) is still in the table. Store one bit per attached axis
-    /// so cutting a crossing cannot slacken the perpendicular line.
+    /// A crossing retains tension from the perpendicular line. Skip a gap
+    /// or replacement when the break pulse expires.
+    fn tension(&mut self, line: &Line, attached: bool) {
+        let bit = if line.step[0] != 0 { 1 } else { 2 };
+        for q in line.wires() {
+            if let Some(n) = self.nodes.get_mut(&q)
+                && n.id == 248
+            {
+                if attached {
+                    n.setting |= bit;
+                } else {
+                    n.setting &= !bit;
+                }
+                self.dirty.insert(q);
+            }
+        }
+    }
+
+    /// The saved distance lets either hook release both halves even after
+    /// a second cut. Older saves already slackened the wire at break time
+    /// and carry a distance of zero, so only their hook needs releasing.
+    fn release_cut(&mut self, hook: Cell) {
+        let n = &self.nodes[&hook];
+        if !n.manual && n.pending.is_none() {
+            return;
+        }
+        let step = n.attachment.map(|v| -v);
+        let distance = i32::from(n.setting);
+        let line = Line {
+            hooks: [hook, offset(hook, step, distance)],
+            step,
+            distance,
+        };
+        for q in line.hooks {
+            if let Some(n) = self.nodes.get_mut(&q)
+                && n.id == 247
+            {
+                n.manual = false;
+                n.setting = 0;
+                if let Some((due, _)) = n.pending.take() {
+                    self.cancel_deadline(q, due);
+                }
+                self.dirty.insert(q);
+            }
+        }
+        self.tension(&line, false);
+    }
+
+    /// Called after registration or just before removal. The ordinary break
+    /// pulse holds the old span taut until a recheck. Reconnecting the gap,
+    /// removing a hook or cutting another segment forces that recheck now.
     pub(super) fn tripwire_edit(&mut self, p: Cell, attached: bool, pulse: bool) {
-        for (axis, step) in AXES.into_iter().enumerate() {
-            let Some(line) = self.tripwire_line(p, step) else {
+        for step in AXES {
+            let ends = self.tripwire_ends(p, step);
+            for (hook, _) in ends.into_iter().flatten() {
+                self.release_cut(hook);
+            }
+            let Some(line) = Line::between(ends, step) else {
                 continue;
             };
             for q in line.hooks {
                 if pulse {
-                    self.nodes.get_mut(&q).unwrap().manual = true;
+                    let n = self.nodes.get_mut(&q).unwrap();
+                    n.manual = true;
+                    n.setting = line.distance as u8;
                 }
                 self.dirty.insert(q);
             }
-            for q in line.wires() {
-                let mask = &mut self.nodes.get_mut(&q).unwrap().setting;
-                if attached {
-                    *mask |= 1 << axis;
-                } else {
-                    *mask &= !(1 << axis);
-                }
-                self.dirty.insert(q);
+            if !pulse {
+                self.tension(&line, attached);
             }
         }
     }
@@ -92,17 +145,16 @@ impl Machines {
 
     pub(super) fn drive_tripwire(&mut self, w: &mut World, p: Cell, block: Block, time: u64) {
         let n = self.nodes.get_mut(&p).unwrap();
-        if n.pending.is_some_and(|(due, _)| due <= time) {
-            n.pending = None;
-            if n.id == 248 {
+        let due = n.pending.is_some_and(|(due, _)| due <= time);
+        if n.id == 248 {
+            if due {
+                n.pending = None;
                 n.manual = false;
             }
-        }
-        if n.id == 248 {
             let next = block.with_tripwire_state(n.setting != 0, n.manual);
             if block.tripwire_powered() != n.manual {
                 for step in AXES {
-                    if let Some(line) = self.tripwire_line(p, step) {
+                    if let Some(line) = Line::between(self.tripwire_ends(p, step), step) {
                         self.dirty.extend(line.hooks);
                     }
                 }
@@ -116,7 +168,9 @@ impl Machines {
         // A break can occur between ticks, including just before a save.
         // Start the ten-tick pulse on the edge that first publishes it.
         let step = block.support().unwrap().map(i32::abs);
-        if std::mem::take(&mut n.manual) {
+        if due {
+            self.release_cut(p);
+        } else if std::mem::take(&mut n.manual) {
             let due = time.saturating_add(10);
             let previous = n.pending.replace((due, 0));
             if let Some((old, _)) = previous {
@@ -124,7 +178,7 @@ impl Machines {
             }
             self.due.entry(due).or_default().insert(p);
         }
-        let line = self.tripwire_line(p, step);
+        let line = Line::between(self.tripwire_ends(p, step), step);
         let powered = self.nodes[&p].pending.is_some()
             || line
                 .as_ref()

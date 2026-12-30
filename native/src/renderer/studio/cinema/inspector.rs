@@ -104,7 +104,7 @@ impl Catalog {
                 "limit":data.limit, "durability":stack.durability().map_or(0, |d| d.total),
                 "fuel":data.fuel, "effectTicks":data.effect_ticks,
                 "meal":consumable_stack(stack).then(|| meal_ticks(stack.id)),
-                "pose": match stack.id { 261 => Some("Draw"), 267|268|272|276|283 => Some("Guard"), _=>None },
+                "pose": match stack.id { 261 => Some("Draw"), 267|268|272|276|283|663|761 => Some("Guard"), _=>None },
             });
             if let Some(kind) = VehicleKind::from_item(stack.id) {
                 let choices: Vec<_> = seats::choices()

@@ -1,4 +1,4 @@
-use rustcraft_voxel::{Block, Generator, World, portals};
+use rustcraft_voxel::{Generator, World, portals};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -59,7 +59,7 @@ impl PortalEyes {
             // Older saves can still show an eye over air. Inspect persisted
             // edits once without loading remote strongholds.
             self.inserted.retain(|&p| match w.edited_block(p) {
-                Some(block) => block == Block::EndPortalFrame,
+                Some(block) => block.launch_id() == 120,
                 None => w.generator().structures(),
             });
             self.checked = true;
@@ -77,7 +77,7 @@ impl PortalEyes {
         self.inserted.contains(&pos)
     }
     pub fn insert(&mut self, w: &mut World, p: Pos) -> InsertResult {
-        if w.get(p[0], p[1], p[2]) != Block::EndPortalFrame {
+        if w.get(p[0], p[1], p[2]).launch_id() != 120 {
             return InsertResult::Invalid;
         }
         if !self.inserted.insert(p) {
@@ -162,6 +162,7 @@ impl FlyingEye {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustcraft_voxel::Block;
     #[test]
     fn locator_and_prefilled_frames_follow_the_saved_generator() {
         let seed = 3905553;
@@ -211,6 +212,50 @@ mod tests {
                     .inserted
                     .is_empty()
             );
+        }
+    }
+
+    #[test]
+    fn end_frame_alignment_survives_reload_and_rejects_mixed_and_sideways_rings() {
+        let center = [-16, 115, 15];
+        let mut w = World::with_generator(1, Generator::Void);
+        for inward in [true, false] {
+            for wrong in [None, Some(1), Some(2)] {
+                let mut eyes = PortalEyes::default();
+                w.set(-16, 115, 15, Block::Air);
+                for i in 0..12 {
+                    let side = i / 3;
+                    let offset = i % 3 - 1;
+                    let [x, z] =
+                        [[offset, -2], [2, offset], [offset, 2], [-2, offset]][side as usize];
+                    let p = [center[0] + x, center[1], center[2] + z];
+                    let turn = (side
+                        + if inward { 2 } else { 0 }
+                        + if i == 5 { wrong.unwrap_or(0) } else { 0 })
+                        % 4;
+                    let [dx, dz] = [[0., 1.], [-1., 0.], [0., -1.], [1., 0.]][turn as usize];
+                    let b = Block::EndPortalFrame.facing([dx, 0., dz]);
+                    assert_eq!(b.end_frame_turn(), Some(turn as u8));
+                    assert_eq!(b.emission(), 1);
+                    assert_eq!(crate::placement::pick(b), Some(crate::Stack::one(120)));
+                    w.set(p[0], p[1], p[2], b);
+                    let expected = if i == 11 && wrong.is_none() {
+                        InsertResult::Opened(center)
+                    } else {
+                        InsertResult::Added
+                    };
+                    assert_eq!(eyes.insert(&mut w, p), expected);
+                    if i == 10 {
+                        let mut bytes = Vec::new();
+                        w.snapshot().write_to(&mut bytes).unwrap();
+                        w = World::from_bytes(&bytes).unwrap();
+                        eyes = serde_json::from_slice(&serde_json::to_vec(&eyes).unwrap()).unwrap();
+                        eyes.reconcile(&w);
+                        assert_eq!(eyes.positions().count(), 11);
+                    }
+                }
+                assert_eq!(w.get(-16, 115, 15) == Block::EndPortal, wrong.is_none());
+            }
         }
     }
 

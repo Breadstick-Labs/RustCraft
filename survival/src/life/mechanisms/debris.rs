@@ -30,7 +30,7 @@ impl Debris {
     }
 
     pub(super) fn collect(&mut self, life: &Life, seed: u64, p: Cell, b: Block) {
-        if b == Block::Tnt
+        if b.is_tnt()
             || b.is_piston_head()
             || b.is_upper_door()
             || b.meadow_half() == Some(true)

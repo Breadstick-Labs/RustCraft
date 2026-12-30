@@ -12,6 +12,7 @@ pub(super) struct Wave {
     living: BTreeSet<u64>,
     spawned: usize,
     next: u64,
+    // Ominous waves reuse the post-victory clock until payout begins.
     cooldown: u64,
     reward: u64,
     // Existing payouts with a saved seed must finish using the original pool.
@@ -320,6 +321,9 @@ impl Life {
             1 => {
                 phase = 2;
                 wave.next = self.time + limits(cage, ominous, 0).0;
+                if ominous {
+                    wave.cooldown = self.time.saturating_add(160);
+                }
             }
             2 => {
                 let (interval, total, cap) = limits(cage, ominous, wave.players.len() - 1);
@@ -337,6 +341,13 @@ impl Life {
                     }
                     true
                 });
+                if ominous
+                    && self.rules.allows_monsters()
+                    && self.time >= wave.cooldown
+                    && self.arm_trial_item(w, p, observers, &wave.players, &wave.living)
+                {
+                    wave.cooldown = self.time.saturating_add(160);
+                }
                 if wave.spawned >= total && wave.living.is_empty() {
                     phase = 3;
                     wave.next = self.time + 40;

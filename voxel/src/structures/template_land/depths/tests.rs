@@ -167,3 +167,52 @@ fn accepted_chamber_rewards_match_studio_across_negative_chunk_edges() {
         assert_eq!(previous.candle(), None);
     }
 }
+
+#[test]
+fn fields_pots_rotate_with_the_four_trial_supply_pads() {
+    for variant in 0..32_u64 {
+        let site = Site {
+            kind: TrialChambers,
+            generator: Generator::Fields,
+            origin: [0, -30, 0],
+            variant,
+        };
+        let turn = variant % 4;
+        let room = variant >> 2;
+        let chamber = view::isolated(site);
+        let older = view::isolated(Site {
+            generator: Generator::Watersheds,
+            ..site
+        });
+        assert!(!older.blocks.iter().any(|(_, b)| b.launch_id() == 4328));
+        assert_eq!(
+            chamber
+                .blocks
+                .iter()
+                .filter(|(_, b)| b.launch_id() == 4328)
+                .count(),
+            4
+        );
+        for x in [-6i32, 6] {
+            for z in [-4, 4] {
+                let (x, z) = if room == 3 && z == 4 {
+                    (x / 2, 2)
+                } else {
+                    (x, z)
+                };
+                let p = Brush::turn_point([x + x.signum(), 2, z], turn);
+                let chest = Brush::turn_point([x, 2, z], turn);
+                let outward = if x < 0 { 3 } else { 1 };
+                let pot = Block::decorated_pot(((turn + outward) % 4) as u8, false, false);
+                assert!(chamber.blocks.contains(&(p, pot)), "{room} {turn} {p:?}");
+                assert!(
+                    chamber
+                        .blocks
+                        .iter()
+                        .any(|(q, b)| *q == chest && b.is_chest())
+                );
+                assert!(!older.blocks.iter().any(|(q, _)| *q == p));
+            }
+        }
+    }
+}

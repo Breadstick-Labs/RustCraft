@@ -52,6 +52,26 @@ impl Life {
         };
         let env = &self.environment;
         ids.map(&self.names)?;
+        ids.map(&self.displays)?;
+        for (&owner, &id) in &self.fishing_hooks {
+            ids.actor(id)?;
+            if !self
+                .furnishings
+                .lines
+                .get(&owner)
+                .is_some_and(|l| l.hooked())
+            {
+                return Err(damaged(dimension, id, "fishing target without a line"));
+            }
+        }
+        if self
+            .furnishings
+            .lines
+            .iter()
+            .any(|(owner, l)| l.hooked() && !self.fishing_hooks.contains_key(owner))
+        {
+            return Err(damaged(dimension, 0, "hooked line without a target"));
+        }
         ids.map(&env.owner)?;
         ids.set(&env.sitting)?;
         ids.map(&env.love)?;
@@ -87,7 +107,12 @@ impl Life {
         ids.map(&self.arrow_flights)?;
         // Throwers, deflecting players, cart tickets and accounts have their
         // own namespace. Hostile shooters and reflecting mobs live here.
-        for shot in self.arrow_flights.values() {
+        for (&id, shot) in &self.arrow_flights {
+            if shot.mechanical_fire
+                && (shot.source.is_some() || shot.wind.is_some() || shot.crossed.is_some())
+            {
+                return Err(damaged(dimension, id, "conflicting fire charge origins"));
+            }
             if let Some((shooter, _)) = shot.source {
                 ids.actor(shooter)?;
             }

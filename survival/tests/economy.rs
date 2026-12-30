@@ -10,8 +10,9 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 1356);
+    assert_eq!(RECIPES.len(), 1413);
     for (id, count) in [
+        (78, 1), // Layered snow.
         (145, 16),
         (146, 16),
         (147, 32),
@@ -118,10 +119,25 @@ fn recipe_book_matches_player_actions() {
         (727, 1),  // Copper leggings.
         (728, 1),  // Copper boots.
         (729, 1),  // Tide template duplication.
+        (780, 1),  // Bundle.
+        (816, 1),  // Armor stand.
+        (819, 1),  // Recovery compass.
+        (838, 1),  // Item frame.
+        (839, 1),  // Glow item frame.
+        (840, 1),  // Spyglass.
+        (844, 3),  // One to three charges of powder.
+        (2270, 1), // Assemble the disc fragments.
     ] {
         assert_eq!(
             RECIPES.iter().filter(|r| r.output.id == id).count(),
             count,
+            "recipe output {id}"
+        );
+    }
+    for id in (744..=767).chain([769, 772, 774, 775]).chain(800..=815) {
+        assert_eq!(
+            RECIPES.iter().filter(|r| r.output.id == id).count(),
+            1,
             "recipe output {id}"
         );
     }
@@ -149,8 +165,8 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 89);
-    for id in 725..=728 {
+    assert_eq!(SMELTING.len(), 116);
+    for id in (725..=728).chain(761..=764) {
         let mut outputs = SMELTING
             .iter()
             .filter(|(input, _)| input.stack.id == id)
@@ -480,4 +496,83 @@ fn end_crystals_need_the_full_glass_frame_and_a_tear_below_the_eye() {
     assert_eq!(grid.collect(true, &mut inv), Some(Stack::one(724)));
     assert!(grid.slots.iter().all(Option::is_none));
     assert!(inv.belt.contains(&Some(Stack::one(724))));
+}
+
+#[test]
+fn seven_sticks_make_three_ladders_and_all_cushions_burn_at_both_rates() {
+    use rustcraft_voxel::Block;
+
+    let mut grid = CraftGrid::default();
+    for i in [0, 2, 3, 4, 5, 6, 8] {
+        grid.slots[i] = Some(Stack::one(280));
+    }
+    assert_eq!(grid.result(false), None);
+    assert_eq!(grid.result(true), Some(stack(65, 0, 3)));
+
+    for id in std::iter::once(65).chain(800..=815) {
+        let ticks = if id == 65 { 300 } else { 50 };
+        let fuel = Stack::one(id);
+        assert_eq!(fuel.fuel_ticks(), ticks, "{id}");
+        for (block, raw, speed) in [
+            (Block::Furnace, 4, 1),
+            (Block::BlastFurnace, 15, 2),
+            (Block::Smoker, 363, 2),
+        ] {
+            let mut furnace = Furnace {
+                input: Some(Stack::one(raw)),
+                fuel: Some(stack(id, 0, 2)),
+                ..Default::default()
+            };
+            furnace.tick_at(block);
+            assert_eq!(furnace.fuel, Some(fuel));
+            assert_eq!(
+                (furnace.burn_left, furnace.cook_ticks),
+                (ticks / speed, 1),
+                "{id} {block:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pocket_recipes_accept_permutations_and_spend_the_right_ingredients() {
+    for (components, output) in [
+        (vec![265, 318], Stack::one(259)),
+        (vec![339, 339, 339, 334], Stack::one(340)),
+        (vec![1], Stack::one(77)),
+        (vec![37], stack(351, 11, 1)),
+        (vec![4, 186], Stack::one(48)),
+        (vec![98, 186], stack(98, 1, 1)),
+        (vec![4, 106], Stack::one(48)),
+        (vec![98, 106], stack(98, 1, 1)),
+    ] {
+        for positions in [[0, 1, 3, 4], [3, 0, 4, 1], [1, 4, 0, 3], [4, 3, 1, 0]] {
+            let mut grid = CraftGrid::default();
+            for (&id, i) in components.iter().zip(positions) {
+                grid.slots[i] = Some(Stack::one(id));
+            }
+            assert_eq!(grid.result(false), Some(output));
+            assert_eq!(grid.result(true), Some(output));
+            let mut pack = Inventory::default();
+            assert_eq!(grid.collect(false, &mut pack), Some(output));
+            assert!(grid.slots.iter().all(Option::is_none));
+        }
+    }
+    let mut grid = CraftGrid::default();
+    for i in [0, 3, 6] {
+        grid.slots[i] = Some(Stack::one(339));
+    }
+    assert_eq!(grid.result(true), None, "a book needs leather");
+}
+
+#[test]
+fn white_harness_uses_white_dye_and_not_bone_meal() {
+    let mut grid = CraftGrid::default();
+    for meta in 0..16 {
+        grid.slots[1] = Some(stack(708, meta, 1));
+        grid.slots[3] = Some(stack(351, 15, 1));
+        assert_eq!(grid.result(false), None);
+        grid.slots[3] = Some(Stack::one(721));
+        assert_eq!(grid.result(false), (meta != 0).then_some(Stack::one(708)));
+    }
 }

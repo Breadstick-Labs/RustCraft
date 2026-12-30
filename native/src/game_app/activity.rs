@@ -146,7 +146,7 @@ fn visitor_prompt(
     quote: Option<rustcraft_survival::life::recovery::TraderOffer>,
     browsing: Option<bool>,
     slot: usize,
-    hand: Option<Stack>,
+    (main, offhand): (Option<Stack>, Option<Stack>),
     mode: Mode,
     press: &str,
 ) -> String {
@@ -157,6 +157,8 @@ fn visitor_prompt(
     let Some(offer) = quote else {
         return "Wandering Trader".to_owned();
     };
+    // An unrelated stack in the other hand leaves browsing available.
+    let hand = main.or_else(|| offhand.filter(|s| !offer.sold_out && s.covers(offer.cost)));
     let status = match browsing {
         None => "Trader",
         Some(true) => "Browsing",
@@ -188,7 +190,7 @@ fn visitor_prompt(
 
 fn village_prompt(
     e: &rustcraft_survival::life::Actor,
-    (items, slot): (&rustcraft_survival::Inventory, usize),
+    (items, slot, offhand): (&rustcraft_survival::Inventory, usize, Option<Stack>),
     mode: Mode,
     (press, sneak, sneaking): (&str, &str, bool),
     village: &rustcraft_survival::life::recovery::VillageView,
@@ -203,7 +205,12 @@ fn village_prompt(
             labels::tooltip::trade_label(s)
         }
     };
-    let hand = items.belt.get(slot).copied().flatten();
+    let hand = items
+        .belt
+        .get(slot)
+        .copied()
+        .flatten()
+        .or(offhand.filter(|s| s.valid()));
     if let Some(look) = e.zombie_villager() {
         let name = if matches!(e.body, Body::Young(_)) {
             "Child"
@@ -256,7 +263,7 @@ fn village_prompt(
             };
             let action = if selected.sold_out {
                 "Sold out"
-            } else if selected.exchange(items, slot).is_some() {
+            } else if selected.payable(items, slot, offhand) {
                 press
             } else {
                 "Blocked"
@@ -292,7 +299,7 @@ fn village_prompt(
         if compact {
             let action = if q.sold_out {
                 "Sold out"
-            } else if q.exchange(items, slot).is_some() {
+            } else if q.payable(items, slot, offhand) {
                 press
             } else {
                 "Blocked"
@@ -302,7 +309,7 @@ fn village_prompt(
         if q.sold_out {
             return format!("{title} · {give} for {get} sold out · Restocks at work");
         }
-        if q.exchange(items, slot).is_some() {
+        if q.payable(items, slot, offhand) {
             let hint = if q.cost.id == 388 {
                 "Move emeralds to browse"
             } else {
@@ -450,7 +457,11 @@ fn notice_text(note: Feedback) -> &'static str {
         Tamed => "The wolf trusts you",
         Taming => "The wolf is still wary",
         NotOwner => "Only the owner can do that",
+        NoLandmark => "No matching landmark nearby",
         FedSittingWolf => "Fed · Wolf is sitting",
+        DebugStick(..) => "Debug Stick",
+        DebugBlocked => "That change is blocked",
+        CommandCart(_) => "Use /logic cart day|night|clear|inspect",
         WolfFull => "Already fed · Wolf is sitting",
         BedSite => "Beds need two clear spaces on level ground",
         AimBed => "Aim a little higher at the mattress",
@@ -549,6 +560,9 @@ fn farm_prompt(
 
 fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food: u8) -> bool {
     match note {
+        Feedback::DebugStick(..) | Feedback::DebugBlocked => {
+            return stack.is_some_and(|s| s.id == 837);
+        }
         Feedback::BedSite => return stack.is_some_and(|s| matches!(s.id, 26 | 355 | 4173)),
         Feedback::AimBed => return stack.is_none(),
         _ => {}
@@ -561,6 +575,20 @@ fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food
         Feedback::Hold => !full,
         Feedback::Full => full,
         _ => true,
+    }
+}
+
+#[test]
+fn debug_feedback_tracks_the_hand_that_used_the_stick() {
+    let mut actor = Explorer::default();
+    actor.gear.offhand = Some(Stack::one(837));
+    actor.pack.items.belt[3] = Some(Stack::one(4));
+    let notices = [Feedback::DebugBlocked, Feedback::DebugStick(0, 0, false)];
+    for note in notices {
+        actor.interaction.hand = rustcraft_survival::life::Hand::Off;
+        assert!(current_notice(note, actor.interaction_stack(3), 20));
+        actor.interaction.hand = rustcraft_survival::life::Hand::Main;
+        assert!(!current_notice(note, actor.interaction_stack(3), 20));
     }
 }
 
@@ -869,6 +897,10 @@ impl Desktop {
                     "{}   +{gain}   ·   Food {food}/20",
                     item(id).map_or("Meal", |d| d.name)
                 ),
+                CommandCart(status) => format!("{status} · /logic cart day|night|clear"),
+                DebugStick(state, index, changed) => {
+                    rustcraft_survival::life::logic::debug_notice(state, index, changed)
+                }
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
@@ -928,14 +960,21 @@ impl Desktop {
                         .find(|t| t.id == e.id)
                         .and_then(|t| t.browsing),
                     self.player.slot,
-                    stack,
+                    (
+                        self.explorer.pack.items.belt[self.player.slot],
+                        self.explorer.gear.offhand,
+                    ),
                     self.explorer.mode,
                     press,
                 )
             } else {
                 village_prompt(
                     e,
-                    (&self.explorer.pack.items, self.player.slot),
+                    (
+                        &self.explorer.pack.items,
+                        self.player.slot,
+                        self.explorer.gear.offhand,
+                    ),
                     self.explorer.mode,
                     (
                         press,
@@ -1070,7 +1109,7 @@ mod tests {
         items.belt[slot] = hand;
         village_prompt(
             e,
-            (&items, slot),
+            (&items, slot, None),
             mode,
             (press, "Shift", false),
             view,
@@ -1112,7 +1151,7 @@ mod tests {
                 });
                 village_prompt(
                     e,
-                    (&items, 8),
+                    (&items, 8, None),
                     Mode::Survival,
                     ("Tap Use", sneak, sneaking),
                     &view,
@@ -1175,7 +1214,7 @@ mod tests {
             for compact in [false, true] {
                 let text = village_prompt(
                     e,
-                    (&items, 0),
+                    (&items, 0, None),
                     Mode::Survival,
                     ("Tap Use", "Down", false),
                     &view,
@@ -1192,6 +1231,18 @@ mod tests {
                     "{text}"
                 );
                 assert_eq!(text.contains("Tap Use"), has_book, "{text}");
+                let left = items.belt[0].take();
+                let from_left = village_prompt(
+                    e,
+                    (&items, 0, left),
+                    Mode::Survival,
+                    ("Tap Use", "Down", false),
+                    &view,
+                    true,
+                    compact,
+                );
+                assert_eq!(from_left, text);
+                items.belt[0] = left;
             }
         }
     }
@@ -1231,7 +1282,7 @@ mod tests {
         let show = |items: &rustcraft_survival::Inventory| {
             village_prompt(
                 e,
-                (items, slot),
+                (items, slot, None),
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &view,
@@ -1252,7 +1303,7 @@ mod tests {
         let touch = |inventory: &rustcraft_survival::Inventory| {
             village_prompt(
                 e,
-                (inventory, slot),
+                (inventory, slot, None),
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &view,
@@ -1286,7 +1337,7 @@ mod tests {
             }
             village_prompt(
                 e,
-                (&pack, slot),
+                (&pack, slot, None),
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &view,
@@ -1308,7 +1359,7 @@ mod tests {
         let legacy = |emeralds| {
             village_prompt(
                 e,
-                (&items, slot),
+                (&items, slot, None),
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &VillageView::default(),
@@ -1431,21 +1482,40 @@ mod tests {
         let e = &life.entities[0];
         let mut view = life.village_view([0.; 3], 0, &life.visible([0.; 3]));
         for slot in 0..9 {
-            let show = |q, hand| visitor_prompt(q, None, slot, hand, Mode::Survival, "Tap Use");
+            let show =
+                |q, hand| visitor_prompt(q, None, slot, (hand, None), Mode::Survival, "Tap Use");
             let quote = view.trader_offer(e, slot).unwrap();
             let cost = quote.cost;
             let paid = show(Some(quote), Some(cost));
             assert!(paid.contains("Tap Use") && paid.contains(&format!("Slot {}/9", slot + 1)));
             let empty = show(Some(quote), None);
             assert!(empty.contains("Tap Use to browse"));
-            let browsing =
-                visitor_prompt(Some(quote), Some(true), slot, None, Mode::Survival, "Use");
+            let offhand = |left| {
+                visitor_prompt(
+                    Some(quote),
+                    None,
+                    slot,
+                    (None, Some(left)),
+                    Mode::Survival,
+                    "Tap Use",
+                )
+            };
+            assert_eq!(offhand(cost), paid);
+            assert_eq!(offhand(Stack::one(264)), empty);
+            let browsing = visitor_prompt(
+                Some(quote),
+                Some(true),
+                slot,
+                (None, None),
+                Mode::Survival,
+                "Use",
+            );
             assert!(browsing.contains("Browsing") && browsing.contains("Use to close"));
             let busy = visitor_prompt(
                 Some(quote),
                 Some(false),
                 slot,
-                Some(cost),
+                (Some(cost), None),
                 Mode::Survival,
                 "Use",
             );
@@ -1484,7 +1554,14 @@ mod tests {
             assert!(closed.contains("sold out") && !closed.contains("Tap Use"));
             assert_eq!(show(None, None), "Wandering Trader");
             assert_eq!(
-                visitor_prompt(Some(quote), None, slot, Some(cost), Mode::Creative, "Use"),
+                visitor_prompt(
+                    Some(quote),
+                    None,
+                    slot,
+                    (Some(cost), None),
+                    Mode::Creative,
+                    "Use"
+                ),
                 "Wandering Trader · Trade in Survival"
             );
         }

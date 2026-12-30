@@ -250,8 +250,12 @@ pub(super) fn rewards(
     jockeys: &[Jockey],
 ) -> [Option<(Point, Stack)>; 7] {
     let mut drops = credited_drops(e, time, looting, burning);
-    if matches!(e.body, Body::Creature(Creature::WanderingTrader))
-        && let Some(item) = brain.and_then(wildlife::Brain::trader_hand)
+    let drink = match e.body {
+        Body::Creature(Creature::WanderingTrader) => brain.and_then(wildlife::Brain::trader_hand),
+        Body::Creature(Creature::Witch) => brain.and_then(wildlife::Brain::witch_hand),
+        _ => None,
+    };
+    if let Some(item) = drink
         && gear::drops(mix(e.id.rotate_left(37) ^ time), looting)
     {
         drops[2] = Some((e.at, item));
@@ -283,6 +287,19 @@ pub(super) fn rewards(
 }
 
 impl Life {
+    /// Projectiles clear delayed hit credit on a fatal impact. Pay the
+    /// player's independent loot rolls now, even for a passive target.
+    /// Only kills from the monster population advance the combat counter.
+    pub(super) fn ranged_loss(&mut self, victim: &Entity, owner: u64) {
+        self.recovery.reward(&mut self.encounter, victim, self.time);
+        self.raids.killed(victim, owner);
+        self.families.assist(&self.brains, victim, owner, self.time);
+        self.player_loot(victim, 0);
+        if matches!(victim.body, Body::Creature(k) | Body::Young(k) if k.monster()) {
+            self.ranged_kills.entry(owner).or_default().0 += 1;
+        }
+    }
+
     pub(super) fn player_loot(&mut self, e: &Entity, looting: u8) {
         for (at, stack) in rewards(
             e,
@@ -308,6 +325,14 @@ impl Life {
         }
         if let Some(item) = e.enderman_block().and_then(crate::placement::pick) {
             self.drop_stack(e.at, item);
+        }
+        if let Some(food) = self
+            .families
+            .panda_meals
+            .remove(&e.id)
+            .and_then(|m| m.food())
+        {
+            self.drop_stack(e.at, food);
         }
         self.return_unspent_gold(e);
         self.families.pickup_delay.remove(&e.id);

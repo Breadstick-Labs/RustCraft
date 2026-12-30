@@ -205,7 +205,10 @@ impl<'a> Area<'a> {
                 || life.environment.owner.contains_key(&e.id)
                 || matches!(
                     kind,
-                    Creature::Cat | Creature::ZombieNautilus | Creature::ZombieHorse
+                    Creature::Cat
+                        | Creature::Nautilus
+                        | Creature::ZombieNautilus
+                        | Creature::ZombieHorse
                 ) && !life.wild_since.contains_key(&e.id)
                 || kind == Creature::Ocelot && life.families.trust.contains_key(&e.id)
                 || life.flowers.locked(e.id)

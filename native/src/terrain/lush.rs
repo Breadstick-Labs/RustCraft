@@ -181,19 +181,19 @@ pub(super) fn append(
         189 => {
             // The carpet top is part of the greedy flat pass. Extend the
             // fringes only onto adjacent faces that can carry them.
-            let extra = block == Block::PaleMossFringe;
-            if !extra {
+            if block == Block::PaleMossCarpet {
                 plant.rim(face_tile(block, 0), 1, 0);
                 plant.floor(face_tile(block, 2), 0, 0);
             }
-            for (n, [dx, dz]) in [[0, -1], [1, 0], [0, 1], [-1, 0]].into_iter().enumerate() {
-                let neighbor = read([p[0] + dx, p[1], p[2] + dz]);
-                if !neighbor.is_solid() || neighbor.launch_id() == 189 {
+            let edges = rustcraft_voxel::shape::moss_edges(block, p, read);
+            for (turn, height) in [3, 1, 0, 2].into_iter().zip(edges) {
+                if height == 0 {
                     continue;
                 }
+                let h = i32::from(height);
                 plant.panel(
-                    pack_tile(FRINGE + u32::from(extra)),
-                    [[0, 0, 1], [16, 0, 1], [16, 16, 1], [0, 16, 1]].map(|q| rotate(q, n as u8)),
+                    pack_tile(FRINGE + u32::from(height < 16)),
+                    [[0, 0, 1], [16, 0, 1], [16, h, 1], [0, h, 1]].map(|q| rotate(q, turn)),
                 );
             }
         }
@@ -388,22 +388,63 @@ mod tests {
     }
 
     #[test]
+    fn pale_carpet_panels_meet_the_selected_upper_edges() {
+        for mask in 0..16 {
+            let top = Block::moss_fringe(mask).unwrap_or(Block::Air);
+            let read = |[x, y, z]: Point| {
+                if x != 0 || z != 0 {
+                    Block::Stone
+                } else if y == 0 {
+                    Block::PaleMossCarpet
+                } else {
+                    top
+                }
+            };
+            let mut mesh = Vec::new();
+            assert!(append(
+                &mut mesh,
+                [0; 3],
+                Block::PaleMossCarpet,
+                15,
+                [0; 3],
+                &read
+            ));
+            let panels = &mesh[40..];
+            assert_eq!(panels.len(), 32);
+            for (i, panel) in panels.chunks_exact(8).enumerate() {
+                let height = panel
+                    .iter()
+                    .map(|v| v.position()[1] * 16.)
+                    .fold(0., f32::max);
+                assert_eq!(height, if mask & (1 << i) == 0 { 10. } else { 16. });
+                let [x, _, z] = Block::MOSS_SIDES[i];
+                let axis = if x != 0 { 0 } else { 2 };
+                let expected = if x + z < 0 { 1. } else { 15. };
+                assert!(panel.iter().all(|v| v.position()[axis] * 16. == expected));
+            }
+            if mask != 0 {
+                mesh.clear();
+                assert!(append(&mut mesh, [0, 1, 0], top, 15, [0, 1, 0], &read));
+                assert_eq!(mesh.len(), mask.count_ones() as usize * 8);
+            }
+        }
+    }
+
+    #[test]
     fn every_lush_state_survives_world_meshing_and_keeps_its_water_and_glow() {
         let mut w = World::with_generator(43, Generator::End);
         let pos = ChunkPos::at(-511, 516);
         let mut tested = 0;
         for &b in Block::ALL.iter().filter(|b| b.is_garden()) {
             w.set(-511, 110, 516, b);
-            w.set(
-                -511,
-                110,
-                515,
-                if b == Block::PaleMossFringe {
+            for (i, [dx, _, dz]) in Block::MOSS_SIDES.into_iter().enumerate() {
+                let wall = if b.moss_fringe_mask() & (1 << i) != 0 {
                     Block::Stone
                 } else {
                     Block::Air
-                },
-            );
+                };
+                w.set(-511 + dx, 110, 516 + dz, wall);
+            }
             let (vertices, _) = mesh_column(pos, w.column(pos), [None; 8]);
             let mut has_face = false;
             let mut water = false;
@@ -434,6 +475,6 @@ mod tests {
             assert_eq!(water, b.is_waterlogged(), "{b:?}");
             tested += 1;
         }
-        assert_eq!(tested, 151);
+        assert_eq!(tested, 165);
     }
 }

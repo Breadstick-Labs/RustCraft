@@ -40,14 +40,7 @@ impl Block {
     }
 
     /// Offsets to supports, in mask order.
-    pub const RESIN_SUPPORTS: [[i32; 3]; 6] = [
-        [-1, 0, 0],
-        [1, 0, 0],
-        [0, -1, 0],
-        [0, 1, 0],
-        [0, 0, -1],
-        [0, 0, 1],
-    ];
+    pub const RESIN_SUPPORTS: [[i32; 3]; 6] = Self::FACE_OFFSETS;
 
     pub fn resin_face(offset: [i32; 3]) -> Option<u8> {
         Self::RESIN_SUPPORTS

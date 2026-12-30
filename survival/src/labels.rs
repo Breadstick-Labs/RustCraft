@@ -74,6 +74,10 @@ fn elixir(s: Stack) -> String {
 }
 
 pub(crate) fn variant_name(s: Stack) -> String {
+    if let Some(flag) = s.shield_banner() {
+        let base = variant_name(flag);
+        return format!("{} Shield", base.trim_end_matches(" Banner"));
+    }
     if s.is_ominous_banner() {
         return "Ominous Banner".into();
     }
@@ -103,7 +107,10 @@ pub(crate) fn variant_name(s: Stack) -> String {
     {
         return format!("{base} · Honey {honey}/5 · Bees {residents}/3");
     }
-    if let Some([r, g, b]) = crate::life::horses::Armor::tint(s).or_else(|| s.wolf_tint()) {
+    if let Some([r, g, b]) = crate::life::horses::Armor::tint(s)
+        .or_else(|| s.wolf_tint())
+        .or_else(|| s.leather_tint())
+    {
         return format!("{base} #{r:02X}{g:02X}{b:02X}");
     }
     if s.id == 524
@@ -135,7 +142,14 @@ pub fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
         let base = item(s.id).map_or("?", |it| it.name);
         let data = s.components();
-        let label = if let Some(Components::Light(Some(level))) = data {
+        let label = if let Some(Components::Knowledge([Some(first), second])) = data {
+            let names = std::iter::once(first)
+                .chain(second)
+                .filter_map(|key| crate::recipe_by_key(key.as_str()))
+                .map(|r| name(Some(r.output)))
+                .collect::<Vec<_>>();
+            format!("{base} · {}", names.join(" + "))
+        } else if let Some(Components::Light(Some(level))) = data {
             format!("{base} {level}")
         } else if matches!(
             s.id,
@@ -153,9 +167,21 @@ pub fn name(stack: Option<Stack>) -> String {
         {
             format!("{base} · {dimension:?} #{sheet}")
         } else if s.id == 403 {
-            base.to_owned()
+            // The same rank must be readable in the hotbar, guide and
+            // trade prompt, including after an anvil has recorded work.
+            let mut label = base.to_owned();
+            for (name, level) in s.spells().names() {
+                label.push_str(" · ");
+                label.push_str(name);
+                label.push_str(tooltip::rank(level));
+            }
+            label
         } else if s.spells().0 != 0 {
-            format!("Enchanted {base}")
+            if s.shield_bits() != 0 {
+                format!("Enchanted {}", variant_name(s))
+            } else {
+                format!("Enchanted {base}")
+            }
         } else {
             variant_name(s)
         };

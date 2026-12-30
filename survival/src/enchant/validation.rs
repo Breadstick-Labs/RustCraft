@@ -100,13 +100,53 @@ fn eligible(item: u16) -> &'static [u8] {
             3 => &[0, 1, 2, 3, 4],
             _ => &[0, 1, 3, 4],
         },
-        267 | 268 | 272 | 276 | 283 | 663 => &[16, 17, 18, 19, 20, 21],
+        267 | 268 | 272 | 276 | 283 | 663 | 761 => &[16, 17, 18, 19, 20, 21],
         // Lunge is checked separately from the 17 original table ranks.
         533..=539 => &[16, 17, 18, 19, 20, 21, 34],
-        256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 | 290..=294 | 664..=667 | 722 => {
-            &[32, 33, 34, 35]
-        }
+        256..=258
+        | 269..=271
+        | 273..=275
+        | 277..=279
+        | 284..=286
+        | 290..=294
+        | 664..=667
+        | 722
+        | 762..=764 => &[32, 33, 34, 35],
         _ => &[],
+    }
+}
+
+#[test]
+fn expanded_tables_keep_existing_offers_and_limit_the_new_weapon_ranks() {
+    use super::table_roll;
+    for item in ITEMS {
+        let id = item.id;
+        assert_eq!(table_roll(id, 0, 0), None);
+        if !matches!(id, 261 | 340 | 531 | 532 | 678) {
+            for level in [1, 15, 30, 50] {
+                assert_eq!(table_roll(id, level, 49), roll(id, level, 49));
+            }
+        }
+    }
+    for id in [261, 340, 531, 532, 678] {
+        assert_eq!(roll(id, 30, 0), None);
+    }
+    for id in [531, 532, 678] {
+        let mut ranks = BTreeSet::new();
+        for level in 1..=30 {
+            for seed in 0..32 {
+                if let Some(marks) = table_roll(id, level, seed) {
+                    assert!(marks.valid_on(id));
+                    assert_eq!(marks.names().count(), 1);
+                    ranks.insert(marks.level(34));
+                }
+            }
+        }
+        assert_eq!(ranks, BTreeSet::from([1, 2, 3]));
+    }
+    assert_eq!(table_roll(532, 1, 0), None);
+    for seed in 0..256 {
+        assert_eq!(table_roll(261, 24, seed), super::spawn_roll(261, 24, seed));
     }
 }
 
@@ -243,7 +283,10 @@ fn mixed_books_and_weapons_keep_distinct_ranks() {
         for id in [FROST_WALKER, LUCK_OF_THE_SEA, LURE] {
             assert_eq!(ranks.level(id), 0);
         }
-        assert!(ranks.book_data().is_none());
+        assert_eq!(
+            Enchantments::from_book(ranks.book_data().unwrap()),
+            Some(ranks)
+        );
         let mut weapon = Stack::one(item);
         weapon.enchant(ranks);
         assert_eq!(weapon.meta, meta);

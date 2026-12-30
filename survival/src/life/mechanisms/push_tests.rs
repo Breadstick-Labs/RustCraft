@@ -255,6 +255,49 @@ fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
 }
 
 #[test]
+fn picking_a_piston_head_tracks_its_owner_until_retraction() {
+    for d in AXES {
+        let head = pos(d, 1);
+        let aim = Aim {
+            feet: center(pos(d, 3)),
+            direction: d.map(|n| -n as f32),
+            slot: 0,
+            hit: Some((head, pos(d, 2))),
+            can_place: false,
+        };
+        let pick = |l: &mut Life, w: &mut World, mode| {
+            let mut actor = Explorer {
+                mode,
+                ..Default::default()
+            };
+            l.act(w, &mut actor, aim, false, Some(Command::PickBlock));
+            actor.pack.items.belt[0]
+        };
+        for piston in [Piston, StickyPiston] {
+            let mut w = World::new(7);
+            let mut l = build(&mut w, d, piston, 0);
+            l.time = 1;
+            l.step_machines(&mut w, &[]);
+            save(&mut w, &mut l);
+            let expected = Some(Stack::one(piston.launch_id()));
+            assert_eq!(pick(&mut l, &mut w, Mode::Survival), None);
+            assert_eq!(pick(&mut l, &mut w, Mode::Creative), expected);
+            l.time += 1;
+            assert!(l.machines.interact(&mut w, pos(d, -1), l.time));
+            assert_eq!(pick(&mut l, &mut w, Mode::Creative), expected);
+            l.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, head), Air);
+            assert_eq!(pick(&mut l, &mut w, Mode::Creative), None);
+            // A retracted sticky piston cannot claim a stray head.
+            for orphan in [PistonHead, Block::piston_head(d)] {
+                place(&mut w, head, orphan);
+                assert_eq!(pick(&mut l, &mut w, Mode::Creative), Some(Stack::one(33)));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_selected_head_spends_one_tool_use_and_drops_only_its_own_base() {
     for d in AXES {
         for piston in [Piston, StickyPiston] {

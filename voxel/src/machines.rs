@@ -16,7 +16,7 @@ mod sculk;
 mod sensors;
 mod signals;
 mod tripwire;
-pub use notes::{Instrument, Note};
+pub use notes::{HeadSound, Instrument, Note};
 pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
 // deterministic work limit so replay and checkpoint recovery agree.
@@ -146,6 +146,14 @@ impl Block {
     }
 }
 
+/// A successful sticky extension can release its payload before it settles.
+/// The state identifies the pushed material after any placement transform.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct StickyPush {
+    tick: u64,
+    state: u16,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Node {
     id: u16,
@@ -179,6 +187,9 @@ struct Node {
     door_top: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     watched: Option<(u16, u8)>,
+    // An extended base from an older save is already settled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pushed: Option<Box<StickyPush>>,
 }
 impl Node {
     /// Support that receives power. Dust gives its support weak power,
@@ -202,11 +213,16 @@ impl Node {
                 .or_else(|| b.observer_face().map(|face| face.map(|d| -d)))
                 .or_else(|| b.device_front())
                 .unwrap_or([0, 0, 1]),
-            attachment: [0, -1, 0],
+            attachment: if b.mounted_control() {
+                b.support().unwrap()
+            } else {
+                [0, -1, 0]
+            },
             signal: if matches!(tag(b), 4284..=4287) {
                 b.sensor_power()
             } else if matches!(b, Block::RedstoneBlock | Block::LitRedstoneLamp)
                 || (b.launch_id() == 76 && b.support().is_some())
+                || (b.mounted_control() && b.control_powered())
                 || b.iron_hatch_powered()
                 || b.copper_fixture().is_some_and(|p| p.powered)
                 || b.bell_state().is_some_and(|(_, _, powered)| powered)
@@ -220,7 +236,7 @@ impl Node {
                 0
             },
             setting: 0,
-            manual: false,
+            manual: b.mounted_control() && b.launch_id() == 69 && b.control_powered(),
             detector_rise: None,
             pending: None,
             crafting_until: None,
@@ -229,6 +245,7 @@ impl Node {
             magazine: Vec::new(),
             torch_switches: Vec::new(),
             watched: None,
+            pushed: None,
             door_top: b.door_partner([0; 3]).map(|(_, other)| other.state_id()),
         }
     }
@@ -286,6 +303,9 @@ pub struct Machines {
     chest_viewers: HashMap<Cell, u32>,
     #[serde(skip)]
     shulker_viewers: HashMap<Cell, u32>,
+    /// Derived from the host's record trays and clock, independent of comparator readings.
+    #[serde(skip)]
+    playing_jukeboxes: BTreeSet<Cell>,
     /// Derived from a validated, active game test in the simulation.
     #[serde(skip)]
     test_source: Option<Cell>,
@@ -295,6 +315,8 @@ pub struct Machines {
     comparators: BTreeSet<Cell>,
     #[serde(skip)]
     readings: HashMap<Cell, u8>,
+    #[serde(skip)]
+    frame_readings: HashMap<Cell, u8>,
     #[serde(skip)]
     sun: sensors::Sun,
     #[serde(with = "node_table")]
@@ -408,15 +430,32 @@ impl Machines {
     }
     pub fn chest_viewer(&mut self, p: Cell, opened: bool) {
         Self::record_viewer(&mut self.chest_viewers, p, opened);
-        self.wake(p);
+        self.trapped_chest_changed(p);
+    }
+
+    /// Trapped chests supply their viewer count to adjacent cells and
+    /// strongly power only the block directly below both halves.
+    pub fn trapped_chest_changed(&mut self, p: Cell) {
+        self.wake_around(p, true, Some(offset(p, [0, -1, 0], 1)));
+    }
+
+    fn trapped_power(&self, w: &World, p: Cell) -> Option<u8> {
+        let &viewers = self.chest_viewers.get(&p)?;
+        let block = w.loaded_block(p).or_else(|| w.edited_block(p))?;
+        (block.launch_id() == 239).then_some(viewers.min(15) as u8)
     }
 
     /// A lid edge changes conduction but sends no ordinary neighbor update.
     /// Preserve even a brief open-close for observers watching this face.
     pub fn shulker_viewer(&mut self, p: Cell, opened: bool) {
-        if !Self::record_viewer(&mut self.shulker_viewers, p, opened) {
-            return;
+        if Self::record_viewer(&mut self.shulker_viewers, p, opened) {
+            self.observed_edge(p);
         }
+    }
+
+    // These properties live outside the terrain. Preserve the edge even
+    // when two interactions restore the original state before sampling.
+    fn observed_edge(&mut self, p: Cell) {
         for d in NEIGHBORS {
             let q = offset(p, d, 1);
             if let Some(n) = self.nodes.get_mut(&q)
@@ -443,8 +482,32 @@ impl Machines {
         }
     }
 
+    /// An insertion or ejection changes tray occupancy. Ending playback
+    /// with the record still in place does not change this property.
+    pub fn jukebox_record_changed(&mut self, w: &mut World, p: Cell, time: u64, occupied: bool) {
+        self.jukebox_playback(w, p, occupied);
+        self.register_sensors(w, p);
+        self.observed_edge(p);
+        self.vibrate(w, p, time, 11, false);
+    }
+
+    /// Playback is a weak source. It has no strong output through a support.
+    pub fn jukebox_playback(&mut self, w: &World, p: Cell, playing: bool) {
+        let powered =
+            playing && w.loaded_block(p).or_else(|| w.edited_block(p)) == Some(Block::Jukebox);
+        if powered {
+            if !self.playing_jukeboxes.insert(p) {
+                return;
+            }
+            self.register_generated_loads(w, p);
+        } else if !self.playing_jukeboxes.remove(&p) {
+            return;
+        }
+        self.wake_neighbors(p, true);
+    }
+
     pub fn signal(&self, p: Cell) -> u8 {
-        if self.test_source == Some(p) {
+        if self.test_source == Some(p) || self.playing_jukeboxes.contains(&p) {
             return 15;
         }
         if let Some(count) = self.chest_viewers.get(&p) {
@@ -523,6 +586,12 @@ impl Machines {
     /// Direct terrain writes can erase storage and tuned blocks without
     /// registering a new mechanism or stepping the circuit.
     pub fn reconcile_storage(&mut self, p: Cell, block: Block) {
+        if block != Block::Jukebox && self.playing_jukeboxes.remove(&p) {
+            self.wake_neighbors(p, true);
+        }
+        if block.launch_id() != 239 && self.chest_viewers.remove(&p).is_some() {
+            self.trapped_chest_changed(p);
+        }
         if !block.is_shulker_box() {
             self.shulker_viewers.remove(&p);
         }
@@ -676,7 +745,7 @@ impl Machines {
             if NEIGHBORS.contains(&support) {
                 node.attachment = support
             }
-            if node.id == 247 || (node.id == 76 && b.support().is_some()) {
+            if node.id == 247 || b.mounted_control() || (node.id == 76 && b.support().is_some()) {
                 node.attachment = b.support().unwrap();
             }
             if matches!(node.id, 4284 | 4286) {
@@ -707,6 +776,9 @@ impl Machines {
         {
             self.register_generated_loads(w, p);
         }
+        if tag(b) == 239 {
+            self.register_generated_loads(w, offset(p, [0, -1, 0], 1));
+        }
         self.register_sensors(w, p);
         self.sensor_change(p, read(w, p));
         self.wake(p);
@@ -719,15 +791,19 @@ impl Machines {
     }
 
     fn wake_neighbors(&mut self, p: Cell, signal_only: bool) {
+        let support = self
+            .nodes
+            .get(&p)
+            .and_then(|source| source.powered_support(p));
+        self.wake_around(p, signal_only, support);
+    }
+
+    fn wake_around(&mut self, p: Cell, signal_only: bool, support: Option<Cell>) {
         // Manual inputs cannot react to another control's output. Revisit
         // them for terrain edits, which can invalidate their saved node.
         let notify = |n: &Node| {
             !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77 | 221 | 247 | 248 | 4290)
         };
-        let support = self
-            .nodes
-            .get(&p)
-            .and_then(|source| source.powered_support(p));
         for (i, d) in NEIGHBORS.into_iter().enumerate() {
             let q = offset(p, d, 1);
             if let Some(node) = self.nodes.get(&q)
@@ -829,6 +905,21 @@ impl Machines {
             (p, hit)
         };
         let id = tag(block);
+        if id == 55 {
+            if self.wire_connected(w, p) {
+                return false;
+            }
+            // Preserve the wire's exact signal and pending neighbors. A
+            // replacement edit would tear down the node before resampling.
+            self.nodes.entry(p).or_insert_with(|| Node::new(block));
+            self.write(
+                w,
+                p,
+                Block::wire_state(!block.is_wire_dot(), block.wire_lit()),
+            );
+            self.wake(p);
+            return true;
+        }
         if id == 25
             && let Some(pitch) = self.tune_note(w, p)
         {
@@ -932,36 +1023,50 @@ impl Machines {
         take_cargo(&mut node.magazine, accept)
     }
 
-    /// A wire beside a passive cube can end against that face. A branch
-    /// across its axis turns it away, including steps on the adjacent row.
-    fn wire_end(&self, w: &mut World, wire: Cell, [x, _, z]: Cell) -> bool {
-        let across = [z, 0, x];
-        for sign in [-1, 1] {
-            let side = offset(wire, across, sign);
-            if let Some(n) = self.nodes.get(&side) {
-                match n.id {
-                    55 | 69 | 70 | 72 | 76 | 77 | 28 | 221 | 247 | 4276 | 4285 | 4287 | 4290
-                    | 4329 | 4332 => {
-                        return false;
-                    }
-                    93 | 4284 if n.facing == across || n.facing == across.map(|v| -v) => {
-                        return false;
-                    }
-                    4286 if offset(side, n.facing, 1) == wire => return false,
-                    _ => (),
-                }
-            }
-            for dy in [-1, 1] {
-                let other = offset(side, [0, dy, 0], 1);
-                let (low, high) = if dy > 0 { (wire, other) } else { (other, wire) };
-                if self.nodes.get(&other).is_some_and(|n| n.id == 55)
-                    && crate::shape::wire_step(low, high, false, |p| read(w, p))
-                {
-                    return false;
-                }
+    /// Unregistered neighbors still affect shape. A toggle or neighbor
+    /// change on a chunk boundary must not generate an unexplored column.
+    fn wire_arm(&self, w: &World, wire: Cell, d: Cell) -> bool {
+        let sample = |p| {
+            w.loaded_block(p)
+                .or_else(|| w.edited_block(p))
+                .unwrap_or(Block::Air)
+        };
+        let side = offset(wire, d, 1);
+        let block = sample(side);
+        if block.wire_contact(d)
+            || tag(block) == 93
+                && self
+                    .nodes
+                    .get(&side)
+                    .is_some_and(|n| n.id == 93 && (n.facing == d || n.facing == d.map(|v| -v)))
+        {
+            return true;
+        }
+        for dy in [-1, 1] {
+            let other = offset(side, [0, dy, 0], 1);
+            let (low, high) = if dy > 0 { (wire, other) } else { (other, wire) };
+            if sample(other).launch_id() == 55 && crate::shape::wire_step(low, high, false, sample)
+            {
+                return true;
             }
         }
-        true
+        false
+    }
+
+    fn wire_connected(&self, w: &World, wire: Cell) -> bool {
+        NEIGHBORS
+            .into_iter()
+            .any(|d| d[1] == 0 && self.wire_arm(w, wire, d))
+    }
+
+    /// A wire beside a passive cube can end against that face. A branch
+    /// across its axis turns it away, including steps on the adjacent row.
+    fn wire_end(&self, w: &World, wire: Cell, [x, _, z]: Cell) -> bool {
+        !w.loaded_block(wire)
+            .or_else(|| w.edited_block(wire))
+            .is_some_and(Block::is_wire_dot)
+            && !self.wire_arm(w, wire, [z, 0, x])
+            && !self.wire_arm(w, wire, [-z, 0, -x])
     }
 
     // Adding a branch can change a wire's direction without changing
@@ -1000,8 +1105,8 @@ impl Machines {
     }
 
     fn power_from(&self, w: &mut World, q: Cell, p: Cell, source: Option<&Node>) -> u8 {
-        if self.chest_viewers.contains_key(&q) && read(w, q).launch_id() == 239 {
-            return self.signal(q);
+        if let Some(level) = self.trapped_power(w, q) {
+            return level;
         }
         let mut best = 0;
         if let Some(node) = source {
@@ -1009,6 +1114,14 @@ impl Machines {
                 4329 if read(w, q)
                     .sculk_input()
                     .is_some_and(|d| offset(q, d, 1) == p) =>
+                {
+                    return 0;
+                }
+                55 if node.signal > 0
+                    && p[1] >= q[1]
+                    && w.loaded_block(q)
+                        .or_else(|| w.edited_block(q))
+                        .is_some_and(Block::is_wire_dot) =>
                 {
                     return 0;
                 }
@@ -1043,6 +1156,7 @@ impl Machines {
         };
         let repeater_only = matches!(tag(support), 23 | 25);
         if support == Block::RedstoneBlock
+            || (support == Block::Jukebox && self.playing_jukeboxes.contains(&q))
             || (support == Block::TestBlock && self.test_source == Some(q))
         {
             return 15;
@@ -1056,6 +1170,14 @@ impl Machines {
             || (support.is_shulker_box() && self.shulker_viewers.contains_key(&q))
         {
             return 0;
+        }
+        if !self.chest_viewers.is_empty() {
+            let above = offset(q, [0, 1, 0], 1);
+            if above != p
+                && let Some(level) = self.trapped_power(w, above)
+            {
+                best = best.max(level);
+            }
         }
         for d in NEIGHBORS {
             let r = offset(q, d, 1);

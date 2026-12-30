@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size is a quick filter. A separate registry digest checks
 /// mappings, including equal-sized remaps. Bits 7 and 31 are native-only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 45;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 46;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -628,6 +628,9 @@ impl Peer {
         use rustcraft_survival::life::combat::{LAST_GUARD_POSE, spear};
         !self.name.is_empty()
             && self.swing <= 6
+            && self
+                .held
+                .is_none_or(rustcraft_survival::Stack::valid_public_cargo)
             && self.gesture.bed.is_none_or(|(head, foot)| {
                 head[1] == foot[1]
                     && head[0]
@@ -749,6 +752,7 @@ pub struct Scene {
     pub(crate) glow: Vec<([i32; 3], [bool; 2])>,
     banners: rustcraft_survival::furnishings::BannerView,
     books: rustcraft_survival::life::BookView,
+    bundle_preview: rustcraft_survival::life::BundleView,
     shelves: rustcraft_survival::furnishings::ShelfView,
     pots: rustcraft_survival::furnishings::PotView,
 }
@@ -774,6 +778,7 @@ impl Frame {
             signs.glowing_faces(),
             &self.furnishings.banners,
             &self.explorer.books,
+            &self.explorer.bundle_preview,
             &self.furnishings.shelves,
             &self.furnishings.pots,
         )
@@ -785,7 +790,8 @@ impl Frame {
         frame.collections.truncate(Collection::LIMIT);
         frame.leads.truncate(Life::VIEW_LIMIT);
         frame.explorer.journey.home_emeralds = scene.home_emeralds;
-        if !(1..=MAX_ACKNOWLEDGED).contains(&frame.acknowledged)
+        if !frame.furnishings.valid_display_view()
+            || !(1..=MAX_ACKNOWLEDGED).contains(&frame.acknowledged)
             || frame.resolved.sampled_at > frame.tick
             || frame
                 .placement
@@ -897,12 +903,16 @@ impl Frame {
             || frame.open_chests.len() > MAX_PEERS + 1
             || frame.open_chests.len() > frame.peers.len() + 1
             || !scene.books.valid()
+            || !scene
+                .bundle_preview
+                .valid_for(&frame.explorer, frame.chest.as_deref())
             || !Life::valid_campfire_view(&frame.campfires)
         {
             return None;
         }
         frame.explorer.restore_ender_slots(scene.personal_storage);
         frame.explorer.books = scene.books;
+        frame.explorer.bundle_preview = scene.bundle_preview;
         frame.furnishings.receive_banners(scene.banners)?;
         frame.furnishings.receive_shelves(scene.shelves)?;
         frame.furnishings.receive_pots(scene.pots)?;
