@@ -2064,7 +2064,10 @@ impl Life {
                             }
                             return true;
                         }
-                        if e.charging() || item == 262 && (e.closed_shell() || e.wither_armor()) {
+                        if e.charging()
+                            || self.recovery.emerging_warden(e)
+                            || item == 262 && (e.closed_shell() || e.wither_armor())
+                        {
                             return true;
                         }
                         if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
@@ -2104,6 +2107,10 @@ impl Life {
                             self.time,
                             damage,
                         );
+                        // Recovery can reject a shaft outright. Armor and extra
+                        // hearts can absorb an accepted shaft without a wound.
+                        // Its coating and the shooter's credit still apply.
+                        let accepted_shaft = item == 262 && damage != 0;
                         let damage = self
                             .horses
                             .get_mut(&e.id)
@@ -2160,32 +2167,32 @@ impl Life {
                         // The coating can deal a second, magical hit. A death
                         // from that hit still earns ordinary kill credit.
                         let projectile_kill = landed && e.health == 0;
-                        let damage =
-                            if landed && item == 262 && self.alchemy.payloads.contains_key(&id) {
-                                let cap = splash::vitality_cap(
-                                    e,
-                                    kind,
-                                    &self.environment.owner,
-                                    &self.horses,
-                                );
-                                let magic =
-                                    self.alchemy.tip_creature(id, e, self.horde.cap(e, cap));
-                                let extra = combat::creature_hit(
-                                    &mut self.creature_recovery,
-                                    e.id,
-                                    self.time,
-                                    magic,
-                                );
-                                // Only the coating's excess escapes hurt recovery.
-                                let extra = self.alchemy.magical_hit(e, extra).unwrap_or(0);
-                                rescue::hands!(self).injure(e, extra, &mut self.alchemy);
-                                damage.saturating_add(extra)
-                            } else {
-                                damage
-                            };
+                        let damage = if accepted_shaft && self.alchemy.payloads.contains_key(&id) {
+                            let cap = splash::vitality_cap(
+                                e,
+                                kind,
+                                &self.environment.owner,
+                                &self.horses,
+                            );
+                            let magic = self.alchemy.tip_creature(id, e, self.horde.cap(e, cap));
+                            let extra = combat::creature_hit(
+                                &mut self.creature_recovery,
+                                e.id,
+                                self.time,
+                                magic,
+                            );
+                            // Only the coating's excess escapes hurt recovery.
+                            let extra = self.alchemy.magical_hit(e, extra).unwrap_or(0);
+                            rescue::hands!(self).injure(e, extra, &mut self.alchemy);
+                            damage.saturating_add(extra)
+                        } else {
+                            damage
+                        };
                         self.captain_impacts.record(e, before_push);
-                        if landed && let Some(owner) = attacker {
-                            if item == 262 {
+                        if (landed || accepted_shaft)
+                            && let Some(owner) = attacker
+                        {
+                            if accepted_shaft {
                                 self.achievements
                                     .shaft_hit(owner, self.tridents.contains_key(&id));
                             }
