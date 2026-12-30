@@ -158,7 +158,12 @@ impl Alchemy {
     }
 
     fn unarmored_hit(&mut self, e: &Entity, amount: u8) -> (u16, bool) {
-        if e.charging() || e.linked_creaking() {
+        // A stand only takes its own fixed fire damage. Blasts, weapon
+        // projectiles and a player's taps break it at the point of impact.
+        if e.charging()
+            || e.linked_creaking()
+            || matches!(e.body, Body::Creature(Creature::ArmorStand))
+        {
             return (0, false);
         }
         let amount = if amount > 0 && e.health > 0 && e.rolled_up() {

@@ -1804,6 +1804,21 @@ impl Life {
                         }
                     }
                 }
+                if mob.kind == Creature::ArmorStand {
+                    if simulated {
+                        let (pulse, contacts) = display::fire_tick(
+                            w,
+                            &mut self.environment,
+                            &mut self.burning,
+                            &self.displays,
+                            mob,
+                            now,
+                            self.rules.mob_griefing,
+                        );
+                        self.alchemy.scorch_stand(e, pulse, contacts);
+                    }
+                    continue;
+                }
                 let mut contact_burn = false;
                 let mut contact = None;
                 if simulated && !mob.kind.fireproof() && !self.alchemy.fireproof(e.id) {
