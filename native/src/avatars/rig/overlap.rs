@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn only_overlapping_faces_in_the_same_plane_take_a_layer() {
         let mut panels = Panels::default();
-        let panel = |x, z| {
+        let panel = |x: f32, z: f32| {
             [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)].map(|(u, v)| Vertex {
                 pos: [x + u, v, z],
                 ..Vertex::default()
