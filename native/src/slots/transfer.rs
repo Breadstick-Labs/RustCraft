@@ -371,6 +371,50 @@ mod tests {
     }
 
     #[test]
+    fn version_three_browser_journal_upgrades_once_before_the_first_playable_tick() -> io::Result<()>
+    {
+        use rustcraft_survival::progress::Goal;
+        let dir = tempfile::tempdir()?;
+        let (slot, world) = Slot::create(dir.path(), "Journal".into(), 64)?;
+        let mut old = serde_json::to_value(Record::capture(&slot.snapshot(&world))?)?;
+        old["schema"]["data_version"] = 3.into();
+        old["info"]["explorer"] = serde_json::from_str(include_str!(
+            "../../../survival/src/migration/fixtures/journal-v3.json"
+        ))?;
+        for (i, id) in [264, 668, 669, 670, 671].into_iter().enumerate() {
+            old["info"]["explorer"]["pack"]["items"]["bag"][i] =
+                serde_json::json!({"id":id,"meta":0,"count":1});
+        }
+        let original = serde_json::to_vec(&old)?;
+        let upgrade = || -> io::Result<String> {
+            let mut record = Record::read(&original)?;
+            assert!(record.prepare(Source::IndexedDb)?.migrated);
+            assert_eq!(record.info.explorer.journal.bits(), 1);
+            assert_eq!(record.info.explorer.gear.levels, 0);
+            record.verified_json()
+        };
+        // Inspecting a world cannot tick the game, grant rewards or consume
+        // the first-play recovery intended for an offline player.
+        let mut data = upgrade()?;
+        assert_eq!(data, upgrade()?);
+        for _ in 0..3 {
+            let mut record = Record::read(data.as_bytes())?;
+            assert!(!record.prepare(Source::IndexedDb)?.migrated);
+            let actor = &mut record.info.explorer;
+            actor.recover_inventory_progress();
+            assert!(actor.journal.has(Goal::Pack));
+            assert!(actor.journal.has(Goal::Diamonds));
+            assert!(actor.journal.has(Goal::NetheriteArmor));
+            assert_eq!(actor.journal.ticks, 94);
+            // 100 XP spans six levels (7 + 10 + 14 + 17 + 21 + 24).
+            assert_eq!((actor.gear.levels, actor.gear.progress), (6, 7));
+            data = record.verified_json()?;
+        }
+        assert_eq!(original, serde_json::to_vec(&old)?);
+        Ok(())
+    }
+
+    #[test]
     fn browser_recovery_download_preserves_legacy_bytes_and_carries_hardcore_death()
     -> io::Result<()> {
         use rustcraft_survival::progress::Mode;

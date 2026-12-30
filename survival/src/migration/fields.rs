@@ -31,8 +31,12 @@ enum At {
     Sharing,
     Guests,
     Roster,
-    Pairs(&'static Value),
-    Pair(&'static Value),
+    Pairs(&'static Self),
+    Pair(&'static Self),
+    Explorer,
+    Player,
+    Journal,
+    Journey,
     Record(&'static Value),
     // A nonempty payload can be guarded by [tag, record, ...]. Its typed
     // decoder checks the tag and the relation to the remaining elements.
@@ -49,6 +53,10 @@ impl At {
         match self {
             Self::Layer => Some(&LIFE),
             Self::Environment => Some(&LIFE["environment"]),
+            Self::Explorer => Some(&EXPLORER),
+            Self::Player => Some(&PLAYER),
+            Self::Journal => Some(&EXPLORER["journal"]),
+            Self::Journey => Some(&EXPLORER["journey"]),
             Self::Record(row) | Self::Guarded(row) => Some(row),
             _ => None,
         }
@@ -61,13 +69,15 @@ impl At {
             (Root, "sharing") => Sharing,
             (Sharing, "guests") => Guests,
             (Guests, "records") => Roster,
-            (Root, "explorers") => Pairs(&EXPLORER),
-            (Root, "players") => Pairs(&PLAYER),
+            (Root, "explorers") => Pairs(&Explorer),
+            (Root, "players") => Pairs(&Player),
             (Root | Slot, "life") | (Parked, _) => Layer,
             (Layer, "environment") => Environment,
             (Root | Slot, "other_life") => Parked,
-            (Root | Slot, "explorer") => Record(&EXPLORER),
-            (Root | Slot, "player") => Record(&PLAYER),
+            (Root | Slot, "explorer") => Explorer,
+            (Root | Slot, "player") => Player,
+            (Explorer, "journal") => Journal,
+            (Explorer, "journey") => Journey,
             (Layer, "entities") => Actors,
             (Layer, "lodged_arrows") => Containers("arrow"),
             (Record(_), "shoulders") => Containers("bird"),
@@ -88,7 +98,8 @@ impl At {
             Self::Actors => Self::Actor,
             Self::Containers(key) => Self::Container(key),
             Self::Pairs(row) => Self::Pair(row),
-            Self::Pair(row) | Self::Guarded(row) if index == 1 => Self::Record(row),
+            Self::Pair(row) if index == 1 => *row,
+            Self::Guarded(row) if index == 1 => Self::Record(row),
             _ => Self::Other,
         }
     }
@@ -105,6 +116,7 @@ struct Missing {
     common: Cell<Option<&'static str>>,
     before_forms: Cell<Option<&'static str>>,
     named_forms: Cell<Option<&'static str>>,
+    expanded_journal: Cell<Option<&'static str>>,
 }
 
 impl Missing {
@@ -119,11 +131,21 @@ impl Missing {
     }
 
     fn observe(&self, at: At, names: &HashSet<Cow<'_, str>>) {
-        if let Some(Value::Object(fields)) = at.template()
-            && self.common.get().is_none()
-            && let Some(key) = fields.keys().find(|key| !names.contains(key.as_str()))
-        {
-            self.common.set(Some(key));
+        if let Some(Value::Object(fields)) = at.template() {
+            for key in fields.keys() {
+                // The schema can appear after every player in the file.
+                // Only these six members were absent from data versions 2–3.
+                let missing = match (at, key.as_str()) {
+                    (At::Explorer, "marks")
+                    | (At::Journey, "nether_origin")
+                    | (
+                        At::Journal,
+                        "additional" | "checklists" | "legacy_crafts" | "adjustments",
+                    ) => &self.expanded_journal,
+                    _ => &self.common,
+                };
+                Self::require(missing, names, key);
+            }
         }
         match at {
             At::Actor => {
@@ -146,6 +168,11 @@ impl Missing {
         match version {
             2 => self.common.get().or(self.before_forms.get()),
             3 => self.common.get().or(self.named_forms.get()),
+            4 => self
+                .common
+                .get()
+                .or(self.named_forms.get())
+                .or(self.expanded_journal.get()),
             _ => None,
         }
     }
@@ -200,14 +227,10 @@ impl<'de> Visitor<'de> for Scan<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
-        if matches!(
-            self.at,
-            At::Layer
-                | At::Environment
-                | At::Record(Value::Object(_))
-                | At::Actor
-                | At::Container(_)
-        ) {
+        if matches!(self.at, At::Actor | At::Container(_))
+            || (!matches!(self.at, At::Guarded(_))
+                && self.at.template().is_some_and(Value::is_object))
+        {
             self.missing
                 .common
                 .set(Some("names in a positional record"));
@@ -308,8 +331,65 @@ mod tests {
     }
 
     #[test]
+    fn older_journals_are_valid_in_every_container_but_current_fields_are_required() {
+        // IndexedDB explorer captured at 95498b4c after opening the pack.
+        // Keep the actual old shape independent of today's serialization.
+        let legacy: Value = serde_json::from_str(include_str!("fixtures/journal-v3.json")).unwrap();
+        let current = &*EXPLORER;
+        let checkpoint = |version: u32, e: &Value| {
+            json!({
+                "explorer":e, "info":{"explorer":e}, "slot":{"explorer":e},
+                "sharing":{"guests":{"records":[{"explorer":e}]}},
+                "explorers":[[123,e]],
+                "schema":{"data_version":version,"registry":super::super::REGISTRY}
+            })
+        };
+        let version = super::super::CURRENT;
+        let verify = |root: &Value| check(&serde_json::to_vec(root).unwrap());
+        for old in [2, 3] {
+            let mut root = checkpoint(old, &legacy);
+            verify(&root).unwrap();
+            root["info"]["explorer"]["journal"]
+                .as_object_mut()
+                .unwrap()
+                .remove("earned");
+            assert!(verify(&root).unwrap_err().to_string().contains("earned"));
+        }
+        let root = checkpoint(version, current);
+        verify(&root).unwrap();
+        for path in [
+            "/explorer",
+            "/info/explorer",
+            "/slot/explorer",
+            "/sharing/guests/records/0/explorer",
+            "/explorers/0/1",
+        ] {
+            for (parent, key) in [
+                ("", "marks"),
+                ("/journey", "nether_origin"),
+                ("/journal", "additional"),
+                ("/journal", "checklists"),
+                ("/journal", "legacy_crafts"),
+                ("/journal", "adjustments"),
+                ("/marks", "pending_xp"),
+            ] {
+                let mut broken = root.clone();
+                broken
+                    .pointer_mut(&format!("{path}{parent}"))
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key)
+                    .unwrap();
+                let error = verify(&broken).unwrap_err();
+                assert!(error.to_string().contains(key), "{path} {key} {error}");
+            }
+        }
+    }
+
+    #[test]
     fn every_actor_storage_path_uses_the_format_of_its_checkpoint() {
-        for version in [2, 3] {
+        for version in [2, 3, 4] {
             let mut life = LIFE.clone();
             let mut resident = json!({"kit": 0});
             let field = if version == 2 {

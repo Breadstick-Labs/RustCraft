@@ -11,8 +11,9 @@ mod records;
 pub use records::{ProfileFields, read_json, validate_world};
 
 pub type Layers = BTreeMap<Dimension, [u8; 32]>;
-pub const CURRENT: u32 = 3;
+pub const CURRENT: u32 = 4;
 const ACTORS: &str = "bind-actors-and-cages";
+const JOURNAL: &str = "expand-player-journals";
 const REGISTRY: &str = "rustcraft:states-v1";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +95,15 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+fn preserve_layers(schema: &mut Schema, layers: &Layers) -> io::Result<()> {
+    if schema.layers != *layers {
+        return Err(invalid(
+            "Terrain belongs to a different checkpoint. Restore the complete backup.",
+        ));
+    }
+    Ok(())
+}
+
 const STEPS: &[Step] = &[
     Step {
         id: "name-saved-state-map",
@@ -120,14 +130,16 @@ const STEPS: &[Step] = &[
         id: ACTORS,
         from: 2,
         to: 3,
-        apply: |out, layers| {
-            if out.layers != *layers {
-                return Err(invalid(
-                    "Terrain belongs to a different checkpoint. Restore the complete backup.",
-                ));
-            }
-            Ok(())
-        },
+        apply: preserve_layers,
+    },
+    // The profile decoder initializes the missing journal words, partial
+    // lists and journey marks. Preserve the old receipts for first play,
+    // including for guests who are offline during the upgrade.
+    Step {
+        id: JOURNAL,
+        from: 3,
+        to: 4,
+        apply: preserve_layers,
     },
 ];
 
@@ -280,7 +292,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_current_worlds_can_hold_a_new_egg_on_a_player_or_the_ground() {
+    fn worlds_with_named_actors_can_hold_a_new_egg_on_a_player_or_the_ground() {
         use crate::life::{Body, Creature, Explorer};
         let layers = Layers::from([(Dimension::Overworld, [5; 32])]);
         let current = Schema::current(layers.clone()).unwrap();
@@ -288,16 +300,22 @@ mod tests {
             data_version: 2,
             ..current.clone()
         };
+        let named = Schema {
+            data_version: 3,
+            ..current.clone()
+        };
         let world = World::new(7);
         for source in [
             Source::ServerJsonV3,
             Source::Versioned(&old),
+            Source::Versioned(&named),
             Source::Versioned(&current),
         ] {
             let plan = Plan::build(source, layers.clone()).unwrap();
             for kind in [Creature::Skeleton, Creature::Pigman, Creature::LanternMoth] {
                 let stack = crate::Stack::checked(383, kind.egg().unwrap().meta.into(), 1).unwrap();
-                let accepted = plan.applied.is_empty() || kind != Creature::LanternMoth;
+                let accepted = matches!(source, Source::Versioned(s) if s.data_version >= 3)
+                    || kind != Creature::LanternMoth;
                 let mut player = Explorer::default();
                 player.pack.cursor = Some(stack);
                 assert_eq!(plan.check_profiles([&player].into_iter()).is_ok(), accepted);
@@ -394,21 +412,37 @@ mod tests {
         let p = Plan::build(Source::Private, layers.clone()).unwrap();
         assert_eq!(
             p.applied,
-            ["name-saved-state-map", "bind-visited-dimensions", ACTORS]
+            [
+                "name-saved-state-map",
+                "bind-visited-dimensions",
+                ACTORS,
+                JOURNAL
+            ]
         );
         let mut v1 = p.schema.clone();
         v1.data_version = 1;
         v1.layers.clear();
         let from_one = Plan::build(Source::Versioned(&v1), layers.clone()).unwrap();
-        assert_eq!(from_one.applied, ["bind-visited-dimensions", ACTORS]);
+        assert_eq!(
+            from_one.applied,
+            ["bind-visited-dimensions", ACTORS, JOURNAL]
+        );
         let mut v2 = p.schema.clone();
         v2.data_version = 2;
         assert_eq!(
             Plan::build(Source::Versioned(&v2), layers.clone())
                 .unwrap()
                 .applied,
-            [ACTORS]
+            [ACTORS, JOURNAL]
         );
+        let mut v3 = p.schema.clone();
+        v3.data_version = 3;
+        let from_three = Plan::build(Source::Versioned(&v3), layers.clone()).unwrap();
+        assert_eq!(from_three.applied, [JOURNAL]);
+        assert_eq!(from_three.schema, p.schema);
+        let mut wrong = layers.clone();
+        wrong.insert(Dimension::Overworld, [9; 32]);
+        assert!(Plan::build(Source::Versioned(&v3), wrong).is_err());
         assert_eq!(from_one.schema, p.schema);
         assert_eq!(p.schema, Schema::current(layers.clone()).unwrap());
         assert!(
