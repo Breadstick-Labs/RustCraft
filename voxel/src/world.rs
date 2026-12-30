@@ -58,8 +58,8 @@ pub struct World {
     light_cache: HashMap<ChunkPos, CachedLight>,
     // Player coordinates belong to the caller. Only keep this step's
     // displacement until all local players have taken their turn.
-    pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
-    pub(crate) launches: Vec<([f32; 3], [f32; 3])>,
+    pub(crate) pushes: Vec<(crate::player::PlayerBody, [f32; 3])>,
+    pub(crate) launches: Vec<([f32; 3], crate::machines::PressureBody, [f32; 3])>,
 }
 
 impl World {

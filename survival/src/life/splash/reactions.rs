@@ -224,13 +224,14 @@ impl Life {
     ) {
         let mut moved = Vec::new();
         for actor in observers.iter().filter(|o| o.active) {
-            if moved.contains(&actor.feet) {
+            let body = actor.body();
+            if moved.contains(&body) {
                 continue;
             }
-            let at = w.after_push(actor.feet);
+            let at = w.pushed_feet(body);
             if let Some(delta) = force(from, at) {
-                w.wind_push(actor.feet, delta);
-                moved.push(actor.feet);
+                w.wind_push_body(body, delta);
+                moved.push(body);
             }
         }
         for e in &mut self.entities {

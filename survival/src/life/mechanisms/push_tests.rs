@@ -107,6 +107,53 @@ fn posture_only_launches_a_player_who_reaches_the_moving_slime_face() {
 }
 
 #[test]
+fn posture_keeps_shared_coordinates_separate_during_a_stroke() {
+    let d = [1, 0, 0];
+    let [x, y, z] = pos(d, 1);
+    for slime in [false, true] {
+        for standing_first in [false, true] {
+            let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+            let mut life = build(&mut w, d, Piston, 0);
+            if slime {
+                // Stone pushes both players to the same destination. Only
+                // the taller player touches the moving slime above it.
+                place(&mut w, [x, y, z], SlimeBlock);
+                place(&mut w, [x, y - 1, z], Stone);
+            }
+            let feet = [
+                (x + i32::from(slime)) as f32 + 0.5,
+                (y - 1) as f32,
+                z as f32 + 0.5,
+            ];
+            let mut standing = Player::from_pose(feet, 0., 0., 0);
+            let mut low = glider(&mut w, feet);
+            low.fold_wings();
+            let (a, b) = (
+                Explorer::default(),
+                Explorer {
+                    owner: 17,
+                    ..Default::default()
+                },
+            );
+            let mut players = [(&a, &standing), (&b, &low)];
+            if !standing_first {
+                players.reverse();
+            }
+            let bodies = life.tick_players(&mut w, players);
+            standing.apply_push(&w);
+            low.apply_push(&w);
+            let moved = [feet[0] + 1., feet[1], feet[2]];
+            assert_eq!(standing.feet, moved);
+            assert_eq!(low.feet, if slime { moved } else { feet });
+            assert_eq!(bodies[usize::from(!standing_first)], standing.body());
+            assert_eq!(bodies[usize::from(standing_first)], low.body());
+            assert_eq!(standing.launch_velocity(), slime.then_some([20., 0., 0.]));
+            assert_eq!(low.launch_velocity(), None);
+        }
+    }
+}
+
+#[test]
 fn posture_trips_only_wires_at_the_players_height() {
     let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
     let mut life = Life::default();

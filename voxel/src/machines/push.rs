@@ -13,16 +13,41 @@ impl World {
         self.launches
             .iter()
             .rev()
-            .find(|(end, _)| *end == feet)
-            .map(|(_, v)| *v)
+            .find(|(end, _, _)| *end == feet)
+            .map(|(_, _, v)| *v)
     }
 
-    /// Project one starting position through all accepted strokes this tick.
+    /// Two occupants may finish at the same feet but only one touched slime.
+    pub fn slime_launch_for(&self, feet: Point, body: PressureBody) -> Option<Point> {
+        self.launches
+            .iter()
+            .rev()
+            .find(|(end, hit, _)| *end == feet && hit.dimensions() == body.dimensions())
+            .map(|(_, _, v)| *v)
+    }
+
+    /// Project a position-only sample through all accepted strokes this tick.
     pub fn after_push(&self, feet: Point) -> Point {
         self.pushes
             .iter()
-            .find(|(p, _)| *p == feet)
+            .find(|(body, _)| body.feet == feet)
             .map_or(feet, |&(_, q)| q)
+    }
+
+    /// A standing player and a gliding player can share a starting position.
+    pub fn pushed_feet(&self, body: player::PlayerBody) -> Point {
+        self.pushes
+            .iter()
+            .find(|(p, _)| *p == body)
+            .map_or(body.feet, |&(_, q)| q)
+    }
+
+    pub(crate) fn record_push(&mut self, body: player::PlayerBody, end: Point) {
+        if let Some(pair) = self.pushes.iter_mut().find(|(p, _)| *p == body) {
+            pair.1 = end;
+        } else if end != body.feet {
+            self.pushes.push((body, end));
+        }
     }
 }
 
@@ -104,7 +129,7 @@ impl Stroke {
     ) -> bool {
         let mut shifts = Vec::new();
         for body in players {
-            let p = w.after_push(body.feet);
+            let p = w.pushed_feet(body);
             let Some(end) = self.displace(w, p, player::HALF, body.height) else {
                 return false;
             };
@@ -116,13 +141,8 @@ impl Stroke {
             return false;
         }
         for (body, end) in shifts {
-            let start = body.feet;
-            self.launch(w, w.after_push(start), end, body.pressure_body());
-            if let Some(pair) = w.pushes.iter_mut().find(|(p, _)| *p == start) {
-                pair.1 = end;
-            } else {
-                w.pushes.push((start, end));
-            }
+            self.launch(w, w.pushed_feet(body), end, body.pressure_body());
+            w.record_push(body, end);
         }
         true
     }
@@ -250,7 +270,7 @@ impl Stroke {
                     let q = IVec3::new(x, y, z);
                     if self.changes(q) && self.projected(w, q) == Block::SlimeBlock {
                         w.launches
-                            .push((end, (self.delta.as_vec3() * 20.).to_array()));
+                            .push((end, body, (self.delta.as_vec3() * 20.).to_array()));
                         return;
                     }
                 }
