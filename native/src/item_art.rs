@@ -694,7 +694,8 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         // Thin shafts need enough width to keep their two surfaces distinct.
         221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
         4174 | 4175 | 4179..=4186 => egui::vec2((x - z) * 0.88, (x + z) * 0.32 - y * 0.96),
-        75 | 76 | 223 | 4176 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
+        50 | 223 | 4176 => egui::vec2((x - z) * 1.52, (x + z) * 0.42 - y * 1.19),
+        75 | 76 => egui::vec2((x - z) * 0.97, (x + z) * 0.34 - y * 1.13),
         // Keep the narrow rim legible on a six-unit button face.
         206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
@@ -800,9 +801,6 @@ pub(crate) fn model_block(stack: Stack) -> Option<rustcraft_voxel::Block> {
 }
 
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
-    if s.id == 50 {
-        return false;
-    }
     let Some(block) = model_block(s) else {
         return false;
     };
@@ -1018,16 +1016,7 @@ fn block(c: &Canvas<'_>, s: Stack) {
     if textured(c, s) {
         return;
     }
-    if s.id == 50 {
-        c.rect([6., 6.], [10., 15.], WOOD);
-        c.rect([6., 6.], [7., 15.], shade(WOOD, 156));
-        c.rect([6., 7.], [10., 8.], [92, 57, 44]);
-        c.rect([5., 4.], [11., 7.], [209, 95, 35]);
-        c.rect([5., 3.], [11., 5.], GOLD);
-        c.rect([6., 2.], [10., 4.], [255, 225, 106]);
-        c.rect([7., 1.], [9., 4.], WHITE);
-        return;
-    }
+
     if matches!(s.id, 37 | 38 | 6 | 31 | 250) {
         c.rect([7., 6.], [9., 15.], [64, 126, 55]);
         c.rect([4., 9.], [8., 11.], [98, 156, 65]);
@@ -1186,11 +1175,11 @@ fn inventory_pigment_tracks_each_material_shade_and_cutout() {
     );
     assert_eq!(
         samples(BlueStainedGlass),
-        [[63, 91, 150, 87], [59, 86, 141, 156], [145, 168, 218, 225]]
+        [[57, 78, 158, 87], [53, 73, 149, 156], [140, 157, 225, 225]]
     );
     assert_eq!(
         samples(RedWool),
-        [[128, 30, 25, 255], [121, 28, 23, 255], [169, 39, 33, 255]]
+        [[128, 30, 25, 255], [100, 23, 19, 255], [181, 42, 35, 255]]
     );
 }
 

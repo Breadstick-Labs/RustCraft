@@ -1252,7 +1252,18 @@ fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() 
         let occupied = shape::resolve(b, [x, y, z], false, |_| Block::Air)
             .bounds()
             .unwrap();
-        assert_eq!((min, max), (occupied.min, occupied.max), "{b:?}");
+        if b.launch_id() == 223 {
+            // A two-texel torch sits inside the wider pick target. Its
+            // base steps one texel toward the supporting face.
+            let support = b.support().unwrap();
+            assert_eq!([min[1], max[1]], [occupied.min[1], occupied.max[1]]);
+            for axis in [0, 2] {
+                assert_eq!(min[axis], occupied.min[axis] + u8::from(support[axis] >= 0));
+                assert_eq!(max[axis], occupied.max[axis] - u8::from(support[axis] <= 0));
+            }
+        } else {
+            assert_eq!((min, max), (occupied.min, occupied.max), "{b:?}");
+        }
         if b.launch_id() == 221 {
             check_rod_ends(&mesh, b, [x, y, z]);
             rods += 1;

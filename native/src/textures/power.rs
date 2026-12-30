@@ -165,24 +165,41 @@ fn lamp(x: u32, y: u32, on: bool) -> u32 {
 }
 
 fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
-    // Projection centers are 2, 8 and 14 for both wall axes and floor.
-    let core = matches!(x % 6, 1 | 2);
+    let u = x % 6;
     match face {
-        0 => {
-            let wood = [0x482722, 0x83412d, 0xce8340];
-            wood[if y % 4 == 1 { 0 } else { 1 + x as usize % 2 }]
+        0 if matches!(y, 5 | 9) && on => {
+            if u == 1 {
+                0xd08040
+            } else {
+                0x914026
+            }
         }
+        0 => match (u, y % 4) {
+            (1, 0 | 3) => 0xa4693a,
+            (1, _) => 0x8a5437,
+            (_, 2) => 0x77472c,
+            _ => 0x60392a,
+        },
         1 => {
-            let glass = match on {
-                true => [0xb91525, 0xef202c, 0xff5134, 0xffad60],
-
-                false => [0x300f1a, 0x531421, 0x771e29, 0x9f3237],
+            let cuts = if on {
+                [0xb20d25, 0xf51b32, 0xff3042, 0xff6c6e, 0xffcdac]
+            } else {
+                [0x260e18, 0x410f19, 0x5a1821, 0x751d24, 0x882d33]
             };
-            glass[2 * usize::from(core) + usize::from(matches!(y % 4, 1 | 2))]
-        }
-        _ if !core => 0x362938,
+            cuts[match (u, y % 4) {
+                (1, 2) if on => 4,
+                (1, 2) => 1,
 
-        _ => 0xb97a49,
+                (2, 2) | (1, 1) => 3,
+                (1..=2, 3) | (2, 1) => 2,
+                (_, 3) => 0,
+                _ => 1,
+            }]
+        }
+        _ if u == 1 && on => 0xff4844,
+        _ if on => 0x9a1324,
+        _ if u == 1 => 0x601826,
+        _ => 0x39101b,
     }
 }
 

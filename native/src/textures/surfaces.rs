@@ -166,21 +166,6 @@ pub(super) fn portal_frame(face: u32, x: u32, y: u32) -> Rgb {
     }
 }
 
-pub(super) fn torch(face: u32, x: u32, y: u32) -> Rgb {
-    let hot_x = matches!(x % 6, 1 | 2);
-    let hot_y = matches!(y % 6, 1 | 2);
-    match face {
-        0 if y == 15 || y == 11 => [104, 57, 34],
-        0 if x % 6 == 1 => [179, 109, 53],
-        0 => [128, 70, 40],
-        1 if hot_x && hot_y => [255, 249, 175],
-        1 if hot_x || hot_y => [255, 205, 67],
-        1 => [242, 121, 38],
-        _ if hot_x => [165, 81, 39],
-        _ => [87, 46, 38],
-    }
-}
-
 // Rolled iron rim and short feet in the portable vessel's palette.
 // The top also supplies the bottom of the bowl. The side wraps inside
 // it, so the three marks line up with the water at 8, 11 and 14.
