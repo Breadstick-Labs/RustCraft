@@ -15,6 +15,7 @@ mod elixirs;
 mod furniture;
 mod travel;
 pub(crate) use elixirs::{pigment, solution};
+pub(super) use travel::face;
 mod fittings;
 mod forged;
 mod gear;
@@ -171,6 +172,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
         gear::fabric(&mut sheet);
         particles::install(&mut sheet);
         panels::install(&mut sheet);
+        travel::install_dials(&mut sheet);
         for def in rustcraft_survival::ITEMS
             .iter()
             .filter(|i| sprite_item(i.id))
@@ -544,17 +546,14 @@ fn draw(c: &mut Sprite, s: Stack) {
 
         339 | 340 | 386 | 403 | 421 | 845 | 846 => binding::draw(c, s),
 
-        345 => keepsakes::compass(c),
-        692 => keepsakes::lodestone_compass(c),
+        345 | 347 | 358 | 692 | 819..=835 => travel::chart(c, id),
         708 if s.meta < 16 => barding::harness(c, s.meta as usize),
 
-        347 => keepsakes::clock(c),
         351 if s.is_variant("bone_meal") => materials::bone_meal(c),
         351 => materials::dye(c, u64::from(s.dye_color().unwrap_or_default())),
         721 => materials::dye(c, 15),
         355 => fittings::bed(c, u64::from(s.bed_color().unwrap_or_default())),
         356 => fittings::repeater(c),
-        358 => keepsakes::map(c),
         373 | 374 | 580 | 583 | 620 | 677 | 841 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
         588 => elixirs::shell(c),
@@ -564,13 +563,11 @@ fn draw(c: &mut Sprite, s: Stack) {
         420 => materials::lead(c),
         2256..=2278 => keepsakes::disc(c, id),
         817 => travel::fragment(c),
-        819 => travel::recovery(c),
         800..=815 => furniture::cushion(c, id),
         838..=839 => furniture::frame(c, id == 839),
         842 => travel::wings(c),
         843 => travel::star(c, Default::default()),
         844 => travel::rocket(c),
-        820..=835 => travel::map(c, id),
         _ => {}
     }
 }

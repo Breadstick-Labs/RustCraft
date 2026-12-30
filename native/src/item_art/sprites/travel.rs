@@ -86,137 +86,82 @@ pub(super) fn fragment(c: &mut Sprite) {
     );
 }
 
-pub(super) fn recovery(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
-        &[
-            b"....233332....",
-            b"..2355555532..",
-            b".235411114532.",
-            b".351116111153.",
-            b"24111661111142",
-            b"35111671114153",
-            b"35116708111153",
-            b"35111708111153",
-            b"35141188111153",
-            b"24111181111142",
-            b".351111111153.",
-            b".235411114532.",
-            b"..1223333221..",
-            b"....111111....",
-        ],
-        &[
-            [255, 252, 206],
-            [19, 28, 49],
-            [26, 55, 75],
-            [22, 109, 124],
-            [39, 182, 178],
-            [85, 244, 222],
-            [255, 120, 112],
-            [226, 49, 92],
-            [179, 204, 222],
-        ],
-    );
+// Four finished instruments, matching blank dials, a survey and the
+// sixteen folded explorer charts in landmark order.
+static ROUTES: Sheet = Sheet::new(
+    include_bytes!("../../../assets/classic/navigation.png"),
+    5,
+    5,
+);
+const INSTRUMENTS: [u16; 4] = [345, 692, 819, 347];
+
+fn instrument(id: u16) -> u32 {
+    INSTRUMENTS
+        .iter()
+        .position(|&item| item == id)
+        .expect("navigation instrument") as u32
 }
 
-// A folded route with a landmark silhouette above the trail. Terrain inks
-// distinguish villages even at inventory scale.
-pub(super) fn map(c: &mut Sprite, id: u16) {
-    let (color, mark): (Rgb, [&[u8; 5]; 5]) = match id {
-        820 => (
-            [180, 87, 43],
-            [b"..0..", b".000.", b".010.", b"00100", b"00100"],
-        ),
-        821 => (
-            [20, 100, 109],
-            [b"0...0", b"00000", b"0.0.0", b".000.", b"..0.."],
-        ),
-        822 => (
-            [106, 80, 66],
-            [b".000.", b"00000", b"0...0", b".0.0.", b".0.0."],
-        ),
-        823 => (
-            [167, 50, 29],
-            [b"0...0", b".0.0.", b"..0..", b".0.0.", b"0...0"],
-        ),
-        824 => (
-            [173, 77, 40],
-            [b".000.", b"0...0", b"0.0.0", b"0...0", b".000."],
-        ),
-        825 => (
-            [180, 109, 32],
-            [b"..0..", b".000.", b".000.", b"00.00", b"00000"],
-        ),
-        826 => (
-            [175, 94, 35],
-            [b"0.0.0", b"00000", b"0.0.0", b"00.00", b"00.00"],
-        ),
-        827 => (
-            [53, 114, 51],
-            [b"..0..", b"..0..", b".000.", b"00.00", b"00.00"],
-        ),
-        828 => (
-            [22, 127, 143],
-            [b"0...0", b"0.0.0", b".000.", b"00.00", b"00000"],
-        ),
-        829 => (
-            [77, 115, 47],
-            [b"..0..", b".000.", b"00000", b".0.0.", b".0.0."],
-        ),
-        830 => (
-            [170, 79, 24],
-            [b".000.", b"00000", b".0.0.", b".000.", b".0.0."],
-        ),
-        831 => (
-            [54, 116, 185],
-            [b"..0..", b".0.0.", b"00000", b".000.", b".0.0."],
-        ),
-        832 => (
-            [93, 107, 60],
-            [b".0000", b"00000", b".000.", b"00000", b"0...0"],
-        ),
-        833 => (
-            [24, 92, 76],
-            [b"..0..", b".000.", b"..0..", b"00000", b"..0.."],
-        ),
-        834 => (
-            [31, 132, 154],
-            [b".0.0.", b".0.0.", b"00000", b"..0..", b"0..00"],
-        ),
-        835 => (
-            [113, 65, 89],
-            [b"0...0", b"00000", b"0.0.0", b"00000", b"00.00"],
-        ),
-        _ => unreachable!(),
+pub(super) fn chart(c: &mut Sprite, id: u16) {
+    let slot = match id {
+        358 => 8,
+        820..=835 => 9 + u32::from(id - 820),
+        _ => instrument(id),
     };
-    c.stamp(
-        [1, 1],
-        &[
-            b".2222....2222.",
-            b"24444111244441",
-            b"23334222343331",
-            b"23333222333331",
-            b"23333222333331",
-            b"23333222333331",
-            b"23333222333331",
-            b"23333222335351",
-            b"23333222533531",
-            b"23533225335351",
-            b"23353253333331",
-            b"23333522333331",
-            b"11111222111111",
-            b".....111......",
-        ],
-        &[
-            [69, 42, 24],
-            [136, 83, 47],
-            [206, 169, 108],
-            [243, 219, 161],
-            [255, 246, 205],
-            [160, 49, 39],
-        ],
-    );
-    c.stamp([4, 3], &mark, &[color, [249, 220, 148]]);
+    c.cutout(&ROUTES, slot);
+}
+
+// Use the four free cells between omen V and the armor stand. The
+// navigation needle turns smoothly on top of the fixed pixel grid.
+pub(in crate::item_art) fn face(id: u16) -> [u32; 2] {
+    let tile = 1147 + instrument(id);
+    [tile % 16 * 16, tile / 16 * 16]
+}
+
+pub(super) fn install_dials(sheet: &mut image::RgbaImage) {
+    for id in INSTRUMENTS {
+        let mut c = Sprite::default();
+        c.cutout(&ROUTES, 4 + instrument(id));
+        super::paint(sheet, face(id), &c);
+    }
+}
+
+#[test]
+fn each_live_dial_shares_the_case_but_has_no_fixed_needle() {
+    let atlas = sheet();
+    let mut outlines = std::collections::HashSet::new();
+    for id in INSTRUMENTS {
+        let [x, y] = origin(Stack::one(id));
+        let [u, v] = face(id);
+        let mask = std::array::from_fn::<_, 256, _>(|i| {
+            atlas[(x + i as u32 % 16, y + i as u32 / 16)][3] != 0
+        });
+        assert!(outlines.insert(mask), "case {id}");
+        let mut differences = 0;
+        for j in 0..16 {
+            for i in 0..16 {
+                let (a, b) = (atlas[(x + i, y + j)], atlas[(u + i, v + j)]);
+                assert_eq!(a[3], b[3]);
+                if a != b {
+                    assert!((3..13).contains(&i) && (3..13).contains(&j));
+                    differences += 1;
+                }
+            }
+        }
+        assert!(differences >= 10);
+    }
+}
+
+#[test]
+fn every_explorer_map_has_its_own_landmark() {
+    let mut landmarks = std::collections::HashSet::new();
+    for id in 820..=835 {
+        let [x, y] = origin(Stack::one(id));
+        let mark = std::array::from_fn::<_, 25, _>(|i| {
+            sheet()[(x + 3 + i as u32 % 5, y + 4 + i as u32 / 5)]
+        });
+        assert!(landmarks.insert(mark), "{id}");
+    }
 }
 
 #[test]
