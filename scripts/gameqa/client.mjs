@@ -253,6 +253,13 @@ async function exercise(page, url, sharp, linux) {
   const overlay = await rendered('overlay', 'inventory')
   await page.keyboard.press('e')
   const closed = await rendered('closed', 5)
+  // Opening directly returns to the world. Opening from Pause below
+  // should instead return to that menu, with the pointer still free.
+  await page.keyboard.press('l')
+  await screen('paused')
+  checkJournal(await sharp(await page.screenshot()).removeAlpha().raw().toBuffer(), false)
+  await page.keyboard.press('l')
+  await rendered('journal closed', 5)
   const saved = await save(5)
 
   await page.reload()

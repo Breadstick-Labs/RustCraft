@@ -271,6 +271,85 @@ fn draw(
 }
 
 #[test]
+fn shortcut_returns_to_play_only_when_opened_from_play() {
+    use crate::preferences::Preferences;
+    let prefs: Preferences = serde_json::from_str(r#"{"bindings":{"achievements":"K"}}"#).unwrap();
+    let mut j = Journal {
+        stats_page: true,
+        ..Journal::default()
+    };
+    let key = |j: &Journal, key, repeat, focused| {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            focused,
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        if repeat {
+            // egui computes repeat from the keys held on the previous pass.
+            let _ = ctx.run(input.clone(), |_| {});
+        }
+        ctx.begin_pass(input);
+        let hit = j.shortcut_pressed(&ctx, &prefs);
+        let _ = ctx.end_pass();
+        hit
+    };
+    assert!(!key(&j, egui::Key::K, false, true));
+    j.open_from_play();
+    assert!(j.open && !j.stats_page);
+    assert!(!key(&j, egui::Key::L, false, true));
+    assert!(!key(&j, egui::Key::K, true, true));
+    assert!(!key(&j, egui::Key::K, false, false));
+    assert!(key(&j, egui::Key::K, false, true));
+    assert!(j.close());
+    assert!(!j.open);
+    j.open = true;
+    assert!(!j.close());
+}
+
+#[test]
+fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries() {
+    use Goal::*;
+    assert_eq!(
+        branches(&[Pack, Bench, Diamonds, Nether]),
+        vec![
+            (Pack, None),
+            (Bench, Some(Pack)),
+            (Diamonds, Some(Bench)),
+            (Nether, None)
+        ]
+    );
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    let journal = Journal {
+        paths: true,
+        remaining_only: true,
+        ..Journal::default()
+    };
+    let mut p = Progress::default();
+    p.award(Wood);
+    p.award(Iron);
+    for section in Goal::SECTIONS {
+        let labels = draw(&ctx, egui::vec2(320., 4096.), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::game_app::theme::menu_style(ui);
+                journal.section_rows(ui, &p, section);
+            });
+        });
+        for g in GOALS.iter().filter(|g| g.section() == section) {
+            let found = labels.iter().filter(|s| s.starts_with(g.title())).count();
+            assert_eq!(found, usize::from(!p.has(*g) && !g.secret()), "{g:?}");
+        }
+    }
+}
+
+#[test]
 fn secrets_can_be_revealed_and_completed_ones_move_to_the_regular_list() {
     let ctx = egui::Context::default();
     crate::game_app::theme::configure_theme(&ctx);

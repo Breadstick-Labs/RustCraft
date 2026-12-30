@@ -12,6 +12,8 @@ pub(super) struct Journal {
     pub seen_recipes: usize,
     pub(super) stats_page: bool,
     remaining_only: bool,
+    paths: bool,
+    from_play: bool,
     seen: Completed,
     pending: VecDeque<Notice>,
     visible: usize,
@@ -28,6 +30,36 @@ struct Notice {
 }
 
 impl Journal {
+    pub(super) fn open_from_play(&mut self) {
+        self.open = true;
+        self.stats_page = false;
+        self.from_play = true;
+    }
+
+    pub(super) fn shortcut_pressed(
+        &self,
+        ctx: &egui::Context,
+        prefs: &crate::preferences::Preferences,
+    ) -> bool {
+        use crate::preferences::{Binding, Button};
+        self.open
+            && ctx.input(|input| {
+                !super::input::lost_focus(input)
+                    && input
+                        .events
+                        .iter()
+                        .filter_map(Button::edge)
+                        .any(|(button, pressed)| {
+                            pressed && prefs.action(button) == Some(Binding::Achievements)
+                        })
+            })
+    }
+
+    fn close(&mut self) -> bool {
+        self.open = false;
+        std::mem::take(&mut self.from_play)
+    }
+
     /// Capture the save or server welcome before the first playable tick.
     pub(super) fn start(seen: Completed) -> Self {
         Self {
@@ -189,6 +221,15 @@ fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
 impl Desktop {
     pub(super) fn journal_window(&mut self, ctx: &egui::Context) {
         self.journal.window(ctx, &self.explorer.journal);
+        if !self.journal.open {
+            self.close_journal(ctx);
+        }
+    }
+
+    pub(super) fn close_journal(&mut self, ctx: &egui::Context) {
+        if self.journal.close() && self.menu == super::Menu::Paused && !self.saves.leaving {
+            self.resume(ctx);
+        }
     }
 }
 
@@ -211,10 +252,13 @@ impl Journal {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!("{complete} of {} completed", GOALS.len()));
                     ui.checkbox(&mut self.remaining_only, "Hide completed");
+                    ui.checkbox(&mut self.paths, "Paths").on_hover_text(
+                        "Group related goals into branches. You can earn them in any order.",
+                    );
                 });
             }
             egui::ScrollArea::vertical()
-                .id_salt(("journal", self.stats_page, self.remaining_only))
+                .id_salt(("journal", self.stats_page, self.remaining_only, self.paths))
                 .max_height(ui.available_height().max(40.))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -268,8 +312,16 @@ impl Journal {
     fn section_rows(&self, ui: &mut egui::Ui, j: &Progress, section: &str) {
         let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
         let secret = |g: Goal| g.secret() && !j.has(g);
-        for g in goals() {
-            if !secret(g) && (!self.remaining_only || !j.has(g)) {
+        let visible = goals().filter(|&g| !secret(g) && (!self.remaining_only || !j.has(g)));
+        if self.paths {
+            let rows = branches(&visible.collect::<Vec<_>>());
+            ui.scope(|ui| {
+                ui.spacing_mut().indent = 12.;
+                ui.visuals_mut().indent_has_left_vline = true;
+                draw_branch(ui, j, &rows, None);
+            });
+        } else {
+            for g in visible {
                 goal_row(ui, j, g);
             }
         }
@@ -288,6 +340,42 @@ impl Journal {
                         goal_row(ui, j, g);
                     }
                 });
+        }
+    }
+}
+
+// A filter can hide a parent. Keep its children in the current section
+// and link them to the next visible ancestor without revealing a secret.
+fn branches(visible: &[Goal]) -> Vec<(Goal, Option<Goal>)> {
+    visible
+        .iter()
+        .map(|&goal| {
+            let mut parent = goal.parent();
+            while let Some(p) = parent {
+                if p.section() != goal.section() {
+                    parent = None;
+                    break;
+                }
+                if visible.contains(&p) {
+                    break;
+                }
+                parent = p.parent();
+            }
+            (goal, parent)
+        })
+        .collect()
+}
+
+fn draw_branch(
+    ui: &mut egui::Ui,
+    j: &Progress,
+    rows: &[(Goal, Option<Goal>)],
+    parent: Option<Goal>,
+) {
+    for &(goal, _) in rows.iter().filter(|(_, p)| *p == parent) {
+        goal_row(ui, j, goal);
+        if rows.iter().any(|(_, p)| *p == Some(goal)) {
+            ui.indent(goal.key(), |ui| draw_branch(ui, j, rows, Some(goal)));
         }
     }
 }

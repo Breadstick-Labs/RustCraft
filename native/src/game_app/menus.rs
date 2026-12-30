@@ -66,6 +66,10 @@ impl Desktop {
     pub(super) fn menu_escape(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_art(ctx);
+        if self.journal.shortcut_pressed(ctx, &self.prefs) {
+            self.close_journal(ctx);
+            return;
+        }
         if !ctx.input(|i| super::input::just_pressed(i, Key::Escape)) {
             return;
         }
@@ -78,7 +82,7 @@ impl Desktop {
         }
         if self.journal.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
-            self.journal.open = false;
+            self.close_journal(ctx);
             return;
         }
         if !self.settings_open

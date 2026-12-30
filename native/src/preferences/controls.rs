@@ -93,6 +93,7 @@ actions! {
         Pause, "pause", "Pause (Esc always works)", None;
         BookBack, "book_back", "Previous book page", key(Key::PageUp);
         BookNext, "book_next", "Next book page", key(Key::PageDown);
+        Achievements, "achievements", "Open / close achievements", key(Key::L);
     }
 }
 impl Binding {
@@ -100,6 +101,7 @@ impl Binding {
         // Book dialogs need ordinary clicks and scrolling even on small screens.
         match self {
             Self::BookBack | Self::BookNext => !button.ui_pointer(),
+            Self::Achievements => matches!(button, Button::Key(_) | Mouse(Extra1 | Extra2)),
             Self::Eat => !matches!(button, WheelUp | WheelDown),
             _ => true,
         }
@@ -378,6 +380,8 @@ impl Preferences {
         if !action.accepts(button) {
             self.notice = if action == Binding::Eat {
                 "Eating requires a held input. Choose a key or mouse button.".into()
+            } else if action == Binding::Achievements {
+                "Choose a key or side mouse button to open and close the journal.".into()
             } else {
                 "Books need clicks and scrolling. Choose a key or a side mouse button.".into()
             };
@@ -638,6 +642,24 @@ mod tests {
                 button.map_or("Bind Use", Button::name)
             );
         }
+    }
+
+    #[test]
+    fn achievement_shortcut_respects_older_bindings_and_leaves_dialog_clicks_alone() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.button(Achievements), key(Key::L));
+        for button in [Mouse(Primary), Mouse(Secondary), WheelUp, WheelDown, Shift] {
+            prefs.assign(Achievements, Some(button));
+            assert!(prefs.pending.is_none());
+            assert_eq!(prefs.button(Achievements), key(Key::L));
+        }
+        prefs.assign(Achievements, key(Key::K));
+        let loaded: Preferences =
+            serde_json::from_value(serde_json::to_value(&prefs).unwrap()).unwrap();
+        assert_eq!(loaded.button(Achievements), key(Key::K));
+        let older: Preferences = serde_json::from_str(r#"{"bindings":{"inventory":"L"}}"#).unwrap();
+        assert_eq!(older.button(Inventory), key(Key::L));
+        assert_eq!(older.button(Achievements), None);
     }
 
     #[test]

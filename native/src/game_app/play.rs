@@ -154,9 +154,18 @@ impl Desktop {
             }
             return;
         }
-        if self.pause_requested(ctx) || (actions.pressed(Binding::Pause) && !self.controls_locked())
-        {
+        let pause = self.pause_requested(ctx)
+            || (actions.pressed(Binding::Pause) && !self.controls_locked());
+        let journal = !pause
+            && actions.pressed(Binding::Achievements)
+            && !self.controls_locked()
+            && !self.input.opening_inventory()
+            && !self.explorer.interaction.resting();
+        if pause || journal {
             self.pause(ctx);
+            if journal {
+                self.journal.open_from_play();
+            }
             if self.online.playing {
                 self.send_network_input(ctx, FrameInput::default());
             }
