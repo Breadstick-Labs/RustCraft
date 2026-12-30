@@ -131,9 +131,11 @@ fn a_named_sulfur_cube_stays_put_if_creative_is_full_or_name_ids_are_exhausted()
     let (mut a, mut p) = farmer(Creative);
     p.pitch = -0.55;
     let old = add(&mut l, SulfurCube, 0, -2);
-    l.names.insert(old, "Quartz".to_owned());
     a.pack.items.belt.fill(Some(Stack::one(1)));
     a.pack.items.bag.fill(Some(Stack::one(1)));
+    // Issue a real tag so the checkpoint includes the otherwise empty library.
+    pond::tag_pond(&mut l, &mut w, &mut a, &p, "Quartz");
+    assert_eq!(l.name_for(old), Some("Quartz"));
     a.pack.items.belt[0] = Some(Stack::one(325));
     press(&mut l, &mut w, &mut a, &p, Use);
     assert_eq!(l.name_for(old), Some("Quartz"));

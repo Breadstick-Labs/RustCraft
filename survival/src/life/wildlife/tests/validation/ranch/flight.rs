@@ -351,8 +351,14 @@ fn an_empty_body_approaches_food_then_stops_and_a_wall_blocks_the_offer() {
 
 #[test]
 fn an_outlet_applies_the_actual_item_and_can_arm_only_an_explosive_body() {
-    for (item, inside) in [(5, 35), (259, 46), (259, 5)] {
+    for (item, inside, target, wear) in [
+        (5, 35, Block::Air, None),
+        (259, 46, Block::Air, Some(1)),
+        (259, 5, Block::Air, Some(1)),
+        (259, 5, Block::Torch, Some(0)),
+    ] {
         let (mut l, mut w) = arena();
+        w.set(0, Y, -2, target);
         let cube = equip(&mut l, 0, inside);
         let outlet = [0, Y, -1];
         let switch = [0, Y + 1, -1];
@@ -364,12 +370,17 @@ fn an_outlet_applies_the_actual_item_and_can_arm_only_an_explosive_body() {
         l.machines.interact(&mut w, switch, 0);
         ticks(&mut l, &mut w, point(0, 4), 8);
         let tool = l.machines.take_dispenser_if(outlet, |_, _| true);
+        assert_eq!(tool, wear.map(|damage| (259, damage)));
+        assert_eq!(l.families.primer.contains_key(&cube), inside == 46);
         if item == 259 {
-            assert_eq!(tool, Some((259, u64::from(inside == 46))));
-            assert_eq!(l.families.primer.contains_key(&cube), inside == 46);
             assert_eq!(l.carried(mob(&l, cube)), Some(Stack::one(inside)));
+            // A non-explosive body leaves the spark for the block at the outlet.
+            if inside != 46 && target == Block::Air {
+                assert!(w.get(0, Y, -2).fire_age().is_some());
+            } else {
+                assert_eq!(w.get(0, Y, -2), target);
+            }
         } else {
-            assert_eq!(tool, None);
             assert_eq!(l.carried(mob(&l, cube)), Some(Stack::one(item)));
             assert_eq!(drops(&l), [Stack::one(inside)]);
         }
