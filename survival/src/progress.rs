@@ -290,7 +290,7 @@ impl Progress {
             return None;
         }
         for &(id, goal) in CRAFTED {
-            if self.made.get(&id).is_some_and(|&count| count > 0) {
+            if self.can_recover(goal) && self.made.get(&id).is_some_and(|&count| count > 0) {
                 self.award(goal);
             }
         }

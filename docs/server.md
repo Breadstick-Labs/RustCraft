@@ -146,7 +146,7 @@ RustCraft uses numeric IDs and its own aimed block editor and test actions. Try 
 | `/advancement grant Pat through diamonds` | Include the path to diamonds and every goal that follows it. |
 | `/advancement grant Pat everything` | Complete the journal without sending a burst of notices. |
 
-Both `grant` and `revoke` accept these scopes. Earning a challenge pays its XP once per completion. Revoking it keeps the XP, statistics and recipes. Completing it again pays the reward again. Normal gameplay never requires you to complete earlier goals first.
+Both `grant` and `revoke` accept these scopes. A group grant requires every selected player to be alive. Earning a challenge pays its XP once per completion. Revoking it keeps the XP, statistics and recipes. Completing it again pays the reward again. Normal gameplay never requires you to complete earlier goals first.
 
 In Creative with the appropriate operator permissions, try the following in a spare world.
 
