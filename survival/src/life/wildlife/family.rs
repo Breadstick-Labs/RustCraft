@@ -501,7 +501,9 @@ impl Life {
         let available = |w: &mut World, child: Mob| {
             // At an exact cell edge the opposite lip of a hole can satisfy
             // the footprint test. Require support at the center as well.
-            at(w, cell(above(child.at, -0.01))).is_solid() && self.room_for_young(child)
+            let supported = at(w, cell(above(child.at, -0.01))).is_solid()
+                || terrain::light_floor(w, child.kind, child.at, child.at[1]).is_some();
+            supported && self.room_for_young(child)
         };
         let [x, y, z] = center;
         let beside = |w: &mut World, dx, dz| {

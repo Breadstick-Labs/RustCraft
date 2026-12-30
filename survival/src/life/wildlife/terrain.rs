@@ -356,6 +356,21 @@ fn crosses(
 }
 
 impl Mob {
+    /// A flying newborn can emerge above or below a parent in a narrow pen.
+    /// The entire column swept by its body must be clear, including thin faces.
+    pub(super) fn clear_birth_path(self, w: &mut World, target: Point) -> bool {
+        if self.at[1] == target[1] {
+            return self.clear_slide(w, target, true);
+        }
+        let [x, y, z] = self.at;
+        if x != target[0] || z != target[2] || (target[1] - y).abs() > 4. {
+            return false;
+        }
+        let feet = [x, y.min(target[1]), z];
+        let top = y.max(target[1]) + self.height();
+        fits_to(w, self, feet, top, self.terrain_read())
+    }
+
     /// Check the whole width at every point of a short horizontal move.
     /// A newborn also needs a safe route to its landing spot.
     pub(super) fn clear_slide(self, w: &mut World, target: Point, avoid_hazards: bool) -> bool {
@@ -677,9 +692,13 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
 }
 
 pub(super) fn fits_read(w: &mut World, me: Mob, p: Point, read: TerrainRead) -> bool {
+    fits_to(w, me, p, p[1] + me.height(), read)
+}
+
+fn fits_to(w: &mut World, me: Mob, p: Point, top: f32, read: TerrainRead) -> bool {
     let r = me.radius();
     let low = [p[0] - r, p[1], p[2] - r];
-    let high = [p[0] + r, p[1] + me.height(), p[2] + r];
+    let high = [p[0] + r, top, p[2] + r];
     if high[1] > w.max_y() as f32 {
         return false;
     }
@@ -764,7 +783,7 @@ pub(super) fn on_lava(w: &World, p: Point) -> bool {
 }
 
 // Some creatures can walk on surfaces that have no collision for other bodies.
-fn light_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
+pub(super) fn light_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
     if kind == Creature::Strider {
         let surface = p[1].floor();
         return (surface >= low && on_lava(w, [p[0], surface, p[2]])).then_some(surface);

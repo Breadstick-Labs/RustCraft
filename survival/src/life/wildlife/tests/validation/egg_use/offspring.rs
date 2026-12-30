@@ -92,6 +92,79 @@ fn undead_roll_for_scavenging_without_natural_loadouts_or_extra_riders() {
 }
 
 #[test]
+fn a_strider_or_frostbite_egg_respects_the_parents_walkable_surface() {
+    for (kind, floor) in [(Strider, Block::Lava), (Frostbite, Block::PowderSnow)] {
+        let (_, mut w) = arena();
+        for x in -1..=1 {
+            for z in -1..=1 {
+                w.set(x, Y - 1, z, Block::Air);
+            }
+        }
+        w.set(0, Y - 1, 0, floor);
+        let mut life = parent(kind);
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(egg(kind));
+        assert!(life.egg_on_mob(&mut w, &mut actor, 0, 0));
+        assert_eq!(actor.pack.items.belt[0], Some(egg(kind)));
+        assert_eq!(life.entities.len(), 1);
+
+        w.set(1, Y - 1, 0, floor);
+        let life = offspring(&mut w, life, kind, false);
+        assert_eq!(life.entities[1].at, point(1, 0), "{kind:?}");
+    }
+}
+
+#[test]
+fn flying_egg_offspring_can_emerge_above_or_below_a_crowded_pen() {
+    for (kind, side, rise, drop) in [(HappyGhast, 3, 4., -1.), (Bee, 1, 0.6, -0.45)] {
+        let (_, mut w) = arena();
+        for (x, z) in [(side, 0), (-side, 0), (0, side), (0, -side)] {
+            w.set(x, Y, z, Block::Stone);
+        }
+        let mut actor = Explorer::default();
+        for below in [false, true] {
+            let mut life = parent(kind);
+            let upper = above(point(0, 0), rise);
+            if below {
+                life.growth_players.push(upper);
+                w.set(0, Y - 1, 0, Block::Air);
+            }
+            actor.pack.items.belt[0] = Some(egg(kind));
+            assert!(life.egg_on_mob(&mut w, &mut actor, 0, 0));
+            assert_eq!(actor.pack.items.belt[0], None, "{kind:?}");
+            let life = reload(&life);
+            assert_eq!(life.entities.len(), 2);
+            let child = &life.entities[1];
+            assert!(matches!(child.body, Body::Young(k) if k == kind));
+            assert_eq!(
+                child.at,
+                above(point(0, 0), if below { drop } else { rise })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ghastling_egg_cannot_cross_a_slab_to_reach_clear_space() {
+    let (_, mut w) = arena();
+    for (x, z) in [(3, 0), (-3, 0), (0, 3), (0, -3)] {
+        w.set(x, Y, z, Block::Stone);
+    }
+    let mut life = parent(HappyGhast);
+    life.entities[0].body = Body::Young(HappyGhast);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(egg(HappyGhast));
+    w.set(0, Y + 2, 0, Block::Slab);
+    assert!(life.egg_on_mob(&mut w, &mut actor, 0, 0));
+    assert_eq!(actor.pack.items.belt[0], Some(egg(HappyGhast)));
+    assert_eq!(life.entities.len(), 1);
+    w.set(0, Y + 2, 0, Block::Air);
+    assert!(life.egg_on_mob(&mut w, &mut actor, 0, 0));
+    assert_eq!(actor.pack.items.belt[0], None);
+    assert_eq!(life.entities[1].at, above(point(0, 0), 4.));
+}
+
+#[test]
 fn sulfur_offspring_is_small_without_copying_the_parents_block() {
     let (_, mut w) = arena();
     let mut life = parent(SulfurCube);
