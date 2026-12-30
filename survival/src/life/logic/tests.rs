@@ -483,7 +483,10 @@ fn powered_dust_must_point_at_the_command_block() {
     };
     read_log(&mut life, &mut w, log, "log Signal");
     read_log(&mut life, &mut w, side, "log Parallel");
-    set(&mut w, [2, 116, 0], Block::RedstoneBlock);
+    // Feed from above so changing the horizontal connections keeps the same level.
+    set(&mut w, [1, 117, 0], Block::RedstoneBlock);
+    let east = [2, 116, 0];
+    set(&mut w, east, Block::RedstoneBlock);
     for p in [wire, branch] {
         set(&mut w, shift(p, [0, 1, 0], -1), Block::Stone);
         set(&mut w, p, Block::RedstoneWire);
@@ -499,6 +502,19 @@ fn powered_dust_must_point_at_the_command_block() {
         read_log(&mut life, &mut w, side, "inspect"),
         "Log “Parallel” · pulses 0"
     );
+    // The east block and south branch form a corner facing neither passive load.
+    assert_eq!(
+        read_log(&mut life, &mut w, log, "inspect"),
+        "Log “Signal” · pulses 0"
+    );
+    assert!(life.change(&mut w, east, Block::Air));
+    life.machines.edit(&mut w, east, [0., 0., 1.], [0, -1, 0]);
+    for _ in 0..3 {
+        life.tick(&mut w, &[]);
+    }
+    assert_eq!(life.machines.signal(wire), 15);
+    assert_eq!(life.machines.signal(branch), 14);
+    assert_eq!(life.logic.output(P, at(&mut w, P)), 0);
     assert_eq!(
         read_log(&mut life, &mut w, log, "inspect"),
         "Log “Signal” · pulses 1"
@@ -508,6 +524,7 @@ fn powered_dust_must_point_at_the_command_block() {
     for _ in 0..3 {
         life.tick(&mut w, &[]);
     }
+    assert_eq!(life.machines.signal(wire), 15);
     assert_eq!(life.logic.output(P, at(&mut w, P)), 1);
     assert_eq!(life.world_time(), 13000);
 }

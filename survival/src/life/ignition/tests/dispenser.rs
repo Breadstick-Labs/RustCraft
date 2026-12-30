@@ -1,7 +1,8 @@
 use super::*;
 
 const DEVICE: Cell = [5, 116, 5];
-const SWITCH: Cell = [5, 117, 5];
+// A lever on top also powers the cell above the target, firing a second dispenser.
+const SWITCH: Cell = [5, 116, 6];
 const NORTH: Point = [0., 0., -1.];
 
 fn rig(block: Block, item: u16) -> (Life, World) {
@@ -73,6 +74,8 @@ fn charges_prime_without_erasing_the_outlet_but_flint_consumes_placed_tnt() {
     life.machines.edit(&mut w, TARGET, NORTH, [0, -1, 0]);
     assert!(life.machines.load_dispenser(&mut w, TARGET, 332, 0, 1));
     fire(&mut life, &mut w);
+    assert_eq!(life.machines.signal(DEVICE), 15);
+    assert_eq!(life.machines.signal(TARGET), 0);
     assert_eq!(at(&mut w, TARGET).launch_id(), 23);
     assert!(life.machines.dispenser_stacks(TARGET).eq([(332, 0, 1)]));
     assert!(life.machines.dispenser_stacks(DEVICE).next().is_none());
