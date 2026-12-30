@@ -92,8 +92,8 @@ fn dispensed_armor_counts_on_equip_and_never_on_reservation() {
     ] {
         let (mut life, mut w, mut a, mut p) = rig(Stack::one(id));
         if goal == Goal::NetheriteArmor {
-            for i in 0..3 {
-                a.pack.items.belt[i] = Some(Stack::one(668 + i as u16));
+            for (slot, id) in a.pack.items.belt.iter_mut().zip(668..=670) {
+                *slot = Some(Stack::one(id));
             }
         }
         // The initial inventory pass ran well before this dispenser fired.
@@ -130,6 +130,63 @@ fn a_chest_hides_dispensed_armor_until_the_player_inventory_returns() {
         assert!(!a.journal.has(Goal::IronArmor));
         life.close(&mut a, p.feet);
         assert_eq!(a.journal.has(Goal::IronArmor), keep);
+    }
+}
+
+#[test]
+fn loading_an_open_chest_preserves_pending_equipment_and_its_reward() {
+    use crate::{
+        life::{AchievementEdit, AchievementSelection::Only, Station},
+        progress::Goal,
+    };
+    for (item, goal) in [(306, Goal::IronArmor), (671, Goal::NetheriteArmor)] {
+        for revoke in [false, true] {
+            let piece = Stack::one(item);
+            let (mut life, mut w, mut a, p) = rig(piece);
+            if goal == Goal::NetheriteArmor {
+                for (slot, id) in a.pack.items.belt.iter_mut().zip(668..=670) {
+                    *slot = Some(Stack::one(id));
+                }
+            }
+            a.recover_inventory_progress();
+            if revoke {
+                a.gear.armor[piece.armor_slot().unwrap() as usize] = Some(piece);
+                a.received_item(piece);
+                let edit = AchievementEdit {
+                    grant: false,
+                    selection: Only(goal, None),
+                };
+                assert_eq!(edit.apply(&mut a), Ok(1));
+                a.gear.armor = [None; 4];
+                a.finish_inventory_changes();
+            }
+            let mut expected = a.gear.clone();
+            a.station = Station::Chest([5, 115, 4]);
+            pulse(&mut life, &mut w, &a, &p);
+            life.equip_dispensed_armor(&mut a);
+            assert!(!a.journal.has(goal));
+            for _ in 0..2 {
+                a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+                assert!(matches!(a.station, Station::Chest(_)));
+                a.recover_inventory_progress();
+                a.finish_inventory_changes();
+                assert!(!a.journal.has(goal));
+                assert_eq!(
+                    (a.gear.levels, a.gear.progress),
+                    (expected.levels, expected.progress)
+                );
+            }
+            life.close(&mut a, p.feet);
+            assert!(a.public_achievements().has(goal));
+            expected.gain(goal.xp());
+            a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+            a.recover_inventory_progress();
+            assert!(a.journal.has(goal));
+            assert_eq!(
+                (a.gear.levels, a.gear.progress),
+                (expected.levels, expected.progress)
+            );
+        }
     }
 }
 

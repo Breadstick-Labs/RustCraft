@@ -27,8 +27,8 @@ fn a_changed_slot_checks_its_own_item_and_every_complete_set() {
         ..Stack::one(264)
     });
     a.pack.items.belt[1] = Some(Stack::one(4));
-    for i in 0..4 {
-        a.pack.items.bag[i] = Some(Stack::one(668 + i as u16));
+    for (slot, id) in a.pack.items.bag.iter_mut().zip(668..=671) {
+        *slot = Some(Stack::one(id));
     }
     a.recover_inventory_progress();
     for goal in [Goal::Diamonds, Goal::NetheriteArmor] {
@@ -104,12 +104,15 @@ fn a_chest_delays_offhand_changes_but_the_pack_still_sees_complete_sets() {
         a.gear.offhand.as_mut().unwrap().count += 1;
         a.finish_inventory_changes();
         assert!(!a.journal.has(Goal::Diamonds));
-        for i in 0..3 {
-            a.pack.items.bag[i] = Some(Stack::one(668 + i as u16));
+        for (slot, id) in a.pack.items.bag.iter_mut().zip(668..=670) {
+            *slot = Some(Stack::one(id));
         }
         a.gear.armor[3] = Some(Stack::one(671));
         a.finish_inventory_changes();
         assert!(a.journal.has(Goal::NetheriteArmor));
+        assert!(!a.journal.has(Goal::Diamonds));
+        a = reload(&a);
+        a.recover_inventory_progress();
         assert!(!a.journal.has(Goal::Diamonds));
         if undo {
             a.gear.offhand = Some(Stack::one(264));
