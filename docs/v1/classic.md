@@ -31,7 +31,9 @@ Compared with the preceding 1.6 development build, the widths stayed the same. T
 
 Of the same-size sheets, Armor, Cow, Enderman, Equipment, Rabbit, Tack, TraderDrink, Turtle, Weapons and WolfArmor kept their named panel rectangles. The other 52 have changes to the part list or the rectangles. Check those layouts even when the file loads successfully.
 
-If a panel kept the same name, width, height and depth, its coordinates stayed the same. Compare the last column of both lists as well. A change between `fixed` and `tint` can affect a painted mask even when the panel fits.
+If a panel kept the same name, width, height and depth, its coordinates stayed the same. Check the last column of both lists before copying an old mask. On Cat, Dolphin, Fox, GlowSquid, Llama, TraderLlama and Wolf, some panels switched between `fixed` and `tint` while staying in place.
+
+The face map reports **Unused space past the last part** on three built-in sheets. Keep the margins on ArmorStand (160 × 160), Endermite (24 × 56) and Mannequin (128 × 128). Cropping those PNGs will stop Studio from loading the replacement.
 
 ## Placed models
 
