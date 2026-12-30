@@ -52,12 +52,8 @@ pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
         ),
         36 => super::MACHINERY.opaque(if face == 0 { 7 } else { 6 }, x, y),
 
-        63 | 68 => match (u, y) {
-            (1, 7..=8) => DARK,
-            (_, 0 | 7 | 15) => [126, 76, 43],
-            (_, 1 | 8) => [221, 166, 97],
-            _ => [184, 128, 73],
-        },
+        63 | 68 => super::timber::sanded(0, x, y),
+
         70 | 77 => {
             // Both controls are cut out of the local stone, with their own
             // terrain slots so a pack can paint the contact independently.
@@ -84,26 +80,30 @@ pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
             _ => building::slab(face, x, y),
         },
         75 | 76 => {
-            let lit = id == 76;
-            match (face, y) {
-                (2, _) => [103, 58, 42],
-                (0, 6) => DARK,
-                (0, 7..=15) if x % 4 == 1 => [175, 111, 59],
-                (0, 7..=15) => [139, 80, 42],
-                (_, 0..=2) if lit && u >= 6 => [255, 197, 90],
-                _ if lit => POWER,
-                _ => [115, 34, 28],
-            }
+            let [_, r, g, b] = super::power::torch(face, x, y, id == 76).to_be_bytes();
+            [r, g, b]
         }
-        93 | 94 => match (u, v) {
-            _ if face == 2 => [114, 119, 121],
-            (6 | 7, 3..=5) if id == 94 => [255, 170, 62],
-            (6 | 7, 3..=5) => [106, 44, 41],
-            (7, _) if id == 94 => POWER,
-            (7, _) => RED,
-            _ if rim == 0 => IRON,
-            _ => [204, 200, 183],
+        // Flat fallbacks for the procedural repeater, including its
+        // two sockets, four stops and a redstone contact under the posts.
+        93 | 94 => match (face, u, v) {
+            (2, _, 0) | (2, 0, _) => [103, 93, 90],
+            (2, _, _) => [124, 117, 113],
+            (0, _, 0) => [122, 112, 105],
+            (0, _, 1) => [166, 156, 142],
+            (1, 6.., 3..=4) if id == 94 => [255, 147, 80],
+            (1, 6.., 3..=4) => [93, 25, 41],
+            (1, 7, _) => {
+                if id == 94 {
+                    POWER
+                } else {
+                    RED
+                }
+            }
+            (1, 4..=6, 5 | 7) => [158, 147, 128],
+            (1, _, 0) | (1, 0, _) => IRON,
+            _ => [219, 211, 191],
         },
+
         _ => unreachable!(),
     }
 }

@@ -169,7 +169,7 @@ fn lamp(x: u32, y: u32, on: bool) -> u32 {
     glass[usize::from(LEAD[y as usize][x as usize] - b'0')]
 }
 
-fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
+pub(super) fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
     let u = x % 6;
     match face {
         0 if matches!(y, 5 | 9) && on => {
