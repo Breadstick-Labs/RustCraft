@@ -16,7 +16,9 @@ pub(super) fn wisp(m: &mut Model) {
         let w = wing([5 * s, 13, 4]);
         let first = m.vertices.len();
         m.part(w, [9 * s, 14, 8], [10, 2, 8], shade(coat, 15));
-        m.part(w, [19 * s, 16, 13], [17, 1, 11], glint);
+        // Sink the thin upper lobe halfway into the vein. From below,
+        // even half a grid unit of daylight separates the two pieces.
+        m.part(w, [19 * s, 15, 13], [17, 1, 11], glint);
         let lobe = m.vertices.len();
         m.part(w, [15 * s, 14, 13], [13, 1, 9], coat);
         m.tilt(lobe, [9 * s, 14, 10], [0, 0, -30 * s]);
@@ -254,6 +256,34 @@ fn side_heads_straddle_their_own_launch_positions() {
             count[usize::from(x > 0.)] += 1;
         }
         assert!(count[0] > 0 && count[0] == count[1]);
+    }
+}
+
+#[test]
+fn wisp_wings_meet_their_veins_on_both_sides() {
+    use glam::Vec3;
+
+    for kind in [Allay, Vex] {
+        let mut mesh = Vec::new();
+        wisp(&mut rig(&mut mesh, [0.; 3], kind, 0, false));
+        for joint in [joints::HINGE.id(6), joints::HINGE.id(7)] {
+            let mut wing = mesh.chunks_exact(36).filter(|v| v[0].tile as u8 == joint);
+            let vein = wing.next().unwrap();
+            // Undo the rest tilt by projecting onto the vein's three
+            // perpendicular edges. An axis-aligned box hides the gap.
+            let base = Vec3::from(vein[0].pos);
+            let axes = [1, 5, 7].map(|i| Vec3::from(vein[i].pos) - base);
+            assert_eq!(wing.clone().count(), 2);
+            for lobe in wing {
+                assert!(
+                    lobe.iter().any(|v| axes.iter().all(|axis| {
+                        let along = (Vec3::from(v.pos) - base).dot(*axis);
+                        along > 0. && along < axis.length_squared()
+                    })),
+                    "{kind:?} wing {joint} misses its vein"
+                );
+            }
+        }
     }
 }
 
