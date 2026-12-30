@@ -333,6 +333,39 @@ fn dragon_fireball_creates_collectable_breath_and_preserves_surplus_glass() {
 }
 
 #[test]
+fn a_second_spray_in_the_same_turn_keeps_the_last_connected_attacker() {
+    use crate::progress::Goal;
+    for second in [None, Some(18)] {
+        let mut l = Life::default();
+        let mut w = World::new(92);
+        let mut first = Explorer {
+            owner: 17,
+            ..Default::default()
+        };
+        l.entity(AIM.feet, Body::Creature(Creature::Pillager), 10);
+        l.set_combat_roster(std::iter::once(first.owner));
+        for (owner, grade) in [(Some(first.owner), Grade::Base), (second, Grade::Strong)] {
+            l.alchemy.sprays.push(Spray {
+                at: AIM.feet,
+                margin: 0.,
+                formula: Formula::find(Kind::Harming, grade).unwrap(),
+                owner,
+                witch: None,
+            });
+        }
+        // The six-point first dose earns ordinary credit. Only the
+        // unclaimed second dose is lethal, so there is no direct kill.
+        assert!(l.apply_bottles().is_empty());
+        let victim = l.entities.remove(0);
+        assert_eq!(victim.health, 0);
+        l.finish_creature(&mut w, victim, 0);
+        l.deliver_progress(&mut first);
+        assert!(first.journal.has(Goal::Enemy));
+        assert!(!first.journal.has(Goal::Hero));
+    }
+}
+
+#[test]
 fn a_thrower_who_left_cannot_replace_a_live_attacker_at_splash_impact() {
     use crate::progress::Goal;
     for connected in [true, false] {

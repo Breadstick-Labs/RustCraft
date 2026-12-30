@@ -178,9 +178,9 @@ impl Alchemy {
         e: &mut Entity,
         kind: Creature,
         cap: u16,
-        undead: bool,
         hands: &mut rescue::Hands<'_>,
         protected: bool,
+        roster: &achievements::CombatRoster,
     ) -> Option<u64> {
         let PressureBody::Creature { radius, height } = e.pressure_body() else {
             return None;
@@ -196,7 +196,7 @@ impl Alchemy {
         let mut doused_by = None;
         for s in &self.sprays {
             if s.formula.kind() == Kind::Water && body.water_fraction(s.at) > 0. {
-                doused_by = s.owner;
+                doused_by = roster.resolve(s.owner);
             }
         }
         let mut incoming = Vec::new();
@@ -207,7 +207,7 @@ impl Alchemy {
             }
             match hit.dose.effect {
                 Effect::Healing | Effect::Harming => {
-                    let harm = (hit.dose.effect == Effect::Harming) ^ undead;
+                    let harm = (hit.dose.effect == Effect::Harming) ^ conditions::undead(kind);
                     let delta = hit.instant(harm);
                     if harm {
                         if hit
@@ -216,13 +216,16 @@ impl Alchemy {
                         {
                             continue;
                         }
-                        if self.magic_damage(e, delta, hit.owner, hands, protected)
+                        // A disconnected thrower's dose can hurt without
+                        // replacing a live player's hit from this same tick.
+                        let owner = roster.resolve(hit.owner);
+                        if self.magic_damage(e, delta, owner, hands, protected)
                             && hit.witch.is_some()
                         {
                             self.witch_hits.insert(e.id);
                         }
                         if e.health == 0 {
-                            killed_by = hit.owner;
+                            killed_by = owner;
                         }
                     } else {
                         self.potion_heal(e, delta, cap);
