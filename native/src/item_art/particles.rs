@@ -14,7 +14,35 @@ pub(crate) fn blast_patch(age: u64, life: u64, seed: u32) -> u32 {
     (BLAST + frame) | ((seed & 3) << 16)
 }
 
+// Four weather cells, the sun and eight moon phases use the gap after
+// the record fragments and before signs. See sky_light in voxel.wgsl.
+const WEATHER_X: u32 = 3 * 16;
+const WEATHER_Y: u32 = 43 * 16;
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum WeatherMask {
+    Rain,
+    Snow,
+    Splash,
+    Drip,
+}
+
+impl WeatherMask {
+    // The fourth instance lane stores one 8px cell address. A new frame
+    // changes the UVs alone, so a shaft needs no extra vertices or buffers.
+    pub(crate) fn frame(self, n: u32) -> f32 {
+        let x = WEATHER_X / 8 + 2 * self as u32 + (n & 1);
+        let y = WEATHER_Y / 8 + ((n >> 1) & 1);
+        (y * 32 + x) as f32
+    }
+}
+
 pub(super) fn install(sheet: &mut image::RgbaImage) {
+    let sky = image::load_from_memory(include_bytes!("../../assets/classic/weather.png"))
+        .expect("weather, sun and moon phases")
+        .into_rgba8();
+    assert_eq!(sky.dimensions(), (13 * 16, 16));
+    image::imageops::replace(sheet, &sky, WEATHER_X.into(), WEATHER_Y.into());
     let sprites = image::load_from_memory(include_bytes!("../../assets/classic/particles.png"))
         .expect("built-in particle frames")
         .into_rgba8();
@@ -58,6 +86,37 @@ impl Particle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sky_art_matches_the_eight_world_phases_and_all_sixteen_weather_masks() {
+        let sheet = super::super::sprite_sheet();
+        let mut frames = std::collections::HashSet::new();
+        for style in [
+            WeatherMask::Rain,
+            WeatherMask::Snow,
+            WeatherMask::Splash,
+            WeatherMask::Drip,
+        ] {
+            for i in 0..4 {
+                let n = style.frame(i) as u32;
+                let tile =
+                    image::imageops::crop_imm(sheet, (n % 32) * 8, (n / 32) * 8, 8, 8).to_image();
+                let cover = tile.pixels().filter(|p| p[3] > 0).count();
+                assert!((8..60).contains(&cover));
+                assert!(frames.insert(tile.into_raw()));
+            }
+        }
+        let sun = image::imageops::crop_imm(sheet, 112, 688, 16, 16).to_image();
+        assert!(sun.pixels().all(|p| p[3] == 255 && p[0] >= p[2]));
+        // Same cycle used by wildlife, with the new moon at day four.
+        for (day, lit) in [256, 192, 128, 64, 0, 64, 128, 192].into_iter().enumerate() {
+            let phase =
+                image::imageops::crop_imm(sheet, 128 + 16 * day as u32, 688, 16, 16).to_image();
+            assert!(phase.pixels().all(|p| p[3] == 255));
+            assert_eq!(phase.pixels().filter(|p| p[0] >= 90).count(), lit);
+            assert!(frames.insert(phase.into_raw()));
+        }
+    }
 
     #[test]
     fn blast_opens_in_place_between_the_bundles_and_hopper() {
