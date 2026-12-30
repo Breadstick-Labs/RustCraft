@@ -1959,6 +1959,43 @@ mod tests {
     }
 
     #[test]
+    fn variant_slots_keep_distinct_visible_paint_in_the_assembled_atlas() {
+        // A catalog row may share another row's tile (e.g. an overlay).
+        // Compare distinct locations, including loads absent from Creative.
+        let mut slots = BTreeMap::new();
+        let entries = items();
+        for e in entries.iter().filter(|e| e.tiles.sprite.is_some()) {
+            slots.insert(item_art::sprite_origin(e.stack), e.stack);
+        }
+        for stack in entries.iter().map(|e| e.stack).filter(|s| s.is_bundle()) {
+            // Keep one ticket and vary only the six low weight bits.
+            for weight in 1..=64 {
+                let bag = Stack {
+                    meta: 4 << 6 | (weight - 1),
+                    ..stack
+                };
+                assert!(bag.valid());
+                let pos = item_art::sprite_origin(bag);
+                if let Some(previous) = slots.insert(pos, bag) {
+                    assert_eq!(previous.id, bag.id);
+                }
+            }
+        }
+        let atlas = item_art::sprite_sheet();
+        let mut seen = std::collections::HashMap::new();
+        for ([x, y], stack) in slots {
+            let pixels = (0..256)
+                .map(|i| atlas[(x + i % 16, y + i / 16)].0)
+                .map(|p| if p[3] == 0 { [0; 4] } else { p })
+                .collect::<Vec<_>>();
+            assert!(pixels.iter().any(|p| p[3] != 0), "empty {stack:?}");
+            if let Some(other) = seen.insert(pixels, stack) {
+                panic!("identical sprite tiles for {stack:?} and {other:?}");
+            }
+        }
+    }
+
+    #[test]
     fn source_lookup_includes_placed_materials_and_all_variants() {
         let entries = items();
         let find = |query: &str| {
