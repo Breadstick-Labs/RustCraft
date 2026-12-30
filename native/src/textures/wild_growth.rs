@@ -49,50 +49,64 @@ pub(crate) fn pigment(b: Block) -> [u8; 3] {
     }
 }
 
-// Split lilac ribs meet at the center of the knot. The grain returns to
-// the same width at both ends so a branch can continue along either axis.
-const KNOT: [&[u8; 16]; 16] = [
-    b"1122143322112211",
-    b"1221133221143221",
-    b"2221032211432212",
-    b"2110032113321122",
-    b"1133032113211221",
-    b"1344321001233221",
-    b"3322342102344322",
-    b"2211234333211233",
-    b"3211023432110122",
-    b"2331122334322112",
-    b"1223232012343321",
-    b"1134321101233211",
-    b"1233211310022112",
-    b"2222103421122212",
-    b"2211144321111222",
-    b"1122143322112211",
+// The ribs die away at the shoulder and return on the thinner joint.
+// The two outer pixels run onto the sides of the raised corolla.
+const KNOT: Tile = [
+    b"1121322234310132",
+    b"1212212334211222",
+    b"2120112332201322",
+    b"1200011222110023",
+    b"2321442331344112",
+    b"3321321102233112",
+    b"2113310021133211",
+    b"1013201334102101",
+    b"1023101232101321",
+    b"1122100122011332",
+    b"2323321011232232",
+    b"3211432211344212",
+    b"2210112221110021",
+    b"2231023332110112",
+    b"1212133443221113",
+    b"1121322234310132",
 ];
 
-fn chorus(slot: u32, x: usize, y: usize) -> usize {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let bark = usize::from(KNOT[y][x] - b'0');
-    if slot == 2 || u.min(v) < 3 {
-        return bark;
-    }
-    // Four rounded, cleft petals and a recessed throat. When dry only
-    // the amber seed remains visible between the curled purple scales.
-    let (r, t) = (u.min(v), u.max(v));
-    match (slot, r, t) {
-        (1, 7, 7) => 5,
-        (1, 6, 6..=7) => 0,
-        (1, 4..=5, 7) => 4,
-        (1, _, _) => bark,
-        (_, 3, 3..=4) => 1,
-        (_, 3, 7) | (_, 7, 7) => 4,
-        (_, 3, _) | (_, 4, 4) => 6,
-        (_, 6, 6..=7) => 7,
+const BUD: Tile = [
+    b"1223232212233132",
+    b"2321112221011222",
+    b"3110122443320011",
+    b"2103436799863212",
+    b"1027894788876312",
+    b"2238899788779821",
+    b"2127888777899731",
+    b"2166776678998632",
+    b"1368877898778422",
+    b"2379987988676312",
+    b"1268878887787721",
+    b"1137766788897312",
+    b"1103443678862112",
+    b"3211012334321023",
+    b"2322332101012132",
+    b"1221322122332232",
+];
 
-        (_, 5, 5..=6) | (_, 4, 7) => 9,
-        _ => 8,
-    }
-}
+const HUSK: Tile = [
+    b"1223232212233132",
+    b"2321112221011222",
+    b"3110122443320011",
+    b"2103421234313212",
+    b"1024420333204312",
+    b"2123431132103321",
+    b"2110221011021331",
+    b"2121011550133222",
+    b"1333210530111022",
+    b"2321210101210412",
+    b"1232101321333421",
+    b"1144312322233212",
+    b"1103312431120112",
+    b"3211012334321023",
+    b"2322332101012132",
+    b"1221322122332232",
+];
 
 // Broad ribbons of flesh are interrupted by short, tapered fibers.
 // The pore face is exposed where the stem grows into another block.
@@ -193,8 +207,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 
         let colors: [u32; 10] = match id {
             4301 | 4302 => [
-                0x2a182e, 0x43294b, 0x5e3b66, 0x78537f, 0x976c9d, 0xe1ca88, 0xab88ae, 0xddc7de,
-                0xf3e5f7, 0xfff9ff,
+                0x271329, 0x39203e, 0x502954, 0x6c4370, 0x916193, 0xdcbc8d, 0xb18cb5, 0xdbc2de,
+                0xf0ddf2, 0xfff8fd,
             ],
 
             4303 => [
@@ -211,7 +225,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             for y in 0..16 {
                 for x in 0..16 {
                     let mark = match id {
-                        4301 | 4302 => chorus(slot, x, y),
+                        4301 | 4302 => {
+                            usize::from([&BUD, &HUSK, &KNOT][slot as usize][y][x] - b'0')
+                        }
                         4303 => stem(slot == 4, x, y),
                         _ => shelf((slot - 8) / 4 % 4, slot >= 24, slot % 4, x, y),
                     };

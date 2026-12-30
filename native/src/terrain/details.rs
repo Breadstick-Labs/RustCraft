@@ -417,11 +417,11 @@ pub(crate) fn lectern_rise(block: Block, x: f32, y: f32, z: f32) -> f32 {
 // actual neighbors and full-length arms from the collision resolver.
 pub(crate) fn portable_parts(block: Block, shape: &Shape) -> &[Bounds] {
     const CUTTING: [Bounds; 5] = [
-        piece([1, 3, 3], [3, 13, 13]),
-        piece([3, 3, 1], [13, 13, 3]),
+        piece([1, 4, 4], [3, 12, 12]),
+        piece([4, 4, 1], [12, 12, 3]),
         piece([3, 1, 3], [13, 15, 13]),
-        piece([3, 3, 13], [13, 13, 15]),
-        piece([13, 3, 3], [15, 13, 13]),
+        piece([4, 4, 13], [12, 12, 15]),
+        piece([13, 4, 4], [15, 12, 12]),
     ];
     if block == Block::ChorusPlant {
         &CUTTING
