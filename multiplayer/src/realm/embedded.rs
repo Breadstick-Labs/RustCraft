@@ -64,6 +64,7 @@ impl SlotState<'_> {
             self.other_life,
         )?;
         let mut sim = Simulation::new(self.world.seed(), home, self.explorer.mode)?;
+        self.set_achievement_chat(&mut sim, self.life.rules.show_advancement_messages);
         self.explorer.recover_inventory_progress();
         // A local camera can preview movement before the first simulated step.
         self.explorer
@@ -97,6 +98,17 @@ impl SlotState<'_> {
         })
     }
 
+    // The first visitor to an unsaved dimension adopts its simulation
+    // layer. Keep that layer in sync even before its terrain is parked.
+    fn set_achievement_chat(&mut self, sim: &mut Simulation, show: bool) {
+        for life in std::iter::once(&mut *self.life)
+            .chain(self.other_life.values_mut())
+            .chain(sim.layers.values_mut().map(|layer| &mut layer.life))
+        {
+            life.rules.show_advancement_messages = show;
+        }
+    }
+
     fn exchange(&mut self, sim: &mut Simulation, active: Dimension) {
         sim.locations.take();
         swap(self.player, &mut sim.online.get_mut(&OWNER).unwrap().player);
@@ -127,11 +139,11 @@ impl SlotState<'_> {
     /// permission and chat queues, even when entered at the owner's keyboard.
     pub fn private_command(
         &mut self,
-        _driver: &Embedded,
+        driver: &mut Embedded,
         edit: crate::commands::OwnerEdit<'_>,
     ) -> Result<String, &'static str> {
         #[cfg(not(target_arch = "wasm32"))]
-        if _driver.sharing.is_some() {
+        if driver.sharing.is_some() {
             return Err("Use the host console while sharing");
         }
         match edit {
@@ -144,10 +156,7 @@ impl SlotState<'_> {
             }
             crate::commands::OwnerEdit::AdvancementMessages(value) => {
                 if let Some(show) = value {
-                    self.life.rules.show_advancement_messages = show;
-                    for life in self.other_life.values_mut() {
-                        life.rules.show_advancement_messages = show;
-                    }
+                    self.set_achievement_chat(&mut driver.local.simulation, show);
                 }
                 Ok(crate::commands::advancement_messages(
                     self.life.rules.show_advancement_messages,
@@ -239,7 +248,7 @@ mod tests {
     use rustcraft_voxel::Block;
 
     #[test]
-    fn the_private_owner_can_mute_achievement_chat_before_sharing() -> Result<()> {
+    fn the_private_owner_keeps_achievement_chat_settings_on_first_visit_and_reload() -> Result<()> {
         use crate::commands::{Role, solo};
         let mut slot = SlotState {
             player: &mut Player::new(71),
@@ -249,24 +258,32 @@ mod tests {
             parked: &mut BTreeMap::new(),
             other_life: &mut BTreeMap::new(),
         };
-        for dim in [Dimension::Nether, Dimension::End] {
-            slot.parked.insert(
-                dim,
-                World::with_generator(71, dim.generator_for(Generator::CURRENT)),
-            );
-            slot.other_life.insert(dim, Life::default());
-        }
+        slot.player.relocate([0.5, 119., 0.5]);
+        slot.world.set(0, 118, 0, Block::Stone);
+        slot.world.set(0, 119, 0, Block::EndPortal);
         let mut driver = slot.open()?;
-        for show in [false, true] {
+        for (set, show) in [(true, false), (false, false), (true, true)] {
             let query = "/gamerule show_advancement_messages";
-            for line in [format!("{query} {show}"), query.to_owned()] {
-                let reply = solo(&line, Role::SoloCheats, |edit| {
-                    slot.private_command(&driver, edit)
+            if !set {
+                driver = slot.open()?;
+                assert!(
+                    !driver.local.simulation.layers[&Dimension::Nether]
+                        .life
+                        .rules
+                        .show_advancement_messages
+                );
+            }
+            let edit = set.then(|| format!("{query} {show}"));
+            for line in edit.iter().map(String::as_str).chain([query]) {
+                let reply = solo(line, Role::SoloCheats, |edit| {
+                    slot.private_command(&mut driver, edit)
                         .map_err(anyhow::Error::msg)
                 })?;
                 assert_eq!(reply, format!("show_advancement_messages = {show}"));
             }
             slot.advance(&mut driver);
+            assert_eq!(slot.explorer.journey.dimension, Dimension::End);
+            assert!(slot.other_life.contains_key(&Dimension::Overworld));
             assert_eq!(slot.life.rules.show_advancement_messages, show);
             assert!(
                 slot.other_life

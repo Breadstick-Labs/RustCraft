@@ -79,7 +79,12 @@ impl Desktop {
         // Remote progress is captured from accepted frames, never from
         // predicted clicks or the temporary empty pack during login.
         if self.menu == Menu::Play && !self.online.playing {
-            self.journal.observe(&self.explorer.journal);
+            let announce = self.life.rules.show_advancement_messages;
+            // A shared slot already receives the host's chat log.
+            #[cfg(not(target_arch = "wasm32"))]
+            let announce = announce && !self.sharing();
+            self.journal
+                .observe_local(&self.explorer, announce.then_some(&mut self.chat));
         }
         let locked = self.menu == Menu::Play && super::input::locked(&self.explorer);
         let room = ctx.screen_rect().size();

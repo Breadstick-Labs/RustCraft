@@ -27,6 +27,7 @@ enum At {
     Slot,
     Parked,
     Layer,
+    Rules,
     Environment,
     Sharing,
     Guests,
@@ -54,6 +55,7 @@ impl At {
     fn template(self) -> Option<&'static Value> {
         match self {
             Self::Layer => Some(&LIFE),
+            Self::Rules => Some(&LIFE["rules"]),
             Self::Environment => Some(&LIFE["environment"]),
             Self::Explorer => Some(&EXPLORER),
             Self::Player => Some(&PLAYER),
@@ -76,6 +78,7 @@ impl At {
             (Root, "explorers") => Pairs(&Explorer),
             (Root, "players") => Pairs(&Player),
             (Root | Slot, "life") | (Parked, _) => Layer,
+            (Layer, "rules") => Rules,
             (Layer, "environment") => Environment,
             (Root | Slot, "other_life") => Parked,
             (Root | Slot, "explorer") => Explorer,
@@ -143,6 +146,17 @@ impl Missing {
                 // also predate recipe lessons, rocket flight and furniture.
                 // Version 4 is the first that guarantees all these fields.
                 let missing = match (at, key.as_str()) {
+                    // Early v4 journals also predate the chat switch. In
+                    // every version its absence means announcements are on.
+                    (At::Rules, "show_advancement_messages") => continue,
+                    // The original v2 and v3 writers emitted neither switch.
+                    // A checkpoint with only half the pair is still damaged.
+                    (At::Rules, "water_source_conversion" | "lava_source_conversion")
+                        if !names.contains("water_source_conversion")
+                            && !names.contains("lava_source_conversion") =>
+                    {
+                        &self.since_v4
+                    }
                     (At::Explorer, "marks" | "rocket_boost")
                     | (At::Journey, "nether_origin" | "last_death")
                     | (At::Gear, "lapis_required")
@@ -393,6 +407,65 @@ mod tests {
                 let error = verify(&broken).unwrap_err();
                 assert!(error.to_string().contains(key), "{path} {key} {error}");
             }
+        }
+    }
+
+    #[test]
+    fn earlier_rule_sets_load_in_active_and_parked_layers_without_hiding_damage() {
+        let verify = |r: &Value| check(&serde_json::to_vec(r).unwrap());
+        for version in [2, 3, 4] {
+            let mut life = LIFE.clone();
+            if version == 2 {
+                life["charged_creepers"] = json!([]);
+                life["creeper_fuses"] = json!({});
+                life["environment"]["shorn"] = json!([]);
+            }
+            let rules = life["rules"].as_object_mut().unwrap();
+            rules.remove("show_advancement_messages").unwrap();
+            let mut root = json!({
+                "info":{"life":life}, "slot":{"other_life":{"Nether":life}},
+                "life":life, "other_life":{"End":life},
+                "schema":{"data_version":version,"registry":super::super::REGISTRY}
+            });
+            verify(&root).unwrap();
+            for path in [
+                "/life",
+                "/info/life",
+                "/slot/other_life/Nether",
+                "/other_life/End",
+            ] {
+                let mut old = root.clone();
+                let rules = format!("{path}/rules");
+                for key in ["water_source_conversion", "lava_source_conversion"] {
+                    old.pointer_mut(&rules)
+                        .unwrap()
+                        .as_object_mut()
+                        .unwrap()
+                        .remove(key)
+                        .unwrap();
+                    if version == 4 || key == "water_source_conversion" {
+                        assert!(verify(&old).is_err(), "v{version} {rules} {key}");
+                    } else {
+                        verify(&old).unwrap();
+                    }
+                }
+                let layer: Life =
+                    serde_json::from_value(root.pointer(path).unwrap().clone()).unwrap();
+                assert!(layer.rules.show_advancement_messages);
+                let mut damaged = root.clone();
+                damaged
+                    .pointer_mut(&rules)
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("pvp")
+                    .unwrap();
+                assert!(verify(&damaged).unwrap_err().to_string().contains("pvp"));
+            }
+            root["life"]["rules"]["show_advancement_messages"] = json!(false);
+            verify(&root).unwrap();
+            let muted: Life = serde_json::from_value(root["life"].clone()).unwrap();
+            assert!(!muted.rules.show_advancement_messages);
         }
     }
 

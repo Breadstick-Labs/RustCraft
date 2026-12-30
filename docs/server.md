@@ -136,7 +136,7 @@ Use a unique single-word name or a full identity key from `/list`. Use the key f
 
 RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
 
-**Control achievement announcements.** Use `/gamerule show_advancement_messages` to check the world’s setting. Add `false` to mute shared achievement messages or `true` to announce future awards. Players still get personal notices, journal progress and XP. Turning announcements back on keeps earlier awards quiet. You can also set the rule before sharing a private save.
+**Control achievement announcements.** Use `/gamerule show_advancement_messages` to check the world’s setting. Add `false` to mute achievement messages in chat or `true` to announce future awards. Players still get personal notices, journal progress and XP. Turning announcements back on keeps earlier awards quiet. The rule also controls the private owner’s chat log and follows the world into shared play.
 
 **Correct achievement progress.** With cheats enabled, use `/advancement grant @s only diamonds` to restore a missed diamond award. In a private game, `@s` means you. On a server, an operator can also target a player by name, full identity key or `@a` for everyone online. The server console needs a named player, key or `@a`. Use the journal keys shown in command completion.
 
