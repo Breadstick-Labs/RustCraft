@@ -441,6 +441,38 @@ fn the_first_falling_step_after_a_portable_vertical_gust_earns_the_jump() {
 }
 
 #[test]
+fn only_the_latest_gust_can_earn_a_jump_but_both_keep_the_charge_damage_cap() {
+    use crate::progress::Goal;
+    let (mut life, mut w) = arena();
+    for portable in [false, true] {
+        let (mut a, mut p) = player(7, 7.5);
+        a.wind_height = Some(116.);
+        a.last_height = Some(119.);
+        p.feet[1] = 118.;
+        // A short first attempt has already crossed its peak. A fresh
+        // portable launch must be able to start a new attempt in midair.
+        if portable {
+            life.tick_survival(&mut w, &mut a, p.feet, Descent::default(), true);
+        }
+        life.gust(
+            &mut w,
+            pulse([8.5, 118.25, 7.5], portable, 0),
+            &[wildlife::Observer::new(&a, &p)],
+        );
+        life.take_wind(&w, &mut a, &mut p);
+        assert!(p.launch_velocity().is_some());
+        a = reload(&a);
+        for (y, down) in [(126., false), (125., true)] {
+            life.tick_survival(&mut w, &mut a, [8.5, y, 7.5], Descent::default(), down);
+        }
+        assert_eq!(a.journal.has(Goal::WindJump), portable);
+        life.tick_survival(&mut w, &mut a, [8.5, 116., 7.5], Descent::default(), true);
+        assert_eq!(a.vitals.health, 20);
+        assert_eq!(a.wind_height, None);
+    }
+}
+
+#[test]
 fn gust_scales_with_distance_takes_cover_and_distinguishes_packaged_charges() {
     for (portable, d, lateral, vertical) in [
         (true, 0., 0., 1.092917),

@@ -30,6 +30,10 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) pending_xp: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Box<EffectSample>>,
+    // The first descent consumes the achievement attempt, even if it is
+    // too short. The damage cap in wind_height lasts until touchdown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(in crate::life) wind_spent: bool,
     levitation: Option<f32>,
     lava: Option<(u64, Point)>,
     #[serde(skip)]
@@ -78,6 +82,7 @@ impl JourneyMarks {
             self.levitation = None;
         }
         self.lava = None;
+        self.wind_spent = false;
     }
 
     fn structure(&mut self, world: &World, pos: [i32; 3]) -> Option<Goal> {
