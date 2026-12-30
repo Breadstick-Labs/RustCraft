@@ -100,7 +100,7 @@ impl Life {
             self.library.books.insert(ticket, volume.clone());
         }
         actor.pack = next;
-        actor.journal.crafted(845, count);
+        actor.journal.record_output(845, count);
         true
     }
 }

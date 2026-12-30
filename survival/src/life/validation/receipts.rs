@@ -304,13 +304,13 @@ fn old_saves_recover_proven_crafts_and_live_inventory_without_replaying_statisti
         a.journal = serde_json::from_value(json!({
             "earned": 1, "ticks": 88, "jumps": 3, "deaths": 1, "kills": 5,
             "travel_cm": 123, "mined": {"56": 10},
-            "made": {"58": 0, "297": 4, "116": 1}, "used": {"260": 12}
+            "made": {"58": 0, "274": 1, "297": 4, "116": 1}, "used": {"260": 12}
         }))
         .unwrap();
         for _ in 0..2 {
             a = reload(&a);
             life.record_progress(&mut a, AIM.feet);
-            for g in [Goal::Pack, Goal::Bread, Goal::Table] {
+            for g in [Goal::Pack, Goal::BetterPick, Goal::Bread, Goal::Table] {
                 assert!(a.journal.has(g));
             }
             for g in [
@@ -593,7 +593,8 @@ fn only_committed_unpacking_counts() {
         assert!(a.journal.made.is_empty());
         dest(&mut a, None);
         act(&mut l, &mut w, &mut a, cmd);
-        assert!(a.journal.has(Goal::Diamonds));
+        let on_cursor = matches!(cmd, Command::TakeOutput(_));
+        assert_eq!(a.journal.has(Goal::Diamonds), !on_cursor, "{cmd:?}");
         assert_eq!(a.pack.grid.slots[0], None);
         assert_eq!(a.journal.made[&264], 9);
         let count = a
@@ -605,11 +606,25 @@ fn only_committed_unpacking_counts() {
             .map(|s| s.count)
             .sum::<u8>();
         assert_eq!(count, 9);
-        if matches!(cmd, Command::TakeOutput(_)) {
+        if on_cursor {
+            let before = a.journal.has(Goal::Diamonds);
+            let cursor = a.pack.cursor.unwrap().count;
+            a = reload(&a);
+            l.record_progress(&mut a, AIM.feet);
+            assert!(!a.journal.has(Goal::Diamonds));
+            act(&mut l, &mut w, &mut a, Command::Click(Slot::Belt(3), false));
+            assert_eq!(
+                a.pack.items.belt[3],
+                Some(Stack {
+                    count: 9,
+                    ..Stack::one(264)
+                })
+            );
+            assert!(a.journal.has(Goal::Diamonds));
             record(
                 "journal_receipt",
                 "unpack/57:0",
-                json!({"made":a.journal.made[&264],"cursor":a.pack.cursor.unwrap().count,"earned":a.journal.has(Goal::Diamonds)}),
+                json!({"made":a.journal.made[&264],"cursor":cursor,"before":before,"earned":a.journal.has(Goal::Diamonds)}),
             );
         }
     }

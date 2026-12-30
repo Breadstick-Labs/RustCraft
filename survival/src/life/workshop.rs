@@ -90,7 +90,7 @@ impl Life {
                 consume(slot)
             }
         }
-        a.journal.crafted(offer.result.id, 1);
+        a.journal.record_output(offer.result.id, 1);
         let p = offer.station;
         if offer.power > 0 {
             let roll = self.workshop_roll(w, a);
