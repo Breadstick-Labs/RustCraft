@@ -223,12 +223,19 @@ fn break_block(
 #[test]
 fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
     let mut w = World::new(64);
+    // Only an egg with no escape ledge is available for ordinary harvesting.
+    let mut island = World::with_generator(64, rustcraft_voxel::Generator::Void);
     let silk_pick = enchanted(278, 33, 1);
     let silk_axe = enchanted(279, 33, 1);
     for &b in Block::ALL {
         let id = b.launch_id();
         let held = tool(id);
-        let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
+        let world = if b == Block::DragonEgg {
+            &mut island
+        } else {
+            &mut w
+        };
+        let (ticks, drops) = break_block(world, b, Stack::one(held), 5, Block::Air);
         let protected = b.is_hall_fixture()
             || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229 | 4382 | 4389 | 4390 | 4392..=4400);
         assert_eq!(ticks.is_none(), protected, "{b:?}");
@@ -247,7 +254,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
             } else {
                 Block::Air
             };
-            assert_eq!(w.get(15, 116, -16), removed, "{b:?}");
+            assert_eq!(world.get(15, 116, -16), removed, "{b:?}");
             if matches!(id, 203..=205) {
                 // Compare a blade through each bamboo stage and an axe
                 // through the processed blocks with an unsuitable pick.

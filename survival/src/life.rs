@@ -4214,15 +4214,18 @@ impl Life {
             if attack && aim.hit.is_none() {
                 a.record_attack(self.time);
             }
-            // A fresh press can arrive between mining samples. Holding on
-            // the same face advances the break without repeating the note.
+            // A held swing can reach a new block without a fresh press.
+            // Trigger its attack once, after nearer creatures and frames.
             if let Some((p, _)) = aim.hit
                 && (attack || a.mining_cell() != Some(p))
                 && a.break_delay == 0
                 && a.mode != crate::progress::Mode::Creative
             {
                 let block = at(w, p);
-                if block == Block::NoteBlock {
+                if block == Block::DragonEgg && self.teleport_dragon_egg(w, p) {
+                    a.reset_mining();
+                    return Some(out);
+                } else if block == Block::NoteBlock {
                     self.play_note(w, p, self.machines.note_pitch(p));
                 } else if attack
                     && !mining
