@@ -1,6 +1,8 @@
 use super::*;
 use crate::life::form::DisplayPose;
 
+mod fire;
+
 const SUMMON: &str = "/logic summon mannequin";
 
 #[test]

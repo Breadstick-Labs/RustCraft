@@ -374,6 +374,60 @@ impl Life {
     }
 }
 
+/// Return the burn pulse and the number of individual fire contacts.
+/// The clock is sampled before a flame renews it. A stand in lava stays
+/// alight, but takes no burn pulses until it leaves.
+pub(super) fn fire_tick(
+    w: &mut World,
+    env: &mut crate::environment::Environment,
+    burning: &mut BTreeMap<u64, u64>,
+    displays: &BTreeMap<u64, DisplayState>,
+    mob: Mob,
+    now: u64,
+    griefing: bool,
+) -> (bool, u8) {
+    use rustcraft_voxel::player::{body_cells, body_contact};
+    let read = |p| w.loaded_block(p).unwrap_or(Block::Air);
+    let touch = body_contact(mob.at, mob.radius(), mob.height(), read);
+    let campfire = touch.campfire_damage > 0
+        && !displays
+            .get(&mob.id)
+            .and_then(|d| d.slots[3])
+            .is_some_and(|boots| boots.frost_walker_boots() > 0);
+    let until = burning.get(&mob.id).copied().unwrap_or(0);
+    if until <= now && !touch.fire && !touch.lava && !campfire {
+        return (false, 0);
+    }
+    // An ignition on turn N first counts down on N + 1, including
+    // that turn in the remaining duration.
+    let left = until.saturating_sub(now);
+    let pulse = !touch.water && !touch.lava && left % 20 == 19;
+    let mut duration = if touch.water { 0 } else { left };
+    let mut contacts = 0;
+    if touch.fire {
+        duration = duration.max(160);
+        contacts = body_cells(mob.at, mob.radius(), mob.height())
+            .filter(|&p| read(p).is_fire())
+            .count() as u8;
+    }
+    if campfire {
+        if duration == 0 {
+            duration = 100;
+        } else {
+            contacts += 1;
+        }
+    }
+    if touch.lava {
+        duration = duration.max(300);
+    }
+    if (!griefing && touch.powder_snow.is_some()) || mob.quench(w, env, now, Some(touch)) {
+        burning.remove(&mob.id);
+    } else if duration > left {
+        burning.insert(mob.id, now.saturating_add(duration));
+    }
+    (pulse, contacts)
+}
+
 /// Only a stand falls if its support is mined. Sample the entire downward
 /// sweep so a fast fall cannot pass through a thin top or a slab.
 pub(super) fn settle(
