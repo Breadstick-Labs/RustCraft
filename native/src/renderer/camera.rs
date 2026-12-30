@@ -173,12 +173,14 @@ impl CameraUniform {
             let super::Selection {
                 cell,
                 bounds,
+                recess,
                 octants,
                 board,
             } = target;
             let origin = glam::Vec3::from(cell.map(|v| v as f32));
+            let anchor = origin - glam::Vec3::Y * (f32::from(recess) / 16.);
             let point = |p: [u8; 3]| {
-                (origin + glam::Vec3::from(p.map(f32::from)) / 16.)
+                (anchor + glam::Vec3::from(p.map(f32::from)) / 16.)
                     .extend(1.)
                     .to_array()
             };
@@ -479,6 +481,20 @@ mod tests {
             stair_edges(0x7f).map(|v| v as f32)
         );
         assert_eq!(stairs.realm[3], scene.damage);
+        for (height, top) in [(1, 1.9375), (16, 3.)] {
+            scene.target = Some(crate::renderer::Selection::wire(
+                [1, 2, -1],
+                rustcraft_voxel::shape::Bounds {
+                    min: [0; 3],
+                    max: [16, height, 16],
+                },
+                rustcraft_voxel::Block::SoulSand,
+            ));
+            let wire = CameraUniform::new(&scene, 0.);
+            assert_eq!(wire.selection, [1., 2., -1., 1.]);
+            assert_eq!(wire.box_min[1], 1.875);
+            assert_eq!(wire.box_max[1], top);
+        }
         use rustcraft_voxel::signs::Mount;
         let mut checked = 0;
         let mut furnishings = rustcraft_survival::furnishings::Furnishings::default();

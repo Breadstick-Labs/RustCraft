@@ -1151,6 +1151,10 @@ impl Desktop {
                     return Some(Selection::stairs(cell, stair.octants(neighbors)));
                 }
                 rustcraft_voxel::player::selection_bounds(&mut self.world, cell).map(|bounds| {
+                    if block.launch_id() == 55 {
+                        let base = self.world.get(cell[0], cell[1] - 1, cell[2]);
+                        return Selection::wire(cell, bounds, base);
+                    }
                     Selection::for_block(cell, bounds, self.furnishings.board(cell, block))
                 })
             }),

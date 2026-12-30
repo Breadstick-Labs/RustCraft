@@ -404,6 +404,7 @@ pub struct Landscape {
 pub struct Selection {
     cell: [i32; 3],
     bounds: rustcraft_voxel::shape::Bounds,
+    recess: u8,
     octants: u8,
     board: Option<rustcraft_voxel::signs::Board>,
 }
@@ -413,8 +414,26 @@ impl Selection {
         Self {
             cell,
             bounds,
+            recess: 0,
             octants: 0,
             board: None,
+        }
+    }
+
+    /// Keep the logical mining target while lowering the outline onto
+    /// the support. A climbing strand still reaches the next cell.
+    pub fn wire(
+        cell: [i32; 3],
+        mut bounds: rustcraft_voxel::shape::Bounds,
+        base: rustcraft_voxel::Block,
+    ) -> Self {
+        let recess = rustcraft_voxel::shape::wire_recess(base);
+        if bounds.max[1] == 16 {
+            bounds.max[1] += recess;
+        }
+        Self {
+            recess,
+            ..Self::single(cell, bounds)
         }
     }
 
@@ -448,6 +467,7 @@ impl Selection {
     pub fn stairs(cell: [i32; 3], octants: u8) -> Self {
         Self {
             cell,
+            recess: 0,
             bounds: rustcraft_voxel::shape::Bounds {
                 min: [0; 3],
                 max: [16; 3],
