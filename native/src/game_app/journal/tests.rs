@@ -1,6 +1,53 @@
 use super::*;
 
 #[test]
+fn a_correction_is_quiet_and_rearms_only_the_retracted_achievement() {
+    use rustcraft_survival::life::{AchievementEdit, AchievementSelection, Explorer};
+    let mut j = Journal::default();
+    let mut a = Explorer::default();
+    let start = Instant::now();
+    a.journal.award(Goal::Iron);
+    a.journal.award(Goal::Diamonds);
+    let older = a.journal.clone();
+    j.observe(&a.journal);
+    j.advance(2, start);
+    assert_eq!(j.messages().count(), 2);
+    let remove = AchievementEdit {
+        grant: false,
+        selection: AchievementSelection::Only(Goal::Diamonds, None),
+    };
+    assert_eq!(remove.apply(&mut a), 1);
+    j.observe(&a.journal);
+    j.observe(&older);
+    j.advance(2, start);
+    assert_eq!(j.messages().count(), 1);
+    assert!(j.messages().next().unwrap().ends_with(Goal::Iron.title()));
+    let everything = AchievementEdit {
+        grant: true,
+        selection: AchievementSelection::Everything,
+    };
+    assert_eq!(everything.apply(&mut a), GOALS.len() - 1);
+    j.observe(&a.journal);
+    j.advance(2, start + Duration::from_secs(6));
+    j.advance(2, start + Duration::from_secs(12));
+    assert_eq!(j.messages().count(), 0);
+    // No intermediate snapshot between the revocation and the new pickup.
+    remove.apply(&mut a);
+    a.received_item(rustcraft_survival::Stack::one(264));
+    j.observe(&a.journal);
+    j.observe(&older);
+    j.observe(&a.journal);
+    j.advance(2, start + Duration::from_secs(13));
+    assert_eq!(j.messages().count(), 1);
+    assert!(
+        j.messages()
+            .next()
+            .unwrap()
+            .ends_with(Goal::Diamonds.title())
+    );
+}
+
+#[test]
 fn awards_never_queue_behind_recipes_even_with_one_visible_slot() {
     let mut j = Journal::default();
     let now = Instant::now();

@@ -121,19 +121,32 @@ In game start with **/**. In the server terminal omit the slash. Run `help` to c
 
 **Allow Cheats** unlocks restricted slash commands. For desktop or browser singleplayer, set it during world creation or under **Pause → Settings**. This setting follows each save. New and legacy Creative worlds default to on. Survival and Hardcore default to off. Try `/time set night` while offline. Turning cheats off keeps earlier changes.
 
-On a dedicated server or in Host Game, an operator can use `/cheats off` or `/cheats on`. The console accepts the same commands without a slash. The switch applies immediately to everyone, including the console. It is stored in `cheats.rcnet` in the server world folder and defaults to on for compatibility. Disabling cheats blocks `/time`, `/tp`, `/give`, `/logic` and `/test`. Administration and chat remain available. Enabling cheats never promotes a guest.
+On a dedicated server or in Host Game, an operator can use `/cheats off` or `/cheats on`. The console accepts the same commands without a slash. The switch applies immediately to everyone, including the console. It is stored in `cheats.rcnet` in the server world folder and defaults to on for compatibility. Disabling cheats blocks `/advancement`, `/time`, `/tp`, `/give`, `/logic` and `/test`. Administration and chat remain available. Enabling cheats never promotes a guest.
 
 | Role | Commands |
 | --- | --- |
 | Everyone, including offline players | `/help [command]` or `/?`, `/list`, `/me <action>` |
 | Multiplayer guests, shared owners and agents | Also `/tell <player> <message>`, `/msg` and `/w` |
-| Private owner with cheats | Also `/time [set] day\|night\|<ticks>` |
+| Private owner with cheats | Also `/advancement` for yourself and `/time [set] day\|night\|<ticks>` |
 | Private Creative owner with cheats | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
-| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/cheats on\|off`, `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
+| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/advancement`, `/cheats on\|off`, `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
 
 Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. An operator can grant a specific enchanted book by its catalog key. For example, `/give Pat enchanted_book_unbreaking_3` gives Pat one Unbreaking III book. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
 
 RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
+
+**Correct achievement progress.** With cheats enabled, use `/advancement grant @s only diamonds` to restore a missed diamond award. In a private game, `@s` means you. On a server, an operator can also target a player by name, full identity key or `@a` for everyone online. The server console needs a named player, key or `@a`. Use the journal keys shown in command completion.
+
+| Example | Effect |
+| --- | --- |
+| `/advancement grant Pat only balancedDiet 4` | Credit the fourth food on Pat’s checklist. You can also select a step by name. |
+| `/advancement revoke Pat only diamonds` | Remove one award. Pat keeps the item and can earn the award again on a new pickup. |
+| `/advancement grant Pat until diamonds` | Include the earlier goals on the path to diamonds. |
+| `/advancement grant Pat from diamonds` | Include every goal that follows diamonds on that branch. |
+| `/advancement grant Pat through diamonds` | Include the path to diamonds and every goal that follows it. |
+| `/advancement grant Pat everything` | Complete the journal without sending a burst of notices. |
+
+Both `grant` and `revoke` accept these scopes. Earning a challenge pays its XP once per completion. Revoking it keeps the XP, statistics and recipes. Completing it again pays the reward again. Normal gameplay never requires you to complete earlier goals first.
 
 In Creative with the appropriate operator permissions, try the following in a spare world.
 

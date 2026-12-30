@@ -411,6 +411,32 @@ impl<S> Simulation<S> {
             .map_err(anyhow::Error::msg)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn edit_achievements(
+        &mut self,
+        targets: &[Id],
+        change: rustcraft_survival::life::AchievementEdit,
+    ) -> Result<String> {
+        ensure!(!targets.is_empty(), "No online players");
+        ensure!(
+            targets
+                .iter()
+                .all(|id| self.online.contains_key(id) && self.explorers.contains_key(id)),
+            "Player is offline"
+        );
+        let mut affected = 0;
+        let mut count = 0;
+        for id in targets {
+            let changed = change.apply(self.explorers.get_mut(id).expect("validated player"));
+            affected += usize::from(changed > 0);
+            count += changed;
+        }
+        ensure!(count != 0, "No achievement progress changed");
+        Ok(format!(
+            "Achievement changes · {count} across {affected} player(s)"
+        ))
+    }
+
     pub(crate) fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(

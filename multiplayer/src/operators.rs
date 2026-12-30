@@ -37,6 +37,7 @@ pub(crate) enum Action {
     Save,
     Stop,
     Kick(Id),
+    Advancement(Vec<Id>, rustcraft_survival::life::AchievementEdit),
     Give(Id, rustcraft_survival::Stack),
     Logic(Id, rustcraft_survival::life::logic::Edit),
     Teleport(Id, Id),
@@ -335,6 +336,14 @@ impl Operators {
         let (verb, rest) = match commands::parse(command, role)? {
             Parsed::Time(time) => {
                 return Ok((Action::Time(time), format!("Set world time to {time}")));
+            }
+            Parsed::Advancement(args, change) => {
+                let targets = match args.split_ascii_whitespace().next() {
+                    Some("@s") => vec![source.context("Select an online player")?],
+                    Some("@a") => self.sessions.keys().copied().collect(),
+                    _ => vec![self.leading_target(args)?.0],
+                };
+                return Ok((Action::Advancement(targets, change), String::new()));
             }
             Parsed::Give(args, item) => {
                 let (target, _) = self.leading_target(args)?;

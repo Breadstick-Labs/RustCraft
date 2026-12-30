@@ -9,6 +9,7 @@ pub enum Mode {
     Hardcore,
 }
 
+mod adjustments;
 pub(crate) mod checklists;
 mod goals;
 pub use goals::{AchievementKind, GOALS, Goal};
@@ -45,6 +46,8 @@ pub struct Progress {
     pub mined: BTreeMap<u16, u32>,
     pub made: BTreeMap<u16, u32>,
     pub used: BTreeMap<u16, u32>,
+    #[serde(default)]
+    adjustments: Option<Box<adjustments::Adjustments>>,
 }
 
 // Each food has a permanent bit. Different servings of the same stew count
@@ -88,6 +91,7 @@ fn required_mask(goal: Goal) -> u64 {
 pub struct Completed {
     earned: u32,
     additional: [u64; 2],
+    revision: u64,
 }
 
 impl Completed {
@@ -104,6 +108,7 @@ impl Completed {
         Self {
             earned: self.earned | other.earned,
             additional: std::array::from_fn(|i| self.additional[i] | other.additional[i]),
+            revision: self.revision.max(other.revision),
         }
     }
 
@@ -111,6 +116,7 @@ impl Completed {
         Self {
             earned: self.earned & !other.earned,
             additional: std::array::from_fn(|i| self.additional[i] & !other.additional[i]),
+            revision: self.revision,
         }
     }
 
@@ -171,6 +177,7 @@ impl Progress {
         Completed {
             earned: self.earned,
             additional: self.additional,
+            revision: self.adjustments.as_ref().map_or(0, |a| a.baseline.revision),
         }
     }
 

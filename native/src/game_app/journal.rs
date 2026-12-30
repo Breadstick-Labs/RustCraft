@@ -20,6 +20,7 @@ pub(super) struct Journal {
 }
 
 struct Notice {
+    goal: Goal,
     label: String,
     elapsed: Duration,
 }
@@ -43,11 +44,19 @@ impl Journal {
             self.seen_recipes = learned;
         }
         let now = progress.completed();
-        let old = self.seen;
+        let Some(old) = progress.notice_baseline(self.seen) else {
+            return;
+        };
+        if old != self.seen {
+            self.pending.retain(|notice| old.has(notice.goal));
+            self.visible = 0;
+            self.seen = old;
+        }
         if old != now {
             self.seen = old.union(now);
             for g in now.since(old) {
                 self.pending.push_back(Notice {
+                    goal: g,
                     label: format!("{} · {}", g.kind().notice(), g.title()),
                     elapsed: Duration::ZERO,
                 });

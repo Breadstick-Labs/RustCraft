@@ -7,9 +7,11 @@ use std::collections::BTreeMap;
 
 mod building;
 mod combat;
+mod edit;
 mod exploration;
 mod husbandry;
 mod inventory;
+pub use edit::{AchievementEdit, Selection};
 pub(super) use exploration::JourneyMarks;
 
 #[cfg(test)]

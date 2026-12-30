@@ -135,6 +135,13 @@ impl SlotState<'_> {
             return Err("Use the host console while sharing");
         }
         match edit {
+            crate::commands::OwnerEdit::Advancement(change) => {
+                let count = change.apply(self.explorer);
+                if count == 0 {
+                    return Err("No achievement progress changed");
+                }
+                Ok(format!("Achievement changes · {count}"))
+            }
             crate::commands::OwnerEdit::Time(time) => {
                 self.life.set_world_time(time);
                 for life in self.other_life.values_mut() {
