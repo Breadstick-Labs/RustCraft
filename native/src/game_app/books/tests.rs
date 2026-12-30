@@ -119,7 +119,7 @@ fn compose_two_pages_insert_read_turn_and_take_via_the_play_queue() {
         vec![Event::Paste("水".repeat(40))],
     );
     assert!(labels.contains_key("Page 2 of 2"), "{labels:?}");
-    let (step, _) = draw(&ctx, &mut editor, &held, click(labels["Done"]));
+    let (step, _) = draw(&ctx, &mut editor, &held, click(labels["Save book"]));
     assert!(
         matches!(
             step,
@@ -318,7 +318,7 @@ fn only_the_author_can_edit_and_page_one_hundred_is_the_last() {
     assert!(labels.contains_key("Beta"));
     assert!(!labels.contains_key("Take Book"));
     assert!(matches!(
-        draw(&ctx, &mut book, &view, click(labels["Done"])).0,
+        draw(&ctx, &mut book, &view, vec![key(Key::Escape)]).0,
         Step::Close
     ));
     view.held.as_mut().unwrap().editable = true;

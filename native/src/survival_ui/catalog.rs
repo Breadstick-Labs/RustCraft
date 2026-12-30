@@ -6,6 +6,7 @@ pub(super) enum Section {
     All,
     Food,
     Cooking,
+    Blasting,
 }
 
 pub(super) struct Plan {
@@ -54,17 +55,25 @@ impl Plan {
         self.cells.iter().flatten().any(|i| i.stack.id == 51)
     }
 
-    pub fn cooking(&self) -> bool {
+    fn works_in(&self, block: rustcraft_voxel::Block) -> bool {
         self.side == 1
             && self.cells[0].is_some_and(|i| {
-                rustcraft_survival::Furnace::result_at(rustcraft_voxel::Block::Smoker, i.stack)
-                    == Some(self.output)
+                rustcraft_survival::Furnace::result_at(block, i.stack) == Some(self.output)
             })
+    }
+
+    pub fn cooking(&self) -> bool {
+        self.works_in(rustcraft_voxel::Block::Smoker)
+    }
+
+    pub fn blasting(&self) -> bool {
+        self.works_in(rustcraft_voxel::Block::BlastFurnace)
     }
 
     pub fn station(&self) -> &'static str {
         match self.side {
             1 if self.cooking() => "Furnace or smoker",
+            1 if self.blasting() => "Furnace or blast furnace",
             1 => "Furnace",
             2 => "Inventory · 2×2",
             _ => "Crafting table · 3×3",
@@ -208,6 +217,7 @@ impl Catalog {
                 let food = super::tabs::Tab::Food.accepts(e.stack);
                 let included = match section {
                     Section::All => true,
+                    Section::Blasting => e.recipes.iter().any(|&i| self.plans[i].blasting()),
                     Section::Food => food,
                     Section::Cooking => e.recipes.first().is_some_and(|&i| self.plans[i].cooking()),
                 };
@@ -762,8 +772,8 @@ mod tests {
         let gem = entry(388);
         assert_eq!(gem.recipes.len(), 3);
         for (input, station, count) in [
-            (142, "Furnace", 1),
-            (143, "Furnace", 1),
+            (142, "Furnace or blast furnace", 1),
+            (143, "Furnace or blast furnace", 1),
             (144, "Inventory · 2×2", 9),
         ] {
             let uses = &entry(input).uses;

@@ -158,7 +158,7 @@ fn rendered_kilns_route_fuel_animate_and_deliver_the_product_once() {
         assert_eq!(slots[2].size(), vec2(78., 78.));
         let start = slots[0].min;
         let fire_and_arrow = |g: &mut Game| {
-            let mut pixels = [0., 0.];
+            let mut pixels = [0., 0., 0.];
             for s in g.frame(vec![], Modifiers::NONE).0.shapes {
                 if let egui::Shape::Rect(r) = s.shape {
                     let p = r.rect.center() - start;
@@ -167,6 +167,7 @@ fn rendered_kilns_route_fuel_animate_and_deliver_the_product_once() {
                         && r.fill == Color32::from_rgb(239, 88, 12)
                     {
                         pixels[0] += r.rect.area();
+                        pixels[2] = f32::max(pixels[2], start.y + 99. - r.rect.top());
                     }
                     if (75.0..141.).contains(&p.x)
                         && (54.0..102.).contains(&p.y)
@@ -178,24 +179,26 @@ fn rendered_kilns_route_fuel_animate_and_deliver_the_product_once() {
             }
             pixels
         };
-        assert_eq!(fire_and_arrow(&mut game), [0., 0.]);
+        assert_eq!(fire_and_arrow(&mut game), [0., 0., 0.]);
         game.quick(1, input);
         game.quick(2, 263);
+        game.life.tick(&mut game.world, &[AIM.feet]);
+        assert_eq!(fire_and_arrow(&mut game)[2], 42.);
         let mut last = 0.;
-        for _ in 0..3 {
-            for _ in 0..ticks / 4 {
+        for quarter in 0..3 {
+            for _ in usize::from(quarter == 0)..ticks / 4 {
                 game.life.tick(&mut game.world, &[AIM.feet]);
             }
-            let [fire, arrow] = fire_and_arrow(&mut game);
+            let [fire, arrow, _] = fire_and_arrow(&mut game);
             assert!(fire > 0. && arrow > last);
             last = arrow;
             assert_eq!(game.slots(), slots);
         }
         // The flame keeps moving at a fixed simulation snapshot, while
         // the recipe indicator can advance only with actual host ticks.
-        let [fire, arrow] = fire_and_arrow(&mut game);
+        let [fire, arrow, _] = fire_and_arrow(&mut game);
         assert!((0..12).any(|_| {
-            let [next, still] = fire_and_arrow(&mut game);
+            let [next, still, _] = fire_and_arrow(&mut game);
             assert_eq!(still, arrow);
             next != fire
         }));
@@ -208,6 +211,19 @@ fn rendered_kilns_route_fuel_animate_and_deliver_the_product_once() {
         game.click(edge, false);
         assert_eq!(game.actor.pack.cursor, Some(Stack::one(product)));
         assert!(game.life.furnace_at(SITE).unwrap().output.is_none());
+        // The heat must keep falling with no input and no fuel left in the slot.
+        let left = game.life.furnace_at(SITE).unwrap().burn_left;
+        let half = game.life.furnace_at(SITE).unwrap().burn_total / 2;
+        for _ in half..left {
+            game.life.tick(&mut game.world, &[AIM.feet]);
+        }
+        assert_eq!(fire_and_arrow(&mut game)[2], 24.);
+        for _ in 1..half {
+            game.life.tick(&mut game.world, &[AIM.feet]);
+        }
+        assert_eq!(fire_and_arrow(&mut game)[2], 6.);
+        game.life.tick(&mut game.world, &[AIM.feet]);
+        assert_eq!(fire_and_arrow(&mut game)[2], 0.);
         game.click(edge, false);
         assert_eq!(game.actor.pack.cursor, Some(Stack::one(product)));
     }

@@ -251,7 +251,7 @@ impl Book {
                         status: if draft.pending.is_some() {
                             Some("Saving pages…")
                         } else if draft.retry {
-                            Some("Save unconfirmed. Select Done to retry.")
+                            Some("Save unconfirmed. Select Save book to retry.")
                         } else {
                             None
                         },
@@ -538,10 +538,13 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
             {
                 action = Action::Take;
             }
-            if ui
-                .add_enabled(page.stand || !page.busy, egui::Button::new("Done"))
-                .clicked()
-            {
+            let finish = if page.editable {
+                ui.add_enabled(!page.busy, egui::Button::new("Save book"))
+                    .clicked()
+            } else {
+                crate::survival_ui::menu_icon::close(ui, "Close book")
+            };
+            if finish {
                 action = Action::Done;
             }
             if page.editable
@@ -555,7 +558,7 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
         let hint = if page.stand {
             "Everyone sees the same page."
         } else if page.editable {
-            "Next adds a page. Done saves all pages."
+            "Next adds a page. Save book keeps all pages."
         } else {
             "Only the author can edit this book."
         };

@@ -163,29 +163,43 @@ fn cook_progress(block: Block, f: &Furnace) -> f32 {
     f32::from(f.cook_ticks) / f32::from(f.recipe_ticks(block))
 }
 
+// The flame fills from the bottom. Older saves lack a total for the
+// current burn, so use Horizon's 200-tick fallback until the next ignition.
+fn flame_rows(f: &Furnace) -> usize {
+    if f.burn_left == 0 {
+        return 0;
+    }
+    let total = if f.burn_total == 0 { 200 } else { f.burn_total };
+    1 + (usize::from(f.burn_left.min(total)) * 13).div_ceil(usize::from(total))
+}
+
 pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace, grid: &mut sweep::Grid) {
     let layout = classic::Layout::new(ui, 54.);
     layout.arrow(ui, 80., 18., cook_progress(block, f));
-    let active = f.burn_left > 0;
-    let phase = if active {
+    let lit = flame_rows(f);
+    let phase = if lit > 0 {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(125));
         ui.input(|i| (i.time * 8.) as usize % 4)
     } else {
         0
     };
-    // Three tongues of flame. The host reports remaining ticks, not the
-    // initial fuel duration, so display the exact time alongside the fire.
+    // Snap shared edges together so fractional UI scales leave no gaps between rows.
+    let flame_rect = |x: f32, y: f32, w: f32, h: f32| {
+        let corner = |x, y| layout.origin + (egui::vec2(x, y) * layout.unit).round();
+        egui::Rect::from_min_max(corner(x, y), corner(x + w, y + h))
+    };
+    // Flicker within the gauge without moving its fill line.
     for (i, x) in [57., 61., 65.].into_iter().enumerate() {
-        let height = [10, 13, 11, 9][(phase + i) % 4];
+        let height = [[10, 14, 11], [14, 11, 9], [11, 10, 14], [9, 14, 10]][phase][i];
         for row in 0..height {
             let bend = [1., 0., 1., 2., 1.][row / 3];
             let y = 32. - row as f32;
-            if !active {
-                let steam = layout.rect(x + bend, y, 2., 1.);
+            if row >= lit {
+                let steam = flame_rect(x + bend, y, 2., 1.);
                 ui.painter().rect_filled(steam, 0., classic::WELL);
                 ui.painter()
-                    .rect_filled(layout.rect(x + bend + 2., y, 1., 1.), 0., Color32::WHITE);
+                    .rect_filled(flame_rect(x + bend + 2., y, 1., 1.), 0., Color32::WHITE);
                 continue;
             }
             let (offset, width) = if row < 5 {
@@ -196,22 +210,23 @@ pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace, grid: &mut 
                 (bend, 2.)
             };
             ui.painter().rect_filled(
-                layout.rect(x + offset, y, width, 1.),
+                flame_rect(x + offset, y, width, 1.),
                 0.,
                 Color32::from_rgb(239, 88, 12),
             );
             if row < height / 2 {
                 ui.painter().rect_filled(
-                    layout.rect(x + bend, y, 2., 1.),
+                    flame_rect(x + bend, y, 2., 1.),
                     0.,
                     Color32::from_rgb(255, 197, 30),
                 );
             }
         }
     }
-    if active {
+    if lit > 0 {
+        let base = lit.min(3) as f32;
         ui.painter().rect_filled(
-            layout.rect(58., 30., 10., 3.),
+            flame_rect(58., 33. - base, 10., base),
             0.,
             Color32::from_rgb(255, 231, 100),
         );
@@ -220,11 +235,6 @@ pub(super) fn smelting(ui: &mut egui::Ui, block: Block, f: &Furnace, grid: &mut 
     label(ui, layout.rect(8., 39., 42., 12.), "Fuel");
     label(ui, layout.rect(139., 21., 30., 12.), "Result");
     label(ui, layout.rect(77., 1., 74., 11.), furnace_status(block, f));
-    label(
-        ui,
-        layout.rect(77., 42., 74., 11.),
-        format!("Fuel {}s", f.burn_left.div_ceil(20)),
-    );
     slot_at(
         ui,
         layout.cell(55., 0.),
@@ -522,6 +532,29 @@ mod tests {
                         let _ = frame();
                     }
                     let out = frame();
+                    let buttons: Vec<_> = out
+                        .shapes
+                        .iter()
+                        .filter_map(|shape| match &shape.shape {
+                            egui::Shape::Rect(r)
+                                if r.rect.size() == egui::vec2(menu_icon::WIDTH, 30.) =>
+                            {
+                                assert!(shape.clip_rect.intersect(screen).contains_rect(r.rect));
+                                Some(r.rect)
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    let book = matches!(actor.station, Station::Table(_) | Station::Furnace(_));
+                    assert_eq!(
+                        buttons.len(),
+                        usize::from(touch) + usize::from(book),
+                        "{:?} {screen:?}",
+                        actor.station
+                    );
+                    if buttons.len() == 2 {
+                        assert!(!buttons[0].intersects(buttons[1]));
+                    }
                     if let Some(title) = match actor.station {
                         Station::HopperCart(_) => Some("Minecart with Hopper"),
                         Station::ChestCart(_) => Some("Minecart with Chest"),
@@ -557,11 +590,16 @@ mod tests {
                             text("No recipe");
                         }
                         let title = text(title);
-                        let done = text("Done");
-                        assert!(
-                            title.right() + 16. <= done.left(),
-                            "{screen:?} {touch} {title:?} {done:?}"
-                        );
+                        assert!(buttons.iter().all(|b| title.right() < b.left()));
+                    }
+                    for shape in &out.shapes {
+                        if let egui::Shape::Text(t) = &shape.shape {
+                            let label = t.galley.text();
+                            assert!(!matches!(label, "Done" | "Recipes"));
+                            if matches!(actor.station, Station::Furnace(_)) {
+                                assert!(!label.starts_with("Fuel "));
+                            }
+                        }
                     }
                     // Station controls paint first. The last 36 wells must always
                     // be outside the collapsed or scrolled station viewport.
@@ -616,6 +654,36 @@ mod tests {
                         assert!(
                             clip.contains_rect(r),
                             "{:?} {screen:?} touch {touch} cell {i} at {r:?} clipped to {clip:?}",
+                            actor.station
+                        );
+                    }
+                    if touch {
+                        let pos = buttons
+                            .iter()
+                            .max_by(|a, b| a.left().total_cmp(&b.left()))
+                            .unwrap()
+                            .center();
+                        let mut cmd = None;
+                        let _ = ctx.run(
+                            egui::RawInput {
+                                screen_rect: Some(screen),
+                                events: [true, false]
+                                    .map(|pressed| egui::Event::PointerButton {
+                                        pos,
+                                        button: egui::PointerButton::Primary,
+                                        pressed,
+                                        modifiers: egui::Modifiers::NONE,
+                                    })
+                                    .into(),
+                                ..Default::default()
+                            },
+                            |ctx| {
+                                cmd = panel(ctx, &actor, &wardrobe, 0, furnace, chest, &mut state);
+                            },
+                        );
+                        assert!(
+                            matches!(cmd, Some(Command::Close)),
+                            "{:?} {screen:?}",
                             actor.station
                         );
                     }
@@ -947,7 +1015,7 @@ mod tests {
                     &ctx,
                     screen,
                     frame(&actor, Some(&f)),
-                    &["Input", "Fuel", "Result", "Smelting", "Fuel 1000s"],
+                    &["Input", "Fuel", "Result", "Smelting"],
                 );
                 assert!(before.len() >= 3);
                 for _ in 1..200 {
@@ -959,7 +1027,7 @@ mod tests {
                             &ctx,
                             screen,
                             frame(&actor, Some(&f)),
-                            &["Input", "Fuel", "Result", "Take result", "Fuel 991s"]
+                            &["Input", "Fuel", "Result", "Take result"]
                         ),
                         before
                     );

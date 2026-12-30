@@ -103,7 +103,7 @@ fn inscription_done_waits_for_both_lines_before_close() {
         }
     }
     let (_, labels) = frame(vec![], &marks);
-    let (cmd, _) = frame(click(labels["Done"]), &marks);
+    let (cmd, _) = frame(click(labels["Save all"]), &marks);
     let Some(Command::EditSign {
         row: 0, text: line, ..
     }) = cmd
@@ -242,7 +242,7 @@ fn compact_editor_keeps_both_faces_and_narrow_width_feedback_visible() {
                 "Line 1",
                 "Line 4",
                 "Save line",
-                "Done",
+                "Save all",
                 if back {
                     "Back of hanging sign"
                 } else {

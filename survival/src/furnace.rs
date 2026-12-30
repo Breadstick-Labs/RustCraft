@@ -12,6 +12,10 @@ pub struct Furnace {
     #[serde(deserialize_with = "Option::deserialize")]
     pub output: Option<Stack>,
     pub burn_left: u16,
+    /// Duration of the consumed item, independent of the next fuel in the slot.
+    /// Saves from before the flame gauge have no record of that item.
+    #[serde(default)]
+    pub burn_total: u16,
     pub cook_ticks: u16,
 }
 
@@ -44,8 +48,7 @@ impl Furnace {
         Self::recipe(stack).map(|&(_, output)| output)
     }
 
-    /// Resolve against the station in the world. Keep the old five-field
-    /// furnace payload shared by saves, local inventory and network views.
+    /// Resolve against the station in the world.
     pub fn result_at(block: Block, stack: Stack) -> Option<Stack> {
         match block.launch_id() {
             61 | 62 => Self::result_for(stack),
@@ -177,6 +180,7 @@ impl Furnace {
                 self.fuel = Some(Stack::one(325));
             }
             self.burn_left = duration;
+            self.burn_total = duration;
         }
         if self.cook_ticks >= cook_time {
             self.cook_ticks = 0;
@@ -270,5 +274,45 @@ fn an_unlit_station_cools_before_checking_for_output_room() {
         assert_eq!(station.cook_ticks, 0);
         assert_eq!(station.fuel, Some(Stack::one(263)));
         assert_eq!(station.input, Some(Stack::one(365)));
+    }
+}
+
+#[test]
+fn burn_duration_follows_the_consumed_item_across_swaps_and_reload() {
+    for (block, input, divisor) in [
+        (Block::Furnace, 15, 1),
+        (Block::BlastFurnace, 15, 2),
+        (Block::Smoker, 365, 2),
+    ] {
+        let mut f = Furnace {
+            input: Some(Stack::one(input)),
+            fuel: Some(Stack::one(280)),
+            ..Default::default()
+        };
+        f.tick_at(block);
+        let duration = Stack::one(280).fuel_ticks() / divisor;
+        assert_eq!(
+            (f.burn_left, f.burn_total, f.fuel),
+            (duration, duration, None)
+        );
+        f.fuel = Some(Stack::one(327));
+        for _ in 0..duration / 2 {
+            f.tick_at(block);
+        }
+        let mut saved = serde_json::to_value(&f).unwrap();
+        let mut loaded: Furnace = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(
+            (loaded.burn_left, loaded.burn_total),
+            (duration / 2, duration)
+        );
+        saved.as_object_mut().unwrap().remove("burn_total");
+        let old: Furnace = serde_json::from_value(saved).unwrap();
+        assert_eq!((old.burn_left, old.burn_total), (duration / 2, 0));
+        for _ in 0..loaded.burn_left {
+            loaded.tick_at(block);
+        }
+        assert_eq!(loaded.fuel, Some(Stack::one(325)));
+        assert_eq!(loaded.burn_total, 20000 / divisor);
+        assert_eq!(loaded.burn_left, loaded.burn_total);
     }
 }

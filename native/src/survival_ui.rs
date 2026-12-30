@@ -7,6 +7,7 @@ mod catalog;
 mod classic;
 mod guide;
 mod inventory;
+pub(crate) mod menu_icon;
 #[cfg(test)]
 mod palette_tests;
 mod stations;
@@ -463,6 +464,7 @@ impl Palette {
                         // when the last search matched nothing.
                         self.query.clear();
                     }
+                    let touch_close = touch();
                     let input = ui
                         .horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 5.;
@@ -477,13 +479,22 @@ impl Palette {
                                     } else {
                                         "Find a block or item"
                                     })
-                                    .desired_width((ui.available_width() - 93.).max(50.))
+                                    .desired_width(
+                                        (ui.available_width()
+                                            - 12.
+                                            - (menu_icon::WIDTH + ui.spacing().item_spacing.x)
+                                                * if touch_close { 2. } else { 1. })
+                                        .max(50.),
+                                    )
                                     .margin(egui::Margin::symmetric(6, 5)),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if inventory::recipes(ui) {
+                                    if touch_close && menu_icon::close(ui, "Close inventory") {
+                                        cmd = Some(Command::Close);
+                                    }
+                                    if menu_icon::book(ui, "Recipes") {
                                         self.panel.guide = Some(guide::Guide::new());
                                     }
                                 },
@@ -508,8 +519,8 @@ impl Palette {
                         0.
                     };
                     let available =
-                        height - help_height - if compact { 206. } else { 282. + bias * 2. };
-                    let rows = (available / (side + 2.)).floor().clamp(1., 5.);
+                        height - help_height - if compact { 170. } else { 246. + bias * 2. };
+                    let rows = (available / (side + 2.)).floor().clamp(1., 6.);
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     let mut scroll = egui::ScrollArea::vertical()
                         .max_height(rows * (side + 2.) - 2.)
@@ -601,9 +612,6 @@ impl Palette {
                             quick_hint(ctx),
                             active + 1
                         ));
-                    }
-                    if crate::game_app::primary(ui, "Done") {
-                        cmd = Some(Command::Close);
                     }
                 });
             });

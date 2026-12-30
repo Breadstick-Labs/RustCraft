@@ -1,5 +1,5 @@
 //! Hold edits locally until the world confirms each line. Only one write
-//! may be in flight, including when Done saves several rows on a slow host.
+//! may be in flight, even when saving several rows on a slow host.
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::{
     furnishings::{Furnishings, Signs},
@@ -188,7 +188,7 @@ impl Inscription {
                         .clicked()
                         || (enter && can_save);
                     if ui
-                        .add_enabled(can_save, egui::Button::new("Done"))
+                        .add_enabled(can_save, egui::Button::new("Save all"))
                         .clicked()
                     {
                         self.finishing = true;
@@ -198,7 +198,7 @@ impl Inscription {
                     }
                 });
                 if self.confirm_discard && self.draft != self.original {
-                    ui.label("Done saves all edits. Discard unsaved lines?");
+                    ui.label("Discard unsaved lines?");
                     ui.horizontal(|ui| {
                         discard = ui.button("Discard").clicked();
                         if ui.button("Keep editing").clicked() {
