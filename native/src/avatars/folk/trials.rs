@@ -72,16 +72,23 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, shorn: bool) {
     }
     m.part([0, 39, 0], [17, 5, 12], cloth);
     if !husk {
-        if kind == Stray {
-            for s in [-1, 1] {
-                m.part([5 * s, 32 + s, -5], [4, 13 - s * 4, 2], cloth);
-                m.part([s * 6, 18 + s, 0], [4, 9 + s * 3, 9], cloth);
-            }
-        } else if kind == Bogged && !shorn {
+        if kind == Bogged && !shorn {
             m.part([-6, 37, 0], [6, 7, 12], 0x445e31);
             m.part([-6, 32, -6], [4, 10, 2], trim);
         }
         m.joint(torso, archer::CHEST);
+        if kind == Stray {
+            for (leg, s) in [(0, -1), (1, 1)] {
+                let scarf = m.mark();
+                m.part([5 * s, 32 + s, -5], [4, 13 - s * 4, 2], cloth);
+                m.joint(scarf, archer::CHEST);
+                // The lower strips follow the thighs into a seated pose.
+                // Use the final leg joints to keep the cloth at body scale.
+                let hem = m.mark();
+                m.part([s * 6, 18 + s, 0], [4, 9 + s * 3, 9], cloth);
+                m.joint(hem, 78 + leg);
+            }
+        }
     }
     let head = m.mark();
     m.part([0, 48, 0], [16, 15, 16], skin);
