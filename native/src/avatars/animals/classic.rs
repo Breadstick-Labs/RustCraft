@@ -41,7 +41,9 @@ impl Animal<'_> {
         let (bottom, top, length, head, chin) = if self.young {
             (11, 28, 13, 9, 16)
         } else {
-            (20, 40, 16, 8, 24)
+            // Keep the back one unit below the crown. Otherwise patches
+            // of the coat can show through the head between the horns.
+            (19, 39, 16, 8, 24)
         };
         // Dark hide carries a few broad patches across the spine and flanks.
         self.part([-12, bottom, 1 - length], [12, top, 1 + length], hide)
@@ -54,7 +56,7 @@ impl Animal<'_> {
             self.stockings(6, 3, 16, hide, CowLeg);
         } else {
             self.stockings(7, 4, 22, hide, CowLeg);
-            self.part([-4, 17, 6], [4, 20, 13], [192, 130, 118]);
+            self.part([-4, bottom - 3, 6], [4, bottom, 13], [192, 130, 118]);
         }
         let crown = chin + 16;
         let front = if self.young { -19 } else { -24 };
