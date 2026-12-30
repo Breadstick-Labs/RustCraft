@@ -1154,6 +1154,40 @@ fn staged_breaks_keep_the_first_visible_burst_and_seek_reproduces_it() -> Result
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn filmed_smoke_moves_above_the_fire_and_replays_on_seek() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    // Crop out the animated flames and sky. The view sees only a
+    // stationary wall, through smoke that rises across the frame.
+    let film = Script::parse(
+        "film 1\nfps 20\nsize 320 180\nshot Smoke 8\nworld 73 8 95 8 1\n\
+         stage meadow 8 8\nfill -5 0 -3 5 6 5 Air\nfill -5 0 -3 5 6 -3 Stone\n\
+         place 0 0 0 Campfire\ncamera 0.5,2.5,4 | 0.5,2.5,0.5 | 24\n",
+    )?;
+    let mut reader = worker::Reader::new(state, film.size, &Art::default())?;
+    let mut seek = |n| {
+        reader
+            .seek_checked(&film, n, &mut || Ok(()))
+            .map(|s| s.image)
+    };
+    let later = seek(4)?;
+    let first = seek(0)?;
+    assert!(
+        first
+            .pixels()
+            .zip(later.pixels())
+            .filter(|(a, b)| a != b)
+            .count()
+            > 100
+    );
+    for n in 1..4 {
+        seek(n)?;
+    }
+    assert_eq!(later, seek(4)?);
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn cage_creature_paint_is_independent_of_terrain_masks() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let film = Script::parse(
