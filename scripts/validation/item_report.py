@@ -22,6 +22,11 @@ GRIP_WIDTH = sum(w for w, h in HAND_FRAMES.values())
 GRIP_HEIGHT = max(h for w, h in HAND_FRAMES.values())
 OBSERVER_WIDTH = 160
 
+# Studio hides the retired Millwater palette. Saves and the simulator
+# retain its stable state IDs and item definitions.
+MILLWATER_STATES = {str(i) for i in range(243, 266)}
+MILLWATER_ITEMS = {str(i) for i in range(123, 128)}
+
 
 def local_url(path, root):
     try:
@@ -54,7 +59,12 @@ def validate_tiles(row, group, hashes):
     tiles = row["tiles"]
     faces, parts = tiles["terrain"], tiles.get("parts", {})
     error = f"Invalid source tiles for {group} {row['key']}"
-    if (faces is None and ("water" in tiles or "variant" in tiles or "procedural" in tiles or parts)
+    material = row["item_id"] if group == "states" else int(row["key"].partition(":")[0])
+    indicator = material in (4389, 4390, 4391)
+    air = group == "states" and (row["key"] == "0" or material in (4392, 4393))
+    if (indicator and (faces is not None or tiles.get("procedural") != "textures::indicators")
+            or faces is None and ("variant" in tiles or parts
+                                   or not indicator and ("water" in tiles or "procedural" in tiles))
             or faces is not None and not face_set(faces)
             or "water" in tiles and group != "states"
             or "variant" in tiles and not face_set(tiles["variant"])
@@ -63,7 +73,7 @@ def validate_tiles(row, group, hashes):
             or any(not name.strip() or not face_set(values) for name, values in parts.items())):
         raise ValueError(error)
     refs = set(tile_keys(row))
-    if not refs <= hashes.keys() or (not refs and row["key"] != "0"):
+    if not refs <= hashes.keys() or (not refs and not (air or indicator)):
         raise ValueError(error)
 
 
@@ -144,7 +154,8 @@ def validate_stairs(data, sheets):
     if "stair_turns" not in data["counts"] and not turns and not rows:
         return  # Older exports predate the turn sheets.
     count = data["counts"].get("stair_turns")
-    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225, 245}
+    stairs = {53, 67, 108, 109, 114, 140, 141, 146, 148, 165, 170, 176, 225, 245,
+              4118, 4119, 4120, 4129, 4130, 4131, 4142, 4143, 4144, 4151, 4157, 4161, 4220}
     if (type(count) is not int or len(rows) != count
             or any(("stair_turns" in r) != (r["item_id"] in stairs) for r in data["states"].values())):
         raise ValueError("Incomplete stair catalog")
@@ -183,7 +194,7 @@ def read_export(folder, root):
     # Older exports retain their original tile addresses. Validate the
     # sheet dimensions independently of the supplied hash table.
     width, height = sheets["sprites.png"]
-    if width != 256 or height not in (256, 1024):
+    if width != 256 or height not in (256, 1024, 1168):
         raise ValueError("Invalid sprite dimensions")
     if "tile_sha256" in data:
         expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", width * height // 256))
@@ -259,7 +270,12 @@ def read_export(folder, root):
         raise ValueError("Incomplete grip frames")
     if data["counts"].get("meals", 0) != sum("meal" in row for row in data["items"].values()):
         raise ValueError("Incomplete meal catalog")
-    if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
+    state_ids = set(data["states"])
+    # Old exports are contiguous. Current exports omit exactly the retired
+    # range, without renumbering any subsequent state.
+    if MILLWATER_STATES.isdisjoint(state_ids) and "266" in state_ids:
+        state_ids.update(MILLWATER_STATES)
+    if state_ids != {str(i) for i in range(len(state_ids))}:
         raise ValueError("Incomplete state IDs")
     validate_connections(data, sheets)
     validate_stairs(data, sheets)
@@ -352,12 +368,26 @@ def read_notes(path, catalog, previous=None):
     return notes, missing
 
 
+# Studio's material_stack groups nonportable state families with their
+# inventory artwork. Several of these blocks have no Creative pick.
+MATERIAL_ITEMS = {
+    180: 585, 247: 642, 248: 287, 4178: 652, 4229: 9, 4233: 51,
+    4253: 657, 4254: 658, 4255: 659, 4273: 362, 4274: 361, 4280: 4279,
+    4283: 4282, 4308: 653, 4367: 684, 4368: 687, 4371: 688, 4386: 79,
+}
+
+
 def material_key(state):
     material, variant = state["material"], state["variant"]
-    if material == 180:
-        return "585:0"
-    if material in (247, 248):
-        return "642:0" if material == 247 else "287:0"
+    if material in MATERIAL_ITEMS:
+        return f"{MATERIAL_ITEMS[material]}:0"
+    if material == 4390:
+        # Light's default state is level 15. Metadata zero has no explicit level.
+        return f"4390:{variant or 16}"
+    if material == 64 and variant:
+        return f"324:{variant}"
+    if material == 75 and not state.get("base", True):
+        return "76:0"
     if material in (212, 213):
         return f"600:{variant}"
     # Keep the original two launch materials on their existing pages.
@@ -388,8 +418,14 @@ def match_simulation(path, catalog):
         return f'{record["id"]}:{reference.stack_meta(record["meta"])}'
 
     items, states = catalog["items"], catalog["states"]
-    require("Item IDs", set(cases["item"]), {key.split(":")[0] for key in items})
-    require("Block states", set(cases["state"]), set(states))
+    visible_items, visible_states = set(cases["item"]), set(cases["state"])
+    if MILLWATER_STATES <= visible_states and MILLWATER_STATES.isdisjoint(states):
+        if {str(cases["state"][key]["material"]) for key in MILLWATER_STATES} != MILLWATER_ITEMS:
+            raise ValueError("Unexpected material in retired Millwater states")
+        visible_items -= MILLWATER_ITEMS
+        visible_states -= MILLWATER_STATES
+    require("Item IDs", visible_items, {key.split(":")[0] for key in items})
+    require("Block states", visible_states, set(states))
     bottles = {"373:" + meta for meta in cases["bottle"]}
     if "elixir" in cases:
         formulas = {key.replace("/", ":") for key in cases["elixir"]}
@@ -399,7 +435,7 @@ def match_simulation(path, catalog):
         bottles = formulas
     else:
         require("Bottles", bottles, {key for key in items if key.startswith("373:")})
-    expected = {key + ":0" for key in cases["item"] if key != "383"} | bottles
+    expected = {key + ":0" for key in visible_items if key != "383"} | bottles
     if "383" in cases["item"]:
         # The first 1.5.0 egg simulations predate egg_codes and covered
         # exactly these 21 entity codes. Zero has never been a valid egg.
@@ -420,11 +456,11 @@ def match_simulation(path, catalog):
     # metadata that occurs only there, such as the brown dye stack.
     expected.update(key for key, row in items.items() if row["creative"])
     links = {}
-    for key, state in cases["state"].items():
-        row = states[key]
+    for key, row in states.items():
+        state = cases["state"][key]
         if (row["item_id"], row["name"]) != (state["material"], state["name"]):
             raise ValueError(f"Visual state #{key} differs from simulation")
-        if key == "0":
+        if state["material"] in (0, 4382, 4392, 4393):  # Air and end gateways have no inventory page.
             continue
         material = material_key(state)
         pick = stack(state["pick"]) if state["pick"] else None
@@ -436,8 +472,15 @@ def match_simulation(path, catalog):
     if "meal_cue" in cases and "bottle_use" in cases:
         # Derive the midpoint from completed holds. Splash variants have
         # no active ticks, even though they use the same bottle item ID.
-        holds = {f'{row["item"]}:0': row["active"] for row in cases["meal_cue"].values()
-                 if row["completed"]}
+        durations = {str(row["item"]): row["active"] for row in cases["meal_cue"].values()
+                     if row["completed"]}
+        # A single simulated food ID covers every serving, including all
+        # five strengths of the ominous bottle.
+        holds = {item_id + ":0": ticks for item_id, ticks in durations.items()}
+        for key in items:
+            item_id = key.partition(":")[0]
+            if item_id in durations:
+                holds[key] = durations[item_id]
         holds.update({f'373:{row["meta"]}': row["ticks"] for row in cases["bottle_use"].values()
                       if row["ticks"]})
         holds.update({key.replace("/", ":"): row["ticks"]

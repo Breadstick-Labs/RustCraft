@@ -1,4 +1,6 @@
+from csv import DictReader
 from itertools import product
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -336,16 +338,28 @@ class JournalUse(TestCase):
     def test_only_committed_actions_count(self):
         rows = {}
         expected = [("post", 323), ("wall", 323), ("picture", 321), ("saddle", 329)]
-        expected.extend(("record", i) for i in range(2256, 2270))
+        # Check the validator's expected range against the registered discs.
+        profiles = Path(__file__).resolve().parents[2] / "survival/item-profiles.csv"
+        with profiles.open(encoding="utf-8", newline="") as source:
+            expected.extend(("record", int(row["id"])) for row in DictReader(source)
+                            if row["key"].startswith("music_disc_"))
         for mode, (kind, item) in product(("Survival", "Hardcore", "Creative"), expected):
             rows[f"{mode}/{kind}/{item}"] = dict(hand=item if mode == "Creative" else None,
                                                uses=1, rejected=0, saved=1)
         cases = dict(use_receipt=rows)
         interactions.validate_uses(cases)
         for key, field, bad in [("Survival/post/323", "uses", 0), ("Creative/saddle/329", "hand", None),
-                                ("Hardcore/record/2266", "saved", 2), ("Survival/picture/321", "rejected", 1)]:
+                                ("Hardcore/record/2266", "saved", 2), ("Survival/picture/321", "rejected", 1),
+                                ("Survival/record/2270", "uses", 0), ("Creative/record/2278", "hand", 2277),
+                                ("Hardcore/record/2278", "saved", 2)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_uses(cases)
+        with patch.dict(rows, {"Survival/record/2279": rows["Survival/record/2278"]}):
+            with self.assertRaisesRegex(ValueError, "extra .*Survival/record/2279"):
+                interactions.validate_uses(cases)
+        del rows["Hardcore/record/2270"]
+        with self.assertRaisesRegex(ValueError, "Missing .*Hardcore/record/2270"):
+            interactions.validate_uses(cases)
 
 
 class YoungAnimals(TestCase):
