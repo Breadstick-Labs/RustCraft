@@ -255,6 +255,88 @@ fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
 }
 
 #[test]
+fn a_sticky_piston_breaks_supported_spikes_and_scaffolding_once() {
+    let d = [1, 0, 0];
+    for block in [
+        SulfurSpike,
+        PointedDripstone,
+        Icicle,
+        Block::scaffold(0, false, false),
+    ] {
+        let mut w = World::new(121);
+        let mut life = build(&mut w, d, StickyPiston, 0);
+        let head = pos(d, 1);
+        let end = pos(d, 2);
+        for [x, y, z] in [head, end] {
+            place(&mut w, [x, y - 1, z], Stone);
+        }
+        place(&mut w, head, block);
+        life.time = 1;
+        life.step_machines(&mut w, &[]);
+        assert_eq!(at(&mut w, head), PistonHeadEast, "{block:?}");
+        assert_eq!(at(&mut w, end), Air, "{block:?}");
+        save(&mut w, &mut life);
+        life.time = 4;
+        assert!(life.machines.interact(&mut w, pos(d, -1), life.time));
+        life.step_machines(&mut w, &[]);
+        assert_eq!(at(&mut w, head), Air);
+        assert_eq!(at(&mut w, end), Air);
+        assert_eq!(life.entities.len(), 1, "{block:?}");
+        assert!(
+            matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(block.launch_id()))
+        );
+    }
+}
+
+#[test]
+fn adhesive_branches_break_a_door_or_double_plant_once_from_either_half() {
+    let d = [1, 0, 0];
+    for (lower, item) in [
+        (WoodDoor, 324),
+        (IronDoor, 330),
+        (CopperDoor, 228),
+        (Sunflower, 4196),
+        (PitcherPlant, 4369),
+    ] {
+        // Hit the bottom only, top only, then both in one stroke.
+        for (offset, both) in [(0, false), (-1, false), (0, true)] {
+            let mut w = World::new(121);
+            let mut life = build(&mut w, d, StickyPiston, 0);
+            let [x, y, z] = pos(d, 2);
+            let foot = [x, y + offset, z];
+            let (top, upper) = lower
+                .door_partner(foot)
+                .or_else(|| lower.meadow_partner(foot))
+                .unwrap();
+            place(&mut w, [x, foot[1] - 1, z], Dirt);
+            place(&mut w, foot, lower);
+            place(&mut w, top, upper);
+            life.machines.edit(&mut w, foot, [1., 0., 0.], [0, -1, 0]);
+            place(&mut w, pos(d, 1), SlimeBlock);
+            if both {
+                place(&mut w, [x - 1, y + 1, z], SlimeBlock);
+            }
+            life.time = 1;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, foot), if offset == 0 { SlimeBlock } else { Air });
+            assert_eq!(
+                at(&mut w, top),
+                if offset == -1 || both {
+                    SlimeBlock
+                } else {
+                    Air
+                }
+            );
+            assert_eq!(life.entities.len(), 1, "{lower:?} {offset} {both}");
+            assert!(
+                matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(item)),
+                "{lower:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn picking_a_piston_head_tracks_its_owner_until_retraction() {
     for d in AXES {
         let head = pos(d, 1);
