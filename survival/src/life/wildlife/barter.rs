@@ -259,22 +259,70 @@ impl Life {
         }
         // A payment still runs with ground pickup disabled. While inspecting,
         // the piglin can pocket nearby nuggets without walking away.
-        if self.rules.mob_griefing
-            && let Some(plan) = self.piglin_pickup(w, me, collected, inspecting)
-        {
-            return Some(plan);
+        let wait = Plan::wait(Goal::Rest, me.at);
+        if !self.rules.mob_griefing {
+            return inspecting.then_some(wait);
         }
-        inspecting.then(|| Plan::wait(Goal::Rest, me.at))
+        let Some((index, item, reachable)) = self.piglin_target(w, me, inspecting) else {
+            return inspecting.then_some(wait);
+        };
+        let pile = &mut self.entities[index];
+        if !reachable {
+            return Some(Plan::go(Goal::Gather, pile.at, 0.2));
+        }
+        let brain = self.brains.get_mut(&me.id)?;
+        if item.id == 371 {
+            let stash = &mut brain.barter.get_or_insert_default().nuggets;
+            let stored = (NUGGET_CAPACITY - *stash).min(item.count.into());
+            *stash += stored;
+            brain.navigation.clear_route();
+            self.remove_barter_pile(index, collected);
+            if stored < u16::from(item.count) {
+                // Throw the excess as a fresh drop with the usual pickup delay.
+                let roll = mix(w.seed() ^ me.id.rotate_left(21) ^ mix(self.time));
+                let spill = Stack {
+                    count: item.count - stored as u8,
+                    ..item
+                };
+                self.drop_stack(above(me.at, me.eye_height() - 0.3), spill);
+                self.pickups.deliver(self.next_id, toss_velocity(roll));
+            }
+            return Some(wait);
+        }
+        let gold = item.id == 266;
+        if gold {
+            if !brain.accept_gold(me.at) {
+                return None;
+            }
+        } else {
+            brain.barter.get_or_insert_default().fed = Some(AFTER_MEAL);
+            brain.navigation.clear_route();
+        }
+        if item.count == 1 {
+            self.remove_barter_pile(index, collected);
+        } else {
+            pile.body = Body::Drop(Stack {
+                count: item.count - 1,
+                ..item
+            });
+        }
+        Some(wait)
     }
 
-    fn piglin_pickup(
-        &mut self,
+    fn remove_barter_pile(&mut self, index: usize, collected: &mut BTreeSet<u64>) {
+        let pile = &mut self.entities[index];
+        self.pickups.remove(pile.id);
+        pile.health = 0;
+        collected.insert(pile.id);
+    }
+
+    fn piglin_target(
+        &self,
         w: &mut World,
         me: Mob,
-        collected: &mut BTreeSet<u64>,
         inspecting: bool,
-    ) -> Option<Plan> {
-        let brain = self.brains.get_mut(&me.id)?;
+    ) -> Option<(usize, Stack, bool)> {
+        let brain = self.brains.get(&me.id)?;
         let state = brain.barter.unwrap_or_default();
         let room = NUGGET_CAPACITY - state.nuggets;
         if inspecting && room == 0 {
@@ -285,8 +333,7 @@ impl Life {
             && state.fed.is_none()
             && brain.free_to_hunt(self.time);
         let eye = above(me.at, me.eye_height());
-        let (index, item, reachable) = self
-            .entities
+        self.entities
             .iter()
             .enumerate()
             .filter_map(|(index, e)| {
@@ -332,48 +379,7 @@ impl Life {
                     dist(me.at, self.entities[i].at).to_bits(),
                     self.entities[i].id,
                 )
-            })?;
-        let pile = &mut self.entities[index];
-        if !reachable {
-            return Some(Plan::go(Goal::Gather, pile.at, 0.2));
-        }
-        let mut spill = 0;
-        if item.id == 371 {
-            let stored = room.min(item.count.into());
-            brain.barter.get_or_insert_default().nuggets += stored;
-            brain.navigation.clear_route();
-            spill = item.count - stored as u8;
-        } else if item.id == 266 {
-            if !brain.accept_gold(me.at) {
-                return None;
-            }
-        } else {
-            brain.barter.get_or_insert_default().fed = Some(AFTER_MEAL);
-            brain.navigation.clear_route();
-        }
-        if item.id == 371 || item.count == 1 {
-            self.pickups.remove(pile.id);
-            pile.health = 0;
-            collected.insert(pile.id);
-        } else {
-            pile.body = Body::Drop(Stack {
-                count: item.count - 1,
-                ..item
-            });
-        }
-        if spill > 0 {
-            // Throw the excess as a fresh drop with the usual pickup delay.
-            let roll = mix(w.seed() ^ me.id.rotate_left(21) ^ mix(self.time));
-            self.drop_stack(
-                above(eye, -0.3),
-                Stack {
-                    count: spill,
-                    ..item
-                },
-            );
-            self.pickups.deliver(self.next_id, toss_velocity(roll));
-        }
-        Some(Plan::wait(Goal::Rest, me.at))
+            })
     }
 
     fn pay_barter(&mut self, w: &mut World, me: Mob, players: &[Observer]) {
