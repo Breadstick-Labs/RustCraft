@@ -290,14 +290,34 @@ impl Life {
     /// Projectiles clear delayed hit credit on a fatal impact. Pay the
     /// player's independent loot rolls now, even for a passive target.
     /// Only kills from the monster population advance the combat counter.
-    pub(super) fn ranged_loss(&mut self, victim: &Entity, owner: u64) {
+    pub(super) fn ranged_loss(
+        &mut self,
+        victim: &Entity,
+        owner: u64,
+        players: &[wildlife::Observer],
+    ) {
         self.recovery.reward(&mut self.encounter, victim, self.time);
         self.raids.killed(victim, owner);
         self.families.assist(&self.brains, victim, owner, self.time);
-        self.player_loot(victim, 0);
+        self.ranged_loot(victim, owner, players);
         if matches!(victim.body, Body::Creature(k) | Body::Young(k) if k.monster()) {
             self.ranged_kills.entry(owner).or_default().0 += 1;
         }
+    }
+
+    /// Projectiles can outlive a weapon swap. Both the immediate player reward
+    /// and the later body drops use the shooter's main hand on the lethal turn.
+    pub(super) fn ranged_loot(
+        &mut self,
+        victim: &Entity,
+        owner: u64,
+        players: &[wildlife::Observer],
+    ) {
+        let level = wildlife::Observer::looting(players, owner);
+        if level > 0 {
+            self.ranged_looting.insert(victim.id, level);
+        }
+        self.player_loot(victim, level);
     }
 
     pub(super) fn player_loot(&mut self, e: &Entity, looting: u8) {

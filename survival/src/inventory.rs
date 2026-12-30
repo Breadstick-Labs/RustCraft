@@ -593,6 +593,15 @@ impl Stack {
         }
     }
 
+    /// An enchanted book stores ranks for the anvil, but never grants them to its holder.
+    pub fn active_spells(self) -> crate::enchant::Enchantments {
+        if self.id == 403 {
+            Default::default()
+        } else {
+            self.spells()
+        }
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
         // The original Frost Walker I book uses zero as its spell code.
         if (self.meta == 0 && self.id != 403) || !self.holds_spells() {

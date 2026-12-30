@@ -658,6 +658,9 @@ pub struct Life {
     arrow_starts: std::collections::BTreeMap<u64, Point>,
     #[serde(default)]
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
+    /// Victim to Looting rank until this turn's wildlife cleanup.
+    #[serde(skip)]
+    ranged_looting: std::collections::BTreeMap<u64, u8>,
     #[serde(default)]
     drawn_arrows: std::collections::BTreeMap<u64, (bool, bool)>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1959,7 +1962,7 @@ impl Life {
             // when they don't advance the ranged kill counter.
             self.recovery
                 .reward(&mut self.encounter, &kill.victim, self.time);
-            self.player_loot(&kill.victim, 0);
+            self.ranged_loot(&kill.victim, kill.owner, observers);
             if kill.counted_kind.is_some_and(Creature::monster) {
                 self.ranged_kills.entry(kill.owner).or_default().0 += 1;
             }

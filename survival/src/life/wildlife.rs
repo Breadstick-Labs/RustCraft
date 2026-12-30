@@ -133,6 +133,14 @@ impl Observer {
         self.hands.into_iter().flatten().any(accepts)
     }
 
+    pub(super) fn looting(players: &[Self], owner: u64) -> u8 {
+        players
+            .iter()
+            .find(|p| !p.position_only && p.active && p.owner == owner)
+            .and_then(|p| p.hands[0])
+            .map_or(0, |s| s.active_spells().level(21))
+    }
+
     fn holds(&self, item: u16) -> bool {
         self.offers(|s| s.id == item)
     }

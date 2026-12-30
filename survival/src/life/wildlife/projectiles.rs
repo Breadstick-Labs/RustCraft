@@ -828,7 +828,7 @@ impl Life {
                 }
                 if e.health == 0 {
                     let victim = e.clone();
-                    self.ranged_loss(&victim, owner);
+                    self.ranged_loss(&victim, owner, players);
                     if shot == Some(ShotKind::Fireball) && me.kind == Creature::Ghast {
                         self.ranged_kills.entry(owner).or_default().2 = true;
                         self.drop_stack(victim.at, Stack::one(crate::furnishings::Record::TEARS));
@@ -1001,7 +1001,7 @@ impl Life {
     ) -> std::collections::BTreeMap<u64, u8> {
         // Drops are emitted after the turn. Keep only lethal enchantments
         // until then, independent of whether the attacker survived.
-        let mut looting = std::collections::BTreeMap::new();
+        let mut looting = std::mem::take(&mut self.ranged_looting);
         let mob_griefing = self.rules.mob_griefing;
         for action in actions {
             match action {
