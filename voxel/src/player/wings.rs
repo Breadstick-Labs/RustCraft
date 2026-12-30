@@ -259,6 +259,56 @@ mod tests {
     }
 
     #[test]
+    fn a_crawler_can_return_over_snow_but_cannot_step_into_a_low_roof() {
+        let mut w = World::with_generator(42, Generator::Void);
+        for x in 0..=9 {
+            w.set(x, 113, 2, Block::Stone);
+            if x > 0 {
+                w.set(x, 115, 2, Block::Stone);
+            }
+        }
+        w.set(1, 114, 2, Block::SnowLayer2);
+        let mut landed = Player::from_pose([0.5, 114.34, 2.5], std::f32::consts::FRAC_PI_2, 0., 0);
+        landed.reconcile_launch(Some([20., -1.2, 0.]));
+        for i in 0..30 {
+            let flight = landed.glide_step(&mut w, i == 0, false, false).unwrap();
+            assert_eq!(flight.impact, 0);
+            if !flight.airborne {
+                break;
+            }
+        }
+        assert!(landed.grounded() && landed.prone() && landed.feet[0] > 2.3);
+        for (lip, height) in [
+            (Block::SnowLayer2, Some(0.125)),
+            (Block::SnowLayer4, Some(0.375)),
+            (Block::SnowLayer5, None),
+            (Block::Slab, None),
+        ] {
+            w.set(1, 114, 2, lip);
+            let mut p = landed;
+            let mut crossed = false;
+            for _ in 0..360 {
+                p.step(&mut w, -Vec2::Y, false, 1. / 60.);
+                assert!(!p.obstructed_by_edit(&w), "{lip:?} {:?}", p.feet);
+                if (1.0..2.).contains(&p.feet[0]) {
+                    assert!(p.prone());
+                    assert_eq!(Some(p.feet[1] - 114.), height);
+                    crossed = true;
+                }
+                if !p.prone() {
+                    break;
+                }
+            }
+            assert_eq!(crossed, height.is_some(), "{lip:?}");
+            if crossed {
+                assert!(!p.prone() && p.feet[0] < 0.72);
+            } else {
+                assert!(p.prone() && (2.28..2.32).contains(&p.feet[0]));
+            }
+        }
+    }
+
+    #[test]
     fn a_wall_costs_only_the_lost_horizontal_speed_and_a_safe_landing_closes_wings() {
         let mut w = World::with_generator(42, Generator::Void);
         for y in 112..119 {
