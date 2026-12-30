@@ -41,28 +41,31 @@ pub(in crate::life) struct JourneyMarks {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct EffectSample {
     doses: Vec<Dose>,
-    timers: [u16; 6],
-    complete: bool,
+    timers: [u16; 9],
+    village: [(u8, u32); 4],
 }
 
 impl EffectSample {
-    fn changed(&mut self, doses: &[Dose], timers: [u16; 6], complete: bool) -> bool {
-        let edited = |now: u16, old: u16| now > old || (now == 0 && old != 0);
-        let changed = complete != self.complete
-            || doses.len() != self.doses.len()
+    fn changed(&mut self, doses: &[Dose], timers: [u16; 9], village: [(u8, u32); 4]) -> bool {
+        let edited = |now: u32, old: u32| now > old || (now == 0 && old != 0);
+        let changed = doses.len() != self.doses.len()
             || doses.iter().zip(&self.doses).any(|(now, old)| {
                 now.effect != old.effect
                     || now.amplifier != old.amplifier
-                    || edited(now.ticks, old.ticks)
+                    || edited(now.ticks.into(), old.ticks.into())
             })
             || timers
                 .into_iter()
                 .zip(self.timers)
-                .any(|(now, old)| edited(now, old));
+                .any(|(now, old)| edited(now.into(), old.into()))
+            || village
+                .into_iter()
+                .zip(self.village)
+                .any(|(now, old)| now.0 != old.0 || edited(now.1, old.1));
         self.doses.clear();
         self.doses.extend_from_slice(doses);
         self.timers = timers;
-        self.complete = complete;
+        self.village = village;
         changed
     }
 }
@@ -229,6 +232,20 @@ impl Life {
         let breath = self.shell_breath.get(&owner).map_or(0, |end| {
             end.saturating_sub(self.time).min(u64::from(u16::MAX)) as u16
         });
+        let rose = self.flowers.players.remaining(owner, self.time);
+        let strike = self.flowers.struck_players.remaining(owner, self.time);
+        let skull = self.flowers.skull_players.remaining(owner, self.time);
+        let village = self.relics.village_effects(owner, self.time);
+        let sample = a.marks.effects.get_or_insert_with(Default::default);
+        if !sample.changed(
+            &a.gear.effects,
+            [
+                a.poison, blindness, absorption, darkness, fatigue, breath, rose, strike, skull,
+            ],
+            village,
+        ) {
+            return;
+        }
         let complete = [
             ConduitPower,
             DolphinsGrace,
@@ -240,24 +257,13 @@ impl Life {
         ]
         .into_iter()
         .all(present)
-            && (present(Wither)
-                || self.flowers.players.active(owner, self.time)
-                || self.flowers.struck_players.active(owner, self.time)
-                || self.flowers.skull_players.active(owner, self.time))
+            && (present(Wither) || rose > 0 || strike > 0 || skull > 0)
             && (present(Blindness) || blindness > 0)
             && absorption > 0
             && darkness > 0
             && fatigue > 0
             && breath > 0
-            && self.relics.all_village_effects(owner, self.time);
-        let sample = a.marks.effects.get_or_insert_with(Default::default);
-        if !sample.changed(
-            &a.gear.effects,
-            [a.poison, blindness, absorption, darkness, fatigue, breath],
-            complete,
-        ) {
-            return;
-        }
+            && village.iter().all(|&(_, ticks)| ticks > 0);
         a.achieve(Goal::AllPotions);
         if complete {
             a.achieve(Goal::AllEffects);

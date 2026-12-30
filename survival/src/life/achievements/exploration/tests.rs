@@ -246,19 +246,18 @@ fn wind_launch_is_measured_at_the_start_of_descent() {
     }
 }
 
-#[test]
-fn simultaneous_effects_include_independent_player_and_world_timers() {
+fn grant(actor: &mut Explorer, effect: Effect) {
+    actor.apply(Dose {
+        effect,
+        ticks: 100,
+        amplifier: 0,
+        splash: false,
+    });
+}
+
+fn all_potions(l: &Life) -> Explorer {
     use Effect::*;
-    let mut l = Life::default();
     let mut a = Explorer::default();
-    let grant = |actor: &mut Explorer, effect| {
-        actor.apply(Dose {
-            effect,
-            ticks: 100,
-            amplifier: 0,
-            splash: false,
-        })
-    };
     for effect in [
         Strength,
         NightVision,
@@ -284,6 +283,76 @@ fn simultaneous_effects_include_independent_player_and_world_timers() {
         l.effect_goals(&mut a);
     }
     assert!(a.journal.has(Goal::AllPotions));
+    a
+}
+
+#[test]
+fn a_single_world_effect_rechecks_a_revoked_potion_challenge() {
+    let base = all_potions(&Life::default());
+    for source in 0..7 {
+        let mut l = Life::default();
+        let mut a = reload(&base);
+        let owner = a.owner;
+        assert!(a.journal.revoke(Goal::AllPotions, None));
+        l.effect_goals(&mut a);
+        assert!(!a.journal.has(Goal::AllPotions));
+        let drink = |l: &mut Life, a: &mut Explorer| {
+            a.pack.items.belt[0] = Some(crate::Stack::one(677));
+            l.drink_omen(
+                a,
+                crate::life::Aim {
+                    feet: [0., 100., 0.],
+                    direction: [0., 0., -1.],
+                    slot: 0,
+                    hit: None,
+                    can_place: false,
+                },
+            );
+        };
+        match source {
+            0 => drink(&mut l, &mut a),
+            1 => l.flowers.players.expose(owner, 0, 40),
+            2 => l.flowers.struck_players.expose(owner, 0, 40),
+            3 => l.flowers.skull_players.expose(owner, 0, 40),
+            _ => {
+                let mut relics = to_value(&l.relics).unwrap();
+                let (key, value) = match source {
+                    4 => (
+                        "omens",
+                        json!({"bad_until":[0,0,0,0,0],"trial_until":90000}),
+                    ),
+                    5 => (
+                        "raid_omens",
+                        json!({"entry":[0,64,0],"amplifier":1,"remaining":200}),
+                    ),
+                    _ => ("heroes", json!([800, 0, 0, 0, 0])),
+                };
+                relics[key] = json!({"0":value});
+                l.relics = from_value(relics).unwrap();
+            }
+        }
+        l.effect_goals(&mut a);
+        assert!(a.journal.has(Goal::AllPotions), "source {source}");
+        assert!(!a.journal.has(Goal::AllEffects));
+        if source == 0 {
+            assert!(a.journal.revoke(Goal::AllPotions, None));
+            l.time += 1;
+            l.effect_goals(&mut a);
+            assert!(!a.journal.has(Goal::AllPotions));
+            // A one-tick refresh above 65535 must survive the checkpoint.
+            a = reload(&a);
+            drink(&mut l, &mut a);
+            l.effect_goals(&mut a);
+            assert!(a.journal.has(Goal::AllPotions));
+        }
+    }
+}
+
+#[test]
+fn simultaneous_effects_include_independent_player_and_world_timers() {
+    use Effect::*;
+    let mut l = Life::default();
+    let mut a = all_potions(&l);
     a.gear.effects.retain(|d| d.effect != NightVision);
     for effect in [
         Glowing,
