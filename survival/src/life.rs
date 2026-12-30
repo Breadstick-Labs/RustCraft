@@ -4105,6 +4105,8 @@ impl Life {
             // Configuring a cage spends one egg even in Creative. Hatching
             // on terrain and a rejected reassignment keep the original stack.
             && !(s.id == 383 && result.changed.is_some_and(|p| at(w, p).launch_id() == 52))
+            // Harvesting a full hive exchanges one glass bottle in both modes.
+            && !(s.id == 374 && result.changed.is_some_and(|p| at(w, p).bee_home()))
             // Firing spends the charge even when ammo and durability are free.
             && !(s.loaded_arrow().is_some() && a.held(aim.slot)
                 .is_some_and(|now| now.id == 532 && now.loaded_arrow().is_none()))
