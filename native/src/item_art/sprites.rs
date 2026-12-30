@@ -1,5 +1,5 @@
 //! One immutable 16-pixel sheet shared by inventory, hand and world sprites.
-//! Each icon is rasterized only once. Silhouettes get one pixel of dark edging.
+//! Each icon is rasterized once. A portrait includes its own colored edge.
 use super::*;
 mod amber;
 mod ancient;
@@ -17,6 +17,7 @@ mod channel;
 mod chorus;
 mod fittings;
 mod food;
+mod forged;
 mod game_meals;
 mod gear;
 mod harvest;
@@ -250,12 +251,7 @@ fn rasterize(sheet: &mut image::RgbaImage, s: Stack) {
     }
     let mut canvas = Sprite::default();
     draw(&mut canvas, s);
-    paint(
-        sheet,
-        origin(s),
-        &canvas,
-        tool(s.id).is_some() || s.id == 679,
-    );
+    paint(sheet, origin(s), &canvas, s.id == 679);
 }
 
 // Only the raised hand needs an open bottle. Give its mesh the same
@@ -309,6 +305,18 @@ struct Sprite {
     open: [u16; 16],
 }
 impl Sprite {
+    // A finished silhouette, including the rim. Keep even a one-pixel
+    // gap open when turning the drawing into a held or dropped mesh.
+    fn portrait(&mut self, rows: &[&[u8; 16]; 16], paint: &[u32]) {
+        self.open.fill(u16::MAX);
+        let mut palette = [[0; 3]; 16];
+        for (rgb, &c) in palette.iter_mut().zip(paint) {
+            let [_, r, g, b] = c.to_be_bytes();
+            *rgb = [r, g, b];
+        }
+        self.stamp([0, 0], rows, &palette[..paint.len()]);
+    }
+
     // Stamp a hand-drawn pixel pattern. A dot leaves the layer beneath intact.
     // Hex digits index the local palette. An underscore cuts a hole through
     // the automatic outline. The row width is checked at compile time.
@@ -381,171 +389,13 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
     };
     Some((shape, material))
 }
-fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
-    c.line([2., 14.], [11., 5.], 2., [103, 60, 33]);
-    c.line([2., 14.], [11., 5.], 1.3, [187, 126, 67]);
-    c.stamp(
-        [2, 11],
-        &[b"..1", b".0.", b"1.."],
-        &[[144, 84, 44], [211, 152, 80]],
-    );
-    // Cool reflected edges on metal and gems, a broad matte highlight on stone.
-    let [deep, low, lit, bright] = match rgb {
-        COPPER_TOOL => [
-            [117, 50, 34],
-            [159, 69, 42],
-            [253, 165, 90],
-            [255, 220, 152],
-        ],
-        NETHERITE => [[38, 31, 43], [60, 49, 67], [150, 132, 150], [233, 208, 198]],
-        WOOD => [[81, 42, 30], [111, 63, 34], [192, 134, 74], [233, 184, 112]],
-        STEEL => [
-            [66, 77, 96],
-            [113, 137, 154],
-            [219, 231, 225],
-            [254, 255, 238],
-        ],
-        GOLD => [
-            [129, 65, 28],
-            [187, 105, 23],
-            [255, 218, 92],
-            [255, 247, 170],
-        ],
-        DIAMOND => [
-            [21, 74, 96],
-            [33, 131, 145],
-            [122, 235, 216],
-            [212, 255, 238],
-        ],
-        _ => [
-            [68, 76, 85],
-            [101, 111, 116],
-            [166, 174, 163],
-            [201, 207, 185],
-        ],
-    };
-    let ramp = [deep, low, rgb, lit, bright, WOOD];
-    match t {
-        Tool::Pick => {
-            // A shallow forged head with a bright bevel on both tips and a
-            // recessed collar where the wooden shaft comes through.
-            for (i, (top, bottom)) in [
-                (3, 4),
-                (2, 4),
-                (2, 4),
-                (2, 4),
-                (2, 5),
-                (2, 5),
-                (3, 6),
-                (4, 7),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                for y in top..bottom {
-                    let x = i + 2;
-                    let metal = if y == bottom - 1 && y != top {
-                        low
-                    } else if y == top && i == 2 {
-                        bright
-                    } else if y == top && (3..=5).contains(&i) {
-                        lit
-                    } else {
-                        rgb
-                    };
-                    c.pixels[y][x] = Some(metal);
-                    c.pixels[15 - x][15 - y] = Some(metal);
-                }
-            }
-            c.rect([9., 3.], [12., 6.], low);
-            c.rect([9., 3.], [11., 5.], rgb);
-            c.rect([11., 4.], [13., 6.], rgb);
-            c.rect([11., 4.], [12., 5.], WOOD);
-            c.stamp([9, 3], &[b"10", b"0."], &[lit, bright]);
-        }
-
-        Tool::Axe => {
-            c.stamp(
-                [4, 1],
-                &[
-                    b"..34432....",
-                    b".34332231..",
-                    b".432221221.",
-                    b".3221105231",
-                    b".3210001221",
-                    b".31....011.",
-                    b".2.........",
-                ],
-                &ramp,
-            );
-        }
-        Tool::Shovel => {
-            c.stamp(
-                [7, 1],
-                &[
-                    b"....3443",
-                    b"..343221",
-                    b".3322110",
-                    b".3221011",
-                    b"3210110.",
-                    b"1211221.",
-                    b".01111..",
-                    b"..010...",
-                ],
-                &ramp,
-            );
-        }
-        Tool::Sword => {
-            c.stamp(
-                [3, 1],
-                &[
-                    b"..........34",
-                    b".........341",
-                    b"........3411",
-                    b".......3411.",
-                    b"......3411..",
-                    b".....3411...",
-                    b".32.3411....",
-                    b".123411.....",
-                    b"..1201......",
-                    b"...121......",
-                    b"....122.....",
-                    b".....01.....",
-                ],
-                &ramp,
-            );
-        }
-        Tool::Hoe => {
-            c.stamp(
-                [4, 1],
-                &[
-                    b"233322....",
-                    b"..232331..",
-                    b"....11232.",
-                    b".....12031",
-                    b".....05221",
-                    b".......110",
-                    b"........11",
-                ],
-                &ramp,
-            );
-        }
-    }
-}
 fn draw(c: &mut Sprite, s: Stack) {
     let id = s.id;
-    if let Some((t, col)) = tool(id) {
-        draw_tool(c, t, col);
-        if col == NETHERITE {
-            // Leather grip with a pair of bright ferrules.
-            c.stamp(
-                [1, 11],
-                &[b"..32", b".10.", b"21..", b"0..."],
-                &[[49, 34, 44], [127, 70, 56], [206, 142, 91], [231, 203, 164]],
-            );
-        }
+    if let Some((shape, material)) = tool(id) {
+        forged::draw(c, shape, material);
         return;
     }
+
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
         689..=691 => channel::draw(c, id),
