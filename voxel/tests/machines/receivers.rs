@@ -145,3 +145,73 @@ fn a_wire_pointing_at_the_piston_face_does_not_extend_it() {
         assert_eq!(w.loaded_block(WIRE), Some(LitWire));
     }
 }
+
+// Run the line north to south until only one unit of power remains. Glass
+// isolates the supports so the last wire can only power a side it reaches.
+fn last_wire(riser: Block) -> (World, Machines) {
+    let (mut w, mut m) = (World::new(816), Machines::default());
+    place(&mut w, &mut m, [15, 119, 0], RedstoneBlock);
+    for z in 1..=15 {
+        place(&mut w, &mut m, [15, 118, z], Glass);
+        place(&mut w, &mut m, [15, 119, z], RedstoneWire);
+    }
+    for x in [14, 16] {
+        place(&mut w, &mut m, [x, 119, 15], riser);
+    }
+    (w, m)
+}
+
+// Swap the climbing arm across the seam without changing the input level.
+// The upper wire cannot power the riser from above at this distance.
+fn climb(w: &mut World, m: &mut Machines, tick: u64, x: i32) {
+    for side in [14, 16] {
+        place(
+            w,
+            m,
+            [side, 120, 15],
+            if side == x { RedstoneWire } else { Air },
+        );
+    }
+    m.tick(w, tick);
+    assert_eq!(m.signal([15, 119, 15]), 1);
+    assert_eq!(m.signal([x, 120, 15]), 0);
+}
+
+#[test]
+fn a_climbing_arm_powers_the_receiver_it_climbs_at_level_one() {
+    let (mut w, mut m) = last_wire(NoteBlock);
+    for (tick, on, off) in [(0, 16, 14), (1, 14, 16)] {
+        climb(&mut w, &mut m, tick, on);
+        assert_eq!(m.adjacent(&mut w, [on, 119, 15]), 1);
+        assert_eq!(m.signal([on, 119, 15]), 15);
+        assert_eq!(m.signal([off, 119, 15]), 0);
+    }
+}
+
+#[test]
+fn a_climbing_arm_powers_only_its_own_stone_riser_at_level_one() {
+    let (mut w, mut m) = last_wire(Stone);
+    for x in [13, 17] {
+        place(&mut w, &mut m, [x, 119, 15], NoteBlock);
+    }
+    for (tick, step, on, off) in [(0, 16, 17, 13), (1, 14, 13, 17)] {
+        climb(&mut w, &mut m, tick, step);
+        assert_eq!(m.adjacent(&mut w, [on, 119, 15]), 1);
+        assert_eq!(m.signal([on, 119, 15]), 15);
+        assert_eq!(m.signal([off, 119, 15]), 0);
+    }
+}
+
+#[test]
+fn a_climbing_arm_reaches_a_dispenser_upper_input_at_level_one() {
+    let (mut w, mut m) = last_wire(Glass);
+    for x in [14, 16] {
+        place(&mut w, &mut m, [x, 118, 15], Dispenser);
+    }
+    for (tick, on, off) in [(0, 16, 14), (1, 14, 16)] {
+        climb(&mut w, &mut m, tick, on);
+        assert_eq!(m.adjacent(&mut w, [on, 118, 15]), 0);
+        assert_eq!(m.signal([on, 118, 15]), 15);
+        assert_eq!(m.signal([off, 118, 15]), 0);
+    }
+}

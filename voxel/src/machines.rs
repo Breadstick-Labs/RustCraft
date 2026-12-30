@@ -1065,14 +1065,21 @@ impl Machines {
             .any(|d| d[1] == 0 && self.wire_arm(w, wire, d))
     }
 
-    /// A wire beside a passive cube can end against that face. A branch
-    /// across its axis turns it away, including steps on the adjacent row.
-    fn wire_end(&self, w: &World, wire: Cell, [x, _, z]: Cell) -> bool {
+    /// An explicit arm reaches its target even at a bend, including the
+    /// riser beneath a climbing wire. Only an unconnected end needs a
+    /// clear perpendicular axis to extend toward a passive neighbor.
+    fn wire_end(&self, w: &World, wire: Cell, target: Cell) -> bool {
+        let toward @ [x, _, z] = std::array::from_fn(|i| target[i] - wire[i]);
+        if self.wire_arm(w, wire, toward) {
+            return true;
+        }
+        if self.wire_arm(w, wire, [z, 0, x]) || self.wire_arm(w, wire, [-z, 0, -x]) {
+            return false;
+        }
         !w.loaded_block(wire)
             .or_else(|| w.edited_block(wire))
             .is_some_and(Block::is_wire_dot)
-            && !self.wire_arm(w, wire, [z, 0, x])
-            && !self.wire_arm(w, wire, [-z, 0, -x])
+            || self.wire_arm(w, wire, [-x, 0, -z])
     }
 
     // Adding a branch can change a wire's direction without changing
@@ -1091,7 +1098,7 @@ impl Machines {
                     && (n.signal > 0
                         || world
                             .as_deref()
-                            .is_some_and(|w| self.signal(p) > 0 && self.wire_end(w, p, d)))
+                            .is_some_and(|w| self.signal(p) > 0 && self.wire_end(w, p, q)))
                 {
                     self.receivers.insert(q);
                 }
@@ -1211,7 +1218,7 @@ impl Machines {
                 && (n.powered_support(r) == Some(q)
                     || (n.id == 55
                         && d[1] == 0
-                        && (tag(support) == 4287 || self.wire_end(w, r, d))))
+                        && (tag(support) == 4287 || self.wire_end(w, r, q))))
             {
                 best = n.signal;
             }
@@ -1256,7 +1263,7 @@ impl Machines {
             || w.loaded_block(p)
                 .or_else(|| w.edited_block(p))
                 .is_some_and(|b| matches!(b.launch_id(), 66 | 201 | 4394..=4396 | 4399)))
-            && (d[1] < 0 || !self.wire_end(w, q, d))
+            && (d[1] < 0 || !self.wire_end(w, q, p))
         {
             return 0;
         }
