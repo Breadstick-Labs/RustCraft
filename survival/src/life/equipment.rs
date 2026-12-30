@@ -549,6 +549,7 @@ impl Life {
         let assists = self.pond_support(a.owner, feet);
         if assists > 0 && a.vitals.health > 0 {
             self.afflictions.lift_fatigue(a.owner);
+            a.achieve(crate::progress::Goal::AxolotlAssist);
             for _ in 0..assists {
                 let previous = active_effects(&a.gear.effects)
                     .find(|d| d.effect == Effect::Regeneration)
@@ -556,7 +557,6 @@ impl Life {
                 if previous >= 2400 {
                     break;
                 }
-                a.achieve(crate::progress::Goal::AxolotlAssist);
                 a.apply(Dose {
                     effect: Effect::Regeneration,
                     ticks: (previous + 100).min(2400),

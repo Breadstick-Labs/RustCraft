@@ -350,6 +350,7 @@ fn multiple_hunters_extend_only_until_the_cap_and_preserve_stronger_effects() {
         });
         copy.tick_effects(&mut a, p.feet);
         assert_eq!(regen(&a), expected);
+        assert!(a.journal.has(crate::progress::Goal::AxolotlAssist));
     }
 }
 
