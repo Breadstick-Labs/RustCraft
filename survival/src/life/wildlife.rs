@@ -1618,8 +1618,11 @@ impl Life {
                             );
                         }
                     }
-                    let holding_gold = mob.kind == Creature::Piglin
-                        && self.brains.get(&e.id).is_some_and(Brain::inspecting_gold);
+                    let exchange = if mob.kind == Creature::Piglin {
+                        self.brains.get(&e.id).and_then(|brain| brain.barter)
+                    } else {
+                        None
+                    };
                     if matches!(
                         mob.kind,
                         Creature::Hoglin | Creature::Piglin | Creature::PiglinBrute
@@ -1632,8 +1635,8 @@ impl Life {
                         if self.brains[&e.id].barter.is_some() {
                             self.recovery.replace_spawn_hand(e, Weapon::Bare);
                         }
-                        if holding_gold {
-                            shed.push((e.at, Stack::one(266)));
+                        if let Some(state) = exchange {
+                            shed.extend(state.loose_gold(false).map(|stack| (e.at, stack)));
                         }
                         self.alchemy.absorb(
                             e.id,
