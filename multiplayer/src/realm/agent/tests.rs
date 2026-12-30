@@ -534,6 +534,51 @@ fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
 }
 
 #[test]
+fn recovered_gear_and_old_crafts_are_history_before_the_first_live_tick() -> Result<()> {
+    use crate::operators::Operators;
+    use rustcraft_survival::progress::Goal;
+
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let host = [1; 32];
+    let guest = [2; 32];
+    let mut chat = Operators::private(host);
+    realm.join(host, "Owner".into(), 2)?;
+    realm.announce_achievements(&mut chat);
+    realm.join(guest, "Scout".into(), 2)?;
+    realm.leave(&guest);
+    let mut saved = Explorer::default();
+    saved.owner = 2;
+    saved.pack.items.belt[0] = Some(Stack::one(264));
+    saved.journal.made.insert(257, 1);
+    let mut old = serde_json::to_value(&saved.journal)?;
+    old.as_object_mut().unwrap().remove("legacy_crafts");
+    saved.journal = serde_json::from_value(old)?;
+    realm.explorers.insert(guest, saved);
+
+    let (welcome, _) = realm.join(guest, "Scout".into(), 2)?;
+    assert!(welcome.completed.has(Goal::IronPick));
+    assert!(welcome.completed.has(Goal::Diamonds));
+    assert!(!welcome.completed.has(Goal::Iron));
+    chat.joined(guest, "Scout".into());
+    chat.observe_achievements(&guest, welcome.completed);
+    chat.drained(&host);
+    realm.step();
+    realm.announce_achievements(&mut chat);
+    assert!(chat.drained(&host).is_empty());
+    realm.give(guest, Stack::one(265))?;
+    realm.announce_achievements(&mut chat);
+    assert_eq!(
+        chat.drained(&host),
+        [format!(
+            "Achievement unlocked · Scout · {}",
+            Goal::Iron.title()
+        )]
+    );
+    Ok(())
+}
+
+#[test]
 fn journal_replicates_only_the_earners_goals_and_partial_lists_across_rejoin() -> Result<()> {
     use crate::wire::Frame;
     use rustcraft_survival::progress::{GOALS, Goal};

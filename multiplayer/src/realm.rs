@@ -581,6 +581,9 @@ impl<S> Simulation<S> {
         let dim = actor.journey.dimension;
         let layer = self.layers.get_mut(&dim).expect("loaded dimension");
         let mut player = if let Some(player) = self.offline.remove(&id) {
+            // Recovery belongs to the saved history. Seed both the private
+            // journal and shared announcements before any live receipts.
+            actor.recover_inventory_progress();
             actor.rejoin_combat();
             player
         } else {

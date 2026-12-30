@@ -64,6 +64,7 @@ impl SlotState<'_> {
             self.other_life,
         )?;
         let mut sim = Simulation::new(self.world.seed(), home, self.explorer.mode)?;
+        self.explorer.recover_inventory_progress();
         // A local camera can preview movement before the first simulated step.
         self.explorer
             .visible_blindness(self.life.blindness(self.explorer.owner));
