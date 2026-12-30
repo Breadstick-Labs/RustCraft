@@ -338,29 +338,37 @@ fn bedding(block: Block, turn: usize) -> &'static [Bounds] {
 // continues out to the lip. When ready, honey rises to one pixel
 // behind the rim. The casing still fills the other five faces.
 fn entrance(block: Block) -> &'static [Bounds] {
-    // Keep the same exterior quads on every fill level. Changing the
-    // depth of the entire rim moved the side and lid seams, so even
-    // looking at the back could reveal a change in the honey level.
-    const fn home(turn: u8, margin: u8, floor: u8) -> [Bounds; 6] {
+    // Run the four sides of the rim all the way to the back. Only
+    // the center changes depth, keeping every exterior seam fixed
+    // without a second, hidden entrance behind the honey.
+    const fn home(turn: u8, margin: u8, floor: u8, depth: u8) -> [Bounds; 5] {
+        // The slot shows the south-facing pose with no depth buffer.
+        // Paint across its opening from west to east, then add the lid.
         [
-            rotate(piece([0, 0, 2], [16; 3]), turn),
-            rotate(piece([0, 0, 0], [16, floor, 2]), turn),
-            rotate(piece([0, floor, 0], [margin, floor + 2, 2]), turn),
-            rotate(piece([16 - margin, floor, 0], [16, floor + 2, 2]), turn),
-            rotate(piece([0, floor + 2, 0], [16, 16, 2]), turn),
-            // A short plug of honey fills just the back of the pocket.
-            rotate(piece([margin, floor, 1], [16 - margin, floor + 2, 2]), turn),
+            rotate(piece([0; 3], [16, floor, 16]), turn),
+            rotate(piece([16 - margin, floor, 0], [16, floor + 2, 16]), turn),
+            rotate(
+                piece([margin, floor, depth], [16 - margin, floor + 2, 16]),
+                turn,
+            ),
+            rotate(piece([0, floor, 0], [margin, floor + 2, 16]), turn),
+            rotate(piece([0, floor + 2, 0], [16; 3]), turn),
         ]
     }
-    const fn homes(margin: u8, floor: u8) -> [[Bounds; 6]; 4] {
+    const fn homes(margin: u8, floor: u8, depth: u8) -> [[Bounds; 5]; 4] {
         [
-            home(0, margin, floor),
-            home(1, margin, floor),
-            home(2, margin, floor),
-            home(3, margin, floor),
+            home(0, margin, floor, depth),
+            home(1, margin, floor, depth),
+            home(2, margin, floor, depth),
+            home(3, margin, floor, depth),
         ]
     }
-    const HIVES: [[[Bounds; 6]; 4]; 2] = [homes(5, 9), homes(3, 11)];
+    const HIVES: [[[Bounds; 5]; 4]; 4] = [
+        homes(5, 9, 2),
+        homes(5, 9, 1),
+        homes(3, 11, 2),
+        homes(3, 11, 1),
+    ];
 
     let turn = match block.hive_face().unwrap() {
         [0, 0, -1] => 0,
@@ -368,8 +376,8 @@ fn entrance(block: Block) -> &'static [Bounds] {
         [0, 0, 1] => 2,
         _ => 3,
     };
-    let kind = usize::from(block.launch_id() == 237);
-    &HIVES[kind][turn][..if block.honey() == Some(5) { 6 } else { 5 }]
+    let kind = 2 * usize::from(block.launch_id() == 237) + usize::from(block.honey() == Some(5));
+    &HIVES[kind][turn]
 }
 
 // Each leaf carries its two rails and tie through a quarter turn. The
@@ -1267,7 +1275,25 @@ fn only_the_inward_pocket_of_the_hive_opening_is_empty() {
         };
         let axis = if normal[0] == 0 { 2 } else { 0 };
         let dry = entrance(home.with_honey(0).unwrap());
-        assert!(entrance(home).starts_with(dry));
+        let filled = entrance(home);
+        assert_eq!(filled.len(), 5);
+        assert_eq!(filled[..2], dry[..2]);
+        assert_eq!(filled[3..], dry[3..]);
+        let mut pocket = dry[2];
+        if home.honey() == Some(5) {
+            if normal[axis] < 0 {
+                pocket.min[axis] -= 1;
+            } else {
+                pocket.max[axis] += 1;
+            }
+        }
+        assert_eq!(filled[2], pocket);
+        if normal == [0, 0, 1] {
+            // In the slot the pocket must sit behind the near wall and cap.
+            assert_eq!(filled[1].max[0], pocket.min[0]);
+            assert_eq!(filled[3].min[0], pocket.max[0]);
+            assert_eq!(filled[4].min[1], pocket.max[1]);
+        }
         let depth = if home.honey() == Some(5) { 1 } else { 2 };
         let (margin, floor) = if home.launch_id() == 236 {
             (5, 9)

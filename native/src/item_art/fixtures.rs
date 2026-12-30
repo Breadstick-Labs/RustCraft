@@ -1,6 +1,6 @@
 //! Project the game's small mechanisms into the hotbar. Their open
 //! silhouettes and colored parts are lost on the generic block icon.
-use super::{Canvas, Rgb};
+use super::{Canvas, Rgb, block_icon, egui, quad};
 use crate::machine_art;
 use glam::{Quat, Vec2, Vec3};
 use rustcraft_voxel::Block;
@@ -9,13 +9,28 @@ use std::sync::OnceLock;
 struct Face {
     points: [[f32; 2]; 4],
     rgb: Rgb,
+    writing: bool,
 }
 
 pub(super) fn paint(canvas: &Canvas<'_>, block: Block) {
     static ICONS: [OnceLock<Vec<Face>>; Block::ALL.len()] =
         [const { OnceLock::new() }; Block::ALL.len()];
+    let board = block.sign().and_then(|board| {
+        let icon = block_icon(canvas.p.ctx(), block)?;
+        let y = if board.mount.hanging() { 8. } else { 0. };
+        Some((icon.texture, icon.uv(3, 0., y, 16., 8.)))
+    });
     for face in ICONS[block as usize].get_or_init(|| project(block)) {
-        canvas.poly(&face.points, face.rgb);
+        if face.writing
+            && let Some((texture, uv)) = board
+        {
+            let mut mesh = egui::Mesh::with_texture(texture);
+            let [bl, br, tr, tl] = face.points.map(|p| canvas.at(p));
+            quad(&mut mesh, [tl, tr, br, bl], uv, 255);
+            canvas.p.add(mesh);
+        } else {
+            canvas.poly(&face.points, face.rgb);
+        }
     }
 }
 
@@ -52,8 +67,9 @@ fn project(block: Block) -> Vec<Face> {
         } else {
             1.18
         };
-        let color = face[0].color.map(|v| (v * light * 255.) as u8);
-        faces.push((points, color));
+        let color = face[0].fallback_color().map(|v| (v * light * 255.) as u8);
+        let writing = block.is_sign() && face[0].tile != u32::MAX;
+        faces.push((points, color, writing));
         if matches!(block.launch_id(), 70 | 77) && face[0].tile != u32::MAX {
             // A few broad inclusions survive downsampling to a hotbar slot.
             let [a, b, _, d] = points;
@@ -65,7 +81,7 @@ fn project(block: Block) -> Vec<Face> {
             ] {
                 let stain = [[x, y], [x + w, y], [x + w, y + 2.], [x, y + 2.]]
                     .map(|[u, v]| a + (b - a) * (u / 16.) + (d - a) * (v / 16.));
-                faces.push((stain, color.map(|c| (f32::from(c) * gain) as u8)));
+                faces.push((stain, color.map(|c| (f32::from(c) * gain) as u8), false));
             }
         }
     }
@@ -74,7 +90,8 @@ fn project(block: Block) -> Vec<Face> {
     let center = (low + high) * 0.5;
     faces
         .into_iter()
-        .map(|(points, rgb)| Face {
+        .map(|(points, rgb, writing)| Face {
+            writing,
             points: points.map(|p| (Vec2::splat(8.) + (p - center) * scale).to_array()),
             rgb,
         })

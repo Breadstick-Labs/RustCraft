@@ -647,8 +647,13 @@ impl BlockIcon {
         {
             return (slot % 5) as usize;
         }
-        let sides = if self.block.launch_id() == 4328 {
-            3 // The remaining slots are individual inscriptions.
+        if let Some(board) = self.block.sign()
+            && tile == crate::terrain::tile_index(crate::textures::timber::writing_tile(board.kind))
+        {
+            return 3;
+        }
+        let sides = if self.block.launch_id() == 4328 || self.block.is_sign() {
+            3 // The remaining slots are inscriptions or the writing surface.
         } else {
             self.tiles.len() as u32
         };
@@ -722,7 +727,7 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         50 | 223 | 4176 => egui::vec2((x - z) * 1.52, (x + z) * 0.42 - y * 1.19),
         75 | 76 => egui::vec2((x - z) * 0.97, (x + z) * 0.34 - y * 1.13),
         // Keep the narrow rim legible on a six-unit button face.
-        206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
+        178 | 206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
     }
 }
@@ -840,6 +845,25 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     }
 }
 
+// All three positive faces are visible. A ray through the slot moves
+// toward larger X, Y and Z, so a part wholly below, west of or behind
+// another must be painted first. Opposite separations on different
+// axes leave the silhouettes disjoint. This partial order needs a
+// topological walk to keep unrelated pieces in their original order.
+fn slot_order(parts: &mut [rustcraft_voxel::shape::Bounds]) {
+    for i in 0..parts.len() {
+        let rest = &mut parts[i..];
+        let next = rest.iter().position(|b| {
+            !rest.iter().any(|a| {
+                (0..3).any(|k| a.max[k] <= b.min[k]) && (0..3).all(|k| b.max[k] > a.min[k])
+            })
+        });
+        if let Some(next) = next {
+            rest[..=next].rotate_right(1);
+        }
+    }
+}
+
 // Resolve only the base model here. Keep the original stack when
 // drawing the layers on a banner or the marks on a decorated pot.
 pub(crate) fn model_block(stack: Stack) -> Option<rustcraft_voxel::Block> {
@@ -904,16 +928,16 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         }
         rails => rails,
     };
-    // The slot painter has no depth buffer. Draw the near parts last.
-    let ordered;
-    let parts = if s.id == 4289
-        && let [base, west, east, north, south] = parts
-    {
-        ordered = [*base, *west, *north, *south, *east];
+    // Leave the world mesh and shared collision shapes in their own order.
+    let mut ordered;
+    let parts = if parts.len() > 1 {
+        ordered = smallvec::SmallVec::<[_; 64]>::from_slice(parts);
+        slot_order(&mut ordered);
         &ordered[..]
     } else {
         parts
     };
+
     if parts.is_empty() {
         return false;
     }

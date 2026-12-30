@@ -14,7 +14,11 @@ pub(super) struct Face {
 
 impl Face {
     fn new(block: Block, face: u32) -> Self {
-        let packed = if block.launch_id() == 4328 && !block.pot_cracked() && face >= 3 {
+        let packed = if face == 3
+            && let Some(board) = block.sign()
+        {
+            crate::textures::timber::writing_tile(board.kind)
+        } else if block.launch_id() == 4328 && !block.pot_cracked() && face >= 3 {
             crate::terrain::pack_tile(earthen::mark_tile(face - 3))
         } else {
             crate::terrain::face_tile(block, face)
@@ -79,7 +83,9 @@ fn portrait_slots(block: Block) -> usize {
 // Use the actual model here so a new pose needs no reserved tile range.
 fn face_count(block: Block) -> usize {
     let shape = rustcraft_voxel::shape::item(block);
-    let mut count = portrait_slots(block);
+    // Reserve a separate writing surface without changing which plank
+    // faces the pack must supply for a sign to be visible.
+    let mut count = portrait_slots(block) + usize::from(block.is_sign());
     for part in crate::terrain::portable_parts(block, &shape) {
         for axis in 0..3 {
             let side = crate::terrain::part_face(block, part, axis, true);
