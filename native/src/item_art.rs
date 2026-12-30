@@ -676,7 +676,7 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         4288 => egui::vec2(x * 0.71 - z * 0.36, x * 0.12 + z * 0.27 - y * 0.71),
         4289 => egui::vec2((x - z) * 0.46, (x + z) * 0.24 - y * 0.46),
         4321 => egui::vec2(x * 0.94 - z * 0.6, x * 0.17 + z * 0.26 - y * 0.94),
-        4322 => egui::vec2(x * 0.81 - z * 0.46, x * 0.16 + z * 0.28 - y * 1.1),
+        4322 => egui::vec2(x * 0.76 - z * 0.435, x * 0.16 + z * 0.28 - y * 1.1),
         4320 | 4323..=4326 => egui::vec2(x * 1.26 - z * 0.56, x * 0.18 + z * 0.32 - y * 1.29),
         // Separate the rails from the post, and retain the egg's taper.
         85 | 107 => egui::vec2(x * 0.40 - z * 0.72, (x + z) * 0.23 - y * 0.65),
@@ -702,6 +702,19 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     }
 }
 
+// Both the slot bounds and the painter need the posed silhouette. Keep
+// UVs on the original grid, as in the moving model.
+fn icon_pose(id: u16, part: &rustcraft_voxel::shape::Bounds) -> impl Fn(f32, f32, f32) -> [f32; 3] {
+    let ear = (id == 4322).then(|| crate::terrain::heads::hinge(part, None));
+    move |x, y, z| {
+        if let Some((pivot, turn)) = ear {
+            (pivot + turn * (glam::vec3(x, y, z) - pivot)).to_array()
+        } else {
+            [x, y, z]
+        }
+    }
+}
+
 // Center the projected silhouette, not the containing block cell. The
 // extreme points can belong to different parts of a stair or fence.
 fn icon_center(id: u16, parts: &[rustcraft_voxel::shape::Bounds]) -> egui::Vec2 {
@@ -709,6 +722,18 @@ fn icon_center(id: u16, parts: &[rustcraft_voxel::shape::Bounds]) -> egui::Vec2 
     for part in parts {
         let [x, y, z] = part.min.map(f32::from);
         let [a, b, d] = part.max.map(f32::from);
+        if id == 4322 {
+            let pose = icon_pose(id, part);
+            for u in [x, a] {
+                for v in [y, b] {
+                    for w in [z, d] {
+                        let [i, j, k] = pose(u, v, w);
+                        extent.extend_with(project(id, i, j, k).to_pos2());
+                    }
+                }
+            }
+            continue;
+        }
         for p in [
             project(id, x, b, z),
             project(id, a, y, d),
@@ -915,6 +940,12 @@ fn project_part(
     point: impl Fn(f32, f32, f32) -> egui::Pos2,
 ) {
     let block = icon.block;
+    let pose = icon_pose(block.launch_id(), bounds);
+    let point = |x, y, z| {
+        let [u, v, w] = pose(x, y, z);
+        point(u, v, w)
+    };
+
     let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
     let [left, right, top] =
         [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
