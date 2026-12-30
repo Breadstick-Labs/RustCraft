@@ -13,6 +13,45 @@ pub use view::BundleView;
 const CAPACITY: u8 = 64;
 const WRAPPING: u8 = 4;
 
+impl Life {
+    pub(super) fn toss_bundle(
+        &mut self,
+        world: &World,
+        actor: &mut Explorer,
+        aim: Aim,
+        mut bundle: Stack,
+        repeat: bool,
+    ) {
+        // The first stack leaves on press. While held, drop every second
+        // tick after tick ten. A late input never drops a backlog at once.
+        if repeat {
+            if self.time >= actor.bundle_toss.end {
+                actor.placing = None;
+                return;
+            }
+            if self.time < actor.bundle_toss.start {
+                return;
+            }
+            actor.bundle_toss.start = self.time.saturating_add(2);
+        } else {
+            actor.bundle_toss = self.time.saturating_add(12)..self.time.saturating_add(200);
+        }
+        let Some(item) = self.bundles.pop(Dimension::of(world), &mut bundle) else {
+            actor.placing = None;
+            return;
+        };
+        *actor.held_mut(aim.slot) = Some(bundle);
+        // Each withdrawal rotates the ticket. Only this exact hand, slot
+        // and new ticket may continue the gesture, even in Creative.
+        actor.placing =
+            (bundle.meta != 0).then_some((actor.acting, aim.slot, bundle.id, bundle.meta));
+        let [x, y, z] = aim.feet;
+        self.drop_stack([x, y + 1.25, z], item);
+        self.pickups.toss(self.next_id, aim.direction, actor.owner);
+        actor.journal.use_item(bundle.id);
+    }
+}
+
 /// All registered stack sizes divide 64. Nesting adds four units, so a
 /// bundle always weighs more than any of the bundles inside it.
 fn weight(stack: Stack) -> Option<u8> {

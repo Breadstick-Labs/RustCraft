@@ -243,14 +243,14 @@ impl Realm {
             }
             cmd = if actor.holding_meal() {
                 Some(Command::EndMeal)
-            } else if held.is_some_and(|s| combat::holdable(s.id)) {
+            } else if held.is_some_and(|s| combat::holdable(s.id) || s.is_bundle()) {
                 Some(Command::ReleaseWeapon)
             } else {
                 return Ok(false);
             };
         } else if n > 0
             && a.action == Verb::Use
-            && (held.is_some_and(|s| s.id == 679)
+            && (held.is_some_and(|s| s.id == 679 || s.is_bundle() && s.meta != 0)
                 || n.is_multiple_of(4) && held.and_then(placement::block).is_some())
         {
             cmd = Some(Command::RepeatUse);

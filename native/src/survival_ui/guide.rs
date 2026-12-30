@@ -425,7 +425,7 @@ fn detail(
             if !page.uses {
                 let tip=match plan.output.id {
                     700 => Some("Craft a shield with a banner. Up to four layers can use any colors. Five layers allow three pattern colors and six allow two. Ominous banners also work. Repair with planks at an anvil."),
-                    780..=796 => Some("Click a stack with a bundle to pack it. Right-click an empty slot to take the newest stack out. Use dye to change the color."),
+                    780..=796 => Some("Click a stack with a bundle to pack it. Right-click an empty slot to take the newest stack out. Hold Use to drop stacks. Use dye to change the color."),
                     800..=815 => Some("Place on a flat floor, then Use to sit. Sneak to stand up."),
                     816 => Some("Put equipment on the stand or aim a dispenser at a free slot."),
                     819 => Some("Points to your most recent death in this dimension. The needle spins when there is no target."),

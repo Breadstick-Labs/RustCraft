@@ -1025,6 +1025,35 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
 }
 
 #[test]
+fn held_bundle_repeats_only_until_release_empty_or_slot_change() {
+    for offhand in [false, true] {
+        let mut s = Session::with_stack(780, 1);
+        let bundle = Stack::checked(783, 4 << 6, 1).unwrap();
+        s.explorer.pack.items.belt[0] = (!offhand).then_some(bundle);
+        s.explorer.gear.offhand = offhand.then_some(bundle);
+        s.frame(vec![secondary(true)]);
+        assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        s.frame(vec![]);
+        assert!(matches!(s.input.next_command(), Some(Command::RepeatUse)));
+        s.frame(vec![secondary(false)]);
+        assert!(matches!(
+            s.input.next_command(),
+            Some(Command::ReleaseWeapon)
+        ));
+        assert!(s.input.next_command().is_none());
+        s.frame(vec![secondary(true)]);
+        assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        s.frame(vec![key(Key::Num2, true)]);
+        assert!(!s.input.repeating_use());
+    }
+    let mut s = Session::with_stack(780, 1);
+    s.frame(vec![secondary(true)]);
+    assert!(matches!(s.input.next_command(), Some(Command::Use)));
+    s.frame(vec![]);
+    assert!(s.input.next_command().is_none());
+}
+
+#[test]
 fn offhand_brushing_continues_only_when_bread_did_not_start_a_meal() {
     for full in [true, false] {
         let mut s = Session::with_stack(297, 1);
