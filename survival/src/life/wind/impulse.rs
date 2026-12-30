@@ -33,8 +33,9 @@ impl Burst {
 impl Life {
     pub(super) fn gust(&mut self, w: &mut World, burst: Burst, players: &[wildlife::Observer]) {
         for observer in players.iter().filter(|o| o.active && !o.position_only) {
-            let feet = w.after_push(observer.feet);
-            let strength = burst.strength(w, feet, PressureBody::Player);
+            let body = observer.pushed_body(w);
+            let feet = body.feet;
+            let strength = burst.strength(w, feet, body.pressure_body());
             if strength > 0. {
                 self.gusts.push(Gust {
                     seed: w.seed(),

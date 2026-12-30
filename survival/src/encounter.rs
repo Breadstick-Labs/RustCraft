@@ -452,6 +452,7 @@ impl Life {
                         InsertResult::Opened(center) => self.open_end_portal(w, center),
                         InsertResult::Added => {}
                     }
+                    self.machines.end_frame_filled(w, p);
                 } else if w.generator().structures() && self.encounter.eyes.len() < 64 {
                     self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
                     self.encounter.eyes.push(FlyingEye::toward(

@@ -142,9 +142,11 @@ impl Life {
             }
             let shell = Mob::unowned(Creature::Shulker, base(cell), false);
             let overlaps = |body, point| shell.pressure_body().overlaps(shell.at, body, point);
-            !players
-                .iter()
-                .any(|p| p.active && overlaps(PressureBody::Player, w.after_push(p.feet)))
+            let occupied = players.iter().filter(|p| p.active).any(|p| {
+                let body = p.pushed_body(w);
+                overlaps(body.pressure_body(), body.feet)
+            });
+            !occupied
                 && !self.fleet.views().any(|v| {
                     let body = if v.kind.boat() {
                         PressureBody::Boat

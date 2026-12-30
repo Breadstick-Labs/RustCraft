@@ -5,9 +5,12 @@ use brain::Focus;
 
 impl Life {
     /// The local slot uses zero until its first tame. Guests always have
-    /// nonzero numbers. Drafts and vault claims may be in parked layers.
+    /// nonzero numbers. Older saves may still have local relationships
+    /// in a dimension that was parked during the first tame.
     pub fn restore_local_records(&mut self, owner: u64) {
         if owner != 0 {
+            self.families.assign_solo_owner(owner);
+            self.recovery.assign_solo_owner(owner);
             self.library.assign_solo_author(owner);
             self.relics.assign_solo_claims(owner);
         }
