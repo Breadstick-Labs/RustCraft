@@ -310,6 +310,10 @@ impl Sprite {
     // including the holes inside handles and between the tines of a fork.
     fn cutout(&mut self, sheet: &Sheet, tile: u32) {
         self.open.fill(u16::MAX);
+        self.layer(sheet, tile);
+    }
+
+    fn layer(&mut self, sheet: &Sheet, tile: u32) {
         for (y, row) in self.pixels.iter_mut().enumerate() {
             for (x, pixel) in row.iter_mut().enumerate() {
                 *pixel = sheet.cutout(tile, x as u32, y as u32);
