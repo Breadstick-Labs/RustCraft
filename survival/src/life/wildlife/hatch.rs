@@ -226,9 +226,11 @@ impl Life {
                         exhausted: false,
                     }
                 }
-            } else if matches!(kind, Pig | Goat | Rabbit | Cat | Wolf | Mooshroom) {
+            } else if matches!(kind, Pig | Goat | Cat | Wolf | Mooshroom) {
                 family::offspring_coat(w, kind, parent, parent.form, roll)
             } else {
+                // An egg copies the rabbit variant, including the hostile coat.
+                // Only a courting pair can draw a new coat from the biome.
                 Form::breed(kind, parent.form.coat(), 0)
             };
             let genes = (kind == Panda).then(|| self.families.cub(parent, parent, roll));

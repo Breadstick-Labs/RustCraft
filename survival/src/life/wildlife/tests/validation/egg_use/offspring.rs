@@ -125,6 +125,29 @@ fn kits_trust_the_clicking_player_and_foals_take_the_parents_color() {
 }
 
 #[test]
+fn rabbit_eggs_keep_the_parent_coat_even_on_a_regional_breeding_roll() {
+    let (_, mut w) = arena();
+    for (coat, offhand) in [(1, false), (4, true), (7, false)] {
+        let mut life = parent(Rabbit);
+        life.entities[0].paint(coat);
+        life.time = (0..1024_u64)
+            .find(|t| {
+                let roll = mix(w.seed() ^ t.rotate_left(29) ^ life.next_id.rotate_left(11));
+                (roll >> 1).is_multiple_of(20)
+            })
+            .unwrap();
+        let life = offspring(&mut w, life, Rabbit, offhand);
+        let kit = &life.entities[1];
+        assert_eq!(kit.form.coat(), coat);
+        assert_eq!(kit.killer_rabbit(), coat == 7);
+        assert_eq!(
+            life.name_for(kit.id),
+            (coat == 7).then_some("The Killer Bunny")
+        );
+    }
+}
+
+#[test]
 fn mooshroom_egg_offspring_inherit_or_rarely_flip_either_color() {
     let (_, mut w) = arena();
     for color in [0, 1] {
