@@ -769,6 +769,54 @@ fn wool_slabs_and_stairs_muffle_player_steps_and_landings() {
 }
 
 #[test]
+fn crossing_between_stone_and_level_wool_uses_the_new_surface() {
+    use rustcraft_voxel::Block::{SculkSensor, Stone, UpperWhiteWoolSlab, UpperWhiteWoolStairs};
+    for wool in [UpperWhiteWoolSlab, UpperWhiteWoolStairs] {
+        for (west, east) in [(Stone, wool), (wool, Stone)] {
+            for landing in [false, true] {
+                let mut w = World::new(7);
+                w.set(7, 115, 8, west);
+                w.set(8, 115, 8, east);
+                w.set(10, 115, 8, Stone);
+                w.set(10, 116, 8, SculkSensor);
+                let mut life = Life::default();
+                let mut actor = Explorer::default();
+                let start = if landing {
+                    [8.12, 118., 8.5]
+                } else {
+                    [7.95, 116., 8.5]
+                };
+                let mut player = Player::from_pose(start, 0., 0., 0);
+                life.tick_avatar(&mut w, &mut actor, &mut player, false);
+                let movement = if landing { [0., 0.] } else { [1., 0.] };
+                for _ in 0..20 {
+                    player.step(&mut w, movement.into(), false, 0.05);
+                    life.tick_avatar(&mut w, &mut actor, &mut player, !landing);
+                    if player.grounded() && player.feet[0] >= 8. {
+                        break;
+                    }
+                }
+                // The foot spans the seam, but its center is over the east block.
+                assert!(player.grounded() && (8.0..8.3).contains(&player.feet[0]));
+                for _ in 0..3 {
+                    life.tick(&mut w, &[]);
+                }
+                let expected = if east == Stone {
+                    1 + u8::from(landing)
+                } else {
+                    0
+                };
+                assert_eq!(
+                    life.machines.sculk_frequency([10, 116, 8]),
+                    expected,
+                    "{west:?} to {east:?} landing={landing}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn player_steps_use_the_edge_that_supports_the_foot() {
     use rustcraft_voxel::Block::*;
     for (center, edge, expected) in [(SnowLayer2, BlackWoolSlab, 0), (WhiteCarpet, Slab, 1)] {
