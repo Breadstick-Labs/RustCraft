@@ -1743,14 +1743,15 @@ impl Life {
         // commands. Only items successfully reclaimed can complete a set.
         let before = (actor.pack.cursor.is_some()
             || actor.pack.grid.slots.iter().any(Option::is_some))
-        .then(|| actor.holdings());
+        .then(|| actor.holdings())
+        .or_else(|| actor.passive_holdings());
         for s in actor.pack.close() {
             self.drop_stack(feet, s)
         }
+        actor.station = Station::Closed;
         if let Some(before) = before {
             before.changed(actor, None);
         }
-        actor.station = Station::Closed;
     }
     pub fn nearest_light(&self, feet: Point) -> Option<Cell> {
         let p = cell(feet);

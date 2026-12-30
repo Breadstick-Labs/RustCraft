@@ -73,8 +73,9 @@ impl Life {
                 && let Some(slot) = piece.armor_slot()
                 && actor.gear.armor[usize::from(slot)].is_none()
             {
+                let before = actor.holdings();
                 actor.gear.armor[usize::from(slot)] = Some(piece);
-                actor.received_item(piece);
+                before.changed(actor, None);
                 self.entities.remove(i);
             }
             false

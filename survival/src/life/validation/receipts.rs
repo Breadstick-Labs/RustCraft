@@ -87,6 +87,39 @@ fn an_equipment_change_and_a_new_container_have_distinct_slot_listeners() {
 }
 
 #[test]
+fn a_chest_delays_offhand_changes_but_the_pack_still_sees_complete_sets() {
+    use crate::life::{AchievementEdit, AchievementSelection::Only};
+    for undo in [false, true] {
+        let mut a = Explorer::default();
+        a.gear.offhand = Some(Stack::one(264));
+        a.recover_inventory_progress();
+        let edit = AchievementEdit {
+            grant: false,
+            selection: Only(Goal::Diamonds, None),
+        };
+        assert_eq!(edit.apply(&mut a), Ok(1));
+        let before = a.holdings();
+        a.station = Station::Chest(SITE);
+        before.changed(&mut a, Some(Command::Use));
+        a.gear.offhand.as_mut().unwrap().count += 1;
+        a.finish_inventory_changes();
+        assert!(!a.journal.has(Goal::Diamonds));
+        for i in 0..3 {
+            a.pack.items.bag[i] = Some(Stack::one(668 + i as u16));
+        }
+        a.gear.armor[3] = Some(Stack::one(671));
+        a.finish_inventory_changes();
+        assert!(a.journal.has(Goal::NetheriteArmor));
+        assert!(!a.journal.has(Goal::Diamonds));
+        if undo {
+            a.gear.offhand = Some(Stack::one(264));
+        }
+        Life::default().close(&mut a, [0., 116., 0.]);
+        assert_eq!(a.journal.has(Goal::Diamonds), !undo);
+    }
+}
+
+#[test]
 fn a_death_screen_correction_preserves_unrelated_recovery_until_respawn() {
     use crate::life::{AchievementEdit, AchievementSelection::Only};
     for reconnect in [false, true] {

@@ -89,6 +89,9 @@ impl AchievementEdit {
                 *private = private.without(before.without(after));
             }
         }
+        if changed != 0 {
+            actor.start_slot_watch();
+        }
         Ok(changed)
     }
 }

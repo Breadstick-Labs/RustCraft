@@ -44,7 +44,9 @@ fn item_receipt(id: u16) -> Option<Goal> {
 }
 
 // Aggregate counts lose equal-count swaps and changes to the same stack.
-// Keep the actual slots for the duration of an action only.
+// Keep an observation across actions only for an open external menu
+// or an edit that left an existing item eligible again.
+#[derive(Clone, Debug)]
 pub(in crate::life) struct Holdings {
     items: Inventory,
     armor: [Option<Stack>; 4],
@@ -69,7 +71,7 @@ impl Holdings {
     }
 
     pub(in crate::life) fn changed(self, player: &mut Explorer, command: Option<Command>) {
-        let after = player.holdings();
+        let after = player.visible_holdings(Some(&self));
         // An external menu starts listening to the belt and bag anew.
         // Armor and the offhand are not part of that initial inventory.
         let opened = after.container && !self.container;
@@ -112,6 +114,7 @@ impl Holdings {
                 }
             }
         }
+        player.remember_holdings(after);
     }
 }
 
@@ -147,6 +150,7 @@ impl Explorer {
             }
         }
         self.marks.recovered = Some(self.journal.completed().without(before));
+        self.start_slot_watch();
     }
 
     /// Keep recovered history out of chat even if recovery had to wait
@@ -157,22 +161,60 @@ impl Explorer {
             .without(self.marks.recovered.unwrap_or_default())
     }
 
-    /// Pickups and dispensers report their own receipts. Only a revoked
-    /// entry can need a recheck on an ordinary tick, e.g. armor damage.
+    fn external_menu(&self) -> bool {
+        !matches!(
+            self.station,
+            Station::Pack | Station::Closed | Station::Sign(_)
+        )
+    }
+
+    fn remember_holdings(&mut self, after: Holdings) {
+        if !after.container && !self.journal.has_unfinished_edits() {
+            self.marks.slots = None;
+        } else if let Some(slots) = &mut self.marks.slots {
+            **slots = after;
+        } else {
+            self.marks.slots = Some(Box::new(after));
+        }
+    }
+
+    /// Loading or editing a journal establishes a baseline. A later hit
+    /// or a glide can then change a slot before the next avatar turn.
+    pub(super) fn start_slot_watch(&mut self) {
+        if self.external_menu() || self.journal.has_unfinished_edits() {
+            self.remember_holdings(self.visible_holdings(self.marks.slots.as_deref()));
+        } else {
+            self.marks.slots = None;
+        }
+    }
+
+    /// Peer actions can also change equipment after this player's turn.
+    /// Settle their effects before the host publishes the next frame.
+    pub fn finish_inventory_changes(&mut self) {
+        if let Some(before) = self.marks.slots.as_deref().cloned() {
+            before.changed(self, None);
+        }
+    }
+
     pub(in crate::life) fn passive_holdings(&self) -> Option<Holdings> {
-        self.journal.has_unfinished_edits().then(|| self.holdings())
+        (self.marks.slots.is_some() || self.external_menu()).then(|| self.holdings())
     }
 
     pub(in crate::life) fn holdings(&self) -> Holdings {
+        self.marks
+            .slots
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| self.visible_holdings(None))
+    }
+
+    fn visible_holdings(&self, previous: Option<&Holdings>) -> Holdings {
         let mut result = Holdings {
             items: self.pack.items.clone(),
             armor: self.gear.armor,
             offhand: self.gear.offhand,
             collected: [0; 2],
-            container: !matches!(
-                self.station,
-                Station::Pack | Station::Closed | Station::Sign(_)
-            ),
+            container: self.external_menu(),
         };
         let mut collected = [0; 2];
         for stack in result
@@ -188,6 +230,15 @@ impl Explorer {
             }
         }
         result.collected = collected;
+        // The external menu can report the pack, but the equipment
+        // listener resumes only when the player inventory is visible.
+        // A change undone before closing has no net effect.
+        if result.container
+            && let Some(old) = previous
+        {
+            result.armor = old.armor;
+            result.offhand = old.offhand;
+        }
         result
     }
 
@@ -242,7 +293,7 @@ impl Explorer {
         }
     }
 
-    /// A pickup, grant or dispenser can deliver an item outside an action.
+    /// A pickup or grant can deliver an item outside an action.
     pub fn received_item(&mut self, stack: Stack) {
         if stack.count == 0 {
             return;

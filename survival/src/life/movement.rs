@@ -531,6 +531,36 @@ mod gliding {
     }
 
     #[test]
+    fn a_revoked_elytra_counts_on_the_first_tick_with_actual_wear() {
+        use crate::{
+            life::{AchievementEdit, AchievementSelection::Only},
+            progress::Goal,
+        };
+        let mut w = World::with_generator(31, Generator::Void);
+        let mut player = Player::from_pose([8.5, 116., 8.5], 0., 0., 0);
+        let mut actor = Explorer::default();
+        let mut life = Life::default();
+        actor.gear.armor[1] = Some(Stack::one(842));
+        actor.recover_inventory_progress();
+        let edit = AchievementEdit {
+            grant: false,
+            selection: Only(Goal::Elytra, None),
+        };
+        assert_eq!(edit.apply(&mut actor), Ok(1));
+        for step in 0..60 {
+            actor
+                .move_player(&mut w, &mut player, [0.; 2], step == 0, false, false)
+                .apply(&mut actor);
+            if step % 3 == 2 {
+                life.time += 1;
+                life.tick_avatar(&mut w, &mut actor, &mut player, false);
+                assert_eq!(actor.journal.has(Goal::Elytra), step == 59);
+            }
+        }
+        assert_eq!(actor.gear.armor[1].unwrap().damage(), 1);
+    }
+
+    #[test]
     fn flight_wear_is_authoritative_and_preserves_the_last_point_for_repair() {
         for mode in [Mode::Survival, Mode::Creative] {
             let mut w = World::with_generator(31, Generator::Void);

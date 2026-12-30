@@ -148,7 +148,7 @@ RustCraft uses numeric IDs and its own aimed block editor and test actions. Try 
 
 Both `grant` and `revoke` accept these scopes. A group grant requires every selected player to be alive. Earning a challenge pays its XP once per completion. Revoking it keeps the XP, statistics and recipes. Completing it again pays the reward again. Normal gameplay never requires you to complete earlier goals first.
 
-Reloading leaves a correction in place. Changing a slot checks the item in that slot and any complete sets you carry. For example, moving a stone can recheck a full set of netherite armor while a diamond in an untouched slot stays revoked. Opening a chest also checks the items in your belt and bag.
+Reloading leaves a correction in place. Changing a slot checks the item in that slot and any complete sets you carry. For example, moving a stone can recheck a full set of netherite armor while a diamond in an untouched slot stays revoked. Opening a chest also checks the items in your belt and bag. If your armor or offhand changes while the chest is open, the game checks those slots when you close it.
 
 In Creative with the appropriate operator permissions, try the following in a spare world.
 
