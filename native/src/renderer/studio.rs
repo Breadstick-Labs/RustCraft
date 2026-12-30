@@ -1566,6 +1566,8 @@ fn centered_model(out: &mut Vec<terrain::Vertex>, stack: Stack, aspect: f32, con
                 * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
                 * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
         }
+        262 | 280 | 352 | 369 | 581 | 582 | 591 => Quat::from_rotation_z(-0.56),
+        704 => Quat::from_rotation_x(0.29) * Quat::from_rotation_y(0.5),
         532 => Quat::from_rotation_x(0.83) * Quat::from_rotation_y(-0.32),
         _ => Quat::IDENTITY,
     };

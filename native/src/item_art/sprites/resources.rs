@@ -1,10 +1,13 @@
-//! Cast metal, minerals and other gathered ingredients. Read the same
-//! hand-edged portraits when extruding stacks and drawing inventory tiles.
-use super::{Sprite, Stack};
-static GOODS: super::Sheet =
-    super::Sheet::new(include_bytes!("../../../assets/classic/minerals.png"), 6, 5);
+//! Source cells for hand-edged ingredients. The output positions still
+//! come from origin(stack), shared by held, dropped and inventory items.
+use super::{Sheet, Stack};
+#[cfg(test)]
+use super::{Sprite, draw, origin, sheet};
 
-pub(super) fn draw(c: &mut Sprite, stack: Stack) {
+static GOODS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/minerals.png"), 6, 5);
+static DROPS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/trophies.png"), 8, 6);
+
+pub(super) fn portrait(stack: Stack) -> Option<(&'static Sheet, u32)> {
     let tile = match stack.id {
         263 => u32::from(stack.is_variant("charcoal")),
         264..=266 => 2 + u32::from(stack.id - 264),
@@ -25,9 +28,70 @@ pub(super) fn draw(c: &mut Sprite, stack: Stack) {
         818 => 27,
         653 => 28,
         656 => 29,
-        _ => unreachable!(),
+        _ => {
+            return Some((
+                &DROPS,
+                match stack.id {
+                    280 => 0,
+                    288 => 1,
+                    289 => 2,
+                    332 => 3,
+                    334 => 4,
+                    341 => 5,
+                    344 if stack.is_variant("blue_egg") => 7,
+                    344 if stack.is_variant("brown_egg") => 8,
+                    344 => 6,
+                    352 => 9,
+                    353 => 10,
+                    368..=370 => 11 + u32::from(stack.id - 368),
+                    375..=378 => 14 + u32::from(stack.id - 375),
+                    381 => 18,
+                    385 => 19,
+                    415 => 20,
+                    586 => 21,
+                    587 => 22,
+                    589..=591 => 23 + u32::from(stack.id - 589),
+                    601 => 26,
+                    602 => 27,
+                    683 => 28,
+                    689..=691 => 29 + u32::from(stack.id - 689),
+                    702 => 32,
+                    704 => 33 + u32::from(super::horn_index(stack)),
+                    705 => 41,
+                    723 => 42,
+                    287 => 43,
+                    331 => 44,
+                    724 => 45,
+                    _ => return None,
+                },
+            ));
+        }
     };
-    c.cutout(&GOODS, tile);
+    Some((&GOODS, tile))
+}
+
+#[test]
+fn each_horn_keeps_its_own_band_through_atlas_assembly() {
+    let mut icons = std::collections::HashSet::new();
+    for (n, horn) in rustcraft_survival::life::GoatHorn::ALL
+        .into_iter()
+        .enumerate()
+    {
+        let [x, y] = origin(horn.stack());
+        let icon = std::array::from_fn::<_, 256, _>(|i| {
+            let u = i as u32 % 16;
+            let v = i as u32 / 16;
+            let pixel = sheet()[(x + u, y + v)].0;
+            assert_eq!(
+                pixel,
+                DROPS
+                    .cutout(33 + n as u32, u, v)
+                    .map_or([0; 4], |[r, g, b]| [r, g, b, 255])
+            );
+            pixel
+        });
+        assert!(icons.insert(icon));
+    }
 }
 
 #[test]
