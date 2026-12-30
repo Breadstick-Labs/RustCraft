@@ -345,7 +345,10 @@ fn lapis_from_both_ore_depths_packs_as_a_mineral_and_grinds_into_blue_dye() {
         }
     );
     assert_eq!(gem.dye_color(), None);
-    assert!(creative::search("lapis_lazuli").any(|(_, s, _)| s == gem));
+    let (slot, stack, label) = creative::search("lapis_lazuli").next().unwrap();
+    assert_eq!(creative::key(usize::from(slot)), Some("lapis_lazuli"));
+    assert_eq!(stack, Stack { count: 64, ..gem });
+    assert_eq!(label, "Lapis Lazuli");
     for stack in [gem, dye] {
         let saved = serde_json::to_vec(&stack).unwrap();
         assert_eq!(serde_json::from_slice::<Stack>(&saved).unwrap(), stack);
