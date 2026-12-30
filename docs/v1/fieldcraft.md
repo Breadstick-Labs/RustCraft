@@ -129,6 +129,8 @@ Use a piece of dust with no connections to change a cross into a dot. Connect a 
 
 A powered dust line running past a bell stays silent. Point the line at the bell to ring it. The same direction check applies to doors, trapdoors, fence gates, powered and activator rails, rail junctions, shelves, heads, hoppers, TNT and big dripleaves. A powered block beside a hopper can still lock it.
 
-Check older storage circuits before relying on their locks. Remove valuable items in the previous version or test in a copy first. A hopper beside a passing wire can now move items. Turn the wire toward the hopper or lock it with a lever. A wooden trapdoor directly above dust still works as a gauge. Pistons, dispensers and note blocks can still respond to a passing wire.
+Check older storage circuits before relying on their locks. Remove valuable items in the previous version or test in a copy first. A hopper beside a passing wire can now move items. Turn the wire toward the hopper or lock it with a lever.
+
+For a row of pistons, run dust on a row of stone beside the pistons. Each stone carries power from the dust above it to the piston at its side. A line running past newly placed pistons, dispensers and note blocks no longer powers them from the side. New wooden trapdoors ignore dust directly beneath them. Devices saved with the older behavior keep it until replaced.
 
 A jukebox gives a redstone signal while a record plays. Use a comparator to read which record is loaded. A trapped chest powers the block directly underneath it while someone is looking inside.
