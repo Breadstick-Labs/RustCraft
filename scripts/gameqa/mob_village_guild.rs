@@ -120,6 +120,7 @@ fn village_guild_generated_saws_trade_without_replacing_the_post() {
 
 #[test]
 fn village_guild_cauldron_keeps_its_currency_across_reloads() {
+    use rustcraft_survival::progress::Goal;
     use rustcraft_voxel::Generator::{EmeraldHighlands, Uplands};
 
     // The same leatherworker sells a tunic for emeralds in a newer world
@@ -149,26 +150,46 @@ fn village_guild_cauldron_keeps_its_currency_across_reloads() {
             .entity([8.5, 116., 6.5], Body::Creature(Creature::Villager), 20);
         g.player.pitch = -0.22;
         g.wait(1);
-        let offer = g
+        let market = g
             .life
             .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet))
-            .market_offer(&g.life.entities[0], 0, stack(money, price))
-            .unwrap();
-        assert_eq!(Some(offer.cost), stack(money, price));
-        assert_eq!((offer.goods.id, offer.goods.count), (gear, 1));
-        assert!(offer.goods.leather_tint().is_some());
+            .market_offer(&g.life.entities[0], 0, stack(money, price));
+        let goods = if generator == EmeraldHighlands {
+            let offer = market.unwrap();
+            assert_eq!(Some(offer.cost), stack(money, price));
+            assert!(offer.goods.leather_tint().is_some());
+            offer.goods
+        } else {
+            assert!(market.is_none());
+            let offer = g.life.entities[0]
+                .villager()
+                .unwrap()
+                .profession
+                .offer()
+                .unwrap();
+            assert_eq!(offer.price, price);
+            assert_eq!(offer.sells, Stack::one(gear));
+            offer.sells
+        };
+        assert_eq!((goods.id, goods.count), (gear, 1));
+        let mut traded = false;
         for (hand, result) in [
             (stack(other, price), stack(other, price)),
             (stack(334, 5), stack(334, 5)),
             (stack(334, 6), stack(money, 1)),
             (stack(money, price - 1), stack(money, price - 1)),
-            (stack(money, price), Some(offer.goods)),
+            (stack(money, price), Some(goods)),
         ] {
             g.actor.pack.items.belt[0] = hand;
+            assert_eq!(g.actor.journal.has(Goal::Trade), traded);
             g.press(0, Command::Use);
             g.inventory(&[result]);
+            traded |= hand != result;
+            assert_eq!(g.actor.journal.has(Goal::Trade), traded);
+            assert!(!g.actor.journal.has(Goal::HighTrade));
             g.reload();
             assert_eq!(g.world.generator(), generator);
+            assert_eq!(g.actor.journal.has(Goal::Trade), traded);
             g.inventory(&[result]);
         }
     }
