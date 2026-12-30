@@ -363,4 +363,20 @@ fn simultaneous_effects_include_independent_player_and_world_timers() {
         (a.gear.levels, a.gear.progress),
         (expected.gear.levels, expected.gear.progress)
     );
+
+    // Revoking only the potion challenge keeps the larger effect award.
+    // Drinking the missing potion again must still count and pay just 100.
+    assert!(a.journal.revoke(Goal::AllPotions, None));
+    a.gear.effects.retain(|d| d.effect != NightVision);
+    l.effect_goals(&mut a);
+    assert!(!a.journal.has(Goal::AllPotions));
+    grant(&mut a, NightVision);
+    l.effect_goals(&mut a);
+    assert!(a.journal.has(Goal::AllPotions));
+    assert!(a.journal.has(Goal::AllEffects));
+    expected.gear.gain(100);
+    assert_eq!(
+        (a.gear.levels, a.gear.progress),
+        (expected.gear.levels, expected.gear.progress)
+    );
 }

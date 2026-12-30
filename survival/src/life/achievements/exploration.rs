@@ -171,8 +171,8 @@ impl Life {
             WindCharged,
         ];
         if a.vitals.health == 0
-            || a.journal.has(Goal::AllEffects)
             || a.gear.effects.len() + usize::from(a.poison > 0) < BREWED.len()
+            || (a.journal.has(Goal::AllEffects) && a.journal.has(Goal::AllPotions))
         {
             return;
         }
