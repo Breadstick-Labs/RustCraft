@@ -133,6 +133,12 @@ pub(super) fn stalk(m: &mut Model, find: u8) {
         let tip = Joint(100, t.1);
         let first = m.vertices.len();
         m.part(tip, [0, height + 5, 29], [3, 3, 13], fur);
+        // The last stripe swings with the tip. Trim the half unit under
+        // it so the two coats meet at z = 35, even in a grazing view.
+        let seam = m.at[2] + m.unit[2] * 35.;
+        for vertex in &mut m.vertices[first..] {
+            vertex.pos[2] = vertex.pos[2].min(seam);
+        }
         m.part(tip, [0, height + 5, 37], [3, 3, 4], stripes);
         m.tilt(
             first,
