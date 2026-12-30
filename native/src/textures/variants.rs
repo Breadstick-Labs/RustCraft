@@ -41,6 +41,7 @@ pub(crate) struct Tint {
     boards: bool,
     glass: bool,
     wool: bool,
+    powder: bool,
 }
 
 impl Tint {
@@ -55,6 +56,7 @@ impl Tint {
             leaves,
             boards,
             glass,
+            powder: block.launch_id() == 252,
             wool: matches!(block.launch_id(), 35 | 147 | 148 | 171),
         }
     }
@@ -65,6 +67,7 @@ impl Tint {
             leaves,
             boards,
             glass,
+            powder,
             wool,
         } = self;
         let rgb = rgb.map(f32::from_bits);
@@ -96,8 +99,16 @@ impl Tint {
                 rgba[i] = (base + coverage * (lit - base)) as u8;
             }
         } else {
+            // Small exposed chips of aggregate pick up a neutral highlight
+            // even in a dark powder. Keep the same ramp in block_color.
+            let glint = if powder {
+                (0.56 * (luma / 255. - 0.545)).clamp(0., 0.112)
+            } else {
+                0.
+            };
             for i in 0..3 {
-                rgba[i] = (rgb[i] * intensity) as u8;
+                let grain = rgb[i] * intensity;
+                rgba[i] = (grain + glint * (255. - grain)) as u8;
             }
         }
         rgba
