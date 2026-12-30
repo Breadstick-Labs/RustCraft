@@ -2707,7 +2707,7 @@ fn block_color(
     if beacon_glass && !blend && texel.a < 0.5 {
         discard;
     }
-    let ice = tile >= 3881u && tile < 3889u;
+    let ice = id == 79u || (tile >= 3881u && tile < 3889u);
     if smoked && !blend && texel.a < 0.5 {
         discard;
     }

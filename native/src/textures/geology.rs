@@ -46,6 +46,7 @@ pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         57 => DIAMOND_BLOCK.solid(x, y),
         73 => deposit(&REDSTONE),
         74 => deposit(&LIT_REDSTONE),
+        78 | 80 if face == 1 => SNOW.solid(u, v).map(|v| v.saturating_add(7)),
         78 | 80 => SNOW.solid(u, v),
         82 => CLAY.solid(u, v),
         87 => NETHERRACK.solid(u, v),
