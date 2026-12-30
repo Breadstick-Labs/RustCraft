@@ -264,6 +264,7 @@ fn sleeping_herd_shares_terrain_once_and_forgets_it_when_freezing_ends() {
 fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
     let mut w = arena();
     let mut rolls = [0usize; 3];
+    let mut seen = [false; 2];
     for owner in 1..=2500 {
         let mut a = Explorer {
             owner,
@@ -273,6 +274,8 @@ fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
         let mut l = Life::default();
         a.hurt(1, 0, false);
         a = reload(&a);
+        let crawling = owner.is_multiple_of(2);
+        a.interaction.crawling = crawling;
         l.alchemy.avatar(&mut a, AIM.feet, false);
         l = reload(&l);
         let mut observer = wildlife::Observer::at(AIM.feet);
@@ -282,12 +285,15 @@ fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
         rolls[l.entities.len()] += 1;
         for e in &l.entities {
             assert!(matches!(e.body, Body::Creature(Creature::Silverfish)));
-            assert!(e.at[0] > AIM.feet[0] && e.at[1] > AIM.feet[1]);
+            assert!(e.at[0] > AIM.feet[0]);
+            assert_eq!(e.at[1], AIM.feet[1] + if crawling { 0.3 } else { 0.9 });
+            seen[usize::from(crawling)] = true;
         }
         let before = l.entities.len();
         l.reactions(&mut w, &[observer]);
         assert_eq!(l.entities.len(), before);
     }
+    assert_eq!(seen, [true, true]);
     assert!((2170..2340).contains(&rolls[0]) && rolls[1].min(rolls[2]) > 60);
     record(
         "elixir_behavior",
