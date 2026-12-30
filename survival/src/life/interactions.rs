@@ -515,7 +515,7 @@ impl Life {
                     .banners
                     .insert(placed, Stack { count: 1, ..stack });
             }
-            if !matches!(stack.id, 35 | 171) {
+            if !at(world, placed).dampens_vibrations() {
                 self.machines
                     .vibrate_from(world, placed, self.time, 13, Some(actor.owner));
             }
