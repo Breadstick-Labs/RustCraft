@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import sharp from 'sharp'
+import { savedWorldRow } from '../../scripts/gameqa/menu.mjs'
 
 test.skip(!process.env.RUSTCRAFT_TEST_URL && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
 // Inline recovery takes about 280 draws (one generation, light solve or
@@ -196,7 +197,7 @@ test('changing worlds retires the old Worker even when its replies are late', as
   await screen('title')
   await page.mouse.click(640, 356)
   await screen('load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen('solo')
   const workers = await page.evaluate(() => window.streams)
   expect(workers.length).toBeGreaterThanOrEqual(4)

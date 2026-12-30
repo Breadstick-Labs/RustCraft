@@ -6,6 +6,7 @@ import { X509Certificate, createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { savedWorldRow } from '../../scripts/gameqa/menu.mjs'
 
 // At 1280×720 the station sheet is centered at 3×, with contiguous
 // 54px wells. Keep the journeys expressed in design pixels and belt indices.
@@ -20,6 +21,10 @@ const packMenu = stationSheet(130, 562)
 const workMenu = stationSheet(153, 558)
 const hopperMenu = stationSheet(207, 504)
 const brewMenu = stationSheet(126, 585)
+const phoneWorldRow = [130, 380] // 390×700 in portrait
+// The browser shortcut warning wraps above the first matching binding.
+// Stay inside the row even when the binding label wraps as well.
+const filteredBinding = [681, 402]
 
 // Linux CI renders WebGPU in software. Keep the frame counts, viewport
 // density and gameplay assertions intact when a redraw takes longer.
@@ -258,7 +263,7 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
@@ -295,7 +300,7 @@ test('embedded solo freezes through a hidden tab and resumes from its checkpoint
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen(page, 'solo')
   await expectRenderedWorld(page)
 })
@@ -399,7 +404,7 @@ test('a conflicting Hardcore marker blocks browser conversion before publication
       return get.call(this, name)
     }
   }, key)
-  await page.mouse.click(552, 370)
+  await page.mouse.click(...savedWorldRow)
   await page.waitForFunction(() => window.markerChecked)
   await frames(page, 8)
   await screen(page, 'load')
@@ -445,7 +450,7 @@ test('an aborted upgrade cannot enter play or advance the portal before retry', 
       return request
     }
   })
-  await page.mouse.click(552, 370)
+  await page.mouse.click(...savedWorldRow)
   await page.waitForFunction(() => window.abortedUpgrade)
   await frames(page, 8)
   expect(await page.evaluate(() => window.leakedSession)).toBe(false)
@@ -475,7 +480,7 @@ test('offline browser travels from a native portal checkpoint and restores both 
     await context.setOffline(true)
     await page.mouse.click(640, 356)
     await screen(page, 'load')
-    await page.mouse.click(552, 354)
+    await page.mouse.click(...savedWorldRow)
     await screen(page, 'solo')
     await frames(page, 16)
     await page.keyboard.press(key)
@@ -574,7 +579,7 @@ async function changeRideKeys(page, paused = false) {
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.insertText(search)
     await frames(page, 5)
-    await page.mouse.click(681, search === 'perspective' ? 378 : 373)
+    await page.mouse.click(...filteredBinding)
     await frames(page)
     await page.keyboard.press(key)
     await frames(page)
@@ -838,7 +843,7 @@ test('number-row bindings work in menus and release held keys across inventory',
   await expect(page.locator('input[type=text]')).toBeFocused()
   await page.keyboard.insertText('Open / close inventory')
   await frames(page, 5)
-  await page.mouse.click(681, 373)
+  await page.mouse.click(...filteredBinding)
   await frames(page)
   await digit()
   await frames(page)
@@ -1085,7 +1090,7 @@ test('offline chat recalls a line, completes commands privately and inspects the
   await expect(page.locator('input[type=text]')).toBeFocused()
   await page.keyboard.insertText('Open chat')
   await frames(page, 5)
-  await page.mouse.click(681, 373) // Current binding in the filtered row.
+  await page.mouse.click(...filteredBinding) // Current binding in the filtered row.
   await frames(page)
   await page.keyboard.press('k')
   await frames(page)
@@ -1557,7 +1562,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
   expect(due - primed.info.life.time).toBeLessThanOrEqual(80)
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen(page, 'solo')
   // The game limits catch-up after a slow frame. Allow at least 80 frames
   // as well as four seconds of simulation on fast displays.
@@ -2379,7 +2384,7 @@ test.describe('touch controls', () => {
     await screen(page, 'title')
     await tap(194, 329)
     await screen(page, 'load')
-    await tap(130, 348)
+    await tap(...phoneWorldRow)
     await screen(page, 'solo')
     const use = page.locator('#touch [data-action="use"]')
     await use.tap()
@@ -2437,7 +2442,7 @@ test.describe('touch controls', () => {
     expect(await pair(0.48)).toBe(false)
     await page.touchscreen.tap(194, 329)
     await screen(page, 'load')
-    await page.touchscreen.tap(130, 348)
+    await page.touchscreen.tap(...phoneWorldRow)
     await screen(page, 'solo')
     expect(await pair(0.18)).toBe(true)
   })
@@ -2675,7 +2680,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
       expect(await savedWorld(page)).toEqual(local)
       await page.mouse.click(640, 356)
       await screen(page, 'load')
-      await page.mouse.click(552, 354)
+      await page.mouse.click(...savedWorldRow)
       await screen(page, 'solo')
       await expectRenderedWorld(page)
     }
@@ -2746,7 +2751,7 @@ async function reopenWorld(page) {
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen(page, 'solo')
 }
 
@@ -3322,7 +3327,7 @@ test('till and grow a crop to maturity, then reload with the remaining fertilize
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen(page, 'solo')
   await use('Digit3')
   expect(await heard()).toEqual([])
@@ -3368,7 +3373,7 @@ test('a door sounds once on opening and closing, and stays silent on reload', as
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  await page.mouse.click(552, 354)
+  await page.mouse.click(...savedWorldRow)
   await screen(page, 'solo')
   await frames(page, 6)
   expect(await hear()).toEqual([])
