@@ -182,15 +182,13 @@ fn opaque([r, g, b]: Rgb) -> [u8; 4] {
 // Upper and lower leaves share an unbroken rail at the halfway line.
 // All rotations and reflections are applied after sampling these faces.
 fn cut(species: u32, row: u32, x: u32, y: u32) -> [u8; 4] {
-    static ART: std::sync::OnceLock<RgbaImage> = std::sync::OnceLock::new();
-    let image = ART.get_or_init(|| {
-        let image = image::load_from_memory(include_bytes!("../../assets/classic/joinery.png"))
-            .expect("built-in door leaves and hatches")
-            .into_rgba8();
-        assert_eq!(image.dimensions(), (16 * (1 + wood::ALL.len() as u32), 64));
-        image
-    });
-    image[(16 * species + x, 16 * row + y)].0
+    const COLUMNS: u32 = wood::ALL.len() as u32 + 1;
+    static ART: super::Sheet = super::Sheet::new(
+        include_bytes!("../../assets/classic/joinery.png"),
+        COLUMNS,
+        4,
+    );
+    ART.pixel(species + row * COLUMNS, x, y)
 }
 
 pub(crate) fn panel(species: u32, upper: bool, hatch: bool, x: u32, y: u32) -> [u8; 4] {

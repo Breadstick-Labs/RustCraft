@@ -14,6 +14,21 @@ struct Plant<'a> {
 
 type Point = [i32; 3];
 
+/// Two branching roots pass behind the perforated shell. Inset the
+/// ends so they do not repeat the full width of the outer face.
+pub(super) fn root_core(mesh: &mut Vec<ColumnVertex>, base: Point, block: Block, light: u8) {
+    let mut roots = Plant {
+        mesh,
+        origin: base.map(|n| n as f32),
+        tint: color(block, 1, false),
+        light,
+        submerged: block.is_waterlogged(),
+    };
+    let branches = face_tile(block, 0);
+    roots.panel(branches, [[2, 0, 3], [14, 0, 12], [14, 16, 14], [2, 16, 5]]);
+    roots.panel(branches, [[3, 0, 14], [12, 0, 2], [14, 16, 2], [5, 16, 14]]);
+}
+
 impl Plant<'_> {
     fn panel(&mut self, tile: u32, corners: [Point; 4]) {
         for index in [0, 1, 2, 3, 3, 2, 1, 0] {
@@ -284,6 +299,36 @@ mod tests {
     use crate::terrain::mesh_column;
     use crate::textures::lush::index;
     use rustcraft_voxel::{ChunkPos, Generator, World};
+    #[test]
+    fn root_bundle_has_two_inner_panels_inside_both_shells() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-517, 516);
+        for wet in [false, true] {
+            let b = Block::MangroveRoots.with_waterlogged(wet);
+            world.set(-517, 110, 516, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut inner = 0;
+            let mut wet_faces = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                if quad[0].position()[1] < 110. {
+                    continue;
+                }
+                if quad[0].translucent() {
+                    wet_faces += 1;
+                    continue;
+                }
+                if quad.iter().all(|v| {
+                    let [x, _, z] = v.position();
+                    (-516.95..-516.05).contains(&x) && (516.05..516.95).contains(&z)
+                }) {
+                    inner += 1;
+                }
+            }
+            assert_eq!(inner, 4, "{b:?}");
+            assert_eq!(wet_faces, if wet { 6 } else { 0 });
+        }
+    }
+
     #[test]
     fn dripleaf_side_blades_grow_from_the_shoot_and_rims_follow_the_turn() {
         for turn in 0..4 {

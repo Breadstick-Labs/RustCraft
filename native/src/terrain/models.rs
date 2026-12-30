@@ -215,6 +215,9 @@ pub(super) fn append(
         super::incubation::spawn(mesh, base, p, read, field.sample(p));
         return;
     }
+    if block.launch_id() == 154 {
+        super::lush::root_core(mesh, base, block, field.sample(p));
+    }
     if block.is_garden() && super::lush::append(mesh, base, block, field.sample(p), p, read) {
         return;
     }
@@ -298,7 +301,7 @@ pub(super) fn append(
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     let inset_wet_faces = matches!(
         block.launch_id(),
-        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316 | 4373 | 4379
+        154 | 221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316 | 4373 | 4379
     ) && block.is_waterlogged();
     // Both motors share the same saved head. A matching base identifies
     // its exposed plate, including across a loaded column edge.
@@ -369,6 +372,7 @@ pub(super) fn append(
                                         | 101
                                         | 102
                                         | 111
+                                        | 154
                                         | 160
                                         | 226
                                         ..=229 | 4275 | 4334 | 4374 | 4379

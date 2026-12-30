@@ -3,7 +3,7 @@
 use super::grain;
 
 const LOAM: [u32; 6] = [0x513626, 0x694732, 0x7b5239, 0x936446, 0xa97a59, 0xbc9271];
-const MOSS: [u32; 6] = [0x374b20, 0x425b25, 0x50682b, 0x617931, 0x718a36, 0x849b3d];
+
 const ASH: [u32; 6] = [0x535e54, 0x616a60, 0x6d766b, 0x787f74, 0x848d80, 0x969e90];
 const BUD: [u32; 6] = [0x3a5215, 0x516b1a, 0x638423, 0x779833, 0x91b53d, 0xbad859];
 const PETAL: [u32; 6] = [0x693063, 0x993d7c, 0xbd5097, 0xe060a6, 0xf582c5, 0xffb9dd];
@@ -14,22 +14,6 @@ fn cluster(x: u32, y: u32, seed: u32) -> usize {
     let broad = grain(seed, x / 2, y / 2) % 5;
     let fine = grain(seed + 147, x, y) % 5;
     ((broad * 3 + fine * 2) / 4) as usize
-}
-
-fn flower(x: u32, y: u32) -> Option<u32> {
-    for (cx, cy) in [(2, 3), (10, 1), (7, 8), (14, 10), (1, 13)] {
-        let (dx, dy) = (x as i32 - cx, y as i32 - cy);
-        if dx.abs() + dy.abs() <= 2 && dx.abs().max(dy.abs()) <= 1 {
-            return Some(match (dx, dy) {
-                (0, 0) => 0xf3c577,
-                (-1, -1) | (1, 1) => return None,
-                (_, -1) | (-1, 0) => PETAL[4],
-                (_, 1) => PETAL[1],
-                _ => PETAL[3],
-            });
-        }
-    }
-    None
 }
 
 fn soil(i: u32, x: u32, y: u32) -> u32 {
@@ -111,37 +95,6 @@ fn soil(i: u32, x: u32, y: u32) -> u32 {
         }
         _ => loose,
     }
-}
-
-fn leaves(i: u32, x: u32, y: u32) -> Option<u32> {
-    let n = cluster(x, y, 55);
-    if i == 7 || i == 8 {
-        let moss = if i == 7 { MOSS } else { ASH };
-        let fringe = cluster((x + grain(102, x, y) % 3) % 16, (y + x / 5) % 16, 31);
-        return Some(
-            moss[match grain(103, x, y) % 11 {
-                0 => 5,
-                1..=3 => fringe,
-                _ => (n + fringe).div_ceil(2),
-            }],
-        );
-    }
-
-    if matches!(i, 13 | 15) && y >= 8 + grain(306, x / 2, 0) % 4 {
-        return None;
-    }
-    if matches!(i, 15 | 16 | 19)
-        && let Some(c) = flower(x, y)
-    {
-        return Some(c);
-    }
-    if i >= 18 {
-        if grain(85, x, y) % 8 < 2 || (n == 0 && !x.is_multiple_of(3)) {
-            return None;
-        }
-        return Some(STEM[n]);
-    }
-    Some(BUD[n.saturating_sub(usize::from(matches!(i, 13 | 15) && y >= 7))])
 }
 
 fn rotate(mut x: u32, mut y: u32, n: u32) -> (u32, u32) {
@@ -231,30 +184,7 @@ fn hanging(i: u32, x: u32, y: u32) -> Option<u32> {
         _ => 9,
     };
     let n = cluster(x, y, 7);
-    if i == 20 || i <= 12 {
-        let pale = i != 20;
-        let sign = if pale { 1 } else { -1 };
-        for (base, span) in [(2, 9), (5, 14), (9, 11), (13, 8)] {
-            if y >= span && i != 12 {
-                continue;
-            }
-            let at =
-                |row| base + sign * [0, 1, 2, 1, 0, -1, -1, 0][((row + base as u32) % 8) as usize];
-            let dx = x as i32 - at(y);
-            if dx == 0
-                || y > 0 && x as i32 == at(y - 1)
-                || dx == 1 && y < span / 2
-                || dx.abs() == 1 && (y + base as u32) % 5 == 2
-            {
-                return Some(if pale {
-                    ASH[(1 + n).min(5)]
-                } else {
-                    [0x623b29, 0x925238, 0xad664b, 0xc78058, 0xe3a982, 0xe9bf90][n]
-                });
-            }
-        }
-        return None;
-    }
+
     if i >= 42 {
         for (cx, cy) in [(5, 5), (11, 9), (4, 12)] {
             let (dx, dy) = (x as i32 - cx, y as i32 - cy);
@@ -345,15 +275,14 @@ pub(super) fn paint(i: u32, x: u32, y: u32) -> Option<u32> {
     let n = cluster(x, y, 9);
     match i {
         0..=6 => Some(soil(i, x, y)),
-        7 | 8 | 13..=16 | 18 | 19 => leaves(i, x, y),
+        7 | 8 | 11..=20 => super::super::canopy::floor(i, x, y),
         // A continuing wall meets the fringe in the next cell without a gap.
         9 => Some(ASH[n]),
         10 => {
             let bottom = grain(141, x / 2, 0) % 6 + 6;
             (y >= bottom).then_some(ASH[n])
         }
-        11 | 12 | 20 | 40..=43 => hanging(i, x, y),
-        17 => Some(LOAM[cluster(x, y / 4, 31)]),
+        40..=43 => hanging(i, x, y),
         21 | 22 | 61..=63 => spore(i, x, y),
         23 => {
             let d = x.min(15 - x);

@@ -74,15 +74,13 @@ pub(crate) fn pigment(block: Block) -> [f32; 3] {
 // One column per entry in wood::ALL. Rows are bark, end, peeled
 // surface, peeled end, and sawn timber. Bamboo follows the same order.
 fn grain(species: u32, row: u32, x: u32, y: u32) -> Rgb {
-    static ART: std::sync::OnceLock<image::RgbImage> = std::sync::OnceLock::new();
-    let image = ART.get_or_init(|| {
-        let art = image::load_from_memory(include_bytes!("../../assets/classic/timber.png"))
-            .expect("built-in timber")
-            .into_rgb8();
-        assert_eq!(art.dimensions(), (16 * wood::ALL.len() as u32, 80));
-        art
-    });
-    image[(16 * species + x, 16 * row + y)].0
+    const COLUMNS: u32 = wood::ALL.len() as u32;
+    static ART: super::Sheet = super::Sheet::new(
+        include_bytes!("../../assets/classic/timber.png"),
+        COLUMNS,
+        5,
+    );
+    ART.opaque(species + row * COLUMNS, x, y)
 }
 
 pub(super) fn plank(species: u32, x: u32, y: u32) -> Rgb {

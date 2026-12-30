@@ -1237,6 +1237,12 @@ fn foliage_at(
     {
         return;
     }
+    if block == Block::Vines {
+        resin::hanging(out, base, light, |d| {
+            read(std::array::from_fn(|i| p[i] + d[i]))
+        });
+        return;
+    }
     if block.vine_faces() != 0 {
         resin::append(out, base, block, light);
         return;
@@ -1439,6 +1445,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 118
                 | 122
                 | 149
+                | 154
                 | 160
                 | 178
                 | 179

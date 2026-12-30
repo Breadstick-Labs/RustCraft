@@ -12,6 +12,55 @@ pub(super) fn append(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block,
     );
 }
 
+/// Legacy vines have no saved backing. Follow adjacent walls when
+/// available. A free curtain folds along its spine so it still reads
+/// from the side, without a second layer crossing through the middle.
+pub(super) fn hanging(
+    mesh: &mut Vec<ColumnVertex>,
+    base: [i32; 3],
+    light: u8,
+    neighbor: impl Fn([i32; 3]) -> Block,
+) {
+    let mut faces = 0;
+    for (i, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if d[1] == 0 && rustcraft_voxel::shape::full_face(neighbor(d), d) {
+            faces |= 1 << i;
+        }
+    }
+    let block = Block::Vines;
+    if faces != 0 {
+        append_faces(mesh, base, block, light, faces);
+        return;
+    }
+    let tile = face_tile(block, 0);
+    for (x, z) in [(0., 7.), (16., 7.)] {
+        let tint = color(block, 2, x > 0.);
+        let quad = [[x, 0., z], [8., 0., 9.], [8., 16., 9.], [x, 16., z]];
+        for point in quad.into_iter().chain(quad.into_iter().rev()) {
+            let p = std::array::from_fn(|i| base[i] as f32 + point[i] / 16.);
+            mesh.push(ColumnVertex::new(p, tint, tile, light, 0));
+        }
+    }
+}
+
+#[test]
+fn hanging_vines_use_walls_but_never_a_floor() {
+    let mut mesh = Vec::new();
+    hanging(&mut mesh, [0; 3], 15, |d| {
+        if d[0] == 1 || d[1] < 0 {
+            Block::Stone
+        } else {
+            Block::Air
+        }
+    });
+    assert_eq!(mesh.len(), 8);
+    assert!(mesh.iter().all(|v| v.position()[0] == 63. / 64.));
+    mesh.clear();
+    hanging(&mut mesh, [0; 3], 15, |_| Block::Air);
+    assert_eq!(mesh.len(), 16);
+    assert!(mesh.iter().all(|v| (0.25..0.75).contains(&v.position()[2])));
+}
+
 /// A grounded fire uses the regular crossed planes. An unsupported flame
 /// follows the flammable faces, including the lower face of a ceiling.
 pub(super) fn flame(

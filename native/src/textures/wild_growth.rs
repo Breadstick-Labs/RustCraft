@@ -95,28 +95,48 @@ fn chorus(slot: u32, x: usize, y: usize) -> usize {
 }
 
 // Broad ribbons of flesh are interrupted by short, tapered fibers.
-// Recessed pores sit on staggered rows instead of sharing the grain.
+// The pore face is exposed where the stem grows into another block.
+type Tile = [&'static [u8; 16]; 16];
+const FLESH: Tile = [
+    b"7777687777778777",
+    b"7888887887788887",
+    b"6787887888776776",
+    b"6997877888876667",
+    b"6788778988885767",
+    b"7888876688876767",
+    b"8888875778877777",
+    b"8888886788788888",
+    b"9887766778877778",
+    b"8887767778777788",
+    b"8877777777788897",
+    b"7777788778888887",
+    b"7777888886777887",
+    b"7675887786888898",
+    b"7666788788888885",
+    b"7776889677778877",
+];
+const PORES: Tile = [
+    b"2244334344432123",
+    b"3023344343422223",
+    b"4142340444443233",
+    b"3322343444310224",
+    b"4433433334424223",
+    b"3433333243342232",
+    b"4433433233322234",
+    b"3444433033433234",
+    b"2233222142333333",
+    b"3222322233332033",
+    b"2331333334223143",
+    b"4302344333223233",
+    b"3243344443222322",
+    b"2333444332112222",
+    b"3334343331233223",
+    b"3243332434432133",
+];
+
 fn stem(pores: bool, x: usize, y: usize) -> usize {
-    if pores {
-        let u = (x + [0, 5, 3, 1][y / 4]) % 8;
-        let v = y % 4;
-        return match (u, v) {
-            (1..=2, 1) | (1, 2) => 0,
-            (2, 2) | (6, 0) => 1,
-            (1..=2, 3) | (6, 1) => 3,
-            (4..=5, 2..=3) => 4,
-            _ => 2,
-        };
-    }
-    let u = (x + usize::from((4..=9).contains(&y))) % 16;
-    let v = (y + u / 4 * 5) % 16;
-    match (u, v) {
-        (1 | 9, 2..=7) | (5 | 14, 10..=13) => 5,
-        (2 | 10, 3..=8) | (6 | 15, 11..=14) => 9,
-        (0..=2 | 8..=10, 0..=10) => 6,
-        (4..=6 | 12..=15, 6..=15) if v > 7 => 8,
-        _ => 7,
-    }
+    let tile = if pores { &PORES } else { &FLESH };
+    (tile[y][x] - b'0') as usize
 }
 
 fn shelf(turn: u32, large: bool, face: u32, x: usize, y: usize) -> usize {
@@ -124,14 +144,17 @@ fn shelf(turn: u32, large: bool, face: u32, x: usize, y: usize) -> usize {
     let margin = if large { 0 } else { 2 };
     if face == 0 || face == 2 {
         let bottom = if large { 11 } else { 9 };
+        let ripple = [0, 0, 1, 2, 1, 1, 0, 1, 1, 2, 2, 1, 0, 0, 1, 0][(x + face as usize * 3) % 16];
         return match y {
-            6 => 8 + usize::from((x + 1) % 6 < 3),
-            7 if x % 7 < 3 => 7,
-            7 => 6,
+            6 if ripple == 2 => 7,
+            6 => 8 + usize::from(ripple == 0),
+            7 if ripple == 1 => 7,
+            7 if ripple == 0 => 8,
             _ if y == bottom => 4,
-            _ => 5 + usize::from(x % 5 < 2),
+            _ => 5 + usize::from(ripple == 0),
         };
     }
+
     // Transform world x,z back into the bracket's local coordinates.
     let (u, v) = match turn {
         0 => (15 - x, 15 - y),
@@ -150,19 +173,15 @@ fn shelf(turn: u32, large: bool, face: u32, x: usize, y: usize) -> usize {
             5
         };
     }
-    // Growth rings open into a fan. Keep a light continuous outer rim
-    // across both ages, and darken the attachment against the log.
-    let arc = reach.saturating_sub([2, 1, 1, 0, 0, 0, 0, 0][edge]);
+    // Follow the stepped edge of the fan and break up successive rings.
+    let arc = reach.saturating_sub([3, 1, 1, 0, 0, 0, 0, 0][edge]);
+    let grain = [0, 1, 1, 2, 1, 1, 0, 0, 1, 2, 2, 1, 1, 0, 0, 1][u];
     match (v, arc) {
         (0, _) => 0,
-        (_, 0) if reach == 0 => 9,
-        (_, 0) => 8,
-        (_, 1) => 7,
-        (_, 2) => 3,
-        (_, 3..=4) if !u.is_multiple_of(5) => 2,
-        (_, 5) | (_, 9) => 0,
-        (_, 6..=7) => 3,
-        _ => 1,
+        (_, 0) => 8 + usize::from(grain != 2),
+        (_, 1) => 7 - usize::from(grain == 0),
+        (_, 2) if grain == 2 => 3,
+        _ => [1, 1, 2, 3, 2, 1, 0, 1][(arc + grain + v / 5) % 8],
     }
 }
 
@@ -179,13 +198,13 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             ],
 
             4303 => [
-                0xac885f, 0xc89f73, 0xe0bd90, 0xf2d5a7, 0xe7c595, 0xafa899, 0xc0b8aa, 0xcec6b7,
-                0xd7cfc3, 0xe6dfd4,
+                0xa98259, 0xc99f70, 0xdbb88b, 0xefcea3, 0xe5c799, 0xb9ab97, 0xc7bba9, 0xd2c8b7,
+                0xdad1bf, 0xe5dece,
             ],
 
             _ => [
-                0x7a4023, 0xa8572b, 0xbf7036, 0xdf9349, 0xbb8c59, 0xd1a975, 0xe1bd85, 0xf2bc68,
-                0xffd78a, 0xffe5ae,
+                0x6d3517, 0x8f431d, 0xb25d24, 0xd58136, 0x9f7043, 0xbc8c53, 0xd5984f, 0xf2bd70,
+                0xf4cc87, 0xfde1ac,
             ],
         };
         for slot in slots {
@@ -272,6 +291,37 @@ mod tests {
     }
 
     #[test]
+    fn bracket_faces_turn_with_their_support() {
+        use crate::terrain::visual_parts;
+        use rustcraft_voxel::shape;
+        let mut seen = 0;
+        for &b in Block::ALL {
+            let Some((turn, large)) = b.shelf() else {
+                continue;
+            };
+            let model = shape::item(b);
+            let bounds = model.parts()[0];
+            let parts = visual_parts(b, &model);
+            assert_eq!(parts.len(), 3);
+            let axis = if turn % 2 == 0 { 2 } else { 0 };
+            let u = 2 - axis;
+            assert_eq!(parts[0].min[u], bounds.min[u]);
+            assert_eq!(parts[0].max[u], bounds.max[u]);
+            assert_eq!(parts[2].min[1], if large { 5 } else { 7 });
+            for p in parts {
+                for a in 0..3 {
+                    assert!(
+                        p.min[a] >= bounds.min[a] && p.max[a] <= bounds.max[a],
+                        "{b:?}"
+                    );
+                }
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 8);
+    }
+
+    #[test]
     fn wild_growth_connections_follow_the_world_but_cuttings_keep_stubs() {
         let b = Block::ChorusPlant;
         let bare = shape::resolve(b, [0; 3], false, |_| Block::Stone);
@@ -287,7 +337,14 @@ mod tests {
             let pose = crate::item_art::item_pose(Block::from_item(id, 0).unwrap());
             let shape = shape::item(pose);
             let parts = portable_parts(pose, &shape);
-            assert_eq!(parts.len(), if id <= 4302 { 5 } else { 1 });
+            assert_eq!(
+                parts.len(),
+                match id {
+                    4301 | 4302 => 5,
+                    4304 => 3,
+                    _ => 1,
+                }
+            );
             let mut mesh = Vec::new();
             crate::avatars::miniature(&mut mesh, [0.; 3], 0., stack);
             assert_eq!(mesh.len(), parts.len() * 36);
