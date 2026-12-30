@@ -1,20 +1,26 @@
-//! An explicit revocation starts a new notification history. Ordinary saves,
-//! stale snapshots and checklist progress never reset that history.
-use super::{Completed, Goal, LEGACY, Progress, required_mask};
+//! Corrections can arrive between successive snapshots. Keep only the last
+//! edit to each affected goal so unrelated pickups still get a notice.
+use super::{Completed, Goal, Progress, required_mask};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Edit {
+    revision: u64,
+    bulk_grant: bool,
+}
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub(super) struct Adjustments {
-    pub(super) baseline: Completed,
-    revoked: BTreeSet<Goal>,
+    pub(super) revision: u64,
+    goals: BTreeMap<Goal, Edit>,
 }
 
 impl Progress {
     pub(crate) fn can_recover(&self, goal: Goal) -> bool {
         self.adjustments
             .as_ref()
-            .is_none_or(|a| !a.revoked.contains(&goal))
+            .is_none_or(|a| !a.goals.contains_key(&goal))
     }
 
     /// A partial revocation of an old completed goal must preserve every
@@ -29,16 +35,8 @@ impl Progress {
         if next == current {
             return false;
         }
-        self.adjustments
-            .get_or_insert_with(Default::default)
-            .revoked
-            .insert(goal);
-        let bit = goal as usize;
-        if bit < LEGACY {
-            self.earned &= !(1 << bit);
-        } else {
-            self.additional[(bit - LEGACY) / 64] &= !(1 << ((bit - LEGACY) % 64));
-        }
+        self.reset_notice(goal, false);
+        self.set_completion(goal, false);
         if goal == Goal::Diet {
             self.diet = next;
         } else if next != 0 {
@@ -49,25 +47,42 @@ impl Progress {
         true
     }
 
-    pub(crate) fn restart_notices(&mut self) {
-        let mut baseline = self.completed();
-        baseline.revision = baseline.revision.saturating_add(1);
-        self.adjustments
-            .get_or_insert_with(Default::default)
-            .baseline = baseline;
+    pub(crate) fn reset_notice(&mut self, goal: Goal, bulk_grant: bool) {
+        let changes = self.adjustments.get_or_insert_with(Default::default);
+        changes.revision = changes.revision.saturating_add(1);
+        changes.goals.insert(
+            goal,
+            Edit {
+                revision: changes.revision,
+                bulk_grant,
+            },
+        );
     }
 
-    /// The client may receive the next real award in the very same frame
-    /// as an edit. Only the state at the edit belongs in the new baseline.
-    pub fn notice_baseline(&self, seen: Completed) -> Option<Completed> {
-        let baseline = self
-            .adjustments
+    pub fn notice_reset_since(&self, goal: Goal, seen: Completed) -> bool {
+        self.adjustments
             .as_ref()
-            .map_or_else(Completed::default, |a| a.baseline);
-        match baseline.revision.cmp(&seen.revision) {
-            std::cmp::Ordering::Less => None,
-            std::cmp::Ordering::Equal => Some(seen),
-            std::cmp::Ordering::Greater => Some(baseline),
+            .and_then(|a| a.goals.get(&goal))
+            .is_some_and(|edit| edit.revision > seen.revision)
+    }
+
+    /// Return None for a frame older than an edit already displayed.
+    pub fn notice_baseline(&self, seen: Completed) -> Option<Completed> {
+        let revision = self.completed().revision;
+        if revision < seen.revision {
+            return None;
         }
+        let mut baseline = seen;
+        if let Some(changes) = &self.adjustments
+            && revision > seen.revision
+        {
+            for (&goal, edit) in &changes.goals {
+                if edit.revision > seen.revision {
+                    baseline.set(goal, edit.bulk_grant);
+                }
+            }
+            baseline.revision = revision;
+        }
+        Some(baseline)
     }
 }

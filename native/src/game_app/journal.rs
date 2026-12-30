@@ -48,7 +48,8 @@ impl Journal {
             return;
         };
         if old != self.seen {
-            self.pending.retain(|notice| old.has(notice.goal));
+            self.pending
+                .retain(|notice| !progress.notice_reset_since(notice.goal, self.seen));
             self.visible = 0;
             self.seen = old;
         }

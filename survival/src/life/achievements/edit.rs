@@ -68,7 +68,12 @@ impl AchievementEdit {
                         actor.criterion(goal, bit);
                     }
                 }
-                changed += usize::from(actor.journal.count(goal) != count);
+                if actor.journal.count(goal) != count {
+                    changed += 1;
+                    if self.selection == Selection::Everything {
+                        actor.journal.reset_notice(goal, true);
+                    }
+                }
             } else {
                 changed += usize::from(actor.journal.revoke(goal, step));
             }
@@ -76,7 +81,6 @@ impl AchievementEdit {
         if changed != 0 && (!self.grant || self.selection == Selection::Everything) {
             // Re-earning a revoked award can notify again. A bulk grant
             // must not enqueue an entire journal or flood a shared world.
-            actor.journal.restart_notices();
             let after = actor.journal.completed();
             if self.grant {
                 let private = actor.marks.recovered.get_or_insert_default();
