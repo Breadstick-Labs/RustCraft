@@ -365,22 +365,12 @@ impl Life {
             .touchdown
             .or_else(|| support.map(|b| (feet[1], b.springy_landing())));
         let stopped = body.breaks_fall() || actor.mount.is_some() || protected_from_falls;
-        let falling = descending && !stopped && landing.is_none();
+        let airborne = !stopped && landing.is_none();
         let peak = actor.fall_peak(feet[1], motion);
-        if falling
-            && !actor.falling
-            && !actor.marks.wind_spent
-            && let Some(launch) = actor.wind_height
-        {
-            actor.marks.wind_spent = true;
-            if !actor.flying && !motion.interrupted && feet[1] - launch >= 7. {
-                actor.achieve(crate::progress::Goal::WindJump);
-            }
-        }
-        actor.falling = falling;
+        actor.wind_ascent((airborne && !actor.flying && !motion.interrupted).then_some(feet[1]));
+        actor.falling = descending && airborne;
         if motion.interrupted || actor.last_height.is_none() {
             actor.wind_height = None;
-            actor.marks.wind_spent = false;
         }
         if let Some((y, springy)) = landing
             && actor.mount.is_none()
@@ -475,7 +465,6 @@ impl Life {
         }
         actor.last_height = Some(if stopped || landing.is_some() {
             actor.wind_height = None;
-            actor.marks.wind_spent = false;
             feet[1]
         } else {
             peak.max(feet[1])

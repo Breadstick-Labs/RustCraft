@@ -224,9 +224,9 @@ fn wind_launch_is_measured_at_the_start_of_descent() {
     ] {
         let mut a = Explorer {
             last_height: Some(110.),
-            wind_height: launch,
             ..Default::default()
         };
+        a.launched(launch);
         life.tick_survival(
             &mut w,
             &mut a,
@@ -253,9 +253,9 @@ fn a_short_charge_cannot_claim_a_second_ascent_even_across_a_reload() {
     for save in [false, true] {
         let mut a = Explorer {
             last_height: Some(110.),
-            wind_height: Some(110.),
             ..Default::default()
         };
+        a.launched(Some(110.));
         for y in [112., 111.9] {
             life.tick_actor(&mut w, &mut a, [0.5, y, 0.5], true);
         }

@@ -30,10 +30,10 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) pending_xp: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Box<EffectSample>>,
-    // The first descent consumes the achievement attempt, even if it is
-    // too short. The damage cap in wind_height lasts until touchdown.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(in crate::life) wind_spent: bool,
+    // Unlike last_position, this sample must survive a save at the apex.
+    // The first descent consumes it. Fall protection lasts until touchdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wind_sample: Option<f32>,
     levitation: Option<f32>,
     lava: Option<(u64, Point)>,
     #[serde(skip)]
@@ -82,7 +82,7 @@ impl JourneyMarks {
             self.levitation = None;
         }
         self.lava = None;
-        self.wind_spent = false;
+        self.wind_sample = None;
     }
 
     fn structure(&mut self, world: &World, pos: [i32; 3]) -> Option<Goal> {
@@ -115,6 +115,28 @@ impl JourneyMarks {
 }
 
 impl Explorer {
+    /// A newer blast replaces the cause of the next descent. Only a
+    /// portable charge sets a new height for landing damage.
+    pub(in crate::life) fn launched(&mut self, charge_height: Option<f32>) {
+        self.marks.wind_sample = charge_height;
+        if charge_height.is_some() {
+            self.wind_height = charge_height;
+        }
+    }
+
+    pub(in crate::life) fn wind_ascent(&mut self, airborne_y: Option<f32>) {
+        if let Some(previous) = self.marks.wind_sample.take()
+            && let Some(y) = airborne_y
+            && let Some(launch) = self.wind_height
+        {
+            if y >= previous - 0.001 {
+                self.marks.wind_sample = Some(y);
+            } else if y - launch >= 7. {
+                self.achieve(Goal::WindJump);
+            }
+        }
+    }
+
     fn visit(&mut self, habitat: Habitat) {
         for (goal, list) in [(Goal::OverworldTour, SURFACE), (Goal::NetherTour, NETHER)] {
             if !self.journal.has(goal)
