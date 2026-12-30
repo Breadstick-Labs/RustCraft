@@ -1912,6 +1912,14 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     let index = out.tile & TILE_MASK;
     if index == 480u { return spellbook(out, (material & 0x8000u) != 0u, shade); }
+    if index == 25u || index == 31u {
+        // Flowing tops store east, west, south and north in the
+        // spare variant, AO and lid bits. See terrain/flow.rs.
+        out.tile &= ~VARIANT_TINT;
+        out.face_uv = vec2(f32((material >> 9u) & 1u) - f32((material >> 10u) & 1u),
+                           f32((material >> 11u) & 1u) - f32((material >> 15u) & 1u));
+        return out;
+    }
     if straight_stem(index) {
         // Stems span up to 17 texels. Anchor the root on the lowered soil
         // and interpolate to the current tip without wrapping at maturity.
@@ -2241,16 +2249,25 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
-        if (id <= 9u || id == 10u) && (s.tile & TILE_MASK) % 3u == 1u {
-            // Both triangles of a bend share the same height field. A
-            // crest of constant phase travels downhill as time increases.
-            // Do not scroll the whole pool or choose a UV axis per triangle.
-            uv = s.pos.xz;
-            let phase = fract(shift + 2. * s.pos.y) * 6.2831853;
-            uv.y += round(1.25 * sin(floor(uv.x * 4.) + phase)) / 16.;
-        } else if id >= 10u && abs(normal.y) > 0.5 {
-            uv.x += shift;
-            uv.y += floor(1.4 * sin(floor(uv.x * 4.) + shift * 2.)) / 16.;
+        if (s.tile & TILE_MASK) % 3u == 1u {
+            if id % 2u == 0u && (s.tile & MINIATURE) == 0u {
+                // Sample along the shared current. A flat sheet can
+                // ripple in place without picking an arbitrary heading.
+                let dir = round(s.face_uv);
+                if any(dir != vec2(0.)) {
+                    // Keep diagonal ripples on the same 16px world grid.
+                    // Drop whole blocks before the sum at large coordinates.
+                    let cell = floor(fract(s.pos.xz) * 16.);
+                    uv = (vec2(dot(cell, vec2(dir.y, -dir.x)), dot(cell, dir)) + 0.5) / 16.;
+                    uv.y -= shift;
+                } else {
+                    uv.y += round(1.5 * sin(floor(uv.x * 4.) + shift * 6.2831853)) / 16.;
+                }
+            } else {
+                let phase = shift * 6.2831853;
+                uv.y += round(1.25 * sin(floor(uv.x * 4.) + phase)) / 16.;
+                if id == 11u { uv.x -= round(1.5 * cos(floor(uv.y * 4.) + phase)) / 16.; }
+            }
         } else if id % 2u == 0u {
             uv.y -= shift;
         }
@@ -2727,6 +2744,13 @@ fn block_color(
     }
     let weight = select(texel.a, 1., gel || smoked || beacon_glass || ice);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
+    if tile == 25u && (s.tile & MINIATURE) == 0u {
+        // At a shallow edge, break the tips of the moving ripples
+        // into bright flecks. Leave the dark body of the water alone.
+        let rim = 1. - smoothstep(0.02, 0.42, fract(s.pos.y - 0.001));
+        result += vec3(0.19, 0.22, 0.20) * rim * smoothstep(0.32, 0.55, luma) *
+            (1. - smoothstep(8., 28., dist));
+    }
     if hearth_flame || tile == 2393u || tile == 2405u {
         result = max(result, texel.rgb * 0.95);
     }
@@ -3230,7 +3254,7 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     }
     if block_id == 8u || block_id == 9u {
         let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
-        let opacity = 0.41 + 0.34 * grazing * grazing + 0.24 * smoothstep(12., 60., dist);
+        let opacity = 0.44 + 0.32 * grazing * grazing + 0.23 * smoothstep(12., 60., dist);
         // Thin out the last few texels at a free edge. Sample below the
         // surface so a full-height waterfall still reads as deep water.
         let depth = fract(s.pos.y - 0.001);
