@@ -128,13 +128,13 @@ fn cloud(m: &mut Model, young: bool) {
 fn tadpole(m: &mut Model) {
     let start = m.vertices.len();
     let umber = [101, 70, 50];
-    m.block([0, 8, -5], [12, 10, 12], umber);
-    m.block([0, 3, -5], [10, 3, 10], [145, 104, 73]);
+    m.block([0, 9, -5], [14, 14, 14], umber);
+    m.block([0, 2, -5], [12, 2, 12], [145, 104, 73]);
     joint(m, start, 40);
     let tail = m.vertices.len();
-    m.block([0, 8, 11], [3, 5, 21], [72, 48, 38]);
+    m.block([0, 9, 12], [3, 5, 20], [72, 48, 38]);
     let membrane = m.vertices.len();
-    m.block([0, 8, 14], [1, 8, 27], umber);
+    m.block([0, 9, 15], [1, 9, 26], umber);
     for v in &mut m.vertices[membrane..] {
         v.translucent = true;
     }
