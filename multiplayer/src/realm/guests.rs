@@ -349,6 +349,8 @@ mod tests {
         assert!(driver.sharing().is_none());
         let bind = "127.0.0.1:0".parse()?;
         let before = (driver.tick(), slot.player.feet);
+        use rustcraft_survival::progress::Goal;
+        assert!(slot.explorer.journal.has(Goal::Diamonds));
         driver.start_sharing(&host, bind, 3, vec![])?;
         assert_eq!(before, (driver.tick(), slot.player.feet));
         let invite = driver.sharing().unwrap().invitation();
@@ -428,6 +430,10 @@ mod tests {
         assert!(driver.chat("hello"));
         assert_eq!(driver.messages(), ["<Owner> hello"]);
         assert!(driver.messages().is_empty());
+        slot.explorer.journal.award(Goal::CureVillager);
+        slot.advance(&mut driver);
+        let message = format!("Goal reached · Owner · {}", Goal::CureVillager.title());
+        assert_eq!(driver.messages(), [message.as_str()]);
         assert!(driver.chat("/give @s 4390:8"));
         assert!(
             driver
@@ -458,6 +464,8 @@ mod tests {
             reply.chat.iter().filter(|s| *s == "<Owner> hello").count(),
             1
         );
+        assert_eq!(reply.chat.iter().filter(|s| **s == message).count(), 1);
+        assert!(!reply.explorer.journal.has(Goal::CureVillager));
         assert!(
             !reply
                 .chat
@@ -479,6 +487,7 @@ mod tests {
         assert_eq!(private.chat, ["To Owner: found ore"]);
         assert_eq!(driver.messages(), ["From Twin: found ore"]);
         let witness = drive(&mut slot, &mut driver, second.exchange(Input::default())).await?;
+        assert_eq!(witness.chat.iter().filter(|s| **s == message).count(), 1);
         assert_eq!(
             witness
                 .chat

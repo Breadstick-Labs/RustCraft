@@ -3,6 +3,7 @@ use crate::{
     identity::atomic,
 };
 use anyhow::{Context, Result, bail, ensure};
+use rustcraft_survival::progress::{Completed, Goal};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -44,6 +45,7 @@ pub(crate) enum Action {
 
 struct Session {
     name: String,
+    completed: Option<Completed>,
     messages: VecDeque<String>,
     last_sent: VecDeque<u64>,
     role: Role,
@@ -137,6 +139,7 @@ impl Operators {
             id,
             Session {
                 name: name.clone(),
+                completed: None,
                 messages: VecDeque::new(),
                 last_sent: VecDeque::new(),
                 role,
@@ -197,6 +200,55 @@ impl Operators {
     fn broadcast(&mut self, text: &str) {
         for session in self.sessions.values_mut() {
             Self::enqueue(session, text);
+        }
+    }
+    /// Start from the welcome snapshot so nobody hears about a returning
+    /// player's history. Only the title of a new public award goes to chat.
+    pub(crate) fn observe_achievements(&mut self, id: &Id, now: Completed) {
+        let Some(session) = self.sessions.get_mut(id) else {
+            return;
+        };
+        let Some(old) = session.completed.replace(now) else {
+            return;
+        };
+        if old == now || session.role == Role::Agent {
+            return;
+        }
+        let name = session.name.clone();
+        for goal in now.since(old) {
+            // Keep the three introductory milestones and the original
+            // RustCraft-only goals personal, including opening the pack.
+            use Goal::*;
+            if matches!(
+                goal,
+                Adventure
+                    | Bench
+                    | Eat
+                    | Pack
+                    | Wood
+                    | Pick
+                    | Furnace
+                    | Hoe
+                    | Bread
+                    | Cake
+                    | Fish
+                    | Rail
+                    | Sword
+                    | Leather
+                    | Pig
+                    | Potion
+                    | Dragon
+                    | Table
+                    | HeavyHit
+                    | Library
+            ) {
+                continue;
+            }
+            self.broadcast(&format!(
+                "{} · {name} · {}",
+                goal.kind().notice(),
+                goal.title()
+            ));
         }
     }
     fn target(&self, query: &str) -> Result<Id> {
@@ -449,6 +501,37 @@ impl Operators {
 mod tests {
     use super::*;
     use crate::commands::gift;
+
+    #[test]
+    fn shared_milestones_ignore_history_roots_and_agent_actions() {
+        let host = [0; 32];
+        let guest = [2; 32];
+        let mut ops = Operators::private(host);
+        ops.joined(guest, "Scout".into());
+        ops.drained(&host);
+        ops.drained(&guest);
+        let mut journal = rustcraft_survival::progress::Progress::default();
+        journal.award(Goal::Iron);
+        ops.observe_achievements(&guest, journal.completed());
+        for g in [Goal::Pack, Goal::Adventure, Goal::Bench, Goal::Eat] {
+            journal.award(g);
+        }
+        ops.observe_achievements(&guest, journal.completed());
+        for g in [Goal::Froglights, Goal::TrimSet] {
+            journal.award(g);
+        }
+        ops.observe_achievements(&guest, journal.completed());
+        ops.observe_achievements(&guest, journal.completed());
+        let expected = [Goal::Froglights, Goal::TrimSet]
+            .map(|g| format!("Challenge complete · Scout · {}", g.title()));
+        for id in [host, guest] {
+            assert_eq!(ops.drained(&id), expected);
+        }
+        ops.restrict_agent(&guest);
+        journal.award(Goal::Nether);
+        ops.observe_achievements(&guest, journal.completed());
+        assert!(ops.drained(&host).is_empty());
+    }
 
     #[test]
     fn cheats_persist_restrict_direct_requests_and_refresh_operator_help() -> Result<()> {

@@ -114,13 +114,18 @@ impl GameHost {
         self.realm
             .refresh_logic_access(|id| self.operators.is_operator(id));
         self.realm.step();
+        self.realm.announce_achievements(&mut self.operators);
     }
     fn command(&mut self, id: Option<Id>, text: &str, tick: u64) -> Result<String> {
         let (action, response) = self.operators.run(id, text, tick)?;
         match action {
             Action::None => {}
             Action::Logic(player, edit) => return self.realm.edit_logic(player, edit),
-            Action::Give(target, item) => return self.realm.give(target, item),
+            Action::Give(target, item) => {
+                let response = self.realm.give(target, item)?;
+                self.realm.announce_achievements(&mut self.operators);
+                return Ok(response);
+            }
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
             Action::Kick(target) => {

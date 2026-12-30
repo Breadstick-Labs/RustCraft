@@ -112,9 +112,18 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
         offset,
         observer.clock.wrapping_sub(observer.simulation_clock)
     );
-    a.exchange_chat(move_input, Some("/give Scout 264 3".into()))
+    let grant = a
+        .exchange_chat(move_input, Some("/give Scout 264 3".into()))
         .await?;
-    let pack = b.exchange(move_input).await?.explorer.pack.items;
+    let delivered = b.exchange(move_input).await?;
+    let goal = rustcraft_survival::progress::Goal::Diamonds;
+    let message = format!("Achievement unlocked · Scout · {}", goal.title());
+    for frame in [&grant, &delivered] {
+        assert_eq!(frame.chat.iter().filter(|s| **s == message).count(), 1);
+    }
+    assert!(!grant.explorer.journal.has(goal));
+    assert!(delivered.explorer.journal.has(goal));
+    let pack = delivered.explorer.pack.items;
     assert!(
         pack.belt
             .iter()
@@ -155,7 +164,9 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
     let (replacement, _) = Client::connect(target(), "Scout", &scout).await?;
     drop(b);
     b = replacement;
-    assert!(b.exchange(move_input).await.is_ok());
+    let returned = b.exchange(move_input).await?;
+    assert!(returned.explorer.journal.has(goal));
+    assert!(!returned.chat.contains(&message));
     host.console("ban Scout").await?;
     assert!(b.exchange(move_input).await.is_err());
     drop(b);

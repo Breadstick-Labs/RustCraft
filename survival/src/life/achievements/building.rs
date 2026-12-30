@@ -91,7 +91,11 @@ impl Life {
                 Activity::Eating { started, .. } => Some(started),
                 _ => None,
             },
-            weapon: a.weapon.map(|u| u.since),
+            // A spear charges silently, even for a standing player.
+            weapon: a
+                .weapon
+                .filter(|u| crate::equipment(u.item).kind != crate::EquipmentKind::Spear)
+                .map(|u| u.since),
             fishing: self.furnishings.lines.contains_key(&a.owner),
             brushing: matches!(a.placing, Some((_, _, 679, _))),
             horn: match a.interaction.last_sound {

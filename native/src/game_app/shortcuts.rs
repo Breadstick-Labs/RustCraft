@@ -129,7 +129,11 @@ impl Desktop {
                 (
                     anchor,
                     (gap - 6. / zoom).min(width),
-                    msg.strip_prefix("Achievement unlocked · ").unwrap_or(msg),
+                    if self.other_notice().is_none() {
+                        msg.split_once(" · ").map_or(msg, |(_, title)| title)
+                    } else {
+                        msg
+                    },
                     if short { 2 } else { 3 },
                     egui::FontId::proportional(if short { 9. / zoom } else { 10. / zoom }),
                 )

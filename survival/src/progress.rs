@@ -11,7 +11,7 @@ pub enum Mode {
 
 pub(crate) mod checklists;
 mod goals;
-pub use goals::{GOALS, Goal};
+pub use goals::{AchievementKind, GOALS, Goal};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Progress {
@@ -91,6 +91,14 @@ pub struct Completed {
 }
 
 impl Completed {
+    /// Follow journal order for a batch of completions in one snapshot.
+    pub fn since(self, previous: Self) -> impl Iterator<Item = Goal> {
+        GOALS
+            .iter()
+            .copied()
+            .filter(move |&g| self.has(g) && !previous.has(g))
+    }
+
     /// A delayed snapshot in the same session cannot undo a notification.
     pub fn union(self, other: Self) -> Self {
         Self {
