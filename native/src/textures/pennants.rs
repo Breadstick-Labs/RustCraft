@@ -2,7 +2,61 @@
 //! length so a woven pattern can cross the middle without a seam.
 pub(crate) mod masks;
 use super::{Rgba, RgbaImage, is_original_face};
-use crate::terrain::FLEECE;
+
+/// Light from above catches the selvedge. The broad central folds should
+/// stay quiet under even the finest two-pixel stencil.
+const CLOTH: [&[u8; 16]; 32] = [
+    b"4888888888888882",
+    b"2232222322223221",
+    b"7444334454545542",
+    b"7444334455445542",
+    b"7444334454545553",
+    b"7454334455545553",
+    b"7444334445545553",
+    b"7444444455555553",
+    b"7444444455555553",
+    b"7444444455555553",
+    b"7444445555555443",
+    b"7445555555555443",
+    b"7445545555554443",
+    b"7445455444555542",
+    b"7444445444455442",
+    b"7444544444455552",
+    b"7444454434455552",
+    b"7444444334445552",
+    b"7434444333445442",
+    b"7334343334445452",
+    b"7333333334444543",
+    b"7333333333445543",
+    b"7333343333445443",
+    b"7433343334445443",
+    b"7444344333444443",
+    b"7433344334445443",
+    b"7434444444455543",
+    b"7433444444455543",
+    b"7334344544455543",
+    b"7333444544555542",
+    b"7544455555555552",
+    b"4222222222222222",
+];
+const LINEN: [[u8; 3]; 16] = [
+    [231, 235, 232],
+    [230, 110, 19],
+    [185, 61, 177],
+    [52, 156, 204],
+    [234, 195, 52],
+    [126, 184, 50],
+    [224, 132, 164],
+    [65, 72, 77],
+    [145, 145, 139],
+    [34, 142, 149],
+    [130, 46, 186],
+    [56, 66, 153],
+    [125, 76, 44],
+    [83, 115, 37],
+    [181, 50, 48],
+    [24, 23, 30],
+];
 
 pub(crate) const FIRST: u32 = 2537;
 pub(crate) const TOP: u32 = 2240;
@@ -21,40 +75,13 @@ pub(crate) fn icon(color: u8) -> u32 {
     FIRST + 32 + u32::from(color)
 }
 
-// The dark dyes need a glint of their own. Lift the ridge on a fold
-// without bleaching its shadow or pushing white wool off the ramp.
 fn thread(color: u8, tone: i32) -> Rgba<u8> {
-    let [r, g, b] = FLEECE[usize::from(color)].map(|v| {
-        let v = i32::from(v);
-        let mid = v + (246 - v) / 12;
-        let step = if tone > 0 {
-            (266 - v) / 21 + 3
-        } else {
-            mid / 14 + 2
-        };
+    let [r, g, b] = LINEN[usize::from(color)].map(|v| {
+        let mid = i32::from(v);
+        let step = if tone > 0 { 3 } else { 2 + mid / 58 };
         (mid + tone * step).clamp(0, 255) as u8
     });
     Rgba([r, g, b, 255])
-}
-
-fn weave(x: u32, y: u32) -> i32 {
-    // Turned edges, a running stitch along the hem and tension at the rod.
-    match (x, y) {
-        (_, 0) => 2,
-        (_, 1) => -3,
-        (0 | 15, _) | (_, 31) => -4,
-        (1, _) => 1,
-        (14, _) => -2,
-        (_, 29) => -2,
-        (_, 30) => i32::from((x / 2).is_multiple_of(2)),
-
-        _ => {
-            // Compact ridges in staggered pairs of warp and weft.
-            let pleat = [0, 0, -1, 1, 1, 0, -2, -1, 0, 1, 0, -1, 0, 1, 0, 0][x as usize];
-            let twill = [0, 1, 0, -1, 0, 0, 1, 0][((x / 2 + y) % 8) as usize];
-            pleat + twill
-        }
-    }
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -64,12 +91,12 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for dye in 0..16u8 {
         let left = u32::from(dye) * 16;
         let cloth = |x, y| {
-            let mut tone = weave(x, y);
+            let mut tone = i32::from(CLOTH[y as usize][x as usize] - b'0') - 4;
             if !look {
                 // Let a custom wool tile add its own thread to the folds.
                 let [r, g, b, a] = pack[(SOURCE % 16 * 16 + x, SOURCE / 16 * 16 + y % 16)].0;
                 if a > 0 {
-                    tone += (i32::from(r) + i32::from(g) + i32::from(b) - 540) / 180;
+                    tone += (i32::from(r) + i32::from(g) + i32::from(b) - 540) / 75;
                 }
             }
             thread(dye, tone)
@@ -82,13 +109,17 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         // A separate broad portrait keeps the projecting rail, two
         // edges and a visible handle at one texel per inventory pixel.
         let oak = [
-            Rgba([79, 47, 30, 255]),
-            Rgba([150, 94, 49, 255]),
-            Rgba([217, 167, 94, 255]),
+            Rgba([62, 37, 28, 255]),
+            Rgba([119, 76, 41, 255]),
+            Rgba([176, 125, 69, 255]),
         ];
         for x in 3..13 {
-            sheet[(left + x, 33)] = oak[if x == 3 || x == 12 { 1 } else { 2 }];
+            let cap = x == 3 || x == 12;
+            sheet[(left + x, 33)] = oak[if cap { 0 } else { 2 }];
             sheet[(left + x, 34)] = oak[0];
+            if cap {
+                sheet[(left + x, 32)] = oak[1];
+            }
         }
         for y in 0..11 {
             for x in 0..8 {

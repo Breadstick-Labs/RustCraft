@@ -2004,7 +2004,10 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         }
         // A full sway every 100 ticks in a 24,000-tick day.
         let phase = camera.realm.y * 1507.9645 + dot(pos.xz, vec2(0.47, 0.31));
-        let swing = 0.055 + 0.039 * sin(phase - depth * 0.65);
+        // Both sides of each strip share this phase at the seam. The
+        // lower hem trails the middle of the cloth in a passing gust.
+        let wind = phase - depth * 1.23;
+        let swing = 0.063 + 0.041 * sin(wind) + 0.017 * sin(2. * wind - depth);
         let push = direction * (depth * swing);
         out.clip = project_world(pos + vec3(push.x, depth * swing * swing * 0.5, push.y));
         out.face_uv = vec2(f32(vertex == 1u || vertex == 2u), f32(vertex >= 2u));
@@ -2613,6 +2616,12 @@ fn block_color(
             if pattern == 33u || pattern == 34u {
                 if (mask & ((1u << 17u) | (1u << 27u))) != 0u { dye = layer & 15u; }
                 if pattern == 34u && (mask & (1u << 29u)) != 0u { dye = 15u; }
+                // See pennants::masks::brow. Each halfword holds ten
+                // ordinary stencils, then a five-bit outpost dye code.
+                let at = 512u + pixel / 2u;
+                let marks = camera.masks[at / 4u][at % 4u];
+                let stitch = (marks >> (10u + 16u * (pixel % 2u))) & 31u;
+                if stitch != 0u { dye = stitch - 1u; }
                 break;
             }
             if pattern >= 35u {

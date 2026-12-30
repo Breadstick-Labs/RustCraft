@@ -50,14 +50,33 @@ fn model(out: &mut Vec<Vertex>, base: Vec3, yaw: f32, banner: Banner, portable: 
     };
     let rail = if banner.wall { 12. } else { 31. };
     if !banner.wall {
-        timber(Vec3::Y * 15., Vec3::new(0.8, 15., 0.8), [0.57, 0.36, 0.19]);
+        timber(
+            Vec3::Y * 15.25,
+            Vec3::new(0.86, 15.25, 0.86),
+            [0.48, 0.31, 0.16],
+        );
+        timber(
+            Vec3::Y * 0.67,
+            Vec3::new(0.96, 0.67, 0.96),
+            [0.28, 0.18, 0.13],
+        );
     }
-    timber(Vec3::Y * rail, Vec3::new(8., 1., 1.), [0.68, 0.45, 0.24]);
+    timber(
+        Vec3::Y * rail,
+        Vec3::new(7.25, 0.81, 0.93),
+        [0.50, 0.32, 0.17],
+    );
+    // A thin chamfer catches the sun between the darker end caps.
+    timber(
+        Vec3::Y * (rail + 0.865),
+        Vec3::new(7.10, 0.13, 0.73),
+        [0.67, 0.48, 0.27],
+    );
     for x in [-7.5, 7.5] {
         timber(
             Vec3::new(x, rail, 0.),
-            Vec3::new(0.4, 1.07, 1.07),
-            [0.41, 0.24, 0.13],
+            Vec3::new(0.45, 1., 1.),
+            [0.31, 0.20, 0.13],
         );
     }
 
@@ -110,7 +129,7 @@ fn banner_pivots_keep_the_front_the_seam_and_the_mount_on_every_turn() {
         let mut mesh = Vec::new();
         placed(&mut mesh, [0.; 3], banner);
         let (mount, cloth) = mesh.split_at(mesh.len() - 24);
-        assert_eq!(mount.len(), if banner.wall { 108 } else { 144 });
+        assert_eq!(mount.len(), if banner.wall { 4 * 36 } else { 6 * 36 });
         let normal = Vec3::from(banner.normal());
         for (i, face) in cloth.as_chunks::<6>().0.iter().enumerate() {
             let tile = art::fabric(banner.color, i >= 2);
