@@ -4146,17 +4146,21 @@ impl Life {
                     self.machines
                         .vibrate_from(w, cell(aim.feet), self.time, 5, Some(a.owner));
                     a.journal.use_item(piece.id);
+                } else if a.acting == Hand::Off
+                    && held.is_some_and(|s| {
+                        s.is_bundle() || s.explorer_landmark().is_some() || s.lessons().is_some()
+                    })
+                    && a.targeting_stack(aim.slot) != held
+                {
+                    // The client can still repeat a missed placement. Do not
+                    // spend a book, bind a route or empty a bundle instead.
+                    return None;
                 } else if let Some(lessons) = held.and_then(Stack::lessons) {
                     a.journal.study(lessons);
                     consume(a.held_mut(aim.slot));
                 } else if held.is_some_and(|s| s.explorer_landmark().is_some()) {
                     self.mark_route(w, a, aim);
                 } else if let Some(bundle) = held.filter(|s| s.is_bundle()) {
-                    // A missed placement still owns the press. Match the client's
-                    // targeting hand before withdrawing or clearing its repeat.
-                    if a.acting == Hand::Off && a.targeting_stack(aim.slot) != Some(bundle) {
-                        return None;
-                    }
                     self.toss_bundle(w, a, aim, bundle, false);
                 } else if let Some(horn) = held.and_then(GoatHorn::from_stack) {
                     if !a.horn_cooldown.start() {
