@@ -1830,13 +1830,7 @@ impl Life {
         self.relics.pause_absent_omens(self.time, &observers);
         self.track_spears(charging);
         self.step_world(w, &positions, &observers);
-        observers
-            .into_iter()
-            .map(|o| rustcraft_voxel::player::PlayerBody {
-                feet: w.after_push(o.feet),
-                height: o.height,
-            })
-            .collect()
+        observers.iter().map(|o| o.pushed_body(w)).collect()
     }
 
     fn observe_bodies(&mut self, observers: &[wildlife::Observer]) {
@@ -1975,16 +1969,15 @@ impl Life {
         self.reconcile_saddles();
         self.release_detached(w);
         self.tick_lodged(w);
-        let fittings = self.step_observed_machines(
-            w,
-            players,
-            observers.iter().filter(|o| o.active).map(|o| o.feet),
-            observers,
-        );
+        let fittings = self.step_observed_machines(w, players, observers);
         self.ride_passengers(w, players);
         self.reactions(w, observers);
-        for feet in &mut self.growth_players {
-            *feet = w.after_push(*feet);
+        for (feet, observer) in self
+            .growth_players
+            .iter_mut()
+            .zip(observers.iter().filter(|o| o.active))
+        {
+            *feet = observer.pushed_body(w).feet;
         }
         self.environment.wake_shifted(w, self.time, &self.machines);
         self.release_detached(w);

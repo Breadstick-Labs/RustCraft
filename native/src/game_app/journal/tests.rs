@@ -157,6 +157,37 @@ fn notice_labels_distinguish_challenges_even_without_xp() {
 }
 
 #[test]
+fn introductory_entries_update_quietly_without_delaying_a_simultaneous_award() {
+    let mut j = Journal::default();
+    let mut p = Progress::default();
+    let t = Instant::now();
+    for goal in [Goal::Bench, Goal::Eat] {
+        p.award(goal);
+        j.observe(&p);
+        assert_eq!(j.seen, p.completed());
+        assert_eq!(j.advance(1, t), None);
+        assert_eq!(j.messages().next(), None);
+    }
+    p.award(Goal::Adventure);
+    p.award(Goal::Enemy);
+    j.observe(&p);
+    assert_eq!(j.seen, p.completed());
+    assert_eq!(j.advance(1, t), Some(JournalCue::Show));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Enemy.title()));
+    assert_eq!(
+        j.advance(1, t + Duration::from_secs(5)),
+        Some(JournalCue::Hide)
+    );
+    j.observe(&p);
+    assert_eq!(j.advance(1, t + Duration::from_secs(6)), None);
+    assert_eq!(j.messages().next(), None);
+    for arrival in [Goal::Nether, Goal::End] {
+        assert!(arrival.show_toast() && arrival.announce_to_chat());
+    }
+    assert!(Goal::Pack.show_toast() && !Goal::Pack.announce_to_chat());
+}
+
+#[test]
 fn batches_across_all_words_queue_once_and_pause_for_hidden_frames() {
     let mut p = Progress::default();
     p.award(Goal::Pack);
