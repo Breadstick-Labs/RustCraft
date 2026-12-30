@@ -331,7 +331,11 @@ mod tests {
         for (index, &(id, meta)) in creative::PALETTE.iter().enumerate().filter(|(_, entry)| {
             rustcraft_survival::placement::is_block_id(entry.0) && entry.1 != 0
         }) {
-            let x = samples.len() as i32;
+            // Leave a gap between samples. Adjacent copper chests would join
+            // and share the less weathered finish before the save.
+            let i = samples.len() as i32;
+            let (x, z) = (2 * (i % 8), 2 * (i / 8));
+            let cell = [x, 110, z];
             // A weeping vine needs an overhead anchor. All other plants
             // in this pass grow from the block below the placement.
             let ceiling = id == 158 && meta == 5;
@@ -343,24 +347,27 @@ mod tests {
             } else {
                 Block::Dirt
             };
-            route.world.set(x, support, 0, soil);
-            route.world.set(x, 110, 0, Block::Air);
-            route.waypoint([x, 110, 1]);
+            route.world.set(x, support, z, soil);
+            route.world.set(x, 110, z, Block::Air);
+            route.waypoint([x, 110, z + 1]);
             route.act(Some(Command::Inventory), false);
             route.act(Some(Command::CreativeSlot(index as u16)), false);
             route.act(Some(Command::Close), false);
-            route.place(id, [x, support, 0], [x, 110, 0]).unwrap();
+            route.place(id, [x, support, z], cell).unwrap();
             let stack = creative::stack(index).unwrap();
-            samples.push((x, id, stack.meta));
+            samples.push((cell, id, stack.meta));
         }
         route.world.save(&path).unwrap();
         route.world = World::load(&path).unwrap();
-        for &(x, id, meta) in &samples {
-            let b = route.get([x, 110, 0]);
+        for &(cell @ [x, y, z], id, meta) in &samples {
+            let b = route.get(cell);
+            if b.is_chest() {
+                assert_eq!(b.chest_side(), 0, "paired sample at {cell:?}");
+            }
             let variant = if b.is_banner() { 0 } else { meta };
             assert_eq!((b.launch_id(), u64::from(b.variant())), (id, variant));
-            route.waypoint([x, 110, 1]);
-            route.hit = Some(([x, 110, 0], [x, 110, 1]));
+            route.waypoint([x, y, z + 1]);
+            route.hit = Some((cell, [x, y, z + 1]));
             route.act(Some(Command::PickBlock), false);
             let picked = route.actor.pack.items.belt[route.selected].unwrap();
             assert_eq!(
@@ -368,13 +375,13 @@ mod tests {
                 (if id == 43 { 44 } else { id }, meta)
             );
         }
-        let &(x, _, _) = samples
+        let &(cell @ [x, y, z], _, _) = samples
             .iter()
             .find(|(_, id, meta)| (*id, *meta) == (35, 14))
             .unwrap();
         route.actor = Explorer::default();
-        route.waypoint([x, 110, 1]);
-        route.mine([x, 110, 0]).unwrap();
+        route.waypoint([x, y, z + 1]);
+        route.mine(cell).unwrap();
         let held = route.actor.pack.items.belt[route.pick_slot(35).unwrap()].unwrap();
         assert_eq!(held.meta, 14);
     }
