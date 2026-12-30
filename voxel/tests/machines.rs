@@ -1,3 +1,6 @@
+#[path = "machines/receivers.rs"]
+mod receivers;
+
 use rustcraft_voxel::{
     Block, World,
     machines::{Cell, Effect, Machines},

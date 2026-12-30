@@ -1203,7 +1203,22 @@ impl Machines {
         let receiver = self.nodes.get(&p).map(|n| n.id);
         let directional = matches!(
             receiver,
-            Some(64 | 71 | 96 | 107 | 228 | 229 | 4163 | 4275 | 4277 | 4288 | 4377 | 4378)
+            Some(
+                64
+                | 71
+                | 96
+                | 107
+                | 228
+                | 229
+                | 4163
+                | 4275
+                | 4277
+                | 4288
+                | 4320..=4326
+                | 4354..=4366
+                | 4377
+                | 4378,
+            )
         );
         NEIGHBORS
             .into_iter()
