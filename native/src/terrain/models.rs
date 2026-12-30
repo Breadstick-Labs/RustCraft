@@ -116,6 +116,23 @@ fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane
     })
 }
 
+// A node is ten pixels across. Keep the resolver's arm lengths and
+// exact contact planes at both ends, but pinch the joints to eight.
+fn chorus_joints(shape: &Shape) -> [Bounds; 7] {
+    let n = shape.parts().len();
+    let mut nodes = [shape.parts()[0]; 7];
+    nodes[..n].copy_from_slice(shape.parts());
+    for arm in &mut nodes[1..n] {
+        for i in 0..3 {
+            if (arm.min[i], arm.max[i]) == (3, 13) {
+                arm.min[i] = 4;
+                arm.max[i] = 12;
+            }
+        }
+    }
+    nodes
+}
+
 fn bamboo_leaves(
     mesh: &mut Vec<ColumnVertex>,
     base: [i32; 3],
@@ -223,6 +240,7 @@ pub(super) fn append(
     }
     // Bamboo uses world coordinates so a plant imported at a signed
     // chunk edge has the same offset as its ray target and collision.
+    let joints;
     let shoot;
     let pod;
     let shape;
@@ -231,6 +249,10 @@ pub(super) fn append(
             min: [0; 3],
             max: [16; 3],
         }][..]
+    } else if block == Block::ChorusPlant {
+        shape = walls.shape_at(p, block, read);
+        joints = chorus_joints(&shape);
+        &joints[..shape.parts().len()]
     } else if let Some(age) = block.cocoa_age() {
         // The ray target covers just the pod. Two short segments bridge
         // the gap from its shoulder to the supporting jungle trunk.
@@ -469,7 +491,38 @@ mod tests {
     use rustcraft_voxel::{Generator, World};
 
     #[test]
+    fn chorus_joints_keep_their_contact_planes_in_every_direction() {
+        let plant = Block::ChorusPlant;
+        for mask in 0..64 {
+            let shape = shape::resolve(plant, [0; 3], false, |p| {
+                let axis = p.iter().position(|&d| d != 0).unwrap();
+                let side = 2 * axis + usize::from(p[axis] > 0);
+                if (mask >> side) & 1 == 1 {
+                    plant
+                } else {
+                    Block::Air
+                }
+            });
+            let nodes = chorus_joints(&shape);
+            assert_eq!(nodes[0], shape.parts()[0]);
+            let mut seen = 0;
+            for arm in &nodes[1..shape.parts().len()] {
+                let mut width = 0;
+                for i in 0..3 {
+                    match (arm.min[i], arm.max[i]) {
+                        (0, 3) => seen |= 1 << (2 * i),
+                        (13, 16) => seen |= 2 << (2 * i),
+                        (4, 12) => width += 1,
+                        other => panic!("gap or overlap {other:?}"),
+                    }
+                }
+                assert_eq!(width, 2);
+            }
+            assert_eq!(seen, mask);
+        }
+    }
 
+    #[test]
     fn stacked_soft_ground_meets_the_next_course_but_exposed_tops_recess() {
         let (x, y, z) = (-520, 123, 520);
         let pos = ChunkPos::at(x, z);
