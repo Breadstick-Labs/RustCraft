@@ -404,6 +404,7 @@ JOURNEYS = {
 }
 # Keep an explicit contract. A renamed, disabled or accidentally filtered test must fail.
 BROWSER = {
+    "achievements": "offline achievements keep XP while muted and announce a new pickup only once",
     "spyglass": "a spyglass zooms only while held and lowers on a hotbar switch",
     "craft": "right-drag crosses slots once and crafts with the carried stack",
     "hopper": "a five-slot hopper merges glow berries and keeps the remainder across reloads",

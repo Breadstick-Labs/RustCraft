@@ -1017,6 +1017,63 @@ test('offline cheats use the world setting and save the new clock', async ({ pag
   expect((await savedWorld(page)).info.cheats).toBe(true)
 })
 
+test('offline achievements keep XP while muted and announce a new pickup only once', async ({ page, context }) => {
+  test.setTimeout(softwareGPU ? 480000 : 180000)
+  await scaleSoftwareWorld(page)
+  await survivalFixture(page, info => {
+    info.cheats = true
+    info.explorer.pack.items.belt[0] = { id: 264, count: 1, meta: 0 }
+    info.explorer.pack.items.belt[1] = null
+  })
+  await context.setOffline(true)
+  const lines = page.locator('#chat-log > div')
+  const command = async text => {
+    await page.keyboard.press('/')
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    await frames(page)
+    await page.keyboard.insertText(text)
+    await frames(page)
+    await page.keyboard.press('Enter')
+    await frames(page)
+  }
+  // The diamond came from the saved inventory. Only new receipts go to chat.
+  await expect(lines).toHaveCount(0)
+  await command('gamerule show_advancement_messages false')
+  await command('advancement grant @s only netheriteHoe')
+  await command('advancement revoke @s only diamonds')
+  await command('gamerule show_advancement_messages true')
+  const replies = [
+    'System · show_advancement_messages = false',
+    'System · Achievement changes · 1',
+    'System · Achievement changes · 1',
+    'System · show_advancement_messages = true',
+  ]
+  const earned = [...replies, 'System · Achievement unlocked · Owner · Recover a diamond']
+  await expect(lines).toHaveText(replies)
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await expect(lines).toHaveText(replies)
+  for (const index of [0, 1]) {
+    const point = packMenu.belt(index)
+    await page.mouse.move(...point)
+    await frames(page, 2)
+    await page.mouse.click(...point)
+    await frames(page, 4)
+    // On the cursor the diamond is still outside the player's inventory.
+    await expect(lines).toHaveText(index === 0 ? replies : earned)
+  }
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await expect(lines).toHaveText(earned)
+  await saveAndLeave(page)
+  const { explorer, life } = (await savedWorld(page)).info
+  expect(life.rules.show_advancement_messages).toBe(true)
+  expect(explorer.pack.items.belt[1].id).toBe(264)
+  expect(explorer.journal.earned & (1 << 17)).toBeTruthy()
+  // The hoe challenge pays 100 XP. The first six levels cost 93.
+  expect([explorer.gear.levels, explorer.gear.progress]).toEqual([6, 7])
+})
+
 test('offline chat recalls a line, completes commands privately and inspects the held sword', async ({ page, context }) => {
   if (!softwareGPU) test.setTimeout(180000)
   await survivalFixture(page, info => {
