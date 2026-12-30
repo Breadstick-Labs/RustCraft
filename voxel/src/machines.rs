@@ -1203,7 +1203,7 @@ impl Machines {
         let directional = self
             .nodes
             .get(&p)
-            .is_some_and(|n| matches!(n.id, 4163 | 4275 | 4277 | 4377 | 4378));
+            .is_some_and(|n| matches!(n.id, 4163 | 4275 | 4277 | 4288 | 4377 | 4378));
         NEIGHBORS
             .into_iter()
             .map(|d| {
