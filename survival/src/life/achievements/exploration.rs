@@ -26,6 +26,8 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) recovered: Option<crate::progress::Completed>,
     #[serde(default)]
     pub(super) attacker: Option<super::combat::Attacker>,
+    #[serde(default)]
+    pub(super) pending_xp: u32,
     levitation: Option<f32>,
     lava: Option<(u64, Point)>,
     #[serde(skip)]

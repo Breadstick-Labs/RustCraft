@@ -39,13 +39,22 @@ impl Explorer {
 
     pub(crate) fn criterion(&mut self, goal: Goal, index: u8) -> bool {
         if self.journal.criterion(goal, index) {
-            if goal.xp() != 0 {
+            // A projectile or a breeding pair can finish after its owner
+            // dies. Credit the event immediately, but keep the reward out
+            // of the gear that respawn is about to clear.
+            if self.vitals.health == 0 {
+                self.marks.pending_xp = self.marks.pending_xp.saturating_add(goal.xp());
+            } else if goal.xp() != 0 {
                 self.gear.gain(goal.xp());
             }
             true
         } else {
             false
         }
+    }
+
+    pub(super) fn settle_achievement_xp(&mut self) {
+        self.gear.gain(std::mem::take(&mut self.marks.pending_xp));
     }
 }
 

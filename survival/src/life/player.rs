@@ -630,6 +630,7 @@ impl Life {
         self.release_life(actor, feet);
         actor.awake_ticks = 0;
         actor.vitals = Vitals::default();
+        actor.settle_achievement_xp();
         actor.recover_inventory_progress();
         let here = Dimension::of(world);
         if here == Dimension::Nether && actor.anchor.is_some() {
