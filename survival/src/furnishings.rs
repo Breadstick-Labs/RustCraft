@@ -560,7 +560,7 @@ mod tests {
         w.set(0, 115, 0, Block::Water);
         let cast = 100;
         let wait = |w: &mut World| {
-            schedule(w, [0.5, 115.99, 0.5], cast, 0, Weather::Clear, 0).approach - cast
+            schedule(w, [0.5, 115.99, 0.5], cast, 0, Weather::Clear, 0).nibble - cast
         };
         let open = wait(&mut w);
         for (roof, expected) in [
