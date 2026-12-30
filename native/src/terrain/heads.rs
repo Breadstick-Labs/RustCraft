@@ -69,7 +69,9 @@ pub(crate) fn hinge(part: &Bounds, tick: Option<u64>) -> (Vec3, Quat) {
         j @ (2 | 3) => {
             let (side, period) = if j == 2 { (-1., 10) } else { (1., 8) };
             (
-                Vec3::new(8. + side * 5., 7., 10.),
+                // Hinge on the back corner. Turning around the front
+                // corner buries the top of the ear in the cheek.
+                Vec3::new(8. + side * 5., 7., 9.),
                 Quat::from_rotation_y(side * 0.39)
                     * Quat::from_rotation_z(side * (0.49 + 0.2 * pulse(period))),
             )
@@ -187,8 +189,8 @@ mod tests {
                     let moving = match joint(part) {
                         1 => offset.y != 0. || offset.z != 0.,
                         2 | 3 => {
-                            assert!((b.pos[0] - 8.).abs() >= 4.5);
-                            assert!(b.pos[2] <= pivot.z);
+                            assert!((b.pos[0] - 8.).abs() >= 5.);
+                            assert!(b.pos[2] <= f32::from(part.max[2]));
                             offset.y != 0. || offset.x.abs() > 0.5
                         }
                         _ => false,

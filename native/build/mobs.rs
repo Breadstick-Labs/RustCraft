@@ -129,13 +129,16 @@ fn check(skin: &RgbaImage, parts: &[Part], dragon: bool) -> Result<bool, String>
         }
         let sail = dragon && p.key.center[1] == 2;
         let mut covered = false;
+        let mut tinted = false;
         for j in y..bottom {
             for i in x..right {
                 if std::mem::replace(&mut used[(j * width + i) as usize], true) {
                     return Err(format!("overlap at ({i},{j}) in {}", p.name));
                 }
                 if codec::mapped([i - x, j - y], [w, h, d], sail) {
-                    let opaque = skin[(i, j)][3] != 0;
+                    let material = skin[(i, j)][3];
+                    let opaque = material != 0;
+                    tinted |= material & codec::TINT != 0;
                     covered |= opaque;
                     cutouts |= !opaque;
                 }
@@ -143,6 +146,16 @@ fn check(skin: &RgbaImage, parts: &[Part], dragon: bool) -> Result<bool, String>
         }
         if !covered {
             return Err(format!("{} is fully transparent", p.name));
+        }
+        // A dyeable part can mix fixed and tinted paint. A shifted mask
+        // must not spill onto fixed parts or miss a dyeable part entirely.
+        if p.tint != tinted {
+            let reason = if p.tint {
+                "tint part has no tinted paint"
+            } else {
+                "fixed part has tinted paint"
+            };
+            return Err(format!("{}: {reason}", p.name));
         }
     }
     Ok(cutouts)

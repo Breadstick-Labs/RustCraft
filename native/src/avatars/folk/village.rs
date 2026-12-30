@@ -283,7 +283,7 @@ fn uniform(m: &mut Model<'_>, job: Profession, helmeted: bool) {
             apron(m, INK);
             m.part([0, 50, 0], [20, 2, 18], INK);
             m.part([-4, 47, -9], [7, 6, 3], INK);
-            m.part([5, 34, -8], [4, 5, 2], IRON).art(Front, Buckle);
+            m.part([5, 34, -7], [4, 5, 2], IRON).art(Front, Buckle);
         }
     }
 }

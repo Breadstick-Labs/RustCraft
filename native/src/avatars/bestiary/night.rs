@@ -54,6 +54,13 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             continue;
         }
         let a = arm([s * 11, 21, 0]);
+        // Adult Piglin wrists use the wider soldier rig below. Run the
+        // leather sleeve back to the torso without displacing the grip.
+        let (shoulder, breadth) = match m.kind {
+            Piglin if !m.small => (s * 10, 11),
+            PiglinBrute => (s * 11, 11),
+            _ => (s * 11, w + 1),
+        };
         let offhand = (s < 0) == (m.skin & 8 != 0);
         if m.kind == Piglin && offhand && m.skin & 2 != 0 {
             // Bend the elbow and rest the ingot across the raised palm.
@@ -62,7 +69,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
                 if m.small { 17 } else { 16 },
                 if m.small { -7 } else { -9 },
             );
-            m.part(a, [x, 20, 0], [8, 7, 7], coat);
+            m.part(a, [shoulder, 20, 0], [breadth, 7, 7], coat);
             m.part(a, [x, y, z / 2], [7, 5, -z + 1], skin);
             m.part(a, [x, y, z], [7, 5, 7], skin);
 
@@ -73,8 +80,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             ingot(m, a, [s * 11, 13, -6]);
         }
         m.part(a, [s * 11, 21 - reach / 2, 0], [w, reach, 6], skin);
-        let breadth = if m.kind == PiglinBrute { 11 } else { w + 1 };
-        m.part(a, [s * 11, 20, 0], [breadth, 6, 8], coat);
+        m.part(a, [shoulder, 20, 0], [breadth, 6, 8], coat);
         m.part(a, [s * 11, 22 - reach, -1], [7, 5, 7], skin);
     }
     m.part(BODY, [0, (h + 23) / 2, 0], [15, 23 - h, 8], coat);

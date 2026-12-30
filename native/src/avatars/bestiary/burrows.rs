@@ -260,7 +260,7 @@ pub(super) fn panda(m: &mut Model) {
         2 => m.pair(j, [4, 26, -22], [5, 2, 1], COAL),
         3 => m.part(j, [1, 16, -24], [4, 3, 1], ROSE),
         5 => m.part(j, [1, 18, -25], [2, 3, 1], REED),
-        6 => m.pair(j, [4, 24, -23], [5, 2, 1], WINE),
+        6 => m.pair(j, [4, 24, -23], [5, 2, 2], WINE),
         _ => {}
     }
 }

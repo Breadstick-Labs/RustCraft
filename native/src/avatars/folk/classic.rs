@@ -160,7 +160,7 @@ fn watcher(m: &mut Model<'_>) {
         m.part([side * 4, 21, 0], [4, 42, 4], 0x2b2840);
         m.joint(start, HIGH_HIP + leg);
         let arm = m.mark();
-        m.part([side * 10, 43, 0], [4, 46, 4], 0x3b3651);
+        m.part([side * 9, 43, 0], [4, 46, 4], 0x3b3651);
         m.joint(arm, HIGH_SHOULDER + 1 - leg);
         m.part([side * 5, 75, -8], [6, 2, 1], 0xd1a0f8).glow();
     }

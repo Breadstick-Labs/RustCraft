@@ -279,7 +279,7 @@ impl Model<'_> {
         let y = 6.3;
         self.body([0., y, 0.], [4., 2. * half, 12.], base);
         self.body(
-            [0., y + half + 1.1, 0.5],
+            [0., y + half + 1., 0.5],
             [0.44, 2.1, 7.],
             shade(detail, 0.85),
         );

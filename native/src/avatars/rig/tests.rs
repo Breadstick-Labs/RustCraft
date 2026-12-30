@@ -106,6 +106,47 @@ fn faces_are_oriented_outward_and_use_inset_fixed_point_coordinates() {
 }
 
 #[test]
+fn painted_caps_follow_the_cutouts_in_the_sides() {
+    use uv::Face::*;
+    let page = mob::builtin();
+    for skin in mob::catalog().skins.iter().filter(|s| s.cutouts) {
+        for slot in mob::catalog().boxes(skin.name) {
+            let (origin, size @ [w, h, d]) = uv::unpack(slot);
+            let ink = |face, x: u16, y: u16| {
+                let uv::Rect([u, v, ..]) = uv::net(origin, size, face);
+                page[(u32::from(u + x), u32::from(v + y))][3] != 0
+            };
+            for cap in [Top, Bottom] {
+                let y = if cap == Top { 0 } else { h - 1 };
+                let painted = |x, z| ink(cap, x, if cap == Top { z } else { d - 1 - z });
+                // Flat markings and sails can leave the entire cap clear.
+                if !(0..w).any(|x| (0..d).any(|z| painted(x, z))) {
+                    continue;
+                }
+                // A solid strip below an open cuff floats away from the
+                // leg as it swings. Compare both sides of every fold.
+                let seam = |face, col, x, z| {
+                    assert_eq!(
+                        ink(face, col, y),
+                        painted(x, z),
+                        "{} {origin:?} {cap:?} meets {face:?} at {col}",
+                        skin.name,
+                    );
+                };
+                for x in 0..w {
+                    seam(Front, w - 1 - x, x, 0);
+                    seam(Back, x, x, d - 1);
+                }
+                for z in 0..d {
+                    seam(NegX, z, 0, z);
+                    seam(PosX, d - 1 - z, w - 1, z);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn swatches_change_only_instance_data() {
     {
         let mut shapes = std::collections::HashSet::new();

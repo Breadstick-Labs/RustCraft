@@ -172,10 +172,13 @@ impl Model<'_> {
             self.pair(joint, [x, y + 1, z - 2], [1, 1, 1], SHELL);
         }
         // Iris, pupil and glint are thin layers of the same moving eye.
-        // Keep their order without extending the face by three full cells.
+        // Compress only the exposed layers. The inner half of the iris
+        // still has to meet a head with odd depth on its half-cell boundary.
         let plane = self.at[2] + self.unit[2] * f32::from(z);
         for v in &mut self.vertices[start..] {
-            v.pos[2] = plane + (v.pos[2] - plane) * 0.22;
+            if v.pos[2] < plane {
+                v.pos[2] = plane + (v.pos[2] - plane) * 0.22;
+            }
         }
     }
 

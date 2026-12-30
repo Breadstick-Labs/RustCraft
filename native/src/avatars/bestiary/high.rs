@@ -17,13 +17,16 @@ pub(super) fn wisp(m: &mut Model) {
         let first = m.vertices.len();
         m.part(w, [9 * s, 14, 8], [10, 2, 8], shade(coat, 15));
         m.part(w, [19 * s, 16, 13], [17, 1, 11], glint);
-        m.part(w, [15 * s, 10, 14], [13, 1, 9], coat);
+        let lobe = m.vertices.len();
+        m.part(w, [15 * s, 14, 13], [13, 1, 9], coat);
+        m.tilt(lobe, [9 * s, 14, 10], [0, 0, -30 * s]);
         m.tilt(first, w.1, [-30, -16 * s, 12 * s]);
         for v in &mut m.vertices[first + 36..] {
             v.translucent = true;
         }
         let a = arm([6 * s, 14, 0]);
-        m.part(a, [7 * s, 11, -2], [3, 8, 4], coat);
+        let shoulder = m.vertices.len();
+        m.part(a, [6 * s, 11, -2], [3, 8, 4], coat);
         m.part(a, [7 * s, 8, -5], [3, 3, 5], shade(coat, 14));
         if !dark {
             m.part(
@@ -32,14 +35,20 @@ pub(super) fn wisp(m: &mut Model) {
                 [4, 6, 5],
                 shade(coat, -11),
             );
+        } else if s == 1 {
+            let blade = blade(a.1);
+            let grip = m.vertices.len();
+            m.part(blade, [7, 9, -8], [2, 7, 3], EARTH);
+            m.part(blade, [7, 12, -9], [8, 2, 3], NAVY);
+            m.part(blade, [8, 19, -10], [4, 12, 2], IRON);
+            m.part(blade, [8, 26, -10], [2, 2, 2], SHELL);
+            // Angle the blade forward from the palm. Leave the arm hinge
+            // at the shoulder so the tip follows the swing clear of the eyes.
+            m.tilt(grip, [7, 9, -7], [-82, 0, -18]);
+            m.tilt(shoulder, a.1, [0, -31, 36]);
         }
     }
     if dark {
-        let blade = blade([6, 14, 0]);
-        m.part(blade, [7, 9, -8], [2, 7, 3], EARTH);
-        m.part(blade, [7, 12, -9], [8, 2, 3], NAVY);
-        m.part(blade, [8, 19, -10], [4, 12, 2], IRON);
-        m.part(blade, [8, 26, -10], [2, 2, 2], SHELL);
         let train = tail([0, 7, 2]);
         m.part(train, [0, 5, 2], [7, 5, 7], coat);
         m.part(train, [0, 2, 5], [4, 3, 6], coat);
@@ -58,8 +67,10 @@ pub(super) fn soar(m: &mut Model) {
     };
     let z = if night { -16 } else { -5 };
     let j = head([0, y - 3, z + 3]);
-    let chin = if night { y - 3 } else { y };
-    m.part(j, [0, chin, z], [15, 12, 13], coat);
+    // The glider's grid is shallow. Carry the brow and chin below the
+    // leading edges so they stay distinct on an approaching silhouette.
+    let chin = if night { y - 4 } else { y };
+    m.part(j, [0, chin, z], [15, if night { 16 } else { 12 }, 13], coat);
     m.part(
         BODY,
         [0, y - 6, 3],
@@ -68,8 +79,8 @@ pub(super) fn soar(m: &mut Model) {
     );
     m.part(BODY, [0, y - 9, 1], [11, 10, 13], shade(coat, 25));
     if night {
-        m.part(j, [0, chin - 3, z - 6], [13, 5, 6], NAVY);
-        m.pair(j, [4, chin, z - 7], [4, 3, 1], 0x99fb49);
+        m.part(j, [0, chin - 3, z - 6], [13, 6, 6], NAVY);
+        m.pair(j, [4, chin, z - 7], [4, 4, 1], 0x99fb49);
         m.pair(j, [5, chin - 4, z - 9], [2, 3, 1], SHELL);
         for f in [0, 5, 10] {
             m.part(BODY, [0, y + 2, f], [3, 6, 4], feathers);
@@ -85,11 +96,11 @@ pub(super) fn soar(m: &mut Model) {
     }
     for s in [-1, 1] {
         let w = wing([6 * s, y - 4, 1]);
+        let fan = Joint(joints::HINGE.id(12) + u8::from(s > 0), w.1);
         if !night {
             // Two panels, with the wrist nine units out from the shoulder.
             // A dark spar, warm membrane and scalloped trailing edge stay
             // together when the outer panel folds under the ear.
-            let fan = Joint(108 + u8::from(s > 0), w.1);
             for (part, x, span, depth) in [(w, 10, 10, 18), (fan, 20, 10, 16), (fan, 29, 8, 11)] {
                 m.part(part, [s * x, y - 4, depth / 2 - 6], [span, 1, depth], coat);
                 m.part(part, [s * x, y - 3, -6], [span, 2, 2], shade(coat, -22));
@@ -101,15 +112,22 @@ pub(super) fn soar(m: &mut Model) {
                 );
             }
         } else {
+            // The two outer sections trail the shoulder on one wrist.
             let span = 16;
             for i in 0..3 {
+                let section = if i == 0 { w } else { fan };
                 let x = s * (6 + span / 2 + i * span);
                 let f = 1 + 2 * i * i;
                 let chord = 27 - 7 * i;
-                m.part(w, [x, y - 2 + i * 2, f], [span, 3, chord], coat);
-                m.part(w, [x, y - 1 + i * 2, f - chord / 2], [span, 3, 2], feathers);
+                m.part(section, [x, y - 2 + i * 2, f], [span, 3, chord], coat);
                 m.part(
-                    w,
+                    section,
+                    [x, y - 1 + i * 2, f - chord / 2],
+                    [span, 3, 2],
+                    feathers,
+                );
+                m.part(
+                    section,
                     [x, y - 2 + i * 2, f + chord / 2],
                     [span - 3, 2, 5],
                     shade(coat, -12),
@@ -176,6 +194,42 @@ pub(super) fn storm(m: &mut Model) {
 }
 
 #[test]
+fn both_phantom_panels_reach_the_wrist_axis() {
+    let mut mesh = Vec::new();
+    soar(&mut rig(&mut mesh, [0.; 3], Phantom, 0, false));
+    for (side, offset) in [(-1., 0), (1., 1)] {
+        // The shader flexes the outer panel around this shoulder-relative
+        // line before it banks the entire wing. A point on the axis belongs
+        // to both sections throughout the stroke.
+        let mut shoulder = None;
+        for part in [6, 12] {
+            let id = joints::HINGE.id(part + offset);
+            let mut joined = false;
+            for panel in mesh
+                .as_chunks::<36>()
+                .0
+                .iter()
+                .filter(|p| p[0].tile as u8 == id)
+            {
+                let pivot = panel[0].tile >> 8;
+                assert_eq!(*shoulder.get_or_insert(pivot), pivot);
+                let [_, x, y, _] = panel[0].tile.to_le_bytes();
+                let wrist = [
+                    f32::from(x as i8) + side * 19.4,
+                    2. * f32::from(y) + 1.5,
+                    0.,
+                ];
+                joined |= wrist.into_iter().enumerate().all(|(axis, v)| {
+                    panel.iter().any(|p| p.pos[axis] * 32. <= v + 1e-5)
+                        && panel.iter().any(|p| p.pos[axis] * 32. >= v - 1e-5)
+                });
+            }
+            assert!(joined, "joint {id} misses the wrist");
+        }
+    }
+}
+
+#[test]
 fn side_heads_straddle_their_own_launch_positions() {
     {
         let mut vertices = Vec::new();
@@ -200,5 +254,25 @@ fn side_heads_straddle_their_own_launch_positions() {
             count[usize::from(x > 0.)] += 1;
         }
         assert!(count[0] > 0 && count[0] == count[1]);
+    }
+}
+
+#[test]
+fn vex_swings_the_sword_beside_its_face() {
+    let mut mesh = Vec::new();
+    wisp(&mut rig(&mut mesh, [0.; 3], Vex, 0, false));
+    let joint = |id| mesh.iter().filter(move |v| v.tile as u8 == id);
+    // The strike rotates the sword in the YZ plane. With the gaze
+    // straight ahead, checking X covers the entire arc.
+    let cheek = joint(joints::HINGE.id(1))
+        .map(|v| v.pos[0])
+        .max_by(f32::total_cmp)
+        .unwrap();
+    let shoulder = joint(joints::HINGE.id(4)).next().unwrap().tile >> 8;
+    let blade = joint(joints::BLADE.id(0));
+    assert!(blade.clone().next().is_some());
+    for v in blade {
+        assert_eq!(v.tile >> 8, shoulder);
+        assert!(v.pos[0] > cheek, "sword crosses the face at {:?}", v.pos);
     }
 }
