@@ -51,7 +51,7 @@ pub(crate) fn append(
                 size *= 8.3;
             }
             Grip::Bow => bow(out, pose),
-            Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow().is_some()),
+            Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow()),
             Grip::Trident => avatars::projectiles::in_hand(out, true),
             Grip::Spear => avatars::projectiles::spear(out, stack.id),
             _ => {
@@ -281,55 +281,140 @@ fn rod(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, width: f32, color: [f32; 3]) {
     }
 }
 
-fn crossbow(out: &mut Vec<Vertex>, pose: Option<u8>, ready: bool) {
+#[test]
+fn crossbow_keeps_its_load_in_the_slot_and_on_the_rail() {
+    use rustcraft_survival::{
+        alchemy::{SPECTRAL, TIPPED},
+        fireworks::ROCKET,
+    };
+    let mut icons = std::collections::HashSet::new();
+    let mut models = std::collections::HashSet::new();
+    // Normal, spectral and water-coated arrows, then a plain rocket.
+    for (bits, id) in [
+        (1 << 19, 262),
+        (2 << 19, SPECTRAL),
+        (3 << 19, TIPPED),
+        (3 << 11, ROCKET),
+    ] {
+        let stack = Stack::checked(532, bits, 1).unwrap();
+        let ammo = stack.loaded_arrow().unwrap();
+        assert_eq!(ammo.id, id);
+        let icon = item_art::painted_item(stack).unwrap_or_else(|| {
+            let [x, y] = item_art::sprite_origin(stack);
+            image::imageops::crop_imm(item_art::sprite_sheet(), x, y, 16, 16).to_image()
+        });
+        assert!(icons.insert(icon.into_raw()));
+        let mut mesh = Vec::new();
+        crossbow(&mut mesh, None, Some(ammo));
+        assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
+        assert!(
+            models.insert(
+                mesh.into_iter()
+                    .map(|v| v.color.map(f32::to_bits))
+                    .collect::<Vec<_>>()
+            )
+        );
+    }
+}
+
+fn crossbow(out: &mut Vec<Vertex>, pose: Option<u8>, ammo: Option<Stack>) {
+    let ready = ammo.is_some();
     let draw = if ready { 1. } else { super::windup(pose) };
-    let walnut = [0.47, 0.24, 0.12];
-    let steel = [0.40, 0.49, 0.56];
-    let brass = [0.93, 0.65, 0.27];
+    let walnut = [0.52, 0.27, 0.12];
+    let leather = [0.28, 0.13, 0.10];
+    let steel = [0.37, 0.47, 0.56];
+    let brass = [0.95, 0.64, 0.22];
     let edge = Vec3::new(0., 1., -10.);
     let nock = Vec3::new(0., 2., -7.6 + 7. * draw);
-    rod(out, Vec3::new(0., 0., 4.), edge, 0.88, walnut);
+    let butt = Vec3::new(0., 0., 4.);
+    let forward = (edge - butt).normalize();
+    rod(out, butt, edge, 0.86, walnut);
+    rod(out, butt, butt + forward * 0.62, 0.94, leather);
+    rod(out, butt + forward * 0.6, butt + forward, 0.91, brass);
+    rod(out, Vec3::new(0., -2.2, 0.45), Vec3::Y, 0.77, leather);
     rod(
         out,
-        Vec3::new(0., -2., 0.),
-        Vec3::Y,
-        0.81,
-        [0.31, 0.16, 0.10],
+        Vec3::new(0., 0.3, -1.15),
+        Vec3::new(0., 1., -1.15),
+        0.91,
+        brass,
     );
-    rod(out, -Vec3::Z, Vec3::Y - Vec3::Z, 0.95, brass);
+
+    // The bolt rides between raised rails. The limbs flex back and
+    // inwards as the string is drawn onto the lock.
     for sign in [-1., 1.] {
-        let arc = Vec3::new(5.2 * sign, 1., -9.5 + draw);
-        let tip = Vec3::new((9. - draw) * sign, 1.8, -7.6 + draw * 2.);
-        rod(out, edge, arc, 0.58, steel);
-        rod(out, arc, tip, 0.46, steel);
-        rod(out, arc.lerp(tip, 0.8), tip, 0.52, brass);
-        rod(out, tip, nock, 0.09, [0.84, 0.81, 0.73]);
+        let guide = Vec3::new(sign * 0.56, 0.71, 0.);
+        rod(out, guide + Vec3::Z, guide + edge, 0.19, [0.24, 0.18, 0.16]);
+        let arc = Vec3::new(5.1 * sign, 1.25, -9.55 + draw);
+        let z = -7.6 + draw * 2.;
+        let dx = (81. - (nock.z - z).powi(2)).sqrt();
+        let tip = Vec3::new(dx * sign, 1.8, z);
+        rod(out, edge, arc, 0.56, steel);
+        rod(out, arc, tip, 0.43, steel);
+        rod(out, edge.lerp(arc, 0.18), edge.lerp(arc, 0.29), 0.59, brass);
+        rod(out, arc.lerp(tip, 0.79), tip, 0.5, brass);
+        rod(out, tip, nock, 0.095, [0.93, 0.88, 0.76]);
     }
-    if ready {
-        let base = out.len();
-        avatars::projectiles::nocked_arrow(out, Vec3::ZERO);
-        let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
-        for v in &mut out[base..] {
-            v.pos = (nock + turn * Vec3::from(v.pos)).to_array();
+
+    if let Some(ammo) = ammo {
+        avatars::projectiles::on_rail(out, nock, ammo);
+    }
+}
+
+// Intersect the circle about the elbow with the one about the nock.
+// Both the outer limb and its half of the string retain their lengths.
+fn bow_limb(elbow: Vec3, nock: Vec3, sign: f32) -> (Vec3, Vec3) {
+    let length_sq = 2.5 * 2.5 + 4.3 * 4.3;
+    let reach = (nock - elbow).length();
+    let axis = (nock - elbow) / reach;
+    let side = Vec3::new(-axis.y, axis.x, 0.) * sign;
+    let along = (length_sq - 9.5 * 9.5 + reach * reach) / (2. * reach);
+    let height = (length_sq - along * along).sqrt();
+    let tip = elbow + axis * along + side * height;
+    let tangent = (tip - elbow).normalize();
+    let bend = elbow.lerp(tip, 0.52) + Vec3::new(-tangent.y, tangent.x, 0.) * sign * 0.38;
+    (bend, tip)
+}
+
+#[test]
+fn bow_string_stays_taut_through_the_full_draw() {
+    for step in 0..=20 {
+        let nock = Vec3::X * (3.2 + 7.5 * step as f32 / 20.);
+        for sign in [-1., 1.] {
+            let elbow = Vec3::new(0.7, sign * 5.2, 0.);
+            let (bend, tip) = bow_limb(elbow, nock, sign);
+            assert!((tip.distance(nock) - 9.5).abs() < 1e-5);
+            assert!((tip.distance_squared(elbow) - 24.74).abs() < 2e-5);
+            assert!(tip.y.abs() > bend.y.abs() && bend.y.abs() > 5.2);
         }
     }
 }
 
 fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
     let draw = f32::from(pose.unwrap_or(1).saturating_sub(1).min(20)) / 20.;
-    let mut segment = |a, b, width, color| rod(out, a, b, width, color);
-    let wood = [0.72, 0.44, 0.19];
-    let string = [0.84, 0.81, 0.73];
+    let oak = [0.72, 0.39, 0.15];
+    let horn = [0.34, 0.15, 0.105];
+    let brass = [0.96, 0.71, 0.27];
     let nock = Vec3::X * (3.2 + draw * 7.5);
     for sign in [-1., 1.] {
-        let mid = Vec3::new(0.5, sign * 5.5, 0.);
-        let tip = Vec3::new(3.2 + draw * 1.5, sign * (9.5 - draw), 0.);
-        segment(Vec3::ZERO, mid, 0.64, wood);
-        segment(mid, tip, 0.5, wood);
-        segment(mid.lerp(tip, 0.82), tip, 0.55, [0.39, 0.23, 0.14]);
-        segment(tip, nock, 0.1, string);
+        let elbow = Vec3::new(0.7, sign * 5.2, 0.);
+        let (bend, tip) = bow_limb(elbow, nock, sign);
+        rod(out, Vec3::ZERO, elbow, 0.59, oak);
+        rod(out, elbow, bend, 0.5, [0.82, 0.49, 0.21]);
+        rod(out, bend, tip, 0.4, oak);
+        rod(out, bend.lerp(tip, 0.68), tip, 0.46, horn);
+        rod(out, elbow * 0.34, elbow * 0.46, 0.7, brass);
+        rod(out, tip, nock, 0.1, [0.94, 0.89, 0.78]);
     }
-    segment(-Vec3::Y * 1.7, Vec3::Y * 1.7, 0.77, [0.31, 0.19, 0.12]);
+    rod(out, -Vec3::Y * 1.84, Vec3::Y * 1.84, 0.76, horn);
+    rod(
+        out,
+        -Vec3::Y * 0.46,
+        Vec3::Y * 0.46,
+        0.79,
+        [0.49, 0.22, 0.13],
+    );
+
     if pose.is_some() {
         avatars::projectiles::nocked_arrow(out, nock);
     }

@@ -36,7 +36,7 @@ fn scrap_keeps_a_torn_gap_after_outlining() {
     let mut sprite = Sprite::default();
     draw(&mut sprite);
     let mut icon = image::RgbaImage::new(16, 16);
-    super::paint(&mut icon, [0, 0], &sprite, false);
+    super::paint(&mut icon, [0, 0], &sprite);
     assert_eq!(icon[(10, 5)][3], 255);
     assert_eq!(icon[(10, 7)][3], 0);
     assert_eq!(icon[(10, 9)][3], 255);

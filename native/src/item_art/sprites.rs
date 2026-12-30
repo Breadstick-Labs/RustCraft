@@ -1,6 +1,7 @@
 //! One immutable 16-pixel sheet shared by inventory, hand and world sprites.
 //! Each icon is rasterized once. A portrait includes its own colored edge.
 use super::*;
+use crate::textures::Sheet;
 mod amber;
 mod ancient;
 mod aquatic;
@@ -29,6 +30,7 @@ mod keepsakes;
 mod lush;
 mod materials;
 mod ocean;
+#[cfg(test)]
 mod operator;
 mod powders;
 mod prism;
@@ -222,7 +224,7 @@ pub(super) fn painted_star(stack: Stack) -> Option<image::RgbaImage> {
     let mut sprite = Sprite::default();
     travel::star(&mut sprite, burst);
     let mut image = image::RgbaImage::new(16, 16);
-    paint(&mut image, [0, 0], &sprite, false);
+    paint(&mut image, [0, 0], &sprite);
     Some(image)
 }
 
@@ -235,7 +237,7 @@ pub(crate) fn dyed_tack(stack: Stack) -> Option<image::RgbaImage> {
         barding::draw(&mut sprite, stack);
     }
     let mut image = image::RgbaImage::new(16, 16);
-    paint(&mut image, [0, 0], &sprite, false);
+    paint(&mut image, [0, 0], &sprite);
     Some(image)
 }
 
@@ -251,7 +253,7 @@ fn rasterize(sheet: &mut image::RgbaImage, s: Stack) {
     }
     let mut canvas = Sprite::default();
     draw(&mut canvas, s);
-    paint(sheet, origin(s), &canvas, s.id == 679);
+    paint(sheet, origin(s), &canvas);
 }
 
 // Only the raised hand needs an open bottle. Give its mesh the same
@@ -260,11 +262,11 @@ pub(crate) fn open_bottle(s: Stack) -> image::RgbaImage {
     let mut tile = image::RgbaImage::new(16, 16);
     let mut canvas = Sprite::default();
     bottles::draw(&mut canvas, s, true);
-    paint(&mut tile, [0, 0], &canvas, false);
+    paint(&mut tile, [0, 0], &canvas);
     tile
 }
 
-fn paint(sheet: &mut image::RgbaImage, [ox, oy]: [u32; 2], canvas: &Sprite, bevel: bool) {
+fn paint(sheet: &mut image::RgbaImage, [ox, oy]: [u32; 2], canvas: &Sprite) {
     for j in 0..16 {
         for i in 0..16 {
             let pixel = canvas.pixels[j][i].or_else(|| {
@@ -274,18 +276,11 @@ fn paint(sheet: &mut image::RgbaImage, [ox, oy]: [u32; 2], canvas: &Sprite, beve
                 [(1, 0), (-1, 0), (0, 1), (0, -1)]
                     .into_iter()
                     .find_map(|(dx, dy)| {
-                        let color = canvas
+                        canvas
                             .pixels
                             .get(j.wrapping_add_signed(dy))?
                             .get(i.wrapping_add_signed(dx))?
-                            .as_ref()?;
-                        // Extruded edges face the player on the downswing.
-                        // Keep the wood and metal distinguishable there.
-                        Some(if bevel {
-                            shade(*color, 113)
-                        } else {
-                            [36, 29, 39]
-                        })
+                            .map(|_| [36, 29, 39])
                     })
             });
             if let Some([r, g, b]) = pixel {
@@ -305,6 +300,17 @@ struct Sprite {
     open: [u16; 16],
 }
 impl Sprite {
+    // A cutout is already edged by hand. Keep transparent cells empty,
+    // including the holes inside handles and between the tines of a fork.
+    fn cutout(&mut self, sheet: &Sheet, tile: u32) {
+        self.open.fill(u16::MAX);
+        for (y, row) in self.pixels.iter_mut().enumerate() {
+            for (x, pixel) in row.iter_mut().enumerate() {
+                *pixel = sheet.cutout(tile, x as u32, y as u32);
+            }
+        }
+    }
+
     // A finished silhouette, including the rim. Keep even a one-pixel
     // gap open when turning the drawing into a held or dropped mesh.
     fn portrait(&mut self, rows: &[&[u8; 16]; 16], paint: &[u32]) {
@@ -332,33 +338,6 @@ impl Sprite {
                 }
             }
         }
-    }
-    fn fill(&mut self, c: Rgb, inside: impl Fn(f32, f32) -> bool) {
-        for (y, row) in self.pixels.iter_mut().enumerate() {
-            for (x, p) in row.iter_mut().enumerate() {
-                if inside(x as f32 + 0.5, y as f32 + 0.5) {
-                    *p = Some(c);
-                }
-            }
-        }
-    }
-    fn rect(&mut self, [x0, y0]: [f32; 2], [x1, y1]: [f32; 2], c: Rgb) {
-        self.fill(c, |x, y| (x0..x1).contains(&x) && (y0..y1).contains(&y));
-    }
-    fn circle(&mut self, [cx, cy]: [f32; 2], radius: f32, c: Rgb) {
-        self.fill(c, |x, y| {
-            (x - cx).powi(2) + (y - cy).powi(2) < radius * radius
-        });
-    }
-    fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, c: Rgb) {
-        let a = glam::Vec2::from(a);
-        let ab = glam::Vec2::from(b) - a;
-        let len = ab.length_squared().max(f32::EPSILON);
-        self.fill(c, |x, y| {
-            let d = glam::Vec2::new(x, y) - a;
-            let along = (d.dot(ab) / len).clamp(0., 1.);
-            (d - along * ab).length_squared() <= width * width * 0.25
-        });
     }
 }
 enum Tool {
@@ -389,6 +368,36 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
     };
     Some((shape, material))
 }
+// Striker, shears, bow, two crossbow poses, trident, the three rod
+// ends, mace, brush, debug stick, spyglass and rocket-loaded crossbow.
+static IMPLEMENTS: Sheet = Sheet::new(include_bytes!("../../assets/classic/implements.png"), 7, 2);
+
+// The two cached crossbow tiles cover an empty stock and an ordinary
+// arrow. Derive rarer loads on demand, as with dyed and trimmed armor.
+pub(super) fn painted_bolt(ammo: Stack) -> Option<image::RgbaImage> {
+    use rustcraft_survival::alchemy::{Formula, SPECTRAL, TIPPED};
+    let ink = match ammo.id {
+        rustcraft_survival::fireworks::ROCKET => None,
+        SPECTRAL => Some([255, 189, 38]),
+        TIPPED => Some(solution(Formula::read(ammo)?.0)),
+        _ => return None,
+    };
+    let mut sprite = Sprite::default();
+    if let Some(dye) = ink {
+        sprite.cutout(&IMPLEMENTS, 4);
+        sprite.stamp(
+            [10, 1],
+            &[b"..322", b".3210", b".210.", b"0...."],
+            &[shade(dye, 123), dye, light(dye, 95), light(dye, 191)],
+        );
+    } else {
+        sprite.cutout(&IMPLEMENTS, 13);
+    }
+    let mut image = image::RgbaImage::new(16, 16);
+    paint(&mut image, [0, 0], &sprite);
+    Some(image)
+}
+
 fn draw(c: &mut Sprite, s: Stack) {
     let id = s.id;
     if let Some((shape, material)) = tool(id) {
@@ -399,10 +408,21 @@ fn draw(c: &mut Sprite, s: Stack) {
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
         689..=691 => channel::draw(c, id),
-        675..=678 => relic::draw(c, id),
-        679..=682 | 693..=699 | 730..=743 => archaeology::draw(c, id),
+        675..=677 => relic::draw(c, id),
+        680..=682 | 693..=699 | 730..=743 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
-        259 => gear::striker(c),
+        259 => c.cutout(&IMPLEMENTS, 0),
+        359 => c.cutout(&IMPLEMENTS, 1),
+        261 => c.cutout(&IMPLEMENTS, 2),
+        532 => c.cutout(&IMPLEMENTS, 3 + u32::from(s.loaded_arrow().is_some())),
+        531 => c.cutout(&IMPLEMENTS, 5),
+        346 => c.cutout(&IMPLEMENTS, 6),
+        643 => c.cutout(&IMPLEMENTS, 7),
+        707 => c.cutout(&IMPLEMENTS, 8),
+        678 => c.cutout(&IMPLEMENTS, 9),
+        679 => c.cutout(&IMPLEMENTS, 10),
+        837 => c.cutout(&IMPLEMENTS, 11),
+        840 => c.cutout(&IMPLEMENTS, 12),
         385 => materials::fire_charge(c),
         723 => materials::wind_charge(c),
         724 => materials::end_crystal(c),
@@ -412,12 +432,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         775 => materials::lapis(c),
         780..=796 => travel::bundle(c, id),
         816 => materials::armor_stand(c),
-        837 => operator::debug_stick(c),
         260 | 322 => food::apple(c, id == 322),
         411..=413 | 415 | 423 | 424 | 701 | 720 => game_meals::draw(c, id),
-        261 => gear::bow(c),
-        531 => gear::trident(c),
-        532 => gear::crossbow(c, s.loaded_arrow().is_some()),
         533..=539 => gear::spear(c, s.id),
         702 => scutes::draw(c),
         703 => scutes::armor(c, s),
@@ -514,37 +530,8 @@ fn draw(c: &mut Sprite, s: Stack) {
                 [255, 231, 148],
             ],
         ),
-        262 => c.stamp(
-            [1, 1],
-            &[
-                b"...........655",
-                b".........65445",
-                b"........654433",
-                b".........2336.",
-                b"........120.6.",
-                b".......120....",
-                b"......120.....",
-                b".....120......",
-                b"..7.120.......",
-                b".78120........",
-                b"785209........",
-                b"782098........",
-                b".20987........",
-                b"00987.........",
-            ],
-            &[
-                [99, 57, 35],
-                [224, 165, 86],
-                [171, 107, 53],
-                [112, 137, 150],
-                STEEL,
-                [234, 247, 250],
-                [72, 88, 103],
-                [252, 244, 211],
-                [213, 211, 189],
-                [148, 151, 147],
-            ],
-        ),
+        262 => elixirs::arrow(c, s),
+
         263 => materials::coal(c, s.is_variant("charcoal")),
         264 => materials::diamond(c),
         388 => materials::emerald(c),
@@ -694,67 +681,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         345 => keepsakes::compass(c),
         692 => keepsakes::lodestone_compass(c),
         708 if s.meta < 16 => barding::harness(c, s.meta as usize),
-        707 => {
-            c.line([2., 14.], [11., 2.], 1.8, WOOD);
-            c.line([11., 2.], [12., 8.], 1., WHITE);
-            c.stamp(
-                [8, 7],
-                &[
-                    b"...00...",
-                    b"..12210.",
-                    b".1232110",
-                    b"01111220",
-                    b"0004400.",
-                    b"...54...",
-                    b"..54....",
-                ],
-                &[
-                    [9, 64, 71],
-                    [12, 141, 135],
-                    [32, 207, 178],
-                    [251, 124, 57],
-                    [105, 57, 89],
-                    [188, 115, 128],
-                ],
-            );
-        }
-        643 => {
-            c.line([2., 14.], [11., 2.], 1.8, WOOD);
-            c.line([11., 2.], [13., 8.], 1., WHITE);
-            c.stamp(
-                [10, 6],
-                &[b".0.0.", b"..1..", b".2332", b".224.", b".32..", b"2...."],
-                &[
-                    [86, 160, 53],
-                    [49, 95, 33],
-                    [212, 79, 11],
-                    [251, 143, 25],
-                    [255, 195, 64],
-                ],
-            );
-        }
-        346 => {
-            c.line([2., 14.], [12., 2.], 1.8, WOOD);
-            c.circle([6., 12.], 1.8, STEEL);
-            c.stamp(
-                [5, 10],
-                &[b"32.", b"201", b"011", b"00."],
-                &[[62, 78, 96], [108, 130, 148], STEEL, WHITE],
-            );
-            c.line([12., 2.], [14., 11.], 1., WHITE);
-            c.rect([12., 9.], [15., 11.], [186, 56, 50]);
-            c.rect([12., 11.], [15., 13.], WHITE);
-            c.stamp(
-                [12, 9],
-                &[b"20.", b"..0", b"3.1", b".11"],
-                &[
-                    [138, 39, 42],
-                    [142, 174, 179],
-                    [255, 116, 72],
-                    [250, 255, 236],
-                ],
-            );
-        }
+
         347 => keepsakes::clock(c),
         348 => powders::glowstone(c),
         349 | 350 => food::fish(c, id == 350),
@@ -767,7 +694,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         356 => fittings::repeater(c),
         357 => food::cookie(c),
         358 => keepsakes::map(c),
-        359 => gear::shears(c),
         360 | 382 => food::melon(c, id == 382),
         363 | 364 => food::beef(c, id == 364),
         365 | 366 => food::chicken(c, id == 366),
@@ -796,7 +722,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         819 => travel::recovery(c),
         800..=815 => furniture::cushion(c, id),
         838..=839 => furniture::frame(c, id == 839),
-        840 => travel::spyglass(c),
         841 => travel::experience(c),
         842 => travel::wings(c),
         843 => travel::star(c, Default::default()),
@@ -962,7 +887,7 @@ pub(super) fn trimmed_armor(stack: Stack) -> Option<image::RgbaImage> {
         let mut sprite = Sprite::default();
         gear::draw_armor(&mut sprite, stack.id, Some(dye));
         let mut image = image::RgbaImage::new(16, 16);
-        paint(&mut image, [0, 0], &sprite, false);
+        paint(&mut image, [0, 0], &sprite);
         image
     } else {
         stack.trim()?;

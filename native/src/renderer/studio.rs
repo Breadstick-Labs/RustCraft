@@ -1549,8 +1549,21 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
 // Center the unposed grip mesh without changing its shape or material.
 // The separate first-person view keeps the actual wrist crop and projection.
 fn centered_model(out: &mut Vec<terrain::Vertex>, stack: Stack, aspect: f32, controls: Controls) {
-    let rotation =
-        Quat::from_rotation_x(0.12 + controls.pitch) * Quat::from_rotation_y(-0.28 - controls.yaw);
+    // Polearms point along -Z in a wrist pose. Inspect them broadside
+    // so the tines are separated and the point clears the grip. Tilt
+    // the crossbow to expose both the stock and the loaded channel.
+    let rest = match stack.id {
+        531 | 533..=539 => {
+            Quat::from_rotation_z(0.88)
+                * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
+                * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+        }
+        532 => Quat::from_rotation_x(0.83) * Quat::from_rotation_y(-0.32),
+        _ => Quat::IDENTITY,
+    };
+    let rotation = Quat::from_rotation_x(0.12 + controls.pitch)
+        * Quat::from_rotation_y(-0.28 - controls.yaw)
+        * rest;
     held::inspect_model(
         out,
         Some(stack),

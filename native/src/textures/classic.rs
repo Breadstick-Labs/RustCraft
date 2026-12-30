@@ -3,7 +3,7 @@
 use image::RgbaImage;
 use std::sync::OnceLock;
 
-pub(super) struct Sheet {
+pub(crate) struct Sheet {
     png: &'static [u8],
     columns: u32,
     rows: u32,
@@ -11,7 +11,7 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    pub(super) const fn new(png: &'static [u8], columns: u32, rows: u32) -> Self {
+    pub(crate) const fn new(png: &'static [u8], columns: u32, rows: u32) -> Self {
         Self {
             png,
             columns,
@@ -38,7 +38,7 @@ impl Sheet {
         [r, g, b]
     }
 
-    pub(super) fn cutout(&self, tile: u32, x: u32, y: u32) -> Option<[u8; 3]> {
+    pub(crate) fn cutout(&self, tile: u32, x: u32, y: u32) -> Option<[u8; 3]> {
         let [r, g, b, a] = self.pixel(tile, x, y);
         (a != 0).then_some([r, g, b])
     }

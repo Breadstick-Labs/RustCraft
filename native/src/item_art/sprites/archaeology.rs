@@ -1,45 +1,9 @@
-//! A split fan of pale quills, broken terracottas and a bowl
+//! Broken terracottas and a bowl
 //! with floating petals. Keep a different chipped edge on each fragment.
 use super::Sprite;
 
 pub(super) fn draw(c: &mut Sprite, id: u16) {
     match id {
-        679 => c.stamp(
-            [1, 1],
-            &[
-                b".........ba...",
-                b"........ec9db.",
-                b".......deccba.",
-                b".......eccadeb",
-                b"......cdcadec9",
-                b"......cc9ceb9.",
-                b".....78abc99..",
-                b"....68579a....",
-                b"...35746......",
-                b"..32145.......",
-                b".3210.........",
-                b"3210..........",
-                b"210...........",
-                b"10............",
-            ],
-            &[
-                [79, 46, 31],
-                [118, 76, 39],
-                [160, 111, 51],
-                [201, 155, 85],
-                [110, 42, 32],
-                [173, 63, 38],
-                [219, 103, 62],
-                [249, 161, 99],
-                [255, 224, 180],
-                [144, 104, 93],
-                [180, 129, 104],
-                [208, 155, 129],
-                [235, 190, 151],
-                [246, 214, 186],
-                [255, 239, 212],
-            ],
-        ),
         680 | 681 | 693..=699 | 730..=743 => sherd(c, id),
         682 => c.stamp(
             [1, 4],

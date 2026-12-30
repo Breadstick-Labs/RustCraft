@@ -92,47 +92,61 @@ pub(super) fn badge(kind: Kind) -> [&'static [u8; 5]; 4] {
 pub(super) fn arrow(c: &mut Sprite, stack: Stack) {
     let formula = Formula::read(stack).map(|(f, _)| f);
     let gold = stack.id == rustcraft_survival::alchemy::SPECTRAL;
-    let dye = formula.map_or([248, 182, 37], solution);
-    let feathers = if gold {
-        [245, 176, 42]
+    let dye = if gold {
+        [249, 177, 38]
     } else {
-        [195, 218, 218]
+        formula.map_or(STEEL, solution)
     };
-    let shaft = if gold { [220, 127, 29] } else { [123, 79, 45] };
+    let feathers = if gold {
+        [250, 181, 49]
+    } else {
+        [193, 207, 202]
+    };
+    let shaft = if gold { [220, 123, 24] } else { [151, 92, 51] };
     let palette = [
-        shade(shaft, 134),
+        shade(shaft, 126),
         shaft,
-        light(shaft, 127),
-        shade(feathers, 132),
+        light(shaft, 135),
+        shade(feathers, 134),
         feathers,
-        light(feathers, 177),
-        shade(dye, 102),
-        shade(dye, 178),
+        light(feathers, 185),
+        shade(dye, 75),
+        shade(dye, 163),
         dye,
-        light(dye, 83),
-        light(dye, 191),
+        light(dye, 88),
+        light(dye, 193),
         WHITE,
+        [49, 34, 37],
+        light(feathers, 83),
+        shade(feathers, 179),
     ];
+    c.open.fill(u16::MAX);
     c.stamp(
-        [1, 1],
+        [0, 0],
         &[
-            b"...........A98",
-            b".........A9987",
-            b".........99876",
-            b".........887.6",
-            b"........2786..",
-            b".......210....",
-            b"......210.....",
-            b".....210......",
-            b".55.210.......",
-            b".54210........",
-            b".421045.......",
-            b".210453.......",
-            b"210433........",
-            b"10............",
+            b"............6666",
+            b"..........66aa96",
+            b"..........6a9986",
+            b".........6698766",
+            b".........2196.6.",
+            b"........c210.6..",
+            b".......c210.....",
+            b"......c210......",
+            b"...cdc210.......",
+            b"..c5e210........",
+            b".c542104c.......",
+            b".c4210453c......",
+            b"c210453c........",
+            b"210c53c.........",
+            b"10.ccc..........",
+            b"0...............",
         ],
         &palette,
     );
+    if stack.id == 262 {
+        return;
+    }
+
     if gold {
         c.stamp([4, 2], &[b".9.", b"AB9", b".9."], &palette);
         c.stamp([10, 9], &[b".9.", b"AB9", b".9."], &palette);
