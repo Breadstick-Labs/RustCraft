@@ -195,21 +195,26 @@ pub(super) const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
 }
 
-// The lower half is the shared picking surface. Four stepped feelers
-// grow from that drum. Insert the prism before the nearest feeler so the
-// painter's order remains correct in a slot without a depth buffer.
-const SENSOR: [Bounds; 9] = [
-    piece([0, 0, 0], [16, 8, 16]),
-    piece([2, 8, 2], [5, 12, 5]),
-    piece([1, 12, 1], [3, 15, 3]),
-    piece([11, 8, 2], [14, 12, 5]),
-    piece([13, 12, 1], [15, 15, 3]),
-    piece([2, 8, 11], [5, 12, 14]),
-    piece([1, 12, 13], [3, 15, 15]),
-    piece([11, 8, 11], [14, 12, 14]),
-    piece([13, 12, 13], [15, 15, 15]),
-];
-const CALIBRATED: [Bounds; 12] = [
+// The lower half is the shared picking surface. Feelers taper out and
+// bone hooks curl inward over the throat. Draw the front corner last in
+// the slot so it overlaps the prism without needing a depth buffer.
+
+const fn sculk_rim(profile: [[u8; 4]; 3]) -> [Bounds; 13] {
+    let mut parts = [piece([0, 0, 0], [16, 8, 16]); 13];
+    let mut i = 0;
+    while i < 12 {
+        let [near, far, base, tip] = profile[i % 3];
+        let w = far - near;
+        let x = if i / 3 % 2 == 0 { near } else { 16 - far };
+        let z = if i < 6 { near } else { 16 - far };
+        parts[i + 1] = piece([x, base, z], [x + w, tip, z + w]);
+        i += 1;
+    }
+    parts
+}
+const SENSOR: [Bounds; 13] = sculk_rim([[2, 5, 8, 10], [2, 4, 10, 13], [2, 3, 13, 15]]);
+const SHRIEKER: [Bounds; 13] = sculk_rim([[1, 5, 8, 10], [2, 4, 10, 14], [3, 6, 14, 16]]);
+const CALIBRATED: [Bounds; 19] = [
     SENSOR[0],
     SENSOR[1],
     SENSOR[2],
@@ -217,22 +222,18 @@ const CALIBRATED: [Bounds; 12] = [
     SENSOR[4],
     SENSOR[5],
     SENSOR[6],
-    piece([6, 8, 6], [10, 10, 10]),
-    piece([5, 10, 5], [11, 14, 11]),
-    piece([6, 14, 6], [10, 16, 10]),
     SENSOR[7],
     SENSOR[8],
-];
-const SHRIEKER: [Bounds; 9] = [
-    SENSOR[0],
-    piece([1, 8, 1], [5, 10, 5]),
-    piece([2, 10, 2], [5, 16, 5]),
-    piece([11, 8, 1], [15, 10, 5]),
-    piece([11, 10, 2], [14, 16, 5]),
-    piece([1, 8, 11], [5, 10, 15]),
-    piece([2, 10, 11], [5, 16, 14]),
-    piece([11, 8, 11], [15, 10, 15]),
-    piece([11, 10, 11], [14, 16, 14]),
+    SENSOR[9],
+    piece([6, 8, 5], [8, 12, 6]),
+    piece([5, 8, 7], [6, 13, 9]),
+    piece([6, 8, 6], [10, 14, 10]),
+    piece([7, 14, 7], [9, 16, 9]),
+    piece([8, 8, 10], [10, 12, 11]),
+    piece([10, 8, 6], [11, 13, 8]),
+    SENSOR[10],
+    SENSOR[11],
+    SENSOR[12],
 ];
 
 // Only the body fills the collision box. The hollow neck rises three
@@ -823,6 +824,9 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         // the input side in sync with the other three sides.
         4329 if axis != 1 && part.min[1] >= 8 => 2,
         4329 if axis == 1 && !positive && part.min[1] == 0 => 3,
+        // Keep the inward steps on the horns separate from the exposed
+        // drumhead. Otherwise every hook paints a square onto the throat.
+        4333 if axis == 1 && part.min[1] >= 8 => 3,
         // Chain links have distinct projected planes along all three axes.
         214 | 254 => axis as u32,
         4354..=4366 => super::shelves::face(block, part, axis, positive),
