@@ -2690,10 +2690,12 @@ fn effigy_icon_planes_match_every_portable_pose_and_turned_miniature() {
                 assert_eq!(b.copper_statue().unwrap().turn, 2);
                 let mut mesh = Vec::new();
                 crate::avatars::miniature(&mut mesh, [0.; 3], 0.8, stack);
-                assert_eq!(mesh.len(), 9 * 36);
                 let shape = shape::item(b);
-                let center = icon_center(id, shape.parts());
-                for part in shape.parts() {
+                let parts = terrain::portable_parts(b, &shape);
+                assert_eq!(parts.len(), 15);
+                assert_eq!(mesh.len(), parts.len() * 36);
+                let center = icon_center(id, parts);
+                for part in parts {
                     for x in [part.min[0], part.max[0]] {
                         for y in [part.min[1], part.max[1]] {
                             for z in [part.min[2], part.max[2]] {

@@ -1494,6 +1494,7 @@ mod shelves;
 pub(crate) mod sherds;
 mod shulker;
 mod stairs;
+mod statues;
 pub(crate) mod stonecutter;
 mod tripwire;
 pub(crate) use candles::part_tile;

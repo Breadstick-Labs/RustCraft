@@ -7,6 +7,7 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
+        4309..=4316 => super::statues::cast(block.copper_statue().unwrap()),
         26 | 4173 if let Some(turn) = block.bed_turn() => bedding(block, turn),
         // Glass last, so the slot painter sees the lamp behind the highlights.
         4380 => {
@@ -167,7 +168,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     }
 }
 
-const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
+pub(super) const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
 }
 
@@ -248,7 +249,7 @@ const fn comparator(turn: u32, subtract: bool) -> [Bounds; 7] {
 
 // Turn a box clockwise about the cell center, keeping all shared edges
 // on the same integer grid even when the model rests on a wall.
-const fn rotate(mut part: Bounds, mut turn: u8) -> Bounds {
+pub(super) const fn rotate(mut part: Bounds, mut turn: u8) -> Bounds {
     while turn > 0 {
         let [x, y, z] = part.min;
         let [a, b, c] = part.max;

@@ -1682,7 +1682,14 @@ fn effigy_eyes_track_the_nose_and_never_face_backward_even_underwater() {
             if index.is_multiple_of(4) {
                 let plane = quad[0].position()[axis];
                 assert!(quad.iter().all(|v| v.position()[axis] == plane));
-                if plane == origin + if positive { 11. / 16. } else { 5. / 16. } {
+                // The seated and running figures lean one texel farther
+                // forward. Check the full eight-texel face above the arms.
+                let inset = if matches!(s.pose, 1 | 2) { 4. } else { 5. };
+                let front = if positive { 16. - inset } else { inset };
+                let width = |v: &ColumnVertex| v.position()[2 - axis];
+                let lo = quad.iter().map(width).fold(f32::INFINITY, f32::min);
+                let hi = quad.iter().map(width).fold(f32::NEG_INFINITY, f32::max);
+                if plane == origin + front / 16. && hi - lo == 0.5 {
                     eyes += 1;
                 }
             }
