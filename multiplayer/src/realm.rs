@@ -376,6 +376,13 @@ impl Realm {
 }
 impl<S> Simulation<S> {
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn announce_achievements(&self, chat: &mut crate::operators::Operators) {
+        for id in self.online.keys() {
+            chat.observe_achievements(id, self.explorers[id].journal.completed());
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn refresh_logic_access(&mut self, authorized: impl Fn(&Id) -> bool) {
         for (id, connection) in &mut self.online {
             connection.logic_access = authorized(id);

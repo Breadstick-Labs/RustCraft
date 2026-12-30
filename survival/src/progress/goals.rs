@@ -1,5 +1,23 @@
 //! Saved goal identities and journal navigation. A parent suggests a route
 //! through the journal. It never gates a gameplay event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AchievementKind {
+    Task,
+    Goal,
+    Challenge,
+}
+
+impl AchievementKind {
+    pub const fn notice(self) -> &'static str {
+        match self {
+            Self::Task => "Achievement unlocked",
+            Self::Goal => "Goal reached",
+            Self::Challenge => "Challenge complete",
+        }
+    }
+}
+
 macro_rules! goals {
     ($( $variant:ident, $key:literal, $name:literal, $parent:expr, ($x:literal,$y:literal); )+) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize)]
@@ -162,6 +180,17 @@ goals! {
 }
 
 impl Goal {
+    pub const fn kind(self) -> AchievementKind {
+        use Goal::*;
+        match self {
+            OminousVault | SpearMany | SummonGolem | Totem | DragonBreath | DragonEgg | Elytra
+            | RespawnDragon | FullBeacon | CureVillager => AchievementKind::Goal,
+            SculkKill | Froglights => AchievementKind::Challenge,
+            _ if self.xp() != 0 => AchievementKind::Challenge,
+            _ => AchievementKind::Task,
+        }
+    }
+
     pub const fn xp(self) -> u32 {
         use Goal::*;
         match self {

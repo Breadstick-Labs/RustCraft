@@ -14,7 +14,7 @@ pub(super) fn journal(actor: &Explorer) -> Value {
         .iter()
         .map(|&g| {
             let mut row = json!({
-                "key":g.key(), "title":g.title(), "done":j.has(g), "section":g.section(),
+                "key":g.key(), "title":g.title(), "kind":g.kind(), "done":j.has(g), "section":g.section(),
                 "requires":null, "parent":g.parent().map(Goal::key),
                 "count":j.count(g), "total":g.required(), "xp":g.xp()
             });

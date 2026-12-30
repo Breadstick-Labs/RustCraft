@@ -44,13 +44,11 @@ impl Journal {
         let old = self.seen;
         if old != now {
             self.seen = old.union(now);
-            for &g in GOALS {
-                if now.has(g) && !old.has(g) {
-                    self.pending.push_back(Notice {
-                        label: format!("Achievement unlocked · {}", g.title()),
-                        elapsed: Duration::ZERO,
-                    });
-                }
+            for g in now.since(old) {
+                self.pending.push_back(Notice {
+                    label: format!("{} · {}", g.kind().notice(), g.title()),
+                    elapsed: Duration::ZERO,
+                });
             }
         }
     }

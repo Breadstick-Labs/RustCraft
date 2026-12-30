@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn notice_labels_distinguish_challenges_even_without_xp() {
+    let mut j = Journal::default();
+    let mut p = Progress::default();
+    for g in [Goal::Diamonds, Goal::Froglights, Goal::Elytra] {
+        p.award(g);
+    }
+    j.observe(&p);
+    j.advance(3, Instant::now());
+    assert_eq!(
+        j.messages().collect::<Vec<_>>(),
+        [
+            format!("Achievement unlocked · {}", Goal::Diamonds.title()),
+            format!("Challenge complete · {}", Goal::Froglights.title()),
+            format!("Goal reached · {}", Goal::Elytra.title()),
+        ]
+    );
+}
+
+#[test]
 fn batches_across_all_words_queue_once_and_pause_for_hidden_frames() {
     let mut p = Progress::default();
     p.award(Goal::Pack);

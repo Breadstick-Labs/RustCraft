@@ -337,6 +337,8 @@ fn quiet_item_use_requires_a_real_start_finish_or_projectile() {
     for (item, released, sneak, earns) in [
         (261, false, true, false), // No arrows.
         (260, false, true, false), // Full hunger.
+        (536, false, true, false), // Charging a spear is silent.
+        (536, true, true, false),
         (677, false, true, true),
         (677, false, false, false),
         (677, true, true, true),
@@ -354,12 +356,14 @@ fn quiet_item_use_requires_a_real_start_finish_or_projectile() {
         w.set(10, 115, 11, SculkSensor);
         if released {
             l.act_from(&mut w, &mut a, aim, false, Some(Command::Use), Some(&p));
-            assert!(a.interaction.eating());
+            assert!(a.interaction.eating() || a.charging_spear(aim.slot));
             assert!(!a.journal.has(Goal::AvoidVibration));
             l.time += 1;
         }
         p.sneaking = sneak;
-        let cmd = if released {
+        let cmd = if released && item == 536 {
+            Command::ReleaseWeapon
+        } else if released {
             Command::EndMeal
         } else {
             Command::Use
