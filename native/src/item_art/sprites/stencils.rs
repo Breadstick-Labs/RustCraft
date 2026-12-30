@@ -106,7 +106,7 @@ fn all_patterns_have_separate_legible_cards() {
         // The motif should identify every card even if the lighter
         // shades of ink blend into the parchment at hotbar scale.
         let mut dark = 0u64;
-        for row in card.chunks_exact(16).skip(4).take(8) {
+        for row in &card.as_chunks::<16>().0[4..12] {
             for &pixel in &row[4..12] {
                 dark = (dark << 1) | u64::from(pixel == [49, 57, 77, 255]);
             }
