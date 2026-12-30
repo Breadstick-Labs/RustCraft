@@ -502,6 +502,13 @@ impl Machines {
         }
     }
 
+    /// The encounter stores the eye separately from the frame's terrain
+    /// state. Only a successful insertion produces an observable edge.
+    pub fn end_frame_filled(&mut self, w: &World, p: Cell) {
+        self.register_sensors(w, p);
+        self.observed_edge(p);
+    }
+
     // These properties live outside the terrain. Preserve the edge even
     // when two interactions restore the original state before sampling.
     fn observed_edge(&mut self, p: Cell) {
