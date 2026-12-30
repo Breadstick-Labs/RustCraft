@@ -136,7 +136,7 @@ impl SlotState<'_> {
         }
         match edit {
             crate::commands::OwnerEdit::Advancement(change) => {
-                let count = change.apply(self.explorer);
+                let count = change.apply(self.explorer)?;
                 if count == 0 {
                     return Err("No achievement progress changed");
                 }

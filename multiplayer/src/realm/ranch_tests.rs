@@ -105,6 +105,29 @@ fn frame(game: &Realm, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
 }
 
 #[test]
+fn a_group_achievement_grant_checks_every_target_before_paying_anyone() -> Result<()> {
+    use rustcraft_survival::life::{AchievementEdit, AchievementSelection};
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "Awards", None)?;
+    join(&mut game)?;
+    let change = AchievementEdit {
+        grant: true,
+        selection: AchievementSelection::Everything,
+    };
+    let before = game.explorers[&FIRST].journal.completed();
+    game.explorers.get_mut(&SECOND).unwrap().vitals.health = 0;
+    let denied = game
+        .edit_achievements(&[FIRST, SECOND], change)
+        .unwrap_err();
+    assert!(denied.to_string().contains("respawn"));
+    assert_eq!(game.explorers[&FIRST].journal.completed(), before);
+    assert_eq!(game.explorers[&FIRST].gear.levels, 0);
+    assert!(game.edit_achievements(&[FIRST, [3; 32]], change).is_err());
+    assert_eq!(game.explorers[&FIRST].journal.completed(), before);
+    Ok(())
+}
+
+#[test]
 fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
     use rustcraft_survival::progress::Goal;
     let dir = tempfile::tempdir()?;

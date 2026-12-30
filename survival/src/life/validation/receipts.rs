@@ -17,6 +17,45 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
 }
 
 #[test]
+fn a_death_screen_correction_preserves_unrelated_recovery_until_respawn() {
+    use crate::life::{AchievementEdit, AchievementSelection::Only};
+    let mut life = Life::default();
+    let mut world = World::new(11);
+    let mut a = Explorer::default();
+    a.vitals.health = 0;
+    a.journal.award(Goal::Bench);
+    a.journal.made.insert(58, 1);
+    a.journal.made.insert(667, 1);
+    let mut old = serde_json::to_value(&a.journal).unwrap();
+    old.as_object_mut().unwrap().remove("legacy_crafts");
+    a.journal = serde_json::from_value(old).unwrap();
+    let change = AchievementEdit {
+        grant: false,
+        selection: Only(Goal::Bench, None),
+    };
+    assert_eq!(change.apply(&mut a), Ok(1));
+    assert!(
+        AchievementEdit {
+            grant: true,
+            ..change
+        }
+        .apply(&mut a)
+        .is_err()
+    );
+    a = reload(&a);
+    act(&mut life, &mut world, &mut a, Command::Respawn);
+    assert!(a.journal.has(Goal::NetheriteHoe));
+    assert!(!a.journal.has(Goal::Bench));
+    assert!(!a.public_achievements().has(Goal::NetheriteHoe));
+    let mut reference = Explorer::default();
+    reference.gear.gain(100);
+    assert_eq!(
+        (a.gear.levels, a.gear.progress),
+        (reference.gear.levels, reference.gear.progress)
+    );
+}
+
+#[test]
 fn old_death_saves_pay_only_after_respawn_and_never_announce_history() {
     let mut life = Life::default();
     let mut w = World::new(7);

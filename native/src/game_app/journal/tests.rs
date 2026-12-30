@@ -16,7 +16,7 @@ fn a_correction_is_quiet_and_rearms_only_the_retracted_achievement() {
         grant: false,
         selection: AchievementSelection::Only(Goal::Diamonds, None),
     };
-    assert_eq!(remove.apply(&mut a), 1);
+    assert_eq!(remove.apply(&mut a), Ok(1));
     j.observe(&a.journal);
     j.observe(&older);
     j.advance(2, start);
@@ -26,13 +26,13 @@ fn a_correction_is_quiet_and_rearms_only_the_retracted_achievement() {
         grant: true,
         selection: AchievementSelection::Everything,
     };
-    assert_eq!(everything.apply(&mut a), GOALS.len() - 1);
+    assert_eq!(everything.apply(&mut a), Ok(GOALS.len() - 1));
     j.observe(&a.journal);
     j.advance(2, start + Duration::from_secs(6));
     j.advance(2, start + Duration::from_secs(12));
     assert_eq!(j.messages().count(), 0);
     // No intermediate snapshot between the revocation and the new pickup.
-    remove.apply(&mut a);
+    assert_eq!(remove.apply(&mut a), Ok(1));
     a.received_item(rustcraft_survival::Stack::one(264));
     j.observe(&a.journal);
     j.observe(&older);

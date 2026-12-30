@@ -35,11 +35,21 @@ pub struct AchievementEdit {
 }
 
 impl AchievementEdit {
+    /// Validate every target before starting a group edit. Respawn clears XP
+    /// from the preceding life, even on a death screen restored from disk.
+    pub fn validate(self, actor: &Explorer) -> Result<(), &'static str> {
+        if self.grant && actor.vitals.health == 0 {
+            return Err("Wait for every selected player to respawn before granting achievements");
+        }
+        Ok(())
+    }
+
     /// Return the number of goals with a real change, including partial
     /// checklists. Revocation never removes XP, items, recipes or statistics.
-    pub fn apply(self, actor: &mut Explorer) -> usize {
+    pub fn apply(self, actor: &mut Explorer) -> Result<usize, &'static str> {
+        self.validate(actor)?;
         let step = match self.selection {
-            Selection::Only(goal, Some(i)) if i >= goal.required() => return 0,
+            Selection::Only(goal, Some(i)) if i >= goal.required() => return Ok(0),
             Selection::Only(_, bit) => bit,
             _ => None,
         };
@@ -68,14 +78,14 @@ impl AchievementEdit {
             // must not enqueue an entire journal or flood a shared world.
             actor.journal.restart_notices();
             let after = actor.journal.completed();
-            let private = actor.marks.recovered.get_or_insert_default();
-            *private = if self.grant {
-                private.union(after.without(before))
-            } else {
-                private.without(before.without(after))
-            };
+            if self.grant {
+                let private = actor.marks.recovered.get_or_insert_default();
+                *private = private.union(after.without(before));
+            } else if let Some(private) = &mut actor.marks.recovered {
+                *private = private.without(before.without(after));
+            }
         }
-        changed
+        Ok(changed)
     }
 }
 

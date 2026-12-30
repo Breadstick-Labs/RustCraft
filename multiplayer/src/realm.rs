@@ -418,22 +418,25 @@ impl<S> Simulation<S> {
         change: rustcraft_survival::life::AchievementEdit,
     ) -> Result<String> {
         ensure!(!targets.is_empty(), "No online players");
-        ensure!(
-            targets
-                .iter()
-                .all(|id| self.online.contains_key(id) && self.explorers.contains_key(id)),
-            "Player is offline"
-        );
+        for id in targets {
+            ensure!(self.online.contains_key(id), "Player is offline");
+            change
+                .validate(self.explorers.get(id).context("Unknown explorer")?)
+                .map_err(anyhow::Error::msg)?;
+        }
         let mut affected = 0;
         let mut count = 0;
         for id in targets {
-            let changed = change.apply(self.explorers.get_mut(id).expect("validated player"));
+            let changed = change
+                .apply(self.explorers.get_mut(id).expect("validated player"))
+                .map_err(anyhow::Error::msg)?;
             affected += usize::from(changed > 0);
             count += changed;
         }
         ensure!(count != 0, "No achievement progress changed");
+        let players = if affected == 1 { "player" } else { "players" };
         Ok(format!(
-            "Achievement changes · {count} across {affected} player(s)"
+            "Achievement changes · {count} across {affected} {players}"
         ))
     }
 

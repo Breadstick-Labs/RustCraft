@@ -3,7 +3,7 @@ use crate::Stack;
 use Selection::*;
 
 fn edit(a: &mut Explorer, grant: bool, selection: Selection) -> usize {
-    AchievementEdit { grant, selection }.apply(a)
+    AchievementEdit { grant, selection }.apply(a).unwrap()
 }
 
 #[test]
