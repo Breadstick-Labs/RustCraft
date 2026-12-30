@@ -24,15 +24,19 @@ pub(crate) fn append(
                 // Hold short plants by their stem and support thin fixtures
                 // on the palm. Offsets are in model texels, before posing.
                 let lift = match (stack.id, stack.meta) {
-                    (31, 1) | (39 | 40, _) | (158, 0) => 4.,
-                    (158, 1) => 3.,
-                    (158, 4) => 5.,
+                    // Keep the small blooms above the lower edge. Their
+                    // portraits cover less of the tile than a tall stem.
+                    (158, 4) | (4187 | 4195, _) => 5.,
+                    (31, 1) | (39 | 40 | 4188, _) | (158, 0) | (250, 1) => 4.,
+                    (158, 1) | (51 | 4197 | 4198 | 4235, _) => 3.,
                     // The hanging bud occupies only the top of its tile.
                     (158, 5) => -2.5,
-                    (158, 2 | 3 | 6) => 2.5,
-                    (31 | 32 | 104 | 105 | 115, _) => 2.5,
+                    (158, 2 | 3 | 6) | (250, 5) => 2.5,
+                    (31 | 32 | 59 | 104 | 105 | 115, _) => 2.5,
+                    (4189 | 4193 | 4199 | 4237 | 4370 | 4387, _) => 2.5,
+                    (4239, _) => 1.5,
                     (27 | 28 | 66 | 70 | 72 | 96 | 111 | 179 | 207 | 208 | 211 | 229, _) => 3.5,
-                    (75 | 76, _) => 2.,
+                    (75 | 76 | 4238, _) => 2.,
                     (4275, _) => 4.5,
                     _ if block.is_some_and(|b| b.is_lower_slab()) => 2.,
                     (117 | 4285, _) => 3.,
@@ -246,64 +250,87 @@ fn only_raised_drinkable_bottles_lose_the_stopper() {
 }
 
 #[test]
-fn short_plants_keep_painted_texels_inside_the_resting_frame() {
+fn plants_and_indicators_keep_painted_texels_inside_the_resting_frame() {
     use super::Equip;
     use glam::Vec2;
+    use rustcraft_voxel::Block;
     let atlas = crate::textures::original();
-    let variants = crate::textures::variants::row(&atlas);
-    let plants = crate::textures::canopy::sheet(&atlas);
-    for id in [31, 32, 39, 40, 104, 105, 115, 158] {
-        for meta in 0..match id {
-            31 => 3,
-            158 => 7,
-            _ => 1,
-        } {
-            let stack = Stack {
-                meta,
-                ..Stack::one(id)
+    let sheets = crate::textures::TerrainSheets::new(&atlas);
+    // The individual operator light levels have no Creative slots.
+    let lights = (0..16).map(|level| item_art::material_stack(Block::light(level, false)));
+    let stacks = rustcraft_survival::ITEMS
+        .iter()
+        .map(|item| Stack::one(item.id))
+        .chain(rustcraft_survival::creative::variants())
+        .chain(lights);
+    let mut seen = std::collections::BTreeSet::new();
+    for stack in stacks {
+        let (id, meta) = (stack.id, stack.meta);
+        if !matches!(grip(Some(stack)), Grip::Panel)
+            || !item_art::model_block(stack).is_some_and(avatars::portable_cutout)
+            || !seen.insert((id, meta))
+        {
+            continue;
+        }
+        for (width, height) in [(448, 252), (320, 240), (144, 256), (448, 192)] {
+            let aspect = width as f32 / height as f32;
+
+            let mut mesh = Vec::new();
+            Equip::default()
+                .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
+                .vertices(&mut mesh);
+            let tile = crate::terrain::tile_index(mesh[0].tile);
+            let (image, slot) = sheets.face(tile);
+
+            let start = Vec3::from(mesh[5].pos);
+            let across = (Vec3::from(mesh[2].pos) - start) / 16.;
+            let down = (Vec3::from(mesh[0].pos) - start) / 16.;
+            let painted =
+                |x: u32, y: u32| image[(slot % 16 * 16 + x, slot / 16 * 16 + y)][3] >= 128;
+            // A disconnected leaf can lie entirely offscreen. Trace
+            // pixel centers on the two visible edges through the same
+            // perspective transform as the hand shader.
+            let to_face = glam::Mat3::from_cols(across, down, start).inverse();
+            let touches = |x: i32, y: i32| {
+                let u = (x as f32 + 0.5) / width as f32;
+                let v = (y as f32 + 0.5) / height as f32;
+                let p = to_face * Vec3::new((u - 0.5) * aspect, 0.5 - v, -0.8);
+                let uv = p.truncate() / p.z;
+                uv.cmpge(Vec2::ZERO).all()
+                    && uv.cmplt(Vec2::splat(16.)).all()
+                    && painted(uv.x as u32, uv.y as u32)
             };
-            for aspect in [16. / 9., 4. / 3., 9. / 16., 21. / 9.] {
-                let mut mesh = Vec::new();
-                Equip::default()
-                    .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
-                    .vertices(&mut mesh);
-                let tile = crate::terrain::tile_index(mesh[0].tile);
-                let (image, row) = if let Some(index) = crate::textures::canopy::index(tile) {
-                    (&plants, index / 16)
-                } else if tile >= crate::textures::variants::START {
-                    (&variants, 0)
-                } else {
-                    (&atlas, tile / 16)
-                };
-                let start = Vec3::from(mesh[5].pos);
-                let across = (Vec3::from(mesh[2].pos) - start) / 16.;
-                let down = (Vec3::from(mesh[0].pos) - start) / 16.;
-                let mut visible = 0;
-                let mut edge = 0_f32;
-                for y in 0..16 {
-                    for x in 0..16 {
-                        if image[(tile % 16 * 16 + x, row * 16 + y)][3] < 128 {
-                            continue;
-                        }
-                        let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
-                        let screen =
-                            Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
-                        // Transparent margins cannot anchor a cutout. Use
-                        // painted texel centers, including those beyond the crop.
-                        edge = edge.max(screen.max_element());
-                        if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
-                            visible += 1;
-                        }
+            assert!(
+                (0..width).any(|x| touches(x, height - 1))
+                    || (0..height).any(|y| touches(width - 1, y)),
+                "{id}:{meta} misses the rim at {width}×{height}"
+            );
+
+            let mut visible = 0;
+            let mut edge = 0_f32;
+            for y in 0..16 {
+                for x in 0..16 {
+                    if !painted(x, y) {
+                        continue;
+                    }
+                    let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
+                    let screen = Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
+                    // Transparent margins cannot anchor a cutout. Use
+                    // painted texel centers, including those beyond the crop.
+                    edge = edge.max(screen.max_element());
+                    if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
+                        visible += 1;
                     }
                 }
-                assert!(edge >= 1., "{id}:{meta} detached at {aspect} ({edge})");
-                assert!(
-                    visible >= 8,
-                    "{id}:{meta} at {aspect} has only {visible} visible texels"
-                );
             }
+            assert!(edge >= 1., "{id}:{meta} detached at {aspect} ({edge})");
+            assert!(
+                visible >= 8,
+                "{id}:{meta} at {aspect} has only {visible} visible texels"
+            );
         }
     }
+    assert!(seen.contains(&(158, 4)) && seen.contains(&(4390, 16)));
 }
 
 fn rod(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, width: f32, color: [f32; 3]) {

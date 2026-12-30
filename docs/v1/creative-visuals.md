@@ -34,12 +34,12 @@ The RustCraft values come from projecting the models at rest, rounded to the nea
 | Empty hand | 69% / 71% | Sleeve widens toward the bottom. The hand leaves the center open. |
 | Stone | 65% / 73% | Look down onto a shallow top face. Both side faces extend offscreen. |
 | Log | 65% / 73% | The end grain stays visible. |
-| Slab | 65% / 89% | Its base stays aligned with the cube on the palm. |
-| Torch | 83% / 75% | The lit end leans slightly to the left. |
-| Red flower | 80% / 76% | The flower sits lower. Check the petals against the horizon. |
-| Apple | 75% / 53% | Stem and leaf show above the fruit. The bottom and right are cropped. |
-| Diamond pickaxe | 73% / 56% | The colored head sits farther left and its outer end crosses the right edge. |
-| Iron shovel | 78% / 47% | The spade extends higher than the pickaxe. |
+| Slab | 65% / 77% | Check that the top and the cut face both show above the palm. |
+| Torch | 83% / 77% | The lit end leans slightly to the left. |
+| Red flower | 79% / 73% | The petals sit just above the level of the torch tip. |
+| Apple | 72% / 59% | The stem and leaf show above the fruit. |
+| Diamond pickaxe | 77% / 51% | The outer end of the head crosses the right edge. |
+| Iron shovel | 78% / 46% | The spade extends higher than the pickaxe. |
 
 Recompute the RustCraft column with the following command.
 
