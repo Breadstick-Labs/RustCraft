@@ -235,6 +235,12 @@ impl Goal {
             )
     }
 
+    /// Use the same public title in a private log and on a shared server.
+    pub fn announcement(self, name: &str) -> Option<String> {
+        self.announce_to_chat()
+            .then(|| format!("{} · {name} · {}", self.kind().notice(), self.title()))
+    }
+
     /// These milestones can be discovered without first reading a spoiler.
     pub const fn secret(self) -> bool {
         use Goal::*;

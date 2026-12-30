@@ -12,6 +12,7 @@ pub struct ServerRules {
     pub lava_source_conversion: bool,
     pub pvp: bool,
     pub natural_regeneration: bool,
+    pub show_advancement_messages: bool,
     pub advance_time: bool,
     pub sleep_percentage: u8,
 }
@@ -26,6 +27,7 @@ impl Default for ServerRules {
             lava_source_conversion: false,
             pvp: true,
             natural_regeneration: true,
+            show_advancement_messages: true,
             advance_time: true,
             sleep_percentage: 100,
         }
@@ -33,12 +35,13 @@ impl Default for ServerRules {
 }
 #[cfg(test)]
 #[test]
-fn older_worlds_keep_food_recovery_enabled() {
+fn older_worlds_keep_defaults_for_missing_rules() {
     let rules: ServerRules = serde_json::from_str(r#"{"pvp":false}"#).unwrap();
     assert!(!rules.pvp);
     assert!(rules.water_source_conversion);
     assert!(!rules.lava_source_conversion);
     assert!(rules.natural_regeneration);
+    assert!(rules.show_advancement_messages);
 }
 
 impl Difficulty {

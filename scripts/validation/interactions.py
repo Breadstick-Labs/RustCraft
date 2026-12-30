@@ -184,7 +184,7 @@ def validate_receipts(cases):
     goals = {"17:0": "mineWood", "17:1": "mineWood", "17:2": "mineWood", "264:0": "diamonds",
              "334:0": "killCow", "369:0": "blazeRod"}
     others = {"cart/334:0": dict(belt=2, drops=[], earned=True),
-              "unpack/57:0": dict(cursor=9, made=9, earned=True),
+              "unpack/57:0": dict(cursor=9, made=9, before=False, earned=True),
               "furnace/264:0": dict(saved=[True, False], second=True, xp=[1, 2])}
     rows = cases.get("journal_receipt", {})
     require("journal_receipt", rows.keys(), [*others] + ["chest/" + key for key in goals])

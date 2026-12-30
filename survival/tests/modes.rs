@@ -325,6 +325,47 @@ fn obtaining_a_recipe_credits_only_the_actual_collector() {
     );
     assert_eq!(a.journal.made.get(&58), Some(&1));
 }
+
+#[test]
+fn converting_existing_logs_earns_nothing_but_making_leather_is_a_new_receipt() {
+    use rustcraft_survival::Slot;
+    let mut w = World::new(123);
+    let mut life = Life::default();
+    for mode in [Mode::Survival, Mode::Hardcore] {
+        // Four logs make three wood blocks. Four rabbit hides make one leather.
+        for (id, result, count, variants) in [(17, 152, 3, 12), (151, 153, 3, 12), (415, 334, 1, 1)]
+        {
+            for meta in 0..variants {
+                let mut a = Explorer::default();
+                a.mode = mode;
+                life.act(&mut w, &mut a, aim(), false, Some(Command::Inventory));
+                for i in [0, 1, 3, 4] {
+                    a.pack.grid.slots[i] = Some(Stack {
+                        meta,
+                        ..Stack::one(id)
+                    });
+                }
+                let output = Stack {
+                    id: result,
+                    meta,
+                    count,
+                };
+                for cmd in [Command::TakeOutput(Slot::CraftResult), Command::Close] {
+                    life.act(&mut w, &mut a, aim(), false, Some(cmd));
+                    assert_eq!(
+                        a.pack.cursor,
+                        matches!(cmd, Command::TakeOutput(_)).then_some(output)
+                    );
+                    assert_eq!(a.journal.made[&result], u32::from(count));
+                    assert!(!a.journal.has(Goal::Wood), "{mode:?} {id}:{meta}");
+                    assert_eq!(a.journal.has(Goal::Leather), id == 415);
+                }
+                assert!(a.pack.items.belt.contains(&Some(output)));
+            }
+        }
+    }
+}
+
 #[test]
 fn hardcore_does_not_accept_a_respawn_request() {
     let mut w = World::new(0);

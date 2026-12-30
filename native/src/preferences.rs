@@ -6,6 +6,7 @@ use eframe::egui::{self, Key};
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
+use std::time::Duration;
 use std::{io, path::Path};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -28,6 +29,7 @@ pub struct Preferences {
     pub sensitivity: f32,
     pub controller: crate::game_app::gamepad::Settings,
     pub gui_scale: f32,
+    notice_seconds: f32,
     pub view_chunks: i32,
     pub world_resolution: u8,
     pub automatic_world_resolution: bool,
@@ -75,6 +77,7 @@ impl Default for Preferences {
             sensitivity: 1.,
             controller: Default::default(),
             gui_scale: 1.,
+            notice_seconds: 5.,
             view_chunks: if cfg!(target_arch = "wasm32") {
                 4
             } else {
@@ -190,10 +193,16 @@ impl Preferences {
         s.view_chunks = s.view_chunks.clamp(4, 12);
         s.world_resolution = crate::resolution::valid(s.world_resolution);
         s.gui_scale = s.gui_scale.clamp(0.75, 1.75);
+        s.notice_seconds = s.notice_seconds.clamp(2.5, 50.);
         s.sound = s.sound.clamp(0., 1.);
         s.music = s.music.clamp(0., 1.);
         s
     }
+
+    pub(crate) fn notice_time(&self) -> Duration {
+        Duration::try_from_secs_f32(self.notice_seconds).unwrap_or(Duration::from_secs(5))
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub fn save(&self, _: &Path) -> io::Result<()> {
         crate::web::set("preferences", &serde_json::to_string(self)?)
@@ -294,7 +303,14 @@ impl Preferences {
                     let narrow = width < 70. * sections.len() as f32;
                     let count = if narrow { 3 } else { sections.len() };
                     let footer = if narrow { 235. } else { 193. };
-                    let height = (screen.y - footer).clamp(68., 244.);
+                    // Desktop also has a frame limit and VSync row. Leave
+                    // room for notice time without shifting tabs on selection.
+                    let max_height = if cfg!(target_arch = "wasm32") {
+                        244.
+                    } else {
+                        264.
+                    };
+                    let height = (screen.y - footer).clamp(68., max_height);
                     for row in sections.chunks(count) {
                         ui.columns(count, |columns| {
                             for (column, &(section, label)) in columns.iter_mut().zip(row) {
@@ -432,6 +448,19 @@ impl Preferences {
             "Interface scale",
         ))
         .on_hover_text("Small windows limit magnification so the controls stay in reach.");
+        let notice_label = if ui.available_width() < 300. {
+            "Notices"
+        } else {
+            "Notice time"
+        };
+        ui.add(
+            egui::Slider::new(&mut self.notice_seconds, 2.5..=50.)
+                .step_by(0.5)
+                .fixed_decimals(1)
+                .suffix(" s")
+                .text(notice_label),
+        )
+        .on_hover_text("How long each achievement or new recipe stays on screen.");
         ui.horizontal_wrapped(|ui| {
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -655,6 +684,24 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
 }
 
 #[test]
+fn notice_time_defaults_to_five_seconds_and_keeps_the_saved_reading_time() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("preferences.json");
+    fs::write(&path, r#"{"music":0.1}"#).unwrap();
+    let mut prefs = Preferences::load(root.path());
+    assert_eq!(prefs.notice_time(), Duration::from_secs(5));
+    for (seconds, millis) in [(0., 2500), (8.5, 8500), (70., 50000)] {
+        prefs.notice_seconds = seconds;
+        prefs.save(root.path()).unwrap();
+        prefs = Preferences::load(root.path());
+        assert_eq!(prefs.notice_time(), Duration::from_millis(millis));
+        assert_eq!(prefs.music, 0.1);
+    }
+    prefs.restore();
+    assert_eq!(prefs.notice_time(), Duration::from_secs(5));
+}
+
+#[test]
 fn loads_retired_art_settings_without_losing_preferences_and_clamps_the_view_on_old_or_edited_profiles()
  {
     let root = tempfile::tempdir().unwrap();
@@ -821,8 +868,12 @@ fn settings_navigation_and_close_are_always_visible() {
                     "Frame limit",
                     "Walking motion",
                     "Clouds",
+                    "Notice time",
                     "Font licenses",
                 ]);
+            }
+            if page == Section::Display && width == 390. {
+                labels.push("Notice time");
             }
             if page == Section::Packs {
                 labels.push("Classic");

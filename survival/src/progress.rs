@@ -65,21 +65,18 @@ fn legacy_craft_log() -> bool {
     true
 }
 
-// These outputs have their own counters in older saves, even if a missing
-// parent prevented the original award. Other statistics (e.g. blocks mined)
-// cannot prove the player actually took an item.
+// Goals for taking a recipe result, even onto the cursor. The workbench,
+// stone pick and diamond are inventory goals. A slot change handles those,
+// or item_receipt when recovering the output counters of an older save.
 const CRAFTED: &[(u16, Goal)] = &[
-    (58, Goal::Bench),
     (270, Goal::Pick),
     (61, Goal::Furnace),
     (290, Goal::Hoe),
     (297, Goal::Bread),
     (354, Goal::Cake),
-    (274, Goal::BetterPick),
     (268, Goal::Sword),
     (116, Goal::Table),
     (47, Goal::Library),
-    (264, Goal::Diamonds),
 ];
 
 fn required_mask(goal: Goal) -> u64 {
@@ -255,7 +252,9 @@ impl Progress {
     pub fn picked_up(&mut self, id: u16) {
         let g = match id {
             17 | 151..=153 => Goal::Wood,
+            58 => Goal::Bench,
             264 => Goal::Diamonds,
+            274 => Goal::BetterPick,
             334 => Goal::Leather,
             369 => Goal::Rod,
             _ => return,
@@ -274,9 +273,10 @@ impl Progress {
             self.picked_up(stack.id);
         }
     }
-    /// Only a committed grid recipe has evidence of all four ingredients.
+    /// Taking a recipe proves its ingredients, even with the result still
+    /// on the cursor. The inventory listener handles the eventual receipt.
     pub(crate) fn crafted_stack(&mut self, output: crate::Stack) {
-        self.crafted(output.id, output.count);
+        self.recipe_output(output.id, output.count);
         if output.count > 0
             && output
                 .pot_sides()
@@ -286,16 +286,29 @@ impl Progress {
         }
     }
 
+    /// A completed recipe delivered directly into the player's inventory.
     pub fn crafted(&mut self, id: u16, count: u8) {
+        if count > 0 {
+            self.picked_up(id);
+        }
+        self.recipe_output(id, count);
+    }
+
+    fn recipe_output(&mut self, id: u16, count: u8) {
         if count == 0 {
             return;
         }
-        self.picked_up(id);
-        let made = self.made.entry(id).or_default();
-        *made = made.saturating_add(u32::from(count));
+        self.record_output(id, count);
         if let Some(&(_, goal)) = CRAFTED.iter().find(|&&(item, _)| item == id) {
             self.award(goal);
         }
+    }
+
+    /// Workshop operations such as repairing a pick still contribute to
+    /// the output statistic without proving that the player crafted a pick.
+    pub(crate) fn record_output(&mut self, id: u16, count: u8) {
+        let made = self.made.entry(id).or_default();
+        *made = made.saturating_add(u32::from(count));
     }
 
     pub(crate) fn recover_crafts(&mut self) -> Option<&BTreeMap<u16, u32>> {

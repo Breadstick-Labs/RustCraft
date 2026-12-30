@@ -7,6 +7,14 @@ use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use web_time::SystemTime;
 
+// The spyglass and pumpkin masks paint over all middle-layer windows.
+// Notices must stay readable without taking a click away from gameplay.
+pub(super) fn feedback_area() -> egui::Area {
+    egui::Area::new("player_feedback".into())
+        .order(egui::Order::Foreground)
+        .interactable(false)
+}
+
 impl Desktop {
     pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context, actions: &Actions) {
         if actions.pressed(Binding::Hud) {
@@ -79,9 +87,20 @@ impl Desktop {
         // Remote progress is captured from accepted frames, never from
         // predicted clicks or the temporary empty pack during login.
         if self.menu == Menu::Play && !self.online.playing {
-            self.journal.observe(&self.explorer.journal);
+            let announce = self.life.rules.show_advancement_messages;
+            // A shared slot already receives the host's chat log.
+            #[cfg(not(target_arch = "wasm32"))]
+            let announce = announce && !self.sharing();
+            self.journal
+                .observe_local(&self.explorer, announce.then_some(&mut self.chat));
         }
-        let locked = self.menu == Menu::Play && super::input::locked(&self.explorer);
+        // Books and rest replace the HUD without opening a station. Follow
+        // the inventory the player sees, including a pending local window.
+        let locked = self.menu == Menu::Play
+            && (self.controls_locked()
+                || self.book.is_some()
+                || self.chat.open
+                || self.sleep_transition().is_some());
         let room = ctx.screen_rect().size();
         let slots = if self.menu != Menu::Play
             || locked
@@ -95,12 +114,13 @@ impl Desktop {
             1
         };
         #[cfg(target_arch = "wasm32")]
-        let slots = if super::view::touch_gap(ctx).is_some() {
-            slots.min(1)
-        } else {
-            slots
-        };
-        if let Some(cue) = self.journal.advance(slots, Instant::now())
+        let gap = super::view::touch_gap(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        let gap: Option<f32> = None;
+        let slots = if gap.is_some() { slots.min(1) } else { slots };
+        if let Some(cue) =
+            self.journal
+                .update_notices(slots, Instant::now(), self.prefs.notice_time())
             && self.gameplay_audio()
         {
             self.audio.journal(cue, self.prefs.sound);
@@ -118,8 +138,7 @@ impl Desktop {
             let width = ctx.screen_rect().width() * 0.46;
             let (msg, margin, font) = (msg, 8, egui::TextStyle::Body.resolve(&ctx.style()));
             #[cfg(target_arch = "wasm32")]
-            let (anchor, width, msg, margin, font) = if let Some(gap) = super::view::touch_gap(ctx)
-            {
+            let (anchor, width, msg, margin, font) = if let Some(gap) = gap {
                 let zoom = ctx.zoom_factor();
                 let h = ctx.screen_rect().height();
                 // A meal can add a row of hearts. Leave space above the
@@ -144,20 +163,25 @@ impl Desktop {
             } else {
                 (anchor, width, msg, margin, font)
             };
-            egui::Area::new("player_feedback".into())
-                .anchor(anchor.0, anchor.1)
-                .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(Color32::from_black_alpha(215))
-                        .inner_margin(margin)
-                        .show(ui, |ui| {
-                            ui.set_max_width(width);
-                            for line in std::iter::once(msg).chain(self.journal.messages().skip(1))
-                            {
-                                ui.label(egui::RichText::new(line).font(font.clone()));
-                            }
-                        });
-                });
+            feedback_area().anchor(anchor.0, anchor.1).show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_black_alpha(215))
+                    .inner_margin(margin)
+                    .show(ui, |ui| {
+                        ui.set_max_width(width);
+                        for (index, line) in std::iter::once(msg)
+                            .chain(self.journal.messages().skip(1))
+                            .enumerate()
+                        {
+                            self.journal.message_row(
+                                ui,
+                                index,
+                                egui::RichText::new(line).font(font.clone()),
+                                gap.is_some(),
+                            );
+                        }
+                    });
+            });
         }
     }
 
