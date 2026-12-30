@@ -1,115 +1,33 @@
-//! Portable ingredients. A folded, dry frond, a cast ingot, and two
-//! clusters whose profiles distinguish the metals even in dim light.
-use super::Sprite;
+//! Cast metal, minerals and other gathered ingredients. Read the same
+//! hand-edged portraits when extruding stacks and drawing inventory tiles.
+use super::{Sprite, Stack};
+static GOODS: super::Sheet =
+    super::Sheet::new(include_bytes!("../../../assets/classic/minerals.png"), 6, 5);
 
-pub(super) fn draw(c: &mut Sprite, id: u16) {
-    match id {
-        656 => c.stamp(
-            [1, 1],
-            &[
-                b".........432..",
-                b".......44321..",
-                b"......3532121.",
-                b"....3443210432",
-                b"...34321024331",
-                b"..43210245421.",
-                b"..3210244321..",
-                b".321034321021.",
-                b"4320354212321.",
-                b"321343210321..",
-                b".2432110321...",
-                b".3211023321...",
-                b"..1023221.....",
-                b"....211.......",
-            ],
-            &[
-                [34, 34, 28],
-                [48, 45, 34],
-                [66, 65, 47],
-                [83, 87, 61],
-                [113, 117, 83],
-                [155, 150, 111],
-            ],
-        ),
-        644 => c.stamp(
-            [1, 3],
-            &[
-                b"........5554..",
-                b"......6544443.",
-                b"....654433322.",
-                b"..554433344321",
-                b".6443335542111",
-                b"45555542111221",
-                b"34444321222110",
-                b"2333322211100.",
-                b"1222211100....",
-                b".111100.......",
-            ],
-            &[
-                [34, 29, 41],
-                [52, 44, 57],
-                [70, 61, 74],
-                [83, 74, 87],
-                [102, 94, 110],
-                [144, 136, 150],
-                [198, 191, 198],
-            ],
-        ),
-        645 => c.stamp(
-            [1, 2],
-            &[
-                b"......45543...",
-                b"....45766543..",
-                b"...355554432..",
-                b".456654443321.",
-                b"4577654322132.",
-                b"56554432134543",
-                b"45443212467652",
-                b"34332103455432",
-                b".2321432433221",
-                b".121343122111.",
-                b"..12221..10...",
-                b"...110........",
-            ],
-            &[
-                [128, 64, 24],
-                [166, 83, 19],
-                [203, 117, 20],
-                [231, 153, 25],
-                [252, 191, 43],
-                [255, 220, 83],
-                [255, 239, 151],
-                [255, 253, 221],
-            ],
-        ),
-        646 => c.stamp(
-            [1, 2],
-            &[
-                b"...5443.......",
-                b".5676543......",
-                b"465554434553..",
-                b"5444432566543.",
-                b"44332124443321",
-                b"33221233322111",
-                b".2101221145431",
-                b".1100103576542",
-                b"..00..24454321",
-                b".......332211.",
-                b"........1100..",
-            ],
-            &[
-                [81, 56, 44],
-                [109, 75, 56],
-                [140, 98, 74],
-                [170, 125, 95],
-                [202, 155, 121],
-                [228, 187, 150],
-                [247, 217, 180],
-                [255, 241, 217],
-            ],
-        ),
+pub(super) fn draw(c: &mut Sprite, stack: Stack) {
+    let tile = match stack.id {
+        263 => u32::from(stack.is_variant("charcoal")),
+        264..=266 => 2 + u32::from(stack.id - 264),
+        318 => 5,
+        336 => 6,
+        337 => 7,
+        348 => 8,
+        371 => 9,
+        388 => 10,
+        405 => 11,
+        452 => 12,
+        560 => 13,
+        603..=606 => 14 + u32::from(stack.id - 603),
+        644..=649 => 18 + u32::from(stack.id - 644),
+        654 => 24,
+        655 => 25,
+        775 => 26,
+        818 => 27,
+        653 => 28,
+        656 => 29,
         _ => unreachable!(),
-    }
+    };
+    c.cutout(&GOODS, tile);
 }
 
 #[test]
@@ -117,7 +35,7 @@ fn ingredients_have_distinct_outlines_with_room_for_the_ink_edge() {
     let mut seen = Vec::new();
     for id in [656, 644, 645, 646] {
         let mut canvas = Sprite::default();
-        draw(&mut canvas, id);
+        draw(&mut canvas, Stack::one(id));
         let silhouette = canvas.pixels.map(|row| row.map(|p| p.is_some()));
         assert!(!seen.contains(&silhouette));
         assert!(silhouette.iter().flatten().filter(|&&p| p).count() > 64);
@@ -127,4 +45,48 @@ fn ingredients_have_distinct_outlines_with_room_for_the_ink_edge() {
         }
         seen.push(silhouette);
     }
+}
+
+#[test]
+fn shard_and_crystals_leave_a_pixel_for_the_outline() {
+    let [shard, crystals] = [648, 649].map(|id| {
+        let mut c = Sprite::default();
+        draw(&mut c, Stack::one(id));
+        let mask = c.pixels.map(|row| row.map(|p| p.is_some()));
+        for i in 0..16 {
+            assert!(!mask[i][0] && !mask[i][15]);
+            assert!(!mask[0][i] && !mask[15][i]);
+        }
+        mask
+    });
+    assert!(shard[1][14] && !crystals[1][14]);
+    assert!(crystals[1][7] && !shard[1][7]);
+}
+
+#[test]
+fn ingredients_leave_room_for_the_outline() {
+    let [clump, brick, shard] = [653, 654, 655].map(|id| {
+        let mut c = Sprite::default();
+        draw(&mut c, Stack::one(id));
+        let mask = c.pixels.map(|row| row.map(|p| p.is_some()));
+        for i in 0..16 {
+            assert!(!mask[i][0] && !mask[i][15]);
+            assert!(!mask[0][i] && !mask[15][i]);
+        }
+        mask
+    });
+    assert!(clump[2][9] && !brick[2][9]);
+    assert!(brick[9][14] && !clump[9][14]);
+    assert!(shard[1][14] && shard[14][2]);
+}
+
+#[test]
+fn scrap_keeps_a_torn_gap_after_outlining() {
+    let mut sprite = Sprite::default();
+    draw(&mut sprite, Stack::one(647));
+    let mut icon = image::RgbaImage::new(16, 16);
+    super::paint(&mut icon, [0, 0], &sprite);
+    assert_eq!(icon[(10, 5)][3], 255);
+    assert_eq!(icon[(10, 7)][3], 0);
+    assert_eq!(icon[(10, 9)][3], 255);
 }

@@ -124,21 +124,6 @@ pub(super) fn chain(c: &mut Sprite) {
     );
 }
 
-pub(super) fn nugget(c: &mut Sprite) {
-    c.stamp(
-        [5, 6],
-        &[b".34432", b"455432", b"343221", b"21110."],
-        &[
-            [65, 57, 61],
-            [104, 95, 92],
-            [154, 147, 137],
-            [183, 184, 175],
-            [225, 226, 216],
-            [255, 255, 245],
-        ],
-    );
-}
-
 #[test]
 fn standing_sign_icons_keep_their_bark_below_the_writing_area() {
     let sprites = sheet();
