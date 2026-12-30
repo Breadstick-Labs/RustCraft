@@ -107,7 +107,7 @@ Use a workstation to open its menu even when you are carrying a throwable item. 
 | Snow layer | Craft six layers from three snow blocks in a row. Stack up to eight layers in one space. A shovel returns one snowball per layer. A Silk Touch shovel returns the layers, or one snow block at full depth. |
 | Vines | Place vines on two walls that meet at a corner. Remove one wall and check that the other side stays in place. Shear the remaining vines to recover one cutting from the cell. |
 | Infested stone | In Survival above Peaceful difficulty, break infested stone to release a silverfish. A Silk Touch pickaxe recovers ordinary stone and leaves the fish undisturbed. |
-| End portal frame | In Creative, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. If the portal stays closed, check the frame directions. |
+| End portal frame | In a Creative Overworld, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. If the portal stays closed, check the frame directions. |
 | Dragon egg | After the first dragon victory, use the egg on the exit fountain to move it to a nearby ledge. Dig out space under the supporting block, put a torch below it, then remove the support. The falling egg breaks into a collectible item. |
 
 ## Sounds and switches

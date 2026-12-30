@@ -775,6 +775,8 @@ impl Desktop {
             self.capture(ctx, !locked);
         }
         self.encounter = frame.encounter;
+        self.world
+            .set_frame_eyes(self.encounter.filled.iter().copied());
         self.furnishings = frame.furnishings;
         if self.gameplay_audio()
             && self.remote.action_clock.is_some_and(|tick| {
