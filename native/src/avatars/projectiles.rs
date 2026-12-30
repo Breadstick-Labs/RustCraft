@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 mod fireworks;
 mod magic;
+pub(crate) use fireworks::rocket;
 pub(crate) use magic::casting;
 
 #[derive(Clone, Copy)]
@@ -580,16 +581,13 @@ pub(crate) fn on_rail(out: &mut Vec<Vertex>, nock: Vec3, ammo: Stack) {
     if ammo.id == rustcraft_survival::fireworks::ROCKET {
         // Rest the bottom of the paper cylinder on the stock. The
         // stabilizer sits at the string and the fuse is still unlit.
-        static SHELL: OnceLock<Vec<Vertex>> = OnceLock::new();
-        let shell = SHELL.get_or_init(|| {
-            let mut mesh = Vec::new();
-            fireworks::casing(&mut mesh);
-            mesh
-        });
-        out.extend(shell.iter().map(|v| Vertex {
-            pos: (nock + Vec3::new(0., 0.74, -3.56) + Vec3::from(v.pos) * 14.).into(),
-            ..*v
-        }));
+        rocket(
+            out,
+            ammo.meta,
+            nock + Vec3::new(0., 0.74, -3.56),
+            Mat3::IDENTITY * 14.,
+        );
+
         return;
     }
     let mesh = loaded(ammo).unwrap_or_else(|| Model::Arrow.mesh());
@@ -1152,12 +1150,25 @@ mod tests {
                         .fold(0., f32::max);
                     assert!((front - POINT).abs() < 0.001);
                 }
-                if matches!(stack.id, SPECTRAL | BREATH) {
+                if stack.id == SPECTRAL {
                     assert!(mesh.iter().all(|v| v.tile & 511 == 510));
+                } else if stack.id == BREATH {
+                    // A luminous painting carries absolute pixel coordinates
+                    // and z=2. The sparks keep their solid emissive material.
+                    let [x, y, _] = Flight::Dragon.ink([0., 0.]).map(f32::floor);
+                    assert!(mesh.iter().any(|v| v.tile & 511 == 480));
+                    assert!(mesh.iter().all(|v| match v.tile & 511 {
+                        510 => true,
+                        480 =>
+                            v.color[2] == 2.
+                                && (x..x + 16.).contains(&v.color[0])
+                                && (y..y + 16.).contains(&v.color[1]),
+                        _ => false,
+                    }));
                 }
                 let pixels = mesh
                     .iter()
-                    .map(|v| v.color.map(|c| (255. * c) as u8))
+                    .map(|v| (v.tile, v.color.map(f32::to_bits)))
                     .collect::<Vec<_>>();
                 assert!(styles.insert(pixels), "duplicate flight {stack:?}");
             }

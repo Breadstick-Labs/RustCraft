@@ -114,29 +114,10 @@ pub(super) fn wings(c: &mut Sprite) {
     );
 }
 
-// Dye bits are ordered from black to white. The fabric swatches run the
-// other way, just as in the live rocket burst. Mix each selected dye once.
-fn mixture(colors: u16) -> Option<Rgb> {
-    let count = colors.count_ones();
-    if count == 0 {
-        return None;
-    }
-    Some(std::array::from_fn(|channel| {
-        let sum: u32 = DYES
-            .iter()
-            .rev()
-            .enumerate()
-            .filter(|(i, _)| colors & (1u16 << *i) != 0)
-            .map(|(_, rgb)| u32::from(rgb[channel]))
-            .sum();
-        (sum / count) as u8
-    }))
-}
-
 pub(super) fn star(c: &mut Sprite, burst: rustcraft_survival::fireworks::Burst) {
     use rustcraft_survival::fireworks::Shape;
-    let dye = mixture(burst.colors).unwrap_or([240, 111, 38]);
-    let fuse = mixture(burst.fade).unwrap_or_else(|| light(dye, 138));
+    let dye = firework_dye(burst.colors).unwrap_or([240, 111, 38]);
+    let fuse = firework_dye(burst.fade).unwrap_or_else(|| light(dye, 138));
     let palette = [
         [22, 18, 35],
         [33, 34, 56],
@@ -177,9 +158,9 @@ pub(super) fn star(c: &mut Sprite, burst: rustcraft_survival::fireworks::Burst) 
 }
 
 pub(super) fn rocket(c: &mut Sprite, rocket: rustcraft_survival::fireworks::Rocket) {
-    let paint = mixture(rocket.burst.colors);
+    let paint = firework_dye(rocket.burst.colors);
     let dye = paint.unwrap_or([230, 63, 49]);
-    let fade = mixture(rocket.burst.fade).unwrap_or([255, 197, 65]);
+    let fade = firework_dye(rocket.burst.fade).unwrap_or([255, 197, 65]);
     c.open.fill(u16::MAX);
     c.stamp(
         [0, 0],
