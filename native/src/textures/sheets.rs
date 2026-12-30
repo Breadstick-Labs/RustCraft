@@ -108,7 +108,7 @@ impl<'a> TerrainSheets<'a> {
 
     // Stitch virtual rows before reducing so no level needs one write per sheet.
     pub(super) fn atlas(self) -> RgbaImage {
-        let size = atlas_extent(timber::END);
+        let size = atlas_extent(flames::END);
         let mut atlas = RgbaImage::new(size.width, size.height);
         let mut place = |top, sheet: &RgbaImage| {
             for (origin, _, data) in strips(top, sheet) {
@@ -126,6 +126,7 @@ impl<'a> TerrainSheets<'a> {
         };
 
         place(0, self.pack);
+        place(flames::TOP, &flames::sheet(self.pack));
         for sheet in &self.blocks {
             place(sheet.top, &sheet.pixels);
         }

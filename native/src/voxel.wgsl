@@ -2248,7 +2248,7 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
         uv.y = clamp(s.face_uv.y, 0.001, 0.999);
     }
 
-    // Move water, lava, portals and flames in whole texels.
+    // Move water, lava and portals in whole texels.
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
@@ -2277,9 +2277,6 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     }
     if id == 90u || id == 119u {
         uv.y += floor(tick * 0.22) / 16.;
-    }
-    if id == 51u {
-        uv.x += floor(tick * 0.5) / 16.;
     }
     return uv;
 }
@@ -2647,8 +2644,21 @@ fn block_color(
         origin = finish_origin(slot + u32(frame) % 16u);
         next_origin = finish_origin(slot + (u32(frame) + 1u) % 16u);
         fade = fract(frame);
-    } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
-        origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
+    } else if tile == 153u || tile == 2332u {
+        // Stagger the four sides. The sign of a screen derivative can
+        // flip with the camera, so identify the side from its position.
+        let along_x = abs(normal.x) > 0.5;
+        let side = fract(select(s.pos.z, s.pos.x, along_x));
+        // The two steeper surfaces cross the center. Keep each on
+        // one animation phase as it passes the midpoint.
+        let phase = select(0u, 3u, along_x) + select(select(0u, 6u, side > 0.5), 2u, abs(normal.y)>0.35);
+        let frame = (u32(tick * 0.5) + phase) % 12u;
+        origin = select(finish_origin(2332u - 1929u + frame),
+            vec2<i32>(256 + i32(frame) * 16, 1808), tile == 153u);
+    } else if tile == 2393u || tile == 2405u || hearth_flame {
+        let phase = select(0u, select(select(0u, 4u, fract(s.pos.z) > 0.5), 8u, abs(normal.x) > 0.5),
+            hearth_flame && (s.tile & MINIATURE) == 0u);
+        origin = finish_origin(tile - 1929u + (u32(tick * 0.5) + phase) % 12u);
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
@@ -2766,7 +2776,7 @@ fn block_color(
         result += vec3(0.19, 0.22, 0.20) * rim * smoothstep(0.32, 0.55, luma) *
             (1. - smoothstep(8., 28., dist));
     }
-    if hearth_flame || tile == 2393u || tile == 2405u {
+    if hearth_flame || tile == 2393u || tile == 2405u || tile == 153u || tile == 2332u {
         result = max(result, texel.rgb * 0.95);
     }
     if ice_crystal && luma > 0.58 {
@@ -3239,7 +3249,7 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     // Coals and tongues emit their own light. The surrounding timber and
     // ground still sample the ordinary level 15 or soul level 10 field.
     var surface_light = s;
-    if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u {
+    if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u || tile == 153u || tile == 2332u {
         surface_light.light = 512u;
     }
     if tile == 3770u || tile == 3775u || tile == 3776u {

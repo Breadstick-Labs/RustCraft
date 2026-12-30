@@ -456,8 +456,11 @@ pub(super) fn append(
                     if block == Block::ChorusPlant {
                         point = chorus_corner(point);
                     }
-                    let mut xyz =
-                        std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
+                    let mut local = point.map(f32::from);
+                    if matches!(material.launch_id(), 4200..=4216) {
+                        local = super::candle_detail(part, local);
+                    }
+                    let mut xyz = std::array::from_fn(|i| base[i] as f32 + local[i] / 16.);
                     if block.launch_id() == 4290 {
                         let [x, y, z] = point.map(f32::from);
                         xyz[1] += super::lectern_rise(block, x, y, z) / 16.;

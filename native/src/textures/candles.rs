@@ -19,23 +19,23 @@ type Ramp = [u32; 6];
 // than white wax. The darkest sticks still catch light along the lip.
 #[rustfmt::skip]
 const WAX: [Ramp; 17] = [
-    [0x75432a, 0xb06f38, 0xd89a51, 0xf1c278, 0xffe1a2, 0xfff5cf], // undyed
-    [0x666578, 0x9795a8, 0xbabcca, 0xe1e5eb, 0xf5f5f9, 0xffffff], // white
-    [0x772e24, 0xaa4023, 0xd75c1f, 0xf48222, 0xffae45, 0xffdb88], // orange
-    [0x631e5e, 0x902078, 0xb6339e, 0xd851bd, 0xf47dda, 0xffb0ec], // magenta
-    [0x234564, 0x2e6a91, 0x3199c4, 0x4cbde8, 0x85dcf6, 0xbaf5ff], // light blue
-    [0x804124, 0xbc6c16, 0xe09c0c, 0xfbc82b, 0xffe759, 0xfff6ac], // yellow
-    [0x395423, 0x54791e, 0x73a521, 0x91ce32, 0xb6e952, 0xe1ff99], // lime
-    [0x873753, 0xb04d71, 0xdc7296, 0xf89aba, 0xffbfd2, 0xffe1e8], // pink
-    [0x212531, 0x343842, 0x444d5a, 0x596474, 0x768493, 0x9da9b4], // gray
-    [0x49444c, 0x6b6367, 0x8c8586, 0xadaaa5, 0xcaccc6, 0xe8e9df], // light gray
-    [0x14314c, 0x145064, 0x126d7b, 0x159393, 0x3cbbbb, 0x86e4d5], // cyan
-    [0x321951, 0x4e2375, 0x6c30a1, 0x924bc5, 0xb06ddd, 0xd99cfa], // purple
-    [0x15204a, 0x242e6c, 0x2c4198, 0x405cc1, 0x6284ea, 0x9ab8ff], // blue
-    [0x391f24, 0x532d27, 0x70402b, 0x915c38, 0xb17c4b, 0xd8a66e], // brown
-    [0x223623, 0x314922, 0x456326, 0x59822e, 0x7da044, 0xaaca6e], // green
-    [0x59192a, 0x841d29, 0xad262a, 0xd53a32, 0xf15c46, 0xff9077], // red
-    [0x0d0b17, 0x191723, 0x242233, 0x363448, 0x525370, 0x807d93], // black
+    [0x87583a, 0xb98756, 0xd9ac70, 0xeccb8b, 0xf6d89b, 0xffe9b7], // undyed
+    [0x69655e, 0xa1a3a2, 0xc9cbc7, 0xe9eae6, 0xf5f6ef, 0xfffff8], // white
+    [0x903807, 0xb74b0a, 0xd4600a, 0xef7713, 0xf68920, 0xffa83b], // orange
+    [0x692154, 0x8b246e, 0xa82b90, 0xcf40ac, 0xdd52bc, 0xe76ed3], // magenta
+    [0x195174, 0x1f7295, 0x2387b0, 0x40b5dc, 0x56bfe5, 0x82d5f0], // light blue
+    [0x935918, 0xb47c1c, 0xd69f1c, 0xf0c532, 0xf6d348, 0xffe177], // yellow
+    [0x416318, 0x55811b, 0x6fa41d, 0x88c62a, 0x9dd441, 0xb0e460], // lime
+    [0x873956, 0xac4d70, 0xd87698, 0xf394b4, 0xfba7bf, 0xffbfd1], // pink
+    [0x292e31, 0x353d40, 0x454c50, 0x596165, 0x666f73, 0x828a8b], // gray
+    [0x504f4a, 0x6f6f68, 0x8b8c83, 0xa6a69e, 0xb2b4ab, 0xc5c6be], // light gray
+    [0x0e4046, 0x13585c, 0x117676, 0x119090, 0x22a4a4, 0x44beb9], // cyan
+    [0x431e5b, 0x552479, 0x702798, 0x893cb7, 0x974bc5, 0xab65cf], // purple
+    [0x1a285c, 0x213378, 0x2f4498, 0x4051b7, 0x5066c6, 0x6a7ed6], // blue
+    [0x3f2319, 0x583320, 0x744727, 0x945f39, 0xa06c47, 0xb88459], // brown
+    [0x303c18, 0x3c521b, 0x49631b, 0x5b8026, 0x6d9233, 0x87a848], // green
+    [0x631d21, 0x881f24, 0xaa2727, 0xc7332d, 0xd33b33, 0xe4503e], // red
+    [0x11121b, 0x191b27, 0x202231, 0x282839, 0x343645, 0x545765], // black
 ];
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
@@ -74,20 +74,20 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 // A bent thread, a shallow pool and two uneven trails of cooled wax.
 const PORTRAIT: [&[u8; 8]; 16] = [
     b"........",
-    b"....wa..",
-    b"...wa...",
-    b".45ww43.",
-    b"05412430",
-    b"04555420",
-    b"03443530",
-    b"02432520",
+    b"....a...",
+    b"...w....",
+    b"..5w543.",
+    b".4533540",
+    b"04555430",
+    b"03434520",
+    b"03433520",
     b"03433220",
-    b"03433220",
-    b"03433220",
+    b"03333320",
     b"03333220",
-    b"02333210",
-    b"01222110",
-    b".001100.",
+    b"02333220",
+    b"02332220",
+    b"01222210",
+    b".011110.",
     b"........",
 ];
 
@@ -116,13 +116,12 @@ fn side(x: u32, y: u32, height: u32) -> usize {
     let high = x % 2 == 1;
     let depth = height.saturating_sub(8 - y % 8);
     match (depth, high) {
-        (_, _) if y % 8 == 7 => 1 + usize::from(high),
+        (_, _) if y % 8 == 7 => 2,
         (0, true) => 5,
         (0, false) => 4,
         (1, true) => 4,
         (2, true) if x % 4 == 3 => 4,
-        (_, true) => 3,
-
+        (_, true) | (1, false) => 3,
         _ => 2,
     }
 }
@@ -134,8 +133,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let look = is_original_face(pack, parent / 3, face);
 
         let colors = &WAX;
-        let wick = 0x28181e;
-        let fire = [0xe4541f, 0xff9821, 0xffd640, 0xfff7ac];
+        let wick = 0x302731;
+        let fire = [0xe96816, 0xffa11a, 0xffdf59, 0xfff5a1];
         for y in 0..16 {
             for x in 0..16 {
                 // Custom torch edits affect the corresponding face of every dye.

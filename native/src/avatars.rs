@@ -470,6 +470,9 @@ fn portable_block(
                         v.pos[1] += crate::terrain::lectern_rise(b, x, y, z);
                     }
                     v.project_face(i / 2);
+                    if matches!(b.launch_id(), 4200..=4216) {
+                        v.pos = crate::terrain::candle_detail(part, v.pos);
+                    }
                     if b.launch_id() == 4328 && part.min[1] >= 16 && i / 2 != 1 {
                         // The raised pot collar samples the next repeat.
                         v.color[1] -= 1.;
