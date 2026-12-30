@@ -124,36 +124,6 @@ pub(super) fn repeater(c: &mut Sprite) {
     );
 }
 
-pub(super) fn bamboo(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
-        &[
-            b".........12...",
-            b"........032...",
-            b"......10.12...",
-            b".....123012...",
-            b"......12120...",
-            b"......01450121",
-            b"......0121321.",
-            b".....011201...",
-            b".....0450.....",
-            b"12310120......",
-            b".112121.......",
-            b"....011.......",
-            b"...0450.......",
-            b"...012........",
-        ],
-        &[
-            [43, 82, 34],
-            [81, 141, 45],
-            [159, 191, 61],
-            [190, 232, 83],
-            [156, 114, 49],
-            [245, 190, 85],
-        ],
-    );
-}
-
 // Sample the rails explicitly. A uniform 16-to-7 resize loses the bindings
 // at rows 4 and 11 and can turn a pierced panel into a solid one.
 pub(super) fn door(c: &mut Sprite, species: u32) {
