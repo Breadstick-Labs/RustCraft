@@ -594,6 +594,7 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
         a.max(b) / a.min(b)
     };
     let mut mesh = Vec::new();
+    let sheet = crate::textures::timber::board_sheet(&crate::textures::original());
     for kind in wood::ALL {
         for mount in [Mount::Post, Mount::Converging] {
             let hanging = mount.hanging();
@@ -613,8 +614,21 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
                 .0
                 .iter()
                 .find(|q| q.iter().all(|v| (v.pos[2] - plane).abs() < 0.00001))
-                .unwrap()[0]
-                .color;
+                .unwrap();
+            let tile = crate::textures::timber::writing_tile(kind.meta);
+            assert!(face.iter().all(|v|crate::terrain::tile_index(v.tile)==crate::terrain::tile_index(tile)));
+            let slot =
+                crate::textures::timber::board_index(crate::terrain::tile_index(tile)).unwrap();
+            let paper = (0..128)
+                .map(|i| {
+                    let [r, g, b, _] = sheet[(
+                        slot % 16 * 16 + i % 16,
+                        slot / 16 * 16 + i / 16 + 8 * u32::from(hanging),
+                    )]
+                        .0;
+                    [r, g, b].map(|v| f32::from(v) / 255.)
+                })
+                .collect::<Vec<_>>();
             for dye in 0..16 {
                 mesh.clear();
                 lettering(&mut mesh, ".", Vec3::ZERO, Vec3::Z, hanging, dye, false);
@@ -622,12 +636,18 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
                 let rim = mesh[0].color;
                 if dye == 0 {
                     assert_eq!(mesh.len(), 6);
-                    assert!(ratio(fill, face) > 3., "{}", kind.name);
+                    assert!(
+                        paper.iter().all(|&face| ratio(fill, face) > 3.),
+                        "{}",
+                        kind.name
+                    );
                 } else {
                     assert_eq!(mesh.len(), 12);
                     assert!(ratio(fill, rim) > 4.5, "{} {dye}", kind.name);
                     assert!(
-                        ratio(fill, face).max(ratio(rim, face)) > 2.4,
+                        paper
+                            .iter()
+                            .all(|&face| ratio(fill, face).max(ratio(rim, face)) > 2.4),
                         "{} {dye}",
                         kind.name
                     );

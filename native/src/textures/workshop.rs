@@ -5,33 +5,7 @@ type Rgb = [u8; 3];
 // The courses break at four and eight texels for stairs and slabs.
 // Let the latewood cross the repeating edge, with one closed knot.
 pub(super) fn plank(x: u32, y: u32) -> Rgb {
-    const GRAIN: [&[u8; 16]; 16] = [
-        b"0244444333334553",
-        b"1333322233444443",
-        b"1233334444333332",
-        b"0111222111122111",
-        b"4433355431344444",
-        b"3333322230333333",
-        b"3223443331332222",
-        b"1111221110111111",
-        b"4455444333344444",
-        b"3322333322333333",
-        b"4433223444444333",
-        b"1221111111122111",
-        b"4433144333445554",
-        b"3333033222333433",
-        b"2333133334443332",
-        b"1111011122111111",
-    ];
-    let swatch = GRAIN[y as usize][x as usize] - b'0';
-    [
-        [111, 81, 50],
-        [133, 99, 61],
-        [150, 115, 72],
-        [166, 132, 83],
-        [180, 145, 96],
-        [192, 158, 108],
-    ][swatch as usize]
+    super::timber::plank(0, x, y)
 }
 
 // The two instruments share a walnut case. Only the record player

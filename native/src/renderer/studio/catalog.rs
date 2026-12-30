@@ -106,6 +106,10 @@ impl Tiles {
                 .map(|b| {
                     if b.is_sign() {
                         b
+                    } else if let Some(slab) = b.slab()
+                        && crate::textures::timber::board_selector(slab.source, 0).is_some()
+                    {
+                        slab.source
                     } else {
                         terrain::masonry_surface(b)
                     }
@@ -137,6 +141,7 @@ impl Tiles {
                         || b.is_joinery()
                         || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235..=238 | 247..=250)
                         || crate::textures::timber::selector(b, 0).is_some()
+                        || crate::textures::timber::board_selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
@@ -203,7 +208,7 @@ impl Tiles {
                     b if b.is_copper_chain() => "textures::chain",
                     b if b.is_copper_addition() => "textures::copper",
                     b if b.launch_id() == 149 => "terrain::stonecutter",
-                    b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
+                    b if crate::textures::timber::selector(b, 0).is_some() || crate::textures::timber::board_selector(b, 0).is_some() => "textures::timber",
                     b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
                     b if matches!(b.launch_id(), 180 | 181) => "textures::garden",
                     b if b.launch_id() == 235 => "textures::glaze",
@@ -2650,14 +2655,20 @@ mod tests {
                     if v.tile != u32::MAX {
                         assert_eq!(
                             crate::terrain::tile_index(v.tile),
-                            crate::terrain::tile_index(crate::terrain::face_tile(block, 1))
+                            crate::terrain::tile_index(if let Some(board) = block.sign() {
+                                crate::textures::timber::writing_tile(board.kind)
+                            } else {
+                                crate::terrain::face_tile(block, 1)
+                            })
                         );
                         painted += 1;
                     }
                 }
                 assert_eq!(
                     painted,
-                    if matches!(block.launch_id(), 70 | 77) {
+                    if block.is_sign() {
+                        12
+                    } else if matches!(block.launch_id(), 70 | 77) {
                         6
                     } else {
                         0
@@ -3078,6 +3089,13 @@ mod tests {
             } else if crate::textures::canopy::selector(block, 0).is_some() {
                 assert_eq!(tiles.procedural, Some("textures::canopy"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if crate::textures::timber::board_index(terrain::tile_index(terrain::face_tile(
+                block, 0,
+            )))
+            .is_some()
+            {
+                assert_eq!(tiles.procedural, Some("textures::timber"));
+                assert_eq!(tiles.terrain, Some([15, 16, 17]));
             } else if block.timber_axis().is_some()
                 && !matches!(
                     (block.launch_id(), block.variant(), block.timber_axis()),

@@ -2302,7 +2302,7 @@ fn lush(tile: u32) -> bool {
 }
 
 fn joinery(tile: u32) -> bool {
-    return tile >= 1024u && tile < 1334u;
+    return tile >= 1024u && tile < 1342u;
 }
 
 fn stonecutter(tile: u32) -> bool {
@@ -2337,6 +2337,7 @@ fn indicator(tile: u32) -> bool {
 fn has_block_texture(tile: u32) -> bool {
     return tile < 400u || relic(tile) || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
         || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
+        || (tile >= 1576u && tile < 1625u)
         || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
         || (tile >= 1792u && tile < 1817u)
         || (tile >= 1826u && tile < 1924u)
@@ -2630,6 +2631,11 @@ fn block_color(
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
         origin = vec2<i32>(i32(slot % 16u) * 16, 1600 + i32(slot / 16u) * 16);
+    } else if tile >= 1576u && tile < 1625u {
+        // Timber and sign boards follow the final pottery row.
+        // Virtual y = 3792, in the second 2048px bank (timber::BOARD_TOP).
+        let slot = tile - 1576u;
+        origin = vec2<i32>(256 + i32(slot % 16u) * 16, 1744 + i32(slot / 16u) * 16);
     } else if tile >= 1696u && tile <= 1706u {
         origin = vec2<i32>(i32(tile - 1696u) * 16, 1296);
     } else if masonry(tile) {

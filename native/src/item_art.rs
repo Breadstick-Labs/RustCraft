@@ -709,11 +709,11 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
         piece([6, 0, 12], [10, 16, 16]),
     ];
     const GATE: [Bounds; 5] = [
-        piece([6, 3, 0], [10, 15, 3]),
-        piece([7, 4, 3], [9, 7, 13]),
-        piece([7, 7, 7], [9, 11, 9]),
-        piece([7, 11, 3], [9, 14, 13]),
-        piece([6, 3, 13], [10, 15, 16]),
+        piece([6, 3, 0], [10, 15, 2]),
+        piece([7, 4, 2], [9, 7, 14]),
+        piece([7, 7, 6], [9, 11, 10]),
+        piece([7, 11, 2], [9, 14, 14]),
+        piece([6, 3, 14], [10, 15, 16]),
     ];
     match id {
         85 => &FENCE,
@@ -1279,7 +1279,10 @@ fn plank_icons_retain_the_pack_grain() {
         for face in 0..3 {
             let [dark, oak, light] = [SprucePlanks, Planks, BirchPlanks].map(|block| {
                 assert!(visible[block as usize]);
-                assert_eq!(crate::terrain::face_tile(block, face) & 511, 15 + face);
+                assert_eq!(
+                    crate::terrain::tile_index(crate::terrain::source_tile(block, face)),
+                    15 + face
+                );
                 let tile = icon_tile(block, face as usize) as u32;
                 let mut range = (255, 0);
                 let mut total = 0;
@@ -1644,22 +1647,25 @@ fn masonry_faces_agree_across_cuts_icons_and_terrain() {
                 4152 => (1, 6, true),
                 4153 => {
                     assert!(visible[block as usize]);
+                    let boards = crate::textures::timber::board_sheet(&pack);
                     for face in 0..3 {
                         assert_eq!(
-                            terrain::face_tile(block, face),
-                            terrain::face_tile(Block::Planks, face)
+                            terrain::source_tile(block, face),
+                            terrain::source_tile(Block::Planks, face)
                         );
-                        let plank = icon_tile(Block::Planks, face as usize) as u32;
+                        let tile = terrain::tile_index(terrain::face_tile(block, face));
+                        let slot = crate::textures::timber::board_index(tile).unwrap();
                         let slab = icon_tile(block, face as usize) as u32;
                         for y in 0..16 {
                             for x in 0..16 {
                                 assert_eq!(
                                     icon_pixel(&icons, slab, x, y),
-                                    icon_pixel(&icons, plank, x, y)
+                                    boards[(16 * (slot % 16) + x, 16 * (slot / 16) + y)]
                                 );
                             }
                         }
                     }
+
                     continue;
                 }
                 4154 => (2, 0, false),

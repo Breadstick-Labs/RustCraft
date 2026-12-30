@@ -348,7 +348,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: atlas_extent(finishes::END),
+        size: atlas_extent(timber::END),
         mip_level_count: mips::LEVELS,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -362,7 +362,7 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
 // virtually, then continue to the right at the WebGL height limit.
 // Keep finish_origin in voxel.wgsl in sync.
 const BANK_HEIGHT: u32 = 2048;
-const _: () = assert!(finishes::END <= 2 * BANK_HEIGHT);
+const _: () = assert!(timber::END <= 2 * BANK_HEIGHT);
 
 fn atlas_extent(end: u32) -> wgpu::Extent3d {
     wgpu::Extent3d {

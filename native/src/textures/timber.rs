@@ -1,7 +1,7 @@
 //! Bark, growth rings and peeled faces travel together through the world,
 //! held models and the icon baker. The editable PNG stays 256 × 384.
-use super::{Rgba, RgbaImage, grain};
-use rustcraft_voxel::Block;
+use super::{Rgba, RgbaImage, variants};
+use rustcraft_voxel::{Block, wood};
 
 const FIRST: u32 = 528;
 pub(crate) const HEIGHT: u32 = 96;
@@ -71,62 +71,128 @@ pub(crate) fn pigment(block: Block) -> [f32; 3] {
     WOOD[usize::from(block.variant())][part].map(|c| f32::from(c) / 255.)
 }
 
-fn shade(rgb: Rgb, delta: i32) -> Rgb {
-    rgb.map(|v| (i32::from(v) + delta).clamp(0, 255) as u8)
+// One column per entry in wood::ALL. Rows are bark, end, peeled
+// surface, peeled end, and sawn timber. Bamboo follows the same order.
+fn grain(species: u32, row: u32, x: u32, y: u32) -> Rgb {
+    static ART: std::sync::OnceLock<image::RgbImage> = std::sync::OnceLock::new();
+    let image = ART.get_or_init(|| {
+        let art = image::load_from_memory(include_bytes!("../../assets/classic/timber.png"))
+            .expect("built-in timber")
+            .into_rgb8();
+        assert_eq!(art.dimensions(), (16 * wood::ALL.len() as u32, 80));
+        art
+    });
+    image[(16 * species + x, 16 * row + y)].0
 }
 
-fn detail(species: u32, slot: u32, x: u32, y: u32) -> Rgb {
-    let [bark, core, _] = WOOD[species as usize];
-    let n = grain(species + 57, x, y);
-    let dither = (n % 11) as i32 - 5;
-    if !slot.is_multiple_of(3) {
-        let rim = x.min(15 - x).min(y.min(15 - y));
-        if slot < 3 && (rim == 0 || rim == 1 && n % 19 < 2) {
-            return shade(bark, dither * 2);
+pub(super) fn plank(species: u32, x: u32, y: u32) -> Rgb {
+    grain(species, 4, x, y)
+}
+
+pub(super) fn log(species: u32, slot: u32, x: u32, y: u32) -> Rgb {
+    debug_assert!(slot < 6);
+    let row = 2 * (slot / 3) + u32::from(!slot.is_multiple_of(3));
+    grain(species, row, x, y)
+}
+
+// Use the free selector range between copper and the apiary. Append the
+// physical tiles to the second atlas bank without shifting any legacy UVs.
+// Oak keeps its three pack slots and bamboo is cut in joinery. The
+// weathered slab and sign faces follow the eleven derived plank sets.
+const BOARDS: u32 = 1576;
+const PETRIFIED: u32 = 33;
+pub(super) const BOARD_TOP: u32 = super::finishes::END;
+const SIGNS: u32 = PETRIFIED + 3;
+const COUNT: u32 = SIGNS + wood::ALL.len() as u32;
+pub(super) const END: u32 = BOARD_TOP + COUNT.div_ceil(16) * 16;
+
+pub(crate) fn writing_tile(species: u8) -> u32 {
+    crate::terrain::pack_tile(BOARDS + SIGNS + u32::from(species))
+}
+
+// Two courses per board. A light wash keeps black lettering legible on
+// dark grain. Reserve the sharper contrast for the unlettered rim.
+fn sanded(species: u32, x: u32, y: u32) -> Rgb {
+    let base = plank(species, x, y);
+    let core = log(species, 3, x, y);
+    let edge = match (x, y % 8) {
+        (0 | 15, _) => -10,
+        (_, 0) => 11,
+        (_, 7) => -8,
+        _ => 0,
+    };
+    std::array::from_fn(|i| {
+        let stock = (3 * i32::from(base[i]) + i32::from(core[i])) / 4;
+        let wash = match species {
+            2 | 7 | 8 | 12 => 30,
+            1 | 5 | 6 | 10 => 95,
+            _ => 68,
+        };
+        ((stock * (255 - wash) + 255 * wash) / 255 + edge).clamp(0, 255) as u8
+    })
+}
+
+pub(crate) fn board_index(tile: u32) -> Option<u32> {
+    tile.checked_sub(BOARDS).filter(|&i| i < COUNT)
+}
+
+pub(crate) fn board_selector(block: Block, face: u32) -> Option<u32> {
+    let start = match block.launch_id() {
+        4153 => PETRIFIED,
+        5 if matches!(block.variant(), 1..=11) => 3 * (u32::from(block.variant()) - 1),
+        _ => return None,
+    };
+    Some(BOARDS + start + face.min(2))
+}
+
+fn fossil(x: u32, y: u32) -> Rgb {
+    let [r, g, b] = plank(0, x, y);
+    let grey = (u16::from(r) + 2 * u16::from(g) + u16::from(b)) / 4;
+    let seam = match (x, y) {
+        (2..=6, 2) | (5..=9, 9) | (12..=14, 13) => 14,
+        (0..=2, 5) | (8..=11, 13) | (4..=7, 10) => -21,
+        _ => 0,
+    };
+    [r, g, b].map(|v| ((2 * i32::from(v) + i32::from(grey)) / 3 + seam - 5).clamp(0, 255) as u8)
+}
+
+pub(crate) fn board_sheet(pack: &RgbaImage) -> RgbaImage {
+    let mut sheet = RgbaImage::new(super::WIDTH, END - BOARD_TOP);
+    for face in 0..3 {
+        let classic = super::is_original_face(pack, 5, face);
+        let tile = 15 + face;
+        for i in 0..=11 {
+            let slot = 3 * i + face;
+            let species = if slot >= PETRIFIED { 0 } else { i + 1 };
+            let tint = variants::tint_for(wood::ALL[species as usize].planks);
+            for y in 0..16 {
+                for x in 0..16 {
+                    let color = if classic {
+                        let [r, g, b] = if species == 0 {
+                            fossil(x, y)
+                        } else {
+                            plank(species, x, y)
+                        };
+                        Rgba([r, g, b, 255])
+                    } else {
+                        let raw = pack[(16 * (tile % 16) + x, 16 * (tile / 16) + y)];
+                        if species == 0 { raw } else { tint(raw) }
+                    };
+                    sheet[(16 * (slot % 16) + x, 16 * (slot / 16) + y)] = color;
+                }
+            }
         }
-        let edge = match rim {
-            0 | 3 | 6 => -24,
-            1 | 4 => 17,
-            7 => -11,
-            _ => 0,
-        };
-        let end = match species {
-            5 => [72, 47, 22],
-            7 => [225, 173, 165],
-            10 => [122, 61, 85],
-            11 => [53, 128, 124],
-            _ => core,
-        };
-        return shade(end, edge + dither + if x > y { 3 } else { -3 });
     }
-    let streak = (grain(species, x, y / 6) % 15) as i32 - 7;
-    if slot == 3 {
-        return shade(core, streak + dither);
+    for species in 0..wood::ALL.len() as u32 {
+        let slot = SIGNS + species;
+        for y in 0..16 {
+            for x in 0..16 {
+                let [r, g, b] = sanded(species, x, y);
+                sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = Rgba([r, g, b, 255]);
+            }
+        }
     }
-    if species >= 10 {
-        // Two different branching veins against a dark fibrous shell.
-        let segment = (x + (y % 8).abs_diff(4) / 2 + species) % 5;
-        let vein = if species == 10 {
-            [136, 15, 12]
-        } else {
-            [13, 99, 99]
-        };
-        let band = segment == 0 || segment == 1 && n % 5 < 2;
-        return shade(if band { vein } else { bark }, streak + dither * 2);
-    }
-    let (across, along) = if matches!(species, 3 | 6 | 7 | 9) {
-        (y, x)
-    } else {
-        (x, y)
-    };
-    let groove = grain(species + 91, across, (along + across % 4) / 5);
-    let cut = match groove % 9 {
-        0 => -28,
-        1 => -16,
-        2 => 21,
-        _ => (groove % 19) as i32 - 7,
-    };
-    shade(bark, cut + dither * 2)
+    sheet
 }
 
 pub(crate) fn sheet(pack: &RgbaImage, variants: &RgbaImage) -> RgbaImage {
@@ -150,7 +216,7 @@ pub(crate) fn sheet(pack: &RgbaImage, variants: &RgbaImage) -> RgbaImage {
                 variants[((4 + (species - 1) * 3 + face) * 16 + x, y)]
             }
         } else {
-            let [r, g, b] = detail(species, slot, x, y);
+            let [r, g, b] = log(species, slot, x, y);
             let base = [r, g, b, 255];
             Rgba(match looks[face as usize] {
                 true => base,
@@ -163,4 +229,78 @@ pub(crate) fn sheet(pack: &RgbaImage, variants: &RgbaImage) -> RgbaImage {
         };
     }
     sheet
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{terrain, textures};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn sawn_faces_use_distinct_grain_and_the_gpu_bank_matches_the_baker() {
+        let shader = include_str!("../voxel.wgsl");
+        let guard = format!("tile >= {BOARDS}u && tile < {}u", BOARDS + COUNT);
+        assert_eq!(shader.matches(&guard).count(), 2);
+        assert!(shader.contains(&format!(
+            "{} + i32(slot % 16u) * 16, {} + i32(slot / 16u) * 16",
+            super::super::WIDTH,
+            BOARD_TOP % super::super::BANK_HEIGHT
+        )));
+        let pack = textures::original();
+        let sheet = board_sheet(&pack);
+        let mut faces = BTreeSet::new();
+        for (i, species) in wood::ALL.iter().enumerate() {
+            let mut cut = Vec::new();
+            for x in 0..16 {
+                for y in 0..16 {
+                    let color = plank(i as u32, x, y);
+                    cut.push(color);
+                    if (1..=11).contains(&i) {
+                        for face in 0..3 {
+                            let tile =
+                                terrain::tile_index(terrain::face_tile(species.planks, face));
+                            let slot = board_index(tile).unwrap();
+                            assert_eq!(slot, 3 * (i as u32 - 1) + face);
+                            assert_eq!(
+                                terrain::tile_index(terrain::source_tile(species.planks, face)),
+                                15 + face
+                            );
+                            let [r, g, b] = color;
+                            assert_eq!(
+                                sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)],
+                                Rgba([r, g, b, 255])
+                            );
+                        }
+                    }
+                }
+            }
+            assert!(faces.insert(cut), "species {i}");
+        }
+        assert_eq!(board_index(BOARDS - 1), None);
+        assert_eq!(board_index(BOARDS + COUNT), None);
+    }
+
+    #[test]
+    fn packs_override_each_board_face_independently_including_alpha() {
+        let mut pack = textures::original();
+        let classic = board_sheet(&pack);
+        let color = Rgba([15, 180, 97, 128]);
+        for face in 0..3 {
+            let tile = 15 + face;
+            pack[(tile % 16 * 16 + 9, tile / 16 * 16 + 7)] = color;
+            let painted = board_sheet(&pack);
+            for slot in 0..PETRIFIED + 3 {
+                let pos = (slot % 16 * 16 + 9, slot / 16 * 16 + 7);
+                let expected = if slot % 3 > face {
+                    classic[pos]
+                } else if slot >= PETRIFIED {
+                    color
+                } else {
+                    variants::tint_for(wood::ALL[(1 + slot / 3) as usize].planks)(color)
+                };
+                assert_eq!(painted[pos], expected, "face {face}, slot {slot}");
+            }
+        }
+    }
 }

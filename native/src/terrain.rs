@@ -573,7 +573,16 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return pack_tile(tile);
     }
-    let block = slab_surface(block);
+    // Petrified oak shares the editable plank texture. Retain its
+    // identity here so the built-in pack can show the mineral veins.
+    let block = if block.launch_id() == 4153 {
+        block
+    } else {
+        slab_surface(block)
+    };
+    if let Some(tile) = crate::textures::timber::board_selector(block, face) {
+        return pack_tile(tile);
+    }
     if let Some(tile) = crate::textures::joinery::selector(block, face) {
         return pack_tile(tile);
     }

@@ -6,7 +6,11 @@ use rustcraft_voxel::{Block, wood};
 
 // A hanging panel can reflect either axis independently. Cache the four
 // extra faces per species (two reflections of each side) after the foliage.
-const REFLECTED: u32 = 256;
+// Twenty-seven leaf masks and thirteen compact end-grain cuts fill the
+// space between the cane and the reflected hatch faces.
+const CAPS: u32 = LEAVES + 27;
+const REFLECTED: u32 = CAPS + wood::ALL.len() as u32;
+const _: () = assert!(REFLECTED.is_multiple_of(2) && FIRST + HEIGHT == 1344);
 const IRON: u32 = REFLECTED + 4 * wood::ALL.len() as u32;
 const SLOTS: u32 = IRON + 2;
 pub(crate) const HEIGHT: u32 = SLOTS.div_ceil(16) * 16;
@@ -68,6 +72,7 @@ pub(crate) fn selector(b: Block, face: u32) -> Option<u32> {
                 5 + turn + 4 * (face - 1)
             }
         }
+        85 if face == 1 => return Some(FIRST + CAPS + u32::from(b.variant())),
         85 => 14,
         107 => 15,
         5 if b == Block::BambooPlanks => return Some(FIRST + CANE),
@@ -93,8 +98,9 @@ pub(crate) fn selector(b: Block, face: u32) -> Option<u32> {
         _ => return None,
     };
     let species = u32::from(b.variant());
-    // Keep the exact three editable fence and gate slots for oak.
-    if species == 0 && (offset <= 2 || offset >= 14) {
+    // The two rail slots are normally taken from fitted stock, even
+    // for oak. Its editable side, top and underside stay independent.
+    if species == 0 && (offset <= 2 || offset >= 14 && face != 0) {
         return None;
     }
     Some(FIRST + species * 16 + offset)
@@ -117,6 +123,9 @@ pub(crate) fn source(tile: u32) -> u32 {
     let index = unreflected(tile - FIRST);
     if index >= IRON {
         return 71 * 3 + (index - IRON);
+    }
+    if (CAPS..REFLECTED).contains(&index) {
+        return 85 * 3 + 1;
     }
     if index >= CANE {
         return match index - CANE {
@@ -280,70 +289,108 @@ pub(crate) fn panel(species: u32, upper: bool, hatch: bool, x: u32, y: u32) -> [
     opaque(shade(wood, n + relief))
 }
 
+// The four center columns land on the post and the long horizontal
+// figures on the rails. A narrow shadow follows each mortise. Keep the
+// ends of the hinged leaves as a separate cut with a central brass pin.
+fn rail(kind: u32, gate: bool, x: u32, y: u32) -> [u8; 4] {
+    let post = if gate {
+        !(2..14).contains(&x)
+    } else {
+        (6..10).contains(&x)
+    };
+    if gate && (7..=8).contains(&x) && (3..=4).contains(&y) {
+        return opaque(match (x, y) {
+            (7, 3) => [239, 193, 94],
+            (8, 3) => [158, 109, 47],
+            _ => [78, 53, 35],
+        });
+    }
+    let stock = if post {
+        let bark = timber::log(kind, 3, x, y);
+        let mid = boards(kind);
+        std::array::from_fn(|i| ((2 * u16::from(bark[i]) + u16::from(mid[i])) / 3) as u8)
+    } else {
+        // The visible three-texel faces sit at y=2..4 and 9..11.
+        let v = match y {
+            2..=4 => y - 2,
+            9..=11 => y - 1,
+            _ => y,
+        };
+        timber::plank(kind, x, v)
+    };
+    let detail = match (post, y) {
+        (true, 3 | 10) if kind == 12 => -34,
+        (true, 4 | 11) if kind == 12 => 22,
+        (true, 0) => 13,
+        (true, 5 | 12) => -18,
+        (true, 2 | 9) if x % 2 == 0 => -7,
+        (true, _) if matches!(x, 0 | 6 | 14) => 11,
+        (true, _) if matches!(x, 1 | 9 | 15) => -9,
+        (false, 4 | 11) => -17,
+        (false, _) if gate && x == 8 => -13,
+        _ => 0,
+    };
+    opaque(shade(stock, detail))
+}
+
+fn post_end(kind: u32, x: u32, y: u32) -> [u8; 4] {
+    if kind == 12 {
+        return opaque(timber::log(kind, 4, x, y));
+    }
+    let ring = match (x, y) {
+        (6, 6..=9) | (7..=9, 9) => -17,
+        (7..=9, 6) | (9, 7..=8) => 12,
+        (7, 7) | (8, 8) => -5,
+        (8, 7) => -22,
+        _ => 0,
+    };
+    opaque(shade(timber::log(kind, 4, x, y), ring))
+}
+
 fn fitting(kind: u32, slot: u32, x: u32, y: u32) -> [u8; 4] {
-    let wood = boards(kind);
-    let n = (grain(kind, x, y) % 17) as i32 - 8;
     match slot {
         0 | 1 | 3 | 4 => panel(kind, slot % 3 == 1, false, x, y),
         5..=12 => panel(kind, true, true, x, y),
-        2 | 13 => opaque(shade(wood, n - 15 + 7 * (x % 3) as i32)),
-        _ => {
-            let post = (6..10).contains(&x) || slot == 15 && !(2..14).contains(&x);
-            let stripe = if post { x } else { y };
-            let mut tone = [7, 0, -8, -17][(stripe % 4) as usize];
-            if kind == 12 && matches!(y, 3 | 11) {
-                tone = -44;
-            }
-            opaque(shade(wood, n + tone))
-        }
+        2 | 13 => opaque(shade(timber::log(kind, 3, x, y), -10 + 7 * (x % 3) as i32)),
+        _ => rail(kind, slot == 15, x, y),
     }
 }
 
 fn bundle(slot: u32, x: u32, y: u32) -> [u8; 4] {
     let n = (grain(204, x, y) % 13) as i32 - 6;
-    let color = match slot {
-        2..=5 => [148, 162, 65],
-        10..=14 => [94, 155, 55],
-        _ => boards(12),
-    };
-    let adjust = match slot {
-        0 => match y % 4 {
-            0 => 22,
-            3 => -27,
-            _ if (x + 4 * (y / 4)).is_multiple_of(8) => -28,
-            _ => 0,
-        },
+    match slot {
+        0 => opaque(timber::plank(12, x, y)),
         1 => {
-            let (i, j) = if (x / 8 + y / 8).is_multiple_of(2) {
+            let (u, v) = if (x / 8 + y / 8).is_multiple_of(2) {
                 (x, y)
             } else {
                 (y, x)
             };
-            match (i % 8, j % 4) {
-                (7, _) | (_, 3) => -35,
-                (0, _) | (_, 0) => 21,
-                _ => 4,
-            }
+            let groove = match u % 8 {
+                0 => -28,
+                1 => 9,
+                _ => 0,
+            };
+            opaque(shade(timber::plank(12, u, v), groove))
         }
-        3 | 4 | 7 | 8 => match (x % 4, y % 4) {
-            (1 | 2, 1 | 2) => -41,
-            (0 | 3, 0 | 3) => -31,
-            _ => 29,
-        },
-        11 | 13 => 19,
-        14 => -15,
-        _ if (y + 3 * (x / 4)).is_multiple_of(8) && slot < 10 => -24,
-        _ if y == 4 && slot >= 10 => -30,
-        _ if slot >= 10 => {
-            if x.is_multiple_of(2) {
-                13
-            } else {
-                -10
-            }
+        2..=9 => {
+            let stripped = slot >= 6;
+            let end = matches!(slot, 3 | 4 | 7 | 8);
+            let face = 3 * u32::from(stripped) + u32::from(end);
+            opaque(timber::log(12, face, x, y))
         }
-        _ => [20, 4, -8, -30][(x % 4) as usize],
-    };
-    opaque(shade(color, n + adjust))
+        _ => {
+            let [r, g, b] = timber::log(12, 0, x, y);
+            let green = [r / 2, g.saturating_add(16), b];
+            let d = match slot {
+                11 | 13 => 28,
+                14 => -22,
+                _ if y == 4 => -27,
+                _ => 0,
+            };
+            opaque(shade(green, d + n))
+        }
+    }
 }
 
 fn foliage(index: u32, x: u32, y: u32) -> [u8; 4] {
@@ -420,8 +467,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let kind = original / 16;
         let slot = original % 16;
         let base = match original {
-            0..16 | IRON.. => return Rgba(raw),
-            16..CANE => fitting(kind, slot, x, y),
+            0..14 | IRON.. => return Rgba(raw),
+            14..=15 | CAPS if !looks[index as usize] => return Rgba(raw),
+            14..CANE => fitting(kind, slot, x, y),
+            CAPS..REFLECTED => post_end(original - CAPS, x, y),
             CANE..LEAVES => bundle(slot, x, y),
             _ => foliage(original - LEAVES, x, y),
         };
@@ -435,7 +484,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 for (c, ink) in mixed.iter_mut().zip([r, g, b]) {
                     *c = ((2 * u16::from(*c) + 3 * u16::from(ink)) / 5) as u8;
                 }
-                if original < CANE + 10 {
+                if original < CANE + 10 || original >= CAPS {
                     mixed[3] = a;
                 }
                 mixed
