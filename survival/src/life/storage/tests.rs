@@ -327,6 +327,70 @@ fn place(life: &mut Life, w: &mut World, [x, y, z]: Cell, b: Block) {
     life.machines.edit(w, [x, y, z], [1., 0., 0.], [0, -1, 0]);
 }
 
+fn occupied_shelf_and_lectern() -> (Life, World) {
+    let (mut life, mut w) = (Life::default(), World::new(77));
+    place(&mut life, &mut w, P, Block::OakShelf);
+    place(&mut life, &mut w, Q, Block::Lectern);
+    life.furnishings.shelves.insert(
+        P,
+        crate::furnishings::Shelf {
+            id: Block::OakShelf.launch_id(),
+            slots: [Some(DIAMONDS), None, Some(Stack::one(280))],
+        },
+    );
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(386));
+    command(&mut life, &mut w, &mut actor, Q, Command::Use);
+    assert!(actor.pack.items.belt[0].is_none());
+    life.release_detached(&mut w);
+    life.check_storage(&w);
+    assert!(life.library.positions().eq([Q]));
+    assert!(life.entities.is_empty());
+    (life, w)
+}
+
+#[test]
+fn burning_shelves_and_lecterns_spill_once_even_across_a_pending_save() {
+    for (shelf, lectern, save_first) in [
+        (Block::Fire, Block::Air, false),
+        (Block::Air, Block::Fire, true),
+    ] {
+        let (mut life, mut w) = occupied_shelf_and_lectern();
+        assert!(life.environment.set(&mut w, 1, P, shelf));
+        assert!(life.environment.set(&mut w, 1, Q, lectern));
+        for save in [save_first, true] {
+            if save {
+                reload(&mut life, &mut w);
+            }
+            life.release_detached(&mut w);
+            life.check_storage(&w);
+            assert!(life.furnishings.shelves.is_empty());
+            assert!(life.library.positions().next().is_none());
+            assert_eq!(drops(&life, 264), [DIAMONDS]);
+            assert_eq!(drops(&life, 280), [Stack::one(280)]);
+            assert_eq!(drops(&life, 386), [Stack::one(386)]);
+        }
+    }
+}
+
+#[test]
+fn queued_support_loss_keeps_contents_of_rebuilt_shelves_and_lecterns() {
+    let (mut life, mut w) = occupied_shelf_and_lectern();
+    assert!(life.environment.set(&mut w, 1, P, Block::Air));
+    assert!(life.environment.set(&mut w, 1, Q, Block::Fire));
+    let replacement = Block::wood_shelf(0, 3, 1, false);
+    w.set(P[0], P[1], P[2], replacement);
+    w.set(Q[0], Q[1], Q[2], Block::PoweredReadingLecternEast);
+    reload(&mut life, &mut w);
+    life.release_detached(&mut w);
+    life.check_storage(&w);
+    assert_eq!(at(&mut w, P), replacement);
+    assert_eq!(at(&mut w, Q), Block::PoweredReadingLecternEast);
+    assert_eq!(life.furnishings.shelves[&P].slots[0], Some(DIAMONDS));
+    assert!(life.library.positions().eq([Q]));
+    assert!(life.entities.is_empty());
+}
+
 #[test]
 fn break_step_save_keeps_whole_stacks_once_and_obeys_tool_and_mode() {
     for (mode, tool, base) in [

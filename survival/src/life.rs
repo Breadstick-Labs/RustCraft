@@ -2061,12 +2061,17 @@ impl Life {
         // iteratively, so removing a long run never recurses.
         while !self.environment.lost_supports.is_empty() {
             for p in std::mem::take(&mut self.environment.lost_supports) {
-                if self.torches.contains(&p) && at(w, p).circuit_id() != 50 {
+                let block = at(w, p);
+                // Fire can remove a shelf or lectern without a player edit.
+                // A queued support loss may already have a replacement.
+                self.release_shelf(p, block);
+                self.release_book(p, block);
+                if self.torches.contains(&p) && block.circuit_id() != 50 {
                     self.torches.remove(&p);
                 }
                 // Lava destroys mounted torches without a portable drop.
                 // Retire their saved output even if no frame is consumed.
-                if at(w, p).is_lava() {
+                if block.is_lava() {
                     self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
                 }
                 self.machines.check_tripwire(p);
