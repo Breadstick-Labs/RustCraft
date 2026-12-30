@@ -27,7 +27,7 @@ impl Machines {
                 && let Some(node) = self.nodes.get(&q)
                 && node.id == 55
             {
-                return node.signal > 0 && self.wire_end(w, q, d);
+                return node.signal > 0 && self.wire_end(w, q, above);
             }
             self.power(w, q, above) > 0
         })
