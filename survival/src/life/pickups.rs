@@ -13,6 +13,11 @@ const BUOY_LIFT: f32 = 0.02;
 const BUOY_DRAFT: f32 = 0.15;
 const BUOY_BAND: f32 = 0.1;
 
+/// Nether stars stay on the ground twice as long as other drops.
+pub(super) fn lifetime(item: u16) -> u32 {
+    if item == 689 { 12_000 } else { 6_000 }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 struct Motion {
     velocity: Point,
