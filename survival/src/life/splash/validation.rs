@@ -333,6 +333,47 @@ fn dragon_fireball_creates_collectable_breath_and_preserves_surplus_glass() {
 }
 
 #[test]
+fn the_first_water_splash_keeps_its_place_among_lethal_potion_hits() {
+    for (first, second, effect, expected) in [
+        (Some(17), Some(18), Kind::Water, Some(17)),
+        (Some(17), Some(19), Kind::Water, Some(17)),
+        (Some(18), Some(17), Kind::Harming, Some(18)),
+        (None, Some(17), Kind::Water, None),
+        (Some(19), Some(17), Kind::Water, None),
+    ] {
+        let mut l = Life::default();
+        l.set_combat_roster([17, 18].into_iter());
+        l.entity(AIM.feet, Body::Creature(Creature::Blaze), 1);
+        l.entity(AIM.feet, Body::Creature(Creature::Blaze), 2);
+        for (owner, kind) in [(first, Kind::Water), (second, effect)] {
+            l.alchemy.sprays.push(Spray {
+                at: AIM.feet,
+                margin: 0.,
+                formula: Formula::find(kind, Grade::Base).unwrap(),
+                owner,
+                witch: None,
+            });
+        }
+        let kills = l.apply_bottles();
+        let credit = |index: usize| {
+            kills
+                .iter()
+                .find(|kill| kill.victim.id == l.entities[index].id)
+                .map(|kill| kill.owner)
+        };
+        assert_eq!(l.entities[0].health, 0);
+        assert_eq!(credit(0), expected);
+        if effect == Kind::Water {
+            assert_eq!(l.entities[1].health, 1);
+            assert_eq!(credit(1), None);
+        } else {
+            assert_eq!(l.entities[1].health, 0);
+            assert_eq!(credit(1), second);
+        }
+    }
+}
+
+#[test]
 fn a_second_spray_in_the_same_turn_keeps_the_last_connected_attacker() {
     use crate::progress::Goal;
     for second in [None, Some(18)] {
