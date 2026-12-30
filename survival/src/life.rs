@@ -3441,6 +3441,21 @@ impl Life {
         {
             a.swing = 6;
         }
+        // With food selected, the client releases Use as EndMeal. A full
+        // player can have passed that same press to the offhand bow instead.
+        // Only the host knows which action actually started.
+        let cmd = if matches!(cmd, Some(Command::EndMeal))
+            && active
+            && !mining
+            && !a.holding_meal()
+            && original.is_some_and(consumable_stack)
+            && a.weapon
+                .is_some_and(|held| held.hand == Hand::Off && held.matches(a, aim.slot))
+        {
+            Some(Command::ReleaseWeapon)
+        } else {
+            cmd
+        };
         if a.weapon.is_some_and(|held| {
             !held.matches(a, aim.slot)
                 || (held.hand == Hand::Off && matches!(cmd, Some(Command::EndMeal)))

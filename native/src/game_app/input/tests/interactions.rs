@@ -416,15 +416,7 @@ fn a_rebound_use_before_a_slot_change_does_not_hide_the_fresh_meal_after_it() {
     }
 }
 
-#[test]
-fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
-    let mut s = Session::with_stack(650, 2);
-    s.frame(vec![f_key(true)]);
-    for _ in 0..=MEAL_TICKS {
-        s.tick();
-    }
-    assert!(!s.explorer.interaction.eating());
-    assert_eq!(s.explorer.journal.used[&650], 1);
+fn quick_slot_round_trip(s: &mut Session) {
     for key in [Key::Num2, Key::Num1] {
         s.frame(vec![egui::Event::Key {
             key,
@@ -435,6 +427,38 @@ fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
         }]);
     }
     assert_eq!(s.player.slot, 0);
+}
+
+#[test]
+fn a_quick_slot_round_trip_cancels_an_offhand_draw_behind_a_refused_meal() {
+    let mut s = Session::with_stack(297, 1);
+    s.explorer.vitals.food = 20;
+    s.explorer.gear.offhand = Some(Stack::one(261));
+    s.explorer.pack.items.belt[1] = Some(Stack::one(262));
+    s.frame(vec![secondary(true)]);
+    for _ in 0..20 {
+        s.tick();
+    }
+    assert!(s.explorer.offhand_view().unwrap().pose.is_some());
+    quick_slot_round_trip(&mut s);
+    s.tick();
+    s.frame(vec![secondary(false)]);
+    s.tick();
+    assert_eq!(s.explorer.offhand_view().unwrap().pose, None);
+    assert_eq!(s.explorer.pack.items.belt[1], Some(Stack::one(262)));
+    assert_eq!(s.explorer.gear.offhand, Some(Stack::one(261)));
+}
+
+#[test]
+fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
+    let mut s = Session::with_stack(650, 2);
+    s.frame(vec![f_key(true)]);
+    for _ in 0..=MEAL_TICKS {
+        s.tick();
+    }
+    assert!(!s.explorer.interaction.eating());
+    assert_eq!(s.explorer.journal.used[&650], 1);
+    quick_slot_round_trip(&mut s);
     assert!(matches!(s.input.command, Some(Command::EndMeal)));
     for _ in 0..=20 + MEAL_TICKS {
         s.tick();

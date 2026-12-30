@@ -438,7 +438,17 @@ impl PlayInput {
             self.brushing = false;
             self.scoping = false;
             if end_meal && self.command.is_none() {
-                self.command = Some(Command::EndMeal);
+                // The host may have started an offhand draw instead of a
+                // meal. Scrolling away and back must never fire that draw.
+                let weapon = explorer
+                    .gear
+                    .offhand
+                    .is_some_and(|s| combat::holdable(s.id));
+                self.command = Some(if weapon {
+                    Command::CancelWeapon
+                } else {
+                    Command::EndMeal
+                });
             }
             // A previous frame may have queued Use between simulation ticks.
             // Only a fresh press may use the newly selected stack.
