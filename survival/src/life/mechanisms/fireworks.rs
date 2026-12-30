@@ -278,7 +278,7 @@ impl Life {
             }
         }
         for (victim, owner) in killed {
-            self.ranged_loss(w, &victim, owner, observers);
+            self.ranged_loss(w, &victim, owner, observers, true);
         }
     }
 

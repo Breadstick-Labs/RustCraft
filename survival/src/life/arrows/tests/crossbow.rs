@@ -238,8 +238,8 @@ fn a_tipped_bolt_separates_direct_hits_from_instant_magic() {
         (Creature::Pillager, Kind::Harming),
         (Creature::Skeleton, Kind::Healing),
     ] {
-        // The bolt deals 7–11, then the tip tops up to 12. A fresh
-        // 11-point hit can leave only the magical point unblocked.
+        // The bolt deals 7–11, then the tip tops up to 12. If recovery
+        // refuses the bolt, the coating never reaches its target.
         for (hp, recovering, direct_kill) in
             [(1, false, true), (12, false, false), (1, true, false)]
         {
@@ -265,7 +265,14 @@ fn a_tipped_bolt_separates_direct_hits_from_instant_magic() {
             let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
             l.tick_players(&mut w, [(&a, &avatar)]);
             l.record_progress(&mut a, avatar.feet);
-            assert!(a.journal.has(Goal::Enemy), "{kind:?} {hp} {recovering}");
+            assert_eq!(a.journal.has(Goal::Enemy), !recovering, "{kind:?} {hp}");
+            if recovering {
+                assert!(
+                    l.entities
+                        .iter()
+                        .any(|e| matches!(e.body, Body::Creature(k) if k == kind) && e.health == 1)
+                );
+            }
             assert_eq!(a.journal.has(Goal::ShootArrow), !recovering);
             assert_eq!(
                 a.journal.has(Goal::PillagerShot),

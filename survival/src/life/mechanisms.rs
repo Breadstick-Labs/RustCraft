@@ -1294,6 +1294,10 @@ impl Life {
                     // belongs to the ordinary creature death pass.
                     self.recent_hits
                         .credit(entity.id, self.time, owner, true, false);
+                    if entity.health == 0 {
+                        self.raids.killed(entity, owner);
+                        self.families.assist(&self.brains, entity, owner, self.time);
+                    }
                 } else {
                     self.recent_hits.mob_hit(entity.id);
                 }
@@ -2147,32 +2151,32 @@ impl Life {
                         // The coating can deal a second, magical hit. A death
                         // from that hit still earns ordinary kill credit.
                         let projectile_kill = landed && e.health == 0;
-                        let damage = if item == 262 && self.alchemy.payloads.contains_key(&id) {
-                            let cap = splash::vitality_cap(
-                                e,
-                                kind,
-                                &self.environment.owner,
-                                &self.horses,
-                            );
-                            let magic = self.alchemy.tip_creature(id, e, self.horde.cap(e, cap));
-                            let extra = combat::creature_hit(
-                                &mut self.creature_recovery,
-                                e.id,
-                                self.time,
-                                magic,
-                            );
-                            // Only the coating's excess escapes hurt recovery.
-                            let extra = self.alchemy.magical_hit(e, extra).unwrap_or(0);
-                            rescue::hands!(self).injure(e, extra, &mut self.alchemy);
-                            damage.saturating_add(extra)
-                        } else {
-                            damage
-                        };
+                        let damage =
+                            if landed && item == 262 && self.alchemy.payloads.contains_key(&id) {
+                                let cap = splash::vitality_cap(
+                                    e,
+                                    kind,
+                                    &self.environment.owner,
+                                    &self.horses,
+                                );
+                                let magic =
+                                    self.alchemy.tip_creature(id, e, self.horde.cap(e, cap));
+                                let extra = combat::creature_hit(
+                                    &mut self.creature_recovery,
+                                    e.id,
+                                    self.time,
+                                    magic,
+                                );
+                                // Only the coating's excess escapes hurt recovery.
+                                let extra = self.alchemy.magical_hit(e, extra).unwrap_or(0);
+                                rescue::hands!(self).injure(e, extra, &mut self.alchemy);
+                                damage.saturating_add(extra)
+                            } else {
+                                damage
+                            };
                         self.captain_impacts.record(e, before_push);
-                        if (landed || damage > 0)
-                            && let Some(owner) = self.throwers.get(&id)
-                        {
-                            if item == 262 && landed {
+                        if landed && let Some(owner) = self.throwers.get(&id) {
+                            if item == 262 {
                                 self.achievements
                                     .shaft_hit(*owner, self.tridents.contains_key(&id));
                             }
@@ -2211,7 +2215,7 @@ impl Life {
                             && e.health == 0
                             && let Some(&owner) = self.throwers.get(&id)
                         {
-                            killed = Some((e.clone(), owner, kind));
+                            killed = Some((e.clone(), owner, kind, projectile_kill));
                             if projectile_kill
                                 && kind == Creature::Pillager
                                 && item == 262
@@ -2228,8 +2232,8 @@ impl Life {
             if let Some(at) = broken_stand {
                 self.drop_stack(at, Stack::one(816));
             }
-            if let Some((victim, owner, kind)) = killed {
-                self.ranged_loss(w, &victim, owner, observers);
+            if let Some((victim, owner, kind, direct)) = killed {
+                self.ranged_loss(w, &victim, owner, observers, direct);
                 if kind == Creature::Ghast && item == 51 {
                     self.ranged_kills.entry(owner).or_default().2 = true;
                 }
