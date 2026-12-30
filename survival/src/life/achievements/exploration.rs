@@ -137,6 +137,21 @@ impl Explorer {
         }
     }
 
+    /// Entering water can reset the physics peak during the final movement
+    /// sweep. Include the last stored peak when checking the landing.
+    pub(in crate::life) fn finished_fall(&mut self, peak: f32, end: f32) {
+        let start = self.last_height.unwrap_or(peak).max(peak);
+        if self.vitals.health > 0
+            && !self.flying
+            && self.mount.is_none()
+            && start >= 319.
+            && end <= -59.
+            && start - end >= 379.
+        {
+            self.achieve(Goal::HighFall);
+        }
+    }
+
     fn visit(&mut self, habitat: Habitat) {
         for (goal, list) in [(Goal::OverworldTour, SURFACE), (Goal::NetherTour, NETHER)] {
             if !self.journal.has(goal)
