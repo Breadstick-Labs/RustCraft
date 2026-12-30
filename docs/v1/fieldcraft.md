@@ -29,7 +29,9 @@ The original paintings currently occupy one block each. Multi-block painting siz
 3. Hover over a packed bundle or hold it on a touch screen to see which stack comes out next and how many are underneath.
 4. Right-click an empty slot to pull out the most recent stack. You can also right-click a packed bundle with an empty cursor. With the inventory closed, using the bundle drops that stack into the world.
 
-Look for an explorer map in an abandoned camp or trade with a cartographer. Use the map in the Overworld to mark a destination. If the survey finds nothing nearby, travel farther and try again. Hold the marked map to follow the marker and distance. North is up. Place a marked map and a blank map in a cartography table. The two resulting maps share a destination, so you can keep one and give the other to a friend.
+Look for an explorer map in an abandoned camp or trade with a cartographer. Worlds with landmarks disabled keep the map trade visible but unavailable. Try a different offer. Your emeralds and compass stay in your pack.
+
+In a world with landmarks, use the explorer map in the Overworld to mark a destination. If the survey finds nothing nearby, travel farther and try again. Hold the marked map to follow the marker and distance. North is up. Place a marked map and a blank map in a cartography table. The two resulting maps share a destination, so you can keep one and give the other to a friend.
 
 In either crafting grid, combine a marked explorer map or a filled survey map with one or more blank maps. You get the original and one copy per blank slot. To zoom out, surround an unlocked survey map with eight pieces of paper at a crafting table. Do this in the dimension you surveyed. You can also use one sheet of paper at a cartography table.
 
@@ -37,13 +39,13 @@ Use a filled survey map on a banner to mark the spot in the banner’s base colo
 
 A compass or clock in your main hand takes priority over a map in your off hand. Switch to an empty slot to open the map. If you are outside the Overworld, the ordinary compass and clock give unreliable readings.
 
-To scout from a ridge, put an amethyst shard above two copper ingots in one column. Hold **Use** with the spyglass selected and release to return to the normal view.
+To scout from a ridge, put an amethyst shard above two copper ingots in one column. Hold **Use** while looking into the distance. Other players see which hand holds the spyglass to your eye. Release or switch slots to return to the normal view.
 
 Surround a compass with eight echo shards from ancient cities to make a recovery compass. It points to the last death of whoever holds it. The needle spins if the bearer has no death to find in the current dimension.
 
 ## Flight and fireworks
 
-Take the Elytra out of its frame on an End ship. Equip it in the chest slot, jump from a height, release **Jump** and press it again in the air. Look down to gather speed, then ease up to level out. Landing folds the wings. Repair worn wings at an anvil with a phantom membrane.
+Take the Elytra out of its frame on an End ship. Equip it in the chest slot, jump from a height, release **Jump** and press it again in the air. Look down to gather speed, then ease up to level out. A level glide fits through a one-block gap. Landing folds the wings. If you land under a low roof, move forward to crawl clear. You stand up as soon as there’s headroom. Repair worn wings at an anvil with a phantom membrane.
 
 Craft paper with one, two or three separate piles of gunpowder for three rockets. More powder gives a longer flight. Use a plain rocket in a glide for a boost. On the ground, use it on a block to send it upward.
 
@@ -97,6 +99,16 @@ Point a dispenser at an empty armor slot on a player, armor stand or creature th
 - Shears cut an animal’s lead first. Fire a second pulse to shear the freed animal if it is still in range.
 
 Use a workstation to open its menu even when you are carrying a throwable item. To place a block against it, crouch with the block in either hand.
+
+## Snow, vines and portal frames
+
+| Block | Try it in a world |
+| --- | --- |
+| Snow layer | Craft six layers from three snow blocks in a row. Stack up to eight layers in one space. A shovel returns one snowball per layer. A Silk Touch shovel returns the layers, or one snow block at full depth. |
+| Vines | Place vines on two walls that meet at a corner. Remove one wall and check that the other side stays in place. Shear the remaining vines to recover one cutting from the cell. |
+| Infested stone | In Survival above Peaceful difficulty, break infested stone to release a silverfish. A Silk Touch pickaxe recovers ordinary stone and leaves the fish undisturbed. |
+| End portal frame | In Creative, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. If the portal stays closed, check the frame directions. |
+| Dragon egg | After the first dragon victory, use the egg on the exit fountain to move it to a nearby ledge. Dig out space under the supporting block, put a torch below it, then remove the support. The falling egg breaks into a collectible item. |
 
 ## Sounds and switches
 
