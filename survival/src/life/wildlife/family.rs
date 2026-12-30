@@ -215,8 +215,8 @@ fn mix_wool(a: u8, b: u8, roll: u64) -> u8 {
     }
 }
 
-// Use the same variation for an egg applied to one parent and a pair
-// that finished courting. The low bit chooses between the two parents.
+// The low bit chooses between parents. Some eggs use the same variation
+// with a single parent, while rabbit eggs inherit their coat directly.
 pub(super) fn offspring_coat(
     w: &World,
     kind: Creature,
