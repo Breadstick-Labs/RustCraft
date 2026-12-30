@@ -66,19 +66,39 @@ impl Life {
         actor.depart_combat(self.time);
         self.leave_bed(world, actor);
         self.depart_in(world, actor, feet);
+        let origin = tag(Dimension::of(world));
+        let bind = |stack: &mut Stack| {
+            if stack.id == MAP
+                && let Ok(id) = u16::try_from(stack.meta)
+                && self.atlas.contains(id)
+            {
+                stack.meta |= origin;
+            }
+        };
+        let mut bind_carried = |stack: &mut Stack| {
+            if stack.is_bundle() {
+                self.bundles.bind_maps(*stack, bind);
+            } else {
+                bind(stack);
+            }
+        };
+        // A sheet can leave in a container without ever having been held.
+        // Visit only the departing player's cargo, including Ender storage.
         let inventory = &mut actor.pack.items;
         for stack in inventory
             .belt
             .iter_mut()
             .chain(&mut inventory.bag)
             .chain([&mut actor.gear.offhand])
+            .chain(&mut actor.ender)
             .flatten()
         {
-            if stack.id == MAP
-                && let Ok(id) = u16::try_from(stack.meta)
-                && self.atlas.contains(id)
+            if stack.is_shulker_box()
+                && let Some(slots) = self.shulkers.packed.get_mut(&stack.meta)
             {
-                stack.meta |= tag(Dimension::of(world));
+                slots.iter_mut().flatten().for_each(&mut bind_carried);
+            } else {
+                bind_carried(stack);
             }
         }
     }
