@@ -832,13 +832,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     };
     // The slot painter has no depth buffer. Draw the near parts last.
     let ordered;
-    let parts = if s.id == 4299
-        && let [post, cap, near, end, wheel] = parts
-    {
-        // The near axle cover overlaps the wheel in the slot projection.
-        ordered = [*post, *cap, *wheel, *near, *end];
-        &ordered[..]
-    } else if matches!(s.id, 118 | 4289)
+    let parts = if s.id == 4289
         && let [base, west, east, north, south] = parts
     {
         ordered = [*base, *west, *north, *south, *east];

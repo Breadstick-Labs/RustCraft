@@ -54,48 +54,47 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 }
 
 fn brass(x: u32, y: u32) -> u32 {
-    let gold = [0x703716, 0xb6600b, 0xe79712, 0xffc721, 0xffe45a, 0xffffba];
-    // Narrow flash left of centre, chased band and a square boss.
-    let shine = match (x, y) {
-        (7 | 8, 13..) => 0,
-        (_, 0..=3 | 9 | 11) => 1,
-        (7 | 8, 6 | 7) => 5,
-        (6 | 9, 6 | 7) | (7 | 8, 5 | 8) => 2,
-        (5 | 6, 4 | 10) => 5,
+    let gold = [0x804315, 0xbb7e1e, 0xe6ad26, 0xf9d449, 0xffed78, 0xfff5b4];
+    gold[match (x, y) {
+        (7 | 8, 12..) => 0,
+        (_, 3 | 9) => 2,
+        (5..=7, 4 | 10) => 5,
         (_, 4 | 10) => 4,
-        (6, _) => 5,
-
-        (5 | 10, _) => 2,
+        (6, 5..=8) | (5, 11) => 4,
+        (10, 5..=8) | (11, 11) => 2,
+        (_, 11) => 3,
+        (_, 0..=2) => 1,
         _ => 3,
-    };
-    gold[shine]
+    }]
 }
 
 fn ashlar(x: u32, y: u32) -> u32 {
-    let stone = [0x44434a, 0x605e65, 0x81838b, 0xa4a3a3, 0xcac6bc];
-    let nick = (x + y / 4 * 3) % 8;
-    stone[match (y % 4, nick) {
-        (3, _) => 0,
-        (0, 1..=5) => 4,
-        (_, 0) | (2, 1 | 2) => 1,
-        (1, 4..=6) => 3,
+    let stone = [0x69666a, 0x777578, 0x828084, 0x929091, 0x9c9a99];
+    stone[match super::grain(4288, (x + y / 6) / 2, y / 3) % 11 {
+        0 => 0,
+        1 | 2 => 1,
+        3 | 4 => 3,
+        5 => 4,
         _ => 2,
     }]
 }
 
 fn timber(x: u32, y: u32) -> u32 {
-    let wood = [0x482616, 0x683717, 0x915125, 0xb97133, 0xe0994a, 0xffc56d];
-    let knot = (x + 5 * (y / 4)) % 16;
-    wood[match (y % 4, knot) {
-        (3, _) => 0,
-        (0, 0..=2) => 4,
-        (0, _) => 5,
-        (1, 4..=6) | (2, 3..=7) => 2,
-
-        (2, _) => 2,
-        (1, 8..=13) => 4,
+    let wood = [0x54341f, 0x714528, 0x88532f, 0x9a6136, 0xb57948, 0xc28550];
+    let end = (x + 5 * (y / 4)) % 16;
+    wood[match (y % 4, end) {
+        (3, 0..=5) => 0,
+        (3, _) | (1..=2, 0) => 1,
+        (0, 2..=5 | 11..=13) => 5,
+        (0, _) => 4,
+        (1, 2..=7) | (2, 8..=12) => 2,
         _ => 3,
     }]
+}
+
+fn oak(x: u32, y: u32) -> u32 {
+    let [r, g, b] = super::workshop::plank(x, y % 16);
+    u32::from_be_bytes([0, r, g, b])
 }
 
 fn surface(slot: u32, x: u32, y: u32) -> u32 {
@@ -103,26 +102,32 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
     match slot {
         0 => brass(x, y),
         1 => ashlar(x, y),
-        2 => timber(x, y + 3),
-        // Pegged end boards read continuously across the seams between
-        // wall and floor even as the fill level changes.
-        3 => match (x, y) {
-            (1 | 14, 1 | 13) => 0x493235,
-            (1 | 14, 2 | 14) => 0xe2a361,
-            _ => timber(x, y),
+
+        2 => match (x / 3, y) {
+            (_, 2) => 0x442815,
+            (0 | 2 | 3, _) => 0x57331b,
+            _ => 0x693f20,
         },
+        3 => timber(x, y),
         4 => match edge {
-            0 => 0xf6b358,
-            1 => {
-                if x == y || x + y == 15 {
-                    0x66402c
+            0 => {
+                if (x + y) % 6 < 4 {
+                    0xb17646
                 } else {
-                    0xb57741
+                    0xa46a3c
                 }
             }
+            1 => 0x88532f,
             _ => timber(x, y),
         },
-        5 => timber(y, x),
+        5 => {
+            if y % 4 == 0 {
+                0x3f281c
+            } else {
+                0x5a3622
+            }
+        }
+
         6 | 7 => {
             let soil = [0x452514, 0x673719, 0x884e2d, 0xad6c36];
             let patch = ((x + y / 3) / 3 + (y + x / 5) / 2 * 3) % 4;
@@ -138,20 +143,23 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
                 _ => soil[patch as usize],
             }
         }
+
         8 => match (x, y) {
-            // Bound volumes recessed under the reading desk.
-            (5..=10, 7..=12) => {
-                let cover = [0x792f2d, 0xb7523b, 0x25464a, 0x398279, 0x714838, 0xa87140];
-                if y == 8 || y == 11 && x < 9 {
-                    0xf9c369
-                } else {
-                    cover[(x - 5) as usize]
+            (5..=10, 6..=12) => {
+                let cover = [0x8e2c28, 0x5c221f, 0x90732c, 0x1c5553, 0x326b61, 0x672c27];
+                match (x, y) {
+                    (5 | 6 | 9 | 10, 7) | (7 | 9, 8) | (5 | 6, 11) => 0xb88246,
+                    (_, 6 | 12) | (7, 7) | (10, 7..=9) => 0x432b20,
+                    _ => cover[(x - 5) as usize],
                 }
             }
-            (4 | 11, 6..=13) => 0xe4ad65,
-            _ => timber(x, y + 1),
+            (4 | 11, 6..=13) => 0x8a6035,
+            (_, 2 | 5 | 13) => 0x84562e,
+            (_, 3 | 14) => 0xb8864c,
+            (_, 4 | 15) => 0x9c6d3c,
+            _ => oak(x, y),
         },
-        9 => timber(x, y),
+        9 => oak(x, y),
         _ => {
             // Invert the stand's world turn. The reader is at local -Z.
             let (x, y) = match (slot - 10) % 4 {
@@ -173,10 +181,11 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
                 };
             }
             match (x, y) {
-                (2 | 13, 1 | 14) => 0xffdc70,
-                (_, 0 | 15) => 0x854427,
-                (_, 1) => 0xf0b25e,
-                _ => timber(x, y + 2),
+                (_, 0) => 0x82532c,
+                (_, 1) => 0xc39057,
+                (_, 2 | 15) | (0 | 15, _) => 0x916134,
+                (1 | 14, _) => 0xb3854b,
+                _ => oak(x, y + 1),
             }
         }
     }
