@@ -93,13 +93,14 @@ async fn crafted_diamonds_reach_both_chats_only_on_the_first_accepted_deposit() 
     let host = RunningHost::start(cfg.clone()).await?;
     let target = || Target::direct(host.address, String::new());
     let scout = root.path().join("scout");
-    let (mut player, _) = Client::connect(target(), "Scout", &scout).await?;
+    let (mut player, arrival) = Client::connect(target(), "Scout", &scout).await?;
     let (mut witness, _) = Client::connect(target(), "Miner", &root.path().join("miner")).await?;
     let input = |cmd| Input {
         command: Some(cmd),
         ..Default::default()
     };
     let goal = Goal::Diamonds;
+    assert!(!arrival.completed.has(goal));
     let message = format!("Achievement unlocked · Scout · {}", goal.title());
     let notices =
         |frame: &rustcraft_net::Frame| frame.chat.iter().filter(|s| **s == message).count();
@@ -159,7 +160,8 @@ async fn crafted_diamonds_reach_both_chats_only_on_the_first_accepted_deposit() 
 
     let host = RunningHost::start(cfg).await?;
     let target = Target::direct(host.address, String::new());
-    let (mut player, _) = Client::connect(target, "Scout", &scout).await?;
+    let (mut player, arrival) = Client::connect(target, "Scout", &scout).await?;
+    assert!(arrival.completed.has(goal));
     let restored = player.exchange(idle).await?;
     assert!(restored.explorer.journal.has(goal));
     assert_eq!(restored.explorer.pack.items.belt[1], diamonds(9));
