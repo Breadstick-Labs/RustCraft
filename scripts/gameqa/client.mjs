@@ -148,10 +148,13 @@ export function checkJournal(rgb, hidden) {
     }
     return hits
   }
+  // The stone menu uses white and light gray for controls. The goal
+  // captions retain the warmer paper color, or green after completion.
+  const control = (r, g, b) => Math.min(r, g, b) > 192 && Math.max(r, g, b) - Math.min(r, g, b) <= 7
   const paper = (r, g, b) => r > 198 && g > 186 && b > 153 && r > b
   const green = (r, g, b) => r > 80 && g > 165 && b > 80 && Math.abs(r - b) < 25 && g > r + 48
-  if (pixels(402, 27, 200, 38, paper) < 650 || pixels(645, 72, 68, 40, paper) < 70 ||
-      pixels(401, 116, 158, 35, paper) < 210 || pixels(584, 116, 140, 35, paper) < 260) {
+  if (pixels(402, 27, 200, 38, control) < 650 || pixels(645, 72, 68, 40, control) < 70 ||
+      pixels(401, 116, 158, 35, control) < 210 || pixels(584, 116, 140, 35, control) < 260) {
     throw Error('Missing journal heading, controls or completion count')
   }
   const completed = pixels(420, 176, 245, 28, green)

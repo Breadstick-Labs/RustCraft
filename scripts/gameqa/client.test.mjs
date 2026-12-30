@@ -79,12 +79,16 @@ test('journal filters the completed pack while preserving the controls and the n
   const green = [144, 238, 144]
   const fill = [20, 32, 48]
   assert.throws(() => checkJournal(rgb, false), /heading/)
-  rect(rgb, 405, 37, 140, 8, paper)
-  rect(rgb, 656, 91, 30, 6, paper)
-  rect(rgb, 405, 128, 148, 5, paper)
-  rect(rgb, 590, 128, 110, 6, paper)
+  const white = [255, 255, 255]
+  const gray = [235, 235, 235]
+  rect(rgb, 405, 37, 140, 8, white)
+  rect(rgb, 656, 91, 30, 6, white)
+  rect(rgb, 405, 128, 148, 5, gray)
+  rect(rgb, 590, 128, 110, 6, gray)
   assert.throws(() => checkJournal(rgb, false), /completed pack/)
   rect(rgb, 423, 188, 221, 4, green)
+  assert.throws(() => checkJournal(rgb, false), /next journal/)
+  rect(rgb, 423, 214, 105, 4, gray)
   assert.throws(() => checkJournal(rgb, false), /next journal/)
   rect(rgb, 423, 214, 105, 4, paper)
   assert.equal(checkJournal(rgb, false), 'completed')
@@ -94,6 +98,8 @@ test('journal filters the completed pack while preserving the controls and the n
   rect(rgb, 423, 188, 105, 4, paper)
   assert.equal(checkJournal(rgb, true), 'unfinished')
   rect(rgb, 590, 128, 110, 6, fill)
+  assert.throws(() => checkJournal(rgb, true), /controls/)
+  rect(rgb, 590, 128, 110, 6, paper)
   assert.throws(() => checkJournal(rgb, true), /controls/)
 })
 
