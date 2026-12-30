@@ -377,3 +377,33 @@ fn vines_choose_an_available_backing_and_never_spend_on_duplicate_faces() {
     assert_eq!(at(&mut w, BELOW).vine_faces(), 16);
     assert_eq!(actor.pack.items.belt[0], Some(Stack::one(106)));
 }
+
+#[test]
+fn a_vine_with_all_five_panels_keeps_its_cell() {
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let mut w = World::with_generator(1, Generator::Void);
+    for [x, y, z] in [
+        [1, 116, -2],
+        [-1, 116, -2],
+        [0, 116, -3],
+        [0, 116, -1],
+        ABOVE,
+    ] {
+        w.set(x, y, z, Stone);
+    }
+    w.set(0, 116, -2, Block::vine(1 | 2 | 16 | 32).unwrap());
+    actor.pack.items.belt[0] = Some(Stack::one(106));
+    assert_eq!(place(&mut life, &mut w, &mut actor, ABOVE, P), Some(P));
+    let full = at(&mut w, P);
+    assert_eq!(full.vine_faces().count_ones(), 5);
+    assert_eq!(actor.pack.items.belt[0], None);
+
+    actor.pack.items.belt[0] = Some(Stack::one(4));
+    assert_eq!(place(&mut life, &mut w, &mut actor, P, P), None);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(4)));
+    assert_eq!(place(&mut life, &mut w, &mut actor, P, BELOW), Some(BELOW));
+    assert_eq!(at(&mut w, P), full);
+    assert_eq!(at(&mut w, BELOW), Cobblestone);
+    assert_eq!(actor.pack.items.belt[0], None);
+}

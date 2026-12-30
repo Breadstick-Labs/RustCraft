@@ -1273,6 +1273,7 @@ fn vine_masks_target_only_marked_faces_and_return_one_cutting_per_cell() {
             continue;
         };
         assert_eq!(b.vine_faces(), mask);
+        assert_eq!(placement::replaceable(b), mask.count_ones() < 5);
         assert_eq!(placement::pick(b), Some(Stack::one(106)));
         assert!(b.ticks_randomly());
         assert!(shape::at(b, [Block::Air; 4], true).parts().is_empty());
