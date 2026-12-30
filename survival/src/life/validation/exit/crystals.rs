@@ -29,6 +29,8 @@ fn only_lethal_healing_crystal_recoil_can_credit_a_bystander() {
         (Difficulty::Peaceful, None, None),
         (Difficulty::Normal, Some(37), Some(37)),
         (Difficulty::Peaceful, Some(37), Some(37)),
+        (Difficulty::Normal, Some(8), Some(23)),
+        (Difficulty::Peaceful, Some(8), None),
     ] {
         let (mut life, mut w, crystal) = healing();
         life.rules.difficulty = difficulty;
@@ -51,6 +53,8 @@ fn only_lethal_healing_crystal_recoil_can_credit_a_bystander() {
             (a, p)
         });
         life.launch_projectile(crystal, [0.5, 0., 0.], 262, shooter);
+        // Player 8 left after shooting, before impact.
+        life.set_combat_roster(players.iter().map(|(a, _)| a.owner));
         life.tick_players(&mut w, players.iter().map(|(a, p)| (a, p)));
         assert_eq!(life.encounter.dragon.as_ref().unwrap().health, 0);
         for (a, _) in &mut players {
@@ -62,7 +66,7 @@ fn only_lethal_healing_crystal_recoil_can_credit_a_bystander() {
         let mut life: Life = reload(&life);
         life.tick_players(&mut w, players.iter().map(|(a, p)| (a, p)));
         assert_eq!(life.blasts().len(), 1);
-        assert_eq!(life.blasts()[0].player, shooter);
+        assert_eq!(life.blasts()[0].player, shooter.filter(|&id| id != 8));
         assert!(life.encounter.crystal_owners.is_empty());
     }
 }

@@ -90,7 +90,7 @@ fn creeper(life: &mut Life) -> u64 {
 #[test]
 fn tnt_waits_for_a_real_kill_and_credits_the_igniter_once_after_reload() {
     use crate::progress::Goal;
-    for source in [None, Some((259, 0)), Some((385, 8))] {
+    for source in [None, Some((259, 0)), Some((385, 8)), Some((385, 9))] {
         let (mut life, mut world, mut actor) = setup();
         assert!(life.change(&mut world, TARGET, Block::Tnt));
         if let Some((item, owner)) = source {
@@ -121,13 +121,17 @@ fn tnt_waits_for_a_real_kill_and_credits_the_igniter_once_after_reload() {
         assert!(life.blasts().is_empty());
         life.deliver_progress(&mut actor);
         assert!(!actor.journal.has(Goal::Enemy));
+        // Only 9 has left by the time the fuse runs out. The source for
+        // the next blast is resolved independently of the saved primer.
+        life.set_combat_roster([71, 8, earlier.owner].into_iter());
+        let credited = source.map(|_| actor.owner).filter(|&id| id != 9);
         life.tick(&mut world, &[USE.feet]);
         assert_eq!(life.blasts().len(), 1);
-        assert_eq!(life.blasts()[0].player, source.map(|_| actor.owner));
+        assert_eq!(life.blasts()[0].player, credited);
         assert!(!life.entities.iter().any(|e| e.id == id && e.health != 0));
         for (a, wins) in [
-            (&mut actor, source.is_some()),
-            (&mut earlier, source.is_none()),
+            (&mut actor, credited.is_some()),
+            (&mut earlier, credited.is_none()),
         ] {
             life.deliver_progress(a);
             assert_eq!(a.journal.has(Goal::Adventure), wins, "{source:?}");

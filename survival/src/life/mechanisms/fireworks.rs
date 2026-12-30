@@ -267,7 +267,7 @@ impl Life {
                     .map_or(damage, |h| h.physical_damage(damage));
                 let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
-                if landed && let Some(owner) = blast.owner {
+                if landed && let Some(owner) = self.combat_roster.resolve(blast.owner) {
                     self.recent_hits
                         .credit(e.id, self.time, owner, true, e.health == 0);
                     self.flowers.rose_mobs.remove(&e.id);
@@ -313,7 +313,7 @@ impl Life {
             && damage > 0
             && a.apply_hit(damage, 3, true)
         {
-            if let Some(owner) = owner {
+            if let Some(owner) = self.combat_roster.resolve(owner) {
                 a.attacked_by(Combatant::Player(owner));
             }
             true

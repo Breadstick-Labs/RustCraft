@@ -694,7 +694,7 @@ pub struct Life {
     #[serde(default, skip_serializing_if = "achievements::Pending::is_empty")]
     achievements: achievements::Pending,
     #[serde(skip)]
-    combat_roster: Vec<u64>,
+    combat_roster: achievements::CombatRoster,
     #[serde(default)]
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
     /// Victim to Looting rank until this turn's wildlife cleanup.
@@ -2366,7 +2366,8 @@ impl Life {
             a.creative_fall(player.as_deref(), motion);
             a.pending_fall = 0;
             a.falling = false;
-            self.alchemy.live_actor(a, feet, self.rules.pvp);
+            self.alchemy
+                .live_actor(a, feet, self.rules.pvp, &self.combat_roster);
             self.tick_effects(a, feet);
             self.collect_experience(a, feet);
             if w.sulfur_gas(feet, 0.3, a.body_height()) {
@@ -2601,12 +2602,13 @@ impl Life {
                 }
                 // A shield bounce skips the defender on the return path.
                 // Only redirected spells change their actual owner.
-                let source = match e.body {
+                let shooter = match e.body {
                     Body::Shot { kind, .. } => flight.spell_owner(Some(kind)),
                     _ => self.throwers.get(&e.id).copied(),
                 };
-                let incoming = if let Some(owner) = source {
-                    Some(Combatant::Player(owner))
+                let source = self.combat_roster.resolve(shooter);
+                let incoming = if shooter.is_some() {
+                    source.map(Combatant::Player)
                 } else if let Some((id, _)) = flight.source {
                     Some(Combatant::Mob(id))
                 } else if matches!(e.body, Body::Thrown { .. })
@@ -2714,8 +2716,8 @@ impl Life {
                                 self.achievements
                                     .shaft_hit(player, self.tridents.contains_key(&e.id));
                             }
-                        } else if let Some((source, _)) = flight.source {
-                            attacker = Some(source);
+                        } else if let Some(Combatant::Mob(id)) = incoming {
+                            attacker = Some(id);
                         }
                     }
                     a.vitals.fatal(match (e.body, flight.source) {

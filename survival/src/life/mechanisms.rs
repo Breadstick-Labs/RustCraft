@@ -1196,9 +1196,12 @@ impl Life {
     pub(super) fn apply_blast_from(
         &mut self,
         w: &mut World,
-        blast: rustcraft_voxel::machines::Blast,
+        mut blast: rustcraft_voxel::machines::Blast,
         source: BlastSource,
     ) {
+        // A fuse stores the primer across reloads. An absent primer must
+        // not replace a still valid earlier hit or join a raid at detonation.
+        blast.player = self.combat_roster.resolve(blast.player);
         let attacker = if let Some(owner) = blast.player {
             Some(BlastAttack::Player(owner))
         } else {
@@ -1579,6 +1582,7 @@ impl Life {
                 // The dragon has a multipart collision model. Clip its
                 // existing samples at the first ordinary intersection.
                 if self.encounter.dragon.is_some() || !self.encounter.summons.is_empty() {
+                    let shooter = self.combat_roster.resolve(shooter);
                     let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
                     let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
                     for n in 1..=steps {
@@ -1990,6 +1994,9 @@ impl Life {
             let mut killed = None;
             let mut broken_stand = None;
             let mut resin = None;
+            // Keep physical ownership for return, pickup and PvP rules.
+            // Only a connected thrower can supersede the last combatant.
+            let attacker = self.combat_roster.resolve(self.throwers.get(&id).copied());
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
                 self.cut_knot(p);
@@ -2175,27 +2182,27 @@ impl Life {
                                 damage
                             };
                         self.captain_impacts.record(e, before_push);
-                        if landed && let Some(owner) = self.throwers.get(&id) {
+                        if landed && let Some(owner) = attacker {
                             if item == 262 {
                                 self.achievements
-                                    .shaft_hit(*owner, self.tridents.contains_key(&id));
+                                    .shaft_hit(owner, self.tridents.contains_key(&id));
                             }
                             self.horde.struck(
                                 e,
                                 self.brains.get(&e.id),
-                                *owner,
+                                owner,
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                                 self.rules,
                             );
                             self.flowers.rose_mobs.remove(&e.id);
                             self.recent_hits
-                                .credit(e.id, self.time, *owner, true, e.health == 0);
+                                .credit(e.id, self.time, owner, true, e.health == 0);
                             if e.glow_squid() {
                                 e.squirt();
                             }
                             alarm = Some((
                                 e.id,
-                                *owner,
+                                owner,
                                 e.villager().is_some().then_some(before_push),
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                             ));
@@ -2213,7 +2220,7 @@ impl Life {
                         }
                         if damage > 0
                             && e.health == 0
-                            && let Some(&owner) = self.throwers.get(&id)
+                            && let Some(owner) = attacker
                         {
                             killed = Some((e.clone(), owner, kind, projectile_kill));
                             if projectile_kill
