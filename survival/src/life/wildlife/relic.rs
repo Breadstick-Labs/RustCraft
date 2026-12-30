@@ -171,12 +171,18 @@ impl Relics {
         self.vaults.remove(&p);
     }
 
-    pub(in crate::life) fn all_village_effects(&self, owner: u64, now: u64) -> bool {
+    /// Active levels and remaining ticks. A full bottle can outlast u16.
+    pub(in crate::life) fn village_effects(&self, owner: u64, now: u64) -> [(u8, u32); 4] {
         let (bad, trial) = self.omen_timers(owner, now);
-        bad.is_some()
-            && trial > 0
-            && self.raid_omens.contains_key(&owner)
-            && self.hero_level(owner) > 0
+        let raid = self.raid_omens.get(&owner).map_or((0, 0), |omen| {
+            (omen.amplifier + 1, u32::from(omen.remaining))
+        });
+        [
+            bad.unwrap_or_default(),
+            (0, trial),
+            raid,
+            self.hero_timer(owner),
+        ]
     }
 
     // Only expose the active tier. An expired entry can still be present

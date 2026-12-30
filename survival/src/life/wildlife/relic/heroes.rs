@@ -62,9 +62,13 @@ impl Relics {
     }
 
     pub(in crate::life::wildlife) fn hero_level(&self, owner: u64) -> u8 {
+        self.hero_timer(owner).0
+    }
+
+    pub(super) fn hero_timer(&self, owner: u64) -> (u8, u32) {
         self.heroes
             .get(&owner)
-            .and_then(|hero| hero.0.iter().rposition(|&v| v > 0))
-            .map_or(0, |i| i as u8 + 1)
+            .and_then(|hero| hero.0.iter().enumerate().rfind(|(_, v)| **v > 0))
+            .map_or((0, 0), |(i, &ticks)| (i as u8 + 1, u32::from(ticks)))
     }
 }
