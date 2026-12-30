@@ -38,8 +38,8 @@ For a closer look, pause at frame 54 of Breakwater to see the piston heads and a
 One switch sends a pulse through 16 banks of 18 upward-facing sticky pistons. A second switch locks the entry repeater from the side. Watch the drive lever stay on while the first bank waits for the lock to release.
 
 - Place the drive at `(-26,0,0)`, pointing into an eastward repeater at `(-25,0,0)`. The lock lever at `(-25,0,-2)` feeds a southward repeater at `(-25,0,-1)`. Both repeaters use setting 1. Put dust at `(-24,0,0)`.
-- Number the banks from 0 through 15. For each bank set `x = 3 × bank − 22`. Place an eastward repeater at `(x−1,0,0)` on setting 1 in the first bank and setting 2 thereafter. Run dust from `(x,0,−9)` through `(x,0,9)`. The tap at `(x+1,0,0)` continues the signal to the next bank.
-- At each nonzero Z along the line, put a sticky piston one block east of the dust. Put a movable cap on each piston. The first bank takes four game ticks to lift or return. Each further bank adds four. Wire strength falls from 14 beside the center to 6 at the ends.
+- Number the banks from 0 through 15. For each bank set `x = 3 × bank − 22`. Place an eastward repeater at `(x−1,0,0)` on setting 1 in the first bank and setting 2 thereafter. Put dust at `(x,0,0)` and `(x+1,0,0)` to carry the signal to the next bank.
+- Run a row of stone from `(x,0,−9)` through `(x,0,9)`, leaving the center dust in place. Lay dust on top of the stone and put a sticky piston one block east of each stone. The dust powers the stone underneath it, which drives the adjacent piston. Put a movable cap on each piston. The first bank takes four game ticks to lift or return. Each further bank adds four. Wire strength falls from 14 beside the center to 6 at the ends.
 
 | Input | First bank | Last bank |
 | --- | --- | --- |

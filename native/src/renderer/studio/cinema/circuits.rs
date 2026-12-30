@@ -100,12 +100,13 @@ impl Scene {
                 check()?;
                 let x = 3 * i - 22;
                 self.relay(x - 1, 0, if i == 0 { 1 } else { 2 })?;
+                self.component(x, 0, 0, RedstoneWire);
                 self.component(x + 1, 0, 0, RedstoneWire);
-                for z in -9_i32..=9 {
-                    self.component(x, 0, z, RedstoneWire);
-                    if z == 0 {
-                        continue;
-                    }
+                for z in (-9_i32..=9).filter(|&z| z != 0) {
+                    // Carry each side rail on stone. The support powers its
+                    // neighboring piston even where dust runs parallel to it.
+                    self.set(x, 0, z, Stone);
+                    self.component(x, 1, z, RedstoneWire);
                     self.component(x + 1, 0, z, StickyPistonUp);
                     let cap = match z.abs() {
                         1 | 9 => GoldBlock,

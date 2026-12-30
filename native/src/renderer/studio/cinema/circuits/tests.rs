@@ -5,8 +5,8 @@ fn read(scene: &Scene, [x, y, z]: [i32; 3]) -> Block {
     scene.world.loaded_block(p.to_array()).unwrap()
 }
 
-fn signal(scene: &Scene, x: i32, z: i32) -> u8 {
-    let p = scene.origin + IVec3::new(x, 0, z);
+fn signal(scene: &Scene, [x, y, z]: [i32; 3]) -> u8 {
+    let p = scene.origin + IVec3::new(x, y, z);
     scene.life.machines.signal(p.to_array())
 }
 
@@ -36,11 +36,16 @@ fn verify_gate(source: &str, input: impl Fn(u64) -> bool) -> Result<()> {
                     assert_eq!(read(&scene, [x + 1, 2, z]), Air);
                 }
                 let level = if up { 15 - z.unsigned_abs() as u8 } else { 0 };
+                assert_eq!(read(&scene, [x, 0, z]), Stone);
                 assert_eq!(
-                    read(&scene, [x, 0, z]),
+                    read(&scene, [x, 1, z]),
                     if up { LitWire } else { RedstoneWire }
                 );
-                assert_eq!(signal(&scene, x, z), level, "tick {t}, bank {i}, row {z}");
+                assert_eq!(
+                    signal(&scene, [x, 1, z]),
+                    level,
+                    "tick {t}, bank {i}, row {z}"
+                );
                 if head {
                     banks |= 1 << i;
                 }
@@ -82,7 +87,7 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
                         read(&scene, [tap, 0, z]),
                         if live { LitWire } else { RedstoneWire }
                     );
-                    assert_eq!(signal(&scene, tap, z), level);
+                    assert_eq!(signal(&scene, [tap, 0, z]), level);
                     for dz in [-1, 1] {
                         let lamp = read(&scene, [tap, 0, z + dz]);
                         assert_eq!(
