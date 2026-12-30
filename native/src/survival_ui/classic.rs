@@ -3,29 +3,8 @@
 use super::*;
 use egui::{Painter, Pos2, Rect, vec2};
 
-pub(super) const INK: Color32 = Color32::from_gray(55);
-pub(super) const FACE: Color32 = Color32::from_gray(198);
-pub(super) const WELL: Color32 = Color32::from_gray(139);
+pub(super) use crate::game_app::theme::stone::{FACE, INK, WELL, bevel};
 pub(super) const BOARD: Color32 = Color32::from_rgb(81, 72, 56);
-
-pub(super) fn bevel(p: &Painter, r: Rect, depth: f32, light: Color32, dark: Color32) {
-    for (pos, size, color) in [
-        (r.min, vec2(r.width(), depth), light),
-        (r.min, vec2(depth, r.height()), light),
-        (
-            r.right_top() - vec2(depth, 0.),
-            vec2(depth, r.height()),
-            dark,
-        ),
-        (
-            r.left_bottom() - vec2(0., depth),
-            vec2(r.width(), depth),
-            dark,
-        ),
-    ] {
-        p.rect_filled(Rect::from_min_size(pos, size), 0., color);
-    }
-}
 
 pub(super) fn well(p: &Painter, r: Rect, active: bool, selected: bool) {
     if !p.clip_rect().intersects(r) {

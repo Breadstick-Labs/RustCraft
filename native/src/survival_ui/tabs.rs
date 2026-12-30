@@ -74,9 +74,9 @@ impl Tab {
                 let p = ui.painter();
                 let focus = response.hovered() || response.has_focus();
                 let fill = match (active, focus) {
-                    (true, _) => crate::game_app::theme::SELECTED,
-                    (_, true) => crate::game_app::theme::RIDGE,
-                    _ => crate::game_app::theme::NIGHT,
+                    (true, _) => ui.visuals().selection.bg_fill,
+                    (_, true) => ui.visuals().widgets.inactive.bg_fill,
+                    _ => ui.visuals().extreme_bg_color,
                 };
                 p.rect_filled(r, 0., fill);
                 crate::game_app::theme::tab_edges(&response, ui, active);

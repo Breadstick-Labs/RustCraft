@@ -249,6 +249,7 @@ impl Preferences {
         let screen = ctx.screen_rect().size();
         let width = (screen.x - 48.).clamp(240., 516.);
 
+        crate::game_app::theme::dim(ctx);
         egui::Area::new("settings-panel".into())
             .movable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -364,8 +365,7 @@ impl Preferences {
                         } else {
                             "Restore defaults"
                         };
-                        if cols[0]
-                            .add_sized([cols[0].available_width(), 36.], egui::Button::new(restore))
+                        if crate::game_app::theme::action_button(&mut cols[0], restore, false)
                             .on_hover_text("Restore defaults")
                             .clicked()
                         {
