@@ -202,6 +202,9 @@ fn break_block(
         .collect();
     assert!(drops.iter().copied().all(Stack::valid), "{b:?}: {drops:?}");
     drops.sort_by_key(|s| s.id);
+    if b == Block::UnstableTnt {
+        assert!(life.machines.primed(time).eq([(hit, 80)]));
+    }
     if matches!(b.launch_id(), 215 | 217) && held.is_some_and(|s| matches!(s.id, 278 | 279)) {
         assert_eq!(
             player.pack.items.belt[0], held,
@@ -291,7 +294,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 4329..=4334 => {
                     assert!(drops.is_empty(), "{b:?}");
                     let silk = break_block(&mut w, b, silk_pick, 5, Block::Air).1;
-                    assert_eq!(silk, [Stack::one(id)], "{b:?} with Silk Touch");
+                    let mut expected = Stack::one(id);
+                    if id == 4334 {
+                        expected.count = b.sculk_faces().count() as u8;
+                    }
+                    assert_eq!(silk, [expected], "{b:?} with Silk Touch");
                 }
                 4327 => {
                     assert!(drops.is_empty(), "{b:?}");
@@ -388,6 +395,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(drops, [crate::life::BONE_MEAL, Stack::one(id)], "{b:?}");
                 }
                 _ if b.infested_host().is_some() => assert!(drops.is_empty(), "{b:?}"),
+                46 if b == Block::UnstableTnt => {
+                    assert!(drops.is_empty());
+                    let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Air);
+                    assert!(silk.is_empty());
+                }
                 92 if let Some((id, _)) = b.cake_candle() => {
                     assert_eq!(drops, [Stack::one(id)], "{b:?}");
                     let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Stone);
@@ -575,9 +587,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         4307 | 4308 => 653,
                         _ => placement::pick(b).expect("placeable inventory form").id,
                     };
-                    let variant = if matches!(id, 21 | 4108) {
-                        4
-                    } else if item == id || matches!(id, 26 | 43 | 63 | 64 | 68 | 212 | 213) {
+                    let variant = if item == id || matches!(id, 26 | 43 | 63 | 64 | 68 | 212 | 213)
+                    {
                         u64::from(b.variant())
                     } else {
                         0
@@ -691,7 +702,7 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
                 let (ticks, drops) = break_block(&mut w, b, gear, t, Block::Stone);
                 assert!(ticks.is_some());
                 assert_eq!(drops.len(), 1, "{b:?}");
-                assert_eq!(drops[0].id, item, "{b:?}");
+                assert_eq!((drops[0].id, drops[0].meta), (item, 0), "{b:?}");
                 let count = drops[0].count;
                 assert!(
                     (lo..=max).contains(&count),
