@@ -2345,7 +2345,7 @@ impl Life {
         }
         self.record_progress(a, feet);
         self.channel_effects(w, a, feet);
-        self.explore(w, a, feet, motion);
+        self.explore(w, a, feet, motion, player.as_deref());
         a.sprint_swim = false;
         a.sprinting_now = false;
         if self.swimmers_in_tow.remove(&a.owner) && a.vitals.health > 0 {

@@ -6,8 +6,9 @@ use crate::{
     life::{Descent, Life, Point, World, cell},
 };
 use rustcraft_voxel::{
-    Block, ChunkPos, Generator,
+    ChunkPos, Generator,
     climate::Habitat,
+    player::{Player, PlayerBody, powder_support},
     structures::{Kind, Site, sites_in},
 };
 use serde::{Deserialize, Serialize};
@@ -195,6 +196,7 @@ impl Life {
         a: &mut Explorer,
         feet: Point,
         motion: Descent,
+        player: Option<&Player>,
     ) {
         if a.vitals.health == 0 {
             return;
@@ -204,7 +206,11 @@ impl Life {
         if motion.honey_slide && self.time.is_multiple_of(20) {
             a.achieve(Goal::HoneySlide);
         }
-        if w.generator().is_end() && w.loaded_block(cell(feet)) == Some(Block::EndGateway) {
+        if w.generator().is_end()
+            && (motion.gateway
+                || PlayerBody::at(feet, player.map_or_else(|| a.prone(), Player::prone))
+                    .touches_gateway(w))
+        {
             a.achieve(Goal::Gateway);
         }
         if a.gear.active(Effect::Levitation).is_some() {
@@ -230,8 +236,10 @@ impl Life {
                 a.achieve(goal);
             }
             if a.gear.armor[3].is_some_and(|s| s.id == 301 && s.valid())
-                && w.loaded_block([x, (feet[1] - 0.01).floor() as i32, z])
-                    == Some(Block::PowderSnow)
+                && a.mount.is_none()
+                && !a.flying
+                && player.is_none_or(|p| p.grounded() && !p.sneaking)
+                && powder_support(w, feet)
             {
                 a.achieve(Goal::PowderWalk);
             }
