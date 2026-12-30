@@ -255,6 +255,75 @@ fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
 }
 
 #[test]
+fn a_closed_door_can_drop_through_its_own_vacated_upper_half() {
+    let d = [1, 0, 0];
+    for adhesive in [false, true] {
+        let mut w = World::new(121);
+        let mut life = build(&mut w, d, StickyPiston, 0);
+        let foot = pos(d, if adhesive { 2 } else { 1 });
+        let [x, y, z] = foot;
+        let (top, upper) = IronDoor.door_partner(foot).unwrap();
+        if adhesive {
+            place(&mut w, pos(d, 1), SlimeBlock);
+        }
+        for p in [[x + 1, y, z], [x, y - 1, z], [x, y, z - 1], [x, y, z + 1]] {
+            place(&mut w, p, Bedrock);
+        }
+        place(&mut w, foot, IronDoor);
+        place(&mut w, top, upper);
+        life.time = 1;
+        life.step_machines(&mut w, &[]);
+        assert_eq!(
+            at(&mut w, foot),
+            if adhesive { SlimeBlock } else { PistonHeadEast }
+        );
+        assert_eq!(at(&mut w, top), Air);
+        assert_eq!(life.entities.len(), 1);
+        assert_eq!(life.entities[0].at, center(top));
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+    }
+}
+
+#[test]
+fn two_branches_wait_for_one_real_door_outlet_across_reload() {
+    let d = [1, 0, 0];
+    for open_top in [false, true] {
+        let mut w = World::new(121);
+        let mut life = build(&mut w, d, StickyPiston, 0);
+        let foot = pos(d, 2);
+        let [x, y, z] = foot;
+        let (top, upper) = IronDoor.door_partner(foot).unwrap();
+        for level in [y, y + 1] {
+            place(&mut w, [x - 1, level, z], SlimeBlock);
+            place(&mut w, [x + 1, level, z], Bedrock);
+            place(&mut w, [x, level, z - 1], Bedrock);
+            place(&mut w, [x, level, z + 1], Bedrock);
+        }
+        place(&mut w, [x, y - 1, z], Bedrock);
+        place(&mut w, [x, y + 2, z], Bedrock);
+        place(&mut w, foot, IronDoor);
+        place(&mut w, top, upper);
+        life.time = 1;
+        life.step_machines(&mut w, &[]);
+        assert_eq!(at(&mut w, foot), IronDoor);
+        assert_eq!(at(&mut w, top), upper);
+        assert!(life.entities.is_empty());
+        save(&mut w, &mut life);
+        let exit = [x + 1, y + i32::from(open_top), z];
+        place(&mut w, exit, Air);
+        for step in 2..=3 {
+            life.time = step;
+            life.step_machines(&mut w, &[]);
+            assert_eq!(at(&mut w, foot), SlimeBlock);
+            assert_eq!(at(&mut w, top), SlimeBlock);
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(life.entities[0].at, center(exit));
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+        }
+    }
+}
+
+#[test]
 fn a_sticky_piston_breaks_supported_spikes_and_scaffolding_once() {
     let d = [1, 0, 0];
     for block in [

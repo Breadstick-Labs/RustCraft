@@ -9,6 +9,27 @@ struct Assembly {
     broken: Vec<(Cell, Block)>,
 }
 
+impl Assembly {
+    // If two branches hit one pair, either impact can release its single
+    // drop. Remove a sealed impact only while the matching one remains
+    // in the plan. Two sealed impacts still stall the whole assembly.
+    fn check_outlets(&mut self, w: &mut World, stroke: Stroke) -> bool {
+        let mut i = 0;
+        while let Some(&(p, block)) = self.broken.get(i) {
+            if !Machines::needs_outlet(block) || stroke.has_outlet(w, p) {
+                i += 1;
+            } else if Machines::displaced_partner(p, block)
+                .is_some_and(|pair| self.broken.contains(&pair))
+            {
+                self.broken.remove(i);
+            } else {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 impl Machines {
     fn assembly(&self, w: &mut World, base: Cell, start: Cell, delta: Cell) -> Option<Assembly> {
         let mut moving = vec![start];
@@ -83,7 +104,7 @@ impl Machines {
         } else {
             offset(head, direction, 1)
         };
-        let Some(plan) = self.assembly(w, base, start, delta) else {
+        let Some(mut plan) = self.assembly(w, base, start, delta) else {
             // A distant branch may be unblocked without notifying the base.
             if extend {
                 self.due
@@ -94,14 +115,7 @@ impl Machines {
             return false;
         };
         let stroke = Stroke::assembly(extend.then_some(head), delta, &plan.moving);
-        if plan.broken.iter().any(|&(p, b)| {
-            !b.is_fluid()
-                && b.coral().is_none()
-                && !matches!(b.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
-                && !b.is_fire()
-                && !stroke.has_outlet(w, p)
-        }) || !push(w, stroke)
-        {
+        if !plan.check_outlets(w, stroke) || !push(w, stroke) {
             if extend {
                 self.due
                     .entry(time.saturating_add(1))
