@@ -8,7 +8,9 @@ pub(super) fn breeze(m: &mut Model) {
     let dusk = [82, 80, 159];
     let mask = m.vertices.len();
     m.block([0, 33, 0], [15, 14, 15], [46, 42, 90]);
-    m.block([0, 40, 1], [17, 5, 17], dusk);
+    // Let the lower rim overhang the mask. When the faces lie in
+    // the same plane, the mask can show through as the head turns.
+    m.block([0, 40, 0], [17, 5, 17], dusk);
     m.block([0, 43, 4], [14, 4, 15], sky);
     m.taper([0, 44, 4], [5, 48, 13], [7., 2.], cloud);
 

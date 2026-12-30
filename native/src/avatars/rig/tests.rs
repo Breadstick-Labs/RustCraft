@@ -76,7 +76,7 @@ fn breeze_keeps_the_crown_in_front_of_the_mask_at_both_scales() {
             let cloud = mesh[i + 36];
             assert_eq!(mask.motion, cloud.motion);
             assert_eq!(mask.color[3] & 63, cloud.color[3] & 63);
-            assert!(cloud.pos[2] < mask.pos[2] || cloud.color[3] >> 6 > mask.color[3] >> 6);
+            assert!(cloud.pos[2] < mask.pos[2]);
         }
     }
 }
