@@ -29,6 +29,35 @@ pub(super) fn shooter_distance(
         .map_or(0., |p| (p[0] - at[0]).hypot(p[2] - at[2]))
 }
 
+/// All projectile paths score the same block contact. The signal comes
+/// from this hit, and the distance uses the shooter at impact.
+pub(super) struct TargetHit {
+    pub(super) block: Cell,
+    pub(super) at: Point,
+    pub(super) arrow: bool,
+    pub(super) owner: Option<u64>,
+    pub(super) origin: Option<Point>,
+}
+
+impl TargetHit {
+    pub(super) fn apply(
+        self,
+        w: &mut World,
+        time: u64,
+        machines: &mut rustcraft_voxel::machines::Machines,
+        observers: &[wildlife::Observer],
+        progress: &mut achievements::Pending,
+    ) {
+        if machines.hit_target(w, self.block, self.at, self.arrow, time)
+            && w.loaded_block(self.block) == Some(Block::target(15))
+            && let Some(owner) = self.owner
+            && shooter_distance(observers, owner, self.at, self.origin.as_ref()) >= 30.
+        {
+            progress.award(owner, Goal::Bullseye);
+        }
+    }
+}
+
 mod cart_damage;
 pub(super) mod cart_ignition;
 mod debris;
@@ -355,7 +384,7 @@ impl Life {
         self.arrow_flights.remove(&self.next_id);
         if let Some(owner) = owner {
             self.throwers.insert(self.next_id, owner);
-            if item == 262 {
+            if matches!(item, 262 | crate::fireworks::ROCKET) {
                 self.arrow_starts.insert(self.next_id, at);
             }
         }
@@ -1752,10 +1781,10 @@ impl Life {
                         || b.is_solid()
                             && !(burning && (b.candle().is_some() || b.cake_candle().is_some()))
                 };
-            if let Some(p) = wall
+            if let Some((p, face)) = wall
                 .as_ref()
                 .or(surface.as_ref())
-                .map(|h| h.support)
+                .map(|h| (h.support, h.at))
                 .or_else(|| contact.and_then(|hit| hit.support))
                 .or_else(|| ball_hit.and_then(|h| h.support))
                 && !self.environment.hit_chorus(w, self.time, p)
@@ -1770,18 +1799,20 @@ impl Life {
                     velocity,
                 );
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
-                    if self.machines.hit_target(w, p, dest, item == 262, self.time)
-                        && w.loaded_block(p) == Some(Block::target(15))
-                        && let Some(&owner) = self.throwers.get(&projectile.id)
-                        && shooter_distance(
-                            observers,
-                            owner,
-                            dest,
-                            self.arrow_starts.get(&projectile.id),
-                        ) >= 30.
-                    {
-                        self.achievements.award(owner, Goal::Bullseye);
+                    TargetHit {
+                        block: p,
+                        at: face,
+                        arrow: item == 262,
+                        owner: self.throwers.get(&projectile.id).copied(),
+                        origin: self.arrow_starts.get(&projectile.id).copied(),
                     }
+                    .apply(
+                        w,
+                        self.time,
+                        &mut self.machines,
+                        observers,
+                        &mut self.achievements,
+                    );
                 } else if shatters_pot && at(w, p).launch_id() == 4328 {
                     shattered.push(p);
                     // Keep the stopped weapon through the impact. The normal

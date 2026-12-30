@@ -353,6 +353,62 @@ fn only_a_live_center_hit_from_thirty_metres_triggers_the_target() {
 }
 
 #[test]
+fn crossbow_rockets_score_at_the_target_face_before_their_burst() {
+    use crate::fireworks::ROCKET;
+    for (owner, distance, starred, earns) in [
+        (Some(17), 30., false, true),
+        (Some(17), 30., true, true),
+        (Some(17), 29.99, false, false),
+        (None, 30., true, false),
+    ] {
+        let mut w = range();
+        w.set(0, 117, -3, Block::target(0));
+        let mut l = Life::default();
+        let mut a = player(17);
+        let mut avatar = Player::new(71);
+        avatar.feet = [0.5, 116., distance - 2.];
+        let meta = if starred { (1 << 37) | (2 << 5) | 4 } else { 0 };
+        l.fire_rocket(
+            Stack::checked(ROCKET, meta, 1).unwrap(),
+            [0.5, 117.5, 0.5],
+            [0., 0., -4.],
+            owner,
+        );
+        let mut l = reload(&l);
+        l.tick_players(&mut w, [(&a, &avatar)]);
+        l.record_progress(&mut a, avatar.feet);
+        assert_eq!(w.loaded_block([0, 117, -3]), Some(Block::target(15)));
+        assert_eq!(a.journal.has(Goal::Bullseye), earns);
+        assert!(!a.journal.has(Goal::ShootArrow));
+    }
+}
+
+#[test]
+fn a_flight_one_rocket_can_reach_the_bullseye_at_crossbow_speed() {
+    let mut w = World::with_generator(71, Generator::Void);
+    w.set(0, 117, -3, Block::target(0));
+    let mut l = Life::default();
+    let mut a = player(17);
+    let mut avatar = Player::new(71);
+    avatar.feet = [0.5, 116., 28.];
+    l.fire_rocket(
+        Stack::one(crate::fireworks::ROCKET),
+        [0.5, 117.5, 28.],
+        [0., 0., -1.6],
+        Some(17),
+    );
+    for tick in 1..=19 {
+        l.tick_players(&mut w, [(&a, &avatar)]);
+        l.record_progress(&mut a, avatar.feet);
+        assert_eq!(a.journal.has(Goal::Bullseye), tick == 19, "tick {tick}");
+        if tick == 18 {
+            l = reload(&l);
+        }
+    }
+    assert_eq!(w.loaded_block([0, 117, -3]), Some(Block::target(15)));
+}
+
+#[test]
 fn ice_damage_uses_the_payload_and_the_correct_victim() {
     for (kind, ice) in [
         (Creature::Frostbite, true),
