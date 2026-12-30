@@ -94,7 +94,9 @@ fn verify_loom(source: &str, input: impl Fn(u64) -> u8) -> Result<()> {
                             },
                             "tick {t}, column {i}, bit {bit}"
                         );
-                        if lamp.emission() > 0 {
+                        // The display reads the powered texture. A powered
+                        // repeater no longer adds block light to its neighbors.
+                        if lamp == PoweredRepeater {
                             *word |= 1 << bit;
                         }
                     }

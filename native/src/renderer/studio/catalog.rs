@@ -781,9 +781,12 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     } else if block.is_trail_gravel() {
                         "Trail Ruins"
                     } else if block.is_rare_trail_gravel() {
-                        "Rare Trail Ruins"
+                        // Keep the full site searchable while leaving room for the face.
+                        search.push_str(" rare trail ruins");
+                        "Rare Trail"
                     } else if block.is_pyramid_sand() {
-                        "Desert Pyramid"
+                        search.push_str(" desert pyramid");
+                        "Pyramid"
                     } else {
                         "Empty"
                     };
@@ -1610,8 +1613,8 @@ mod tests {
             (Block::ColdRuinGravel, "Cold Ruin"),
             (Block::DesertWellSand, "Well"),
             (Block::TrailGravel, "Trail Ruins"),
-            (Block::RareTrailGravel, "Rare Trail Ruins"),
-            (Block::DesertPyramidSand, "Desert Pyramid"),
+            (Block::RareTrailGravel, "Rare Trail"),
+            (Block::DesertPyramidSand, "Pyramid"),
         ] {
             for i in 0..19 {
                 let row = &poses[base as usize + i];
@@ -1643,6 +1646,14 @@ mod tests {
                     base == Block::ColdRuinGravel
                 );
                 assert_eq!(row.matches("well", &entries), base == Block::DesertWellSand);
+                assert_eq!(
+                    row.matches("rare trail ruins", &entries),
+                    base == Block::RareTrailGravel
+                );
+                assert_eq!(
+                    row.matches("desert pyramid", &entries),
+                    base == Block::DesertPyramidSand
+                );
             }
         }
         for blank in [Block::SuspiciousSand, Block::SuspiciousGravel] {

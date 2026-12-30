@@ -1548,7 +1548,8 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
                 let valid = seats::valid(kind, riders);
                 let script = seats::base(kind, true) + &seats::actor(choice, seat);
                 let film = Script::parse(&script);
-                if seat >= kind.seat_count() || (kind.boat() && !valid) {
+                let display = matches!(label, "Mannequin" | "Armor Stand");
+                if seat >= kind.seat_count() || display || (kind.boat() && !valid) {
                     assert!(!valid && film.is_err(), "{label} in {id}, seat {seat}");
                     continue;
                 }

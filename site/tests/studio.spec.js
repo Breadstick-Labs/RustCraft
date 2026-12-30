@@ -500,6 +500,12 @@ camera 0,2,4 | 0,1,0 | 60`
     await query.fill('4328:6144')
     const shelter = await snapshot('4328:6144')
     await expect(info).toContainText('Front · Shelter Pottery Sherd')
+    await query.fill('4328:1048586')
+    await snapshot('4328:1048586')
+    await expect(info).toContainText('Back · Archer Pottery Sherd')
+    await query.fill('4328:1376256')
+    const archer = await snapshot('4328:1376256')
+    await expect(info).toContainText('Front · Archer Pottery Sherd')
     await query.fill('4328:1351910')
     const cold = await snapshot('4328:1351910')
     await expect(info.locator('span')).toHaveText([
@@ -508,11 +514,11 @@ camera 0,2,4 | 0,1,0 | 60`
     ])
     // Both the cached 32 px icon and the placed preview must change.
     expect(plain).toHaveLength(2)
-    for (const i of [0, 1]) expect(new Set([plain[i], mixed[i], shelter[i], cold[i]]).size).toBe(4)
+    for (const i of [0, 1]) expect(new Set([plain[i], mixed[i], shelter[i], archer[i], cold[i]]).size).toBe(5)
     await info.getByRole('button', { name: 'Plain pot' }).click()
     expect(await snapshot('4328:0')).toEqual(plain)
     await expect(info).not.toContainText('Pottery Sherd')
-    for (const meta of ['4096', '4102', '06865', '1048576', '1048577', '1048586', '18446744073709551616']) {
+    for (const meta of ['4096', '4102', '06865', '1048576', '1048577', '1048600', '18446744073709551616']) {
       await query.fill('4328:' + meta)
       await expect(items.locator('[data-id=message]')).toHaveText('Try a different name or filter.')
       await expect(items.locator('[data-id=count]')).toHaveText('0 of 0')
@@ -746,9 +752,14 @@ at 15 lid 0 0 0 close
     const filter = actors.getByLabel('Catalog filter')
     const preview = () => expect(actors.getByRole('button', { name: 'Save PNG', exact: true })).toBeEnabled({ timeout: 60000 })
     const snapshot = () => actors.locator('[data-id=model]').evaluate(c => c.toDataURL())
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 112')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 114')
     await filter.selectOption('mobs')
-    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 93')
+    await expect(actors.locator('[data-id=count]')).toHaveText('1 of 95')
+    for (const name of ['Mannequin', 'ArmorStand']) {
+      await search.fill('mob:' + name)
+      await expect(actors.locator('[data-id=key]')).toHaveText('mob:' + name)
+      await preview()
+    }
     for (const [name, frames] of [['Guardian', 100], ['ElderGuardian', 80], ['Warden', 102],
       ['Evoker', 100], ['Illusioner', 80], ['Wither', 40]]) {
       await search.fill('mob:' + name)
