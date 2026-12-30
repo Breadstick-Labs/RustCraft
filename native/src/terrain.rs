@@ -807,6 +807,17 @@ impl Vertex {
         self.color = [u, v, -1. - packed as f32];
     }
 
+    // The CPU painters also need the fallback when a material is
+    // missing from a pack. UVs occupy the first two channels in that case.
+    pub(crate) fn fallback_color(&self) -> [f32; 3] {
+        if self.color[2] < 0. {
+            let [r, g, b, _] = ((-self.color[2] - 1.) as u32).to_le_bytes();
+            [r, g, b].map(|v| f32::from(v) / 255.)
+        } else {
+            self.color
+        }
+    }
+
     pub(crate) fn set_motion(&mut self, index: u32) {
         debug_assert!(index < BRIGHT >> 20);
         if self.tile & BRIGHT == BRIGHT {
@@ -2629,8 +2640,11 @@ mod tests {
                     color: rgb.map(|n| f32::from(n) / 255.),
                     tile: MINIATURE | 12,
                 };
+                let fallback = vertex.color;
+                assert_eq!(vertex.fallback_color(), fallback);
                 vertex.project_face(axis);
                 vertex.light(0xae);
+                assert_eq!(vertex.fallback_color(), fallback);
                 let [u, v, tag] = vertex.color;
                 assert_eq!([u, v], expected);
                 assert!(tag < 0.);
