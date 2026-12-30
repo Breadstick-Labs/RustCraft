@@ -22,6 +22,42 @@ fn range() -> World {
 }
 
 #[test]
+fn a_posthumous_ranged_kill_credits_on_impact_and_pays_once_after_respawn() {
+    for reconnect in [false, true] {
+        let mut life = Life::default();
+        let mut world = range();
+        let mut owner = player(42);
+        owner.recover_inventory_progress();
+        owner.gear.gain(75);
+        assert!(life.hit_player(&mut owner, AIM.feet, 50, false));
+        assert_eq!(owner.vitals.health, 0);
+        for _ in 0..2 {
+            life.ranged_kills.insert(owner.owner, (1, false, true));
+            life.deliver_progress(&mut owner);
+            assert!(owner.public_achievements().has(Goal::ReturnFire));
+            assert_eq!((owner.gear.levels, owner.gear.progress), (0, 0));
+        }
+        if reconnect {
+            owner = reload(&owner);
+            owner.recover_inventory_progress();
+            assert_eq!((owner.gear.levels, owner.gear.progress), (0, 0));
+        }
+        life.act(&mut world, &mut owner, AIM, false, Some(Command::Respawn));
+        let mut expected = Explorer::default();
+        expected.gear.gain(50);
+        assert_eq!(
+            (owner.gear.levels, owner.gear.progress),
+            (expected.gear.levels, expected.gear.progress)
+        );
+        let mut owner = reload(&owner);
+        assert!(life.hit_player(&mut owner, AIM.feet, 50, false));
+        life.act(&mut world, &mut owner, AIM, false, Some(Command::Respawn));
+        assert_eq!((owner.gear.levels, owner.gear.progress), (0, 0));
+        assert!(owner.journal.has(Goal::ReturnFire));
+    }
+}
+
+#[test]
 fn a_player_death_credits_the_last_attacker_for_one_hundred_ticks_even_across_reload() {
     for age in [0, 100, 101] {
         let mut l = Life::default();
