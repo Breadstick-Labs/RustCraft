@@ -39,6 +39,7 @@ jobs:
       pull-requests: read
     outputs:
       nightly: ${{ steps.source.outputs.sha }}
+      preview_url: ${{ steps.source.outputs.preview_url }}
       version: ${{ steps.source.outputs.version }}
       suite: ${{ steps.source.outputs.sha && 'full' || steps.scope.outputs.suite }}
       site_only: ${{ steps.scope.outputs.site_only }}
@@ -55,7 +56,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel }}
-        run: node scripts/nightly.mjs "$CHANNEL"
+        run: |
+          node scripts/nightly.mjs "$CHANNEL"
+          echo "preview_url=$(node scripts/nightly-site.mjs origin)/" >> "$GITHUB_OUTPUT"
       - id: scope
         if: "!startsWith(inputs.channel, 'nightly')"
         run: node scripts/ci-scope.mjs
@@ -591,9 +594,38 @@ jobs:
           node scripts/verify-deployment.mjs
           echo "[Verified RustCraft site]($RUSTCRAFT_SITE_URL)" >> "$GITHUB_STEP_SUMMARY"
 
+  # A job environment would record the workflow ref, which can differ from
+  # the selected stack tip. Report the actual source without environment secrets.
+  preview-start:
+    name: Track preview deployment
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.nightly != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      deployments: write
+    outputs:
+      deployment: ${{ steps.start.outputs.deployment }}
+    steps:
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.changes.outputs.nightly }}
+          SITE: ${{ needs.changes.outputs.preview_url }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/deployments"
+          id=$(jq -n --arg ref "$SOURCE" '{ref: $ref, environment: "rustcraft-preview",
+            description: "RustCraft nightly", production_environment: false,
+            auto_merge: false, required_contexts: []}' |
+            gh api "$api" --method POST --input - | jq -er --arg sha "$SOURCE" 'select(.sha == $sha) | .id')
+          echo "deployment=$id" >> "$GITHUB_OUTPUT"
+          gh api "$api/$id/statuses" --method POST --silent -f state=in_progress \
+            -f description="Building and testing the nightly" -f environment_url="$SITE" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
   nightly:
     name: Publish nightly downloads and preview
-    needs: [changes, workspace, registry, native, server, site, browser]
+    needs: [changes, preview-start, workspace, registry, native, server, site, browser]
     if: github.event_name == 'workflow_dispatch' && startsWith(inputs.channel, 'nightly') && needs.changes.outputs.nightly != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -625,3 +657,29 @@ jobs:
           SOURCE: ${{ needs.changes.outputs.nightly }}
           VERSION: ${{ needs.changes.outputs.version }}
           TAG: nightly-${{ github.run_id }}-${{ github.run_attempt }}
+
+  preview-status:
+    name: Report verified preview status
+    needs: [changes, preview-start, nightly]
+    if: always() && needs.preview-start.outputs.deployment != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      deployments: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT: ${{ needs.preview-start.outputs.deployment }}
+          SITE: ${{ needs.changes.outputs.preview_url }}
+          RESULT: ${{ needs.nightly.result }}
+        run: |
+          state=failure
+          description="Nightly build or publication did not complete"
+          if [[ "$RESULT" == success ]]; then
+            state=success
+            description="Verified preview and public downloads"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT/statuses" \
+            --method POST --silent -f state="$state" -f description="$description" \
+            -f environment_url="$SITE" -F auto_inactive=true \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -16,13 +16,17 @@ After it lands, use `--ref main`. The workflow branch supplies delivery code. Th
 - **nightly-main** builds main even when another version is in progress.
 - **stable** on main runs the production release or site retry. Pushes to main retain their automatic behavior.
 
-The first job records one commit. The normal full matrix builds and tests that revision. Only the final nightly job can publish a GitHub prerelease. Each run gets a distinct `nightly-RUN-ATTEMPT` tag and verified checksums. This leaves the stable updater, server image tags, production Worker and traffic database alone. The [nightly site](https://rustcraft-nightly.pages.dev/) includes [Play](https://rustcraft-nightly.pages.dev/play/), [Studio](https://rustcraft-nightly.pages.dev/studio/) and matching player, Studio and server tools for Windows, Linux and both Mac architectures. Back up worlds before testing. Browser saves belong to the nightly origin.
+The first job records one commit. The normal full matrix builds and tests that revision. Only the final nightly job can publish a GitHub prerelease. Each run gets a distinct `nightly-RUN-ATTEMPT` tag and verified checksums. This leaves the stable updater, server image tags, production Worker and traffic database alone. The [nightly site](https://rustcraft-preview.breadsticklabs.com/) includes [Play](https://rustcraft-preview.breadsticklabs.com/play/), [Studio](https://rustcraft-preview.breadsticklabs.com/studio/) and matching player, Studio and server tools for Windows, Linux and both Mac architectures. Back up worlds before testing. Browser saves belong to the nightly origin.
 
 Check **Publish nightly downloads and preview** for the release and verified site links. For a new tip dispatch again. A failed build leaves the previous preview in place. If Pages fails, check the latest deployment against the two files on `nightly-site` and retry that deployment. Before updating Pages, the workflow downloads every public archive and the checksums without signing in and compares them byte for byte with the build. After deployment it checks live HTML, security headers and both Wasm binaries.
 
 If a runner is unavailable, wait for the run to finish and use **Re-run jobs** on that job. This retains the selected revision and successful packages. A retry of the Apple silicon job requests the other standard macOS image. A fresh dispatch selects the latest source again.
 
+Follow the [rustcraft-preview deployment history](https://github.com/Breadstick-Labs/RustCraft/deployments/rustcraft-preview) for the selected commit, run log and preview link. The two status jobs use the GitHub Deployments API so a dispatch from a different branch still records the built SHA. The deployment succeeds only after public verification. These jobs need `deployments: write` and do not use any environment secrets.
+
 ### Cloudflare Pages configuration
+
+Add `rustcraft-preview.breadsticklabs.com` as a custom domain on `rustcraft-nightly` and point its proxied CNAME at `rustcraft-nightly.pages.dev`. Verify HTTPS before publishing. Browser saves on the original Pages hostname remain on that origin.
 
 The `rustcraft-nightly` Pages project builds only the `nightly-site` branch of this public repository. Disable preview branches and PR comments, use the repository root and set the output directory to `dist`. No Cloudflare credentials are passed to Actions. The branch stores only a prerelease tag and the SHA-256 of the site archive. Configure this build command in Pages.
 
