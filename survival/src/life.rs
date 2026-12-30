@@ -342,6 +342,9 @@ pub struct Explorer {
     pearl_cooldown: gesture::PearlCooldown,
     #[serde(skip)]
     placing: Option<(Hand, usize, u16, u64)>,
+    // Only an armed press may repeat, from the next toss until the hold expires.
+    #[serde(skip)]
+    bundle_toss: std::ops::Range<u64>,
     #[serde(default)]
     pub trail: trail::Trail,
     #[serde(default)]
@@ -3441,7 +3444,7 @@ impl Life {
         if active {
             self.survey_map(w, a, aim.slot, aim.feet);
         }
-        // A placement or brush press can arm repeats. An ignored repeat acts like
+        // A placement, brush or bundle can arm repeats. An ignored repeat acts like
         // an idle tick so holding Use cannot interrupt a meal or a rest.
         let original = a.pack.items.belt.get(aim.slot).copied().flatten();
         if active {
@@ -3647,6 +3650,17 @@ impl Life {
         let original = a.held(aim.slot);
         let using = matches!(cmd, Some(Command::Use | Command::RepeatUse));
         let pressed = matches!(cmd, Some(Command::Attack));
+        if matches!(cmd, Some(Command::RepeatUse))
+            && let Some(bundle) = original.filter(|s| s.is_bundle())
+        {
+            // A held bundle never acts on a new block under the crosshair.
+            if active && a.can_interact() && !self.arrivals.contains_key(&a.owner) {
+                self.toss_bundle(w, a, aim, bundle, true);
+            } else {
+                a.placing = None;
+            }
+            return Some(Outcome::default());
+        }
         if active && a.can_interact() && !self.arrivals.contains_key(&a.owner) {
             if a.acting == Hand::Off
                 && matches!(cmd, Some(Command::Use))
@@ -4137,17 +4151,8 @@ impl Life {
                     consume(a.held_mut(aim.slot));
                 } else if held.is_some_and(|s| s.explorer_landmark().is_some()) {
                     self.mark_route(w, a, aim);
-                } else if let Some(mut bundle) = held.filter(|s| s.is_bundle()) {
-                    if let Some(item) = self
-                        .bundles
-                        .pop(crate::travel::Dimension::of(w), &mut bundle)
-                    {
-                        *a.held_mut(aim.slot) = Some(bundle);
-                        let [x, y, z] = aim.feet;
-                        self.drop_stack([x, y + 1.25, z], item);
-                        self.pickups.toss(self.next_id, aim.direction, a.owner);
-                        a.journal.use_item(bundle.id);
-                    }
+                } else if let Some(bundle) = held.filter(|s| s.is_bundle()) {
+                    self.toss_bundle(w, a, aim, bundle, false);
                 } else if let Some(horn) = held.and_then(GoatHorn::from_stack) {
                     if !a.horn_cooldown.start() {
                         return None;

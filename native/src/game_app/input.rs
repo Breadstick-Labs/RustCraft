@@ -103,7 +103,8 @@ pub(super) struct PlayInput {
     use_edges: VecDeque<(Command, Option<bool>)>,
     ordinary_press: Option<bool>,
     repeat_placement: bool,
-    pub(super) brushing: bool,
+    brushing: bool,
+    emptying_bundle: bool,
     pub(super) scoping: bool,
     meal_buttons: u8,
     wheel_remainder: f32,
@@ -175,6 +176,7 @@ impl PlayInput {
         self.meal_buttons = 0;
         self.repeat_placement = false;
         self.brushing = false;
+        self.emptying_bundle = false;
         self.scoping = false;
         self.use_edges.clear();
         self.placement = Default::default();
@@ -221,6 +223,10 @@ impl PlayInput {
         self.command = Some(Command::CancelWeapon);
     }
 
+    pub(super) fn repeating_use(&self) -> bool {
+        self.brushing || self.emptying_bundle
+    }
+
     /// Preserve press/release order when several input frames fit into one tick.
     pub(super) fn next_action(&mut self) -> (Option<Command>, bool) {
         let mut descend = self.descend;
@@ -239,9 +245,9 @@ impl PlayInput {
             })
             .or_else(|| std::mem::take(&mut self.dismount_pending).then_some(Command::Dismount))
             .or_else(|| std::mem::take(&mut self.repeat_placement).then_some(Command::RepeatUse))
-            // A brush advances once per simulation tick, even when a slow
+            // Sample held items once per simulation tick, even when a slow
             // rendering frame spans multiple ticks. The host validates aim.
-            .or(self.brushing.then_some(Command::RepeatUse));
+            .or(self.repeating_use().then_some(Command::RepeatUse));
         (command, descend)
     }
 
@@ -434,14 +440,15 @@ impl PlayInput {
             let end_meal = explorer.interaction.eating()
                 || self.meal_buttons != 0
                 || matches!(self.use_edges.front(), Some((Command::EndMeal, _)));
-            let end_scope = self.scoping || explorer.using_spyglass(slot);
+            let end_hold = self.scoping || explorer.using_spyglass(slot) || self.emptying_bundle;
             self.use_edges.clear();
             self.meal_buttons = 0;
             self.weapon_pressed = false;
             self.repeat_placement = false;
             self.brushing = false;
+            self.emptying_bundle = false;
             self.scoping = false;
-            if end_scope && selected == slot && self.command.is_none() {
+            if end_hold && selected == slot && self.command.is_none() {
                 // A scroll away and back in one draw never changes the host's slot.
                 self.command = Some(Command::CancelWeapon);
             } else if end_meal && self.command.is_none() {
@@ -561,6 +568,7 @@ impl PlayInput {
             self.weapon_pressed = false;
             self.meal_buttons = 0;
             self.brushing = false;
+            self.emptying_bundle = false;
             self.scoping = false;
             self.ordinary_press = None;
             self.repeat_placement = false;
@@ -701,16 +709,14 @@ impl PlayInput {
         let weapon = continuing && self.weapon_pressed;
         if continuing && self.meal_buttons != 0 || !weapon && held.is_some_and(consumable_stack) {
             UseGesture::Meal
-        } else if held.is_some_and(|stack| combat::holdable(stack.id)) {
+        } else if held.is_some_and(|stack| combat::holdable(stack.id) || stack.is_bundle()) {
             UseGesture::Weapon
         } else if !weapon && explorer.gear.offhand.is_some_and(consumable_stack) {
             UseGesture::OffhandMeal
-        } else if explorer
-            .gear
-            .offhand
-            .is_some_and(|s| combat::holdable(s.id))
-        {
-            // The host decides whether a placement or the weapon took the press.
+        } else if explorer.gear.offhand.is_some_and(|s| {
+            combat::holdable(s.id) || s.is_bundle() && explorer.targeting_stack(slot) == Some(s)
+        }) {
+            // The host decides which hand took the press.
             UseGesture::Offhand
         } else if weapon {
             UseGesture::Weapon
@@ -748,6 +754,7 @@ impl PlayInput {
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.brushing = false;
+            self.emptying_bundle = false;
             self.scoping = false;
             self.ordinary_press = None;
             self.placement = Default::default();
@@ -821,7 +828,7 @@ impl PlayInput {
             .iter()
             .position(|&e| e == (Binding::Use, true));
         // Keep the meal's single Use/release pair. If hunger gives the
-        // offhand priority, also start its zoom, brush or placement hold.
+        // offhand priority, also start its held action.
         let target = explorer.targeting_stack(slot);
         let fallback = gesture == UseGesture::Meal && target != explorer.pack.items.belt[slot];
         let fresh = self.pad.hit(gamepad::LT) || use_edge.is_some();
@@ -841,6 +848,16 @@ impl PlayInput {
             && (scope && fresh || self.scoping && (scope || explorer.using_spyglass(slot)))
             && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
         let using_stack = explorer.targeting_for_use(slot, !pressed);
+        // Reuse the held press/release queue. The host arms repeats only
+        // after a successful withdrawal and verifies each replacement ticket.
+        self.emptying_bundle = !cancelled
+            && !self.mine_held
+            && !explorer.interaction.resting()
+            && (fresh || self.emptying_bundle)
+            && explorer
+                .targeting_for_use(slot, !fresh)
+                .is_some_and(|s| s.is_bundle() && s.meta != 0)
+            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
         let brush = using_stack.is_some_and(|s| s.id == 679);
         self.brushing = brush
             && !cancelled

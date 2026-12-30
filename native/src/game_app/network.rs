@@ -492,7 +492,7 @@ impl Desktop {
         for (click, jump) in self.ordered_inputs(&frame, input, tap) {
             #[cfg(feature = "interaction-trace")]
             crate::interaction::input("sample", click);
-            let submitted = self.online.input(click, jump, self.input.brushing);
+            let submitted = self.online.input(click, jump, self.input.repeating_use());
             // A synthetic release must not take ownership of the preview.
             if click.command.is_some() || input.command.is_none() {
                 sequence = submitted;
@@ -531,14 +531,14 @@ impl Desktop {
     pub(super) fn authoritative_input(
         &mut self,
         frame: &input::FrameInput,
-        defer_brush: bool,
+        defer_repeat: bool,
     ) -> (Input, Option<Input>) {
         let input::FrameInput {
             walk, jump, edit, ..
         } = *frame;
-        // Between embedded ticks, preserve a fresh brush press for
-        // the actual tick instead of queuing a stroke on every redraw.
-        let (command, sneak) = if (defer_brush && self.input.brushing)
+        // Between embedded ticks, preserve a fresh held press for
+        // the actual tick instead of queuing a repeat on every redraw.
+        let (command, sneak) = if (defer_repeat && self.input.repeating_use())
             || (self.remote.pack.waiting() && self.input.needs_inventory_ack())
         {
             (None, self.input.descend)

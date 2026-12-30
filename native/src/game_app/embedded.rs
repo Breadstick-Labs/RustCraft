@@ -52,7 +52,7 @@ impl Desktop {
             }
         }
         for step in 0..steps {
-            if step > 0 && self.input.brushing {
+            if step > 0 && self.input.repeating_use() {
                 let repeat = rustcraft_net::Input {
                     command: Some(rustcraft_survival::life::Command::RepeatUse),
                     ..controls

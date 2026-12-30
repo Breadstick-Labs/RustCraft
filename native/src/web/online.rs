@@ -316,11 +316,11 @@ impl Online {
         }
     }
 
-    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) -> u64 {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, repeating_use: bool) -> u64 {
         let Some(c) = &mut self.connection else {
             return 0;
         };
-        c.input.push_frame(input, jump_press, brushing);
+        c.input.push_frame(input, jump_press, repeating_use);
         c.input.sequence()
     }
     pub fn chat(&self, text: String) -> bool {

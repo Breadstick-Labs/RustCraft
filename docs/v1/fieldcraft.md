@@ -27,7 +27,7 @@ The original paintings currently occupy one block each. Multi-block painting siz
 1. Put string above leather in the crafting grid to make a bundle. Combine it with a dye to change its color.
 2. Pick up the bundle and left-click another stack to tuck in as much as fits. A full stack of any ordinary item fills the bundle. For example, 32 cobblestone and eight snowballs share one bundle.
 3. Hover over a packed bundle or hold it on a touch screen to see which stack comes out next and how many are underneath.
-4. Right-click an empty slot to pull out the most recent stack. You can also right-click a packed bundle with an empty cursor. With the inventory closed, using the bundle drops that stack into the world.
+4. Right-click an empty slot to pull out the most recent stack. You can also right-click a packed bundle with an empty cursor. With the inventory closed, using the bundle drops that stack into the world. Hold **Use** to drop the rest one stack at a time after a short delay. Release to stop.
 
 Look for an explorer map in an abandoned camp or trade with a cartographer. Worlds with landmarks disabled keep the map trade visible but unavailable. Try a different offer. Your emeralds and compass stay in your pack.
 

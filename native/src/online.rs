@@ -492,10 +492,10 @@ impl Online {
         }
     }
 
-    pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) -> u64 {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>, repeating_use: bool) -> u64 {
         let Some(c) = &self.connection else { return 0 };
         let mut controls = c.input.lock().expect("input mutex");
-        if controls.push_frame(input, jump_press, brushing) {
+        if controls.push_frame(input, jump_press, repeating_use) {
             c.changed.notify_one();
         }
         controls.sequence()

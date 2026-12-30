@@ -23,6 +23,96 @@ fn valid(life: &Life, actor: &Explorer) -> bool {
     Life::check_custody([(Overworld, life)].into_iter(), [actor].into_iter()).is_ok()
 }
 
+fn packed(life: &mut Life) -> Stack {
+    let mut bundle = Stack::one(783);
+    for id in [4, 5, 264] {
+        life.bundles
+            .insert(Overworld, &mut bundle, &mut Some(Stack::one(id)))
+            .unwrap();
+    }
+    bundle
+}
+
+#[test]
+fn held_bundle_empties_in_order_on_host_ticks_in_either_hand() {
+    let mut world = World::new(17);
+    for hand in Hand::BOTH {
+        for mode in [
+            crate::progress::Mode::Survival,
+            crate::progress::Mode::Creative,
+        ] {
+            let mut life = Life::default();
+            let mut actor = Explorer {
+                mode,
+                ..Default::default()
+            };
+            *actor.stack_in_mut(hand, 0) = Some(packed(&mut life));
+            let repeat = Some(Command::RepeatUse);
+            life.time = 100;
+            life.act(&mut world, &mut actor, aim(), false, repeat);
+            assert!(life.entities.is_empty());
+            life.act(&mut world, &mut actor, aim(), false, Some(Command::Use));
+            assert_eq!(life.entities.len(), 1);
+            assert_eq!(actor.interaction.hand, hand);
+            if hand == Hand::Off {
+                actor.pack.items.belt[0] = Some(Stack::one(1));
+            }
+            for (elapsed, count) in [(1, 1), (11, 1), (12, 2), (12, 2), (13, 2), (14, 3), (20, 3)] {
+                life.time = 100 + elapsed;
+                life.act(&mut world, &mut actor, aim(), false, repeat);
+                assert_eq!(life.entities.len(), count, "{hand:?} {mode:?} {elapsed}");
+                assert!(valid(&life, &actor));
+            }
+            for (drop, id) in life.entities.iter().zip([264, 5, 4]) {
+                assert!(matches!(drop.body, Body::Drop(s) if s == Stack::one(id)));
+            }
+            assert_eq!(actor.stack_in(hand, 0), Some(Stack::one(783)));
+            assert!(actor.placing.is_none());
+        }
+    }
+}
+
+#[test]
+fn held_bundle_cannot_resume_after_interruptions_or_ticket_replacement() {
+    let mut world = World::new(17);
+    for stop in ["release", "cancel", "switch", "replace", "reload", "expire"] {
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(packed(&mut life));
+        life.act(&mut world, &mut actor, aim(), false, Some(Command::Use));
+        let mut target = aim();
+        let mut command = Command::RepeatUse;
+        life.time += 12;
+        match stop {
+            "release" => command = Command::ReleaseWeapon,
+            "cancel" => command = Command::CancelWeapon,
+            "switch" => target.slot = 1,
+            "replace" => {
+                let mut other = packed(&mut life);
+                life.bundles.pop(Overworld, &mut other).unwrap();
+                actor.pack.items.bag[0] = actor.pack.items.belt[0].replace(other);
+            }
+            "reload" => {
+                actor = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap()
+            }
+            "expire" => life.time += 188,
+            _ => unreachable!(),
+        }
+        life.act(&mut world, &mut actor, target, false, Some(command));
+        life.time += 2;
+        life.act(
+            &mut world,
+            &mut actor,
+            aim(),
+            false,
+            Some(Command::RepeatUse),
+        );
+        assert_eq!(life.entities.len(), 1, "{stop}");
+        assert!(actor.placing.is_none(), "{stop}");
+        assert!(valid(&life, &actor), "{stop}");
+    }
+}
+
 #[test]
 fn make_dye_and_reopen_a_mixed_bundle() {
     let mut grid = CraftGrid::default();

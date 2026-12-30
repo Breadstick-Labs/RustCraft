@@ -31,7 +31,7 @@ pub struct SampledInput {
 #[derive(Default)]
 pub struct Controls {
     input: InputBuffer,
-    brush_slot: Option<u8>,
+    repeat_slot: Option<u8>,
     suppressed: bool,
     jump_held: bool,
     jump_pending: bool,
@@ -56,12 +56,12 @@ impl Controls {
         &mut self,
         mut input: Input,
         jump_press: Option<bool>,
-        brushing: bool,
+        repeating_use: bool,
     ) -> bool {
-        // Keep the initial Use edge. Repeat the held brush at send cadence,
+        // Keep the initial Use edge. Repeat held items at send cadence,
         // without building an action backlog on high refresh rate displays.
-        self.brush_slot = brushing.then_some(input.slot);
-        if brushing
+        self.repeat_slot = repeating_use.then_some(input.slot);
+        if repeating_use
             && matches!(
                 input.command,
                 Some(rustcraft_survival::life::Command::RepeatUse)
@@ -158,7 +158,7 @@ impl Controls {
         // A fresh press survives key-up until the next real sample.
         // Never replay a queued command's old jump state.
         input.jump = std::mem::take(&mut self.jump_pending) || self.jump_held;
-        if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
+        if self.repeat_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
             input.command = Some(rustcraft_survival::life::Command::RepeatUse);
         }
         input
