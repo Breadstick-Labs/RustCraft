@@ -1,6 +1,6 @@
 //! Quarry finishes use the current pack's stone, sand and Nether grain.
 //! The generated faces are runtime attachments to the original terrain PNG.
-use super::{Rgba, RgbaImage, grain};
+use super::{Rgba, RgbaImage, Tile, grain};
 use rustcraft_voxel::Block::{self, *};
 
 pub(crate) const HEIGHT: u32 = 9 * 16;
@@ -153,6 +153,86 @@ fn courses(x: i32, y: i32, h: i32) -> i32 {
     }
 }
 
+// Oxide veins and small pockets of gold are painted over the same
+// rock used for the unbroken face. Keep the ends of seams inside a tile.
+const SLATE: Tile = Tile {
+    colors: &[
+        0x242529, 0x303034, 0x3b3b40, 0x45454b, 0x4e4e53, 0x5a595b, 0x62615f,
+    ],
+    rows: &[
+        b"2331104333432322",
+        b"1245544322111243",
+        b"5543442331103423",
+        b"3223211124554332",
+        b"0111144355333210",
+        b"4533265432122544",
+        b"2221433221012334",
+        b"3411221545553212",
+        b"4533121654332203",
+        b"3210113322220432",
+        b"0323455421113355",
+        b"5444332456543332",
+        b"2211120322221433",
+        b"3455531211034544",
+        b"5344421324443233",
+        b"3211035455341223",
+    ],
+};
+
+const QUARTZ: Tile = Tile {
+    colors: &[0x7e4f45, 0xa36955, 0xb68b77, 0xd7b9a3, 0xe8d9c8, 0xfcf1da],
+    rows: &[
+        b"................",
+        b".........4......",
+        b"...32...53......",
+        b"..54...32.......",
+        b".42..........5..",
+        b".1..........43..",
+        b".......4...531..",
+        b"......43..231...",
+        b".....33...1.....",
+        b"....32..........",
+        b"....1...4.....4.",
+        b".......53....32.",
+        b".....321....53..",
+        b".53..11.....2...",
+        b".1..............",
+        b"................",
+    ],
+};
+
+const GILDING: Tile = Tile {
+    colors: &[0x412733, 0x65341c, 0x995128, 0xbd7b20, 0xf5b643, 0xffe679],
+    rows: &[
+        b"................",
+        b"......43........",
+        b".....21.........",
+        b"...4............",
+        b"..32.......24...",
+        b".21.......231...",
+        b"..........2.....",
+        b"........21......",
+        b"........1.......",
+        b"....54..........",
+        b"...321.......54.",
+        b"..2.........21..",
+        b"..1....43..11...",
+        b"......21...2....",
+        b"................",
+        b"................",
+    ],
+};
+
+// Split bedding planes on the sides and a shifted cross section on the end.
+// A horizontal pillar's turned side is transposed by sheet().
+pub(super) fn slate(face: u32, x: u32, y: u32) -> [u8; 3] {
+    if face == 1 {
+        SLATE.solid((y + 6) % 16, (x + 3) % 16)
+    } else {
+        SLATE.solid(x, y)
+    }
+}
+
 fn finish(rock: Block, pigment: [u8; 3], face: u32, x: i32, y: i32) -> [i32; 3] {
     // Keep the original quarry grain even when another family is registered
     // ahead of the quarry palette.
@@ -236,30 +316,21 @@ fn finish(rock: Block, pigment: [u8; 3], face: u32, x: i32, y: i32) -> [i32; 3] 
                 2 => (15 - x, 15 - y),
                 _ => (x, y),
             };
-            for (left, top, size) in [
-                (2, 2, 3),
-                (11, 1, 2),
-                (7, 6, 3),
-                (13, 8, 2),
-                (2, 10, 2),
-                (8, 12, 3),
-            ] {
-                let a = u - left + (v - top) / 2;
-                let b = v - top;
-                let gold = rock == GildedBlackstone;
-                let vein = !gold && b == size && (0..=1).contains(&a);
-                if vein || ((0..size).contains(&b) && (0..=i32::from(!gold || b == 1)).contains(&a))
-                {
-                    return if gold {
-                        [[165, 78, 17], [249, 169, 16], [255, 235, 113]][(a + b) as usize % 3]
-                    } else {
-                        [[249, 236, 211], [194, 158, 135], [223, 210, 202]]
-                            [(a + 2 * b) as usize % 3]
-                    };
-                }
+            let inlay = if rock == GildedBlackstone {
+                &GILDING
+            } else {
+                &QUARTZ
+            };
+            if let Some(color) = inlay.sample(u as u32, v as u32) {
+                return color.map(i32::from);
             }
-            coarse + fine + layer / 2
+            if rock == GildedBlackstone {
+                return finish(Blackstone, self::pigment(Blackstone), face, x, y);
+            }
+            let [r, g, b, _] = super::geology::pixel(87, face, x as u32, y as u32);
+            return [r, g, b].map(i32::from);
         }
+
         RedSand => fine / 2 + coarse / 2 + layer / 3,
         SmoothRedSandstone => coarse / 2 + fine / 2,
         RedSandstone | ChiseledRedSandstone | CutRedSandstone if face == 1 => fine / 2 + coarse / 3,
@@ -284,8 +355,8 @@ fn finish(rock: Block, pigment: [u8; 3], face: u32, x: i32, y: i32) -> [i32; 3] 
                     0
                 }
         }
-        Deepslate if face == 1 => coarse + fine / 2 + if fine < -12 { -14 } else { 0 },
-        Deepslate => layer + fine / 2 + courses(x, y, 4) / 2,
+        Deepslate => return slate(face, x as u32, y as u32).map(i32::from),
+
         CobbledDeepslate => {
             coarse
                 + fine
