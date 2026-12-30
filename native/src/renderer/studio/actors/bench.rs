@@ -135,10 +135,7 @@ impl Workbench {
         }
         self.selected = index;
         let actor = self.rows[index].actor;
-        if [self.display.yaw, self.display.pitch] == angles(self.display.actor)[0].1 {
-            [self.display.yaw, self.display.pitch] = angles(actor)[0].1;
-        }
-        self.display.actor = actor;
+        self.display.set_actor(actor);
         self.display.kit = Default::default();
         self.display.attack = None;
         self.display.gear = Default::default();
@@ -289,8 +286,9 @@ impl Workbench {
             ui.ctx().copy_text(key.clone());
         }
         ui::heading(ui, "APPEARANCE");
-        let young_name = self.display.actor.young_name().unwrap_or("Young");
-        match &mut self.display.actor {
+        let mut actor = self.display.actor;
+        let young_name = actor.young_name().unwrap_or("Young");
+        match &mut actor {
             Actor::Mob(Mob::Fish(style)) => fish::controls(ui, style),
             Actor::Mob(Mob::Creature {
                 kind: Creature::Shulker,
@@ -447,6 +445,7 @@ impl Workbench {
                 ui.label(caption);
             }
         }
+        self.display.set_actor(actor);
         ui.colored_label(
             SOFT,
             "A terrain PNG changes the field. Repaint a skin to change the actor.",

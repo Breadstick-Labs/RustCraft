@@ -2,6 +2,26 @@ use super::*;
 use rustcraft_survival::life::MobSignal;
 
 #[test]
+fn creaking_lights_at_first_sight_and_stays_awake_after_the_gaze_breaks() -> Result<()> {
+    for options in ["", "walk", "watch"] {
+        let display = preview("mob:Creaking", options)?;
+        for frame in [79, 80, 8, 64, 7, 65, 88, 0] {
+            let mut actor = display.actor.at_origin(13, frame).0.entities.remove(0);
+            if let Some(exercise) = display.exercise {
+                exercise.pose(frame, &mut actor);
+            }
+            let f = frame % 80;
+            assert_eq!(actor.creaking_awake(), options != "watch" || f >= 8);
+            assert_eq!(
+                actor.creaking_frozen(),
+                options == "watch" && (8..=64).contains(&f)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn watchman_shows_only_the_cracks_and_poppy_and_replays_ten_tick_lifts() -> Result<()> {
     for (stage, coat) in Creature::IronGolem.coats_at(false).iter().enumerate() {
         for exercise in ["lift", "offer"] {

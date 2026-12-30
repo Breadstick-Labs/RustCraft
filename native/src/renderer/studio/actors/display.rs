@@ -13,6 +13,17 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
     // A higher, straighter view lets the dragon's far wing clear the shoulder.
     let angle = match actor {
         Actor::Dragon => [PI - 0.44, 0.50],
+        // Look over the ridge of the shell, the caps and the wing membrane.
+        Actor::Mob(Mob::Creature {
+            kind: Creature::Turtle | Creature::Mooshroom | Creature::Phantom,
+            ..
+        }) => [PI - 0.61, 0.46],
+        // Show the weapons side-on, clear of the Vex’s face and the
+        // gold guard on the Piglin Brute’s other arm.
+        Actor::Mob(Mob::Creature {
+            kind: Creature::PiglinBrute | Creature::Vex,
+            ..
+        }) => [PI + 0.70, 0.22],
         Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Pufferfish(_))) => [PI + 0.64, 0.34],
         // Show the markings down one flank and leave room for the tail.
         Actor::Mob(
@@ -209,6 +220,14 @@ impl Exercise {
         use rustcraft_survival::life::MobSignal::*;
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
+        let watching = (8..=64).contains(&f);
+        if self == Self::Watch
+            && let Form::Creaking { still, awake, .. } = &mut actor.form
+        {
+            // Wake on eye contact. The eyes stay lit as the gaze breaks.
+            *still = watching;
+            *awake = f >= 8;
+        }
         let (signal, yaw, pitch) = match self {
             Self::Rear => {
                 // Wind up for ten ticks before contact. The second blow
@@ -393,9 +412,7 @@ impl Exercise {
                 0.,
             ),
             Self::Sit => (Rest, 0.5 * phase.sin(), -0.22 + 0.16 * phase.cos()),
-            Self::Watch if (8..=64).contains(&f) => {
-                (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos())
-            }
+            Self::Watch if watching => (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos()),
             Self::Tempt => (Follow, 0.44 * phase.sin(), 0.27 + 0.10 * phase.cos()),
             Self::Flee => (Flee, -0.38 * phase.cos(), -0.14),
             Self::Prime if (10..=39).contains(&f) => (Fuse(f - 10), 0.20, -0.11),
@@ -462,6 +479,15 @@ impl Display {
             field: false,
             night: false,
         }
+    }
+
+    // The tadpole and frog have different silhouettes. Follow a change
+    // of form only when the camera is still at the previous default.
+    pub(super) fn set_actor(&mut self, actor: Actor) {
+        if actor != self.actor && [self.yaw, self.pitch] == angles(self.actor)[0].1 {
+            [self.yaw, self.pitch] = angles(actor)[0].1;
+        }
+        self.actor = actor;
     }
 
     pub fn parse(key: &str, options: &[OsString]) -> Result<Self> {
@@ -640,7 +666,10 @@ impl Display {
             let Actor::Mob(mob) = display.actor else {
                 bail!("Age and appearance options are unavailable for this model")
             };
-            display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
+            display.set_actor(Actor::Mob(Mob::parse(
+                &format!("{}{appearance}", mob.name()),
+                young,
+            )?));
         }
         if display.collar.is_some() {
             let accepts = match display.actor {
