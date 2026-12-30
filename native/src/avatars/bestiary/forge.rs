@@ -18,7 +18,7 @@ pub(super) fn watchman(m: &mut Model) {
     m.part(body, [0, 37, 0], [20, 11, 14], shade(plate, -18));
     m.part(body, [0, 45, -1], [36, 3, 23], shade(plate, -33));
     m.part(body, [0, 34, 0], [21, 4, 15], edge);
-    m.part(head, [0, 74, -7], [17, 20, 17], plate);
+    m.part(head, [0, 75, -7], [17, 22, 17], plate);
     m.part(head, [0, 68, -18], [4, 10, 6], shade(plate, -20));
     m.part(head, [0, 78, -16], [16, 3, 2], edge);
     m.part(head, [0, 76, -16], [12, 2, 1], COAL);
@@ -67,7 +67,7 @@ pub(super) fn watchman(m: &mut Model) {
         m.part(body, [1, 55, -12], [2, 5, 1], split);
     }
     if cracks >= 2 {
-        m.part(head, [4, 82, -16], [2, 4, 1], split);
+        m.part(head, [4, 83, -16], [2, 6, 1], split);
         m.part(head, [6, 79, -17], [4, 2, 1], split);
         m.part(body, [-6, 58, 10], [2, 16, 1], split);
         m.part(body, [-9, 53, 10], [6, 2, 1], split);
