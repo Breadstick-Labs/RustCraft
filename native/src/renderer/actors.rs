@@ -1,6 +1,7 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
 mod archaeology;
+mod auras;
 mod bees;
 #[cfg(feature = "item-studio")]
 mod capture;
