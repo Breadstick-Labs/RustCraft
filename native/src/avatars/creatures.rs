@@ -215,6 +215,16 @@ impl CreatureModel {
         }
     }
 
+    /// Applied at the feet after shaping the young form. Effects follow the same scale.
+    pub(crate) fn young_scale(kind: Creature) -> f32 {
+        use Creature::*;
+        if matches!(kind, Slime | MagmaCube | Villager | Pig) || Self::soldier(kind) {
+            0.5
+        } else {
+            0.58
+        }
+    }
+
     pub fn archer(kind: Creature) -> bool {
         use Creature::*;
         matches!(kind, Skeleton | Stray | Bogged | Parched)
@@ -625,9 +635,7 @@ impl CreatureModel {
                     4 => 2.,
                     _ => 1.,
                 },
-                Slime | MagmaCube | Villager | Pig => 0.5,
-                k if Self::soldier(k) => 0.5,
-                _ => 0.58,
+                _ => Self::young_scale(kind),
             };
             for vertex in &mut vertices[start..] {
                 for (value, origin) in vertex.pos.iter_mut().zip(at) {

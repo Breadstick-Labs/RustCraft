@@ -528,6 +528,17 @@ struct HorseGait {
 }
 
 impl Motion {
+    /// Rotate a body-local emission point with the same shoulders as
+    /// creature_surface, without applying any of the head's extra turn.
+    pub(super) fn body_offset(&self, local: Vec3) -> Vec3 {
+        let Vec2 { x: s, y: c } = self.heading;
+        Vec3::new(
+            local.x * c - local.z * s,
+            local.y,
+            local.x * s + local.z * c,
+        )
+    }
+
     pub fn rebase(&mut self, blend: f32) {
         // Mount and shell controllers already have their own pose rules.
         if self.horse.start.is_none() && self.lid.is_none() && (0. ..1.).contains(&blend) {

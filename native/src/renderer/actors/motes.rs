@@ -234,7 +234,12 @@ impl<'a> Dust<'a> {
     }
 }
 
-pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swarm) {
+pub(super) fn append(
+    mesh: &mut Vec<Vertex>,
+    frame: &ActorFrame<'_>,
+    swarm: &Swarm,
+    motion: &super::HashMap<u64, super::Motion>,
+) {
     let mut dust = Dust::new(mesh, frame);
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
@@ -244,7 +249,7 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swa
     dust.bubbles(frame.world);
     super::bees::append(&mut dust, frame);
     swarm.draw(&mut dust);
-    super::auras::append(&mut dust, frame);
+    super::auras::append(&mut dust, frame, motion);
 }
 
 #[test]
