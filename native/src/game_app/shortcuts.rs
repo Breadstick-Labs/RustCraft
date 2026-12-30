@@ -100,11 +100,10 @@ impl Desktop {
             1
         };
         #[cfg(target_arch = "wasm32")]
-        let slots = if super::view::touch_gap(ctx).is_some() {
-            slots.min(1)
-        } else {
-            slots
-        };
+        let gap = super::view::touch_gap(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        let gap: Option<f32> = None;
+        let slots = if gap.is_some() { slots.min(1) } else { slots };
         if let Some(cue) = self.journal.advance(slots, Instant::now())
             && self.gameplay_audio()
         {
@@ -123,8 +122,7 @@ impl Desktop {
             let width = ctx.screen_rect().width() * 0.46;
             let (msg, margin, font) = (msg, 8, egui::TextStyle::Body.resolve(&ctx.style()));
             #[cfg(target_arch = "wasm32")]
-            let (anchor, width, msg, margin, font) = if let Some(gap) = super::view::touch_gap(ctx)
-            {
+            let (anchor, width, msg, margin, font) = if let Some(gap) = gap {
                 let zoom = ctx.zoom_factor();
                 let h = ctx.screen_rect().height();
                 // A meal can add a row of hearts. Leave space above the
@@ -157,9 +155,16 @@ impl Desktop {
                         .inner_margin(margin)
                         .show(ui, |ui| {
                             ui.set_max_width(width);
-                            for line in std::iter::once(msg).chain(self.journal.messages().skip(1))
+                            for (index, line) in std::iter::once(msg)
+                                .chain(self.journal.messages().skip(1))
+                                .enumerate()
                             {
-                                ui.label(egui::RichText::new(line).font(font.clone()));
+                                self.journal.message_row(
+                                    ui,
+                                    index,
+                                    egui::RichText::new(line).font(font.clone()),
+                                    gap.is_some(),
+                                );
                             }
                         });
                 });

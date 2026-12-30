@@ -168,7 +168,9 @@ Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to t
 
 When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
 
-Press **L** to check achievements and press it again to return to play. You can also open **Achievements** or **Statistics** from the pause menu. Expand a section and select an unfinished checklist to see what you still need. **Hide completed** keeps only the goals you have left. **Paths** groups related goals into branches. You can earn them in any order. Each challenge pays its listed XP once, even if you complete several in the same turn.
+Press **L** to check achievements and press it again to return to play. You can also open **Achievements** or **Statistics** from the pause menu. Expand a section and select an unfinished checklist to see what you still need. **Hide completed** keeps only the goals you have left.
+
+Turn on **Paths** to see how achievements connect. You can earn them in any order. Icons have a gray rim for tasks, gold for goals and purple for challenges. Hover over an icon to check its type. Each challenge pays its listed XP once per completion, even when several finish in the same turn.
 
 Inventory goals check your belt, bag, armor and offhand, including in Creative. For sets such as netherite armor, carry every piece at the same time. Crafting a workbench or stone pick and unpacking a diamond block also count as soon as you take the result. Collect logs and leather through play. Copying them from the Creative catalog skips those two collection goals.
 
