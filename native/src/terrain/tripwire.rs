@@ -68,16 +68,23 @@ impl Model<'_> {
         } else {
             [0.34, 0.24, 0.54, 0.72]
         };
-        let a = section(from);
-        let b = section(to);
-        for (i, value) in tones.into_iter().enumerate() {
-            let j = (i + 1) % 4;
-            self.quad(
-                [a[i], a[j], b[j], b[i]],
-                [value, value, value + 0.025],
-                509,
-                0,
-            );
+        // The fine upper glint breaks near each twist. Meet the same
+        // diamond section at both ends, including across column seams.
+        let knot = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * 0.6);
+        let mut twist = section(knot);
+        twist[0][0] += 0.0625;
+        twist[2][0] -= 0.0625;
+        for (a, b, gain) in [(section(from), twist, 0.82), (twist, section(to), 1.)] {
+            for (i, value) in tones.into_iter().enumerate() {
+                let j = (i + 1) % 4;
+                let value = value * gain;
+                self.quad(
+                    [a[i], a[j], b[j], b[i]],
+                    [value, value, value + 0.025],
+                    509,
+                    0,
+                );
+            }
         }
     }
 
@@ -95,7 +102,18 @@ impl Model<'_> {
         let (rise, reach) = arm.to_radians().sin_cos();
         let shaft = |[x, y, z]: Point| [x, 5. + y * reach + z * rise, -6. + z * reach - y * rise];
         self.piece([-1., -1., -1.], [1., 1., 4.], Block::Planks, shaft);
-        self.piece([-1.5, 4.5, -6.], [1.5, 5.5, -5.], Block::IronBlock, |p| p);
+        self.piece(
+            [-1.875, 4.375, -6.],
+            [1.875, 5.625, -5.25],
+            Block::GrayConcrete,
+            |p| p,
+        );
+        self.piece(
+            [-1.5, 4.625, -5.25],
+            [1.5, 5.375, -4.9],
+            Block::IronBlock,
+            |p| p,
+        );
 
         let [_, pivot_y, pivot_z] = shaft([0., 0., 3.75]);
         let (rise, reach) = eye.to_radians().sin_cos();
@@ -107,17 +125,17 @@ impl Model<'_> {
             ]
         };
         for (x, z, width, length) in [
-            (-2., 0., 4., 1.),
-            (-2., 3., 4., 1.),
-            (-2., 1., 1., 2.),
-            (1., 1., 1., 2.),
+            (-2., 0., 4., 0.875),
+            (-2., 3.25, 4., 0.75),
+            (-2., 0.875, 0.875, 2.375),
+            (1.125, 0.875, 0.875, 2.375),
         ] {
-            self.piece(
-                [x, -0.5, z],
-                [x + width, 0.5, z + length],
-                Block::IronBlock,
-                ring,
-            );
+            let metal = if z == 0. {
+                Block::GrayConcrete
+            } else {
+                Block::IronBlock
+            };
+            self.piece([x, -0.375, z], [x + width, 0.375, z + length], metal, ring);
         }
         if hook.tripwire_attached() || wire.launch_id() == 248 {
             let tip = ring([0., 0., 3.5]);
@@ -135,10 +153,10 @@ impl Model<'_> {
 
 fn section([x, y, z]: Point) -> [Point; 4] {
     [
-        [x - 0.4375, y, z],
-        [x, y - 0.375, z],
-        [x + 0.4375, y, z],
-        [x, y + 0.375, z],
+        [x - 0.1875, y, z],
+        [x, y - 0.1875, z],
+        [x + 0.1875, y, z],
+        [x, y + 0.1875, z],
     ]
 }
 
