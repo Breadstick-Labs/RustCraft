@@ -713,7 +713,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         318 => materials::flint(c),
         319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
-        323 if s.meta == 0 => fittings::sign(c),
         323 | 600 => inscriptions::board(c, s),
         214 => inscriptions::chain(c),
         254 => copper::chain(c, s.meta as usize % 4),
@@ -730,11 +729,11 @@ fn draw(c: &mut Sprite, s: Stack) {
             let palette = crate::textures::reef::palette(meta);
             c.stamp([1, 15 - rows.len()], rows, &palette);
         }
-        324 => fittings::wood_door(
+        324 => fittings::door(
             c,
             rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),
         ),
-        330 => fittings::iron_door(c),
+        330 => fittings::door(c, 13),
         325..=327 | 335 | 523 | 652 => fittings::bucket(c, id),
         328 | 342 | 343 | 407 | 408 | 836 => fittings::cart(c, id),
         329 => fittings::saddle(c),

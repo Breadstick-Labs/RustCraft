@@ -178,115 +178,27 @@ fn opaque([r, g, b]: Rgb) -> [u8; 4] {
     [r, g, b, 255]
 }
 
-// Keep every bar joined to its frame. Apertures differ between a tall
-// panel and a matching hatch, even when both use the same timber.
-fn opening(species: u32, hatch: bool, x: u32, y: u32) -> bool {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    if u < 3 || v < 3 {
-        return false;
-    }
-    match species {
-        0 => u < 7 && v < 7,
-        3 if hatch => u != 6 && v != 7 && u + v >= 8,
-        3 => u + v >= 9 && u < 7,
-        4 => u != 6 && u != 5,
-        6 => hatch && u >= 5 && v >= 5,
-        7 if hatch => !matches!(u, 3 | 6) && !matches!(v, 3 | 6),
-        7 => (u >= 5 && v >= 5 && u != 6 && v != 6) || (u == 3 && v == 7) || (v == 3 && u == 7),
-        9 => u + v >= if hatch { 11 } else { 10 },
-        10 => hatch && matches!(v, 4 | 5),
-        11 => hatch && (u == 7 || (u <= 4 && v != 6)),
-        12 => {
-            (u >= 6 && v >= 6)
-                || ((u == 3 && !matches!(v, 5 | 6)) || (v == 3 && !matches!(u, 5 | 6)))
-        }
-        _ => false,
-    }
+// Four rows for each cut of wood, with pressed iron at the right.
+// Upper and lower leaves share an unbroken rail at the halfway line.
+// All rotations and reflections are applied after sampling these faces.
+fn cut(species: u32, row: u32, x: u32, y: u32) -> [u8; 4] {
+    static ART: std::sync::OnceLock<RgbaImage> = std::sync::OnceLock::new();
+    let image = ART.get_or_init(|| {
+        let image = image::load_from_memory(include_bytes!("../../assets/classic/joinery.png"))
+            .expect("built-in door leaves and hatches")
+            .into_rgba8();
+        assert_eq!(image.dimensions(), (16 * (1 + wood::ALL.len() as u32), 64));
+        image
+    });
+    image[(16 * species + x, 16 * row + y)].0
 }
 
-// Assign a different frame, mortise or binding to each silhouette.
-// x=0 is always the hinge in these unrotated coordinates.
 pub(crate) fn panel(species: u32, upper: bool, hatch: bool, x: u32, y: u32) -> [u8; 4] {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let wood = boards(species);
-    let n = (grain(species + 70, x, y / 3) % 15) as i32 - 7;
-    let brass = match species {
-        10 | 11 => [156, 223, 201],
-        7 | 8 | 2 => [98, 59, 52],
-        _ => [239, 188, 80],
-    };
-    if !hatch && !upper && (12..=13).contains(&x) && (1..=3).contains(&y) {
-        return opaque(if y == 3 {
-            [63, 46, 38]
-        } else {
-            shade(brass, if x == 12 { 20 } else { -18 })
-        });
-    }
-    if (!hatch && x < 3 && v == 4 && (y < 8) == upper)
-        || (hatch && y <= 2 && matches!(x, 3 | 4 | 11 | 12))
-    {
-        return opaque(if u == 1 { brass } else { [62, 53, 51] });
-    }
-    if (upper || hatch || species == 4) && opening(species, hatch, x, y) {
-        return [0; 4];
-    }
-    if species == 2 && upper && u >= 3 && v >= 3 {
-        let inset = if u == 3 || v == 3 { -24 } else { 0 };
-        return opaque(shade([235, 228, 214], inset + n / 2));
-    }
-    if species == 8 && !hatch && (3..=4).contains(&v) && (y < 8) == upper {
-        let pins = matches!(u, 3 | 4);
-        return opaque(if pins { [138, 137, 128] } else { [70, 69, 72] });
-    }
-    // A continuous inlay crosses the seam between the two installed halves.
-    if !hatch && species == 11 {
-        let dx = (2 * x).abs_diff(15);
-        let dy = (2 * (y + 16 * u32::from(!upper))).abs_diff(31);
-        let radius2 = dx * dx + dy * dy;
-        let relief = match radius2 {
-            0..=10 => Some([84, 214, 180]),
-            11..=44 => Some([12, 46, 56]),
-            45..=80 => Some(if upper {
-                [66, 181, 155]
-            } else {
-                [24, 131, 132]
-            }),
-            81..=120 => Some([17, 56, 67]),
-            _ => None,
-        };
-        if let Some(tone) = relief {
-            return opaque(shade(tone, n));
-        }
-    }
-    if !hatch && species == 10 && v == 6 && (y < 8) == upper {
-        return opaque(if u == 2 {
-            [186, 118, 130]
-        } else {
-            [59, 24, 45]
-        });
-    }
+    cut(species, if hatch { 2 } else { u32::from(!upper) }, x, y)
+}
 
-    let relief = if u == 0 || v == 0 && (hatch || (y < 8) == upper) {
-        if x == 0 || y == 0 { 13 } else { -35 }
-    } else if u == 2 || v == 2 && (hatch || (y < 8) == upper) {
-        -34
-    } else if u < 2 || v < 2 && (hatch || (y < 8) == upper) {
-        12
-    } else {
-        match species {
-            1 | 3 | 4 if v == 4 && u > 1 => return opaque([89, 73, 64]),
-            5 if u == 7 || (hatch && v == 7) => -32,
-            5 | 8 if u == 4 || v == 4 => 12,
-            6 if (8..=9).contains(&(u + v)) => 22,
-            9 if !upper && x.abs_diff(8) == y / 2 => -31,
-            11 if u + v == 9 || u + v == 10 => -24,
-            10 | 11 if (x + 2 * (y / 3)).is_multiple_of(7) => 22,
-            7 if !upper && u + v == 10 => 23,
-            12 if v == 4 => -35,
-            _ => [9, -10, -15, -26][(x % 4) as usize],
-        }
-    };
-    opaque(shade(wood, n + relief))
+pub(super) fn edge(species: u32, x: u32, y: u32) -> [u8; 4] {
+    cut(species, 3, x, y)
 }
 
 // The four center columns land on the post and the long horizontal
@@ -351,7 +263,7 @@ fn fitting(kind: u32, slot: u32, x: u32, y: u32) -> [u8; 4] {
     match slot {
         0 | 1 | 3 | 4 => panel(kind, slot % 3 == 1, false, x, y),
         5..=12 => panel(kind, true, true, x, y),
-        2 | 13 => opaque(shade(timber::log(kind, 3, x, y), -10 + 7 * (x % 3) as i32)),
+        2 | 13 => edge(kind, x, y),
         _ => rail(kind, slot == 15, x, y),
     }
 }

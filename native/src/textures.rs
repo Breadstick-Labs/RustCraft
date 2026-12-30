@@ -277,6 +277,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 52 => panels::spawner(x, y),
                 64 | 71 => panels::door(id == 64, face, x, y),
                 65 => panels::ladder(face, x, y),
+                96 if face == 0 => return joinery::edge(0, x, y),
                 96 => panels::hatch(x, y),
                 101 => panels::bars(face, x, y),
                 _ => panels::pane(face, x, y),
