@@ -48,6 +48,33 @@ fn a_correction_is_quiet_and_rearms_only_the_retracted_achievement() {
 }
 
 #[test]
+fn an_unrelated_revoke_between_frames_keeps_unseen_pickups_and_reearned_awards() {
+    use rustcraft_survival::life::{AchievementEdit, AchievementSelection, Explorer};
+    let mut a = Explorer::default();
+    a.journal.award(Goal::Iron);
+    a.journal.award(Goal::Wood);
+    let mut j = Journal::start(a.journal.completed());
+    let revoke = |a: &mut Explorer, g| {
+        let change = AchievementEdit {
+            grant: false,
+            selection: AchievementSelection::Only(g, None),
+        };
+        assert_eq!(change.apply(a), Ok(1));
+    };
+    a.received_item(rustcraft_survival::Stack::one(264));
+    revoke(&mut a, Goal::Iron);
+    a.received_item(rustcraft_survival::Stack::one(265));
+    revoke(&mut a, Goal::Wood);
+    j.observe(&a.journal);
+    j.observe(&a.journal);
+    j.advance(3, Instant::now());
+    let messages = j.messages().collect::<Vec<_>>();
+    assert_eq!(messages.len(), 2);
+    assert!(messages[0].ends_with(Goal::Iron.title()));
+    assert!(messages[1].ends_with(Goal::Diamonds.title()));
+}
+
+#[test]
 fn awards_never_queue_behind_recipes_even_with_one_visible_slot() {
     let mut j = Journal::default();
     let now = Instant::now();

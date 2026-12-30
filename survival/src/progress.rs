@@ -95,6 +95,17 @@ pub struct Completed {
 }
 
 impl Completed {
+    fn set(&mut self, goal: Goal, completed: bool) {
+        if self.has(goal) != completed {
+            let bit = goal as usize;
+            if bit < LEGACY {
+                self.earned ^= 1 << bit;
+            } else {
+                self.additional[(bit - LEGACY) / 64] ^= 1 << ((bit - LEGACY) % 64);
+            }
+        }
+    }
+
     /// Follow journal order for a batch of completions in one snapshot.
     pub fn since(self, previous: Self) -> impl Iterator<Item = Goal> {
         GOALS
@@ -177,7 +188,7 @@ impl Progress {
         Completed {
             earned: self.earned,
             additional: self.additional,
-            revision: self.adjustments.as_ref().map_or(0, |a| a.baseline.revision),
+            revision: self.adjustments.as_ref().map_or(0, |a| a.revision),
         }
     }
 
@@ -189,13 +200,15 @@ impl Progress {
         if self.has(goal) {
             return false;
         }
-        let bit = goal as usize;
-        if bit < LEGACY {
-            self.earned |= 1 << bit;
-        } else {
-            self.additional[(bit - LEGACY) / 64] |= 1 << ((bit - LEGACY) % 64);
-        }
+        self.set_completion(goal, true);
         true
+    }
+
+    fn set_completion(&mut self, goal: Goal, completed: bool) {
+        let mut bits = self.completed();
+        bits.set(goal, completed);
+        self.earned = bits.earned;
+        self.additional = bits.additional;
     }
 
     fn remaining_mask(&self, goal: Goal) -> u64 {
