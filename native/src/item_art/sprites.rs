@@ -7,6 +7,7 @@ mod aquatic;
 pub(super) use aquatic::painted_bucket;
 mod archaeology;
 mod barding;
+mod binding;
 mod bottles;
 mod copper;
 mod eggs;
@@ -71,7 +72,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         263 if s.is_variant("charcoal") => 203,
         386 => 973,
         842..=846 => 1121 + u32::from(s.id - 842),
-        403 => 1009,
+        403 => binding::tile(s),
         388 => 247, // No extended duration for instant splash damage.
         405 => 207, // Unused bottle index 19, including potion aliases.
         512 => 223,
@@ -187,6 +188,12 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 532 => {
                     paint(0);
                     paint(rustcraft_survival::Stack::charged_crossbow().meta);
+                }
+                403 => {
+                    rustcraft_survival::creative::variants()
+                        .filter(|s| s.id == 403)
+                        .for_each(|stack| paint(stack.meta));
+                    binding::mixed(&mut sheet);
                 }
                 677 => (0..5).for_each(paint),
                 704 => rustcraft_survival::life::GoatHorn::ALL
@@ -535,12 +542,8 @@ fn draw(c: &mut Sprite, s: Stack) {
             ],
         ),
 
-        339 => keepsakes::paper(c),
-        340 => keepsakes::book(c),
-        403 => keepsakes::frost_book(c),
-        386 => keepsakes::manuscript(c),
-        845 => keepsakes::sealed(c),
-        846 => keepsakes::knowledge(c),
+        339 | 340 | 386 | 403 | 421 | 845 | 846 => binding::draw(c, s),
+
         345 => keepsakes::compass(c),
         692 => keepsakes::lodestone_compass(c),
         708 if s.meta < 16 => barding::harness(c, s.meta as usize),
@@ -559,7 +562,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         380 => fittings::cauldron(c),
         383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
-        421 => keepsakes::name_tag(c),
         2256..=2278 => keepsakes::disc(c, id),
         817 => travel::fragment(c),
         819 => travel::recovery(c),
