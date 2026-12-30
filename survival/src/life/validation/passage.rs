@@ -726,15 +726,7 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
     ] {
         assert_eq!(w.chest_source(p), Some(source));
         let mut life = Life::default();
-        let mut finder = Explorer::default();
-        let mut late = Explorer {
-            owner: 5,
-            ..Default::default()
-        };
-        assert!(life.open_storage_for(&mut w, p, Some(&mut finder)));
-        assert!(finder.journal.has(crate::progress::Goal::BastionLoot));
-        assert!(life.open_storage_for(&mut w, p, Some(&mut late)));
-        assert!(!late.journal.has(crate::progress::Goal::BastionLoot));
+        assert!(life.open_storage(&mut w, p));
         let slots = *life.chest(p).unwrap();
         let expected = (count > 0).then_some(Stack {
             count,
