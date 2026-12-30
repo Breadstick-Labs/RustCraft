@@ -298,21 +298,30 @@ fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
 
 #[test]
 fn wind_charged_keeps_the_crawling_midpoint_after_death_and_reload() {
-    let mut w = arena();
-    let mut l = Life::default();
-    let mut a = Explorer::default();
-    a.interaction.crawling = true;
-    give(&mut a, Kind::WindCharging, Grade::Base);
-    w.set(0, 113, 0, Block::Stone);
-    w.set(0, 114, 0, Block::LitTwoRedCandle);
-    w.set(1, 112, 0, Block::LitTwoRedCandle);
+    use Block::{LitTwoRedCandle, TwoRedCandle};
 
-    l.hit_player(&mut a, AIM.feet, 40, false);
-    assert_eq!(a.vitals.health, 0);
-    l = reload(&l);
-    l.reactions(&mut w, &[]);
-    assert_eq!(w.get(1, 112, 0), Block::TwoRedCandle);
-    assert_eq!(w.get(0, 114, 0), Block::LitTwoRedCandle);
+    // The floor candle is on the two-block boundary for a crawling player.
+    // The raised candle is one block sideways, in reach only when standing.
+    for (crawling, floor, raised) in [
+        (true, TwoRedCandle, LitTwoRedCandle),
+        (false, LitTwoRedCandle, TwoRedCandle),
+    ] {
+        let mut w = arena();
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.interaction.crawling = crawling;
+        give(&mut a, Kind::WindCharging, Grade::Base);
+        w.set(-2, 112, 0, LitTwoRedCandle);
+        w.set(0, 113, 1, Block::Stone);
+        w.set(0, 114, 1, LitTwoRedCandle);
+
+        l.hit_player(&mut a, AIM.feet, 40, false);
+        assert_eq!(a.vitals.health, 0);
+        l = reload(&l);
+        l.reactions(&mut w, &[]);
+        assert_eq!(w.get(-2, 112, 0), floor, "crawling={crawling}");
+        assert_eq!(w.get(0, 114, 1), raised, "crawling={crawling}");
+    }
 }
 
 #[test]
