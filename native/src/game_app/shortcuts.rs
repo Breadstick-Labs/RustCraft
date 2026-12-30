@@ -122,8 +122,8 @@ impl Desktop {
             {
                 let zoom = ctx.zoom_factor();
                 let h = ctx.screen_rect().height();
-                // The first meal can add a row of hearts and move its
-                // receipt above the sight. Leave space for both notices.
+                // A meal can add a row of hearts. Leave space above the
+                // sight for both an achievement and the next action hint.
                 let short = h * zoom <= 320.5;
                 let anchor = if short {
                     (egui::Align2::CENTER_TOP, [0., 62. / zoom])

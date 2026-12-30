@@ -203,6 +203,38 @@ impl Goal {
         })
     }
 
+    /// Introductory entries quietly open their paths. The Nether and End
+    /// arrivals also finish Story milestones, so they each get one notice.
+    pub const fn show_toast(self) -> bool {
+        use Goal::*;
+        !matches!(self, Adventure | Bench | Eat)
+    }
+
+    /// Keep the original RustCraft-only milestones personal.
+    pub const fn announce_to_chat(self) -> bool {
+        use Goal::*;
+        self.show_toast()
+            && !matches!(
+                self,
+                Pack | Wood
+                    | Pick
+                    | Furnace
+                    | Hoe
+                    | Bread
+                    | Cake
+                    | Fish
+                    | Rail
+                    | Sword
+                    | Leather
+                    | Pig
+                    | Potion
+                    | Dragon
+                    | Table
+                    | HeavyHit
+                    | Library
+            )
+    }
+
     /// These milestones can be discovered without first reading a spoiler.
     pub const fn secret(self) -> bool {
         use Goal::*;

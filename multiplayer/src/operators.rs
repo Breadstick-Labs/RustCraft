@@ -3,7 +3,7 @@ use crate::{
     identity::atomic,
 };
 use anyhow::{Context, Result, bail, ensure};
-use rustcraft_survival::progress::{Completed, Goal};
+use rustcraft_survival::progress::Completed;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -216,35 +216,7 @@ impl Operators {
             return;
         }
         let name = session.name.clone();
-        for goal in now.since(old) {
-            // Keep the three introductory milestones and the original
-            // RustCraft-only goals personal, including opening the pack.
-            use Goal::*;
-            if matches!(
-                goal,
-                Adventure
-                    | Bench
-                    | Eat
-                    | Pack
-                    | Wood
-                    | Pick
-                    | Furnace
-                    | Hoe
-                    | Bread
-                    | Cake
-                    | Fish
-                    | Rail
-                    | Sword
-                    | Leather
-                    | Pig
-                    | Potion
-                    | Dragon
-                    | Table
-                    | HeavyHit
-                    | Library
-            ) {
-                continue;
-            }
+        for goal in now.since(old).filter(|g| g.announce_to_chat()) {
             self.broadcast(&format!(
                 "{} · {name} · {}",
                 goal.kind().notice(),
@@ -510,6 +482,7 @@ impl Operators {
 mod tests {
     use super::*;
     use crate::commands::gift;
+    use rustcraft_survival::progress::Goal;
 
     #[test]
     fn shared_milestones_ignore_history_roots_and_agent_actions() {

@@ -64,7 +64,7 @@ impl Life {
         let m = Mob::unowned(kind, at, false);
         if players
             .iter()
-            .any(|o| o.active && dist(w.after_push(o.feet), at) < 49.)
+            .any(|o| o.active && dist(o.pushed_body(w).feet, at) < 49.)
             || !terrain::loaded_space(w, at, m.radius(), m.height())
             || !self.room_for(m)
             || !self.clear_of_travelers(w, m, &[])

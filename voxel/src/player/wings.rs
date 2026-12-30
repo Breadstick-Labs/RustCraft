@@ -17,6 +17,13 @@ pub(super) struct Wings {
 }
 
 impl Wings {
+    pub(super) fn folded(crawling: bool) -> Self {
+        Self {
+            crawling,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn idle(&self) -> bool {
         !self.open && !self.pressed && !self.crawling
     }
@@ -40,10 +47,7 @@ impl Player {
     /// Wings can wear out or be removed while passing through a gap.
     /// Keep the low profile until the standing hull actually fits.
     pub fn fold_wings(&mut self) {
-        self.wings = Wings {
-            crawling: self.prone(),
-            ..Wings::default()
-        };
+        self.wings = Wings::folded(self.prone());
     }
 
     pub fn prone(&self) -> bool {
@@ -173,6 +177,24 @@ fn soar(mut v: Vec3, look: Vec3, yaw: f32, boost: bool, slow: bool) -> Vec3 {
 mod tests {
     use super::*;
     use crate::Generator;
+
+    #[test]
+    fn posture_keeps_wind_pushes_under_a_low_arch_separate() {
+        let mut w = World::with_generator(42, Generator::Void);
+        w.set(1, 115, 0, Block::Stone);
+        let feet = [0.5, 114., 0.5];
+        let mut standing = Player::from_pose(feet, 0., 0., 0);
+        let mut low = standing;
+        low.wings = Wings::folded(true);
+        for _ in 0..2 {
+            w.wind_push_body(low.body(), [0.5, 0., 0.]);
+            w.wind_push(feet, [0.5, 0., 0.]);
+        }
+        standing.apply_push(&w);
+        low.apply_push(&w);
+        assert!(standing.feet[0] < 0.71);
+        assert!((low.feet[0] - 1.5).abs() < 0.001);
+    }
 
     #[test]
     fn aiming_down_builds_speed_and_flaring_trades_it_for_height() {

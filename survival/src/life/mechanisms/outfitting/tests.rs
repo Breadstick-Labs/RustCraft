@@ -37,6 +37,21 @@ fn pulse(life: &mut Life, w: &mut World, a: &Explorer, p: &Player) {
     panic!("the magazine was not fired");
 }
 
+fn open_chest(life: &mut Life, w: &mut World, a: &mut Explorer, p: &Player) {
+    // Opening checks the belt and bag before the dispenser fires. Assigning
+    // the station directly would fold that check into the next equipment hit.
+    w.set(4, 116, 2, Block::Chest);
+    let aim = Aim {
+        feet: p.feet,
+        direction: [0., 0., -1.],
+        slot: 8,
+        hit: Some(([4, 116, 2], [4, 116, 3])),
+        can_place: false,
+    };
+    life.act(w, a, aim, false, Some(Command::Use));
+    assert!(matches!(a.station, Station::Chest([4, 116, 2])));
+}
+
 fn drops(life: &Life) -> Vec<Stack> {
     life.entities
         .iter()
@@ -48,6 +63,21 @@ fn drops(life: &Life) -> Vec<Stack> {
             }
         })
         .collect()
+}
+
+#[test]
+fn posture_skips_an_overhead_nozzle_but_accepts_a_low_one() {
+    let piece = Stack::one(298);
+    let (mut life, mut w, a, mut p) = rig(piece);
+    let feet = p.feet;
+    p.feet[1] += 3.;
+    assert!(p.glide_step(&mut w, true, false, false).unwrap().airborne);
+    p.feet = feet;
+    p.fold_wings();
+    let players = [wildlife::Observer::new(&a, &p)];
+    let mut fittings = Vec::new();
+    assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, piece));
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, [4, 115, 4], EAST, piece));
 }
 
 #[test]
@@ -113,12 +143,12 @@ fn dispensed_armor_counts_on_equip_and_never_on_reservation() {
 
 #[test]
 fn a_chest_hides_dispensed_armor_until_the_player_inventory_returns() {
-    use crate::{life::Station, progress::Goal};
+    use crate::progress::Goal;
     for keep in [true, false] {
         let piece = Stack::one(306);
         let (mut life, mut w, mut a, p) = rig(piece);
         a.recover_inventory_progress();
-        a.station = Station::Chest([5, 115, 4]);
+        open_chest(&mut life, &mut w, &mut a, &p);
         pulse(&mut life, &mut w, &a, &p);
         life.equip_dispensed_armor(&mut a);
         assert_eq!(a.gear.armor[0], Some(piece));
@@ -161,7 +191,8 @@ fn loading_an_open_chest_preserves_pending_equipment_and_its_reward() {
                 a.finish_inventory_changes();
             }
             let mut expected = a.gear.clone();
-            a.station = Station::Chest([5, 115, 4]);
+            open_chest(&mut life, &mut w, &mut a, &p);
+            assert!(!a.journal.has(goal));
             pulse(&mut life, &mut w, &a, &p);
             life.equip_dispensed_armor(&mut a);
             assert!(!a.journal.has(goal));
@@ -248,20 +279,78 @@ fn simultaneous_nozzles_reserve_one_piece_per_person_and_slot() {
         EAST,
         Stack::one(309)
     ));
+    let shield = Stack::one(combat::SHIELD);
+    let painted = shield.decorate_shield(Stack::ominous_banner()).unwrap();
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, painted));
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, shield));
+    assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, shield));
     assert_eq!(
         fittings.iter().map(|f| f.owner).collect::<Vec<_>>(),
-        [22, 44, 22]
+        [22, 44, 22, 22, 44]
     );
     life.stage_armor(fittings);
     let (mut a, mut b) = (a, b);
     life.equip_dispensed_armor(&mut a);
     assert_eq!(a.gear.armor, [Some(piece), None, None, None]);
+    assert_eq!(a.gear.offhand, Some(shield));
     life.equip_dispensed_armor(&mut b);
+    assert_eq!(b.gear.offhand, Some(painted));
     assert_eq!(
         b.gear.armor,
         [Some(piece), None, None, Some(Stack::one(309))]
     );
     assert!(drops(&life).is_empty());
+}
+
+#[test]
+fn a_dispensed_shield_keeps_its_design_wear_and_work_in_the_offhand() {
+    let banner = Stack::ominous_banner();
+    let mut shield = Stack::one(combat::SHIELD);
+    shield.set_damage(17);
+    shield.record_work(2);
+    let mut spells = shield.spells();
+    spells.add(34, 3);
+    shield.enchant(spells);
+    let shield = shield.decorate_shield(banner).unwrap();
+    let (mut life, mut w, mut a, mut p) = rig(shield);
+    a.pack.items.belt[0] = Some(Stack::one(267));
+    pulse(&mut life, &mut w, &a, &p);
+    // A save before the owner's turn contains just the real pickup.
+    let saved: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(drops(&saved), [shield]);
+    assert!(saved.dispensed_armor.is_empty());
+    life.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(267)));
+    assert_eq!(a.gear.armor, [None; 4]);
+    assert_eq!(a.gear.offhand, Some(shield));
+    assert!(drops(&life).is_empty() && life.dispensed_armor.is_empty());
+    let restored: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+    assert_eq!(restored.gear.offhand, Some(shield));
+    let visible = restored.offhand_view().unwrap();
+    assert!(visible.valid());
+    assert_eq!(visible.stack.shield_banner(), Some(banner));
+    assert_eq!(visible.stack.damage(), 0);
+}
+
+#[test]
+fn a_busy_offhand_leaves_one_shield_at_the_outlet() {
+    let shield = Stack::one(combat::SHIELD);
+    let occupied = Some(Stack::one(262));
+    for already_held in [false, true] {
+        let (mut life, mut w, mut a, mut p) = rig(shield);
+        if already_held {
+            a.gear.offhand = occupied;
+        }
+        pulse(&mut life, &mut w, &a, &p);
+        assert_eq!(life.dispensed_armor.is_empty(), already_held);
+        a.gear.offhand = occupied;
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(a.gear.offhand, occupied);
+        a.gear.offhand = None;
+        life.equip_dispensed_armor(&mut a);
+        assert!(a.gear.offhand.is_none());
+        assert_eq!(drops(&life), [shield]);
+    }
 }
 
 #[test]
