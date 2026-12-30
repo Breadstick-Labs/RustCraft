@@ -89,12 +89,15 @@ pub(super) fn melee(
         let attacker = actors.get_mut(&source).unwrap();
         attacker.swing = 6;
         let held = attacker.pack.items.belt[slot];
+        let spells = held
+            .map(rustcraft_survival::Stack::active_spells)
+            .unwrap_or_default();
         let damage = attacker.strike_damage(
             held.map_or(0, |s| s.id),
             // This pass precedes tick_players, which advances time before
             // the creature/air attack pass for the same simulation step.
             layer.life.time.wrapping_add(1),
-            held.map_or(0, |s| s.spells().level(16)),
+            spells.level(16),
         );
         let owner = attacker.owner;
         let defender = actors.get_mut(&target).unwrap();
@@ -110,7 +113,7 @@ pub(super) fn melee(
         }
         if defender.vitals.health > 0 {
             layer.life.defend_player(defender.owner, owner, feet);
-            let knock = 0.4 + f32::from(held.map_or(0, |s| s.spells().level(19)));
+            let knock = 0.4 + f32::from(spells.level(19));
             online
                 .get_mut(&target)
                 .unwrap()
@@ -920,6 +923,28 @@ mod tests {
             realm.layers.get_mut(&Dimension::Overworld).unwrap(),
         );
         assert!(realm.online[&a].input.command.is_none());
+    }
+
+    #[test]
+    fn a_held_sharpness_book_only_grants_damage_after_transfer_to_a_sword() -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, creative};
+        let (_, book) = creative::selection("enchanted_book_sharpness_5").unwrap();
+        let mut sword = Stack::one(276);
+        sword.enchant(book.spells());
+        assert_eq!(book.spells().level(16), 5);
+        for (item, health) in [(book, 19), (sword, 8)] {
+            let dir = tempfile::tempdir()?;
+            let (a, b) = ([1; 32], [2; 32]);
+            let mut realm = melee_arena(dir.path())?;
+            realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(item);
+            contact_swing(&mut realm, a, b);
+            assert_eq!(realm.explorers[&b].vitals.health, health, "{item:?}");
+            assert_eq!(
+                realm.explorers[&a].pack.items.belt[0].unwrap().spells(),
+                book.spells()
+            );
+        }
+        Ok(())
     }
 
     #[test]

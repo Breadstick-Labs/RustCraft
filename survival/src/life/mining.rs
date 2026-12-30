@@ -55,7 +55,7 @@ impl Explorer {
         let profile = crate::equipment(held.map_or(0, |s| s.id));
         let spells = held
             .filter(|_| profile.block_cost != 0)
-            .map_or(Default::default(), Stack::spells);
+            .map_or(Default::default(), Stack::active_spells);
         let rate = digging_with(block, profile, spells.level(32), underwater, grounded)?;
         // Fifths preserve partial swings across Haste changes. Keep thousandths
         // of those units so even slow tools make progress under fatigue.

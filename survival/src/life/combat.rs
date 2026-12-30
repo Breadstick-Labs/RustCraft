@@ -53,7 +53,7 @@ pub use attributes::{Attack, weapon};
 /// item's modifier, rounding once after Sharpness to a whole health point.
 pub(super) fn armed_hit(base: u8, item: Stack) -> u8 {
     let bonus = weapon(item.id).map_or(0., |a| a.damage - 1.);
-    let sharpness = item.spells().level(16);
+    let sharpness = item.active_spells().level(16);
     let enchant = if sharpness > 0 {
         (1. + f32::from(sharpness)) * 0.5
     } else {

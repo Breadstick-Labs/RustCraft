@@ -470,12 +470,16 @@ impl Life {
             Some(Command::Attack)
                 if self.encounter.dragon.is_some() || !self.encounter.summons.is_empty() =>
             {
-                let damage = u16::from(actor.contact_damage(
-                    item,
-                    self.time,
-                    actor.held(aim.slot).map_or(0, |s| s.spells().level(16)),
-                    false,
-                ));
+                let damage = u16::from(
+                    actor.contact_damage(
+                        item,
+                        self.time,
+                        actor
+                            .held(aim.slot)
+                            .map_or(0, |s| s.active_spells().level(16)),
+                        false,
+                    ),
+                );
                 for step in 1..=24 {
                     let p =
                         std::array::from_fn(|i| origin[i] + aim.direction[i] * step as f32 / 6.);

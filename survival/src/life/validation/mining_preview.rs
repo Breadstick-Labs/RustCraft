@@ -62,9 +62,15 @@ fn preview_and_first_host_swing_agree_across_equipment_and_environment() {
         assert_eq!(actor.progress, preview);
         preview
     };
-    let pick = Some(enchanted(278, 32));
+    let tool = enchanted(278, 32);
+    let pick = Some(tool);
     let dry = first_swing(false, true, false, false, pick);
-    assert!(dry > first_swing(false, true, false, false, None));
+    let mut book = Stack::one(403);
+    book.enchant(tool.spells());
+    let bare = first_swing(false, true, false, false, None);
+    assert_eq!(bare, first_swing(false, true, false, false, Some(book)));
+    assert!(dry > first_swing(false, true, false, false, Some(Stack::one(278))));
+    assert!(dry > bare);
     assert!(dry < first_swing(false, true, false, true, pick));
     assert!(dry > first_swing(true, true, false, false, pick));
     assert!(dry > first_swing(false, false, false, false, pick));

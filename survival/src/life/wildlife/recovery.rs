@@ -321,7 +321,7 @@ impl Life {
         } else if source.kind == Creature::Fox {
             let bite = source.kind.species().hit;
             if let Some(item) = self.families.fox_weapon(source.id) {
-                mouth = Some(item.spells());
+                mouth = Some(item.active_spells());
                 combat::armed_hit(bite, item)
             } else {
                 bite

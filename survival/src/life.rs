@@ -2702,7 +2702,7 @@ impl Life {
                 );
                 let mut knock = 0.;
                 if landed && let Some(item) = mouth {
-                    let spells = item.spells();
+                    let spells = item.active_spells();
                     a.vitals.fire_ticks = a.vitals.fire_ticks.max(80 * u16::from(spells.level(20)));
                     knock = f32::from(spells.level(19)) * a.gear.knockback_scale();
                 }
@@ -2862,7 +2862,8 @@ impl Life {
             }
             return true;
         }
-        let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);
+        let spells =
+            actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::active_spells);
         let bonus = match self.entities[i].body {
             Body::Creature(k) | Body::Young(k) if splash::conditions::undead(k) => {
                 2 * spells.level(17)
