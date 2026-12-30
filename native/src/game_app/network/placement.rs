@@ -346,11 +346,11 @@ impl Desktop {
                 &player,
                 target.hit,
             )
-            || self.remote.peer_feet.iter().any(|feet| {
-                let mut other = self.player;
-                other.feet = *feet;
-                !target.clear_of(&other)
-            })
+            || self
+                .remote
+                .peer_bodies
+                .iter()
+                .any(|&other| !target.clear_of_body(other))
         {
             return;
         }

@@ -266,7 +266,7 @@ impl<S> Simulation<S> {
             layer
                 .life
                 .begin_sleep_tick(ids.iter().map(|id| &self.explorers[id]));
-            let mut positions = layer.life.tick_players(
+            let mut bodies = layer.life.tick_players(
                 &mut layer.world,
                 ids.iter()
                     .map(|id| (&self.explorers[id], &self.online[id].player)),
@@ -299,13 +299,11 @@ impl<S> Simulation<S> {
                 let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
                 let place =
                     matches!((edit,target),(Some(Edit::Place(req)),Some(t)) if req==t.destination);
-                let can_place = target.is_some_and(|t| {
-                    positions.iter().all(|feet| {
-                        let mut other = p.player;
-                        other.feet = *feet;
-                        t.clear_of(&other)
-                    })
-                });
+                // Peers still awaiting their turn already include this tick's
+                // piston pushes. Keep each one's own standing or low height.
+                bodies[index] = p.player.body();
+                let can_place =
+                    target.is_some_and(|t| bodies.iter().all(|&body| t.clear_of_body(body)));
                 let aim = Aim {
                     feet: p.player.feet,
                     direction: p.player.forward().to_array(),
@@ -446,7 +444,7 @@ impl<S> Simulation<S> {
                     // Earlier bursts hit the old body. Later actions must
                     // test the destination, including a same-tick respawn.
                     impulses.retain(|(target, _)| *target != id);
-                    positions[index] = p.player.feet;
+                    bodies[index] = p.player.body();
                 }
                 if actor.vitals.health > 0
                     && let Some(travel) = outcome
@@ -482,10 +480,10 @@ impl<S> Simulation<S> {
                             continue;
                         }
                         let peer = self.explorers.get_mut(&other).unwrap();
-                        let body = &mut self.online.get_mut(&other).unwrap().player;
-                        if thrust.hit_peer(&mut layer.life, &mut layer.world, peer, body) {
+                        let victim = &mut self.online.get_mut(&other).unwrap().player;
+                        if thrust.hit_peer(&mut layer.life, &mut layer.world, peer, victim) {
                             contacts += 1;
-                            positions[peer_index] = body.feet;
+                            bodies[peer_index] = victim.body();
                         }
                     }
                     thrust.finish(
@@ -499,14 +497,14 @@ impl<S> Simulation<S> {
                     for impulse in outcome.impulses {
                         impulses.push((id, impulse));
                     }
-                    for (&other, &feet) in ids.iter().zip(&positions) {
+                    for (&other, body) in ids.iter().zip(&bodies) {
                         let peer = self.explorers.get_mut(&other).unwrap();
                         if other != id && peer.journey.dimension == dim {
                             let seated = matches!(peer.mount, Some(Ride::Craft(_)));
                             for impulse in layer.life.action_damage(
                                 &mut layer.world,
                                 peer,
-                                feet,
+                                body.feet,
                                 before_blasts,
                             ) {
                                 impulses.push((other, impulse));
