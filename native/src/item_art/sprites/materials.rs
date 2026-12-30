@@ -28,29 +28,30 @@ pub(super) fn lead(c: &mut Sprite) {
     );
 }
 
+const MEAL: [&[u8; 16]; 16] = [
+    b"................",
+    b"........00......",
+    b".....00.0640....",
+    b"..0.0640.0530...",
+    b".060.03107630.0.",
+    b".0.023057530.060",
+    b"...0376423365300",
+    b"..02465357755530",
+    b"..03773467434530",
+    b".024454434577420",
+    b".046657763465320",
+    b"035647644324210.",
+    b"023442245543210.",
+    b".0012223322100..",
+    b"...000111100....",
+    b"......0000......",
+];
+
 pub(super) fn bone_meal(c: &mut Sprite) {
-    c.stamp(
-        [1, 2],
+    c.portrait(
+        &MEAL,
         &[
-            b".......11.....",
-            b"....1.1441....",
-            b"...1411331..1.",
-            b"...13322431...",
-            b".1.12341221...",
-            b"..1433124431..",
-            b"..13244132431.",
-            b".143213343221.",
-            b"13324423231221",
-            b"12233321332211",
-            b".11122221111..",
-            b".....111...1..",
-        ],
-        &[
-            [70, 60, 57],
-            [95, 83, 74],
-            [169, 155, 134],
-            [226, 211, 183],
-            [255, 250, 228],
+            0x251e2a, 0x46373c, 0x6f6054, 0x998673, 0xb6ae9b, 0xdcd1b0, 0xf2e5c6, 0xfffae4,
         ],
     );
 }
@@ -96,50 +97,64 @@ pub(super) fn dye(c: &mut Sprite, meta: u64) {
         [9, 8, 6, 4, 2, 3, 4, 5, 5, 5, 6, 9],
         [10, 8, 7, 5, 5, 4, 4, 3, 3, 2, 2, 5],
     ];
+    // A rolled lip with a bright reflection along its upper left edge.
     c.stamp(
         [1, 10],
         &[
-            b"32..........21",
-            b"23321111112210",
-            b".013432222110.",
-            b"...01222210...",
-            b".....0000.....",
+            b"21..........10",
+            b"05332111111230",
+            b"03576433333210",
+            b"..0134444210..",
+            b"....011110....",
         ],
         &[
-            [65, 39, 32],
-            [108, 61, 42],
-            [160, 99, 61],
-            [206, 152, 102],
-            [244, 198, 143],
+            [61, 34, 32],
+            [100, 49, 31],
+            [152, 74, 33],
+            [190, 103, 46],
+            [207, 139, 64],
+            [228, 156, 71],
+            [244, 184, 94],
+            [255, 224, 150],
         ],
     );
     let index = meta as usize & 15;
     let color = DYES[15 - index];
     let profile = PROFILES[index];
+    let [r, g, b] = color;
+    // The powder is more saturated than the dyed cloth. Warm lit edges
+    // and cool shadows keep black and white from becoming flat fills.
+    let sun = [
+        r.saturating_add(33),
+        g.saturating_add(15),
+        b.saturating_add(9),
+    ];
+    let bright = light(sun, 90);
+    let low = shade([r, g, b.saturating_add(18)], 161);
     for (i, top) in profile.into_iter().enumerate() {
-        let floor = match i {
-            0 | 1 | 10 | 11 => 10,
-            _ => 11,
-        };
-        // Facets break up the slope. Catch light on the left side of
-        // each ridge, then darken the edge where powder meets the tray.
-        let lit = i == 0 || top < profile[i - 1];
+        let floor = if (2..10).contains(&i) { 11 } else { 10 };
+        let uphill = i == 0 || profile[i - 1] > top;
+        let ridge = i == 11 || profile[i + 1] > top;
         for (depth, row) in c.pixels[top..=floor].iter_mut().enumerate() {
             let y = top + depth;
-            let grain = (i + 2 * y + index) % 5;
-            let tone = match (i, depth) {
-                (_, _) if y == floor => shade(color, 148),
-                (11, _) => shade(color, 158),
-                (_, 0) if lit => light(color, 104),
-                (_, 1) if lit => light(color, 67),
-                (_, 0) => light(color, 38),
-                (9.., _) if !lit => shade(color, 187),
-                (_, _) if grain == 0 => shade(color, 212),
-                (..=5, _) if grain <= 2 => light(color, 60),
-                (_, _) if grain == 2 => light(color, 34),
+            let pigment = match (depth, uphill, ridge) {
+                _ if y == floor => low,
+                (0, true, _) => bright,
+                (0, false, false) => light(sun, 37),
+                (1, true, _) => sun,
+                (2, true, _) if i < 7 => light(sun, 33),
+                (2, _, true) if i >= 7 => shade(color, 204),
+                (_, _, true) if i >= 7 => low,
+                (0, _, true) => sun,
+                // Small flakes catch the light at breaks in each slope.
+                _ if matches!((i, y), (3, 7) | (2, 9) | (6, 6) | (9, 9)) => light(sun, 19),
+                _ if matches!((i, y), (4, 7) | (8, 7) | (9, 10)) => shade(color, 191),
+                _ if i == 0 || i >= 10 => shade(color, 188),
+                _ if i <= 4 && y <= 8 => sun,
+                _ if i + 2 * y > 27 => shade(color, 211),
                 _ => color,
             };
-            row[i + 2] = Some(tone);
+            row[i + 2] = Some(pigment);
         }
     }
 
@@ -168,9 +183,9 @@ pub(super) fn dye(c: &mut Sprite, meta: u64) {
     ];
     let [r, g, b] = color.map(u16::from);
     let ink = if 3 * r + 6 * g + b < 1280 {
-        light(color, 60)
+        light(color, 88)
     } else {
-        shade(color, 191)
+        shade(color, 173)
     };
     c.stamp([6, 8], &MARKS[index], &[ink]);
 }
