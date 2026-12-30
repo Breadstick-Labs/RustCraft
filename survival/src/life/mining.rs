@@ -193,7 +193,7 @@ impl Life {
             self.machines.edit(world, position, direction, [0, -1, 0]);
         }
         self.torches.remove(&position);
-        if !matches!(material.launch_id(), 35 | 171) {
+        if !material.dampens_vibrations() {
             self.machines.vibrate_from(
                 world,
                 position,

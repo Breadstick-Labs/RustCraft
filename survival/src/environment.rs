@@ -396,6 +396,8 @@ pub struct Environment {
     #[serde(default, deserialize_with = "motion::deserialize_falls")]
     falling: Vec<motion::Falling>,
     #[serde(skip)]
+    pub(crate) falling_landings: Vec<Cell>,
+    #[serde(skip)]
     pub(crate) anvil_impacts: Vec<(Cell, u8)>,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,

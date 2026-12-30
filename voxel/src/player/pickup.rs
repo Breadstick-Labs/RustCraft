@@ -40,6 +40,59 @@ fn pickup_reach_includes_side_contact_but_excludes_top_and_bottom_contact() {
     }
 }
 
+fn collisions(
+    world: &mut World,
+    low: Vec3,
+    high: Vec3,
+    mut visit: impl FnMut(IVec3, Block, crate::shape::Bounds),
+) {
+    let lo = low.floor().as_ivec3();
+    let hi = high.floor().as_ivec3();
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            // Fences and gates can reach into the cell above.
+            for y in lo.y - 1..=hi.y {
+                let block = world.get(x, y, z);
+                if block == Block::Air {
+                    continue;
+                }
+                let cell = IVec3::new(x, y, z);
+                let base = cell.as_vec3();
+                for &part in block_shape(world, cell, block, true).parts() {
+                    if part.overlaps(low - base, high - base) {
+                        visit(cell, block, part);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Look under the settled footprint first. If the stack slid off an edge
+/// in the same tick, the downward collision occurred before the slide.
+pub fn pickup_support(world: &mut World, at: [f32; 3], from: [f32; 3]) -> Option<Block> {
+    let mut below = |p: Vec3| {
+        let mut floor = None;
+        let extent = Vec3::new(RADIUS, CONTACT_EPSILON, RADIUS);
+        collisions(world, p - extent, p + extent, |cell, block, part| {
+            let top = cell.y as f32 + f32::from(part.max[1]) / 16.;
+            if (top - p.y).abs() <= CONTACT_EPSILON
+                && floor.is_none_or(|(other, _)| super::contact::closer(p, cell, other))
+            {
+                floor = Some((cell, block));
+            }
+        });
+        floor.map(|(_, block)| block)
+    };
+    below(at.into()).or_else(|| {
+        if at[0] == from[0] && at[2] == from[2] {
+            None
+        } else {
+            below(Vec3::new(from[0], at[1], from[2]))
+        }
+    })
+}
+
 /// Move by one simulation step. Clip each axis at the first blocking face
 /// and cancel only that component of velocity so a toss can slide down a wall.
 pub fn move_pickup(world: &mut World, at: &mut [f32; 3], velocity: &mut [f32; 3]) {
@@ -55,38 +108,21 @@ pub fn move_pickup(world: &mut World, at: &mut [f32; 3], velocity: &mut [f32; 3]
         let mut end = b;
         start[axis] += step.min(0.);
         end[axis] += step.max(0.);
-        let lo = start.floor().as_ivec3();
-        let hi = end.floor().as_ivec3();
         let mut travel = step;
-        for x in lo.x..=hi.x {
-            for z in lo.z..=hi.z {
-                // Fences and gates can reach into the cell above.
-                for y in lo.y - 1..=hi.y {
-                    let block = world.get(x, y, z);
-                    if block == Block::Air {
-                        continue;
-                    }
-                    let cell = IVec3::new(x, y, z);
-                    let base = cell.as_vec3();
-                    for part in block_shape(world, cell, block, true).parts() {
-                        if !part.overlaps(start - base, end - base) {
-                            continue;
-                        }
-                        if step > 0. {
-                            let edge = base[axis] + f32::from(part.min[axis]) / 16.;
-                            if edge >= b[axis] - CONTACT_EPSILON {
-                                travel = travel.min(edge - b[axis]);
-                            }
-                        } else {
-                            let edge = base[axis] + f32::from(part.max[axis]) / 16.;
-                            if edge <= a[axis] + CONTACT_EPSILON {
-                                travel = travel.max(edge - a[axis]);
-                            }
-                        }
-                    }
+        collisions(world, start, end, |cell, _, part| {
+            let base = cell.as_vec3();
+            if step > 0. {
+                let edge = base[axis] + f32::from(part.min[axis]) / 16.;
+                if edge >= b[axis] - CONTACT_EPSILON {
+                    travel = travel.min(edge - b[axis]);
+                }
+            } else {
+                let edge = base[axis] + f32::from(part.max[axis]) / 16.;
+                if edge <= a[axis] + CONTACT_EPSILON {
+                    travel = travel.max(edge - a[axis]);
                 }
             }
-        }
+        });
         pos[axis] += travel;
         if travel != step {
             velocity[axis] = 0.;
