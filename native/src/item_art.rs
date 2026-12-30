@@ -170,7 +170,6 @@ const WOOD: Rgb = [144, 96, 56];
 const STEEL: Rgb = [186, 201, 202];
 const GOLD: Rgb = [239, 192, 71];
 const DIAMOND: Rgb = [83, 205, 190];
-const INK: Rgb = [38, 46, 48];
 const WHITE: Rgb = [231, 231, 208];
 pub(crate) const DYES: [Rgb; 16] = [
     [230, 236, 237],
