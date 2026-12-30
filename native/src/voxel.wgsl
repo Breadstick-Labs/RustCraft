@@ -2109,19 +2109,29 @@ fn beam(
     var s = surface(vertex, pos, color, tile);
     let d = camera.eye.xyz - pos;
     let right = normalize(vec3(d.z, 0., -d.x) + vec3(0.00001, 0., 0.));
-    s.pos += right * (s.face_uv.x - 0.5) * 0.72;
+    // Project a turning square shaft onto the halo. The sums and
+    // differences of its axes give the outer edges and the near corner.
+    // Keep one quad per span so filters meet exactly at a color change.
+    let turn = camera.realm.y * 24000. * 0.05235988;
+    let axis = abs(right.xz * cos(turn) + vec2(-right.z, right.x) * sin(turn));
+    s.face_uv.y = 0.31 * (axis.x + axis.y);
+    s.ambient = 0.31 * (axis.x - axis.y);
+    s.pos += right * (s.face_uv.x - 0.5) * 0.76;
     s.clip = project_world(s.pos);
     return s;
 }
 
 @fragment
 fn beam_material(s: Surface) -> @location(0) vec4<f32> {
-    let r = abs(2. * s.face_uv.x - 1.);
-    let core = 1. - smoothstep(0.29, 0.36, r);
-    let wave = sin(s.pos.y * 4. - camera.realm.y * 24000. * 0.22);
-    let halo = (1. - r) * (0.45 + 0.10 * wave);
-    let light = mix(s.color, vec3(1.), core * (0.21 + 0.08 * wave));
-    return vec4(light, mix(halo, 0.91, core));
+    let x = 2. * s.face_uv.x - 1.;
+    let r = abs(x);
+    let edge = s.face_uv.y;
+    let core = 1. - smoothstep(edge - 0.025, edge + 0.025, r);
+    let ridge = 1. - smoothstep(0.01, 0.08, abs(x - s.ambient));
+    let wave = sin(3.14159265 * (s.pos.y - camera.realm.y * 2400.));
+    let halo = (1. - r) * (0.42 + 0.08 * wave);
+    let light = mix(s.color, vec3(1.), core * (0.12 + 0.21 * ridge + 0.06 * wave));
+    return vec4(light, mix(halo, 0.9 + 0.08 * ridge, core));
 }
 
 @vertex

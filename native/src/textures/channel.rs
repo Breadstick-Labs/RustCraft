@@ -26,104 +26,14 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     if id == 4380 {
         [108, 232, 218]
     } else {
-        [214, 187, 151]
+        [200, 172, 134]
     }
 }
 
-fn glass(x: usize, y: usize) -> (u32, u8) {
-    let [shadow, edge, gleam, white] = [0x509baa, 0xa2dce3, 0xdbfaff, 0xfcffff];
-    match (x.min(15 - x), y.min(15 - y)) {
-        (0, 0..=1) | (1, 0) => (gleam, 255),
-        (0, _) | (_, 0) if y == 15 || x == 15 => (shadow, 236),
-        (0, _) | (_, 0) => (edge, 242),
-        (1, 1) => (white, 224),
-        _ => match (x + y, x) {
-            (5, 2..=4) | (24, 11..=13) => (white, 182),
-            (7, 2..=3) | (23, 11..=12) => (gleam, 105),
-
-            _ => (edge, 13),
-        },
-    }
-}
-
-fn crystal(x: usize, y: usize) -> u32 {
-    // A four-point pin of white fire set into the central ten texels.
-    let ramp = [
-        0x147080, 0x129caa, 0x1ec5bd, 0x3eddd5, 0x79f7ec, 0xaafff5, 0xe0ffff, 0xffffff,
-    ];
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let shade = match (u.min(v), u.max(v)) {
-        (0..=2, _) => 0,
-        (3, 3) => 1,
-        (3, _) if x == 3 || y == 3 => 5,
-        (3, _) => 1,
-        (4, 7) => 5,
-
-        (4, _) => 2,
-        (5, 7) => 6,
-        (5, _) => 3,
-        (6, 6) => 5,
-        _ => 7,
-    };
-    ramp[shade]
-}
-
-fn plinth(x: usize, y: usize) -> u32 {
-    let ramp = [0x0c0d1d, 0x18162f, 0x2e2450, 0x503b72, 0x6e579a];
-    let u = (x + y / 4 * 3) % 8;
-    let v = y % 4;
-    let shade = match (u, v) {
-        (1..=3, 1) | (4..=5, 0) => 3,
-        (2, 2) => 4,
-        (0, 2) | (2..=5, 2) | (6, 1) => 2,
-        (6..=7, 2..=3) | (0, 0) => 0,
-        _ => 1,
-    };
-    ramp[shade]
-}
-
-fn shell(slot: usize, x: usize, y: usize) -> u32 {
-    // Six-pixel spirals with a dark aperture and a broken coral rib.
-    const CUTS: [[&[u8; 6]; 6]; 3] = [
-        [
-            b"457743", b"672246", b"620036", b"430124", b"356653", b"223431",
-        ],
-        [
-            b"566543", b"733464", b"724624", b"626724", b"552233", b"344543",
-        ],
-        [
-            b"443233", b"322452", b"252362", b"263242", b"245321", b"322113",
-        ],
-    ];
-    let ramp = [
-        0x1f252b, 0x594136, 0x86604a, 0xb58a6b, 0xde9272, 0xdeb990, 0xf5d7ad, 0xffefce,
-    ];
-    let (u, v) = ((x + 1) % 6, (y + 1) % 6);
-    let ink = CUTS[slot - 3][v][u] - b'0';
-    ramp[ink as usize]
-}
-
-fn eye(open: bool, x: usize, y: usize) -> (u32, u8) {
-    let ramp = [
-        0x131722, 0x245056, 0x30a7ad, 0x94fbe6, 0xd4411c, 0xff8622, 0xffd664, 0xffffff,
-    ];
-    let (u, v) = (7 - x.min(15 - x), 7 - y.min(15 - y));
-    let ink = match (u + v, u, v) {
-        (9.., _, _) | (_, _, 6..) => return (0, 0),
-        (8, _, _) | (_, _, 5) => 0,
-        (7, _, _) | (_, _, 4) => 2,
-        (_, _, 0) if !open => 0,
-        (_, _, 1) if !open && y < 8 => 3,
-        _ if !open => 1,
-        (_, 1, 1) if x < 8 && y < 8 => 7,
-        (_, 0, 0..=2) => 0,
-        (0..=2, _, _) => 6,
-        (3..=4, _, _) => 5,
-        _ => 4,
-    };
-    (ramp[ink], 255)
-}
+// Glass, core and footing. Three shell projections and the two eye
+// states complete the row. Keep their alpha independent of pack tints.
+static ART: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/channel.png"), 8, 1);
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let looks = SOURCES.map(|tile| is_original_face(pack, tile / 3, tile % 3));
@@ -131,17 +41,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (slot, tile) in SOURCES.into_iter().enumerate() {
         for y in 0..16 {
             for x in 0..16 {
-                let (rgb, a) = match slot {
-                    0 => glass(x, y),
-                    1 => (crystal(x, y), 255),
-                    2 => (plinth(x, y), 255),
-                    3..=5 => (shell(slot, x, y), 255),
-                    _ => eye(slot == 7, x, y),
-                };
-                let [_, r, g, b] = rgb.to_be_bytes();
-                let mut ink = Rgba([r, g, b, a]);
-                let (x, y) = (x as u32, y as u32);
-                if !looks[slot] && a != 0 {
+                let mut ink = Rgba(ART.pixel(slot as u32, x, y));
+
+                if !looks[slot] && ink[3] != 0 {
                     let picked = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                     let default = super::pixel(tile / 3, tile % 3, x, y);
                     for i in 0..3 {
