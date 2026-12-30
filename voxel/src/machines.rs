@@ -1200,25 +1200,26 @@ impl Machines {
     }
     /// Strongest incoming signal, including directional and indirect power.
     pub fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
-        let directional = self
-            .nodes
-            .get(&p)
-            .is_some_and(|n| matches!(n.id, 4163 | 4275 | 4277 | 4288 | 4377 | 4378));
+        let receiver = self.nodes.get(&p).map(|n| n.id);
+        let directional = matches!(
+            receiver,
+            Some(64 | 71 | 96 | 107 | 228 | 229 | 4163 | 4275 | 4277 | 4288 | 4377 | 4378)
+        );
         NEIGHBORS
             .into_iter()
             .map(|d| {
                 let q = offset(p, d, 1);
                 let source = self.nodes.get(&q);
                 let level = self.power_from(w, q, p, source);
-                // Dust can sit on a load or point into it. Dust underneath
-                // or passing alongside it does not drive it.
+                // Dust can sit on a load or point into it. Wooden trapdoors
+                // also retain their use as gauges directly above a wire.
                 if level > 0
                     && source.is_some_and(|n| n.id == 55)
                     // Commands and test markers sample circuits directly,
                     // without registering a receiver node.
                     && (directional || w.loaded_block(p).or_else(|| w.edited_block(p))
                         .is_some_and(|b| matches!(b.launch_id(), 4394..=4396 | 4399)))
-                    && (d[1] < 0 || (d[1] == 0 && !self.wire_end(w, q, d)))
+                    && ((d[1] < 0 && receiver != Some(96)) || (d[1] == 0 && !self.wire_end(w, q, d)))
                 {
                     return 0;
                 }
