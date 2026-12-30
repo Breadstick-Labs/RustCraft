@@ -271,8 +271,10 @@ fn wisp_wings_meet_their_veins_on_both_sides() {
         let model = CreatureModel::Adult(kind, 0);
         model.build(&mut points, [0.; 3]);
         let mesh = bake(model, &points);
+        let (panels, remainder) = mesh.as_chunks::<36>();
+        assert!(remainder.is_empty());
         for joint in [joints::HINGE.id(6), joints::HINGE.id(7)] {
-            let mut wing = mesh.chunks_exact(36).filter(|v| v[0].motion as u8 == joint);
+            let mut wing = panels.iter().filter(|v| v[0].motion as u8 == joint);
             let vein = wing.next().unwrap();
             // Undo the rest tilt by projecting onto the vein's three
             // perpendicular edges. An axis-aligned box hides the gap.
