@@ -878,7 +878,8 @@ fn a_creature_in_front_of_a_player_intercepts_even_the_legacy_pvp_query() {
 
 #[test]
 fn pvp_guard_deflects_once_and_an_unguarded_lethal_shot_keeps_its_cause() {
-    for shield in [false, true] {
+    use crate::progress::Goal;
+    for (shield, owner) in [(false, Some(4)), (true, Some(4)), (true, None)] {
         let (mut l, mut w) = arena();
         l.rules.pvp = true;
         let (mut a, mut p) = player(7, 0);
@@ -899,7 +900,7 @@ fn pvp_guard_deflects_once_and_an_unguarded_lethal_shot_keeps_its_cause() {
             );
             l.time += 5;
         }
-        let id = l.launch_projectile(above(point(-2, 0), 1.), [3., 0., 0.], 262, Some(4));
+        let id = l.launch_projectile(above(point(-2, 0), 1.), [3., 0., 0.], 262, owner);
         for _ in 0..4 {
             l.tick_players(&mut w, [(&a, &p)]);
             l.tick_avatar(&mut w, &mut a, &mut p, false);
@@ -911,6 +912,57 @@ fn pvp_guard_deflects_once_and_an_unguarded_lethal_shot_keeps_its_cause() {
                 assert_eq!(a.vitals.health, 0);
                 assert_eq!(a.vitals.death_message(), "Struck by an arrow");
             }
+        }
+        if shield {
+            assert!(!a.journal.has(Goal::Adventure));
+            assert!(l.hit_player(&mut a, p.feet, 100, false));
+        }
+        assert_eq!(a.journal.has(Goal::Adventure), owner.is_some());
+        let (mut shooter, _) = player(4, -2);
+        l.deliver_progress(&mut shooter);
+        assert_eq!(shooter.journal.has(Goal::Adventure), owner.is_some());
+        assert_eq!(shooter.journal.has(Goal::ShootArrow), !shield);
+    }
+}
+
+#[test]
+fn shield_wear_during_recovery_is_not_a_second_damage_criterion() {
+    use crate::progress::Goal;
+    for (age, counts) in [(9, false), (10, true)] {
+        let (mut l, mut w) = arena();
+        l.rules.pvp = true;
+        let (mut a, mut p) = player(7, 0);
+        p.yaw = -std::f32::consts::FRAC_PI_2;
+        a.pack.items.belt[0] = Some(Stack::one(combat::SHIELD));
+        l.act(
+            &mut w,
+            &mut a,
+            Aim {
+                feet: p.feet,
+                direction: [-1., 0., 0.],
+                ..aim(0.)
+            },
+            false,
+            Some(Command::Use),
+        );
+        l.time += 5;
+        assert!(!l.hit_player_melee(&mut a, &p, point(-2, 0), 6, false, 3));
+        assert_eq!(a.pack.items.belt[0].unwrap().meta, 7);
+        for _ in 1..age {
+            l.tick_players(&mut w, [(&a, &p)]);
+            l.tick_avatar(&mut w, &mut a, &mut p, false);
+        }
+        l.launch_projectile(above(point(-2, 0), 1.), [3., 0., 0.], 262, Some(4));
+        l.tick_players(&mut w, [(&a, &p)]);
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(a.vitals.health, 20);
+        assert_eq!(a.pack.items.belt[0].unwrap().meta, 14);
+        assert_eq!(a.journal.has(Goal::DeflectArrow), counts);
+        assert!(l.hit_player(&mut a, p.feet, 100, false));
+        for owner in [3, 4] {
+            let (mut hitter, _) = player(owner, -2);
+            l.deliver_progress(&mut hitter);
+            assert_eq!(hitter.journal.has(Goal::Adventure), (owner == 4) == counts);
         }
     }
 }

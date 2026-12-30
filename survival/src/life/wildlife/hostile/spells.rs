@@ -317,14 +317,16 @@ impl Brain {
         let damage = arrows::flight::scaled(self.kind.species().hit, difficulty);
         match impact {
             Impact::Sonic => {
-                a.sonic_hit(arrows::flight::scaled(10, difficulty));
+                if a.sonic_hit(arrows::flight::scaled(10, difficulty)) {
+                    a.attacked_by(Combatant::Mob(e.id));
+                }
             }
             Impact::Blow => {
-                if a.guard_hit(now, incoming, damage) {
+                if a.guard_against(now, incoming, damage, Combatant::Mob(e.id)) {
                     a.weapon = None;
                     afflictions.disable(a.owner, now);
-                } else {
-                    a.hurt(damage, 0, true);
+                } else if a.apply_hit(damage, 0, true) {
+                    a.attacked_by(Combatant::Mob(e.id));
                 }
             }
             Impact::Beam => {
@@ -336,9 +338,13 @@ impl Brain {
                 } else {
                     magic
                 };
-                a.hurt(residual, 0, false);
-                if !a.guard_hit(now, incoming, damage) {
-                    a.hurt(damage, 0, true);
+                if a.apply_hit(residual, 0, false) {
+                    a.attacked_by(Combatant::Mob(e.id));
+                }
+                if !a.guard_against(now, incoming, damage, Combatant::Mob(e.id))
+                    && a.apply_hit(damage, 0, true)
+                {
+                    a.attacked_by(Combatant::Mob(e.id));
                 }
             }
         }

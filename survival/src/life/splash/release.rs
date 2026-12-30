@@ -54,7 +54,7 @@ struct Treatment {
     dose: Dose,
     scale: f32,
     owner: Option<u64>,
-    from_witch: bool,
+    witch: Option<u64>,
 }
 
 impl Treatment {
@@ -104,7 +104,7 @@ impl Alchemy {
                     dose,
                     scale,
                     owner,
-                    from_witch: witch.is_some(),
+                    witch,
                 });
             }
         }
@@ -118,7 +118,7 @@ impl Alchemy {
                     apply(Treatment {
                         dose,
                         scale: 0.5,
-                        from_witch: false,
+                        witch: None,
                         owner,
                     });
                 }
@@ -145,11 +145,14 @@ impl Alchemy {
                 Effect::Healing => actor.vitals.heal(hit.instant(false)),
                 Effect::Harming if actor.mode != crate::progress::Mode::Creative => {
                     if actor.apply_hit(hit.instant(true), 0, false)
-                        && (hit.from_witch || hit.owner.is_some())
+                        && let Some(source) = hit
+                            .owner
+                            .map(Combatant::Player)
+                            .or_else(|| hit.witch.map(Combatant::Mob))
                     {
-                        actor.attacked_by(hit.owner);
+                        actor.attacked_by(source);
                     }
-                    actor.vitals.fatal(if hit.from_witch {
+                    actor.vitals.fatal(if hit.witch.is_some() {
                         crate::vitals::FatalHit::WitchPotion
                     } else {
                         crate::vitals::FatalHit::Harming
@@ -208,7 +211,7 @@ impl Alchemy {
                             continue;
                         }
                         if self.magic_damage(e, delta, hit.owner, hands, protected)
-                            && hit.from_witch
+                            && hit.witch.is_some()
                         {
                             self.witch_hits.insert(e.id);
                         }

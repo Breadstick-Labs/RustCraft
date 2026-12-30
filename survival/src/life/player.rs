@@ -1,7 +1,7 @@
 //! Player-specific work that runs after the shared world tick.
 use super::{
-    Body, Command, Difficulty, Explorer, Life, Outcome, Player, Point, Ride, Vitals, World, cell,
-    combat, dist,
+    Body, Combatant, Command, Difficulty, Explorer, Life, Outcome, Player, Point, Ride, Vitals,
+    World, cell, combat, dist,
 };
 use crate::vitals::Hazard;
 use rustcraft_voxel::machines::ResourceSound;
@@ -482,7 +482,7 @@ impl Life {
         {
             actor.guard_facing = [player.yaw.sin(), -player.yaw.cos()];
             let incoming = std::array::from_fn(|i| player.feet[i] - origin[i]);
-            if actor.guard_hit(now, incoming, damage) {
+            if actor.guard_against(now, incoming, damage, Combatant::Player(attacker)) {
                 if disables_shield {
                     actor.weapon = None;
                     actor.weapon_pose = None;
@@ -517,8 +517,8 @@ impl Life {
         if !actor.apply_hit(damage, if projectile { 4 } else { 0 }, true) {
             return false;
         }
-        if source.is_some() {
-            actor.attacked_by(source);
+        if let Some(owner) = source {
+            actor.attacked_by(Combatant::Player(owner));
         }
         // The host's melee pass precedes the next simulation clock.
         // Statuses must already be gone if a checkpoint falls in between.
@@ -544,7 +544,7 @@ impl Life {
         if self.acting_player.is_some_and(|(id, ..)| id == actor.owner) {
             self.acting_player = None;
         }
-        let killer = self.achievements.player_died(actor);
+        let killer = self.player_died(actor);
         self.shell_breath.remove(&actor.owner);
         actor.awake_ticks = 0;
         // Hits can arrive without a World borrow. Resolve the catalyst on

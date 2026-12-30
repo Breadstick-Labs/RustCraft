@@ -13,7 +13,7 @@ pub(super) enum Action {
     Summon(Mob),
     Awaken(u64, Cell),
     Sunder(Cell, bool),
-    Roar(Point),
+    Roar(Point, u64),
     Ravage(Point, bool),
     Fangs(Mob, Point),
     Dye(u64),
@@ -1050,7 +1050,7 @@ impl Life {
                     self.warn_zombies(caller, owner, origin, false)
                 }
                 Action::Engage(id, focus) => self.engage(id, focus),
-                Action::Roar(at) => self.waves.roar(at),
+                Action::Roar(at, id) => self.waves.roar(at, id),
                 Action::Ravage(at, hit) => self.ravage(w, at, hit, mob_griefing),
                 Action::Summon(me) => self.summon(w, me),
                 Action::Fangs(me, target) => {
@@ -1083,6 +1083,10 @@ impl Life {
                 Action::Nest(id) => self.lay_clutch(w, id),
                 Action::Bullet(origin, target, source) => {
                     self.launch_bullet(origin, target);
+                    // Launch immunity expires as soon as the shot clears
+                    // the shell. The original attacker lasts until impact.
+                    self.arrow_flights.entry(self.next_id).or_default().source =
+                        Some((source, Creature::Shulker));
                     self.sentries
                         .launching
                         .get_or_insert_default()

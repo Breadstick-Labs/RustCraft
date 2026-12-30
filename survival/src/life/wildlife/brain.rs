@@ -1018,7 +1018,8 @@ impl Brain {
                 Difficulty::Peaceful => 0.,
             };
             let incoming = std::array::from_fn(|i| feet[i] - e.at[i]);
-            let landed = !actor.guard_hit(now, incoming, damage as u8) && actor.contact_hit(damage);
+            let landed = !actor.guard_against(now, incoming, damage as u8, Combatant::Mob(e.id))
+                && actor.contact_hit(damage);
             self.cube_contacts.retain(|&(_, until)| now < until);
             self.cube_contacts.push((actor.owner, now + 10));
             self.cube_contacts.sort_unstable();
@@ -1140,7 +1141,7 @@ impl Brain {
         let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
         let mut landed = false;
         let mut launch = None;
-        if !actor.guard_hit(now, incoming, damage) {
+        if !actor.guard_against(now, incoming, damage, Combatant::Mob(e.id)) {
             landed = actor.apply_hit(damage, 0, true);
             if landed && self.kind.nautilus() {
                 let strength =

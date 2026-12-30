@@ -168,6 +168,20 @@ impl Explorer {
         }
     }
 
+    pub(super) fn guard_against(
+        &mut self,
+        now: u64,
+        incoming: Point,
+        damage: u8,
+        source: Combatant,
+    ) -> bool {
+        if !self.guard_hit(now, incoming, damage) {
+            return false;
+        }
+        self.record_block(Some(source), false);
+        true
+    }
+
     /// Incoming points from the source toward the defender. Shield coverage
     /// follows the player's current horizontal view even after a turn. Test
     /// before hurt recovery, armor, knockback and on-hit effects.

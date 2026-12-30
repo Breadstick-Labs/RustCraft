@@ -1,12 +1,21 @@
 //! Credit the killing player at the point where death is final. Population
 //! classes also include peaceful or command-only mobs and are not the list.
-use super::{Explorer, Goal, Pending};
+use super::{Explorer, Goal, Life, Pending};
 use crate::life::{
     Body, Creature, Entity, Point, World, mechanisms::shooter_distance, wildlife::Observer,
 };
 
 use crate::progress::checklists::{DRAGON, INFECTED, SPECIES};
+use crate::travel::Dimension;
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::life) enum Combatant {
+    Player(u64),
+    Mob(u64),
+    // Some old projectiles and shared effects have no entity handle.
+    UnidentifiedMob,
+}
 
 /// A player can die from a fall or fire shortly after an attack. Keep the
 /// credit in personal ticks so a layer change does not reset the clock.
@@ -14,6 +23,8 @@ use serde::{Deserialize, Serialize};
 pub(in crate::life) struct Attacker {
     tick: u64,
     player: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mob: Option<(Dimension, u64)>,
 }
 
 impl Explorer {
@@ -28,24 +39,63 @@ impl Explorer {
 
     /// Called only for accepted hits with a living source. Environmental
     /// damage neither starts nor extends the combat window.
-    pub(in crate::life) fn attacked_by(&mut self, player: Option<u64>) {
-        if player != Some(self.owner) {
-            self.marks.attacker = Some(Attacker {
-                tick: self.journal.ticks,
-                player,
-            });
+    pub(in crate::life) fn attacked_by(&mut self, source: Combatant) {
+        let (player, mob) = match source {
+            Combatant::Player(owner) if owner == self.owner => return,
+            Combatant::Player(owner) => (Some(owner), None),
+            Combatant::Mob(id) => (None, Some((self.journey.dimension, id))),
+            Combatant::UnidentifiedMob => (None, None),
+        };
+        self.marks.attacker = Some(Attacker {
+            tick: self.journal.ticks,
+            player,
+            mob,
+        });
+    }
+
+    /// A shield can wear even if hurt recovery rejects a second hit. The
+    /// first block reaches the damage criteria despite costing no hearts.
+    pub(in crate::life) fn record_block(&mut self, source: Option<Combatant>, projectile: bool) {
+        let tick = self.journal.ticks;
+        if self.mode == crate::progress::Mode::Creative
+            || self.vitals.hurt_phase() > 0.
+            || self
+                .marks
+                .last_block
+                .is_some_and(|last| tick.saturating_sub(last) < 10)
+        {
+            return;
+        }
+        self.marks.last_block = Some(tick);
+        if let Some(source) = source {
+            self.attacked_by(source);
+        }
+        if projectile {
+            self.achieve(Goal::DeflectArrow);
         }
     }
 }
 
-impl Pending {
+impl Life {
     pub(in crate::life) fn player_died(&mut self, victim: &mut Explorer) -> Option<u64> {
+        victim.marks.last_block = None;
         if let Some(hit) = victim.marks.attacker.take()
             && victim.journal.ticks.saturating_sub(hit.tick) <= 100
+            && hit.mob.is_none_or(|(dimension, id)| {
+                // Entity IDs are local to a realm. A visible death animation
+                // still represents the killer, but a despawned mob does not.
+                dimension == victim.journey.dimension
+                    && (self.entities.iter().any(|e| {
+                        e.id == id && matches!(e.body, Body::Creature(_) | Body::Young(_))
+                    }) || self
+                        .defeated
+                        .iter()
+                        .any(|e| e.resident.id == id && self.time < e.until))
+            })
         {
             victim.achieve(Goal::Adventure);
             if let Some(owner) = hit.player {
-                self.award(owner, Goal::Adventure);
+                self.achievements.award(owner, Goal::Adventure);
                 return Some(owner);
             }
         }
@@ -138,7 +188,7 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::life::{Form, Life, villagers::Outfit};
+    use crate::life::{Form, villagers::Outfit};
 
     #[test]
     fn damaging_a_display_cannot_earn_a_delayed_combat_kill() {

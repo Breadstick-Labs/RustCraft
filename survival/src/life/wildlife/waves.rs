@@ -39,8 +39,8 @@ impl Impact {
 struct Contact {
     time: u64,
     fangs: u8,
-    has_caster: bool,
-    roar: Option<Point>,
+    caster: Option<Combatant>,
+    roar: Option<(Point, u64)>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -54,7 +54,7 @@ pub(in crate::life) struct Waves {
     #[serde(skip)]
     contacts: BTreeMap<u64, Contact>,
     #[serde(skip)]
-    roars: Vec<Point>,
+    roars: Vec<(Point, u64)>,
 }
 
 fn catches(origin: Point, feet: Point, radius: f32, height: f32) -> bool {
@@ -149,7 +149,7 @@ impl Brain {
         self.next_attack = s.now + u64::from(left);
         if left == 30 {
             self.release = Some((s.now, self.plan.destination));
-            actions.push(Action::Roar(s.me.at));
+            actions.push(Action::Roar(s.me.at, s.me.id));
         }
         if left < 20 {
             return false;
@@ -184,8 +184,8 @@ impl Waves {
         // remaining lifetime still governs spell damage and allegiance.
         self.fallen.insert(id, until);
     }
-    pub(super) fn roar(&mut self, at: Point) {
-        self.roars.push(at);
+    pub(super) fn roar(&mut self, at: Point, id: u64) {
+        self.roars.push((at, id));
     }
     pub(super) fn fangs(
         &mut self,
@@ -241,22 +241,27 @@ impl Waves {
         // Match creature resolution order. Hurt recovery admits only the
         // excess of a stronger second hit, before physical mitigation.
         if contact.fangs != 0 && a.apply_hit(contact.fangs, 0, false) {
-            if contact.has_caster {
-                a.attacked_by(None);
+            if let Some(source) = contact.caster {
+                a.attacked_by(source);
             }
             if a.vitals.health == 0 {
                 a.vitals.fatal(crate::vitals::FatalHit::Mob(Evoker));
                 return None;
             }
         }
-        let origin = contact.roar?;
+        let (origin, id) = contact.roar?;
         let damage = Impact::Roar.damage(difficulty);
-        if a.guard_hit(now, std::array::from_fn(|i| feet[i] - origin[i]), damage) {
+        if a.guard_against(
+            now,
+            std::array::from_fn(|i| feet[i] - origin[i]),
+            damage,
+            Combatant::Mob(id),
+        ) {
             return Some(launch(shove(origin, feet, 0.)));
         }
         let before = a.vitals.exact_health();
         if a.apply_hit(damage, 0, true) {
-            a.attacked_by(None);
+            a.attacked_by(Combatant::Mob(id));
         }
         a.vitals.fatal(crate::vitals::FatalHit::Mob(Ravager));
         let recoil = if before > a.vitals.exact_health() {
@@ -336,10 +341,14 @@ impl Life {
             } else {
                 Impact::Fangs
             };
-            (at, source)
+            (at, source, caster)
         });
-        let roars = self.waves.roars.drain(..).map(|p| (p, Impact::Roar));
-        for (at, source) in bites.chain(roars) {
+        let roars = self
+            .waves
+            .roars
+            .drain(..)
+            .map(|(p, id)| (p, Impact::Roar, Some(id)));
+        for (at, source, caster) in bites.chain(roars) {
             let roar = source == Impact::Roar;
             let hit = |feet: Point, radius, height| {
                 if roar {
@@ -355,10 +364,11 @@ impl Life {
                 let contact = self.waves.contacts.entry(p.owner).or_default();
                 contact.time = self.time;
                 if roar {
-                    contact.roar = Some(at);
+                    contact.roar = caster.map(|id| (at, id));
                 } else if source.damage(self.rules.difficulty) > contact.fangs {
                     contact.fangs = source.damage(self.rules.difficulty);
-                    contact.has_caster = source == Impact::Fangs;
+                    contact.caster = (source == Impact::Fangs)
+                        .then(|| caster.map_or(Combatant::UnidentifiedMob, Combatant::Mob));
                 }
             }
             for e in &mut self.entities {

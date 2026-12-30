@@ -31,6 +31,8 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) menu_equipment: Option<Box<super::inventory::MenuEquipment>>,
     #[serde(default)]
     pub(super) attacker: Option<super::combat::Attacker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) last_block: Option<u64>,
     #[serde(default)]
     pub(super) pending_xp: u32,
     #[serde(default)]

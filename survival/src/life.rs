@@ -10,6 +10,7 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod achievements;
+use achievements::Combatant;
 pub use achievements::{AchievementEdit, Selection as AchievementSelection};
 mod activity;
 mod actor;
@@ -2456,7 +2457,7 @@ impl Life {
             && a.apply_hit(damage, 3, true)
         {
             if let Some(hit) = attacker {
-                a.attacked_by(None);
+                a.attacked_by(Combatant::UnidentifiedMob);
                 hit.record(&mut self.flowers.rose_players, owner, self.time);
             }
             a.vitals.fatal(FatalHit::Blast);
@@ -2476,7 +2477,7 @@ impl Life {
                 0,
                 true,
             ) {
-                a.attacked_by(None);
+                a.attacked_by(Combatant::UnidentifiedMob);
             }
             if let Some(body) = player.as_deref_mut() {
                 body.knockback(w, push.into());
@@ -2523,8 +2524,11 @@ impl Life {
                 if !flight.ready || flight.pending != Some((self.time, a.owner)) {
                     continue;
                 }
+                let source = flight
+                    .source
+                    .map_or(Combatant::UnidentifiedMob, |(id, _)| Combatant::Mob(id));
                 self.arrow_flights.remove(&e.id);
-                e.bullet_contact(a, self.time, self.rules.difficulty);
+                e.bullet_contact(a, self.time, self.rules.difficulty, source);
                 if e.health == 0 {
                     self.sentries.discard(e.id);
                 }
@@ -2593,8 +2597,25 @@ impl Life {
                     self.arrow_flights.remove(&e.id);
                     continue;
                 }
+                // Resolve the incoming source before reflection changes it.
+                // An ownerless device cannot replace the last combatant.
+                let source = flight
+                    .wind_owner()
+                    .or_else(|| self.throwers.get(&e.id).copied());
+                let incoming = if let Some(owner) = source {
+                    Some(Combatant::Player(owner))
+                } else if let Some((id, _)) = flight.source {
+                    Some(Combatant::Mob(id))
+                } else if matches!(e.body, Body::Thrown { .. })
+                    || flight.mechanical_fire
+                    || flight.unclaimed_charge()
+                {
+                    None
+                } else {
+                    Some(Combatant::UnidentifiedMob)
+                };
                 if a.guard_hit(self.time, velocity, damage) {
-                    a.achieve(crate::progress::Goal::DeflectArrow);
+                    a.record_block(incoming, true);
                     if matches!(
                         e.body,
                         Body::Shot {
@@ -2635,22 +2656,9 @@ impl Life {
                         a.arrow_hit(damage, coating)
                     };
                     if landed {
-                        // An ownerless dispenser hit cannot replace the last attacker.
-                        let device = match e.body {
-                            Body::Thrown { .. } => !self.throwers.contains_key(&e.id),
-                            Body::Shot {
-                                kind: ShotKind::WindCharge,
-                                ..
-                            } => flight.unclaimed_charge(),
-                            _ => false,
-                        };
-                        let source = flight
-                            .deflected
-                            .or_else(|| flight.wind_owner())
-                            .or_else(|| self.throwers.get(&e.id).copied());
-                        if !device || source.is_some() {
+                        if let Some(attacker) = incoming {
                             self.flowers.rose_players.remove(&owner);
-                            a.attacked_by(source);
+                            a.attacked_by(attacker);
                         }
                         if matches!(
                             e.body,
@@ -2749,7 +2757,7 @@ impl Life {
                     .active(crate::alchemy::Effect::FireResistance)
                     .is_none()
             {
-                a.hurt(1, 1, true);
+                landed = a.apply_hit(1, 1, true);
             } else if matches!(
                 e.body,
                 Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
@@ -2849,7 +2857,9 @@ impl Life {
             if landed || a.vitals.exact_health() < before {
                 self.flowers.rose_players.remove(&owner);
                 attacker = Some(e.id);
-                a.attacked_by(None);
+            }
+            if landed {
+                a.attacked_by(Combatant::Mob(e.id));
             }
             if before > 0.
                 && a.vitals.health == 0
@@ -2879,11 +2889,7 @@ impl Life {
                 && a.vitals.health != 0
                 && matches!(e.body, Body::Creature(Creature::Pufferfish))
             {
-                let before = a.vitals.exact_health();
                 schools::touch(w, e, a, feet, self.rules.difficulty);
-                if a.vitals.exact_health() < before {
-                    a.attacked_by(None);
-                }
                 a.vitals.fatal(FatalHit::Mob(Creature::Pufferfish));
             }
         }
@@ -3068,7 +3074,7 @@ impl Life {
             && self.brains.get(&e.id).is_none_or(wildlife::Brain::spines)
         {
             if actor.apply_hit(arrows::flight::scaled(2, self.rules.difficulty), 0, false) {
-                actor.attacked_by(None);
+                actor.attacked_by(Combatant::Mob(e.id));
             }
             actor.vitals.fatal(crate::vitals::FatalHit::Mob(kind));
         }

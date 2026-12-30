@@ -147,9 +147,9 @@ impl Explorer {
     }
 
     // Sonic booms bypass armor, guarding and enchantments, but not Resistance.
-    pub(super) fn sonic_hit(&mut self, damage: u8) {
+    pub(super) fn sonic_hit(&mut self, damage: u8) -> bool {
         if self.mode == Mode::Creative {
-            return;
+            return false;
         }
         let accepted = self.vitals.accept_hit(f32::from(damage));
         let reduced = self.gear.resistance(accepted);
@@ -158,6 +158,7 @@ impl Explorer {
             damage: cost,
             physical: false,
         });
+        accepted > 0.
     }
 
     pub(super) fn take_damage(&mut self, damage: crate::vitals::Impact) {
