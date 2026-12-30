@@ -148,6 +148,8 @@ async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() ->
             + 2 // isolated redstone dots
             + 1 // unstable TNT
             + 15 // fire ages after the initial flame
+            + 4 // repeater output directions
+            + 4 // powered repeater output directions
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {
