@@ -107,6 +107,13 @@ impl Completed {
         }
     }
 
+    pub(crate) fn without(self, other: Self) -> Self {
+        Self {
+            earned: self.earned & !other.earned,
+            additional: std::array::from_fn(|i| self.additional[i] & !other.additional[i]),
+        }
+    }
+
     pub fn has(&self, goal: Goal) -> bool {
         let bit = goal as usize;
         if bit < LEGACY {

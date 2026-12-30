@@ -8,9 +8,7 @@ use rustcraft_voxel::machines::ResourceSound;
 
 impl Life {
     pub(super) fn record_progress(&mut self, actor: &mut Explorer, feet: Point) {
-        if actor.vitals.health > 0 {
-            actor.recover_inventory_progress();
-        }
+        actor.recover_inventory_progress();
         self.deliver_progress(actor);
         if let Some(Ride::Craft(ticket)) = actor.mount
             && self.fleet.rider_kind(ticket) == Some(rustcraft_voxel::vehicles::VehicleKind::Cart)
@@ -632,6 +630,7 @@ impl Life {
         self.release_life(actor, feet);
         actor.awake_ticks = 0;
         actor.vitals = Vitals::default();
+        actor.recover_inventory_progress();
         let here = Dimension::of(world);
         if here == Dimension::Nether && actor.anchor.is_some() {
             if let Some(exit) = self.spawn_at_anchor(world, actor, true) {

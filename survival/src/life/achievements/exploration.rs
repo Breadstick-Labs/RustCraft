@@ -23,7 +23,7 @@ struct Sites {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct JourneyMarks {
     #[serde(skip)]
-    pub(super) inventoried: bool,
+    pub(super) recovered: Option<crate::progress::Completed>,
     #[serde(default)]
     pub(super) attacker: Option<super::combat::Attacker>,
     levitation: Option<f32>,

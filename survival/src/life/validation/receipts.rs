@@ -17,6 +17,41 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
 }
 
 #[test]
+fn old_death_saves_pay_only_after_respawn_and_never_announce_history() {
+    let mut life = Life::default();
+    let mut w = World::new(7);
+    let mut a = Explorer::default();
+    a.vitals.health = 0;
+    a.pack.items.belt[0] = Some(Stack::one(264)); // A pending death drop.
+    a.journal.made.insert(667, 1);
+    let mut old = serde_json::to_value(&a.journal).unwrap();
+    old.as_object_mut().unwrap().remove("legacy_crafts");
+    a.journal = serde_json::from_value(old).unwrap();
+    a.recover_inventory_progress();
+    assert!(!a.journal.has(Goal::NetheriteHoe));
+    assert!(!a.journal.has(Goal::Diamonds));
+    act(&mut life, &mut w, &mut a, Command::Respawn);
+    assert!(a.vitals.health > 0);
+    assert!(a.journal.has(Goal::NetheriteHoe));
+    assert!(!a.journal.has(Goal::Diamonds));
+    assert!(!a.public_achievements().has(Goal::NetheriteHoe));
+    a.received_item(Stack::one(265));
+    assert!(a.public_achievements().has(Goal::Iron));
+    let mut expected = Explorer::default();
+    expected.gear.gain(100);
+    assert_eq!(
+        (a.gear.levels, a.gear.progress),
+        (expected.gear.levels, expected.gear.progress)
+    );
+    let mut reopened = reload(&a);
+    reopened.recover_inventory_progress();
+    assert_eq!(
+        (reopened.gear.levels, reopened.gear.progress),
+        (expected.gear.levels, expected.gear.progress)
+    );
+}
+
+#[test]
 fn old_smithing_and_craft_counters_prove_receipts_but_cannot_prove_a_set() {
     let mut life = Life::default();
     let mut a = Explorer::default();

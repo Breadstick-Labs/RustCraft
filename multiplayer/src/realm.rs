@@ -378,7 +378,7 @@ impl<S> Simulation<S> {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn announce_achievements(&self, chat: &mut crate::operators::Operators) {
         for id in self.online.keys() {
-            chat.observe_achievements(id, self.explorers[id].journal.completed());
+            chat.observe_achievements(id, self.explorers[id].public_achievements());
         }
     }
 
