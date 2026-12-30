@@ -143,7 +143,17 @@ fn a_pickup_from_an_older_checkpoint_does_not_own_a_rebuilt_cell() {
         assert_eq!(pickups(&life), [Stack::one(prior)]);
         match item {
             50 | 223 => assert_eq!(life.nearest_light(NEAR), Some(PART)),
-            77 => assert_eq!(read(&mut w, PART), DownButton),
+            77 => {
+                // The replacement stores its own mount and press deadline.
+                for _ in 1..20 {
+                    assert_eq!(read(&mut w, PART), DownStoneButtonFloorEast);
+                    assert_eq!(life.machines.signal(PART), 15);
+                    step(&mut w, &mut life);
+                }
+                assert_eq!(read(&mut w, PART), StoneButtonFloorEast);
+                assert_eq!(life.machines.signal(PART), 0);
+                assert_eq!(pickups(&life), [Stack::one(prior)]);
+            }
             _ => assert_eq!(read(&mut w, PART).device_front(), Some([1, 0, 0])),
         }
     }

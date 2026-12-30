@@ -147,6 +147,40 @@ mod tests {
     }
 
     #[test]
+    fn rain_beside_a_covered_flame_can_quench_it_more_often_as_it_ages() {
+        let mut w = World::with_generator(79, Generator::Uplands);
+        let p = [0, 116, 0];
+        w.set(0, 115, 0, Block::Planks);
+        w.set(0, 117, 0, Block::Glass);
+        for [dx, _, dz] in SIDES {
+            w.set(dx, 117, dz, Block::Glass);
+        }
+        // Seed 79 rolls 12 out of 100 on the first tick and 55 on the
+        // second. The latter is above a new flame's threshold but below
+        // the threshold for a flame at age fifteen.
+        for (cover, tick, flame, expected) in [
+            (Block::Glass, 250001, Block::Fire, Block::Fire),
+            (Block::Air, 250001, Block::Fire, Block::Air),
+            (Block::Air, 250002, Block::Fire, Block::Fire),
+            (Block::Air, 250002, Block::Fire15, Block::Air),
+        ] {
+            w.set(1, 117, 0, cover);
+            w.set(0, 116, 0, flame);
+            let mut env = Environment {
+                weather: Weather::Rain,
+                ..Environment::default()
+            };
+            assert_eq!(env.weather.precipitation_from(&mut w, [0, 117, 0]), None);
+            assert_eq!(
+                env.weather.precipitation_from(&mut w, [1, 117, 0]),
+                (cover == Block::Air).then_some(Precipitation::Rain)
+            );
+            env.burn(&mut w, tick, p);
+            assert_eq!(get(&mut w, p), expected, "{cover:?}/{tick}/{flame:?}");
+        }
+    }
+
+    #[test]
     fn old_fire_rechecks_its_floor_even_with_side_fuel() {
         let mut w = site(Block::Stone, 15);
         let mut e = Environment::default();
