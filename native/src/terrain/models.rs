@@ -601,6 +601,16 @@ mod tests {
                 let tile = plate[0].material & 511;
                 assert_eq!(tile, motor.launch_id() * 3 + 1, "{motor:?} {d:?}");
                 assert!(plates.next().is_none());
+                // The motor behind the head no longer draws a second
+                // contact plate. The driver shows a four-sided guide and
+                // a central socket where the rod enters its base.
+                for (face, n) in [(0, 4), (1, 1)] {
+                    let guide = mesh
+                        .iter()
+                        .filter(|v| v.material & 511 == 36 * 3 + face)
+                        .count();
+                    assert_eq!(guide, 4 * n, "{motor:?} {d:?}");
+                }
                 // The narrow rod still has the original head material.
                 assert!(
                     mesh.iter()

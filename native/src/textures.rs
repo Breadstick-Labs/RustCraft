@@ -93,6 +93,9 @@ mod workshop;
 use classic::Sheet;
 // Rind, crown, base, cut face and lantern. The second strip holds
 // melon skin and scar, then the three faces of a sponge cake.
+// The plate, collars and slides use the same wood and stone as the
+// outlets. The last three drawings carry the dropper's power indicator.
+static MACHINERY: Sheet = Sheet::new(include_bytes!("../assets/classic/machinery.png"), 5, 6);
 static HARVEST: Sheet = Sheet::new(include_bytes!("../assets/classic/harvest.png"), 5, 2);
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
@@ -258,8 +261,17 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         | 115 => return grove::pixel(id, face, x, y),
         60 => surfaces::farmland(face, x, y),
         5 | 53 | 85 | 107 => workshop::plank(x, y),
-        23 => workshop::dispenser(face, x, y),
-        29 | 33 => workshop::piston(id == 29, face, x, y),
+        23 => MACHINERY.opaque(8 + face, x, y),
+        29 | 33 => {
+            let slot = match face {
+                0 if id == 29 => 15,
+                0 => 0,
+                1 if id == 29 => 2,
+                1 => 1,
+                _ => 3,
+            };
+            MACHINERY.opaque(slot, x, y)
+        }
         25 | 84 => workshop::music(id == 84, face, x, y),
         20 => {
             let Some(rgb) = building::glass(x, y) else {

@@ -52,10 +52,10 @@ fn pattern(slot: u32, x: u32, y: u32) -> Option<usize> {
         // Joint rings and a short split highlight along each post.
         return Some(match (y, u) {
             (2, _) => 1,
-            (3, 0) | (8, 0) => 5,
-            (7, _) => 1,
+            (3, 0) | (8, 0) | (14, 0) => 5,
+            (7 | 13, _) => 1,
             (8, _) => 3,
-            (4..=6, 0) | (11..=12, 0) => 5,
+            (4..=5, 0) | (10..=11, 0) => 5,
 
             (15, _) => 2,
             (_, 0) => 4,
@@ -74,8 +74,8 @@ fn pattern(slot: u32, x: u32, y: u32) -> Option<usize> {
     let across = gap(x) || (!gap(y) && ((x / 4 + y / 4).is_multiple_of(2) ^ (slot == 2)));
     let (along, across) = if across { (x, y) } else { (y, x) };
     Some(match (across % 4, along % 4) {
-        (1, 1 | 2) => 10,
-        (1, 3) => 11,
+        (1, 1 | 2) => 11,
+        (1, 3) => 9,
         (1, _) => 10,
         (2, 0) => 8,
         _ => 9,
@@ -89,8 +89,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let look = is_original_face(pack, 5, face);
 
         let palette: [u32; 12] = [
-            0x513521, 0x755127, 0x997535, 0xc29b43, 0xe2bf57, 0xffe88b, 0x522e24, 0x84482b,
-            0x854828, 0xa46538, 0xc7894c, 0xe0a968,
+            0x895630, 0x9b7935, 0xb29449, 0xc9a34d, 0xddbc5e, 0xefda7b, 0x905534, 0xae6d39,
+            0x9c6037, 0xb17540, 0xc58e54, 0xdb9f63,
         ];
         for y in 0..16 {
             for x in 0..16 {

@@ -739,6 +739,16 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         part.max[2 - axis] - part.min[2 - axis]
     };
     match block.launch_id() {
+        // The head's local rim is four texels wide on every axis. The
+        // narrow rod samples the middle four texels of the collar instead.
+        34 => {
+            let d = block.head_direction().unwrap_or([0, 1, 0]);
+            if part.min.iter().filter(|&&lo| lo == 6).count() == 2 {
+                2
+            } else {
+                u32::from(d[axis] == 0)
+            }
+        }
         4380 => match part.min[1] {
             0 => 0,
             3 => 1,
