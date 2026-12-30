@@ -18,7 +18,6 @@ pub(super) use travel::face;
 mod fittings;
 mod forged;
 mod gear;
-mod hopper;
 mod inlays;
 pub(crate) use inlays::engraving;
 mod inscriptions;
@@ -495,8 +494,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         214 => inscriptions::chain(c),
         254 => copper::chain(c, s.meta as usize % 4),
         228 => copper::door(c, s.meta as usize % 4),
-        210 => hopper::draw(c),
-        249 => fittings::flower_pot(c),
         215 | 217 if s.meta < 10 => {
             let meta = s.meta as u8;
             let rows = crate::textures::reef::shape(meta, id == 217);
@@ -509,43 +506,13 @@ fn draw(c: &mut Sprite, s: Stack) {
         ),
         330 => fittings::door(c, 13),
         325..=327 | 335 | 519..=525 | 652 => aquatic::draw(c, id),
-        328 | 342 | 343 | 407 | 408 | 836 => fittings::cart(c, id),
+        210 | 249 | 328 | 342 | 343 | 356 | 379 | 380 | 407 | 408 | 642 | 836 => {
+            fittings::draw(c, id)
+        }
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
         526..=530 => barding::shell(c, s),
         333 | 621..=641 => fittings::boat(c, id),
-
-        642 => c.stamp(
-            [1, 1],
-            &[
-                b".........6666.",
-                b"........698886",
-                b".......697__76",
-                b"..10...68___76",
-                b".14310.687_776",
-                b"1454321568876.",
-                b"034421455666..",
-                b"03421548210...",
-                b"0321588210....",
-                b"036876210.....",
-                b"02361210......",
-                b".012210.......",
-                b"...010........",
-                b"....0.........",
-            ],
-            &[
-                [55, 34, 24],
-                [92, 55, 31],
-                [134, 84, 44],
-                [168, 114, 61],
-                [203, 151, 82],
-                [235, 187, 112],
-                [58, 52, 54],
-                [97, 94, 91],
-                [153, 150, 141],
-                [210, 212, 204],
-            ],
-        ),
 
         339 | 340 | 386 | 403 | 421 | 845 | 846 => binding::draw(c, s),
 
@@ -556,12 +523,9 @@ fn draw(c: &mut Sprite, s: Stack) {
         351 => materials::dye(c, u64::from(s.dye_color().unwrap_or_default())),
         721 => materials::dye(c, 15),
         355 => sewing::bed(c, s.bed_color().unwrap_or_default()),
-        356 => fittings::repeater(c),
         373 | 374 | 580 | 583 | 620 | 677 | 841 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
         588 => elixirs::shell(c),
-        379 => fittings::stand(c),
-        380 => fittings::cauldron(c),
         383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
         321 | 817 | 838 | 839 | 2256..=2278 => keepsakes::draw(c, id),
