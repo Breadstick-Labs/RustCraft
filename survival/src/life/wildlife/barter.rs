@@ -7,6 +7,12 @@ mod guard;
 const INSPECTION: u8 = 120;
 const REFUSAL: u16 = 400;
 const AFTER_MEAL: u8 = 200;
+const NUGGET_STACK: u16 = 64;
+const NUGGET_CAPACITY: u16 = 8 * NUGGET_STACK;
+
+fn no_nuggets(count: &u16) -> bool {
+    *count == 0
+}
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Exchange {
@@ -19,11 +25,32 @@ pub(super) struct Exchange {
     // accept payment. The shared record already follows portal guests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fed: Option<u8>,
+    // Only plain nuggets enter these eight slots. All stacks except the
+    // last are full, so the count reconstructs the entire inventory.
+    #[serde(default, skip_serializing_if = "no_nuggets")]
+    nuggets: u16,
 }
 
 impl Exchange {
     fn idle(self) -> bool {
-        self.looking == 0 && self.refusing == 0 && !self.kept && self.fed.is_none()
+        self.looking == 0
+            && self.refusing == 0
+            && !self.kept
+            && self.fed.is_none()
+            && self.nuggets == 0
+    }
+
+    // A juvenile keeps the ingot in its main hand through conversion.
+    // Death releases that ingot too, independently of the one under inspection.
+    pub(super) fn loose_gold(self, release_hand: bool) -> impl Iterator<Item = Stack> {
+        let ingots = usize::from(self.looking > 0) + usize::from(release_hand && self.kept);
+        let nuggets = (0..self.nuggets)
+            .step_by(NUGGET_STACK.into())
+            .map(move |start| Stack {
+                count: (self.nuggets - start).min(NUGGET_STACK) as u8,
+                ..Stack::one(371)
+            });
+        std::iter::repeat_n(Stack::one(266), ingots).chain(nuggets)
     }
 }
 
@@ -36,8 +63,9 @@ pub(super) fn restore<'de, D: serde::Deserializer<'de>>(
             || s.refusing > REFUSAL
             || s.looking > 0 && s.refusing > 0
             || s.fed.is_some_and(|n| !(1..=AFTER_MEAL).contains(&n))
+            || s.nuggets > NUGGET_CAPACITY
     }) {
-        return Err(serde::de::Error::custom("invalid Piglin barter timer"));
+        return Err(serde::de::Error::custom("invalid Piglin barter state"));
     }
     Ok(state)
 }
@@ -134,6 +162,7 @@ impl Life {
                             && state.looking == 0
                             && state.refusing == 0
                             && state.fed.is_none()
+                            && state.nuggets == 0
                             && e.weapon() == Weapon::Bare
                             && !e.kit.has_shell()
                     }
@@ -178,9 +207,8 @@ impl Life {
         let Some(state) = brain.barter.take() else {
             return;
         };
-        let pending = brain.kind == Creature::Piglin && state.looking > 0;
-        for _ in 0..u8::from(pending) + u8::from(young && state.kept) {
-            self.drop_stack(e.at, Stack::one(266));
+        for stack in state.loose_gold(young) {
+            self.drop_stack(e.at, stack);
         }
     }
 
@@ -203,7 +231,7 @@ impl Life {
         if self.rules.difficulty == Difficulty::Peaceful {
             brain.alarm = None;
         }
-        let wait = Plan::wait(Goal::Rest, me.at);
+        let inspecting = brain.inspecting_gold();
         if let Some(s) = brain.barter.as_mut() {
             s.fed = s.fed.and_then(|n| n.checked_sub(1)).filter(|&n| n > 0);
             if s.refusing > 0 {
@@ -225,59 +253,43 @@ impl Life {
                         self.pay_barter(w, me, players);
                     }
                 }
-                return Some(wait);
-            }
-            if s.idle() {
+            } else if s.idle() {
                 brain.barter = None;
             }
         }
-        // Disabling ground pickup must not cancel a direct offer, or
-        // swallow the payment for an inspection already in progress.
+        // A payment still runs with ground pickup disabled. While inspecting,
+        // the piglin can pocket nearby nuggets without walking away.
+        let wait = Plan::wait(Goal::Rest, me.at);
         if !self.rules.mob_griefing {
-            return None;
+            return inspecting.then_some(wait);
         }
-        let hungry = brain.barter.is_none_or(|s| s.fed.is_none()) && brain.free_to_hunt(self.time);
-        let eye = above(me.at, me.eye_height());
-        let (index, item) = self
-            .entities
-            .iter()
-            .enumerate()
-            .filter_map(|(index, e)| {
-                let Body::Drop(item) = e.body else {
-                    return None;
-                };
-                (e.health > 0
-                    && (item.matches(Stack::one(266)) || hungry && matches!(item.id, 319 | 320))
-                    && item.valid()
-                    && self.pickups.available(e)
-                    && dist(me.at, e.at) <= 9. * 9.
-                    && w.loaded_block(cell(e.at)).is_some()
-                    && terrain::loaded_line(w, eye, above(e.at, 0.125)))
-                .then_some((index, item))
-            })
-            .min_by_key(|&(i, stack)| {
-                // Keep gold as the first choice, including when food was
-                // scattered nearer during a hunt.
-                (
-                    stack.id != 266,
-                    dist(me.at, self.entities[i].at).to_bits(),
-                    self.entities[i].id,
-                )
-            })?;
-        let pile = &mut self.entities[index];
-        let gold = item.id == 266;
-        let reachable = if gold {
-            (me.at[1] - 1.25..me.at[1] + me.height() + 1.).contains(&pile.at[1])
-        } else {
-            pile.at[1] + 0.25 > me.at[1] && pile.at[1] < me.at[1] + me.height()
+        let Some((index, item, reachable)) = self.piglin_target(w, me, inspecting) else {
+            return inspecting.then_some(wait);
         };
-        if !reachable
-            || [0, 2]
-                .into_iter()
-                .any(|i| (me.at[i] - pile.at[i]).abs() >= me.radius() + 1.125)
-        {
+        let pile = &mut self.entities[index];
+        if !reachable {
             return Some(Plan::go(Goal::Gather, pile.at, 0.2));
         }
+        let brain = self.brains.get_mut(&me.id)?;
+        if item.id == 371 {
+            let stash = &mut brain.barter.get_or_insert_default().nuggets;
+            let stored = (NUGGET_CAPACITY - *stash).min(item.count.into());
+            *stash += stored;
+            brain.navigation.clear_route();
+            self.remove_barter_pile(index, collected);
+            if stored < u16::from(item.count) {
+                // Throw the excess as a fresh drop with the usual pickup delay.
+                let roll = mix(w.seed() ^ me.id.rotate_left(21) ^ mix(self.time));
+                let spill = Stack {
+                    count: item.count - stored as u8,
+                    ..item
+                };
+                self.drop_stack(above(me.at, me.eye_height() - 0.3), spill);
+                self.pickups.deliver(self.next_id, toss_velocity(roll));
+            }
+            return Some(wait);
+        }
+        let gold = item.id == 266;
         if gold {
             if !brain.accept_gold(me.at) {
                 return None;
@@ -287,9 +299,7 @@ impl Life {
             brain.navigation.clear_route();
         }
         if item.count == 1 {
-            self.pickups.remove(pile.id);
-            pile.health = 0;
-            collected.insert(pile.id);
+            self.remove_barter_pile(index, collected);
         } else {
             pile.body = Body::Drop(Stack {
                 count: item.count - 1,
@@ -297,6 +307,79 @@ impl Life {
             });
         }
         Some(wait)
+    }
+
+    fn remove_barter_pile(&mut self, index: usize, collected: &mut BTreeSet<u64>) {
+        let pile = &mut self.entities[index];
+        self.pickups.remove(pile.id);
+        pile.health = 0;
+        collected.insert(pile.id);
+    }
+
+    fn piglin_target(
+        &self,
+        w: &mut World,
+        me: Mob,
+        inspecting: bool,
+    ) -> Option<(usize, Stack, bool)> {
+        let brain = self.brains.get(&me.id)?;
+        let state = brain.barter.unwrap_or_default();
+        let room = NUGGET_CAPACITY - state.nuggets;
+        if inspecting && room == 0 {
+            return None;
+        }
+        let hungry = !inspecting
+            && room >= NUGGET_STACK
+            && state.fed.is_none()
+            && brain.free_to_hunt(self.time);
+        let eye = above(me.at, me.eye_height());
+        self.entities
+            .iter()
+            .enumerate()
+            .filter_map(|(index, e)| {
+                let Body::Drop(item) = e.body else {
+                    return None;
+                };
+                let wanted = match item.id {
+                    266 => !inspecting && item.matches(Stack::one(266)),
+                    371 => room > 0 && item.matches(Stack::one(371)),
+                    319 | 320 => hungry,
+                    _ => false,
+                };
+                if !wanted
+                    || e.health == 0
+                    || !item.valid()
+                    || !self.pickups.available(e)
+                    || dist(me.at, e.at) > 9. * 9.
+                    || w.loaded_block(cell(e.at)).is_none()
+                {
+                    return None;
+                }
+                let in_height = if item.id == 266 {
+                    (me.at[1] - 1.25..me.at[1] + me.height() + 1.).contains(&e.at[1])
+                } else {
+                    e.at[1] + 0.25 > me.at[1] && e.at[1] < me.at[1] + me.height()
+                };
+                let reachable = in_height
+                    && [0, 2]
+                        .into_iter()
+                        .all(|i| (me.at[i] - e.at[i]).abs() < me.radius() + 1.125);
+                if inspecting && !reachable {
+                    return None;
+                }
+                (item.id == 371 && reachable || terrain::loaded_line(w, eye, above(e.at, 0.125)))
+                    .then_some((index, item, reachable))
+            })
+            .min_by_key(|&(i, stack, reachable)| {
+                // Collect within reach before pursuing a distant pile. An
+                // ingot takes priority over food at the same range.
+                (
+                    !reachable,
+                    stack.id != 266,
+                    dist(me.at, self.entities[i].at).to_bits(),
+                    self.entities[i].id,
+                )
+            })
     }
 
     fn pay_barter(&mut self, w: &mut World, me: Mob, players: &[Observer]) {
@@ -313,12 +396,16 @@ impl Life {
             let len = dist(me.at, at).sqrt().max(0.001);
             std::array::from_fn(|i| (at[i] - me.at[i]) / len * [0.2, 0.3, 0.2][i])
         } else {
-            let (x, z) = ((roll % 6283) as f32 * 0.001).sin_cos();
-            [x * 0.2, 0.15, z * 0.2]
+            toss_velocity(roll)
         };
         self.drop_stack(above(eye, -0.3), reward(roll % 469, mix(roll)));
         self.pickups.deliver(self.next_id, velocity);
     }
+}
+
+fn toss_velocity(roll: u64) -> Point {
+    let (x, z) = ((roll % 6283) as f32 * 0.001).sin_cos();
+    [x * 0.2, 0.15, z * 0.2]
 }
 
 // A single weighted draw decides the item. Quantity or rank is independent.

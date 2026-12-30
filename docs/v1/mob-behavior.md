@@ -15,7 +15,7 @@ In multiplayer the host decides what each creature can see, who it follows and w
 | Mooshroom | Feed a brown mooshroom a flower, then use a bowl for suspicious stew. Milking leaves the flower effect for the next bowl. Shearing turns it into a cow. |
 | Nautilus | A wild adult can rush an attacker or hunt a pufferfish. Interacting with a wild nautilus keeps it in the world even if you move away. A lead alone does not tame it. |
 | Panda | Drop bamboo or cake near a free adult. Watch it approach the food and stop to eat. |
-| Piglin | Drop a gold ingot to barter. A hungry piglin can also pick up a raw or cooked porkchop. Handing over gold directly still works when mob griefing is off. |
+| Piglin | Drop a gold ingot to barter. Adults and young piglins also pocket whole piles of gold nuggets without paying a reward. They keep up to eight stacks, toss back excess nuggets and drop the stored stacks on death or conversion. A hungry piglin with a free slot can pick up a raw or cooked porkchop. You can still hand an adult an ingot when mob griefing is off. |
 | Dolphin | Row a boat or ride a nautilus past a dolphin. It can catch up and swim ahead while you keep moving. |
 | Allay | Give it a sample to start collecting matching items. Turning off mob griefing stops new pickups. It can still deliver what it already carries. |
 | Llama | Lead one animal to form a caravan. Watch the others fall in behind it. |
