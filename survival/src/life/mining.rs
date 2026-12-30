@@ -451,11 +451,6 @@ impl Life {
     pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
         let age = self.environment.crop_age(p, block);
         self.environment.piston_displaced(w, self.time, p, block);
-        if let Some((other, expected)) = block.meadow_partner(p)
-            && at(w, other) == expected
-        {
-            self.environment.set(w, self.time, other, Block::Air);
-        }
         self.torches.remove(&p);
         if block.is_fluid() || block.chorus_age().is_some() {
             return;
