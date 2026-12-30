@@ -591,6 +591,7 @@ impl Desktop {
                         )
                     ),
                 sprint: self.input.sprint,
+                scoping: self.input.scoping,
                 yaw: self.player.yaw,
                 pitch: self.player.pitch,
                 slot: self.player.slot as u8,

@@ -3,6 +3,11 @@ use super::{DIET, Goal, Progress};
 use crate::life::Creature;
 use rustcraft_voxel::climate::Habitat;
 
+pub(crate) const TRIMS: &[u16] = {
+    use crate::trim::*;
+    &[RIB, SILENCE, SNOUT, SPIRE, TIDE, VEX, WARD, WAYFINDER]
+};
+
 // Append-only criterion order. The dragon is an encounter, and an infected
 // villager shares a body with a zombie. Neither can be identified by kind alone.
 pub(crate) const DRAGON: u8 = 0;
@@ -169,6 +174,7 @@ impl Progress {
             let i = usize::from(bit);
             let name = match goal {
                 Goal::Diet => crate::item(DIET[i])?.name,
+                Goal::TrimSet => crate::trim::pattern(TRIMS[i])?,
                 Goal::SalvageSherd => ["Excavate a ruin or well", "Collect a pottery sherd"][i],
                 Goal::Monsters => match bit {
                     DRAGON => "Ender Dragon",

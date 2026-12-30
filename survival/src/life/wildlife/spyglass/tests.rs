@@ -1,0 +1,96 @@
+use super::*;
+use crate::dragon::Dragon;
+use Achievement::{SpyDragon, SpyGhast, SpyParrot};
+use rustcraft_voxel::Block;
+
+const AIM: Aim = Aim {
+    feet: [0.5, 116., 0.5],
+    direction: [0., 0., -1.],
+    slot: 0,
+    hit: None,
+    can_place: true,
+};
+
+fn observation() -> (Life, World, Explorer) {
+    let mut w = World::with_generator(15, Generator::Void);
+    for z in -7..=0 {
+        w.get(0, 116, z * 16);
+    }
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(840));
+    (Life::default(), w, a)
+}
+
+#[test]
+fn the_first_creature_in_view_must_be_alive_and_visible() {
+    let (mut l, mut w, mut a) = observation();
+    l.entity([0.5, 116., -30.], Body::Creature(Creature::Ghast), 10);
+    l.entity([0.5, 117., -19.], Body::Creature(Creature::Parrot), 6);
+    l.entity([0.5, 116., -9.], Body::Creature(Creature::Villager), 20);
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(!a.journal.has(SpyParrot));
+    assert!(!a.journal.has(SpyGhast));
+    l.entities.pop();
+    w.set(0, 117, -12, Block::Stone);
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(!a.journal.has(SpyParrot));
+    w.set(0, 117, -12, Block::Water);
+    l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(a.journal.has(SpyParrot));
+    assert!(!a.journal.has(SpyGhast));
+    l.entities[1].health = 0;
+    l.observe_spyglass(&mut w, &mut a, AIM, None);
+    assert!(a.journal.has(SpyGhast));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(840)));
+}
+
+#[test]
+fn range_is_to_the_near_face_and_a_spyglass_cannot_load_remote_terrain() {
+    for (distance, earns) in [(99.9, true), (100., true), (100.1, false)] {
+        let (mut l, mut w, mut a) = observation();
+        l.entity(
+            [0.5, 116., 0.5 - distance - 2.],
+            Body::Creature(Creature::Ghast),
+            10,
+        );
+        let mut unloaded = World::with_generator(15, Generator::Void);
+        let count = unloaded.loaded_count();
+        l.observe_spyglass(&mut unloaded, &mut a, AIM, None);
+        assert!(!a.journal.has(SpyGhast));
+        assert_eq!(unloaded.loaded_count(), count);
+        l.observe_spyglass(&mut w, &mut a, AIM, None);
+        assert_eq!(a.journal.has(SpyGhast), earns, "{distance}");
+    }
+}
+
+#[test]
+fn an_active_spyglass_in_either_hand_can_see_the_island_or_summoned_dragon() {
+    for summoned in [false, true] {
+        let (mut l, mut w, mut a) = observation();
+        let mut dragon = Dragon::new(3);
+        dragon.position = [0.5, 117., -45.];
+        if summoned {
+            l.encounter.summons.push(dragon);
+            a.gear.offhand = a.pack.items.belt[0].take();
+            a.pack.items.belt[0] = Some(Stack::one(4));
+            l.observe_spyglass(&mut w, &mut a, AIM, None);
+            assert!(!a.journal.has(SpyDragon));
+            a.pack.items.belt[0] = None;
+        } else {
+            l.encounter.dragon = Some(dragon);
+        }
+        a.station = Station::Pack;
+        l.observe_spyglass(&mut w, &mut a, AIM, None);
+        assert!(!a.journal.has(SpyDragon));
+        a.station = Station::Closed;
+        l.growth_players.push([0.5, 116., -12.]);
+        l.growth_slots.push((11, Some(0)));
+        l.observe_spyglass(&mut w, &mut a, AIM, None);
+        assert!(!a.journal.has(SpyDragon));
+        l.growth_slots.clear();
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        assert!(a.journal.has(SpyDragon));
+        assert!(!a.journal.has(SpyGhast));
+        assert!(!a.journal.has(SpyParrot));
+    }
+}

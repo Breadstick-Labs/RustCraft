@@ -65,6 +65,7 @@ pub mod recovery;
 mod relic;
 pub mod schools;
 pub(super) mod sentries;
+mod spyglass;
 pub use relic::OminousLoad;
 pub(super) use relic::{CarriedOmens, Relics};
 mod silverfish;

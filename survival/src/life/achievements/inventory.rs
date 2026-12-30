@@ -33,7 +33,8 @@ fn item_receipt(id: u16) -> Option<Goal> {
         4375 => Goal::SnifferEgg,
         583 => Goal::DragonBreath,
         122 => Goal::DragonEgg,
-        680 | 681 | 693..=699 => Goal::SalvageSherd,
+        842 => Goal::Elytra,
+        680 | 681 | 693..=699 | 730..=743 => Goal::SalvageSherd,
         _ => return None,
     })
 }

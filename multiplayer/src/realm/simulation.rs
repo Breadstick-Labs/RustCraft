@@ -346,6 +346,11 @@ impl<S> Simulation<S> {
                     .take()
                     .filter(|c| !stale || !matches!(c, Command::Use | Command::RepeatUse))
                     .or(place.then_some(Command::Use));
+                if p.input.scoping && cmd.is_none() && edit.is_none() {
+                    layer
+                        .life
+                        .observe_spyglass(&mut layer.world, actor, aim, Some(&view));
+                }
                 if let Some((_, effects)) = &mut local
                     && id == session::OWNER
                     && (cmd.is_some() || edit.is_some())

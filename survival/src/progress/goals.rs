@@ -154,6 +154,11 @@ goals! {
     RespawnDragon,"respawnDragon","Resummon the Ender Dragon",Some(Self::DragonKill),(32,4);
     AvoidVibration,"avoidVibration","Sneak past a sculk sensor or Warden",Some(Self::Adventure),(33,4);
     SafeLightning,"safeLightning","Protect a villager from lightning without starting a fire",Some(Self::Adventure),(34,4);
+    Elytra,"elytra","Collect Elytra",Some(Self::EndCity),(35,4);
+    SpyParrot,"spyParrot","Look at a parrot through a spyglass",Some(Self::Adventure),(36,4);
+    SpyGhast,"spyGhast","Look at a ghast through a spyglass",Some(Self::SpyParrot),(37,4);
+    SpyDragon,"spyDragon","Look at the Ender Dragon through a spyglass",Some(Self::SpyGhast),(38,4);
+    TrimSet,"trimSet","Apply all eight rare armor trims",Some(Self::Trim),(39,4);
 }
 
 impl Goal {
@@ -164,6 +169,7 @@ impl Goal {
             Snipe | ReturnFire | Bullseye | CatCatalogue | WolfPack | Levitate => 50,
             Diet | NetheriteArmor | NetheriteHoe | Monsters | UneasyAlliance | Hero | BreedAll
             | FastTravel | AllPotions => 100,
+            TrimSet => 150,
             OverworldTour | NetherTour => 500,
             AllEffects => 1000,
             _ => 0,
@@ -182,6 +188,7 @@ impl Goal {
             LeashFrogs => 3,
             OverworldTour => 57,
             NetherTour => 5,
+            TrimSet => super::checklists::TRIMS.len() as u8,
             _ => 1,
         }
     }
@@ -204,14 +211,14 @@ impl Goal {
             | Fish | Rail | Sword | Leather | Pig | Diamonds | Stone | LavaBucket | Obsidian => 0,
             Table | Library | IronPick | IronArmor | DiamondArmor | Enchant | Trim
             | DeflectArrow | WaxOn | WaxOff | ScrapeBulb | BookshelfSignal | CrafterCraft
-            | Lodestone => 1,
+            | Lodestone | TrimSet => 1,
             Enemy | Snipe | HeavyHit | Adventure | Monsters | ShootArrow | ThrowTrident
             | ShootCrossbow | PillagerShot | Bullseye | SpearMany | Totem | Blowback
             | IceReturn | VoluntaryExile | Hero | SculkKill | BrushArmadillo | Trade
             | HighTrade | CureVillager | OverworldTour | Stronghold | TrialChambers | HighFall
             | WindJump | HoneySlide | PowderWalk | Sleep | Heart | TrialVault | OminousVault
             | MeadowMusic | SherdPot | SalvageSherd | SummonGolem | AvoidVibration
-            | SafeLightning => 2,
+            | SafeLightning | SpyParrot | SpyGhast | SpyDragon => 2,
             Eat | Sow | Diet | NetheriteHoe | Froglights | SnifferEgg | Tame | CatCatalogue
             | WolfPack | Breed | BreedAll | LeashFrogs | FishBucket | AxolotlBucket
             | TadpoleBucket | CatchFish | AxolotlAssist | AllayDelivery | AllayCake
@@ -222,7 +229,7 @@ impl Goal {
             | NetherTour | Fortress | Bastion | FastTravel | StriderLava | Beacon | FullBeacon
             | AllPotions | AllEffects | Anchor | BastionLoot | SummonWither => 4,
             End | Dragon | DragonBreath | DragonEgg | DragonKill | EndCity | Gateway | Levitate
-            | RespawnDragon => 5,
+            | RespawnDragon | Elytra => 5,
         };
         Self::SECTIONS[section]
     }
