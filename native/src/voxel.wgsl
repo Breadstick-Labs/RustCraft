@@ -1685,10 +1685,11 @@ fn creature_surface(
     let shade = select(0.84, 1., face == 3u);
     var out = surface(vertex, world, ink.rgb, 0u);
     // Break depth ties between painted panels without moving an edge.
-    // A few depth-buffer steps suffice at close range. Cap the clip-space
-    // shift so it fades with distance instead of lifting paint through walls.
+    // Near edge-on, interpolated depth can differ even on a shared plane.
+    // Allow about 48 steps of 24-bit depth per layer. Cap the clip-space
+    // shift at two blocks so the bias fades beyond that distance.
     let layer = f32(material >> 6u);
-    out.clip.z -= layer * clamp(out.clip.w, 0., 12.) * 0.00000048;
+    out.clip.z -= layer * clamp(out.clip.w, 0., 2.) * 0.00000288;
     // The palette uses one row of the same offline page. Continuous
     // leather and fleece colors are instance data, never mesh keys.
     if pigment == 1u {
