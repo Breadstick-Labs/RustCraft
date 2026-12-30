@@ -1,5 +1,49 @@
 use super::*;
 
+impl Journal {
+    fn advance(&mut self, slots: usize, now: Instant) -> Option<JournalCue> {
+        self.update_notices(
+            slots,
+            now,
+            crate::preferences::Preferences::default().notice_time(),
+        )
+    }
+}
+
+#[test]
+fn the_chosen_notice_time_counts_only_visible_time_for_each_award_and_recipe() {
+    for millis in [2500, 8500, 50000] {
+        let span = Duration::from_millis(millis);
+        let start = Instant::now();
+        let mut progress = Progress::default();
+        progress.award(Goal::Iron);
+        progress.award(Goal::Diamonds);
+        let mut j = Journal::default();
+        j.observe(&progress);
+        j.recipe_elapsed = Some(Duration::ZERO);
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(j.update_notices(1, start, span), Some(JournalCue::Show));
+        j.update_notices(1, at(millis - 1), span);
+        assert!(j.messages().next().unwrap().ends_with(Goal::Iron.title()));
+        j.update_notices(0, at(millis - 1), span);
+        assert_eq!(j.update_notices(1, at(2 * millis - 1), span), None);
+        assert!(j.messages().next().unwrap().ends_with(Goal::Iron.title()));
+        assert_eq!(
+            j.update_notices(2, at(2 * millis), span),
+            Some(JournalCue::Show)
+        );
+        j.update_notices(2, at(3 * millis - 1), span);
+        let lines: Vec<_> = j.messages().collect();
+        assert!(lines[0].ends_with(Goal::Diamonds.title()));
+        assert_eq!(lines[1], "New recipes in the recipe guide");
+        assert_eq!(
+            j.update_notices(2, at(3 * millis), span),
+            Some(JournalCue::Hide)
+        );
+        assert_eq!(j.messages().next(), None);
+    }
+}
+
 #[test]
 fn a_correction_is_quiet_and_rearms_only_the_retracted_achievement() {
     use rustcraft_survival::life::{AchievementEdit, AchievementSelection, Explorer};
