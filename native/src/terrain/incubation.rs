@@ -12,8 +12,11 @@ const fn ghast() -> [Bounds; 7] {
     let mut i = 0;
     while i < 3 {
         let z = 4 + i as u8 * 3;
-        parts[i + 1] = piece([3, 0, z], [6, 2, z + 2]);
-        parts[i + 4] = piece([10, 0, z], [13, 2, z + 2]);
+        // The center pair are tucked under the cheeks. Extend the
+        // outer pairs a texel farther without crossing the picking box.
+        let inset = (i == 1) as u8;
+        parts[i + 1] = piece([3 + inset, 0, z], [6, 1, z + 2]);
+        parts[i + 4] = piece([10, 0, z], [13 - inset, 1, z + 2]);
         i += 1;
     }
     parts
