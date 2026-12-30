@@ -814,8 +814,11 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
                 2
             }
         }
+        // The two nostrils sit on the eye row. Use the back of the
+        // skull for their upright ends to avoid a second pair of eyes.
+        4321 if part.min[1] == 5 && axis == 2 => 3,
         // The exposed jaw lining should not repeat the nostrils above it.
-        4321 if part.min == [5, 2, 11] && axis == 1 => 4,
+        4321 if part.min == [5, 2, 9] && axis == 1 => 4,
         // Only the drum bears the input stripe. Animate the feelers on
         // the input side in sync with the other three sides.
         4329 if axis != 1 && part.min[1] >= 8 => 2,

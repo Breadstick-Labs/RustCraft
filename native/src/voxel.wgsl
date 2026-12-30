@@ -1964,20 +1964,23 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         let joint = flags >> 2u;
         let tick = select(0., camera.realm.y * 24000., (flags & 2u) != 0u);
         if joint == 1u {
-            let angle = 0.22 * (1. - cos(tick * 0.62831853));
-            let arm = p.yz - vec2(3., 3.);
-            p = vec3(p.x, vec2(3., 3.) + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle));
+            let angle = 0.16 * (1. - cos(tick * 0.62831853));
+            let arm = p.yz - vec2(3., 1.);
+            p = vec3(p.x, vec2(3., 1.) + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle));
         } else if joint >= 2u {
             let side = select(-1., 1., joint == 3u);
             let phase = tick * select(0.62831853, 0.78539816, joint == 3u);
-            let angle = side * (0.32 - 0.47 * (1. - cos(phase)));
-            let pivot = vec2(side * 5., 5.);
+            let angle = side * (0.49 + 0.2 * (1. - cos(phase)));
+            let pivot = vec2(side * 5., 7.);
             let arm = p.xy - pivot;
-            p = vec3(pivot + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle), p.z);
+            let xy = arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle);
+            let sweep = vec2(xy.x, p.z - 2.);
+            let xz = sweep * cos(0.39) + vec2(sweep.y, -sweep.x) * side * sin(0.39);
+            p = vec3(pivot.x + xz.x, pivot.y + xy.y, 2. + xz.y);
         }
         if (flags & 1u) != 0u {
             p.y += 4.;
-            p.z -= select(4., 3., carving >= 3214u && carving < 3219u);
+            p.z -= select(4., 1., carving >= 3214u && carving < 3219u);
         }
         let xz_rotated = p.xz * cos(turn) + vec2(-p.z, p.x) * sin(turn);
         let posed = vec3(xz_rotated.x + 8., p.y, xz_rotated.y + 8.);
