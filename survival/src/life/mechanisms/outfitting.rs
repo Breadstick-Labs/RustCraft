@@ -9,6 +9,16 @@ pub(in crate::life) struct Fitting {
     outlet: Point,
 }
 
+// A dispenser can equip a shield in an empty offhand. Other hand items
+// are ordinary cargo, even if the player could use them from that hand.
+fn player_slot(stack: Stack) -> Option<Slot> {
+    if stack.id == combat::SHIELD {
+        Some(Slot::Offhand)
+    } else {
+        stack.armor_slot().map(Slot::Armor)
+    }
+}
+
 impl Life {
     pub(super) fn dispense_equipment(
         &mut self,
@@ -22,16 +32,16 @@ impl Life {
         if stack.count != 1 || !stack.valid_for_transfer() {
             return false;
         }
-        let player = stack.armor_slot().and_then(|slot| {
+        let player = player_slot(stack).and_then(|slot| {
             players
                 .iter()
                 .filter(|p| {
                     p.active
                         && !p.position_only
-                        && p.empty_armor[usize::from(slot)]
+                        && p.equipment_vacant(slot)
                         && !fittings
                             .iter()
-                            .any(|f| f.owner == p.owner && f.stack.armor_slot() == Some(slot))
+                            .any(|f| f.owner == p.owner && player_slot(f.stack) == Some(slot))
                 })
                 .map(|p| (w.after_push(p.feet), p.owner))
                 .filter(|&(feet, _)| PressureBody::Player.intersects(feet, at, Block::Stone))
@@ -67,10 +77,20 @@ impl Life {
             if actor.owner != owner {
                 return true;
             }
-            if actor.vitals.health > 0
-                && let Some(i) = self.entities.iter().position(|e| e.id == id)
-                && let Body::Drop(piece) = self.entities[i].body
-                && let Some(slot) = piece.armor_slot()
+            if actor.vitals.health == 0 {
+                return false;
+            }
+            let Some(i) = self.entities.iter().position(|e| e.id == id) else {
+                return false;
+            };
+            let Body::Drop(piece) = self.entities[i].body else {
+                return false;
+            };
+            let slot = player_slot(piece);
+            if slot == Some(Slot::Offhand) && actor.gear.offhand.is_none() {
+                actor.gear.offhand = Some(piece);
+                self.entities.remove(i);
+            } else if let Some(Slot::Armor(slot)) = slot
                 && actor.gear.armor[usize::from(slot)].is_none()
             {
                 actor.gear.armor[usize::from(slot)] = Some(piece);
