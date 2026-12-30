@@ -65,6 +65,20 @@ impl Explorer {
 pub(super) struct Pending(BTreeMap<u64, BTreeMap<Goal, u64>>);
 
 impl Life {
+    /// During the death animation the original entity still exists for
+    /// criteria that resolve an attacker or a dropped item's thrower.
+    pub(super) fn loaded_creatures(&self) -> impl Iterator<Item = &super::Entity> {
+        self.entities
+            .iter()
+            .filter(|e| matches!(e.body, super::Body::Creature(_) | super::Body::Young(_)))
+            .chain(
+                self.defeated
+                    .iter()
+                    .filter(|e| self.time < e.until)
+                    .map(|e| &e.resident),
+            )
+    }
+
     /// A shared world may finish a kill or a birth after its owner has
     /// already taken a turn, or while the owner is in another dimension.
     pub fn has_pending_progress(&self) -> bool {

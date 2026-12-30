@@ -406,6 +406,12 @@ impl Life {
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
                 if landed {
                     self.recent_hits.mob_hit(id);
+                    if e.health == 0
+                        && kind == Creature::Skeleton
+                        && let Some(owner) = self.recent_hits.credited_player(id, self.time)
+                    {
+                        self.achievements.skeleton_shot(owner, players, e.at, None);
+                    }
                 }
                 if landed && e.health > 0 {
                     if kind == Creature::Shulker {
