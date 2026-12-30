@@ -129,7 +129,7 @@ mod tests {
             let slot = art::index(tile_index(face_tile(block, 0))).unwrap();
             let painted = |x: u32, z: u32| sheet[(slot % 16 * 16 + x, slot / 16 * 16 + z)][3] != 0;
             let mut coverage = [[0; 16]; 16];
-            for bloom in mesh.chunks_exact(12) {
+            for bloom in mesh.as_chunks::<12>().0 {
                 let [a, b, c, d] =
                     [0, 1, 2, 3].map(|i| bloom[4 + i].position().map(|v| (v * 16.) as u32));
                 let x = [a[0], b[0], c[0], d[0]];
@@ -174,7 +174,7 @@ mod tests {
                 }
                 if let Some(count) = block.flower_count() {
                     assert_eq!(mesh.len(), 24 * usize::from(count));
-                    for (tuft, plant) in mesh.chunks_exact(12).zip(&PATCH) {
+                    for (tuft, plant) in mesh.as_chunks::<12>().0.iter().zip(&PATCH) {
                         assert!(tuft[..4].iter().all(|&v| selector(v) == art::FILAMENT));
                         assert!(tuft[4..].iter().all(|&v| selector(v) == tile));
                         for j in 0..4 {
@@ -199,7 +199,7 @@ mod tests {
                     );
                     let back = art::selector(block.launch_id(), true, 1, 2).unwrap();
                     assert_ne!(tile, back);
-                    for segment in mesh[16..].chunks_exact(8) {
+                    for segment in mesh[16..].as_chunks::<8>().0 {
                         assert!(segment[..4].iter().all(|&v| selector(v) == tile));
                         assert!(segment[4..].iter().all(|&v| selector(v) == back));
                     }

@@ -374,7 +374,7 @@ fn block(out: &mut Vec<Vertex>, center: Point, half: Point, color: [f32; 3]) {
 fn painted(out: &mut Vec<Vertex>, center: Point, half: Point, [front, side, top]: [Flight; 3]) {
     let start = out.len();
     block(out, center, half, [1.; 3]);
-    for quad in out[start..].chunks_exact_mut(6) {
+    for quad in out[start..].as_chunks_mut::<6>().0 {
         let [a, b, c] = [0, 1, 2].map(|i: usize| Vec3::from(quad[i].pos));
         let n = (b - a).cross(c - a).normalize();
         for v in quad {

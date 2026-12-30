@@ -175,8 +175,8 @@ mod tests {
             let block = Block::from_launch_id(id).unwrap();
             for ((part, before), after) in parts(block)
                 .iter()
-                .zip(rest.chunks_exact(36))
-                .zip(middle.chunks_exact(36))
+                .zip(rest.as_chunks::<36>().0)
+                .zip(middle.as_chunks::<36>().0)
             {
                 let (pivot, _) = hinge(part, None);
                 for (a, b) in before.iter().zip(after) {

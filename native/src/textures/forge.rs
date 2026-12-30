@@ -146,7 +146,7 @@ fn wheel_face(pose: u32, face: u32, x: u32, y: u32) -> Rgb {
     if face == 2 {
         return match (dx, dy) {
             (1, 1) => {
-                if (x + y) % 3 == 0 {
+                if (x + y).is_multiple_of(3) {
                     [138, 133, 124]
                 } else {
                     [90, 85, 82]
@@ -187,7 +187,7 @@ fn table(face: u32, x: u32, y: u32) -> Rgb {
         return match (rim, x, y) {
             (0, _, _) => [54, 54, 64],
             (1 | 2, 2, 2 | 13) | (1 | 2, 13, 2 | 13) => [32, 30, 39],
-            (_, 5..=10, 6..=9) if (x + y) % 4 != 0 => [72, 71, 83],
+            (_, 5..=10, 6..=9) if !(x + y).is_multiple_of(4) => [72, 71, 83],
             _ => match super::grain(4300, x / 3, y / 2) % 5 {
                 0 => [44, 42, 52],
                 1 => [63, 61, 75],

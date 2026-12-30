@@ -100,7 +100,7 @@ pub(crate) fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32) {
     let start = v.len();
     crate::avatars::cuboid(v, [0.; 3], 0., [0.; 3], [0.285; 3], [1.; 3]);
     let spin = Quat::from_rotation_y(t * 1.5 + 0.53) * Quat::from_rotation_z(0.58);
-    for (face, quad) in v[start..].chunks_exact_mut(6).enumerate() {
+    for (face, quad) in v[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
         let [x, y] = match face {
             3 => [0., 0.],
             2 => [8., 8.],

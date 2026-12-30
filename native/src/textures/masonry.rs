@@ -67,7 +67,7 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
     let cuts = [
         Cut::ChiseledStone,
         Cut::SmoothStone,
-        Cut::CutSandstone,
+        Cut::DressedSandstone,
         Cut::SmoothSandstone,
         Cut::ChiseledSandstone,
         Cut::EndBricks,
