@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn awards_never_queue_behind_recipes_even_with_one_visible_slot() {
+    let mut j = Journal::default();
+    let now = Instant::now();
+    let at = |s| now + Duration::from_secs(s);
+    let lesson = |p: &Progress, count: u32| {
+        let mut data = serde_json::to_value(p).unwrap();
+        data["learned"] = serde_json::json!((1..=count).collect::<Vec<_>>());
+        serde_json::from_value::<Progress>(data).unwrap()
+    };
+    let mut p = lesson(&Progress::default(), 1);
+    j.observe(&p);
+    j.advance(1, at(0));
+    assert_eq!(j.messages().next(), Some("New recipes in the recipe guide"));
+    p.award(Goal::Iron);
+    j.observe(&p);
+    j.advance(1, at(2));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Iron.title()));
+    j.advance(1, at(7));
+    assert_eq!(j.messages().next(), Some("New recipes in the recipe guide"));
+    j.advance(1, at(10));
+    assert_eq!(j.messages().next(), None);
+    p = lesson(&p, 2);
+    p.award(Goal::Diamonds);
+    j.observe(&p);
+    j.observe(&lesson(&p, 5));
+    j.advance(1, at(12));
+    assert!(
+        j.messages()
+            .next()
+            .unwrap()
+            .ends_with(Goal::Diamonds.title())
+    );
+    j.advance(3, at(13));
+    assert_eq!(j.messages().count(), 2);
+    j.advance(3, at(18));
+    assert_eq!(j.messages().next(), None);
+}
+
+#[test]
 fn notice_labels_distinguish_challenges_even_without_xp() {
     let mut j = Journal::default();
     let mut p = Progress::default();
@@ -131,6 +170,41 @@ fn draw(
         }
     }
     labels
+}
+
+#[test]
+fn secrets_can_be_revealed_and_completed_ones_move_to_the_regular_list() {
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    let journal = Journal::default();
+    let render = |p: &Progress| {
+        draw(&ctx, egui::vec2(320., 2400.), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::game_app::theme::menu_style(ui);
+                journal.section_rows(ui, p, Goal::Hero.section());
+            });
+        })
+    };
+    let mut p = Progress::default();
+    assert_eq!(GOALS.iter().filter(|g| g.secret()).count(), 8);
+    let hidden = render(&p);
+    assert!(hidden.contains(&"2 secrets".to_owned()));
+    assert!(!hidden.iter().any(|s| s.contains(Goal::Hero.title())));
+    p.award(Goal::Hero);
+    let found = render(&p);
+    assert!(
+        found
+            .iter()
+            .any(|s| s.starts_with("Completed") && s.contains(Goal::Hero.title()))
+    );
+    assert!(found.contains(&"1 secret".to_owned()));
+    assert!(
+        !found
+            .iter()
+            .any(|s| s.contains(Goal::VoluntaryExile.title()))
+    );
+    ctx.memory_mut(|m| m.set_everything_is_visible(true));
+    assert!(render(&p).contains(&Goal::VoluntaryExile.title().to_owned()));
 }
 
 #[test]

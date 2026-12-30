@@ -180,6 +180,21 @@ goals! {
 }
 
 impl Goal {
+    /// These milestones can be discovered without first reading a spoiler.
+    pub const fn secret(self) -> bool {
+        use Goal::*;
+        matches!(
+            self,
+            Hero | VoluntaryExile
+                | AllayCake
+                | AllayDelivery
+                | FeedSnifflet
+                | SnifferEgg
+                | AncientSeeds
+                | AllEffects
+        )
+    }
+
     pub const fn kind(self) -> AchievementKind {
         use Goal::*;
         match self {
