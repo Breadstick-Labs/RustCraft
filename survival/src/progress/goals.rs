@@ -171,7 +171,7 @@ goals! {
     SummonGolem,"summonGolem","Build an iron golem",Some(Self::Trade),(30,4);
     SummonWither,"summonWither","Summon the Wither",Some(Self::WitherSkull),(31,4);
     RespawnDragon,"respawnDragon","Resummon the Ender Dragon",Some(Self::DragonKill),(32,4);
-    AvoidVibration,"avoidVibration","Sneak past a sculk sensor or Warden",Some(Self::Adventure),(33,4);
+    AvoidVibration,"avoidVibration","Sneak on landing near a sculk sensor or Warden",Some(Self::Adventure),(33,4);
     SafeLightning,"safeLightning","Protect a villager from lightning without starting a fire",Some(Self::Adventure),(34,4);
     Elytra,"elytra","Collect Elytra",Some(Self::EndCity),(35,4);
     SpyParrot,"spyParrot","Look at a parrot through a spyglass",Some(Self::Adventure),(36,4);
