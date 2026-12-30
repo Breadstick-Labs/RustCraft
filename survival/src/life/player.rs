@@ -418,18 +418,9 @@ impl Life {
                 if surface.tall_barrier() {
                     at[1] -= 1;
                 }
-                if !surface.dampens_vibrations() {
-                    if motion.sneaking {
-                        self.avoided_vibration(world, actor, cell(feet));
-                    } else {
-                        self.machines.vibrate_from(
-                            world,
-                            cell(feet),
-                            self.time,
-                            2,
-                            Some(actor.owner),
-                        );
-                    }
+                if !motion.sneaking && !surface.dampens_vibrations() {
+                    self.machines
+                        .vibrate_from(world, cell(feet), self.time, 2, Some(actor.owner));
                 }
                 if let Some(material) = surface.garden() {
                     if damage > 0 {
