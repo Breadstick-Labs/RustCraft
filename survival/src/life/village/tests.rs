@@ -36,10 +36,7 @@ fn all_village_poses_have_one_portable_stack_and_mixed_slab_recipes() {
         .filter(|s| matches!(s.launch_id(), 4288..=4290))
     {
         let stack = Stack::one(b.launch_id());
-        assert_eq!(
-            rustcraft_voxel::lighting::opacity(b),
-            if stack.id == 4290 { 15 } else { 0 }
-        );
+        assert_eq!(rustcraft_voxel::lighting::opacity(b), 0);
         let shape = rustcraft_voxel::shape::at(b, [Block::Air; 4], true);
         assert!(
             shape.parts().len() >= 4

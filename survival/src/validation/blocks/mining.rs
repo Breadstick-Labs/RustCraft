@@ -67,12 +67,25 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
         ("both", true, false),
     ] {
         let p = player(&mut w, wet, ground);
+        // Keep the sampled grounding and eye medium, but give the egg no
+        // landing on the player's floor or at the top of the swim column.
+        let mut island = World::with_generator(77, rustcraft_voxel::Generator::Void);
+        if wet {
+            for y in CELL[1]..=CELL[1] + 7 {
+                island.set(15, y, -14, Block::Water);
+            }
+        }
         for tool in [
             0, 359, 270, 271, 269, 290, 274, 275, 273, 291, 257, 258, 256, 292, 278, 279, 277, 293,
             285, 286, 284, 294,
         ] {
             let (mut edits, mut instant, mut longest) = (0, 0, 0);
             for &b in Block::ALL {
+                let world = if b == Block::DragonEgg {
+                    &mut island
+                } else {
+                    &mut w
+                };
                 let mut life = Life::default();
                 let mut a = Explorer::default();
                 a.pack.items.belt[0] = (tool != 0).then(|| Stack::one(tool));
@@ -82,8 +95,8 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                     .entry(tool)
                     .or_insert(None);
                 let Some(rate) = query else {
-                    place(&mut w, b);
-                    let out = life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
+                    place(world, b);
+                    let out = life.act_from(world, &mut a, aim, true, None, Some(&p));
                     assert_eq!(out.changed, None, "{b:?}");
                     assert!(a.mining_cell().is_none() && life.entities.is_empty());
                     continue;
@@ -100,14 +113,14 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                 instant += usize::from(rate.ticks == 1);
                 let times = sample.get_or_insert_with(BreakTimes::default);
                 for cycle in 0..=u32::from(ground && !wet) {
-                    place(&mut w, b);
+                    place(world, b);
                     let delay = if cycle == 1 && rate.ticks > 1 { 5 } else { 0 };
                     let total = rate.ticks + delay;
                     let start = life.time;
                     for tick in 1..=total {
                         life.time += 1;
                         let progress = a.progress;
-                        let out = life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
+                        let out = life.act_from(world, &mut a, aim, true, None, Some(&p));
                         assert_eq!(
                             out.changed,
                             (tick == total).then_some(CELL),

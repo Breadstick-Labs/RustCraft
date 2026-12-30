@@ -329,7 +329,7 @@ impl Life {
         };
         let egg = from_meta(held.meta);
         let dragon = held.meta == u64::from(crate::eggs::DRAGON);
-        if !dragon && egg.is_none() {
+        if !dragon && egg.is_none_or(|egg| !self.difficulty_allows(egg.kind)) {
             return;
         }
         if dist(center(hit), aim.feet) > 36. || !w.contains_y(hit[1]) {
@@ -404,10 +404,7 @@ impl Life {
         face: Cell,
     ) -> bool {
         let kind = egg.kind;
-        let peaceful = !kind.allowed_in_peaceful()
-            && self.rules.spawn_monsters
-            && self.rules.difficulty == Difficulty::Peaceful;
-        if !w.contains_y(y) || !(peaceful || self.may_spawn(kind)) {
+        if !w.contains_y(y) || !self.may_spawn(kind) {
             return false;
         }
         let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
@@ -430,12 +427,8 @@ impl Life {
         if !self.spawn_room(w, mob) {
             return false;
         }
-        // Peaceful removes hostile hatches immediately, before a host can
-        // advertise them to peers. A successful use still costs an egg.
-        if !peaceful {
-            self.machines.vibrate(w, cell(mob.at), self.time, 14, true);
-            self.spawn_from_egg(w, mob, roll);
-        }
+        self.machines.vibrate(w, cell(mob.at), self.time, 14, true);
+        self.spawn_from_egg(w, mob, roll);
         true
     }
 }

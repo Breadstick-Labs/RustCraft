@@ -77,9 +77,10 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
 
 pub fn replaceable(b: Block) -> bool {
     b == Block::SnowLayer
+        || (b.launch_id() == 106 && b.vine_faces().count_ones() < 5)
         || matches!(
             b.launch_id(),
-            0 | 8..=11 | 31 | 32 | 51 | 106 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
+            0 | 8..=11 | 31 | 32 | 51 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
         )
         || matches!(b.launch_id(), 4282 | 4283 | 4390..=4393)
 }

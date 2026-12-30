@@ -32,10 +32,8 @@ pub struct DisplayGear {
 impl DisplayGear {
     pub fn hand(self, index: usize) -> Option<Stack> {
         let (id, variant) = (*self.hands.get(index)?)?;
-        // Egg codes are already public species IDs. The Creative catalogue
-        // omits command-only eggs, so let Stack::valid check the full set.
-        if id != 383 && variant != 0 {
-            crate::creative::variant_key(id, u64::from(variant))?;
+        if !crate::creative::valid_icon(id, variant) {
+            return None;
         }
         let item = crate::creative::resolve(id, variant);
         (item.valid() && !item.has_payload() && item.armor_slot().is_none()).then_some(item)
@@ -103,18 +101,7 @@ impl DisplayState {
     pub(in crate::life) fn appearance(&self) -> DisplayGear {
         DisplayGear {
             armor: std::array::from_fn(|i| self.slots[i].map_or(0, Stack::worn_appearance)),
-            hands: [MAIN, OFF].map(|i| {
-                self.slots[i].map(|piece| {
-                    if piece.id == 383 {
-                        (
-                            piece.id,
-                            u16::try_from(piece.meta).expect("validated egg ID"),
-                        )
-                    } else {
-                        crate::creative::icon(piece)
-                    }
-                })
-            }),
+            hands: [MAIN, OFF].map(|i| self.slots[i].map(crate::creative::icon)),
         }
     }
 

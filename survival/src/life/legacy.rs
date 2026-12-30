@@ -45,6 +45,7 @@ impl From<LegacyEntity> for Entity {
             actor: super::Actor::new(old.id, old.at, old.body.into(), old.health.into()),
             birth: None,
             carried_hp: None,
+            fleet_at_drop: None,
             age: old.age,
         }
     }

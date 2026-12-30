@@ -137,8 +137,20 @@ fn cube_and_attachment_controls() {
 
 #[test]
 fn repeater_through_passive_block() {
-    // Slime is optically transparent and does not relay.
-    for (bridge, expected) in [(Stone, 15), (Glass, 0), (SlimeBlock, 0), (HoneyBlock, 0)] {
+    for (bridge, expected) in [
+        (Stone, 15),
+        (Glass, 0),
+        (SlimeBlock, 15),
+        (HoneyBlock, 0),
+        (Block::Mud, 15),
+        (Block::SoulSand, 15),
+        (Block::MangroveRoots, 15),
+        (Block::Spawner, 15),
+        (Block::TrialSpawner, 15),
+        (Block::Vault, 15),
+        (Block::TestInstanceBlock, 15),
+        (Block::ShulkerBox, 15),
+    ] {
         let mut w = World::new(44);
         let mut m = Machines::default();
         for (x, b) in [
@@ -168,6 +180,13 @@ fn repeater_through_passive_block() {
                 Block::RedstoneWire
             };
             assert_eq!(w.get(16, 116, 8), wire, "{bridge:?}");
+            if bridge.is_shulker_box() && driver > 0 {
+                // The stored pose stays unchanged while viewers hold the lid open.
+                for (opened, level) in [(true, 0), (true, 0), (false, 0), (false, 15)] {
+                    m.shulker_viewer([15, 116, 8], opened);
+                    assert_eq!(m.adjacent(&mut w, receiver), level);
+                }
+            }
         }
     }
 }

@@ -364,6 +364,70 @@ fn place(life: &mut Life, w: &mut World, [x, y, z]: Cell, b: Block) {
     life.machines.edit(w, [x, y, z], [1., 0., 0.], [0, -1, 0]);
 }
 
+fn occupied_shelf_and_lectern() -> (Life, World) {
+    let (mut life, mut w) = (Life::default(), World::new(77));
+    place(&mut life, &mut w, P, Block::OakShelf);
+    place(&mut life, &mut w, Q, Block::Lectern);
+    life.furnishings.shelves.insert(
+        P,
+        crate::furnishings::Shelf {
+            id: Block::OakShelf.launch_id(),
+            slots: [Some(DIAMONDS), None, Some(Stack::one(280))],
+        },
+    );
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(386));
+    command(&mut life, &mut w, &mut actor, Q, Command::Use);
+    assert!(actor.pack.items.belt[0].is_none());
+    life.release_detached(&mut w);
+    life.check_storage(&w);
+    assert!(life.library.positions().eq([Q]));
+    assert!(life.entities.is_empty());
+    (life, w)
+}
+
+#[test]
+fn burning_shelves_and_lecterns_spill_once_even_across_a_pending_save() {
+    for (shelf, lectern, save_first) in [
+        (Block::Fire, Block::Air, false),
+        (Block::Air, Block::Fire, true),
+    ] {
+        let (mut life, mut w) = occupied_shelf_and_lectern();
+        assert!(life.environment.set(&mut w, 1, P, shelf));
+        assert!(life.environment.set(&mut w, 1, Q, lectern));
+        for save in [save_first, true] {
+            if save {
+                reload(&mut life, &mut w);
+            }
+            life.release_detached(&mut w);
+            life.check_storage(&w);
+            assert!(life.furnishings.shelves.is_empty());
+            assert!(life.library.positions().next().is_none());
+            assert_eq!(drops(&life, 264), [DIAMONDS]);
+            assert_eq!(drops(&life, 280), [Stack::one(280)]);
+            assert_eq!(drops(&life, 386), [Stack::one(386)]);
+        }
+    }
+}
+
+#[test]
+fn queued_support_loss_keeps_contents_of_rebuilt_shelves_and_lecterns() {
+    let (mut life, mut w) = occupied_shelf_and_lectern();
+    assert!(life.environment.set(&mut w, 1, P, Block::Air));
+    assert!(life.environment.set(&mut w, 1, Q, Block::Fire));
+    let replacement = Block::wood_shelf(0, 3, 1, false);
+    w.set(P[0], P[1], P[2], replacement);
+    w.set(Q[0], Q[1], Q[2], Block::PoweredReadingLecternEast);
+    reload(&mut life, &mut w);
+    life.release_detached(&mut w);
+    life.check_storage(&w);
+    assert_eq!(at(&mut w, P), replacement);
+    assert_eq!(at(&mut w, Q), Block::PoweredReadingLecternEast);
+    assert_eq!(life.furnishings.shelves[&P].slots[0], Some(DIAMONDS));
+    assert!(life.library.positions().eq([Q]));
+    assert!(life.entities.is_empty());
+}
+
 #[test]
 fn break_step_save_keeps_whole_stacks_once_and_obeys_tool_and_mode() {
     for (mode, tool, base) in [
@@ -598,10 +662,12 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
         place(&mut l, &mut w, p, Block::Chest);
     }
     let mut a = Explorer::default();
-    w.set(16, 116, 4, Block::Stone);
-    command(&mut l, &mut w, &mut a, P, Command::Use);
-    assert!(matches!(a.station, Station::Closed));
-    assert!(l.chest(P).is_none() && l.chest(Q).is_none());
+    for cover in [Block::Stone, Block::Barrier] {
+        w.set(16, 116, 4, cover);
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        assert!(matches!(a.station, Station::Closed), "{cover:?}");
+        assert!(l.chest(P).is_none() && l.chest(Q).is_none());
+    }
     for b in [
         Block::Glass,
         Block::TintedGlass,
@@ -610,6 +676,9 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
         Block::Ice,
         Block::Chest,
         Block::Glowstone,
+        Block::SeaLantern,
+        Block::CopperBulb,
+        Block::RedstoneBlock,
     ] {
         w.set(16, 116, 4, b);
         assert!(l.open_storage(&mut w, P), "{b:?}");
@@ -647,6 +716,69 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
             .chain(&a.pack.items.bag)
             .any(|s| s.is_some_and(|s| s.id == 265 && s.count == 10))
     );
+}
+
+#[test]
+fn either_lid_of_a_posed_chest_pair_checks_conduction_for_players_and_golems() {
+    for chest in [Block::Chest, Block::TrappedChest, Block::CopperChest] {
+        let (mut w, mut l) = (World::with_generator(6, Generator::Void), Life::default());
+        let first = chest.chest_pose(2, 1);
+        place(&mut l, &mut w, P, first);
+        place(&mut l, &mut w, Q, first.chest_partner(P).unwrap().1);
+        let pair = [Some(P), Some(Q)];
+        for [x, y, z] in [P, Q] {
+            for (cover, clear) in [(Block::Barrier, false), (Block::RedstoneBlock, true)] {
+                w.set(x, y + 1, z, cover);
+                for p in [P, Q] {
+                    assert_eq!(
+                        l.accessible_halves(&mut w, p),
+                        clear.then_some(pair),
+                        "{chest:?} at {p:?} with {cover:?} over {x}"
+                    );
+                }
+                assert_eq!(l.golem_chest_lid_clear(&w, pair), clear);
+                assert_eq!(l.hopper_chest(&mut w, P), Some(pair));
+            }
+            w.set(x, y + 1, z, Block::Air);
+        }
+    }
+}
+
+#[test]
+fn ender_chests_check_conduction_but_ignore_sitting_cats() {
+    let (mut w, mut l, mut a) = (
+        World::with_generator(6, Generator::Void),
+        Life::default(),
+        Explorer::default(),
+    );
+    place(&mut l, &mut w, P, Block::EnderChest);
+    w.set(15, 116, 4, Block::Barrier);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(a.station, Station::Closed);
+    w.set(15, 116, 4, Block::RedstoneBlock);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(a.station, Station::Chest(P));
+    assert!(a.personal);
+    w.set(15, 116, 4, Block::Barrier);
+    command(
+        &mut l,
+        &mut w,
+        &mut a,
+        P,
+        Command::QuickMove(Slot::Chest(0)),
+    );
+    assert_eq!(a.station, Station::Closed);
+
+    w.set(15, 116, 4, Block::Air);
+    l.spawn_creature([15.5, 116., 4.5], Creature::Cat);
+    let id = l.entities[0].id;
+    l.environment.owner.insert(id, a.owner);
+    l.environment.sitting.insert(id);
+    assert!(l.cat_blocks_lid(P));
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(a.station, Station::Chest(P));
+    assert!(a.personal);
+    assert!(l.chest(P).is_none());
 }
 
 #[test]

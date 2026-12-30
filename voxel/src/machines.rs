@@ -22,6 +22,7 @@ pub type Cell = [i32; 3];
 // deterministic work limit so replay and checkpoint recovery agree.
 const TNT_PER_TICK: usize = 64;
 const DISPENSER_SLOTS: usize = 9;
+const SPAWN_EGG: u16 = 383;
 const NEIGHBORS: [Cell; 6] = [
     [1, 0, 0],
     [-1, 0, 0],
@@ -187,6 +188,10 @@ struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     warning: Option<u8>,
     magazine: Vec<(u16, u64, u8)>,
+    // The matching effect is transient too. Removing this dispenser
+    // spills the entire magazine and cancels its offer to hatch an egg.
+    #[serde(skip)]
+    egg_ready: bool,
     #[serde(default)]
     torch_switches: Vec<u64>,
     // A direct edit arrives after its lower cell has been replaced.
@@ -284,6 +289,7 @@ impl Node {
             vibration: None,
             warning: None,
             magazine: Vec::new(),
+            egg_ready: false,
             torch_switches: Vec::new(),
             watched: None,
             pushed: None,
@@ -324,6 +330,8 @@ pub enum Effect {
         block: Block,
         direction: Cell,
     },
+    /// A directed spawn egg still belongs to the source magazine until
+    /// the host calls [Machines::claim_egg_pulse] and hatches it.
     Dispense {
         at: Cell,
         item: u16,
@@ -1051,6 +1059,22 @@ impl Machines {
             .into_iter()
             .flat_map(|node| node.magazine.iter().copied())
     }
+
+    /// Claim this tick's pulse without disturbing the front slot. The host
+    /// spends the egg via take_dispenser_if only after a successful hatch.
+    /// A replacement at the same cell needs its own four-tick pulse.
+    pub fn claim_egg_pulse(&mut self, p: Cell, direction: Cell, meta: u64) -> bool {
+        let Some(n) = self.nodes.get_mut(&p) else {
+            return false;
+        };
+        n.id == 23
+            && n.facing == direction
+            && n.magazine
+                .first()
+                .is_some_and(|&(id, data, count)| id == SPAWN_EGG && data == meta && count > 0)
+            && std::mem::take(&mut n.egg_ready)
+    }
+
     /// Unload from the first compatible slot. The caller checks the
     /// destination before the item leaves its owner.
     pub fn take_dispenser_if(

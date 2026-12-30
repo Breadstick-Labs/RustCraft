@@ -200,7 +200,8 @@ fn malformed_metadata_blocked_uses_and_disabled_mobs_never_create_a_substitute()
     actor.pack.items.belt[0] = Some(egg(54));
     life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
     assert!(life.entities.is_empty());
-    assert_eq!(actor.pack.items.belt[0], None);
+    assert_eq!(actor.pack.items.belt[0], Some(egg(54)));
+    assert!(!actor.journal.used.contains_key(&383));
 }
 
 #[test]
