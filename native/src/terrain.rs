@@ -516,7 +516,7 @@ fn select_tile(block: Block, face: u32) -> u32 {
             face,
         ));
     }
-    if block.is_copper_chain() {
+    if block.chain_axis().is_some() {
         return pack_tile(crate::textures::chain::selector(block, face));
     }
     if block.is_copper_addition() {
@@ -674,7 +674,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if block.copper_bulb().is_some() {
         return crate::textures::bulb::SOURCE;
     }
-    if block.is_copper_chain() {
+    if block.chain_axis().is_some() {
         use crate::textures::chain;
         return chain::source(chain::selector(block, face));
     }
@@ -742,9 +742,6 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         58 if face == 3 => return source_tile(Block::Planks, 2),
         149 => return [126, 3, 15][face as usize],
         210 => return crate::textures::hopper::source(face.min(2)),
-        // Preserve the pack's iron grain, but give the narrow links a
-        // darker finish than the polished block or pressure plate.
-        214 => return VARIANT_TINT | source_tile(Block::IronBlock, face),
         239..=241 => return 54 * 3 + face.min(2),
         247 => return source_tile(Block::Planks, face),
         248 => return source_tile(Block::Wool, face),
@@ -858,6 +855,16 @@ pub(crate) const FLEECE: [[u8; 3]; 16] = [
 
 #[test]
 fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
+    let dark = crate::textures::chain::sheet(&image::RgbaImage::from_pixel(
+        256,
+        384,
+        image::Rgba([32, 32, 32, 255]),
+    ));
+    let light = crate::textures::chain::sheet(&image::RgbaImage::from_pixel(
+        256,
+        384,
+        image::Rgba([220, 220, 220, 255]),
+    ));
     let mut count = 0;
     for &block in Block::ALL {
         if block.launch_id() != 214 {
@@ -865,16 +872,19 @@ fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
         }
         count += 1;
         for face in 0..3 {
-            let iron = face_tile(Block::IronBlock, face);
-            assert_eq!(iron & VARIANT_TINT, 0);
-            assert_eq!(face_tile(block, face), VARIANT_TINT | iron);
+            let tile = crate::textures::chain::selector(block, face);
+            assert_eq!(face_tile(block, face), pack_tile(tile));
+            let source = crate::textures::chain::source(tile);
+            assert_eq!(source_tile(block, face), source);
+            assert_eq!(source / 3, 42);
         }
-        let tint = crate::textures::variants::tint_for(block);
-        let dark = tint(image::Rgba([32, 32, 32, 255])).0;
-        let light = tint(image::Rgba([220, 220, 220, 255])).0;
-        assert!(dark[0] < light[0] && light[0] < light[1] && light[1] < light[2]);
-        assert!(light[2] < 128);
-        assert_eq!(tint(image::Rgba([221, 191, 171, 77])).0[3], 77);
+        for axis in 0..3 {
+            let slot = crate::textures::chain::index(tile_index(face_tile(block, axis))).unwrap();
+            let loc = (slot % 16 * 16 + 7, slot / 16 * 16 + 7);
+            let [r, g, b, a] = light[loc].0;
+            assert!(dark[loc][0] < r && r < g && g < b && b < 128);
+            assert_eq!(a, 255);
+        }
     }
     assert_eq!(count, 6);
 }
@@ -2383,16 +2393,13 @@ mod tests {
                     assert_eq!((q[0].material & 511) / 3, 9);
                     wet += 1;
                 } else {
-                    if b.is_copper_chain() {
-                        let raw = u32::from(q[0].material);
-                        let tile = (raw & 511) | ((raw & 0x3000) >> 3);
-                        assert!(
-                            (0..3).any(|face| tile == crate::textures::chain::selector(b, face)),
-                            "{b:?} {tile}"
-                        );
-                    } else {
-                        assert_eq!((q[0].material & 511) / 3, 42, "{b:?}");
-                    }
+                    let raw = u32::from(q[0].material);
+                    let tile = (raw & 511) | ((raw & 0x3000) >> 3);
+                    assert!(
+                        (0..3).any(|face| tile == crate::textures::chain::selector(b, face)),
+                        "{b:?} {tile}"
+                    );
+
                     links += 1;
                 }
             }
