@@ -26,8 +26,7 @@ pub(in crate::avatars) fn glow_squid(vertices: &mut Vec<Vertex>, at: Point, youn
     let ink = [6, 37, 54];
     let pupil = [8, 42, 58];
 
-    m.block([0, 13, 0], [22, 24, 22], teal);
-    m.block([0, 25, 0], [16, 2, 16], tide);
+    m.block([0, 13, 0], [22, 26, 22], teal);
     m.block([0, 2, 0], [20, 4, 20], deep);
 
     for side in [-1, 1] {
@@ -55,8 +54,12 @@ pub(in crate::avatars) fn glow_squid(vertices: &mut Vec<Vertex>, at: Point, youn
             let root = [x * side, 1, z];
             let length = if young { 11 } else { 21 } + (i % 2) as i16;
             let spread = 1;
-            let elbow = [(x + x / 3) * side, -length / 2, z + z / 3];
-            let tip = [(x + spread) * side, -length, z + z.signum() * spread];
+            let elbow = [(x + spread) * side, -length / 2, z + z.signum()];
+            let tip = [
+                (x + (i % 3) as i16) * side,
+                -length,
+                z + z.signum() * spread,
+            ];
             let width = if young { 4.5 } else { 3.6 };
             m.bend(
                 [root, elbow, tip],

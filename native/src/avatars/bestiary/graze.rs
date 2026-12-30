@@ -6,9 +6,9 @@ pub(super) fn herd(m: &mut Model) {
     let trader = m.kind == TraderLlama;
     let husk = m.kind == CamelHusk;
     let coat = match m.kind {
-        Camel => 0xd5a056,
-        CamelHusk => 0x827358,
-        _ => [0xe1bd85, 0xfff7de, 0x925c3b, 0x8f8888][m.skin],
+        Camel => 0xe0ab52,
+        CamelHusk => 0x625445,
+        _ => [0xe5d1a7, 0xfff7de, 0x925c3b, 0x8f8888][m.skin],
     };
     let cuff = shade(coat, -45);
     let h = if m.small { 11 } else { 14 };
@@ -17,49 +17,78 @@ pub(super) fn herd(m: &mut Model) {
     m.part(BODY, [0, h + 4, 0], [18, 10, 2 * z + 7], coat);
     m.part(BODY, [0, h + 1, 0], [16, 6, 2 * z + 5], shade(coat, -18));
     if camel {
-        m.part(BODY, [0, h + 10, 2], [14, 5, 14], shade(coat, -15));
-        m.part(BODY, [0, h + 12, 3], [10, 4, 9], coat);
+        // The two saddles straddle the high point of the hump.
+        for (z, w, rise) in [
+            (-6, 12, 2),
+            (-2, 14, 4),
+            (2, 14, 5),
+            (6, 13, 4),
+            (10, 11, 2),
+        ] {
+            m.part(BODY, [0, h + 9, z], [w, rise * 2, 4], coat);
+        }
         if husk {
-            for f in [-7, -2, 3, 8] {
-                m.pair(BODY, [9, h + 4, f], [2, 7, 3], 0xc9ba86);
+            for (z, length) in [(-6, 6), (-3, 8), (0, 5), (3, 7), (6, 4)] {
+                m.pair(BODY, [9, h + 7 - length / 2, z], [1, length, 1], 0x827257);
             }
         }
     } else if trader {
-        let rug = 0x244b9b;
-        m.part(BODY, [0, h + 7, 1], [20, 7, 14], rug);
-        m.pair(BODY, [10, h + 3, 1], [2, 3, 14], HONEY);
-        m.pair(BODY, [10, h + 7, 1], [2, 4, 6], RED);
-        m.pair(BODY, [10, h + 1, 6], [2, 4, 2], rug);
+        // The rug turns over the spine and the red and gold fringe
+        // continues below a fitted carpet without covering the legs.
+        let rug = 0x213f82;
+        m.part(BODY, [0, h + 7, 1], [20, 7, 17], rug);
+        m.pair(BODY, [9, h + 2, 1], [2, 3, 17], rug);
+        m.pair(BODY, [9, h - 1, 1], [2, 2, 17], 0x97312d);
+        for z in [-6, -3, 0, 3, 6, 9] {
+            m.pair(BODY, [9, h - 3, z], [2, 2, 1], HONEY);
+        }
     } else {
         m.pair(BODY, [8, h + 1, 2], [3, 7, 8], shade(coat, 11));
     }
-    let y = 27;
-    let j = head([0, y - 3, -z - 2]);
-    let w = if m.small { 16 } else { 13 };
-    m.part(BODY, [0, (h + y) / 2, -z - 1], [11, y - h, 9], coat);
-    m.part(j, [0, y, -z - 4], [w, 9, 10], coat);
+    let y = if camel { 28 } else { 30 };
+    let w = if m.small { 14 } else { 11 };
+    let neck = m.vertices.len();
+    m.part(BODY, [0, (h + y) / 2 + 1, -z - 1], [10, y - h + 2, 9], coat);
+    if camel {
+        // The neck springs forward from the breastbone.
+        m.tilt(neck, [0, h, -z - 1], [-14, 0, 0]);
+        m.part(BODY, [0, h + 3, -z - 1], [11, 8, 10], coat);
+    }
+    let face = if camel { -z - 7 } else { -z - 4 };
+    let j = head([0, y - 3, face + 3]);
+    m.part(j, [0, y, face], [w, if camel { 6 } else { 8 }, 10], coat);
+    let tip = face - if camel { 9 } else { 7 };
+    let length = if camel { 9 } else { 6 };
     m.part(
         j,
-        [0, y - 2, -z - 11],
-        [10, 5, if camel { 11 } else { 6 }],
-        shade(coat, 22),
+        [0, y - 2, tip],
+        [8, 5, length],
+        shade(coat, if camel { -8 } else { 12 }),
     );
+    m.pair(j, [2, y - 1, tip - length / 2], [2, 1, 1], shade(coat, -94));
     m.pair(
         j,
-        [3, y - 1, if camel { -z - 17 } else { -z - 14 }],
-        [2, 1, 1],
-        cuff,
+        [w / 2, y + 1, face - 3],
+        [1, 2, 2],
+        if husk { 0xb2966c } else { COAL },
     );
-    m.eyes(
-        j,
-        [w / 2 - 1, y + 1, -z - 9],
-        if husk { HONEY } else { SHELL },
-    );
-    m.pair(j, [6, y + 5, -z - 1], [4, 5, 3], cuff);
-    m.pair(j, [6, y + 5, -z - 3], [2, 3, 1], ROSE);
+    for s in [-1, 1] {
+        let ear = m.vertices.len();
+        let h = if camel { 3 } else { 5 };
+        m.part(j, [4 * s, y + 2 + h / 2, face + 3], [3, h, 2], coat);
+        m.tilt(
+            ear,
+            [4 * s, y + 2, face + 3],
+            [if camel { 52 } else { 4 }, 0, -s * 9],
+        );
+    }
     if trader {
+        // Collar and lead live on the neck. The halter follows the muzzle.
         m.part(BODY, [0, y - 6, -z - 1], [12, 3, 10], RED);
-        m.part(BODY, [0, y - 7, -z - 7], [4, 4, 2], HONEY);
+        m.part(BODY, [0, y - 9, -z - 7], [4, 7, 2], HONEY);
+        m.part(j, [0, y + 1, face], [13, 2, 11], 0x223e75);
+        m.part(j, [0, y - 2, tip + 1], [9, 6, 2], 0x244372);
+        m.pair(j, [6, y - 1, face - 3], [1, 3, 6], 0xb2392a);
     }
     m.part(tail([0, h + 6, z + 2]), [0, h + 4, z + 5], [4, 6, 4], cuff);
 }
@@ -68,121 +97,214 @@ pub(super) fn steed(m: &mut Model) {
     let skeleton = m.kind == SkeletonHorse;
     let revenant = m.kind == ZombieHorse;
     let coat = match m.kind {
-        Mule => 0x8b6136,
-        Donkey => 0x847c78,
-        ZombieHorse => 0x5e8155,
-        _ => 0xd5d3c4,
+        Mule => 0x663c2d,
+        Donkey => 0x8b8179,
+        ZombieHorse => 0x596539,
+        _ => 0xdad6c9,
     };
     let mane = if skeleton { 0x82776c } else { shade(coat, -68) };
     let h = if m.small { 12 } else { 15 };
-    m.paws([5, h, 10], if skeleton { 3 } else { 4 }, coat, mane);
+    for x in [-5, 5] {
+        for z in [-10, 10] {
+            let hoof = leg([x, h, z]);
+            let width = if skeleton { 3 } else { 4 };
+            m.part(hoof, [x, h - 3, z], [width, 10, width + 1], coat);
+            m.part(
+                hoof,
+                [x, 6, z],
+                [width - 1, 9, width - 1],
+                if skeleton { coat } else { shade(coat, -26) },
+            );
+            m.part(
+                hoof,
+                [x, 1, z],
+                [width, 2, width + 1],
+                if skeleton { 0x28242c } else { mane },
+            );
+        }
+    }
     if skeleton {
         // Raise the spinal column to the rider's pelvis. Keep gaps
         // between the ribs visible under the narrower vertebrae.
-        m.part(BODY, [0, h + 8, 0], [5, 6, 25], coat);
+        m.part(BODY, [0, h + 8, 0], [4, 4, 25], coat);
         for z in [-8, -4, 0, 4, 8] {
-            m.part(BODY, [0, h + 11, z], [7, 2, 3], shade(coat, 15));
+            m.part(BODY, [0, h + 10, z], [7, 3, 2], shade(coat, 15));
         }
         for z in [-8, -4, 0, 4, 8] {
-            m.part(BODY, [0, h + 7, z], [15, 3, 2], coat);
-            m.pair(BODY, [6, h + 3, z], [3, 9, 2], coat);
-            m.pair(BODY, [5, h - 1, z], [5, 2, 2], shade(coat, -13));
+            m.part(BODY, [0, h + 7, z], [14, 2, 2], coat);
+            m.pair(BODY, [6, h + 3, z], [2, 9, 1], coat);
+            m.pair(BODY, [5, h - 1, z], [4, 2, 1], shade(coat, -13));
         }
         m.part(BODY, [0, h, 0], [3, 2, 17], shade(coat, -26));
     } else {
         m.part(BODY, [0, h + 3, 0], [15, 12, 25], coat);
         m.part(BODY, [0, h - 1, 0], [14, 5, 20], shade(coat, 29));
         if revenant {
-            for z in [-4, 1, 6] {
-                m.pair(BODY, [7, h + 4, z], [2, 6, 2], 0xddcb8c);
+            for (z, length) in [(-4, 5), (-1, 7), (2, 4), (5, 6)] {
+                m.pair(BODY, [8, h + 6 - length / 2, z], [1, length, 1], 0x9a9a60);
             }
         }
     }
-    m.part(BODY, [0, h + 8, -10], [9, 12, 9], coat);
-    m.part(BODY, [0, h + 10, -6], [3, 10, 3], mane);
+    let neck = m.vertices.len();
+    m.part(
+        BODY,
+        [0, h + 7, -10],
+        [if skeleton { 5 } else { 8 }, 14, 9],
+        coat,
+    );
+    if !skeleton {
+        for (y, d) in [(5, 3), (9, 4), (13, 3)] {
+            m.part(
+                BODY,
+                [0, h + y, -5],
+                [3, 4, if revenant && y == 9 { 2 } else { d }],
+                mane,
+            );
+        }
+    }
+    m.tilt(neck, [0, h + 2, -10], [-30, 0, 0]);
     let y = if m.small { 24 } else { 27 };
-    let j = head([0, y - 2, -11]);
-    m.part(j, [0, y, -14], [if m.small { 12 } else { 10 }, 9, 12], coat);
+    let j = head([0, y - 2, -12]);
+    let poll = m.vertices.len();
+    let width = if m.small { 12 } else { 10 };
+    m.part(j, [0, y, -15], [width, 9, 11], coat);
     m.part(
         j,
-        [0, y - 4, -20],
-        [9, 6, 10],
-        if skeleton { coat } else { shade(coat, 42) },
-    );
-    m.pair(j, [3, y - 3, -25], [2, 2, 1], mane);
-    m.pair(
-        j,
-        [4, y + 6, -11],
-        [3, if revenant || skeleton { 5 } else { 9 }, 4],
-        mane,
-    );
-    m.pair(
-        j,
-        [4, y + 6, -13],
-        [1, 4, 1],
-        if skeleton { IRON } else { ROSE },
-    );
-    m.eyes(
-        j,
-        [4, y, -20],
-        if revenant {
-            HONEY
-        } else if skeleton {
-            NAVY
+        [0, y - 2, -22],
+        [if skeleton { 6 } else { 8 }, 6, 9],
+        if revenant || skeleton {
+            coat
         } else {
-            SHELL
+            shade(coat, 35)
         },
     );
-    if m.kind == Donkey {
-        m.part(j, [0, y - 1, -20], [3, 6, 1], SHELL);
+    m.part(
+        j,
+        [0, y - 2, -26],
+        [if skeleton { 5 } else { 7 }, 5, 3],
+        if skeleton { coat } else { shade(coat, -17) },
+    );
+    m.pair(j, [2, y - 1, -28], [2, 2, 1], COAL);
+    m.pair(j, [width / 2, y + 1, -18], [1, 2, 2], COAL);
+    for s in [-1, 1] {
+        let ear = m.vertices.len();
+        let size = if revenant || skeleton { 4 } else { 8 };
+        m.part(
+            j,
+            [s * 4, y + 4 + size / 2, -13],
+            [2, size, 3],
+            if skeleton { coat } else { mane },
+        );
+        m.tilt(ear, [s * 4, y + 4, -13], [16, 0, -s * 16]);
     }
     let t = tail([0, h + 7, 11]);
-    m.part(t, [0, h + 3, 14], [3, 10, 4], mane);
-    m.part(t, [0, h - 2, 16], [5, 8, 5], mane);
     if m.bonded {
         // A halter follows the head. A saddle is a separate, removable layer.
-        m.part(j, [0, y - 4, -22], [10, 7, 2], EARTH);
-        m.pair(j, [5, y - 2, -21], [2, 2, 3], HONEY);
-        m.pair(j, [5, y - 1, -16], [1, 2, 9], EARTH);
+        m.part(j, [0, y - 2, -23], [9, 7, 2], EARTH);
+        m.pair(j, [5, y - 2, -22], [2, 2, 3], HONEY);
+        m.pair(j, [5, y - 2, -17], [1, 2, 9], EARTH);
     }
+    m.tilt(poll, [0, y, -15], [-24, 0, 0]);
+    let brush = m.vertices.len();
+    m.part(
+        t,
+        [0, h + 3, 14],
+        [3, 10, 4],
+        if skeleton { coat } else { mane },
+    );
+    m.part(
+        t,
+        [0, h - 2, 15],
+        [if skeleton { 2 } else { 4 }, 8, 4],
+        mane,
+    );
+    m.tilt(brush, t.1, [-17, 0, 0]);
 }
 
 pub(super) fn charge(m: &mut Model) {
     let beast = m.kind == Ravager;
     let cursed = m.kind == Zoglin;
     let coat = match m.kind {
-        Ravager => 0x6e6961,
-        Zoglin => 0x94846d,
-        _ => 0xb37161,
+        Ravager => 0x58524c,
+        Zoglin => 0xd38981,
+        _ => 0xca8165,
     };
-    m.paws([7, 12, 10], 7, coat, shade(coat, -49));
-    m.part(BODY, [0, 17, 0], [23, 16, 30], coat);
-    let j = head([0, 19, -10]);
-    m.part(j, [0, 19, -16], [20, 17, 14], coat);
-    m.part(j, [0, 16, -25], [14, 8, 8], shade(coat, 22));
-    m.pair(j, [4, 16, -29], [3, 3, 1], COAL);
-    m.pair(j, [11, 23, -14], [6, 4, 5], shade(coat, -28));
-    m.eyes(j, [6, 22, -23], if cursed { RED } else { HONEY });
-    m.pair(j, [5, 24, -23], [10, 2, 2], shade(coat, -54));
-    if beast {
-        m.pair(j, [10, 27, -18], [5, 6, 5], 0x474245);
-        m.pair(j, [12, 31, -19], [4, 5, 5], IRON);
-        m.part(j, [0, 18, -28], [6, 10, 7], shade(coat, -32));
-        m.part(BODY, [0, 17, -7], [25, 18, 4], IRON);
-        m.part(BODY, [0, 26, 4], [20, 4, 16], EARTH);
-        m.pair(BODY, [12, 16, 4], [3, 11, 4], WINE);
-    } else {
-        let height = if m.small { 4 } else { 10 };
-        m.pair(j, [8, 16, -26], [4, height, 4], SHELL);
-        m.pair(j, [9, 16 + height / 2, -27], [3, 4, 3], 0xffe2a4);
-        for z in [-9, -4, 1, 6, 11] {
-            m.part(BODY, [0, 26, z], [4, 7, 4], COAL);
-            if cursed {
-                m.part(BODY, [-11, 18, z], [3, 11, 3], SHELL);
+    for x in [-7, 7] {
+        for z in [-10, 10] {
+            let j = leg([x, 12, z]);
+            m.part(j, [x, 7, z], [7, 12, 7], coat);
+            m.part(j, [x, 1, z], [7, 2, 8], 0x342e30);
+            if beast {
+                m.part(j, [x, 5, z], [8, 5, 8], 0x829897);
             }
         }
+    }
+    m.part(BODY, [0, 17, 0], [23, 16, 30], coat);
+    let j = head([0, 19, -10]);
+    let face = m.vertices.len();
+    m.part(j, [0, 19, -16], [20, 17, 14], coat);
+    if beast {
+        m.part(j, [0, 15, -23], [17, 6, 8], shade(coat, -17));
+        m.part(j, [0, 10, -23], [15, 5, 7], shade(coat, -7));
+        m.pair(j, [6, 21, -23], [4, 2, 1], 0x607f68);
+        m.pair(j, [6, 21, -24], [2, 2, 1], COAL);
+        m.pair(j, [5, 23, -23], [10, 3, 2], shade(coat, -31));
+        m.part(j, [0, 17, -26], [6, 12, 7], shade(coat, -22));
+        for s in [-1, 1] {
+            let root = [s * 9, 24, -17];
+            let horn = m.vertices.len();
+            m.part(j, [s * 9, 28, -17], [4, 9, 4], 0x605d57);
+            m.part(j, [s * 9, 32, -19], [3, 3, 6], 0x79756d);
+            m.tilt(horn, root, [-34, 0, -s * 46]);
+        }
+        for z in [-9, 10] {
+            m.part(BODY, [0, 17, z], [25, 18, 5], 0x718080);
+            m.pair(BODY, [10, 26, z], [6, 5, 6], 0x839c9a);
+        }
+        m.part(BODY, [0, 26, 1], [17, 3, 13], 0xa64e2a);
+        m.pair(BODY, [12, 17, 1], [2, 13, 5], 0x78412f);
+        return;
+    }
+    // Widen the wedge of the snout toward the temples. The tusks
+    // share its nod and sweep outward from the mouth, not the ears.
+    m.part(j, [0, 17, -25], [17, 13, 9], shade(coat, 6));
+    m.part(j, [0, 16, -30], [16, 9, 3], shade(coat, -15));
+    m.pair(j, [4, 17, -32], [3, 2, 1], shade(coat, -70));
+    m.pair(j, [9, 22, -24], [3, 2, 1], SHELL);
+    for s in [-1, 1] {
+        let ear = m.vertices.len();
+        m.part(j, [s * 12, 23, -14], [6, 5, 2], shade(coat, -12));
+        m.tilt(ear, [s * 9, 23, -14], [0, -s * 32, -s * 31]);
+        let tusk = m.vertices.len();
+        let height = if m.small { 6 } else { 12 };
+        m.part(j, [s * 11, 16 + height / 2, -24], [3, height, 4], 0xe9ce99);
+        m.part(j, [s * 11, 17 + height, -24], [2, 3, 3], 0xffefc3);
+        m.tilt(tusk, [s * 9, 15, -24], [14, 0, -s * 12]);
+    }
+    if cursed {
+        m.part(j, [-8, 19, -25], [3, 7, 7], 0xe5d6bf);
+        m.part(j, [-4, 21, -30], [6, 6, 2], 0xc8bda9);
+    }
+    m.tilt(face, j.1, [-18, 0, 0]);
+    for (i, z) in [-11, -7, -3, 1, 5, 9].into_iter().enumerate() {
+        let h = [7, 8, 7, 6, 5, 3][i];
+        let start = m.vertices.len();
+        m.part(
+            BODY,
+            [0, 25 + h / 2, z],
+            [2, h, 2],
+            if cursed && i == 4 { SHELL } else { 0x302834 },
+        );
+        m.tilt(start, [0, 25, z], [24, 0, 0]);
         if cursed {
-            m.part(j, [-7, 18, -23], [6, 6, 2], SHELL);
+            m.part(BODY, [-11, 21, z], [2, 10, 2], 0xe2d5b9);
+            m.part(BODY, [-7, 25, z], [8, 2, 2], 0xd7cdbe);
+            if (1..=4).contains(&i) {
+                let rib = m.vertices.len();
+                m.part(BODY, [12, 21, z + 1], [1, 7 + h / 2, 2], 0xe2d5b9);
+                m.part(BODY, [8, 25, z + 1], [8, 2, 2], 0xd7cdbe);
+                m.tilt(rib, [12, 25, z + 1], [9, 0, 0]);
+            }
         }
     }
 }
@@ -300,9 +422,11 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             m.pair(BODY, [8, 16, 1], [2, 1, 22], edge);
             m.part(BODY, [0, 19, -12], [14, 7, 3], plate);
             m.part(BODY, [0, 19, -14], [4, 4, 2], edge);
+            let guard = m.vertices.len();
             m.part(j, [0, 31, -15], [11, 3, 11], plate);
             m.part(j, [0, 29, -20], [4, 5, 2], plate);
             m.pair(j, [5, 28, -16], [2, 6, 6], plate);
+            m.tilt(guard, [0, 27, -15], [-24, 0, 0]);
         }
     }
 }

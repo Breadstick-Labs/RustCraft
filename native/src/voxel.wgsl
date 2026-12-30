@@ -192,7 +192,7 @@ fn archer_arm(p: vec3<f32>, joint: u32, turn: f32, height: f32, hand: vec3<f32>)
     return start + x*d.x + bone*(d.y/len) + cross(x, y)*d.z;
 }
 
-fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32, chant: f32, release_y: f32) -> vec3<f32> {
+fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32, chant: f32, caster: bool) -> vec3<f32> {
     let drawing = pose == 3u && chant == 0.;
     let lift = smoothstep(0., select(1., 0.42, drawing), pull);
     let tension = select(0., smoothstep(0.34, 1., pull), drawing);
@@ -209,7 +209,7 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
         return archer_turn(hip + archer_tilt(p - hip, gait), turn * 0.48);
     }
 
-    let eye = vec3(0., release_y, 0.);
+    let eye = vec3(0., select(1.64, 1.5575, caster), 0.);
     let rest = vec3(0.3125, 0.5625, 0.);
     let aim = clamp(pitch, -1.18, 1.18);
     let angle = aim * lift;
@@ -227,13 +227,16 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
     // attached to its wrist throughout, with neither tension nor a nock.
     let raise = smoothstep(0., 0.58, chant);
     let palm = vec3(0.79,1.60+0.11*chant,-0.19);
-    let grip = mix(ready,palm,raise);
+    // Bring the clasped sleeves apart before the draw. An idle
+    // illusionist stows the bow until the wrists part.
+    let unfold = select(1., smoothstep(0., 0.21, max(pull, chant)), caster);
+    let grip = mix(vec3(0.055, 0.99, -0.29), mix(ready, palm, raise), unfold);
     let nock = grip + archer_tilt(vec3(-0.07*tension, 0.10*tension, 0.125 + (0.335 - 0.17*high)*tension), angle);
-    let low = vec3(-0.3125, 0.573, -0.08 - 0.16*stride);
+    let low = mix(vec3(-0.055, 0.99, -0.29), vec3(-0.3125, 0.573, -0.08 - 0.16*stride), unfold);
     let fingers = mix(mix(low, nock, smoothstep(0., 0.21, pull)),palm*vec3(-1.,1.,1.),raise);
     if joint == 73u {
         if !drawing { return grip; }
-        return fingers + archer_tilt(p*32. - vec3(0., 32., 0.), angle);
+        return fingers + unfold * archer_tilt(p*32. - vec3(0., 32., 0.), angle);
     }
     if joint >= 74u {
         var wrist = grip;
@@ -243,7 +246,7 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
         }
         return archer_arm(p, joint, turn, height, wrist);
     }
-    let d = p - rest;
+    let d = (p - rest) * unfold;
     let t = abs(d.y) / 0.46875;
     if joint == 70u || joint == 71u {
         let tip = grip + archer_tilt(vec3(0., sign(d.y)*0.46875, 0.125 + 0.09*tension), angle);
@@ -382,7 +385,7 @@ fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<
 // Both hands derive from the same grip and track as the weapon. Solve
 // the elbow after mirroring, preserving triangle winding on lefties.
 fn raider(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
-          left: bool, boar: bool, pose: u32, t: f32) -> vec3<f32> {
+          left: bool, boar: bool, axe: bool, pose: u32, t: f32) -> vec3<f32> {
     // Same dominant side as the soldier grip when a raider swaps gear.
     let hand = select(-1., 1., left);
     let arm = (j & 3u);
@@ -401,7 +404,19 @@ fn raider(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let unit = vec3(0.025, 1.95 / 32., 0.025);
     let origin = vec3(11., 10., 0.) * unit;
     var wrist: vec3<f32>;
-    if j >= 135u {
+    if axe {
+        // The same two-bone solve holds the sleeves closed and anchors
+        // the axe in the attacking hand throughout the swing.
+        let extend = select(0., 1. - smoothstep(2., 8., t), released);
+        let reach = select(extend, 1., pose == 1u || draw);
+        let main = mix(vec3(0.068, 0.994 + idle, -0.26), vec3(0.34, 0.82, -0.28), reach)
+                   + vec3(0., 0.52, -0.25) * extend;
+        if j == 135u {
+            return main * vec3(hand, 1., 1.) + reach * archer_tilt(p - origin, 0.47 + 0.72 * extend);
+        }
+        let off = mix(vec3(-0.068, 0.99 + idle, -0.26), vec3(-0.33, 0.78, -0.18), reach);
+        wrist = select(main, off, arm >= 2u) * vec3(hand, 1., 1.);
+    } else if j >= 135u {
         // At rest the alchemist's wrists fold across the chest. The
         // bottle inverts at the lips, or lifts above the throwing elbow.
         let sip = select(0., smoothstep(0., 7., t) * (1. - smoothstep(26., 32., t)), pose == 7u);
@@ -633,7 +648,7 @@ fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting:
         // Straighten only the tip during pursuit. It remains attached to
         // the base while the tail swings, or wraps beside the haunch.
         let elbow = vec3(0., 0., 0.225) * size;
-        let extend = 1.35 * stalk + 1.13 * run + 1.47 * quiet;
+        let extend = 0.57 * stalk + 0.51 * run + 0.72 * quiet;
         if j == 186u {
             q = root + elbow + archer_tilt(p - root - elbow, extend);
         }
@@ -782,7 +797,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let label = part & 255u;
     let carapace = label >= 111u;
     let j = select(label, label - 15u, carapace);
-    let style = gait & 15u;
+    let style = select(gait & 15u, 0u, gait == 24u);
     let courier = gait == 20u;
     let bat = gait == 21u;
     let fold = select(0., smoothstep(0., 1., cycle), bat);
@@ -962,6 +977,10 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         let grip = smoothstep(0., 1., cycle);
         let raise = mix(0.12 * sin(clock + sign(root.x)), 0.31, grip);
         q = root + archer_turn(archer_tilt(v, raise), -sign(root.x) * 0.38 * grip);
+    } else if (j == 100u || j == 101u) && gait == 30u {
+        // Giant follows the same forward reach as the smaller undead.
+        let lift = 1.31 + 0.09 * swing + 0.45 * gaze.y + select(0., 0.33 * strike, pose == 2u);
+        q = root + archer_tilt(v, lift);
     } else if j == 100u || j == 101u {
         let reach = select(0., 1.44 * strike, pose == 2u);
         q = root + archer_tilt(v, reach + 0.48 * swing + select(0.034 * sin(clock), 0., tree));
@@ -1144,7 +1163,8 @@ fn creature_surface(
     let blade = (part & 255u) == RIG_BLADE.x;
     let joint = select(part & 255u, RIG_HINGE.x + 4u, blade);
     let elemental = in_joint_range(joint, RIG_ELEMENTAL);
-    let raiding = in_joint_range(joint, RIG_RAIDER);
+    let axe = (blade || in_joint_range(joint, RIG_RAIDER)) && ((lighting >> 22u) & 31u) == 24u;
+    let raiding = in_joint_range(joint, RIG_RAIDER) || axe;
     let crossbow = ((lighting >> 24u) & 7u) == 5u;
     let repeater = raiding && crossbow;
     let shoulder = crossbow && (joint == 125u || joint == 126u);
@@ -1154,7 +1174,7 @@ fn creature_surface(
     let iron_guard = in_joint_range(joint, RIG_IRON_GUARD);
     let caprine = in_joint_range(joint, RIG_GOAT);
     let polar = in_joint_range(joint, RIG_POLAR);
-    let cube = (in_joint_range(joint, RIG_CUBE)) || (rigid && ((lighting >> 22u) & 15u) == 14u);
+    let cube = (in_joint_range(joint, RIG_CUBE)) || (rigid && ((lighting >> 22u) & 31u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = in_joint_range(joint, RIG_GLOW_SQUID);
@@ -1204,7 +1224,7 @@ fn creature_surface(
         let pull = mix(max(0.,look.w), select(amount,0.,casting), blend);
         let chant = mix(max(0.,-look.w),select(0.,amount,casting),blend);
         let left = (lighting & (1u << 22u)) != 0u;
-        let release_y = select(1.64, 1.5575, (lighting & 8192u) != 0u);
+        let caster = (lighting & 8192u) != 0u;
         if seated && joint >= 78u {
             let hip = vec3(0., 0.75 * size, 0.);
             local = hip + archer_tilt(pos - hip, 1.35);
@@ -1224,7 +1244,7 @@ fn creature_surface(
             // use them. Feeding them into the walk cycle stretches both arms.
             let gait = select(stride, 0., stride >= 1.);
             var posed = archer(bow_input(pos / size, joint, left), joint,
-                               select(pose, 0u, casting), gait, pull, pitch, chant, release_y);
+                               select(pose, 0u, casting), gait, pull, pitch, chant, caster);
             posed.x = select(posed.x, -posed.x, left);
             local = size * archer_turn(posed, look.x * (1. - blend));
         }
@@ -1242,14 +1262,14 @@ fn creature_surface(
         // An armored boar reuses the melee chest plates. Attach each
         // shoulder cap to its corresponding upper arm through the draw.
         var input = pos;
-        var limb = joint;
+        var limb = select(joint, 135u, blade);
         if shoulder {
             let side = select(-1., 1., joint == 126u);
             input += vec3(side * (select(-0.275, 0.275, left) - 0.34375), 21. * 1.95 / 32. - 1.25, 0.);
             limb = select(128u, 130u, (joint == 126u) != left);
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
-                           left, crossbow, pose, progress + blend);
+                           left, crossbow, axe, pose, progress + blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if caprine {
         let blend = camera.range_data.y;
@@ -2953,6 +2973,16 @@ fn creature_cutout_material(s: Surface) -> @location(0) vec4f {
     return shade_creature(s, ink);
 }
 
+// A membrane retains pixel cutouts and animated lighting. Its opacity
+// belongs to the geometry so a repaint never changes the draw order.
+@fragment
+fn creature_translucent_material(s: Surface) -> @location(0) vec4f {
+    let ink = creature_ink(s);
+    if ink.a == 0. { discard; }
+    let surface = shade_creature(s, ink);
+    return vec4f(surface.rgb, 0.46 * surface.a);
+}
+
 @fragment
 fn creature_material(s: Surface) -> @location(0) vec4f {
     return shade_creature(s, creature_ink(s));
@@ -2992,13 +3022,14 @@ fn shade_creature(s: Surface, ink: vec4f) -> vec4f {
         let effect = vec4f(bytes) / 255.;
         color = mix(color, effect.rgb, effect.a);
     }
-    // Coarse clusters under a finer broken edge, fading below pixel size.
-    let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
-    let fleck = hash(vec3(uv, 1.)) - 0.5;
-    // Do not bury hand-painted clusters behind procedural colour noise.
-    let strength = select(1., 0.30, (s.tile & 1u) != 0u);
-    let grain = strength * (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
-    color *= (1. + grain) * s.ambient;
+    // Preserve the artist's palette on painted faces. Only bare geometry
+    // needs procedural grain, which fades below a pixel at distance.
+    if (s.tile & 1u) == 0u {
+        let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
+        let fleck = hash(vec3(uv, 1.)) - 0.5;
+        color *= 1. + (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
+    }
+    color *= s.ambient;
     // Apply the hurt overlay to the painted surface before world lighting.
     // Keep the creature's shading, including during a Creeper warning.
     let hurt = (s.tile & 512u) != 0u;
@@ -3041,7 +3072,7 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         if ink.a == 0. { discard; }
         var lit = s;
         if (u32(round(ink.a * 255.)) & 4u) != 0u { lit.light = 512u; }
-        var hide = ink.rgb * s.color * (1. + 0.3 * noise);
+        var hide = ink.rgb * s.color;
         if s.layers.y != 0u { hide = mix(hide, vec3(1., 0., 0.), 77. / 255.); }
         return illuminate(lit, hide, view, dist);
     }

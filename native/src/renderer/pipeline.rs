@@ -428,6 +428,7 @@ pub(super) struct Pipelines {
     creatures: wgpu::RenderPipeline,
     pub mob_cutouts: bool,
     cutouts: std::sync::OnceLock<wgpu::RenderPipeline>,
+    translucent_creatures: std::sync::OnceLock<wgpu::RenderPipeline>,
     pub sky: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
     pub particles: wgpu::RenderPipeline,
@@ -521,6 +522,7 @@ impl Pipelines {
             creatures: build("creature", &creature_layout),
             mob_cutouts,
             cutouts: Default::default(),
+            translucent_creatures: Default::default(),
             sky: build("sky_vertex", &[]),
             clouds: build("cloud_vertex", &cloud_layout),
             particles: build("particle_vertex", &particle_layout),
@@ -575,18 +577,20 @@ impl Program {
         let outline = entry == "outline_vertex";
         let water = entry == "water";
         let weather = matches!(entry, "cloud_vertex" | "particle_vertex");
-        let transparent = water || weather || entry == "beam";
+        let transparent = water || weather || matches!(entry, "beam" | "creature_translucent");
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some(if entry == "creature_cutout" {
-                        "creature"
-                    } else {
-                        entry
-                    }),
+                    entry_point: Some(
+                        if matches!(entry, "creature_cutout" | "creature_translucent") {
+                            "creature"
+                        } else {
+                            entry
+                        },
+                    ),
                     buffers,
                     compilation_options: Default::default(),
                 },
@@ -601,6 +605,7 @@ impl Program {
                         "beam" => "beam_material",
                         "creature" => "creature_material",
                         "creature_cutout" => "creature_cutout_material",
+                        "creature_translucent" => "creature_translucent_material",
                         "glow_actor" => "glow_material",
                         "glow_creature" => "glow_creature_material",
                         _ => "material",
@@ -647,13 +652,20 @@ impl Pipelines {
     // A discard in the shader prevents early depth tests even on a fully
     // opaque page. Compile the second pipeline only when a painted panel
     // actually contains a cutout. Its vertex, light and color paths match.
-    pub fn creatures(&self) -> &wgpu::RenderPipeline {
-        if self.mob_cutouts {
+    pub fn creatures(&self, cutouts: bool) -> &wgpu::RenderPipeline {
+        if cutouts {
             self.cutouts
                 .get_or_init(|| self.program.build("creature_cutout", &Program::models()))
         } else {
             &self.creatures
         }
+    }
+
+    pub fn translucent_creatures(&self) -> &wgpu::RenderPipeline {
+        self.translucent_creatures.get_or_init(|| {
+            self.program
+                .build("creature_translucent", &Program::models())
+        })
     }
 
     // Most sessions never hit anything with a spectral arrow.

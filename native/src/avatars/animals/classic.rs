@@ -66,16 +66,22 @@ impl Animal<'_> {
             .paint(Front, Muzzle)
             .paint(Bottom, Chin);
         self.pair(
-            [head, crown - 5, front + 5],
-            [head + 3, crown - 2, front + 8],
+            [head, crown - 5, front + 3],
+            [head + 5, crown - 2, front + 7],
             hide,
         );
         if !self.young {
+            let horns = self.vertices.len();
             self.pair(
-                [5, crown, front + 5],
-                [8, crown + 3, front + 8],
-                [207, 201, 176],
+                [5, crown, front + 6],
+                [8, crown + 4, front + 9],
+                [228, 211, 175],
             );
+            for v in &mut self.vertices[horns..] {
+                if v.pos[1] > self.at[1] + f32::from(crown) / 32. {
+                    v.pos[0] += (v.pos[0] - self.at[0]).signum() * 2. / 32.;
+                }
+            }
         }
         if shaggy {
             self.part(
@@ -104,8 +110,11 @@ impl Animal<'_> {
     }
 
     fn mushroom(&mut self, x: i16, z: i16, y: i16, r: i16, cap: Rgb) {
-        self.part([x - 2, y, z - 2], [x + 2, y + 3, z + 2], [235, 215, 167]);
-        self.part([x - r, y + 3, z - r], [x + r, y + 5, z + r], cap)
+        self.part([x - 1, y, z - 1], [x + 1, y + 2, z + 1], [248, 218, 167]);
+        self.part([x - r, y + 2, z - r], [x + r, y + 4, z + r], cap)
+            .paint(Top, CapSpots);
+        let r = r - 2;
+        self.part([x - r, y + 4, z - r], [x + r, y + 5, z + r], cap)
             .paint(Top, CapSpots);
     }
 
@@ -155,17 +164,32 @@ impl Animal<'_> {
         let shoulder = front + 6.;
         let bone = [215, 211, 210];
         if full {
-            // The hood leaves the first 1.4 pixels of the head exposed.
+            // Leave a little of the forehead clear of the hood.
             self.wool(
                 [-5.75, belly - 1.75, shoulder - 1.75],
                 [5.75, belly + 7.75, back + 1.75],
                 wool,
             );
             self.wool(
-                [-3.6, chin - 0.6, front + 1.4],
-                [3.6, crown + 0.6, front + 8.6],
+                [-3.5, chin - 0.25, front + 1.8],
+                [3.5, crown + 0.65, front + 8.5],
                 wool,
             );
+            // Short locks interrupt the hem between the moving cuffs.
+            let mid = (hips[0] + hips[1]) * 0.5;
+            for s in [-1., 1.] {
+                let x = s * 4.8;
+                self.wool(
+                    [x - 0.8, belly - 2.8, mid - 2.3],
+                    [x + 0.8, belly - 1.2, mid + 1.3],
+                    wool,
+                );
+                self.wool(
+                    [x - 0.8, belly - 2.45, mid + 2.],
+                    [x + 0.8, belly - 1.2, mid + 3.5],
+                    wool,
+                );
+            }
         } else {
             self.section([-4., belly, shoulder], [4., belly + 6., back], wool)
                 .sides(Shorn)
@@ -246,6 +270,14 @@ impl Animal<'_> {
         .paint(Front, WolfChest)
         .paint(Back, WolfChest)
         .paint(Top, RuffCrown);
+        // The lower ruff steps into the brisket, ahead of the forelegs.
+        self.section(
+            [-3.4, belly - 1.1, front + 6.35],
+            [3.4, belly + 1.4, front + 9.75],
+            coat,
+        )
+        .sides(RuffEdge)
+        .paint(Front, WolfChest);
         if code & 16 != 0 {
             self.section(
                 [-4.2, belly - 0.2, front + 7.],
@@ -259,11 +291,20 @@ impl Animal<'_> {
             .paint(Front, if code & 64 != 0 { AngryEyes } else { Eyes })
             .sides(Cheeks)
             .paint(Top, WolfBrow);
+        let snout = self.vertices.len();
         self.section([-1.5, chin, front], [1.5, chin + 3., front + 3.], muzzle)
             .paint(Front, Nose)
             .paint(Top, SnoutTop)
             .sides(SnoutSide)
             .paint(Bottom, Jaw);
+        for v in &mut self.vertices[snout..] {
+            if v.pos[2] < self.at[2] + (front + 1.) / 17.5 {
+                v.pos[0] = self.at[0] + (v.pos[0] - self.at[0]) * 0.78;
+                if v.pos[1] < self.at[1] + (chin + 1.) / 17.5 {
+                    v.pos[1] += 0.45 / 17.5;
+                }
+            }
+        }
         for side in [-1., 1.] {
             let ear = side * 2.;
             self.section(
@@ -349,14 +390,27 @@ impl Animal<'_> {
             self.part([-7, 9, -5], [7, 17, 6], wing).sides(Feathers);
             self.part([-4, 14, -10], [4, 26, -2], down)
                 .paint(Front, HenEyes);
-            self.part([-4, 16, -14], [4, 19, -10], bill);
+            self.part([-4, 17, -14], [4, 19, -10], bill);
+            self.part([-3, 16, -13], [3, 17, -10], [202, 103, 37]);
+            // The upturned tail clears the wing tips from the side.
+            self.part([-3, 13, 6], [3, 19, 10], down);
+            self.part([-2, 17, 9], [2, 21, 12], wing);
             self.part([-2, 12, -12], [2, 16, -9], [204, 60, 48]);
         }
         for x in [-3, 3] {
             let start = self.vertices.len();
             let hip = if self.young { 7 } else { 9 };
             self.part([x - 1, 1, -1], [x + 1, hip, 1], bill);
-            self.part([x - 2, 0, -4], [x + 2, 1, 1], [241, 184, 69]);
+            // A pad, then three toes with daylight between their tips.
+            self.part([x - 2, 0, -1], [x + 2, 1, 2], bill);
+            for offset in [-2, 0, 2] {
+                let tip = if offset == 0 { -5 } else { -4 };
+                let toe = x + offset;
+                self.part([toe, 0, tip], [toe + 1, 1, 0], [241, 184, 69]);
+                for v in self.vertices.iter_mut().rev().take(36) {
+                    v.pos[0] -= 0.5 / 32.;
+                }
+            }
             for v in &mut self.vertices[start..] {
                 v.tile = 12 + u32::from(x > 0);
             }

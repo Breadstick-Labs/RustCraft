@@ -5,7 +5,7 @@
     "box_uv": false
   },
   "name": "Goat",
-  "resolution": { "width": 104, "height": 80 },
+  "resolution": { "width": 104, "height": 88 },
   "elements": [
     {
       "name": "ThroatRuff",

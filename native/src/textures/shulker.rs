@@ -17,66 +17,53 @@ pub(crate) fn tile(id: u16, face: u32) -> u32 {
 
 pub(crate) fn pigment(id: u16) -> [u8; 3] {
     if id == 4337 {
-        [176, 123, 172]
+        [158, 105, 154]
     } else {
         crate::item_art::DYES[usize::from(id - 4338)]
     }
 }
 
-// A cut shell grows a pair of stepped lobes above the dark mouth.
+// A shallow, stepped shadow under the lip. The raised lid and the
+// mortise are shaded from the same dye so even white has a warm seam.
 const SIDE: [&[u8; 16]; 16] = [
+    b"3344444444444433",
+    b"3455544444455543",
+    b"3454444554444543",
+    b"4444433443344444",
+    b"3444444444444443",
+    b"3344454444544433",
     b"2333344444433332",
-    b"3566654444566653",
-    b"3544555555554453",
-    b"2444334444334442",
-    b"2344443443444432",
-    b"2333555555553332",
-    b"1222334664332221",
-    b"0000112332110000",
-    b"1100000000000011",
-    b"2332211111122332",
-    b"2455443333445542",
-    b"2344444444444432",
-    b"2334333443334332",
+    b"3422223333222243",
+    b"2311111111111132",
+    b"2223333333333222",
+    b"3344443333444433",
+    b"3445444444454443",
+    b"4444444444444444",
+    b"3444433443344443",
+    b"3344444444444433",
     b"2233333333333322",
-    b"1222223333222221",
-    b"1111122222211111",
 ];
 
 fn band(face: u32, x: usize, y: usize) -> usize {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let edge = u.min(v);
-    let radius = 14 - u - v;
+    let corner = u.max(v);
     match face {
         0 => usize::from(SIDE[y][x] - b'0'),
-        // A pearl set in four facets. The collar is interrupted at each axis.
-        1 => match (edge, radius) {
-            (0, _) => 2,
-            (1, _) => 5,
-            (_, 0..=1) => 6,
-            (_, 2) => 5,
-            (_, 3) => 3,
-
-            (_, 4) => 2,
-            (_, 5..=6) if u.max(v) < 7 => 5,
-            (_, 9..) => 3,
+        // Keep the center quiet. A few facets catch light at the corners.
+        1 => match (edge, corner) {
+            (0, 0..=3) => 3,
+            (1, 1) => 6,
+            (1, 2..=4) | (2, 2) | (3, 4) => 5,
             _ => 4,
         },
-        // The socket is recessed and square, with four feet.
-        2 => match (edge, u.max(v)) {
-            (0, _) => 1,
+        2 => match (edge, corner) {
+            (0, _) => 2,
             (1..=3, 1..=3) => 4,
-            (1, _) | (5, _) => 2,
-
-            (6.., _) => 1,
+            (5.., _) => 1,
             _ => 3,
         },
-        _ => match edge {
-            0 => 3,
-            1 => 2,
-            2 => 1,
-            _ => 0,
-        },
+        _ => edge.min(3).abs_diff(3),
     }
 }
 
@@ -98,7 +85,11 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         for y in 0..16 {
             for x in 0..16 {
                 let tone = band(face, x as usize, y as usize);
-                let weight = [88, 57, 34, 14, 0, 18, 43][tone];
+                let weight = if lining {
+                    [78, 59, 37, 22, 0, 13, 23][tone]
+                } else {
+                    [45, 34, 22, 10, 0, 10, 19][tone]
+                };
                 let tint = if tone < 4 { ink } else { pearl };
                 let mut wash = [0; 3];
                 if !look {
@@ -110,9 +101,19 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                             / (255 * 5);
                     }
                 }
+                let grain = if !lining && tone >= 3 {
+                    let fleck = (x / 2 + 3 * (y / 2) + (x * y) / 12) % 9;
+                    match fleck {
+                        0 => -5,
+                        3 => 4,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
                 let [r, g, b] = std::array::from_fn(|c| {
                     let paint = (i32::from(body[c]) * (100 - weight) + tint[c] * weight) / 100;
-                    (paint + wash[c]).clamp(0, 255) as u8
+                    (paint + wash[c] + grain).clamp(0, 255) as u8
                 });
                 sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = Rgba([r, g, b, 255]);
             }

@@ -155,9 +155,12 @@ impl Animal<'_> {
         // Both seats meet the rider's feet exactly one block above the ground.
 
         let leather = [144, 76, 43];
-        self.part([-10, 28, -5], [10, 32, 12], leather);
-        self.pair([10, 21, -5], [11, 30, 12], leather);
-        self.pair([10, 15, 1], [11, 21, 6], [84, 50, 38]);
-        self.pair([11, 17, 1], [12, 20, 6], [193, 173, 134]);
+        // Thin skirt over the flanks, raised seat and a continuous girth.
+        self.part([-10, 28, -5], [10, 30, 12], leather);
+        self.part([-7, 30, -3], [7, 32, 11], [104, 53, 39]);
+        self.pair([10, 22, -5], [11, 30, 12], leather);
+        self.pair([10, 11, 2], [11, 22, 6], [84, 50, 38]);
+        self.part([-10, 11, 2], [10, 12, 6], [84, 50, 38]);
+        self.pair([11, 17, 1], [12, 21, 7], [193, 151, 82]);
     }
 }

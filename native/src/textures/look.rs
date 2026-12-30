@@ -30,6 +30,7 @@ pub struct Art {
     pub look: Look,
     pub terrain: RgbaImage,
     pub mobs: std::sync::Arc<RgbaImage>,
+    // Only overrides that introduce cutouts on normally solid skins.
     pub(crate) mob_cutouts: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub skins: Option<std::path::PathBuf>,
@@ -45,7 +46,7 @@ impl Art {
             look,
             terrain,
             mobs: super::mob::builtin(),
-            mob_cutouts: super::mob::catalog().cutouts,
+            mob_cutouts: false,
             #[cfg(not(target_arch = "wasm32"))]
             skins: None,
         }
@@ -58,7 +59,7 @@ impl Art {
                 super::mob::custom(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         } else {
             self.mobs = super::mob::builtin();
-            self.mob_cutouts = super::mob::catalog().cutouts;
+            self.mob_cutouts = false;
         }
         self.skins = path;
         Ok(self)

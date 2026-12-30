@@ -5,11 +5,11 @@ use super::*;
 pub(super) fn bear(m: &mut Model) {
     let unit = if m.small { 1. / 64. } else { 1. / 32. };
     m.unit = [unit; 3];
-    let fur = 0xeeeadd;
-    let white = 0xfff9ec;
-    let winter = 0xd9e1dc;
-    let grey = 0xabbfc5;
-    let slate = 0x596471;
+    let fur = 0xf0f0eb;
+    let white = 0xf7f7f2;
+    let winter = 0xeaece8;
+    let grey = 0xd7dcda;
+    let slate = 0x46424a;
     let ink = 0x202130;
     let body = Joint(209, [0, 24, 18]);
     let head = Joint(210, [0, 30, -24]);
@@ -29,14 +29,14 @@ pub(super) fn bear(m: &mut Model) {
                 if id == 211 { winter } else { fur },
             );
             m.part(leg, [x, 4, z - 2], [14, 8, 17], winter);
-            m.part(leg, [x, 2, z - 3], [13, 3, 16], grey);
+            m.part(leg, [x, 2, z - 3], [13, 4, 15], grey);
             for toe in [-4, 0, 4] {
-                m.part(leg, [x + toe, 2, z - 11], [2, 2, 2], slate);
+                m.part(leg, [x + toe, 1, z - 11], [2, 2, 1], slate);
             }
         }
     }
     let span = if m.small { 28 } else { 24 };
-    let tip = if m.small { -46 } else { -50 };
+    let tip = if m.small { -49 } else { -54 };
     m.part(head, [0, 31, -31], [span, 20, 20], white);
     m.pair(head, [span / 2 - 2, 41, -29], [6, 7, 6], fur);
     m.pair(
@@ -46,8 +46,8 @@ pub(super) fn bear(m: &mut Model) {
         if m.small { ROSE } else { grey },
     );
     m.pair(head, [8, 33, -41], [3, 3, 2], ink);
-    m.part(head, [0, 29, (tip - 40) / 2], [13, 7, -tip - 39], winter);
-    m.part(head, [0, 31, tip], [9, 5, 3], ink);
+    m.part(head, [0, 29, (tip - 40) / 2], [13, 9, -tip - 39], winter);
+    m.part(head, [0, 31, tip], [10, 5, 3], ink);
     m.part(
         jaw,
         [0, 24, (tip - 39) / 2],
