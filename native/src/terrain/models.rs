@@ -116,21 +116,19 @@ fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane
     })
 }
 
-// A node is ten pixels across. Keep the resolver's arm lengths and
-// exact contact planes at both ends, but pinch the joints to eight.
-fn chorus_joints(shape: &Shape) -> [Bounds; 7] {
-    let n = shape.parts().len();
-    let mut nodes = [shape.parts()[0]; 7];
-    nodes[..n].copy_from_slice(shape.parts());
-    for arm in &mut nodes[1..n] {
-        for i in 0..3 {
-            if (arm.min[i], arm.max[i]) == (3, 13) {
-                arm.min[i] = 4;
-                arm.max[i] = 12;
-            }
-        }
+// Leave each arm as wide as its node at the shoulder so the two
+// internal caps are culled. Pull in only the corners on the cell
+// boundary. Both columns then meet on the same eight-pixel square.
+fn chorus_corner(point: [u8; 3]) -> [u8; 3] {
+    if point.iter().any(|c| matches!(c, 0 | 16)) {
+        point.map(|c| match c {
+            3 => 4,
+            13 => 12,
+            _ => c,
+        })
+    } else {
+        point
     }
-    nodes
 }
 
 fn bamboo_leaves(
@@ -240,7 +238,6 @@ pub(super) fn append(
     }
     // Bamboo uses world coordinates so a plant imported at a signed
     // chunk edge has the same offset as its ray target and collision.
-    let joints;
     let shoot;
     let pod;
     let shape;
@@ -249,10 +246,6 @@ pub(super) fn append(
             min: [0; 3],
             max: [16; 3],
         }][..]
-    } else if block == Block::ChorusPlant {
-        shape = walls.shape_at(p, block, read);
-        joints = chorus_joints(&shape);
-        &joints[..shape.parts().len()]
     } else if let Some(age) = block.cocoa_age() {
         // The ray target covers just the pod. Two short segments bridge
         // the gap from its shoulder to the supporting jungle trunk.
@@ -446,6 +439,9 @@ pub(super) fn append(
                     if i >= 2 {
                         point[v] = part.max[v];
                     }
+                    if block == Block::ChorusPlant {
+                        point = chorus_corner(point);
+                    }
                     let mut xyz =
                         std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
                     if block.launch_id() == 4290 {
@@ -503,21 +499,29 @@ mod tests {
                     Block::Air
                 }
             });
-            let nodes = chorus_joints(&shape);
-            assert_eq!(nodes[0], shape.parts()[0]);
             let mut seen = 0;
-            for arm in &nodes[1..shape.parts().len()] {
-                let mut width = 0;
-                for i in 0..3 {
-                    match (arm.min[i], arm.max[i]) {
-                        (0, 3) => seen |= 1 << (2 * i),
-                        (13, 16) => seen |= 2 << (2 * i),
-                        (4, 12) => width += 1,
-                        other => panic!("gap or overlap {other:?}"),
+            for part in shape.parts() {
+                for bits in 0..8 {
+                    let corner = std::array::from_fn(|i| {
+                        if (bits >> i) & 1 == 1 {
+                            part.max[i]
+                        } else {
+                            part.min[i]
+                        }
+                    });
+                    let p = chorus_corner(corner);
+                    if let Some(axis) = corner.iter().position(|c| matches!(c, 0 | 16)) {
+                        assert_eq!(p[axis], corner[axis]);
+                        seen |= 1 << (2 * axis + usize::from(p[axis] == 16));
+                        for i in [(axis + 1) % 3, (axis + 2) % 3] {
+                            assert_eq!(p[i], if corner[i] == 3 { 4 } else { 12 });
+                        }
+                    } else {
+                        assert_eq!(p, corner);
                     }
                 }
-                assert_eq!(width, 2);
             }
+
             assert_eq!(seen, mask);
         }
     }
