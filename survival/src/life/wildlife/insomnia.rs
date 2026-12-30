@@ -98,10 +98,7 @@ fn restless(awake: u32, roll: u64) -> bool {
 }
 
 fn clear_sky(w: &mut World, p: Cell) -> bool {
-    p[1] >= 63
-        && w.loaded_cell(p).is_some()
-        && crate::environment::upper_blocks(w, p)
-            .all(|(_, b)| rustcraft_voxel::lighting::opacity(b) == 0)
+    p[1] >= 63 && w.loaded_cell(p).is_some() && crate::environment::receives_direct_sky(w, p, false)
 }
 
 fn flight_site([x, y, z]: Cell, roll: u64) -> Cell {

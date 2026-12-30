@@ -21,6 +21,8 @@ struct Saved {
     birth: Option<ActorKey>,
     #[serde(default, deserialize_with = "present")]
     carried_hp: Option<u16>,
+    #[serde(default, deserialize_with = "present")]
+    fleet_at_drop: Option<u64>,
     age: u32,
 }
 
@@ -37,8 +39,12 @@ impl<'de> Deserialize<'de> for Entity {
             fleece,
             birth,
             carried_hp,
+            fleet_at_drop,
             age,
         } = Saved::deserialize(d)?;
+        if fleet_at_drop.is_some() && !matches!(body, Body::Drop(_)) {
+            return Err(D::Error::custom("fleet order on a non-item entity"));
+        }
         let form = match (form, fleece) {
             (Some(_), Some(_)) => return Err(D::Error::custom("ambiguous creature form")),
             (Some(form), None) => form,
@@ -60,6 +66,7 @@ impl<'de> Deserialize<'de> for Entity {
             actor,
             birth,
             carried_hp,
+            fleet_at_drop,
             age,
         })
     }

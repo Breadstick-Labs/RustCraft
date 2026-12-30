@@ -494,19 +494,21 @@ pub const fn wire_recess(base: Block) -> u8 {
     }
 }
 
-/// The same rule for passive signal transmission, dust steps and bat roosts.
-/// Barriers conduct despite being transparent to light.
-/// Glowstone and sea lanterns block skylight but behave like glass in a circuit.
+/// Passive signal transmission, dust steps and bat roosts use the same
+/// resting shape. Machines additionally check for an open shulker lid.
 pub fn conducts_redstone(b: Block) -> bool {
-    b.is_solid()
-        && b.launch_id() != 4286
-        && b.copper_bulb().is_none()
-        && !matches!(
-            b,
-            Block::Glowstone | Block::SeaLantern | Block::TintedGlass | Block::RedstoneBlock
-        )
-        && (matches!(b, Block::Barrier | Block::WetBarrier) || crate::lighting::opacity(b) == 15)
-        && at(b, [Block::Air; 4], true).full()
+    use Block::*;
+    match b {
+        // Both recessed floors carry power in either direction.
+        SoulSand | Mud => true,
+        // Transparent conductors, including every spawner, vault and test pose.
+        SlimeBlock | MangroveRoots | WetMangroveRoots | Barrier | WetBarrier => true,
+        _ if b.is_shulker_box() || matches!(b.launch_id(), 52 | 4318 | 4319 | 4400) => true,
+        Glowstone | SeaLantern | TintedGlass | RedstoneBlock | MovingPiston | DragonEgg => false,
+        // Pistons, TNT and observers keep this rule in every orientation and state.
+        _ if matches!(b.launch_id(), 29 | 33 | 46 | 4286) || b.copper_bulb().is_some() => false,
+        _ => b.is_solid() && crate::lighting::opacity(b) == 15 && at(b, [Air; 4], true).full(),
+    }
 }
 
 /// Does dust bridge this one-block step? A transparent riser can carry
@@ -1286,6 +1288,38 @@ fn copper_lattice_support_and_conduction_are_independent() {
                 assert_eq!(supports_trail(b, Rail), id != 226, "{b:?}");
             }
         }
+    }
+}
+
+#[test]
+fn dust_can_descend_conductive_risers_in_their_placed_poses() {
+    use Block::*;
+    for (riser, descends) in [
+        (SoulSand, true),
+        (Mud, true),
+        (SlimeBlock, true),
+        (WetMangroveRoots, true),
+        (TrialBreezeSpawner, true),
+        (OminousCustomTrialCooldown, true),
+        (OminousEjectingVaultWest, true),
+        (ShulkerBoxWest, true),
+        (TestOptionalFailed, true),
+        (PistonNorth, false),
+        (StickyPistonEast, false),
+        (UnstableTnt, false),
+        (Glass, false),
+    ] {
+        let step = |p: [i32; 3]| match p {
+            [0, 0, 0] => Stone,
+            [1, 1, 0] => riser,
+            _ => Air,
+        };
+        assert!(wire_step([0, 1, 0], [1, 2, 0], false, step), "{riser:?}");
+        assert_eq!(
+            wire_step([0, 1, 0], [1, 2, 0], true, step),
+            descends,
+            "{riser:?}"
+        );
     }
 }
 

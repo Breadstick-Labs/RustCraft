@@ -111,13 +111,12 @@ impl Machines {
             return false;
         }
         for (at, block) in plan.broken {
-            if block.is_straw_bed() {
-                // Two branches can strike both halves on the same stroke.
-                if read(w, at) != block {
-                    continue;
-                }
-                self.release_pair(w, at, block);
+            // An earlier branch can already have removed the other half
+            // of this door, bed or plant. Only the first hit earns a drop.
+            if read(w, at) != block {
+                continue;
             }
+            self.release_pair(w, at, block);
             self.remove_node(at);
             let site_pot = block.launch_id() == 4328 && w.edited_block(at).is_none();
             self.write(w, at, Block::Air);
@@ -327,6 +326,21 @@ mod tests {
             .filter(|e| matches!(e,Effect::PistonDisplaced{block,..} if block.is_straw_bed()))
             .count();
         assert_eq!(displaced, 1);
+    }
+
+    #[test]
+    fn a_broken_half_does_not_remove_an_unrelated_neighbor() {
+        use Block::*;
+        for (lower, unrelated) in [(IronDoor, UpperWoodDoor), (Sunflower, LilacUpper)] {
+            let (mut w, mut m) = setup();
+            w.set(16, 112, 0, lower);
+            w.set(16, 113, 0, unrelated);
+            assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert_eq!(w.get(16, 112, 0), SlimeBlock);
+            assert_eq!(w.get(16, 113, 0), unrelated);
+            assert!(matches!(m.take_effects().as_slice(),
+                [Effect::PistonDisplaced { block, .. }] if *block == lower));
+        }
     }
 
     #[test]

@@ -575,9 +575,7 @@ impl Environment {
             self.tick_bamboo(w, t, hour, p, occupants);
         } else if b.nylium() {
             let roof = get(w, above);
-            if roof.snow_layers().is_some()
-                || (!roof.is_fluid() && rustcraft_voxel::lighting::opacity(roof) == 15)
-            {
+            if !roof.is_fluid() && !rustcraft_voxel::lighting::lights_soil(roof) {
                 self.set(w, t, p, Block::Netherrack);
             }
         } else if b.launch_id() == 199 {

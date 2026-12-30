@@ -1,5 +1,5 @@
 use super::*;
-use rustcraft_voxel::vehicles::VehicleKind;
+use rustcraft_voxel::{Generator, vehicles::VehicleKind};
 
 fn cart(b: Block) -> (Life, World, u64) {
     let mut l = Life::default();
@@ -22,6 +22,72 @@ fn advance(l: &mut Life, w: &mut World) {
     l.time += 1;
     l.step_machines(w, &[center(P)]);
     l.tick_hoppers(w, &[center(P)]);
+}
+
+#[test]
+fn only_the_drop_that_joined_after_the_cart_can_be_collected_on_its_last_tick() {
+    for (earlier_cart, restart) in [(false, false), (false, true), (true, true)] {
+        let (mut l, mut w) = (Life::default(), World::with_generator(79, Generator::Void));
+        put(&mut l, &mut w, DOWN, Block::Stone);
+        put(&mut l, &mut w, P, Block::Rail);
+        if earlier_cart {
+            let other = offset(P, [-4, 0, 0]);
+            put(&mut l, &mut w, offset(other, [0, -1, 0]), Block::Stone);
+            put(&mut l, &mut w, other, Block::Rail);
+            l.fleet
+                .launch(&mut w, VehicleKind::Cart, other, [1., 0., 0.])
+                .unwrap();
+        }
+        l.drop_stack(center(UP), Stack::one(260));
+        let kind = VehicleKind::HopperCart { enabled: true };
+        let id = l.fleet.launch(&mut w, kind, P, [1., 0., 0.]).unwrap();
+        l.drop_stack(center(UP), Stack::one(264));
+        for drop in &mut l.entities {
+            drop.age = 5_999;
+        }
+        if restart {
+            reload(&mut l, &mut w);
+            at(&mut w, P);
+        }
+        l.tick(&mut w, &[center(P)]);
+        assert_eq!(
+            l.cart_slots(id).unwrap(),
+            [stack(264, 1), None, None, None, None]
+        );
+        assert!(l.entities.is_empty());
+    }
+}
+
+#[test]
+fn legacy_drops_keep_cart_priority_on_the_last_tick() {
+    let (mut l, mut w, id) = cart(Block::Rail);
+    l.drop_stack(center(UP), Stack::one(264));
+    l.entities[0].age = 5_999;
+    let mut saved = serde_json::to_value(&l).unwrap();
+    saved["entities"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("fleet_at_drop")
+        .unwrap();
+    let mut l: Life = serde_json::from_value(saved).unwrap();
+    l.tick(&mut w, &[center(P)]);
+    assert_eq!(l.cart_slots(id).unwrap()[0], stack(264, 1));
+}
+
+#[test]
+fn stationary_hoppers_skip_expiring_drops_and_collect_the_next_stack() {
+    for (item, lifetime) in [(264, 6_000), (689, 12_000)] {
+        let (mut l, mut w) = (Life::default(), World::with_generator(79, Generator::Void));
+        put(&mut l, &mut w, P, Block::Hopper);
+        l.rules.advance_time = false;
+        l.drop_stack(center(UP), Stack::one(item));
+        l.drop_stack(center(UP), stack(item, 2).unwrap());
+        l.entities[0].age = lifetime - 1;
+        l.entities[1].age = lifetime - 2;
+        l.tick(&mut w, &[center(P)]);
+        assert_eq!(l.hopper(P).unwrap()[0], stack(item, 2));
+        assert!(l.entities.is_empty());
+    }
 }
 
 #[test]

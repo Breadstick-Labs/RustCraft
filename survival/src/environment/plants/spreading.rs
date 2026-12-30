@@ -7,9 +7,7 @@ fn exposed(cover: Block) -> bool {
     if let Some(depth) = cover.snow_layers() {
         return depth == 1;
     }
-    !cover.is_lower_slab()
-        && !cover.is_lower_stair()
-        && rustcraft_voxel::lighting::opacity(cover) < 15
+    rustcraft_voxel::lighting::lights_soil(cover)
 }
 
 // Four independent choices with replacement in the 3 × 5 × 3 neighborhood.
@@ -85,6 +83,12 @@ mod tests {
                     (Stone, false),
                     (Slab, false),
                     (UpperSlab, true),
+                    (Farmland, false),
+                    (Stonecutter, false),
+                    (EndPortalFrame, false),
+                    (PistonHeadDown, false),
+                    (PistonHeadUp, true),
+                    (DragonEgg, true),
                     (Glass, true),
                     (Leaves, true),
                     (MossCarpet, true),
