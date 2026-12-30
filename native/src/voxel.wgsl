@@ -504,7 +504,8 @@ fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32)
         let side = select(-1., 1., k == 150u || k == 156u);
         let radius = 1. + select(0.033, 0.25, wind) * heat + 0.019 * sin(clock + side);
         q = archer_turn(p * vec3(radius, 1., radius), side * clock * select(1., 2., wind));
-        q.y += side * (0.035 * sin(clock + side) - 0.086 * heat);
+        let rise = select(0.035, 0.023, wind) * sin(clock + side);
+        q.y += side * (rise - select(0.086, 0.032, wind) * heat);
     }
     return q;
 }
