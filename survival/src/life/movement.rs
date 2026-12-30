@@ -293,6 +293,12 @@ impl Effort {
                     actor.rocket_boost = 0;
                 }
             }
+            // The host simulates three strides before applying their wear.
+            // Keep the low body for this stride and any already flown after
+            // it. The next movement step checks clearance before standing.
+            if glide.airborne && !actor.interaction.gliding {
+                actor.interaction.crawling = true;
+            }
         }
         if let Some([x, y, z]) = self.soul_step
             && let Some(boots) = actor.gear.armor[3]
@@ -557,10 +563,13 @@ mod gliding {
             }
             assert_eq!(worn.damage(), 431);
             assert!(!actor.has_wings());
+            assert_eq!(actor.body_height(), player.height());
+            assert!(actor.interaction.gesture(0).crawling);
             actor
                 .move_player(&mut w, &mut player, [0.; 2], false, false, false)
                 .apply(&mut actor);
             assert!(!player.gliding());
+            assert_eq!(actor.body_height(), player.height());
             actor.station = Station::Workshop([2, 116, 0], Kind::Anvil);
             actor.pack.grid.slots[0] = actor.gear.armor[1].take();
             actor.pack.grid.slots[1] = Some(Stack::one(587));
@@ -569,6 +578,36 @@ mod gliding {
             assert!(offer.result.valid());
             assert_eq!(offer.levels, 1);
         }
+    }
+
+    #[test]
+    fn worn_out_wings_keep_the_low_pose_through_the_remaining_host_strides() {
+        let mut w = World::with_generator(31, Generator::Void);
+        let mut actor = Explorer::default();
+        let mut player = Player::from_pose([8.5, 116., 8.5], 0., 0., 0);
+        actor.gear.armor[1] = Stack::checked(842, 430, 1);
+        for step in 0..59 {
+            actor
+                .move_player(&mut w, &mut player, [0.; 2], step == 0, false, false)
+                .apply(&mut actor);
+        }
+        assert!(actor.interaction.gesture(0).gliding);
+        actor.rocket_boost = 12;
+        let strides =
+            [(); 3].map(|_| actor.move_player(&mut w, &mut player, [0.; 2], false, false, false));
+        assert!(player.prone());
+        for stride in strides {
+            stride.apply(&mut actor);
+            let pose = actor.interaction.gesture(0);
+            assert!(pose.crawling && !pose.gliding);
+            assert_eq!(actor.body_height(), player.height());
+            assert_eq!(actor.eye_height(false), rustcraft_voxel::player::PRONE_EYE);
+            assert_eq!(actor.rocket_boost, 0);
+        }
+        actor
+            .move_player(&mut w, &mut player, [0.; 2], false, false, false)
+            .apply(&mut actor);
+        assert!(!player.prone() && !actor.prone());
     }
 
     #[test]
