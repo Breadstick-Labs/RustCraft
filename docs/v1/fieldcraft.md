@@ -120,6 +120,8 @@ A lower slab shades the soil directly below it even when its top is in full sun.
 
 ## Keeping a fire contained
 
+A burning arrow lights a dry campfire, a candle cluster or a candle on a cake. It also starts a TNT fuse. Water can put the arrow out before it reaches the target. A fire charge from a dispenser can light the target and start a fire in the empty space against the face it hit.
+
 Check the space above a fireplace as well as the blocks touching it. A flame can start another fire in empty space up to four blocks above, one block below or one block to either side, including diagonals. The new flame needs fuel against one of its six faces. Leave extra room for wooden ceilings and beams. Netherrack can keep throwing sparks even with a stone floor around it.
 
 Hay catches sparks easily. Dried kelp is less likely to draw a spark but burns away faster in direct contact. Dead bushes and dandelions feed a fire. Their potted versions and shelf mushrooms are safe. Waterlogged blocks resist both effects.
@@ -127,6 +129,8 @@ Hay catches sparks easily. Dried kelp is less likely to draw a spark but burns a
 A flame in a jungle, bamboo jungle, swamp, mangrove swamp, mushroom field, frozen peaks, jagged peaks or snowy slopes consumes adjacent fuel more readily. Sparks there have a lower chance to start a nearby fire. The location of the original flame decides both rates, even across a habitat boundary.
 
 ## Sounds and switches
+
+Place a sculk sensor three blocks from a stone floor. Release sand or gravel a few blocks above the floor. A comparator reading the sensor shows a strength of two when the landing reaches it. Try again on wool. Wool blocks, carpets, wool slabs and wool stairs muffle a landing. To stop a vibration traveling past a wall, use full wool blocks.
 
 A note block keeps its pitch when you change the block under it. Leave the space above clear and try these supports.
 

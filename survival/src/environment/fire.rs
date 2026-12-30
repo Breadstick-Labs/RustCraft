@@ -1,9 +1,33 @@
 //! Fire ages on its spread clock, including on nonflammable floors.
 //! Soul fire has no age and never participates in these updates.
 use super::*;
-use rustcraft_voxel::{climate::Habitat, shape};
+use rustcraft_voxel::{climate::Habitat, machines::Machines, shape};
 
 impl Environment {
+    /// The shot has already stopped at its first contact. Only candles and
+    /// candle cakes can be lit by a mob when terrain damage is disabled.
+    pub(crate) fn burning_impact(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        machines: &mut Machines,
+        may_interact: bool,
+    ) {
+        let Some(block) = w.loaded_block(p) else {
+            return;
+        };
+        if block.is_tnt() {
+            if may_interact {
+                machines.prime(w, p, t);
+            }
+        } else if (may_interact || !block.is_campfire())
+            && let Some(lit) = block.ignite_fixture()
+        {
+            self.replace_with_wakes(w, t, p, block, lit, true);
+        }
+    }
+
     fn near_rain(&self, w: &mut World, p: Cell) -> bool {
         self.weather != Weather::Clear
             && std::iter::once(p).chain(SIDES.map(|d| add(p, d))).any(|q| {

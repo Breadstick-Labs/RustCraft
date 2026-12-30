@@ -337,6 +337,53 @@ fn sculk_game_loop_places_arms_triggers_and_clears_sensor() {
 }
 
 #[test]
+fn all_wool_shapes_are_quiet_but_only_full_wool_blocks_a_passing_signal() {
+    use rustcraft_survival::{
+        life::{Aim, Command, Explorer, Life},
+        progress::Mode,
+    };
+    let site = [17, 116, 0];
+    let mut aim = Aim {
+        feet: [17.5, 116., -3.5],
+        direction: [0., -0.3, 1.],
+        slot: 0,
+        hit: None,
+        can_place: true,
+    };
+    for block in [BlackWool, WhiteCarpet, BlackWoolSlab, WhiteWoolStairs] {
+        let (mut w, mut life, mut a) = (World::new(42), Life::default(), Explorer::default());
+        a.mode = Mode::Creative;
+        a.pack.items.belt[0] = placement::pick(block);
+        w.set(15, 115, 0, Stone);
+        w.set(15, 116, 0, SculkSensor);
+        w.set(17, 115, 0, Stone);
+        aim.hit = Some(([17, 115, 0], site));
+        let placed = life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert_eq!(placed.changed, Some(site), "{block:?}");
+        let state = w.get(17, 116, 0);
+        for _ in 0..3 {
+            life.tick(&mut w, &[]);
+        }
+        assert_eq!(life.machines.sculk_frequency(P), 0, "placed {block:?}");
+        aim.hit = Some((site, [17, 116, -1]));
+        let mined = life.act(&mut w, &mut a, aim, true, None);
+        assert_eq!(mined.changed, Some(site), "{block:?}");
+        for _ in 0..3 {
+            life.tick(&mut w, &[]);
+        }
+        assert_eq!(life.machines.sculk_frequency(P), 0, "mined {block:?}");
+        w.set(17, 116, 0, state);
+        life.machines
+            .vibrate(&mut w, [19, 116, 0], life.time, 7, false);
+        for _ in 0..4 {
+            life.tick(&mut w, &[]);
+        }
+        let expected = if block == BlackWool { 0 } else { 7 };
+        assert_eq!(life.machines.sculk_frequency(P), expected, "{block:?}");
+    }
+}
+
+#[test]
 fn a_terrain_sensor_wakes_unregistered_receivers_on_its_first_vibration() {
     let (mut w, mut m) = (World::new(9), Machines::default());
     w.set(15, 116, 0, SculkSensor);

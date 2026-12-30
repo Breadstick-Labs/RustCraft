@@ -513,6 +513,25 @@ impl Life {
                 e.health = 0;
                 continue;
             }
+            if (fireball || arrow && e.form.fire_ticks() > 0)
+                && sweep.hit.is_none()
+                && let Some(hit) = &wall
+            {
+                // Resolve the face before a direct hit can remove TNT.
+                if shot == Some(ShotKind::SmallFireball)
+                    && let Some(site) = hit.adjacent(w, velocity)
+                {
+                    // Keep the exact neighboring cell even near the world limit.
+                    effects.push(ImpactEffect::Flame(site.map(|v| v as f32), mechanical));
+                }
+                self.environment.burning_impact(
+                    w,
+                    self.time,
+                    hit.support,
+                    &mut self.machines,
+                    mechanical || self.rules.mob_griefing || flight.spell_owner(shot).is_some(),
+                );
+            }
             // Return the whole shot before exploding, igniting, shattering
             // or applying the payload. Wind charges are not reflected.
             if shot != Some(ShotKind::WindCharge)
@@ -567,10 +586,6 @@ impl Life {
                         effects.push(ImpactEffect::Wind(wind::Burst::new(
                             origin, flight, e.id, self.time,
                         )));
-                    }
-                    Some(ShotKind::SmallFireball) if sweep.hit.is_none() => {
-                        let impact = std::array::from_fn(|i| e.at[i] - velocity[i] * 0.01);
-                        effects.push(ImpactEffect::Flame(impact, mechanical));
                     }
                     _ => {}
                 }

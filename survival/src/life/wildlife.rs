@@ -1273,13 +1273,8 @@ impl Life {
             if thorns(e) && !combat::storm_protected(&self.creature_recovery, e, now) {
                 rescue::hands!(self).injure(e, self.alchemy.damage(e, 1), &mut self.alchemy);
             }
-            if cell(e.at) != cell(me.at) {
-                let [x, y, z] = cell(e.at);
-                if w.loaded_block([x, y - 1, z])
-                    .is_some_and(|b| b.is_solid() && !matches!(b.launch_id(), 35 | 171))
-                {
-                    self.machines.vibrate(w, [x, y, z], now, 1, false);
-                }
+            if terrain::step_vibrates(w, me, e.at) {
+                self.machines.vibrate(w, cell(e.at), now, 1, false);
             }
             if matches!(me.kind, Creature::Fox | Creature::Rabbit)
                 && let Some(site) = brain.bite_site(w, e, now)
@@ -2018,35 +2013,33 @@ impl Life {
             } else if let Body::Drop(stack) = e.body
                 && active(e.at, players)
             {
-                let previous = cell(e.at);
+                let previous = e.at;
                 let landed = self.pickups.advance(w, e);
                 // Apply contact after movement, before stacking or collection.
                 // The normal death pass owns nested items and payload cleanup.
-                if !stack.resists_fire()
-                    && rustcraft_voxel::player::body_contact(e.at, 0.125, 0.25, |p| {
-                        w.loaded_block(p).unwrap_or(Block::Air)
-                    })
-                    .lava
-                {
+                let contact = rustcraft_voxel::player::body_contact(e.at, 0.125, 0.25, |p| {
+                    w.loaded_block(p).unwrap_or(Block::Air)
+                });
+                if !stack.resists_fire() && contact.lava {
                     e.health = e.health.saturating_sub(4);
                     if e.health == 0 {
                         continue;
                     }
                 }
                 if landed {
-                    let [x, y, z] = cell(e.at);
-                    if !matches!(stack.id, 35 | 171)
-                        && w.loaded_block([x, y - 1, z])
-                            .is_some_and(|b| !matches!(b.launch_id(), 35 | 171))
+                    if !contact.water
+                        && !Block::from_launch_id(stack.id).is_some_and(Block::dampens_vibrations)
+                        && !rustcraft_voxel::player::pickup_support(w, e.at, previous)
+                            .is_some_and(Block::dampens_vibrations)
                     {
-                        self.machines.vibrate(w, [x, y, z], now, 2, false);
+                        self.machines.vibrate(w, cell(e.at), now, 2, false);
                     }
                     self.environment.step_on_ore(w, now, e.at);
                 }
                 if e.age < pickups::lifetime(stack.id) {
                     drops.push(index);
-                    regroup |=
-                        landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));
+                    regroup |= landed
+                        || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != cell(previous)));
                 }
             }
         }
