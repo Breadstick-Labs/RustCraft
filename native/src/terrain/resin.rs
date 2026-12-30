@@ -61,7 +61,70 @@ fn hanging_vines_use_walls_but_never_a_floor() {
     assert!(mesh.iter().all(|v| (0.25..0.75).contains(&v.position()[2])));
 }
 
-/// A grounded fire uses the regular crossed planes. An unsupported flame
+/// A grounded fire leans in over the fuel. Each side has its own
+/// phase in the shader, so the orange silhouettes can separate.
+pub(super) fn blaze(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8) {
+    let tile = face_tile(block, 0);
+    let base = base.map(|v| v as f32);
+    // The four sides surround two hotter, tilted tongues. The latter
+    // overlap in plan, keeping the hearth full when seen from above.
+    for (axis, other) in [(0, 2), (2, 0)] {
+        for (positive, inner) in [(false, false), (true, false), (axis == 0, true)] {
+            let tint = color(block, axis, positive);
+            let corners = if inner {
+                [[2., 0.], [14., 0.], [13., 16.], [3., 16.]]
+            } else {
+                [[0., 0.], [16., 0.], [15., 16.], [1., 16.]]
+            };
+            for [across, up] in corners.into_iter().chain(corners.into_iter().rev()) {
+                let inset = match (inner, up == 0.) {
+                    (true, true) => 4.,
+                    (true, false) => 12.,
+                    (false, true) => 1.,
+                    (false, false) => 4.,
+                };
+                let mut point = base;
+                point[axis] += if positive { 16. - inset } else { inset } / 16.;
+                point[other] += across / 16.;
+                point[1] += up / 16.;
+                mesh.push(ColumnVertex::new(point, tint, tile, light, 0));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_grounded_fire_has_a_tilted_center_and_a_complete_foot() {
+    for block in [Block::Fire, Block::Fire15, Block::SoulFire] {
+        let mut mesh = Vec::new();
+        blaze(&mut mesh, [-1, 5, 4], block, block.emission());
+        assert_eq!(mesh.len(), 48);
+        let mut crossings = [0; 2];
+        for face in mesh.chunks_exact(8) {
+            let mut bounds = [[16., 0.]; 2];
+            for j in 0..4 {
+                assert_eq!(face[j].position(), face[7 - j].position());
+                let [x, y, z] = face[j].position();
+                assert!(y == 5. || y == 6.);
+                for (axis, u) in [(x + 1.) * 16., (z - 4.) * 16.].into_iter().enumerate() {
+                    assert!((0.0..=16.).contains(&u));
+                    let [lo, hi]: [f32; 2] = bounds[axis];
+                    bounds[axis] = [lo.min(u), hi.max(u)];
+                }
+            }
+            for (axis, [lo, hi]) in bounds.into_iter().enumerate() {
+                if lo == 4. && hi == 12. {
+                    crossings[axis] += 1;
+                }
+            }
+        }
+        assert_eq!(crossings, [1, 1]);
+    }
+}
+
+/// An unsupported flame follows the flammable faces
+
+/// An unsupported flame
 /// follows the flammable faces, including the lower face of a ceiling.
 pub(super) fn flame(
     mesh: &mut Vec<ColumnVertex>,

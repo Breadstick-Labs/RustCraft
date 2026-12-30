@@ -37,19 +37,34 @@ pub(super) fn portal(end: bool, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn web(x: u32, y: u32) -> Option<Rgb> {
-    // Four bowed strands run between spokes. Open corners break up the
-    // outline against a dark tunnel and keep the gaps readable in hand.
-    let a = x.min(15 - x);
-    let b = y.min(15 - y);
-    let strand = a.min(b);
-    let across = a.max(b);
-    Some(match (strand, across) {
-        (7, 7) | (4, 4) | (1, 1) => [241, 244, 234],
-        _ if x == 7 || y == 8 || x == y || x + y == 15 => [196, 206, 207],
-        (2, 3..=4) | (3, 5..=6) | (2, 7) => [179, 193, 201],
-        (5, 6..=7) => [217, 226, 222],
-        _ => return None,
-    })
+    // Offset the knots so the spokes bow as they approach the center.
+    const FILAMENT: [&[u8; 16]; 16] = [
+        b"2......1.......2",
+        b".1.....1......3.",
+        b"..21...1...012..",
+        b"..02...32...1..1",
+        b".0..102.02.2.01.",
+        b"......2..03.1...",
+        b"1....022.12.....",
+        b".10123133..10011",
+        b"...10.242211....",
+        b"...2.1.2..23...0",
+        b"..1.2..1.1..10..",
+        b"...2...21..1.1..",
+        b"..20..122....2..",
+        b".1..01..10..0.2.",
+        b"2.......1.11...1",
+        b"........2......2",
+    ];
+    let strand = FILAMENT[y as usize][x as usize];
+    let fiber = [
+        [147, 156, 158],
+        [188, 195, 193],
+        [215, 220, 216],
+        [236, 239, 233],
+        [252, 250, 237],
+    ];
+    (strand != b'.').then(|| fiber[usize::from(strand - b'0')])
 }
 
 pub(crate) const FIRST: u32 = 2313;
@@ -91,7 +106,7 @@ pub(crate) fn pigment(id: u16) -> Rgb {
         [121, 51, 31],
         [75, 56, 48],
         [158, 155, 63],
-        [47, 195, 202],
+        [84, 211, 214],
     ][material(id).unwrap()]
 }
 
@@ -190,36 +205,8 @@ fn magma(x: u32, y: u32, frame: u32) -> Rgb {
     color(ramp[level])
 }
 
-// Tips rise and fall out of phase. Crests move up the twisting spine of
-// each flame. Measure across the horizontal seam like a continuous fire.
 fn flame(x: u32, y: u32, frame: u32) -> Option<Rgb> {
-    const SWAY: [i32; 12] = [0, 1, 1, 2, 1, 1, 0, -1, -1, -2, -1, 0];
-    let wave = |t: u32| SWAY[(t % 12) as usize];
-    let mut heat = -1;
-    for (root, tip, delay) in [(2, 4, 0), (7, 2, 4), (12, 4, 8), (15, 8, 2)] {
-        let t = frame + delay;
-        let depth = y as i32 - tip + wave(t);
-        if depth < 0 {
-            continue;
-        }
-        let bend = wave(frame + y / 2 + delay / 3);
-        let center = root + if y < 8 { bend } else { bend / 2 };
-        let dx = center.abs_diff(x as i32) as i32;
-        let edge = dx.min(16 - dx);
-        let inside = depth + 1 - 3 * edge;
-        if inside >= 0 {
-            let core = (y as i32 + inside - 2) / 4;
-            heat = heat.max(core + i32::from(inside > 0 && edge == 0));
-        }
-    }
-    let base = y as i32 - 9 + wave(frame + x * 3 / 2);
-    if base >= 0 {
-        heat = heat.max((base + 1).min(7));
-    }
-    let ramp = [
-        0x095c72, 0x007d8c, 0x009ca5, 0x00bac2, 0x1ad6d9, 0x3ee9ee, 0x75f7ff, 0xb1fdff, 0xe7ffff,
-    ];
-    (heat >= 0).then(|| color(ramp[heat.min(8) as usize]))
+    super::flames::fire(x, y, frame, true)
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {

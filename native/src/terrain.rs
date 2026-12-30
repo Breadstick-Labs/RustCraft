@@ -1239,13 +1239,17 @@ fn foliage_at(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    if block.fire_age().is_some()
-        && resin::flame(out, base, block, light, |d| {
-            read(std::array::from_fn(|i| p[i] + d[i]))
-        })
-    {
+    if block.fire_age().is_some() || block == Block::SoulFire {
+        if block == Block::SoulFire
+            || !resin::flame(out, base, block, light, |d| {
+                read(std::array::from_fn(|i| p[i] + d[i]))
+            })
+        {
+            resin::blaze(out, base, block, light);
+        }
         return;
     }
+
     if block == Block::Vines {
         resin::hanging(out, base, light, |d| {
             read(std::array::from_fn(|i| p[i] + d[i]))
@@ -1497,7 +1501,7 @@ mod stairs;
 mod statues;
 pub(crate) mod stonecutter;
 mod tripwire;
-pub(crate) use candles::part_tile;
+pub(crate) use candles::{detail as candle_detail, part_tile};
 pub(crate) use details::{lectern_rise, mesh_parts, part_face, portable_parts, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 

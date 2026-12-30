@@ -24,7 +24,7 @@ fn candle_flames_stay_bright_at_midnight_without_lighting_the_wax() -> Result<()
             // Face the south side of the two-texel flame. A candle on a
             // cake sits eight texels higher than one on the ground.
             let h = if cake { 1. } else { 0.5 };
-            let focus = Vec3::new(8.46875, Y as f32 + h, 8.5);
+            let focus = Vec3::new(8.5, Y as f32 + h, 8.5);
             for lit in [false, true] {
                 let block = if cake {
                     Block::candle_cake(4200, lit)

@@ -60,9 +60,9 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         [220, 112, 31],
         [193, 92, 26],
         [56, 31, 87],
-        [246, 213, 130],
-        [230, 195, 224],
-        [168, 224, 171],
+        [248, 230, 180],
+        [231, 209, 229],
+        [204, 235, 195],
         [88, 94, 91],
         [48, 43, 59],
     ][finish(id).unwrap()]
@@ -76,18 +76,6 @@ fn palette(kind: usize) -> [u32; 8] {
 
         3 => [
             0x070510, 0x100a1b, 0x1b1230, 0x311755, 0x4c1987, 0x741fce, 0xa32dfe, 0xc45fff,
-        ],
-
-        4 => [
-            0xcb852d, 0xe6a53f, 0xf5c957, 0xffdf79, 0xffeb98, 0xfff2b8, 0xffface, 0xfffeea,
-        ],
-
-        5 => [
-            0x9969a1, 0xbb8cbd, 0xdaa6d3, 0xe7c0e4, 0xf6d6ed, 0xffe4f2, 0xffeff9, 0xfffaff,
-        ],
-
-        6 => [
-            0x3c9160, 0x64b675, 0x8ed790, 0xa5e9aa, 0xbff2bc, 0xd6f9cf, 0xe4ffde, 0xf5ffef,
         ],
 
         7 => [
@@ -188,37 +176,19 @@ fn relief(kind: usize, face: u32, x: u32, y: u32) -> usize {
     usize::from(shade) + usize::from(lifted)
 }
 
-fn light(x: u32, y: u32, face: u32, kind: usize) -> usize {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    if face != 0 {
-        // Rounded ends with an uneven pearl ring around the hot center.
-        let radius = (7 - u) * (7 - u) + (7 - v) * (7 - v);
-        let lip = (x + 2 * y + 4 * face + kind as u32) % 13;
-        return match radius {
-            0..=13 => 7,
-            14..=29 => 5 + usize::from(lip < 5),
-            30..=42 => 6,
-            43..=57 => 3 + usize::from(lip < 6),
-            58..=74 => 2,
-            _ => 1,
-        };
-    }
-    // Tapered streaks run parallel to the long axis. A distinct sequence
-    // in each color keeps adjacent lamps from repeating the same highlights.
-    let tip = [0, 2, 4, 3, 1, 5, 3, 2, 4, 4, 1, 2, 5, 3, 1, 0][(x as usize + kind * 3) % 16];
-    let depth = v + tip;
-    let band = match depth {
-        0..=2 => 1,
-        3..=4 => 2,
-        5..=6 => 4,
-        7..=9 => 5,
-        _ => 6,
+fn surface(kind: usize, face: u32, x: u32, y: u32) -> Rgba<u8> {
+    static LIGHTS: super::Sheet =
+        super::Sheet::new(include_bytes!("../../assets/classic/froglights.png"), 3, 3);
+    let (shade, alpha) = match kind {
+        0..=3 => (relief(kind, face, x, y), 255),
+        // Each row is a long side and two softly rounded ends. The
+        // horizontal crop below uses the same grain as the upright face.
+        4..=6 => return Rgba(LIGHTS.pixel(3 * (kind as u32 - 4) + face, x, y)),
+        7 => (braces(x, y, face), 255),
+        _ => glass(x, y, face),
     };
-    match u {
-        0 => usize::from(v > 2),
-        1 => band.min(3),
-        _ => band + usize::from(tip == 5),
-    }
+    let [_, r, g, b] = palette(kind)[shade].to_be_bytes();
+    Rgba([r, g, b, alpha])
 }
 
 fn braces(x: u32, y: u32, face: u32) -> usize {
@@ -293,17 +263,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             let slot = 3 * kind as u32 + face;
             let look = is_original_face(pack, parent, face);
 
-            let colors = palette(kind);
             for y in 0..16 {
                 for x in 0..16 {
-                    let (shade, alpha) = match kind {
-                        0..=3 => (relief(kind, face, x, y), 255),
-                        4..=6 => (light(x, y, face, kind), 255),
-                        7 => (braces(x, y, face), 255),
-                        _ => glass(x, y, face),
-                    };
-                    let [_, r, g, b] = colors[shade].to_be_bytes();
-                    let mut pixel = Rgba([r, g, b, alpha]);
+                    let mut pixel = surface(kind, face, x, y);
+
                     if !look {
                         let tile = parent * 3 + face;
                         let chip = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
