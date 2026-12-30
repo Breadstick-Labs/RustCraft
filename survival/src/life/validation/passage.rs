@@ -32,6 +32,130 @@ fn saved(w: &World) -> World {
 }
 
 #[test]
+fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload() {
+    use rustcraft_voxel::portals;
+
+    let (mut w, mut life, mut actor) = arena(Generator::Void, Stone);
+    for offset in -1..=1 {
+        w.set(offset, 100, -2, EndPortalFrameSouth);
+        w.set(2, 100, offset, EndPortalFrameWest);
+        w.set(offset, 100, 2, EndPortalFrameNorth);
+        w.set(-2, 100, offset, EndPortalFrameEast);
+    }
+    let (origin, frames) = portals::end_frame(&mut w, [0, 100, -2]).unwrap();
+    assert_eq!(origin, SITE);
+    let chest = [-1, 100, 0];
+    let dispenser = [1, 100, 0];
+    let torch = [0, 101, 0];
+    let diamonds = Stack {
+        count: 7,
+        ..Stack::one(264)
+    };
+    assert!(life.change(&mut w, chest, Chest));
+    assert!(life.open_storage(&mut w, chest));
+    *life.storage_slot(chest, 26).unwrap() = Some(diamonds);
+    assert!(life.change(&mut w, dispenser, Dispenser));
+    assert!(life.machines.load_dispenser(&mut w, dispenser, 262, 0, 64));
+    assert!(life.change(&mut w, torch, Torch));
+    life.torches.insert(torch);
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 13,
+        ..Stack::one(381)
+    });
+    let insert = |life: &mut Life, w: &mut World, actor: &mut Explorer, p: Cell| {
+        let aim = Aim {
+            feet: [0.5, 102., 0.5],
+            hit: Some((p, [p[0], p[1] + 1, p[2]])),
+            ..LOOK
+        };
+        life.act(w, actor, aim, false, Some(Command::Use));
+    };
+    for &frame in &frames[..11] {
+        insert(&mut life, &mut w, &mut actor, frame);
+    }
+    // Drain the placement updates before removing the torch's support.
+    life.tick(&mut w, &[LOOK.feet]);
+    life.take_changes();
+    assert_eq!(at(&mut w, torch), Torch);
+    assert_eq!(life.chest(chest).unwrap()[26], Some(diamonds));
+    assert!(drops(&life).is_empty());
+    insert(&mut life, &mut w, &mut actor, frames[11]);
+    let changes = life.take_changes();
+    for p in portals::end_interior(origin) {
+        assert_eq!(at(&mut w, p), EndPortal);
+        assert!(changes.contains(&p));
+    }
+    assert!(life.chest(chest).is_none());
+    assert!(life.machines.is_empty());
+    assert_eq!(life.machines.stored_stacks().next(), None);
+    assert_eq!(drops(&life), [4, 23, 54, 262, 264]);
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s == diamonds))
+    );
+
+    // Save with the support update pending. A repeated press on the last
+    // socket must leave the spare eye and all of the original drops alone.
+    w = saved(&w);
+    life = reload(&life);
+    insert(&mut life, &mut w, &mut actor, frames[11]);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(381)));
+    for _ in 0..2 {
+        life.tick(&mut w, &[LOOK.feet]);
+        assert_eq!(at(&mut w, torch), Air);
+        assert!(!life.torches.contains(&torch));
+        assert_eq!(drops(&life), [4, 23, 50, 54, 262, 264]);
+    }
+}
+
+#[test]
+fn end_portal_preserves_packed_boxes_and_removes_paired_blocks_once() {
+    let (mut w, mut life, _) = arena(Generator::Void, Air);
+    let cargo = Stack::one(388);
+    assert!(life.change(&mut w, SITE, GreenShulkerBox));
+    *life.storage_slot(SITE, 7).unwrap() = Some(cargo);
+    let foot = [1, 100, 0];
+    let (head, other) = BedFootNorth.bed_partner(foot).unwrap();
+    assert!(life.change(&mut w, foot, BedFootNorth));
+    assert!(life.change(&mut w, head, other));
+    let lower = [-1, 99, 0];
+    let (upper, other) = IronDoor.door_partner(lower).unwrap();
+    assert!(life.change(&mut w, lower, IronDoor));
+    assert!(life.change(&mut w, upper, other));
+    let lever = [0, 100, 1];
+    assert!(life.change(&mut w, lever, LeverFloorNorth));
+    life.machines
+        .edit(&mut w, lever, LOOK.direction, [0, -1, 0]);
+    assert!(life.machines.interact(&mut w, lever, 0));
+    life.machines.tick(&mut w, 0);
+    assert_eq!(life.machines.signal(lever), 15);
+
+    life.open_end_portal(&mut w, SITE);
+    assert_eq!(life.machines.signal(lever), 0);
+    assert_eq!(at(&mut w, lower), Air);
+    for p in [SITE, upper, head, foot, lever] {
+        assert_eq!(at(&mut w, p), EndPortal);
+    }
+    assert_eq!(drops(&life), [69, 330, 355, GreenShulkerBox.launch_id()]);
+    let mut life: Life = reload(&life);
+    Life::check_custody(
+        [(Dimension::Overworld, &life)].into_iter(),
+        std::iter::empty(),
+    )
+    .unwrap();
+    let packed = life
+        .entities
+        .iter()
+        .find_map(|e| match e.body {
+            Body::Drop(s) if s.is_shulker_box() => Some(s),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(life.shulkers.take(packed).unwrap()[7], Some(cargo));
+}
+
+#[test]
 fn craft_pick_place_and_mine_only_the_portable_forms() {
     assert!(harvest_state(EndGateway, 278, false, true).is_none());
     assert_eq!(placement::pick(EndGateway), None);

@@ -238,11 +238,20 @@ pub fn end_frame(world: &mut World, clicked: Cell) -> Option<(Cell, [Cell; 12])>
     None
 }
 
-pub fn open_end(world: &mut World, [x, y, z]: Cell) {
-    for dx in -1..=1 {
-        for dz in -1..=1 {
-            set(world, [x + dx, y, z + dz], Block::EndPortal)
-        }
+/// Use the same footprint for terrain-only callers and live block removal.
+pub fn end_interior([x, y, z]: Cell) -> [Cell; 9] {
+    std::array::from_fn(|i| {
+        [
+            x.saturating_add((i / 3) as i32 - 1),
+            y,
+            z.saturating_add((i % 3) as i32 - 1),
+        ]
+    })
+}
+
+pub fn open_end(world: &mut World, center: Cell) {
+    for p in end_interior(center) {
+        set(world, p, Block::EndPortal);
     }
 }
 

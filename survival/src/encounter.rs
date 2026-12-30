@@ -441,15 +441,9 @@ impl Life {
                         .encounter
                         .portal
                         .get_or_insert_with(|| PortalEyes::for_world(w));
-                    match portal.insert(w, p) {
+                    match portal.fill_frame(w, p) {
                         InsertResult::Invalid | InsertResult::Duplicate => return true,
-                        InsertResult::Opened([x, y, z]) => {
-                            for dx in -1..=1 {
-                                for dz in -1..=1 {
-                                    self.environment.mark([x + dx, y, z + dz]);
-                                }
-                            }
-                        }
+                        InsertResult::Opened(center) => self.open_end_portal(w, center),
                         InsertResult::Added => {}
                     }
                 } else if w.generator().structures() && self.encounter.eyes.len() < 64 {
