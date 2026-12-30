@@ -201,7 +201,7 @@ impl Actors {
                     layer,
                     stride,
                     peer.yaw,
-                    false,
+                    None,
                     Some(frame.tick),
                 );
             } else {

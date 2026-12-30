@@ -163,7 +163,7 @@ fn folded(kind: rustcraft_voxel::vehicles::VehicleKind, index: usize) -> [Vec3; 
 
 #[derive(Default)]
 pub(crate) struct Seated {
-    pub head: [std::ops::Range<usize>; 2],
+    pub head: super::GazeParts,
     pub upper: [std::ops::Range<usize>; 3],
 }
 
@@ -208,7 +208,7 @@ pub(crate) fn craft(
         swing: peer.swing,
     };
     let start = out.len();
-    let (head, _) = append_explorer(out, &local, layer, 0., 0., true, None);
+    let (head, _) = append_explorer(out, &local, layer, 0., 0., Some(lean), None);
     let grip = if index == 0 && view.kind.boat() {
         stroke.map(crate::machine_art::oar_grip)
     } else {
@@ -346,7 +346,8 @@ fn seated_pose(
         swing: peer.swing,
     };
     let start = out.len();
-    append_explorer(out, &local, layer, 0., 0., true, walk);
+    // This saddle tilts the entire rider, including the head.
+    append_explorer(out, &local, layer, 0., 0., Some(Quat::IDENTITY), walk);
     for v in &mut out[start..] {
         v.pos = (waist + lean * (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT))).to_array();
     }

@@ -1048,7 +1048,7 @@ impl Actors {
                     layer,
                     stride,
                     body,
-                    false,
+                    None,
                     (moving && last != peer.feet).then_some(frame.tick),
                 );
                 if !local && !staged {

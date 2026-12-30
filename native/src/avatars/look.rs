@@ -88,8 +88,8 @@ mod tests {
             peer.gesture.crawling = crawling;
             peer.armor[1] = if gliding { 842 } else { 0 };
             let mut mesh = Vec::new();
-            let ([face, _], _) =
-                crate::avatars::append_explorer(&mut mesh, &peer, 2, 0., 0., false, None);
+            let ([face, ..], _) =
+                crate::avatars::append_explorer(&mut mesh, &peer, 2, 0., 0., None, None);
             assert!(!face.is_empty());
             let height = if gliding || crawling {
                 0.0..1.0
@@ -114,8 +114,8 @@ mod tests {
             for pitch in [-0.8, 0., 0.75] {
                 peer.pitch = pitch;
                 let mut mesh = Vec::new();
-                let ([face, helmet], _) =
-                    crate::avatars::append_explorer(&mut mesh, &peer, 2, 0., 0., false, None);
+                let ([face, helmet, ..], _) =
+                    crate::avatars::append_explorer(&mut mesh, &peer, 2, 0., 0., None, None);
                 let center = |range: std::ops::Range<usize>| {
                     mesh[range.clone()]
                         .iter()
