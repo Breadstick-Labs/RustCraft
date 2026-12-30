@@ -561,10 +561,12 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
         place(&mut l, &mut w, p, Block::Chest);
     }
     let mut a = Explorer::default();
-    w.set(16, 116, 4, Block::Stone);
-    command(&mut l, &mut w, &mut a, P, Command::Use);
-    assert!(matches!(a.station, Station::Closed));
-    assert!(l.chest(P).is_none() && l.chest(Q).is_none());
+    for cover in [Block::Stone, Block::Barrier] {
+        w.set(16, 116, 4, cover);
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        assert!(matches!(a.station, Station::Closed), "{cover:?}");
+        assert!(l.chest(P).is_none() && l.chest(Q).is_none());
+    }
     for b in [
         Block::Glass,
         Block::TintedGlass,
@@ -573,6 +575,9 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
         Block::Ice,
         Block::Chest,
         Block::Glowstone,
+        Block::SeaLantern,
+        Block::CopperBulb,
+        Block::RedstoneBlock,
     ] {
         w.set(16, 116, 4, b);
         assert!(l.open_storage(&mut w, P), "{b:?}");
@@ -610,6 +615,69 @@ fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
             .chain(&a.pack.items.bag)
             .any(|s| s.is_some_and(|s| s.id == 265 && s.count == 10))
     );
+}
+
+#[test]
+fn either_lid_of_a_posed_chest_pair_checks_conduction_for_players_and_golems() {
+    for chest in [Block::Chest, Block::TrappedChest, Block::CopperChest] {
+        let (mut w, mut l) = (World::with_generator(6, Generator::Void), Life::default());
+        let first = chest.chest_pose(2, 1);
+        place(&mut l, &mut w, P, first);
+        place(&mut l, &mut w, Q, first.chest_partner(P).unwrap().1);
+        let pair = [Some(P), Some(Q)];
+        for [x, y, z] in [P, Q] {
+            for (cover, clear) in [(Block::Barrier, false), (Block::RedstoneBlock, true)] {
+                w.set(x, y + 1, z, cover);
+                for p in [P, Q] {
+                    assert_eq!(
+                        l.accessible_halves(&mut w, p),
+                        clear.then_some(pair),
+                        "{chest:?} at {p:?} with {cover:?} over {x}"
+                    );
+                }
+                assert_eq!(l.golem_chest_lid_clear(&w, pair), clear);
+                assert_eq!(l.hopper_chest(&mut w, P), Some(pair));
+            }
+            w.set(x, y + 1, z, Block::Air);
+        }
+    }
+}
+
+#[test]
+fn ender_chests_check_conduction_but_ignore_sitting_cats() {
+    let (mut w, mut l, mut a) = (
+        World::with_generator(6, Generator::Void),
+        Life::default(),
+        Explorer::default(),
+    );
+    place(&mut l, &mut w, P, Block::EnderChest);
+    w.set(15, 116, 4, Block::Barrier);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(a.station, Station::Closed);
+    w.set(15, 116, 4, Block::RedstoneBlock);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(a.station, Station::Chest(P));
+    assert!(a.personal);
+    w.set(15, 116, 4, Block::Barrier);
+    command(
+        &mut l,
+        &mut w,
+        &mut a,
+        P,
+        Command::QuickMove(Slot::Chest(0)),
+    );
+    assert_eq!(a.station, Station::Closed);
+
+    w.set(15, 116, 4, Block::Air);
+    l.spawn_creature([15.5, 116., 4.5], Creature::Cat);
+    let id = l.entities[0].id;
+    l.environment.owner.insert(id, a.owner);
+    l.environment.sitting.insert(id);
+    assert!(l.cat_blocks_lid(P));
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert_eq!(a.station, Station::Chest(P));
+    assert!(a.personal);
+    assert!(l.chest(P).is_none());
 }
 
 #[test]
