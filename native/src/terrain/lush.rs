@@ -102,13 +102,14 @@ impl Plant<'_> {
         for (side, rise) in [(-1, 0), (1, 2)] {
             let x = 8 + side;
             let h = y + rise;
+            let length = if rise == 0 { 4 } else { 3 };
             self.panel(
                 pack_tile(BRACT),
                 [
                     [x, h, z - 1],
                     [x, h + 1, z + 1],
-                    [x + side * 3, h + 4, z + 2],
-                    [x + side * 3, h + 3, z + 1],
+                    [x + side * length, h + 3, z + 2],
+                    [x + side * length, h + 2, z + 1],
                 ]
                 .map(|p| rotate(p, turn)),
             );
@@ -161,7 +162,8 @@ impl Plant<'_> {
             let end = |d| {
                 let [x, _, z] = rotate([d, 0, 0], side);
                 let y = if z == 0 { front } else { back };
-                [rotate([x, y - 2, z], turn), rotate([x, y, z], turn)]
+                let curl = if x == 16 && z == 0 { 3 } else { 2 };
+                [rotate([x, y - curl, z], turn), rotate([x, y, z], turn)]
             };
             let [a, b] = end(0);
             let [c, d] = end(16);
@@ -261,15 +263,19 @@ pub(super) fn append(
             for n in 0..4 {
                 plant.panel(
                     pack_tile(SHOOT),
-                    [[6, 15, 6], [10, 15, 6], [10, 16, 6], [6, 16, 6]].map(|q| rotate(q, n)),
+                    [[5, 15, 5], [11, 15, 5], [11, 16, 5], [5, 16, 5]].map(|q| rotate(q, n)),
                 );
             }
             plant.floor(pack_tile(CALYX), 15, 0);
             for n in 0..4 {
-                plant.panel(
-                    pack_tile(PETALS),
-                    [[1, 6, 0], [15, 6, 0], [15, 15, 7], [1, 15, 7]].map(|q| rotate(q, n)),
-                );
+                // Spread from the calyx, then bend the lobes down.
+                // Match the shared vein at the turn in the petal.
+                for panel in [
+                    [[3, 11, 3], [13, 11, 3], [11, 15, 7], [5, 15, 7]],
+                    [[4, 5, 0], [12, 5, 0], [13, 11, 3], [3, 11, 3]],
+                ] {
+                    plant.panel(pack_tile(PETALS), panel.map(|q| rotate(q, n)));
+                }
             }
             if p[1] > 0 && read([p[0], p[1] - 1, p[2]]) == Block::Air {
                 for n in 0..2 {
@@ -320,7 +326,12 @@ pub(super) fn append(
                         };
                         plant.panel(
                             pack_tile(BRACT),
-                            [edge(5, y - 1), edge(11, y - 1), edge(11, y), edge(5, y)],
+                            [
+                                edge(5, y - 1),
+                                edge(11, y - if side == 0 { 2 } else { 1 }),
+                                edge(11, y),
+                                edge(5, y),
+                            ],
                         );
                     }
                 }

@@ -2447,6 +2447,11 @@ fn block_color(
     let id = select(tile / 3u, select(6u, 18u, tile >= 639u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
+    // A spore blossom folds over a horizontal crease. Project both
+    // halves down the length of the petal, even on the shallow half.
+    if tile == 917u && (s.tile & MINIATURE) == 0u {
+        uv = vec2(select(s.pos.x, s.pos.z, abs(normal.x) > abs(normal.z)), -s.pos.y);
+    }
     if tile >= 1460u && tile < 1480u && (s.tile & MINIATURE) == 0u {
         // The broad fan rises toward its tip. The slope, including on the
         // underside, identifies which way its attachment points.

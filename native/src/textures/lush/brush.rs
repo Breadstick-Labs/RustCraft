@@ -5,10 +5,19 @@ use super::grain;
 const LOAM: [u32; 6] = [0x513626, 0x694732, 0x7b5239, 0x936446, 0xa97a59, 0xbc9271];
 
 const ASH: [u32; 6] = [0x535e54, 0x616a60, 0x6d766b, 0x787f74, 0x848d80, 0x969e90];
-const BUD: [u32; 6] = [0x3a5215, 0x516b1a, 0x638423, 0x779833, 0x91b53d, 0xbad859];
-const PETAL: [u32; 6] = [0x693063, 0x993d7c, 0xbd5097, 0xe060a6, 0xf582c5, 0xffb9dd];
+
 const PINE: [u32; 6] = [0x352414, 0x49331a, 0x5d4020, 0x6d4e23, 0x88602d, 0xa97931];
-const STEM: [u32; 6] = [0x243e1a, 0x335220, 0x436525, 0x53782d, 0x71933a, 0x92af44];
+
+// Petal, calyx, bush and litter. The following rows carry the
+// four vine states, three stalk portraits and their growing shoot,
+// then the leaf blades, bracts and rim.
+static GARDEN: super::super::Sheet =
+    super::super::Sheet::new(include_bytes!("../../../assets/classic/lush.png"), 4, 4);
+
+fn plant(slot: u32, x: u32, y: u32) -> Option<u32> {
+    let [r, g, b] = GARDEN.cutout(slot, x, y)?;
+    Some(u32::from_be_bytes([0, r, g, b]))
+}
 
 fn cluster(x: u32, y: u32, seed: u32) -> usize {
     let broad = grain(seed, x / 2, y / 2) % 5;
@@ -115,160 +124,14 @@ fn litter(i: u32, x: u32, y: u32) -> Option<u32> {
     if quarter > (i - 24) / 4 {
         return None;
     }
-    // Undo the quadrant turn to paint in its local 8×8 coordinates.
-    // Mirror the leaves independently so a full layer still has a facing.
-    let (u, v) = rotate(x, y, 4 - quarter);
-    let u = if quarter & 1 == 0 { u } else { 7 - u };
-    let v = if quarter & 2 == 0 { v } else { 7 - v };
-    let value = match (u, v) {
-        (1..=3, 1) | (5, 5) | (5..=6, 4) => 4,
-        (1, 2) | (2..=4, 3) | (4, 4) | (6, 6) => 2,
-        (2..=4, 2) | (2..=3, 4) | (5, 6) => 5,
-        (0, 6) | (3, 7) | (6, 1) | (7, 0) => 3,
-        _ => return None,
-    };
-    Some(PINE[value])
+    plant(3, x, y)
 }
 
-// Three independent eight-texel pads share a tile. World-space UVs
-// put two blades on the near half and the highest one across the middle.
-fn small_pad(i: u32, x: u32, y: u32) -> Option<u32> {
-    let (x, z) = rotate(x, y, i);
-    let u = if z < 8 { (x + 4) % 8 } else { x % 8 };
-    let v = z % 8;
-    let edge = u.min(7 - u) == 0;
-    let tip = v.min(7 - v) == 0;
-    if edge && tip {
-        return None;
-    }
-    let n = cluster(x, z, 73);
-    Some(if edge || tip {
-        BUD[1 + n / 2]
-    } else if u == 3 || u.abs_diff(3) == v % 4 && v > 0 {
-        BUD[2]
-    } else {
-        BUD[3 + n / 2]
-    })
-}
-
+// The small pads share a plane. Two sit at the back and the highest
+// blade reaches forward over the seam between them.
 fn pad(i: u32, x: u32, y: u32) -> Option<u32> {
     let (x, y) = rotate(x, y, i);
-    let margin = x.min(15 - x);
-    let dy = y.min(15 - y);
-    if margin + dy < 3
-        || matches!(
-            (x, y),
-            (3..=4, 0) | (0, 5) | (15, 10) | (10..=11, 13..=14) | (11..=12, 15)
-        )
-    {
-        return None;
-    }
-    let n = cluster(x, y, 92);
-    Some(if margin == 0 || dy == 0 {
-        BUD[1 + n / 2]
-    } else if x == 7 || (x + y) % 10 == 1 && x > 7 || (16 - x + y) % 10 == 2 && x < 7 {
-        BUD[2]
-    } else if x == 8 {
-        BUD[5]
-    } else {
-        BUD[3 + n / 2]
-    })
-}
-
-// Use a different profile for a descending tip and an attached segment.
-// The thick shoot crosses both tile edges only in the middle of a vine.
-fn hanging(i: u32, x: u32, y: u32) -> Option<u32> {
-    let stem = |row| match row {
-        0..=2 | 13..=15 => 7,
-        3..=5 | 11..=12 => 8,
-        _ => 9,
-    };
-    let n = cluster(x, y, 7);
-
-    if i >= 42 {
-        for (cx, cy) in [(5, 5), (11, 9), (4, 12)] {
-            let (dx, dy) = (x as i32 - cx, y as i32 - cy);
-            if dx.abs() <= 1 && dy.abs() <= 1 {
-                return Some(match (dx, dy) {
-                    (0, -1) | (-1, 0) => 0xffee98,
-                    (_, 1) => 0xcd661e,
-                    (1, _) => 0xe7871f,
-                    _ => 0xffbb27,
-                });
-            }
-            if dy == 0 && (x as i32 - cx).signum() != (x as i32 - stem(y)).signum() {
-                return Some(PINE[n]);
-            }
-        }
-    }
-    if (x as i32 == stem(y) || y > 0 && x as i32 == stem(y - 1)) && (i % 2 == 1 || y < 14) {
-        return Some(PINE[n.min(3)]);
-    }
-    // Anchor each leaf to a bend and give the two banks staggered tips.
-    for (row, side, length) in [
-        (1, 1, 4),
-        (3, -1, 5),
-        (6, 1, 5),
-        (8, -1, 4),
-        (10, 1, 5),
-        (11, -1, 4),
-    ] {
-        let u = (x as i32 - stem(row)) * side;
-        let v = y as i32 - row as i32;
-        let top = (u - 1) / 2;
-        if (1..=length).contains(&u) && (top..=top + 1 + i32::from(u == 3)).contains(&v) {
-            return Some(BUD[(n + usize::from(v == top)).min(5)]);
-        }
-    }
-    None
-}
-
-fn stem(i: u32, x: u32, y: u32) -> Option<u32> {
-    let u = if i == 44 { 7 } else { 7 + (y / 3) % 2 };
-    let d = x.abs_diff(u);
-    let n = cluster(x, y, 7);
-    if d <= 1 || (d <= 4 && (y + if x > u { 2 } else { 0 }) % 7 + d == 5) {
-        Some(STEM[(n + usize::from(x <= u)).min(5)])
-    } else {
-        None
-    }
-}
-
-fn spore(i: u32, x: u32, y: u32) -> Option<u32> {
-    let n = cluster(x, y, 48);
-    let a = x.min(15 - x);
-    let b = y.min(15 - y);
-    match i {
-        21 => {
-            if y >= 14 || a + (y / 2) < 5 || y + a > 17 {
-                return None;
-            }
-            Some(PETAL[(n + usize::from(y > 6)).min(5)])
-        }
-        22 => {
-            if a + b < 6 || (a < 2 && b < 7) || (b < 2 && a < 7) {
-                return None;
-            }
-            Some(if a + b > 12 {
-                0xf5bb55
-            } else if x.abs_diff(y) < 2 || (x + y).abs_diff(15) < 2 {
-                STEM[n]
-            } else {
-                BUD[n]
-            })
-        }
-        _ => {
-            let z = i - 61;
-            if [(3, 4), (10, 8), (6, 13)]
-                .into_iter()
-                .any(|(a, b)| x == (a + z * 3) % 16 && y == (b + z * 2) % 16)
-            {
-                Some(0x92e78d)
-            } else {
-                None
-            }
-        }
-    }
+    plant(12 + u32::from(i >= 52), x, y)
 }
 
 pub(super) fn paint(i: u32, x: u32, y: u32) -> Option<u32> {
@@ -282,22 +145,10 @@ pub(super) fn paint(i: u32, x: u32, y: u32) -> Option<u32> {
             let bottom = grain(141, x / 2, 0) % 6 + 6;
             (y >= bottom).then_some(ASH[n])
         }
-        40..=43 => hanging(i, x, y),
-        21 | 22 | 61..=63 => spore(i, x, y),
-        23 => {
-            let d = x.min(15 - x);
-            let side = u32::from(x > 7);
-            let blade = (y + side + 7 - d) % 5;
-            let vein = (6..=9).contains(&x) || blade == 1;
-            let base = y >= 12 && d >= 4;
-            let edge = 7 - d / 2 + side;
-            (base || (d > 0 && y >= edge && (blade < 4 || vein))).then_some(
-                [0x16391e, 0x255128, 0x33642f, 0x437838, 0x609047, 0x75ab52]
-                    [(n + usize::from(vein)).min(5)],
-            )
-        }
+        21..=23 => plant(i - 21, x, y),
+        40..=47 => plant(i - 36, x, y),
+
         24..=39 => litter(i, x, y),
-        44..=46 => stem(i, x, y),
         56..=59 => {
             // Opposite edges share a half-turn. Terrain UVs increase along
             // world X or Z, so mirror the run when it goes the other way.
@@ -307,12 +158,18 @@ pub(super) fn paint(i: u32, x: u32, y: u32) -> Option<u32> {
             } else {
                 pad(48, 15, t)
             };
-            edge.map(|_| BUD[n.min(4)])
+            edge.and_then(|_| plant(15, x, y))
         }
-        47 => Some(STEM[(cluster(x, y / 4, 29) + (x % 2) as usize).min(5)]),
-        48..=51 => pad(i, x, y),
-        52..=55 => small_pad(i, x, y),
-        60 => Some(BUD[n.min(4)]),
+        48..=55 => pad(i, x, y),
+        60 => plant(14, x, y),
+        61..=63 => {
+            let step = i - 61;
+            [(2, 4), (11, 6), (6, 13), (10, 11)]
+                .into_iter()
+                .any(|(u, v)| x == (u + step * 3) % 16 && y == (v + step * 2) % 16)
+                .then_some(0x9bd981)
+        }
+
         _ => unreachable!(),
     }
 }
