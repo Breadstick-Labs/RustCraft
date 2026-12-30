@@ -157,19 +157,20 @@ impl Life {
                     velocity[2] *= 1.15;
                 }
                 let people = players.iter().copied().enumerate().filter_map(|(i, feet)| {
-                    if let Some(p) = observers.get(i)
+                    let observer = observers.get(i);
+                    if let Some(p) = observer
                         && (!p.active || (owner == Some(p.owner) && e.age < 3))
                     {
                         return None;
                     }
                     if owner.is_some()
                         && e.age < 3
-                        && observers.get(i).is_none_or(|p| p.position_only)
+                        && observer.is_none_or(|p| p.position_only)
                         && dist(feet, e.at) < 4.
                     {
                         return None;
                     }
-                    Some(feet)
+                    Some(Bounds::player(feet, observer, None))
                 });
                 if let Some(c) = contact(
                     w,

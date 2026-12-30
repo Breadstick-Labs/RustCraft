@@ -1626,23 +1626,20 @@ impl Life {
                     if observer.is_some_and(|o| !o.active || dragon && !o.vulnerable) {
                         return None;
                     }
+                    let body = splash::flight::Bounds::player(feet, observer, None);
                     if let Some(owner) = shooter
                         && flight.bounced.is_none()
                         && projectile.age < 3
                     {
                         let same = match observer.map(|o| o.owner) {
                             Some(id) if id != 0 => id == owner,
-                            _ => {
-                                (feet[0] - start[0]).abs() <= 0.61
-                                    && (feet[2] - start[2]).abs() <= 0.61
-                                    && (feet[1] - 0.31..=feet[1] + 2.11).contains(&start[1])
-                            }
+                            _ => body.contact(start, [0.; 3]).is_some(),
                         };
                         if same {
                             return None;
                         }
                     }
-                    Some(feet)
+                    Some(body)
                 });
                 let lingering =
                     bottle.is_some_and(|s| s.id == crate::alchemy::LINGERING && s.meta != 0);

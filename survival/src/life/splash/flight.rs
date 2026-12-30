@@ -19,11 +19,15 @@ pub(in crate::life) struct Bounds {
 }
 
 impl Bounds {
-    pub(super) fn player(feet: Point, owner: Option<u64>) -> Self {
+    pub(in crate::life) fn player(
+        feet: Point,
+        observer: Option<&wildlife::Observer>,
+        owner: Option<u64>,
+    ) -> Self {
         Self {
             feet,
             radius: 0.3,
-            height: 1.8,
+            height: observer.map_or(rustcraft_voxel::player::HEIGHT, |o| o.height),
             riders: [None; 4],
             reflector: None,
             target: Target::Player(owner),
@@ -215,18 +219,11 @@ pub(in crate::life) fn contact(
     start: Point,
     velocity: Point,
     targets: impl Iterator<Item = Bounds>,
-    people: impl Iterator<Item = Point>,
+    people: impl Iterator<Item = Bounds>,
     shooter: Option<u64>,
     lingering: bool,
 ) -> Option<Contact> {
-    let (at, direct) = sweep(
-        world,
-        start,
-        velocity,
-        targets,
-        people.map(|p| Bounds::player(p, None)),
-        shooter,
-    )?;
+    let (at, direct) = sweep(world, start, velocity, targets, people, shooter)?;
     // An intact projectile reverses at the contact point. A cloud
     // starts at the target's feet even for a head shot.
     let creature = match direct {
