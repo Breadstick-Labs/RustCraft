@@ -92,7 +92,7 @@ impl Alchemy {
             self.release(
                 source,
                 feet,
-                0.9,
+                actor.body_height() * 0.5,
                 active_effects(&actor.gear.effects).fold([false; 3], flags),
             );
         }
@@ -229,14 +229,14 @@ impl Life {
                 continue;
             }
             let at = w.pushed_feet(body);
-            if let Some(delta) = force(from, at) {
+            if let Some(delta) = force(from, at, body.height * 0.5) {
                 w.wind_push_body(body, delta);
                 moved.push(body);
             }
         }
         for e in &mut self.entities {
             if e.health > 0
-                && let Some([dx, _, dz]) = force(from, e.at)
+                && let Some([dx, _, dz]) = force(from, e.at, 0.9)
             {
                 shove(e, w, [dx, dz]);
             }
@@ -263,11 +263,11 @@ impl Life {
         }
     }
 }
-fn force(from: Point, at: Point) -> Option<Point> {
+fn force(from: Point, at: Point, half: f32) -> Option<Point> {
     let x = at[0] - from[0];
     let z = at[2] - from[2];
     let length = x.hypot(z);
-    let power = (1. - (at[1] + 0.9 - from[1]).hypot(length) / 3.5).max(0.);
+    let power = (1. - (at[1] + half - from[1]).hypot(length) / 3.5).max(0.);
     let scale = 2. * power / length.max(0.05);
     (power > 0.).then_some([x * scale, 1.4 * power, z * scale])
 }
