@@ -83,130 +83,12 @@ pub(crate) fn selector(b: Block, face: u32) -> u32 {
     FIRST + slot
 }
 
-// Ink, low and high steps in the cast shell, chamfer, porcelain,
-// signal, and key. The key is gold only on gated terminals.
-const CLASSIC: [[u32; 8]; 5] = [
-    [
-        0x301d20, 0x6c3726, 0x9b4d27, 0xcf702f, 0xee9851, 0xffc175, 0xfff0cc, 0xf74528,
-    ],
-    [
-        0x112930, 0x1b524a, 0x24745c, 0x339871, 0x6fc693, 0xabe4b3, 0xecffe5, 0x42f0f1,
-    ],
-    [
-        0x211937, 0x442967, 0x644298, 0x8860bf, 0xa68ade, 0xd4b3fa, 0xffefff, 0xf857b9,
-    ],
-    [
-        0x130f20, 0x252137, 0x373049, 0x50435c, 0x756788, 0xb39bbd, 0xffedfa, 0x77e6eb,
-    ],
-    [
-        0x170e1f, 0x2d2039, 0x40324e, 0x624970, 0x87668d, 0xcb93ca, 0xffe5ef, 0xefacea,
-    ],
-];
-
-fn paint(slot: u32, x: u32, y: u32) -> usize {
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let edge = u.min(v);
-    let corner = u + v;
-    let gated = slot < 36 && slot % 12 >= 6;
-    // Mitered edges, diagonally banded corner catches and gold locks.
-    if edge == 0 {
-        return if corner <= 3 { 1 } else { 2 };
-    }
-    if corner <= 5 {
-        return match (edge, corner) {
-            (2, 4) => 0,
-            (_, 5) if gated => 7,
-            (_, 5) => 2,
-            (1, 2) => 5,
-
-            _ => 3,
-        };
-    }
-    if edge == 1 {
-        return if gated {
-            7
-        } else if u.max(v) == 7 {
-            4
-        } else {
-            5
-        };
-    }
-    if (40..44).contains(&slot) && u >= 6 && (2..=3).contains(&y) {
-        return 7;
-    }
-    if edge == 2 || corner == 6 {
-        return 3;
-    }
-    if edge == 3 || corner == 7 {
-        return 0;
-    }
-    if slot < 36 {
-        let kind = slot / 12;
-        let panel = slot % 6;
-        // Single pulse, split rail, and three beats on the output face.
-        return match panel {
-            0 => match (kind, x, y) {
-                (0, 6..=9, 6..=9) | (1, 5..=6 | 9..=10, 6..=9) | (2, 5..=10, 5 | 7..=8 | 10) => 6,
-                (_, _, 4 | 11) if u == 7 => 7,
-                _ if edge == 4 => 3,
-                _ => 1,
-            },
-            // Recessed return jack. The number of contacts repeats the output.
-            5 => match edge {
-                4 => 4,
-                _ if match kind {
-                    0 => edge == 7,
-                    1 => u == 6 && v == 7,
-                    _ => u >= 6 && matches!(y, 5 | 7..=8 | 10),
-                } =>
-                {
-                    if gated {
-                        7
-                    } else {
-                        4
-                    }
-                }
-                _ => 0,
-            },
-            // Arrow has a split foot for a conditional chain. The shell's
-            // gold binding carries the same cue onto the two end faces.
-            _ => match (u, y) {
-                (7, 4..=7) | (6, 5..=7) | (5, 6..=7) | (4, 7) => 6,
-                (7, 8..=10) if !gated => 5,
-                (6, 9..=10) if gated => 7,
-                (7, 8) if gated => 6,
-
-                _ => 0,
-            },
-        };
-    }
-    if slot < 52 {
-        // Offset socket, double-lipped key, guides and keyed tail.
-        return match ((slot - 36) / 4, u, y) {
-            (0, 6.., 4..=5) | (0, 5.., 6..=8) | (0, 7, 9..=11) => 6,
-            (1, 7, 4..=10) | (1, 6, 4..=6) => 6,
-            (2, 7, 4..=9) | (2, 6, 5..=6) | (2, 5, 6..=7) => 6,
-            (3, 7, 4..=5) => 7,
-            (3, _, _) if edge == 5 => 5,
-            (1 | 2, 7, 11) => 7,
-            _ => 1,
-        };
-    }
-    // Data matrix, save into tray, load from tray, opposing corners,
-    // or a blank shutter on a carried, unconfigured structure block.
-    match (slot, x, y) {
-        (52, 5..=6 | 9..=10, 5..=6 | 9..=10) => 6,
-        (53, 7..=8, 4..=8) | (53, 6..=9, 7) | (53, 5..=10, 6) => 6,
-        (54, 7..=8, 4..=8) | (54, 6..=9, 5) | (54, 5..=10, 6) => 6,
-        (53 | 54, 5..=10, 10..=11) => 7,
-        (55, 4..=5, 4..=8) | (55, 4..=8, 4..=5) | (55, 10..=11, 7..=11) | (55, 7..=11, 10..=11) => {
-            6
-        }
-        (56, _, _) if edge == 4 => 5,
-        _ => 1,
-    }
-}
+// Each command has an output face, an upward-pointing side and a jack,
+// followed by its three gated counterparts. The last row holds the four
+// jigsaw faces and five structure stencils. Rotate the paint and any
+// pack edit together so conditional contacts always follow the arrow.
+static PANELS: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/terminals.png"), 9, 3);
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut art = RgbaImage::new(256, HEIGHT);
@@ -223,10 +105,19 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let parent = source(4394 + kind as u16, face);
         let look = is_original_face(pack, parent / 3, parent % 3);
 
-        let mut ramp = (CLASSIC)[kind as usize];
-        if slot < 36 && slot % 12 >= 6 {
-            ramp[7] = 0xffcf43
-        }
+        let panel = match slot {
+            0..=35 => {
+                slot / 6 * 3
+                    + match slot % 6 {
+                        0 => 0,
+                        5 => 2,
+                        _ => 1,
+                    }
+            }
+            36..=51 => 18 + (slot - 36) / 4,
+            _ => 22 + slot - 52,
+        };
+
         for y in 0..16 {
             for x in 0..16 {
                 let (u, v) = match rotation {
@@ -235,8 +126,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     3 => (15 - y, x),
                     _ => (x, y),
                 };
-                let [_, r, g, b] = ramp[paint(slot, u, v)].to_be_bytes();
-                let mut pixel = Rgba([r, g, b, 255]);
+                let mut pixel = Rgba(PANELS.pixel(panel, u, v));
                 if !look {
                     let edit = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                     let base = super::pixel(parent / 3, parent % 3, u, v);

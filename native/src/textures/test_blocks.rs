@@ -1,5 +1,5 @@
-//! Enamel test markers. A punched metal border surrounds a porcelain
-//! inlay. Instance readers have a charcoal case with a status light.
+//! A green start face, blue log, red fail and teal accept. Instance
+//! readers keep a charcoal field and a continuous band of status lights.
 use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
@@ -25,196 +25,16 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
 
 pub(crate) fn pigment(id: u16) -> [u8; 3] {
     if id == 4399 {
-        [177, 117, 50]
+        [105, 177, 78]
     } else {
         [83, 80, 89]
     }
 }
 
-// Ten rows per mark, the low ten bits read left to right from bit nine.
-// The faceplate is readable from either side of a mirrored world UV.
-const MARKS: [[u16; 10]; 9] = [
-    // Start: register corners and a lozenge.
-    [
-        0b1110000111,
-        0b1100000011,
-        0b1000110001,
-        0b0001111000,
-        0b0011111100,
-        0b0011111100,
-        0b0001111000,
-        0b1000110001,
-        0b1100000011,
-        0b1110000111,
-    ],
-    // Log: three cutouts and a folded tail.
-    [
-        0b0111111110,
-        0b1111111111,
-        0b1111111111,
-        0b1011001101,
-        0b1011001101,
-        0b1111111111,
-        0b1111111111,
-        0b0111111110,
-        0b0011100000,
-        0b0011000000,
-    ],
-    // Fail, accept.
-    [
-        0,
-        0b0111001110,
-        0b0111001110,
-        0,
-        0,
-        0b0001111000,
-        0b0111111110,
-        0b1110000111,
-        0b1100000011,
-        0,
-    ],
-    [
-        0,
-        0b0111001110,
-        0b0111001110,
-        0,
-        0,
-        0b1100000011,
-        0b1110000111,
-        0b0111111110,
-        0b0001111000,
-        0,
-    ],
-    // Idle: a fork with a floating contact.
-    [
-        0b1100110011,
-        0b1100110011,
-        0b1100110011,
-        0b1100000011,
-        0b1110000111,
-        0b0111111110,
-        0b0011111100,
-        0b0000110000,
-        0b0000110000,
-        0b0001111000,
-    ],
-    // Running: hourglass.
-    [
-        0b0111111110,
-        0b0111111110,
-        0b0110000110,
-        0b0011001100,
-        0b0001111000,
-        0b0001111000,
-        0b0011001100,
-        0b0110110110,
-        0b0111111110,
-        0b0111111110,
-    ],
-    // Passed: trophy.
-    [
-        0b0011111100,
-        0b1111111111,
-        0b1011111101,
-        0b1011111101,
-        0b1111111111,
-        0b0011111100,
-        0b0001111000,
-        0b0000110000,
-        0b0000110000,
-        0b0111111110,
-    ],
-    // Required failure: cross. Optional failure: warning.
-    [
-        0b1100000011,
-        0b1110000111,
-        0b0111001110,
-        0b0011111100,
-        0b0001111000,
-        0b0001111000,
-        0b0011111100,
-        0b0111001110,
-        0b1110000111,
-        0b1100000011,
-    ],
-    [
-        0b0001111000,
-        0b0001111000,
-        0b0001111000,
-        0b0001111000,
-        0b0000110000,
-        0b0000110000,
-        0,
-        0,
-        0b0001111000,
-        0b0001111000,
-    ],
-];
-
-// Recess, shadow, field, rail, bevel, glint.
-const CLASSIC: [[u32; 6]; 5] = [
-    [0x46271d, 0x6d3e22, 0x925925, 0xc4883b, 0xe7b258, 0xffdc91],
-    [0x192d50, 0x21456f, 0x2d6399, 0x4387c1, 0x69b3ec, 0xacdfff],
-    [0x291b48, 0x413166, 0x614688, 0x8664b8, 0xaa93df, 0xdcc9ff],
-    [0x193b2f, 0x255134, 0x39733c, 0x60a749, 0x8dd059, 0xbfe887],
-    [0x201e28, 0x332e3a, 0x494451, 0x655d68, 0x89828a, 0xc0bcc1],
-];
-
-fn enamel(pose: usize, face: usize, x: usize, y: usize) -> u32 {
-    let ramp = &CLASSIC;
-    let metal = ramp[pose.min(4)];
-    let light = match pose {
-        5 => [0x757887, 0xb8bfce, 0xf2f6ff],
-        6 => [0x348d54, 0x5ce77d, 0xc3ffaf],
-        7 => [0xb02b43, 0xff5651, 0xffc3a1],
-        8 => [0xce6423, 0xffac39, 0xffe6a3],
-
-        _ => [0xb3afbe, 0xe9e7ec, 0xffffff],
-    };
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let (edge, along) = (u.min(v), u.max(v));
-    let lit = if u < v { x < 8 } else { y < 8 };
-    // Interrupt the rim at the four cardinal points. The top and
-    // underside have broader catches than the upright panel.
-    let latch = along >= [7, 6, 5][face];
-    let punched = |x: usize, y: usize| {
-        (3..13).contains(&x) && (3..13).contains(&y) && MARKS[pose][y - 3] & (1 << (12 - x)) != 0
-    };
-    if punched(x, y) {
-        if !punched(x, y - 1) {
-            return light[2];
-        }
-        if !punched(x, y + 1) {
-            return light[0];
-        }
-        return light[1];
-    }
-    if y > 0 && punched(x, y - 1) {
-        return metal[0];
-    }
-    if edge == 1 && latch && pose >= 5 {
-        return light[1];
-    }
-    let shade = match (edge, along) {
-        (0, 0) => 0,
-        (0, _) if latch => 2,
-        (0, _) if lit => 5,
-        (0, _) => 1,
-        (1, 1) => 5,
-
-        (1, _) if latch => 4,
-        (1, _) if !lit => 2,
-        (1, _) => 3,
-        (2, 2) => 3,
-        (2, _) if latch => 1,
-        (2, _) if lit => 0,
-        (2, _) => 3,
-        _ if y == 3 || face == 2 && edge == 3 => 1,
-
-        _ => 2,
-    };
-    metal[shade]
-}
+// The four test modes and five reader results have separate wall,
+// cover and base rasters in the same order as their selectors.
+static PLATES: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/test_blocks.png"), 9, 3);
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
@@ -224,9 +44,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let look = is_original_face(pack, tile / 3, face);
         for y in 0..16 {
             for x in 0..16 {
-                let rgb = enamel(slot as usize / 3, face as usize, x as usize, y as usize);
-                let [_, r, g, b] = rgb.to_be_bytes();
-                let mut ink = Rgba([r, g, b, 255]);
+                let mut ink = Rgba(PLATES.pixel(slot, x, y));
                 if !look {
                     let picked = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                     let original = super::pixel(tile / 3, face, x, y);
