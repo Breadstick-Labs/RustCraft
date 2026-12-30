@@ -83,7 +83,7 @@ type Wood = [u32; 7];
 fn boards(wood: &Wood, x: u32, y: u32) -> u32 {
     let run = (x + 3 * (y / 4)) % 16;
     let curl = match (run, y % 4) {
-        (_, 3) => 1,
+        (_, 3) => 2,
         (0..=7, 0) => 5,
         (4..=8, 2) | (11..=12, 1) => 3,
 
@@ -96,55 +96,60 @@ fn boards(wood: &Wood, x: u32, y: u32) -> u32 {
 // pigeonholes below the globe store charts sealed with red wax.
 fn cabinet(face: u32, x: u32, y: u32) -> u32 {
     let walnut = [
-        0x21181a, 0x33211c, 0x472b21, 0x593725, 0x71492b, 0x87583a, 0xaf7944,
+        0x291b17, 0x342219, 0x40291c, 0x4e3221, 0x5f3e29, 0x6b472a, 0x9a6939,
     ];
     let paper = 0xf1dfb5;
     if face == 1 {
-        // Inset compass rose and a folded island survey.
-        let r = x.abs_diff(4) + y.abs_diff(5);
+        // Two offset sheets, compass with a red needle, graticule
+        // and a single creek crossing a charted island.
         return match (x, y) {
-            (5, 4) | (6, 3) => 0xe34835,
-            (4, 5) => 0xffc95b,
-            (3, 6) => 0x88dfde,
-            _ if r <= 2 => 0x283446,
-            _ if r == 3 => 0xeac378,
-            _ if r == 4 => walnut[0],
-            (9..=14, 12) | (8, 6..=11) => walnut[1],
-            (10..=11, 5..=6) | (11..=13, 7) | (12, 8) => 0x719857,
-            (13, 10) | (12, 9) => 0xb23b2a,
-            (9..=10, 9..=10) | (10, 8) => 0x63a4b2,
-            (9..=14, 4) | (9..=14, 11) => 0xfff6cc,
-            (9..=14, 5..=10) => paper,
+            (3, 2) | (2, 3) => 0xbe372c,
+            (2, 4) => 0xa3c7c7,
+            (1..=4, 2..=4) => 0x37333b,
+            (1..=4, 1 | 5) | (0 | 5, 2..=4) => 0x9d8b76,
+            (10..=11, 4)
+            | (11, 5..=6)
+            | (9..=10, 5..=7)
+            | (7..=8, 7)
+            | (8, 8..=9)
+            | (12..=13, 8) => 0x789250,
+            (10, 8) | (9, 9..=10) | (10, 11..=12) => 0x72a9b3,
+            (12, 10) | (13, 11) => 0xb44c30,
+            (7, 4 | 6 | 10) | (9 | 12, 12) => 0xa9875b,
+            (6..=14, 3 | 13) | (6, 4..=12) => 0xfff5d3,
+            (6..=14, 4..=12) => paper,
+            (7..=13, 2) | (5, 5..=13) | (6..=12, 14) => 0xceac7b,
+            (1..=4, 10) | (1, 8..=13) => 0xc89048,
+            (2 | 4, 11) => 0x38261d,
             _ => boards(&walnut, x, y),
         };
     }
+
     if face == 2 {
         return boards(&walnut, y, x);
     }
     let u = if face == 3 { 15 - x } else { x };
     match (u, y) {
-        (0..=2, 2) | (0, 3..=4) | (3, 5..=6) | (4, 5) => 0x71ac52,
-        (2, 3) => 0x9cdeea,
-        (0..=3, 1..=6) | (4, 2..=5) => 0x255baf,
-        (0..=4, 7) | (5, 2..=6) | (4, 1) | (2, 8) => 0xe4a545,
-        (0..=5, 8) | (6, 1..=7) => walnut[0],
-        (3..=12, 10..=13) if face == 3 => match (u, y) {
-            (4..=5 | 9..=10, 11) => 0xb84935,
-            (3..=6 | 8..=11, 11..=12) => paper,
+        (0..=2, 1) | (0, 2..=3) | (1..=2, 4) | (2..=3, 5) | (3, 2) => 0x548e3b,
+        (3, 3) | (0, 5) | (1, 6) => 0x9ac6b6,
+        (0..=3, 0..=6) | (4, 1..=5) => 0x315b9b,
+        (0..=3, 7) | (4, 6) | (5, 1..=5) => 0x946239,
+        (4..=11, 10..=13) if face == 3 => match (u, y) {
+            (5 | 9, 11) => 0xb84935,
+            (4..=6 | 8..=10, 11..=12) => paper,
             _ => walnut[0],
         },
-        (0 | 15, _) | (_, 0 | 9 | 15) => walnut[1],
-        (1 | 14, _) | (_, 1 | 10) => walnut[5],
-        (7..=8, 12) => walnut[6],
-        _ => walnut[if (y + u / 4) % 8 < 3 { 3 } else { 2 }],
+        (_, 8 | 15) | (0 | 15, _) => walnut[1],
+        (_, 9) | (1 | 14, _) => walnut[4],
+        _ => boards(&walnut, y, u),
     }
 }
 
-// Knife and loose feather on top, a strung bow and arrow in the
+// Loose arrow and feather on top, a strung bow and arrow in the
 // leather tool loop, a square straw target on each end.
 fn bench(face: u32, x: u32, y: u32) -> u32 {
     let birch = [
-        0x432a22, 0x87623d, 0x9e794c, 0xbe995e, 0xd6b679, 0xe5c98d, 0xf9e2a3,
+        0x543221, 0x947344, 0xb49965, 0xc7af78, 0xd6bf87, 0xe3ce99, 0xf0dbab,
     ];
     let white = 0xf9f2d7;
     let red = 0xae3126;
@@ -155,32 +160,32 @@ fn bench(face: u32, x: u32, y: u32) -> u32 {
     }
     if face == 1 {
         return match (x, y) {
-            (2..=6, 4) | (3, 5) => birch[0],
-            (6, 3..=5) => 0xcb7732,
-            (7..=13, 4) | (7..=12, 3) => 0x768696,
-            (7..=12, 5) => white,
-            (3..=13, 6) => birch[2],
-            (2..=12, 8..=13) if x + y == 15 => 0x61422e,
-            (5..=11, 8..=12) if (13..=17).contains(&(x + y)) => white,
-            (6..=12, 8..=13) if x + y == 18 => 0xb88e56,
+            (2..=12, 4) => 0x694226,
+            (3..=5, 3 | 5) | (4, 2 | 6) => white,
+            (12, 3 | 5) | (13..=14, 4) => 0x596272,
+            (7..=13, 10) | (9..=11, 9) => 0xeee6d2,
+            (8..=11, 11) => white,
+            (3, 12) => 0x744726,
+            (4..=9, 10..=12) if x + y == 16 => 0x644027,
+            (4..=6, 11..=13) if x + y == 17 => 0x8d7655,
             _ => boards(&birch, x, y),
         };
     }
     if face == 2 && u.min(v) >= 3 {
         return match u.min(v) {
-            3 => birch[0],
+            3 => 0xaa8756,
             4 | 7 => red,
             _ => white,
         };
     }
     match (x, y) {
-        (_, 8) => birch[0],
-        (_, 7) => 0x92512b,
-        (5..=6, 3 | 12) | (4, 4 | 11) | (3, 5..=10) if face == 0 => 0x743b23,
+        (5..=6, 3 | 12) | (4, 4 | 11) | (3, 5..=10) if face == 0 => 0x6b4026,
         (6, 4..=11) if face == 0 => white,
         (10..=12, 3 | 4 | 11) if face == 0 => white,
         (11, 5..=10) if face == 0 => birch[0],
         (11, 12) if face == 0 => 0x556477,
+        (_, 8) => 0x69402a,
+        (_, 7) => 0x895532,
         (_, 0 | 14) => birch[5],
         (_, 1 | 15) => birch[2],
         _ => boards(&birch, y, x),
@@ -189,9 +194,8 @@ fn bench(face: u32, x: u32, y: u32) -> u32 {
 
 fn loom(slot: u32, x: u32, y: u32) -> u32 {
     let cedar = [
-        0x301e1b, 0x523327, 0x70412e, 0x844b33, 0xa35f3c, 0xc6894b, 0xe3b269,
+        0x493021, 0x68462e, 0x875936, 0x98643c, 0xa46e46, 0xbe905b, 0xd6a76b,
     ];
-    let thread = 0xe6d6b7;
     // Work in local coordinates with the cloth beam at the south lip.
     let (x, y) = match slot {
         11 => (15 - x, 15 - y),
@@ -201,6 +205,7 @@ fn loom(slot: u32, x: u32, y: u32) -> u32 {
     };
     let u = x.min(15 - x);
     let warp = matches!(u, 2 | 4 | 6);
+    let thread = if u == 4 { 0xc2a889 } else { 0xe3d4b9 };
     match slot {
         8 => match (u, y) {
             (_, 0..=7) if warp => {
@@ -210,16 +215,20 @@ fn loom(slot: u32, x: u32, y: u32) -> u32 {
                     0xb89877
                 }
             }
+
             (0, _) | (_, 8 | 14) => cedar[5],
             (1, _) | (_, 9 | 15) => cedar[2],
             (_, 6 | 7) => cedar[4],
+            (4..=7, 11) | (3, 12) => 0xca9552,
+            (5..=7, 12) => 0x90452d,
             (_, 10..=12) => cedar[0],
             (_, 13) => cedar[3],
             _ => cedar[1],
         },
+
         9 => match (u, y) {
             (0, _) | (_, 0 | 7 | 14) => cedar[5],
-            (1, _) | (_, 1 | 8 | 15) => cedar[1],
+            (1, _) | (_, 1 | 8 | 15) => cedar[2],
             (3 | 4, 3 | 10) => cedar[2],
             _ => cedar[if (x + y / 3) % 9 < 4 { 3 } else { 4 }],
         },
@@ -230,7 +239,7 @@ fn loom(slot: u32, x: u32, y: u32) -> u32 {
             (_, 7 | 14) if warp => 0xccaf8a,
             _ if warp => thread,
             (_, 2 | 13) => cedar[4],
-            _ => cedar[0],
+            _ => cedar[1],
         },
     }
 }

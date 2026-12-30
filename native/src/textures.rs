@@ -178,7 +178,7 @@ fn is_original_face(pack: &RgbaImage, id: u32, face: u32) -> bool {
     })
 }
 
-fn grain(id: u32, x: u32, y: u32) -> u32 {
+pub(crate) fn grain(id: u32, x: u32, y: u32) -> u32 {
     let mut v =
         x.wrapping_mul(0x9e37_79b9) ^ y.wrapping_mul(0x85eb_ca6b) ^ id.wrapping_mul(0xc2b2_ae35);
     v ^= v >> 16;

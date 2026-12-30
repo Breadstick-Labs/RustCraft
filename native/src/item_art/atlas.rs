@@ -57,7 +57,7 @@ impl Face {
 fn surfaces(block: Block) -> usize {
     if block.is_head() {
         5
-    } else if matches!(block.launch_id(), 235 | 4291..=4293 | 4377 | 4378 | 4394..=4397)
+    } else if matches!(block.launch_id(), 58|235 | 4291..=4293 | 4377 | 4378 | 4394..=4397)
         || extra_grain(block)
     {
         4

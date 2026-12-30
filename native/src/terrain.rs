@@ -244,7 +244,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         }
         return if axis == arrow_axis { 1 } else { 2 };
     }
-    if block == Block::SmithingTable {
+    if matches!(block, Block::SmithingTable | Block::CraftingTable) {
         return match axis {
             0 => 0, // Hanging hammers face east and west.
             1 if positive => 1,
@@ -730,6 +730,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     match block.launch_id() {
         0 => return 0,
         4296..=4300 => return crate::textures::forge::source(block.launch_id(), face),
+        58 if face == 3 => return source_tile(Block::Planks, 2),
         149 => return [126, 3, 15][face as usize],
         210 => return crate::textures::hopper::source(face.min(2)),
         // Preserve the pack's iron grain, but give the narrow links a
@@ -1445,6 +1446,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         )
 }
 mod ancient;
+mod book;
 pub(crate) mod brewing;
 pub(crate) mod candles;
 pub(crate) mod chests;

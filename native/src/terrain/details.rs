@@ -41,20 +41,53 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             &BOARDS[turn as usize + 4 * usize::from(block.comparator_subtracts())]
         }
         4288 => bell_parts(block, shape),
+        4299 => grinding_wheel(block),
+
         4290 => {
-            const DESK: [Bounds; 4] = [
-                piece([0; 3], [16, 2, 16]),
-                piece([4, 2, 4], [12, 10, 12]),
-                piece([0, 10, 0], [16, 13, 16]),
-                piece([1, 13, 3], [15, 14, 13]),
-            ];
-            const ACROSS: [Bounds; 4] =
-                [DESK[0], DESK[1], DESK[2], piece([3, 13, 1], [13, 14, 15])];
+            // The narrow stop catches the book on the low side. The same
+            // shear applies to its bottom, the desktop and the book.
+            const fn desk(turn: u8) -> [Bounds; 5] {
+                let lip = match turn {
+                    0 => piece([0, 13, 0], [16, 14, 2]),
+                    1 => piece([14, 13, 0], [16, 14, 16]),
+                    2 => piece([0, 13, 14], [16, 14, 16]),
+                    _ => piece([0, 13, 0], [2, 14, 16]),
+                };
+                let book = if turn % 2 == 0 {
+                    piece([1, 13, 3], [15, 14, 13])
+                } else {
+                    piece([3, 13, 1], [13, 14, 15])
+                };
+                [
+                    piece([0; 3], [16, 2, 16]),
+                    piece([4, 2, 4], [12, 10, 12]),
+                    piece([0, 10, 0], [16, 13, 16]),
+                    lip,
+                    book,
+                ]
+            }
+            const DESKS: [[Bounds; 5]; 4] = [desk(0), desk(1), desk(2), desk(3)];
             let (turn, book, _) = block.lectern_state().unwrap();
-            let desk = if turn % 2 == 0 { &DESK } else { &ACROSS };
-            &desk[..3 + usize::from(book)]
+            &DESKS[turn as usize][..4 + usize::from(book)]
         }
+
         117 => super::brewing::parts(block),
+        118 => {
+            // Same two-texel rim, basin floor and fill heights as the
+            // collision model. The shadow below separates four cast feet.
+            const KETTLE: [Bounds; 9] = [
+                piece([0, 0, 0], [4, 3, 4]),
+                piece([12, 0, 0], [16, 3, 4]),
+                piece([0, 0, 12], [4, 3, 16]),
+                piece([12, 0, 12], [16, 3, 16]),
+                piece([0, 3, 0], [16, 5, 16]),
+                piece([0, 5, 0], [2, 16, 16]),
+                piece([2, 5, 0], [14, 16, 2]),
+                piece([2, 5, 14], [14, 16, 16]),
+                piece([14, 5, 0], [16, 16, 16]),
+            ];
+            &KETTLE
+        }
         4354..=4366 => super::shelves::parts(block),
         4246 | 4247 => super::hearth::parts(block),
         4329 => &CALIBRATED,
@@ -186,7 +219,65 @@ const fn comparator(turn: u32, subtract: bool) -> [Bounds; 7] {
     parts
 }
 
+// Turn a box clockwise about the cell center, keeping all shared edges
+// on the same integer grid even when the model rests on a wall.
+const fn rotate(mut part: Bounds, mut turn: u8) -> Bounds {
+    while turn > 0 {
+        let [x, y, z] = part.min;
+        let [a, b, c] = part.max;
+        part = piece([16 - c, y, x], [16 - z, b, a]);
+        turn -= 1;
+    }
+    part
+}
+
+// Stand the sandstone disk between two wooden yokes. Stop the bearings
+// at the cheeks, with an iron pin proud of each cap. The far trestle is
+// first for the slot painter, which has no depth buffer.
+fn grinding_wheel(block: Block) -> &'static [Bounds] {
+    const fn build(pose: u8) -> [Bounds; 11] {
+        let mut parts = [
+            piece([2, 0, 6], [4, 7, 10]),
+            piece([1, 7, 5], [4, 13, 11]),
+            piece([0, 9, 7], [1, 11, 9]),
+            piece([4, 4, 5], [12, 5, 11]),
+            piece([4, 5, 3], [12, 7, 13]),
+            piece([4, 7, 2], [12, 13, 14]),
+            piece([4, 13, 3], [12, 15, 13]),
+            piece([4, 15, 5], [12, 16, 11]),
+            piece([12, 0, 6], [14, 7, 10]),
+            piece([12, 7, 5], [15, 13, 11]),
+            piece([15, 9, 7], [16, 11, 9]),
+        ];
+        let mut i = 0;
+        while i < parts.len() {
+            let [x, y, z] = parts[i].min;
+            let [a, b, c] = parts[i].max;
+            let upright = match pose / 4 {
+                1 => piece([x, z, 16 - b], [a, c, 16 - y]),
+                2 => piece([x, 16 - b, z], [a, 16 - y, c]),
+                _ => parts[i],
+            };
+            parts[i] = rotate(upright, pose % 4);
+            i += 1;
+        }
+        parts
+    }
+    static MODELS: [[Bounds; 11]; 12] = {
+        let mut models = [build(0); 12];
+        let mut i = 1;
+        while i < 12 {
+            models[i] = build(i as u8);
+            i += 1;
+        }
+        models
+    };
+    let (mount, turn) = block.workshop_pose().unwrap();
+    &MODELS[usize::from(mount * 4 + turn)]
+}
+
 // Keep the pickable supports and draw the nearer one last in the slot.
+
 // The clapper, flared lip and stepped crown rotate together around the yoke.
 fn bell_parts(block: Block, shape: &Shape) -> &'static [Bounds] {
     use std::sync::OnceLock;
@@ -194,14 +285,28 @@ fn bell_parts(block: Block, shape: &Shape) -> &'static [Bounds] {
     let (turn, mount, _) = block.bell_state().unwrap();
     BELLS[turn as usize + 4 * mount as usize].get_or_init(|| {
         let mut parts = vec![
-            piece([7, 3, 7], [9, 4, 9]),
+            piece([7, 2, 7], [9, 4, 9]),
             piece([4, 4, 4], [12, 6, 12]),
-            piece([5, 6, 5], [11, 11, 11]),
-            piece([6, 11, 6], [10, 12, 10]),
-            piece([7, 12, 7], [9, 13, 9]),
+            piece([5, 6, 5], [11, 12, 11]),
+            piece([6, 12, 6], [10, 13, 10]),
         ];
+
         for &part in &shape.parts()[2..] {
-            if part.min[1] == 0 && (part.max[0] == 4 || part.max[2] == 4) {
+            let mut part = part;
+            // Ease the stone piers back one unit for daylight on
+            // either side of the skirt. Keep the yoke in contact.
+            let axis = 2 * usize::from(turn % 2);
+            if part.min[1] == 0 {
+                if part.min[axis] == 0 {
+                    part.max[axis] = 3;
+                } else {
+                    part.min[axis] = 13;
+                }
+            } else if part.min[axis] == 4 && part.max[axis] == 12 {
+                part.min[axis] = 3;
+                part.max[axis] = 13;
+            }
+            if part.min[1] == 0 && part.min[axis] == 0 {
                 parts.insert(0, part);
             } else {
                 parts.push(part);
@@ -541,11 +646,24 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         // has matching upper and lower leaf faces.
         191 | 192 if part.min[1] == 0 => 2,
         191 | 192 => u32::from(axis == 1),
-        117 if (axis == 1 && matches!(part.min[1], 0 | 2 | 3 | 6))
-            || matches!(part.min[1], 9 | 10) =>
+
+        117 if axis == 1 && !super::brewing::bottle(part) => {
+            if positive {
+                1
+            } else {
+                2
+            }
+        }
+        117 if part.min[1] == 9 => 2,
+        // The height marks belong inside the kettle. Keep the outer
+        // casting unbroken, including its narrow feet.
+        118 if axis != 1
+            && part.min[1] == 5
+            && ((part.max[axis] == 2 && positive) || (part.min[axis] == 14 && !positive)) =>
         {
             2
         }
+
         64 | 71 | 228 if span == 3 || axis == 1 => 2,
         96 | 229 | 4275 if block.is_open_trapdoor() => {
             if span == 3 || axis == 1 {
@@ -571,7 +689,7 @@ mod tests {
         for block in Block::ALL.iter().copied().filter(|b| {
             matches!(
                 b.launch_id(),
-                50 | 75 | 76 | 117 | 122 | 221 | 223 | 4176 | 4177
+                50 | 75 | 76 | 117 | 118 | 122 | 221 | 223 | 4176 | 4177
             )
         }) {
             let shape = shape::at(block, [Block::Air; 4], false);
@@ -602,6 +720,11 @@ mod tests {
                     );
                     assert!(filled.iter().all(|row| row[8][8]));
                 }
+                118 => {
+                    assert_eq!(area(0), 4 * 4 * 4);
+                    assert_eq!(area(4), 16 * 16);
+                    assert_eq!(area(5), 16 * 16 - 12 * 12);
+                }
                 117 => {
                     let mask = block.brewing_wells().unwrap();
                     for (slot, (x, z)) in [(8, 13), (13, 8), (8, 3)].into_iter().enumerate() {
@@ -617,6 +740,42 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn mounted_wheels_and_sloping_desks_keep_contact_without_overlapping() {
+        for &b in Block::ALL {
+            if !matches!(b.launch_id(), 4290 | 4299) {
+                continue;
+            }
+            let shape = shape::item(b);
+            let model = visual_parts(b, &shape);
+            for (i, part) in model.iter().enumerate() {
+                for axis in 0..3 {
+                    assert!(part.min[axis] < part.max[axis] && part.max[axis] <= 16);
+                }
+                for neighbor in &model[..i] {
+                    assert!(
+                        (0..3).any(|axis| part.max[axis] <= neighbor.min[axis]
+                            || neighbor.max[axis] <= part.min[axis]),
+                        "{b:?} {part:?} {neighbor:?}"
+                    );
+                }
+            }
+            if b.lectern_state().is_some() {
+                let lip = model[3];
+                for [x, y, z] in [lip.min, lip.max].map(|p| p.map(f32::from)) {
+                    assert!(lectern_rise(b, x, y, z) <= 0.25);
+                }
+            } else {
+                let axis = usize::from(b.workshop_pose().unwrap().1 % 2) * 2;
+                let a = model[1];
+                let drum = model[5];
+                assert!(a.max[axis] == drum.min[axis] || a.min[axis] == drum.max[axis]);
+                assert_eq!(part_face(b, &drum, axis, true), 0);
+                assert_eq!(part_face(b, &a, axis, true), 2);
             }
         }
     }

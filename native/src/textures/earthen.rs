@@ -94,38 +94,33 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     }
 }
 
-// Carved stile, recessed back, end grain, rails and a brass stud.
+// Slotted rails, recessed backs and pale end grain.
 // Slot edges are exactly 5/16 and 11/16, as on the picking plane.
 fn oak(slot: u32, x: u32, y: u32) -> u32 {
     let ink = [
-        0x281b17, 0x40291e, 0x573724, 0x70462b, 0x8e5b33, 0xac743f, 0xc99154, 0xe1ad6a, 0xf3d58d,
+        0x23160e, 0x311f10, 0x482e1c, 0x704c30, 0x896238, 0xa47847, 0xb88f56, 0xd0a568, 0xf0cb81,
     ];
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let edge = u.min(v);
     let stripe = (x + y * 3) % 11;
     if slot >= CAP {
         let tone = match slot {
-            CAP => match edge {
-                0 => 4,
-                1 if u == v => 8,
-                1 => 7,
-                2 => 4,
-                _ if u + v == 11 || u == 7 && v == 7 => 7,
-                _ if u + v == 10 || u + v == 12 => 4,
-                _ if stripe < 4 => 5,
+            // Mortises repeat the spacing of the three openings.
+            CAP => match (u, v) {
+                (0, _) | (_, 0) => 4,
+                (1..=2, 1..=2) | (5, _) | (_, 3 | 7) => 5,
+                (3..=4, 1 | 5) | (7, 1 | 5) => 7,
                 _ => 6,
             },
             PANEL => match (u, v) {
-                (_, 0) => 4,
-                (1, 1) => 8,
-                (0, _) | (_, 1) => 6,
-                (2, _) | (_, 2) => 3,
-                (1, _) | (3, _) if (y + x * 3) % 9 < 5 => 7,
-                (4.., 7) => 4,
-                (4.., 6) => 7,
-                _ if (y + (x / 3) * 6) % 13 < 5 => 5,
+                (0, _) | (_, 0) => 4,
+                (_, 7) => 5,
+                (1, _) | (_, 1) => 6,
+                (2, _) | (_, 2) => 5,
+                _ if (y + x / 3 * 5) % 11 < 4 => 5,
                 _ => 6,
             },
+
             _ if edge < 2 => 3,
             _ if y.is_multiple_of(4) => 2,
             _ if stripe < 5 => 4,
@@ -157,13 +152,13 @@ fn oak(slot: u32, x: u32, y: u32) -> u32 {
     }
     ink[match (u, line) {
         (0, 0 | 7) => 4,
-        (0, 1 | 6) => 7,
-        (0, _) => 6,
+        (0, 1 | 6) => 6,
+        (0, _) => 5,
         (_, 0) if stripe < 5 => 6,
         (_, 0) => 7,
         (_, 7) => 4,
-        (5, _) => 4,
-        (_, 1) | (1, _) => 0,
+        (5, _) => 3,
+        (_, 1 | 2) | (1, _) => 0,
         (_, 6) => 2,
         _ => 1,
     }]

@@ -3,12 +3,18 @@
 use image::{Rgba, RgbaImage};
 use rustcraft_voxel::{Block, shape::Bounds};
 
-const fn saw(turn: bool) -> [Bounds; 5] {
+const fn saw(turn: bool) -> [Bounds; 6] {
     let mut pieces = [Bounds {
         min: [0; 3],
         max: [16, 9, 16],
-    }; 5];
-    let strips = [(1, 9, 11), (2, 11, 13), (3, 13, 15), (5, 15, 16)];
+    }; 6];
+    let strips = [
+        (1, 9, 11),
+        (2, 11, 13),
+        (3, 13, 14),
+        (4, 14, 15),
+        (6, 15, 16),
+    ];
     let mut i = 0;
     while i < strips.len() {
         let (inset, low, high) = strips[i];
@@ -23,7 +29,7 @@ const fn saw(turn: bool) -> [Bounds; 5] {
 }
 
 pub(super) fn parts(block: Block) -> &'static [Bounds] {
-    const BLADES: [[Bounds; 5]; 2] = [saw(false), saw(true)];
+    const BLADES: [[Bounds; 6]; 2] = [saw(false), saw(true)];
     &BLADES[block.stonecutter_turn() % 2]
 }
 
@@ -72,15 +78,15 @@ fn steel(x: u32, y: u32, frame: u32) -> Color {
     let arc = 16 + 16 * x / extent;
     let tooth = (arc - frame as i32).rem_euclid(4);
     match (radius, tooth) {
-        (0..=16, _) => [64, 78, 92],
-        (17..=29, _) => [230, 191, 110],
-        (165.., 0) => [62, 77, 92],
-        (165.., 1) => [251, 251, 241],
-        (165.., _) => [171, 193, 207],
-        (125.., _) => [101, 123, 140],
-        (_, 0) => [162, 184, 198],
-        _ if (-3..=1).contains(&(x + up / 2)) => [242, 247, 242],
-        _ => [203, 218, 222],
+        (0..=30, _) => [92, 90, 94],
+        (31..=58, _) => [132, 132, 137],
+        (154.., 0) => [84, 86, 92],
+        (154.., 1) => [245, 245, 238],
+        (154.., _) => [165, 168, 171],
+        (120.., _) => [136, 139, 142],
+        (_, 0) => [180, 180, 180],
+        _ if (-2..=2).contains(&(x + up)) => [233, 232, 226],
+        _ => [202, 202, 198],
     }
 }
 
@@ -90,15 +96,22 @@ fn side(pack: &RgbaImage, x: u32, y: u32, frame: u32) -> Color {
     }
     let edge = x.min(15 - x);
     let stain = match (edge, y) {
-        (1, 8) => return [249, 196, 94],
-        (0..=2, 7 | 10 | 15) => [72, 43, 35],
-        (1, _) => [179, 103, 54],
-        (0 | 2, _) => [121, 68, 43],
-        (_, 7) => return sample(pack, 1, x, y, [195, 197, 188]),
-        (_, 8 | 10 | 15) => [61, 43, 37],
-        (_, 9) => [154, 87, 47],
-        (3 | 4, 11..=14) => return sample(pack, 1, x, y, [78, 83, 91]),
-        _ => return sample(pack, 1, x, y, [121, 128, 135]),
+        (0..=2, 7 | 8) => [106, 74, 45],
+        (1, _) => [120, 81, 44],
+        (0 | 2, _) => [84, 58, 36],
+        (_, 7) => return sample(pack, 1, x, y, [164, 163, 158]),
+        (_, 8) => [68, 49, 36],
+        (_, 9) => [102, 67, 39],
+        (_, 10) => [61, 46, 36],
+        (_, 15) => [76, 53, 37],
+        _ => {
+            let value = match crate::textures::grain(149, x / 3, y / 2) % 5 {
+                0 => 89,
+                1 | 2 => 108,
+                _ => 120,
+            };
+            return sample(pack, 1, x, y, [value, value, value + 2]);
+        }
     };
     sample(pack, 5, x, y, stain)
 }
@@ -107,14 +120,14 @@ fn deck(pack: &RgbaImage, x: u32, z: u32) -> Color {
     let end = x.min(15 - x);
     let edge = z.min(15 - z);
     match (end, edge) {
-        (1, 1) => [251, 197, 98],
-        (0..=2, 0..=2) => sample(pack, 5, x, z, [99, 58, 36]),
-        (1.., 7) => [186, 201, 205],
-        (1.., 6) | (1, 5) => [41, 48, 60],
-        (_, 0) | (0, _) => sample(pack, 1, x, z, [185, 187, 179]),
-        _ if z == 3 && x % 3 == 1 => [79, 86, 93],
-        _ if z == 12 && (5..=10).contains(&x) => [226, 157, 64],
-        _ => sample(pack, 1, x, z, [143, 149, 151]),
+        (1, 1) => [151, 106, 59],
+        (0..=2, 0..=2) => sample(pack, 5, x, z, [92, 62, 35]),
+        (1.., 7) => [172, 173, 178],
+        (1.., 6) | (1, 5) => [47, 45, 48],
+        (_, 0) | (0, _) => sample(pack, 1, x, z, [123, 120, 119]),
+        _ if z == 3 && x % 3 == 1 => [111, 108, 107],
+        _ if z == 12 && (5..=10).contains(&x) => [164, 153, 136],
+        _ => sample(pack, 1, x, z, [150, 147, 142]),
     }
 }
 

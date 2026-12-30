@@ -1846,6 +1846,46 @@ fn straight_stem(tile: u32) -> bool {
     return tile == 312u || tile == 315u;
 }
 
+// Static sprite quads are the moving parts of the book (terrain/book.rs).
+// Its packed rest pose fits below the ceiling of its source block. Recover
+// the spine there before hovering, facing the reader and turning the leaf.
+fn spellbook(s: Surface, right: bool, part: u32) -> Surface {
+    var out = s;
+    let cell = floor(s.pos);
+    let pivot = cell + vec3(0.5, 13. / 16., 0.5);
+    let local = s.pos - pivot;
+    let reader = camera.eye.xyz - pivot;
+    let close = 1. - smoothstep(3.5, 6., length(reader));
+    let clock = camera.realm.y * 24000. + 320. * hash(cell);
+    let bob = sin(clock * (6.2831853 / 80.));
+    let tip = 0.49 + 0.06 * bob;
+    let cover = mix(1.19, 0.32, close);
+    var tilt = select(-cover, cover, right);
+    if part == 1u { tilt = 0.; }
+    if part == 3u {
+        let turn = smoothstep(0.36, 0.87, fract(clock / 60.));
+        tilt = mix(cover, 3.14159265 - cover, turn);
+    }
+    // Fold the paper around its inner edge, then tip the book as a unit.
+    let spine = 1.5 / 16.;
+    let dx = local.x * cos(tilt) - (local.y - spine) * sin(tilt);
+    let dy = local.x * sin(tilt) + (local.y - spine) * cos(tilt) + spine;
+    let height = dy * cos(tip) - local.z * sin(tip);
+    let depth = dy * sin(tip) + local.z * cos(tip);
+    let glance = atan2(reader.x + 0.00001, reader.z) - 0.35 + 0.10 * bob;
+    let forward = vec2(sin(glance), cos(glance));
+    let offset = forward * depth + vec2(forward.y, -forward.x) * dx;
+    out.pos = pivot + vec3(offset.x, 0.234 + 0.034 * bob + height, offset.y);
+    out.clip = project_world(out.pos);
+    if part >= 2u {
+        // The two printed leaves occupy the final tile in the panel sheet.
+        out.color = vec3(local.xz * vec2(25.4, 36.3) - vec2(8.), 0.);
+    } else {
+        out.tile = 511u;
+    }
+    return out;
+}
+
 fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>, corners: u32) -> Surface {
     let material = packed.x;
     // A and C store their 17th fixed-point bits in corner bits 30 and 17.
@@ -1871,6 +1911,7 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     let index = out.tile & TILE_MASK;
+    if index == 480u { return spellbook(out, (material & 0x8000u) != 0u, shade); }
     if straight_stem(index) {
         // Stems span up to 17 texels. Anchor the root on the lowered soil
         // and interpolate to the current tip without wrapping at maturity.
@@ -3098,7 +3139,11 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         base = painted.rgb;
         alpha = painted.a;
     } else if tile == 480u {
-        let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
+        // Page UVs count from the last corner. Other sprites use
+        // absolute addresses, with z=2 reserved for luminous panels.
+        let uv = vec2<i32>(floor(s.color.xy));
+        let offset = select(vec2<i32>(0), vec2<i32>(textureDimensions(items)), s.color.z < 0.5);
+        let pixel = textureLoad(items, uv + offset, 0);
         if pixel.a < 0.5 {
             discard;
         }

@@ -257,6 +257,14 @@ pub(super) fn append(
             visual_parts(block, &shape)
         }
     };
+    if block == Block::EnchantingTable
+        && p[1] + 1 < field.max_y()
+        && read([p[0], p[1] + 1, p[2]]).is_air()
+    {
+        let sample = field.sample(p);
+        let light = (sample & 0xf0) | (sample & 15).max(block.emission());
+        super::book::append(mesh, base, light);
+    }
     if block.campfire_lit() {
         super::hearth::flame(mesh, base, block, field.sample(p));
     }

@@ -1289,6 +1289,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         && let Some(b) = block
     {
         focus.y += (controls.stage_y() - Y) as f32;
+        if b == Block::EnchantingTable {
+            focus.y += 0.13;
+        }
         if b.is_shulker_box() {
             let axis = Vec3::from(b.shulker_face().map(|n| n as f32));
             focus = chest::center([8, controls.stage_y(), 8], b) + axis * 0.25;

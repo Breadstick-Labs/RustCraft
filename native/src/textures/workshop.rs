@@ -34,46 +34,54 @@ pub(super) fn plank(x: u32, y: u32) -> Rgb {
     ][swatch as usize]
 }
 
-// A small square speaker and a round, dark turntable.
-
+// The two instruments share a walnut case. Only the record player
+// has a hollow slot and a turned speaker cone.
 pub(super) fn music(record: bool, face: u32, x: u32, y: u32) -> Rgb {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let rim = u.min(v);
-    let grille = if (x + y).is_multiple_of(2) {
-        [88, 53, 38]
-    } else {
-        [129, 79, 48]
-    };
-    match (face, rim) {
-        (_, 0) => [75, 45, 34],
-        (_, 1) if x == 1 || y == 1 => [184, 116, 62],
-        (_, 1) => [114, 66, 41],
-        (_, 2) if u == v => [218, 154, 74],
-        (2, _) => plank(x, y),
-        (1, _) if record => match (u, v) {
-            (3..=7, 7) => [36, 27, 29],
-            (3..=7, 6) if y == 9 => [208, 136, 63],
-            (4..=7, 5) if y == 5 => [105, 53, 35],
-            _ => [146, 77, 41],
-        },
-        (1, _) => match (u, v) {
-            (4 | 5, 3..=6) | (7, 4..=7) => [83, 45, 37],
-            (3, 3..=6) | (6, 4..=7) => [218, 138, 70],
-            _ => [157, 90, 53],
-        },
-        _ if record => {
-            let d = (7 - u).pow(2) + (7 - v).pow(2);
-            match d {
-                0..=1 => [232, 163, 66],
-                2..=5 => [130, 58, 39],
-                6..=11 => [47, 41, 44],
-                12..=19 => [73, 61, 58],
-                20..=24 => [48, 38, 34],
-                _ => [151, 83, 44],
-            }
+    let edge = u.min(v);
+    let light = x == edge || y == edge;
+    if edge == 0 {
+        return if light { [83, 48, 36] } else { [54, 33, 29] };
+    }
+    let vein = grain(25, x / 3, y / 2) % 5;
+    if edge == 1 || face == 2 {
+        return match (light, vein) {
+            (true, 0..=1) => [161, 102, 71],
+            (true, _) => [142, 86, 55],
+            (false, 0) => [126, 75, 51],
+            _ => [110, 63, 42],
+        };
+    }
+    if record && face == 1 {
+        return match (u, y) {
+            (3.., 7) => [24, 17, 17],
+            (3.., 8) => [44, 26, 23],
+            (3.., 6) | (2, 7 | 8) => [91, 47, 33],
+            (3.., 9) => [197, 128, 85],
+            _ => match (y, vein) {
+                (4 | 11, _) | (_, 0) => [119, 62, 42],
+                (_, 1 | 2) => [143, 79, 53],
+                _ => [161, 93, 63],
+            },
+        };
+    }
+    if record {
+        match (7 - u).pow(2) + (7 - v).pow(2) {
+            0..=1 => return [143, 80, 54],
+            2..=5 => return [58, 32, 29],
+            6..=9 => return [81, 48, 37],
+            10..=13 => return [111, 60, 43],
+            _ => {}
         }
-        (_, 2) => [85, 47, 34],
-        _ => grille,
+    }
+    // Small diagonal weave on the lid, deeper apertures on the sides.
+    let hole = (x + y).is_multiple_of(2);
+    match (face == 1, hole, vein) {
+        (false, true, 0) => [57, 33, 29],
+        (false, true, _) => [75, 41, 32],
+        (true, true, _) => [90, 51, 38],
+        (_, false, 0 | 1) => [135, 78, 51],
+        (_, false, _) => [151, 91, 62],
     }
 }
 
@@ -134,37 +142,48 @@ pub(super) fn bundle(face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn shelf(x: u32, y: u32) -> Rgb {
-    // Two shelves of different-height volumes. Each spine has a
-    // sunlit left edge and casts a little shade on its neighbour.
     let row = y % 8;
-    if x == 0 || x == 15 || row == 0 {
-        return if x == 15 {
-            [103, 64, 40]
+    if row == 0 || row == 7 || x == 0 || x == 15 {
+        let oak = plank(x, y);
+        return if row == 7 || x == 15 {
+            oak.map(|v| v - v / 5)
         } else {
-            [165, 106, 59]
+            oak
         };
     }
-    let book = x.div_ceil(2) - 1;
-    let (order, height) = if y < 8 {
-        ([2, 1, 0, 5, 3, 2, 0], [5, 6, 4, 5, 5, 4, 6])
+    // Short books and occasional single-width bindings break up the
+    // rhythm at a distance. Paired capitals share a spine colour.
+    let spines = if y < 8 {
+        b"RrOBbGgRrTtYBb"
     } else {
-        ([0, 3, 5, 2, 4, 0, 3], [6, 5, 6, 4, 6, 4, 5])
+        b"BbRrTtRrYGgRrO"
     };
-    let i = book as usize;
-    if row + height[i] < 8 {
-        return [57, 36, 31];
+    let i = (x - 1) as usize;
+    let height = if y < 8 {
+        [6, 6, 5, 5, 5, 4, 4, 6, 6, 5, 5, 4, 6, 6]
+    } else {
+        [5, 5, 6, 6, 5, 5, 4, 4, 5, 6, 6, 5, 5, 6]
+    }[i];
+    if row + height < 7 {
+        return [54, 34, 27];
     }
-    let color = [
-        [180, 61, 47],
-        [56, 128, 121],
-        [196, 128, 61],
-        [102, 133, 64],
-        [114, 73, 116],
-        [60, 91, 126],
-    ][order[i]];
-    if row == 6 && (book + y / 8).is_multiple_of(3) {
-        [231, 171, 92]
-    } else if x.is_multiple_of(2) {
+    let spine = spines[i];
+    let pigment = match spine.to_ascii_uppercase() {
+        b'R' => [171, 47, 36],
+        b'B' => [53, 85, 151],
+        b'G' => [84, 137, 60],
+        b'T' => [39, 132, 130],
+        b'O' => [193, 84, 39],
+        _ => [212, 160, 58],
+    };
+    let band = matches!(
+        (y, x),
+        (2, 1 | 2 | 12) | (5, 8 | 9) | (10, 3 | 4) | (13, 5 | 6 | 12 | 13)
+    );
+    let color = if band { [226, 173, 85] } else { pigment };
+    if spine.is_ascii_lowercase() {
+        color.map(|v| v - v / 3)
+    } else if row == 1 {
         color.map(|v| v - v / 4)
     } else {
         color
@@ -324,34 +343,75 @@ pub(super) fn pumpkin(lit: bool, face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn table(face: u32, x: u32, y: u32) -> Rgb {
-    if face == 2 {
-        return plank(x, y);
-    }
+    let u = x.min(15 - x);
+    let v = y.min(15 - y);
     if face == 1 {
-        return if matches!(x, 0 | 15) || matches!(y, 0 | 15) {
-            [68, 43, 35]
-        } else if x.is_multiple_of(5) || y.is_multiple_of(5) {
-            [112, 66, 45]
-        } else if x % 5 == 1 || y % 5 == 1 {
-            [221, 157, 94]
-        } else {
-            [186, 119, 65]
+        // Recess the nine working pads inside a worn mitred rim.
+        return match (u, v) {
+            (0, 0) => [70, 40, 26],
+            (0, _) | (_, 0) => [92, 48, 31],
+            (1, 1) => [183, 121, 69],
+            (1, _) | (_, 1) if x == 1 || y == 1 => [202, 133, 77],
+            (1, _) | (_, 1) => [143, 79, 45],
+            (2 | 6, _) | (_, 2 | 6) => [95, 50, 36],
+            (3, _) | (_, 3) => [166, 88, 53],
+            _ if x == 7 || y == 7 => [209, 128, 75],
+            _ => [189, 106, 63],
         };
     }
-    match (x, y) {
-        (1 | 14, 1 | 11) => [212, 163, 91],
-        (1 | 14, 4..=9 | 13..=15) => [122, 76, 44],
-        (3 | 12, 5..=8) => [122, 76, 45],
-        (3 | 12, 4 | 9) => [203, 132, 62],
-        (_, 0..=2) | (0..=2 | 13..=15, _) | (_, 10..=11) => [95, 56, 37],
-        (_, 3 | 12) => [61, 38, 32],
-        (4..=11, 5..=8) => match (x, y) {
-            (6..=9, 6) => [224, 167, 88],
-            (6..=9, 7) => [92, 54, 31],
-            (4 | 11, _) | (_, 8) => [122, 76, 45],
-            _ => [167, 105, 55],
-        },
-        _ => [148, 88, 46],
+
+    // A mallet and pair of nippers hang beside a long-toothed saw.
+    const HAMMER: [&[u8; 12]; 11] = [
+        b"..p......p..",
+        b".qqqq...h.h.",
+        b"shhhhe..h.h.",
+        b"shhddes..d..",
+        b".ddtdd..de..",
+        b"..ot...ehhe.",
+        b"..ot...e..e.",
+        b"..ot...w..w.",
+        b"..ot...w..w.",
+        b"..od...d..d.",
+        b"..s....s..s.",
+    ];
+    const SAW: [&[u8; 12]; 11] = [
+        b".....p......",
+        b"...dddddd...",
+        b"...dw..wd...",
+        b"...dwwwwd...",
+        b"....hhhhds..",
+        b"....ehhds...",
+        b"....ehhds...",
+        b"....ehds....",
+        b"....ehds....",
+        b"....eds.....",
+        b"....ds......",
+    ];
+    if (2..=13).contains(&x) && (3..=13).contains(&y) {
+        let tool = if face == 0 { HAMMER } else { SAW };
+        match tool[y as usize - 3][x as usize - 2] {
+            b'p' => return [72, 51, 36],
+            b'h' => return [206, 204, 186],
+            b'e' => return [139, 140, 133],
+            b'd' => return [76, 62, 49],
+            b's' => return [109, 70, 39],
+            b'q' => return [119, 106, 86],
+            b't' => return [177, 93, 43],
+            b'o' => return [103, 48, 25],
+            b'w' => return [120, 56, 27],
+            _ => {}
+        }
+    }
+    match (u, y) {
+        (_, 0) => [81, 43, 30],
+        (_, 1) => [160, 90, 54],
+        (_, 2) => [108, 53, 33],
+        (0, _) => [66, 42, 26],
+        (1, _) if y % 5 == 1 => [132, 83, 48],
+        (1, _) => [99, 60, 32],
+        (_, 3 | 15) => [126, 77, 43],
+        (7, _) if x == 8 => [123, 78, 44],
+        _ => plank(x, (y + 2) % 16),
     }
 }
 
