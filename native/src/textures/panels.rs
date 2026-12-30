@@ -3,26 +3,6 @@
 type Rgb = [u8; 3];
 
 const STEEL: Rgb = [95, 97, 96];
-const PIN: Rgb = [245, 184, 73];
-
-// Set each warm pin into a joint so the open cells stay clear when
-// viewed against grass. A lighter inner edge survives small slot sizes.
-pub(super) fn spawner(x: u32, y: u32) -> Option<Rgb> {
-    let (a, b) = (x.min(15 - x), y.min(15 - y));
-    let scale = ((x * 7 + y * 11 + x * y) % 5) as u8 * 3;
-    let blue = |v: u8| Some([v + scale, v + 11 + scale, v + 23 + scale]);
-    match (a, b) {
-        (5, 5) => Some(PIN),
-        (1, 1) => Some([130, 80, 49]),
-        (1, 2) | (2, 1) => Some([78, 55, 50]),
-        (0, _) | (_, 0) => blue(18),
-        (1, _) | (_, 1) if x == 1 || y == 1 => blue(62),
-        (1, _) | (_, 1) => blue(34),
-        (5, _) if b < 4 => blue(28),
-        (5, _) | (_, 5) => blue(44),
-        _ => None,
-    }
-}
 
 pub(super) fn door(wood: bool, face: u32, x: u32, y: u32) -> Option<Rgb> {
     let species = if wood { 0 } else { 13 };
@@ -106,9 +86,9 @@ mod tests {
     fn openings_have_empty_centers_and_framed_edges() {
         for x in [3, 8, 12] {
             for y in [3, 8, 12] {
-                assert!(spawner(x, y).is_none());
-                assert!(spawner(5, y).is_some());
-                assert!(spawner(x, 10).is_some());
+                assert!(super::super::relic::spawner(0, x, y).is_none());
+                assert!(super::super::relic::spawner(0, 5, y).is_some());
+                assert!(super::super::relic::spawner(0, x, 10).is_some());
             }
         }
         for wood in [true, false] {

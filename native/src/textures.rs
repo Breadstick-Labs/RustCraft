@@ -294,7 +294,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         50 => fixtures::torch(4174, face, x, y),
         52 | 64 | 65 | 71 | 96 | 101 | 102 => {
             let paint = match id {
-                52 => panels::spawner(x, y),
+                52 => relic::spawner(face, x, y),
                 64 | 71 => panels::door(id == 64, face, x, y),
                 65 => panels::ladder(face, x, y),
                 96 if face == 0 => return joinery::edge(0, x, y),
