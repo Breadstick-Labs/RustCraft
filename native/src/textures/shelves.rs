@@ -49,69 +49,59 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     }
 }
 
-// A long curl over a pair of pin knots. The lower rail starts at a
-// different cut.
-fn grain(wood: u32, x: u32, y: u32) -> i32 {
-    let u = (x + wood * 7 + y / 8 * 9) % 16;
-    let v = (y + wood * 3) % 8;
-    if wood == 12 {
-        return match (u % 5, v) {
-            (0, _) => -26,
-            (1, _) => 21,
-            (_, 1) if u < 6 => -18,
-            (_, 5) if u >= 6 => -18,
-            _ => 0,
-        };
-    }
-    let bend = match u {
-        3..=5 => 2,
-        2 | 6..=7 => 1,
-        _ => 0,
-    };
-    let band = (v + bend) % 8;
-    match (u, band) {
-        (3..=5, 4) => -31,
-        (3..=4, 5) => 15,
-        (0..=9, 1) | (11..=14, 6) => 16,
-        (_, 2) | (8..=12, 5) => -13,
-        (9..=13, 4) | (0..=4, 7) => 8,
-        _ => 0,
-    }
-}
-
+// Rails are sawn from the same boards as the neighboring planks.
+// Under the top lip the backing goes into shadow. The narrow, upright
+// dividers need a brighter edge to stand out against that lining.
 fn paint(wood: u32, face: u32, x: u32, y: u32) -> [u8; 3] {
-    let base = pigment(4354 + wood as u16);
-    let figure = grain(wood, x, y);
-    let delta = match face {
-        // Chamfer, sapwood and a fine shadow line along both inside lips.
-        0 => match y {
-            0 | 12 => 32 + figure / 2,
-            3 | 15 => -31 + figure / 2,
-            4 => -63 + figure / 3,
-            5..=11 => -41 + figure / 2,
-            _ => figure + 6,
-        },
-        1 => match y {
-            0 | 15 => 15 + figure / 2,
-            4 | 11 => 27 + figure / 2,
-            _ => figure,
-        },
-        // Vertical stock. Cut ends have nested, blunt growth rings.
-        _ if !(4..12).contains(&y) && wood != 12 => {
-            let r = x.min(15 - x).abs_diff(2).max((y % 4).abs_diff(2));
-            [-21, 9, -15, 6, -4, 12][r as usize]
+    let (base, delta) = match face {
+        0 => {
+            let board = if (4..12).contains(&y) {
+                // The lining is one unjointed panel, sawn along the grain.
+                let lining = timber::log(wood, 3, x, y);
+                let hue = pigment(4354 + wood as u16);
+                std::array::from_fn(|i| ((u16::from(lining[i]) * 2 + u16::from(hue[i])) / 3) as u8)
+            } else {
+                timber::plank(wood, x, y)
+            };
+            let inset = match y {
+                0 | 12 => 12,
+                3 | 15 => -9,
+                4 => -81,
+                5 => -59,
+                6..=11 => -40,
+                _ => 0,
+            };
+            (board, inset)
         }
-        _ => grain(wood, y, x) + if y == 4 || y == 11 { -13 } else { 10 },
+        1 => (
+            timber::plank(wood, x, y),
+            if matches!(y, 4 | 11) { 14 } else { 0 },
+        ),
+        _ if (4..12).contains(&y) => {
+            // Narrow lines of sapwood pick up a little of the face color.
+            let side = timber::log(wood, 3, x, y);
+            let board = timber::plank(wood, y, x);
+            let stock =
+                std::array::from_fn(|i| ((u16::from(side[i]) + u16::from(board[i]) * 2) / 3) as u8);
+            (
+                stock,
+                match y {
+                    4 => -28,
+                    5 | 11 => -7,
+                    _ => 6,
+                },
+            )
+        }
+        _ => (timber::log(wood, 4, x, y), if y % 4 == 3 { -19 } else { 0 }),
     };
-    std::array::from_fn(|i| {
-        let mid = i32::from(base[i]);
+    base.map(|c| {
+        let mid = i32::from(c);
         let value = if delta < 0 {
-            delta * (mid + 78) / 216
+            delta * (mid + 42) / 211
         } else {
-            delta * (330 - mid) / 180
+            delta * (305 - mid) / 175
         };
-        let tint = 0;
-        (mid + value + tint).clamp(10, 255) as u8
+        (mid + value).clamp(7, 255) as u8
     })
 }
 

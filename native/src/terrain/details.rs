@@ -17,6 +17,7 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             &BEACON
         }
         4320..=4326 => super::heads::parts(block),
+        107 => gate(block, shape),
         50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
             [_, 4, 0] => &WALL_TORCHES[0],
             [_, 4, 12] => &WALL_TORCHES[1],
@@ -229,6 +230,61 @@ const fn rotate(mut part: Bounds, mut turn: u8) -> Bounds {
         turn -= 1;
     }
     part
+}
+
+// Each leaf carries its two rails and tie through a quarter turn. The
+// support shape supplies the wall drop. Picking and collision keep using
+// the original bounds, including the full-height movement barrier.
+fn gate(block: Block, shape: &Shape) -> &'static [Bounds] {
+    const fn build(pose: u8) -> [Bounds; 8] {
+        let dip = if pose & 8 != 0 { 3 } else { 0 };
+        let mut parts = [
+            piece([0, 3, 6], [2, 15, 10]),
+            piece([14, 3, 6], [16, 15, 10]),
+            piece([2, 4, 7], [14, 7, 9]),
+            piece([2, 11, 7], [14, 14, 9]),
+            piece([6, 7, 7], [10, 11, 9]),
+            piece([0; 3], [0; 3]),
+            piece([0; 3], [0; 3]),
+            piece([0; 3], [0; 3]),
+        ];
+        if pose & 4 != 0 {
+            let mut i = 0;
+            while i < 2 {
+                let x = i as u8 * 14;
+                parts[2 + 3 * i] = piece([x, 4, 0], [x + 2, 7, 6]);
+                parts[3 + 3 * i] = piece([x, 11, 0], [x + 2, 14, 6]);
+                parts[4 + 3 * i] = piece([x, 7, 0], [x + 2, 11, 2]);
+                i += 1;
+            }
+        }
+        let mut i = 0;
+        while i < if pose & 4 != 0 { 8 } else { 5 } {
+            parts[i].min[1] -= dip;
+            parts[i].max[1] -= dip;
+            parts[i] = rotate(parts[i], pose & 3);
+            i += 1;
+        }
+        parts
+    }
+    const GATES: [[Bounds; 8]; 16] = {
+        let mut all = [[piece([0; 3], [0; 3]); 8]; 16];
+        let mut i = 0;
+        while i < 16 {
+            all[i] = build(i as u8);
+            i += 1;
+        }
+        all
+    };
+    let turn = match block.fixture_side().unwrap() {
+        [1, _, _] => 1,
+        [_, _, 1] => 2,
+        [-1, _, _] => 3,
+        _ => 0,
+    };
+    let open = block.is_open_gate();
+    let lowered = shape.parts()[0].max[1] == 13;
+    &GATES[turn + usize::from(open) * 4 + usize::from(lowered) * 8][..if open { 8 } else { 5 }]
 }
 
 // Stand the sandstone disk between two wooden yokes. Stop the bearings
@@ -933,4 +989,47 @@ mod tests {
             }
         }
     }
+}
+
+#[test]
+fn both_gate_leaves_have_openings_through_every_turn_and_wall_offset() {
+    use rustcraft_voxel::shape;
+    let mut count = 0;
+    for &b in Block::ALL.iter().filter(|b| b.launch_id() == 107) {
+        count += 1;
+        for wall in [Block::Air, Block::CobblestoneWall] {
+            let shape = shape::at(b, [wall; 4], false);
+            let model = visual_parts(b, &shape);
+            let open = b.is_open_gate();
+            let dip = if wall.is_air() { 0 } else { 3 };
+            assert_eq!(model.len(), if open { 8 } else { 5 });
+            let mut filled = [false; 4096];
+            for p in model {
+                for axis in 0..3 {
+                    assert!(p.min[axis] < p.max[axis] && p.max[axis] <= 16);
+                }
+                for x in p.min[0]..p.max[0] {
+                    for y in p.min[1]..p.max[1] {
+                        for z in p.min[2]..p.max[2] {
+                            let index = usize::from(x) + 16 * usize::from(z) + 256 * usize::from(y);
+                            assert!(!filled[index], "{b:?} overlap");
+                            filled[index] = true;
+                        }
+                    }
+                }
+            }
+            let band = |y: usize| {
+                filled[256 * y..256 * (y + 1)]
+                    .iter()
+                    .filter(|p| **p)
+                    .count()
+            };
+            assert_eq!(band(14 - dip), 16);
+            assert_eq!(band(15 - dip), 0);
+            assert_eq!(band(12 - dip), 16 + 24);
+            assert_eq!(band(9 - dip), 16 + 8);
+            assert_eq!(filled[8 + 16 * 8 + 256 * (9 - dip)], !open);
+        }
+    }
+    assert_eq!(count, 8 * rustcraft_voxel::wood::ALL.len());
 }

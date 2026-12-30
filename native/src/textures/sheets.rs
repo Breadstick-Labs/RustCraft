@@ -25,7 +25,7 @@ impl<'a> TerrainSheets<'a> {
         let flowers = pots::sheet_with_plants(pack, &variants, &canopy);
         let quarry = quarry::sheet(pack);
         let ores = ores::sheet(pack, &quarry);
-        let mut blocks = Vec::with_capacity(23);
+        let mut blocks = Vec::with_capacity(24);
         let mut top = HEIGHT;
         // Each full-width sheet starts where the preceding one ends.
         let mut stack = |lookup: Lookup, pixels: RgbaImage| {
@@ -81,6 +81,11 @@ impl<'a> TerrainSheets<'a> {
         place(chain::TOP, chain::index, chain::sheet(pack));
         place(ores::TOP, ores::index, ores);
         place(prism::TOP, prism::index, prism::sheet(pack));
+        place(
+            timber::BOARD_TOP,
+            timber::board_index,
+            timber::board_sheet(pack),
+        );
         Self {
             pack,
             blocks,
@@ -103,7 +108,7 @@ impl<'a> TerrainSheets<'a> {
 
     // Stitch virtual rows before reducing so no level needs one write per sheet.
     pub(super) fn atlas(self) -> RgbaImage {
-        let size = atlas_extent(finishes::END);
+        let size = atlas_extent(timber::END);
         let mut atlas = RgbaImage::new(size.width, size.height);
         let mut place = |top, sheet: &RgbaImage| {
             for (origin, _, data) in strips(top, sheet) {

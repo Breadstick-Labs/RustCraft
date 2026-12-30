@@ -3,17 +3,19 @@
 use super::{AXLE, Kind, cuboid};
 use crate::{
     item_art::{chest_wood, panels::Panel},
-    terrain::{BRIGHT, MINIATURE, VARIANT_TINT, Vertex},
+    terrain::{BRIGHT, MINIATURE, Vertex, face_tile},
 };
 use glam::{Quat, Vec3};
 
-fn wood(kind: Kind, gain: f32) -> [f32; 3] {
-    let species = match kind {
+fn chest_id(kind: Kind) -> u16 {
+    match kind {
         Kind::WoodBoat(id) => id.saturating_sub(10),
         Kind::ChestBoat(id) => id,
         _ => 621,
-    };
-    chest_wood(species).map(|channel| f32::from(channel) * (gain / 255.))
+    }
+}
+fn wood(kind: Kind, gain: f32) -> [f32; 3] {
+    chest_wood(chest_id(kind)).map(|channel| f32::from(channel) * (gain / 255.))
 }
 
 fn piece(mesh: &mut Vec<Vertex>, at: [f32; 3], half: [f32; 3], tint: [f32; 3]) -> &mut [Vertex] {
@@ -24,7 +26,11 @@ fn piece(mesh: &mut Vec<Vertex>, at: [f32; 3], half: [f32; 3], tint: [f32; 3]) -
 
 // Follow the long axis of each timber, including the floor. Crop short
 // sides to their height in texels instead of squeezing 16 rows into a rail.
-fn plank(mesh: &mut Vec<Vertex>, at: [f32; 3], half: [f32; 3], tint: [f32; 3]) {
+fn plank(mesh: &mut Vec<Vertex>, at: [f32; 3], half: [f32; 3], kind: Kind, gain: f32) {
+    let tint = wood(kind, gain);
+    // Only the first ten species have hulls. The raft uses lashed stems.
+    let species = usize::from(chest_id(kind).saturating_sub(621).min(9));
+    let tile = face_tile(rustcraft_voxel::wood::ALL[species].planks, 0);
     let end_to_end = half[2] > half[0];
     for (face, quad) in piece(mesh, at, half, tint).chunks_exact_mut(6).enumerate() {
         let (u, v) = match face / 2 {
@@ -38,7 +44,7 @@ fn plank(mesh: &mut Vec<Vertex>, at: [f32; 3], half: [f32; 3], tint: [f32; 3]) {
             let length = (32. * half[u]).round().clamp(1., 16.);
             let rows = (32. * half[v]).round().clamp(1., 16.);
             let uv = [from_min(u) * length, rows * (1. - from_min(v))];
-            vert.tile = 15 | VARIANT_TINT | MINIATURE | BRIGHT;
+            vert.tile = tile | MINIATURE | BRIGHT;
             vert.set_uv([uv[0] / 16., 1. - uv[1] / 16.]);
         }
     }
@@ -117,18 +123,13 @@ pub(super) fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
 
 fn hull(mesh: &mut Vec<Vertex>, kind: Kind) {
     piece(mesh, [0., 0.04, 0.], [0.449, 0.04, 0.769], wood(kind, 0.62));
-    plank(
-        mesh,
-        [0., 0.113, 0.],
-        [0.405, 0.033, 0.688],
-        wood(kind, 0.87),
-    );
+    plank(mesh, [0., 0.113, 0.], [0.405, 0.033, 0.688], kind, 0.87);
     for side in [-1., 1.] {
         for (offset, half) in [
             ([0., 0.22, side * 0.739], [0.396, 0.166, 0.061]),
             ([side * 0.448, 0.22, 0.], [0.052, 0.166, 0.79]),
         ] {
-            plank(mesh, offset, half, wood(kind, 1.));
+            plank(mesh, offset, half, kind, 1.);
             piece(
                 mesh,
                 [offset[0], 0.403, offset[2]],
@@ -156,12 +157,7 @@ fn hull(mesh: &mut Vec<Vertex>, kind: Kind) {
     };
     for index in 0..kind.seat_count() {
         let z = view.seat(index).unwrap()[2];
-        plank(
-            mesh,
-            [0., 0.249, z],
-            [0.399, 0.026, 0.119],
-            wood(kind, 1.07),
-        );
+        plank(mesh, [0., 0.249, z], [0.399, 0.026, 0.119], kind, 1.07);
     }
 }
 
@@ -259,6 +255,27 @@ fn cart(mesh: &mut Vec<Vertex>) {
                 [side * 0.408, 0.049, end * AXLE],
                 [0.021, 0.031, 0.042],
                 [0.33, 0.35, 0.38],
+            );
+        }
+    }
+}
+
+#[test]
+fn plain_and_chest_hulls_draw_the_same_boards_as_the_block() {
+    for species in 0..10 {
+        let plank = rustcraft_voxel::wood::ALL[species].planks;
+        let tile = face_tile(plank, 0) | MINIATURE | BRIGHT;
+        let plain = if species == 0 {
+            Kind::Boat
+        } else {
+            Kind::WoodBoat(631 + species as u16)
+        };
+        for kind in [plain, Kind::ChestBoat(621 + species as u16)] {
+            let mut hull = Vec::new();
+            build_vehicle(&mut hull, kind);
+            assert_eq!(
+                hull.iter().filter(|v| v.tile == tile).count(),
+                (5 + kind.seat_count()) * 36
             );
         }
     }
