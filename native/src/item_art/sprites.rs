@@ -2,7 +2,6 @@
 //! Each icon is rasterized once. A portrait includes its own colored edge.
 use super::*;
 use crate::textures::Sheet;
-mod amber;
 mod ancient;
 mod aquatic;
 mod archaeology;
@@ -33,12 +32,10 @@ mod ocean;
 #[cfg(test)]
 mod operator;
 mod powders;
-mod prism;
 mod relic;
 mod shields;
 pub(crate) use shields::painted_shield;
 mod resources;
-mod scrap;
 mod scutes;
 mod stencils;
 
@@ -411,6 +408,21 @@ fn draw(c: &mut Sprite, s: Stack) {
         675..=677 => relic::draw(c, id),
         680..=682 | 693..=699 | 730..=743 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
+        263..=266
+        | 318
+        | 336
+        | 337
+        | 348
+        | 371
+        | 388
+        | 405
+        | 452
+        | 560
+        | 603..=606
+        | 644..=649
+        | 653..=656
+        | 775
+        | 818 => resources::draw(c, s),
         259 => c.cutout(&IMPLEMENTS, 0),
         359 => c.cutout(&IMPLEMENTS, 1),
         261 => c.cutout(&IMPLEMENTS, 2),
@@ -429,7 +441,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         729 => materials::tide(c),
         744..=760 => inlays::template(c, id),
         765..=774 => stencils::draw(c, id),
-        775 => materials::lapis(c),
         780..=796 => travel::bundle(c, id),
         816 => materials::armor_stand(c),
         260 | 322 => food::apple(c, id == 322),
@@ -524,11 +535,6 @@ fn draw(c: &mut Sprite, s: Stack) {
 
         262 => elixirs::arrow(c, s),
 
-        263 => materials::coal(c, s.is_variant("charcoal")),
-        264 => materials::diamond(c),
-        388 => materials::emerald(c),
-        560 => materials::quartz(c),
-        265 | 266 => materials::ingot(c, id == 266),
         280 | 352 | 369 => materials::rod(c, id),
         281 | 282 => food::bowl(c, id == 282),
         287 => materials::string(c),
@@ -540,15 +546,12 @@ fn draw(c: &mut Sprite, s: Stack) {
         297 => food::bread(c),
         662 => gear::upgrade(c),
         298..=317 | 668..=671 | 725..=728 => gear::armor(c, id),
-        318 => materials::flint(c),
         319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
         323 | 600 => inscriptions::board(c, s),
         214 => inscriptions::chain(c),
         254 => copper::chain(c, s.meta as usize % 4),
-        452 => inscriptions::nugget(c),
         601 => inscriptions::ink(c),
-        603..=606 => copper::draw(c, id),
         228 => copper::door(c, s.meta as usize % 4),
         203 => fittings::bamboo(c),
         210 => hopper::draw(c),
@@ -571,10 +574,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         526..=530 => barding::shell(c, s),
         515..=522 | 524 | 525 => aquatic::draw(c, id),
         331 => powders::redstone(c),
-        332 | 337 | 341 => materials::ball(c, id),
+        332 | 341 => materials::ball(c, id),
         333 | 621..=641 => fittings::boat(c, id),
-        644..=646 | 656 => resources::draw(c, id),
-        647 => scrap::draw(c),
         // A single flared valve, tilted to show its violet lining.
         683 => c.stamp(
             [1, 2],
@@ -602,9 +603,7 @@ fn draw(c: &mut Sprite, s: Stack) {
                 [250, 218, 234],
             ],
         ),
-        648 | 649 => prism::draw(c, id),
         650 | 651 => chorus::draw(c, id),
-        653..=655 => amber::draw(c, id),
         642 => c.stamp(
             [1, 1],
             &[
@@ -638,30 +637,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         ),
 
         334 => fittings::leather(c),
-        336 => materials::brick(c),
-        405 => c.stamp(
-            [1, 3],
-            &[
-                b".......3444...",
-                b".....3442334..",
-                b"...3443322234.",
-                b".3442222333324",
-                b"43222333211120",
-                b"24433211110120",
-                b"12321110011120",
-                b".121110011110.",
-                b"..121111000...",
-                b"...12000......",
-                b"....0.........",
-            ],
-            &[
-                [38, 17, 29],
-                [69, 25, 38],
-                [101, 38, 51],
-                [139, 59, 66],
-                [207, 111, 91],
-            ],
-        ),
+
         338 => harvest::cane(c),
         339 => keepsakes::paper(c),
         340 => keepsakes::book(c),
@@ -675,7 +651,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         708 if s.meta < 16 => barding::harness(c, s.meta as usize),
 
         347 => keepsakes::clock(c),
-        348 => powders::glowstone(c),
         349 | 350 => food::fish(c, id == 350),
         351 if s.is_variant("bone_meal") => materials::bone_meal(c),
         351 => materials::dye(c, u64::from(s.dye_color().unwrap_or_default())),
@@ -692,7 +667,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         367 => food::spoiled(c),
         368 => materials::pearl(c),
         370 => materials::tear(c),
-        371 => materials::nugget(c),
         372 => harvest::wart(c),
         373 | 374 | 580 | 620 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
@@ -710,7 +684,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         602 => aquatic::glow_ink(c),
         2256..=2278 => keepsakes::disc(c, id),
         817 => travel::fragment(c),
-        818 => travel::echo(c),
         819 => travel::recovery(c),
         800..=815 => furniture::cushion(c, id),
         838..=839 => furniture::frame(c, id == 839),
