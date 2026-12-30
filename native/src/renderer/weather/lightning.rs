@@ -12,7 +12,9 @@ pub(crate) struct Flash {
 impl Flash {
     pub(crate) fn at(strike: Option<Lightning>, tick: u64) -> Option<Self> {
         let strike = strike?;
-        let echo = match tick.saturating_sub(strike.tick) {
+        // Match the wrapping world clock. A strike ahead of the view's
+        // tick must not light a frame before the bolt actually lands.
+        let echo = match tick.wrapping_sub(strike.tick) {
             0..=2 => false,
             5..=6 => true,
             _ => return None,
@@ -78,6 +80,15 @@ mod tests {
             tick: 120,
         });
         assert!(Flash::at(None, 120).is_none());
+        assert!(Flash::at(event, 119).is_none());
+        assert!(Flash::at(event, 0).is_none());
+        let rollover = Some(Lightning {
+            at: [0, 77, 0],
+            tick: u64::MAX,
+        });
+        assert_eq!(Flash::at(rollover, 0).unwrap().alpha(), 62);
+        assert_eq!(Flash::at(rollover, 4).unwrap().alpha(), 29);
+        assert!(Flash::at(rollover, 6).is_none());
         for dt in 0..10 {
             assert_eq!(
                 Flash::at(event, 120 + dt).map(|f| f.alpha()),
