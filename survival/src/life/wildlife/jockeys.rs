@@ -710,6 +710,7 @@ impl Life {
         if mix(draw ^ 0x562) % 10_000 >= 1000
             || self.entities.len() > 254
             || !self.may_spawn(CamelHusk)
+            || !self.may_spawn(Parched)
         {
             return;
         }
