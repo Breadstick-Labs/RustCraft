@@ -7,7 +7,7 @@ use crate::alchemy::ICE_BALL;
 #[derive(Clone, Copy, Debug)]
 pub(in crate::life) struct Hit {
     pub at: Point,
-    pub support: Option<Cell>,
+    pub support: Option<(Cell, Point)>,
     pub reflector: Option<u64>,
     pub damage: u8,
     pub push: Point,
@@ -74,7 +74,7 @@ impl Shot {
         )?;
         let (body, support) = match target {
             flight::Strike::Body(b) => (Some(b), None),
-            flight::Strike::Block(p) => (None, Some(p)),
+            flight::Strike::Block(p, face) => (None, Some((p, face))),
         };
         let [x, y, z] = self.velocity;
         let horizontal = x.hypot(z);

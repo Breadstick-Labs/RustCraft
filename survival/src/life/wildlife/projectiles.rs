@@ -1,6 +1,6 @@
 //! Resolve creature interactions after every member of the group has decided.
 use super::*;
-use crate::life::mechanisms::cart_ignition;
+use crate::life::mechanisms::{TargetHit, cart_ignition};
 use brain::Focus;
 use rustcraft_voxel::machines::Blast;
 
@@ -540,20 +540,21 @@ impl Life {
                 && let Some(hit) = &wall
                 && w.loaded_block(hit.support)
                     .is_some_and(|b| b.launch_id() == 4287)
-                && self
-                    .machines
-                    .hit_target(w, hit.support, hit.at, arrow, self.time)
-                && w.loaded_block(hit.support) == Some(Block::target(15))
-                && let Some(owner) = flight.spell_owner(shot)
-                && crate::life::mechanisms::shooter_distance(
-                    players,
-                    owner,
-                    hit.at,
-                    Some(&flight.wind_start(hit.at)),
-                ) >= 30.
             {
-                self.achievements
-                    .award(owner, crate::progress::Goal::Bullseye);
+                TargetHit {
+                    block: hit.support,
+                    at: hit.at,
+                    arrow,
+                    owner: flight.spell_owner(shot),
+                    origin: Some(flight.wind_start(hit.at)),
+                }
+                .apply(
+                    w,
+                    self.time,
+                    &mut self.machines,
+                    players,
+                    &mut self.achievements,
+                );
             }
             if spells && (wall.is_some() || sweep.hit.is_some()) {
                 match shot {

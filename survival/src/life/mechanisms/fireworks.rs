@@ -181,6 +181,24 @@ impl Life {
                     owner,
                     false,
                 ) {
+                    if let Some((block, at)) = c.support
+                        && w.loaded_block(block).is_some_and(|b| b.launch_id() == 4287)
+                    {
+                        TargetHit {
+                            block,
+                            at,
+                            arrow: false,
+                            owner,
+                            origin: self.arrow_starts.get(&e.id).copied(),
+                        }
+                        .apply(
+                            w,
+                            self.time,
+                            &mut self.machines,
+                            observers,
+                            &mut self.achievements,
+                        );
+                    }
                     e.at = c.at;
                     hit = true;
                 } else {
@@ -202,6 +220,7 @@ impl Life {
                 continue;
             }
             self.throwers.remove(&e.id);
+            self.arrow_starts.remove(&e.id);
             let Some(rocket) = Rocket::read(meta).filter(|r| r.stars > 0) else {
                 e.health = 0;
                 continue;
