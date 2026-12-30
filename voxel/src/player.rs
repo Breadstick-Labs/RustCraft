@@ -427,7 +427,9 @@ impl Player {
             world.loaded(crate::ChunkPos::at(x, z)).is_some()
         });
         let was_grounded = self.grounded;
-        let can_step = self.grounded && !jump && !self.prone();
+        // A crawler cannot jump, but may still step onto a thin layer
+        // when the low hull fits throughout the rise.
+        let can_step = self.grounded && !jump;
         let traction = honey_factor(world, self.feet);
         let soul = control.soul_speed > 0
             && !wet
@@ -812,7 +814,9 @@ impl Player {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
                             let raised = next + Vec3::Y * rise;
-                            if !blocked(world, p + Vec3::Y * rise) && !blocked(world, raised) {
+                            if !self.blocked_at(world, p + Vec3::Y * rise)
+                                && !self.blocked_at(world, raised)
+                            {
                                 p = raised;
                                 if let Some((top, _)) = contact::floor_below(world, p, 0.125) {
                                     p.y = top;
