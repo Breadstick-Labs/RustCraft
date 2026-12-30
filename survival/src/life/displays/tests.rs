@@ -31,18 +31,53 @@ fn wall_scene() -> (World, Life, Explorer, Player) {
     (w, Life::default(), Explorer::default(), player)
 }
 
-fn press_wall(w: &mut World, life: &mut Life, a: &mut Explorer, player: &Player, cmd: Command) {
+fn wall_aim(w: &mut World, player: &Player) -> Aim {
     let ray = player.target(w).unwrap();
     let hit = (ray.cell.to_array(), ray.previous.to_array());
     assert_eq!(hit, ([8, 116, 7], WALL_FRAME));
-    let aim = Aim {
+    Aim {
         feet: player.feet,
         direction: player.forward().to_array(),
         hit: Some(hit),
         slot: player.slot,
         can_place: true,
-    };
+    }
+}
+
+fn press_wall(w: &mut World, life: &mut Life, a: &mut Explorer, player: &Player, cmd: Command) {
+    let aim = wall_aim(w, player);
     life.act_from(w, a, aim, false, Some(cmd), Some(player));
+}
+
+#[test]
+fn holding_attack_after_popping_an_item_leaves_the_frame_and_backing_intact() {
+    for (mode, frame) in [(Mode::Creative, 838), (Mode::Survival, 839)] {
+        let (mut w, mut life, mut a, p) = wall_scene();
+        a.mode = mode;
+        for id in [frame, 264] {
+            a.pack.items.belt[0] = Some(Stack::one(id));
+            press_wall(&mut w, &mut life, &mut a, &p, Command::Use);
+        }
+        assert_eq!(
+            life.furnishings.frames[&WALL_FRAME].item,
+            Some(Stack::one(264))
+        );
+        a.pack.items.belt[0] = Some(Stack::one(278));
+        let aim = wall_aim(&mut w, &p);
+        life.act_from(&mut w, &mut a, aim, true, Some(Command::Attack), Some(&p));
+        assert_eq!(life.furnishings.frames[&WALL_FRAME].item, None);
+        for _ in 0..15 {
+            life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
+            assert_eq!(a.mining_cell(), None);
+        }
+        assert_eq!(w.get(8, 116, 7), Block::Stone);
+        assert!(life.furnishings.frames.contains_key(&WALL_FRAME));
+        press_wall(&mut w, &mut life, &mut a, &p, Command::Attack);
+        assert!(!life.furnishings.frames.contains_key(&WALL_FRAME));
+        assert_eq!(w.get(8, 116, 7), Block::Stone);
+        life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
+        assert!(w.get(8, 116, 7) == Block::Air || a.mining_cell() == Some([8, 116, 7]));
+    }
 }
 
 #[test]

@@ -4146,6 +4146,12 @@ impl Life {
                 }
                 return Some(out);
             }
+            // Attack pops the displayed item once. While the same face is
+            // still covered, holding the button cannot mine its backing.
+            if mining && aim.hit.and_then(|hit| self.frame_on_face(hit)).is_some() {
+                a.reset_mining();
+                return Some(out);
+            }
             if attack && aim.hit.is_none() {
                 a.record_attack(self.time);
             }
