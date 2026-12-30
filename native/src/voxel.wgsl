@@ -2758,6 +2758,11 @@ fn block_color(
         // The pale ridges catch a slow travelling reflection.
         result *= 1. + 0.1 * sin(tick * 0.15 + uv.y * 6.283185);
     }
+    if tile >= 2633u && tile < 2683u {
+        // Thin blades transmit light on either side of the crossed
+        // planes. Let the water and local light shade them once.
+        result = mix(base, texel.rgb, 1. - smoothstep(36., 95., dist));
+    }
     if tile == 2689u {
         // Only a submerged pickle has a luminous siphon.
         result = texel.rgb;
