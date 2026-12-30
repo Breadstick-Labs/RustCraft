@@ -2341,84 +2341,94 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     return uv;
 }
 
+// Half-open material ranges. Both tests are cheap and side-effect free,
+// so use & and | to avoid a chain of branches per fragment on WebGPU.
+fn in_range(value: u32, first: u32, end: u32) -> bool {
+    return (value >= first) & (value < end);
+}
+
 fn has_cutout(id: u32) -> bool {
-    return id == 20u || id == 30u || id == 51u || id == 52u || id == 106u
-        || id == 64u || id == 65u || id == 71u || id == 96u || id == 101u || id == 102u || id == 111u
-        || id == 6u || id == 31u || id == 32u || (id >= 37u && id <= 40u)
-        || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u || id == 124u;
+    let ids = vec4u(id);
+    return any(ids == vec4u(6u, 20u, 30u, 31u))
+        | any(ids == vec4u(32u, 51u, 52u, 59u))
+        | any(ids == vec4u(64u, 65u, 71u, 83u))
+        | any(ids == vec4u(96u, 101u, 102u, 104u))
+        | any(ids == vec4u(105u, 106u, 111u, 115u))
+        | (id == 124u) | in_range(id, 37u, 41u);
 }
 
 // Material selectors 400..433 are skins and 480 is the sprite sheet.
 // The four turns of each glaze share one physical tile at atlas y=400.
 fn glazed(tile: u32) -> bool {
-    return tile >= 434u && tile < 499u && tile != 480u;
+    return in_range(tile, 434u, 499u) & (tile != 480u);
 }
 
 fn canopy(tile: u32) -> bool {
-    return tile >= 624u && tile < 720u;
+    return in_range(tile, 624u, 720u);
 }
 
 fn timber(tile: u32) -> bool {
-    return tile >= 528u && tile < 624u;
+    return in_range(tile, 528u, 624u);
 }
 
 fn masonry(tile: u32) -> bool {
-    return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
+    return in_range(tile, 499u, 509u) | in_range(tile, 512u, 517u);
 }
 
 fn quarry(tile: u32) -> bool {
-    return tile >= 720u && tile <= 848u;
+    return in_range(tile, 720u, 849u);
 }
 
 fn garden(tile: u32) -> bool {
-    return tile >= 864u && tile <= 870u;
+    return in_range(tile, 864u, 871u);
 }
 
 fn lush(tile: u32) -> bool {
-    return tile >= 896u && tile < 960u;
+    return in_range(tile, 896u, 960u);
 }
 
 fn joinery(tile: u32) -> bool {
-    return tile >= 1024u && tile < 1342u;
+    return in_range(tile, 1024u, 1342u);
 }
 
 fn stonecutter(tile: u32) -> bool {
-    return tile >= 517u && tile <= 523u;
+    return in_range(tile, 517u, 524u);
 }
 
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
 fn reef(tile: u32) -> bool {
-    return tile >= 1440u && tile < 1480u;
+    return in_range(tile, 1440u, 1480u);
 }
 
 fn copper(tile: u32) -> bool {
-    return tile >= 1480u && tile < 1576u;
+    return in_range(tile, 1480u, 1576u);
 }
 
 fn ancient_plant(tile: u32) -> bool {
-    return tile >= 3561u && tile < 3585u;
+    return in_range(tile, 3561u, 3585u);
 }
+
 fn relic(tile: u32) -> bool {
-    return tile >= 3145u && tile < 3205u;
+    return in_range(tile, 3145u, 3205u);
 }
 
 fn ocean(tile: u32) -> bool {
-    return tile >= 2633u && tile < 2697u;
+    return in_range(tile, 2633u, 2697u);
 }
 
 fn indicator(tile: u32) -> bool {
-    return tile >= 3945u && tile < 3963u;
+    return in_range(tile, 3945u, 3963u);
 }
 
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || relic(tile) || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
-        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
-        || (tile >= 1576u && tile < 1625u) || (tile >= 1625u && tile < 1631u)
-        || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
-        || (tile >= 1792u && tile < 1817u)
-        || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 4089u);
+    return (tile < 400u) | glazed(tile) | masonry(tile) | stonecutter(tile)
+        | timber(tile) | canopy(tile) | quarry(tile) | garden(tile) | lush(tile) | joinery(tile)
+        | in_range(tile, 1344u, 1348u) | in_range(tile, 1408u, 1411u)
+        | reef(tile) | copper(tile) | in_range(tile, 1576u, 1631u)
+        | in_range(tile, 1696u, 1707u) | in_range(tile, 1712u, 1789u)
+        | in_range(tile, 1792u, 1817u) | in_range(tile, 1826u, 1924u)
+        | in_range(tile, 1929u, 4089u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -2510,13 +2520,10 @@ fn block_color(
     if plain_face(s.tile) {
         if dist >= 95. { return vec4(base, 1.); }
         let coords = planar(s.pos, normal);
-        var pixel: vec4<f32>;
+        var pixel = face_sample(origin, tile_pos(coords - area.offset), area.lod);
         if any(area.offset != vec2(0.)) {
-            let a = face_sample(origin, tile_pos(coords - area.offset), area.lod);
-            let b = face_sample(origin, tile_pos(coords + area.offset), area.lod);
-            pixel = 0.5 * (a + b);
-        } else {
-            pixel = face_sample(origin, tile_pos(coords), area.lod);
+            let other = face_sample(origin, tile_pos(coords + area.offset), area.lod);
+            pixel = 0.5 * (pixel + other);
         }
         let color = pixel.rgb * face * (1. + mottling);
         return vec4(mix(base, color, pixel.a * (1. - smoothstep(36., 95., dist))), 1.);
@@ -3288,15 +3295,6 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     if !front && !(camera.range_data.z == 1. && (block_id == 8u || block_id == 9u)) {
         discard;
     }
-    if (tile == 510u || tile == 511u) && s.layers.x == DRAGON_SCALE {
-        let ink = textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
-        if ink.a == 0. { discard; }
-        var lit = s;
-        if (u32(round(ink.a * 255.)) & 4u) != 0u { lit.light = 512u; }
-        var hide = ink.rgb * s.color;
-        if s.layers.y != 0u { hide = mix(hide, vec3(1., 0., 0.), 77. / 255.); }
-        return illuminate(lit, hide, view, dist);
-    }
     if abs(normal.y) < 0.1 && block_id == 2u {
         let rim = 0.8 + 0.12 * hash(vec3(fine.x, 0., fine.z));
         if fract(inside.y) > rim {
@@ -3307,9 +3305,19 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
     }
 
+    // Decide which paint receives ambient shading before applying
+    // world light and fog once to the resulting color.
+    var surface_light = s;
     var alpha = 1.;
     let textured = has_block_texture(tile);
-    if textured {
+    if (tile == 510u || tile == 511u) && s.layers.x == DRAGON_SCALE {
+        let ink = textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
+        if ink.a == 0. { discard; }
+        if (u32(round(ink.a * 255.)) & 4u) != 0u { surface_light.light = 512u; }
+        base = ink.rgb * s.color;
+        if s.layers.y != 0u { base = mix(base, vec3(1., 0., 0.), 77. / 255.); }
+        surface_light.ambient = 1.;
+    } else if textured {
         let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u, footprint(dx, dy, normal, s.tile));
         base = painted.rgb;
         alpha = painted.a;
@@ -3318,9 +3326,9 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         // Cut out the center of bubbles and gaps between flying pixels.
         let particle = textureLoad(items, vec2<i32>(floor(s.face_uv)), 0);
         if particle.a < 0.5 { discard; }
-        var lit = s;
-        lit.light = 512u;
-        return illuminate(lit, s.color * particle.rgb, view, dist);
+        base = s.color * particle.rgb;
+        surface_light.light = 512u;
+        surface_light.ambient = 1.;
     } else if tile == 480u {
         // Page UVs count from the last corner. Other sprites use
         // absolute addresses, with z=2 reserved for luminous panels.
@@ -3332,9 +3340,8 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         }
         base = pixel.rgb;
         if s.color.z > 1.5 {
-            var lit = s;
-            lit.light = 512u;
-            return illuminate(lit, base, view, dist);
+            surface_light.light = 512u;
+            surface_light.ambient = 1.;
         }
     } else if tile >= 400u && tile < 434u {
         base = skin_color(s, i32(tile - 400u));
@@ -3348,13 +3355,12 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     // surfaces still use the cluster's real light level, even at night.
     // Preserve fog and water tint for the siphon and lichen flecks too.
     if indicator(tile) || tile == 2271u || tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
-        var glowing = s;
-        glowing.light = 512u;
-        return illuminate(glowing, base, view, dist);
+        surface_light.light = 512u;
+        surface_light.ambient = 1.;
+        alpha = 1.;
     }
     // Coals and tongues emit their own light. The surrounding timber and
     // ground still sample the ordinary level 15 or soul level 10 field.
-    var surface_light = s;
     if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u || tile == 153u || tile == 2332u {
         surface_light.light = 512u;
     }
@@ -3413,7 +3419,7 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
             base *= 1.15 + 0.16 * sin(camera.realm.y * 24000. * 0.314159);
         }
     }
-    let lit = illuminate(surface_light, base * s.ambient, view, dist);
+    let lit = illuminate(surface_light, base * surface_light.ambient, view, dist);
     // Keep the cyan signal legible in a dark cave. Only the bright
     // tips, rings and lips glow, never the shell or amethyst input.
     if tile == 3349u || tile == 3354u || tile == 3365u || tile == 3369u
