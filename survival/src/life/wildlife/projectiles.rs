@@ -287,7 +287,7 @@ impl Life {
         let mut cart_hits = Vec::new();
         let mut skulls = Vec::new();
         enum ImpactEffect {
-            Fireball(Point),
+            Fireball(Point, Option<u64>),
             Flame(Point, bool),
             Wind(wind::Burst),
         }
@@ -506,7 +506,7 @@ impl Life {
                         cart_hits.push(cart_ignition::Hit::Ignite(view.id, None));
                     }
                     if shot == Some(ShotKind::Fireball) {
-                        effects.push(ImpactEffect::Fireball(e.at));
+                        effects.push(ImpactEffect::Fireball(e.at, flight.deflected));
                     }
                 }
                 self.apiary.shooters.remove(&e.id);
@@ -578,7 +578,9 @@ impl Life {
                             .and_then(|(id, kind)| (kind == Creature::Wither).then_some(id));
                         skulls.push((e.at, shot == Some(ShotKind::BlueSkull), sweep.hit, shooter))
                     }
-                    Some(ShotKind::Fireball) => effects.push(ImpactEffect::Fireball(e.at)),
+                    Some(ShotKind::Fireball) => {
+                        effects.push(ImpactEffect::Fireball(e.at, flight.deflected))
+                    }
                     Some(ShotKind::WindCharge) => {
                         let origin = wall
                             .as_ref()
@@ -969,7 +971,7 @@ impl Life {
         for effect in effects {
             match effect {
                 ImpactEffect::Wind(burst) => self.wind_impact(w, burst, players),
-                ImpactEffect::Fireball(point) => self.large_fireball_impact(w, point),
+                ImpactEffect::Fireball(point, owner) => self.large_fireball_impact(w, point, owner),
                 ImpactEffect::Flame(point, mechanical) => {
                     self.ignite_fireball(w, cell(point), mechanical)
                 }
@@ -992,12 +994,14 @@ impl Life {
         }
     }
 
-    fn large_fireball_impact(&mut self, w: &mut World, point: Point) {
+    fn large_fireball_impact(&mut self, w: &mut World, point: Point, owner: Option<u64>) {
         let (blast, reached) = if self.rules.mob_griefing {
-            self.machines.detonate_fireball(w, point, self.time)
+            self.machines
+                .detonate_fireball_from(w, point, self.time, owner)
         } else {
             let mut blast = self.mob_blast(w, point, 1);
             blast.loaded_only = true;
+            blast.player = owner;
             (blast, Default::default())
         };
         self.apply_blast_from(w, blast, mechanisms::BlastSource::OtherMob);

@@ -17,8 +17,9 @@ fn overdue_tnt_survives_reload_and_finishes_once_in_ignition_order() {
     for i in 0..150 {
         let p = [i % 15 - 7, 119, i / 15 - 5];
         place(&mut w, &mut m, p, Block::Tnt, [0, -1, 0]);
-        assert!(m.prime(&mut w, p, u64::from(i >= 140)));
-        expected.push(p);
+        let player = (i % 3 != 1).then_some(i as u64);
+        assert!(m.prime_from(&mut w, p, u64::from(i >= 140), player));
+        expected.push((p, player));
     }
     m.tick(&mut w, 79);
     assert!(m.take_effects().is_empty());
@@ -29,7 +30,7 @@ fn overdue_tnt_survives_reload_and_finishes_once_in_ignition_order() {
             let Effect::Blast(b) = effect else {
                 panic!("unexpected effect")
             };
-            seen.push(b.at);
+            seen.push((b.at, b.player));
         }
         assert_eq!(seen.len(), expected.len().min((tick as usize - 79) * 64));
         if tick == 80 {
@@ -37,6 +38,47 @@ fn overdue_tnt_survives_reload_and_finishes_once_in_ignition_order() {
         }
     }
     assert_eq!(seen, expected);
+}
+
+#[test]
+fn separate_fuses_in_one_cell_keep_their_owners_through_reload_and_chaining() {
+    let mut w = World::new(3);
+    let mut m = Machines::default();
+    let p = [15, 119, 0];
+    let other = [17, 119, 0];
+    for owner in [Some(0), None, Some(18)] {
+        if owner.is_some() {
+            place(&mut w, &mut m, p, Block::Tnt, [0, -1, 0]);
+            assert!(m.prime_from(&mut w, p, 0, owner));
+        } else {
+            m.dispense_tnt(&mut w, p, 0);
+        }
+    }
+    place(&mut w, &mut m, other, Block::Tnt, [0, -1, 0]);
+    let saved = serde_json::to_value(&m).unwrap();
+    assert_eq!(
+        saved["fuses"]["80"][1],
+        serde_json::json!(p),
+        "bare legacy cell"
+    );
+    m = serde_json::from_value(saved).unwrap();
+    m.assign_solo_fuses(41);
+    assert!(m.primed(79).eq([(p, 1); 3]));
+    m.tick(&mut w, 80);
+    let players = m
+        .take_effects()
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::Blast(b) => Some((b.at, b.player)),
+            _ => None,
+        });
+    assert!(players.eq([(p, Some(41)), (p, None), (p, Some(18))]));
+    m = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+    m.tick(&mut w, 120);
+    assert!(
+        matches!(&m.take_effects()[..], [Effect::Blast(b)] if b.at == other && b.player == Some(41))
+    );
+    assert_eq!(m.primed(120).count(), 0);
 }
 
 #[test]

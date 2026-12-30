@@ -126,6 +126,7 @@ impl Life {
         self.raids.assign_solo_owner(owner);
         self.pickups.assign_solo_owner(owner);
         self.recent_hits.assign_solo_owner(owner);
+        self.machines.assign_solo_fuses(owner);
         self.alchemy.assign_solo_owner(owner);
         self.relics.assign_solo_owner(owner);
         self.afflictions.assign_solo_owner(owner);

@@ -78,20 +78,42 @@ pub(super) enum BlastSource {
 
 // The direct hit already went through normal guard resolution. Only other
 // victims can take blast damage. Preserve the attacker through the actor phase.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct MobBlast {
-    pub(super) direct_player: Option<u64>,
-    wither: Option<u64>,
+#[derive(Clone, Copy, Debug)]
+pub(super) enum BlastAttack {
+    Player(u64),
+    Mob,
+    Wither {
+        direct_player: Option<u64>,
+        shooter: Option<u64>,
+    },
 }
 
-impl MobBlast {
+impl BlastAttack {
+    pub(super) fn hit_directly(self, owner: u64) -> bool {
+        matches!(self, Self::Wither { direct_player: Some(id), .. } if id == owner)
+    }
+
+    pub(super) fn source(self) -> Combatant {
+        match self {
+            Self::Player(id) => Combatant::Player(id),
+            Self::Wither {
+                shooter: Some(id), ..
+            } => Combatant::Mob(id),
+            _ => Combatant::UnidentifiedMob,
+        }
+    }
+
     pub(super) fn record(
         self,
         attacks: &mut std::collections::BTreeMap<u64, (u64, u64)>,
         victim: u64,
         now: u64,
     ) {
-        if let Some(source) = self.wither {
+        if let Self::Wither {
+            shooter: Some(source),
+            ..
+        } = self
+        {
             attacks.insert(victim, (source, now));
         } else {
             attacks.remove(&victim);
@@ -1170,19 +1192,23 @@ impl Life {
         blast: rustcraft_voxel::machines::Blast,
         source: BlastSource,
     ) {
-        let attacker = match source {
-            BlastSource::Wither { direct, shooter } => Some(MobBlast {
-                direct_player: match direct {
-                    Some(BodyHit::Player(id)) => Some(id),
-                    _ => None,
-                },
-                wither: shooter,
-            }),
-            BlastSource::Charged(_) | BlastSource::OtherMob => Some(MobBlast::default()),
-            _ => None,
+        let attacker = if let Some(owner) = blast.player {
+            Some(BlastAttack::Player(owner))
+        } else {
+            match source {
+                BlastSource::Wither { direct, shooter } => Some(BlastAttack::Wither {
+                    direct_player: match direct {
+                        Some(BodyHit::Player(owner)) => Some(owner),
+                        _ => None,
+                    },
+                    shooter,
+                }),
+                BlastSource::Charged(_) | BlastSource::OtherMob => Some(BlastAttack::Mob),
+                _ => None,
+            }
         };
         if let Some(hit) = attacker {
-            self.mob_blasts.insert(self.blasts.len(), hit);
+            self.blast_attacks.insert(self.blasts.len(), hit);
         }
         self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
@@ -1251,11 +1277,19 @@ impl Life {
                 .alchemy
                 .physical_hit(entity, damage, &mut self.recovery);
             rescue::hands!(self).injure(entity, damage, &mut self.alchemy);
-            if landed
+            if before > 0
+                && landed
                 && matches!(entity.body, Body::Creature(_) | Body::Young(_))
                 && let Some(hit) = attacker
             {
-                self.recent_hits.mob_hit(entity.id);
+                if let BlastAttack::Player(owner) = hit {
+                    // Settlement, including a totem save or later death,
+                    // belongs to the ordinary creature death pass.
+                    self.recent_hits
+                        .credit(entity.id, self.time, owner, true, false);
+                } else {
+                    self.recent_hits.mob_hit(entity.id);
+                }
                 hit.record(&mut self.flowers.rose_mobs, entity.id, self.time);
             }
             // Select one newly killed victim per charged creeper. Rank by ID

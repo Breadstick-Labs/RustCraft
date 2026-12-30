@@ -1,4 +1,4 @@
-use super::{Cell, Machines, offset, read};
+use super::{Cell, Fuse, Machines, offset, read};
 use crate::{Block, World};
 use std::collections::{BTreeMap, BTreeSet};
 mod exposure;
@@ -10,6 +10,8 @@ mod impacts;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Blast {
     pub at: Cell,
+    /// Player who lit this charge or caused the burst. Host simulation only.
+    pub player: Option<u64>,
     /// Entity bursts need not be centered in their event cell.
     pub center: [f32; 3],
     pub power: f32,
@@ -589,7 +591,7 @@ fn empty_upper_half_preserves_chain_timing_and_actor_exposure() {
     let final_rng = (0..1352).fold(seed, |rng, _| {
         rng.wrapping_mul(6364136223846793005).wrapping_add(1)
     });
-    assert_eq!(m.fuses[&(57 + 10 + final_rng % 20)][0], tnt);
+    assert_eq!(m.fuses[&(57 + 10 + final_rng % 20)][0], Fuse::Unowned(tnt));
 }
 
 enum Terrain<'a> {
@@ -602,21 +604,50 @@ impl Machines {
     /// Sample the surface of the launch simulation's 16³ direction cube.
     /// All rays see the original terrain before any affected block is changed.
     pub fn detonate(&mut self, w: &mut World, p: Cell, power: u8, time: u64) -> Blast {
+        self.detonate_from(w, p, power, time, None)
+    }
+
+    pub(super) fn detonate_from(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        power: u8,
+        time: u64,
+        player: Option<u64>,
+    ) -> Blast {
         self.burst(
             w,
-            p,
-            p.map(|n| n as f32 + 0.5),
+            (p, p.map(|n| n as f32 + 0.5)),
             f32::from(power),
             time,
             Terrain::Ordinary,
+            player,
         )
     }
 
     /// Keep the block used for event routing and randomness, but cast
     /// terrain rays and measure exposure from the entity itself.
     pub fn detonate_at(&mut self, w: &mut World, point: [f32; 3], power: u8, time: u64) -> Blast {
+        self.detonate_at_from(w, point, power, time, None)
+    }
+
+    pub fn detonate_at_from(
+        &mut self,
+        w: &mut World,
+        point: [f32; 3],
+        power: u8,
+        time: u64,
+        player: Option<u64>,
+    ) -> Blast {
         let p = point.map(|n| n.floor() as i32);
-        self.burst(w, p, point, f32::from(power), time, Terrain::Ordinary)
+        self.burst(
+            w,
+            (p, point),
+            f32::from(power),
+            time,
+            Terrain::Ordinary,
+            player,
+        )
     }
 
     /// A large fireball can light air reached by its blast, including cells
@@ -627,9 +658,26 @@ impl Machines {
         point: [f32; 3],
         time: u64,
     ) -> (Blast, BTreeSet<Cell>) {
+        self.detonate_fireball_from(w, point, time, None)
+    }
+
+    pub fn detonate_fireball_from(
+        &mut self,
+        w: &mut World,
+        point: [f32; 3],
+        time: u64,
+        player: Option<u64>,
+    ) -> (Blast, BTreeSet<Cell>) {
         let mut reached = BTreeSet::new();
         let p = point.map(|n| n.floor() as i32);
-        let blast = self.burst(w, p, point, 1., time, Terrain::Fireball(&mut reached));
+        let blast = self.burst(
+            w,
+            (p, point),
+            1.,
+            time,
+            Terrain::Fireball(&mut reached),
+            player,
+        );
         (blast, reached)
     }
 
@@ -641,8 +689,7 @@ impl Machines {
     ) -> Blast {
         self.burst(
             w,
-            burst.at,
-            burst.at.map(|n| n as f32 + 0.5),
+            (burst.at, burst.at.map(|n| n as f32 + 0.5)),
             burst.power,
             time,
             if burst.primed {
@@ -650,17 +697,18 @@ impl Machines {
             } else {
                 Terrain::Ordinary
             },
+            None,
         )
     }
 
     fn burst(
         &mut self,
         w: &mut World,
-        p: Cell,
-        origin: [f32; 3],
+        (p, origin): (Cell, [f32; 3]),
         power: f32,
         time: u64,
         mut terrain: Terrain<'_>,
+        player: Option<u64>,
     ) -> Blast {
         let protect_tracks = matches!(terrain, Terrain::ProtectTracks);
         let fireball = matches!(terrain, Terrain::Fireball(_));
@@ -771,12 +819,16 @@ impl Machines {
                 let delay = 10
                     + (rng ^ u64::from(cell[0].abs_diff(p[0])) ^ u64::from(cell[2].abs_diff(p[2])))
                         % 20;
-                self.fuses.entry(time + delay).or_default().push_back(cell);
+                self.fuses
+                    .entry(time + delay)
+                    .or_default()
+                    .push_back(Fuse::new(cell, player));
             }
             self.neighbor_change(offset(cell, [0, 1, 0], 1));
         }
         Blast {
             at: p,
+            player,
             center: origin,
             loaded_only: fireball,
             power,

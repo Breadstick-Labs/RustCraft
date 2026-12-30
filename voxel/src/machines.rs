@@ -21,6 +21,32 @@ pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
 // deterministic work limit so replay and checkpoint recovery agree.
 const TNT_PER_TICK: usize = 64;
+
+/// Keep the igniter on the individual fuse. More than one charge can
+/// explode in the same cell on the same tick. Old saves contain bare cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Fuse {
+    Unowned(Cell),
+    Lit { at: Cell, player: u64 },
+}
+
+impl Fuse {
+    fn new(at: Cell, player: Option<u64>) -> Self {
+        match player {
+            Some(player) => Self::Lit { at, player },
+            None => Self::Unowned(at),
+        }
+    }
+
+    fn parts(self) -> (Cell, Option<u64>) {
+        match self {
+            Self::Unowned(at) => (at, None),
+            Self::Lit { at, player } => (at, Some(player)),
+        }
+    }
+}
+
 const DISPENSER_SLOTS: usize = 9;
 const SPAWN_EGG: u16 = 383;
 const NEIGHBORS: [Cell; 6] = [
@@ -383,7 +409,7 @@ pub struct Machines {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     receivers: BTreeSet<Cell>,
     due: BTreeMap<u64, BTreeSet<Cell>>,
-    fuses: BTreeMap<u64, VecDeque<Cell>>,
+    fuses: BTreeMap<u64, VecDeque<Fuse>>,
     // A removed device no longer owns its cargo. Keep whole stacks here
     // until the simulation has turned them into persistent item entities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -579,7 +605,7 @@ impl Machines {
     pub fn primed(&self, time: u64) -> impl Iterator<Item = (Cell, u8)> + '_ {
         self.fuses.iter().flat_map(move |(&due, cells)| {
             let remaining = due.saturating_sub(time).min(80) as u8;
-            cells.iter().map(move |&cell| (cell, remaining))
+            cells.iter().map(move |fuse| (fuse.parts().0, remaining))
         })
     }
     /// Inspect terrain writes without consuming the next frame's changes.
@@ -1430,8 +1456,9 @@ impl Machines {
             if next.get().is_empty() {
                 next.remove();
             }
-            if let Some(p) = p {
-                let blast = self.detonate(w, p, 4, time);
+            if let Some(fuse) = p {
+                let (at, player) = fuse.parts();
+                let blast = self.detonate_from(w, at, 4, time, player);
                 self.effects.push(Effect::Blast(blast));
             }
         }

@@ -429,16 +429,26 @@ fn blast_protection_stacks_on_the_impulse_without_erasing_existing_motion() {
         player.feet = feet;
         if scale == 0. {
             let mut still = actor.clone();
-            still.blast_hit(0, Difficulty::Normal, &mut world, feet, &burst, |impulse| {
-                impulse.apply(&mut player)
-            });
+            still.blast_hit(
+                0,
+                Difficulty::Normal,
+                &mut world,
+                feet,
+                (&burst, None),
+                |impulse| impulse.apply(&mut player),
+            );
             assert!(player.launch_velocity().is_none());
         }
         player.reconcile_launch(Some(moving));
         assert_eq!(
-            actor.blast_hit(0, Difficulty::Normal, &mut world, feet, &burst, |impulse| {
-                impulse.apply(&mut player)
-            }),
+            actor.blast_hit(
+                0,
+                Difficulty::Normal,
+                &mut world,
+                feet,
+                (&burst, None),
+                |impulse| { impulse.apply(&mut player) }
+            ),
             10
         );
         let after = player.launch_velocity().unwrap();
