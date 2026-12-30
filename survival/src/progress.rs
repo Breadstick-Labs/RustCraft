@@ -337,6 +337,15 @@ mod tests {
             &[Goal::LocalBrewery, Goal::Eat, Goal::Sow, Goal::Diet]
         );
         assert_eq!(Goal::LocalBrewery as usize, n);
+        for (goal, original, path) in [
+            (Goal::LocalBrewery, None, Some(Goal::Rod)),
+            (Goal::Eat, None, None),
+            (Goal::Sow, None, Some(Goal::Eat)),
+            (Goal::Diet, Some(Goal::Eat), Some(Goal::Sow)),
+        ] {
+            assert_eq!(goal.parent(), original);
+            assert_eq!(goal.path_parent(), path);
+        }
         for (row, goal) in rows.zip(GOALS) {
             let c = row.split(',').collect::<Vec<_>>();
             assert_eq!(goal.key(), c[0]);

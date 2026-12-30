@@ -61,10 +61,10 @@ goals! {
     Table,"enchantments","Craft an enchanting table",Some(Self::Diamonds),(-4,4);
     HeavyHit,"overkill","Deal nine hearts in one hit",Some(Self::Table),(-4,1);
     Library,"bookcase","Craft a bookshelf",Some(Self::Table),(-3,6);
-    LocalBrewery,"localBrewery","Take a bottle from a brewing stand",Some(Self::Rod),(4,8);
+    LocalBrewery,"localBrewery","Take a bottle from a brewing stand",None,(4,8);
     Eat,"consumeItem","Finish a meal or drink",None,(-3,-3);
-    Sow,"plantSeed","Plant a crop from seed",Some(Self::Eat),(-3,-5);
-    Diet,"balancedDiet","A Balanced Diet",Some(Self::Sow),(-5,-3);
+    Sow,"plantSeed","Plant a crop from seed",None,(-3,-5);
+    Diet,"balancedDiet","A Balanced Diet",Some(Self::Eat),(-5,-3);
 
     // The first 31 entries occupy the original word. Append new goals only.
     Stone,"stoneTools","Collect stone for a tool",Some(Self::Bench),(10,0);
@@ -196,6 +196,9 @@ impl Goal {
             End => Stronghold,
             Enemy => Adventure,
             Snipe => ShootArrow,
+            LocalBrewery => Rod,
+            Sow => Eat,
+            Diet => Sow,
             _ => return self.parent(),
         })
     }
