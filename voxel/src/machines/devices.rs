@@ -346,6 +346,20 @@ impl Machines {
         }
     }
 
+    fn displace_part(&mut self, w: &mut World, at: Cell, block: Block, direction: Cell) {
+        self.release_pair(w, at, block);
+        self.remove_node(at);
+        if Self::needs_outlet(block) {
+            self.pending_drops.insert((at, direction));
+        }
+        self.effects.push(Effect::PistonDisplaced {
+            at,
+            site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
+            block,
+            direction,
+        });
+    }
+
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell, time: u64) {
         let b = read(w, from);
         // A piston head or another block can fill the gap in the same
@@ -485,7 +499,7 @@ impl Machines {
             let stroke = Stroke::extension(head, d, n);
             let sealed = displaced
                 .is_some_and(|(at, block)| Self::needs_outlet(block) && !stroke.has_outlet(w, at));
-            if sealed || !push(w, stroke) {
+            if sealed || !self.push_stroke(w, stroke, push) {
                 // Actors may walk away or a distant outlet may clear without
                 // notifying the base. Retry next tick, including across a save.
                 self.due
@@ -495,14 +509,7 @@ impl Machines {
                 return false;
             }
             if let Some((at, block)) = displaced {
-                self.release_pair(w, at, block);
-                self.remove_node(at);
-                self.effects.push(Effect::PistonDisplaced {
-                    at,
-                    site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
-                    block,
-                    direction: d,
-                });
+                self.displace_part(w, at, block, d);
             }
             for i in (0..n).rev() {
                 let from = offset(head, d, i);
@@ -542,7 +549,7 @@ impl Machines {
                             block,
                             banner: None,
                         });
-                    } else if push(w, Stroke::pull(head, d)) {
+                    } else if self.push_stroke(w, Stroke::pull(head, d), push) {
                         self.shift(w, from, head, time);
                     }
                 }
