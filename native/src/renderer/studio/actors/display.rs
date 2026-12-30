@@ -15,7 +15,14 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
         Actor::Dragon => [PI - 0.44, 0.50],
         Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Pufferfish(_))) => [PI + 0.64, 0.34],
         // Show the markings down one flank and leave room for the tail.
-        Actor::Mob(Mob::Fish(_)) => [PI + 1.1, 0.34],
+        Actor::Mob(
+            Mob::Fish(_)
+            | Mob::Creature {
+                kind: Creature::Frog,
+                young: true,
+                ..
+            },
+        ) => [PI + 1.1, 0.34],
         _ => [PI - 0.70, 0.22],
     };
     [
