@@ -410,7 +410,7 @@ impl Model {
                     &mut pass,
                     state,
                     &gpu.pipelines,
-                    eye,
+                    view,
                     &self.columns,
                     &self.cages,
                 );

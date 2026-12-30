@@ -282,7 +282,7 @@ impl Actors {
             });
         }
         self.contacts.upload(device, queue);
-        self.upload_instances(queue, frame.listener);
+        self.upload_instances(queue);
         self.upload_chips(device, queue, frame.tick);
         Ok(())
     }

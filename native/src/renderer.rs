@@ -620,6 +620,8 @@ impl Landscape {
         mut camera: CameraUniform,
         rim_height: Option<u32>,
     ) {
+        gpu.actors
+            .order_translucent(self.view, camera.interpolation());
         gpu.clouds.prepare(self, device, queue);
         gpu.hand_vertices.clear();
         if let Some(hand) = self.hand {
