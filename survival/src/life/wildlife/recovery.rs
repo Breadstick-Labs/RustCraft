@@ -50,6 +50,11 @@ struct Cure {
     left: u16,
 }
 
+fn starting_profession(roll: u64) -> Profession {
+    let draw = mix(roll ^ 0x17da_2094);
+    Profession::ALL[(draw % Profession::ALL.len() as u64) as usize]
+}
+
 impl Recovery {
     pub(in crate::life) fn check_records(
         &self,
@@ -67,6 +72,18 @@ impl Recovery {
 
     pub(super) fn admit(&mut self, id: u64) {
         self.patients.entry(id).or_default();
+    }
+
+    /// A zombie villager's own egg gives its child a fresh profession
+    /// without the gear and age rolls of an ordinary surface spawn.
+    pub(super) fn admit_egg_child(&mut self, id: u64, roll: u64) {
+        self.patients.insert(
+            id,
+            Infection {
+                young_nitwit: starting_profession(roll) == Profession::Nitwit,
+                ..Default::default()
+            },
+        );
     }
 
     pub(in crate::life) fn is_empty(&self) -> bool {
@@ -211,8 +228,7 @@ impl Life {
 
     pub(super) fn infected_arrival(&mut self, w: &World, mob: Mob, roll: u64) {
         let mut look = Outfit::newcomer(Origin::at(w, mob.at));
-        let draw = mix(roll ^ 0x17da_2094);
-        let profession = Profession::ALL[(draw % Profession::ALL.len() as u64) as usize];
+        let profession = starting_profession(roll);
         let body = if mob.young {
             Body::Young(Creature::Zombie)
         } else {
