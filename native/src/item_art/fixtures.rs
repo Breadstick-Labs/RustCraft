@@ -60,17 +60,21 @@ fn project(block: Block) -> Vec<Face> {
             high = high.max(xy);
             xy
         });
-        let light = if block.launch_id() == 55 {
-            1.8
-        } else if normal.x > 0. {
-            0.92
-        } else {
-            1.18
+        // Stone sits close to the slot's gray. Separate the lit pad and
+        // the two edges without making the contact underneath taller.
+        let pad = matches!(block.launch_id(), 70 | 77) && face[0].tile != u32::MAX;
+        let light = match block.launch_id() {
+            55 => 1.8,
+            _ if pad => 1.26,
+            70 | 77 if normal.x > 0. => 0.76,
+            70 | 77 => 1.,
+            _ if normal.x > 0. => 0.92,
+            _ => 1.18,
         };
         let color = face[0].fallback_color().map(|v| (v * light * 255.) as u8);
         let writing = block.is_sign() && face[0].tile != u32::MAX;
         faces.push((points, color, writing));
-        if matches!(block.launch_id(), 70 | 77) && face[0].tile != u32::MAX {
+        if pad {
             // A few broad inclusions survive downsampling to a hotbar slot.
             let [a, b, _, d] = points;
             for (x, y, w, gain) in [

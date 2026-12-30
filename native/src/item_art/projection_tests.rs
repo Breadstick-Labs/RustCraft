@@ -675,6 +675,26 @@ fn bow_grip_and_string_surround_open_space_even_with_the_outline() {
 }
 
 #[test]
+fn carpet_and_pressure_plate_edges_survive_the_smallest_slots() {
+    let ctx = egui::Context::default();
+    install(&ctx, &crate::textures::original());
+    for id in [72, 171, 179, 188, 189, 207, 208] {
+        for size in [16., 22., 32.] {
+            let slot = Rect::from_min_size(egui::pos2(3.25, 8.75), egui::Vec2::splat(size));
+            let vertices = draw(&ctx, slot, Stack::one(id));
+            let [south, east, _] = vertices.as_chunks::<4>().0 else {
+                panic!("Expected one slab for {id}");
+            };
+            for side in [south, east] {
+                let edge = (side[3].pos.y - side[0].pos.y).abs();
+                assert!(edge >= 1. - 1e-5, "Item {id} has a {edge} pixel edge");
+            }
+            assert!(vertices.iter().all(|v| slot.contains(v.pos)));
+        }
+    }
+}
+
+#[test]
 fn the_blackstone_button_keeps_its_pressing_face_at_hotbar_scale() {
     let ctx = egui::Context::default();
     install(&ctx, &crate::textures::original());

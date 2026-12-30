@@ -728,6 +728,9 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         75 | 76 => egui::vec2((x - z) * 0.97, (x + z) * 0.34 - y * 1.13),
         // Keep the narrow rim legible on a six-unit button face.
         178 | 206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
+        // Give a one-unit carpet or pressure plate a full pixel of edge
+        // at the smallest slot size. Keep the same crop on both sides.
+        72 | 171 | 179 | 188 | 189 | 207 | 208 => egui::vec2((x - z) * 0.4375, (x + z) * 0.23 - y),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
     }
 }
