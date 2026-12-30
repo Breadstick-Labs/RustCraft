@@ -1825,10 +1825,23 @@ fn rectangle(
     @location(3) packed: vec2<u32>,
     @location(4) corners: u32,
 ) -> Surface {
-    let turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
+    var turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
+    var grid = diagonal * 2u;
+    var restored = corners;
+    if (corners & 0x80000000u) != 0u {
+        // Sloped faces need the full set of height offsets. Their XZ
+        // coordinates use multiples of four texels with the turn in bit 0.
+        turn = diagonal.xy & vec2(1u);
+        grid &= vec4(~3u);
+    } else {
+        // Four low bits share the duplicate shade of corner A. Recover
+        // that shade before decoding any model-specific material flags.
+        grid |= (vec4(corners) >> vec4(20u, 21u, 22u, 23u)) & vec4(1u);
+        restored = (corners & ~(63u << 18u)) | ((packed.x & 3072u) << 12u);
+    }
     let use_c = ((vec2(vertex) + turn) & vec2(2u)) != vec2(0u);
-    let local = vec2<f32>(select(diagonal.xy, diagonal.zw, use_c));
-    return terrain_corner(vertex, origin + local * 0.125, rgba, packed, corners);
+    let local = vec2<f32>(select(grid.xy, grid.zw, use_c));
+    return terrain_corner(vertex, origin + local / 16., rgba, packed, restored);
 }
 
 // Shell faces store their two signed cardinal tangents in six corner bits.
@@ -1911,6 +1924,16 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     let index = out.tile & TILE_MASK;
+    if index == 2180u {
+        // One-pixel stems swivel around the center of the root texel.
+        let side = select(-0.03125, 0.03125, vertex == 1u || vertex == 2u);
+        let center = pos + vec3(-side, 0., 0.03125);
+        let eye = camera.eye.xz - center.xz;
+        let right = vec2(eye.y, -eye.x) * inverseSqrt(max(dot(eye, eye), 1e-8));
+        out.pos = center + vec3(right.x, 0., right.y) * side;
+        out.clip = project_world(out.pos);
+        return out;
+    }
     if index == 480u { return spellbook(out, (material & 0x8000u) != 0u, shade); }
     if index == 25u || index == 31u {
         // Flowing tops store east, west, south and north in the
