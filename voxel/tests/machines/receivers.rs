@@ -84,7 +84,17 @@ fn tnt_only_starts_a_fuse_when_the_wire_reaches_it() {
 
 #[test]
 fn a_live_wire_turns_toward_each_receiver_even_when_the_branch_is_raised() {
-    for block in [Piston, StickyPiston, Dispenser, NoteBlock, Trapdoor] {
+    for block in [
+        Piston,
+        StickyPiston,
+        Dispenser,
+        NoteBlock,
+        Trapdoor,
+        CopperTrapdoor,
+        IronTrapdoor,
+        FenceGate,
+        Hopper,
+    ] {
         for raised in [false, true] {
             let (mut w, mut m) = circuit(WEST);
             let tap = if raised {
@@ -113,8 +123,10 @@ fn a_live_wire_turns_toward_each_receiver_even_when_the_branch_is_raised() {
                 );
                 if matches!(block, Piston | StickyPiston) {
                     assert_eq!(w.get(17, 119, 8), if on { PistonHeadEast } else { Air });
-                } else if block == Trapdoor {
+                } else if matches!(block, Trapdoor | CopperTrapdoor | IronTrapdoor) {
                     assert_eq!(w.loaded_block(LOAD).unwrap().is_open_trapdoor(), on);
+                } else if block == FenceGate {
+                    assert_eq!(w.loaded_block(LOAD).unwrap().is_open_gate(), on);
                 }
                 let effects = m.take_effects();
                 match (block, tick) {
@@ -128,6 +140,46 @@ fn a_live_wire_turns_toward_each_receiver_even_when_the_branch_is_raised() {
                     )),
                     _ => assert!(effects.is_empty(), "{effects:?}"),
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_raised_branch_cuts_power_through_conductors_before_the_lamp_fades() {
+    let note = [17, 119, 8];
+    let step = [15, 120, 9];
+    for conductor in [RedstoneLamp, Dropper, Crafter] {
+        let (mut w, mut m) = circuit(WEST);
+        place(&mut w, &mut m, BRANCH, Stone);
+        place(&mut w, &mut m, LOAD, conductor);
+        place(&mut w, &mut m, note, NoteBlock);
+        for tick in 0..=6 {
+            // The edit is three cells from LOAD. Only the direction of
+            // the intervening wire changes, never its level.
+            match tick {
+                1 => place(&mut w, &mut m, step, RedstoneWire),
+                6 => place(&mut w, &mut m, step, Air),
+                _ => (),
+            }
+            m.tick(&mut w, tick);
+            let on = tick == 0 || tick == 6;
+            assert_eq!(m.signal(WIRE), 15);
+            assert_eq!(
+                m.adjacent(&mut w, LOAD),
+                15 * u8::from(on),
+                "{conductor:?} t{tick}"
+            );
+            assert_eq!(m.signal(note), 15 * u8::from(on), "{conductor:?} t{tick}");
+            if conductor == RedstoneLamp {
+                let lamp = if tick == 5 {
+                    RedstoneLamp
+                } else {
+                    LitRedstoneLamp
+                };
+                assert_eq!(w.loaded_block(LOAD), Some(lamp), "t{tick}");
+            } else {
+                assert_eq!(m.signal(LOAD), 15 * u8::from(on), "{conductor:?} t{tick}");
             }
         }
     }
