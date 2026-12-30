@@ -658,7 +658,7 @@ jobs:
     needs: [changes, preview-start, nightly]
     if: always() && needs.preview-start.outputs.deployment != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 65
     permissions:
       deployments: write
     steps:
@@ -674,7 +674,17 @@ jobs:
             state=success
             description="Verified preview and public downloads"
           fi
-          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT/statuses" \
-            --method POST --silent -f state="$state" -f description="$description" \
-            -f environment_url="$SITE" -F auto_inactive=true \
-            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          report() {
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT/statuses" \
+              --method POST --silent -f state="$state" -f description="$description" \
+              -f environment_url="$SITE" -F auto_inactive=true \
+              -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          # Actions shares an hourly REST budget across the repository.
+          # Retry only on exhaustion, when GitHub refused the original POST.
+          if ! report; then
+            reset=$(gh api rate_limit --jq '.resources.core | select(.remaining == 0) | .reset')
+            [[ "$reset" =~ ^[0-9]+$ ]] || exit 1
+            sleep "$((reset - $(date +%s) + 5))"
+            report
+          fi
