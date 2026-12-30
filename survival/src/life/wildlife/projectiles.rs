@@ -870,7 +870,7 @@ impl Life {
                             .award(owner, crate::progress::Goal::Blowback);
                     }
                     let victim = e.clone();
-                    self.ranged_loss(w, &victim, owner, players);
+                    self.ranged_loss(w, &victim, owner, players, true);
                     if shot == Some(ShotKind::Fireball) && me.kind == Creature::Ghast {
                         self.ranged_kills.entry(owner).or_default().2 = true;
                         self.drop_stack(victim.at, Stack::one(crate::furnishings::Record::TEARS));

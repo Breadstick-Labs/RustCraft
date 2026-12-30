@@ -374,11 +374,16 @@ impl Life {
         victim: &Entity,
         owner: u64,
         players: &[wildlife::Observer],
+        direct: bool,
     ) {
         self.achievements.defeated(owner, w, victim);
         self.recovery.reward(&mut self.encounter, victim, self.time);
-        self.raids.killed(victim, owner);
-        self.families.assist(&self.brains, victim, owner, self.time);
+        // A lethal magic effect on a surviving target still pays ordinary
+        // credit to the archer. These reactions require the killing blow.
+        if direct {
+            self.raids.killed(victim, owner);
+            self.families.assist(&self.brains, victim, owner, self.time);
+        }
         self.ranged_loot(victim, owner, players);
         if matches!(victim.body, Body::Creature(k) | Body::Young(k) if k.monster()) {
             self.ranged_kills.entry(owner).or_default().0 += 1;

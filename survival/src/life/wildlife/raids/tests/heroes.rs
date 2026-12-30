@@ -173,6 +173,66 @@ fn only_present_contributors_share_victory_even_far_outside_the_village() {
 }
 
 #[test]
+fn only_a_lethal_player_blast_or_shaft_contributes_to_raid_victory() {
+    use crate::progress::Goal;
+    for (tnt, player, wins) in [
+        (true, Some(17), true),
+        (true, None, false),
+        (false, Some(17), false),
+    ] {
+        let (mut l, mut w) = finale(3);
+        let mut shooter = actor(17);
+        if tnt {
+            let at = [6, 116, 3];
+            assert!(l.change(&mut w, at, Block::Tnt));
+            if player.is_some() {
+                shooter.pack.items.belt[0] = Some(Stack::one(259));
+                let aim = Aim {
+                    hit: Some((at, [5, 116, 3])),
+                    can_place: true,
+                    ..AIM
+                };
+                let out = l.act(&mut w, &mut shooter, aim, false, Some(Command::Use));
+                assert_eq!(out.changed, Some(at));
+            } else {
+                assert!(l.machines.prime(&mut w, at, l.time));
+            }
+            l.time += 79;
+        }
+        let id = opponent(&mut l);
+        l.recent_hits.credit(id, l.time, 17, true, false);
+        if !tnt {
+            // The physical hit leaves the raider alive. The second,
+            // magical hit earns the archer loot but no raid contribution.
+            l.entities.last_mut().unwrap().health = 12;
+            let source = l.launch_projectile([3.5, 117., 3.5], [3., -1.2, 0.], 262, player);
+            let tipped = Formula::find(Kind::Harming, Grade::Strong)
+                .unwrap()
+                .stack(Delivery::Tipped);
+            l.alchemy.payloads.insert(source, tipped);
+        }
+        let mut p = Player::new(1);
+        p.feet = [3.5, 116., 6.5];
+        l = reload(&l);
+        l.tick_players(&mut w, [(&shooter, &p)]);
+        assert!(!l.entities.iter().any(|e| e.id == id && e.health > 0));
+        l.deliver_progress(&mut shooter);
+        assert!(shooter.journal.has(Goal::Enemy));
+        assert_eq!(shooter.journal.has(Goal::ShootArrow), !tnt);
+        assert!(!shooter.journal.has(Goal::Hero));
+        l = reload(&l);
+        for _ in 0..42 {
+            l.time += 1;
+            l.tick_spawners(&mut w, &[Observer::new(&shooter, &p)]);
+        }
+        assert_eq!(l.raids.0[0].outcome, Outcome::Victory);
+        l.deliver_progress(&mut shooter);
+        assert_eq!(shooter.journal.has(Goal::Hero), wins, "{tnt} {player:?}");
+        shooter.gear.assert_xp(if wins { 100 } else { 0 });
+    }
+}
+
+#[test]
 fn player_arrows_and_splash_kills_count_but_unowned_shots_do_not() {
     for (item, owner) in [(262, Some(17)), (373, Some(17)), (262, None), (373, None)] {
         let (mut l, mut w) = finale(3);
