@@ -1,23 +1,79 @@
-//! Reusable pattern cards. Most motifs sample the same weave as the loom.
-use super::{Sprite, Stack};
-use crate::textures::pennants::masks::ink;
-use rustcraft_survival::stations::stencil_pattern;
-
+//! Woven charges lose fine gaps when compressed to a quarter of their
+//! height. Stamp each scroll with a small ink drawing of the loom motif.
+use super::Sprite;
+#[cfg(test)]
+use super::Stack;
 const INKS: [[u8; 3]; 3] = [[49, 57, 77], [136, 91, 75], [214, 159, 97]];
+const CARD: [&[u8; 16]; 16] = [
+    b"...00000000000..",
+    b"..0688888777760.",
+    b"..0734555556540.",
+    b"..0443333333320.",
+    b"..0378888888750.",
+    b"..0478888888750.",
+    b"..0478888888750.",
+    b"..0478888887650.",
+    b"..0478888887650.",
+    b"..0478888877650.",
+    b"..0478888877650.",
+    b"..0477777777650.",
+    b".00233333333200.",
+    b".06778777776650.",
+    b".02443333333210.",
+    b"..000000000000..",
+];
 
-// At eight pixels the woven charge, globe and snout collapse to the same
-// dark shape. Give their cards a burst, a globe grid and a pair of tusks.
-fn small_motif(id: u16) -> Option<[&'static [u8; 8]; 8]> {
-    Some(match id {
+pub(super) fn draw(c: &mut Sprite, id: u16) {
+    let motif = match id {
+        765 => [
+            b"00000000",
+            b"00.00.00",
+            b"0......0",
+            b"00....00",
+            b"00....00",
+            b"0......0",
+            b"00.00.00",
+            b"00000000",
+        ],
         766 => [
-            b"...0...2",
-            b"0..01.0.",
-            b".00000..",
-            b".00..000",
-            b"000..00.",
-            b"..00000.",
-            b".0.10..0",
-            b"2...0...",
+            b"1......1",
+            b".00..00.",
+            b".00..00.",
+            b"...00...",
+            b"..0000..",
+            b"..0000..",
+            b"..0..0..",
+            b"1......1",
+        ],
+        767 => [
+            b"000.0000",
+            b"111..111",
+            b".0000.00",
+            b".1111.11",
+            b"000.0000",
+            b"111.1111",
+            b".0000.00",
+            b".1111.11",
+        ],
+        768 => [
+            b"..10....",
+            b".00.0..0",
+            b"00...00.",
+            b"....1...",
+            b"..00...0",
+            b".0..0.00",
+            b"0....00.",
+            b"........",
+        ],
+        769 => [
+            b"...00...",
+            b".010010.",
+            b".000000.",
+            b"000..000",
+            b"000..000",
+            b".000000.",
+            b".010010.",
+            b"...00...",
         ],
         770 => [
             b"..0000..",
@@ -27,6 +83,26 @@ fn small_motif(id: u16) -> Option<[&'static [u8; 8]; 8]> {
             b"0..01..0",
             b"0..01..0",
             b".0..0.0.",
+            b"..0000..",
+        ],
+        771 => [
+            b"..1000..",
+            b".00..00.",
+            b"00.0..00",
+            b"0.000..0",
+            b"0.0.0..0",
+            b"0.000.00",
+            b".0...00.",
+            b"..00....",
+        ],
+        772 => [
+            b"..0000..",
+            b".00..00.",
+            b"00....00",
+            b"0..00..0",
+            b"0..00..0",
+            b"00....00",
+            b".00..00.",
             b"..0000..",
         ],
         773 => [
@@ -39,57 +115,26 @@ fn small_motif(id: u16) -> Option<[&'static [u8; 8]; 8]> {
             b".01..10.",
             b".0....0.",
         ],
-        _ => return None,
-    })
-}
-
-pub(super) fn draw(c: &mut Sprite, id: u16) {
-    let pattern = stencil_pattern(Stack::one(id)).expect("loom stencil");
-    c.stamp(
-        [2, 1],
-        &[
-            b".2222222222.",
-            b"233333333332",
-            b"122222222221",
-            b".1333333331.",
-            b".1333333331.",
-            b".1333333331.",
-            b".1333333331.",
-            b".1333333331.",
-            b".1333333331.",
-            b".1333333331.",
-            b".1333333331.",
-            b"012222222210",
-            b"122222222221",
-            b".0000000000.",
+        774 => [
+            b"..0000..",
+            b".000000.",
+            b"00000000",
+            b"0..00..0",
+            b"0..00..0",
+            b".000000.",
+            b".00.0.0.",
+            b".01.0.0.",
         ],
+        _ => unreachable!("loom stencil {id}"),
+    };
+    c.portrait(
+        &CARD,
         &[
-            [123, 74, 44],
-            [182, 115, 61],
-            [224, 174, 109],
-            [251, 226, 175],
+            0x301c26, 0x532723, 0x75442a, 0xa5693d, 0xc1894b, 0xe2aa60, 0xf8ca7b, 0xfadc99,
+            0xfff2cb,
         ],
     );
-    if let Some(motif) = small_motif(id) {
-        c.stamp([4, 4], &motif, &INKS);
-        return;
-    }
-    for y in 0..8 {
-        for x in 0..8 {
-            let coverage = (0..8)
-                .filter(|n| ink(pattern, (4 * y + n / 2) * 16 + 2 * x + n % 2))
-                .count();
-            if coverage > 0 {
-                c.pixels[4 + y][4 + x] = Some(if coverage >= 4 {
-                    INKS[0]
-                } else if coverage > 1 {
-                    INKS[1]
-                } else {
-                    INKS[2]
-                });
-            }
-        }
-    }
+    c.stamp([4, 4], &motif, &INKS);
 }
 
 #[test]
