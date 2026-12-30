@@ -433,7 +433,7 @@ impl Life {
                 if surface.tall_barrier() {
                     at[1] -= 1;
                 }
-                if !motion.sneaking && !matches!(surface.launch_id(), 35 | 171) {
+                if !motion.sneaking && !surface.dampens_vibrations() {
                     self.machines
                         .vibrate_from(world, cell(feet), self.time, 2, Some(actor.owner));
                 }
@@ -681,6 +681,74 @@ impl Explorer {
         self.moving = false;
         self.break_delay = 0;
         self.swing = 0;
+    }
+}
+
+#[test]
+fn wool_slabs_and_stairs_muffle_player_steps_and_landings() {
+    use rustcraft_voxel::Block::{SculkSensor, Stone, UpperWhiteWoolSlab, UpperWhiteWoolStairs};
+    let feet = [8.5, 116., 8.5];
+    let sensor = [10, 116, 8];
+    for floor in [Stone, UpperWhiteWoolSlab, UpperWhiteWoolStairs] {
+        for (landing, sneaking) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut life = Life::default();
+            let mut w = World::new(7);
+            w.set(8, 115, 8, floor);
+            w.set(10, 115, 8, Stone);
+            w.set(10, 116, 8, SculkSensor);
+            let mut actor = Explorer {
+                last_position: Some([7.9, 116., 8.5]),
+                last_height: Some(if landing { 118. } else { 116. }),
+                ..Explorer::default()
+            };
+            let mut player = Player::new(7);
+            player.relocate(feet);
+            player.sneaking = sneaking;
+            player.step(&mut w, Default::default(), false, 0.05);
+            assert!(player.grounded(), "{floor:?}");
+            life.tick_avatar(&mut w, &mut actor, &mut player, !landing);
+            for _ in 0..3 {
+                life.tick(&mut w, &[]);
+            }
+            let audible = floor == Stone && !sneaking;
+            let frequency = if audible { 1 + u8::from(landing) } else { 0 };
+            assert_eq!(
+                life.machines.sculk_frequency(sensor),
+                frequency,
+                "{floor:?} landing={landing} sneaking={sneaking}"
+            );
+        }
+    }
+}
+
+#[test]
+fn player_steps_use_the_edge_that_supports_the_foot() {
+    use rustcraft_voxel::Block::*;
+    for (center, edge, expected) in [(SnowLayer2, BlackWoolSlab, 0), (WhiteCarpet, Slab, 1)] {
+        let mut life = Life::default();
+        let mut w = World::new(7);
+        w.set(4, 115, 4, Stone);
+        w.set(4, 116, 4, center);
+        w.set(5, 116, 4, edge);
+        w.set(3, 115, 4, Stone);
+        w.set(3, 116, 4, SculkSensor);
+        let mut actor = Explorer {
+            last_position: Some([4.875, 116.5, 3.95]),
+            ..Explorer::default()
+        };
+        let mut player = Player::new(7);
+        player.relocate([4.875, 116.5, 4.05]);
+        player.step(&mut w, Default::default(), false, 0.05);
+        assert!(player.grounded());
+        life.tick_avatar(&mut w, &mut actor, &mut player, true);
+        for _ in 0..3 {
+            life.tick(&mut w, &[]);
+        }
+        assert_eq!(
+            life.machines.sculk_frequency([3, 116, 4]),
+            expected,
+            "{edge:?}"
+        );
     }
 }
 

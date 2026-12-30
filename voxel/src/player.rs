@@ -15,7 +15,7 @@ pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
-pub use pickup::{can_collect, move_pickup};
+pub use pickup::{can_collect, move_pickup, pickup_support};
 use serde::{Deserialize, Serialize};
 
 const WALK_SPEED: f32 = 4.317;

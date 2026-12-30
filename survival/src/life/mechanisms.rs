@@ -1697,13 +1697,23 @@ impl Life {
             };
             if let Some(hit) = &surface {
                 dest = hit.at;
-                let b = at(w, hit.support);
-                if burning && let Some(next) = b.ignite_candle() {
-                    self.environment.set(w, self.time, hit.support, next);
-                } else if burning && b.is_campfire() && !b.is_waterlogged() && !b.campfire_lit() {
-                    self.environment
-                        .set(w, self.time, hit.support, b.with_campfire_lit(true));
-                }
+            }
+            // The sweep has removed walls hidden by a closer target and
+            // heat_arrow has sampled the shaft only as far as the impact.
+            if (burning || projectile.form.fire_ticks() > 0)
+                && let Some(hit) = wall.as_ref().or(surface.as_ref())
+                && leads::crossed_knot(&self.leads, w, start, dest).is_none()
+            {
+                let may_interact = !burning
+                    || self.rules.mob_griefing
+                    || self.throwers.contains_key(&projectile.id);
+                self.environment.burning_impact(
+                    w,
+                    self.time,
+                    hit.support,
+                    &mut self.machines,
+                    may_interact,
+                );
             }
             let player_hit = bottle.is_none()
                 && matches!(item, 51 | 377 | 373)

@@ -804,6 +804,24 @@ pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
         .or_else(|| floor_contact(w, me).map(|(top, _)| top))
 }
 
+pub(super) fn step_vibrates(w: &mut World, me: Mob, to: Point) -> bool {
+    if cell(me.at) == cell(to) {
+        return false;
+    }
+    // One side of a wide foot can walk along a slab while its center is
+    // above a lower carpet. Only the surface touching the foot counts.
+    let y = to[1];
+    surface_contact_read(
+        w,
+        to,
+        me.radius(),
+        y - 0.001,
+        y + 0.001,
+        TerrainRead::Loaded,
+    )
+    .is_some_and(|(_, b)| !b.dampens_vibrations())
+}
+
 pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
     surface_contact_read(
         w,
@@ -813,6 +831,27 @@ pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
         me.at[1] + 0.001,
         me.terrain_read(),
     )
+}
+
+#[test]
+fn a_step_uses_the_slab_at_the_edge_of_the_footprint() {
+    let mut w = World::new(7);
+    let cow = Mob::unowned(Creature::Cow, [4.875, 116.5, 3.95], false);
+    let to = [4.875, 116.5, 4.05];
+    for (center, edge, audible) in [
+        (Block::WhiteCarpet, Block::Slab, true),
+        (Block::SnowLayer2, Block::BlackWoolSlab, false),
+    ] {
+        for z in 3..=4 {
+            w.set(4, 115, z, Block::Stone);
+            w.set(4, 116, z, center);
+            w.set(5, 116, z, edge);
+        }
+        assert_eq!(landing(&mut w, cow, to, 1., 1.), Some(to));
+        assert_eq!(step_vibrates(&mut w, cow, to), audible);
+        assert!(!step_vibrates(&mut w, cow, cow.at));
+        assert!(!step_vibrates(&mut w, cow, above(to, 0.1)));
+    }
 }
 
 #[test]
