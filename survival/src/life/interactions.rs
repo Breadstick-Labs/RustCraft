@@ -325,6 +325,14 @@ impl Life {
                 return true;
             }
             if self.farm_use(world, actor, aim, (target, position), item_id, out) {
+                // Bone meal checks its use effects after consuming one,
+                // before Creative restores the stack. The last one is silent.
+                if matches!(out.field_action, Some(super::FieldAction::Grow))
+                    && held.is_some_and(|s| s.count > 1)
+                    && player.is_some_and(|p| p.sneaking)
+                {
+                    self.avoided_vibration(world, actor, super::cell(aim.feet));
+                }
                 return true;
             }
             if let Some(statue) = block.copper_statue() {

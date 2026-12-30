@@ -11,6 +11,7 @@ mod edit;
 mod exploration;
 mod husbandry;
 mod inventory;
+mod vibration;
 pub(super) use combat::{CombatRoster, Combatant};
 pub use edit::{AchievementEdit, Selection};
 pub(super) use exploration::JourneyMarks;
