@@ -182,7 +182,7 @@ impl Environment {
         use rustcraft_voxel::machines::PressureBody;
         let can_bury = |b: Block| loose(b) || b.launch_id() == 251;
         let tree = |b: Block| matches!(b.launch_id(), 17 | 151..=153) || b.natural_leaves();
-        let Some((hit, block)) = player::occupied_cells(avatar.feet).find_map(|p| {
+        let Some((hit, block)) = avatar.occupied_cells().find_map(|p| {
             let b = w.edited_block(p)?;
             let dry_plot =
                 b == Block::Dirt && (avatar.feet[1] - p[1] as f32 - 15. / 16.).abs() < 0.0001;

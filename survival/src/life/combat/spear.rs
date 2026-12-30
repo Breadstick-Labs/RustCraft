@@ -234,7 +234,10 @@ impl Thrust {
             || self
                 .vehicle
                 .is_some_and(|v| Vehicle::of(life, defender.mount) == Some(v))
-            || self.ray.distance(w, player.feet, 0.3, 1.8).is_none()
+            || self
+                .ray
+                .distance(w, player.feet, 0.3, player.height())
+                .is_none()
         {
             return false;
         }

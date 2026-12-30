@@ -145,7 +145,7 @@ impl Magic {
             let d = dist(p.feet, me.at);
             let planar = horizontal(p.feet, me.at);
             let touching =
-                planar < 0.75 && p.feet[1] < me.at[1] + 2.9 && p.feet[1] + 1.8 > me.at[1];
+                planar < 0.75 && p.feet[1] < me.at[1] + 2.9 && p.feet[1] + p.height > me.at[1];
             let walking = !p.quiet && dist(m.feet, p.feet) > 0.0001 && d < 225.;
             m.feet = p.feet;
             if touching && s.now >= m.touched {

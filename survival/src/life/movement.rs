@@ -578,7 +578,8 @@ mod gliding {
         for x in 0..=15 {
             world.set(x, 113, 2, Block::Stone);
             if (1..=4).contains(&x) {
-                world.set(x, 115, 2, Block::Stone);
+                // A log roof also goes through the grown-tree recovery check.
+                world.set(x, 115, 2, Block::Log);
             }
         }
         let mut actor = Explorer::default();
@@ -621,7 +622,7 @@ mod gliding {
         }
         assert!(!player.prone() && player.feet[0] >= 5.28);
         assert_eq!(actor.eye_height(false), 1.62);
-        assert_eq!(world.get(2, 115, 2), Block::Stone);
+        assert_eq!(world.get(2, 115, 2), Block::Log);
     }
 
     #[test]

@@ -347,10 +347,13 @@ impl Life {
             return false;
         }
         actor.gear.shell(head_wet);
-        if world.sulfur_gas(feet, 0.3, 1.8) {
+        if world.sulfur_gas(feet, 0.3, actor.body_height()) {
             actor.apply(crate::alchemy::SULFUR_GAS);
         }
-        if let Some(damage) = self.environment.spike_damage(feet, 0.3, 1.8) {
+        if let Some(damage) = self
+            .environment
+            .spike_damage(feet, 0.3, actor.body_height())
+        {
             let helmet = actor.gear.armor[0].is_some();
             let damage = if helmet { damage * 3 / 4 } else { damage };
             if actor.apply_hit(damage, 0, true) {

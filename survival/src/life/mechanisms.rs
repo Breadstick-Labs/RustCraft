@@ -1456,7 +1456,7 @@ impl Life {
                     if !p.vulnerable
                         || (p.position_only
                             && projectile.age == 0
-                            && combat::contact(start, [0.; 3], p.feet, 0.3, 1.8).is_some())
+                            && combat::contact(start, [0.; 3], p.feet, 0.3, p.height).is_some())
                         || flight.deflected == Some(p.owner)
                         || (shooter != Some(p.owner)
                             && aboard.is_some_and(|r| r.contains(&Some(p.owner))))
@@ -1471,7 +1471,7 @@ impl Life {
                     {
                         continue;
                     }
-                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, p.height);
                 }
                 cart = sweep.cart(&self.fleet);
                 if cart.is_some() || sweep.hit.is_some() {

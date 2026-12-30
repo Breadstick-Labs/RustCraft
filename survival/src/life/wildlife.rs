@@ -98,6 +98,7 @@ const DETOURS_PER_TICK: u8 = 12;
 #[derive(Clone, Copy)]
 pub(super) struct Observer {
     pub(super) feet: Point,
+    pub(super) height: f32,
     pub(super) owner: u64,
     eye: Point,
     pub(super) gaze: Point,
@@ -148,6 +149,7 @@ impl Observer {
     pub(super) fn at(feet: Point) -> Self {
         Self {
             feet,
+            height: rustcraft_voxel::player::HEIGHT,
             eye: above(feet, 1.62),
             gaze: [0.; 3],
             motion: [0.; 3],
@@ -183,6 +185,7 @@ impl Observer {
             actor.vitals.health > 0 && actor.journey.ending != crate::encounter::Ending::Reading;
         Self {
             feet: player.feet,
+            height: player.height(),
             owner: actor.owner,
             eye: player.eye().to_array(),
             gaze: player.forward().to_array(),

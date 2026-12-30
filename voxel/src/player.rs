@@ -23,7 +23,8 @@ const WALK_SPEED: f32 = 4.317;
 // motion. Snapshots and reconciliation must accept the same bounded carry.
 pub const MAX_HORIZONTAL_LAUNCH: f32 = 35.;
 pub(crate) const HALF: f32 = 0.29;
-pub(crate) const HEIGHT: f32 = 1.8;
+/// Full height when standing. Use [Player::height] for a live body.
+pub const HEIGHT: f32 = 1.8;
 pub const BUILD: [Block; 7] = [
     Block::Stone,
     Block::Dirt,
@@ -846,6 +847,10 @@ impl Player {
             *self = Self::in_world(world);
         }
     }
+    pub fn occupied_cells(&self) -> impl Iterator<Item = [i32; 3]> + use<> {
+        body_cells(self.feet, HALF, self.height())
+    }
+
     pub fn overlaps(&self, cell: IVec3) -> bool {
         let (a, b) = body_bounds(self.feet.into(), HALF, self.height());
         cell.cmpge(a).all() && cell.cmple(b).all()

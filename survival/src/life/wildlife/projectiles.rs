@@ -404,11 +404,11 @@ impl Life {
                         && !portable
                         && !mechanical
                         && e.age == 0
-                        && combat::contact(start, [0.; 3], p.feet, 0.3, 1.8).is_some()
+                        && combat::contact(start, [0.; 3], p.feet, 0.3, p.height).is_some()
                     {
                         continue;
                     }
-                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, p.height);
                 }
             }
             for &(m, lid) in &bodies {

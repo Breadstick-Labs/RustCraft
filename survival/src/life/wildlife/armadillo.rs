@@ -146,7 +146,7 @@ fn frightened(
         p.active
             && !p.position_only
             && (p.startling || attacker == Some(Focus::Player(p.owner)))
-            && near(p.feet, 0.3, 1.8)
+            && near(p.feet, 0.3, p.height)
     }) || mobs.iter().any(|(_, m)| {
         (m.infected
             || splash::conditions::undead(m.kind)
