@@ -352,7 +352,7 @@ pub struct Explorer {
     pub flying: bool,
     /// Remaining physics steps of a rocket attached to open wings.
     #[serde(default)]
-    rocket_boost: u8,
+    pub rocket_boost: u8,
     #[serde(skip)]
     last_position: Option<Point>,
     #[serde(skip)]
