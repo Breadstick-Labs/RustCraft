@@ -51,6 +51,21 @@ fn drops(life: &Life) -> Vec<Stack> {
 }
 
 #[test]
+fn posture_skips_an_overhead_nozzle_but_accepts_a_low_one() {
+    let piece = Stack::one(298);
+    let (mut life, mut w, a, mut p) = rig(piece);
+    let feet = p.feet;
+    p.feet[1] += 3.;
+    assert!(p.glide_step(&mut w, true, false, false).unwrap().airborne);
+    p.feet = feet;
+    p.fold_wings();
+    let players = [wildlife::Observer::new(&a, &p)];
+    let mut fittings = Vec::new();
+    assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, piece));
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, [4, 115, 4], EAST, piece));
+}
+
+#[test]
 fn a_dispenser_equips_its_player_once_without_an_inventory_stop() {
     let mut helmet = Stack::one(298).with_armor_tint([27, 91, 33]).unwrap();
     helmet.set_damage(11);

@@ -1380,13 +1380,27 @@ impl Machines {
         self.tick_with_actors(w, time, &[], |_, _| true);
     }
 
-    /// The simulation checks its live occupants before committing a stroke.
-    /// Returning false must leave the occupants where they started.
+    /// Position-only callers reserve a standing player's full height.
     pub fn tick_with_actors(
         &mut self,
         w: &mut World,
         time: u64,
         players: &[[f32; 3]],
+        try_entities: impl FnMut(&mut World, Stroke) -> bool,
+    ) {
+        let bodies = players
+            .iter()
+            .map(|&feet| crate::player::PlayerBody::at(feet, false));
+        self.tick_with_bodies(w, time, bodies, try_entities);
+    }
+
+    /// The simulation checks its live occupants before committing a stroke.
+    /// Returning false must leave the occupants where they started.
+    pub fn tick_with_bodies(
+        &mut self,
+        w: &mut World,
+        time: u64,
+        players: impl Iterator<Item = crate::player::PlayerBody> + Clone,
         mut try_entities: impl FnMut(&mut World, Stroke) -> bool,
     ) {
         w.pushes.clear();
@@ -1417,7 +1431,7 @@ impl Machines {
             }
         }
         self.tick_signals(w, time, &mut |w, stroke| {
-            stroke.try_push(w, players, &mut try_entities)
+            stroke.try_push(w, players.clone(), &mut try_entities)
         });
     }
 }

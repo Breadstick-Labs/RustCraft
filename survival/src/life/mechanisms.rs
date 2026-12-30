@@ -3,6 +3,7 @@ use crate::alchemy::ICE_BALL;
 use arrows::flight::{BodyHit, Sweep};
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
+    player::PlayerBody,
     vehicles::VehicleKind,
 };
 
@@ -587,7 +588,7 @@ impl Life {
 
     #[cfg(test)]
     pub(super) fn step_machines(&mut self, w: &mut World, players: &[Point]) {
-        let fittings = self.step_observed_machines(w, players, players.iter().copied(), &[]);
+        let fittings = self.step_observed_machines(w, players, &[]);
         debug_assert!(fittings.is_empty());
     }
 
@@ -595,14 +596,26 @@ impl Life {
         &mut self,
         w: &mut World,
         players: &[Point],
-        active: impl Iterator<Item = Point> + Clone,
         observers: &[wildlife::Observer],
     ) -> Vec<outfitting::Fitting> {
         use rustcraft_voxel::machines::PressureBody;
         let mut fittings = Vec::new();
+        // Every body must clear a piston stroke. Only active players
+        // weigh down plates, trip wires or bend dripleaves.
+        let bodies = players.iter().enumerate().map(|(i, &feet)| {
+            observers
+                .get(i)
+                .map_or((PlayerBody::at(feet, false), true), |o| {
+                    (o.body(), o.active)
+                })
+        });
+        let active = bodies
+            .clone()
+            .filter_map(|(body, active)| active.then_some(body));
         if !self.machines.is_empty() {
-            for pos in active.clone() {
-                self.machines.press(w, pos, PressureBody::Player, self.time);
+            for body in active.clone() {
+                self.machines
+                    .press(w, body.feet, body.pressure_body(), self.time);
             }
             for e in self
                 .entities
@@ -631,10 +644,10 @@ impl Life {
         // Resolve record changes before sampling comparators and propagating dust.
         self.tick_playlists(w);
         self.refresh_sensors(w);
-        self.machines.tick_with_actors(
+        self.machines.tick_with_bodies(
             w,
             self.time,
-            players,
+            bodies.map(|(body, _)| body),
             wildlife::piston_contacts(&mut self.entities),
         );
         self.step_logic(w);
@@ -642,10 +655,10 @@ impl Life {
         // Use this tick's sampled signal, including a lever toggled by hand.
         self.environment
             .advance_leaves(w, self.time, &mut self.machines);
-        for pos in active {
-            let pos = w.after_push(pos);
+        for body in active {
+            let pos = w.after_push(body.feet);
             self.environment
-                .leaf_contact(w, self.time, &self.machines, pos, PressureBody::Player);
+                .leaf_contact(w, self.time, &self.machines, pos, body.pressure_body());
         }
         for v in self.fleet.views() {
             let body = if v.kind.boat() {

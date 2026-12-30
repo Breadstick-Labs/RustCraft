@@ -128,6 +128,13 @@ pub(super) struct Observer {
 }
 
 impl Observer {
+    pub(super) fn body(&self) -> rustcraft_voxel::player::PlayerBody {
+        rustcraft_voxel::player::PlayerBody {
+            feet: self.feet,
+            height: self.height,
+        }
+    }
+
     // Attraction is visual. Either hand can draw a creature's attention
     // without spending, transferring or otherwise using the item.
     fn offers(&self, accepts: impl FnMut(Stack) -> bool) -> bool {
