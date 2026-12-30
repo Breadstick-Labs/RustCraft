@@ -2,19 +2,26 @@
 //! and the jump edge in the player so prediction replays the same flight.
 use super::*;
 
+/// Flight and low landings use the same square cross section.
+pub const PRONE_HEIGHT: f32 = 0.6;
+pub const PRONE_EYE: f32 = 0.4;
+
 #[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 pub(super) struct Wings {
     pressed: bool,
     open: bool,
     steps: u8,
+    // A landing must not expand the hull into the roof of a tunnel.
+    #[serde(default)]
+    crawling: bool,
 }
 
 impl Wings {
     pub(super) fn idle(&self) -> bool {
-        !self.open && !self.pressed
+        !self.open && !self.pressed && !self.crawling
     }
     pub(super) fn valid(&self) -> bool {
-        self.steps < 60 && (self.open || self.steps == 0)
+        self.steps < 60 && (self.open || self.steps == 0) && !(self.open && self.crawling)
     }
 }
 
@@ -30,8 +37,27 @@ impl Player {
         self.wings.open
     }
 
+    /// Wings can wear out or be removed while passing through a gap.
+    /// Keep the low profile until the standing hull actually fits.
     pub fn fold_wings(&mut self) {
-        self.wings = Wings::default();
+        self.wings = Wings {
+            crawling: self.prone(),
+            ..Wings::default()
+        };
+    }
+
+    pub fn prone(&self) -> bool {
+        self.wings.open || self.wings.crawling
+    }
+
+    pub(super) fn stand_if_clear(&mut self, w: &mut World) {
+        if self.wings.crawling && !blocked(w, self.feet.into()) {
+            self.wings.crawling = false;
+        }
+    }
+
+    pub(super) fn height(&self) -> f32 {
+        if self.prone() { PRONE_HEIGHT } else { HEIGHT }
     }
 
     /// One fixed physics step (three per world tick). Returning None lets the
@@ -49,8 +75,9 @@ impl Player {
             return None;
         }
         self.resolve_overlap(w);
-        let body = contact(w, self.feet);
+        let body = self.contact(w);
         if self.grounded || body.breaks_fall() || body.lava {
+            self.wings.crawling = self.prone();
             self.wings.open = false;
             self.wings.steps = 0;
             return None;
@@ -73,6 +100,9 @@ impl Player {
         }
         let travel = speed / 60.;
         self.velocity = speed.y;
+        // The takeoff stride already uses the flight hull.
+        self.wings.open = true;
+        self.wings.crawling = false;
         self.move_by(w, start, travel, false, self.platform);
         let moved = Vec3::from(self.feet) - start;
         let mut wall = false;
@@ -94,6 +124,7 @@ impl Player {
         self.wings.steps = (self.wings.steps + 1) % 60;
         let wear = self.wings.steps == 0;
         if self.grounded {
+            self.wings.crawling = blocked(w, self.feet.into());
             self.wings.steps = 0;
             let floor = contact::landing_support(w, self.feet);
             if self.descent.touchdown.is_none() {
@@ -195,6 +226,35 @@ mod tests {
         }
         copy.relocate([2., 112., 8.]);
         assert!(!copy.gliding());
+    }
+
+    #[test]
+    fn a_low_arch_clears_the_flight_hull_but_a_slab_in_the_opening_stops_it() {
+        for low_slab in [false, true] {
+            let mut w = World::with_generator(42, Generator::Void);
+            w.set(1, 115, 0, Block::Stone);
+            if low_slab {
+                w.set(1, 114, 0, Block::Slab);
+            }
+            let mut p = Player::from_pose([0.6, 114.25, 0.5], std::f32::consts::FRAC_PI_2, 0., 0);
+            p.reconcile_launch(Some([24., 0., 0.]));
+            let entry = p.glide_step(&mut w, true, false, false).unwrap();
+            assert_eq!(entry.impact != 0, low_slab);
+            assert_eq!(p.feet[0] > 0.95, !low_slab);
+            assert!(p.prone());
+            assert!((p.eye().y - p.feet[1] - PRONE_EYE).abs() < 0.0001);
+            assert!(!p.overlaps(IVec3::new(1, 115, 0)));
+            if !low_slab {
+                assert!(!p.obstructed_by_edit(&w));
+                // Taking the wings off under a lintel must not catch the player in it.
+                p.fold_wings();
+                p.step(&mut w, Vec2::Y, false, 1. / 60.);
+                assert!(p.prone() && !p.gliding());
+                assert!(p.feet[0] > 1.);
+                p.relocate([0., 116., 0.]);
+                assert!(!p.prone());
+            }
+        }
     }
 
     #[test]

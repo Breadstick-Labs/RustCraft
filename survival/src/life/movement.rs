@@ -11,6 +11,7 @@ pub struct Effort {
     pub sprint: bool,
     stride: Stride,
     glide: Option<rustcraft_voxel::player::Glide>,
+    crawling: bool,
     soul_step: Option<super::Cell>,
 }
 
@@ -197,6 +198,7 @@ impl Explorer {
             );
             return Effort {
                 sprint,
+                crawling: player.prone(),
                 ..Effort::default()
             };
         }
@@ -210,6 +212,7 @@ impl Explorer {
             ) {
                 return Effort {
                     glide: Some(glide),
+                    crawling: !glide.airborne && player.prone(),
                     ..Default::default()
                 };
             }
@@ -219,9 +222,7 @@ impl Explorer {
         // A sprint stroke normally covers 2.8 * 1.3 m/s. Change only
         // horizontal travel in the same water volume as the controller.
         let mut speed = self.movement_speed(sprint);
-        if self.gear.active(Effect::DolphinsGrace).is_some()
-            && rustcraft_voxel::player::contact(w, player.feet).swimming()
-        {
+        if self.gear.active(Effect::DolphinsGrace).is_some() && player.contact(w).swimming() {
             speed *= 9.8 / (2.8 * 1.3);
         }
         let soul_speed = self.gear.armor[3].map_or(0, |s| {
@@ -253,6 +254,7 @@ impl Explorer {
             sprint,
             stride,
             glide: None,
+            crawling: player.prone(),
             soul_step,
         }
     }
@@ -260,6 +262,7 @@ impl Explorer {
 
 impl Effort {
     pub fn apply(self, actor: &mut Explorer) {
+        actor.interaction.crawling = self.crawling;
         actor.interaction.gliding = self.glide.is_some_and(|g| g.airborne) && actor.has_wings();
         actor.rocket_boost = if actor.interaction.gliding {
             actor.rocket_boost.saturating_sub(1)
@@ -566,6 +569,59 @@ mod gliding {
             assert!(offer.result.valid());
             assert_eq!(offer.levels, 1);
         }
+    }
+
+    #[test]
+    fn a_low_landing_folds_the_wings_and_allows_exit_even_after_a_reload() {
+        use rustcraft_voxel::{Block, player::PRONE_EYE};
+        let mut world = World::with_generator(31, Generator::Void);
+        for x in 0..=15 {
+            world.set(x, 113, 2, Block::Stone);
+            if (1..=4).contains(&x) {
+                world.set(x, 115, 2, Block::Stone);
+            }
+        }
+        let mut actor = Explorer::default();
+        actor.gear.armor[1] = Some(Stack::one(842));
+        let mut player = Player::from_pose([0.5, 114.22, 2.5], std::f32::consts::FRAC_PI_2, 0., 0);
+        player.reconcile_launch(Some([20., -2., 0.]));
+        for tick in 0..30 {
+            actor
+                .move_player(&mut world, &mut player, [0.; 2], tick == 0, false, false)
+                .apply(&mut actor);
+            if player.grounded() {
+                break;
+            }
+            assert!(actor.interaction.gesture(0).gliding);
+            assert_eq!(actor.eye_height(false), PRONE_EYE);
+        }
+        assert!(player.grounded() && player.prone() && !player.gliding());
+        let pose = actor.interaction.gesture(0);
+        assert!(pose.crawling && !pose.gliding);
+        assert!((1.0..5.).contains(&player.feet[0]));
+        // The landing posture belongs to movement, even without the equipment.
+        actor.gear.armor[1] = None;
+        let saved = serde_json::to_vec(&(actor, player)).unwrap();
+        let (mut actor, mut player): (Explorer, Player) = serde_json::from_slice(&saved).unwrap();
+        assert!(!Life::default().recover_player(&mut world, &mut player));
+        assert!(player.prone());
+        let mut peer = Player::from_pose(player.feet, player.yaw, player.pitch, player.slot);
+        assert!(peer.restore_kinematics(player.kinematics(), player.launch_velocity()));
+        for _ in 0..240 {
+            actor.move_player(&mut world, &mut peer, [0., 1.], false, false, false);
+            actor
+                .move_player(&mut world, &mut player, [0., 1.], false, false, false)
+                .apply(&mut actor);
+            assert_eq!(peer.feet, player.feet);
+            assert_eq!(peer.eye(), player.eye());
+            assert_eq!(actor.interaction.gesture(0).crawling, player.prone());
+            if !player.prone() {
+                break;
+            }
+        }
+        assert!(!player.prone() && player.feet[0] >= 5.28);
+        assert_eq!(actor.eye_height(false), 1.62);
+        assert_eq!(world.get(2, 115, 2), Block::Stone);
     }
 
     #[test]

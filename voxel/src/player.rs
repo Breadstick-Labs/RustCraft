@@ -3,13 +3,13 @@ pub mod checkpoint;
 mod contact;
 mod kinematics;
 mod wings;
-pub use wings::Glide;
+pub use wings::{Glide, PRONE_EYE, PRONE_HEIGHT};
 mod landing;
 mod pickup;
 #[cfg(test)]
 mod platform_tests;
 pub use camera::third_person_eye;
-pub use contact::{Contact, Descent, body_contact, contact, soul_surface, support};
+pub use contact::{Contact, Descent, body_contact, contact, prone_contact, soul_surface, support};
 pub use kinematics::Kinematics;
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
@@ -293,8 +293,25 @@ impl Player {
     // Some simulations advance the world from a positions-only slice, then
     // move individual players. Recover before testing the first walk step.
     fn resolve_overlap(&mut self, world: &mut World) {
-        if !world.pushes.is_empty() && blocked(world, self.feet.into()) {
+        self.stand_if_clear(world);
+        if !world.pushes.is_empty() && self.blocked_at(world, self.feet.into()) {
             self.apply_push(world);
+        }
+    }
+
+    fn blocked_at(&self, world: &mut World, p: Vec3) -> bool {
+        blocked_by(|x, y, z| world.get(x, y, z), p, p, false, self.height())
+    }
+
+    pub fn contact(&self, world: &mut World) -> Contact {
+        self.contact_at(world, self.feet)
+    }
+
+    fn contact_at(&self, world: &mut World, feet: [f32; 3]) -> Contact {
+        if self.prone() {
+            prone_contact(world, feet)
+        } else {
+            contact(world, feet)
         }
     }
 
@@ -306,6 +323,7 @@ impl Player {
             self.feet.into(),
             self.feet.into(),
             false,
+            self.height(),
         )
     }
     pub fn valid(&self) -> bool {
@@ -334,7 +352,14 @@ impl Player {
         self.grounded
     }
     pub fn eye(&self) -> Vec3 {
-        Vec3::from(self.feet) + Vec3::Y * if self.sneaking { 1.50 } else { 1.62 }
+        let y = if self.prone() {
+            PRONE_EYE
+        } else if self.sneaking {
+            1.50
+        } else {
+            1.62
+        };
+        Vec3::from(self.feet) + Vec3::Y * y
     }
     pub fn forward(&self) -> Vec3 {
         Vec3::new(
@@ -383,7 +408,8 @@ impl Player {
         self.resolve_overlap(world);
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let body = contact(world, self.feet);
+        let body = self.contact(world);
+        let jump = jump && !self.prone();
         self.descent.observe(p.y, body);
         let wet = body.swimming;
         let ladder = body.climbing;
@@ -395,7 +421,7 @@ impl Player {
             world.loaded(crate::ChunkPos::at(x, z)).is_some()
         });
         let was_grounded = self.grounded;
-        let can_step = self.grounded && !jump;
+        let can_step = self.grounded && !jump && !self.prone();
         let traction = honey_factor(world, self.feet);
         let soul = control.soul_speed > 0
             && !wet
@@ -465,8 +491,8 @@ impl Player {
                 (self.velocity - 6. * dt).max(-3.)
             }
         } else if ladder {
-            let pushing =
-                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            let pushing = motion.length_squared() > 0.
+                && self.blocked_at(world, p + motion.normalize() * 0.12);
             if jump || pushing && !self.sneaking {
                 2.35
             } else if self.sneaking {
@@ -490,8 +516,8 @@ impl Player {
                     p.z.floor() as i32,
                 )
                 .is_fluid();
-            let against_bank =
-                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            let against_bank = motion.length_squared() > 0.
+                && self.blocked_at(world, p + motion.normalize() * 0.12);
             if surface && against_bank { 9.0 } else { 3.0 }
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
@@ -509,26 +535,26 @@ impl Player {
         } else {
             (self.velocity - 24. * dt).max(-35.)
         };
-        if let Some(top) = world.geyser_top(self.feet, 0.3, 1.8) {
+        if let Some(top) = world.geyser_top(self.feet, 0.3, self.height()) {
             // The plume carries a body toward its top. Reduce lift near the
             // crest so a four-deep column does not launch it twice as high.
             let lift = ((top as f32 - p.y).max(0.) * 48.).sqrt().min(18.);
             self.velocity = self.velocity.max(lift);
         }
         let mut delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
-        if self.sneaking {
+        if self.sneaking || self.prone() {
             delta.x *= 0.3;
             delta.z *= 0.3;
-            if (self.grounded || platform.is_some_and(|s| s.supports(p))) && !jump {
-                let supports = |w: &mut World, q: Vec3| {
-                    platform.is_some_and(|s| s.supports(q)) || blocked(w, q - Vec3::Y * 0.49)
-                };
-                if !supports(world, p + Vec3::X * delta.x) {
-                    delta.x = 0.;
-                }
-                if !supports(world, p + Vec3::new(delta.x, 0., delta.z)) {
-                    delta.z = 0.;
-                }
+        }
+        if self.sneaking && (self.grounded || platform.is_some_and(|s| s.supports(p))) && !jump {
+            let supports = |w: &mut World, q: Vec3| {
+                platform.is_some_and(|s| s.supports(q)) || self.blocked_at(w, q - Vec3::Y * 0.49)
+            };
+            if !supports(world, p + Vec3::X * delta.x) {
+                delta.x = 0.;
+            }
+            if !supports(world, p + Vec3::new(delta.x, 0., delta.z)) {
+                delta.z = 0.;
             }
         }
         // Sample just below half a block so a low cover retains the
@@ -593,7 +619,7 @@ impl Player {
             self.launch = (!self.grounded || carry.iter().any(|v| v.abs() > 0.05)).then_some(carry);
         }
         if self.grounded && !was_grounded {
-            let landed = contact(world, self.feet);
+            let landed = self.contact(world);
             let (floor, field) = contact::landing_support(world, self.feet);
             let springy = floor.is_some_and(Block::springy_landing);
             let slime = slime_surface(world, self.feet, floor);
@@ -726,7 +752,7 @@ impl Player {
             // A fast fall can enter and leave a single rung between two
             // input samples. Slow it within the same sweep.
             if stride.y < 0. && self.velocity < -0.8 && (!started_grounded || p.y != self.feet[1]) {
-                let body = contact(world, p.to_array());
+                let body = self.contact_at(world, p.to_array());
                 if body.honey_side && !body.breaks_fall() {
                     if self.descent.touchdown.is_none() {
                         self.descent.interrupted = true;
@@ -775,6 +801,7 @@ impl Player {
                     p,
                     next,
                     descending && axis == 1,
+                    self.height(),
                 ) {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
@@ -812,6 +839,7 @@ impl Player {
             self.velocity = 0.;
         }
         self.feet = p.to_array();
+        self.stand_if_clear(world);
         if world.generator().is_end() {
             self.feet[1] = self.feet[1].max(-70.);
         } else if p.y < world.min_y() as f32 - 20. {
@@ -819,7 +847,7 @@ impl Player {
         }
     }
     pub fn overlaps(&self, cell: IVec3) -> bool {
-        let (a, b) = bounds(Vec3::from(self.feet));
+        let (a, b) = body_bounds(self.feet.into(), HALF, self.height());
         cell.cmpge(a).all() && cell.cmple(b).all()
     }
     /// A held frame extends from the entire face, including the open
@@ -983,11 +1011,12 @@ pub fn can_occupy_loaded(world: &World, feet: [f32; 3]) -> bool {
         p,
         p,
         false,
+        HEIGHT,
     )
 }
 
 pub(crate) fn blocked(world: &mut World, p: Vec3) -> bool {
-    blocked_by(|x, y, z| world.get(x, y, z), p, p, false)
+    blocked_by(|x, y, z| world.get(x, y, z), p, p, false, HEIGHT)
 }
 // A door can swing through a standing player. During a single-axis sweep
 // allow a step back out on the player's own side of that panel. Static
@@ -1014,10 +1043,11 @@ fn blocked_by(
     from: Vec3,
     p: Vec3,
     descending: bool,
+    height: f32,
 ) -> bool {
-    let (lo, hi) = bounds(p);
+    let (lo, hi) = body_bounds(p, HALF, height);
     let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
-    let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
+    let b = p + Vec3::new(HALF, height, HALF) - Vec3::splat(0.0001);
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in lo.y - 1..=hi.y {
