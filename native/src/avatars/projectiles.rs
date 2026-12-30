@@ -2,7 +2,7 @@
 //! Geometry is built at most once per appearance. Only the rigid transform
 //! changes as a shot climbs, falls or reverses direction.
 use super::{Vertex, cuboid};
-use crate::item_art;
+use crate::item_art::{self, panels::Flight};
 use glam::{Mat3, Quat, Vec3};
 use rustcraft_survival::{
     Stack,
@@ -115,7 +115,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
 fn spit(out: &mut Vec<Vertex>) {
     let foam = [0.94, 0.98, 0.93];
     let shadow = [0.65, 0.83, 0.79];
-    block(out, [0.; 3], [0.074, 0.07, 0.084], foam);
+    painted(out, [0.; 3], [0.074, 0.07, 0.084], [Flight::Foam; 3]);
     block(out, [0., -0.063, 0.032], [0.056, 0.033, 0.064], shadow);
     block(out, [0.053, 0.046, -0.069], [0.045, 0.04, 0.037], [1.; 3]);
     block(out, [-0.065, 0.024, 0.087], [0.041, 0.039, 0.055], foam);
@@ -224,9 +224,16 @@ fn bullet(out: &mut Vec<Vertex>) {
     // All three have the same thickness, so extending into it makes their
     // side faces fight for depth as the bullet rotates.
     const JOINT: f32 = 0.11625;
-    let ivory = [0.96, 0.98, 1.];
+    let ivory = [1., 0.96, 0.83];
     let start = out.len();
-    block(out, [0.; 3], [0.068; 3], [0.59, 0.21, 0.79]);
+    block(out, [0.; 3], [0.068; 3], [0.66, 0.22, 0.83]);
+    for v in &mut out[start..] {
+        let [x, y, z] = v.pos;
+        let edge = (0.43 + 2. * y - x + 2. * z).clamp(0., 1.);
+        v.color = Vec3::new(0.35, 0.08, 0.48)
+            .lerp(Vec3::new(1., 0.61, 1.), edge)
+            .into();
+    }
     for axis in 0..3 {
         for sign in [-1., 1.] {
             let mut hook = |d: f32, shift: f32, span, color| {
@@ -236,7 +243,15 @@ fn bullet(out: &mut Vec<Vertex>) {
                 at[(axis + 1) % 3] = sign * shift;
                 half[axis] = (d - JOINT).abs();
                 half[(axis + 1) % 3] = span;
+                let joint = out.len();
                 block(out, at, half, color);
+                // Pinch the trailing corner where the hook turns away.
+                for v in &mut out[joint..] {
+                    if span > 0.05 && v.pos[(axis + 1) % 3] * sign > 0.08 {
+                        v.pos[(axis + 2) % 3] *= 0.55;
+                        v.color = [1., 1., 0.99];
+                    }
+                }
             };
             hook(0.089125, 0., 0.022, [0.83, 0.58, 1.]);
             hook(0.13625, 0.027, 0.075, ivory);
@@ -315,15 +330,15 @@ impl Model {
                     magic::skull(&mut mesh, matches!(self, Self::BlueSkull))
                 }
                 Self::Spit => spit(&mut mesh),
-                Self::Dragon => dragon(&mut mesh),
+                Self::Dragon => fireball(&mut mesh, Flight::Dragon),
                 Self::Jaw => magic::jaw(&mut mesh),
                 Self::WindCharge => wind(&mut mesh),
                 Self::Trident => trident(&mut mesh),
                 Self::ShulkerBullet => bullet(&mut mesh),
                 Self::Arrow => arrow(&mut mesh, false, None),
                 Self::SkeletonArrow => arrow(&mut mesh, true, None),
-                Self::Ghast => fireball(&mut mesh, false),
-                Self::Blaze => fireball(&mut mesh, true),
+                Self::Ghast => fireball(&mut mesh, Flight::Cinder),
+                Self::Blaze => fireball(&mut mesh, Flight::Flare),
                 Self::Splash => splash(&mut mesh, None, false),
                 Self::Experience => splash(&mut mesh, None, true),
                 Self::Rocket => fireworks::shell(&mut mesh),
@@ -351,6 +366,29 @@ pub(crate) fn luminous(vertices: &mut [Vertex]) {
 
 fn block(out: &mut Vec<Vertex>, center: Point, half: Point, color: [f32; 3]) {
     cuboid(out, [0.; 3], 0., center, half, color);
+}
+
+// Front, sides and crown in local space. Use the same outward winding as
+// block(), keeping the crown grain and vertical edges aligned at the seams.
+fn painted(out: &mut Vec<Vertex>, center: Point, half: Point, [front, side, top]: [Flight; 3]) {
+    let start = out.len();
+    block(out, center, half, [1.; 3]);
+    for quad in out[start..].chunks_exact_mut(6) {
+        let [a, b, c] = [0, 1, 2].map(|i: usize| Vec3::from(quad[i].pos));
+        let n = (b - a).cross(c - a).normalize();
+        for v in quad {
+            let p = (Vec3::from(v.pos) - Vec3::from(center)) / Vec3::from(half);
+            let (panel, u, w) = if n.y.abs() > 0.5 {
+                (top, p.x, p.z * n.y)
+            } else if n.x.abs() > 0.5 {
+                (side, -p.z * n.x, -p.y)
+            } else {
+                (if n.z < 0. { front } else { side }, p.x * n.z, -p.y)
+            };
+            v.tile = 480 | crate::terrain::BRIGHT;
+            v.color = panel.ink([8. + 8. * u, 8. + 8. * w]);
+        }
+    }
 }
 
 // Single face for painted glints and flecks. Local U cross V points out.
@@ -451,20 +489,22 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
 
             out.extend([a0, a2, b2, a0, b2, b0]);
         }
-        let tone = 0.91 + 0.12 * (y + ny) + 0.035 * (x + nx);
+
         // Carry the material around the equator. Project this narrow strip
         // along X, tapering the projection to a point at either pole. The
         // eye keeps its jade edge instead of repeating the pupil sideways.
-        let band = |p: Vec3| {
+        let band = |p: Vec3, t: f32| {
             if matches!(model, Model::Eye | Model::GolemSnowball) {
-                let edge = match model {
-                    Model::Eye => [0.14, 0.48, 0.39],
-                    _ => [0.57, 0.81, 0.93],
+                let rim = if matches!(model, Model::Eye) {
+                    Flight::Jade
+                } else {
+                    Flight::Frost
                 };
+
                 Vertex {
                     pos: (size * p).to_array(),
-                    tile: u32::MAX,
-                    color: edge.map(|c: f32| (c * tone).min(1.)),
+                    tile: 480 | light,
+                    color: rim.ink([4. * ((i % 4) as f32 + t), 8. + p.z / depth.z * 8.]),
                 }
             } else {
                 Vertex {
@@ -474,7 +514,8 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
                 }
             }
         };
-        let [a0, a1, b1, b0] = [a - depth, a + depth, b + depth, b - depth].map(band);
+        let (a0, a1) = (band(a - depth, 0.), band(a + depth, 0.));
+        let (b0, b1) = (band(b - depth, 1.), band(b + depth, 1.));
         out.extend([a0, a1, b1, a0, b1, b0]);
     }
     for s in [-1., 1.] {
@@ -485,18 +526,14 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
             _ => None,
         };
         if let Some(tint) = tint {
-            for (z, y, r) in [(0.041, 0.16, 0.075), (-0.080, 0.048, 0.038)] {
-                if z < 0. {
-                    continue;
-                }
-                mark(
-                    out,
-                    Vec3::new(s * (size.x + 0.0008), y * size.x, -s * z * size.z),
-                    Vec3::Y * (r * size.x),
-                    Vec3::Z * (s * r * size.z),
-                    tint,
-                );
-            }
+            let (z, y, r) = (0.041, 0.16, 0.075);
+            mark(
+                out,
+                Vec3::new(s * (size.x + 0.0008), y * size.x, -s * z * size.z),
+                Vec3::Y * (r * size.x),
+                Vec3::Z * (s * r * size.z),
+                tint,
+            );
         }
         let mut spot = |x: f32, y: f32, w: f32, h: f32, color| {
             mark(
@@ -565,7 +602,7 @@ pub(crate) fn on_rail(out: &mut Vec<Vertex>, nock: Vec3, ammo: Stack) {
 
 // Validated payloads extend the original arrow, snowball and splash bodies.
 // Aliases share a mesh. The bounded cache retains one per delivery and
-// registered formula, plus breath and spectral arrows.
+// registered formula, plus spectral arrows.
 fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
     use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
     static CACHE: OnceLock<Vec<OnceLock<Vec<Vertex>>>> = OnceLock::new();
@@ -573,7 +610,7 @@ fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
     let formula = Formula::read(stack);
     let index = match stack.id {
         SPECTRAL => 3 * seeds,
-        BREATH => 3 * seeds + 1,
+        BREATH => return Some(Model::Dragon.mesh()),
         _ => {
             let (f, kind) = formula?;
             let offset = match kind {
@@ -585,12 +622,10 @@ fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
             seeds * offset + usize::from(f.index())
         }
     };
-    let cache = CACHE.get_or_init(|| (0..3 * seeds + 2).map(|_| Default::default()).collect());
+    let cache = CACHE.get_or_init(|| (0..3 * seeds + 1).map(|_| Default::default()).collect());
     Some(cache[index].get_or_init(|| {
         let mut mesh = Vec::new();
-        if stack.id == BREATH {
-            dragon(&mut mesh);
-        } else if stack.id == SPECTRAL {
+        if stack.id == SPECTRAL {
             arrow(&mut mesh, false, Some(ProjectileInk::Spectral));
             luminous(&mut mesh);
         } else if let Some((f, form)) = formula {
@@ -642,23 +677,6 @@ pub(crate) fn payload(vertices: &mut Vec<Vertex>, e: &ActorView, stack: Stack) -
         ..*v
     }));
     true
-}
-
-fn dragon(mesh: &mut Vec<Vertex>) {
-    let dark = [0.22, 0.08, 0.32];
-    let spark = [0.94, 0.39, 0.85];
-    for (center, size, color) in [
-        ([0.; 3], [0.29; 3], dark),
-        ([0.; 3], [0.34, 0.2, 0.2], [0.57, 0.15, 0.66]),
-        ([0.; 3], [0.21, 0.35, 0.21], [0.64, 0.17, 0.73]),
-        ([0.; 3], [0.17, 0.17, 0.36], [0.76, 0.22, 0.72]),
-        ([0.03, 0., -0.37], [0.09, 0.11, 0.03], spark),
-        ([-0.12, 0.13, 0.24], [0.095, 0.08, 0.20], spark),
-        ([0.15, -0.08, 0.29], [0.08, 0.08, 0.21], [0.87, 0.23, 0.79]),
-    ] {
-        block(mesh, center, size, color);
-    }
-    luminous(mesh);
 }
 
 fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
@@ -884,21 +902,22 @@ fn splash(
 // Two spiralling trails wrap around a bright core. Author the swirl
 // once, then roll the complete mesh about its flight direction.
 fn wind(out: &mut Vec<Vertex>) {
-    block(out, [0.; 3], [0.058; 3], [0.90, 0.98, 1.]);
-    luminous(out);
+    painted(out, [0.; 3], [0.054; 3], [Flight::Wind; 3]);
+    // Two tapering streamers turn through the roll axis. Adjacent steps
+    // overlap at the root and break away in the slipstream.
     for side in [-1., 1.] {
-        for i in 0..5 {
+        for i in 0..7 {
             let t = i as f32 / 6.;
-            let r = 0.092 + 0.025 * t;
-            let h = 0.034 - 0.018 * t;
-            let rot = Mat3::from_rotation_z(2.63 * t);
+            let r = 0.099 + 0.027 * t;
+            let h = 0.022 - 0.012 * t;
+            let rot = Mat3::from_rotation_z(2.85 * t);
             let start = out.len();
-            let color = [0.72, 0.91, 1.];
+            let tint = Vec3::new(0.97, 1., 1.).lerp(Vec3::new(0.43, 0.68, 0.99), t);
             block(
                 out,
-                [side * r, 0., 0.24 * t - 0.09],
-                [h, h * 1.39, h],
-                color,
+                [side * r, 0., 0.19 * t - 0.09],
+                [h, h * 1.36, h * 0.96],
+                tint.into(),
             );
             for v in &mut out[start..] {
                 v.pos = (rot * Vec3::from(v.pos)).into();
@@ -907,26 +926,14 @@ fn wind(out: &mut Vec<Vertex>) {
     }
 }
 
-fn fireball(out: &mut Vec<Vertex>, blaze: bool) {
-    // An uneven crust breaks up around a bright ember. The ghast sends a
-    // broad, coal-dark cinder. The blaze sends a smaller, longer gold flare.
-    let (hot, gold, fire, rust) = if blaze {
-        (
-            [1., 1., 0.91],
-            [1., 0.95, 0.49],
-            [1., 0.72, 0.08],
-            [1., 0.42, 0.04],
-        )
-    } else {
-        (
-            [1., 0.94, 0.56],
-            [1., 0.69, 0.11],
-            [1., 0.31, 0.045],
-            [0.63, 0.16, 0.09],
-        )
+fn fireball(out: &mut Vec<Vertex>, skin: Flight) {
+    // The flare has the longest tail. The dragon's charge casts purple
+    // light across a dark core instead of the ghast's red-hot center.
+    let (radius, tail, fire, gold) = match skin {
+        Flight::Flare => (0.095, 2.0, [1., 0.59, 0.05], [1., 0.97, 0.54]),
+        Flight::Dragon => (0.35, 1.5, [0.61, 0.12, 0.78], [1., 0.45, 0.88]),
+        _ => (0.24, 1.4, [0.91, 0.23, 0.04], [1., 0.67, 0.09]),
     };
-    let start = out.len();
-    let radius = if blaze { 0.082 } else { 0.124 };
     let outline = [
         [-0.56, 1.],
         [0.56, 1.],
@@ -939,73 +946,71 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool) {
     ];
     let path = |i: usize| {
         let [x, y] = outline[i];
-        let spoke = Vec3::new(x, y, 0.) * radius;
-
+        let spoke = Vec3::new(x, y, 0.);
         [
-            spoke * 0.42 - Vec3::Z * radius,
-            spoke * 0.72 - Vec3::Z * (radius * 0.84),
-            spoke - Vec3::Z * (radius * 0.43),
-            spoke + Vec3::Z * (radius * 0.47),
-            spoke * 0.45 + Vec3::Z * (radius * 1.06),
+            spoke * 0.42 - Vec3::Z,
+            spoke * 0.72 - Vec3::Z * 0.84,
+            spoke - Vec3::Z * 0.43,
+            spoke + Vec3::Z * 0.47,
+            spoke * 0.45 + Vec3::Z * 1.06,
         ]
+    };
+    let cap = |p: Vec3| Vertex {
+        pos: (p * radius).into(),
+        tile: 480 | crate::terrain::BRIGHT,
+        color: skin.ink([8. + 8. * p.x * p.z.signum(), 8. - 8. * p.y]),
     };
     for i in 0..8 {
         let a = path(i);
         let b = path((i + 1) % 8);
-        let lit = hot;
-        let first = out.len();
-        face(out, [Vec3::NEG_Z * radius, a[0], b[0]], lit);
-        let bands = {
-            // Use one shade across both triangles of each broad facet.
-            let ember = Vec3::from(fire).lerp(Vec3::from(rust), 0.4).to_array();
-            let wall = [fire, ember, fire, rust, ember, fire, ember, fire][i];
-            let rear = [ember, fire, ember, rust, fire, ember, fire, ember][i];
-            [(gold, gold), (fire, fire), (wall, wall), (rear, rear)]
-        };
-        for (n, (light, shade)) in bands.into_iter().enumerate() {
-            face(out, [a[n], a[n + 1], b[n + 1]], shade);
-            face(out, [a[n], b[n + 1], b[n]], light);
-            if n == 1 {
-                luminous(&mut out[first..]);
+        out.extend([Vec3::NEG_Z, a[0], b[0]].map(cap));
+        for n in 0..4 {
+            let ring = [a[n], a[n + 1], b[n + 1], a[n], b[n + 1], b[n]];
+            if n == 1 || n == 2 {
+                // Project across the whole flank so the hot patch turns
+                // with the shell. A separate projection on every facet
+                // would repeat the bright center in a continuous stripe.
+                let vertical = if i == 0 || i == 4 { Vec3::X } else { Vec3::Y };
+                out.extend(ring.map(|p| Vertex {
+                    pos: (p * radius).into(),
+                    tile: 480 | crate::terrain::BRIGHT,
+                    color: skin.ink([9. + 8. * p.z, 8. - 8. * p.dot(vertical)]),
+                }));
+            } else {
+                out.extend(ring.map(cap));
             }
         }
-        face(out, [b[4], a[4], Vec3::Z * 0.19], rust);
+        out.extend([b[4], a[4], Vec3::Z * 1.21].map(cap));
     }
 
-    // A broad root tucked under the shell narrows to an offset, square
-    // tip. Stagger the tips around the central flame and shed one ember.
-    let wisp = |out: &mut Vec<Vertex>, root: [f32; 2], tip: [f32; 2], end: f32, color| {
+    let bright = out.len();
+    let mut wisp = |root: [f32; 2], tip: [f32; 2], end: f32, color| {
         let first = out.len();
         block(out, [0.; 3], [1.; 3], color);
         for v in &mut out[first..] {
             let [x, y, z] = v.pos;
             let ([cx, cy], half, depth) = if z < 0. {
-                (root, 0.25, radius * 0.43)
+                (root, 0.25, 0.35)
             } else {
-                (tip, 0.06, end)
+                (tip, 0.06, end * tail)
             };
-            v.pos = [(cx + x * half) * radius, (cy + y * half) * radius, depth];
+            v.pos = [
+                (cx + x * half) * radius,
+                (cy + y * half) * radius,
+                depth * radius,
+            ];
         }
     };
-    wisp(out, [-0.39, 0.65], [-0.65, 0.56], 0.123, fire);
-    wisp(out, [-0.32, -0.66], [-0.51, -0.39], 0.149, fire);
-    let bright = out.len();
-    wisp(out, [0.64, 0.25], [0.39, 0.43], 0.172, gold);
+    wisp([-0.39, 0.65], [-0.65, 0.56], 0.84, fire);
+    wisp([-0.32, -0.66], [-0.51, -0.39], 0.95, fire);
+    wisp([0.64, 0.25], [0.39, 0.43], 1., gold);
     block(
         out,
-        [-0.70 * radius, 0.46 * radius, 0.166],
+        [-0.70 * radius, 0.46 * radius, (tail + 0.25) * radius],
         [0.10 * radius; 3],
-        fire,
+        gold,
     );
     luminous(&mut out[bright..]);
-
-    // Keep the wisps and the core in proportion. Bake the larger Classic
-    // cinder into the cache once, before applying any flight transforms.
-    let core_radius = if blaze { 0.095 } else { 0.24 };
-    let scale = core_radius / radius;
-    for vertex in &mut out[start..] {
-        vertex.pos = vertex.pos.map(|x| x * scale);
-    }
 }
 
 #[cfg(test)]
@@ -1204,6 +1209,9 @@ mod tests {
             Model::Rocket,
             Model::Ghast,
             Model::Blaze,
+            Model::Dragon,
+            Model::Skull,
+            Model::BlueSkull,
             Model::WindCharge,
             Model::Eye,
         ] {
