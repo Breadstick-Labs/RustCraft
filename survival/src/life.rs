@@ -4152,6 +4152,11 @@ impl Life {
                 } else if held.is_some_and(|s| s.explorer_landmark().is_some()) {
                     self.mark_route(w, a, aim);
                 } else if let Some(bundle) = held.filter(|s| s.is_bundle()) {
+                    // A missed placement still owns the press. Match the client's
+                    // targeting hand before withdrawing or clearing its repeat.
+                    if a.acting == Hand::Off && a.targeting_stack(aim.slot) != Some(bundle) {
+                        return None;
+                    }
                     self.toss_bundle(w, a, aim, bundle, false);
                 } else if let Some(horn) = held.and_then(GoatHorn::from_stack) {
                     if !a.horn_cooldown.start() {
