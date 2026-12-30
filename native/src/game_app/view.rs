@@ -14,7 +14,7 @@ use rustcraft_net::Peer;
 #[cfg(test)]
 use rustcraft_survival::life::ElixirView;
 use rustcraft_survival::life::{Activity, ActorView, Station, meal_ticks};
-use rustcraft_voxel::ChunkPos;
+use rustcraft_voxel::{ChunkPos, World, player::Player};
 
 // The draw radius is horizontal. A flight at build height must still see
 // the opposite end of a deep shaft, including the farthest column corner.
@@ -333,6 +333,46 @@ fn offset_from_mesh(uploaded: [f32; 3], current: [f32; 3], sample: glam::Vec3) -
     (glam::Vec3::from(current) - glam::Vec3::from(uploaded)) + sample
 }
 
+// The multiplayer endpoint can already be upright when the camera is
+// still leaving a tunnel. Hold the low eye until the drawn hull clears.
+fn displayed_body(
+    world: &World,
+    current: Player,
+    mut sample: Player,
+    offset: glam::Vec3,
+) -> Player {
+    let feet = (glam::Vec3::from(current.feet) + offset).to_array();
+    if current.prone() && !sample.prone() && !sample.can_occupy_loaded_at(world, feet) {
+        sample = current;
+    }
+    sample.feet = feet;
+    sample
+}
+
+#[test]
+fn a_low_camera_only_rises_when_its_drawn_position_clears_the_roof() {
+    use rustcraft_voxel::{Block, Generator, player::PRONE_EYE};
+    let mut world = World::with_generator(77, Generator::Void);
+    world.set(8, 120, 8, Block::Stone);
+    world.set(8, 120, 7, Block::Stone);
+    world.set(8, 122, 8, Block::Stone);
+    let mut low = Player::from_pose([8.5, 121.01, 8.5], 0., 0., 0);
+    low.reconcile_launch(Some([0., -2., 0.]));
+    low.glide_step(&mut world, true, false, false).unwrap();
+    assert!(low.prone() && !low.gliding());
+    let standing = Player::from_pose([8.5, 121., 7.5], 0., 0., 0);
+    let loaded = world.loaded_count();
+    for (z, height) in [(8.5, PRONE_EYE), (7.8, PRONE_EYE), (7.7, 1.62)] {
+        let offset = glam::Vec3::Z * (z - low.feet[2]);
+        let shown = displayed_body(&world, low, standing, offset);
+        assert_eq!(shown.eye().y, 121. + height);
+        assert!(shown.can_occupy_loaded_at(&world, shown.feet));
+    }
+    let entry = displayed_body(&world, standing, low, glam::Vec3::Z);
+    assert_eq!(entry.eye().y, 121. + PRONE_EYE);
+    assert_eq!(world.loaded_count(), loaded);
+}
+
 #[test]
 fn the_camera_and_local_mesh_share_each_physics_sample_and_host_correction() {
     use glam::Vec3;
@@ -514,7 +554,7 @@ impl Desktop {
         self.lids = Default::default();
         self.audio.reset_masons();
         self.previous_feet = None;
-        self.preview_feet = None;
+        self.preview_player = None;
         self.subjects.clear();
         self.remote = Default::default();
         self.world.preview_blocks(&[]);
@@ -689,10 +729,17 @@ impl Desktop {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
             session: 0,
             epoch: 0,
-            gesture: self
-                .displayed_interaction()
-                .gesture(self.life.time)
-                .with_mount(self.explorer.mount),
+            gesture: {
+                let mut gesture = self.displayed_interaction().gesture(self.life.time);
+                // A network mesh can follow pending travel before the
+                // corresponding gesture reaches us from the server.
+                if self.online.playing {
+                    let body = self.viewing_body();
+                    gesture.gliding = body.gliding() && self.explorer.has_wings();
+                    gesture.crawling = body.prone() && !gesture.gliding;
+                }
+                gesture.with_mount(self.explorer.mount)
+            },
             name: String::new(),
             skin: None,
             armor: self
@@ -746,8 +793,8 @@ impl Desktop {
         let offset = if self.online.playing {
             self.remote.offset
         } else if self.menu == Menu::Play && self.explorer.mount.is_none() {
-            self.preview_feet.map_or(glam::Vec3::ZERO, |shown| {
-                glam::Vec3::from(shown) - glam::Vec3::from(self.player.feet)
+            self.preview_player.map_or(glam::Vec3::ZERO, |shown| {
+                glam::Vec3::from(shown.feet) - glam::Vec3::from(self.player.feet)
             })
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
@@ -775,8 +822,7 @@ impl Desktop {
             if clipped != offset {
                 // An edit can close the gap behind a moving cart after
                 // the previous sample. Fall back to the confirmed stance.
-                let mut shown = self.player;
-                shown.feet = (glam::Vec3::from(shown.feet) + clipped).to_array();
+                let shown = displayed_body(&self.world, self.player, self.viewing_body(), clipped);
                 if shown.obstructed_by_edit(&self.world) {
                     return (glam::Vec3::ZERO, None, None);
                 }
@@ -790,8 +836,13 @@ impl Desktop {
         self.camera_at(self.viewer_offset())
     }
 
+    fn viewer_eye(&self, offset: glam::Vec3) -> glam::Vec3 {
+        let body = displayed_body(&self.world, self.player, self.viewing_body(), offset);
+        self.explorer.aiming_player(&body).eye()
+    }
+
     fn camera_at(&mut self, offset: glam::Vec3) -> (glam::Vec3, glam::Vec3) {
-        let mut eye = self.explorer.aiming_player(&self.player).eye() + offset;
+        let mut eye = self.viewer_eye(offset);
         let mut view = self.player;
         let settle = self.recline();
         if self.view_mode == ViewMode::FirstPerson && settle > 0. {
@@ -921,6 +972,8 @@ impl Desktop {
         self.boat_look
             .sample(self.explorer.mount, heading, &mut self.player.yaw);
         let (eye, look) = self.camera_at(sample);
+        let body_visible = self.view_mode != ViewMode::FirstPerson
+            && standing::clear_of_body(eye, self.viewer_eye(sample));
         #[cfg(feature = "interaction-trace")]
         crate::interaction::camera(look.x);
         if let Some(benchmark) = &mut self.benchmark {
@@ -998,13 +1051,8 @@ impl Desktop {
                 &self.furnishings,
                 eye.to_array(),
             );
-            let visible = self.view_mode != ViewMode::FirstPerson
-                && standing::clear_of_body(
-                    eye,
-                    self.explorer.aiming_player(&self.player).eye() + sample,
-                );
             (
-                visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample)),
+                body_visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample)),
                 surroundings,
             )
         };

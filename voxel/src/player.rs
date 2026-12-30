@@ -304,6 +304,11 @@ impl Player {
         blocked_by(|x, y, z| world.get(x, y, z), p, p, false, self.height())
     }
 
+    /// Test a render correction against loaded terrain using this pose's hull.
+    pub fn can_occupy_loaded_at(&self, world: &World, feet: [f32; 3]) -> bool {
+        clear_loaded(world, feet, self.height())
+    }
+
     pub fn contact(&self, world: &mut World) -> Contact {
         self.contact_at(world, self.feet)
     }
@@ -1026,13 +1031,17 @@ pub fn body_cells(feet: [f32; 3], radius: f32, height: f32) -> impl Iterator<Ite
 /// Check a standing avatar against the current collision shapes. Missing
 /// terrain cannot supply a clear destination while columns stream in.
 pub fn can_occupy_loaded(world: &World, feet: [f32; 3]) -> bool {
+    clear_loaded(world, feet, HEIGHT)
+}
+
+fn clear_loaded(world: &World, feet: [f32; 3], height: f32) -> bool {
     let p = feet.into();
     !blocked_by(
         |x, y, z| world.loaded_block([x, y, z]).unwrap_or(Block::Stone),
         p,
         p,
         false,
-        HEIGHT,
+        height,
     )
 }
 

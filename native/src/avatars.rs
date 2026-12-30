@@ -125,7 +125,8 @@ pub(crate) fn append_explorer(
     let crouch = if p.sneak && !prone { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
     let neck = Vec3::Y * (24. - crouch);
-    let nod = glam::Quat::from_rotation_x(if prone { 1.28 } else { p.pitch });
+    let head_pitch = if prone { 1.28 } else { p.pitch };
+    let nod = glam::Quat::from_rotation_x(head_pitch);
     let glass = spyglass::Raised::new(p, body, head * nod);
     let joint_and_bend = |x: f32, pivot: f32, angle: f32| {
         if pivot == 23.
@@ -222,7 +223,7 @@ pub(crate) fn append_explorer(
                 12. => -center[0].signum() * stride,
                 23. if center[0] > 0. => hand,
                 23. => left,
-                24. => p.pitch,
+                24. => head_pitch,
                 _ => 0.,
             };
             if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0]))

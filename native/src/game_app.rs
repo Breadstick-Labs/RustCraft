@@ -130,7 +130,7 @@ pub struct Desktop {
     elapsed: f32,
     last: Instant,
     previous_feet: Option<[f32; 3]>,
-    preview_feet: Option<[f32; 3]>,
+    preview_player: Option<Player>,
     stride: view::Stride,
     fov: view::FovEffect,
 
@@ -286,7 +286,7 @@ impl Desktop {
             elapsed: 0.,
             last: Instant::now(),
             previous_feet: None,
-            preview_feet: None,
+            preview_player: None,
             stride: Default::default(),
             fov: Default::default(),
 
