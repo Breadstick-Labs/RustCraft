@@ -558,5 +558,5 @@ def validate_journal(rows, historical):
                required=CHECKLISTS.get(key, 1), xp=rewards.get(key, 0))
     for row in historical:
         key = row["goal_key"]
-        expect(rows[key], f"goal/{key}", parent=row["prerequisite_key"] or None,
+        expect(rows[key], f"goal/{key}", map_parent=row["prerequisite_key"] or None,
                cell=[int(row["map_column"]), int(row["map_row"])])

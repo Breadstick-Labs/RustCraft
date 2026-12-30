@@ -8,7 +8,7 @@ fn each_goal_is_independent_and_survives_reconnection() {
     for &goal in GOALS {
         assert!(keys.insert(goal.key()), "duplicate key {goal:?}");
         let mut path = vec![goal];
-        while let Some(parent) = path.last().unwrap().parent() {
+        while let Some(parent) = path.last().unwrap().path_parent() {
             assert!(!path.contains(&parent), "{goal:?} has a cycle");
             path.push(parent);
         }
@@ -25,7 +25,8 @@ fn each_goal_is_independent_and_survives_reconnection() {
             "goal",
             goal.key(),
             json!({
-                "name":goal.title(), "index":goal as u8, "parent":goal.parent().map(Goal::key),
+                "name":goal.title(), "index":goal as u8, "parent":goal.path_parent().map(Goal::key),
+                "map_parent":goal.parent().map(Goal::key),
                 "path":path.into_iter().map(Goal::key).collect::<Vec<_>>(),
                 "cell":goal.cell(), "saved":play.has(goal), "required":goal.required(), "xp":goal.xp()
             }),

@@ -659,7 +659,7 @@ class Journal(TestCase):
         keys = ["example", *interactions.JOURNAL_ADDITIONS]
         rewards = {key: xp for xp, group in interactions.REWARDS.items() for key in group}
         rows = {
-            name: dict(parent=None, path=[name], saved=True, index=i, xp=rewards.get(name, 0),
+            name: dict(parent=None, map_parent=None, path=[name], saved=True, index=i, xp=rewards.get(name, 0),
                        required=interactions.CHECKLISTS.get(name, 1), cell=[5, 2])
             for i, name in enumerate(keys)
         }
@@ -668,7 +668,8 @@ class Journal(TestCase):
         for key, field, bad in [
             ("raidHero", "path", ["raidHero"]), ("stoneTools", "index", 3),
             ("allEffects", "xp", 100), ("monsters", "required", 41),
-            ("example", "cell", [0, 0]), ("safeLightning", "saved", False),
+            ("example", "cell", [0, 0]), ("example", "map_parent", "stoneTools"),
+            ("safeLightning", "saved", False),
         ]:
             with self.subTest(key=key, field=field), self.assertRaises(ValueError):
                 interactions.validate_journal({**rows, key: {**rows[key], field: bad}}, original)

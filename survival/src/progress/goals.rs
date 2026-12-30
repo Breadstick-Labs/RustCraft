@@ -27,6 +27,7 @@ macro_rules! goals {
         impl Goal {
             pub const fn key(self) -> &'static str { match self {$(Self::$variant => $key,)+} }
             pub const fn title(self) -> &'static str { match self {$(Self::$variant => $name,)+} }
+            /// Original map link. Use path_parent for journal navigation and commands.
             pub const fn parent(self) -> Option<Self> { match self {$(Self::$variant => $parent,)+} }
             pub const fn cell(self) -> (i8,i8) { match self {$(Self::$variant => ($x,$y),)+} }
         }
@@ -60,10 +61,10 @@ goals! {
     Table,"enchantments","Craft an enchanting table",Some(Self::Diamonds),(-4,4);
     HeavyHit,"overkill","Deal nine hearts in one hit",Some(Self::Table),(-4,1);
     Library,"bookcase","Craft a bookshelf",Some(Self::Table),(-3,6);
-    LocalBrewery,"localBrewery","Take a bottle from a brewing stand",None,(4,8);
+    LocalBrewery,"localBrewery","Take a bottle from a brewing stand",Some(Self::Rod),(4,8);
     Eat,"consumeItem","Finish a meal or drink",None,(-3,-3);
-    Sow,"plantSeed","Plant a crop from seed",None,(-3,-5);
-    Diet,"balancedDiet","A Balanced Diet",Some(Self::Eat),(-5,-3);
+    Sow,"plantSeed","Plant a crop from seed",Some(Self::Eat),(-3,-5);
+    Diet,"balancedDiet","A Balanced Diet",Some(Self::Sow),(-5,-3);
 
     // The first 31 entries occupy the original word. Append new goals only.
     Stone,"stoneTools","Collect stone for a tool",Some(Self::Bench),(10,0);
@@ -78,8 +79,8 @@ goals! {
     NetheriteArmor,"netheriteArmor","Carry a complete set of netherite armor",Some(Self::AncientDebris),(19,0);
     NetheriteHoe,"netheriteHoe","Obtain a netherite hoe",Some(Self::Sow),(20,0);
     Froglights,"froglights","Carry all three froglights together",Some(Self::LeashFrogs),(21,0);
-    SnifferEgg,"snifferEgg","Obtain a sniffer egg",Some(Self::SalvageSherd),(22,0);
-    DragonBreath,"dragonBreath","Collect dragon breath",Some(Self::End),(23,0);
+    SnifferEgg,"snifferEgg","Obtain a sniffer egg",Some(Self::Eat),(22,0);
+    DragonBreath,"dragonBreath","Collect dragon breath",Some(Self::DragonKill),(23,0);
     DragonEgg,"dragonEgg","Collect the dragon egg",Some(Self::DragonKill),(24,0);
     SalvageSherd,"salvageSherd","Excavate a ruin and collect a pottery sherd",Some(Self::Adventure),(25,0);
 
@@ -92,7 +93,7 @@ goals! {
     PillagerShot,"pillagerShot","Defeat a pillager with a crossbow",Some(Self::ShootCrossbow),(16,1);
     Bullseye,"bullseye","Hit a bullseye from 30 metres away",Some(Self::ShootArrow),(17,1);
     SpearMany,"spearMany","Strike five targets in one spear charge",Some(Self::Enemy),(18,1);
-    Totem,"totem","Survive a fatal hit with a totem",Some(Self::Adventure),(20,1);
+    Totem,"totem","Survive a fatal hit with a totem",Some(Self::Enemy),(20,1);
     DragonKill,"dragonKill","Defeat the Ender Dragon",Some(Self::End),(21,1);
     UneasyAlliance,"uneasyAlliance","Defeat a ghast in the Overworld",Some(Self::ReturnFire),(22,1);
     Blowback,"blowback","Defeat a breeze with a returned wind charge",Some(Self::TrialChambers),(23,1);
@@ -109,7 +110,7 @@ goals! {
     LeashFrogs,"leashFrogs","Lead each of the three kinds of frog",Some(Self::TadpoleBucket),(15,2);
     FishBucket,"fishBucket","Catch a fish in a water bucket",Some(Self::CatchFish),(16,2);
     AxolotlBucket,"axolotlBucket","Catch an axolotl in a water bucket",Some(Self::FishBucket),(17,2);
-    TadpoleBucket,"tadpoleBucket","Catch a tadpole in a water bucket",Some(Self::FishBucket),(18,2);
+    TadpoleBucket,"tadpoleBucket","Catch a tadpole in a water bucket",Some(Self::Eat),(18,2);
     CatchFish,"catchFish","Reel in a fish",Some(Self::Eat),(19,2);
     AxolotlAssist,"axolotlAssist","Earn an axolotl’s help in a fight",Some(Self::AxolotlBucket),(20,2);
     AllayDelivery,"allayDelivery","Pick up an item delivered by an allay",Some(Self::Eat),(21,2);
@@ -124,10 +125,10 @@ goals! {
     BoostStrider,"boostStrider","Boost a strider with warped fungus",Some(Self::Nether),(30,2);
     Trade,"trade","Complete a trade",Some(Self::Adventure),(31,2);
     HighTrade,"highTrade","Trade at height 319 or higher",Some(Self::Trade),(32,2);
-    CureVillager,"cureVillager","Cure a zombie villager",Some(Self::Potion),(33,2);
+    CureVillager,"cureVillager","Cure a zombie villager",Some(Self::Nether),(33,2);
 
-    OverworldTour,"overworldTour","Visit every Overworld habitat",Some(Self::Adventure),(10,3);
-    NetherTour,"netherTour","Visit every Nether habitat",Some(Self::Nether),(11,3);
+    OverworldTour,"overworldTour","Visit every Overworld habitat",Some(Self::Sleep),(10,3);
+    NetherTour,"netherTour","Visit every Nether habitat",Some(Self::BoostStrider),(11,3);
     Stronghold,"stronghold","Find a stronghold",Some(Self::Nether),(12,3);
     TrialChambers,"trialChambers","Enter a trial chamber",Some(Self::Adventure),(13,3);
     Fortress,"fortress","Find a Nether fortress",Some(Self::Nether),(14,3);
@@ -140,7 +141,7 @@ goals! {
     HighFall,"highFall","Fall from the sky limit to the world depths",Some(Self::Adventure),(21,3);
     WindJump,"windJump","Launch yourself seven metres with a wind charge",Some(Self::TrialChambers),(22,3);
     HoneySlide,"honeySlide","Slide down the side of a honey block",Some(Self::Adventure),(23,3);
-    PowderWalk,"powderWalk","Walk on powder snow in leather boots",Some(Self::Adventure),(24,3);
+    PowderWalk,"powderWalk","Walk on powder snow in leather boots",Some(Self::Sleep),(24,3);
     Sleep,"sleep","Sleep in a bed",Some(Self::Adventure),(25,3);
     Beacon,"beacon","Activate a beacon",Some(Self::SummonWither),(26,3);
     FullBeacon,"fullBeacon","Power a beacon on a four-tier base",Some(Self::Beacon),(27,3);
@@ -149,10 +150,10 @@ goals! {
 
     GlowSign,"glowSign","Light a sign with glow ink",Some(Self::Eat),(10,4);
     HoneyHarvest,"honeyHarvest","Bottle honey over a smoking campfire",Some(Self::Eat),(11,4);
-    SilkNest,"silkNest","Silk-touch a nest with three bees inside",Some(Self::HoneyHarvest),(12,4);
+    SilkNest,"silkNest","Silk-touch a nest with three bees inside",Some(Self::Eat),(12,4);
     WaxOn,"waxOn","Wax copper with honeycomb",Some(Self::HoneyHarvest),(13,4);
     WaxOff,"waxOff","Scrape wax off copper",Some(Self::WaxOn),(14,4);
-    ScrapeBulb,"scrapeBulb","Scrape a lit copper bulb",Some(Self::Adventure),(15,4);
+    ScrapeBulb,"scrapeBulb","Scrape a lit copper bulb",Some(Self::TrialChambers),(15,4);
     DriedGhast,"driedGhast","Place a dried ghast in water",Some(Self::Eat),(16,4);
     AncientSeeds,"ancientSeeds","Plant a pitcher pod or torchflower seed",Some(Self::FeedSnifflet),(17,4);
     Heart,"heart","Activate a creaking heart between pale oak logs",Some(Self::Adventure),(18,4);
@@ -161,13 +162,13 @@ goals! {
     OminousVault,"ominousVault","Unlock an ominous vault",Some(Self::TrialVault),(21,4);
     Lodestone,"lodestone","Bind a compass to a lodestone",Some(Self::Adventure),(22,4);
     Anchor,"anchor","Fully charge a respawn anchor",Some(Self::CryingObsidian),(23,4);
-    MeadowMusic,"meadowMusic","Play a record in a meadow",Some(Self::Adventure),(24,4);
+    MeadowMusic,"meadowMusic","Play a record in a meadow",Some(Self::Sleep),(24,4);
     SherdPot,"sherdPot","Make a decorated pot with four sherds",Some(Self::SalvageSherd),(25,4);
     CrafterCraft,"crafterCraft","Use a crafter to make another crafter",Some(Self::Adventure),(26,4);
     Trim,"trimArmor","Apply an armor trim",Some(Self::Adventure),(27,4);
     Enchant,"enchantItem","Enchant an item at a table",Some(Self::Diamonds),(28,4);
     BastionLoot,"bastionLoot","Open a treasure chest in a bastion",Some(Self::Bastion),(29,4);
-    SummonGolem,"summonGolem","Build an iron golem",Some(Self::Adventure),(30,4);
+    SummonGolem,"summonGolem","Build an iron golem",Some(Self::Trade),(30,4);
     SummonWither,"summonWither","Summon the Wither",Some(Self::WitherSkull),(31,4);
     RespawnDragon,"respawnDragon","Resummon the Ender Dragon",Some(Self::DragonKill),(32,4);
     AvoidVibration,"avoidVibration","Sneak past a sculk sensor or Warden",Some(Self::Adventure),(33,4);
@@ -180,6 +181,25 @@ goals! {
 }
 
 impl Goal {
+    /// Keep the published v1 map intact while linking its entries into the
+    /// expanded advancement tree. Entering a dimension is both a story goal
+    /// and the start of its own branch. No link gates a gameplay award.
+    pub const fn path_parent(self) -> Option<Self> {
+        use Goal::*;
+        Some(match self {
+            Bench => return None,
+            BetterPick => Stone,
+            Iron => BetterPick,
+            Diamonds => IronPick,
+            Nether => Obsidian,
+            Rod => Fortress,
+            End => Stronghold,
+            Enemy => Adventure,
+            Snipe => ShootArrow,
+            _ => return self.parent(),
+        })
+    }
+
     /// These milestones can be discovered without first reading a spoiler.
     pub const fn secret(self) -> bool {
         use Goal::*;

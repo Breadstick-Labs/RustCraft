@@ -353,7 +353,7 @@ fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries
         branches(&[Pack, Bench, Diamonds, Nether]),
         vec![
             (Pack, None),
-            (Bench, Some(Pack)),
+            (Bench, None),
             (Diamonds, Some(Bench)),
             (Nether, None)
         ]

@@ -13,7 +13,7 @@ pub enum Selection {
 }
 
 fn below(goal: Goal, root: Goal) -> bool {
-    std::iter::successors(Some(goal), |g| g.parent()).any(|g| g == root)
+    std::iter::successors(Some(goal), |g| g.path_parent()).any(|g| g == root)
 }
 
 impl Selection {

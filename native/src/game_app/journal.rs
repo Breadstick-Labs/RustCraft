@@ -212,10 +212,12 @@ fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
     }
     let result = ui.colored_label(color, label);
     super::tooltip::show(&result, || {
-        g.parent().filter(|p| !p.secret() || j.has(*p)).map_or_else(
-            || g.section().to_owned(),
-            |p| format!("Related · {}", p.title()),
-        )
+        g.path_parent()
+            .filter(|p| !p.secret() || j.has(*p))
+            .map_or_else(
+                || g.section().to_owned(),
+                |p| format!("Related · {}", p.title()),
+            )
     });
 }
 
@@ -351,17 +353,8 @@ fn branches(visible: &[Goal]) -> Vec<(Goal, Option<Goal>)> {
     visible
         .iter()
         .map(|&goal| {
-            let mut parent = goal.parent();
-            while let Some(p) = parent {
-                if p.section() != goal.section() {
-                    parent = None;
-                    break;
-                }
-                if visible.contains(&p) {
-                    break;
-                }
-                parent = p.parent();
-            }
+            let parent = std::iter::successors(goal.path_parent(), |p| p.path_parent())
+                .find(|p| p.section() == goal.section() && visible.contains(p));
             (goal, parent)
         })
         .collect()
