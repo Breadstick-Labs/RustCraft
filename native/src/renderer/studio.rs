@@ -1029,6 +1029,8 @@ impl Stage {
         // preview removes its temporary blocks once the mesh is built.
         let particles = |b: Block| {
             b.is_bubble_column()
+                || b.configured_spawner()
+                || matches!(b.launch_id(), 4318 | 4319)
                 || matches!(b, Block::SporeBlossom | Block::FireflyBush)
                 || matches!(b.dried_ghast_state(), Some((_, _, true)))
                 || b.honey() == Some(5)
@@ -1037,11 +1039,9 @@ impl Stage {
         let actor_block = block.filter(|b| {
             placed
                 && (matches!(b.launch_id(), 4389..=4391)
-                    || b.configured_spawner()
                     || b.is_sign()
                     || b.test_status().is_some_and(|s| s > 0)
                     || b.brush_face().is_some()
-                    || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
                     || pot.is_some()
                     || particles(*b)
