@@ -8,8 +8,8 @@ pub(crate) mod banners;
 mod fixtures;
 #[cfg(test)]
 mod projection_tests;
-mod slot;
-pub(crate) use slot::{paint_bar, paint_slot};
+pub(crate) mod slot;
+pub(crate) use slot::paint_slot;
 mod sprites;
 pub(crate) use sprites::{engraving, open_bottle, pigment, solution};
 

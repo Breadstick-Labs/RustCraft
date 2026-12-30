@@ -411,7 +411,7 @@ mod tests {
             ));
             let panels = &mesh[40..];
             assert_eq!(panels.len(), 32);
-            for (i, panel) in panels.chunks_exact(8).enumerate() {
+            for (i, panel) in panels.as_chunks::<8>().0.iter().enumerate() {
                 let height = panel
                     .iter()
                     .map(|v| v.position()[1] * 16.)

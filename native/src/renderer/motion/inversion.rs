@@ -65,8 +65,10 @@ mod tests {
 
     #[test]
     fn the_two_exact_public_names_affect_only_their_living_owner() {
-        let mut village = VillageView::default();
-        village.names = vec![(2, "Dinnerbone".into()), (4, "Grumm".into())];
+        let village = VillageView {
+            names: vec![(2, "Dinnerbone".into()), (4, "Grumm".into())],
+            ..Default::default()
+        };
         for id in 1..=5 {
             let mut actor = ActorView::staged(id, AT, Body::Creature(Creature::Cow), Form::Natural);
             let (_, sample) = Motion::sample(None, AT, actor.health, 10, 511);
