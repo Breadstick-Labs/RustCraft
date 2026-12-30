@@ -52,9 +52,10 @@ mod tests {
         let sheets =
             [crate::textures::original(), crate::textures::repainted()].map(|pack| sheet(&pack));
         let shader = include_str!("../voxel.wgsl");
-        let bound = format!("tile >= 1929u && tile < {}u", FIRST - TOP + finishes::END);
-        assert_eq!(shader.matches(&bound).count(), 2);
-        assert!(shader.contains(&format!("tile >= {FIRST}u && tile < {}u", FIRST + 18)));
+        let end = FIRST - TOP + finishes::END;
+        assert!(shader.contains(&format!("in_range(tile, 1929u, {end}u)")));
+        assert!(shader.contains(&format!("tile >= 1929u && tile < {end}u")));
+        assert!(shader.contains(&format!("in_range(tile, {FIRST}u, {}u)", FIRST + 18)));
         for slot in 0..HEIGHT {
             let tiles = sheets.each_ref().map(|art| {
                 image::imageops::crop_imm(art, slot % 16 * 16, slot / 16 * 16, 16, 16).to_image()
