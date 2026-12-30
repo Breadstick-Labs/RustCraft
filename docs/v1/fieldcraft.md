@@ -124,6 +124,8 @@ Check the space above a fireplace as well as the blocks touching it. A flame can
 
 Hay catches sparks easily. Dried kelp is less likely to draw a spark but burns away faster in direct contact. Dead bushes and dandelions feed a fire. Their potted versions and shelf mushrooms are safe. Waterlogged blocks resist both effects.
 
+A flame in a jungle, bamboo jungle, swamp, mangrove swamp, mushroom field, frozen peaks, jagged peaks or snowy slopes consumes adjacent fuel more readily. Sparks there have a lower chance to start a nearby fire. The location of the original flame decides both rates, even across a habitat boundary.
+
 ## Sounds and switches
 
 A note block keeps its pitch when you change the block under it. Leave the space above clear and try these supports.

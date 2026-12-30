@@ -650,11 +650,12 @@ impl Environment {
             // Recheck the seam when it loads instead of generating a new
             // ring of terrain for every wave. A placed source also waits
             // for unseen outlets. Structural edits still wake attachments.
-            if old == Block::Air && b.fire_age().is_some() {
-                // Lighting empty space removes no support. Wake loaded
-                // neighbors without advancing another flame's spread clock.
-                self.wake_neighbors(w.generator(), t, p, |q| {
-                    q == p || w.loaded_block(q).is_some_and(|v| v.fire_age().is_none())
+            if b.fire_age().is_some() || (b == Block::Air && old.feeds_fire()) {
+                // A new flame or spent fuel can remove another flame's
+                // support. Leave a supported neighbor on its spread clock.
+                self.wake_neighbors(w.generator(), t, p, |q| match w.loaded_block(q) {
+                    Some(v) => q == p || v.fire_age().is_none() || !storm::supported(w, q),
+                    None => !loaded_only && old != Block::Air,
                 });
             } else if loaded_only
                 || b.is_fluid() && (old == Block::Air || old.is_fluid())

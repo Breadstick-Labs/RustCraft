@@ -1,7 +1,7 @@
 //! Fire ages on its spread clock, including on nonflammable floors.
 //! Soul fire has no age and never participates in these updates.
 use super::*;
-use rustcraft_voxel::shape;
+use rustcraft_voxel::{climate::Habitat, shape};
 
 impl Environment {
     fn near_rain(&self, w: &mut World, p: Cell) -> bool {
@@ -20,11 +20,12 @@ impl Environment {
         p: Cell,
         age: u8,
         difficulty: crate::Difficulty,
+        burnout: bool,
     ) {
         // A spark can travel one cell sideways and up to four cells up.
         // Roll before looking at neighbors so most sparks need no world reads.
         let heat = 40 + 7 * difficulty as u64;
-        let age_scale = u64::from(age) + 30;
+        let age_scale = (u64::from(age) + 30) * if burnout { 2 } else { 1 };
         let strongest = (60 + heat) / age_scale;
         let mut roll = Self::fire_roll(w, t, p) ^ (p[1] as u64).rotate_left(29);
         for dy in -1..=4 {
@@ -105,10 +106,25 @@ impl Environment {
             self.schedule_flame(t, p, r);
             return;
         }
+        // In these habitats direct hits consume fuel faster but rising
+        // sparks get half the usual chance. Sample at the source flame.
+        use Habitat::*;
+        let burnout = matches!(
+            w.habitat(p[0], p[1], p[2]),
+            BambooJungle
+                | Jungle
+                | MangroveSwamp
+                | FrozenPeaks
+                | SnowySlopes
+                | Swamp
+                | JaggedPeaks
+                | MushroomFields
+        );
+        let penalty = if burnout { 50 } else { 0 };
         for (i, q) in nearby.into_iter().enumerate() {
             let candidate = get(w, q);
             let spark = r.rotate_left(i as u32 * 7);
-            let denominator = if q[1] == p[1] { 300 } else { 250 };
+            let denominator = if q[1] == p[1] { 300 } else { 250 } - penalty;
             if spark % denominator < u64::from(candidate.fire_odds().1) {
                 if candidate.is_tnt() {
                     if self.set(w, t, q, Block::Air) {
@@ -147,7 +163,7 @@ impl Environment {
                 }
             }
         }
-        self.spread_to_air(w, t, p, age, difficulty);
+        self.spread_to_air(w, t, p, age, difficulty, burnout);
         self.schedule_flame(t, p, r);
     }
 }
@@ -257,6 +273,59 @@ mod tests {
             if expected {
                 assert!(env.pending.live().scheduled[&[8, 120, 8]] >= 42);
             }
+        }
+    }
+
+    #[test]
+    fn a_habitat_boundary_changes_direct_burn_and_air_spread_in_opposite_directions() {
+        for (x, habitat, fast_burn) in [
+            (9, Habitat::MushroomFields, true),
+            (10, Habitat::Plains, false),
+        ] {
+            let mut w = World::with_generator(79, Generator::Uplands);
+            let p = [x, 116, -8];
+            assert_eq!(w.habitat(x, 116, -8), habitat);
+            w.set(x, 115, -8, Block::Netherrack);
+            w.set(x, 116, -8, Block::Fire);
+            w.set(x + 1, 116, -8, Block::HayBlock);
+            w.set(x, 121, -8, Block::HayBlock);
+            // Cancel the x term so both locations get the same draws. The
+            // direct hit rolls 5/250 or 255/300. The spark above draws 2.
+            let tick = 678 ^ ((9 ^ x as u64) << 13);
+            Environment::default().burn(&mut w, tick, p, crate::Difficulty::Normal);
+            assert_eq!(w.get(x + 1, 116, -8) != Block::HayBlock, fast_burn);
+            assert_eq!(w.get(x, 120, -8).is_fire(), !fast_burn);
+        }
+    }
+
+    #[test]
+    fn a_direct_hit_only_wakes_a_flame_that_loses_its_support() {
+        let other = [9, 116, 9];
+        for steady in [true, false] {
+            let mut w = site(Block::Netherrack, 0);
+            let mut env = Environment::default();
+            w.set(
+                9,
+                115,
+                9,
+                if steady {
+                    Block::Netherrack
+                } else {
+                    Block::Air
+                },
+            );
+            w.set(9, 116, 9, Block::Fire);
+            w.set(9, 116, 8, Block::HayBlock);
+            env.burn(&mut w, 0, other, crate::Difficulty::Normal);
+            assert_eq!(w.get(9, 116, 8), Block::HayBlock);
+            let due = env.pending.deadline(other).unwrap();
+            assert!((30..=39).contains(&due));
+            env.burn(&mut w, 1, P, crate::Difficulty::Normal);
+            assert!(w.get(9, 116, 8).is_fire());
+            assert_eq!(
+                env.pending.deadline(other),
+                Some(if steady { due } else { 2 })
+            );
         }
     }
 
