@@ -974,12 +974,18 @@ impl Explorer {
         matches!(self.mount, None | Some(Ride::Craft(_) | Ride::Cushion(_)))
     }
 
+    fn prone(&self) -> bool {
+        self.mount.is_none() && (self.interaction.gliding || self.interaction.crawling)
+    }
+
     fn eye_height(&self, sneaking: bool) -> f32 {
         if self.craft_ticket().is_some() {
             // The hull origin is 0.45 below the simulation anchor.
             rustcraft_voxel::vehicles::SEATED_EYE
         } else if matches!(self.mount, Some(Ride::Cushion(_))) {
             crate::furnishings::Cushion::EYE_HEIGHT
+        } else if self.prone() {
+            rustcraft_voxel::player::PRONE_EYE
         } else if sneaking {
             1.50
         } else {

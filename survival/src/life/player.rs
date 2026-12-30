@@ -190,7 +190,11 @@ impl Life {
             )
         } else {
             (
-                rustcraft_voxel::player::contact(world, feet),
+                if actor.prone() {
+                    rustcraft_voxel::player::prone_contact(world, feet)
+                } else {
+                    rustcraft_voxel::player::contact(world, feet)
+                },
                 world.medium(eye),
             )
         };

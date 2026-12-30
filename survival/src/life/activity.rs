@@ -130,6 +130,7 @@ pub struct Interaction {
     /// Hand that owns the current gesture. The hotbar slot still binds cancellation.
     pub hand: super::Hand,
     pub gliding: bool,
+    pub crawling: bool,
     pub activity: Activity,
     pub notice: Option<(Feedback, u64)>,
     /// A hint such as Hold can replace the label before the next frame.

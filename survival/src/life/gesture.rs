@@ -108,6 +108,7 @@ pub enum ActionSound {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Gesture {
     pub gliding: bool,
+    pub crawling: bool,
     /// The observer needs a pose, not the seat's saved owner.
     pub sitting: bool,
     /// Occupied pillow and foot in the viewer's dimension.
@@ -122,6 +123,7 @@ impl Gesture {
     pub fn with_mount(mut self, mount: Option<super::Ride>) -> Self {
         self.sitting = matches!(mount, Some(super::Ride::Cushion(_)));
         self.gliding &= mount.is_none();
+        self.crawling &= mount.is_none();
         self
     }
 
@@ -188,6 +190,7 @@ impl Interaction {
     pub fn gesture(&self, now: u64) -> Gesture {
         let mut gesture = Gesture {
             gliding: self.gliding,
+            crawling: self.crawling,
             rescue: self.rescue.filter(|&at| now.wrapping_sub(at) < 40),
             ..Gesture::default()
         };

@@ -160,6 +160,13 @@ pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
     body_contact(feet, HALF, super::HEIGHT, |[x, y, z]| world.get(x, y, z))
 }
 
+/// Use the shorter flight volume when checking the host's environmental contacts.
+pub fn prone_contact(world: &mut World, feet: [f32; 3]) -> Contact {
+    body_contact(feet, HALF, super::PRONE_HEIGHT, |[x, y, z]| {
+        world.get(x, y, z)
+    })
+}
+
 /// Intersect an upright body with the water mesh and open basins. The
 /// caller chooses whether a sample may load neighboring columns.
 pub fn body_contact(

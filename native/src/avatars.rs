@@ -116,14 +116,15 @@ pub(crate) fn append_explorer(
 ) -> ([std::ops::Range<usize>; 2], usize) {
     let head_start = vertices.len();
     let gliding = p.armor[1] == 842 && p.gesture.gliding && !seated;
+    let prone = gliding || p.gesture.crawling && !seated;
     let stride = if gliding { 0. } else { stride };
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
-    let crouch = if p.sneak { 2. } else { 0. };
+    let crouch = if p.sneak && !prone { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
     let neck = Vec3::Y * (24. - crouch);
-    let nod = glam::Quat::from_rotation_x(if gliding { 1.28 } else { p.pitch });
+    let nod = glam::Quat::from_rotation_x(if prone { 1.28 } else { p.pitch });
     if let Some(block) = rustcraft_voxel::Block::from_launch_id(p.armor[0]).filter(|b| b.is_head())
     {
         crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
@@ -249,12 +250,21 @@ pub(crate) fn append_explorer(
     // The portrait depth-sorts both hands together but uses separate block atlases.
     let left_start = vertices.len();
     crate::held::attach_left(vertices, p, body, left, crouch);
-    if gliding {
-        let tilt =
-            body * glam::Quat::from_rotation_x(p.pitch.clamp(-1.54, 1.54) - 1.4) * body.inverse();
+    if prone {
+        let pitch = if gliding {
+            p.pitch.clamp(-1.54, 1.54)
+        } else {
+            0.
+        };
+        let tilt = body * glam::Quat::from_rotation_x(pitch - 1.4) * body.inverse();
         let waist = Vec3::from(p.feet) + Vec3::Y * (16. * scale);
+        // A level glide or crawl puts the waist at the center of the low hull.
+        // Raise the pivot for a steep dive so the head clears the ground.
+        let drop =
+            (16. * scale - rustcraft_voxel::player::PRONE_HEIGHT * 0.5) * (1. - pitch.sin().abs());
+        let pivot = waist - Vec3::Y * drop;
         for vertex in &mut vertices[head_start..] {
-            vertex.pos = (waist + tilt * (Vec3::from(vertex.pos) - waist)).to_array();
+            vertex.pos = (pivot + tilt * (Vec3::from(vertex.pos) - waist)).to_array();
         }
     }
     ([face, hat_start..hat_end], left_start)
