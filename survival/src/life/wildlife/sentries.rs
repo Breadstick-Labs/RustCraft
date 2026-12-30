@@ -400,8 +400,9 @@ impl Life {
                     Brain::dodge(&mut self.brains, e, self.time);
                     continue;
                 }
-                let (raw, _) =
-                    combat::creature_impact(&mut self.creature_recovery, id, self.time, 4);
+                let raw = self
+                    .alchemy
+                    .creature_hit(&mut self.creature_recovery, e, self.time, 4);
                 let (damage, landed) = self.alchemy.physical_hit(e, raw, &mut self.recovery);
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
                 if landed {

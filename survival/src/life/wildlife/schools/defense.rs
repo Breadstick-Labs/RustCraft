@@ -129,9 +129,9 @@ impl Life {
         else {
             return;
         };
-        let damage = combat::creature_hit(
+        let damage = self.alchemy.creature_hit(
             &mut self.creature_recovery,
-            id,
+            e,
             self.time,
             1 + source.form.puff() as u8,
         );

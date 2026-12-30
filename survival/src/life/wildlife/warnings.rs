@@ -296,7 +296,9 @@ mod tests {
         };
         let mut avatar = Player::new(1);
         avatar.feet = middle(P);
-        for _ in 0..134 {
+        // Shots resolve just before the wildlife turn. The first arrow
+        // arrives on the last protected step, the second one tick later.
+        for _ in 0..135 {
             life.tick(&mut w, &[avatar.feet]);
         }
         for protected in [true, false] {
@@ -326,9 +328,6 @@ mod tests {
                 !protected
             );
             assert_eq!(archer.journal.has(Goal::ShootArrow), !protected);
-            if protected {
-                life.tick(&mut w, &[avatar.feet]);
-            }
         }
     }
 

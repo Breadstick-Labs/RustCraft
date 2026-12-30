@@ -107,6 +107,43 @@ fn owner_recovers_the_worn_trident_once_after_impact_even_across_saves() {
 }
 
 #[test]
+fn launching_a_carrying_cube_counts_for_a_trident_without_claiming_an_arrow_wound() {
+    use crate::progress::Goal;
+    use rustcraft_voxel::player::Player;
+
+    for trident in [true, false] {
+        let (mut w, mut life) = range();
+        w.set(2, 113, 0, Block::Air);
+        w.set(2, 112, 0, Block::Stone);
+        let at = [2.5, 113., 0.5];
+        life.entity(at, Body::Creature(Creature::SulfurCube), 8);
+        let cube = life.entities[0].id;
+        assert!(life.give_block(0, Stack::one(5)));
+        let mut a = if trident {
+            charge(&mut life, 0, 10, false)
+        } else {
+            life.launch_projectile(START, [2.5, 0., 0.], 262, Some(71));
+            Explorer {
+                owner: 71,
+                ..Default::default()
+            }
+        };
+        let mut avatar = Player::new(1);
+        avatar.feet = FEET;
+        reload(&mut life);
+        life.tick_players(&mut w, [(&a, &avatar)]);
+        life.deliver_progress(&mut a);
+        let e = life.entities.iter().find(|e| e.id == cube).unwrap();
+        assert!(e.at[0] > at[0]);
+        assert_eq!(e.health, 8);
+        assert_eq!(life.recent_hits.credited_player(cube, life.time), None);
+        assert_eq!(a.journal.has(Goal::ThrowTrident), trident);
+        assert!(!a.journal.has(Goal::ShootArrow));
+        assert!(!a.journal.has(Goal::Enemy));
+    }
+}
+
+#[test]
 fn hit_spends_the_point_once_then_returns_the_same_weapon_from_the_ground() {
     for player in [false, true] {
         let (mut w, mut life) = range();

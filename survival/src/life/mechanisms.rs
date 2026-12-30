@@ -2070,7 +2070,10 @@ impl Life {
                         {
                             return true;
                         }
-                        if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
+                        if kind == Creature::Enderman
+                            && matches!(item, 262 | 332 | 344)
+                            && !self.passengers.contains_key(&e.id)
+                        {
                             wildlife::Brain::dodge(&mut self.brains, e, self.time);
                             return true;
                         }
@@ -2082,6 +2085,13 @@ impl Life {
                         ) {
                             if matches!(item, 51 | 377) {
                                 self.families.prime_cube(e.id, 120);
+                            }
+                            // A carrying cube accepts a trident's launch. It
+                            // skips ordinary arrow damage and kill credit.
+                            if self.tridents.contains_key(&id)
+                                && let Some(owner) = attacker
+                            {
+                                self.achievements.award(owner, Goal::ThrowTrident);
                             }
                             return true;
                         }
@@ -2101,16 +2111,17 @@ impl Life {
                             }
                             _ => 0,
                         };
-                        let (damage, fresh) = combat::creature_impact(
+                        let accepted = self.alchemy.accepted_impact(
                             &mut self.creature_recovery,
-                            e.id,
+                            e,
                             self.time,
                             damage,
                         );
                         // Recovery can reject a shaft outright. Armor and extra
                         // hearts can absorb an accepted shaft without a wound.
                         // Its coating and the shooter's credit still apply.
-                        let accepted_shaft = item == 262 && damage != 0;
+                        let accepted_shaft = item == 262 && accepted.is_some();
+                        let (damage, fresh) = accepted.unwrap_or_default();
                         let damage = self
                             .horses
                             .get_mut(&e.id)
@@ -2168,6 +2179,17 @@ impl Life {
                         // from that hit still earns ordinary kill credit.
                         let projectile_kill = landed && e.health == 0;
                         let damage = if accepted_shaft && self.alchemy.payloads.contains_key(&id) {
+                            // The ordinary alarm runs after this impact. Let
+                            // the animal curl up before a second magical hit.
+                            if e.armadillo() && e.health > 0 && attacker.is_some() {
+                                self.alchemy.shells.entry(e.id).or_default().brace(
+                                    e,
+                                    Some(w),
+                                    &self.passengers,
+                                    &self.leads,
+                                    &self.burning,
+                                );
+                            }
                             let cap = splash::vitality_cap(
                                 e,
                                 kind,
@@ -2175,9 +2197,9 @@ impl Life {
                                 &self.horses,
                             );
                             let magic = self.alchemy.tip_creature(id, e, self.horde.cap(e, cap));
-                            let extra = combat::creature_hit(
+                            let extra = self.alchemy.creature_hit(
                                 &mut self.creature_recovery,
-                                e.id,
+                                e,
                                 self.time,
                                 magic,
                             );
