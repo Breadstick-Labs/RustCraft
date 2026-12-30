@@ -261,6 +261,25 @@ mod tests {
     }
 
     #[test]
+    fn neighboring_sparks_keep_independent_spread_deadlines() {
+        let mut w = site(Block::Netherrack, 0);
+        let mut env = Environment::default();
+        w.set(10, 116, 8, Block::HayBlock);
+        w.set(10, 116, 9, Block::HayBlock);
+        env.burn(&mut w, 518, P, crate::Difficulty::Normal);
+        let mut env: Environment =
+            serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
+        for cell in [P, Q, [9, 116, 9]] {
+            assert!(get(&mut w, cell).is_fire(), "{cell:?}");
+            let deadline = env.pending.deadline(cell).unwrap();
+            assert!(
+                (548..=557).contains(&deadline),
+                "{cell:?} due at {deadline}"
+            );
+        }
+    }
+
+    #[test]
     fn rising_sparks_require_empty_space_and_avoid_rain_even_over_a_steady_flame() {
         let mut w = World::with_generator(79, Generator::Uplands);
         let origin = [0, 116, 0];
