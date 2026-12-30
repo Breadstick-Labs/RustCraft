@@ -43,14 +43,21 @@ fn item_receipt(id: u16) -> Option<Goal> {
     })
 }
 
+// A checkpoint can resume an external menu after a hit or a dispenser
+// changed a hidden slot. Store only comparison values, never extra items.
+pub(super) type MenuEquipment = [Option<(u16, u64, u8)>; 5];
+
+fn signature(slot: Option<Stack>) -> Option<(u16, u64, u8)> {
+    slot.map(|s| (s.id, s.meta, s.count))
+}
+
 // Aggregate counts lose equal-count swaps and changes to the same stack.
 // Keep an observation across actions only for an open external menu
 // or an edit that left an existing item eligible again.
 #[derive(Clone, Debug)]
 pub(in crate::life) struct Holdings {
     items: Inventory,
-    armor: [Option<Stack>; 4],
-    offhand: Option<Stack>,
+    equipment: [Option<Stack>; 5],
     collected: [u16; 2],
     container: bool,
 }
@@ -62,12 +69,7 @@ impl Holdings {
             .iter()
             .chain(&self.items.bag)
             .map(|&s| (s, true))
-            .chain(
-                self.armor
-                    .iter()
-                    .chain([&self.offhand])
-                    .map(|&s| (s, false)),
-            )
+            .chain(self.equipment.iter().map(|&s| (s, false)))
     }
 
     pub(in crate::life) fn changed(self, player: &mut Explorer, command: Option<Command>) {
@@ -130,7 +132,9 @@ impl Explorer {
             return;
         }
         let before = self.journal.completed();
-        let mut counts = self.inventory_counts();
+        // A change behind an open menu is still pending. Do not turn it
+        // into recovered history and suppress the live award on close.
+        let mut counts = self.inventory_counts(self.marks.menu_equipment.as_deref());
         if self.mode == crate::progress::Mode::Creative {
             counts[Goal::Wood as usize] = 0;
             counts[Goal::Leather as usize] = 0;
@@ -169,6 +173,13 @@ impl Explorer {
     }
 
     fn remember_holdings(&mut self, after: Holdings) {
+        if after.container && after.equipment != self.equipment_slots() {
+            self.marks
+                .menu_equipment
+                .get_or_insert_with(|| Box::new(after.equipment.map(signature)));
+        } else {
+            self.marks.menu_equipment = None;
+        }
         if !after.container && !self.journal.has_unfinished_edits() {
             self.marks.slots = None;
         } else if let Some(slots) = &mut self.marks.slots {
@@ -208,11 +219,15 @@ impl Explorer {
             .unwrap_or_else(|| self.visible_holdings(None))
     }
 
+    fn equipment_slots(&self) -> [Option<Stack>; 5] {
+        let [head, chest, legs, feet] = self.gear.armor;
+        [head, chest, legs, feet, self.gear.offhand]
+    }
+
     fn visible_holdings(&self, previous: Option<&Holdings>) -> Holdings {
         let mut result = Holdings {
             items: self.pack.items.clone(),
-            armor: self.gear.armor,
-            offhand: self.gear.offhand,
+            equipment: self.equipment_slots(),
             collected: [0; 2],
             container: self.external_menu(),
         };
@@ -233,27 +248,36 @@ impl Explorer {
         // The external menu can report the pack, but the equipment
         // listener resumes only when the player inventory is visible.
         // A change undone before closing has no net effect.
-        if result.container
-            && let Some(old) = previous
-        {
-            result.armor = old.armor;
-            result.offhand = old.offhand;
+        if result.container {
+            if let Some(old) = previous {
+                result.equipment = old.equipment;
+            } else if let Some(saved) = self.marks.menu_equipment.as_deref() {
+                result.equipment =
+                    saved.map(|slot| slot.map(|(id, meta, count)| Stack { id, meta, count }));
+            }
         }
         result
     }
 
-    fn inventory_counts(&self) -> [u16; GOALS.len()] {
+    fn inventory_counts(&self, menu: Option<&MenuEquipment>) -> [u16; GOALS.len()] {
         let mut counts = [0; GOALS.len()];
         let mut armor = 0u8;
         let mut lights = 0u8;
+        let mut equipment = self.equipment_slots();
+        if let Some(saved) = menu {
+            for (slot, old) in equipment.iter_mut().zip(saved) {
+                if signature(*slot) != *old {
+                    *slot = None;
+                }
+            }
+        }
         let slots = self
             .pack
             .items
             .belt
             .iter()
             .chain(&self.pack.items.bag)
-            .chain(&self.gear.armor)
-            .chain([&self.gear.offhand])
+            .chain(&equipment)
             .flatten();
         for &s in slots.filter(|s| s.count != 0) {
             match s.id {
@@ -285,7 +309,7 @@ impl Explorer {
         if sets.iter().all(|&g| self.journal.has(g)) {
             return;
         }
-        let counts = self.inventory_counts();
+        let counts = self.inventory_counts(None);
         for goal in sets {
             if counts[goal as usize] != 0 {
                 self.achieve(goal);

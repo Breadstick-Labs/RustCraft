@@ -26,6 +26,8 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) recovered: Option<crate::progress::Completed>,
     #[serde(skip)]
     pub(super) slots: Option<Box<super::inventory::Holdings>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) menu_equipment: Option<Box<super::inventory::MenuEquipment>>,
     #[serde(default)]
     pub(super) attacker: Option<super::combat::Attacker>,
     #[serde(default)]
