@@ -377,7 +377,8 @@ impl Neighbors {
     fn supports(self, block: Block) -> bool {
         match self {
             Self::Solo => true,
-            Self::Wall if block.is_wall() => true,
+            Self::Wall if block.is_wall() || block == Block::NetherPortal => true,
+            Self::Floor if block == Block::EndPortal => true,
             Self::Wall | Self::Floor
                 if block.is_wood_shelf()
                     || matches!(block.launch_id(), 4389..=4391)

@@ -56,7 +56,7 @@ fn translucent(material: u16) -> bool {
         return true;
     }
     match index / 3 {
-        8 | 9 | 79 => true,
+        8 | 9 | 79 | 90 => true,
         20 | 102 => material & 512 != 0,
         _ => {
             crate::textures::garden::GEL.contains(&u32::from(index))
@@ -1449,6 +1449,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 76
                 | 81
                 | 85
+                | 90 | 119
                 | 92
                 | 96
                 | 101
@@ -1491,6 +1492,7 @@ mod meadow;
 mod models;
 mod ocean;
 pub(crate) mod pennants;
+mod portals;
 mod pots;
 mod reef;
 mod resin;
@@ -1738,7 +1740,7 @@ fn mesh_groups(
                             };
                             mask[here] = (Surface::Regular(block), light, 0);
                         } else if axis == 0 && positive {
-                            let out = if block.launch_id() == 160 {
+                            let out = if block == Block::NetherPortal || block.launch_id() == 160 {
                                 &mut translucent
                             } else {
                                 &mut mesh
@@ -2705,7 +2707,7 @@ mod tests {
                     assert_eq!((tile >> 9) & 255, 0xba);
                     assert_eq!(
                         v.translucent(),
-                        matches!(i / 3, 8 | 9 | 79)
+                        matches!(i / 3, 8 | 9 | 79 | 90)
                             || (868..=870).contains(&i)
                             || i == crate::textures::channel::FIRST
                             || (1704..=1706).contains(&i)

@@ -84,7 +84,6 @@ pub(super) fn cake(face: u32, x: u32, y: u32) -> Rgb {
 }
 
 const INK: Rgb = [34, 27, 48];
-const BRASS: Rgb = [226, 163, 65];
 const JADE: Rgb = [57, 198, 180];
 
 pub(super) fn enchanting(face: u32, x: u32, y: u32) -> Rgb {
@@ -131,44 +130,9 @@ pub(super) fn enchanting(face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn portal_frame(face: u32, x: u32, y: u32) -> Rgb {
-    let a = x.min(15 - x);
-    let b = y.min(15 - y);
-    let teal = [35, 86, 75];
-    let dark = [23, 52, 53];
-    let stone = [205, 194, 134];
-    let shadow = [142, 134, 88];
-    if face == 2 {
-        return if a.min(b) == 1 { teal } else { dark };
-    }
-    if face == 1 {
-        // Keep the recessed socket centered around the four middle texels.
-        return match (a.min(b), a.max(b)) {
-            (0, _) | (5, _) => dark,
-            (1, 1..=2) | (2, 2) => BRASS,
-            (1..=2, 7) | (4, 7) => JADE,
-            (1..=2, _) => stone,
-            (3, _) => shadow,
-            (4, _) => teal,
-            (6, _) => [18, 36, 42],
-            _ => [25, 66, 64],
-        };
-    }
-    match (a, y) {
-        (_, 4) | (0, _) | (_, 15) => dark,
-        (6..=7, 6..=7) | (7, 8) => teal,
-        (2, 6) | (7, 12) => BRASS,
-        (1, 5..=9) | (_, 10) => shadow,
-        (_, 5) => [231, 218, 166],
-        (_, 6..=9) => stone,
-        (_, 11) => [66, 125, 106],
-        (1, 12..=14) => dark,
-        _ => teal,
-    }
+    super::PASSAGE.opaque(2 + face, x, y)
 }
 
-// Rolled iron rim and short feet in the portable vessel's palette.
-// The top also supplies the bottom of the bowl. The side wraps inside
-// it, so the three marks line up with the water at 8, 11 and 14.
 pub(super) fn cauldron(face: u32, x: u32, y: u32) -> Rgb {
     let edge = x.min(15 - x);
     let rim = edge.min(y.min(15 - y));
@@ -241,34 +205,6 @@ pub(super) fn stand(face: u32, x: u32, y: u32) -> Rgb {
         7..=11 => [209, 121, 32],
         12 | 13 => [161, 76, 28],
         _ => [234, 170, 51],
-    }
-}
-
-pub(super) fn dragon_egg(face: u32, x: u32, y: u32) -> Rgb {
-    if face == 0 {
-        match (x, y) {
-            (5, 4) | (4, 5) => return [213, 165, 251],
-            (5, 5) | (4, 6) | (6, 3) => return [137, 81, 182],
-            _ => {}
-        }
-    }
-    let row = y / 3;
-    let offset = (x + 2 * (row % 2)) % 4;
-    let sparkle = grain(122, x / 2, y / 2);
-    if (x + 3 * y) % 11 == 1 && sparkle.is_multiple_of(3) {
-        return if x % 3 == 1 {
-            [195, 126, 239]
-        } else {
-            [125, 72, 185]
-        };
-    }
-    match (face, offset, y % 3) {
-        (1, 1..=2, 0) => [89, 59, 126],
-        (1, _, _) => [55, 38, 87],
-        (_, 1..=2, 2) | (_, 0, 1) => [28, 20, 48],
-        (_, 1..=2, 0) if sparkle % 3 != 1 => [66, 42, 98],
-        (2, _, _) => [34, 26, 54],
-        _ => [45, 32, 72],
     }
 }
 

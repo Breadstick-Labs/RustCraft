@@ -2248,7 +2248,7 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
         uv.y = clamp(s.face_uv.y, 0.001, 0.999);
     }
 
-    // Move water, lava and portals in whole texels.
+    // Move water and lava in whole texels.
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
@@ -2651,7 +2651,8 @@ fn block_color(
         let side = fract(select(s.pos.z, s.pos.x, along_x));
         // The two steeper surfaces cross the center. Keep each on
         // one animation phase as it passes the midpoint.
-        let phase = select(0u, 3u, along_x) + select(select(0u, 6u, side > 0.5), 2u, abs(normal.y)>0.35);
+        let offset = select(0u, 3u, along_x) + select(select(0u, 6u, side > 0.5), 2u, abs(normal.y) > 0.35);
+        let phase = select(offset, 0u, (s.tile & MINIATURE) != 0u);
         let frame = (u32(tick * 0.5) + phase) % 12u;
         origin = select(finish_origin(2332u - 1929u + frame),
             vec2<i32>(256 + i32(frame) * 16, 1808), tile == 153u);
@@ -2665,6 +2666,7 @@ fn block_color(
     } else if tile == 3833u || (tile >= 3859u && tile < 3879u) {
         // A slow sixteen-frame star field and five ripples per charge level.
         let gateway = tile == 3833u;
+        if gateway { pos = tile_pos(uv * 2.); }
         let frame = select(tick * 0.25, camera.material_frames.w, gateway);
         let count = select(5u, 16u, gateway);
         origin = finish_origin(tile - 1929u + u32(frame) % count);
@@ -2705,6 +2707,31 @@ fn block_color(
     var texel = face_sample(origin, pos, area.lod);
     if fade > 0. {
         texel = mix(texel, face_sample(next_origin, pos, area.lod), fade);
+    }
+    if (s.tile & MINIATURE) == 0u && id == 90u {
+        // A slower rolling veil behind the ripples. Project directly into
+        // the plane so the highlight also crosses the seam between cells.
+        let plane = planar(s.pos, normal);
+        let veil_uv = vec2(plane.x + plane.y, plane.y - plane.x) * 0.25
+            + floor(tick * vec2(0.1, -0.1)) / 16.;
+        let behind = face_sample(origin, tile_pos(veil_uv), area.lod);
+        let swirl = mix(texel.rgb, behind.rgb, 0.36);
+        let light = smoothstep(0.23, 0.62, behind.r) * 0.22;
+        return vec4(swirl * (1.08 + light), (0.72 + light) * texel.a);
+    }
+    if (s.tile & MINIATURE) == 0u && (id == 119u || tile == 3833u) {
+        // A layer attached to the opening and two more at different
+        // depths. Sample rays in 3D so the far stars stay continuous
+        // around a gateway corner while the viewer walks past.
+        let view = s.pos - camera.eye.xyz;
+        let ray = view / max(length(view), 0.001);
+        let far = hash(floor(ray * 34.));
+        let near = hash(floor(ray * 18. + fract(s.pos * 0.125) * 64.));
+        let glint = smoothstep(0.989, 1., far) * 0.40 + smoothstep(0.975, 1., near) * 0.19;
+        let scale = select(16., 32., tile == 3833u);
+        let density = 0.16 + 0.84 * hash(floor(s.pos * scale + normal * 0.01));
+        let stars = texel.rgb * density + vec3(0.53, 0.83, 1.) * glint * (1. - smoothstep(8., 32., dist));
+        return vec4(stars, 1.);
     }
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.

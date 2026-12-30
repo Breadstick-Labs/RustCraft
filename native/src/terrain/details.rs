@@ -7,6 +7,16 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
+        // A portable portal needs a thin edge to remain visible while
+        // turning. Placed apertures are double-sided planes (portals.rs).
+        90 => {
+            const GATE: [Bounds; 1] = [piece([0, 0, 7], [16, 16, 9])];
+            &GATE
+        }
+        119 => {
+            const POOL: [Bounds; 1] = [piece([0; 3], [16, 1, 16])];
+            &POOL
+        }
         4309..=4316 => super::statues::cast(block.copper_statue().unwrap()),
         26 | 4173 if let Some(turn) = block.bed_turn() => bedding(block, turn),
         // Glass last, so the slot painter sees the lamp behind the highlights.
