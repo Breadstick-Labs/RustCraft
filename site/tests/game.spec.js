@@ -1024,6 +1024,7 @@ test('offline achievements keep XP while muted and announce a new pickup only on
     info.cheats = true
     info.explorer.pack.items.belt[0] = { id: 264, count: 1, meta: 0 }
     info.explorer.pack.items.belt[1] = null
+    info.explorer.pack.items.belt[2] = null
   })
   await context.setOffline(true)
   const lines = page.locator('#chat-log > div')
@@ -1053,22 +1054,26 @@ test('offline achievements keep XP while muted and announce a new pickup only on
   await page.keyboard.press('e')
   await screen(page, 'inventory')
   await expect(lines).toHaveText(replies)
-  for (const index of [0, 1]) {
+  // Taking the diamond onto the cursor leaves it outside the inventory.
+  // The first deposit earns the goal. A second move must stay quiet.
+  for (const [index, expected] of [[0, replies], [1, earned], [1, earned], [2, earned]]) {
     const point = packMenu.belt(index)
     await page.mouse.move(...point)
     await frames(page, 2)
     await page.mouse.click(...point)
     await frames(page, 4)
-    // On the cursor the diamond is still outside the player's inventory.
-    await expect(lines).toHaveText(index === 0 ? replies : earned)
+    await expect(lines).toHaveText(expected)
   }
   await page.keyboard.press('Escape')
   await screen(page, 'solo')
   await expect(lines).toHaveText(earned)
-  await saveAndLeave(page)
+  // Pause saves locally. Keep the browser offline throughout this check.
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.explorer.pack.items.belt[2]?.id).toBe(264)
   const { explorer, life } = (await savedWorld(page)).info
   expect(life.rules.show_advancement_messages).toBe(true)
-  expect(explorer.pack.items.belt[1].id).toBe(264)
+  expect(explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
   expect(explorer.journal.earned & (1 << 17)).toBeTruthy()
   // The hoe challenge pays 100 XP. The first six levels cost 93.
   expect([explorer.gear.levels, explorer.gear.progress]).toEqual([6, 7])
