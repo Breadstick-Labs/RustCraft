@@ -1,6 +1,6 @@
 //! Quarry finishes use the current pack's stone, sand and Nether grain.
 //! The generated faces are runtime attachments to the original terrain PNG.
-use super::{Rgba, RgbaImage, Tile, grain};
+use super::{Rgba, RgbaImage, Tile, stonework::Cut};
 use rustcraft_voxel::Block::{self, *};
 
 pub(crate) const HEIGHT: u32 = 9 * 16;
@@ -98,7 +98,7 @@ pub(crate) fn pillar_face(len: usize, normal: usize) -> u32 {
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
-    for (i, &(rock, parent, pigment)) in ROCKS.iter().enumerate() {
+    for (i, &(rock, parent, _)) in ROCKS.iter().enumerate() {
         for face in 0..3 {
             let source = parent * 3 + face;
             let tile = 3 * i as u32 + face;
@@ -111,13 +111,13 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     };
                     let chip = pack[(source % 16 * 16 + fx, source / 16 * 16 + fy)].0;
                     let default = super::pixel(parent, face, fx, fy);
-                    let color = finish(rock, pigment, face, fx as i32, fy as i32);
+                    let color = finish(rock, face, fx, fy);
                     // Carry color shifts from a custom pack without coloring a
                     // whole seam with discarded RGB from a transparent texel.
                     let [r, g, b]: [u8; 3] = std::array::from_fn(|c| {
                         let shift =
                             (i32::from(chip[c]) - i32::from(default[c])) * i32::from(chip[3]) / 255;
-                        (color[c] + shift / 4).clamp(0, 255) as u8
+                        (i32::from(color[c]) + shift / 4).clamp(0, 255) as u8
                     });
                     sheet[(tile % 16 * 16 + x, tile / 16 * 16 + y)] = Rgba([r, g, b, 255]);
                 }
@@ -127,34 +127,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     sheet
 }
 
-fn bevel(x: i32, y: i32, n: i32) -> i32 {
-    if x == 0 || y == 0 {
-        19
-    } else if x == n - 1 || y == n - 1 {
-        -33
-    } else if x == 1 || y == 1 {
-        6
-    } else {
-        0
-    }
-}
+// The same bedding planes continue through the deep ore deposits.
 
-fn courses(x: i32, y: i32, h: i32) -> i32 {
-    let x = (x + y / h * 4) % 8;
-    let y = y % h;
-    if y == h - 1 || x == 7 {
-        -34
-    } else if x == 0 || y == 0 {
-        14
-    } else if x == 6 || y == h - 2 {
-        -8
-    } else {
-        0
-    }
-}
-
-// Oxide veins and small pockets of gold are painted over the same
-// rock used for the unbroken face. Keep the ends of seams inside a tile.
 const SLATE: Tile = Tile {
     colors: &[
         0x242529, 0x303034, 0x3b3b40, 0x45454b, 0x4e4e53, 0x5a595b, 0x62615f,
@@ -233,204 +207,79 @@ pub(super) fn slate(face: u32, x: u32, y: u32) -> [u8; 3] {
     }
 }
 
-fn finish(rock: Block, pigment: [u8; 3], face: u32, x: i32, y: i32) -> [i32; 3] {
-    // Keep the original quarry grain even when another family is registered
-    // ahead of the quarry palette.
-    let seed = 1635 + (rock as u32 - Granite as u32);
-    let noise = |a: i32, b: i32| (grain(seed, a as u32, b as u32) % 31) as i32 - 15;
-    let fine = noise(x, y);
-    let coarse = noise(x / 2, y / 2);
-    let layer = noise(x / 4, y / 2);
-    let mut base = pigment.map(i32::from);
-    let depth = x.min(y).min(15 - x).min(15 - y);
-    let ring = |n: i32| {
-        if depth == n {
-            -29
-        } else if depth == n + 1 {
-            18
-        } else {
-            0
-        }
-    };
-    let crack = matches!(
-        rock,
-        CrackedDeepslateBricks | CrackedDeepslateTiles | CrackedPolishedBlackstoneBricks
-    ) && ((x - (3 + (y + 2) / 3 + y % 2)).abs() < 1
-        || (x > 6 && x < 13 && y == 11 - x / 3));
-    let shade = match rock {
-        Granite | Diorite | Andesite => {
-            let quartz = fine >= 12 || (fine > 5 && coarse > 10);
-            let dark = fine < -10;
-            let inclusion = if quartz {
-                42
-            } else if dark {
-                -47
-            } else {
-                0
-            };
-            let vein = if rock == Andesite {
-                layer + fine / 2 + inclusion / 3
-            } else {
-                coarse + fine + inclusion
-            };
-            if rock == Granite && quartz {
-                base[1] += 18;
-                base[2] += 28;
-            }
-            vein
-        }
-        PolishedGranite | PolishedDiorite | PolishedAndesite => {
-            bevel(x, y, 16) + fine / 2 + coarse / 2 + if fine == 14 { 24 } else { 0 }
-        }
-        QuartzBlock => layer / 4 + fine / 5 + if depth == 0 { -9 } else { 0 },
-        SmoothQuartz => layer / 7 + fine / 8,
-        CalcitePillar if face == 1 => ring(2) + coarse / 2 + if depth == 0 { 12 } else { 0 },
-        QuartzPillar | PolishedBasalt if face == 1 => ring(1) + ring(4) + fine / 3,
-        QuartzPillar | CalcitePillar => {
-            let flute = [-23, 6, 13, -5][x as usize % 4];
-            fine / 3
-                + if rock == CalcitePillar {
-                    2 * flute
-                } else {
-                    flute
-                }
-        }
-        ChiseledQuartzBlock => {
-            let (u, v) = (x % 8, y % 8);
-            let key = matches!(
-                (u, v),
-                (1, 1..=6) | (2..=6, 6) | (6, 2..=5) | (3..=5, 2) | (3, 3..=4) | (4, 4)
-            );
-            fine / 4
-                + if key {
-                    -20
-                } else if u == 0 || v == 7 {
-                    11
-                } else {
-                    0
-                }
-        }
+fn finish(rock: Block, face: u32, x: u32, y: u32) -> [u8; 3] {
+    let cut = match rock {
         NetherQuartzOre | GildedBlackstone => {
             let (u, v) = match face {
                 1 => (15 - y, x),
                 2 => (15 - x, 15 - y),
                 _ => (x, y),
             };
-            let inlay = if rock == GildedBlackstone {
-                &GILDING
-            } else {
-                &QUARTZ
-            };
-            if let Some(color) = inlay.sample(u as u32, v as u32) {
-                return color.map(i32::from);
+            let gold = rock == GildedBlackstone;
+            let inlay = if gold { &GILDING } else { &QUARTZ };
+            if let Some(color) = inlay.sample(u, v) {
+                return color;
             }
-            if rock == GildedBlackstone {
-                return finish(Blackstone, self::pigment(Blackstone), face, x, y);
+            if gold {
+                return Cut::Blackstone.pixel(x, y);
             }
-            let [r, g, b, _] = super::geology::pixel(87, face, x as u32, y as u32);
-            return [r, g, b].map(i32::from);
+            let [r, g, b, _] = super::geology::pixel(87, face, x, y);
+            return [r, g, b];
         }
-
-        RedSand => fine / 2 + coarse / 2 + layer / 3,
-        SmoothRedSandstone => coarse / 2 + fine / 2,
-        RedSandstone | ChiseledRedSandstone | CutRedSandstone if face == 1 => fine / 2 + coarse / 3,
-        RedSandstone => {
-            let bed = if y < 3 {
-                bevel(x, y, 16)
-            } else {
-                courses(x, (y + 1) % 16, 4) / 2
-            };
-            fine / 2 + layer + bed
-        }
-        CutRedSandstone => bevel(x, y, 16) + fine / 2,
-        ChiseledRedSandstone => {
-            let sun = (2 * x - 15).abs() + (2 * y - 15).abs();
-            fine / 2
-                + bevel(x, y, 16)
-                + if matches!(sun, 4 | 12) {
-                    -28
-                } else if sun == 10 {
-                    15
-                } else {
-                    0
-                }
-        }
-        Deepslate => return slate(face, x as u32, y as u32).map(i32::from),
-
-        CobbledDeepslate => {
-            coarse
-                + fine
-                + if noise((x + y / 2) / 3, y / 3) < -7 {
-                    -15
-                } else {
-                    6
-                }
-        }
-        Blackstone => coarse + fine / 2 + if layer < -8 { -13 } else { 6 },
-        PolishedDeepslate => {
-            let band = [-14, 13, 3, -5][y as usize % 4];
-            bevel(x, y, 16) + fine / 2 + if depth == 0 { 0 } else { band + layer / 2 }
-        }
-        PolishedBlackstone => fine / 2 + coarse / 2 + layer / 3 + bevel(x, y, 16) / 2,
-        QuartzBricks
-        | DeepslateBricks
-        | CrackedDeepslateBricks
-        | TuffBricks
-        | PolishedCalciteBricks
-        | PolishedBlackstoneBricks
-        | CrackedPolishedBlackstoneBricks => {
-            let bond = courses(x, y, 8);
-            if rock == QuartzBricks {
-                fine / 5 + bond / 2
-            } else {
-                fine / 2 + coarse / 2 + bond
-            }
-        }
-        DeepslateTiles | CrackedDeepslateTiles => courses(x, y, 4) + layer / 2 + fine / 3,
-        ChiseledDeepslate | ChiseledPolishedBlackstone => {
-            let slit = if rock == ChiseledDeepslate {
-                y == 7 && (4..=11).contains(&x)
-            } else {
-                (6..=9).contains(&y) && matches!(x, 5 | 10)
-            };
-            bevel(x, y, 16) + ring(2) + fine / 3 + if slit { -38 } else { 0 }
-        }
-        Tuff => fine + coarse + layer,
-        PolishedTuff => fine / 3 + layer / 2 + bevel(x, y, 16) / 3,
-        ChiseledTuff | ChiseledTuffBricks if face != 0 => {
-            let diamond = (2 * x - 15).abs() + (2 * y - 15).abs();
-            ring(1)
-                + if rock == ChiseledTuff && diamond % 8 == 2 {
-                    -23
-                } else {
-                    coarse / 2
-                }
-        }
-        ChiseledTuff | ChiseledTuffBricks => {
-            let cut = if !(3..=12).contains(&y) {
-                if x % 3 == 1 { -22 } else { 13 }
-            } else if rock == ChiseledTuff {
-                ring(4) + ring(6)
-            } else {
-                courses(x, y, 8)
-            };
-            cut + fine / 2
-        }
-        Calcite => coarse / 2 + noise((x + y) / 4, y / 3) + fine / 2,
-        PolishedCalcite => ring(1) + coarse / 3 + fine / 3,
-        Basalt if face == 1 => coarse + fine + if depth == 1 { -13 } else { 0 },
-        Basalt | PolishedBasalt => {
-            let stria = noise(x / 2, 1) + noise(x, y / 5);
-            if rock == Basalt {
-                stria + fine
-            } else {
-                stria / 2 + fine / 3 + if x % 4 == 0 { -15 } else { 0 }
-            }
-        }
-        SmoothBasalt => noise((2 * x + y) / 4, y / 4) + coarse / 2 + fine / 3,
+        Deepslate => return slate(face, x, y),
+        // End grain projects along the pillar axis. Chiseled blocks
+        // instead have a dedicated cap above and below the side frieze.
+        QuartzPillar if face == 1 => Cut::QuartzEnd,
+        CalcitePillar if face == 1 => Cut::CalciteEnd,
+        Basalt if face == 1 => Cut::BasaltEnd,
+        PolishedBasalt if face == 1 => Cut::PolishedBasaltEnd,
+        ChiseledQuartzBlock if face != 0 => Cut::QuartzKey,
+        RedSandstone | ChiseledRedSandstone | CutRedSandstone if face != 0 => Cut::RedCap,
+        ChiseledTuff if face != 0 => Cut::TuffEnd,
+        ChiseledTuffBricks if face != 0 => Cut::TuffBrickEnd,
+        Granite => Cut::Granite,
+        Diorite => Cut::Diorite,
+        Andesite => Cut::Andesite,
+        PolishedGranite => Cut::PolishedGranite,
+        PolishedDiorite => Cut::PolishedDiorite,
+        PolishedAndesite => Cut::PolishedAndesite,
+        QuartzBlock => Cut::QuartzBlock,
+        SmoothQuartz => Cut::SmoothQuartz,
+        QuartzPillar => Cut::QuartzPillar,
+        ChiseledQuartzBlock => Cut::ChiseledQuartzBlock,
+        QuartzBricks => Cut::QuartzBricks,
+        RedSand => Cut::RedSand,
+        RedSandstone => Cut::RedSandstone,
+        ChiseledRedSandstone => Cut::ChiseledRedSandstone,
+        CutRedSandstone => Cut::CutRedSandstone,
+        SmoothRedSandstone => Cut::SmoothRedSandstone,
+        CobbledDeepslate => Cut::CobbledDeepslate,
+        PolishedDeepslate => Cut::PolishedDeepslate,
+        DeepslateBricks => Cut::DeepslateBricks,
+        DeepslateTiles => Cut::DeepslateTiles,
+        CrackedDeepslateBricks => Cut::CrackedDeepslateBricks,
+        CrackedDeepslateTiles => Cut::CrackedDeepslateTiles,
+        ChiseledDeepslate => Cut::ChiseledDeepslate,
+        Tuff => Cut::Tuff,
+        PolishedTuff => Cut::PolishedTuff,
+        TuffBricks => Cut::TuffBricks,
+        ChiseledTuff => Cut::ChiseledTuff,
+        ChiseledTuffBricks => Cut::ChiseledTuffBricks,
+        Calcite => Cut::Calcite,
+        CalcitePillar => Cut::CalcitePillar,
+        PolishedCalcite => Cut::PolishedCalcite,
+        PolishedCalciteBricks => Cut::PolishedCalciteBricks,
+        Basalt => Cut::Basalt,
+        PolishedBasalt => Cut::PolishedBasalt,
+        SmoothBasalt => Cut::SmoothBasalt,
+        Blackstone => Cut::Blackstone,
+        PolishedBlackstone => Cut::PolishedBlackstone,
+        PolishedBlackstoneBricks => Cut::PolishedBlackstoneBricks,
+        CrackedPolishedBlackstoneBricks => Cut::CrackedPolishedBlackstoneBricks,
+        ChiseledPolishedBlackstone => Cut::ChiseledPolishedBlackstone,
         _ => unreachable!(),
     };
-    base.map(|v| v + shade - if crack { 26 } else { 0 })
+    cut.pixel(x, y)
 }
 
 #[cfg(test)]

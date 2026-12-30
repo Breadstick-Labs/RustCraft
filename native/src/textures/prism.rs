@@ -61,32 +61,32 @@ fn rgb(hex: u32) -> Rgb {
 // Interlocking chips with no outside border. The 0 and 1 marks are the
 // deep seam and its shallow lip. The body stays still as the color turns.
 const CHIPS: [&[u8; 16]; 16] = [
-    b"3432155432143444",
-    b"2221644320443201",
-    b"1005443201332055",
-    b"5541310032101534",
-    b"5430065543054143",
-    b"3216543442143032",
-    b"0021433200432120",
-    b"5403110055011105",
-    b"4316540554305415",
-    b"3205431433214430",
-    b"0144320332054332",
-    b"4300312010432110",
-    b"5433105643101565",
-    b"5441541554320454",
-    b"4321543011021433",
-    b"4322054433003320",
+    b"4441123442144453",
+    b"4336534410444214",
+    b"4455434245444134",
+    b"4463243156444444",
+    b"4320333432335633",
+    b"3024563114454233",
+    b"3233124444343133",
+    b"2313423444410231",
+    b"1365414446533334",
+    b"0355243354344432",
+    b"4442433462544333",
+    b"4304443221445423",
+    b"4434443045436233",
+    b"3334352444444213",
+    b"3225621444430133",
+    b"3334333343654333",
 ];
 const TIDE: [u32; BRICK as usize] = [
-    0x387a85, 0x4589a0, 0x3c8290, 0x357d6b, 0x478c72, 0x317c79, 0x41647f, 0x635c86, 0x414f77,
-    0x316380, 0x407e90, 0x3c756c, 0x365c73, 0x545980, 0x3f6a90, 0x4b93aa, 0x38848c, 0x327363,
-    0x41876f, 0x347885, 0x495a80, 0x335675,
+    0x326f69, 0x367576, 0x397987, 0x438690, 0x3a777e, 0x306568, 0x315670, 0x41587c, 0x374e65,
+    0x335d64, 0x386b61, 0x407766, 0x4a8270, 0x49777c, 0x416d83, 0x518791, 0x3c7782, 0x356b80,
+    0x426583, 0x40556f, 0x34556a, 0x30616c,
 ];
 
 fn rough(x: u32, y: u32, slot: u32) -> Rgb {
     let key = CHIPS[y as usize][x as usize] - b'0';
-    let palette = [0x488b88, 0x589e95, 0x6caea2, 0x80bdab, 0x99cfb5];
+    let palette = [0x437f74, 0x549587, 0x65a694, 0x7cbba7, 0x9fd2b6];
     if key > 1 {
         return rgb(palette[usize::from(key - 2)]);
     }
@@ -98,70 +98,61 @@ fn rough(x: u32, y: u32, slot: u32) -> Rgb {
     color
 }
 
-// Offset the second course by half a stone. A shallow wave scroll is
-// incised below each lip, with the return cut filled in glazed masonry.
+// Two long blocks with the joint on opposite halves of the tile.
 fn brick(x: u32, y: u32) -> Rgb {
-    let u = (x + 4 * (y / 8)) % 16;
-    let rows: [&[u8; 16]; 8] = [
-        b"1011111011101110",
-        b"5677665156667651",
-        b"6433343165433331",
-        b"5445542164355541",
-        b"5423542154334541",
-        b"5334432155433431",
-        b"6544432154443321",
-        b"3222221032222110",
-    ];
-    let key = rows[y as usize % 8][u as usize] - b'0';
-
-    let ramp = [
-        0x3c7575, 0x508f8a, 0x579e94, 0x60a999, 0x71b9a4, 0x82c5b1, 0x94cfb9, 0xaadfc6,
-    ];
-    rgb(ramp[usize::from(key)])
+    let u = (x + 8 * (y / 8)) % 16;
+    let mut key = match (u, y % 8) {
+        (0, _) | (_, 0) => 0,
+        (1, 1..=3) | (2..=7, 1) => 7,
+        (1, _) | (_, 1) => 5,
+        (15, _) | (_, 7) => 1,
+        (2, _) | (_, 2) => 3,
+        (14, _) | (_, 6) => 5,
+        _ => 4,
+    };
+    let grain = CHIPS[y as usize][x as usize];
+    if grain >= b'5' && key < 7 {
+        key += 1;
+    } else if grain < b'2' && key >= 2 {
+        key -= 1;
+    }
+    rgb([
+        0x437976, 0x4d8c83, 0x58988d, 0x61a698, 0x6bafa0, 0x79bba6, 0x91c8af, 0xa1d6bb,
+    ][key])
 }
 
 fn dark(x: u32, y: u32) -> Rgb {
-    // Small inlaid squares with varied cuts on their corners.
-    let mosaic = [1, 0, 2, 1, 2, 1, 0, 0, 0, 1, 2, 1, 0, 2, 0, 1];
-    let cut = mosaic[(y / 4 * 4 + x / 4) as usize];
+    let shard = CHIPS[y as usize][x as usize] - b'0';
     let key = match (x % 4, y % 4) {
-        (3, 3) => 0,
-        (3, _) | (_, 3) => 1,
-        (0, 0) => 5 + cut,
-        (0, 1) | (1, 0) => 4 + cut,
-        (2, 2) => 2,
-        (1, 1) => 3 + cut,
-        _ => 3,
+        (3, _) | (_, 3) => usize::from(shard > 3),
+        (0, 0) => 5 + usize::from(shard > 3),
+        (0, _) | (_, 0) => 3 + usize::from(shard / 2),
+        _ => 2 + usize::from(shard / 2),
     };
-    let ramp = [
-        0x183532, 0x20413f, 0x284d49, 0x305853, 0x365f58, 0x3f6c60, 0x497469, 0x588677,
-    ];
-    rgb(ramp[key])
+    rgb([
+        0x192f29, 0x203932, 0x214238, 0x255041, 0x305749, 0x396555, 0x497861,
+    ][key])
 }
 
 fn lantern(x: u32, y: u32, frame: u32) -> Rgb {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let rim = [0x497d7a, 0x6b9b91, 0x92bdb0, 0xadd7c5, 0xcde5cf];
-    let band = match (u.min(v), u.max(v)) {
-        (0, 0..=1) => 0,
-        (0, 2 | 5..=7) => 1,
-        (0, _) => 2,
-        (1, 1) => 4,
-        (1, 2) => 1,
-        (1, 3..=4) => 2,
-        (1, _) => 3,
-        (2, 2) => 2,
-        (2, 3) => 3,
+    let d = u.min(v);
+    let r = u.max(v);
+    let rim = match (d, r) {
+        (0, 0..=2) => 0x46746a,
+        (0, _) => 0x588e81,
+        (1, 1..=2) => 0x709d8d,
+        (1, _) | (2, 2) => 0x86b6a4,
+        (2, _) | (3, 3) => 0xb2d1be,
         _ => {
-            // A wave of light travels from the pearl to the rim.
-            let depth = (u.min(v) * 2 + u.max(v) - 8) / 3;
-            let pulse = [12, 18, 22, 18, 10, 3, 0, 3][((frame + depth) % 8) as usize];
-            let tint = [193, 210, 202];
-            let glow = pulse + depth * 8 + u.min(v) * 2;
-            return tint.map(|v| (v + glow).min(255) as u8);
+            // A broad pearl core with a slow, shallow shimmer.
+            let depth = (2 * d + r - 9) / 2;
+            let shimmer = [7, 11, 13, 12, 8, 3, 0, 2][((frame + depth) % 8) as usize];
+            let glow = shimmer + depth * 3;
+            return [215, 222, 211].map(|c| (c + glow).min(255) as u8);
         }
     };
-    rgb(rim[band])
+    rgb(rim)
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {

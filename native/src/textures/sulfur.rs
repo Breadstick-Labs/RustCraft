@@ -51,22 +51,22 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 // Chalky deposits curl around clusters of recessed gas pores. The
 // stone is opaque even at the bottom of a pit. Bubbles belong to water.
 const CRUST: [&[u8; 16]; 16] = [
-    b"5667554455666655",
-    b"6665444445677665",
-    b"5654434566555555",
-    b"5443217665555456",
-    b"5445886555543566",
-    b"6556655555432456",
-    b"6655546655568755",
-    b"5655566765566554",
-    b"4275665555555444",
-    b"4886555446654445",
-    b"5555443216677676",
-    b"5665552886544566",
-    b"6765467655444555",
-    b"6655666555432655",
-    b"5445555445577655",
-    b"5556665435666554",
+    b"5443456664445334",
+    b"5445576655444444",
+    b"4556836754364454",
+    b"5474354553475543",
+    b"6435453644445445",
+    b"4445554365554444",
+    b"4454567655665544",
+    b"4465567666666655",
+    b"4765455655556754",
+    b"4344345655453554",
+    b"4458734666562635",
+    b"4464325566565555",
+    b"4653665555455555",
+    b"5455553254575544",
+    b"4555452465463543",
+    b"4554555665444334",
 ];
 
 fn crust(face: u32, x: u32, y: u32) -> usize {
@@ -81,12 +81,12 @@ fn crust(face: u32, x: u32, y: u32) -> usize {
 // Half widths from the attachment to the far end. A free tip occupies
 // eleven rows. Merged tips meet in a continuous four-texel core.
 const RADII: [[u32; 16]; 6] = [
-    [3, 3, 3, 2, 3, 3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0],
+    [3, 3, 3, 2, 2, 3, 2, 1, 2, 1, 1, 0, 0, 0, 0, 0],
     [3, 3, 3, 2, 3, 3, 2, 2, 2, 3, 3, 2, 2, 2, 2, 2],
     [4, 4, 4, 4, 3, 3, 4, 4, 4, 3, 3, 3, 4, 4, 3, 3],
     [5, 5, 5, 4, 4, 5, 5, 5, 4, 4, 4, 5, 5, 5, 4, 4],
     [6, 6, 6, 6, 5, 5, 6, 6, 5, 5, 5, 6, 6, 5, 5, 5],
-    [0, 6, 6, 6, 5, 5, 4, 5, 5, 4, 3, 3, 3, 2, 2, 0],
+    [0, 6, 6, 6, 5, 4, 5, 5, 4, 3, 4, 3, 2, 2, 1, 0],
 ];
 
 fn crystal(slot: u32, x: u32, y: u32) -> Option<usize> {
@@ -104,26 +104,19 @@ fn crystal(slot: u32, x: u32, y: u32) -> Option<usize> {
     if d + radius < 8 {
         return None;
     }
-    // Stagger shallow bands on the two sides of a central cleavage.
-    let fault = [0, 1, 1, 2, 4, 4, 5, 5][(7 - d) as usize];
-    let rib = (t + fault + 2 * u32::from(x >= 8) + profile as u32) % 6;
+    // A discontinuous sunlit ledge on one side of the cleavage.
+    let lip = (t + u32::from(x > 8) + (7 - d) / 2 + profile as u32) % 5;
     let edge = d + radius == 8;
-    let shade = match (x, rib) {
-        (7, 1..=2) | (6, 1) => 8,
-        (_, 0) if edge => 2,
+    let side = match (x, lip) {
+        (7, 1..=3) | (6, 1) => 8,
+        (8, _) => 3,
         (_, 0) => 3,
-        (_, 1) => 6,
-        (8.., 4..=5) if edge => 2,
-        (8.., 4..=5) => 3,
-        (8.., _) => 4,
-        (..=6, _) if edge => 4,
+        (9.., _) if edge => 2,
+        (9.., _) => 4,
+        _ if edge => 5,
         _ => 6,
     };
-    Some(match crust(0, x, t) {
-        1..=3 => shade.min(3),
-        7.. => shade.max(6),
-        _ => shade,
-    })
+    Some(if t <= 1 { side.min(4) } else { side })
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -133,7 +126,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let parent = source(if stone { POTENT } else { SPIKE }, slot);
         let look = is_original_face(pack, parent / 3, parent % 3);
         let palette: [u32; 8] = [
-            0x8c7029, 0xaa8d39, 0xc2ac4a, 0xd5c254, 0xe4d660, 0xede477, 0xf4ee90, 0xfbf8a9,
+            0x8f7836, 0xa68e47, 0xbfa655, 0xd0ba59, 0xddce64, 0xe4da73, 0xf0e283, 0xf3eb95,
         ];
         for y in 0..16 {
             for x in 0..16 {

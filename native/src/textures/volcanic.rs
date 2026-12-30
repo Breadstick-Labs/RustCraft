@@ -2,7 +2,7 @@
 //! their grain at block scale and their bed joints on the launch grid.
 #[cfg(test)]
 use super::Look;
-use super::{Rgba, RgbaImage, brick_mortar, is_original_face};
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 1961;
 pub(crate) const TOP: u32 = 1664;
@@ -38,27 +38,27 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
 // Mean side color from each Classic finish.
 pub(crate) fn pigment(id: u16) -> [u8; 3] {
     [
-        [190, 76, 56],
-        [195, 82, 60],
-        [171, 65, 50],
-        [177, 80, 61],
-        [225, 200, 73],
-        [227, 203, 79],
-        [200, 169, 57],
-        [200, 175, 83],
+        [139, 66, 65],
+        [143, 69, 67],
+        [138, 66, 65],
+        [141, 69, 66],
+        [183, 161, 82],
+        [187, 165, 85],
+        [183, 160, 82],
+        [188, 166, 86],
     ][finish(id).unwrap()]
 }
 
 fn ramp(sulfur: bool) -> [u32; 10] {
     match sulfur {
         false => [
-            0x5b2228, 0x772e2b, 0x92332b, 0xa6382e, 0xb64233, 0xc14e39, 0xcc5a40, 0xde6f4d,
-            0xf58c62, 0xffbb81,
+            0x472024, 0x5d2527, 0x6b2d32, 0x773839, 0x84403f, 0x974747, 0xa7554f, 0xb66056,
+            0xc86b5f, 0xbd7971,
         ],
 
         true => [
-            0x6a4c23, 0x876523, 0xaa8429, 0xc69e2c, 0xd8b937, 0xe6cf46, 0xeedc5e, 0xf6e87e,
-            0xfff298, 0xffffc6,
+            0x81602e, 0x907339, 0x9e8544, 0xa9924a, 0xb59f51, 0xc2ac57, 0xd1bd62, 0xe0cd6e,
+            0xf3df83, 0xfaef9e,
         ],
     }
 }
@@ -68,42 +68,42 @@ type Grain = [&'static [u8; 16]; 16];
 // Red mineral seams folded through one another, breaking into short
 // shelves. The lighter lips carry on across both edges of the tile.
 const FOLDS: Grain = [
-    b"3655466445566776",
-    b"5544555433446654",
-    b"6666444466555546",
-    b"6554433355444666",
-    b"4432766544365554",
-    b"3366554667766343",
-    b"6635344466555436",
-    b"6555555555633666",
-    b"5553444443555555",
-    b"4444366665544334",
-    b"4333776655555554",
-    b"3666655433777443",
-    b"6665544435556663",
-    b"5554443666445556",
-    b"6633377666553436",
-    b"5556666555536755",
+    b"4446254554344566",
+    b"6543644444413566",
+    b"5234666543422666",
+    b"2115663623435545",
+    b"1444556215416665",
+    b"5434543416555565",
+    b"2437751252146565",
+    b"4652564453325573",
+    b"5433155641444551",
+    b"4213545656234444",
+    b"3324445666553323",
+    b"5547446456656713",
+    b"5666754546754452",
+    b"6562242545553234",
+    b"4655154533564455",
+    b"4456544415555453",
 ];
 
 // Sulfur breaks into larger angular lenses with chalky tips.
 const LENSES: Grain = [
-    b"5556664555643335",
-    b"4556663565543334",
-    b"4445555355666677",
-    b"4455544335555666",
-    b"5773446555444555",
-    b"4666777544443555",
-    b"6555666343776344",
-    b"5553555577666673",
-    b"6336344677355666",
-    b"6666543666645556",
-    b"5555553555664455",
-    b"4434436645555665",
-    b"6655665534436655",
-    b"5555355433665555",
-    b"4344345777655444",
-    b"6663336666544436",
+    b"3324555336533343",
+    b"4444645444322334",
+    b"4457665562233343",
+    b"3365476553434442",
+    b"3343445411546554",
+    b"3454333555445433",
+    b"4454444553663354",
+    b"6775447554666667",
+    b"4545543215566556",
+    b"5321445566654434",
+    b"5425225454445356",
+    b"5422244554333165",
+    b"4434455265344335",
+    b"5543554255644334",
+    b"3233321146654333",
+    b"1453346543764334",
 ];
 
 // Use a different cross-section on each face. Polish leaves only the
@@ -119,47 +119,31 @@ fn grain(sulfur: bool, face: u32, x: u32, y: u32) -> u8 {
 }
 
 fn polished(x: u32, y: u32, g: u8) -> u8 {
-    let corner = x.min(15 - x) + y.min(15 - y);
     match (x, y) {
-        _ if corner == 0 => 3,
-        (15, _) | (_, 15) => 2 + u8::from(g >= 5),
-        (0, _) | (_, 0) => 7 + u8::from(g >= 6),
-
-        (1, _) | (_, 1) if g > 4 => 7,
-        (14, _) | (_, 14) if g < 5 => 4,
-        // Two broken reflections on a satin plane.
-        _ if (8..=11).contains(&(x + y)) && g >= 4 => 6 + u8::from(g >= 6),
-        _ if x + y == 14 && g >= 5 => 6,
-        _ if g <= 3 || (g == 4 && x + y >= 21) => 4,
-        _ if g == 7 => 6,
-        _ => 5,
+        (15, _) | (_, 15) => 1 + u8::from(g > 5),
+        (0, _) | (_, 0) => 7 + u8::from(g > 6),
+        _ => g.clamp(4, 6),
     }
 }
 
 fn brick(x: u32, y: u32, g: u8) -> u8 {
-    let u = (x + y / 4 * 4) % 8;
-    if brick_mortar(x, y) {
-        return if (u == 0 || u == 7) && g <= 4 { 1 } else { 2 };
-    }
-    match (u, y % 4) {
-        (7, 3) if g <= 4 => 2,
-        (7, _) => 3,
-        (_, 1) if g >= 4 => g.max(6),
-        (1, _) if g >= 5 => 6,
-        (_, 3) => 3 + u8::from(g >= 5),
-        _ => g.clamp(4, 5),
+    let u = (x + (y / 8) * 8) % 16;
+    match (u, y % 8) {
+        (0, _) | (_, 0) => 1 + u8::from(g >= 5),
+        (1, _) | (_, 1) => 6 + u8::from(g >= 5),
+        (15, _) | (_, 7) => 3 + u8::from(g > 5),
+        _ => g.clamp(4, 6),
     }
 }
 
-// Half patterns, mirrored at the center. The spider's four pairs of
-// legs frame a faceted abdomen. The square mask has a stepped grin.
-const SPIDER: [&[u8; 6]; 12] = [
-    b"......", b"..#..#", b"..#.#o", b"#..###", b"##..##", b"..####", b"...###", b".##.o#",
-    b"#..###", b"#.#..#", b"..#...", b"..#...",
+// Continuous cuts around a sunken diamond and stepped arches.
+const CINNABAR: [&[u8; 6]; 12] = [
+    b"......", b".#####", b".#...#", b"##.#..", b".#..##", b"..##.#", b"..##.#", b".#..##",
+    b"##.#..", b".#...#", b".#####", b"......",
 ];
-const MASK: [&[u8; 6]; 12] = [
-    b"...###", b".##..#", b".#....", b"#.###.", b"#.#o#.", b"..###.", b"......", b"#.#...",
-    b"#..###", b".#....", b".##...", b"...###",
+const SULFUR: [&[u8; 6]; 12] = [
+    b"......", b".##...", b".#.###", b".#.#..", b".###.#", b"....##", b"....##", b".###.#",
+    b".#.#..", b".#.###", b".##...", b"......",
 ];
 
 fn relief(x: u32, y: u32, g: u8, sulfur: bool) -> u8 {
@@ -170,7 +154,7 @@ fn relief(x: u32, y: u32, g: u8, sulfur: bool) -> u8 {
     if u.min(v) == 1 {
         return if x == 1 || y == 1 { 2 } else { 7 };
     }
-    let carving = if sulfur { &MASK } else { &SPIDER };
+    let carving = if sulfur { &SULFUR } else { &CINNABAR };
     let mark = |a: u32, b: u32| {
         if (2..14).contains(&a) && (2..14).contains(&b) {
             carving[(b - 2) as usize][(a.min(15 - a) - 2) as usize]
@@ -179,11 +163,10 @@ fn relief(x: u32, y: u32, g: u8, sulfur: bool) -> u8 {
         }
     };
     match mark(x, y) {
-        b'o' => 9,
-        b'#' if mark(x, y - 1) == b'.' => 0,
-        b'#' => 1,
-        _ if mark(x, y - 1) == b'#' => 8,
-        _ if mark(x - 1, y) == b'#' => 7,
+        b'#' if mark(x, y - 1) == b'.' => 2,
+        b'#' => 3,
+        _ if mark(x, y - 1) == b'#' => 7,
+        _ if mark(x - 1, y) == b'#' => 6,
         _ => g.clamp(4, 6),
     }
 }
@@ -281,9 +264,11 @@ mod tests {
                         let [r, g, b, a] = pixel.0;
                         assert_eq!(a, 255);
                         light += 3 * u32::from(r) + 6 * u32::from(g) + u32::from(b);
-                        // Each brick starts on a mortar line, with a lighter shoulder inside.
-                        if slot / 3 % 4 == 2 && y.is_multiple_of(4) && (x + y).is_multiple_of(8) {
-                            let shoulder = art[at(slot, x + 1, y + 1)];
+                        // A half slab exposes one complete course of the 16 × 8 bond.
+                        if slot / 3 % 4 == 2
+                            && (y.is_multiple_of(8) || (x + y / 8 * 8).is_multiple_of(16))
+                        {
+                            let shoulder = art[at(slot, (1 + y / 8 * 8) % 16, y / 8 * 8 + 1)];
                             assert!(g < shoulder[1]);
                         }
                         tile.push(pixel);

@@ -156,12 +156,12 @@ fn deposit(x: u32, y: u32) -> usize {
 // Half widths measured from the support toward the point. A repeated
 // middle segment flares out by one pixel on either side.
 const PROFILE: [[u8; 16]; 6] = [
-    [3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0],
+    [3, 3, 3, 2, 3, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0],
     [3, 3, 3, 3, 2, 2, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2],
     [4, 4, 4, 4, 4, 3, 3, 4, 4, 3, 3, 3, 3, 3, 3, 3],
     [5, 5, 5, 4, 4, 5, 5, 5, 5, 5, 4, 4, 5, 5, 4, 4],
     [6, 6, 6, 6, 5, 5, 5, 6, 6, 5, 5, 5, 5, 5, 5, 5],
-    [0, 6, 6, 6, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 1, 0],
+    [0, 6, 6, 6, 5, 4, 5, 4, 4, 3, 2, 3, 2, 1, 1, 0],
 ];
 
 fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
@@ -183,13 +183,15 @@ fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
     // Long flutes under the overhang, with calcite building up on the
     // projecting ridges. Favor lighter edges on the narrowing tip.
     let grain = deposit(x + 2 * shape as u32, t);
-    let flute = [2, 4, 6, 5, 3, 5, 8, 6, 2, 3, 6, 4, 2, 4, 2, 2][x as usize];
+    let flute = [2, 4, 5, 4, 3, 6, 7, 5, 1, 4, 6, 3, 3, 4, 2, 2][x as usize];
     let mut value = if grain <= 3 {
         grain + usize::from(x < 8)
     } else {
         (2 * flute + grain) / 3
     };
-    if grain >= 6 {
+    if x == 8 {
+        value = if t % 5 < 2 { 1 } else { 2 };
+    } else if grain >= 6 {
         value += 1;
     }
     if distance == radius && radius > 2 {
@@ -198,7 +200,7 @@ fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
     if radius == 1 && x < 8 {
         value += 1;
     }
-    Some(value)
+    Some(value.min(8))
 }
 
 fn paint(slot: u32, x: u32, y: u32) -> Option<Rgba<u8>> {

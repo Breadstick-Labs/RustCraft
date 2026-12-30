@@ -2645,10 +2645,24 @@ mod tests {
             } else if crate::machine_art::special(block) {
                 assert!(tiles.terrain.is_some());
                 assert!(tiles.procedural.is_some());
-                assert!(
-                    crate::machine_art::portable(block)
-                        .iter()
-                        .all(|v| v.tile == u32::MAX)
+                let mut painted = 0;
+                for v in crate::machine_art::portable(block) {
+                    if v.tile != u32::MAX {
+                        assert_eq!(
+                            crate::terrain::tile_index(v.tile),
+                            crate::terrain::tile_index(crate::terrain::face_tile(block, 1))
+                        );
+                        painted += 1;
+                    }
+                }
+                assert_eq!(
+                    painted,
+                    if matches!(block.launch_id(), 70 | 77) {
+                        6
+                    } else {
+                        0
+                    },
+                    "{block:?}"
                 );
             } else if matches!(block.launch_id(), 4389..=4391) {
                 assert_eq!(tiles.procedural, Some("textures::indicators"));
