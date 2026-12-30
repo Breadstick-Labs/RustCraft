@@ -678,7 +678,7 @@ pub(crate) fn payload(vertices: &mut Vec<Vertex>, e: &ActorView, stack: Stack) -
 }
 
 fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
-    let (wood, tip, feather, band) = match skeleton {
+    let (wood, steel, feather, band) = match skeleton {
         false => (
             [0.56, 0.36, 0.21],
             [0.62, 0.69, 0.73],
@@ -693,7 +693,7 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
         ),
     };
     let (wood, tip, feather, band) = match ink {
-        None => (wood, tip, feather, band),
+        None => (wood, steel, feather, band),
         Some(ProjectileInk::Spectral) => (
             [0.94, 0.58, 0.08],
             [1., 0.94, 0.48],
@@ -716,10 +716,17 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
         }
     };
     block(out, [0., 0., 0.45], [0.022, 0.022, NOCK - 0.45], wood);
-    for z in [0.106, 0.565, 0.81] {
+    // Tuck the first binding under the socket so no sliver of bare
+    // shaft pokes through the joint when the arrow turns.
+    for z in [0.094, 0.565, 0.81] {
         block(out, [0., 0., z], [0.028, 0.028, 0.016], band);
     }
-    // Beveled steel broadhead and darker socket.
+    // Dip only the cutting faces. Dark brews such as Weakness would
+    // otherwise make the rear bevel disappear on a charcoal background.
+    let socket = match ink {
+        Some(ProjectileInk::Coated(_)) => steel,
+        _ => tip,
+    };
     let [width, height] = match skeleton {
         false => [0.053, 0.082],
         true => [0.058, 0.071],
@@ -733,12 +740,13 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
     for i in 0..4 {
         let a = rim[i];
         let b = rim[(i + 1) % 4];
-        for (points, tone) in [
-            ([a, b, Vec3::NEG_Z * POINT], [1.28, 0.89, 0.72, 1.06][i]),
-            ([b, a, Vec3::Z * 0.099], 0.56),
-        ] {
-            face(out, points, tip.map(|v: f32| (v * tone).min(1.)));
-        }
+        let tone = [1.28, 0.89, 0.72, 1.06][i];
+        face(
+            out,
+            [a, b, Vec3::NEG_Z * POINT],
+            tip.map(|v| (v * tone).min(1.)),
+        );
+        face(out, [b, a, Vec3::Z * 0.099], socket.map(|v| v * 0.56));
     }
     for sign in [-1., 1.] {
         for (z, half, y, light) in [(0.23, 0.082, 0.008, 1.30), (0.411, 0.055, -0.009, 0.68)] {
@@ -1097,6 +1105,29 @@ mod tests {
             assert!(!loaded.is_empty() && loaded.iter().all(painted));
             assert!(!plain.is_empty() && !plain.iter().any(painted));
             assert!(loaded.iter().all(|p| Vec3::from(p.pos).length() <= 0.2));
+        }
+    }
+
+    #[test]
+    fn tipped_arrows_keep_a_steel_socket_across_all_brews() {
+        let bevels = |ink| {
+            let mut mesh = Vec::new();
+            arrow(&mut mesh, false, ink);
+            // Only the forward and rear peaks of the four facets lie on the axis.
+            mesh.into_iter()
+                .filter(|v| v.pos[0] == 0. && v.pos[1] == 0.)
+                .partition::<Vec<_>, _>(|v| v.pos[2] < 0.)
+        };
+        let (blade, socket) = bevels(None);
+        assert_eq!((blade.len(), socket.len()), (4, 4));
+        for f in rustcraft_survival::alchemy::Formula::all() {
+            let (coated, bare) = bevels(Some(ProjectileInk::Coated(f)));
+            assert!(coated.iter().zip(&blade).any(|(a, b)| a.color != b.color));
+            assert!(
+                bare.iter()
+                    .map(|v| v.color)
+                    .eq(socket.iter().map(|v| v.color))
+            );
         }
     }
 
