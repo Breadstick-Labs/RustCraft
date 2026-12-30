@@ -4240,6 +4240,15 @@ impl Life {
                     self.machines
                         .vibrate_from(w, cell(aim.feet), self.time, 5, Some(a.owner));
                     a.journal.use_item(piece.id);
+                } else if a.acting == Hand::Off
+                    && held.is_some_and(|s| {
+                        s.is_bundle() || s.explorer_landmark().is_some() || s.lessons().is_some()
+                    })
+                    && a.targeting_stack(aim.slot) != held
+                {
+                    // The client can still repeat a missed placement. Do not
+                    // spend a book, bind a route or empty a bundle instead.
+                    return None;
                 } else if let Some(lessons) = held.and_then(Stack::lessons) {
                     a.journal.study(lessons);
                     consume(a.held_mut(aim.slot));

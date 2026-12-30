@@ -57,6 +57,14 @@ pub(super) fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
 #[test]
 fn spyglass_peers_see_only_the_raised_hand_until_release_or_input_timeout() -> Result<()> {
     use rustcraft_survival::life::combat::SPYGLASS;
+
+    fn client_view(r: &Realm, id: Id) -> Result<Frame> {
+        // A bare Frame round trip loses the home progression flag and other
+        // scene fields before the client can validate them.
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        Ok(Frame::from_scene(frame.decode_scene()?).expect("valid spyglass scene"))
+    }
+
     let dir = tempfile::tempdir()?;
     let mut r = setup(dir.path())?;
     for left in [false, true] {
@@ -78,8 +86,8 @@ fn spyglass_peers_see_only_the_raised_hand_until_release_or_input_timeout() -> R
             )?;
             r.step();
             let up = !matches!(command, Some(Command::ReleaseWeapon));
-            assert_eq!(snapshot(&r, A)?.explorer.using_spyglass(0), up);
-            let frame = snapshot(&r, B)?;
+            assert_eq!(client_view(&r, A)?.explorer.using_spyglass(0), up);
+            let frame = client_view(&r, B)?;
             let peer = &frame.peers[0];
             assert_eq!(peer.weapon_pose, (up && !left).then_some(0));
             assert_eq!(peer.offhand.and_then(|s| s.pose), (up && left).then_some(0));
@@ -87,12 +95,12 @@ fn spyglass_peers_see_only_the_raised_hand_until_release_or_input_timeout() -> R
                 peer.offhand.map(|s| s.stack),
                 left.then_some(Stack::one(SPYGLASS))
             );
-            assert!(Frame::from_scene(frame.decode_scene()?).is_some());
         }
         for _ in 0..7 {
             r.step();
         }
-        let frame = snapshot(&r, B)?;
+        assert!(!client_view(&r, A)?.explorer.using_spyglass(0));
+        let frame = client_view(&r, B)?;
         let peer = &frame.peers[0];
         assert!(peer.weapon_pose.is_none() && peer.offhand.is_none_or(|s| s.pose.is_none()));
     }

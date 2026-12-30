@@ -242,8 +242,15 @@ fn returning_a_fireball_kills_its_ghast_and_leaves_a_collectible_reward() {
             .iter()
             .any(|e| matches!(e.body,Body::Drop(s) if s.id==370))
     );
+    // Measure the orb separately from any reward for the kill. Five
+    // points can cross a level boundary and reset the progress counter.
+    let mut expected = actor.gear.clone();
+    expected.gain(5);
     life.tick_actor(&mut world, &mut actor, orbs[0], false);
-    assert_eq!(actor.gear.progress, 5);
+    assert_eq!(
+        (actor.gear.levels, actor.gear.progress),
+        (expected.levels, expected.progress)
+    );
     assert!(life.encounter.view(FEET).rewards.is_empty());
 }
 
