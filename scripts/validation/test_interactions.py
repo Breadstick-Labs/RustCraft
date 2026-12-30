@@ -655,20 +655,24 @@ class LeatherDyes(TestCase):
 
 class Journal(TestCase):
     def test_saved_positions_and_rewards_are_independent_of_navigation(self):
-        original = [dict(goal_key="example", prerequisite_key="", map_column=5, map_row=2)]
-        keys = ["example", *interactions.JOURNAL_ADDITIONS]
+        original = [dict(goal_key=key, prerequisite_key=parent, map_column=5, map_row=2)
+                    for key, parent in [("consumeItem", ""), ("plantSeed", ""), ("balancedDiet", "consumeItem")]]
+        keys = [row["goal_key"] for row in original] + interactions.JOURNAL_ADDITIONS
         rewards = {key: xp for xp, group in interactions.REWARDS.items() for key in group}
         rows = {
             name: dict(parent=None, map_parent=None, path=[name], saved=True, index=i, xp=rewards.get(name, 0),
                        required=interactions.CHECKLISTS.get(name, 1), cell=[5, 2])
             for i, name in enumerate(keys)
         }
+        rows["plantSeed"].update(parent="consumeItem", path=["consumeItem", "plantSeed"])
+        rows["balancedDiet"].update(parent="plantSeed", path=["consumeItem", "plantSeed", "balancedDiet"],
+                                    map_parent="consumeItem")
         rows["raidHero"].update(parent="adventure", path=["adventure", "raidHero"])
         interactions.validate_journal(rows, original)
         for key, field, bad in [
-            ("raidHero", "path", ["raidHero"]), ("stoneTools", "index", 3),
+            ("raidHero", "path", ["raidHero"]), ("stoneTools", "index", len(keys)),
             ("allEffects", "xp", 100), ("monsters", "required", 41),
-            ("example", "cell", [0, 0]), ("example", "map_parent", "stoneTools"),
+            ("plantSeed", "cell", [0, 0]), ("balancedDiet", "map_parent", "plantSeed"),
             ("safeLightning", "saved", False),
         ]:
             with self.subTest(key=key, field=field), self.assertRaises(ValueError):
