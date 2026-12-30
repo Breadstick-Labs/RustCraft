@@ -689,7 +689,7 @@ pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
         let rect = egui::Rect::from_center_size(pos - egui::vec2(5., 6.), extent);
         crate::item_art::icon(&painter, rect, stack);
         if stack.is_bundle() {
-            crate::item_art::paint_bar(&painter, rect, stack);
+            crate::item_art::slot::paint_bar(&painter, rect, stack);
         }
         if stack.count > 1 {
             for (delta, color) in [
