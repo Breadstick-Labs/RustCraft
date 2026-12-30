@@ -773,10 +773,6 @@ impl Desktop {
         })
     }
 
-    pub(super) fn viewer_offset(&self) -> glam::Vec3 {
-        self.viewer_sample().0
-    }
-
     fn viewer_sample(&self) -> (glam::Vec3, Option<f32>, Option<f32>) {
         if matches!(
             self.explorer.mount,
@@ -849,10 +845,6 @@ impl Desktop {
             }
         }
         (offset, None, None)
-    }
-
-    pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
-        self.camera_at(self.viewer_offset())
     }
 
     fn viewer_eye(&self, offset: glam::Vec3) -> glam::Vec3 {
@@ -1052,6 +1044,7 @@ impl Desktop {
                 eye,
                 self.life.environment.weather,
                 seconds,
+                self.lightning(),
             );
             gpu.lids = self.lids.blocks();
             gpu.vehicle_lids(self.lids.vehicles());

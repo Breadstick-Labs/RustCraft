@@ -1,5 +1,8 @@
 //! Cosmetic precipitation, leaks and nearby water. Only inspect resident
 //! cells. No block updates, collision, audio queues or saved particle state.
+mod lightning;
+pub(crate) use lightning::Flash;
+
 use super::{RenderState, Vec3, upload_mesh};
 use crate::item_art::particles::WeatherMask;
 use rustcraft_survival::environment::{Precipitation, Weather};
@@ -322,6 +325,7 @@ impl super::TerrainGpu {
         eye: Vec3,
         weather: Weather,
         seconds: f64,
+        flash: Option<Flash>,
     ) -> Surroundings {
         let fx = &mut self.weather;
         fx.sample(
@@ -331,6 +335,9 @@ impl super::TerrainGpu {
             (seconds * 20.) as u64,
         );
         fx.animate(eye, weather, seconds);
+        if let Some(flash) = flash {
+            fx.bolt(flash);
+        }
         if fx.particles.is_empty() {
             if let Some((_, count)) = &mut fx.mesh {
                 *count = 0;
