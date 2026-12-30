@@ -238,8 +238,14 @@ mod tests {
     #[test]
     fn sawn_faces_use_distinct_grain_and_the_gpu_bank_matches_the_baker() {
         let shader = include_str!("../voxel.wgsl");
-        let guard = format!("tile >= {BOARDS}u && tile < {}u", BOARDS + COUNT);
-        assert_eq!(shader.matches(&guard).count(), 2);
+        // The texture classifier groups boards with the six adjacent iron
+        // chain projections. Atlas lookup must still split the two banks.
+        let end = BOARDS + COUNT;
+        let chain_end = end + 6;
+        assert!((end..chain_end).all(|tile| textures::chain::index(tile).is_some()));
+        assert!(shader.contains(&format!("in_range(tile, {BOARDS}u, {chain_end}u)")));
+        assert!(shader.contains(&format!("tile >= {BOARDS}u && tile < {end}u")));
+        assert!(shader.contains(&format!("tile >= {end}u && tile < {chain_end}u")));
         assert!(shader.contains(&format!(
             "{} + i32(slot % 16u) * 16, {} + i32(slot / 16u) * 16",
             super::super::WIDTH,
