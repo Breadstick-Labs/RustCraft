@@ -2211,7 +2211,7 @@ impl Life {
             player.recover_ejection(w);
         }
         if before != player.feet {
-            self.track_relocation(a, before, Some(player.feet));
+            self.track_relocation(a, before, Some(player.feet), player.height());
         }
         // A selection that no longer holds the rod ends its cast here,
         // before drops can land a fresh rod in the empty slot this tick.
@@ -3281,7 +3281,7 @@ impl Life {
             a.last_height = None;
             self.finish_food_if_due(a, aim.feet);
             let teleport = (a.vitals.health > 0).then_some(exit);
-            self.track_relocation(a, aim.feet, teleport);
+            self.track_relocation(a, aim.feet, teleport, rustcraft_voxel::player::HEIGHT);
             a.sync_weapon(self.time, aim.slot);
             return Outcome {
                 teleport,
@@ -3366,7 +3366,14 @@ impl Life {
         // the hull between the fleet tick and the first rendered frame.
         self.sync_passengers();
         self.effect_goals(a);
-        self.track_relocation(a, aim.feet, result.teleport);
+        // Player::relocate folds the wings and clears crawling. A second
+        // actor's ray must see a standing body at this destination already.
+        self.track_relocation(
+            a,
+            aim.feet,
+            result.teleport,
+            rustcraft_voxel::player::HEIGHT,
+        );
         self.finish_rescue(a);
         a.sync_weapon(self.time, aim.slot);
         // Resolve the press, release, hand changes and expiry before testing
@@ -3378,7 +3385,7 @@ impl Life {
     }
 
     // A later actor can trample or grow a block under the new arrival.
-    fn track_relocation(&mut self, a: &Explorer, from: Point, to: Option<Point>) {
+    fn track_relocation(&mut self, a: &Explorer, from: Point, to: Option<Point>, height: f32) {
         let Some(to) = to else { return };
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
             return;
@@ -3388,7 +3395,7 @@ impl Life {
             .iter_mut()
             .find(|slot| slot.owner == a.owner)
         {
-            slot.height = a.body_height();
+            slot.height = height;
             if let Some(i) = slot.index {
                 self.growth_players[i] = to;
             } else {

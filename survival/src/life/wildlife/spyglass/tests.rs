@@ -117,6 +117,37 @@ fn range_is_to_the_near_face_and_a_spyglass_cannot_load_remote_terrain() {
 }
 
 #[test]
+fn a_pearl_landing_restores_the_blockers_standing_height_before_the_next_turn() {
+    let (mut l, mut w, mut viewer) = observation();
+    let mut traveler = Explorer {
+        owner: 11,
+        ..Default::default()
+    };
+    traveler.interaction.crawling = true;
+    let mut body = Observer::at([4.5, 116., -12.]);
+    body.owner = traveler.owner;
+    body.height = traveler.body_height();
+    body.position_only = false;
+    assert_eq!(body.height, rustcraft_voxel::player::PRONE_HEIGHT);
+    l.observe_bodies(&[body]);
+    let landing = [0.5, 116., -12.];
+    l.arrivals.insert(traveler.owner, landing);
+    let aim = Aim {
+        feet: body.feet,
+        ..AIM
+    };
+    let outcome = l.act(&mut w, &mut traveler, aim, false, None);
+    assert_eq!(outcome.teleport, Some(landing));
+
+    l.entity([0.5, 116., -30.], Body::Creature(Creature::Ghast), 10);
+    l.act(&mut w, &mut viewer, AIM, false, Some(Command::Use));
+    assert!(!viewer.journal.has(SpyGhast));
+    l.observe_bodies(&[]);
+    l.act(&mut w, &mut viewer, AIM, false, None);
+    assert!(viewer.journal.has(SpyGhast));
+}
+
+#[test]
 fn an_active_spyglass_in_either_hand_can_see_the_island_or_summoned_dragon() {
     for summoned in [false, true] {
         let (mut l, mut w, mut a) = observation();
