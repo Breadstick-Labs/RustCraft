@@ -79,7 +79,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!((count, voices.len()), (151, 14));
+        // All 15 nonempty pale moss fringe masks share the same material voice.
+        assert_eq!((count, voices.len()), (165, 14));
         assert_eq!(tuning(Moss, Impact::Break, 5), (0.95, 0.8));
         assert_eq!(tuning(Moss, Impact::Place, 5), (0.93, 0.8));
         assert_eq!(tuning(AzaleaLeaves, Impact::Step, 1), (0.85, 1.));
