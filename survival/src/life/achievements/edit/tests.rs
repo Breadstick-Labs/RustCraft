@@ -19,16 +19,43 @@ fn branch_corrections_never_complete_a_sibling() {
         let changed = edit(&mut a, true, selection);
         assert_eq!(edit(&mut a, true, selection), 0);
         assert!(a.journal.has(Diamonds));
-        assert_eq!(a.journal.has(Pack), parents);
-        assert_eq!(a.journal.has(Iron), parents);
-        assert_eq!(a.journal.has(Nether), children);
-        assert_eq!(a.journal.has(ReturnFire), children);
-        assert!(!a.journal.has(Sword) && !a.journal.has(IronPick));
-        a.achieve(IronPick);
+        for ancestor in [Bench, Stone, BetterPick, Iron, IronPick] {
+            assert_eq!(a.journal.has(ancestor), parents, "{ancestor:?}");
+        }
+        for child in [DiamondArmor, Enchant, Table, HeavyHit, Library] {
+            assert_eq!(a.journal.has(child), children, "{child:?}");
+        }
+        for separate in [Pack, Sword, IronArmor, Obsidian, Nether, ReturnFire] {
+            assert!(!a.journal.has(separate), "{separate:?}");
+        }
+        a.achieve(IronArmor);
         assert_eq!(edit(&mut a, false, selection), changed);
         assert_eq!(edit(&mut a, false, selection), 0);
-        assert!(a.journal.has(IronPick));
+        assert!(a.journal.has(IronArmor));
         assert!(!a.journal.has(Diamonds));
+    }
+}
+
+#[test]
+fn branch_edits_follow_the_journal_across_sections_without_touching_siblings() {
+    use Goal::*;
+    for (root, children, sibling) in [
+        (Sleep, &[OverworldTour, PowderWalk, MeadowMusic][..], Trade),
+        (Trade, &[HighTrade, SummonGolem], Sleep),
+        (Sow, &[Diet, NetheriteHoe], Tame),
+        (ShootArrow, &[Snipe, Bullseye], Totem),
+        (Fortress, &[Rod, LocalBrewery, WitherSkull], Bastion),
+        (Stronghold, &[End, DragonKill, DragonBreath], Fortress),
+        (BoostStrider, &[NetherTour, StriderLava], NetheriteArmor),
+    ] {
+        let mut a = Explorer::default();
+        let n = edit(&mut a, true, From(root));
+        for &child in children {
+            assert!(a.journal.has(child), "{root:?} to {child:?}");
+        }
+        assert!(!a.journal.has(sibling));
+        assert_eq!(edit(&mut a, false, From(root)), n);
+        assert_eq!(a.journal.completed().since(Default::default()).count(), 0);
     }
 }
 
