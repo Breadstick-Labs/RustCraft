@@ -24,6 +24,8 @@ struct Sites {
 pub(in crate::life) struct JourneyMarks {
     #[serde(skip)]
     pub(super) recovered: Option<crate::progress::Completed>,
+    #[serde(skip)]
+    pub(super) slots: Option<Box<super::inventory::Holdings>>,
     #[serde(default)]
     pub(super) attacker: Option<super::combat::Attacker>,
     #[serde(default)]

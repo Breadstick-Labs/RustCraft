@@ -845,6 +845,66 @@ mod tests {
     }
 
     #[test]
+    fn a_hit_rechecks_each_players_changed_gear_before_the_frame() -> anyhow::Result<()> {
+        use rustcraft_survival::{
+            Stack,
+            life::{AchievementEdit, AchievementSelection::Only},
+            progress::Goal,
+        };
+        let dir = tempfile::tempdir()?;
+        let (a, b) = ([1; 32], [2; 32]);
+        let mut realm = melee_arena(dir.path())?;
+        realm
+            .online
+            .get_mut(&b)
+            .unwrap()
+            .player
+            .relocate([3.5, 110., 0.5]);
+        realm.configure(crate::host::RuleOptions {
+            pvp: Some(true),
+            ..Default::default()
+        });
+        for (id, item, goal) in [(a, 257, Goal::IronPick), (b, 310, Goal::DiamondArmor)] {
+            let actor = realm.explorers.get_mut(&id).unwrap();
+            let stack = Stack::one(item);
+            if id == a {
+                actor.pack.items.belt[0] = Some(stack);
+            } else {
+                actor.gear.armor[0] = Some(stack);
+            }
+            actor.received_item(stack);
+            let edit = AchievementEdit {
+                grant: false,
+                selection: Only(goal, None),
+            };
+            assert_eq!(edit.apply(actor), Ok(1));
+        }
+        realm.step();
+        assert!(!realm.explorers[&a].journal.has(Goal::IronPick));
+        assert!(!realm.explorers[&b].journal.has(Goal::DiamondArmor));
+        realm.input(
+            &a,
+            Input {
+                yaw: std::f32::consts::FRAC_PI_2,
+                pitch: 0.,
+                command: Some(Command::Attack),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        assert!(realm.explorers[&a].pack.items.belt[0].unwrap().damage() > 0);
+        assert!(realm.explorers[&b].gear.armor[0].unwrap().damage() > 0);
+        for (id, goal, other) in [
+            (a, Goal::IronPick, Goal::DiamondArmor),
+            (b, Goal::DiamondArmor, Goal::IronPick),
+        ] {
+            assert!(realm.explorers[&id].journal.has(goal));
+            assert!(!realm.explorers[&id].journal.has(other));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn fatal_melee_checks_the_current_hand_before_the_avatar_tick() -> anyhow::Result<()> {
         use rustcraft_survival::Stack;
         let (a, b) = ([1; 32], [2; 32]);

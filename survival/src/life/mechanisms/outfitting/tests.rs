@@ -112,6 +112,28 @@ fn dispensed_armor_counts_on_equip_and_never_on_reservation() {
 }
 
 #[test]
+fn a_chest_hides_dispensed_armor_until_the_player_inventory_returns() {
+    use crate::{life::Station, progress::Goal};
+    for keep in [true, false] {
+        let piece = Stack::one(306);
+        let (mut life, mut w, mut a, p) = rig(piece);
+        a.recover_inventory_progress();
+        a.station = Station::Chest([5, 115, 4]);
+        pulse(&mut life, &mut w, &a, &p);
+        life.equip_dispensed_armor(&mut a);
+        assert_eq!(a.gear.armor[0], Some(piece));
+        assert!(!a.journal.has(Goal::IronArmor));
+        if !keep {
+            a.gear.armor[0] = None;
+        }
+        a.finish_inventory_changes();
+        assert!(!a.journal.has(Goal::IronArmor));
+        life.close(&mut a, p.feet);
+        assert_eq!(a.journal.has(Goal::IronArmor), keep);
+    }
+}
+
+#[test]
 fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
     let piece = Stack::one(306);
     for occupied in [false, true] {

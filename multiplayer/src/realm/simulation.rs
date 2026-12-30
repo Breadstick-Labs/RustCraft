@@ -747,5 +747,11 @@ impl<S> Simulation<S> {
                 layer.life.discard_offline_awards();
             }
         }
+        for id in self.online.keys() {
+            self.explorers
+                .get_mut(id)
+                .unwrap()
+                .finish_inventory_changes();
+        }
     }
 }
