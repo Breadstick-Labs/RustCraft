@@ -3241,6 +3241,21 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     if tile == 3770u || tile == 3775u || tile == 3776u {
         surface_light.light = 512u;
     }
+    // The lens retains a little internal light even when the weathered
+    // case casts almost none. The two-texel power stud is independent.
+    // Raise only the block-light nibble for these pixels. The sky,
+    // surrounding metal and world light field are unchanged.
+    if tile >= 2025u && tile < 2057u && s.light <= 255u {
+        let slot = tile - 2025u;
+        let p = tile_pos(planar(s.pos, normal));
+        let edge = min(p, vec2<i32>(15) - p);
+        if (slot & 2u) != 0u && all(edge >= vec2<i32>(3)) && all(edge < vec2<i32>(7)) {
+            let age = (slot / 4u) % 4u;
+            surface_light.light = max(s.light, (s.light & 240u) | (15u - age));
+        } else if slot >= 16u && all(edge == vec2<i32>(7)) {
+            surface_light.light = max(s.light, (s.light & 240u) | 11u);
+        }
+    }
     // The iris stays bright in the world without lighting the petals,
     // its neighbors or the portrait carried by an explorer.
     if (tile == 3018u || tile == 3020u) && (s.tile & MINIATURE) == 0u && base.r - base.b > 0.3 {

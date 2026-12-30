@@ -47,6 +47,38 @@ fn candle_flames_stay_bright_at_midnight_without_lighting_the_wax() -> Result<()
     Ok(())
 }
 
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn aged_bulb_keeps_its_lens_and_redstone_stud_independent_at_midnight() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let mut life = Life::default();
+    life.time = 18000;
+    for block in [
+        Block::OxidizedCopperBulb,
+        Block::PoweredOxidizedCopperBulb,
+        Block::LitOxidizedCopperBulb,
+        Block::LitPoweredOxidizedCopperBulb,
+    ] {
+        let lamp = block.copper_bulb().unwrap();
+        stage.world.set(8, Y, 8, block);
+        mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
+        // Look directly at the south face, centered on a single texel.
+        for (x, y, bright) in [(5, 5, lamp.lit), (7, 7, lamp.powered), (7, 4, false)] {
+            let focus = Vec3::new(
+                8. + (x as f32 + 0.5) / 16.,
+                Y as f32 + (y as f32 + 0.5) / 16.,
+                9.,
+            );
+            let eye = focus + Vec3::Z * 1.5;
+            let image = elixirs::actors_from(&mut stage, &life, None, focus, eye)?;
+            let red = image[(160, 120)][0];
+            assert_eq!(red > 60, bright, "{block:?} {x},{y} red={red}");
+        }
+    }
+    Ok(())
+}
+
 fn capture(name: &str, image: &RgbaImage) -> Result<()> {
     if let Some(dir) = std::env::var_os("RUSTCRAFT_HEARTH_SCREENSHOTS") {
         image.save(Path::new(&dir).join(format!("{name}.png")))?;
