@@ -1929,7 +1929,10 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         let lid = (material & 0x8000u) != 0u;
         let side = index < 3484u && (index - 3433u) % 3u == 0u;
         let uv = vec2<f32>(f32(vertex == 1u || vertex == 2u), f32(vertex >= 2u));
-        out.face_uv = vec2(uv.x, select(uv.y, (uv.y + f32(lid)) * 0.5, side));
+        // Six rows below the joint, ten above. The complete side
+        // matches the single tile used on miniatures and in the slot.
+        let height_uv = select(uv.y * 6., 6. + uv.y * 10., lid) / 16.;
+        out.face_uv = vec2(uv.x, select(uv.y, height_uv, side));
         out.ambient = select(1., 0.7, index == 3484u);
         if lid {
             let u = shell_axis((corners >> 22u) & 7u);
