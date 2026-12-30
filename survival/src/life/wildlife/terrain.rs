@@ -697,6 +697,19 @@ pub(super) fn fits_read(w: &mut World, me: Mob, p: Point, read: TerrainRead) -> 
 }
 
 fn fits_to(w: &mut World, me: Mob, p: Point, top: f32, read: TerrainRead) -> bool {
+    clear_except(w, me, p, top, read, |_, _| false)
+}
+
+// A widening body can use the intersecting faces to find a clear center.
+// Missing terrain, hazards and the world ceiling always block the probe.
+pub(super) fn clear_except(
+    w: &mut World,
+    me: Mob,
+    p: Point,
+    top: f32,
+    read: TerrainRead,
+    mut accept: impl FnMut(Cell, &rustcraft_voxel::shape::Bounds) -> bool,
+) -> bool {
     let r = me.radius();
     let low = [p[0] - r, p[1], p[2] - r];
     let high = [p[0] + r, top, p[2] + r];
@@ -722,7 +735,7 @@ fn fits_to(w: &mut World, me: Mob, p: Point, top: f32, read: TerrainRead) -> boo
                     (0..3).all(|i| {
                         low[i] < base[i] as f32 + f32::from(part.max[i]) / 16.
                             && high[i] > base[i] as f32 + f32::from(part.min[i]) / 16.
-                    })
+                    }) && !accept(base, part)
                 }) {
                     return false;
                 }
@@ -743,14 +756,25 @@ pub(super) fn landing(w: &mut World, me: Mob, dest: Point, down: f32, up: f32) -
 pub(super) fn walking_landing(
     w: &mut World,
     me: Mob,
-    mut dest: Point,
+    dest: Point,
     down: f32,
     up: f32,
     submerged: bool,
 ) -> Option<Point> {
+    walking_landing_read(w, me, dest, down, up, submerged, me.terrain_read())
+}
+
+pub(super) fn walking_landing_read(
+    w: &mut World,
+    me: Mob,
+    mut dest: Point,
+    down: f32,
+    up: f32,
+    submerged: bool,
+    read: TerrainRead,
+) -> Option<Point> {
     let low = dest[1] - down;
     let high = dest[1] + up;
-    let read = me.terrain_read();
     let y = if let Some(y) = light_floor(w, me.kind, dest, low) {
         y
     } else {
@@ -769,7 +793,7 @@ pub(super) fn walking_landing(
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
         || me.kind == Creature::Goat && (floor == Block::PowderSnow || feet == Block::PowderSnow)
         || feet.is_fluid() && !(submerged && feet.is_water())
-        || !fits(w, me, dest)
+        || !fits_read(w, me, dest, read)
     {
         return None;
     }
