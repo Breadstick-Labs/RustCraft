@@ -174,6 +174,18 @@ test('the Drink hint and absorption timer must both be visible', () => {
   for (const y of [88, 101]) stripe(114, y, 70, cream)
   stripe(128, 155, 64, cream)
   assert.equal(checkDrink(rgb), 'absorption')
+  // The small Classic hearts have fewer than 25 bright pixels apiece.
+  // A half heart still has enough gold in total, all on the left.
+  for (const x of [6, 18]) {
+    for (let y = 168; y < 172; y++) {
+      stripe(x, y, 6, [255, 183, 36])
+      stripe(x + 6, y, 5, black)
+    }
+    stripe(x + 1, 172, 4, [214, 134, 22])
+    assert.throws(() => checkDrink(rgb), /heart/)
+    for (let y = 168; y < 172; y++) stripe(x + 6, y, 4, [214, 134, 22])
+    assert.equal(checkDrink(rgb), 'absorption')
+  }
   for (const x of [8, 104]) stripe(x, 54, 52, [225, 231, 240])
   assert.equal(checkDrink(rgb, 'quiet'), 'quiet')
   assert.throws(() => checkDrink(rgb, 'pack'), /achievement/)

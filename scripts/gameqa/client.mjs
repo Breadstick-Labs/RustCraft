@@ -100,9 +100,14 @@ export function checkDrink(rgb, stage = 'absorption') {
   }
   const ink = (r, g, b) => r > 170 && g > 160 && b > 132 && r > b && r - b < 60
   const dark = (r, g, b) => Math.max(r, g, b) < 95
-  const gold = (r, g, b) => r > 220 && g > 150 && g < 230 && b < 100
+  // Classic splits the same gold fill between a bright face and an amber
+  // shadow. A half heart can fill 25 pixels on the left alone.
+  const gold = (r, g, b) => (r > 220 && g > 150 && g < 230 && b < 100) ||
+    (r > 205 && r < 225 && g > 125 && g < 145 && b < 36)
   for (const x of [6, 18]) {
-    if (count(x, 164, 11, 12, gold) < 25) throw Error('Missing absorption heart')
+    if (count(x, 164, 11, 12, gold) < 25 || count(x + 7, 164, 4, 12, gold) < 6) {
+      throw Error('Missing absorption heart')
+    }
   }
   for (const x of [128, 160]) {
     if (count(x, 148, 32, 14, ink) < 15 || count(x, 148, 32, 14, dark) < 210) {
