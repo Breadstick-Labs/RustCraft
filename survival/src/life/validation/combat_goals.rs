@@ -252,6 +252,43 @@ fn a_mob_blast_replaces_the_last_direct_attacker_for_the_catalyst_only() {
 }
 
 #[test]
+fn a_returned_fireball_does_not_revert_to_the_ghast_after_disconnect() {
+    use crate::life::mechanisms::BlastSource;
+    for (deflector, expected) in [(None, None), (Some(8), Some(8)), (Some(9), Some(17))] {
+        let mut life = Life::default();
+        let mut w = range();
+        let mut victim = player(11);
+        let mut avatar = Player::new(7);
+        avatar.feet = AIM.feet;
+        victim.vitals.health = 5;
+        life.set_combat_roster([victim.owner, 17, 8].into_iter());
+        assert!(life.hit_player_from(&mut victim, avatar.feet, 1, false, Some(17)));
+        life.apply_blast_from(
+            &mut w,
+            rustcraft_voxel::machines::Blast {
+                at: cell(avatar.feet),
+                center: avatar.feet,
+                power: 2.,
+                player: deflector,
+                ..Default::default()
+            },
+            BlastSource::OtherMob,
+        );
+        life.tick_avatar(&mut w, &mut victim, &mut avatar, false);
+        assert_eq!(victim.vitals.health, 0);
+        for id in [8, 9, 17] {
+            let mut attacker = player(id);
+            life.deliver_progress(&mut attacker);
+            assert_eq!(
+                attacker.journal.has(Goal::Adventure),
+                expected == Some(id),
+                "{deflector:?} {id}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_saved_fire_death_uses_the_last_player_within_the_reward_window() {
     for (age, mob_hit) in [(99, false), (99, true), (100, false)] {
         let mut w = range();

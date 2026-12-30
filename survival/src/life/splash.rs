@@ -205,10 +205,11 @@ impl Suspended {
 
 impl Life {
     pub(super) fn apply_bottles(&mut self) -> Vec<PotionKill> {
-        let mut kills = self.alchemy.tick_protected(
+        let kills = self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &mut rescue::hands!(self),
+            &self.combat_roster,
             |e, kind| {
                 let cap = vitality_cap(e, kind, &self.environment.owner, &self.horses);
                 (
@@ -217,12 +218,6 @@ impl Life {
                 )
             },
         );
-        // A lingering cloud may outlast its thrower's session. Keep PvP
-        // and immunity rules intact when there is no living attacker.
-        self.alchemy
-            .player_hits
-            .retain(|_, owner| self.combat_roster.online(*owner));
-        kills.retain(|kill| self.combat_roster.online(kill.owner));
         for (&id, &owner) in &self.alchemy.player_hits {
             self.flowers.rose_mobs.remove(&id);
             self.recent_hits.credit(id, self.time, owner, true, false);
@@ -515,6 +510,7 @@ impl Alchemy {
                 parcels: &mut BTreeMap::new(),
                 flowers: &mut flowers::Flowers::default(),
             },
+            &Default::default(),
             |e, kind| (vitality_cap(e, kind, owners, mounts), false),
         )
         .into_iter()
@@ -632,6 +628,7 @@ impl Alchemy {
         impacts: &[Impact],
         entities: &mut [Entity],
         hands: &mut rescue::Hands<'_>,
+        roster: &achievements::CombatRoster,
         defenses: impl Fn(&Entity, Creature) -> (u16, bool),
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
@@ -662,9 +659,8 @@ impl Alchemy {
             };
             let before = e.health;
             let (cap, protected) = defenses(e, kind);
-            let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead, hands, protected);
+                let killer = self.live_creature(e, kind, cap, hands, protected, roster);
                 if e.health == 0 {
                     if let Some(owner) = killer {
                         kills.push(PotionKill::new(owner, kind, e));
@@ -679,11 +675,12 @@ impl Alchemy {
                 };
                 match d.effect {
                     Effect::Healing | Effect::Harming => {
-                        let harm = (d.effect == Effect::Harming) ^ undead;
+                        let harm = (d.effect == Effect::Harming) ^ conditions::undead(kind);
                         if harm {
                             if owner.is_some_and(|player| hands.families.liked_by(e.id, player)) {
                                 continue;
                             }
+                            let owner = roster.resolve(owner);
                             self.magic_damage(e, instant, owner, hands, protected);
                             if e.health == 0 {
                                 if let Some(owner) = owner {

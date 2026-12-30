@@ -1201,9 +1201,11 @@ impl Life {
     ) {
         // A fuse stores the primer across reloads. An absent primer must
         // not replace a still valid earlier hit or join a raid at detonation.
-        blast.player = self.combat_roster.resolve(blast.player);
-        let attacker = if let Some(owner) = blast.player {
-            Some(BlastAttack::Player(owner))
+        let attacker = if blast.player.is_some() {
+            // A returned fireball cannot revert to the ghast when its
+            // deflector leaves the session.
+            blast.player = self.combat_roster.resolve(blast.player);
+            blast.player.map(BlastAttack::Player)
         } else {
             match source {
                 BlastSource::Wither { direct, shooter } => Some(BlastAttack::Wither {
