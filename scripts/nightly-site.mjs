@@ -5,7 +5,7 @@ import { packages, sums, tagPattern, web, verifyAssets, writeChecksums } from '.
 import { verifyEngine, verifyPage } from '../site/scripts/verify-deployment.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const origin = 'https://rustcraft-nightly.pages.dev'
+const origin = 'https://rustcraft-preview.breadsticklabs.com'
 const pages = ['index.html', 'play/index.html', 'studio/index.html']
 const engines = ['play/engine/rustcraft_bg.wasm', 'studio/engine/studio_bg.wasm']
 
@@ -69,6 +69,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const { GITHUB_REPOSITORY: repo, VERSION: version, SOURCE: sha, TAG: tag } = process.env
   const assets = [...packages, 'RustCraft-site.tar.gz']
   switch (process.argv[2]) {
+    case 'origin': console.log(origin); break
     case 'prepare': prepare('preview', { repo, version, sha, tag }); break
     case 'checksums': writeChecksums('dist', assets); break
     case 'draft': {

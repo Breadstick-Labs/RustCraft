@@ -11,7 +11,7 @@ node scripts/nightly-site.mjs prepare
 tar -czf dist/RustCraft-site.tar.gz -C preview .
 node scripts/nightly-site.mjs checksums
 
-site=https://rustcraft-nightly.pages.dev
+site=$(node scripts/nightly-site.mjs origin)
 url="https://github.com/$GITHUB_REPOSITORY"
 releases="repos/$GITHUB_REPOSITORY/releases"
 notes="Test build of [$SOURCE]($url/commit/$SOURCE). Back up worlds and use matching clients and servers. [Current nightly site]($site/)"
