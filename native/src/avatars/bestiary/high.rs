@@ -261,13 +261,18 @@ fn side_heads_straddle_their_own_launch_positions() {
 
 #[test]
 fn wisp_wings_meet_their_veins_on_both_sides() {
+    use crate::avatars::{CreatureModel, rig::bake};
     use glam::Vec3;
 
+    let page = crate::textures::mob::builtin();
+
     for kind in [Allay, Vex] {
-        let mut mesh = Vec::new();
-        wisp(&mut rig(&mut mesh, [0.; 3], kind, 0, false));
+        let mut points = Vec::new();
+        let model = CreatureModel::Adult(kind, 0);
+        model.build(&mut points, [0.; 3]);
+        let mesh = bake(model, &points);
         for joint in [joints::HINGE.id(6), joints::HINGE.id(7)] {
-            let mut wing = mesh.chunks_exact(36).filter(|v| v[0].tile as u8 == joint);
+            let mut wing = mesh.chunks_exact(36).filter(|v| v[0].motion as u8 == joint);
             let vein = wing.next().unwrap();
             // Undo the rest tilt by projecting onto the vein's three
             // perpendicular edges. An axis-aligned box hides the gap.
@@ -276,11 +281,17 @@ fn wisp_wings_meet_their_veins_on_both_sides() {
             assert_eq!(wing.clone().count(), 2);
             for lobe in wing {
                 assert!(
-                    lobe.iter().any(|v| axes.iter().all(|axis| {
-                        let along = (Vec3::from(v.pos) - base).dot(*axis);
-                        along > 0. && along < axis.length_squared()
-                    })),
-                    "{kind:?} wing {joint} misses its vein"
+                    lobe.iter().any(|v| {
+                        // A hole painted at the root can leave the wing
+                        // floating even when the two boxes intersect.
+                        let [x, y] = v.uv.map(|n| u32::from(n) / 16);
+                        page[(x, y)][3] != 0
+                            && axes.iter().all(|axis| {
+                                let along = (Vec3::from(v.pos) - base).dot(*axis);
+                                along > 0. && along < axis.length_squared()
+                            })
+                    }),
+                    "{kind:?} wing {joint} has no painted corner inside its vein"
                 );
             }
         }
