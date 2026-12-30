@@ -32,7 +32,7 @@ pub(crate) fn draw_chart(ui: &egui::Ui, area: egui::Rect, chart: &[u8]) {
         let up = if foot.y - area.min.y >= 10. { -1. } else { 1. };
         let side = if area.max.x - foot.x >= 7. { 1. } else { -1. };
         let top = foot + egui::vec2(0., 9. * up);
-        painter.line_segment([foot, top], Stroke::new(2.5, dark));
+        painter.line_segment([foot, top], Stroke::new(2.5_f32, dark));
         let flag = egui::Rect::from_two_pos(top, top + egui::vec2(6. * side, -5. * up));
         painter.rect_filled(flag.expand(1.), 0., dark);
         painter.rect_filled(flag, 0., Color32::from_rgb(r, g, b));
@@ -187,7 +187,8 @@ pub fn hud(ctx: &egui::Context, actor: &Explorer, player: &Player, time: u64, wo
                             _ => None,
                         };
                         if let Some(color) = rim {
-                            ui.painter().circle_stroke(c, 29., Stroke::new(2., color));
+                            ui.painter()
+                                .circle_stroke(c, 29., Stroke::new(2_f32, color));
                         }
                         ui.painter().line_segment(
                             [c, Pos2::new(c.x + dx * 23., c.y + dy * 23.)],
