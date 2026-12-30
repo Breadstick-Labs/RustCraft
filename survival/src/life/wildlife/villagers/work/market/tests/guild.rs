@@ -469,6 +469,61 @@ fn chart_stock_migration_preserves_depleted_rows_and_rejects_partial_arrays() {
 }
 
 #[test]
+fn cartographers_keep_their_slots_but_never_charge_for_impossible_routes() {
+    // Choose a regional board with the frame beside an ordinary banner.
+    let id = (1..=64)
+        .find(|&id| listings::guild::regional(id, 5) & (1 << 10) != 0)
+        .unwrap();
+    for generator in [Generator::FieldsWilderness, Generator::Fields] {
+        let (mut w, fresh) = stall_in(generator, id, 250, Block::CartographyTable, Cartographer);
+        for legacy in [false, true] {
+            let mut life = fresh.clone();
+            let career = life.careers.get_mut(&id).unwrap();
+            if legacy {
+                career.traded = true;
+                career.produce = Some(
+                    serde_json::from_value(serde_json::json!({"cartographer":[1,2,3,4,5,6]}))
+                        .unwrap(),
+                );
+            }
+            let board = career.market_stock(id, Cartographer).unwrap();
+            let look = life.entities[0].villager().unwrap();
+            let mut seen = BTreeSet::new();
+            for slot in 0..9 {
+                let Some((_, offer)) = board.quote(look, slot, Some(Stack::one(EMERALD))) else {
+                    continue;
+                };
+                seen.insert(offer.goods.id);
+                let mut buyer = Explorer::default();
+                buyer.pack.items.belt[slot] = Some(offer.cost);
+                buyer.pack.items.bag[0] = Some(Stack::one(345));
+                let before = buyer.pack.items.clone();
+                let mut shop = life.clone();
+                let aim = Aim { slot, ..AIM };
+                let blocked = generator == Generator::FieldsWilderness
+                    && (820..=835).contains(&offer.goods.id);
+                assert_eq!(
+                    shop.villager_payment(&w, &buyer, aim, 0, offer.cost, None),
+                    !blocked
+                );
+                assert!(shop.villager_use(&mut w, &mut buyer, aim, 0, None));
+                if blocked {
+                    assert_eq!(buyer.pack.items, before);
+                    assert_eq!(
+                        serde_json::to_vec(&shop.careers[&id]).unwrap(),
+                        serde_json::to_vec(&life.careers[&id]).unwrap()
+                    );
+                } else {
+                    assert_eq!(buyer.pack.items, offer.exchange(&before, slot).unwrap());
+                }
+            }
+            assert!([358, 770, 835].into_iter().all(|n| seen.contains(&n)));
+            assert_eq!(seen.contains(&838), !legacy);
+        }
+    }
+}
+
+#[test]
 fn promotions_append_exact_regional_maps_and_only_adjust_the_emerald_cost() {
     use Origin::*;
     let mut seen = BTreeSet::new();

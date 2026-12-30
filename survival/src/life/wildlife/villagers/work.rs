@@ -592,6 +592,7 @@ impl Life {
                     hero,
                     player.is_some_and(|p| p.sneaking),
                 )
+                .filter(|(_, offer)| offer.available_in(w.generator()))
                 .map(|(i, offer)| (offer, Some(i)))
         } else {
             look.profession

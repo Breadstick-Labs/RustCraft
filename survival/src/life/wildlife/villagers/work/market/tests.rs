@@ -19,7 +19,11 @@ fn stall(id: u64, xp: u8) -> (World, Life) {
 }
 
 fn food_stall(id: u64, xp: u8, block: Block, job: Profession) -> (World, Life) {
-    let mut w = World::with_generator(15, Generator::Watersheds);
+    stall_in(Generator::Watersheds, id, xp, block, job)
+}
+
+fn stall_in(generator: Generator, id: u64, xp: u8, block: Block, job: Profession) -> (World, Life) {
+    let mut w = World::with_generator(15, generator);
     for x in -2..=2 {
         for z in -2..=3 {
             w.set(x, 115, z, Block::Stone);
