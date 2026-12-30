@@ -11,13 +11,14 @@ const IRON: u32 = REFLECTED + 4 * wood::ALL.len() as u32;
 const SLOTS: u32 = IRON + 2;
 pub(crate) const HEIGHT: u32 = SLOTS.div_ceil(16) * 16;
 const FIRST: u32 = 1024;
+pub(crate) const TILES: std::ops::Range<u32> = FIRST..FIRST + SLOTS;
 const CANE: u32 = 208;
 const LEAVES: u32 = 224;
 const _: () = assert!(wood::ALL.len() * 16 == CANE as usize);
 type Rgb = [u8; 3];
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    (FIRST..FIRST + SLOTS).contains(&tile).then(|| tile - FIRST)
+    TILES.contains(&tile).then(|| tile - FIRST)
 }
 
 pub(crate) fn selector(b: Block, face: u32) -> Option<u32> {

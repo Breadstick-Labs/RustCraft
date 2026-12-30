@@ -2241,7 +2241,7 @@ fn lush(tile: u32) -> bool {
 }
 
 fn joinery(tile: u32) -> bool {
-    return tile >= 1024u && tile < 1332u;
+    return tile >= 1024u && tile < 1334u;
 }
 
 fn stonecutter(tile: u32) -> bool {

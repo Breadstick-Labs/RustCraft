@@ -12,7 +12,10 @@ use std::collections::BTreeSet;
 fn each_fixture_face_survives_light_occlusion_and_motion() {
     assert_eq!(tile_index(u32::MAX), 511);
     let mut selectors = BTreeSet::new();
-    for &b in Block::ALL.iter().filter(|b| b.is_joinery()) {
+    for &b in Block::ALL
+        .iter()
+        .filter(|b| b.is_joinery() || b.launch_id() == 71)
+    {
         for axis in 0..3 {
             for positive in [false, true] {
                 let face = face_index(b, axis, positive);
@@ -21,12 +24,12 @@ fn each_fixture_face_survives_light_occlusion_and_motion() {
                 let stable = source_tile(b, face) & 511;
                 assert!(stable < 384, "{b:?} {face}");
                 if let Some(index) = joinery::index(selector) {
-                    assert!(index < 308);
+                    assert_eq!(joinery::TILES.start + index, selector);
                     assert_eq!(stable, joinery::source(selector));
                     selectors.insert(selector);
                 } else {
                     assert!(
-                        b.variant() == 0 && matches!(b.launch_id(), 64 | 85 | 107),
+                        b.variant() == 0 && matches!(b.launch_id(), 64 | 71 | 85 | 107),
                         "{b:?} {selector}"
                     );
                 }
@@ -42,7 +45,15 @@ fn each_fixture_face_survives_light_occlusion_and_motion() {
         }
     }
     assert!(selectors.len() >= 150, "{}", selectors.len());
-    assert!(selectors.iter().all(|s| (1024..1332).contains(s)));
+    // The upper mirrored iron door occupies the last slot. The shader
+    // uses this range for both atlas lookup and transparent cutouts.
+    let tiles = joinery::TILES;
+    assert_eq!(selectors.last().copied(), Some(tiles.end - 1));
+    let shader = include_str!("../voxel.wgsl");
+    assert!(shader.contains(&format!(
+        "tile >= {}u && tile < {}u",
+        tiles.start, tiles.end
+    )));
 }
 
 #[test]
