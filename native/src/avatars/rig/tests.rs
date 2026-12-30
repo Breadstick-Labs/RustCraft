@@ -61,6 +61,27 @@ fn motion_and_texture_addresses_survive_every_render_selector() {
 }
 
 #[test]
+fn breeze_keeps_the_crown_in_front_of_the_mask_at_both_scales() {
+    for model in [
+        CreatureModel::Adult(Breeze, 0),
+        CreatureModel::Young(Breeze, 0),
+    ] {
+        let mut points = vec![];
+        model.build(&mut points, [0.; 3]);
+        let mesh = bake(model, &points);
+        let front = 6 * uv::Face::Front as usize;
+        // The lower edge of the cloud bank covers the top of the mask.
+        for i in front..front + 6 {
+            let mask = mesh[i];
+            let cloud = mesh[i + 36];
+            assert_eq!(mask.motion, cloud.motion);
+            assert_eq!(mask.color[3] & 63, cloud.color[3] & 63);
+            assert!(cloud.pos[2] < mask.pos[2] || cloud.color[3] >> 6 > mask.color[3] >> 6);
+        }
+    }
+}
+
+#[test]
 fn faces_are_oriented_outward_and_use_inset_fixed_point_coordinates() {
     let mut points = vec![];
     cuboid(&mut points, [0.; 3], 0., [0.; 3], [1., 2., 3.], [1.; 3]);

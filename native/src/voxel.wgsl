@@ -1674,10 +1674,15 @@ fn creature_surface(
     }
     // Indexed cuboids and unindexed projectile triangles share shading.
     let material = u32(round(ink.a * 255.));
-    let face = material >> 3u;
+    let face = (material >> 3u) & 7u;
     let pigment = material & 7u;
     let shade = select(0.84, 1., face == 3u);
     var out = surface(vertex, world, ink.rgb, 0u);
+    // Break depth ties between painted panels without moving an edge.
+    // A few depth-buffer steps suffice at close range. Cap the clip-space
+    // shift so it fades with distance instead of lifting paint through walls.
+    let layer = f32(material >> 6u);
+    out.clip.z -= layer * clamp(out.clip.w, 0., 12.) * 0.00000048;
     // The palette uses one row of the same offline page. Continuous
     // leather and fleece colors are instance data, never mesh keys.
     if pigment == 1u {

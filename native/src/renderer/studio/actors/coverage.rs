@@ -278,7 +278,8 @@ fn measure(models: &[Model], studio: &BTreeSet<&str>) -> Result<Value> {
                 let point = ink.uv.map(|v| v / 16);
                 let face = uv::Face::ALL[i / 6];
                 ensure!(
-                    ink.color[3] >> 3 == face as u8 && contains(uv::net(origin, size, face), point),
+                    (ink.color[3] >> 3) & 7 == face as u8
+                        && contains(uv::net(origin, size, face), point),
                     "{name}: wrong panel for {face:?} at {point:?}"
                 );
                 let [u, v] = point.map(u32::from);
