@@ -110,10 +110,9 @@ fn load_summons<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Dragon>, 
     Ok(v)
 }
 
-/// A multipart collision can be a crystal or an immune body part. Only a
-/// loss of dragon health counts as damage, and only the lethal hit is a kill.
+/// A linked crystal can kill the dragon without a hit on its body or head.
 pub(crate) struct DragonContact {
-    pub damage: u16,
+    pub direct_damage: u16,
     pub killed: bool,
 }
 
@@ -137,13 +136,18 @@ impl Encounter {
             .chain(self.summons.iter_mut().map(|summon| (summon, false)))
             .find_map(|(d, island_boss)| {
                 let before = d.health;
+                let crystals = d.crystals;
                 let n = if island_boss && arrow && d.perched() {
                     0
                 } else {
                     damage
                 };
                 d.hit_at(seed, point, n).then(|| DragonContact {
-                    damage: before.saturating_sub(d.health),
+                    direct_damage: if crystals == d.crystals {
+                        before.saturating_sub(d.health)
+                    } else {
+                        0
+                    },
                     killed: before > 0 && d.health == 0,
                 })
             })
@@ -501,7 +505,7 @@ impl Life {
                         break;
                     }
                     if let Some(hit) = self.encounter.strike_dragon(w.seed(), p, damage, false) {
-                        if hit.damage >= 18 {
+                        if hit.direct_damage >= 18 {
                             actor.achieve(crate::progress::Goal::HeavyHit);
                         }
                         if hit.killed {
@@ -1052,6 +1056,29 @@ mod tests {
         );
     }
     #[test]
+    fn breaking_a_healing_crystal_can_kill_without_a_direct_projectile_hit() {
+        let mut w = World::with_generator(1, Generator::End);
+        let crystals = Dragon::crystal_positions(1);
+        let mut dragon = Dragon::new(1);
+        dragon.position = crystals[0];
+        for _ in 0..10 {
+            dragon.tick(&mut w, &[[0., 65., 0.]]);
+        }
+        assert_eq!(dragon.beam(1), Some(crystals[0]));
+        for (i, health, remaining) in [(1, 10, 10), (0, 11, 1), (0, 10, 0)] {
+            dragon.health = health;
+            let mut e = Encounter {
+                dragon: Some(dragon.clone()),
+                ..Default::default()
+            };
+            let hit = e.strike_dragon(1, crystals[i], 9, true).unwrap();
+            assert_eq!(e.dragon.unwrap().health, remaining);
+            assert_eq!(hit.direct_damage, 0);
+            assert_eq!(hit.killed, remaining == 0);
+        }
+    }
+
+    #[test]
     fn bow_and_melee_defeat_shared_dragon_and_collect_reward_once() {
         defeat_shared_dragon(Generator::End);
     }
@@ -1093,6 +1120,8 @@ mod tests {
         }
         assert!(a.pack.items.bag[0].is_none());
         assert_eq!(life.encounter.dragon.as_ref().unwrap().crystals, 0);
+        life.deliver_progress(&mut a);
+        assert!(!a.journal.has(crate::progress::Goal::ShootArrow));
         assert!(!a.journal.has(crate::progress::Goal::DragonKill));
         a.pack.items.belt[0] = Some(Stack::one(276));
         for _ in 0..50 {
@@ -1220,13 +1249,13 @@ mod summoned_tests {
 
         // The island boss absorbs the shot before it reaches the summon.
         let hit = e.strike_dragon(57, head, 200, true).unwrap();
-        assert_eq!(hit.damage, 0);
+        assert_eq!(hit.direct_damage, 0);
         assert!(!hit.killed);
         assert_eq!(e.summons[0].health, 200);
 
         e.dragon = None;
         let hit = e.strike_dragon(57, head, 200, true).unwrap();
-        assert_eq!(hit.damage, 200);
+        assert_eq!(hit.direct_damage, 200);
         assert!(hit.killed);
     }
 
@@ -1240,7 +1269,10 @@ mod summoned_tests {
         assert!(e.summon(57, p));
         assert!(e.strike_dragon(57, [0., 1., 0.], 3, false).is_none());
         let head = e.summons[0].head();
-        assert_eq!(e.strike_dragon(57, head, 12, true).unwrap().damage, 12);
+        assert_eq!(
+            e.strike_dragon(57, head, 12, true).unwrap().direct_damage,
+            12
+        );
         assert_eq!(e.summons[0].health, 188);
         for _ in 0..10 {
             e.tick_summons(&[p], 30);

@@ -1523,10 +1523,10 @@ impl Life {
                             u16::from(arrow_damage),
                             true,
                         ) {
-                            if contact.damage > 0
-                                && let Some(&owner) = self.throwers.get(&projectile.id)
-                            {
-                                self.achievements.shaft_hit(owner, cast.is_some());
+                            if let Some(&owner) = self.throwers.get(&projectile.id) {
+                                if contact.direct_damage > 0 {
+                                    self.achievements.shaft_hit(owner, cast.is_some());
+                                }
                                 if contact.killed {
                                     self.achievements.defeated_dragon(owner);
                                 }
