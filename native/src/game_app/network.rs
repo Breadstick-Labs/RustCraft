@@ -147,11 +147,15 @@ fn observed_swings(
         {
             continue;
         }
-        let mut actor = viewer;
-        actor.feet = peer.feet;
+        // Only the peer's eye belongs to this ray. The viewer may still
+        // be crawling while the swinging player is already standing.
+        let mut actor = Player::from_pose(peer.feet, peer.yaw, peer.pitch, 0);
         actor.sneaking = peer.sneak;
-        actor.yaw = peer.yaw;
-        actor.pitch = peer.pitch;
+        if peer.gesture.crawling || peer.gesture.gliding {
+            let eye = peer.feet[1] + rustcraft_voxel::player::PRONE_EYE;
+            let offset = eye - actor.eye().y;
+            actor.feet[1] += offset;
+        }
         let [x, _, z] = actor.eye().floor().as_ivec3().to_array();
         // Five blocks of reach, plus one neighbor for connected shapes.
         if ![-6, 6].into_iter().all(|dx| {
@@ -378,6 +382,16 @@ impl input::FrameInput {
     }
 }
 
+// The owner can look, change slots or press Sneak between movement
+// samples. Keep those live controls with the sampled body and eye height.
+fn with_live_controls(mut sample: Player, live: Player) -> Player {
+    sample.yaw = live.yaw;
+    sample.pitch = live.pitch;
+    sample.slot = live.slot;
+    sample.sneaking = live.sneaking;
+    sample
+}
+
 impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
@@ -392,21 +406,22 @@ impl Desktop {
         self.online.direct(address);
     }
 
+    pub(super) fn viewing_body(&self) -> Player {
+        if self.explorer.mount.is_some() {
+            return self.player;
+        }
+        let sample = if self.online.playing {
+            self.remote.motion.predicted_player()
+        } else {
+            self.preview_player
+        };
+        sample.map_or(self.player, |p| with_live_controls(p, self.player))
+    }
+
     // Collision and picking use the same physical pose. Eased camera
     // corrections and interpolated seats must never extend the ray.
     pub(super) fn aiming_view(&self) -> Player {
-        let mut body = self.player;
-        if self.explorer.mount.is_none() {
-            let feet = if self.online.playing {
-                self.remote.motion.predicted_feet()
-            } else {
-                self.preview_feet
-            };
-            if let Some(feet) = feet {
-                body.feet = feet;
-            }
-        }
-        self.explorer.aiming_player(&body)
+        self.explorer.aiming_player(&self.viewing_body())
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
@@ -668,7 +683,7 @@ impl Desktop {
                         self.world.preview_blocks(&[]);
                         self.remote = Default::default();
                         self.previous_feet = None;
-                        self.preview_feet = None;
+                        self.preview_player = None;
                         self.boat_look = Default::default();
                     }
                 }
@@ -773,7 +788,7 @@ impl Desktop {
         self.remote.devices = frame.devices;
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
-        self.player.feet = frame.player.feet;
+        self.player = with_live_controls(frame.player, self.player);
         if self.remote.action_clock.is_none() {
             self.chime.begin_scene(self.life.time);
         }
@@ -1033,6 +1048,34 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
     assert!(trace(&mut world, &peer, Some(cell)).is_empty());
     peer.swing = 0;
     assert!(trace(&mut world, &peer, None).is_empty());
+    assert_eq!(world.loaded_count(), 1);
+}
+
+#[test]
+fn observed_swings_use_the_peers_low_eye_independently_of_the_viewer() {
+    let mut world = World::with_generator(42, rustcraft_voxel::Generator::Void);
+    world.set(8, 121, 5, Block::Stone);
+    world.set(8, 120, 5, Block::Log);
+    let mut viewer = Player::from_pose([8.5, 120., 8.5], 0., 0., 0);
+    let mut peer = guest();
+    peer.feet = viewer.feet;
+    peer.swing = 4;
+    for gliding in [false, true] {
+        if gliding {
+            viewer.glide_step(&mut world, true, false, false).unwrap();
+        }
+        for (flight, crawl) in [(true, false), (false, true), (false, false)] {
+            peer.gesture.gliding = flight;
+            peer.gesture.crawling = crawl;
+            let swings = observed_swings(&mut world, viewer, std::slice::from_ref(&peer), None);
+            let expected = if flight || crawl {
+                ([8, 120, 5], Block::Log)
+            } else {
+                ([8, 121, 5], Block::Stone)
+            };
+            assert_eq!(swings, [expected]);
+        }
+    }
     assert_eq!(world.loaded_count(), 1);
 }
 

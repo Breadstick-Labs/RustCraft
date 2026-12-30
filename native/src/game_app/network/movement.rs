@@ -94,7 +94,10 @@ impl Path {
             return;
         }
         let [x, y, z] = self.to.feet;
-        if !rustcraft_voxel::player::can_occupy_loaded(world, [x + lead.x, y, z + lead.y]) {
+        if !self
+            .to
+            .can_occupy_loaded_at(world, [x + lead.x, y, z + lead.y])
+        {
             self.correction.x = 0.;
             self.correction.z = 0.;
         }
@@ -239,8 +242,13 @@ impl Motion {
         path.discard_preview(now, draft);
     }
 
+    pub fn predicted_player(&self) -> Option<Player> {
+        self.path.as_ref().map(|path| path.to)
+    }
+
+    #[cfg(test)]
     pub fn predicted_feet(&self) -> Option<[f32; 3]> {
-        self.path.as_ref().map(|path| path.to.feet)
+        self.predicted_player().map(|p| p.feet)
     }
 
     pub fn position(&mut self, now: Instant) -> Option<Vec3> {
@@ -507,6 +515,7 @@ impl Motion {
         let retired = self.pending.len().saturating_sub(pending);
         let gap = tick.saturating_sub(self.tick);
         let expected = self.retire(tick, retired, actor, world);
+        let stood_up = self.host.is_some_and(|old| old.prone()) && !confirmed.prone();
         self.host = Some(confirmed);
         self.rocket_boost = actor.rocket_boost;
         // An exit onto the platform can be shorter than the warp threshold.
@@ -584,9 +593,10 @@ impl Motion {
         // A stroke can have replaced the previously drawn position with a
         // solid. A late patch can arrive after the position correction.
         let embedded = || {
-            let mut shown = confirmed;
+            let mut shown = if end.prone() { end } else { confirmed };
             shown.feet = path.position(now).to_array();
             shown.obstructed_by_edit(world)
+                || stood_up && !end.prone() && !shown.can_occupy_loaded_at(world, shown.feet)
         };
         if impulse
             || gap > crate::connection::MAX_PENDING as u64

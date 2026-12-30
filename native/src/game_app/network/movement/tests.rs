@@ -1037,6 +1037,54 @@ fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path
 }
 
 #[test]
+fn predicted_and_confirmed_glides_pick_from_the_low_eye_with_live_controls() {
+    use super::super::with_live_controls;
+    let (mut world, _, _) = runway();
+    for z in 8..=11 {
+        world.set(8, 122, z, Block::Stone);
+    }
+    world.set(8, 121, 9, Block::Log);
+    let mut actor = Explorer::default();
+    actor.gear.armor[1] = Some(rustcraft_survival::Stack::one(842));
+    let mut host = Player::from_pose([8.5, 121.22, 12.5], 0., 0., 0);
+    host.reconcile_launch(Some([0., -2., -20.]));
+    let mut live = host;
+    live.yaw = 0.02;
+    live.pitch = -0.01;
+    live.slot = 4;
+    live.sneaking = true;
+    let now = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    let input = Input {
+        jump: true,
+        ..Input::default()
+    };
+    motion.sent(now, input, None, &actor, &mut world);
+    let prediction = motion.predicted_player().unwrap();
+    assert!(!live.prone() && prediction.gliding());
+    input.step_player(&mut world, &mut host, &actor).unwrap();
+    motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+    let loaded = world.loaded_count();
+    for sample in [prediction, host, motion.predicted_player().unwrap()] {
+        let view = with_live_controls(sample, live);
+        assert_eq!(view.feet, host.feet);
+        assert_eq!(view.eye(), host.eye());
+        assert_eq!(view.forward(), live.forward());
+        assert!(view.sneaking && view.slot == live.slot);
+        assert!(view.can_occupy_loaded_at(&world, view.feet));
+        assert!(!rustcraft_voxel::player::can_occupy_loaded(
+            &world, view.feet
+        ));
+        assert_eq!(
+            view.target(&mut world).unwrap().cell.to_array(),
+            [8, 121, 9]
+        );
+    }
+    assert_eq!(world.loaded_count(), loaded);
+}
+
+#[test]
 fn pending_glide_turns_lose_rocket_thrust_on_the_same_tick_as_the_host() {
     let (mut world, _, _) = runway();
     let mut host = Player::from_pose([8.5, 130., 12.5], 0., 0., 0);

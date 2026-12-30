@@ -68,9 +68,9 @@ impl Desktop {
                 break;
             }
         }
-        self.preview_feet = if self.menu == Menu::Play {
+        self.preview_player = if self.menu == Menu::Play {
             self.embedded.as_mut().and_then(|driver| {
-                driver.frame_feet(&mut self.world, self.player, &self.explorer, self.elapsed)
+                driver.frame_player(&mut self.world, self.player, &self.explorer, self.elapsed)
             })
         } else {
             None

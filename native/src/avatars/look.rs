@@ -103,6 +103,35 @@ mod tests {
     }
 
     #[test]
+    fn a_prone_helmet_stays_aligned_with_the_face_during_pitch_changes() {
+        let mut peer = player();
+        peer.armor[0] = 310;
+        peer.yaw = 0.3;
+        for gliding in [false, true] {
+            peer.gesture.gliding = gliding;
+            peer.gesture.crawling = !gliding;
+            peer.armor[1] = if gliding { 842 } else { 0 };
+            for pitch in [-0.8, 0., 0.75] {
+                peer.pitch = pitch;
+                let mut mesh = Vec::new();
+                let ([face, helmet], _) =
+                    crate::avatars::append_explorer(&mut mesh, &peer, 2, 0., 0., false, None);
+                let center = |range: std::ops::Range<usize>| {
+                    mesh[range.clone()]
+                        .iter()
+                        .map(|v| glam::Vec3::from(v.pos))
+                        .sum::<glam::Vec3>()
+                        / range.len() as f32
+                };
+                // The cap is the first box in the helmet, 3.6 skin
+                // texels above the center of the face in the head frame.
+                let gap = center(face).distance(center(helmet.start..helmet.start + 36));
+                assert!((gap - 3.6 * (1.8 / 32.)).abs() < 0.001);
+            }
+        }
+    }
+
+    #[test]
     fn slow_glances_return_freely_and_turns_follow_across_both_seams() {
         for sign in [-1., 1.] {
             let mut p = player();
