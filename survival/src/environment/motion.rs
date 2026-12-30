@@ -14,6 +14,9 @@ pub(super) struct Falling {
     spike_length: Option<u16>,
     bottom: f32,
     speed: f32,
+    // A water crossing silences the landing even after the block leaves the water.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    touched_water: bool,
 }
 
 // An airborne block lives outside the terrain patches. Tag its material
@@ -252,6 +255,7 @@ impl Environment {
             spike_length: None,
             bottom: origin[1] as f32,
             speed: 0.,
+            touched_water: false,
         });
     }
 
@@ -263,11 +267,24 @@ impl Environment {
             spike_length: Some(length),
             bottom: origin[1] as f32,
             speed: 0.,
+            touched_water: false,
         });
+    }
+
+    // Capture the support before the falling block places itself or breaks.
+    fn record_landing(&mut self, f: &Falling, at: Cell, support: Block) {
+        if at[1] < f.origin[1]
+            && !f.touched_water
+            && support.is_solid()
+            && !support.dampens_vibrations()
+        {
+            self.falling_landings.push(at);
+        }
     }
 
     pub(super) fn tick_gravity(&mut self, w: &mut World, t: u64, players: &[Point]) {
         self.anvil_impacts.clear();
+        self.falling_landings.clear();
         for _ in 0..96 {
             let Some(p) = self.gravity.pop(t) else { break };
             if !nearby(players, p) {
@@ -291,6 +308,7 @@ impl Environment {
                     spike_length: None,
                     bottom: p[1] as f32,
                     speed: 0.,
+                    touched_water: false,
                 });
             }
         }
@@ -308,10 +326,15 @@ impl Environment {
             // Sweep every crossed cell. Tall drops can exceed one block/tick.
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
+                // A spike hits the exposed water above a lower slab. The
+                // full top of a waterlogged upper slab stays dry.
+                f.touched_water |= material.is_water()
+                    || (material.is_lower_slab() && material.is_waterlogged());
                 if let Some(length) = f.spike_length {
                     if material.is_solid() || (y == w.min_y() && next == w.min_y() as f32) {
                         let landing = y + i32::from(material.is_solid());
                         let cell = [x, landing, z];
+                        self.record_landing(f, cell, material);
                         let distance = f.origin[1] - landing;
                         let scale = if f.id == 4249 { 2 } else { i32::from(length.max(6)) };
                         let damage = (scale * (distance - 1)).clamp(0, 40) as u8;
@@ -339,6 +362,10 @@ impl Environment {
                     )
                     || material.end_rod_facing().is_some_and(|f| f[1] == 0)
                 {
+                    // The bottom of the body reaches into a partial block.
+                    if !material.is_waterlogged() {
+                        self.record_landing(f, [x, y, z], material);
+                    }
                     if !matches!(f.id, 4335 | 4336) {
                         self.detached.push(([x, y, z], f.stack()));
                     }
@@ -351,12 +378,13 @@ impl Environment {
                     || (f.id == 252 && material.is_water())
                     || (y == w.min_y() && next == w.min_y() as f32)
                 {
+                    let p = [x, y + i32::from(supported), z];
+                    self.record_landing(f, p, material);
                     // Fragile sediment loses its contents on takeoff and
                     // shatters on impact, including obstructed landings.
                     if matches!(f.id, 4335 | 4336) {
                         return false;
                     }
-                    let p = [x, y + i32::from(supported), z];
                     let mut block = Block::from_item(f.id, f.stack().meta).filter(|&b| loose(b));
                     let landing = get(w, p);
                     if f.id == 4379 {
@@ -414,6 +442,99 @@ impl Environment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dry_falling_block_signals_once_on_stone_and_never_on_wool() {
+        let sensor = [12, 111, -16];
+        for floor in [Block::Stone, Block::RedWool, Block::UpperWhiteWoolSlab] {
+            let mut w = World::new(761);
+            let mut life = crate::life::Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            for y in 111..116 {
+                w.set(15, y, -16, Block::Air);
+            }
+            w.set(12, 110, -16, Block::Stone);
+            w.set(12, 111, -16, Block::SculkSensor);
+            w.set(15, 110, -16, floor);
+            w.set(15, 116, -16, Block::Sand);
+            life.environment.gravity.schedule(1, [15, 116, -16]);
+            let mut landed = None;
+            for tick in 1..=60 {
+                life.tick(&mut w, &[[13.5, 111., -14.5]]);
+                if tick == 5 {
+                    // A dry checkpoint retains the original falling block shape.
+                    let save = serde_json::to_value(&life.environment).unwrap();
+                    let falling = save["falling"][0].as_object().unwrap();
+                    assert!(!falling.contains_key("touched_water"));
+                    life.environment = serde_json::from_value(save).unwrap();
+                }
+                if w.get(15, 111, -16) == Block::Sand {
+                    landed.get_or_insert(tick);
+                }
+                // The pulse travels three blocks before the sensor's 30 active ticks.
+                let active =
+                    floor == Block::Stone && landed.is_some_and(|t| (3..33).contains(&(tick - t)));
+                assert_eq!(
+                    life.machines.sculk_frequency(sensor),
+                    if active { 2 } else { 0 },
+                    "{floor:?}, tick {tick}"
+                );
+            }
+            assert!(landed.is_some());
+        }
+    }
+
+    #[test]
+    fn falling_dripstone_only_sounds_on_a_dry_slab_top() {
+        for (support, pulses) in [
+            (Block::Slab, 1),
+            (Block::WetSlab, 0),
+            (Block::WetUpperSlab, 1),
+        ] {
+            let mut w = World::new(761);
+            let mut env = Environment::default();
+            w.set(15, 110, -16, support);
+            for y in 111..=116 {
+                w.set(15, y, -16, Block::Air);
+            }
+            env.falling_spike([15, 116, -16], 4252, 1);
+            let mut heard = 0;
+            for t in 1..=30 {
+                env.tick_gravity(&mut w, t, &[[13.5, 111., -14.5]]);
+                heard += env.falling_landings.len();
+            }
+            assert!(env.falling.is_empty());
+            assert_eq!(heard, pulses, "{support:?}");
+        }
+    }
+
+    #[test]
+    fn gravel_stays_quiet_after_crossing_water_and_resuming_in_air() {
+        let mut w = World::new(761);
+        let mut env = Environment::default();
+        w.set(15, 110, -16, Block::Stone);
+        for y in 111..120 {
+            w.set(15, y, -16, Block::Air);
+        }
+        w.set(15, 116, -16, Block::Water);
+        w.set(15, 117, -16, Block::Water);
+        w.set(15, 120, -16, Block::Gravel);
+        env.gravity.schedule(1, [15, 120, -16]);
+        let mut resumed = false;
+        for t in 1..=40 {
+            env.tick_gravity(&mut w, t, &[[13.5, 111., -14.5]]);
+            assert!(env.falling_landings.is_empty());
+            if !resumed && env.falling.first().is_some_and(|f| f.bottom < 115.) {
+                let save = serde_json::to_value(&env).unwrap();
+                assert_eq!(save["falling"][0]["touched_water"], true);
+                env = serde_json::from_value(save).unwrap();
+                resumed = true;
+            }
+        }
+        assert!(resumed && env.falling.is_empty());
+        assert_eq!(w.get(15, 111, -16), Block::Gravel);
+    }
 
     #[test]
     fn operator_blocks_gravity_passes_through_light_until_the_landing_cell() {

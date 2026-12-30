@@ -31,10 +31,7 @@ impl Life {
         if block.is_tnt() {
             return self.machines.prime(w, target, self.time);
         }
-        if let Some(lit) = block.ignite_candle().or_else(|| {
-            (block.is_campfire() && !block.campfire_lit() && !block.is_waterlogged())
-                .then(|| block.with_campfire_lit(true))
-        }) {
+        if let Some(lit) = block.ignite_fixture() {
             if self.change(w, target, lit) {
                 self.machines.vibrate(w, target, self.time, 11, false);
                 return true;

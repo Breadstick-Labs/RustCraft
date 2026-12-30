@@ -1944,6 +1944,9 @@ impl Life {
         for p in self.environment.ignited_tnt.drain(..) {
             self.machines.prime_removed_tnt(w, p, self.time);
         }
+        for p in self.environment.falling_landings.drain(..) {
+            self.machines.vibrate(w, p, self.time, 2, false);
+        }
         if let Some(at) = trap {
             self.storm_arrival(at);
         }
@@ -2332,8 +2335,17 @@ impl Life {
                 if surface.launch_id() == 4333 && (feet[1] - step[1] as f32 - 0.5).abs() < 0.02 {
                     self.try_warning(w, step, a.owner);
                 }
+                // A grounded foot can rest on a slab beside a lower center cell.
+                let surface = if moving
+                    && !surface.is_water()
+                    && player.as_ref().is_some_and(|p| p.grounded())
+                {
+                    rustcraft_voxel::player::support(w, feet).unwrap_or(surface)
+                } else {
+                    surface
+                };
                 if moving
-                    && !matches!(surface.launch_id(), 35 | 171)
+                    && !surface.dampens_vibrations()
                     && a.last_position.is_some_and(|last| cell(last) != cell(feet))
                 {
                     let step = surface.is_solid() && player.as_ref().is_none_or(|p| p.grounded());

@@ -123,7 +123,7 @@ fn find_floor(
 }
 
 // Compare block centers. On an exact tie take the greater Y, then Z, then X.
-fn closer(p: Vec3, cell: IVec3, other: IVec3) -> bool {
+pub(super) fn closer(p: Vec3, cell: IVec3, other: IVec3) -> bool {
     let distance = |c: IVec3| (p.as_dvec3() - c.as_dvec3() - 0.5).length_squared();
     let a = distance(cell);
     let b = distance(other);
