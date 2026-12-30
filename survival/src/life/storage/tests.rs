@@ -37,8 +37,10 @@ fn only_the_opener_who_generates_bastion_loot_earns_the_achievement() {
     let mut life = Life::default();
     let mut w = World::with_generator(1, Generator::NetherOres);
     let mut finder = Explorer::default();
-    let mut visitor = Explorer::default();
-    visitor.owner = 5;
+    let mut visitor = Explorer {
+        owner: 5,
+        ..Default::default()
+    };
     let p = [-410, 33, 248];
     let [x, y, z] = p;
     w.set(x, y + 1, z, Block::Stone);
