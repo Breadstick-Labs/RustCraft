@@ -90,6 +90,9 @@ pub(crate) mod timber;
 pub(crate) mod variants;
 mod workshop;
 use classic::Sheet;
+// Rind, crown, base, cut face and lantern. The second strip holds
+// melon skin and scar, then the three faces of a sponge cake.
+static HARVEST: Sheet = Sheet::new(include_bytes!("../assets/classic/harvest.png"), 5, 2);
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
     fs, io,
