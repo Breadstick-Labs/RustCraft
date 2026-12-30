@@ -2,13 +2,22 @@
 //! trunk so a turn can never move an eye or a carried rider.
 use super::*;
 
+// Paired body and gill pigments for the model and bucket in coat order.
+pub(crate) const AXOLOTLS: [(u32, u32); 5] = [
+    (0xf69da2, 0xbf415c),
+    (0x947555, 0x70463f),
+    (0xeeb840, 0xed6a30),
+    (0x8edfd6, 0xf4a399),
+    (0x7a82c6, 0xeb8c53),
+];
+
 pub(super) fn swim(m: &mut Model) {
     if m.kind == Dolphin {
         dolphin(m);
         return;
     }
-    let coat = [0xf69da2, 0x947555, 0xeeb840, 0x8edfd6, 0x7a82c6][m.skin];
-    let fin = [0xbf415c, 0x70463f, 0xed6a30, 0xf4a399, 0xeb8c53][m.skin];
+    let (coat, fin) = AXOLOTLS[m.skin];
+
     let j = head([0, 15, -8]);
     let t = tail([0, 15, 10]);
     let width = if m.small { 23 } else { 20 };
