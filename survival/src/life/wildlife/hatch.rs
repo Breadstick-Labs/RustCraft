@@ -296,7 +296,7 @@ impl Life {
                 }
             }
             if infected {
-                self.recovery.admit(self.entities.last().unwrap().id);
+                self.recovery.admit_egg_child(self.next_id, roll);
             } else if kind.zombie_family() || kind == Pigman {
                 // A baby rolls its own chance to scavenge, without the
                 // equipment, jockey or age rolls of a natural spawn.
