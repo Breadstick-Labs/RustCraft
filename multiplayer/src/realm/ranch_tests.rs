@@ -124,18 +124,19 @@ fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
         }
     }
     game.explorers.get_mut(&FIRST).unwrap().pack.items.belt[0] = Some(Stack::one(840));
-    // Using the scope facing away, then merely selecting it facing the
-    // target, are both insufficient. A new press can continue across ticks.
-    for (away, held, press, earns) in [
-        (true, true, true, false),
-        (false, false, false, false),
-        (true, true, true, false),
-        (false, true, false, true),
+    // On the release tick the target comes into view too late. The next
+    // press stays active when the viewer turns without sending another Use.
+    for (away, command, earns) in [
+        (false, None, false),
+        (true, Some(Command::Use), false),
+        (false, Some(Command::ReleaseWeapon), false),
+        (false, None, false),
+        (true, Some(Command::Use), false),
+        (false, None, true),
     ] {
         let input = Input {
-            scoping: held,
             yaw: if away { std::f32::consts::PI } else { 0. },
-            command: press.then_some(Command::Use),
+            command,
             ..Default::default()
         };
         game.input(
@@ -146,7 +147,7 @@ fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
         game.input(
             &SECOND,
             Input {
-                scoping: true,
+                command: Some(Command::Use),
                 ..Default::default()
             },
         )?;

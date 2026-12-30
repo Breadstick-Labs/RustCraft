@@ -41,10 +41,6 @@ pub struct Input {
     pub jump: bool,
     pub descend: bool,
     pub sprint: bool,
-    /// A held spyglass follows the live camera, including ticks without
-    /// a second Use press. The world checks the hand and target itself.
-    #[serde(default)]
-    pub scoping: bool,
     pub yaw: f32,
     pub pitch: f32,
     pub slot: u8,

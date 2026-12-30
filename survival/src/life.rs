@@ -3283,10 +3283,6 @@ impl Life {
             None
         };
         let view = player.map(|p| a.aiming_player(p));
-        let scoped = matches!(cmd, Some(Command::Use))
-            && !mining
-            && a.station == Station::Closed
-            && a.targeting_stack(aim.slot).is_some_and(|s| s.id == 840);
         let before = cmd.map(|_| a.holdings());
         let quiet_use = view
             .as_ref()
@@ -3300,9 +3296,6 @@ impl Life {
         let mut result = self.resolve_action(w, a, aim, mining, cmd, view.as_ref());
         self.acting_player = None;
         self.achievements.deliver(a);
-        if scoped {
-            self.observe_spyglass(w, a, aim, player);
-        }
         if let Some(quiet) = quiet_use
             && self.used_quietly(a, quiet)
         {
@@ -3362,6 +3355,11 @@ impl Life {
         self.track_relocation(a, aim.feet, result.teleport);
         self.finish_rescue(a);
         a.sync_weapon(self.time, aim.slot);
+        // Resolve the press, release, hand changes and expiry before testing
+        // this tick's view. Holding a scope needs no extra client input.
+        if a.using_spyglass(aim.slot) {
+            self.observe_spyglass(w, a, aim, view.as_ref());
+        }
         result
     }
 
