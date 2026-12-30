@@ -31,19 +31,80 @@ fn saved(w: &World) -> World {
     World::from_bytes(&data).unwrap()
 }
 
-#[test]
-fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload() {
-    use rustcraft_voxel::portals;
-
-    let (mut w, mut life, mut actor) = arena(Generator::Void, Stone);
+fn end_ring(w: &mut World) -> [Cell; 12] {
     for offset in -1..=1 {
         w.set(offset, 100, -2, EndPortalFrameSouth);
         w.set(2, 100, offset, EndPortalFrameWest);
         w.set(offset, 100, 2, EndPortalFrameNorth);
         w.set(-2, 100, offset, EndPortalFrameEast);
     }
-    let (origin, frames) = portals::end_frame(&mut w, [0, 100, -2]).unwrap();
+    let (origin, frames) = rustcraft_voxel::portals::end_frame(w, [0, 100, -2]).unwrap();
     assert_eq!(origin, SITE);
+    frames
+}
+
+fn insert_eye(life: &mut Life, w: &mut World, actor: &mut Explorer, p: Cell) {
+    let aim = Aim {
+        feet: [0.5, 102., 0.5],
+        hit: Some((p, [p[0], p[1] + 1, p[2]])),
+        ..LOOK
+    };
+    life.act(w, actor, aim, false, Some(Command::Use));
+}
+
+#[test]
+fn end_portal_observer_pulses_once_for_the_first_or_last_eye_across_reload() {
+    let socket = [0, 100, -2];
+    let watching = [0, 100, -3];
+    let sideways = [0, 99, -2];
+    for last in [false, true] {
+        let (mut w, mut life, mut actor) = arena(Generator::Void, Air);
+        let frames = end_ring(&mut w);
+        actor.pack.items.belt[0] = Some(Stack {
+            count: 13,
+            ..Stack::one(381)
+        });
+        if last {
+            for p in frames.into_iter().filter(|&p| p != socket) {
+                insert_eye(&mut life, &mut w, &mut actor, p);
+            }
+        }
+        for p in [watching, sideways] {
+            assert!(life.change(&mut w, p, Observer));
+            life.machines.edit(&mut w, p, [0., 0., 1.], [0, -1, 0]);
+        }
+        let players = [[0.5, 102., 0.5]];
+        life.tick(&mut w, &players);
+        life.take_changes();
+        insert_eye(&mut life, &mut w, &mut actor, socket);
+        assert_eq!(at(&mut w, SITE), if last { EndPortal } else { Air });
+        let spare = actor.pack.items.belt[0];
+        assert_eq!(spare.unwrap().count, if last { 1 } else { 12 });
+        for elapsed in 0..15 {
+            // Save before the first sample and again after the falling edge.
+            if matches!(elapsed, 0 | 5) {
+                w = saved(&w);
+                life = reload(&life);
+            }
+            if elapsed == 10 {
+                insert_eye(&mut life, &mut w, &mut actor, socket);
+                assert_eq!(actor.pack.items.belt[0], spare);
+            }
+            life.tick(&mut w, &players);
+            life.take_changes();
+            let expected = if matches!(elapsed, 2 | 3) { 15 } else { 0 };
+            assert_eq!(life.machines.signal(watching), expected, "{last} {elapsed}");
+            assert_eq!(life.machines.signal(sideways), 0);
+        }
+    }
+}
+
+#[test]
+fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload() {
+    use rustcraft_voxel::portals;
+
+    let (mut w, mut life, mut actor) = arena(Generator::Void, Stone);
+    let frames = end_ring(&mut w);
     let chest = [-1, 100, 0];
     let dispenser = [1, 100, 0];
     let torch = [0, 101, 0];
@@ -62,16 +123,8 @@ fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload(
         count: 13,
         ..Stack::one(381)
     });
-    let insert = |life: &mut Life, w: &mut World, actor: &mut Explorer, p: Cell| {
-        let aim = Aim {
-            feet: [0.5, 102., 0.5],
-            hit: Some((p, [p[0], p[1] + 1, p[2]])),
-            ..LOOK
-        };
-        life.act(w, actor, aim, false, Some(Command::Use));
-    };
     for &frame in &frames[..11] {
-        insert(&mut life, &mut w, &mut actor, frame);
+        insert_eye(&mut life, &mut w, &mut actor, frame);
     }
     // Drain the placement updates before removing the torch's support.
     life.tick(&mut w, &[LOOK.feet]);
@@ -79,9 +132,9 @@ fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload(
     assert_eq!(at(&mut w, torch), Torch);
     assert_eq!(life.chest(chest).unwrap()[26], Some(diamonds));
     assert!(drops(&life).is_empty());
-    insert(&mut life, &mut w, &mut actor, frames[11]);
+    insert_eye(&mut life, &mut w, &mut actor, frames[11]);
     let changes = life.take_changes();
-    for p in portals::end_interior(origin) {
+    for p in portals::end_interior(SITE) {
         assert_eq!(at(&mut w, p), EndPortal);
         assert!(changes.contains(&p));
     }
@@ -99,7 +152,7 @@ fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload(
     // socket must leave the spare eye and all of the original drops alone.
     w = saved(&w);
     life = reload(&life);
-    insert(&mut life, &mut w, &mut actor, frames[11]);
+    insert_eye(&mut life, &mut w, &mut actor, frames[11]);
     assert_eq!(actor.pack.items.belt[0], Some(Stack::one(381)));
     for _ in 0..2 {
         life.tick(&mut w, &[LOOK.feet]);
