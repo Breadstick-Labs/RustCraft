@@ -92,12 +92,26 @@ fn exposure_at_feet_respects_sea_level_partial_shade_and_unloaded_edges() {
     for y in 62..=64 {
         assert_eq!(clear_sky(&mut w, [0, y, 0]), y >= 63);
     }
-    for roof in [Block::Stone, Block::Leaves, Block::Glass, Block::Air] {
+    for (roof, clear) in [
+        (Block::Stone, false),
+        (Block::Leaves, false),
+        (Block::Ice, false),
+        (Block::Glass, true),
+        (Block::Farmland, false),
+        (Block::Stonecutter, false),
+        (Block::PistonHeadEast, true),
+        (Block::PistonHeadUp, false),
+        (Block::PistonHeadDown, false),
+        (Block::Air, true),
+    ] {
         w.set(0, 150, 0, roof);
-        assert_eq!(
-            clear_sky(&mut w, [0, 63, 0]),
-            matches!(roof, Block::Glass | Block::Air)
-        );
+        assert_eq!(clear_sky(&mut w, [0, 63, 0]), clear, "{roof:?}");
+    }
+    // Standing on a low surface leaves the player's feet in that same cell.
+    for floor in [Block::BrickSlab, Block::SnowLayer, Block::DirtPath] {
+        w.set(0, 64, 0, floor);
+        assert!(clear_sky(&mut w, [0, 64, 0]), "{floor:?}");
+        assert!(!clear_sky(&mut w, [0, 63, 0]), "{floor:?}");
     }
     let n = w.loaded_count();
     assert!(!clear_sky(&mut w, [4096, 116, 4096]));

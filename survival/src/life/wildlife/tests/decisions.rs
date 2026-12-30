@@ -14,13 +14,21 @@ fn daylight_uses_the_whole_column_in_tall_worlds() {
     for y in -8..=roof {
         world.set(-1, y, 0, Block::Air);
     }
-    world.set(-1, roof, 0, Block::Glass);
-    assert!(terrain::exposed(&mut world, feet));
-    world.set(-1, roof, 0, Block::Stone);
-    assert!(!terrain::exposed(&mut world, feet));
+    for (cover, exposed) in [
+        (Block::Glass, true),
+        (Block::Ice, true),
+        (Block::PistonHeadNorth, true),
+        (Block::PistonHead, false),
+        (Block::Stone, false),
+    ] {
+        world.set(-1, roof, 0, cover);
+        assert_eq!(terrain::exposed(&mut world, feet), exposed, "{cover:?}");
+    }
     world.set(-1, roof, 0, Block::Air);
-    world.set(-1, -8, 0, Block::Stone);
-    assert!(!terrain::exposed(&mut world, feet));
+    for cover in [Block::Stone, Block::Farmland, Block::PistonHeadDown] {
+        world.set(-1, -8, 0, cover);
+        assert!(!terrain::exposed(&mut world, feet), "{cover:?}");
+    }
 }
 
 #[test]

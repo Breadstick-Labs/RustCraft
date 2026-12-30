@@ -28,12 +28,18 @@ pub(in crate::life::wildlife) fn guardian_water(w: &World, [x, y, z]: Cell, draw
     }
     // A clear line to the sky through the ocean reduces the chance to
     // one in twenty even at night. Lamps do not affect this check.
-    const OCEAN_SURFACE: i32 = 62;
+    const SEA_LEVEL: i32 = 63;
     let top = column.min_y() + column.occupied_height() as i32;
     draw.is_multiple_of(20)
         || (y + 1..top).any(|h| {
             let b = at(h);
-            lighting::opacity(b) > 0 && (h > OCEAN_SURFACE || !b.is_fluid())
+            // Check full skylight at sea level. Below it the scan uses
+            // material attenuation and ignores liquid cells.
+            match h {
+                ..SEA_LEVEL => lighting::opacity(b) > 0 && !b.is_fluid(),
+                SEA_LEVEL => !lighting::receives_sky(b),
+                _ => !lighting::passes_sky(b),
+            }
         })
 }
 
@@ -63,9 +69,18 @@ mod tests {
                 .filter(|&r| l.natural_position(Guardian, w, p, r).is_some())
                 .count()
         };
+        // First check the open top face exactly at sea level.
+        for (surface, n) in [(Block::BrickSlab, 1), (Block::UpperBrickSlab, 20)] {
+            w.set(x, 63, z, surface);
+            assert_eq!(count(&l, &mut w), n, "{surface:?}");
+        }
+        w.set(x, 63, z, Block::Air);
         for (roof, n) in [
             (Block::Air, 1),
             (Block::Glass, 1),
+            (Block::PistonHeadSouth, 1),
+            (Block::PistonHeadDown, 20),
+            (Block::Farmland, 20),
             (Block::Leaves, 20),
             (Block::Stone, 20),
         ] {

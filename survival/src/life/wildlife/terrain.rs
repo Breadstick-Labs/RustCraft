@@ -78,9 +78,10 @@ pub(super) fn breathe_water(w: &World, me: Mob, dry: &mut u16, e: &mut Entity) -
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
-    // A solid glass roof stops movement but transmits sunlight.
+    // The scan starts above the head. Each roof cell must pass sunlight
+    // all the way through, even if its own upper face is sunlit.
     crate::environment::upper_blocks(w, [x, y.saturating_add(2), z])
-        .all(|(_, block)| rustcraft_voxel::lighting::opacity(block) == 0 || block == Block::Ice)
+        .all(|(_, block)| rustcraft_voxel::lighting::passes_sky(block) || block == Block::Ice)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
