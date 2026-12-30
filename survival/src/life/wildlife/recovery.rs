@@ -299,7 +299,9 @@ impl Life {
         else {
             return;
         };
-        let hit = combat::creature_hit(&mut self.creature_recovery, attacker, self.time, 2);
+        let hit = self
+            .alchemy
+            .creature_hit(&mut self.creature_recovery, source, self.time, 2);
         if hit > 0 {
             let (damage, _) = self.alchemy.physical_hit(source, hit, &mut self.recovery);
             rescue::hands!(self).injure(source, damage, &mut self.alchemy);
@@ -558,7 +560,7 @@ impl Life {
             return;
         }
         if e.health > 0 && e.armadillo() {
-            self.startle_shell(id, brain::Focus::Creature(source.id));
+            self.startle_shell(Some(w), id, brain::Focus::Creature(source.id));
             return;
         }
         if source.kind == Creature::Axolotl
