@@ -1022,9 +1022,10 @@ test('offline achievements keep XP while muted and announce a new pickup only on
   await scaleSoftwareWorld(page)
   await survivalFixture(page, info => {
     info.cheats = true
-    info.explorer.pack.items.belt[0] = { id: 264, count: 1, meta: 0 }
+    info.explorer.pack.items.belt[0] = { id: 57, count: 1, meta: 0 }
     info.explorer.pack.items.belt[1] = null
     info.explorer.pack.items.belt[2] = null
+    info.explorer.pack.items.belt[3] = { id: 264, count: 1, meta: 0 }
   })
   await context.setOffline(true)
   const lines = page.locator('#chat-log > div')
@@ -1037,7 +1038,7 @@ test('offline achievements keep XP while muted and announce a new pickup only on
     await page.keyboard.press('Enter')
     await frames(page)
   }
-  // The diamond came from the saved inventory. Only new receipts go to chat.
+  // The diamond in the fourth slot came from the save. Only new receipts go to chat.
   await expect(lines).toHaveCount(0)
   await command('gamerule show_advancement_messages false')
   await command('advancement grant @s only netheriteHoe')
@@ -1054,10 +1055,16 @@ test('offline achievements keep XP while muted and announce a new pickup only on
   await page.keyboard.press('e')
   await screen(page, 'inventory')
   await expect(lines).toHaveText(replies)
-  // Taking the diamond onto the cursor leaves it outside the inventory.
-  // The first deposit earns the goal. A second move must stay quiet.
-  for (const [index, expected] of [[0, replies], [1, earned], [1, earned], [2, earned]]) {
-    const point = packMenu.belt(index)
+  // Unpack the block. Neither the untouched diamond nor the nine new ones
+  // on the cursor qualify. Only the first deposit should be announced.
+  for (const [point, expected] of [
+    [packMenu.belt(0), replies],
+    [packMenu.at(106, 19), replies],
+    [packMenu.at(162, 29), replies],
+    [packMenu.belt(1), earned],
+    [packMenu.belt(1), earned],
+    [packMenu.belt(2), earned],
+  ]) {
     await page.mouse.move(...point)
     await frames(page, 2)
     await page.mouse.click(...point)
@@ -1073,7 +1080,10 @@ test('offline achievements keep XP while muted and announce a new pickup only on
   await expect.poll(async () => (await savedWorld(page)).info.explorer.pack.items.belt[2]?.id).toBe(264)
   const { explorer, life } = (await savedWorld(page)).info
   expect(life.rules.show_advancement_messages).toBe(true)
-  expect(explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
+  expect(explorer.pack.items.belt.slice(0, 4)).toEqual([
+    null, null, { id: 264, count: 9, meta: 0 }, { id: 264, count: 1, meta: 0 },
+  ])
+  expect(explorer.journal.made['264']).toBe(9)
   expect(explorer.journal.earned & (1 << 17)).toBeTruthy()
   // The hoe challenge pays 100 XP. The first six levels cost 93.
   expect([explorer.gear.levels, explorer.gear.progress]).toEqual([6, 7])
