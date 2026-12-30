@@ -400,9 +400,21 @@ pub const fn layer_height(block: Block) -> Option<u8> {
         171 | 188 => Some(1),
         189 if matches!(block, Block::PaleMossCarpet) => Some(1),
         88 | 156 => Some(14),
-        116 | 120 => Some(12),
+        116 => Some(12),
+        120 => Some(END_FRAME_HEIGHT),
         _ => None,
     }
+}
+
+pub const END_FRAME_HEIGHT: u8 = 13;
+
+/// The inserted Eye rises from the middle of the socket. The rim
+/// stays at frame height so it is still possible to stand on an edge.
+pub(crate) fn filled_frame() -> Shape {
+    let mut shape = Shape::empty();
+    shape.add([0; 3], [16, END_FRAME_HEIGHT, 16]);
+    shape.add([4, END_FRAME_HEIGHT, 4], [12, 16, 12]);
+    shape
 }
 
 /// The contained water is visible and pickable through the opening.

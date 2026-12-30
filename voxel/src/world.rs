@@ -36,6 +36,9 @@ pub struct World {
     // Only the remote graphical client fills this small overlay. Exact
     // terrain, light, replication, meshing and checkpoints never include it.
     previews: Vec<([i32; 3], Block)>,
+    // Socket contents belong to the encounter save. Mirror their positions
+    // for collision and picking without editing generated terrain.
+    frame_eyes: BTreeSet<[i32; 3]>,
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
@@ -66,6 +69,7 @@ impl World {
     pub fn with_generator(seed: u64, generator: crate::Generator) -> Self {
         Self {
             previews: Vec::new(),
+            frame_eyes: BTreeSet::new(),
             seed,
             generator,
             edits: Arc::default(),
@@ -440,10 +444,26 @@ impl World {
         self.apply_edits(pos, &[(index, block)])
     }
 
+    /// Restore the encounter's socket contents, or the visible subset on
+    /// a remote client. A stale entry cannot change a non-frame shape.
+    pub fn set_frame_eyes(&mut self, cells: impl IntoIterator<Item = [i32; 3]>) {
+        self.frame_eyes.clear();
+        self.frame_eyes.extend(cells);
+    }
+
+    pub fn insert_frame_eye(&mut self, cell: [i32; 3]) {
+        self.frame_eyes.insert(cell);
+    }
+
+    pub(crate) fn filled_frame(&self, cell: [i32; 3], block: Block) -> bool {
+        block.launch_id() == 120 && self.frame_eyes.contains(&cell)
+    }
+
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
         if !self.contains_y(y) {
             return false;
         }
+        let cell = [x, y, z];
         let pos = ChunkPos::at(x, z);
         self.column(pos);
         let (x, z) = (local(x), local(z));
@@ -452,6 +472,9 @@ impl World {
         let old = column.get_signed(x, y, z);
         if !column.set_signed(x, y, z, block) {
             return false;
+        }
+        if old.launch_id() == 120 {
+            self.frame_eyes.remove(&cell);
         }
         if !self.light_cache.is_empty() {
             if crate::lighting::changes_occlusion(old, block) {

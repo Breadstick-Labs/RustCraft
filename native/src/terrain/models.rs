@@ -155,6 +155,7 @@ pub(super) fn append(
         // A gold arrow at the forward rim stays visible with a filled socket.
         let light = field.sample(p).max(block.emission());
         let [x, y, z] = base.map(|v| v as f32);
+        let rim = f32::from(shape::END_FRAME_HEIGHT) / 16.;
         for row in 0..3 {
             for (u, v) in [
                 (7 - row, 1 + row),
@@ -166,7 +167,7 @@ pub(super) fn append(
                 for _ in 0..turn {
                     (a, b) = (16 - b, a);
                 }
-                let point = [x + a as f32 / 16., y + 0.75 + 1. / 256., z + b as f32 / 16.];
+                let point = [x + a as f32 / 16., y + rim + 1. / 256., z + b as f32 / 16.];
                 mesh.push(ColumnVertex::new(point, [1., 0.76, 0.24], 511, light, 0));
             }
         }
@@ -510,11 +511,11 @@ mod tests {
             let frame = Block::EndPortalFrame.facing([-dx, 0., -dz]);
             w.set(-513, 123, 512, frame);
             let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
-            let marks = mesh.iter().filter(|v| v.position()[1] > 123.75);
+            let marks = mesh.iter().filter(|v| v.position()[1] > 123.8125);
             assert_eq!(marks.clone().count(), 12);
             for v in marks {
                 let [x, y, z] = v.position();
-                assert_eq!(y, 123.75 + 1. / 256.);
+                assert_eq!(y, 123.8125 + 1. / 256.);
                 assert!((x + 512.5) * dx + (z - 512.5) * dz >= 0.25);
                 assert_eq!(v.material & 511, 511);
             }

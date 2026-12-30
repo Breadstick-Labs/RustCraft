@@ -246,10 +246,16 @@ fn orientation([x, y, z]: Point) -> Mat3 {
     Mat3::from_quat(rotation)
 }
 
+const EYE_HALF_DEPTH: f32 = 0.126;
+
 // An inserted eye shows the same iris on the upward face of its socket.
 pub(crate) fn eye(vertices: &mut Vec<Vertex>, at: Point, inserted: bool) {
     let transform = if inserted {
+        // Fit the model between the rim and the top
+        // of the cell while leaving a thrown eye unchanged.
+        let half = (16. - f32::from(rustcraft_voxel::shape::END_FRAME_HEIGHT)) / 32.;
         Mat3::from_quat(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+            * Mat3::from_diagonal(Vec3::new(1., 1., half / EYE_HALF_DEPTH))
     } else {
         // In flight the Classic eye is the size of other thrown items.
         // It fills a half-block socket once placed.
@@ -368,7 +374,7 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
         }
         // The wider Classic corners otherwise touch the pearl’s dark rim.
         Model::Pearl => (368, [0.104; 3], [5.30; 2]),
-        Model::Eye => (381, [0.25, 0.25, 0.126], [5.95; 2]),
+        Model::Eye => (381, [0.25, 0.25, EYE_HALF_DEPTH], [5.95; 2]),
         Model::GolemSnowball => (332, [0.096; 3], [4.95; 2]),
         Model::IceBall => (rustcraft_survival::alchemy::ICE_BALL, [0.125; 3], [4.8; 2]),
         _ => (332, [0.092; 3], [4.95; 2]),

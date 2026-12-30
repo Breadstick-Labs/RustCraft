@@ -323,6 +323,20 @@ impl Player {
     // Some simulations advance the world from a positions-only slice, then
     // move individual players. Recover before testing the first walk step.
     fn resolve_overlap(&mut self, world: &mut World) {
+        // A socket can fill between player turns. A checkpoint can also
+        // have feet on the old 12/16 rim. Lift just the footprint over
+        // the added shape, without forcing a player through a low ceiling.
+        let p = Vec3::from(self.feet);
+        let ceiling = p.y.floor() + 1.;
+        if ceiling - p.y <= 0.25
+            && let Some((top, frame)) =
+                contact::floor_below(world, Vec3::new(p.x, ceiling, p.z), 0.25)
+            && frame.launch_id() == 120
+            && top > p.y
+            && !self.blocked_at(world, Vec3::new(p.x, top, p.z))
+        {
+            self.feet[1] = top;
+        }
         self.stand_if_clear(world);
         if !world.pushes.is_empty() && self.blocked_at(world, self.feet.into()) {
             self.apply_push(world);
@@ -330,7 +344,13 @@ impl Player {
     }
 
     fn blocked_at(&self, world: &mut World, p: Vec3) -> bool {
-        blocked_by(|x, y, z| world.get(x, y, z), p, p, false, self.height())
+        blocked_by(
+            |x, y, z| occupied_block(world, x, y, z),
+            p,
+            p,
+            false,
+            self.height(),
+        )
     }
 
     /// Test a render correction against loaded terrain using this pose's hull.
@@ -354,7 +374,11 @@ impl Player {
     /// any of the columns that are still streaming in.
     pub fn obstructed_by_edit(&self, world: &World) -> bool {
         blocked_by(
-            |x, y, z| world.edited_block([x, y, z]).unwrap_or(Block::Air),
+            |x, y, z| {
+                let p = [x, y, z];
+                let block = world.edited_block(p).unwrap_or(Block::Air);
+                (block, world.filled_frame(p, block))
+            },
             self.feet.into(),
             self.feet.into(),
             false,
@@ -834,7 +858,7 @@ impl Player {
                     next.y = s.center.y;
                 }
                 if blocked_by(
-                    |x, y, z| world.get(x, y, z),
+                    |x, y, z| occupied_block(world, x, y, z),
                     p,
                     next,
                     descending && axis == 1,
@@ -1073,7 +1097,11 @@ pub fn can_occupy_loaded(world: &World, feet: [f32; 3]) -> bool {
 fn clear_loaded(world: &World, feet: [f32; 3], height: f32) -> bool {
     let p = feet.into();
     !blocked_by(
-        |x, y, z| world.loaded_block([x, y, z]).unwrap_or(Block::Stone),
+        |x, y, z| {
+            let p = [x, y, z];
+            let block = world.loaded_block(p).unwrap_or(Block::Stone);
+            (block, world.filled_frame(p, block))
+        },
         p,
         p,
         false,
@@ -1082,7 +1110,13 @@ fn clear_loaded(world: &World, feet: [f32; 3], height: f32) -> bool {
 }
 
 pub(crate) fn blocked(world: &mut World, p: Vec3) -> bool {
-    blocked_by(|x, y, z| world.get(x, y, z), p, p, false, HEIGHT)
+    blocked_by(
+        |x, y, z| occupied_block(world, x, y, z),
+        p,
+        p,
+        false,
+        HEIGHT,
+    )
 }
 // A door can swing through a standing player. During a single-axis sweep
 // allow a step back out on the player's own side of that panel. Static
@@ -1104,8 +1138,13 @@ fn leaving_door(panel: crate::shape::Bounds, from: Vec3, to: Vec3) -> bool {
     side * step > 0.
 }
 
+fn occupied_block(world: &mut World, x: i32, y: i32, z: i32) -> (Block, bool) {
+    let block = world.get(x, y, z);
+    (block, world.filled_frame([x, y, z], block))
+}
+
 fn blocked_by(
-    mut get: impl FnMut(i32, i32, i32) -> Block,
+    mut get: impl FnMut(i32, i32, i32) -> (Block, bool),
     from: Vec3,
     p: Vec3,
     descending: bool,
@@ -1117,7 +1156,7 @@ fn blocked_by(
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in lo.y - 1..=hi.y {
-                let block = get(x, y, z);
+                let (block, filled) = get(x, y, z);
                 if block == Block::Air || (y < lo.y && !block.tall_barrier()) {
                     continue;
                 }
@@ -1131,15 +1170,16 @@ fn blocked_by(
                 }
                 let cell = IVec3::new(x, y, z);
                 let base = cell.as_vec3();
-                if shape_from(&mut get, cell, block, true)
-                    .parts()
-                    .iter()
-                    .any(|s| {
-                        s.overlaps(a - base, b - base)
-                            && !(matches!(block.launch_id(), 64 | 71 | 228)
-                                && leaving_door(*s, from - base, p - base))
-                    })
-                {
+                let shape = if filled {
+                    crate::shape::filled_frame()
+                } else {
+                    shape_from(|x, y, z| get(x, y, z).0, cell, block, true)
+                };
+                if shape.parts().iter().any(|s| {
+                    s.overlaps(a - base, b - base)
+                        && !(matches!(block.launch_id(), 64 | 71 | 228)
+                            && leaving_door(*s, from - base, p - base))
+                }) {
                     return true;
                 }
             }
@@ -1335,6 +1375,9 @@ pub(crate) fn block_shape(
     block: Block,
     collision: bool,
 ) -> crate::shape::Shape {
+    if w.filled_frame(p.to_array(), block) {
+        return crate::shape::filled_frame();
+    }
     shape_from(|x, y, z| w.get(x, y, z), p, block, collision)
 }
 fn shape_from(
