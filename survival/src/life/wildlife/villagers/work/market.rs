@@ -214,6 +214,12 @@ pub struct MarketOffer {
 }
 
 impl MarketOffer {
+    /// Keep saved rows and hotbar positions stable in worlds without landmarks.
+    /// The ordinary blank map still works there.
+    pub fn available_in(self, generator: rustcraft_voxel::Generator) -> bool {
+        generator.has_landmarks() || self.goods.explorer_landmark().is_none()
+    }
+
     /// An emerald selects a sale. Draw the second stack from
     /// the customer's belt and bag. Apply nothing until all goods fit.
     pub fn exchange(self, items: &Inventory, slot: usize) -> Option<Inventory> {

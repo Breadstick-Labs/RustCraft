@@ -194,7 +194,7 @@ fn village_prompt(
     mode: Mode,
     (press, sneak, sneaking): (&str, &str, bool),
     village: &rustcraft_survival::life::recovery::VillageView,
-    emeralds: bool,
+    (emeralds, generator): (bool, rustcraft_voxel::Generator),
     compact: bool,
 ) -> String {
     use rustcraft_survival::{labels, life::Body};
@@ -251,6 +251,13 @@ fn village_prompt(
         return format!("{title} · Trade in Survival");
     }
     if emeralds && let Some(q) = village.market_offer(e, slot, hand) {
+        if !q.available_in(generator) {
+            return if compact {
+                "No landmarks · Try another slot".into()
+            } else {
+                format!("{title} · Explorer maps need landmarks · Move emeralds to browse")
+            };
+        }
         if slot == 8
             && hand.is_some_and(|s| s.id == 388)
             && let Some(tenth) = village.market_offer_with_stance(e, slot, hand, true)
@@ -986,7 +993,10 @@ impl Desktop {
                         },
                     ),
                     view,
-                    self.explorer.journey.emerald_market(self.world.generator()),
+                    (
+                        self.explorer.journey.emerald_market(self.world.generator()),
+                        self.world.generator(),
+                    ),
                     compact.is_some_and(|gap| gap * paint.ctx().zoom_factor() < 240.),
                 )
             }
@@ -1095,6 +1105,7 @@ impl Desktop {
 mod tests {
     use super::*;
     use rustcraft_survival::Stack;
+    use rustcraft_voxel::Generator;
 
     fn preview(
         e: &rustcraft_survival::life::Actor,
@@ -1113,9 +1124,61 @@ mod tests {
             mode,
             (press, "Shift", false),
             view,
-            emeralds,
+            (emeralds, Generator::Fields),
             false,
         )
+    }
+
+    #[test]
+    fn explorer_map_prompts_only_offer_payment_where_landmarks_exist() {
+        use rustcraft_survival::life::{
+            Body, Creature, Form,
+            recovery::VillageView,
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
+        let e = &mut life.entities[0];
+        e.form = Form::Villager {
+            outfit: Outfit {
+                origin: Origin::Plains,
+                profession: Profession::Cartographer,
+            },
+            exhausted: false,
+        };
+        let view = VillageView {
+            farmers: vec![
+                serde_json::from_value(serde_json::json!({"id":e.id,"level":5,"sold_out":0}))
+                    .unwrap(),
+            ],
+            ..Default::default()
+        };
+        // The first three legacy sales are a blank map and two banners.
+        let mut items = rustcraft_survival::Inventory::default();
+        items.belt[3] = Some(Stack {
+            count: 8,
+            ..Stack::one(388)
+        });
+        items.bag[0] = Some(Stack::one(345));
+        for compact in [true, false] {
+            let prompt = |generator| {
+                village_prompt(
+                    e,
+                    (&items, 3, None),
+                    Mode::Survival,
+                    ("Use", "Down", false),
+                    &view,
+                    (true, generator),
+                    compact,
+                )
+            };
+            let blocked = prompt(Generator::FieldsWilderness);
+            assert!(
+                blocked.contains("landmarks") && !blocked.contains("Use"),
+                "{blocked}"
+            );
+            assert!(prompt(Generator::Fields).contains("Use"));
+        }
     }
 
     #[test]
@@ -1155,7 +1218,7 @@ mod tests {
                     Mode::Survival,
                     ("Tap Use", sneak, sneaking),
                     &view,
-                    true,
+                    (true, Generator::Fields),
                     compact,
                 )
             };
@@ -1218,7 +1281,7 @@ mod tests {
                     Mode::Survival,
                     ("Tap Use", "Down", false),
                     &view,
-                    true,
+                    (true, Generator::Fields),
                     compact,
                 );
                 assert!(
@@ -1238,7 +1301,7 @@ mod tests {
                     Mode::Survival,
                     ("Tap Use", "Down", false),
                     &view,
-                    true,
+                    (true, Generator::Fields),
                     compact,
                 );
                 assert_eq!(from_left, text);
@@ -1286,7 +1349,7 @@ mod tests {
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &view,
-                true,
+                (true, Generator::Fields),
                 false,
             )
         };
@@ -1307,7 +1370,7 @@ mod tests {
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &view,
-                true,
+                (true, Generator::Fields),
                 true,
             )
         };
@@ -1341,7 +1404,7 @@ mod tests {
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &view,
-                true,
+                (true, Generator::Fields),
                 true,
             )
         };
@@ -1363,7 +1426,7 @@ mod tests {
                 Mode::Survival,
                 ("Tap Use", "Down", false),
                 &VillageView::default(),
-                emeralds,
+                (emeralds, Generator::Fields),
                 true,
             )
         };
