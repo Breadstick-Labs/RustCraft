@@ -436,6 +436,11 @@ pub(super) fn settle(
     mob: &mut Mob,
     e: &mut Entity,
 ) {
+    // A ram can leave the base across a chunk boundary. A missing column
+    // would look like a missing floor to the sweep, even over solid support.
+    if !mob.loaded_footprint(w, e.at) {
+        return;
+    }
     if let Some(state) = displays.get_mut(&e.id)
         && navigation::advance_recoil(&mut state.recoil, w, e, *mob, terrain::TerrainRead::Loaded)
     {
