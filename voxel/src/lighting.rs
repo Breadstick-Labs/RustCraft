@@ -43,20 +43,38 @@ pub const fn opacity(b: Block) -> u8 {
         {
             0
         }
-        8 | 9 | 79 => 3,
-        4380 | 4381 => 0,
-        4385 | 4386 => 1,
-        4387 | 4388 => 0,
-        // Cage bars diffuse skylight in every occupied state.
-        18 | 30 | 52 | 154 | 193 | 194 | 238 | 4318 | 4319 => 1,
-        185 | 188..=192 | 195..=201 | 4178 | 4246 | 4247 | 4273 | 4274 | 4317 => 0,
+        8 | 9 => 3,
+        // These materials take one level off a vertical shaft. This is
+        // independent of collision, emitted light and signal conduction.
+        18
+        | 30
+        | 52
+        | 79
+        | 154
+        | 181
+        | 193
+        | 194
+        | 238
+        | 4178
+        | 4301
+        | 4302
+        | 4318
+        | 4319
+        | 4333
+        | 4337..=4353
+        | 4380
+        | 4382
+        | 4385
+        | 4386
+        | 4400 => 1,
+        185 | 188..=192 | 195..=201 | 4246 | 4247 | 4273 | 4274 | 4317 => 0,
         0
         | 6
         | 20
         | 26..=28
-        | 31
-        | 32
-        | 37..=40
+        | 31..=32
+        | 34
+        | 36..=40
         | 44
         | 50
         | 51
@@ -64,9 +82,10 @@ pub const fn opacity(b: Block) -> u8 {
         | 54
         | 239..=241
         | 55
-        | 59
+        | 59..=60
         | 63..=72
         | 75..=78
+        | 81
         | 83
         | 85
         | 90
@@ -79,8 +98,9 @@ pub const fn opacity(b: Block) -> u8 {
         | 104..=109
         | 111
         | 113..=120
+        | 122
         | 124
-        | 150
+        | 149..=150
         | 158
         | 160
         | 165
@@ -90,7 +110,6 @@ pub const fn opacity(b: Block) -> u8 {
         | 173
         | 176..=179
         | 180
-        | 181
         | 203
         | 206..=208
         | 210
@@ -134,10 +153,8 @@ pub const fn opacity(b: Block) -> u8 {
         | 4278
         | 4281
         | 4288
-        | 4289
+        | 4289..=4290
         | 4296..=4299
-        | 4301
-        | 4302
         | 4304
         | 4305
         | 4306
@@ -149,26 +166,27 @@ pub const fn opacity(b: Block) -> u8 {
         | 4332
         | 4334
         | 4354..=4371
-        | 4373
-        | 4374
-        | 4376
+        | 4373..=4376
         | 4379
-        | 4389..=4393 => 0,
+        | 4381
+        | 4387..=4393 => 0,
         _ => 15,
     }
 }
-// During the scan profiles stop direct sky like solid blocks. A temporary
-// emission puts them on the existing work queue without another per-cell
-// test. Resolve these entries before either channel can spread.
-const PROFILE: u8 = 0xf2;
+// Use a temporary emission to put shaped cells on the existing work
+// queue. Only a sideways piston plate leaves the vertical shaft open.
+const PROFILE: u8 = 2;
 // Compute the table once per process. Constant evaluation of shape rules
 // for every saved pose would repeat at compile time for each build target.
 static OPTICS: std::sync::LazyLock<[u8; Block::ALL.len()]> = std::sync::LazyLock::new(|| {
     let mut table = [0; Block::ALL.len()];
     for &block in Block::ALL {
         table[block as usize] = if profiles::directional(block) {
-            assert!(block.emission() == 0);
-            PROFILE
+            if profiles::side_plate(block) {
+                PROFILE
+            } else {
+                0xf0 | PROFILE
+            }
         } else {
             (opacity(block) << 4) | block.emission()
         };
@@ -187,16 +205,15 @@ pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
     let a = table[old as usize];
     let b = table[new as usize];
     a >> 4 != b >> 4
-        || (a == PROFILE && profiles::directional(old))
-        || (b == PROFILE && profiles::directional(new))
+        || (a & 15 == PROFILE && profiles::directional(old))
+        || (b & 15 == PROFILE && profiles::directional(new))
 }
 
 /// Test incoming block light at a snow, ice or precipitation site.
 /// Never generate a neighbor for a tick. Use the small five-step flood
 /// for common weather thresholds and the larger one for icicles.
 ///
-/// Unlike the rendered light field, Java weather treats water and ice as
-/// ordinary one-step paths. Skylight never contributes.
+/// Weather treats water as an ordinary one-step path. Skylight never contributes.
 pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8) -> bool {
     match minimum {
         10..=15 => incoming::<11, 129>(world, origin, minimum),
@@ -243,7 +260,7 @@ fn incoming<const WIDTH: usize, const CAP: usize>(
                     continue;
                 };
                 let other = if profiles::directional(block) {
-                    profiles::octants(block, || {
+                    profiles::mask(block, || {
                         [0, 1, 2, 3].map(|k| {
                             let d = DIRS[k];
                             world
@@ -507,8 +524,8 @@ mod tests {
         for &block in Block::ALL {
             let entry = OPTICS[block as usize];
             if profiles::directional(block) {
-                assert_eq!((entry, block.emission()), (PROFILE, 0), "{block:?}");
-                assert!(!passes_sky(block), "{block:?}");
+                assert_eq!(entry & 15, PROFILE, "{block:?}");
+                assert_eq!(passes_sky(block), profiles::side_plate(block), "{block:?}");
                 assert!(changes_occlusion(block, block), "{block:?}");
             } else {
                 assert_eq!(entry >> 4, opacity(block), "{block:?}");
@@ -516,6 +533,24 @@ mod tests {
                 assert_eq!(passes_sky(block), opacity(block) == 0, "{block:?}");
                 assert!(!changes_occlusion(block, block), "{block:?}");
             }
+        }
+    }
+
+    #[test]
+    fn material_attenuation_survives_orientation_and_retained_water() {
+        for &block in Block::ALL {
+            let expected = if block.is_waterlogged() {
+                3
+            } else if block.is_piston_head() || block.is_lower_slab() || block.is_upper_slab() {
+                0
+            } else if block.is_shulker_box() {
+                1
+            } else if block.is_double_slab() {
+                15
+            } else {
+                continue;
+            };
+            assert_eq!(opacity(block), expected, "{block:?}");
         }
     }
 

@@ -29,7 +29,7 @@ fn cutter_forms_are_appended_after_the_original_color_banks() {
         assert_eq!(b.stonecutter_turn(), turn);
         assert_eq!(Block::from_state_id(b.state_id()), Some(b));
         assert_eq!((b.launch_id(), b.variant()), (149, 0));
-        assert_eq!(lighting::opacity(b), 15);
+        assert_eq!(lighting::opacity(b), 0);
         assert_eq!(b.emission(), 0);
         assert!(!shape::supports_trail(b, Block::Rail));
         for axis in [
