@@ -3471,19 +3471,21 @@ fn sky_light(coord: vec2<f32>) -> vec4<f32> {
     let extent = max(abs(disc.x), abs(disc.y));
     let night = 1. - smoothstep(-0.25, 0.01, sun.y);
     let grid = floor(dir * 240.);
-    if dir.y > 0.05 && hash(grid) > 0.9975 {
-        rgb += vec3(1.) * night;
+    let star = hash(grid);
+    if dir.y > 0.05 && star > 0.9975 {
+        let color = mix(vec3(0.73, 0.90, 1.), vec3(1., 0.93, 0.76), hash(grid.yzx));
+        rgb += color * (0.75 + (star - 0.9975) * 410.) * night;
     }
-    if extent < 0.039 && dot(dir, sun) > 0.9 && dir.y > 0. {
-        rgb = vec3(1., 0.97, 0.83);
+    // Packed between records and signs in the shared sheet. Phase zero
+    // is full, four is new. Keep the craters fixed as the terminator moves.
+    if extent < 0.044 && dot(dir, sun) > 0.9 && dir.y > 0. {
+        let uv = vec2<i32>(clamp(8. + disc * (8. / 0.044), vec2(0.), vec2(15.99)));
+        rgb = textureLoad(items, vec2<i32>(112, 688) + uv, 0).rgb;
     }
-    if extent < 0.031 && dot(dir, moon) > 0.9 && dir.y > 0. {
-        let lit = cos(camera.realm.z * 0.785398 + acos(clamp(disc.x / 0.031, -1., 1.))) > 0.;
-        rgb = mix(
-            vec3(2.3, 2.45, 2.65),
-            vec3(0.17, 0.23, 0.31),
-            select(0., 0.87, lit) * min(1., camera.realm.z),
-        );
+    if extent < 0.039 && dot(dir, moon) > 0.9 && dir.y > 0. {
+        let uv = vec2<i32>(clamp(8. + disc * (8. / 0.039), vec2(0.), vec2(15.99)));
+        let texel = vec2<i32>(128 + 16 * i32(camera.realm.z), 688) + uv;
+        rgb = textureLoad(items, texel, 0).rgb * min(4.6, 1. / max(0.01, camera.eye.w));
     }
     return vec4(rgb * camera.eye.w, 1.);
 }
@@ -3526,26 +3528,28 @@ fn cloud_material(c: Cloud) -> @location(0) vec4<f32> {
 
 struct Particle {
     @builtin(position) clip: vec4<f32>,
-    @location(0) tint: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) tint: vec2<f32>,
 };
 
 @vertex
 fn particle_vertex(@builtin(vertex_index) i: u32, @location(0) center: vec4<f32>,
                    @location(1) size: vec4<f32>) -> Particle {
-    let uv = (weather_uv(i) - 0.5) * size.xy;
+    let corner = weather_uv(i);
+    let uv = (corner - 0.5) * size.xy;
     let right = normalize(camera.sky_rays[0].xyz);
     let up = select(normalize(camera.sky_rays[1].xyz), vec3(0., 1., 0.), center.w == 0.);
     let p = center.xyz + right * uv.x + up * uv.y;
-    var tint = vec3(0.39, 0.63, 0.97);
-    if center.w == 1. { tint = vec3(0.96, 0.98, 1.); }
-    else if center.w == 2. { tint = vec3(0.62, 0.83, 1.); }
-    else if center.w == 3. { tint = vec3(0.11, 0.40, 0.95); }
-    return Particle(camera.view_proj * vec4(p, 1.), vec4(tint * (0.19 + 0.81*camera.eye.w), size.z));
+    let frame = u32(size.w);
+    let origin = vec2<f32>(f32(frame % 32u), f32(frame / 32u)) * 8.;
+    let texel = origin + vec2(corner.x, 1. - corner.y) * 7.98 + 0.01;
+    return Particle(camera.view_proj * vec4(p, 1.), texel, vec2(0.19 + 0.81*camera.eye.w, size.z));
 }
 
 @fragment
 fn particle_material(p: Particle) -> @location(0) vec4<f32> {
-    return p.tint;
+    let pixel = textureLoad(items, vec2<i32>(floor(p.uv)), 0);
+    return vec4(pixel.rgb * p.tint.x, pixel.a * p.tint.y);
 }
 
 struct Contact {
