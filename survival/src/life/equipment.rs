@@ -883,7 +883,7 @@ impl Life {
                 // Using the target takes priority over placing fire on its
                 // adjacent face, even if that space is occupied.
                 (_, Block::Tnt | Block::UnstableTnt) if igniting => {
-                    if self.machines.prime(w, h, self.time) {
+                    if self.machines.prime_from(w, h, self.time, Some(a.owner)) {
                         a.finish_ignition(slot, self.time);
                         out.changed = Some(h);
                     }

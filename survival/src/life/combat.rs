@@ -136,7 +136,10 @@ impl Explorer {
         difficulty: Difficulty,
         world: &mut World,
         feet: Point,
-        burst: &rustcraft_voxel::machines::Blast,
+        (burst, attacker): (
+            &rustcraft_voxel::machines::Blast,
+            Option<mechanisms::BlastAttack>,
+        ),
         mut launch: impl FnMut(BlastImpulse),
     ) -> u8 {
         let (damage, strength) = burst.player_impact(world, feet);
@@ -162,6 +165,7 @@ impl Explorer {
         let damage = arrows::flight::scaled(damage, difficulty.for_mode(self.mode));
         let incoming = std::array::from_fn(|i| feet[i] - origin[i]);
         if self.guard_hit(now, incoming, damage) {
+            self.record_block(attacker.map(mechanisms::BlastAttack::source), false);
             0
         } else {
             damage

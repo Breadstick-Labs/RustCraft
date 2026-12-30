@@ -268,24 +268,32 @@ impl Life {
     ) -> Vec<super::BlastImpulse> {
         let mut impulses = Vec::new();
         if actor.vitals.health != 0
-            && let Some(damage) = self
+            && let Some((damage, attacker)) = self
                 .blasts
                 .iter()
+                .enumerate()
                 .skip(start)
-                .map(|blast| {
-                    actor.blast_hit(
+                .map(|(i, blast)| {
+                    let attacker = self.blast_attacks.get(&i).copied();
+                    let damage = actor.blast_hit(
                         self.time,
                         self.rules.difficulty,
                         w,
                         feet,
-                        blast,
+                        (blast, attacker),
                         |impulse| impulses.push(impulse),
-                    )
+                    );
+                    (damage, attacker)
                 })
-                .max()
+                .max_by_key(|(damage, _)| *damage)
             && damage > 0
         {
-            actor.hurt(damage, 3, true);
+            if actor.apply_hit(damage, 3, true)
+                && let Some(hit) = attacker
+            {
+                actor.attacked_by(hit.source());
+                hit.record(&mut self.flowers.rose_players, actor.owner, self.time);
+            }
             self.finish_rescue(actor);
             actor.vitals.fatal(crate::vitals::FatalHit::Blast);
             if actor.vitals.health == 0 {

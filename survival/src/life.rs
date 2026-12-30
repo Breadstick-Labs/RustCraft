@@ -821,7 +821,7 @@ pub struct Life {
     // The direct skull impact is resolved through the normal guard path.
     // Exclude only its own blast, never another simultaneous explosion.
     #[serde(skip)]
-    mob_blasts: std::collections::BTreeMap<usize, mechanisms::MobBlast>,
+    blast_attacks: std::collections::BTreeMap<usize, mechanisms::BlastAttack>,
     // The simulation resolves damage once. Keep a short window of locations
     // for spectators whose next network frame skips the exact tick.
     #[serde(skip)]
@@ -1881,7 +1881,7 @@ impl Life {
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
-        self.mob_blasts.clear();
+        self.blast_attacks.clear();
         self.blasts.clear();
         self.action_blasts = 0;
         self.recent_blasts
@@ -2434,8 +2434,8 @@ impl Life {
             .take(self.blasts.len().saturating_sub(self.action_blasts))
             .enumerate()
             .filter_map(|(i, burst)| {
-                let attacker = self.mob_blasts.get(&i).copied();
-                if attacker.is_some_and(|a| a.direct_player == Some(owner)) {
+                let attacker = self.blast_attacks.get(&i).copied();
+                if attacker.is_some_and(|a| a.hit_directly(owner)) {
                     return None;
                 }
                 let damage = a.blast_hit(
@@ -2443,7 +2443,7 @@ impl Life {
                     self.rules.difficulty,
                     w,
                     feet,
-                    burst,
+                    (burst, attacker),
                     |impulse| {
                         if let Some(body) = player.as_deref_mut() {
                             impulse.apply(body);
@@ -2457,7 +2457,7 @@ impl Life {
             && a.apply_hit(damage, 3, true)
         {
             if let Some(hit) = attacker {
-                a.attacked_by(Combatant::UnidentifiedMob);
+                a.attacked_by(hit.source());
                 hit.record(&mut self.flowers.rose_players, owner, self.time);
             }
             a.vitals.fatal(FatalHit::Blast);
