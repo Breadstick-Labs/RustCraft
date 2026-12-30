@@ -92,15 +92,8 @@ impl Life {
                 .player
                 .is_none_or(|id| self.combat_roster.is_empty() || self.combat_roster.contains(&id))
             && hit.mob.is_none_or(|(dimension, id)| {
-                // Entity IDs are local to a realm. A visible death animation
-                // still represents the killer, but a despawned mob does not.
-                dimension == victim.journey.dimension
-                    && (self.entities.iter().any(|e| {
-                        e.id == id && matches!(e.body, Body::Creature(_) | Body::Young(_))
-                    }) || self
-                        .defeated
-                        .iter()
-                        .any(|e| e.resident.id == id && self.time < e.until))
+                // Entity IDs are local to a realm.
+                dimension == victim.journey.dimension && self.loaded_creatures().any(|e| e.id == id)
             })
         {
             victim.achieve(Goal::Adventure);

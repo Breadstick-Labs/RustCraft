@@ -2946,7 +2946,7 @@ impl Life {
         });
         // The thrower must still exist when someone takes the last item.
         if !couriers.is_empty()
-            && self.entities.iter().any(|e| {
+            && self.loaded_creatures().any(|e| {
                 matches!(e.body, Body::Creature(Creature::Allay)) && couriers.contains(&e.id)
             })
         {

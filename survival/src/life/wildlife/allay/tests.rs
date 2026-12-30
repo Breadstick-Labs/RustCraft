@@ -146,6 +146,28 @@ fn released_cargo_credits_the_last_collector_only_while_the_thrower_still_exists
 }
 
 #[test]
+fn a_fallen_courier_counts_until_the_last_tick_of_its_death_animation() {
+    use crate::progress::Goal as Award;
+    for delay in [10, 19, 20] {
+        let (mut l, mut w, id) = pen();
+        let item = Stack::one(264);
+        give(&mut l, item);
+        l.families.allays.get_mut(&id).unwrap().cargo = Some(item);
+        press(&mut l, &mut w, &mut actor(8, None), Use);
+        l.entities[0].health = 1;
+        press(&mut l, &mut w, &mut actor(9, None), Attack);
+        assert_eq!(l.defeated[0].resident.id, id);
+        l.time += delay;
+        l.advance_defeated(&mut w);
+        l.entities.last_mut().unwrap().age = delay as u32;
+        let mut collector = actor(10, None);
+        l.collect_drops(&mut collector, NEST);
+        assert_eq!(collector.pack.items.belt[0], Some(item));
+        assert_eq!(collector.journal.has(Award::AllayDelivery), delay < 20);
+    }
+}
+
+#[test]
 fn owner_cannot_hit_but_another_player_can_and_death_returns_both_slots_once() {
     let (mut l, mut w, id) = pen();
     let tool = Stack {
