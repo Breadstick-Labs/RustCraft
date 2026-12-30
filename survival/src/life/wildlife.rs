@@ -1696,7 +1696,10 @@ impl Life {
                             && !matches!(mob.kind, Creature::Wither | Creature::WitherSkeleton),
                     ) && !combat::storm_protected(&self.creature_recovery, e, now)
                         && (!self.flowers.skull_mobs.active(e.id, now)
-                            || combat::creature_hit(&mut self.creature_recovery, e.id, now, 1) > 0)
+                            || self
+                                .alchemy
+                                .creature_hit(&mut self.creature_recovery, e, now, 1)
+                                > 0)
                     {
                         rescue::hands!(self).injure(
                             e,
@@ -1877,9 +1880,9 @@ impl Life {
                     {
                         contact_burn = true;
                         let damage = if direct {
-                            combat::creature_hit(
+                            self.alchemy.creature_hit(
                                 &mut self.creature_recovery,
-                                e.id,
+                                e,
                                 now,
                                 heat.damage,
                             )
@@ -1932,7 +1935,8 @@ impl Life {
                         // Leaving a flame just before a periodic burn pulse
                         // must not bypass the direct hit's recovery window.
                         let damage =
-                            combat::creature_hit(&mut self.creature_recovery, e.id, now, 1);
+                            self.alchemy
+                                .creature_hit(&mut self.creature_recovery, e, now, 1);
                         rescue::hands!(self).burn(
                             e,
                             self.alchemy.damage(e, damage),

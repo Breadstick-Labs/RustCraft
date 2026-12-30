@@ -1299,7 +1299,7 @@ impl Life {
             return;
         }
         if struck.kind == Creature::Armadillo {
-            self.startle_shell(id, Focus::Player(owner));
+            self.startle_shell(w, id, Focus::Player(owner));
             return;
         }
         if struck.kind.nautilus() {

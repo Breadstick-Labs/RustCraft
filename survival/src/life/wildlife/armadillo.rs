@@ -4,6 +4,7 @@ use super::*;
 use Creature::Armadillo;
 use brain::Focus;
 use rustcraft_voxel::player::body_contact;
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,10 @@ pub(in crate::life) struct Shell {
     shed: u8,
     reduced: u8,
     half: bool,
+    // The shared recovery table rounds the strongest hit up to a whole point.
+    // Match both parts of its entry so a later hit cannot inherit this half.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    half_peak: Option<(u64, u8)>,
 }
 
 impl Shell {
@@ -39,10 +44,14 @@ impl Shell {
 
     // Keep half points across hits, even if the animal opens between them.
     pub(in crate::life) fn absorb(&mut self, amount: u8) -> u8 {
-        let halves = amount.saturating_sub(1) + u8::from(self.half);
-        self.half = !halves.is_multiple_of(2);
         self.reduced = 8;
-        halves / 2
+        self.whole_points(u16::from(amount.saturating_sub(1)))
+    }
+
+    fn whole_points(&mut self, incoming: u16) -> u8 {
+        let halves = incoming + u16::from(self.half);
+        self.half = !halves.is_multiple_of(2);
+        (halves / 2) as u8
     }
 
     fn open(&mut self) {
@@ -57,6 +66,36 @@ impl Shell {
             self.closing = 11;
         }
         self.danger = 80;
+    }
+
+    pub(in crate::life) fn brace(
+        &mut self,
+        e: &mut Entity,
+        w: Option<&World>,
+        passengers: &BTreeMap<u64, u64>,
+        leads: &[leads::Link],
+        burning: &BTreeMap<u64, u64>,
+    ) -> bool {
+        if passengers.contains_key(&e.id)
+            || leads.iter().any(|l| l.holds(e.id))
+            || burning.contains_key(&e.id)
+        {
+            return false;
+        }
+        if let Some(w) = w {
+            let [width, height, _] = Armadillo
+                .species()
+                .dimensions(matches!(e.body, Body::Young(_)));
+            let contact = body_contact(e.at, width * 0.5, height, |p| {
+                w.loaded_block(p).unwrap_or(Block::Stone)
+            });
+            if contact.water || contact.lava {
+                return false;
+            }
+        }
+        self.roll(e.form.armor().roll);
+        e.form = self.posture_view(e.form.armor().fed);
+        true
     }
 
     fn posture(&self) -> Roll {
@@ -116,6 +155,68 @@ fn interval(seed: u64) -> u16 {
     6000 + (mix(seed) % 6000) as u16
 }
 
+impl splash::Alchemy {
+    /// A shell reduces an incoming hit before the hurt window compares it
+    /// to the first one. A creature can curl up between a shaft and its
+    /// coating, then reopen while that same window is still active.
+    /// None means the hit was refused. An accepted hit can cost zero HP.
+    pub(in crate::life) fn accepted_impact(
+        &mut self,
+        recovery: &mut BTreeMap<u64, (u64, u8)>,
+        e: &Entity,
+        now: u64,
+        raw: u8,
+    ) -> Option<(u8, bool)> {
+        if raw == 0 {
+            return None;
+        }
+        if !e.armadillo() {
+            let hit = combat::creature_impact(recovery, e.id, now, raw);
+            return (hit.0 > 0).then_some(hit);
+        }
+        let shell = self.shells.entry(e.id).or_default();
+        let closed = e.rolled_up();
+        let incoming = if closed {
+            u16::from(raw - 1)
+        } else {
+            2 * u16::from(raw)
+        };
+        let (start, extra, fresh) = match recovery.get(&e.id) {
+            Some(&prior) if combat::recovering(now, prior.0, prior.1) => {
+                let previous = (u16::from(prior.1) * 2)
+                    .saturating_sub(u16::from(shell.half_peak == Some(prior)));
+                if incoming <= previous {
+                    return None;
+                }
+                (prior.0, incoming - previous, false)
+            }
+            _ => (now, incoming, true),
+        };
+        let peak = (start, incoming.div_ceil(2) as u8);
+        recovery.insert(e.id, peak);
+        shell.half_peak = (!incoming.is_multiple_of(2)).then_some(peak);
+        let damage = if closed {
+            // Shell::absorb will subtract one and carry the half-point wound.
+            (extra + 1) as u8
+        } else {
+            // Reopening loses the protection but keeps earlier half wounds.
+            shell.whole_points(extra)
+        };
+        Some((damage, fresh))
+    }
+
+    pub(in crate::life) fn creature_hit(
+        &mut self,
+        recovery: &mut BTreeMap<u64, (u64, u8)>,
+        e: &Entity,
+        now: u64,
+        raw: u8,
+    ) -> u8 {
+        self.accepted_impact(recovery, e, now, raw)
+            .map_or(0, |(amount, _)| amount)
+    }
+}
+
 impl crate::life::Actor {
     pub(in crate::life) fn armadillo(&self) -> bool {
         matches!(
@@ -170,7 +271,7 @@ impl Life {
         }
     }
 
-    pub(super) fn startle_shell(&mut self, id: u64, attacker: Focus) {
+    pub(super) fn startle_shell(&mut self, w: Option<&World>, id: u64, attacker: Focus) {
         let Some(e) = self
             .entities
             .iter_mut()
@@ -180,15 +281,9 @@ impl Life {
         };
         let s = self.alchemy.shells.entry(id).or_default();
         s.attacker = Some((attacker, 100));
-        if self.passengers.contains_key(&id)
-            || self.leads.iter().any(|l| l.holds(id))
-            || self.burning.contains_key(&id)
-        {
-            return;
+        if s.brace(e, w, &self.passengers, &self.leads, &self.burning) {
+            self.environment.love.remove(&id);
         }
-        s.roll(e.form.armor().roll);
-        e.form = s.posture_view(e.form.armor().fed);
-        self.environment.love.remove(&id);
     }
 
     pub(super) fn armadillo_steps(
