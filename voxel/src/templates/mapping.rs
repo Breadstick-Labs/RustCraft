@@ -6,7 +6,7 @@ use crate::Block;
 use Block::*;
 
 /// Precise properties for previews. Both generator palettes intentionally
-/// keep their original snow depth, door hinges, switches, caps, moss and vines.
+/// keep their original snow, fire, door hinges, switches, caps, moss and vines.
 pub(super) fn attachment(state: &str, turn: u64) -> Option<Block> {
     let state = state.strip_prefix("rustcraft:").unwrap_or(state);
     if state.starts_with("iron_door[")
@@ -16,6 +16,7 @@ pub(super) fn attachment(state: &str, turn: u64) -> Option<Block> {
         || state.starts_with("brown_mushroom_block[")
         || state.starts_with("pale_moss_carpet[")
         || state.starts_with("redstone_wire[")
+        || state.starts_with("fire[")
     {
         return Some(mapped(Materials::Extended, state, turn, true));
     }
@@ -65,7 +66,9 @@ fn mapped(materials: Materials, state: &str, turn: u64, preview: bool) -> Block 
     let turn = (turn % 4) as usize;
     let wet = flag("waterlogged");
 
-    if base == Fire {
+    // Both generator palettes placed the same fresh flame. Reading the
+    // template's age in world generation would change unvisited columns.
+    if preview && base == Fire {
         return Block::fire(number("age")).unwrap_or(Fire);
     }
     if base == Tnt && flag("unstable") {
@@ -1050,16 +1053,19 @@ mod tests {
     }
 
     #[test]
-    fn fire_age_survives_template_rotation_without_storing_stale_faces() {
+    fn fire_age_rotates_in_previews_without_aging_generated_flames() {
         for age in 0..16 {
             let state = format!(
                 "rustcraft:fire[age={age},east=true,north=false,south=false,up=true,west=false]"
             );
             for turn in 0..4 {
-                assert_eq!(map(&state, turn), Block::fire(age).unwrap());
+                assert_eq!(super::attachment(&state, turn), Block::fire(age));
+                for materials in [Materials::Historical, Materials::Extended] {
+                    assert_eq!(super::map(materials, &state, turn), Block::Fire);
+                }
             }
         }
-        assert_eq!(map("fire[age=16]", 0), Block::Fire);
+        assert_eq!(super::attachment("fire[age=16]", 0), Some(Block::Fire));
     }
 
     #[test]
