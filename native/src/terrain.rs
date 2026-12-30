@@ -1364,11 +1364,13 @@ fn foliage_at(
             color = [0.12 + f32::from(age) * 0.073, 0.48, 0.08];
         }
     }
-    if block.beetroot_age().is_some()
+    if block.wheat_age().is_some()
+        || block == Block::NetherWart
+        || block.beetroot_age().is_some()
         || block.carrot_age().is_some()
         || block.potato_age().is_some()
     {
-        // Two short rows of roots. Each root meets its perpendicular
+        // Two short rows of crops. Each row meets its perpendicular
         // fronds at a quarter or three quarters of the cell, so the
         // patch stays full even when viewed straight down a row.
         for offset in [0.25, 0.75] {
@@ -1949,6 +1951,14 @@ mod tests {
                     111 * 256 + u16::from(top) * 16
                 );
                 assert_eq!(vertices[0].material & 512 != 0, age < 7);
+                if crop.wheat_age().is_some() {
+                    assert_eq!(vertices.len(), 32);
+                    for axis in [0, 1] {
+                        for t in [0.25, 0.75] {
+                            assert_eq!(vertices.iter().filter(|v| v.xz[axis] == t).count(), 8);
+                        }
+                    }
+                }
             }
         }
     }
