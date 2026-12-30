@@ -14,6 +14,8 @@ pub(super) struct Journal {
     seen: Completed,
     pending: VecDeque<Notice>,
     visible: usize,
+    recipe_elapsed: Option<Duration>,
+    recipe_visible: bool,
     last_visible: Option<Instant>,
 }
 
@@ -34,12 +36,12 @@ impl Journal {
     pub(super) fn observe(&mut self, progress: &Progress) {
         let learned = progress.learned_recipes();
         if learned > self.seen_recipes {
-            self.pending.push_back(Notice {
-                label: "New recipes in the recipe guide".into(),
-                elapsed: Duration::ZERO,
-            });
+            // One discovery banner shares spare slots with the journal.
+            // A burst of lessons must never delay the first award.
+            self.recipe_elapsed = Some(Duration::ZERO);
+            self.recipe_visible = false;
+            self.seen_recipes = learned;
         }
-        self.seen_recipes = learned;
         let now = progress.completed();
         let old = self.seen;
         if old != now {
@@ -58,14 +60,24 @@ impl Journal {
     pub(super) fn advance(&mut self, slots: usize, now: Instant) {
         if slots == 0 {
             self.visible = 0;
+            self.recipe_visible = false;
             self.last_visible = None;
             return;
         }
         // Charge only notices that were actually on screen last frame.
         // A batch can have different ages, especially after a resize.
         if let Some(previous) = self.last_visible.replace(now) {
+            let elapsed = now.saturating_duration_since(previous);
             for notice in self.pending.iter_mut().take(self.visible) {
-                notice.elapsed += now.saturating_duration_since(previous);
+                notice.elapsed += elapsed;
+            }
+            if self.recipe_visible
+                && let Some(age) = &mut self.recipe_elapsed
+            {
+                *age += elapsed;
+                if *age >= Duration::from_secs(5) {
+                    self.recipe_elapsed = None;
+                }
             }
             while self
                 .pending
@@ -76,6 +88,7 @@ impl Journal {
             }
         }
         self.visible = slots.min(self.pending.len());
+        self.recipe_visible = self.visible < slots && self.recipe_elapsed.is_some();
     }
 
     pub(super) fn messages(&self) -> impl Iterator<Item = &str> {
@@ -83,6 +96,10 @@ impl Journal {
             .iter()
             .take(self.visible)
             .map(|notice| notice.label.as_str())
+            .chain(
+                self.recipe_visible
+                    .then_some("New recipes in the recipe guide"),
+            )
     }
 }
 
@@ -134,7 +151,7 @@ fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
     }
     let result = ui.colored_label(color, label);
     super::tooltip::show(&result, || {
-        g.parent().map_or_else(
+        g.parent().filter(|p| !p.secret() || j.has(*p)).map_or_else(
             || g.section().to_owned(),
             |p| format!("Related · {}", p.title()),
         )
@@ -216,11 +233,31 @@ impl Journal {
             egui::CollapsingHeader::new(format!("{section}   {done}/{total}"))
                 .id_salt(("journal", section))
                 .default_open(section == Goal::SECTIONS[0])
+                .show(ui, |ui| self.section_rows(ui, j, section));
+        }
+    }
+
+    fn section_rows(&self, ui: &mut egui::Ui, j: &Progress, section: &str) {
+        let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
+        let secret = |g: Goal| g.secret() && !j.has(g);
+        for g in goals() {
+            if !secret(g) && (!self.remaining_only || !j.has(g)) {
+                goal_row(ui, j, g);
+            }
+        }
+        let secrets = || goals().filter(|&g| secret(g));
+        let count = secrets().count();
+        if count > 0 {
+            let title = if count == 1 {
+                "1 secret".to_owned()
+            } else {
+                format!("{count} secrets")
+            };
+            egui::CollapsingHeader::new(title)
+                .id_salt(("secrets", section))
                 .show(ui, |ui| {
-                    for goal in goals() {
-                        if !self.remaining_only || !j.has(goal) {
-                            goal_row(ui, j, goal);
-                        }
+                    for g in secrets() {
+                        goal_row(ui, j, g);
                     }
                 });
         }

@@ -637,6 +637,7 @@ fn journal_replicates_only_the_earners_goals_and_partial_lists_across_rejoin() -
                 assert_eq!(row["key"], goal.key());
                 assert_eq!(row["done"], player.journal.has(goal));
                 assert_eq!(row["kind"], serde_json::to_value(goal.kind())?);
+                assert_eq!(row["secret"], goal.secret());
                 assert_eq!(row["count"], player.journal.count(goal));
                 assert!(row["requires"].is_null());
             }
