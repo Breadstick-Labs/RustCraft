@@ -482,13 +482,36 @@ fn shulker_break_closes_both_peers_and_rejects_payload_replay() -> Result<()> {
     assert!(matches!(frame.explorer.station, Station::Closed));
     assert!(frame.chest.is_none());
     assert_eq!(frame.explorer.pack.cursor, None);
-    let mut drops = frame.entities.iter().filter_map(|e| match e.body {
-        Body::Drop(s) => Some(s),
-        _ => None,
-    });
-    let held = drops.next().unwrap();
+    // Check the ticket on the host. The wire drop must keep its color
+    // without handing either peer a copy of the storage ticket.
+    let mut drops = game.layers[&Dimension::Overworld]
+        .life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) => Some((e.id, s)),
+            _ => None,
+        });
+    let (id, held) = drops.next().unwrap();
     assert!(held.is_shulker_box() && held.has_payload());
     assert_eq!(drops.next(), None);
+    for host in [frame, game.frame(&BUILDER, &mut Baseline::default())?] {
+        assert!(Frame::from_scene(host.decode_scene()?).is_some());
+        let mut scene = host.decode_scene()?;
+        let mut visible = scene
+            .frame
+            .entities
+            .iter_mut()
+            .filter(|e| matches!(e.body, Body::Drop(_)));
+        let drop = visible.next().unwrap();
+        assert_eq!(drop.id, id);
+        assert!(
+            matches!(drop.body, Body::Drop(s) if s == Stack::one(Block::RedShulkerBox.launch_id()))
+        );
+        assert!(visible.next().is_none());
+        drop.body = Body::Drop(held);
+        assert!(Frame::from_scene(scene).is_none());
+    }
     assert!(game.give(BUILDER, held).is_err());
     game.checkpoint().write()?;
     game.explorers.get_mut(&BUILDER).unwrap().pack.items.bag[0] = Some(held);

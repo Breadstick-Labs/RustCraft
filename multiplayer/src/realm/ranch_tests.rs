@@ -480,7 +480,9 @@ fn two_viewers_receive_the_same_fuse_and_see_it_cool_after_both_retreat() -> Res
 
 #[test]
 fn thrown_egg_and_chick_match_on_both_clients_across_restart() -> Result<()> {
-    // The first projectile hits the wall on tick 8. Seed 17 hatches one chick.
+    // At the player's 1.5-block launch speed the egg reaches the near
+    // face of this wall on tick 8. Seed 17 hatches one chick on that tick.
+    const WALL: i32 = -10;
     for (meta, coat) in [(0, 0), (1, 2), (2, 1)] {
         let dir = tempfile::tempdir()?;
         let mut game = Realm::open(dir.path(), "17", None)?;
@@ -496,12 +498,12 @@ fn thrown_egg_and_chick_match_on_both_clients_across_restart() -> Result<()> {
         layer.life.rules.spawn_animals = false;
         layer.life.rules.spawn_monsters = false;
         for x in -1..=3 {
-            for z in -5..=1 {
+            for z in WALL..=1 {
                 layer.world.set(x, 115, z, Block::Stone);
                 for y in 116..=120 {
                     layer
                         .world
-                        .set(x, y, z, if z == -5 { Block::Stone } else { Block::Air });
+                        .set(x, y, z, if z == WALL { Block::Stone } else { Block::Air });
                 }
             }
         }
@@ -540,9 +542,21 @@ fn thrown_egg_and_chick_match_on_both_clients_across_restart() -> Result<()> {
         drop(game);
         let mut game = Realm::open(dir.path(), "17", None)?;
         let mut views = join(&mut game)?;
-        for _ in 0..6 {
+        for _ in 0..5 {
             game.step();
         }
+        for (id, view) in &mut views {
+            let f = frame(&game, id, view)?;
+            assert_eq!(f.simulation_clock, 7);
+            let shot = f
+                .entities
+                .iter()
+                .find(|e| matches!(e.body, Body::Thrown { item: 344, .. }))
+                .unwrap();
+            assert_eq!(shot.form.egg_color(), meta as u8);
+            assert!((-9.0..-8.0).contains(&shot.at[2]));
+        }
+        game.step();
         for (id, view) in &mut views {
             let host = game.frame(id, view)?;
             let f = Frame::from_scene(host.decode_scene()?).unwrap();
@@ -1145,12 +1159,16 @@ fn both_observers_see_one_named_amphibian_after_restarting_with_its_bucket() -> 
                 assert!(f.village.names.is_empty());
                 assert!(!f.entities.iter().any(|e| e.id == old));
                 let held = if *who == FIRST {
+                    assert_eq!(f.explorer.pack.items.belt[0], Some(packed));
                     f.explorer.pack.items.belt[0]
                 } else {
                     assert!(!f.explorer.pack.items.belt.contains(&Some(packed)));
+                    // The observer can see the animal's appearance but must
+                    // never receive the private ticket for its name.
+                    assert_ne!(f.peers[0].held, Some(packed));
+                    assert_eq!(f.peers[0].held, Some(packed.public_cargo()));
                     f.peers[0].held
                 };
-                assert_eq!(held, Some(packed));
                 if item == 524 {
                     let prefix = if young { "Young " } else { "" };
                     let label = format!("Bucket of {prefix}{} Axolotl", coats[coat as usize]);
