@@ -568,6 +568,17 @@ mod tests {
                     piece.visit(variant, turn as u64, |pos, block| {
                         let &(p, before, key, source) = previous.next().unwrap();
                         assert_eq!(pos, p);
+                        // Legacy structures flattened all currents into one state.
+                        // New placements keep the original level in every rotation.
+                        if let Some(level) = source
+                            .strip_prefix("rustcraft:lava[level=")
+                            .and_then(|s| s.strip_suffix(']'))
+                        {
+                            let level = level.parse::<u8>().unwrap();
+                            assert_eq!(before, if level == 0 { Lava } else { FlowingLava });
+                            assert_eq!(block.lava_level(), Some(level.min(8)));
+                            return;
+                        }
                         if block != before {
                             let name =
                                 key.expect("unexpected change to an exact material or marker");
