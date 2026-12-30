@@ -1527,6 +1527,46 @@ mod tests {
         }
     }
     #[test]
+    fn clinging_fire_only_intercepts_rays_along_its_fuel_faces() {
+        use crate::shape::Bounds;
+        let mut world = World::with_generator(42, crate::Generator::Void);
+        let fire = IVec3::new(15, 101, 2);
+        let center = [15.5, 100., 4.5];
+        let mut p = Player::from_pose(center, 0., 0., 0);
+        world.set(15, 101, 1, Block::Stone);
+        for (fuel, min, near) in [
+            (fire + IVec3::X, [15, 0, 0], [15.98, 100., 4.5]),
+            (fire + IVec3::Y, [0, 15, 0], [15.5, 100.36, 4.5]),
+        ] {
+            world.set(fuel.x, fuel.y, fuel.z, Block::Planks);
+            for age in [0, 8, 15] {
+                let flame = Block::fire(age).unwrap();
+                world.set(15, 101, 2, flame);
+                assert!(
+                    block_shape(&mut world, fire, flame, true)
+                        .parts()
+                        .is_empty()
+                );
+                assert_eq!(
+                    selection_bounds(&mut world, fire.to_array()),
+                    Some(Bounds { min, max: [16; 3] })
+                );
+                p.relocate(center);
+                assert_eq!(p.target(&mut world).unwrap().cell, fire - IVec3::Z);
+                p.relocate(near);
+                assert_eq!(p.target(&mut world).unwrap().cell, fire);
+            }
+            p.relocate(center);
+            world.set(15, 100, 2, Block::Stone);
+            assert_eq!(p.target(&mut world).unwrap().cell, fire);
+            world.set(15, 100, 2, Block::Air);
+            world.set(15, 101, 2, Block::SoulFire);
+            assert_eq!(p.target(&mut world).unwrap().cell, fire);
+            world.set(fuel.x, fuel.y, fuel.z, Block::Air);
+        }
+    }
+
+    #[test]
     fn ray_hits_negative_chunk_face_and_floor_holds() {
         let mut world = World::new(42);
         let mut p = Player::new(42);

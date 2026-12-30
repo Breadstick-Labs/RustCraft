@@ -21,19 +21,12 @@ pub(super) fn flame(
     light: u8,
     neighbor: impl Fn([i32; 3]) -> Block,
 ) -> bool {
-    let down = [0, -1, 0];
-    let floor = neighbor(down);
-    if floor.feeds_fire() || rustcraft_voxel::shape::full_face(floor, down) {
+    let faces = rustcraft_voxel::shape::fire_faces(neighbor);
+    if faces == 0 {
         return false;
     }
-    let mut faces = 0;
-    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
-        if offset != down && neighbor(offset).feeds_fire() {
-            faces |= 1 << i;
-        }
-    }
     append_faces(mesh, base, block, light, faces);
-    faces != 0
+    true
 }
 
 fn append_faces(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8, faces: u8) {

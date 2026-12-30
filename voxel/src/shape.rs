@@ -177,6 +177,36 @@ pub fn horizontal([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) 
     [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]].map(&mut read)
 }
 
+/// Normal fire clings to adjacent fuel above an open floor. Zero means
+/// the usual crossed flame. Read offsets relative to the fire cell.
+pub fn fire_faces(mut neighbor: impl FnMut([i32; 3]) -> Block) -> u8 {
+    let down = [0, -1, 0];
+    let floor = neighbor(down);
+    if floor.feeds_fire() || full_face(floor, down) {
+        return 0;
+    }
+    let mut faces = 0;
+    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if offset != down && neighbor(offset).feeds_fire() {
+            faces |= 1 << i;
+        }
+    }
+    faces
+}
+
+fn face_panels(faces: u8) -> Shape {
+    let mut shape = Shape::empty();
+    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if faces & (1 << i) != 0 {
+            shape.add(
+                offset.map(|v| if v > 0 { 15 } else { 0 }),
+                offset.map(|v| if v < 0 { 1 } else { 16 }),
+            );
+        }
+    }
+    shape
+}
+
 /// World and projected placement shapes share the same connection rules.
 /// Posts see a neighboring stair as a wall only on its resolved full faces.
 pub fn resolve(
@@ -187,6 +217,12 @@ pub fn resolve(
 ) -> Shape {
     if !collision && block == Block::WallSign {
         return signs::original_wall(horizontal(cell, read));
+    }
+    if !collision && block.fire_age().is_some() {
+        let faces = fire_faces(|d| read(std::array::from_fn(|i| cell[i] + d[i])));
+        if faces != 0 {
+            return face_panels(faces);
+        }
     }
     if block.launch_id() == 189 {
         let edges = if collision {
@@ -1061,19 +1097,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),
         4189..=4191 | 4194 | 4196..=4198 => shape.add([2, 0, 2], [14, 16, 14]),
         106 | 4308 if block != Block::Vines => {
-            let faces = block.resin_faces() | block.vine_faces();
-            for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
-                if faces & (1 << i) != 0 {
-                    let mut min = [0; 3];
-                    let mut max = [16; 3];
-                    if offset[i / 2] < 0 {
-                        max[i / 2] = 1;
-                    } else {
-                        min[i / 2] = 15;
-                    }
-                    shape.add(min, max);
-                }
-            }
+            return face_panels(block.resin_faces() | block.vine_faces());
         }
         250 | 4305 | 4306 | 4370 => shape.add([5, 0, 5], [11, 10, 11]),
         4354..=4366 => shape.add([0, 0, 11], [16, 16, 16]),
