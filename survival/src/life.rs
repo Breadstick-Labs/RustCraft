@@ -375,6 +375,11 @@ pub struct Explorer {
 
     #[serde(default)]
     pub owner: u64,
+    /// In a shared slot, reserve an unused number until the first tame.
+    /// Recompute it from the guest roster on load. It is never a player ID
+    /// for current actions, riding tickets or projectiles.
+    #[serde(skip)]
+    pub reserved_owner: Option<u64>,
     #[serde(default)]
     pub poison: u16,
     pub pack: Pack,
@@ -3296,7 +3301,7 @@ impl Life {
         self.acting_player = None;
         self.achievements.deliver(a);
         if scoped {
-            self.observe_spyglass(w, a, aim, view.as_ref());
+            self.observe_spyglass(w, a, aim, player);
         }
         if let Some(quiet) = quiet_use
             && self.used_quietly(a, quiet)

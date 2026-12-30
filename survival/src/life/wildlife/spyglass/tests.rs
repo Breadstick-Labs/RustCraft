@@ -22,6 +22,35 @@ fn observation() -> (Life, World, Explorer) {
 }
 
 #[test]
+fn first_press_and_held_scope_use_the_same_seated_eyes() {
+    let (mut l, mut w, mut a) = observation();
+    a.mount = Some(crate::life::Ride::Cushion([0, 116, 0]));
+    let player = Player::from_pose(AIM.feet, 0., 0., AIM.slot);
+    l.entity([0.5, 116., -12.], Body::Creature(Creature::Parrot), 6);
+    l.act_from(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(Command::Use),
+        Some(&player),
+    );
+    assert!(!a.journal.has(SpyParrot));
+    l.observe_spyglass(&mut w, &mut a, AIM, Some(&player));
+    assert!(!a.journal.has(SpyParrot));
+    l.entities[0].at[1] += 1.;
+    l.act_from(
+        &mut w,
+        &mut a,
+        AIM,
+        false,
+        Some(Command::Use),
+        Some(&player),
+    );
+    assert!(a.journal.has(SpyParrot));
+}
+
+#[test]
 fn the_first_creature_in_view_must_be_alive_and_visible() {
     let (mut l, mut w, mut a) = observation();
     l.entity([0.5, 116., -30.], Body::Creature(Creature::Ghast), 10);

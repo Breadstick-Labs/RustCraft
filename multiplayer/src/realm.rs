@@ -528,10 +528,14 @@ impl<S> Simulation<S> {
     }
 
     fn available_owner(&self, preferred: u64) -> u64 {
-        if !self.explorers.values().any(|p| p.owner == preferred) {
+        let numbers = self
+            .explorers
+            .values()
+            .flat_map(|actor| std::iter::once(actor.owner).chain(actor.reserved_owner));
+        if !numbers.clone().any(|n| n == preferred) {
             return preferred;
         }
-        let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
+        let used: BTreeSet<_> = numbers.collect();
         (1..=used.len() as u64 + 1)
             .find(|n| !used.contains(n))
             .expect("more candidates than saved owners")

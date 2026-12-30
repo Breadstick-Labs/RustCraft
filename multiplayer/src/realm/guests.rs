@@ -219,6 +219,15 @@ mod tests {
             if !connected {
                 sim.leave(&guest);
             }
+            sim.step();
+            // Admission cannot revoke the host's active riding, fishing or
+            // lead tickets. A later guest must skip the reserved number.
+            assert_eq!(sim.explorers[&OWNER].owner, 0);
+            let reserved = sim.explorers[&OWNER].reserved_owner.unwrap();
+            let later = [2; 32];
+            sim.admit_guest(later, "Later".into(), 3)?;
+            assert_ne!(sim.explorers[&later].owner, reserved);
+            sim.leave(&later);
 
             let layer = sim.layers.get_mut(&Dimension::Overworld).unwrap();
             let life = &mut layer.life;
@@ -252,6 +261,8 @@ mod tests {
             sim.step();
             let host = &sim.explorers[&OWNER];
             assert!(host.journal.has(Goal::Tame));
+            assert_eq!(host.owner, reserved);
+            assert!(host.reserved_owner.is_none());
             assert_ne!(host.owner, 0);
             assert_ne!(host.owner, sim.explorers[&guest].owner);
             assert!(!host.journal.has(Goal::Adventure));
