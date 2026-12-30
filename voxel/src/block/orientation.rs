@@ -325,8 +325,21 @@ impl Block {
         }
     }
 
+    /// The arrow points toward the output. The delay and any pending edge
+    /// remain in the circuit, independent of the visible pose.
+    pub fn repeater(output: [i32; 3], powered: bool) -> Self {
+        let turn = SIDES.iter().position(|&d| d == output).unwrap_or(2);
+        Self::ALL[Self::RepeaterNorth as usize + 4 * usize::from(powered) + turn]
+    }
+
+    /// Older repeaters carry their direction only in the saved circuit.
+    pub fn repeater_output_face(self) -> Option<[i32; 3]> {
+        let pose = (self as usize).checked_sub(Self::RepeaterNorth as usize)?;
+        (pose < 8).then(|| SIDES[pose % 4])
+    }
+
     /// A redstone connection visible in the block alone, looking from the
-    /// dust towards this component. Repeaters keep their axis in the circuit.
+    /// dust towards this component.
     pub fn wire_contact(self, direction: [i32; 3]) -> bool {
         matches!(
             self.circuit_id(),
@@ -334,7 +347,8 @@ impl Block {
                 ..=77 | 84 | 221 | 239 | 247 | 4276 | 4285 | 4287 | 4290 | 4329 | 4332
         ) || self.observer_face() == Some(direction)
             || self
-                .comparator_output_face()
+                .repeater_output_face()
+                .or_else(|| self.comparator_output_face())
                 .is_some_and(|d| d == direction || d == direction.map(|v| -v))
     }
 
@@ -662,6 +676,9 @@ impl Block {
         match self.launch_id() {
             46 => Self::Tnt,
             51 => Self::Fire,
+            94 => self
+                .repeater_output_face()
+                .map_or(self, |output| Self::repeater(output, false)),
             4246 | 4247 => self.campfire_pose(self.campfire_turn(), false, false, false),
             4284 => Self::comparator(self.comparator_output_face().unwrap(), false, false),
             4285 => Self::DaylightDetector,

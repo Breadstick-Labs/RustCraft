@@ -3392,6 +3392,10 @@ with_boards! {{
     UnstableTnt = Tnt => [],
     Fire1 = Fire => [
         Fire2, Fire3, Fire4, Fire5, Fire6, Fire7, Fire8, Fire9, Fire10, Fire11, Fire12, Fire13, Fire14, Fire15
+    ],
+    RepeaterNorth = Repeater => [RepeaterEast, RepeaterSouth, RepeaterWest],
+    PoweredRepeaterNorth = PoweredRepeater => [
+        PoweredRepeaterEast, PoweredRepeaterSouth, PoweredRepeaterWest
     ];
 }
 
@@ -4267,6 +4271,8 @@ impl Block {
                     | 75
                     | 76
                     | 77
+                    | 93
+                    | 94
                     | 104
                     | 105
                     | 106
@@ -4320,8 +4326,6 @@ impl Block {
                     | Self::Cobweb
                     | Self::PowderSnow
                     | Self::StonePlate
-                    | Self::Repeater
-                    | Self::PoweredRepeater
                     | Self::LitWire
                     | Self::DownStonePlate
             )

@@ -37,10 +37,10 @@ pub(super) fn read(w: &mut World, p: Cell) -> Block {
     w.get(p[0], p[1], p[2])
 }
 fn tag(b: Block) -> u16 {
-    match b {
-        Block::PoweredRepeater => 93,
-        _ if b.launch_id() == 75 => 76,
-        _ => b.circuit_id(),
+    match b.circuit_id() {
+        94 => 93,
+        75 => 76,
+        id => id,
     }
 }
 pub(crate) fn take_cargo(
@@ -85,6 +85,10 @@ impl Block {
 
     pub(crate) fn aimed_device(self, look: [f32; 3]) -> Option<Self> {
         match self.launch_id() {
+            93 | 94 => Some(Self::repeater(
+                NEIGHBORS[aim_index([look[0], 0., look[2]])],
+                self.launch_id() == 94,
+            )),
             4394..=4396 => Some(self.command_pose(NEIGHBORS[aim_index(look)], false)),
             4377 | 4378 | 4397 => {
                 let front = NEIGHBORS[aim_index(look)];
@@ -214,7 +218,8 @@ impl Node {
         Self {
             id,
             facing: b
-                .comparator_output_face()
+                .repeater_output_face()
+                .or_else(|| b.comparator_output_face())
                 .or_else(|| b.observer_face().map(|face| face.map(|d| -d)))
                 .or_else(|| b.device_front())
                 .unwrap_or([0, 0, 1]),
@@ -226,6 +231,7 @@ impl Node {
             signal: if matches!(id, 4284..=4287) {
                 b.sensor_power()
             } else if matches!(b, Block::RedstoneBlock | Block::LitRedstoneLamp)
+                || (b.launch_id() == 94 && b.repeater_output_face().is_some())
                 || (b.launch_id() == 76 && b.support().is_some())
                 || (b.mounted_control() && b.control_powered())
                 || b.iron_hatch_powered()
@@ -739,14 +745,12 @@ impl Machines {
         }
         if is_device(tag(b)) && !b.is_upper_door() {
             let mut node = Node::new(b);
-            node.facing = NEIGHBORS[aim_index(look)];
-            if let Some(oriented) = b.aimed_device(look)
-                && b != oriented
-            {
+            let oriented = b.aimed_device(look).unwrap_or(b);
+            node.facing = oriented
+                .repeater_output_face()
+                .unwrap_or_else(|| NEIGHBORS[aim_index(look)]);
+            if b != oriented {
                 self.write(w, p, oriented);
-            }
-            if node.id == 93 && node.facing[1] != 0 {
-                node.facing = NEIGHBORS[aim_index([look[0], 0., look[2]])];
             }
             if NEIGHBORS.contains(&support) {
                 node.attachment = support
@@ -1040,7 +1044,7 @@ impl Machines {
         let side = offset(wire, d, 1);
         let block = sample(side);
         if block.wire_contact(d)
-            || tag(block) == 93
+            || matches!(block, Block::Repeater | Block::PoweredRepeater)
                 && self
                     .nodes
                     .get(&side)

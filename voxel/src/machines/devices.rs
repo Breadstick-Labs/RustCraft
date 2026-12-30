@@ -144,7 +144,12 @@ impl Machines {
                     .unwrap_or(torch)
             }
             4277 => toggle(Block::LitRedstoneLamp, Block::RedstoneLamp),
-            93 => toggle(Block::PoweredRepeater, Block::Repeater),
+            // A power edge must not convert a saved undirected repeater.
+            93 => read(w, p)
+                .repeater_output_face()
+                .map_or(toggle(Block::PoweredRepeater, Block::Repeater), |output| {
+                    Block::repeater(output, on)
+                }),
             64 | 71 | 96 | 107 | 228 | 229 | 4275 => {
                 self.door(w, p, on, true, time);
                 return;
