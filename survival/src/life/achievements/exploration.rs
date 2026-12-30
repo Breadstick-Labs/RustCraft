@@ -2,7 +2,7 @@
 //! checkpoints, but derive nearby sites from the world's saved generator.
 use super::{Explorer, Goal};
 use crate::{
-    alchemy::Effect,
+    alchemy::{Dose, Effect},
     life::{Descent, Life, Point, World, cell},
 };
 use rustcraft_voxel::{
@@ -28,10 +28,43 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) attacker: Option<super::combat::Attacker>,
     #[serde(default)]
     pub(super) pending_xp: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effects: Option<Box<EffectSample>>,
     levitation: Option<f32>,
     lava: Option<(u64, Point)>,
     #[serde(skip)]
     sites: Option<Sites>,
+}
+
+/// Only needed while all potion effects overlap. A normal countdown is not
+/// an effect change, even if an operator just revoked one of the challenges.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct EffectSample {
+    doses: Vec<Dose>,
+    timers: [u16; 6],
+    complete: bool,
+}
+
+impl EffectSample {
+    fn changed(&mut self, doses: &[Dose], timers: [u16; 6], complete: bool) -> bool {
+        let edited = |now: u16, old: u16| now > old || (now == 0 && old != 0);
+        let changed = complete != self.complete
+            || doses.len() != self.doses.len()
+            || doses.iter().zip(&self.doses).any(|(now, old)| {
+                now.effect != old.effect
+                    || now.amplifier != old.amplifier
+                    || edited(now.ticks, old.ticks)
+            })
+            || timers
+                .into_iter()
+                .zip(self.timers)
+                .any(|(now, old)| edited(now, old));
+        self.doses.clear();
+        self.doses.extend_from_slice(doses);
+        self.timers = timers;
+        self.complete = complete;
+        changed
+    }
 }
 
 impl JourneyMarks {
@@ -170,10 +203,8 @@ impl Life {
             Weaving,
             WindCharged,
         ];
-        if a.vitals.health == 0
-            || a.gear.effects.len() + usize::from(a.poison > 0) < BREWED.len()
-            || (a.journal.has(Goal::AllEffects) && a.journal.has(Goal::AllPotions))
-        {
+        if a.vitals.health == 0 || a.gear.effects.len() + usize::from(a.poison > 0) < BREWED.len() {
+            a.marks.effects = None;
             return;
         }
 
@@ -187,9 +218,17 @@ impl Life {
                     .any(|d| d.effect == effect && d.ticks > 0)
         };
         if !BREWED.iter().copied().all(present) {
+            a.marks.effects = None;
             return;
         }
         let owner = a.owner;
+        let blindness = self.blindness(owner);
+        let absorption = a.gear.absorption_ticks();
+        let darkness = self.darkness(owner);
+        let fatigue = self.mining_fatigue(owner);
+        let breath = self.shell_breath.get(&owner).map_or(0, |end| {
+            end.saturating_sub(self.time).min(u64::from(u16::MAX)) as u16
+        });
         let complete = [
             ConduitPower,
             DolphinsGrace,
@@ -205,15 +244,20 @@ impl Life {
                 || self.flowers.players.active(owner, self.time)
                 || self.flowers.struck_players.active(owner, self.time)
                 || self.flowers.skull_players.active(owner, self.time))
-            && (present(Blindness) || self.blindness(owner) > 0)
-            && a.gear.absorption_ticks() > 0
-            && self.darkness(owner) > 0
-            && self.mining_fatigue(owner) > 0
-            && self
-                .shell_breath
-                .get(&owner)
-                .is_some_and(|&end| end > self.time)
+            && (present(Blindness) || blindness > 0)
+            && absorption > 0
+            && darkness > 0
+            && fatigue > 0
+            && breath > 0
             && self.relics.all_village_effects(owner, self.time);
+        let sample = a.marks.effects.get_or_insert_with(Default::default);
+        if !sample.changed(
+            &a.gear.effects,
+            [a.poison, blindness, absorption, darkness, fatigue, breath],
+            complete,
+        ) {
+            return;
+        }
         a.achieve(Goal::AllPotions);
         if complete {
             a.achieve(Goal::AllEffects);
