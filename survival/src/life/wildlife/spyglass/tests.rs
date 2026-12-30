@@ -117,6 +117,39 @@ fn range_is_to_the_near_face_and_a_spyglass_cannot_load_remote_terrain() {
 }
 
 #[test]
+fn a_death_between_turns_ends_only_that_witnesses_view_and_blocking_body() {
+    let (mut life, mut world, mut viewer) = observation();
+    let mut blocker = Explorer {
+        owner: 11,
+        ..Default::default()
+    };
+    let mut neighbor = Explorer {
+        owner: 12,
+        ..Default::default()
+    };
+    let feet = [0.5, 116., -12.];
+    life.witnesses_at(&[
+        (blocker.owner, Some(feet)),
+        (neighbor.owner, Some([2.5, 116., -12.])),
+    ]);
+    life.entity([0.5, 116., -30.], Body::Creature(Creature::Ghast), 10);
+    life.act(&mut world, &mut viewer, AIM, false, Some(Command::Use));
+    assert!(!viewer.journal.has(SpyGhast));
+
+    life.constructed(Creature::IronGolem, feet);
+    assert!(life.hit_player(&mut blocker, feet, 50, false));
+    life.constructed(Creature::Wither, feet);
+    life.act(&mut world, &mut viewer, AIM, false, None);
+    assert!(viewer.journal.has(SpyGhast));
+    life.deliver_progress(&mut blocker);
+    life.deliver_progress(&mut neighbor);
+    assert!(blocker.journal.has(Achievement::SummonGolem));
+    assert!(!blocker.journal.has(Achievement::SummonWither));
+    assert!(neighbor.journal.has(Achievement::SummonGolem));
+    assert!(neighbor.journal.has(Achievement::SummonWither));
+}
+
+#[test]
 fn a_pearl_landing_restores_the_blockers_standing_height_before_the_next_turn() {
     let (mut l, mut w, mut viewer) = observation();
     let mut traveler = Explorer {
