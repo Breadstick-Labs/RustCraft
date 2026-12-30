@@ -1,5 +1,7 @@
 #[path = "machines/receivers.rs"]
 mod receivers;
+#[path = "machines/repeaters.rs"]
+mod repeaters;
 
 use rustcraft_voxel::{
     Block, World,

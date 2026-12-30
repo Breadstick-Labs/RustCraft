@@ -129,7 +129,7 @@ impl Machines {
                 Phase::Sample if matches!(id, 76 | 93) => {
                     // A placed torch can be bright even when its mount was
                     // powered before registration and it never turned on.
-                    let lit = block.launch_id() == 76 || block == Block::PoweredRepeater;
+                    let lit = matches!(block.launch_id(), 76 | 94);
                     if lit != (n.signal != 0) {
                         self.transition(w, p, id, !lit, time);
                     }

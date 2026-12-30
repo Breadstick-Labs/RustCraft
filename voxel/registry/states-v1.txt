@@ -12108,3 +12108,11 @@ Fire12
 Fire13
 Fire14
 Fire15
+RepeaterNorth
+RepeaterEast
+RepeaterSouth
+RepeaterWest
+PoweredRepeaterNorth
+PoweredRepeaterEast
+PoweredRepeaterSouth
+PoweredRepeaterWest
