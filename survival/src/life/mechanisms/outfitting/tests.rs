@@ -37,6 +37,21 @@ fn pulse(life: &mut Life, w: &mut World, a: &Explorer, p: &Player) {
     panic!("the magazine was not fired");
 }
 
+fn open_chest(life: &mut Life, w: &mut World, a: &mut Explorer, p: &Player) {
+    // Opening checks the belt and bag before the dispenser fires. Assigning
+    // the station directly would fold that check into the next equipment hit.
+    w.set(4, 116, 2, Block::Chest);
+    let aim = Aim {
+        feet: p.feet,
+        direction: [0., 0., -1.],
+        slot: 8,
+        hit: Some(([4, 116, 2], [4, 116, 3])),
+        can_place: false,
+    };
+    life.act(w, a, aim, false, Some(Command::Use));
+    assert!(matches!(a.station, Station::Chest([4, 116, 2])));
+}
+
 fn drops(life: &Life) -> Vec<Stack> {
     life.entities
         .iter()
@@ -113,12 +128,12 @@ fn dispensed_armor_counts_on_equip_and_never_on_reservation() {
 
 #[test]
 fn a_chest_hides_dispensed_armor_until_the_player_inventory_returns() {
-    use crate::{life::Station, progress::Goal};
+    use crate::progress::Goal;
     for keep in [true, false] {
         let piece = Stack::one(306);
         let (mut life, mut w, mut a, p) = rig(piece);
         a.recover_inventory_progress();
-        a.station = Station::Chest([5, 115, 4]);
+        open_chest(&mut life, &mut w, &mut a, &p);
         pulse(&mut life, &mut w, &a, &p);
         life.equip_dispensed_armor(&mut a);
         assert_eq!(a.gear.armor[0], Some(piece));
@@ -161,7 +176,8 @@ fn loading_an_open_chest_preserves_pending_equipment_and_its_reward() {
                 a.finish_inventory_changes();
             }
             let mut expected = a.gear.clone();
-            a.station = Station::Chest([5, 115, 4]);
+            open_chest(&mut life, &mut w, &mut a, &p);
+            assert!(!a.journal.has(goal));
             pulse(&mut life, &mut w, &a, &p);
             life.equip_dispensed_armor(&mut a);
             assert!(!a.journal.has(goal));
