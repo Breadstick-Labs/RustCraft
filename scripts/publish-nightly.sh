@@ -48,5 +48,6 @@ sha256sum dist/RustCraft-site.tar.gz | sed 's|  dist/RustCraft-site.tar.gz$|  si
 git -C "$manifest" add release.txt site.sha256
 git -C "$manifest" -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Serve $TAG from $SOURCE"
 git -C "$manifest" -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/nightly-site
+bash scripts/refresh-nightly.sh
 node scripts/nightly-site.mjs verify
 echo "[Verified nightly]($site/) · [Play]($site/play/) · [Studio]($site/studio/)" >> "$GITHUB_STEP_SUMMARY"

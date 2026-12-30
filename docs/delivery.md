@@ -24,11 +24,28 @@ If a runner is unavailable, wait for the run to finish and use **Re-run jobs** o
 
 ### Cloudflare Pages configuration
 
-The `rustcraft-nightly` Pages project follows only the `nightly-site` branch of this public repository. Disable preview branches and PR comments, use the repository root and set the output directory to `dist`. No Cloudflare credentials are passed to Actions. The branch stores only a prerelease tag and the SHA-256 of the site archive. Configure this build command in Pages.
+The `rustcraft-nightly` Pages project builds only the `nightly-site` branch of this public repository. Disable preview branches and PR comments, use the repository root and set the output directory to `dist`. No Cloudflare credentials are passed to Actions. The branch stores only a prerelease tag and the SHA-256 of the site archive. Configure this build command in Pages.
 
 ```sh
 mkdir dist && grep -Ex 'nightly-[0-9]+-[0-9]+' release.txt && curl --retry 5 --retry-all-errors -fsSL "https://github.com/Breadstick-Labs/RustCraft/releases/download/$(cat release.txt)/RustCraft-site.tar.gz" -o site.tar.gz && sha256sum -c site.sha256 && tar -xzf site.tar.gz -C dist && test ! -e dist/_worker.js
 ```
+
+### Nightly refresh
+
+Pages did not automatically build pushes from GitHub Actions. After the branch update, [the refresh script](../scripts/refresh-nightly.sh) requests a short-lived GitHub OIDC token. A [dedicated Worker](../scripts/nightly-refresh/index.mjs) verifies the signature, issuer, audience, repository ID and manual workflow identity before calling a single Pages deploy hook. The caller cannot supply a branch or an archive. The publishing job then checks the public site against the build.
+
+For a new installation, create a **Nightly Actions** deploy hook in the nightly Pages project for `nightly-site`. Store its URL only as the Worker's `PAGES_DEPLOY_HOOK` secret. Keep subrequest tracing off because the hook URL is a credential. From the repository root, with Wrangler authenticated to the account, run
+
+```sh
+npm ci --prefix site
+cd scripts/nightly-refresh
+npm ci --ignore-scripts
+node --test
+../../site/node_modules/.bin/wrangler deploy
+../../site/node_modules/.bin/wrangler secret put PAGES_DEPLOY_HOOK
+```
+
+Keep the audience in the Worker and the origin in the refresh script equal to the Worker's HTTPS origin. If a refresh fails after the manifest push, retry the deployment in Pages using the same manifest.
 
 ## First deployment
 
