@@ -11,6 +11,7 @@ mod edit;
 mod exploration;
 mod husbandry;
 mod inventory;
+pub(super) use combat::Combatant;
 pub use edit::{AchievementEdit, Selection};
 pub(super) use exploration::JourneyMarks;
 

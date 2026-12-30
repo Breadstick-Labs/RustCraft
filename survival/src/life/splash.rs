@@ -474,8 +474,10 @@ impl Alchemy {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => {
-                        if actor.apply_hit(instant, 0, false) && owner.is_some() {
-                            actor.attacked_by(*owner);
+                        if actor.apply_hit(instant, 0, false)
+                            && let Some(owner) = *owner
+                        {
+                            actor.attacked_by(Combatant::Player(owner));
                         }
                         actor.vitals.fatal(crate::vitals::FatalHit::Harming);
                     }

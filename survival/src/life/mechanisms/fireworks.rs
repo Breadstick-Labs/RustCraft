@@ -313,8 +313,8 @@ impl Life {
             && damage > 0
             && a.apply_hit(damage, 3, true)
         {
-            if owner.is_some() {
-                a.attacked_by(owner);
+            if let Some(owner) = owner {
+                a.attacked_by(Combatant::Player(owner));
             }
             true
         } else {

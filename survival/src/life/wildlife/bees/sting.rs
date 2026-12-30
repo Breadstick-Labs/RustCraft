@@ -54,6 +54,7 @@ impl Forager {
         }
         let base = if difficulty == Difficulty::Hard { 3 } else { 2 };
         if a.apply_hit(alchemy.attack(e.id, base, false), 0, true) {
+            a.attacked_by(Combatant::Mob(e.id));
             if let Some(venom) = venom(difficulty) {
                 a.apply(venom);
             }
