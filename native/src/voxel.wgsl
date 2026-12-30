@@ -3537,8 +3537,15 @@ struct Particle {
 fn particle_vertex(@builtin(vertex_index) i: u32, @location(0) center: vec4<f32>,
                    @location(1) size: vec4<f32>) -> Particle {
     let corner = weather_uv(i);
-    let uv = (corner - 0.5) * size.xy;
     let right = normalize(camera.sky_rays[0].xyz);
+    // A negative radius marks a lightning segment. Keep the same axis
+    // for both endpoints, even where a branch changes direction.
+    if center.w < 0. {
+        let radius = mix(-center.w, size.w, corner.y);
+        let p = mix(center.xyz, size.xyz, corner.y) + right * radius * (2. * corner.x - 1.);
+        return Particle(project_world(p), vec2(corner.x, -1.), vec2(1.));
+    }
+    let uv = (corner - 0.5) * size.xy;
     let up = select(normalize(camera.sky_rays[1].xyz), vec3(0., 1., 0.), center.w == 0.);
     let p = center.xyz + right * uv.x + up * uv.y;
     let frame = u32(size.w);
@@ -3549,6 +3556,13 @@ fn particle_vertex(@builtin(vertex_index) i: u32, @location(0) center: vec4<f32>
 
 @fragment
 fn particle_material(p: Particle) -> @location(0) vec4<f32> {
+    if p.uv.y < 0. {
+        let x = abs(2. * p.uv.x - 1.);
+        let core = 1. - smoothstep(0.13, 0.17, x);
+        let rim = 1. - smoothstep(0.33, 0.38, x);
+        let color = mix(vec3(0.51, 0.57, 1.), vec3(0.74, 0.84, 1.), rim);
+        return vec4(mix(color, vec3(1.), core), 0.43 * (1. - x) + 0.34 * rim + 0.23 * core);
+    }
     let pixel = textureLoad(items, vec2<i32>(floor(p.uv)), 0);
     return vec4(pixel.rgb * p.tint.x, pixel.a * p.tint.y);
 }
