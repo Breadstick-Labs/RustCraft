@@ -1,7 +1,7 @@
 //! Runtime-only row, derived from the active pack's parent materials.
 //! Follow glaze, then skip the three reserved selectors at the bank boundary.
 //! Each chip is repeated on all sides except the two capped sandstone blocks.
-use super::{Rgba, RgbaImage, grain};
+use super::{Rgba, RgbaImage, Tile, grain};
 use rustcraft_voxel::Block;
 
 const FIRST: u32 = 499;
@@ -80,7 +80,7 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
                 let texel = chip(pack, tile, x, y);
                 let grain = (grain(i as u32, x, y) % 9) as i32 - 4;
                 if i >= 12 {
-                    let [r, g, b] = emerald(i, x as i32, y as i32, texel, grain);
+                    let [r, g, b] = emerald(i, x, y, texel);
                     out[(i as u32 * 16 + x, y)] = Rgba([r, g, b, 255]);
                     continue;
                 }
@@ -97,68 +97,72 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
     out
 }
 
-// Use the pack's stone as the host for both grades. A dark banded
-// grain separates deep deposits even in bright or near-black packs.
-// The storage cube borrows only the local brightness of polished diamond.
-fn emerald(index: usize, x: i32, y: i32, texel: [i32; 3], grain: i32) -> [u8; 3] {
-    let green = [
-        [4, 75, 40],
-        [4, 124, 54],
-        [8, 158, 70],
-        [15, 191, 77],
-        [31, 211, 94],
-        [81, 237, 127],
-        [154, 255, 175],
-        [224, 255, 234],
-    ];
-    let luma = (texel[0] + 2 * texel[1] + texel[2]) / 4;
+const EMERALD: Tile = Tile {
+    colors: &[
+        0x14482e, 0x14632b, 0x18923d, 0x08b144, 0x23da5c, 0x55f877, 0xd5ffe6,
+    ],
+    rows: &[
+        b"................",
+        b"....6...........",
+        b"...53.....63....",
+        b"...21....541....",
+        b".........20.....",
+        b".54....2........",
+        b".21...51.....4..",
+        b"............531.",
+        b"...........220..",
+        b"......64...1....",
+        b".....553........",
+        b"....321......62.",
+        b".52.10.....2.1..",
+        b".1.......542....",
+        b".........21.....",
+        b"................",
+    ],
+};
+
+// A stepped, polished bezel around a broad green table. Carry the
+// lightness of a pack's diamond tile without copying its reflections.
+fn emerald(index: usize, x: u32, y: u32, texel: [i32; 3]) -> [u8; 3] {
     if index == 14 {
-        let rim = x.min(y).min(15 - x).min(15 - y);
+        let green = [
+            [2, 101, 56],
+            [3, 145, 62],
+            [4, 172, 77],
+            [6, 193, 88],
+            [21, 213, 96],
+            [61, 230, 119],
+            [118, 253, 158],
+            [203, 255, 215],
+        ];
+        let rim = x.min(y).min(15 - x).min(15 - y) as usize;
         let bevel = if x + y < 15 {
-            [2, 5, 4, 2, 3, 6, 4, 5]
+            [2, 5, 4, 1, 5, 6, 4, 4]
         } else {
-            [1, 2, 3, 4, 1, 2, 3, 4]
+            [1, 3, 2, 3, 2, 3, 4, 4]
         };
-        let facet = if x == y && matches!(x, 1 | 5) {
-            7
-        } else {
-            bevel[rim as usize]
+        let facet = match (x, y) {
+            (1, 1..=2) | (2, 1) | (5, 5) => 7,
+            (1, 5) | (5, 1) | (9, 9) => 5,
+            (2, 3..=5) | (3..=5, 2) | (6, 6..=8) | (7, 6) => 6,
+            _ => bevel[rim],
         };
-        return green[facet].map(|v| (v + (luma - 160) / 6 + grain).clamp(0, 255) as u8);
+        let luma = (texel[0] + 2 * texel[1] + texel[2]) / 4;
+        return green[facet].map(|v| (v + (luma - 185) / 6).clamp(0, 255) as u8);
     }
     let deep = index == 13;
     let (u, v) = if deep { (15 - y, x) } else { (x, y) };
-    for (left, top, size) in [
-        (2, 1, 2),
-        (10, 2, 3),
-        (6, 5, 2),
-        (1, 8, 3),
-        (12, 9, 2),
-        (7, 11, 3),
-    ] {
-        let (a, b) = (u - left, v - top);
-        if (0..size).contains(&a) && (0..size).contains(&b) {
-            let facet = if size == 2 {
-                [6, 3, 2, 0][(b * 2 + a) as usize]
-            } else {
-                [3, 7, 2, 5, 4, 1, 1, 2, 0][(b * 3 + a) as usize]
-            };
-            return green[facet].map(|v| v as u8);
-        }
+    if let Some(gem) = EMERALD.sample(u, v) {
+        return gem;
     }
-    let shade = if deep {
-        let course = (x + (y / 4) * 3) % 8;
-        let edge = match (course, y % 4) {
-            (0, _) | (_, 3) => -19,
-            (1, _) | (_, 0) => 12,
-            _ => -2,
-        };
-        24 + luma / 3 + edge
-    } else {
-        53 + 3 * luma / 5
-    } + grain;
-    let cast = if deep { [0, 1, 7] } else { [1, 0, -1] };
-    cast.map(|c| (shade + c).clamp(0, 255) as u8)
+    if deep {
+        let host = super::quarry::slate(0, x, y);
+        let reference = super::geology::pixel(1, 0, x, y);
+        return std::array::from_fn(|c| {
+            (i32::from(host[c]) + (texel[c] - i32::from(reference[c])) / 4).clamp(0, 255) as u8
+        });
+    }
+    texel.map(|v| v as u8)
 }
 
 fn carving(index: usize, x: i32, y: i32) -> i32 {
