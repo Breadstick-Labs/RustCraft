@@ -330,7 +330,7 @@ impl Life {
                 );
             };
             for p in players.iter().filter(|p| p.active && p.vulnerable) {
-                test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                test(BodyHit::Player(p.owner), p.feet, 0.3, p.height);
             }
             let source = self
                 .sentries

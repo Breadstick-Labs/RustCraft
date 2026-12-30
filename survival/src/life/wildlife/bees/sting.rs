@@ -48,7 +48,7 @@ impl Forager {
             || a.blocking()
             || !e
                 .collision_body()
-                .is_some_and(|me| reaches(w, me, feet, 0.3, 1.8))
+                .is_some_and(|me| reaches(w, me, feet, 0.3, a.body_height()))
         {
             return;
         }

@@ -978,6 +978,14 @@ impl Explorer {
         self.mount.is_none() && (self.interaction.gliding || self.interaction.crawling)
     }
 
+    fn body_height(&self) -> f32 {
+        if self.prone() {
+            rustcraft_voxel::player::PRONE_HEIGHT
+        } else {
+            rustcraft_voxel::player::HEIGHT
+        }
+    }
+
     fn eye_height(&self, sneaking: bool) -> f32 {
         if self.craft_ticket().is_some() {
             // The hull origin is 0.45 below the simulation anchor.
@@ -2276,7 +2284,7 @@ impl Life {
             self.alchemy.live_actor(a, feet, self.rules.pvp);
             self.tick_effects(a, feet);
             self.collect_experience(a, feet);
-            if w.sulfur_gas(feet, 0.3, 1.8) {
+            if w.sulfur_gas(feet, 0.3, a.body_height()) {
                 a.apply(crate::alchemy::SULFUR_GAS);
             }
             self.collect_drops(a, feet);
@@ -2641,7 +2649,7 @@ impl Life {
                 && self.families.carried.get(&e.id) == Some(&Stack::one(4230))
                 && [0, 2].into_iter().all(|i| (e.at[i] - feet[i]).abs() < 0.79)
                 && feet[1] < e.at[1] + 0.98
-                && e.at[1] < feet[1] + 1.8
+                && e.at[1] < feet[1] + a.body_height()
                 && a.frost_walker().is_none()
                 && a.gear
                     .active(crate::alchemy::Effect::FireResistance)

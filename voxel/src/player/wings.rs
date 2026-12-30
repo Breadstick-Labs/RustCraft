@@ -56,7 +56,8 @@ impl Player {
         }
     }
 
-    pub(super) fn height(&self) -> f32 {
+    /// Vertical extent of the current player, including a low landing.
+    pub fn height(&self) -> f32 {
         if self.prone() { PRONE_HEIGHT } else { HEIGHT }
     }
 

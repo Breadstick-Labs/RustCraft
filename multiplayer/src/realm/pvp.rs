@@ -64,7 +64,7 @@ pub(super) fn melee(
                     dir.to_array(),
                     online[&id].player.feet,
                     0.4,
-                    1.9,
+                    online[&id].player.height() + 0.1,
                 )?;
                 // A second player can occupy the same spawn. Ignore a box
                 // containing the camera so both can mine out of it.
@@ -927,6 +927,32 @@ mod tests {
             realm.layers.get_mut(&Dimension::Overworld).unwrap(),
         );
         assert!(realm.online[&a].input.command.is_none());
+    }
+
+    #[test]
+    fn a_level_attack_clears_a_glider_but_a_low_attack_connects() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = melee_arena(dir.path())?;
+        let [a, b] = [[1; 32], [2; 32]];
+        let members = BTreeSet::from([a, b]);
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        let target = &mut realm.online.get_mut(&b).unwrap().player;
+        target.relocate([3.5, 110.2, 0.5]);
+        assert!(
+            target
+                .glide_step(&mut layer.world, true, false, false)
+                .unwrap()
+                .airborne
+        );
+        for pitch in [0., -0.36] {
+            let source = realm.online.get_mut(&a).unwrap();
+            source.input.command = Some(Command::Attack);
+            source.player.yaw = std::f32::consts::FRAC_PI_2;
+            source.player.pitch = pitch;
+            melee(&mut realm.online, &mut realm.explorers, &members, layer);
+            assert_eq!(realm.online[&a].input.command.is_none(), pitch < 0.);
+        }
+        Ok(())
     }
 
     #[test]
