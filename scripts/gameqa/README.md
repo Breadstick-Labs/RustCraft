@@ -73,6 +73,8 @@ Exit 0 with `ok: true` means every selected check passed. On failure, use the er
 
 For example, `python3 scripts/gameqa/integration.py --only farm` runs one browser case. Use `--only world` for the Rust tests. A focused pass covers only the selected work. Rerun the suite on the corrected combined revision before handoff.
 
+To check achievement timing, `--only world` includes [both routes from an empty pack to a diamond](journal/opening.rs). One player collects the first log before opening the pack. The other opens the pack first. Both runs check the journal on every tick, including saves just before pickups, during smelting and with recipe results on the cursor. The other [journal journeys](journal.rs) cover simultaneous pickups, habitat visits, falls, levitation, hunting and breeding.
+
 ### Extend coverage
 
 These checks sample specific Survival paths and rendered desktop and compact touch layouts. They do not establish multiplayer, other display layouts or artistic intent. A green run needs no manual playthrough or image review. Reserve human input for intentional design choices.
