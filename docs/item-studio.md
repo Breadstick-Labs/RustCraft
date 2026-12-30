@@ -41,7 +41,7 @@ The inspector uses the selected variant. Compare wood slab `44:2` (150 fuel tick
 
 Select **Placed states** to browse the serialized registry, or type `#` followed by a state number to enter that list. Clear the search to step through orientations, fill levels and growth stages with the arrow keys. In this scope a bare number also selects a state. Search for an exact material such as `35:2` to see just the matching variant. The other views show that material stack. **Browse material stack** returns to the item list. `#0` shows the empty stage and has no inventory stack.
 
-Search **Placed states** for `snow layers 6`, `vines west up north`, `frame facing west`, `wire dot lit` or `tnt unstable`. The short captions show the pose. For example, `#78` is one layer of snow and `#11790` is six layers. Both use stack `78:0`. See the [placement and harvesting guide](v1/fieldcraft.md#snow-vines-and-portal-frames) to try these blocks in a world.
+Search **Placed states** for `snow layers 6`, `vines west up north`, `frame facing west`, `wire dot lit` or `tnt unstable`. The short captions show the pose. For example, `#78` is one layer of snow and `#11790` is six layers. Both use stack `78:0`. Search for `repeater facing east unpowered` to inspect `#12111`. Compare it with `#12115` to see the same repeater when powered.
 
 | Control | Action |
 | --- | --- |
