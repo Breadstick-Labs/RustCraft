@@ -77,6 +77,16 @@ impl PortalEyes {
         self.inserted.contains(&pos)
     }
     pub fn insert(&mut self, w: &mut World, p: Pos) -> InsertResult {
+        let result = self.fill_frame(w, p);
+        if let InsertResult::Opened(center) = result {
+            portals::open_end(w, center);
+        }
+        result
+    }
+
+    /// Record the eye and identify the opening before changing its terrain.
+    /// During play Life needs the original blocks to release their contents.
+    pub(crate) fn fill_frame(&mut self, w: &mut World, p: Pos) -> InsertResult {
         if w.get(p[0], p[1], p[2]).launch_id() != 120 {
             return InsertResult::Invalid;
         }
@@ -86,13 +96,8 @@ impl PortalEyes {
         if let Some((center, frames)) = portals::end_frame(w, p)
             && frames.iter().all(|cell| self.inserted.contains(cell))
         {
-            portals::open_end(w, center);
-            // The field replaces nine cells directly, bypassing Life::change.
-            let [x, y, z] = center;
-            for dx in -1..=1 {
-                for dz in -1..=1 {
-                    self.forget([x + dx, y, z + dz]);
-                }
+            for cell in portals::end_interior(center) {
+                self.forget(cell);
             }
             return InsertResult::Opened(center);
         }
