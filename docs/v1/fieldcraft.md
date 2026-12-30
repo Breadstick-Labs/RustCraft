@@ -118,6 +118,12 @@ The same snow layer item makes both of these drifts. Use another layer on the to
 
 A lower slab shades the soil directly below it even when its top is in full sun. Grass survives under an upper slab or a single snow layer. Two layers smother it. Place a torch beside a shelf to see its solid back block the light.
 
+## Keeping a fire contained
+
+Check the space above a fireplace as well as the blocks touching it. A flame can start another fire in empty space up to four blocks above, one block below or one block to either side, including diagonals. The new flame needs fuel against one of its six faces. Leave extra room for wooden ceilings and beams. Netherrack can keep throwing sparks even with a stone floor around it.
+
+Hay catches sparks easily. Dried kelp is less likely to draw a spark but burns away faster in direct contact. Dead bushes and dandelions feed a fire. Their potted versions and shelf mushrooms are safe. Waterlogged blocks resist both effects.
+
 ## Sounds and switches
 
 A note block keeps its pitch when you change the block under it. Leave the space above clear and try these supports.
@@ -135,11 +141,15 @@ Put a creeper, dragon, piglin, skeleton, wither skeleton or zombie head on top t
 
 Use a piece of dust with no connections to change a cross into a dot. Connect a neighboring wire to see it rejoin the circuit. Try a sticky piston with a block in front of it. A pulse of one or two game ticks pushes the block and leaves it there. Hold power for at least three ticks to pull the block back when power stops.
 
+Aim a piston at a door with room for a drop. It breaks the door, including an iron door. Hitting both halves of a door or a tall flower with two slime blocks still gives one item. Pistons also break scaffolding, icicles, pointed dripstone and sulfur spikes.
+
 Place a repeater facing along a wire to carry the signal forward. Its output direction stays visible when it lights up. A powered repeater can lock another repeater from the side. Older repeaters keep working with the direction saved in their circuit.
 
 A powered dust line running past a bell stays silent. Point the line at the bell to ring it. The same direction check applies to doors, trapdoors, fence gates, powered and activator rails, rail junctions, shelves, heads, hoppers, TNT and big dripleaves. A powered block beside a hopper can still lock it.
 
 Check older storage circuits before relying on their locks. Remove valuable items in the previous version or test in a copy first. A hopper beside a passing wire can now move items. Turn the wire toward the hopper or lock it with a lever.
+
+On the tick a loose item expires, a hopper minecart can pick it up only if the cart was already in the world when the item dropped. A stationary hopper misses that item and tries the next one. Items saved before the upgrade keep their previous cart priority.
 
 For a row of pistons, run dust on a row of stone beside the pistons. Each stone carries power from the dust above it to the piston at its side. A line running past newly placed pistons, dispensers and note blocks no longer powers them from the side. New wooden trapdoors ignore dust directly beneath them. Devices saved with the older behavior keep it until replaced.
 
