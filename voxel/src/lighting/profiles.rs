@@ -7,6 +7,7 @@ pub(super) const fn directional(b: Block) -> bool {
     b.is_lower_slab()
         || b.is_upper_slab()
         || b.stair().is_some()
+        || b.is_wood_shelf()
         || matches!(
             b.launch_id(),
             34 | 60 | 116 | 120 | 149 | 185 | 4285 | 4290 | 4329 | 4332 | 4333
@@ -15,13 +16,14 @@ pub(super) const fn directional(b: Block) -> bool {
 }
 
 pub(super) const fn side_plate(b: Block) -> bool {
-    matches!(
-        b,
-        Block::PistonHeadEast
-            | Block::PistonHeadWest
-            | Block::PistonHeadSouth
-            | Block::PistonHeadNorth
-    )
+    b.is_wood_shelf()
+        || matches!(
+            b,
+            Block::PistonHeadEast
+                | Block::PistonHeadWest
+                | Block::PistonHeadSouth
+                | Block::PistonHeadNorth
+        )
 }
 
 // Leave real emitters queued, including any with the same level as
@@ -83,6 +85,10 @@ pub(super) fn resolve(
 
 // Stairs and half-height profiles always fill at least four octants.
 // Reserve 1..=6 for thinner plates that close just one face, in STEPS order.
+// A floor at least 3/4 high can also meet the edge of an upward piston.
+const HIGH_FLOOR: u8 = 7;
+const TOP_PLATE: u8 = 6;
+
 pub(super) fn mask(block: Block, neighbors: impl FnOnce() -> [Block; 4]) -> u8 {
     if let Some(stair) = block.stair() {
         return stair.octants(neighbors());
@@ -93,7 +99,14 @@ pub(super) fn mask(block: Block, neighbors: impl FnOnce() -> [Block; 4]) -> u8 {
         Block::PistonHeadNorth => 3,
         Block::PistonHeadSouth => 4,
         Block::PistonHeadDown => 5,
-        Block::PistonHeadUp | Block::PistonHead => 6,
+        Block::PistonHeadUp | Block::PistonHead => TOP_PLATE,
+        // A wood shelf is solid at the back, opposite the storage face.
+        _ if block.is_wood_shelf() => [4, 1, 3, 2][block.storage_turn() as usize],
+        _ if matches!(block.launch_id(), 60 | 116 | 120 | 185)
+            || matches!(block.snow_layers(), Some(6..=7)) =>
+        {
+            HIGH_FLOOR
+        }
         _ if matches!(block.launch_id(), 4285 | 4290)
             || matches!(block.snow_layers(), Some(1..=3)) =>
         {
@@ -106,7 +119,9 @@ pub(super) fn mask(block: Block, neighbors: impl FnOnce() -> [Block; 4]) -> u8 {
 
 #[inline]
 fn face(mask: u8, direction: usize) -> u8 {
-    if (1..=6).contains(&mask) {
+    if mask == HIGH_FLOOR {
+        0x0f
+    } else if (1..=6).contains(&mask) {
         if usize::from(mask) == direction + 1 {
             0xff
         } else {
@@ -124,6 +139,9 @@ fn face(mask: u8, direction: usize) -> u8 {
 pub(super) fn open(a: u8, b: u8, direction: usize) -> bool {
     if a | b == 0 {
         return true;
+    }
+    if direction < 4 && matches!((a, b), (HIGH_FLOOR, TOP_PLATE) | (TOP_PLATE, HIGH_FLOOR)) {
+        return false;
     }
     let a = face(a, direction);
     let b = face(b, direction ^ 1);

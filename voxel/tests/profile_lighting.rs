@@ -1,7 +1,7 @@
 use rustcraft_voxel::{
-    Block::*,
+    Block::{self, *},
     ChunkPos, World,
-    lighting::{ColumnLight, receives_block_light},
+    lighting::{ColumnLight, passes_sky, receives_block_light, receives_sky},
 };
 
 #[test]
@@ -62,8 +62,12 @@ fn single_profiles_shade_the_shaft_but_the_open_top_receives_sky() {
         (PistonHeadEast, 15, 15),
         (PistonHeadWest, 15, 15),
         (PistonHeadNorth, 15, 15),
+        (OakShelf, 15, 15),
+        (Block::wood_shelf(5, 3, 4, true), 12, 12),
         (PistonHeadSouth, 15, 15),
     ] {
+        assert_eq!(receives_sky(roof), top == 15, "{roof:?}");
+        assert_eq!(passes_sky(roof), below == 15, "{roof:?}");
         world.set(8, 116, 8, roof);
         assert_eq!(world.light_at([8, 115, 8], 15), below, "{roof:?}");
         let light = ColumnLight::build(world.column(ChunkPos::at(8, 8)), [None; 8]);
@@ -109,6 +113,13 @@ fn both_channels_require_an_open_quarter_on_each_shared_face() {
         (PistonHeadWest, Air, 0, 0),
         (PistonHeadUp, PistonHeadDown, 12, 11),
         (PistonHeadNorth, PistonHeadSouth, 12, 11),
+        (PistonHeadUp, SnowLayer5, 12, 11),
+        (PistonHeadUp, SnowLayer6, 0, 0),
+        (Farmland, PistonHeadUp, 0, 0),
+        (Stonecutter, PistonHeadUp, 12, 11),
+        (OakShelf, Block::wood_shelf(8, 2, 3, false), 12, 11),
+        (Block::wood_shelf(1, 1, 1, false), Air, 0, 0),
+        (Air, Block::wood_shelf(0, 3, 0, false), 0, 0),
         (DragonEgg, SnifferEgg, 12, 11),
         (SlimeBlock, ShulkerBox, 12, 11),
         (Stonecutter, Lectern, 12, 11),
@@ -135,6 +146,18 @@ fn both_channels_require_an_open_quarter_on_each_shared_face() {
             );
             assert!(!receives_block_light(&w, p, 12));
         }
+    }
+}
+
+#[test]
+fn a_drift_can_close_the_last_gap_between_the_light_and_the_weather_site() {
+    let mut w = passage();
+    w.set(-1, 116, -1, UpperBrickSlab);
+    let p = [0, 116, -1];
+    for (drift, expected) in [(SnowLayer3, 12), (SnowLayer4, 0), (SnowLayer, 12)] {
+        w.set(0, 116, -1, drift);
+        assert_eq!(w.light_at(p, 0), expected, "{drift:?}");
+        assert_eq!(receives_block_light(&w, p, 12), expected == 12, "{drift:?}");
     }
 }
 

@@ -174,7 +174,7 @@ pub const fn opacity(b: Block) -> u8 {
     }
 }
 // Use a temporary emission to put shaped cells on the existing work
-// queue. Only a sideways piston plate leaves the vertical shaft open.
+// queue. Side plates leave the vertical shaft open.
 const PROFILE: u8 = 2;
 // Compute the table once per process. Constant evaluation of shape rules
 // for every saved pose would repeat at compile time for each build target.
@@ -183,7 +183,7 @@ static OPTICS: std::sync::LazyLock<[u8; Block::ALL.len()]> = std::sync::LazyLock
     for &block in Block::ALL {
         table[block as usize] = if profiles::directional(block) {
             if profiles::side_plate(block) {
-                PROFILE
+                (opacity(block) << 4) | PROFILE
             } else {
                 0xf0 | PROFILE
             }
@@ -194,10 +194,24 @@ static OPTICS: std::sync::LazyLock<[u8; Block::ALL.len()]> = std::sync::LazyLock
     table
 });
 
-// The open-sky shortcut and cache invalidation must also consider
-// directionality, including turns induced by adjacent stair placements.
-pub(crate) fn passes_sky(b: Block) -> bool {
+/// Does a column of full skylight pass straight through this cell?
+pub fn passes_sky(b: Block) -> bool {
     OPTICS[b as usize] >> 4 == 0
+}
+
+// Stair turns change side openings but never seal the partial vertical face.
+fn open_vertical(b: Block, dir: usize) -> bool {
+    !profiles::directional(b) || profiles::open(profiles::mask(b, || [Block::Air; 4]), 0, dir)
+}
+
+/// Can full skylight enter the cell through its top face?
+pub fn receives_sky(b: Block) -> bool {
+    opacity(b) == 0 && open_vertical(b, 5)
+}
+
+/// Can any light get through the bottom face to the soil underneath?
+pub fn lights_soil(b: Block) -> bool {
+    opacity(b) < 15 && open_vertical(b, 4)
 }
 
 pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
@@ -240,7 +254,24 @@ fn incoming<const WIDTH: usize, const CAP: usize>(
     let r = WIDTH / 2;
     let mut seen = [[[false; WIDTH]; WIDTH]; WIDTH];
     seen[r][r][r] = true;
+    let mask_at = |p: [i32; 3], block| {
+        if !profiles::directional(block) {
+            return 0;
+        }
+        profiles::mask(block, || {
+            [0, 1, 2, 3].map(|k| {
+                let d = DIRS[k];
+                world
+                    .loaded_block(std::array::from_fn(|j| p[j] + d[j]))
+                    .unwrap_or(Block::Air)
+            })
+        })
+    };
     let mut queue = [([0; 3], 0); CAP];
+    // A snow drift can already close the receiving face of the first step.
+    if let Some(block) = world.loaded_block(origin) {
+        queue[0].1 = mask_at(origin, block);
+    }
     let (mut start, mut end) = (0, 1);
     for required in minimum + 1..=15 {
         let frontier = end;
@@ -259,18 +290,7 @@ fn incoming<const WIDTH: usize, const CAP: usize>(
                 let Some(block) = world.loaded_block(p) else {
                     continue;
                 };
-                let other = if profiles::directional(block) {
-                    profiles::mask(block, || {
-                        [0, 1, 2, 3].map(|k| {
-                            let d = DIRS[k];
-                            world
-                                .loaded_block(std::array::from_fn(|j| p[j] + d[j]))
-                                .unwrap_or(Block::Air)
-                        })
-                    })
-                } else {
-                    0
-                };
+                let other = mask_at(p, block);
                 if !profiles::open(mask, other, dir) {
                     continue;
                 }
@@ -525,7 +545,11 @@ mod tests {
             let entry = OPTICS[block as usize];
             if profiles::directional(block) {
                 assert_eq!(entry & 15, PROFILE, "{block:?}");
-                assert_eq!(passes_sky(block), profiles::side_plate(block), "{block:?}");
+                assert_eq!(
+                    passes_sky(block),
+                    profiles::side_plate(block) && opacity(block) == 0,
+                    "{block:?}"
+                );
                 assert!(changes_occlusion(block, block), "{block:?}");
             } else {
                 assert_eq!(entry >> 4, opacity(block), "{block:?}");
