@@ -137,6 +137,128 @@ const DEVICE: Cell = [15, 110, 16];
 const TARGET: Cell = [15, 110, 15];
 const SWITCH: Cell = [15, 111, 16];
 
+fn egg_outlet(meta: u64, count: u8) -> (Life, World) {
+    let (mut life, mut w) = (Life::default(), World::new(915));
+    for (p, b) in [(DEVICE, Block::Dispenser), (SWITCH, Block::Lever)] {
+        w.set(p[0], p[1], p[2], b);
+        life.machines.edit(&mut w, p, [0., 0., -1.], [0, -1, 0]);
+    }
+    for x in 13..=17 {
+        for z in 12..=17 {
+            w.set(x, 109, z, Block::Stone);
+        }
+    }
+    for _ in 0..count {
+        assert!(life.machines.load_dispenser(&mut w, DEVICE, 383, meta, 64));
+    }
+    (life, w)
+}
+
+fn toggle_egg_outlet(life: &mut Life, w: &mut World) {
+    assert!(life.machines.interact(w, SWITCH, life.time));
+    for _ in 0..5 {
+        life.time += 1;
+        life.step_machines(w, &[]);
+    }
+}
+
+#[test]
+fn failed_hatches_keep_the_first_slot_and_retry_exactly_one_egg_after_reload() {
+    for (kind, count, blocked) in [
+        (Creature::Sheep, 1, true),
+        (Creature::Horse, 2, true),
+        (Creature::Wither, 2, false),
+    ] {
+        let meta = u64::from(kind.egg().unwrap().meta);
+        let (mut life, mut w) = egg_outlet(meta, count);
+        assert!(life.machines.load_dispenser(&mut w, DEVICE, 4, 0, 64));
+        if blocked {
+            w.set(TARGET[0], TARGET[1], TARGET[2], Block::Stone);
+        } else {
+            life.rules.difficulty = Difficulty::Peaceful;
+        }
+        toggle_egg_outlet(&mut life, &mut w);
+        assert!(
+            life.machines
+                .audible_devices(life.time, center(DEVICE))
+                .any(|event| event.sound == rustcraft_voxel::machines::DeviceSound::Dispense)
+        );
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert!(life.entities.is_empty(), "{kind:?}");
+        assert!(
+            life.machines
+                .dispenser_stacks(DEVICE)
+                .eq([(383, meta, count), (4, 0, 1)])
+        );
+
+        w.set(TARGET[0], TARGET[1], TARGET[2], Block::Air);
+        life.rules.difficulty = Difficulty::Normal;
+        toggle_egg_outlet(&mut life, &mut w);
+        toggle_egg_outlet(&mut life, &mut w);
+        assert_eq!(life.entities.len(), 1, "{kind:?}");
+        assert!(matches!(life.entities[0].body, Body::Creature(k) if k == kind));
+        let mut remaining = life.machines.dispenser_stacks(DEVICE);
+        if count > 1 {
+            assert_eq!(remaining.next(), Some((383, meta, count - 1)));
+        }
+        assert!(remaining.eq([(4, 0, 1)]));
+    }
+}
+
+#[test]
+fn a_replacement_dispenser_cannot_claim_the_previous_egg_pulse() {
+    let (mut life, mut w) = egg_outlet(91, 2);
+    assert!(life.machines.interact(&mut w, SWITCH, 0));
+    for tick in 1..=5 {
+        life.machines.tick(&mut w, tick);
+    }
+    assert!(matches!(
+        life.machines.clone().take_effects().as_slice(),
+        [Effect::Dispense {
+            at: TARGET,
+            item: 383,
+            meta: 91,
+            ..
+        }]
+    ));
+    // Replace the dispenser after the circuit has fired but before Life
+    // processes its effects. Even an identical front slot has a new owner.
+    w.set(DEVICE[0], DEVICE[1], DEVICE[2], Block::Dispenser);
+    life.machines
+        .edit(&mut w, DEVICE, [0., 0., -1.], [0, -1, 0]);
+    assert!(life.machines.load_dispenser(&mut w, DEVICE, 383, 91, 64));
+    life.time = 6;
+    life.step_machines(&mut w, &[]);
+    assert!(life.machines.dispenser_stacks(DEVICE).eq([(383, 91, 1)]));
+    assert_eq!(life.entities.len(), 1);
+    assert!(matches!(
+        life.entities[0].body,
+        Body::Drop(Stack {
+            id: 383,
+            meta: 91,
+            count: 2
+        })
+    ));
+    assert!(life.machines.take_spills().is_empty());
+}
+
+#[test]
+fn dragon_eggs_wait_for_monster_permission_but_can_summon_on_peaceful() {
+    let meta = u64::from(crate::eggs::DRAGON);
+    let (mut life, mut w) = egg_outlet(meta, 1);
+    life.rules.difficulty = Difficulty::Peaceful;
+    life.rules.spawn_monsters = false;
+    toggle_egg_outlet(&mut life, &mut w);
+    assert!(life.encounter.summons.is_empty());
+    assert!(life.entities.is_empty());
+    assert!(life.machines.dispenser_stacks(DEVICE).eq([(383, meta, 1)]));
+    life.rules.spawn_monsters = true;
+    toggle_egg_outlet(&mut life, &mut w);
+    toggle_egg_outlet(&mut life, &mut w);
+    assert_eq!(life.encounter.summons.len(), 1);
+    assert!(life.machines.stored_stacks().next().is_none());
+}
+
 fn pulse_containers(target: Block, loads: &[(u16, u8)]) -> (Life, Block) {
     let mut world = World::new(915);
     let mut life = Life::default();

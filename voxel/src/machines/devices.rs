@@ -174,9 +174,14 @@ impl Machines {
                         meta: slot.1,
                         direction: n.facing,
                     });
-                    slot.2 -= 1;
-                    if slot.2 == 0 {
-                        n.magazine.remove(0);
+                    if slot.0 == SPAWN_EGG && n.facing != [0; 3] {
+                        // Only the host can check difficulty and room for a body.
+                        n.egg_ready = true;
+                    } else {
+                        slot.2 -= 1;
+                        if slot.2 == 0 {
+                            n.magazine.remove(0);
+                        }
                     }
                     self.emit(time, p, DeviceSound::Dispense);
                 } else {
@@ -263,6 +268,8 @@ impl Machines {
             || b.is_shulker_box()
             || b.is_straw_bed()
             || b.is_meadow()
+            || b.spike_profile().is_some()
+            || b.scaffolding().is_some()
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255 | 4367..=4371 | 4374 | 4376 | 4385 | 4387)
             || b.is_aquatic_plant()
             || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
@@ -275,8 +282,8 @@ impl Machines {
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
-                6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 4284 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
+                6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 64 | 65 | 69..=72
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 4284 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -297,7 +304,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 120 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380..=4384
+                    ..=63 | 68 | 90 | 117 | 120 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380..=4384
             )
             && !matches!(
                 b,
@@ -314,7 +321,11 @@ impl Machines {
     }
 
     pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
-        if let Some((other, expected)) = block.door_partner(p).or_else(|| block.bed_partner(p))
+        if let Some((other, expected)) = block
+            .door_partner(p)
+            .or_else(|| block.bed_partner(p))
+            .or_else(|| block.meadow_partner(p))
+            && w.contains_y(other[1])
             && read(w, other) == expected
         {
             self.remove_node(other);

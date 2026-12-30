@@ -1347,7 +1347,7 @@ impl Life {
                 fallen.push(e.clone());
             }
             if let Body::Drop(item) = e.body
-                && (e.health == 0 || e.age >= if item.id == 689 { 12_000 } else { 6000 })
+                && (e.health == 0 || e.age >= pickups::lifetime(item.id))
             {
                 if e.health == 0 && e.at[1] >= w.min_y() as f32 - 64. {
                     if let Some(slots) = self.shulkers.take(item) {
@@ -1991,13 +1991,14 @@ impl Life {
                     }
                     mobs.push((index, mob));
                 }
-            } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
+            } else if let Body::Drop(stack) = e.body
+                && active(e.at, players)
+            {
                 let previous = cell(e.at);
                 let landed = self.pickups.advance(w, e);
                 // Apply contact after movement, before stacking or collection.
                 // The normal death pass owns nested items and payload cleanup.
-                if let Body::Drop(stack) = e.body
-                    && !stack.resists_fire()
+                if !stack.resists_fire()
                     && rustcraft_voxel::player::body_contact(e.at, 0.125, 0.25, |p| {
                         w.loaded_block(p).unwrap_or(Block::Air)
                     })
@@ -2010,7 +2011,7 @@ impl Life {
                 }
                 if landed {
                     let [x, y, z] = cell(e.at);
-                    if matches!(e.body,Body::Drop(s) if !matches!(s.id,35|171))
+                    if !matches!(stack.id, 35 | 171)
                         && w.loaded_block([x, y - 1, z])
                             .is_some_and(|b| !matches!(b.launch_id(), 35 | 171))
                     {
@@ -2018,7 +2019,7 @@ impl Life {
                     }
                     self.environment.step_on_ore(w, now, e.at);
                 }
-                if e.age < 6000 || matches!(e.body,Body::Drop(s) if s.id==689 && e.age<12_000) {
+                if e.age < pickups::lifetime(stack.id) {
                     drops.push(index);
                     regroup |=
                         landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));

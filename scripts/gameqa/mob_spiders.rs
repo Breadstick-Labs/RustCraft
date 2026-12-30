@@ -28,16 +28,18 @@ fn spider_egg(seed: u64, meta: u64, peaceful: bool) -> Game {
     if peaceful {
         g.life.rules.difficulty = rustcraft_survival::Difficulty::Peaceful;
     }
-    g.actor.pack.items.belt[0] = Some(Stack {
+    let egg = Stack {
         meta,
         ..Stack::one(383)
-    });
+    };
+    g.actor.pack.items.belt[0] = Some(egg);
     g.player.pitch = -0.68;
     g.press(0, Command::Use);
-    assert!(g.actor.pack.items.belt[0].is_none());
+    assert_eq!(g.actor.pack.items.belt[0], peaceful.then_some(egg));
     g.life.rules.spawn_monsters = false;
     g.actor.mode = rustcraft_survival::progress::Mode::Creative;
     g.reload();
+    assert_eq!(g.actor.pack.items.belt[0], peaceful.then_some(egg));
     g
 }
 

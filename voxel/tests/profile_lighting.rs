@@ -1,4 +1,8 @@
-use rustcraft_voxel::{Block::*, ChunkPos, World, lighting::ColumnLight};
+use rustcraft_voxel::{
+    Block::{self, *},
+    ChunkPos, World,
+    lighting::{ColumnLight, passes_sky, receives_block_light, receives_sky},
+};
 
 #[test]
 fn single_profiles_shade_the_shaft_but_the_open_top_receives_sky() {
@@ -28,7 +32,42 @@ fn single_profiles_shade_the_shaft_but_the_open_top_receives_sky() {
         (DoubleMudBrickSlab, 0, 0),
         (MudBricks, 0, 0),
         (Glass, 15, 15),
+        (DragonEgg, 15, 15),
+        (SnifferEgg, 15, 15),
+        (Cactus, 15, 15),
+        (Ice, 14, 14),
+        (ShulkerBox, 14, 14),
+        (BlackShulkerBox, 14, 14),
+        (TestInstanceBlock, 14, 14),
+        (SlimeBlock, 14, 14),
+        (PowderSnow, 14, 14),
+        (ChorusFlower, 14, 14),
+        (ChorusPlant, 14, 14),
+        (SculkShrieker, 14, 0),
+        (SculkSensor, 15, 0),
+        (CalibratedSculkSensor, 15, 0),
+        (Stonecutter, 15, 0),
+        (Lectern, 15, 0),
+        (Farmland, 15, 0),
+        (DirtPath, 15, 0),
+        (SnowLayer, 15, 0),
+        (SnowLayer6, 15, 0),
+        (SnowLayer8, 0, 0),
+        (DaylightDetector, 15, 0),
+        (EndPortalFrame, 15, 0),
+        (EnchantingTable, 15, 0),
+        (PistonHead, 0, 0),
+        (PistonHeadDown, 15, 0),
+        (PistonHeadUp, 0, 0),
+        (PistonHeadEast, 15, 15),
+        (PistonHeadWest, 15, 15),
+        (PistonHeadNorth, 15, 15),
+        (OakShelf, 15, 15),
+        (Block::wood_shelf(5, 3, 4, true), 12, 12),
+        (PistonHeadSouth, 15, 15),
     ] {
+        assert_eq!(receives_sky(roof), top == 15, "{roof:?}");
+        assert_eq!(passes_sky(roof), below == 15, "{roof:?}");
         world.set(8, 116, 8, roof);
         assert_eq!(world.light_at([8, 115, 8], 15), below, "{roof:?}");
         let light = ColumnLight::build(world.column(ChunkPos::at(8, 8)), [None; 8]);
@@ -70,6 +109,23 @@ fn both_channels_require_an_open_quarter_on_each_shared_face() {
         (MudBrickStairsNorth, BrickStairsNorth, 12, 11),
         (MudBrickStairsNorth, BrickStairs, 0, 0),
         (WetMudBrickStairsNorth, Air, 10, 9),
+        (PistonHeadEast, Air, 0, 0),
+        (PistonHeadWest, Air, 0, 0),
+        (PistonHeadUp, PistonHeadDown, 12, 11),
+        (PistonHeadNorth, PistonHeadSouth, 12, 11),
+        (PistonHeadUp, SnowLayer5, 12, 11),
+        (PistonHeadUp, SnowLayer6, 0, 0),
+        (Farmland, PistonHeadUp, 0, 0),
+        (Stonecutter, PistonHeadUp, 12, 11),
+        (OakShelf, Block::wood_shelf(8, 2, 3, false), 12, 11),
+        (Block::wood_shelf(1, 1, 1, false), Air, 0, 0),
+        (Air, Block::wood_shelf(0, 3, 0, false), 0, 0),
+        (DragonEgg, SnifferEgg, 12, 11),
+        (SlimeBlock, ShulkerBox, 12, 11),
+        (Stonecutter, Lectern, 12, 11),
+        (EndPortalFrame, Farmland, 12, 11),
+        (SnowLayer, UpperBrickSlab, 12, 11),
+        (SnowLayer4, UpperBrickSlab, 0, 0),
         (Air, Air, 12, 11),
     ] {
         w.set(-1, 116, -1, first);
@@ -80,6 +136,28 @@ fn both_channels_require_an_open_quarter_on_each_shared_face() {
             (sky, torch),
             "{first:?}, {second:?}"
         );
+        // The weather check walks from the receiver to the emitter.
+        // It should hit the same open faces as the forward light field.
+        if !first.is_waterlogged() && !second.is_waterlogged() {
+            assert_eq!(
+                receives_block_light(&w, p, 11),
+                torch == 11,
+                "{first:?}, {second:?}"
+            );
+            assert!(!receives_block_light(&w, p, 12));
+        }
+    }
+}
+
+#[test]
+fn a_drift_can_close_the_last_gap_between_the_light_and_the_weather_site() {
+    let mut w = passage();
+    w.set(-1, 116, -1, UpperBrickSlab);
+    let p = [0, 116, -1];
+    for (drift, expected) in [(SnowLayer3, 12), (SnowLayer4, 0), (SnowLayer, 12)] {
+        w.set(0, 116, -1, drift);
+        assert_eq!(w.light_at(p, 0), expected, "{drift:?}");
+        assert_eq!(receives_block_light(&w, p, 12), expected == 12, "{drift:?}");
     }
 }
 
