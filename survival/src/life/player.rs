@@ -305,8 +305,10 @@ impl Life {
         if actor.vitals.health == 0 {
             return false;
         }
-        self.alchemy.actor(actor, feet, self.rules.pvp);
-        self.alchemy.live_actor(actor, feet, self.rules.pvp);
+        self.alchemy
+            .actor(actor, feet, self.rules.pvp, &self.combat_roster);
+        self.alchemy
+            .live_actor(actor, feet, self.rules.pvp, &self.combat_roster);
         if actor.vitals.health == 0 {
             return false;
         }

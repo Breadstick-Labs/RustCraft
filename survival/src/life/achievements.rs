@@ -11,7 +11,7 @@ mod edit;
 mod exploration;
 mod husbandry;
 mod inventory;
-pub(super) use combat::Combatant;
+pub(super) use combat::{CombatRoster, Combatant};
 pub use edit::{AchievementEdit, Selection};
 pub(super) use exploration::JourneyMarks;
 
@@ -118,11 +118,7 @@ impl Life {
     /// events and their sources together, including in parked dimensions.
     /// Zero is a real solo thrower. A dispenser has no thrower at all.
     pub fn assign_solo_owner(&mut self, owner: u64) {
-        // Until the end of this turn a guest can still have a hit from
-        // owner zero, while a newly fired shot already uses the bound ID.
-        if self.combat_roster.contains(&0) && !self.combat_roster.contains(&owner) {
-            self.combat_roster.push(owner);
-        }
+        self.combat_roster.bind(owner);
         self.restore_local_records(owner);
         self.assign_solo_leads(owner);
         if let Some(line) = self.furnishings.lines.remove(&0) {

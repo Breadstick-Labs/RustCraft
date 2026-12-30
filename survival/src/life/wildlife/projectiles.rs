@@ -835,16 +835,16 @@ impl Life {
             if shot != Some(ShotKind::WindCharge) || !flight.unclaimed_charge() {
                 self.flowers.rose_mobs.remove(&id);
             }
+            let attacker = self.combat_roster.resolve(flight.spell_owner(shot));
             if e.health == 0
                 && me.kind == Creature::Skeleton
-                && let Some(owner) = flight
-                    .spell_owner(shot)
-                    .or_else(|| self.recent_hits.credited_player(id, self.time))
+                && let Some(owner) =
+                    attacker.or_else(|| self.recent_hits.credited_player(id, self.time))
             {
                 self.achievements
                     .skeleton_shot(owner, players, before_push, None);
             }
-            if let Some(owner) = flight.spell_owner(shot) {
+            if let Some(owner) = attacker {
                 let player = players
                     .iter()
                     .find(|p| !p.position_only && p.owner == owner)

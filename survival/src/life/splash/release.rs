@@ -127,7 +127,13 @@ impl Alchemy {
         water
     }
 
-    pub(in crate::life) fn live_actor(&mut self, actor: &mut Explorer, feet: Point, pvp: bool) {
+    pub(in crate::life) fn live_actor(
+        &mut self,
+        actor: &mut Explorer,
+        feet: Point,
+        pvp: bool,
+        roster: &achievements::CombatRoster,
+    ) {
         if actor.vitals.health == 0 || self.sprays.is_empty() && self.clouds.is_empty() {
             return;
         }
@@ -145,8 +151,8 @@ impl Alchemy {
                 Effect::Healing => actor.vitals.heal(hit.instant(false)),
                 Effect::Harming if actor.mode != crate::progress::Mode::Creative => {
                     if actor.apply_hit(hit.instant(true), 0, false)
-                        && let Some(source) = hit
-                            .owner
+                        && let Some(source) = roster
+                            .resolve(hit.owner)
                             .map(Combatant::Player)
                             .or_else(|| hit.witch.map(Combatant::Mob))
                     {

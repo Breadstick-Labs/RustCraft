@@ -9,6 +9,29 @@ use crate::progress::checklists::{DRAGON, INFECTED, SPECIES};
 use crate::travel::Dimension;
 use serde::{Deserialize, Serialize};
 
+/// Only sessions, never saved owner IDs or the observers in just one
+/// dimension, decide who can deal an attributed hit this turn.
+#[derive(Clone, Debug, Default)]
+pub(in crate::life) struct CombatRoster(Vec<u64>);
+
+impl CombatRoster {
+    pub(in crate::life) fn online(&self, owner: u64) -> bool {
+        // Standalone combat calls may have no session table.
+        self.0.is_empty() || self.0.contains(&owner)
+    }
+
+    pub(in crate::life) fn resolve(&self, owner: Option<u64>) -> Option<u64> {
+        owner.filter(|&id| self.online(id))
+    }
+
+    pub(super) fn bind(&mut self, owner: u64) {
+        // Guests can still have hits from zero until the end of this turn.
+        if self.0.contains(&0) && !self.0.contains(&owner) {
+            self.0.push(owner);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in crate::life) enum Combatant {
     Player(u64),
@@ -78,19 +101,16 @@ impl Explorer {
 
 impl Life {
     /// A shared tick supplies connected players from every dimension.
-    /// Standalone combat calls may have no session table.
     pub fn set_combat_roster(&mut self, owners: impl Iterator<Item = u64>) {
-        self.combat_roster.clear();
-        self.combat_roster.extend(owners);
+        self.combat_roster.0.clear();
+        self.combat_roster.0.extend(owners);
     }
 
     pub(in crate::life) fn player_died(&mut self, victim: &mut Explorer) -> Option<u64> {
         victim.marks.last_block = None;
         if let Some(hit) = victim.marks.attacker.take()
             && victim.journal.ticks.saturating_sub(hit.tick) <= 100
-            && hit
-                .player
-                .is_none_or(|id| self.combat_roster.is_empty() || self.combat_roster.contains(&id))
+            && hit.player.is_none_or(|id| self.combat_roster.online(id))
             && hit.mob.is_none_or(|(dimension, id)| {
                 // Entity IDs are local to a realm.
                 dimension == victim.journey.dimension && self.loaded_creatures().any(|e| e.id == id)

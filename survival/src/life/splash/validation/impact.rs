@@ -60,8 +60,10 @@ fn intercept(x: f32) -> (Point, u16, u16) {
     life.tick_players(&mut w, [(&owner, &a), (&ally, &b)]);
     assert_eq!(life.impacts.len(), 1);
     assert!((life.impacts[0].at[0] - 1.2).abs() < 0.001);
-    life.alchemy.live_actor(&mut ally, b.feet, true);
-    life.alchemy.live_actor(&mut owner, a.feet, true);
+    life.alchemy
+        .live_actor(&mut ally, b.feet, true, &life.combat_roster);
+    life.alchemy
+        .live_actor(&mut owner, a.feet, true, &life.combat_roster);
     (
         life.impacts[0].at,
         ally.gear.effects[0].ticks,
@@ -150,7 +152,8 @@ fn an_eye_level_lingering_hit_releases_at_the_targets_feet() {
     life = reload(&life);
     for _ in 0..20 {
         life.tick_players(&mut w, [(&owner, &a), (&target, &b)]);
-        life.alchemy.live_actor(&mut target, b.feet, true);
+        life.alchemy
+            .live_actor(&mut target, b.feet, true, &life.combat_roster);
     }
     assert_eq!(target.gear.effects[0].ticks, 900);
     record(
@@ -197,7 +200,8 @@ fn only_a_self_detonating_affected_creeper_leaves_one_shared_cloud() {
     let mut actor = Explorer::default();
     for _ in 0..9 {
         l.release_bottles(&mut w);
-        l.alchemy.live_actor(&mut actor, AIM.feet, true);
+        l.alchemy
+            .live_actor(&mut actor, AIM.feet, true, &l.combat_roster);
         assert!(actor.gear.effects.is_empty());
     }
     l.release_bottles(&mut w);
@@ -206,11 +210,13 @@ fn only_a_self_detonating_affected_creeper_leaves_one_shared_cloud() {
     assert_eq!(scene.clouds.len(), 1);
     assert_eq!(scene.clouds[0].source, Stack::one(SPECTRAL));
     assert_eq!(scene.clouds[0].radius, 2.5);
-    l.alchemy.live_actor(&mut actor, AIM.feet, true);
+    l.alchemy
+        .live_actor(&mut actor, AIM.feet, true, &l.combat_roster);
     assert_eq!(actor.gear.effects, [mark, speed]);
     assert_eq!(l.alchemy.clouds[0].radius(), 2.);
     l = reload(&l);
-    l.alchemy.live_actor(&mut actor, AIM.feet, true);
+    l.alchemy
+        .live_actor(&mut actor, AIM.feet, true, &l.combat_roster);
     assert_eq!(l.alchemy.clouds[0].radius(), 2.);
     record(
         "elixir_impact",

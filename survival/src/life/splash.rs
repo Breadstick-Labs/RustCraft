@@ -205,7 +205,7 @@ impl Suspended {
 
 impl Life {
     pub(super) fn apply_bottles(&mut self) -> Vec<PotionKill> {
-        let kills = self.alchemy.tick_protected(
+        let mut kills = self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &mut rescue::hands!(self),
@@ -217,6 +217,12 @@ impl Life {
                 )
             },
         );
+        // A lingering cloud may outlast its thrower's session. Keep PvP
+        // and immunity rules intact when there is no living attacker.
+        self.alchemy
+            .player_hits
+            .retain(|_, owner| self.combat_roster.online(*owner));
+        kills.retain(|kill| self.combat_roster.online(kill.owner));
         for (&id, &owner) in &self.alchemy.player_hits {
             self.flowers.rose_mobs.remove(&id);
             self.recent_hits.credit(id, self.time, owner, true, false);
@@ -456,7 +462,13 @@ impl Alchemy {
         }
         base.saturating_add(3 * strength).saturating_sub(weakness)
     }
-    pub(super) fn actor(&self, actor: &mut Explorer, feet: Point, pvp: bool) {
+    pub(super) fn actor(
+        &self,
+        actor: &mut Explorer,
+        feet: Point,
+        pvp: bool,
+        roster: &achievements::CombatRoster,
+    ) {
         for (pos, dose, owner) in &self.burst {
             if actor.vitals.health == 0 {
                 break;
@@ -475,7 +487,7 @@ impl Alchemy {
                     Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => {
                         if actor.apply_hit(instant, 0, false)
-                            && let Some(owner) = *owner
+                            && let Some(owner) = roster.resolve(*owner)
                         {
                             actor.attacked_by(Combatant::Player(owner));
                         }
@@ -786,9 +798,9 @@ mod tests {
         };
         for (distance, health) in [(0., 8), (2., 14), (3.5, 18), (4., 20)] {
             let mut actor = Explorer::default();
-            splash.actor(&mut actor, [distance, 0., 0.], false);
+            splash.actor(&mut actor, [distance, 0., 0.], false, &Default::default());
             assert_eq!(actor.vitals.health, 20);
-            splash.actor(&mut actor, [distance, 0., 0.], true);
+            splash.actor(&mut actor, [distance, 0., 0.], true, &Default::default());
             assert_eq!(actor.vitals.health, health);
         }
         let mut actor = Explorer::default();
@@ -806,7 +818,7 @@ mod tests {
         spells.add(0, 4);
         chest.enchant(spells);
         actor.gear.armor[1] = Some(chest);
-        splash.actor(&mut actor, [0.; 3], true);
+        splash.actor(&mut actor, [0.; 3], true, &Default::default());
         assert!((actor.vitals.exact_health() - 13.952).abs() < 1e-4);
         assert_eq!(actor.gear.armor[1], Some(chest));
     }
