@@ -732,6 +732,41 @@ fn saving_checks_physical_stacks_outside_the_visible_pack() {
 }
 
 #[test]
+fn creative_can_bottle_a_smoked_hive_even_with_honey_or_no_room() {
+    use crate::progress::Goal;
+    for (glass, full) in [(1, false), (2, false), (2, true)] {
+        let mut l = Life::default();
+        let mut w = World::new(712);
+        l.change(&mut w, P, Block::Beehive5);
+        w.set(P[0], P[1] - 1, P[2], Block::Campfire);
+        let mut a = Explorer {
+            mode: Mode::Creative,
+            ..Default::default()
+        };
+        if full {
+            a.pack.items.belt.fill(Some(Stack::one(257)));
+            a.pack.items.bag.fill(Some(Stack::one(257)));
+        } else {
+            a.pack.items.bag[0] = Some(Stack::one(620));
+        }
+        a.pack.items.belt[0] = Stack::checked(374, 0, glass);
+        let result = l.act(&mut w, &mut a, aim(P), false, Some(Command::Use));
+        assert_eq!(result.changed, Some(P));
+        assert_eq!(at(&mut w, P).honey(), Some(0));
+        assert!(a.journal.has(Goal::HoneyHarvest));
+        assert_eq!(
+            a.pack.items.belt[0],
+            Some(Stack::one(if glass == 1 { 620 } else { 374 }))
+        );
+        if full {
+            assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [Stack::one(620)]);
+        } else {
+            assert_eq!(a.pack.items.bag[0].unwrap().count, glass);
+        }
+    }
+}
+
+#[test]
 fn full_nest_and_smoked_bottle_check_the_exact_action() {
     use crate::progress::Goal;
     for (base, count, silk, earns) in [

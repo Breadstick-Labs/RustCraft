@@ -218,33 +218,11 @@ impl Life {
             {
                 return true;
             }
-            // As at a water source, keep Creative glass and only create
-            // one sample. A full bag must not consume a ready home.
-            let sample = if survival {
-                None
-            } else {
-                let mut items = a.pack.items.clone();
-                if items
-                    .belt
-                    .iter()
-                    .chain(&items.bag)
-                    .flatten()
-                    .any(|s| s.id == 620)
-                    || items.insert(honey).is_some()
-                {
-                    return true;
-                }
-                Some(items)
-            };
             if self.take_honey(w, h, survival.then_some(a.owner)).is_some() {
                 if super::apiary::smoked(w, h) {
                     a.achieve(crate::progress::Goal::HoneyHarvest);
                 }
-                if let Some(items) = sample {
-                    a.pack.items = items;
-                } else {
-                    self.exchange_bottle(a, aim, honey);
-                }
+                self.exchange_bottle(a, aim, honey);
                 a.journal.use_item(id);
                 a.interaction.last_sound = Some((self.time, ActionSound::DrawWater));
                 out.changed = Some(h);
