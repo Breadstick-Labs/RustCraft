@@ -92,7 +92,7 @@ Leave both sides of a sign within reach if you want to write or dye both faces. 
 
 ## Dispensing equipment and supplies
 
-Point a dispenser at an empty armor slot on a player, armor stand or creature that can wear the piece. A pulse equips one piece without replacing existing gear. To avoid dressing the wrong visitor, keep the space in front clear until you are ready.
+Point a dispenser at an empty armor slot on a player, armor stand or creature that can wear the piece. A pulse equips one piece without replacing existing gear. A dispensed shield goes into a player’s empty offhand. If nobody can take it, the shield drops at the outlet. To avoid dressing the wrong visitor, keep the space in front clear until you are ready.
 
 - A boat or raft needs water at the outlet or one block below it and room for the hull.
 - A fire charge flies forward. TNT starts its fuse at the outlet. Flint and steel stays in the dispenser and wears out only on a successful use.
@@ -107,7 +107,7 @@ Use a workstation to open its menu even when you are carrying a throwable item. 
 | Snow layer | Craft six layers from three snow blocks in a row. Stack up to eight layers in one space. A shovel returns one snowball per layer. A Silk Touch shovel returns the layers, or one snow block at full depth. |
 | Vines | Place vines on two walls that meet at a corner. Remove one wall and check that the other side stays in place. Shear the remaining vines to recover one cutting from the cell. |
 | Infested stone | In Survival above Peaceful difficulty, break infested stone to release a silverfish. A Silk Touch pickaxe recovers ordinary stone and leaves the fish undisturbed. |
-| End portal frame | In a Creative Overworld, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. If the portal stays closed, check the frame directions. |
+| End portal frame | In a Creative Overworld, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. An observer facing a frame pulses when the eye goes in. If the portal stays closed, check the frame directions. |
 | Dragon egg | After the first dragon victory, use the egg on the exit fountain to move it to a nearby ledge. In Survival, starting to mine the egg also makes it try to teleport. It can move up or down by up to seven blocks. If it finds no landing, keep mining to collect it. Dig out space under the supporting block, put a torch below it, then remove the support. The falling egg breaks into a collectible item. |
 
 The same snow layer item makes both of these drifts. Use another layer on the top face to build up the drift.
@@ -143,7 +143,7 @@ Put a creeper, dragon, piglin, skeleton, wither skeleton or zombie head on top t
 
 Use a piece of dust with no connections to change a cross into a dot. Connect a neighboring wire to see it rejoin the circuit. Try a sticky piston with a block in front of it. A pulse of one or two game ticks pushes the block and leaves it there. Hold power for at least three ticks to pull the block back when power stops.
 
-Aim a piston at a door with room for a drop. It breaks the door, including an iron door. Hitting both halves of a door or a tall flower with two slime blocks still gives one item. Pistons also break scaffolding, icicles, pointed dripstone and sulfur spikes.
+Aim a piston at a door with room for a drop. The piston breaks even an iron door. The other half leaves a space where the item can drop. If two slime blocks strike both halves of a door or tall flower, leave an opening beside either half. You still get one item. Pistons also break scaffolding, icicles, pointed dripstone and sulfur spikes.
 
 Place a repeater facing along a wire to carry the signal forward. Its output direction stays visible when it lights up. A powered repeater can lock another repeater from the side. Older repeaters keep working with the direction saved in their circuit.
 

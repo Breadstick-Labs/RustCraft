@@ -9,6 +9,27 @@ struct Assembly {
     broken: Vec<(Cell, Block)>,
 }
 
+impl Assembly {
+    // If two branches hit one pair, either impact can release its single
+    // drop. Remove a sealed impact only while the matching one remains
+    // in the plan. Two sealed impacts still stall the whole assembly.
+    fn check_outlets(&mut self, w: &mut World, stroke: Stroke) -> bool {
+        let mut i = 0;
+        while let Some(&(p, block)) = self.broken.get(i) {
+            if !Machines::needs_outlet(block) || stroke.has_outlet(w, p) {
+                i += 1;
+            } else if Machines::displaced_partner(p, block)
+                .is_some_and(|pair| self.broken.contains(&pair))
+            {
+                self.broken.remove(i);
+            } else {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 impl Machines {
     fn assembly(&self, w: &mut World, base: Cell, start: Cell, delta: Cell) -> Option<Assembly> {
         let mut moving = vec![start];
@@ -83,7 +104,7 @@ impl Machines {
         } else {
             offset(head, direction, 1)
         };
-        let Some(plan) = self.assembly(w, base, start, delta) else {
+        let Some(mut plan) = self.assembly(w, base, start, delta) else {
             // A distant branch may be unblocked without notifying the base.
             if extend {
                 self.due
@@ -94,14 +115,7 @@ impl Machines {
             return false;
         };
         let stroke = Stroke::assembly(extend.then_some(head), delta, &plan.moving);
-        if plan.broken.iter().any(|&(p, b)| {
-            !b.is_fluid()
-                && b.coral().is_none()
-                && !matches!(b.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
-                && !b.is_fire()
-                && !stroke.has_outlet(w, p)
-        }) || !push(w, stroke)
-        {
+        if !plan.check_outlets(w, stroke) || !self.push_stroke(w, stroke, push) {
             if extend {
                 self.due
                     .entry(time.saturating_add(1))
@@ -116,16 +130,8 @@ impl Machines {
             if read(w, at) != block {
                 continue;
             }
-            self.release_pair(w, at, block);
-            self.remove_node(at);
-            let site_pot = block.launch_id() == 4328 && w.edited_block(at).is_none();
+            self.displace_part(w, at, block, delta);
             self.write(w, at, Block::Air);
-            self.effects.push(Effect::PistonDisplaced {
-                at,
-                site_pot,
-                block,
-                direction: delta,
-            });
         }
         for from in plan.moving {
             self.shift(w, from, offset(from, delta, 1), time);
@@ -154,6 +160,60 @@ mod tests {
         assert_eq!(m.nodes[&BASE].facing, [1, 0, 0]);
         (world, m)
     }
+
+    #[test]
+    fn a_chorus_flower_leaves_no_pickup_for_the_next_piston_to_avoid() {
+        for age in 0..=5 {
+            let (mut w, mut m) = setup();
+            let upper = [14, 113, 0];
+            w.set(14, 113, 0, Block::StickyPistonEast);
+            m.nodes.insert(upper, Node::new(Block::StickyPistonEast));
+            w.set(15, 111, 0, Block::EndStone);
+            w.set(15, 112, 0, Block::chorus_flower(age));
+            for [x, y, z] in [[16, 112, 0], [15, 112, -1], [15, 112, 1]] {
+                w.set(x, y, z, Block::Bedrock);
+            }
+            assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+            assert!(m.piston(&mut w, upper, true, 1, &mut |_, _| true));
+            assert!(w.get(15, 113, 0).is_piston_head());
+        }
+    }
+
+    #[test]
+    fn pending_outlets_only_block_strokes_that_seal_a_live_exit() {
+        let (mut w, mut m) = setup();
+        let at = [15, 112, 0];
+        let upper = [14, 113, 0];
+        let beside = [14, 113, 1];
+        for [x, y, z] in [upper, beside] {
+            w.set(x, y, z, Block::StickyPistonEast);
+            m.nodes
+                .insert([x, y, z], Node::new(Block::StickyPistonEast));
+        }
+        w.set(15, 112, 0, Block::RedstoneWire);
+        for [x, y, z] in [[16, 112, 0], [15, 111, 0], [15, 112, -1], [15, 112, 1]] {
+            w.set(x, y, z, Block::Bedrock);
+        }
+        assert!(m.piston(&mut w, BASE, true, 1, &mut |_, _| true));
+        assert_eq!(
+            Machines::drop_outlet(&mut w, at, [1, 0, 0]),
+            Some([15, 113, 0])
+        );
+        assert!(!m.piston(&mut w, upper, true, 1, &mut |_, _| panic!("moved actors")));
+
+        // A separate edit seals the drop. The adjacent stroke can't help
+        // or hurt it, so it must still run.
+        w.set(15, 113, 0, Block::Bedrock);
+        assert_eq!(Machines::drop_outlet(&mut w, at, [1, 0, 0]), None);
+        assert!(m.piston(&mut w, beside, true, 1, &mut |_, _| true));
+        w.set(15, 113, 0, Block::Air);
+        assert!(matches!(
+            m.take_effects().as_slice(),
+            [Effect::PistonDisplaced { .. }]
+        ));
+        assert!(m.piston(&mut w, upper, true, 2, &mut |_, _| true));
+    }
+
     #[test]
     fn operator_blocks_pistons_displace_markers_and_move_through_air() {
         for block in [
@@ -281,7 +341,11 @@ mod tests {
         w.set(16, 114, 0, Block::Stone);
         let feet = [15.5, 112.9375, 0.5];
         assert!(!m.piston(&mut w, BASE, true, 1, &mut |w, stroke| {
-            stroke.try_push(w, &[feet], &mut |_, _| true)
+            stroke.try_push(
+                w,
+                [crate::player::PlayerBody::at(feet, false)],
+                &mut |_, _| true,
+            )
         }));
         assert_eq!(w.after_push(feet), feet);
         assert_eq!(w.get(15, 112, 0), Block::HoneyBlock);
@@ -459,7 +523,13 @@ mod tests {
         let body = [16.5, 113., 1.5];
         let hole = [16.5, 113., 0.5];
         w.set(17, 113, 1, Block::Obsidian);
-        let mut test = |w: &mut World, s: Stroke| s.try_push(w, &[hole, body], &mut |_, _| true);
+        let mut test = |w: &mut World, s: Stroke| {
+            s.try_push(
+                w,
+                [hole, body].map(|p| crate::player::PlayerBody::at(p, false)),
+                &mut |_, _| true,
+            )
+        };
         assert!(!m.piston(&mut w, BASE, true, 1, &mut test));
         assert_eq!(w.after_push(body), body);
         w.set(17, 113, 1, Block::Air);
@@ -492,7 +562,7 @@ fn a_moving_face_launches_one_avatar_without_throwing_the_rest_of_the_stroke() {
     assert!(
         m.piston(&mut w, [14, 112, 0], true, 1, &mut |w, s| s.try_push(
             w,
-            &[feet, other],
+            [p.body(), crate::player::PlayerBody::at(other, false)],
             &mut |_, _| true
         ))
     );

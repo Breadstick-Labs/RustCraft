@@ -408,7 +408,7 @@ impl Navigation {
                 return;
             }
         }
-        if let Some([x, y, z]) = w.slime_launch(e.at) {
+        if let Some([x, y, z]) = w.slime_launch_for(e.at, e.pressure_body()) {
             // The accepted stroke already supplied the first one-block
             // sweep at twenty ticks per second.
             self.recoil = None;

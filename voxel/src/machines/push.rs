@@ -13,16 +13,41 @@ impl World {
         self.launches
             .iter()
             .rev()
-            .find(|(end, _)| *end == feet)
-            .map(|(_, v)| *v)
+            .find(|(end, _, _)| *end == feet)
+            .map(|(_, _, v)| *v)
     }
 
-    /// Project one starting position through all accepted strokes this tick.
+    /// Two occupants may finish at the same feet but only one touched slime.
+    pub fn slime_launch_for(&self, feet: Point, body: PressureBody) -> Option<Point> {
+        self.launches
+            .iter()
+            .rev()
+            .find(|(end, hit, _)| *end == feet && hit.dimensions() == body.dimensions())
+            .map(|(_, _, v)| *v)
+    }
+
+    /// Project a position-only sample through all accepted strokes this tick.
     pub fn after_push(&self, feet: Point) -> Point {
         self.pushes
             .iter()
-            .find(|(p, _)| *p == feet)
+            .find(|(body, _)| body.feet == feet)
             .map_or(feet, |&(_, q)| q)
+    }
+
+    /// A standing player and a gliding player can share a starting position.
+    pub fn pushed_feet(&self, body: player::PlayerBody) -> Point {
+        self.pushes
+            .iter()
+            .find(|(p, _)| *p == body)
+            .map_or(body.feet, |&(_, q)| q)
+    }
+
+    pub(crate) fn record_push(&mut self, body: player::PlayerBody, end: Point) {
+        if let Some(pair) = self.pushes.iter_mut().find(|(p, _)| *p == body) {
+            pair.1 = end;
+        } else if end != body.feet {
+            self.pushes.push((body, end));
+        }
     }
 }
 
@@ -99,29 +124,25 @@ impl Stroke {
     pub(super) fn try_push(
         self,
         w: &mut World,
-        players: &[Point],
+        players: impl IntoIterator<Item = player::PlayerBody>,
         entities: &mut Contact<'_>,
     ) -> bool {
         let mut shifts = Vec::new();
-        for &start in players {
-            let p = w.after_push(start);
-            let Some(end) = self.displace(w, p, player::HALF, player::HEIGHT) else {
+        for body in players {
+            let p = w.pushed_feet(body);
+            let Some(end) = self.displace(w, p, player::HALF, body.height) else {
                 return false;
             };
             if end != p {
-                shifts.push((start, end));
+                shifts.push((body, end));
             }
         }
         if !entities(w, self) {
             return false;
         }
-        for (start, end) in shifts {
-            self.launch(w, w.after_push(start), end, PressureBody::Player);
-            if let Some(pair) = w.pushes.iter_mut().find(|(p, _)| *p == start) {
-                pair.1 = end;
-            } else {
-                w.pushes.push((start, end));
-            }
+        for (body, end) in shifts {
+            self.launch(w, w.pushed_feet(body), end, body.pressure_body());
+            w.record_push(body, end);
         }
         true
     }
@@ -166,9 +187,13 @@ impl Stroke {
     }
 
     pub(super) fn has_outlet(self, w: &mut World, p: Cell) -> bool {
+        self.has_outlet_for(w, p, self.delta.to_array())
+    }
+
+    fn has_outlet_for(self, w: &mut World, p: Cell, direction: Cell) -> bool {
         NEIGHBORS
             .into_iter()
-            .filter(|&d| IVec3::from(d) != -self.delta)
+            .filter(|&d| d != direction.map(|n| -n))
             .any(|d| {
                 let q = IVec3::from(offset(p, d, 1));
                 if !w.contains_y(q.y) {
@@ -181,22 +206,31 @@ impl Stroke {
 
     fn projected(self, w: &mut World, p: IVec3) -> Block {
         if Some(p) == self.head {
-            Block::piston_head(self.delta.to_array())
-        } else if self.changes(p) {
-            read(w, (p - self.delta).to_array())
-        } else if self.destinations.is_some() {
+            return Block::piston_head(self.delta.to_array());
+        }
+        if self.changes(p) {
+            return read(w, (p - self.delta).to_array());
+        }
+        if self.destinations.is_some() {
             // A vacated side branch can open a path even if its previous
             // material was solid. Never vacate the piston base.
             let to = p + self.delta;
             if Some(to) != self.head && self.changes(to) {
-                Block::Air
-            } else {
-                read(w, p.to_array())
+                return Block::Air;
             }
         } else if self.head.is_none() && p == self.low - self.delta {
+            return Block::Air;
+        }
+        // A displaced door, bed or plant releases its matching half.
+        // A second branch filling this cell already took precedence above.
+        let block = read(w, p.to_array());
+        if let Some((other, expected)) = Machines::displaced_partner(p.to_array(), block)
+            && self.changes(other.into())
+            && read(w, other) == expected
+        {
             Block::Air
         } else {
-            read(w, p.to_array())
+            block
         }
     }
 
@@ -240,7 +274,7 @@ impl Stroke {
                     let q = IVec3::new(x, y, z);
                     if self.changes(q) && self.projected(w, q) == Block::SlimeBlock {
                         w.launches
-                            .push((end, (self.delta.as_vec3() * 20.).to_array()));
+                            .push((end, body, (self.delta.as_vec3() * 20.).to_array()));
                         return;
                     }
                 }
@@ -328,6 +362,34 @@ impl Stroke {
 }
 
 impl Machines {
+    pub(super) fn push_stroke(
+        &self,
+        w: &mut World,
+        stroke: Stroke,
+        push: &mut Contact<'_>,
+    ) -> bool {
+        // Effects run after all pistons. A stroke can close a pending
+        // outlet only one cell from its destinations. Allow another exit
+        // and ignore a drop that was already sealed before this stroke.
+        if !self.pending_drops.is_empty() {
+            let lo = stroke.low - IVec3::ONE;
+            let hi = stroke.high + IVec3::ONE;
+            let range = (lo.to_array(), [i32::MIN; 3])..=(hi.to_array(), [i32::MAX; 3]);
+            for &(at, direction) in self.pending_drops.range(range) {
+                let p = IVec3::from(at);
+                if p.cmpge(lo).all()
+                    && p.cmple(hi).all()
+                    && let Some(outlet) = Self::drop_outlet(w, at, direction)
+                    && stroke.changes(outlet.into())
+                    && !stroke.has_outlet_for(w, at, direction)
+                {
+                    return false;
+                }
+            }
+        }
+        push(w, stroke)
+    }
+
     /// Keep a detached part on the outlet side, or use a free neighbouring
     /// cell if a wall closes the outlet. The rear cell belongs to the stroke.
     pub fn drop_outlet(w: &mut World, p: Cell, d: Cell) -> Option<Cell> {

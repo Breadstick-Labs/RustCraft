@@ -297,6 +297,43 @@ fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
 }
 
 #[test]
+fn wind_charged_keeps_the_crawling_midpoint_after_death_and_reload() {
+    let mut w = arena();
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.interaction.crawling = true;
+    give(&mut a, Kind::WindCharging, Grade::Base);
+    w.set(0, 113, 0, Block::Stone);
+    w.set(0, 114, 0, Block::LitTwoRedCandle);
+    w.set(1, 112, 0, Block::LitTwoRedCandle);
+
+    l.hit_player(&mut a, AIM.feet, 40, false);
+    assert_eq!(a.vitals.health, 0);
+    l = reload(&l);
+    l.reactions(&mut w, &[]);
+    assert_eq!(w.get(1, 112, 0), Block::TwoRedCandle);
+    assert_eq!(w.get(0, 114, 0), Block::LitTwoRedCandle);
+}
+
+#[test]
+fn wind_charged_checks_each_players_midpoint_at_shared_feet() {
+    let mut standing = wildlife::Observer::at(AIM.feet);
+    standing.owner = 1;
+    let mut prone = standing;
+    prone.owner = 2;
+    prone.height = rustcraft_voxel::player::PRONE_HEIGHT;
+
+    // The burst reaches the standing midpoint 3.1 blocks below it.
+    // The prone midpoint is 3.7 blocks away, outside the 3.5 block radius.
+    for observers in [[standing, prone], [prone, standing]] {
+        let mut w = arena();
+        Life::default().burst(&mut w, [0.5, 116., 0.5], &observers);
+        assert!(w.pushed_feet(standing.body())[1] > AIM.feet[1]);
+        assert_eq!(w.pushed_feet(prone.body()), AIM.feet);
+    }
+}
+
+#[test]
 fn defeat_releases_wind_webs_and_slimes_once_even_across_a_save() {
     let mut w = arena();
     let mut l = Life::default();

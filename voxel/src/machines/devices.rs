@@ -320,11 +320,45 @@ impl Machines {
             )
     }
 
-    pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
-        if let Some((other, expected)) = block
+    // Reserve space only for possible piston harvests. Chance drops such
+    // as leaves still need an exit. Shears and Silk Touch are unavailable.
+    fn needs_outlet(block: Block) -> bool {
+        use crate::GardenDrop;
+        use Block::*;
+        if let Some(material) = block.garden() {
+            return match material.drop {
+                GardenDrop::Clip | GardenDrop::ClipOrSilk => block.is_leaves(),
+                GardenDrop::Berries => block.berries(),
+                _ => block.moss_fringe_mask() == 0,
+            };
+        }
+        match Block::from_launch_id(block.launch_id()).unwrap_or(block) {
+            Sapling => !matches!(block.hanging_propagule(), Some(0..=3)),
+            Cake => block.cake_candle().is_some(),
+            SweetBerryBush => matches!(block.sweet_berry_age(), Some(2..=3)),
+            SnowLayer | Vines | BuddingAmethyst | LargeAmethystBud | MediumAmethystBud
+            | SmallAmethystBud | GlowLichen | Seagrass | TallSeagrass | ChorusFlower
+            | SculkVein | Frogspawn | TurtleEgg | BrittleIce | Light | StructureVoid => false,
+            _ => {
+                block != NetherSprouts
+                    && !block.is_fluid()
+                    && !block.is_fire()
+                    && !block.dry_grass()
+                    && block.coral().is_none()
+                    && block.brush_host().is_none()
+            }
+        }
+    }
+
+    pub(super) fn displaced_partner(p: Cell, block: Block) -> Option<(Cell, Block)> {
+        block
             .door_partner(p)
             .or_else(|| block.bed_partner(p))
             .or_else(|| block.meadow_partner(p))
+    }
+
+    pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
+        if let Some((other, expected)) = Self::displaced_partner(p, block)
             && w.contains_y(other[1])
             && read(w, other) == expected
         {
@@ -332,6 +366,20 @@ impl Machines {
             self.write(w, other, Block::Air);
             self.wake(other);
         }
+    }
+
+    fn displace_part(&mut self, w: &mut World, at: Cell, block: Block, direction: Cell) {
+        self.release_pair(w, at, block);
+        self.remove_node(at);
+        if Self::needs_outlet(block) {
+            self.pending_drops.insert((at, direction));
+        }
+        self.effects.push(Effect::PistonDisplaced {
+            at,
+            site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
+            block,
+            direction,
+        });
     }
 
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell, time: u64) {
@@ -470,15 +518,10 @@ impl Machines {
                 }
                 n += 1;
             };
-            let sealed = displaced.is_some_and(|(at, block)| {
-                !block.is_fluid()
-                    && block.coral().is_none()
-                    && block.brush_host().is_none()
-                    && !matches!(block.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
-                    && !block.is_fire()
-                    && Self::drop_outlet(w, at, d).is_none()
-            });
-            if sealed || !push(w, Stroke::extension(head, d, n)) {
+            let stroke = Stroke::extension(head, d, n);
+            let sealed = displaced
+                .is_some_and(|(at, block)| Self::needs_outlet(block) && !stroke.has_outlet(w, at));
+            if sealed || !self.push_stroke(w, stroke, push) {
                 // Actors may walk away or a distant outlet may clear without
                 // notifying the base. Retry next tick, including across a save.
                 self.due
@@ -488,14 +531,7 @@ impl Machines {
                 return false;
             }
             if let Some((at, block)) = displaced {
-                self.release_pair(w, at, block);
-                self.remove_node(at);
-                self.effects.push(Effect::PistonDisplaced {
-                    at,
-                    site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
-                    block,
-                    direction: d,
-                });
+                self.displace_part(w, at, block, d);
             }
             for i in (0..n).rev() {
                 let from = offset(head, d, i);
@@ -535,7 +571,7 @@ impl Machines {
                             block,
                             banner: None,
                         });
-                    } else if push(w, Stroke::pull(head, d)) {
+                    } else if self.push_stroke(w, Stroke::pull(head, d), push) {
                         self.shift(w, from, head, time);
                     }
                 }
