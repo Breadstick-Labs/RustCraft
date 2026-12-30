@@ -295,7 +295,11 @@ mod tests {
         w.set(16, 114, 0, Block::Stone);
         let feet = [15.5, 112.9375, 0.5];
         assert!(!m.piston(&mut w, BASE, true, 1, &mut |w, stroke| {
-            stroke.try_push(w, &[feet], &mut |_, _| true)
+            stroke.try_push(
+                w,
+                [crate::player::PlayerBody::at(feet, false)],
+                &mut |_, _| true,
+            )
         }));
         assert_eq!(w.after_push(feet), feet);
         assert_eq!(w.get(15, 112, 0), Block::HoneyBlock);
@@ -473,7 +477,13 @@ mod tests {
         let body = [16.5, 113., 1.5];
         let hole = [16.5, 113., 0.5];
         w.set(17, 113, 1, Block::Obsidian);
-        let mut test = |w: &mut World, s: Stroke| s.try_push(w, &[hole, body], &mut |_, _| true);
+        let mut test = |w: &mut World, s: Stroke| {
+            s.try_push(
+                w,
+                [hole, body].map(|p| crate::player::PlayerBody::at(p, false)),
+                &mut |_, _| true,
+            )
+        };
         assert!(!m.piston(&mut w, BASE, true, 1, &mut test));
         assert_eq!(w.after_push(body), body);
         w.set(17, 113, 1, Block::Air);
@@ -506,7 +516,7 @@ fn a_moving_face_launches_one_avatar_without_throwing_the_rest_of_the_stroke() {
     assert!(
         m.piston(&mut w, [14, 112, 0], true, 1, &mut |w, s| s.try_push(
             w,
-            &[feet, other],
+            [p.body(), crate::player::PlayerBody::at(other, false)],
             &mut |_, _| true
         ))
     );

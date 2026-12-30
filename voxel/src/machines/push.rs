@@ -99,24 +99,25 @@ impl Stroke {
     pub(super) fn try_push(
         self,
         w: &mut World,
-        players: &[Point],
+        players: impl IntoIterator<Item = player::PlayerBody>,
         entities: &mut Contact<'_>,
     ) -> bool {
         let mut shifts = Vec::new();
-        for &start in players {
-            let p = w.after_push(start);
-            let Some(end) = self.displace(w, p, player::HALF, player::HEIGHT) else {
+        for body in players {
+            let p = w.after_push(body.feet);
+            let Some(end) = self.displace(w, p, player::HALF, body.height) else {
                 return false;
             };
             if end != p {
-                shifts.push((start, end));
+                shifts.push((body, end));
             }
         }
         if !entities(w, self) {
             return false;
         }
-        for (start, end) in shifts {
-            self.launch(w, w.after_push(start), end, PressureBody::Player);
+        for (body, end) in shifts {
+            let start = body.feet;
+            self.launch(w, w.after_push(start), end, body.pressure_body());
             if let Some(pair) = w.pushes.iter_mut().find(|(p, _)| *p == start) {
                 pair.1 = end;
             } else {

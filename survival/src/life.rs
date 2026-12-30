@@ -1917,12 +1917,7 @@ impl Life {
         self.reconcile_saddles();
         self.release_detached(w);
         self.tick_lodged(w);
-        let fittings = self.step_observed_machines(
-            w,
-            players,
-            observers.iter().filter(|o| o.active).map(|o| o.feet),
-            observers,
-        );
+        let fittings = self.step_observed_machines(w, players, observers);
         self.ride_passengers(w, players);
         self.reactions(w, observers);
         for feet in &mut self.growth_players {

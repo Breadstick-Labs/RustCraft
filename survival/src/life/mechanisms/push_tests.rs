@@ -43,6 +43,88 @@ fn save(w: &mut World, l: &mut Life) {
     *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
 }
 
+fn glider(w: &mut World, feet: Point) -> Player {
+    let mut p = Player::from_pose(feet, 0., 0., 0);
+    assert!(p.glide_step(w, true, false, false).unwrap().airborne);
+    p.feet = feet;
+    p
+}
+
+#[test]
+fn posture_clears_an_overhead_piston_and_allows_a_push_through_a_low_tunnel() {
+    let d = [1, 0, 0];
+    let [x, y, z] = pos(d, 1);
+    for overhead in [true, false] {
+        for crawling in [true, false] {
+            let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+            let mut life = build(&mut w, d, Piston, 0);
+            let floor = if overhead { y - 1 } else { y };
+            let feet = [x as f32 + 0.5, floor as f32, z as f32 + 0.5];
+            let mut p = glider(&mut w, feet);
+            if crawling {
+                p.fold_wings();
+            }
+            for column in x..=x + 1 {
+                place(&mut w, [column, floor - 1, z], Stone);
+                if !overhead {
+                    place(&mut w, [column, floor + 1, z], Stone);
+                }
+            }
+            let observed = life.tick_players(&mut w, [(&Explorer::default(), &p)]);
+            p.apply_push(&w);
+            let mut expected = feet;
+            if !overhead {
+                expected[0] += 1.;
+            }
+            assert_eq!(life.machines.signal(BASE), 15);
+            assert_eq!(p.feet, expected);
+            assert_eq!(observed[0].feet, expected);
+            assert_eq!(observed[0].height, rustcraft_voxel::player::PRONE_HEIGHT);
+        }
+    }
+}
+
+#[test]
+fn posture_only_launches_a_player_who_reaches_the_moving_slime_face() {
+    let d = [1, 0, 0];
+    let [x, y, z] = pos(d, 1);
+    for prone in [true, false] {
+        let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+        let mut life = build(&mut w, d, Piston, 0);
+        place(&mut w, [x, y, z], SlimeBlock);
+        place(&mut w, [x, y - 1, z], Stone);
+        let feet = [x as f32 + 1.5, (y - 1) as f32, z as f32 + 0.5];
+        let mut p = if prone {
+            glider(&mut w, feet)
+        } else {
+            Player::from_pose(feet, 0., 0., 0)
+        };
+        life.tick_players(&mut w, [(&Explorer::default(), &p)]);
+        p.apply_push(&w);
+        assert_eq!(p.feet[0], feet[0] + 1.);
+        assert_eq!(p.launch_velocity(), (!prone).then_some([20., 0., 0.]));
+    }
+}
+
+#[test]
+fn posture_trips_only_wires_at_the_players_height() {
+    let mut w = World::with_generator(57, rustcraft_voxel::Generator::Void);
+    let mut life = Life::default();
+    let feet = [15.5, 108., -15.5];
+    let p = glider(&mut w, feet);
+    let high = pos([0, 1, 0], 1);
+    for cell in [BASE, high] {
+        place(&mut w, cell, Tripwire);
+        life.machines.edit(&mut w, cell, [1., 0., 0.], [0, -1, 0]);
+    }
+    life.tick_players(&mut w, [(&Explorer::default(), &p)]);
+    assert!(at(&mut w, BASE).tripwire_powered());
+    assert!(!at(&mut w, high).tripwire_powered());
+    // Without a pose sample the legacy tick still assumes a standing player.
+    life.tick(&mut w, &[feet]);
+    assert!(at(&mut w, high).tripwire_powered());
+}
+
 #[test]
 fn contact_is_atomic_and_a_stalled_stroke_retries_after_reload() {
     for d in AXES {

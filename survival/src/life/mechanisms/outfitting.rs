@@ -1,7 +1,6 @@
 //! Take one snapshot of the players in front of the nozzles. Players
 //! take their individual turns only after the shared simulation finishes.
 use super::*;
-use rustcraft_voxel::machines::PressureBody;
 
 pub(in crate::life) struct Fitting {
     owner: u64,
@@ -43,8 +42,13 @@ impl Life {
                             .iter()
                             .any(|f| f.owner == p.owner && player_slot(f.stack) == Some(slot))
                 })
-                .map(|p| (w.after_push(p.feet), p.owner))
-                .filter(|&(feet, _)| PressureBody::Player.intersects(feet, at, Block::Stone))
+                .filter_map(|p| {
+                    let feet = w.after_push(p.feet);
+                    p.body()
+                        .pressure_body()
+                        .intersects(feet, at, Block::Stone)
+                        .then_some((feet, p.owner))
+                })
                 .min_by_key(|&(feet, owner)| wildlife::outlet_order(feet, owner))
         });
         if self.dispense_resident_before(w, at, player, stack) {
