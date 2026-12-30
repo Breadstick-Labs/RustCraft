@@ -475,23 +475,27 @@ fn pack_keeps_the_portrait_crafting_grid_and_hotbar_aligned_on_rotation() {
         (320., 568., true),
     ] {
         state.touch = touch;
+        state.guide = None;
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
         let mut frame = |events| {
-            ctx.run(
+            let mut cmd = None;
+            let output = ctx.run(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    assert!(panel(ctx, &actor, &wardrobe, 0, None, None, &mut state).is_none());
+                    cmd = panel(ctx, &actor, &wardrobe, 0, None, None, &mut state);
                 },
-            )
+            );
+            (output, cmd, state.guide.is_some())
         };
         for _ in 0..3 {
             frame(vec![]);
         }
-        let output = frame(vec![]);
+        let (output, cmd, guide) = frame(vec![]);
+        assert!(cmd.is_none() && !guide);
         let slots = output
             .shapes
             .iter()
@@ -512,8 +516,15 @@ fn pack_keeps_the_portrait_crafting_grid_and_hotbar_aligned_on_rotation() {
                 })
                 .unwrap()
         };
-        let done = text_pos("Done");
-        let recipes = text_pos("Recipes");
+        let title = text_pos("Crafting");
+        for s in &output.shapes {
+            if let egui::Shape::Text(t) = &s.shape {
+                assert!(!matches!(
+                    t.galley.text(),
+                    "Done" | "Recipes" | "Inventory" | "Pack"
+                ));
+            }
+        }
         assert_eq!(slots.len(), 46);
         let step = slots[0].width();
         assert!(
@@ -521,7 +532,7 @@ fn pack_keeps_the_portrait_crafting_grid_and_hotbar_aligned_on_rotation() {
             "{screen:?} {:?}",
             slots.last()
         );
-        assert!(done.y < slots[0].top() && recipes.x < done.x);
+        assert!(title.y < slots[5].top() && title.x >= slots[5].left());
         assert_eq!(slots[3].min - slots[0].min, vec2(0., 3. * step));
         assert_eq!(slots[4].bottom(), slots[3].bottom());
         assert_eq!(slots[8].min - slots[5].min, vec2(step, step));
@@ -529,6 +540,29 @@ fn pack_keeps_the_portrait_crafting_grid_and_hotbar_aligned_on_rotation() {
         assert_eq!(slots[37].left(), slots[0].left());
         assert_eq!(slots[45].right(), slots[36].right());
         assert!(slots[37].top() > slots[36].bottom());
+        let book = slots[5].left_top() + vec2(17., 53.) * (step / 18.);
+        let close = slots[9].center() + vec2(-3., 34.) * (step / 18.);
+        let mut click = |pos| {
+            let events = |pressed| {
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ]
+            };
+            assert!(frame(events(true)).1.is_none());
+            let (_, cmd, guide) = frame(events(false));
+            (cmd, guide)
+        };
+        let (cmd, guide) = click(close);
+        assert_eq!(matches!(cmd, Some(Command::Close)), touch);
+        assert!(!guide);
+        let (cmd, guide) = click(book);
+        assert!(cmd.is_none() && guide, "book at {book:?} on {screen:?}");
     }
 }
 

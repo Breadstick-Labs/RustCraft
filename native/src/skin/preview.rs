@@ -30,8 +30,7 @@ impl Wardrobe {
         held: Option<rustcraft_survival::Stack>,
     ) {
         let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        ui.painter()
-            .rect_filled(r, 0., crate::game_app::theme::NIGHT);
+        ui.painter().rect_filled(r, 0., egui::Color32::BLACK);
         let offset = ui
             .ctx()
             .pointer_hover_pos()

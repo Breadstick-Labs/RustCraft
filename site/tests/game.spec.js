@@ -17,7 +17,7 @@ function stationSheet(top, belt) {
     done: [854, top - 20],
   }
 }
-const packMenu = stationSheet(140, 572)
+const packMenu = stationSheet(130, 562)
 const workMenu = stationSheet(153, 558)
 const hopperMenu = stationSheet(207, 504)
 const brewMenu = stationSheet(126, 585)
@@ -1055,11 +1055,11 @@ test('inventory tooltips clear on blank slots and grow when a slot changes', asy
   })
   await page.keyboard.press('e')
   await screen(page, 'inventory')
-  // Measure the navy tooltip against the grey help strip. Comparing PNG
+  // Measure the navy tooltip against the grey rim below the belt. Comparing PNG
   // bytes also picks up unrelated frame changes while the panel settles.
   const { default: sharp } = await import('sharp')
   const tooltip = async () => {
-    const clip = { x: 398, y: 607, width: 185, height: 16 }
+    const clip = { x: 398, y: packMenu.belt(0)[1] + 35, width: 112, height: 6 }
     const pixels = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer()
     const covered = start => {
       let dark = 0
@@ -1069,7 +1069,7 @@ test('inventory tooltips clear on blank slots and grow when a slot changes', asy
           if (pixels[i] < 48 && pixels[i + 2] > pixels[i] + 6) dark++
         }
       }
-      return dark > 240
+      return dark > 15 * clip.height
     }
     return [covered(0), covered(82)]
   }
@@ -1077,6 +1077,7 @@ test('inventory tooltips clear on blank slots and grow when a slot changes', asy
   await page.mouse.move(1100, 525)
   await frames(page)
   await checkTip(false, false)
+  await page.screenshot({ path: test.info().outputPath('inventory.png') })
   await page.mouse.move(...packMenu.belt(0))
   await expect(page.locator('#game-activity')).toContainText('Stone', { timeout: 15000 })
   await checkTip(true, false)
@@ -1133,7 +1134,7 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   await spread(packMenu.at(106, 19), packMenu.at(124, 19), packMenu.at(124, 37), packMenu.at(106, 37), packMenu.at(106, 19))
   // The guide must leave the live grid and cursor alone. Typing the
   // inventory key inside a search must not dismiss the station.
-  await click(...packMenu.recipes) // Recipes
+  await click(...packMenu.at(114, 63)) // Recipe book
   await click(512, 163)
   await page.keyboard.type('pickaxe')
   await screen(page, 'inventory')
@@ -2203,29 +2204,29 @@ test.describe('touch controls', () => {
     await frames(page, 16)
     await page.getByRole('button', { name: 'Inventory' }).tap()
     await screen(page, 'inventory')
-    await tap(306, 197) // Quick to the bag and back to the hotbar
-    await tap(47, 518)
-    await tap(47, 395)
-    await tap(84, 197) // Stack
-    await tap(47, 518)
-    await tap(232, 259)
+    await tap(307, 179) // Quick to the bag and back to the hotbar
+    await tap(47, 500)
+    await tap(47, 380)
+    await tap(84, 179) // Stack
+    await tap(47, 500)
+    await tap(232, 242)
     // Browse a 3×3 recipe and its stick ingredient while the log is in
     // the 2×2 grid. Done must return to the same pending plank result.
-    await tap(263, 159) // Recipes
+    await tap(249, 333) // Recipe book
     await tap(101, 394) // Wooden pickaxe
     await tap(148, 344) // Stick
     await tap(48, 100) // Back
     await tap(332, 102) // Done
     await screen(page, 'inventory')
-    await tap(347, 280) // Carry four planks
-    await hold(232, 259, 850, 6) // Hold to place just one
-    await tap(195, 197) // Place 1 for the remaining three
-    await tap(269, 259)
-    await tap(232, 296)
-    await tap(269, 296)
-    await tap(306, 197) // Quick craft the result directly into storage
-    await tap(347, 280)
-    await tap(332, 159)
+    await tap(348, 263) // Carry four planks
+    await hold(232, 242, 850, 6) // Hold to place just one
+    await tap(195, 179) // Place 1 for the remaining three
+    await tap(269, 242)
+    await tap(232, 279)
+    await tap(269, 279)
+    await tap(307, 179) // Quick craft the result directly into storage
+    await tap(348, 263)
+    await tap(342, 333)
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
@@ -2354,7 +2355,7 @@ test.describe('touch controls', () => {
       await screen(page, 'inventory')
       await expect(page.locator('#touch .pressed')).toHaveCount(0)
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await page.touchscreen.tap(...(width === 390 ? [332, 159] : [726, 121]))
+      await page.touchscreen.tap(...(width === 390 ? [342, 333] : [725, 354]))
       await screen(page, 'solo')
     }
     // Switch from the tablet to a connected mouse and back during play.

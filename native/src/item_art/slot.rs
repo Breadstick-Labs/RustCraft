@@ -76,11 +76,11 @@ pub(crate) fn paint_slot(
         } else {
             700
         };
-        crate::item_art::icon(painter, rect.shrink(5.), Stack::one(placeholder));
+        crate::item_art::icon(painter, rect.shrink(side * 0.11), Stack::one(placeholder));
         painter.rect_filled(
-            rect.shrink(2.),
+            rect.shrink((side / 18.).round() * 2.),
             0.,
-            Color32::from_rgba_unmultiplied(43, 44, 61, 181),
+            Color32::from_rgba_unmultiplied(139, 139, 139, 161),
         );
     }
 }

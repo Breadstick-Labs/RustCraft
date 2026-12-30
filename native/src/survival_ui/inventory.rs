@@ -1,6 +1,7 @@
 //! Survival stations share one bag, carried stack, and hotbar.
 use super::*;
 mod automation;
+mod pack;
 mod station;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +113,7 @@ fn equipment(
     actor: &Explorer,
     active: usize,
     actions: &mut sweep::Grid,
-) {
+) -> classic::Layout {
     let layout = classic::Layout::new(ui, 72.);
     for (i, &item) in actor.gear.armor.iter().enumerate() {
         slot_at(
@@ -160,6 +161,7 @@ fn equipment(
         actions,
         Some("Crafting result"),
     );
+    layout
 }
 
 #[derive(Default)]
@@ -296,7 +298,8 @@ pub(super) fn panel(
     chest: Option<&[Option<Stack>]>,
     panel: &mut Panel,
 ) -> Option<Command> {
-    let mut tap = panel.touch.then_some(&mut panel.tap);
+    let touch = panel.touch;
+    let mut tap = touch.then_some(&mut panel.tap);
     let mut actions = sweep::Grid::default();
     let title = match actor.station {
         Station::Chest(_) if panel.shulker => "Shulker Box",
@@ -318,7 +321,7 @@ pub(super) fn panel(
         Station::HopperCart(_) if chest.is_some_and(|s| s.len() == 27) => "Chest boat",
         Station::HopperCart(_) => "Minecart with Hopper",
         Station::ChestCart(_) => "Minecart with Chest",
-        Station::Pack => "Inventory",
+        Station::Pack => "",
         Station::Horse(_) if chest.is_some() => "Gear and chest",
         Station::Horse(_) => "Mount gear",
         Station::Table(_) => "Crafting table",
@@ -358,65 +361,68 @@ pub(super) fn panel(
                 ui.spacing_mut().item_spacing = egui::vec2(3., 3.);
                 let pack = matches!(actor.station, Station::Pack);
                 let table = matches!(actor.station, Station::Table(_));
-                let cooking = matches!(actor.station, Station::Furnace(_))
-                    && furnace
-                        .is_some_and(|(block, _)| matches!(block.launch_id(), 61 | 62 | 4295));
-                ui.horizontal(|ui| {
-                    let show_guide = cooking || pack || table;
-                    let small = ui.available_width() < 300.;
-                    let title = match (small, &actor.station) {
-                        (true, Station::Pack) => "Pack",
-                        (true, Station::Table(_)) => "Table",
-                        _ => title,
-                    };
-                    let width = ui.available_width() - 61. - if show_guide { 77. } else { 0. };
-                    let font = if small {
-                        13.
-                    } else {
-                        (9. * unit).clamp(16., 22.)
-                    };
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(width, 30.),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.set_width(width);
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title)
-                                        .size(font)
-                                        .strong()
-                                        .color(classic::INK),
-                                )
-                                .wrap(),
-                            );
-                        },
-                    );
-                    if show_guide && recipes(ui) {
-                        panel.guide = Some(if cooking {
-                            guide::Guide::cooking()
+                if !pack {
+                    let cooking = matches!(actor.station, Station::Furnace(_))
+                        && furnace
+                            .is_some_and(|(block, _)| matches!(block.launch_id(), 61 | 62 | 4295));
+                    ui.horizontal(|ui| {
+                        let show_guide = cooking || table;
+                        let small = ui.available_width() < 300.;
+                        let title = match (small, &actor.station) {
+                            (true, Station::Table(_)) => "Table",
+                            _ => title,
+                        };
+                        let width = ui.available_width() - 61. - if show_guide { 77. } else { 0. };
+                        let font = if small {
+                            13.
                         } else {
-                            guide::Guide::new()
-                        });
-                    }
-                    let close = if matches!(actor.station, Station::Beacon(_)) {
-                        "Cancel"
-                    } else {
-                        "Done"
-                    };
-                    ui.spacing_mut().button_padding.x = 3.;
-                    let done = ui.add_sized(
-                        [58., 30.],
-                        egui::Button::new(egui::RichText::new(close).size(15.)),
-                    );
-                    crate::game_app::control_edges(&done, ui);
-                    if done.clicked() {
-                        actions.cmd = Some(Command::Close);
-                    }
-                });
+                            (9. * unit).clamp(16., 22.)
+                        };
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, 30.),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_width(width);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(title)
+                                            .size(font)
+                                            .strong()
+                                            .color(classic::INK),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                        if show_guide && recipes(ui) {
+                            panel.guide = Some(if cooking {
+                                guide::Guide::cooking()
+                            } else {
+                                guide::Guide::new()
+                            });
+                        }
+                        let close = if matches!(actor.station, Station::Beacon(_)) {
+                            "Cancel"
+                        } else {
+                            "Done"
+                        };
+                        ui.spacing_mut().button_padding.x = 3.;
+                        let done = ui.add_sized(
+                            [58., 30.],
+                            egui::Button::new(egui::RichText::new(close).size(15.)),
+                        );
+                        crate::game_app::control_edges(&done, ui);
+                        if done.clicked() {
+                            actions.cmd = Some(Command::Close);
+                        }
+                    });
+                }
                 if let Some(mode) = tap.as_deref_mut() {
                     ui.horizontal(|ui| mode.controls(ui, actor.pack.cursor.is_some()));
                 }
-                ui.add_space(2.);
+                if !pack || touch {
+                    ui.add_space(2.);
+                }
                 let mut station_contents = |ui: &mut egui::Ui| {
                     if let Station::Beacon(at) = actor.station {
                         panel
@@ -447,7 +453,8 @@ pub(super) fn panel(
                             waiting(ui);
                         }
                     } else if pack {
-                        equipment(ui, wardrobe, actor, active, &mut actions);
+                        let layout = equipment(ui, wardrobe, actor, active, &mut actions);
+                        pack::controls(ui, layout, touch, &mut panel.guide, &mut actions);
                     } else if table {
                         crafting(ui, actor, &mut actions);
                     } else if let Some(slots) = chest {
@@ -526,7 +533,7 @@ pub(super) fn panel(
                         value.and_then(|s| actor.books.tag_name(s)),
                     );
                 }
-                if size.y >= 400. {
+                if size.y >= 400. && (!pack || touch) {
                     ui.add_space(5.);
                     ui.visuals_mut().override_text_color = Some(classic::INK);
                     ui.style_mut().override_font_id = Some(egui::FontId::proportional(13.));
