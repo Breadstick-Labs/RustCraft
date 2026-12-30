@@ -1,96 +1,82 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use rustcraft_survival::life::Explorer;
 
+// Triplets run empty, half and full. The last cell holds a 9px air bubble.
+const ART: &[u8] = include_bytes!("../assets/classic/vitals.png");
+const CELL: u32 = 13;
+const SIZE: [u32; 2] = [13 * CELL, 12];
+const AIR: u32 = 12;
+
 #[derive(Clone, Copy)]
 enum Meter {
     Health,
     Absorption,
     Food,
+    Hurt,
 }
 
-fn meter(p: &egui::Painter, origin: Pos2, value: u8, kind: Meter, flash: bool, scale: f32) {
-    let heart = !matches!(kind, Meter::Food);
-    let bonus = matches!(kind, Meter::Absorption);
-    let shape: &[[f32; 2]] = if heart {
-        &[
-            [0., 2.],
-            [2., 0.],
-            [4., 0.],
-            [6., 2.],
-            [8., 0.],
-            [10., 0.],
-            [12., 2.],
-            [12., 5.],
-            [6., 11.],
-            [0., 5.],
-        ]
-    } else {
-        &[
-            [0., 7.],
-            [2., 6.],
-            [5., 6.],
-            [6., 3.],
-            [9., 1.],
-            [12., 2.],
-            [13., 5.],
-            [12., 8.],
-            [9., 10.],
-            [6., 10.],
-            [4., 9.],
-            [2., 11.],
-            [0., 10.],
-        ]
-    };
-    let slots = if bonus { value.div_ceil(2) } else { 10 };
-    for i in 0..slots {
-        let at = origin + egui::vec2(f32::from(i) * 14. * scale, 0.);
-        let polygon: Vec<_> = shape
-            .iter()
-            .map(|[x, y]| at + egui::vec2(*x, *y) * scale)
-            .collect();
-        let filled = value.saturating_sub(i * 2).min(2);
-        p.add(egui::Shape::convex_polygon(
-            polygon.clone(),
-            if flash {
-                Color32::from_rgb(247, 170, 161)
-            } else {
-                Color32::from_rgb(56, 43, 42)
-            },
-            Stroke::new(1.3_f32, Color32::from_black_alpha(235)),
-        ));
-        if filled > 0 {
-            let fill = if flash {
-                Color32::WHITE
-            } else if bonus {
-                Color32::from_rgb(255, 202, 69)
-            } else if heart {
-                Color32::from_rgb(220, 76, 67)
-            } else {
-                Color32::from_rgb(205, 137, 70)
-            };
-            let clip = Rect::from_min_size(
-                at - Vec2::splat(1.),
-                egui::vec2(if filled == 1 { 7. } else { 16. }, 15.) * scale,
-            );
-            let pen = p.with_clip_rect(p.clip_rect().intersect(clip));
-            pen.add(egui::Shape::convex_polygon(
-                polygon,
-                fill,
-                Stroke::new(1.1_f32, Color32::from_rgb(68, 41, 38)),
-            ));
-            let a = if heart {
-                egui::vec2(2., 2.)
-            } else {
-                egui::vec2(8., 3.)
-            };
-            pen.rect_filled(
-                Rect::from_min_size(at + a * scale, egui::vec2(2.4, 1.3) * scale),
-                0.,
-                Color32::from_rgb(248, 213, 161),
-            );
+struct Icons<'a> {
+    pen: &'a egui::Painter,
+    sheet: egui::TextureHandle,
+}
+
+impl<'a> Icons<'a> {
+    fn new(pen: &'a egui::Painter) -> Self {
+        let ctx = pen.ctx();
+        let key = egui::Id::new("classic-vitals");
+        let sheet = ctx
+            .data(|d| d.get_temp::<egui::TextureHandle>(key))
+            .unwrap_or_else(|| {
+                let image = image::load_from_memory(ART)
+                    .expect("Classic status symbols")
+                    .into_rgba8();
+                let handle = ctx.load_texture(
+                    "Vital signs",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        SIZE.map(|n| n as usize),
+                        image.as_raw(),
+                    ),
+                    egui::TextureOptions::NEAREST,
+                );
+                ctx.data_mut(|d| d.insert_temp(key, handle.clone()));
+                handle
+            });
+        Self { pen, sheet }
+    }
+
+    fn stamp(&self, cell: u32, at: Pos2, scale: f32) {
+        let [w, h] = SIZE.map(|v| v as f32);
+        let extent = if cell == AIR {
+            Vec2::splat(9.)
+        } else {
+            egui::vec2(CELL as f32, h)
+        };
+        let uv = Rect::from_min_size(
+            egui::pos2((cell * CELL) as f32 / w, 0.),
+            egui::vec2(extent.x / w, extent.y / h),
+        );
+        self.pen.image(
+            self.sheet.id(),
+            Rect::from_min_size(at, extent * scale),
+            uv,
+            Color32::WHITE,
+        );
+    }
+
+    fn meter(&self, origin: Pos2, value: u8, kind: Meter, scale: f32) {
+        let slots = if matches!(kind, Meter::Absorption) {
+            value.div_ceil(2)
+        } else {
+            10
+        };
+        for i in 0..slots {
+            let at = origin + egui::vec2(f32::from(i) * 14. * scale, 0.);
+            let filled = value.saturating_sub(i * 2).min(2);
+            self.stamp(3 * kind as u32 + u32::from(filled), at, scale);
         }
     }
 }
+
 pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
     let width = ui.available_width();
     let scale = width / 348.;
@@ -124,30 +110,29 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
     );
     let p = ui.painter();
     let y = r.top() + lift + if extra { 12. } else { 2. };
+    let icons = Icons::new(p);
     if bonus > 0 {
-        meter(
-            p,
+        icons.meter(
             egui::pos2(r.left() + 2., y - lift),
             bonus,
             Meter::Absorption,
-            false,
             scale,
         );
     }
-    meter(
-        p,
+    icons.meter(
         egui::pos2(r.left() + 2., y),
         actor.vitals.health,
-        Meter::Health,
-        matches!((actor.vitals.hurt_phase() * 10.).round() as u8, 8..=10 | 3..=5),
+        if matches!((actor.vitals.hurt_phase() * 10.).round() as u8, 8..=10 | 3..=5) {
+            Meter::Hurt
+        } else {
+            Meter::Health
+        },
         scale,
     );
-    meter(
-        p,
+    icons.meter(
         egui::pos2(r.right() - 140. * scale, y),
         actor.vitals.food,
         Meter::Food,
-        false,
         scale,
     );
     if extra {
@@ -164,11 +149,7 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
         if actor.vitals.air < 300 {
             for i in 0..bubbles {
                 let center = egui::pos2(r.right() - 6. - 10. * i as f32, r.top() + 4.);
-                p.circle_stroke(
-                    center,
-                    3.6,
-                    Stroke::new(1.1_f32, Color32::from_rgb(143, 220, 235)),
-                );
+                icons.stamp(AIR, center - Vec2::splat(4.5), 1.);
             }
         }
     }
@@ -264,4 +245,80 @@ fn food_status_wraps_in_creative_without_showing_vitals() {
         }
     }
     assert!(found);
+}
+
+#[test]
+fn half_status_symbols_keep_the_filled_left_and_empty_right_at_native_resolution() {
+    let strip = image::load_from_memory(ART).unwrap().into_rgba8();
+    assert_eq!([strip.width(), strip.height()], SIZE);
+    for kind in [Meter::Health, Meter::Absorption, Meter::Food, Meter::Hurt] {
+        let left = 3 * (kind as u32) * CELL;
+        let mut distinct = [0; 2];
+        for y in 0..SIZE[1] {
+            for x in 0..CELL {
+                let [empty, half, full] = [0, 1, 2].map(|n| strip[(left + n * CELL + x, y)]);
+                assert_eq!(empty[3], full[3]);
+                assert_eq!(half, if x < CELL.div_ceil(2) { full } else { empty });
+                if full != empty {
+                    distinct[usize::from(x >= CELL.div_ceil(2))] += 1;
+                }
+            }
+        }
+        assert!(distinct.into_iter().all(|n| n >= 12));
+    }
+    let bubble = |x: u32, y: u32| strip[(AIR * CELL + x, y)][3];
+    assert_eq!(bubble(4, 4), 0);
+    for (x, y) in [(4, 0), (0, 4), (8, 4), (4, 8)] {
+        assert_eq!(bubble(x, y), 255)
+    }
+}
+
+#[test]
+fn survival_belt_keeps_half_points_and_air_when_the_window_narrows() {
+    let mut actor = Explorer::default();
+    actor.mode = rustcraft_survival::progress::Mode::Survival;
+    actor.vitals.health = 13;
+    actor.vitals.food = 9;
+    actor.vitals.air = 120;
+    let ctx = egui::Context::default();
+    for (frame, width) in [348., 216., 432.].into_iter().enumerate() {
+        let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(width + 20., 180.));
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(area),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.set_width(width);
+                    draw(ui, &actor);
+                });
+            },
+        );
+        let id = ctx
+            .data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new("classic-vitals")))
+            .unwrap()
+            .id();
+        assert_eq!(
+            out.textures_delta.set.iter().any(|(key, _)| *key == id),
+            frame == 0
+        );
+        let mut slots = Vec::new();
+        for shape in &out.shapes {
+            if let egui::Shape::Mesh(m) = &shape.shape
+                && m.texture_id == id
+            {
+                assert!(
+                    shape
+                        .clip_rect
+                        .intersect(area)
+                        .contains_rect(m.calc_bounds())
+                );
+                slots.push((m.vertices[0].uv.x * SIZE[0] as f32 / CELL as f32).round() as u32);
+            }
+        }
+        assert_eq!(&slots[..10], &[2, 2, 2, 2, 2, 2, 1, 0, 0, 0]);
+        assert_eq!(&slots[10..20], &[8, 8, 8, 8, 7, 6, 6, 6, 6, 6]);
+        assert_eq!(&slots[20..], &[AIR; 4]);
+    }
 }
