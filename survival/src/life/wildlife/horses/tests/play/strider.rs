@@ -383,7 +383,7 @@ fn a_lava_ride_starts_at_the_surface_and_breaks_on_dry_land() {
         w.set(0, 108, z, if lava { Block::Lava } else { Block::Stone });
         l.entities[0].at[2] = z as f32 + 0.5;
         let feet = l.follow_horse(id, a.owner).unwrap();
-        l.explore(&w, &mut a, feet, Default::default());
+        l.explore(&w, &mut a, feet, Default::default(), None);
         assert_eq!(a.journal.has(Goal::StriderLava), done);
         (l, a) = checkpoint(&l, &a);
     }
