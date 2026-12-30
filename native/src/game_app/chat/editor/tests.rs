@@ -23,7 +23,7 @@ fn private_achievement_chat_skips_history_muted_receipts_and_bulk_grants() {
     journal.observe_local(&owner, None);
     journal.observe_local(&owner, Some(&mut chat));
     assert!(chat.lines.is_empty());
-    journal.advance(3, Instant::now());
+    journal.update_notices(3, Instant::now(), Preferences::default().notice_time());
     assert!(
         journal
             .messages()

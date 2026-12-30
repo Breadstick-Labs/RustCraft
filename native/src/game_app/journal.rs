@@ -125,7 +125,12 @@ impl Journal {
 
     /// Pause the display clock while a menu, hidden HUD or another notice
     /// owns the screen. Keep every queued notice until it has had its turn.
-    pub(super) fn advance(&mut self, slots: usize, now: Instant) -> Option<JournalCue> {
+    pub(super) fn update_notices(
+        &mut self,
+        slots: usize,
+        now: Instant,
+        lifetime: Duration,
+    ) -> Option<JournalCue> {
         if slots == 0 {
             self.visible = 0;
             self.recipe_visible = false;
@@ -144,15 +149,11 @@ impl Journal {
                 && let Some(age) = &mut self.recipe_elapsed
             {
                 *age += elapsed;
-                if *age >= Duration::from_secs(5) {
+                if *age >= lifetime {
                     self.recipe_elapsed = None;
                 }
             }
-            while self
-                .pending
-                .front()
-                .is_some_and(|n| n.elapsed >= Duration::from_secs(5))
-            {
+            while self.pending.front().is_some_and(|n| n.elapsed >= lifetime) {
                 self.pending.pop_front();
                 cue = Some(JournalCue::Hide);
             }

@@ -104,7 +104,9 @@ impl Desktop {
         #[cfg(not(target_arch = "wasm32"))]
         let gap: Option<f32> = None;
         let slots = if gap.is_some() { slots.min(1) } else { slots };
-        if let Some(cue) = self.journal.advance(slots, Instant::now())
+        if let Some(cue) =
+            self.journal
+                .update_notices(slots, Instant::now(), self.prefs.notice_time())
             && self.gameplay_audio()
         {
             self.audio.journal(cue, self.prefs.sound);
