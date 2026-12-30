@@ -325,14 +325,17 @@ fn a_selected_head_spends_one_tool_use_and_drops_only_its_own_base() {
                     can_place: false,
                 };
                 let survival = mode == Mode::Survival;
-                let mut count = 0;
-                for _ in 0..4 {
-                    if l.act(&mut w, &mut actor, aim, true, None).changed == Some(BASE) {
-                        count += 1;
-                    }
+                // A diamond pick takes six ticks to break the owning piston.
+                // Hold through three more ticks to catch duplicate removals.
+                let break_tick = if survival { 6 } else { 1 };
+                for tick in 1..=break_tick + 3 {
+                    assert_eq!(
+                        l.act(&mut w, &mut actor, aim, true, None).changed,
+                        (tick == break_tick).then_some(BASE),
+                        "{piston:?} {d:?} {mode:?} tick {tick}"
+                    );
                     l.time += 1;
                 }
-                assert_eq!(count, 1);
                 assert_eq!(at(&mut w, BASE), Air);
                 assert_eq!(at(&mut w, head), Air);
                 assert_eq!(at(&mut w, other).launch_id(), 29);

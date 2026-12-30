@@ -365,8 +365,7 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
             | Block::SulfurBricks
             | Block::PurpurBlock
             | Block::ResinBricks
-            | Block::MossyStoneBricks
-            | Block::MossyCobblestone => 6,
+            | Block::MossyStoneBricks => 6,
             Block::EndStoneBricks => 12,
             b if b.launch_id() == 220 => 12,
             _ => 8,
