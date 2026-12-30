@@ -249,14 +249,20 @@ impl Scene {
                     .world
                     .loaded_block(p.to_array())
                     .context("unloaded edit")?;
-                ensure!(found == b, "expected {b:?} at {local:?}, found {found:?}");
+                // Film v1 originally named only the repeater's power state.
+                // Directional cues also require the specified output face.
+                let legacy = matches!(b, Block::Repeater | Block::PoweredRepeater);
+                ensure!(
+                    found == b || legacy && found.launch_id() == b.launch_id(),
+                    "expected {b:?} at {local:?}, found {found:?}"
+                );
                 if matches!(cue, Cue::Break(..)) {
                     self.world.set(p.x, p.y, p.z, Block::Air);
                     if self.live {
                         self.wire_device(p, Block::Air);
                     }
                     self.changed(p, Block::Air);
-                    frame.effects.push((p.to_array(), b));
+                    frame.effects.push((p.to_array(), found));
                 }
             }
             Cue::Lid(local, open) => self.direct_lid(local, Some(open))?,

@@ -5,7 +5,10 @@ use Block::*;
 
 impl Scene {
     pub(super) fn wire_device(&mut self, p: IVec3, block: Block) {
-        let front = block.device_front().unwrap_or([1, 0, 0]);
+        let front = block
+            .repeater_output_face()
+            .or_else(|| block.device_front())
+            .unwrap_or([1, 0, 0]);
         self.life.machines.edit(
             &mut self.world,
             p.to_array(),
@@ -20,17 +23,11 @@ impl Scene {
     }
 
     fn side_relay(&mut self, x: i32, z: i32, direction: i32) {
-        self.set(x, 0, z, Repeater);
-        self.life.machines.edit(
-            &mut self.world,
-            (self.origin + IVec3::new(x, 0, z)).to_array(),
-            [0., 0., direction as f32],
-            [0, -1, 0],
-        );
+        self.component(x, 0, z, Block::repeater([0, 0, direction], false));
     }
 
     fn relay(&mut self, x: i32, z: i32, setting: u8) -> Result<()> {
-        self.component(x, 0, z, Repeater);
+        self.component(x, 0, z, RepeaterEast);
         let p = self.origin + IVec3::new(x, 0, z);
         // A new repeater starts on setting one. Each click adds two ticks.
         for _ in 1..setting {

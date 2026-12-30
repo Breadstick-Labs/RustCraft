@@ -514,7 +514,7 @@ impl State {
             || matches!(self.block.launch_id(), 4097 | 4099 | 4149)
             || matches!(
                 self.block.launch_id(),
-                46 | 51 | 55 | 64 | 69 | 71 | 72 | 77 | 78 | 91 | 96 | 97 | 99 | 100 | 106 | 107 | 120 | 122 | 178 | 179 | 189 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
+                46 | 51 | 55 | 64 | 69 | 71 | 72 | 77 | 78 | 91 | 93 | 94 | 96 | 97 | 99 | 100 | 106 | 107 | 120 | 122 | 178 | 179 | 189 | 206..=208 | 210 | 211 | 215..=217 | 221 | 223 | 228 | 229 | 236 | 237 | 247 | 248
             )
             || self.block.stair().is_some())
             && let Some(index) = self.item
@@ -543,6 +543,12 @@ impl State {
                 "stable" if self.block.launch_id() == 46 => self.block == Block::Tnt,
                 "powered" | "lit" if self.block.launch_id() == 55 => self.block.wire_lit(),
                 "unpowered" | "unlit" if self.block.launch_id() == 55 => !self.block.wire_lit(),
+                "powered" | "lit" if matches!(self.block.launch_id(), 93 | 94) => {
+                    self.block.launch_id() == 94
+                }
+                "unpowered" | "unlit" if matches!(self.block.launch_id(), 93 | 94) => {
+                    self.block.launch_id() == 93
+                }
                 "lit" if self.block.is_campfire() => self.block.campfire_lit(),
                 "unlit" if self.block.is_campfire() => !self.block.campfire_lit(),
                 _ => self.search.contains(word),
@@ -593,6 +599,15 @@ fn material_pose(block: Block, search: &mut String) -> Option<String> {
             let shape = if b.is_wire_dot() { "Dot" } else { "Cross" };
             let power = if b.wire_lit() { "Lit" } else { "Unlit" };
             format!("{shape} {power}")
+        }
+        b if matches!(b.launch_id(), 93 | 94) => {
+            let power = if b.launch_id() == 94 { "On" } else { "Off" };
+            if let Some(face) = b.repeater_output_face() {
+                search.push_str(" output");
+                format!("Facing {} {power}", direction(face))
+            } else {
+                format!("Legacy {power}")
+            }
         }
         _ => return None,
     })
@@ -2325,7 +2340,16 @@ mod tests {
     fn placed_materials_keep_their_ids_and_describe_each_pose_without_the_number() {
         let entries = items();
         let rows = states(&entries);
-        for (id, count) in [(46, 2), (51, 16), (55, 4), (78, 8), (106, 32), (120, 5)] {
+        for (id, count) in [
+            (46, 2),
+            (51, 16),
+            (55, 4),
+            (78, 8),
+            (93, 5),
+            (94, 5),
+            (106, 32),
+            (120, 5),
+        ] {
             let mut poses = BTreeSet::new();
             for row in rows.iter().filter(|row| row.block.launch_id() == id) {
                 let item = &entries[row.item.unwrap()];
@@ -2349,6 +2373,16 @@ mod tests {
         assert!(matches(Block::LitRedstoneDot, "wire dot powered"));
         assert!(!matches(Block::RedstoneDot, "wire dot lit"));
         assert!(matches(Block::RedstoneWire, "wire cross unpowered"));
+        assert!(matches(Block::Repeater, "repeater legacy unpowered"));
+        assert!(matches(
+            Block::RepeaterEast,
+            "repeater facing east unpowered"
+        ));
+        assert!(matches(
+            Block::PoweredRepeaterSouth,
+            "repeater output south powered"
+        ));
+        assert!(!matches(Block::PoweredRepeaterWest, "repeater unpowered"));
         assert!(!matches(Block::UnstableTnt, "tnt stable"));
     }
 
