@@ -279,6 +279,7 @@ fn short_plants_keep_painted_texels_inside_the_resting_frame() {
                 let across = (Vec3::from(mesh[2].pos) - start) / 16.;
                 let down = (Vec3::from(mesh[0].pos) - start) / 16.;
                 let mut visible = 0;
+                let mut edge = 0_f32;
                 for y in 0..16 {
                     for x in 0..16 {
                         if image[(tile % 16 * 16 + x, row * 16 + y)][3] < 128 {
@@ -287,11 +288,15 @@ fn short_plants_keep_painted_texels_inside_the_resting_frame() {
                         let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
                         let screen =
                             Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
+                        // Transparent margins cannot anchor a cutout. Use
+                        // painted texel centers, including those beyond the crop.
+                        edge = edge.max(screen.max_element());
                         if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
                             visible += 1;
                         }
                     }
                 }
+                assert!(edge >= 1., "{id}:{meta} detached at {aspect} ({edge})");
                 assert!(
                     visible >= 8,
                     "{id}:{meta} at {aspect} has only {visible} visible texels"
