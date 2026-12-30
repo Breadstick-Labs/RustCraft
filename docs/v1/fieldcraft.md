@@ -143,7 +143,7 @@ Put a creeper, dragon, piglin, skeleton, wither skeleton or zombie head on top t
 
 Use a piece of dust with no connections to change a cross into a dot. Connect a neighboring wire to see it rejoin the circuit. Try a sticky piston with a block in front of it. A pulse of one or two game ticks pushes the block and leaves it there. Hold power for at least three ticks to pull the block back when power stops.
 
-Aim a piston at a door with room for a drop. It breaks the door, including an iron door. Hitting both halves of a door or a tall flower with two slime blocks still gives one item. Pistons also break scaffolding, icicles, pointed dripstone and sulfur spikes.
+Aim a piston at a door with room for a drop. The piston breaks even an iron door. The other half leaves a space where the item can drop. If two slime blocks strike both halves of a door or tall flower, leave an opening beside either half. You still get one item. Pistons also break scaffolding, icicles, pointed dripstone and sulfur spikes.
 
 Place a repeater facing along a wire to carry the signal forward. Its output direction stays visible when it lights up. A powered repeater can lock another repeater from the side. Older repeaters keep working with the direction saved in their circuit.
 

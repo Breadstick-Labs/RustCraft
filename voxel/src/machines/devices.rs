@@ -320,11 +320,23 @@ impl Machines {
             )
     }
 
-    pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
-        if let Some((other, expected)) = block
+    fn needs_outlet(block: Block) -> bool {
+        !block.is_fluid()
+            && block.coral().is_none()
+            && block.brush_host().is_none()
+            && !matches!(block.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
+            && !block.is_fire()
+    }
+
+    pub(super) fn displaced_partner(p: Cell, block: Block) -> Option<(Cell, Block)> {
+        block
             .door_partner(p)
             .or_else(|| block.bed_partner(p))
             .or_else(|| block.meadow_partner(p))
+    }
+
+    pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
+        if let Some((other, expected)) = Self::displaced_partner(p, block)
             && w.contains_y(other[1])
             && read(w, other) == expected
         {
@@ -470,15 +482,10 @@ impl Machines {
                 }
                 n += 1;
             };
-            let sealed = displaced.is_some_and(|(at, block)| {
-                !block.is_fluid()
-                    && block.coral().is_none()
-                    && block.brush_host().is_none()
-                    && !matches!(block.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
-                    && !block.is_fire()
-                    && Self::drop_outlet(w, at, d).is_none()
-            });
-            if sealed || !push(w, Stroke::extension(head, d, n)) {
+            let stroke = Stroke::extension(head, d, n);
+            let sealed = displaced
+                .is_some_and(|(at, block)| Self::needs_outlet(block) && !stroke.has_outlet(w, at));
+            if sealed || !push(w, stroke) {
                 // Actors may walk away or a distant outlet may clear without
                 // notifying the base. Retry next tick, including across a save.
                 self.due

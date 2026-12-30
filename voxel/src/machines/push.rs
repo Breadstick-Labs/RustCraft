@@ -181,22 +181,31 @@ impl Stroke {
 
     fn projected(self, w: &mut World, p: IVec3) -> Block {
         if Some(p) == self.head {
-            Block::piston_head(self.delta.to_array())
-        } else if self.changes(p) {
-            read(w, (p - self.delta).to_array())
-        } else if self.destinations.is_some() {
+            return Block::piston_head(self.delta.to_array());
+        }
+        if self.changes(p) {
+            return read(w, (p - self.delta).to_array());
+        }
+        if self.destinations.is_some() {
             // A vacated side branch can open a path even if its previous
             // material was solid. Never vacate the piston base.
             let to = p + self.delta;
             if Some(to) != self.head && self.changes(to) {
-                Block::Air
-            } else {
-                read(w, p.to_array())
+                return Block::Air;
             }
         } else if self.head.is_none() && p == self.low - self.delta {
+            return Block::Air;
+        }
+        // A displaced door, bed or plant releases its matching half.
+        // A second branch filling this cell already took precedence above.
+        let block = read(w, p.to_array());
+        if let Some((other, expected)) = Machines::displaced_partner(p.to_array(), block)
+            && self.changes(other.into())
+            && read(w, other) == expected
+        {
             Block::Air
         } else {
-            read(w, p.to_array())
+            block
         }
     }
 
