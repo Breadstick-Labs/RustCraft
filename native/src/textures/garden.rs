@@ -98,31 +98,29 @@ fn leaves(stage: usize, x: u32, y: u32) -> [u8; 4] {
     [r, g, b, 255]
 }
 fn slime(face: u32, x: u32, y: u32) -> [u8; 4] {
-    let rim = x.min(15 - x).min(y.min(15 - y));
-    // A soft, cloudy core seen through a clearer edge. Scattered
-    // pockets catch the light without outlining a second square.
-    let base = match (x, y, rim) {
-        (2..=5, 0, _) | (0, 2..=3, _) => [154, 221, 132, 178],
-        (_, 15, _) | (15, _, _) => [71, 148, 60, 151],
-        (_, _, 0) => [106, 193, 91, 158],
-        (3..=4, 2, _) | (2, 3, _) => [164, 227, 133, 152],
-        (4, 3, _) | (5, 4, _) | (11, 10, _) => [142, 210, 114, 191],
-        (2..=5, 11..=12, _) | (10..=12, 4, _) => [82, 157, 74, 147],
-        (_, _, 1) => [90, 182, 80, 105],
-        (_, _, 2) => [86, 171, 75, 126],
-        (_, _, 3) => [96, 180, 82, 173],
-        (4..=8, 4..=5, _) | (4, 6..=7, _) => [121, 197, 93, 194],
-        (6..=11, 10..=11, _) | (10..=11, 7..=9, _) => [82, 164, 70, 189],
-        _ => [103, 188, 81, 206],
+    // A translucent skin with a few trapped bubbles. Leave enough
+    // contrast in the middle to suggest depth on a flat inventory icon.
+    let edge = x.min(15 - x).min(y.min(15 - y));
+    let cloud = grain(181 + face, x / 3, y / 2) % 7;
+    let mut pigment = match (x, y, edge) {
+        (2..=4, 1, _) | (1, 2..=4, _) => [174, 235, 147, 171],
+        (5, 2, _) | (2, 5, _) | (11, 9, _) => [165, 224, 134, 145],
+        (3..=4, 11, _) | (10, 3, _) | (11..=12, 5, _) => [97, 178, 83, 151],
+        (_, _, 0) if x == 15 || y == 15 => [98, 177, 84, 141],
+        (_, _, 0) => [126, 203, 108, 151],
+        (_, _, 1 | 2) => [126, 205, 108, 126],
+        (_, _, 3) if cloud < 3 => [116, 202, 91, 142],
+        (4..=7, 3..=5, _) | (3..=4, 6..=8, _) => [114, 196, 87, 164],
+        (8..=12, 10..=12, _) | (10..=12, 6..=9, _) => [94, 180, 75, 173],
+        _ => [106, 193, 84, 162],
     };
-    let mut rgba = base;
-    let cloud = grain(181 + face, x / 2, y / 2) % 23;
-    let shift = cloud as i16 - 11 + (grain(181, x, y) % 7) as i16 - 3;
-    for c in &mut rgba[..3] {
-        *c = (*c as i16 + shift).clamp(0, 255) as u8;
+    let change = cloud as i16 * 3 - 9 + (grain(218 + face, x, y) % 5) as i16 - 2;
+    for c in &mut pigment[..3] {
+        *c = (i16::from(*c) + change) as u8;
     }
-    rgba
+    pigment
 }
+
 pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
     let mut out = RgbaImage::new(256, 16);
     for index in 0..7 {
