@@ -115,4 +115,8 @@ Put a creeper, dragon, piglin, skeleton, wither skeleton or zombie head on top t
 
 Use a piece of dust with no connections to change a cross into a dot. Connect a neighboring wire to see it rejoin the circuit. Try a sticky piston with a block in front of it. A pulse of one or two game ticks pushes the block and leaves it there. Hold power for at least three ticks to pull the block back when power stops.
 
+A powered dust line running past a bell stays silent. Point the line at the bell to ring it. The same direction check applies to doors, trapdoors, fence gates, powered and activator rails, rail junctions, shelves, heads, hoppers, TNT and big dripleaves. A powered block beside a hopper can still lock it.
+
+Check older storage circuits before relying on their locks. Remove valuable items in the previous version or test in a copy first. A hopper beside a passing wire can now move items. Turn the wire toward the hopper or lock it with a lever. A wooden trapdoor directly above dust still works as a gauge. Pistons, dispensers and note blocks can still respond to a passing wire.
+
 A jukebox gives a redstone signal while a record plays. Use a comparator to read which record is loaded. A trapped chest powers the block directly underneath it while someone is looking inside.
