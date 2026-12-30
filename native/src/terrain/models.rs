@@ -1645,7 +1645,7 @@ fn sensor_column_and_miniatures_share_the_same_face_sets_and_heights() {
             top = f32::max(top, v.position()[1] - y as f32);
         }
         let expected = match b.launch_id() {
-            4284 => 10.,
+            4284 => 8.,
             4285 => 6.,
             _ => 16.,
         };

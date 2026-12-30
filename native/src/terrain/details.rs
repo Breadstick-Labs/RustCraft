@@ -252,9 +252,15 @@ const fn comparator(turn: u32, subtract: bool) -> [Bounds; 7] {
             (x, z) = (z, 16 - x);
             n += 1;
         }
-        let h = if i == 2 && !subtract { 4 } else { 7 };
+        let h = if i != 2 {
+            6
+        } else if subtract {
+            5
+        } else {
+            3
+        };
         parts[1 + i * 2] = piece([x - 1, 2, z - 1], [x + 1, h, z + 1]);
-        parts[2 + i * 2] = piece([x - 2, h, z - 2], [x + 2, h + 3, z + 2]);
+        parts[2 + i * 2] = piece([x - 1, h, z - 1], [x + 1, h + 2, z + 1]);
         i += 1;
     }
     parts

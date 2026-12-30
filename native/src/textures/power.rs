@@ -136,32 +136,37 @@ fn crystal(x: u32, y: u32) -> u32 {
     inks[usize::from(FACETS[y as usize][x as usize] - b'0')]
 }
 
-// A leaded rosette with a small central lens. The bronze clips stay
-// dark when the amber panes turn bright.
+// Four amber panes with clipped inside corners. Leave the two diagonal
+// braces and the thin outer solder dark as the power changes.
 fn lamp(x: u32, y: u32, on: bool) -> u32 {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let (a, b) = (u.min(v), u.max(v));
-    let frame = [0x291d20, 0x513128, 0x895237, 0xb67b49];
-    let glass = match on {
-        false => [0x4c3028, 0x693d2a, 0x854e32, 0xa86841, 0xc58c57],
-        true => [0xb55c23, 0xe48929, 0xffba40, 0xffdb76, 0xfff6b7],
+    const LEAD: [&[u8; 16]; 16] = [
+        b"0000000000000000",
+        b"0134321001323430",
+        b"0324543002455540",
+        b"0456654103456650",
+        b"0356765404567540",
+        b"0245653213456430",
+        b"0134530101034320",
+        b"0001421000124100",
+        b"0001421000124100",
+        b"0134530101034320",
+        b"0245653213456430",
+        b"0356765404567540",
+        b"0456654103456650",
+        b"0324543002455540",
+        b"0134321001323430",
+        b"0000000000000000",
+    ];
+    let glass = if on {
+        [
+            0x39211a, 0x63301b, 0xa85622, 0xe18b36, 0xf6b752, 0xffd576, 0xffefab, 0xfffadd,
+        ]
+    } else {
+        [
+            0x281912, 0x41231a, 0x533121, 0x643c27, 0x75452c, 0x834f32, 0x925b39, 0xac7143,
+        ]
     };
-    let step = match (a, b) {
-        (0, _) => return frame[0],
-        (1, 1 | 7) => return frame[3],
-        (1, _) => return frame[1],
-        (2, 2) => return frame[2],
-        (2, 3) | (3, 3) | (6, 6) | (6, 7) => return frame[0],
-        (7, 7) => 4,
-        (2, _) => 0,
-
-        (4, 4) | (5, 5) => return frame[1],
-        (3, _) | (4, 5) => 1,
-        (4, 6) | (5, 7) => 3,
-        (5, 6) if on => 4,
-        _ => 2,
-    };
-    glass[step]
+    glass[usize::from(LEAD[y as usize][x as usize] - b'0')]
 }
 
 fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
