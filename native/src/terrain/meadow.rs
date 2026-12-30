@@ -30,15 +30,16 @@ const PATCH: [Bloom; 8] = [
 
 pub(super) fn append(out: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8) {
     let rgb = color(block, 1, true);
-    let mut panel = |corners: [[u8; 3]; 4], front: u32, back: u32| {
-        for (indices, tile) in [([0, 1, 2, 3], front), ([3, 2, 1, 0], back)] {
-            for i in indices {
-                let p = std::array::from_fn(|axis| {
-                    base[axis] as f32 + f32::from(corners[i][axis]) / 16.
-                });
-                out.push(ColumnVertex::new(p, rgb, tile, light, 0));
-            }
+    let quad = |out: &mut Vec<ColumnVertex>, corners: [[u8; 3]; 4], tile| {
+        for point in corners {
+            let p = std::array::from_fn(|axis| base[axis] as f32 + f32::from(point[axis]) / 16.);
+            out.push(ColumnVertex::new(p, rgb, tile, light, 0));
         }
+    };
+    let panel = |out: &mut Vec<ColumnVertex>, mut corners: [[u8; 3]; 4], front, back| {
+        quad(out, corners, front);
+        corners.reverse();
+        quad(out, corners, back);
     };
     let tile = face_tile(block, 0);
     if let Some(count) = block.flower_count() {
@@ -50,23 +51,34 @@ pub(super) fn append(out: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, 
             }
             [x, y, z]
         };
-        for bloom in &PATCH[..2 * usize::from(count)] {
+        for (i, bloom) in PATCH[..2 * usize::from(count)].iter().enumerate() {
             let [x, z] = bloom.center;
             let [a, b, c, d] = bloom.bounds;
             let h = bloom.height;
-            // Crossed, single-texel stems stay visible along both axes.
-            for (u, v) in [(z, z + 1), (z + 1, z)] {
-                panel(
-                    [[x, 0, u], [x + 1, 0, v], [x + 1, h, v], [x, h, u]].map(rotate),
-                    stem,
-                    stem,
-                );
-            }
-            panel(
-                [[a, h, b], [a, h, d], [c, h, d], [c, h, b]].map(rotate),
-                tile,
-                tile,
+            // One texel-wide upright strip. The terrain vertex shader
+            // turns it about the center of the painted texel, keeping
+            // the filament visible without four overlapping faces.
+            let [x0, _, z0] = rotate([x, 0, z]);
+            let [x1, _, z1] = rotate([x + 1, 0, z + 1]);
+            let (u, v) = (x0.min(x1), z0.min(z1));
+            quad(
+                out,
+                [[u, 0, v], [u + 1, 0, v], [u + 1, h, v], [u, h, v]],
+                stem,
             );
+            // Pitch each corolla a little around its stem. Stagger the
+            // slopes so a grazing view never loses the entire patch.
+            let axis = if i % 2 == 0 { 0 } else { 2 };
+            let slope = if i % 4 < 2 { 0.25 } else { -0.25 };
+            let center = f32::from([x, 0, z][axis]) + 0.5;
+            let face = [[a, h, b], [a, h, d], [c, h, d], [c, h, b]];
+            for point in face.into_iter().chain(face.into_iter().rev()) {
+                let offset = (f32::from(point[axis]) - center) * slope;
+                let corner = rotate(point);
+                let mut p = std::array::from_fn(|j| base[j] as f32 + f32::from(corner[j]) / 16.);
+                p[1] += offset / 16.;
+                out.push(ColumnVertex::new(p, rgb, tile, light, 0));
+            }
         }
         return;
     }
@@ -74,13 +86,19 @@ pub(super) fn append(out: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, 
     debug_assert_eq!(block, Block::SunflowerUpper);
     let stem = pack_tile(art::sunflower_stem());
     for (a, b) in [(0, 16), (16, 0)] {
-        panel([[0, 0, a], [16, 0, b], [16, 16, b], [0, 16, a]], stem, stem);
+        panel(
+            out,
+            [[0, 0, a], [16, 0, b], [16, 16, b], [0, 16, a]],
+            stem,
+            stem,
+        );
     }
     // The seed disk faces east and tips skyward. Fold both outside
     // strips around its edges, keeping the green back on the same seams.
     let back = pack_tile(art::selector(block.launch_id(), true, 1, 2).unwrap());
     for (z0, z1, l, r) in [(0, 4, 1, 0), (4, 12, 0, 0), (12, 16, 0, 1)] {
         panel(
+            out,
             [
                 [14 + l, 0, z0],
                 [7 + l, 16, z0],
@@ -111,9 +129,9 @@ mod tests {
             let slot = art::index(tile_index(face_tile(block, 0))).unwrap();
             let painted = |x: u32, z: u32| sheet[(slot % 16 * 16 + x, slot / 16 * 16 + z)][3] != 0;
             let mut coverage = [[0; 16]; 16];
-            for bloom in mesh.chunks_exact(24) {
+            for bloom in mesh.chunks_exact(12) {
                 let [a, b, c, d] =
-                    [0, 1, 2, 3].map(|i| bloom[16 + i].position().map(|v| (v * 16.) as u32));
+                    [0, 1, 2, 3].map(|i| bloom[4 + i].position().map(|v| (v * 16.) as u32));
                 let x = [a[0], b[0], c[0], d[0]];
                 let z = [a[2], b[2], c[2], d[2]];
                 let range = |v: [u32; 4]| *v.iter().min().unwrap()..*v.iter().max().unwrap();
@@ -155,11 +173,22 @@ mod tests {
                     assert!(!v.translucent());
                 }
                 if let Some(count) = block.flower_count() {
-                    assert_eq!(mesh.len(), 48 * usize::from(count));
-                    for (tuft, plant) in mesh.chunks_exact(24).zip(&PATCH) {
-                        assert!(tuft[..16].iter().all(|&v| selector(v) == art::FILAMENT));
-                        assert!(tuft[16..].iter().all(|&v| selector(v) == tile
-                            && v.position()[1] == y as f32 + f32::from(plant.height) / 16.));
+                    assert_eq!(mesh.len(), 24 * usize::from(count));
+                    for (tuft, plant) in mesh.chunks_exact(12).zip(&PATCH) {
+                        assert!(tuft[..4].iter().all(|&v| selector(v) == art::FILAMENT));
+                        assert!(tuft[4..].iter().all(|&v| selector(v) == tile));
+                        for j in 0..4 {
+                            assert_eq!(tuft[4 + j].position(), tuft[11 - j].position());
+                        }
+                        // The tilted face must intersect the exact center of
+                        // the stem, including after each quarter-turn.
+                        let [a, b, c] = [4, 5, 7].map(|j| glam::Vec3::from(tuft[j].position()));
+                        let normal = (b - a).cross(c - a);
+                        let center =
+                            glam::Vec3::from(tuft[3].position()) + glam::vec3(0.03125, 0., 0.03125);
+                        assert_eq!(center.y, y as f32 + f32::from(plant.height) / 16.);
+                        assert_eq!(normal.dot(center - a), 0.);
+                        assert!(normal.y > 0. && (normal.x != 0. || normal.z != 0.));
                     }
                 } else if block == Block::SunflowerUpper {
                     assert_eq!(mesh.len(), 40);

@@ -69,8 +69,12 @@ impl ColumnQuad {
     }
 }
 
-// Store opposite corners of the greedy faces in eighths of a block.
-// Other models, slopes and water keep their full coordinates and order.
+// Store opposite corners on the artwork's sixteenth-block grid. The
+// diagonal stores eighths. Four low bits fit in corners 20..24 because
+// the material already holds the first corner's ambient occlusion.
+// Slopes need every corner bit for heights. For slopes on a quarter-block
+// XZ grid the turn fits in the low bit of each diagonal byte instead.
+// Anything off those grids (and all water) retains full coordinates.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Rectangle {
@@ -217,9 +221,6 @@ impl ColumnQuad {
     // For each axis independently, the four coordinates are AACC or
     // ACCA. Use exact bits (including signed zero), never interpolation.
     fn rectangle(&self, origin: [f32; 2]) -> Option<Rectangle> {
-        if self.corners & SLOPE != 0 {
-            return None;
-        }
         let [a, b, c, d] = self.xz.map(|p| p.map(f32::to_bits));
         let turn = |i: usize| {
             if a[i] == b[i] && c[i] == d[i] {
@@ -230,23 +231,37 @@ impl ColumnQuad {
                 None
             }
         };
-        let local = |p: [f32; 2]| {
-            let mut result = [0u8; 2];
+        let mut diagonal = [[0; 2]; 2];
+        let turns = [turn(0)?, turn(1)?];
+        let slope = self.corners & SLOPE != 0;
+        let mut corners = if slope {
+            self.corners
+        } else {
+            (self.corners & !(3 << 22)) | (turns[0] << 18) | (turns[1] << 19)
+        };
+        for (k, p) in [self.xz[0], self.xz[2]].into_iter().enumerate() {
             for i in 0..2 {
-                let n = ((p[i] - origin[i]) * 8.) as u8;
-                if (origin[i] + f32::from(n) * 0.125).to_bits() != p[i].to_bits() {
+                let n = ((p[i] - origin[i]) * 16.) as u16;
+                if n > 511 || (origin[i] + f32::from(n) / 16.).to_bits() != p[i].to_bits() {
                     return None;
                 }
-                result[i] = n;
+                if slope {
+                    if n & 3 != 0 {
+                        return None;
+                    }
+                    diagonal[k][i] = (n >> 1) as u8 | turns[i] as u8;
+                } else {
+                    diagonal[k][i] = (n >> 1) as u8;
+                    corners |= u32::from(n & 1) << (20 + 2 * k + i);
+                }
             }
-            Some(result)
-        };
+        }
         Some(Rectangle {
-            diagonal: [local(self.xz[0])?, local(self.xz[2])?],
+            diagonal,
             color_light: self.color_light,
             material: self.material,
             height: self.height,
-            corners: self.corners | (turn(0)? << 18) | (turn(1)? << 19),
+            corners,
         })
     }
 }
@@ -388,17 +403,33 @@ mod tests {
             .zip(quads[..start].iter().chain(&quads[end..split]))
         {
             let r = bytemuck::pod_read_unaligned::<Rectangle>(raw);
+            let slope = r.corners & SLOPE != 0;
             let recovered = ColumnQuad {
                 xz: std::array::from_fn(|v| {
                     std::array::from_fn(|i| {
-                        let turn = (r.corners >> (18 + i)) & 1;
-                        origin[i] + f32::from(r.diagonal[((v + turn as usize) & 2) / 2][i]) * 0.125
+                        let turn = if slope {
+                            u32::from(r.diagonal[0][i] & 1)
+                        } else {
+                            (r.corners >> (18 + i)) & 1
+                        };
+                        let k = ((v + turn as usize) & 2) / 2;
+                        let n = r.diagonal[k][i];
+                        if slope {
+                            origin[i] + f32::from(n >> 1) / 4.
+                        } else {
+                            let low = (r.corners >> (20 + 2 * k + i)) & 1;
+                            origin[i] + f32::from(n) / 8. + low as f32 / 16.
+                        }
                     })
                 }),
                 color_light: r.color_light,
                 material: r.material,
                 height: r.height,
-                corners: r.corners & !(3 << 18),
+                corners: if slope {
+                    r.corners
+                } else {
+                    (r.corners & !(63 << 18)) | (u32::from(r.material & AO) << 12)
+                },
             };
             assert_eq!(bytemuck::bytes_of(q), bytemuck::bytes_of(&recovered));
         }
@@ -495,6 +526,47 @@ mod tests {
                 check_upload(ChunkPos::at(0, 0), &[ColumnQuad::new(&face)]);
             }
         }
+    }
+
+    #[test]
+    fn compact_pixel_edges_keep_all_shades_and_flow_offsets() {
+        let pos = ChunkPos::at(-25001, 17000);
+        let [x, z] = [pos.x, pos.z].map(|n| (n * WIDTH as i32) as f32);
+        let mut quads = Vec::new();
+        for turns in 0..4 {
+            let face = |mask: u8, shade: u8, heights: [f32; 4]| {
+                let bit = |i| f32::from((mask >> i) & 1u8) / 16.;
+                ColumnQuad::new(&std::array::from_fn(|i| {
+                    let px = if (i + (turns & 1)) & 2 == 0 {
+                        x + bit(0)
+                    } else {
+                        x + 16. - bit(2)
+                    };
+                    let pz = if (i + (turns >> 1)) & 2 == 0 {
+                        z + 16. - bit(1)
+                    } else {
+                        z + bit(3)
+                    };
+                    ColumnVertex::new(
+                        [px, heights[i], pz],
+                        [0.5; 3],
+                        pack_tile(2180),
+                        0xac,
+                        (shade >> (i * 2)) & 3,
+                    )
+                }))
+            };
+            for mask in 0..16 {
+                for shade in 0..=255 {
+                    quads.push(face(mask, shade, [-64., -64., 320., 320.]));
+                }
+            }
+            let slope = [-32., -31.625, -31.3125, -31.96875];
+            quads.push(face(0, 0xaa, slope));
+            assert!(face(1, 0xaa, slope).rectangle([x, z]).is_none());
+        }
+        assert_eq!(ColumnMesh::pack(pos, &quads).draws.full, 0);
+        check_upload(pos, &quads);
     }
 
     #[test]
