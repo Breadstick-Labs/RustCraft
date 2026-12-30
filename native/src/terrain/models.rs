@@ -210,7 +210,7 @@ pub(super) fn append(
         super::tripwire::append(mesh, base, block, field.sample(p), p, read);
         return;
     }
-    if block.resin_faces() != 0 {
+    if block.resin_faces() != 0 || block.launch_id() == 4334 {
         super::resin::append(mesh, base, block, field.sample(p));
         return;
     }
@@ -338,17 +338,6 @@ pub(super) fn append(
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {
-                // A vein clings to each supporting plane. Only the inward
-                // surface of its thin selection box carries the cutout.
-                if block.launch_id() == 4334
-                    && if positive {
-                        part.max[axis] != 1
-                    } else {
-                        part.min[axis] != 15
-                    }
-                {
-                    continue;
-                }
                 // Flat, full-width tops go through the greedy terrain pass.
                 if axis == 1
                     && positive
@@ -1486,7 +1475,7 @@ fn copper_posts_join_iron_and_carry_their_own_textures_on_opposite_sides() {
 }
 
 #[test]
-fn sculk_veins_have_one_plane_per_support_and_wet_drums_hold_water_only_above_the_base() {
+fn sculk_veins_have_two_sides_per_support_and_wet_drums_hold_water_above_the_base() {
     use crate::textures::sculk;
     use rustcraft_voxel::{Generator, World};
     let mut world = World::with_generator(42, Generator::End);
@@ -1516,7 +1505,27 @@ fn sculk_veins_have_one_plane_per_support_and_wet_drums_hold_water_only_above_th
         }
         assert_eq!(water > 0, b.is_waterlogged(), "{b:?}");
         if b.launch_id() == 4334 {
-            assert_eq!(faces, b.sculk_faces().count(), "{b:?}");
+            assert_eq!(faces, b.sculk_faces().count() * 2, "{b:?}");
+            let mut panels = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| q[0].position()[1] >= 120. && !q[0].translucent());
+            for (i, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
+                if !b.sculk_faces().any(|face| face == d) {
+                    continue;
+                }
+                let axis = i / 2;
+                let plane =
+                    [-495., 120., 515.][axis] + if d[axis] < 0 { 1. / 64. } else { 63. / 64. };
+                let front = panels.next().unwrap();
+                let back = panels.next().unwrap();
+                for (a, z) in front.iter().zip(back.iter().rev()) {
+                    assert_eq!(a.position()[axis], plane, "{b:?} {d:?}");
+                    assert_eq!(a.position(), z.position(), "{b:?} {d:?}");
+                }
+            }
+            assert!(panels.next().is_none());
         } else if matches!(b.launch_id(), 4329 | 4332 | 4333) {
             assert!(faces >= 38, "{b:?} {faces}");
         } else {

@@ -1,15 +1,18 @@
-//! Vines, resin and clinging flames use two-sided faces. Project each cutout onto
-//! both sides so its back mirrors the front through a glass support.
+//! Vines, resin, sculk veins and clinging flames use two-sided faces so
+//! each cutout mirrors its front through a glass support.
 use super::{Block, ColumnVertex, color, face_tile};
 
 pub(super) fn append(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8) {
-    append_faces(
-        mesh,
-        base,
-        block,
-        light,
-        block.vine_faces() | block.resin_faces(),
-    );
+    let mut faces = block.vine_faces() | block.resin_faces();
+    // Sculk stores its mask in a different order, starting at the floor.
+    for d in block.sculk_faces() {
+        let i = Block::FACE_OFFSETS
+            .iter()
+            .position(|&offset| offset == d)
+            .unwrap();
+        faces |= 1 << i;
+    }
+    append_faces(mesh, base, block, light, faces);
 }
 
 /// Legacy vines have no saved backing. Follow adjacent walls when
