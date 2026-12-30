@@ -5,12 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Nightly uses the newest release stack or main. Stable publishes from main only.
+        type: choice
+        options: [nightly, nightly-main, stable]
+        default: nightly
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: rustcraft-${{ github.event.pull_request.number || github.ref }}
+  group: rustcraft-${{ startsWith(inputs.channel, 'nightly') && 'nightly' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -21,6 +28,7 @@ jobs:
   changes:
     if: >-
       github.event_name == 'pull_request' ||
+      startsWith(inputs.channel, 'nightly') ||
       (github.ref == 'refs/heads/main' && !github.event.deleted) ||
       (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
     name: Check changed paths and release
@@ -30,7 +38,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      suite: ${{ steps.scope.outputs.suite }}
+      nightly: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+      suite: ${{ steps.source.outputs.sha && 'full' || steps.scope.outputs.suite }}
       site_only: ${{ steps.scope.outputs.site_only }}
       tag: ${{ steps.scope.outputs.tag }}
       dependencies: ${{ steps.scope.outputs.dependencies }}
@@ -39,7 +49,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Pin the nightly source
+        id: source
+        if: startsWith(inputs.channel, 'nightly')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+        run: node scripts/nightly.mjs "$CHANNEL"
       - id: scope
+        if: "!startsWith(inputs.channel, 'nightly')"
         run: node scripts/ci-scope.mjs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +68,7 @@ jobs:
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
           cd site && node --test tests/{ci-scope,changelog,release}.test.mjs
       - name: Require an increasing stable version for game changes
-        if: steps.scope.outputs.site_only != 'true' && steps.scope.outputs.suite != 'layer'
+        if: steps.source.outputs.sha == '' && steps.scope.outputs.site_only != 'true' && steps.scope.outputs.suite != 'layer'
         run: git tag --list 'v*' | node scripts/release.mjs check
       - name: Preview the player changelog for review
         if: github.event_name == 'pull_request' && steps.scope.outputs.site_only != 'true'
@@ -58,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/changelog.mjs --preview >> "$GITHUB_STEP_SUMMARY"
       - name: Test gameplay validation and structure tooling
-        if: steps.scope.outputs.site_only != 'true'
+        if: steps.source.outputs.sha == '' && steps.scope.outputs.site_only != 'true'
         run: |
           python3 -B scripts/test-lan-browser.py
           python3 -B scripts/structure_qa_test.py
@@ -118,8 +136,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.nightly || github.sha }}
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.changes.outputs.nightly == ''
         with:
           path: |
             ~/.cargo/registry
@@ -132,7 +152,8 @@ jobs:
         run: cargo clippy --locked --profile desktop --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
       # The registry job runs the exhaustive mining probe with report collection.
       - name: Test the workspace
-        run: cargo test --locked --profile test --workspace --features rustcraft-native/item-studio -- --skip validation::blocks::mining::every_tool_finishes_the_advertised_work_and_observes_held_cadence
+        # Report failures from all test binaries in one pass on a nightly.
+        run: cargo test --locked --profile test --workspace ${{ needs.changes.outputs.nightly && '--no-fail-fast' || '' }} --features rustcraft-native/item-studio -- --skip validation::blocks::mining::every_tool_finishes_the_advertised_work_and_observes_held_cadence
 
   registry:
     name: Check gameplay registry
@@ -143,8 +164,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.nightly || github.sha }}
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.changes.outputs.nightly == ''
         with:
           path: |
             ~/.cargo/registry
@@ -156,21 +179,31 @@ jobs:
         run: python scripts/validation/run.py
 
   native:
+    env:
+      RUSTCRAFT_BUILD_SHA: ${{ needs.changes.outputs.nightly || github.sha }}
     name: Package on ${{ matrix.runner }}
     needs: changes
     if: needs.changes.outputs.suite == 'full'
-    runs-on: ${{ matrix.runner }}
+    # Keep the matrix identity and artifact names stable on partial reruns.
+    # If the first arm64 pool is full, retry on the other standard image.
+    runs-on: ${{ matrix.runner == 'macos-arm64' && (github.run_attempt == '1' && 'macos-15' || 'macos-26') || matrix.runner }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         # Test packaged DirectX and Vulkan clients before merge.
-        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
+        runner: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' ||
+              (needs.changes.outputs.nightly != '' &&
+               '["windows-2025","ubuntu-24.04","macos-arm64","macos-15-intel"]') ||
+              '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.nightly || github.sha }}
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.changes.outputs.nightly == ''
         with:
           path: |
             ~/.cargo/registry
@@ -246,16 +279,18 @@ jobs:
       matrix:
         runner: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04","ubuntu-24.04-arm"]') }}
     env:
+      RUSTCRAFT_BUILD_SHA: ${{ needs.changes.outputs.nightly || github.sha }}
       ARCH: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.nightly || github.sha }}
           persist-credentials: false
       - name: Build, connect clients and restart the container
         run: |
           image="rustcraft-server:$ARCH"
           tag=$(node scripts/release.mjs tag)
-          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+          docker build --label "org.opencontainers.image.revision=$RUSTCRAFT_BUILD_SHA" \
             --label "org.opencontainers.image.version=${tag#v}" -t "$image" .
           ./scripts/check-server-container.sh "$image"
           docker save "$image" | gzip -1 > "$ARCH.tar.gz"
@@ -277,6 +312,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      RUSTCRAFT_BUILD_SHA: ${{ needs.changes.outputs.nightly || github.sha }}
       RUSTCRAFT_PRIVATE: 'false'
     defaults:
       run:
@@ -284,15 +320,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.nightly || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          cache: ${{ needs.changes.outputs.nightly == '' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.changes.outputs.suite == 'full'
+        if: needs.changes.outputs.suite == 'full' && needs.changes.outputs.nightly == ''
         with:
           path: |
             ~/.cargo/registry
@@ -330,9 +368,24 @@ jobs:
       - name: Check the GPU queue with isolated CPU-only fixtures
         working-directory: .
         run: node --test scripts/gameqa/gpu.test.mjs
+      - name: Check the nightly refresh policy
+        if: hashFiles('scripts/nightly-refresh/package-lock.json') != ''
+        working-directory: scripts/nightly-refresh
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test
       - run: npm run check
       - run: npm run test:browser:ci
         if: needs.changes.outputs.suite != 'full'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.changes.outputs.nightly != ''
+        with:
+          name: nightly-site
+          path: site/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Bundle the tested browser files and matching executable
         if: needs.changes.outputs.suite == 'full'
         working-directory: .
@@ -366,6 +419,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
+      RUSTCRAFT_BUILD_SHA: ${{ needs.changes.outputs.nightly || github.sha }}
       RUSTCRAFT_PRIVATE: 'false'
     defaults:
       run:
@@ -373,11 +427,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.nightly || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          cache: ${{ needs.changes.outputs.nightly == '' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -432,7 +488,7 @@ jobs:
   publish:
     name: Publish verified packages
     needs: [changes, workspace, registry, native, server, site, browser]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.site_only != 'true'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.channel == 'stable') && needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -471,7 +527,7 @@ jobs:
     needs: [changes, publish]
     environment: rustcraft-site
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.channel == 'stable') &&
       needs.changes.result == 'success' &&
       ((needs.publish.result == 'success' && needs.publish.outputs.tag != '') ||
        (needs.publish.result == 'skipped' && needs.changes.outputs.site_only == 'true' && needs.changes.outputs.tag != ''))
@@ -534,3 +590,38 @@ jobs:
         run: |
           node scripts/verify-deployment.mjs
           echo "[Verified RustCraft site]($RUSTCRAFT_SITE_URL)" >> "$GITHUB_STEP_SUMMARY"
+
+  nightly:
+    name: Publish nightly downloads and preview
+    needs: [changes, workspace, registry, native, server, site, browser]
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.channel, 'nightly') && needs.changes.outputs.nightly != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Use delivery tooling from the dispatch revision, never the selected PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-site
+          path: preview
+      - name: Publish a prerelease and verify the live Pages deployment
+        run: bash scripts/publish-nightly.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.changes.outputs.nightly }}
+          VERSION: ${{ needs.changes.outputs.version }}
+          TAG: nightly-${{ github.run_id }}-${{ github.run_attempt }}

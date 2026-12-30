@@ -2,13 +2,58 @@
 
 On `main`, the [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub release, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
 
+## Run a nightly
+
+In [Actions → RustCraft → Run workflow](https://github.com/Breadstick-Labs/RustCraft/actions/workflows/ci.yml), select the branch containing this workflow and leave **channel** on **nightly**. The CLI equivalent before this workflow lands on main is
+
+```sh
+gh workflow run ci.yml --ref ci/manual-nightly -f channel=nightly
+```
+
+After it lands, use `--ref main`. The workflow branch supplies delivery code. The channel selects the source.
+
+- **nightly** follows the highest open `version/MAJOR.MINOR.PATCH` PR targeting main through its native GitHub stack. All layers must be in this repository. A missing or changing layer stops the run. With no open version stack it builds main.
+- **nightly-main** builds main even when another version is in progress.
+- **stable** on main runs the production release or site retry. Pushes to main retain their automatic behavior.
+
+The first job records one commit. The normal full matrix builds and tests that revision. Only the final nightly job can publish a GitHub prerelease. Each run gets a distinct `nightly-RUN-ATTEMPT` tag and verified checksums. This leaves the stable updater, server image tags, production Worker and traffic database alone. The [nightly site](https://rustcraft-nightly.pages.dev/) includes [Play](https://rustcraft-nightly.pages.dev/play/), [Studio](https://rustcraft-nightly.pages.dev/studio/) and matching player, Studio and server tools for Windows, Linux and both Mac architectures. Back up worlds before testing. Browser saves belong to the nightly origin.
+
+Check **Publish nightly downloads and preview** for the release and verified site links. For a new tip dispatch again. A failed build leaves the previous preview in place. If Pages fails, check the latest deployment against the two files on `nightly-site` and retry that deployment. Before updating Pages, the workflow downloads every public archive and the checksums without signing in and compares them byte for byte with the build. After deployment it checks live HTML, security headers and both Wasm binaries.
+
+If a runner is unavailable, wait for the run to finish and use **Re-run jobs** on that job. This retains the selected revision and successful packages. A retry of the Apple silicon job requests the other standard macOS image. A fresh dispatch selects the latest source again.
+
+### Cloudflare Pages configuration
+
+The `rustcraft-nightly` Pages project builds only the `nightly-site` branch of this public repository. Disable preview branches and PR comments, use the repository root and set the output directory to `dist`. No Cloudflare credentials are passed to Actions. The branch stores only a prerelease tag and the SHA-256 of the site archive. Configure this build command in Pages.
+
+```sh
+mkdir dist && grep -Ex 'nightly-[0-9]+-[0-9]+' release.txt && curl --retry 5 --retry-all-errors -fsSL "https://github.com/Breadstick-Labs/RustCraft/releases/download/$(cat release.txt)/RustCraft-site.tar.gz" -o site.tar.gz && sha256sum -c site.sha256 && tar -xzf site.tar.gz -C dist && test ! -e dist/_worker.js
+```
+
+### Nightly refresh
+
+Pages did not automatically build pushes from GitHub Actions. After the branch update, [the refresh script](../scripts/refresh-nightly.sh) requests a short-lived GitHub OIDC token. A [dedicated Worker](../scripts/nightly-refresh/index.mjs) verifies the signature, issuer, audience, repository ID and manual workflow identity before calling a single Pages deploy hook. The caller cannot supply a branch or an archive. The publishing job then checks the public site against the build.
+
+For a new installation, create a **Nightly Actions** deploy hook in the nightly Pages project for `nightly-site`. Store its URL only as the Worker's `PAGES_DEPLOY_HOOK` secret. Keep subrequest tracing off because the hook URL is a credential. From the repository root, with Wrangler authenticated to the account, run
+
+```sh
+npm ci --prefix site
+cd scripts/nightly-refresh
+npm ci --ignore-scripts
+node --test
+../../site/node_modules/.bin/wrangler deploy
+../../site/node_modules/.bin/wrangler secret put PAGES_DEPLOY_HOOK
+```
+
+Keep the audience in the Worker and the origin in the refresh script equal to the Worker's HTTPS origin. If a refresh fails after the manifest push, retry the deployment in Pages using the same manifest.
+
 ## First deployment
 
-1. Make sure the repository can run GitHub Actions and its policy permits the publishing job to write contents and packages. The workflow requests those permissions only for the publication job. It uses the built-in `GITHUB_TOKEN`. No separate release token is needed.
+1. Make sure the repository can run GitHub Actions and its policy permits the publishing job to write contents and packages. The workflow grants package writes only to stable publication and contents writes only to the two publishing jobs. It uses the built-in `GITHUB_TOKEN`. No separate release token is needed.
 2. In Cloudflare, confirm that the `rustcraft` Worker belongs to this project and serves the custom domain `rustcraft.breadsticklabs.com`. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist`, name the Worker `rustcraft` and connect the custom domain. [wrangler.jsonc](../site/wrangler.jsonc) disables public preview URLs for this production Worker.
 3. In **Settings → Access management → Account API tokens**, create a custom policy. Select **Specified Workers → rustcraft** and grant only **Individual Workers → Editor**. A [per-Worker token](https://developers.cloudflare.com/workers/authorization/workers/) can deploy updates to that existing Worker. No DNS permissions are needed.
 4. In the GitHub repository, create the `rustcraft-site` environment. Under **Deployment branches and tags**, select **Selected branches and tags** and add just the `main` branch. Add the two environment secrets below and set the environment variable `RUSTCRAFT_SITE_URL` to the public Worker origin. The commands prompt for secret values. Never commit them.
-5. Push to `main` or choose **Actions → RustCraft → Run workflow → main**. The site is public. Its download links respect GitHub access controls.
+5. Push to `main` or choose **Actions → RustCraft → Run workflow → main → stable**. The site is public. Its download links respect GitHub access controls.
 
 ```sh
 gh secret set CLOUDFLARE_ACCOUNT_ID --env rustcraft-site
