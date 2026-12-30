@@ -82,6 +82,49 @@ fn pickup_fixture(w: &mut World, kind: VehicleKind) -> Life {
 }
 
 #[test]
+fn an_enderman_can_dodge_the_archer_only_after_leaving_the_minecart() {
+    use crate::progress::Goal;
+    use rustcraft_voxel::player::Player;
+
+    for seated in [true, false] {
+        let mut w = pickup_world();
+        let mut life = pickup_fixture(&mut w, VehicleKind::Cart);
+        let at = life.fleet.views().next().unwrap().at;
+        life.entity(at, Body::Creature(Enderman), 40);
+        let id = life.entities[0].id;
+        life.ride_passengers(&mut w, &[at]);
+        assert!(life.passengers.contains_key(&id));
+        if !seated {
+            assert!(life.unseat_creature(id));
+        }
+        let [x, y, z] = life.entities[0].at;
+        let mut a = Explorer {
+            owner: 18,
+            ..Default::default()
+        };
+        let mut avatar = Player::new(1);
+        avatar.feet = [x - 3., y, z];
+        // Clear the line of sight above the cart in the generated world.
+        for x in 2..=5 {
+            for y in 116..=119 {
+                w.set(x, y, z.floor() as i32, Block::Air);
+            }
+        }
+        life.launch_projectile([x - 3., y + 2., z], [3., 0., 0.], 262, Some(a.owner));
+        let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        life.tick_players(&mut w, [(&a, &avatar)]);
+        life.deliver_progress(&mut a);
+        let target = life.entities.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(target.health < 40, seated);
+        assert_eq!(a.journal.has(Goal::ShootArrow), seated);
+        assert_eq!(
+            life.recent_hits.credited_player(id, life.time),
+            seated.then_some(a.owner)
+        );
+    }
+}
+
+#[test]
 fn every_supported_mob_boards_and_reloads_on_each_hull_and_a_rolling_cart() {
     let riders: Vec<_> = SHARED
         .into_iter()

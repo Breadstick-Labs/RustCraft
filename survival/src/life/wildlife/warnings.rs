@@ -281,6 +281,57 @@ mod tests {
     }
 
     #[test]
+    fn an_emerging_warden_rejects_the_shaft_and_coating_before_starting_recovery() {
+        use crate::{
+            alchemy::{Effect, SPECTRAL},
+            progress::Goal,
+        };
+        let (mut life, mut w) = cavern();
+        life.finish_warning(&w, P, 4);
+        let id = life.entities[0].id;
+        let hp = life.entities[0].health;
+        let mut archer = Explorer {
+            owner: 33,
+            ..Default::default()
+        };
+        let mut avatar = Player::new(1);
+        avatar.feet = middle(P);
+        // Shots resolve just before the wildlife turn. The first arrow
+        // arrives on the last protected step, the second one tick later.
+        for _ in 0..135 {
+            life.tick(&mut w, &[avatar.feet]);
+        }
+        for protected in [true, false] {
+            let target = life.entities.iter().find(|e| e.id == id).unwrap();
+            assert_eq!(life.recovery.emerging_warden(target), protected);
+            let [x, y, z] = target.at;
+            let dx = if x < avatar.feet[0] { 2. } else { -2. };
+            let shot = life.launch_projectile(
+                [x + dx, y + 1.5, z],
+                [-dx, 0., 0.],
+                262,
+                Some(archer.owner),
+            );
+            life.alchemy.payloads.insert(shot, Stack::one(SPECTRAL));
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            life.tick_players(&mut w, [(&archer, &avatar)]);
+            life.deliver_progress(&mut archer);
+            let target = life.entities.iter().find(|e| e.id == id).unwrap();
+            assert_eq!(target.health == hp, protected);
+            assert_eq!(life.creature_recovery.contains_key(&id), !protected);
+            assert_eq!(
+                life.recent_hits.credited_player(id, life.time),
+                (!protected).then_some(archer.owner)
+            );
+            assert_eq!(
+                life.alchemy.active(id, Effect::Glowing).is_some(),
+                !protected
+            );
+            assert_eq!(archer.journal.has(Goal::ShootArrow), !protected);
+        }
+    }
+
+    #[test]
     fn emerging_warden_waits_for_active_turns_and_survives_damage_until_turn_136() {
         let (mut life, mut w) = cavern();
         life.finish_warning(&w, P, 4);

@@ -1,4 +1,9 @@
 use super::*;
+use crate::{
+    alchemy::{Delivery, Effect, Formula, Grade, Kind, SPECTRAL},
+    progress::Goal::ShootArrow,
+};
+use rustcraft_voxel::player::Player;
 
 const HOME: Point = [5.5, 111., 5.5];
 fn pen(young: bool) -> (Life, World, u64) {
@@ -61,6 +66,201 @@ fn the_runner_freezes_both_ages_until_a_complete_opening_after_reload() {
             }
             if matches!(t, 3 | 21 | 55) {
                 l = load(&l);
+            }
+        }
+    }
+}
+
+fn archer(owner: u64, feet: Point) -> (Explorer, Player) {
+    let mut player = Player::new(owner);
+    player.feet = feet;
+    (
+        Explorer {
+            owner,
+            ..Default::default()
+        },
+        player,
+    )
+}
+
+fn tipped(l: &mut Life, owner: u64, grade: Grade) {
+    let shot = l.launch_projectile([3.5, 111.3, 5.5], [2.5, 0., 0.], 262, Some(owner));
+    l.alchemy.payloads.insert(
+        shot,
+        Formula::find(Kind::Harming, grade)
+            .unwrap()
+            .stack(Delivery::Tipped),
+    );
+}
+
+fn face([x, y, z]: Point) -> Aim {
+    Aim {
+        feet: [x, y, z + 2.],
+        direction: [0., -0.57346237, -0.8192319],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    }
+}
+
+#[test]
+fn a_following_arrow_competes_with_the_sword_hit_after_shell_reduction() {
+    for (raw, accepted) in [(5u8, false), (7, true)] {
+        let (mut l, mut w, id) = pen(false);
+        let aim = face(HOME);
+        let (mut a, p) = archer(17, aim.feet);
+        let (mut b, q) = archer(33, [5.5, 111., 3.5]);
+        l.alarm(id, a.owner, p.feet);
+        a.pack.items.belt[0] = Some(Stack::one(272));
+        assert!(l.attack(&mut w, aim, 272, &mut a, 0));
+        assert_eq!(l.entities[0].health, 10);
+        let mut l = load(&l);
+        let [x, y, z] = l.entities[0].at;
+        l.launch_projectile(
+            [x, y + 0.3, z - 2.],
+            [0., 0., f32::from(raw) / 2.],
+            262,
+            Some(b.owner),
+        );
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        l.deliver_progress(&mut a);
+        l.deliver_progress(&mut b);
+        assert!(!a.journal.has(ShootArrow));
+        assert_eq!(b.journal.has(ShootArrow), accepted);
+        assert_eq!(
+            l.entities.iter().find(|e| e.id == id).unwrap().health,
+            10 - u16::from(accepted)
+        );
+    }
+}
+
+#[test]
+fn a_second_archer_must_exceed_the_first_hit_after_the_shell_closes() {
+    // A four-point hit starts recovery while the animal is open.
+    // Incoming 5, 9, 10 and 11 now mean 2, 4, 4.5 and 5 respectively.
+    for (raw, accepted, hp) in [(5u8, false, 8), (9, false, 8), (10, true, 8), (11, true, 7)] {
+        let (mut l, mut w, id) = pen(false);
+        let (mut a, p) = archer(17, [3.5, 111., 5.5]);
+        let (mut b, q) = archer(33, [5.5, 111., 3.5]);
+        l.launch_projectile([3.5, 111.3, 5.5], [2., 0., 0.], 262, Some(a.owner));
+        let shot = l.launch_projectile(
+            [5.5, 111.3, 3.5],
+            [0., 0., f32::from(raw) / 2.],
+            262,
+            Some(b.owner),
+        );
+        l.alchemy.payloads.insert(shot, Stack::one(SPECTRAL));
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        let mut l = load(&l);
+        l.deliver_progress(&mut a);
+        l.deliver_progress(&mut b);
+        assert!(a.journal.has(ShootArrow));
+        assert_eq!(b.journal.has(ShootArrow), accepted, "second shot {raw}");
+        assert_eq!(l.entities.iter().find(|e| e.id == id).unwrap().health, hp);
+        assert_eq!(l.alchemy.active(id, Effect::Glowing).is_some(), accepted);
+        assert_eq!(
+            l.recent_hits.credited_player(id, l.time),
+            Some(if accepted { b.owner } else { a.owner })
+        );
+    }
+}
+
+#[test]
+fn a_tipped_arrow_can_close_the_shell_before_its_magic_and_keep_half_a_point_across_reload() {
+    for (raw, lead, accepted) in [
+        (12u8, false, false),
+        (13, false, true),
+        (5, true, false),
+        (6, true, true),
+    ] {
+        let (mut l, mut w, id) = pen(false);
+        let (mut a, p) = archer(17, [3.5, 111., 5.5]);
+        let (mut b, q) = archer(33, [5.5, 111., 3.5]);
+        tipped(&mut l, a.owner, Grade::Strong);
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        let mut l = load(&l);
+        l.deliver_progress(&mut a);
+        assert!(a.journal.has(ShootArrow));
+        let animal = l.entities.iter().find(|e| e.id == id).unwrap();
+        // Five from the shaft, then only half a point from Harming II.
+        assert_eq!(animal.health, 7);
+        assert!(animal.rolled_up() && l.alchemy.shells[&id].half);
+        let [x, y, z] = animal.at;
+        if lead {
+            let aim = face([x, y, z]);
+            a.pack.items.belt[0] = Some(Stack::one(420));
+            assert!(l.handle_lead(&mut w, &mut a, aim, None, false));
+            l = load(&l);
+            assert!(!l.entities.iter().find(|e| e.id == id).unwrap().rolled_up());
+        }
+        l.launch_projectile(
+            [x, y + 0.3, z - 2.],
+            [0., 0., f32::from(raw) / 2.],
+            262,
+            Some(b.owner),
+        );
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        l.deliver_progress(&mut b);
+        assert_eq!(b.journal.has(ShootArrow), accepted);
+        assert_eq!(l.alchemy.shells[&id].half, !accepted);
+        assert_eq!(
+            l.entities.iter().find(|e| e.id == id).unwrap().health,
+            7 - u16::from(accepted)
+        );
+    }
+}
+
+#[test]
+fn swimming_prevents_curling_up_between_an_arrow_and_its_coating() {
+    let (mut l, mut w, id) = pen(false);
+    w.set(5, 111, 5, Block::Water);
+    let (mut a, p) = archer(17, [3.5, 111., 5.5]);
+    tipped(&mut l, a.owner, Grade::Base);
+    l.tick_players(&mut w, [(&a, &p)]);
+    l.deliver_progress(&mut a);
+    assert!(a.journal.has(ShootArrow));
+    let animal = l.entities.iter().find(|e| e.id == id).unwrap();
+    assert!(!animal.rolled_up());
+    assert_eq!(animal.health, 6);
+}
+
+#[test]
+fn a_mixed_pair_of_hits_compares_the_effective_damage_at_each_posture() {
+    let (mut l, _, id) = pen(false);
+    let open = l.entities[0].clone();
+    l.alarm(id, 9, HOME);
+    let closed = &l.entities[0];
+    let hits = [&open, closed].into_iter().flat_map(|e| {
+        (1..=16u8).chain([254, 255]).map(move |raw| {
+            let points = f32::from(raw);
+            (
+                e,
+                raw,
+                if e.rolled_up() {
+                    (points - 1.) / 2.
+                } else {
+                    points
+                },
+            )
+        })
+    });
+    for (first, a, x) in hits.clone() {
+        for (next, b, y) in hits.clone() {
+            for tick in [0, 9, 10] {
+                let mut alchemy = splash::Alchemy::default();
+                let mut recovery = BTreeMap::new();
+                let hit = alchemy.creature_hit(&mut recovery, first, 0, a);
+                let first_loss = alchemy.damage(first, hit);
+                let impact = alchemy.accepted_impact(&mut recovery, next, tick, b);
+                let fresh = tick >= 10;
+                assert_eq!(impact.is_some(), fresh || y > x);
+                let extra = impact.map_or(0, |(amount, starts)| {
+                    assert_eq!(starts, fresh);
+                    alchemy.damage(next, amount)
+                });
+                let total = if fresh { x + y } else { x.max(y) };
+                assert_eq!(first_loss + extra, total as u16);
+                assert_eq!(alchemy.shells[&id].half, total.fract() != 0.);
             }
         }
     }
@@ -316,13 +516,7 @@ fn item_guards_and_a_real_lead_interrupt_the_guard_pose() {
     for young in [false, true] {
         let (mut l, mut w, id) = pen(young);
         let mut a = Explorer::default();
-        let aim = Aim {
-            feet: [5.5, 111., 7.5],
-            direction: [0., -0.57346237, -0.8192319],
-            slot: 0,
-            hit: None,
-            can_place: false,
-        };
+        let aim = face(HOME);
         l.alarm(id, 9, HOME);
         a.pack.items.belt[0] = Some(Stack::one(420));
         assert!(l.handle_lead(&mut w, &mut a, aim, None, false));

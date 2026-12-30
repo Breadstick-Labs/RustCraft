@@ -719,7 +719,7 @@ impl Life {
             if e.linked_creaking() {
                 continue;
             }
-            if me.kind == Creature::Enderman {
+            if me.kind == Creature::Enderman && !self.passengers.contains_key(&id) {
                 Brain::dodge(&mut self.brains, e, self.time);
                 continue;
             }
@@ -786,8 +786,10 @@ impl Life {
                 }
                 continue;
             }
-            let (raw, fresh) =
-                combat::creature_impact(&mut self.creature_recovery, id, self.time, amount);
+            let (raw, fresh) = self
+                .alchemy
+                .accepted_impact(&mut self.creature_recovery, e, self.time, amount)
+                .unwrap_or_default();
             let raw = self
                 .horses
                 .get_mut(&id)
@@ -939,7 +941,7 @@ impl Life {
                 } else if me.kind == Creature::IronGolem {
                     self.provoke_guardian(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Armadillo {
-                    self.startle_shell(me.id, brain::Focus::Creature(source));
+                    self.startle_shell(Some(w), me.id, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Hoglin {
                     self.warn_herd(me, source);
                 } else if me.archer() || me.hunter() || me.salvo() || me.kind == Creature::Creeper {
