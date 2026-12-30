@@ -692,15 +692,17 @@ fn historical_player_and_world_have_no_anchor_or_gateway_clock() {
 
 #[test]
 fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
+    use crate::stations::SNOUT;
     use rustcraft_voxel::{ChestSource, structures::Kind};
     let source = ChestSource::Landmark(Kind::BastionRemnant);
     let mut w = World::with_generator(1, Generator::NetherOres);
     // Two bastions in one seed supply enough for a recipe. The first also
-    // contains the older independent prize. A third chest misses the roll.
-    for (p, count) in [
-        ([-410, 33, 248], 4),
-        ([231, 33, 7], 4),
-        ([105, 40, -279], 0),
+    // contains the older independent prize. A third misses the anchor
+    // roll but draws the Snout pattern from its separate pool.
+    for (p, count, stencil) in [
+        ([-410, 33, 248], 4, false),
+        ([231, 33, 7], 4, false),
+        ([105, 40, -279], 0, true),
     ] {
         assert_eq!(w.chest_source(p), Some(source));
         let mut life = Life::default();
@@ -714,7 +716,13 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
             slots.iter().flatten().find(|s| s.id == 4223).copied(),
             expected
         );
-        let old = slots.map(|s| s.filter(|s| s.id != 4223));
+        let pattern = stencil.then_some(Stack::one(SNOUT));
+        let mut patterns = slots.iter().flatten().filter(|s| s.id == SNOUT).copied();
+        assert_eq!(patterns.next(), pattern);
+        assert_eq!(patterns.next(), None);
+        // The generator without a furnished bastion has neither bonus.
+        // Every original prize must remain in its original slot.
+        let old = slots.map(|s| s.filter(|s| !matches!(s.id, 4223 | SNOUT)));
         for (generator, contents) in [
             (Generator::CURRENT.nether(), slots),
             (Generator::WILDERNESS.nether(), old),
@@ -754,6 +762,12 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
         });
         assert_eq!(spilled.next(), expected);
         assert_eq!(spilled.next(), None);
+        let mut patterns = fresh.entities.iter().filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == SNOUT => Some(s),
+            _ => None,
+        });
+        assert_eq!(patterns.next(), pattern);
+        assert_eq!(patterns.next(), None);
     }
 }
 

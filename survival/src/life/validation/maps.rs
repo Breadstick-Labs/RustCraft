@@ -124,8 +124,12 @@ fn old_sheet_numbers_bind_on_selection_or_departure_only_when_present() {
         assert_eq!(actor.chart[CENTER], 1);
         actor.journey.teleported(Dimension::End);
         life.depart_world(&mut world, &mut actor, AIM.feet);
-        assert_eq!(actor.pack.items.bag[0], Some(bound));
-        assert_eq!(actor.pack.items.belt[1], Some(bound));
+        // Selection tagged the belt copy first. Closing the cursor folds
+        // the two identical legacy copies together before binding them.
+        assert_eq!(actor.pack.items.belt[0], Some(bound));
+        assert_eq!(actor.pack.items.bag[0], Some(Stack { count: 2, ..bound }));
+        assert!(actor.pack.items.belt[1].is_none());
+        assert!(actor.pack.cursor.is_none());
         for meta in [2, 1 << 16, u64::MAX] {
             actor.pack.items.belt[0] = Some(Stack { meta, ..old });
             life.act(&mut world, &mut actor, AIM, false, None);
