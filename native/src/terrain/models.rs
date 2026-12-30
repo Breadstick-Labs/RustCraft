@@ -19,8 +19,10 @@ pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
         (92, 8.., _) if let Some((id, _)) = block.cake_candle() => {
             Block::from_launch_id(id).unwrap()
         }
-        (26, 9, _) => Block::Wool,
-        (26, _, 3) => Block::Planks,
+        // The turn-down spans the entire width. The inset pillow
+        // has an uncovered margin on all four sides in every pose.
+        (26, 9, _) if part.min[0] != 0 && part.min[2] != 0 => Block::Wool,
+        (26, _, 3 | 5) => Block::Planks,
         (117, _, _) if !super::brewing::bottle(part) => Block::BrewingStand,
         _ => block,
     }

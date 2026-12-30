@@ -2730,7 +2730,9 @@ fn block_color(
     let luma = dot(texel.rgb, vec3(0.30, 0.59, 0.11));
     let foliage = 0.42 + 0.4 * luma + clamp(2.7 * luma - 0.62, 0., 0.68);
     let plank = 0.49 + 0.4 * luma + clamp(1.7 * luma - 0.56, 0., 0.43);
-    let tint = select(select(0.55 + 0.85 * luma, plank, id == 5u), foliage, id == 18u);
+    let fleece = 0.35 + 0.54 * luma + clamp(1.38 * luma - 0.68, 0., 0.65);
+    let tone = select(0.55 + 0.85 * luma, fleece, id == 35u);
+    let tint = select(select(tone, plank, id == 5u), foliage, id == 18u);
     let glint = select(0., clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
     let color = select(
         texel.rgb * face,

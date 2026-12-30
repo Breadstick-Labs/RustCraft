@@ -1086,8 +1086,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             5 | 17 if (3..12).contains(&variant) => crate::textures::timber::pigment(block),
             5 if variant == 1 => [0.45, 0.29, 0.18],
             5 if variant == 2 => [0.86, 0.76, 0.51],
-            26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
-                .map(|v| f32::from(v) / 255.),
+            26 => crate::item_art::quilt(variant as u8).map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],
             6 | 18 if variant >= 3 => crate::textures::canopy::pigment(block),

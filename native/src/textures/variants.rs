@@ -40,6 +40,7 @@ pub(crate) struct Tint {
     leaves: bool,
     boards: bool,
     glass: bool,
+    wool: bool,
 }
 
 impl Tint {
@@ -54,6 +55,7 @@ impl Tint {
             leaves,
             boards,
             glass,
+            wool: matches!(block.launch_id(), 35 | 147 | 148 | 171),
         }
     }
 
@@ -63,12 +65,17 @@ impl Tint {
             leaves,
             boards,
             glass,
+            wool,
         } = self;
         let rgb = rgb.map(f32::from_bits);
         let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
         let intensity = if leaves {
             // Even dark and bright custom packs retain their tonal order.
             0.42 * 255. + 0.4 * luma + (2.7 * luma - 0.62 * 255.).clamp(0., 0.68 * 255.)
+        } else if wool {
+            // Resolve short curls on dark fleece without bleaching the
+            // dyed highlights. Keep this in step with block_color.
+            0.35 * 255. + 0.54 * luma + (1.38 * luma - 0.68 * 255.).clamp(0., 0.65 * 255.)
         } else if boards {
             // The joints sit just below the board midtones. Separate the
             // two while retaining the pack's grain in deep shade and sun.

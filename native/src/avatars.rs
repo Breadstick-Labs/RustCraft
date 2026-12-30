@@ -378,7 +378,8 @@ fn portable_block(
         let center = Vec3::from(part.min.map(f32::from)) + Vec3::from(part.max.map(f32::from));
         (center * 0.5, 0.28 / 16.)
     } else if let Some(offset) = bed_offset {
-        (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
+        let y = if b.is_straw_bed() { 4. } else { 5. };
+        (Vec3::new(8., y, 16. - offset), 0.28 * 0.7 / 16.)
     } else if b.is_wood_shelf() {
         let right = Vec3::from(b.shelf_right().map(|v| v as f32));
         (Vec3::splat(8.) - right.cross(Vec3::Y) * 5.5, 0.28 / 16.)
@@ -669,8 +670,8 @@ fn miniature_beds_have_a_wooden_frame_and_keep_both_halves_as_they_turn() {
         };
         let mut model = vec![];
         miniature(&mut model, [0.; 3], 0., stack);
-        assert_eq!(model.len(), 7 * 36, "{meta}");
-        for (material, pieces) in [(Block::Planks, 4), (Block::Wool, 1), (Block::Bed, 2)] {
+        assert_eq!(model.len(), 10 * 36, "{meta}");
+        for (material, pieces) in [(Block::Planks, 6), (Block::Wool, 1), (Block::Bed, 3)] {
             let tile = crate::terrain::face_tile(material, 1);
             assert_eq!(
                 model.iter().filter(|v| v.tile & 511 == tile).count(),
