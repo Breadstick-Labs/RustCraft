@@ -260,7 +260,7 @@ fn finish(rock: Block, pigment: [u8; 3], face: u32, x: i32, y: i32) -> [i32; 3] 
             }
             coarse + fine + layer / 2
         }
-        RedSand => fine + if fine == 11 { 13 } else { 0 },
+        RedSand => fine / 2 + coarse / 2 + layer / 3,
         SmoothRedSandstone => coarse / 2 + fine / 2,
         RedSandstone | ChiseledRedSandstone | CutRedSandstone if face == 1 => fine / 2 + coarse / 3,
         RedSandstone => {

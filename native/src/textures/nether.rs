@@ -82,26 +82,31 @@ fn ground(slot: u32, x: u32, y: u32) -> [u8; 3] {
     }
     let warped = !kind.is_multiple_of(2);
     if kind < 2 {
-        let depth = 2 + grain(517, x / 2, 0) % 3 + u32::from(n.is_multiple_of(5));
-        if face == 2 || (face == 0 && y >= depth) {
-            let rock = if n.is_multiple_of(7) {
-                [125, 57, 59]
-            } else {
-                [91, 39, 40]
-            };
-            return shade(rock, mottled);
-        }
-        let fiber = match (warped, n % 11) {
-            (true, 0) => [91, 125, 99],
-            (true, 1) => [14, 175, 157],
-            (true, _) => [27, 117, 112],
-            (false, 0) => [154, 79, 79],
-            (false, 1 | 2) => [180, 14, 28],
-            _ => [130, 27, 31],
+        // Use the same rock as the material below. Ragged tongues
+        // break up the cap, with different roots in each forest.
+        let roots = if warped {
+            [4, 6, 4, 3, 3, 4, 5, 7, 4, 4, 3, 4, 3, 5, 5, 3]
+        } else {
+            [3, 4, 5, 4, 3, 6, 5, 3, 3, 4, 4, 6, 4, 5, 3, 4]
         };
-        let hanging = if face == 0 { -(y as i32 * 11) } else { 0 };
-        return shade(fiber, hanging + mottled);
+        if face == 2 || face == 0 && y >= roots[x as usize] {
+            let [r, g, b, _] = super::geology::pixel(87, face, x, y);
+            return [r, g, b];
+        }
+        let fiber = match (warped, cell % 8, n % 5) {
+            (true, 0 | 1, 0..=2) => [74, 119, 96],
+            (true, 2, 1..=4) => [17, 149, 138],
+            (true, 5 | 6, _) => [34, 109, 105],
+            (true, _, _) => [13, 125, 116],
+            (false, 0 | 1, 0..=2) => [137, 67, 65],
+            (false, 2..=4, _) => [169, 18, 24],
+            (false, 5, _) => [104, 28, 35],
+            _ => [138, 20, 26],
+        };
+        let hanging = if face == 0 { -(y as i32 * 7) } else { 0 };
+        return shade(fiber, hanging + mottled / 2);
     }
+
     // Cluster the spores and pick out one lit edge per nodule.
     let highlight = x.is_multiple_of(2) && y.is_multiple_of(2) && cell % 5 < 2;
     let wart = match (warped, highlight) {

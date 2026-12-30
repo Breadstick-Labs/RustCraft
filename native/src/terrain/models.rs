@@ -137,6 +137,17 @@ fn bamboo_leaves(
     }
 }
 
+// The player and redstone trails sink into exposed soft ground. Under
+// another solid course the cut face runs right up to that course instead
+// of leaving a two-pixel slit through a bank. This is visual only.
+pub(super) fn buried_soil(block: Block, p: [i32; 3], read: &impl Fn([i32; 3]) -> Block) -> bool {
+    if !matches!(block, Block::SoulSand | Block::Mud) {
+        return false;
+    }
+    let above = read([p[0], p[1] + 1, p[2]]);
+    visibility::solid(above) || shape::layer_height(above).is_some()
+}
+
 pub(super) fn append(
     mesh: &mut Vec<ColumnVertex>,
     pos: ChunkPos,
@@ -212,7 +223,12 @@ pub(super) fn append(
     let shoot;
     let pod;
     let shape;
-    let parts = if let Some(age) = block.cocoa_age() {
+    let parts = if buried_soil(block, p, read) {
+        &[Bounds {
+            min: [0; 3],
+            max: [16; 3],
+        }][..]
+    } else if let Some(age) = block.cocoa_age() {
         // The ray target covers just the pod. Two short segments bridge
         // the gap from its shoulder to the supporting jungle trunk.
         let stem = |mut min: [u8; 3], mut max: [u8; 3]| {
@@ -444,6 +460,41 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+
+    fn stacked_soft_ground_meets_the_next_course_but_exposed_tops_recess() {
+        let (x, y, z) = (-520, 123, 520);
+        let pos = ChunkPos::at(x, z);
+        let mut world = World::with_generator(64, Generator::End);
+        for soil in [Block::SoulSand, Block::Mud] {
+            world.set(x, y, z, soil);
+            for (cover, h) in [
+                (Block::Air, 14),
+                (Block::Water, 14),
+                (Block::Stone, 16),
+                (soil, 16),
+            ] {
+                world.set(x, y + 1, z, cover);
+                let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+                let side = tile_index(face_tile(soil, 0));
+                let mut walls = 0;
+                for quad in mesh.as_chunks::<4>().0 {
+                    let code = quad[0].material;
+                    if u32::from((code & 511) | ((code >> 3) & 3584)) != side {
+                        continue;
+                    }
+                    let heights = quad.map(|v| ((v.position()[1] - y as f32) * 16.) as i32);
+                    if heights.contains(&0) {
+                        assert_eq!(*heights.iter().max().unwrap(), h, "{soil:?} {cover:?}");
+                        walls += 1;
+                    }
+                }
+                assert_eq!(walls, 4);
+                assert_eq!(shape::layer_height(soil), Some(14));
+            }
+        }
+    }
 
     #[test]
     fn piston_plate_uses_only_its_own_motor_face_on_all_six_axes() {

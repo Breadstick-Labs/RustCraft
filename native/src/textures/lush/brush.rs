@@ -3,8 +3,8 @@
 use super::grain;
 
 const LOAM: [u32; 6] = [0x513626, 0x694732, 0x7b5239, 0x936446, 0xa97a59, 0xbc9271];
-const MOSS: [u32; 6] = [0x2d461e, 0x405921, 0x516929, 0x627a2d, 0x799232, 0x91aa41];
-const ASH: [u32; 6] = [0x414846, 0x545c55, 0x657067, 0x7a8379, 0x91978b, 0xa5ada1];
+const MOSS: [u32; 6] = [0x374b20, 0x425b25, 0x50682b, 0x617931, 0x718a36, 0x849b3d];
+const ASH: [u32; 6] = [0x535e54, 0x616a60, 0x6d766b, 0x787f74, 0x848d80, 0x969e90];
 const BUD: [u32; 6] = [0x3a5215, 0x516b1a, 0x638423, 0x779833, 0x91b53d, 0xbad859];
 const PETAL: [u32; 6] = [0x693063, 0x993d7c, 0xbd5097, 0xe060a6, 0xf582c5, 0xffb9dd];
 const PINE: [u32; 6] = [0x352414, 0x49331a, 0x5d4020, 0x6d4e23, 0x88602d, 0xa97931];
@@ -33,40 +33,81 @@ fn flower(x: u32, y: u32) -> Option<u32> {
 }
 
 fn soil(i: u32, x: u32, y: u32) -> u32 {
-    let n = cluster(x, y, 31);
     let fleck = grain(149, x, y);
-    let loose = if fleck % 17 == 1 { 0x8e8378 } else { LOAM[n] };
+    let [r, g, b] = super::super::grove::soil(x, y);
+    let loose = u32::from_be_bytes([0, r, g, b]);
     match i {
         0 => {
-            // Wandering main roots with slender branches.
-            let u = (x + 16 - y / 3 + 2 * (y / 5 % 2)) % 16;
-            if matches!(
-                (u, y),
-                (2 | 11, _) | (3, 0..=4) | (12, 8..=12) | (10, 2..=3)
-            ) || (x + y) % 13 == 5 && y % 8 < 5
-            {
-                if n < 2 { 0x996040 } else { 0xd19c77 }
+            // Both strands meet themselves on the next course. Keep
+            // the lateral rootlets fine enough to expose the earth.
+            let [a, b] = [
+                [3, 11],
+                [3, 11],
+                [4, 11],
+                [4, 10],
+                [5, 10],
+                [5, 10],
+                [5, 11],
+                [4, 12],
+                [3, 12],
+                [2, 12],
+                [2, 13],
+                [2, 13],
+                [3, 13],
+                [4, 12],
+                [4, 12],
+                [3, 11],
+            ][y as usize];
+            if x == a || x == b {
+                if fleck % 5 < 2 { 0xc6895a } else { 0xd8a272 }
+            } else if matches!(
+                (x, y),
+                (2, 2)
+                    | (1, 3)
+                    | (0, 3)
+                    | (6, 5)
+                    | (7, 5)
+                    | (8, 6)
+                    | (12, 0)
+                    | (13, 1)
+                    | (9, 4)
+                    | (8, 4)
+                    | (11, 9)
+                    | (10, 10)
+                    | (9, 10)
+                    | (4, 12)
+                    | (5, 12)
+                    | (6, 11)
+                    | (1, 11)
+                    | (0, 12)
+                    | (14, 12)
+                    | (15, 13)
+            ) {
+                0xc58c5c
             } else {
                 loose
             }
         }
-        1 => match fleck % 13 {
-            0 => 0x483126,
-            1 | 2 => 0x61534a,
-            3 => 0xb08c66,
-            _ => LOAM[cluster(x, y, 13).saturating_sub((fleck % 2) as usize)],
+        1 => match (x, y) {
+            (0, 3) | (2, 11) | (4, 4) | (5, 4) | (7, 14) | (10, 7) | (13, 1) | (14, 12) => 0x4a3023,
+            (1, 3) | (3, 4) | (9, 6) | (11, 7) | (13, 2) | (6, 14) | (4, 3) | (14, 11) => 0x776a5f,
+            (4, 11) | (5, 3) | (10, 6) | (12, 1) | (13, 11) => 0xa69a8d,
+            _ if fleck % 7 < 2 => LOAM[cluster(x, y, 13).min(3)],
+            _ => loose,
         },
-        2 | 3 if i == 3 || y < 4 + grain(31, x / 2, 0) % 4 => {
-            if (2 * x + y) % 11 == 1 && fleck % 4 < 2 {
-                0xbc7429
-            } else if fleck.is_multiple_of(16) {
-                0x726720
-            } else {
-                PINE[cluster(x, y, 13).min(4)]
+        2 | 3 if i == 3 || y < [4, 5, 5, 3, 3, 6, 5, 3, 3, 4, 3, 4, 5, 5, 6, 4][x as usize] => {
+            match (grain(173, x / 2, y / 2) % 9, fleck % 6) {
+                (0, 1..=4) => 0xa75d1e,
+                (1, 0..=3) | (2, 1) => 0x705c1b,
+                _ => PINE[cluster(x, y, 13).min(4)],
             }
         }
-        4 | 5 if i == 5 || y < 3 + grain(182, x / 2, 1) % 3 => {
-            [0x836134, 0x936d38, 0x9e7c42, 0xaf8d4b, 0xc49f58, 0xd1b568][cluster(x, y, 5)]
+        4 | 5 if i == 5 || y < [4, 3, 4, 4, 5, 3, 4, 5, 4, 3, 4, 4, 3, 5, 4, 5][x as usize] => {
+            if i == 4 && fleck % 5 == 1 {
+                0xc59f55
+            } else {
+                [0x866533, 0x957339, 0xa58140, 0xad8846, 0xb28d49, 0xbd9751][cluster(x, y, 5)]
+            }
         }
         _ => loose,
     }
@@ -76,14 +117,16 @@ fn leaves(i: u32, x: u32, y: u32) -> Option<u32> {
     let n = cluster(x, y, 55);
     if i == 7 || i == 8 {
         let moss = if i == 7 { MOSS } else { ASH };
+        let fringe = cluster((x + grain(102, x, y) % 3) % 16, (y + x / 5) % 16, 31);
         return Some(
-            moss[if grain(102, x, y).is_multiple_of(19) {
-                5
-            } else {
-                n.min(4)
+            moss[match grain(103, x, y) % 11 {
+                0 => 5,
+                1..=3 => fringe,
+                _ => (n + fringe).div_ceil(2),
             }],
         );
     }
+
     if matches!(i, 13 | 15) && y >= 8 + grain(306, x / 2, 0) % 4 {
         return None;
     }

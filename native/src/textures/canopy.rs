@@ -227,21 +227,29 @@ fn roots(pack: &RgbaImage, row: &mut RgbaImage) {
                     fiber <= 2 || (v + (u % 6).abs_diff(3)) % 5 <= 1
                 };
                 let raw = pack[(tile % 16 * 16 + u, tile / 16 * 16 + v)];
-                let dither = (n % 21) as i32 - 10;
+                let dither = if material == 156 {
+                    (n % 9) as i32 - 4
+                } else {
+                    (n % 21) as i32 - 10
+                };
                 let mut rgb = match material {
                     154 if !vein => continue,
                     154 if fiber == 0 => [62, 47, 29],
                     154 => [92, 71, 41],
                     155 if vein => [70, 54, 38],
                     155 => [55, 48, 43],
-                    _ => [63, 58, 60],
+                    _ => [61, 56, 57],
                 };
                 if material == 156 || !vein {
-                    let d = match grain(801 + face, u / 3, v / 2) % 7 {
-                        0 => -14,
-                        1 => 10,
+                    let d = match grain(801 + face, (u + v / 5) % 16 / 4, v / 3) % 9 {
+                        0 => -8,
+                        1 | 2 => -4,
+                        3 => 7,
                         _ => 0,
                     };
+                    if material == 156 && n.is_multiple_of(21) {
+                        rgb = [67, 63, 66];
+                    }
                     rgb = rgb.map(|c| c + d);
                 }
                 let [r, g, b] = rgb.map(|c| (c + dither).clamp(0, 255) as u8);
