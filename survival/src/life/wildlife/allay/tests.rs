@@ -107,6 +107,45 @@ fn sample_is_one_and_only_the_display_item_is_public() {
 }
 
 #[test]
+fn released_cargo_credits_the_last_collector_only_while_the_thrower_still_exists() {
+    use crate::progress::Goal as Award;
+
+    for gone in [false, true] {
+        let (mut l, mut w, id) = pen();
+        give(&mut l, Stack::one(264));
+        let cargo = Stack::checked(264, 0, 3).unwrap();
+        l.families.allays.get_mut(&id).unwrap().cargo = Some(cargo);
+        let mut guest = actor(8, None);
+        press(&mut l, &mut w, &mut guest, Use);
+        assert_eq!(guest.pack.items.belt[0], Some(Stack::one(264)));
+        assert!(!guest.journal.has(Award::AllayDelivery));
+        l = save(&l);
+        let mut first = actor(9, None);
+        first.pack.items.belt.fill(Some(Stack::one(257)));
+        first.pack.items.bag.fill(Some(Stack::one(257)));
+        first.pack.items.belt[0] = Stack::checked(264, 0, 63);
+        l.entities.last_mut().unwrap().age = 9;
+        l.collect_drops(&mut first, NEST);
+        assert_eq!(first.pack.items.belt[0].unwrap().count, 63);
+        l.entities.last_mut().unwrap().age = 10;
+        l.collect_drops(&mut first, NEST);
+        assert_eq!(first.pack.items.belt[0].unwrap().count, 64);
+        assert!(first.journal.has(Award::Diamonds));
+        assert!(!first.journal.has(Award::AllayDelivery));
+        l = save(&l);
+        if gone {
+            l.families.allays.remove(&id);
+            l.entities.retain(|e| e.id != id);
+            l.spawn_creature(NEST, Allay);
+        }
+        let mut last = actor(10, None);
+        l.collect_drops(&mut last, NEST);
+        assert_eq!(last.pack.items.belt[0], Stack::checked(264, 0, 2));
+        assert_eq!(last.journal.has(Award::AllayDelivery), !gone);
+    }
+}
+
+#[test]
 fn owner_cannot_hit_but_another_player_can_and_death_returns_both_slots_once() {
     let (mut l, mut w, id) = pen();
     let tool = Stack {

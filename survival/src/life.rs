@@ -2891,6 +2891,7 @@ impl Life {
 
     fn collect_drops(&mut self, a: &mut Explorer, feet: Point) {
         self.collect_arrows(a, feet);
+        let mut couriers = std::collections::BTreeSet::new();
         self.entities.retain_mut(|e| {
             if e.health == 0 {
                 // Settle dead carriers and damaged containers once during
@@ -2907,8 +2908,10 @@ impl Life {
             let left = a.pack.items.reclaim(stack);
             if left != Some(stack) {
                 a.received_item(stack);
-                if self.pickups.was_delivered_by_allay(e.id) {
-                    a.achieve(crate::progress::Goal::AllayDelivery);
+                if left.is_none()
+                    && let Some(id) = self.pickups.delivering_allay(e.id)
+                {
+                    couriers.insert(id);
                 }
                 self.receipts.record(
                     self.time,
@@ -2933,6 +2936,14 @@ impl Life {
                 false
             }
         });
+        // The thrower must still exist when someone takes the last item.
+        if !couriers.is_empty()
+            && self.entities.iter().any(|e| {
+                matches!(e.body, Body::Creature(Creature::Allay)) && couriers.contains(&e.id)
+            })
+        {
+            a.achieve(crate::progress::Goal::AllayDelivery);
+        }
     }
 
     fn attack(
