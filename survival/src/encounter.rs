@@ -133,10 +133,15 @@ impl Encounter {
         // be defeated, independently of the island exit and its rewards.
         self.dragon
             .iter_mut()
-            .chain(&mut self.summons)
-            .find_map(|d| {
+            .map(|boss| (boss, true))
+            .chain(self.summons.iter_mut().map(|summon| (summon, false)))
+            .find_map(|(d, island_boss)| {
                 let before = d.health;
-                let n = if arrow && d.perched() { 0 } else { damage };
+                let n = if island_boss && arrow && d.perched() {
+                    0
+                } else {
+                    damage
+                };
                 d.hit_at(seed, point, n).then(|| DragonContact {
                     damage: before.saturating_sub(d.health),
                     killed: before > 0 && d.health == 0,
@@ -1202,6 +1207,28 @@ mod tests {
 #[cfg(test)]
 mod summoned_tests {
     use super::*;
+
+    #[test]
+    fn only_the_island_boss_rejects_arrows_at_the_fountain() {
+        let perch = [0.5, rustcraft_voxel::realms::EXIT[1] as f32 + 3., 0.5];
+        let mut e = Encounter::default();
+        assert!(e.summon(57, perch));
+        let head = e.summons[0].head();
+        let boss = Dragon::summoned(57, perch);
+        assert!(boss.perched());
+        e.dragon = Some(boss);
+
+        // The island boss absorbs the shot before it reaches the summon.
+        let hit = e.strike_dragon(57, head, 200, true).unwrap();
+        assert_eq!(hit.damage, 0);
+        assert!(!hit.killed);
+        assert_eq!(e.summons[0].health, 200);
+
+        e.dragon = None;
+        let hit = e.strike_dragon(57, head, 200, true).unwrap();
+        assert_eq!(hit.damage, 200);
+        assert!(hit.killed);
+    }
 
     #[test]
     fn summoned_dragon_hits_save_and_death_never_complete_the_island_fight() {

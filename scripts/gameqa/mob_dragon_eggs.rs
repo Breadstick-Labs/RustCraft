@@ -80,7 +80,7 @@ fn summoned_dragon_cage_never_turns_into_a_pig_after_reload() {
 // A hovering dragon there must not inherit a perched boss's arrow immunity.
 #[test]
 fn summoned_dragon_at_the_fountain_coordinates_can_be_shot_after_reload() {
-    use rustcraft_survival::progress::Mode;
+    use rustcraft_survival::progress::{Goal, Mode};
     for covered in [false, true] {
         let mut g = Game::new(816);
         let y = rustcraft_voxel::realms::EXIT[1] + 3;
@@ -117,9 +117,12 @@ fn summoned_dragon_at_the_fountain_coordinates_can_be_shot_after_reload() {
         }
         g.press(0, Command::ReleaseWeapon);
         assert!(g.actor.gear.offhand.is_none());
+        assert!(!g.actor.journal.has(Goal::ShootArrow));
         g.reload();
         g.wait(4);
         let dragon = &g.life.encounter.view(g.player.feet).summons[0];
         assert_eq!(dragon.health, if covered { 200 } else { 198 });
+        assert_eq!(g.actor.journal.has(Goal::ShootArrow), !covered);
+        assert!(!g.actor.journal.has(Goal::DragonKill));
     }
 }
