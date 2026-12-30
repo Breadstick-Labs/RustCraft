@@ -1719,12 +1719,13 @@ impl Life {
     }
 
     /// Capture player cues once, before any creature or player takes its turn.
-    /// Placement checks must include any pushes completed during this step.
+    /// For placement, return each participant's own height and their
+    /// position after any pushes, in the same order as the input.
     pub fn tick_players<'a>(
         &mut self,
         w: &mut World,
         players: impl IntoIterator<Item = (&'a Explorer, &'a rustcraft_voxel::player::Player)>,
-    ) -> Vec<Point> {
+    ) -> Vec<rustcraft_voxel::player::PlayerBody> {
         let mut charging = false;
         let mut fields = false;
         let observers: Vec<_> = players
@@ -1762,7 +1763,7 @@ impl Life {
                 observer
             })
             .collect();
-        let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
+        let positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
         if fields
             && w.generator() == rustcraft_voxel::Generator::RegionalNether
             && self.time.is_multiple_of(20)
@@ -1772,10 +1773,13 @@ impl Life {
         self.relics.pause_absent_omens(self.time, &observers);
         self.track_spears(charging);
         self.step_world(w, &positions, &observers);
-        for p in &mut positions {
-            *p = w.after_push(*p);
-        }
-        positions
+        observers
+            .into_iter()
+            .map(|o| rustcraft_voxel::player::PlayerBody {
+                feet: w.after_push(o.feet),
+                height: o.height,
+            })
+            .collect()
     }
 
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {

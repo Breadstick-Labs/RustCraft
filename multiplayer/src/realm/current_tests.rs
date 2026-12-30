@@ -25,6 +25,65 @@ fn invalid_spawns_and_peer_updates_stop_before_entering_the_game() -> Result<()>
 }
 
 #[test]
+fn a_crawling_builder_cannot_place_through_a_standing_visitors_head() -> Result<()> {
+    use rustcraft_survival::progress::Mode;
+    let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;
+    let builder = [41; 32];
+    let visitor = [42; 32];
+    game.join(builder, "Builder".into(), 1)?;
+    game.join(visitor, "Visitor".into(), 1)?;
+    let dim = Dimension::Overworld;
+    let world = &mut game.layers.get_mut(&dim).unwrap().world;
+    for x in 8..=9 {
+        for z in 5..=9 {
+            world.set(x, 119, z, Block::Stone);
+            for y in 120..=123 {
+                world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    world.set(8, 121, 8, Block::Stone);
+    world.set(8, 121, 5, Block::Stone);
+    let pitch = 1.1_f32.atan2(2.5);
+    let mut low = Player::from_pose([8.5, 120.01, 8.5], 0., 0., 0);
+    low.reconcile_launch(Some([0., -2., 0.]));
+    low.glide_step(world, true, false, false).unwrap();
+    assert!(low.prone() && !low.gliding());
+    game.online.get_mut(&builder).unwrap().player = low;
+    game.explorers.get_mut(&builder).unwrap().pack.items.belt[0] = Some(Stack::one(3));
+    let site = [8, 121, 6];
+    // The visitor acts second. The first turn must already reserve the
+    // head cell, and moving just the visitor must free it next time.
+    for (x, placed) in [(8.5, false), (9.5, true)] {
+        game.online
+            .get_mut(&visitor)
+            .unwrap()
+            .relocate([x, 120., 6.5]);
+        game.input(
+            &builder,
+            Input {
+                command: Some(Command::Use),
+                edit: Some(Edit::Place(site)),
+                pitch,
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        assert!(game.online[&builder].player.prone());
+        assert_eq!(game.online[&visitor].player.overlaps(site.into()), !placed);
+        assert_eq!(
+            game.layers.get_mut(&dim).unwrap().world.get(8, 121, 6),
+            if placed { Block::Dirt } else { Block::Air }
+        );
+        assert_eq!(
+            game.explorers[&builder].pack.items.belt[0],
+            (!placed).then_some(Stack::one(3))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn placement_denial_includes_the_blocking_cube_behind_a_dense_column() -> Result<()> {
     use rustcraft_survival::progress::Mode;
     let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;

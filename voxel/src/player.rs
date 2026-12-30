@@ -36,6 +36,35 @@ pub const BUILD: [Block; 7] = [
 ];
 pub const NAMES: [&str; 7] = ["Stone", "Dirt", "Grass", "Log", "Leaves", "Sand", "Gravel"];
 
+/// The space reserved by one avatar for an edit. A remote view needs
+/// the player's own posture, independent of the player making the edit.
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerBody {
+    pub feet: [f32; 3],
+    pub height: f32,
+}
+
+impl PlayerBody {
+    pub fn at(feet: [f32; 3], prone: bool) -> Self {
+        Self {
+            feet,
+            height: if prone { PRONE_HEIGHT } else { HEIGHT },
+        }
+    }
+
+    pub fn overlaps(self, cell: IVec3) -> bool {
+        let (a, b) = body_bounds(self.feet.into(), HALF, self.height);
+        cell.cmpge(a).all() && cell.cmple(b).all()
+    }
+
+    pub fn pressure_body(self) -> crate::machines::PressureBody {
+        crate::machines::PressureBody::Creature {
+            radius: HALF,
+            height: self.height,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Player {
     pub feet: [f32; 3],
@@ -860,9 +889,12 @@ impl Player {
         body_cells(self.feet, HALF, self.height())
     }
 
+    pub fn body(&self) -> PlayerBody {
+        PlayerBody::at(self.feet, self.prone())
+    }
+
     pub fn overlaps(&self, cell: IVec3) -> bool {
-        let (a, b) = body_bounds(self.feet.into(), HALF, self.height());
-        cell.cmpge(a).all() && cell.cmple(b).all()
+        self.body().overlaps(cell)
     }
     /// A held frame extends from the entire face, including the open
     /// center. Start in the eye cell so builders can work from inside.

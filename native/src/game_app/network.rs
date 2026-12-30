@@ -13,7 +13,10 @@ use rustcraft_survival::{
     Furnace, Stack,
     life::{ActorView, Explorer, FieldAction, Life},
 };
-use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
+use rustcraft_voxel::{
+    Block, ChunkPos, WIDTH, World,
+    player::{Player, PlayerBody},
+};
 use web_time::Instant;
 
 // The wire protocol accepts only -1, 0 and 1. Quantize by direction,
@@ -44,7 +47,7 @@ pub(super) struct RemoteView {
     motion: movement::Motion,
     mining: mining::Mining,
     pub(super) placements: placement::Placements,
-    peer_feet: Vec<[f32; 3]>,
+    peer_bodies: Vec<PlayerBody>,
     uploaded_peers: Vec<(u64, u64)>,
     through: u64,
     resolved: rustcraft_net::Resolution,
@@ -69,9 +72,13 @@ pub(super) struct RemoteView {
 }
 
 impl RemoteView {
-    pub(super) fn observe_feet(&mut self, peers: &[Peer]) {
-        self.peer_feet.clear();
-        self.peer_feet.extend(peers.iter().map(|p| p.feet));
+    pub(super) fn observe_bodies(&mut self, peers: &[Peer]) {
+        self.peer_bodies.clear();
+        self.peer_bodies.extend(
+            peers
+                .iter()
+                .map(|p| PlayerBody::at(p.feet, p.gesture.gliding || p.gesture.crawling)),
+        );
     }
 
     pub(super) fn cancel_local(&mut self, world: &mut World) {
@@ -885,7 +892,7 @@ impl Desktop {
             self.remote.motion.correct();
         }
         if newest {
-            self.remote.observe_feet(&frame.peers);
+            self.remote.observe_bodies(&frame.peers);
         }
         // Sample each confirmed step after its terrain arrives. View prediction
         // and eased corrections must never count as additional distance.
@@ -1049,6 +1056,27 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
     peer.swing = 0;
     assert!(trace(&mut world, &peer, None).is_empty());
     assert_eq!(world.loaded_count(), 1);
+}
+
+#[test]
+fn placement_preview_reserves_only_the_cells_occupied_by_the_peer() {
+    let mut remote = RemoteView::default();
+    let mut world = World::with_generator(42, rustcraft_voxel::Generator::Void);
+    world.set(8, 121, 5, Block::Stone);
+    let builder = Player::from_pose([8.5, 120., 8.5], 0., 0., 0);
+    let target =
+        rustcraft_survival::placement::target(&mut world, &builder, Some(Stack::one(3))).unwrap();
+    assert_eq!(target.destination, [8, 121, 6]);
+    let mut peer = guest();
+    peer.feet = [8.5, 120., 6.5];
+    for (glide, crawl) in [(true, false), (false, false), (false, true)] {
+        peer.gesture.gliding = glide;
+        peer.gesture.crawling = crawl;
+        remote.observe_bodies(std::slice::from_ref(&peer));
+        assert_eq!(remote.peer_bodies.len(), 1);
+        assert_eq!(target.clear_of_body(remote.peer_bodies[0]), glide || crawl);
+        assert!(remote.peer_bodies[0].overlaps([8, 120, 6].into()));
+    }
 }
 
 #[test]

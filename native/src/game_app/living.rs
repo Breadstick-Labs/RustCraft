@@ -299,7 +299,7 @@ impl Desktop {
         let mut peers = self.embedded.as_mut().expect("active slot").take_peers();
         #[cfg(target_arch = "wasm32")]
         let mut peers = Vec::new();
-        self.remote.observe_feet(&peers);
+        self.remote.observe_bodies(&peers);
         self.action_sounds(previous, &peers, true);
         if self.gameplay_audio() {
             self.audio.brewing(

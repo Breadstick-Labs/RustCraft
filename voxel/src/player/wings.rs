@@ -58,7 +58,7 @@ impl Player {
 
     /// Vertical extent of the current player, including a low landing.
     pub fn height(&self) -> f32 {
-        if self.prone() { PRONE_HEIGHT } else { HEIGHT }
+        self.body().height
     }
 
     /// One fixed physics step (three per world tick). Returning None lets the

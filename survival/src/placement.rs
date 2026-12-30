@@ -1,7 +1,11 @@
 //! Inventory/world translations shared by Creative picking, repeated
 //! placement and authoritative use. Transient machine states stay in-world.
 use crate::Stack;
-use rustcraft_voxel::{Block, World, machines::PressureBody, player::Player, shape};
+use rustcraft_voxel::{
+    Block, World,
+    player::{Player, PlayerBody},
+    shape,
+};
 
 mod joinery;
 mod walls;
@@ -235,13 +239,19 @@ impl Target {
     }
 
     pub fn clear_of(self, player: &Player) -> bool {
+        self.clear_of_body(player.body())
+    }
+
+    pub fn clear_of_body(self, player: PlayerBody) -> bool {
         if let Some(edit) = self.edit {
             return !edit.blocked(self.destination, |p, s| {
-                PressureBody::Player.intersects_shape(player.feet, p, s)
+                player.pressure_body().intersects_shape(player.feet, p, s)
             });
         }
         if let Some(cluster) = self.cluster {
-            return !PressureBody::Player.intersects(player.feet, self.destination, cluster);
+            return !player
+                .pressure_body()
+                .intersects(player.feet, self.destination, cluster);
         }
         if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
             return true;
