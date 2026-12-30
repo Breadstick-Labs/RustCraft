@@ -4,6 +4,8 @@ use anyhow::{Context, Result, bail, ensure};
 use rustcraft_survival::{Stack, eggs, life::logic::Edit};
 use std::ops::Range;
 
+mod advancement;
+
 // Only exact, private server notices affect discovery. Ordinary speech,
 // emotes, announcements and whispers are always prefixed by the authority.
 pub const GRANTED: &str = "Operator commands enabled.";
@@ -58,6 +60,7 @@ commands! {
     "say" => Operator, "<message>", "say Welcome";
     "cheats" => Operator, "<on|off>", "cheats off";
     "time" => Cheat, "[set] <day|night|ticks>", "time set night";
+    "advancement" => Cheat, "<grant|revoke> <player> <only|until|from|through|everything> [goal] [step]", "advancement grant Scout only diamonds";
     "give" => CreativeOrOperator, "<player> <item-id> [count]", "give Scout 264 3";
     "logic" => CreativeOrOperator, "[edit|help]", "logic help items";
     "test" => CreativeOrOperator, "[action|help]", "test help";
@@ -93,6 +96,10 @@ impl Spec {
 
     fn syntax(&self, role: Role) -> (&'static str, &'static str) {
         match (self.name, role) {
+            ("advancement", Role::SoloCheats | Role::CreativeOwner) => (
+                "<grant|revoke> @s <only|until|from|through|everything> [goal] [step]",
+                "advancement grant @s only diamonds",
+            ),
             ("give", Role::CreativeOwner) => ("@s <operator-item-id>", "give @s 4390:8"),
             ("logic" | "test", Role::Console) => ("[help]", self.example),
             _ => (self.args, self.example),
@@ -165,6 +172,7 @@ fn help(role: Role, query: &str) -> Result<String> {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) enum Parsed<'a> {
     Help(String),
+    Advancement(&'a str, rustcraft_survival::life::AchievementEdit),
     Give(&'a str, Stack),
     Time(u64),
     Logic(&'static str, Edit),
@@ -250,6 +258,7 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
     let (first, tail) = split(rest);
     *token = rest;
     let valid = match spec.name {
+        "advancement" => return advancement::parse(rest, role, token),
         "help" => {
             *token = tail;
             ensure!(
@@ -368,6 +377,7 @@ pub fn correction(text: &str, role: Role) -> Option<String> {
 
 pub enum OwnerEdit<'a> {
     Time(u64),
+    Advancement(rustcraft_survival::life::AchievementEdit),
     Creative(&'a str),
 }
 
@@ -396,6 +406,7 @@ pub fn solo(
         Parsed::Words("list", _) => Ok("Owner · Playing offline".into()),
         Parsed::Words("me", action) => Ok(format!("* Owner {action}")),
         Parsed::Time(time) => edit(OwnerEdit::Time(time)),
+        Parsed::Advancement(_, change) => edit(OwnerEdit::Advancement(change)),
         Parsed::Give(rest, _) => {
             let item = split(rest).1;
             edit(OwnerEdit::Creative(&format!("/give @s {item}")))
@@ -459,6 +470,10 @@ pub fn suggest(line: &str, caret: usize, role: Role, players: &[String]) -> Sugg
                 &[]
             }
             ("give", []) if role == Role::CreativeOwner => &["@s"],
+            ("advancement", _) => {
+                player = advancement::suggest(args, role, &mut choices);
+                &[]
+            }
             ("cheats", []) => &["on", "off"],
             ("time", []) => &["set", "day", "night"],
             ("time", ["set"]) => &["day", "night"],

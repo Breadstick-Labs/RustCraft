@@ -10,6 +10,7 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod achievements;
+pub use achievements::{AchievementEdit, Selection as AchievementSelection};
 mod activity;
 mod actor;
 pub mod form;

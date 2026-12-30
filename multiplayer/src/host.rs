@@ -121,6 +121,11 @@ impl GameHost {
         match action {
             Action::None => {}
             Action::Logic(player, edit) => return self.realm.edit_logic(player, edit),
+            Action::Advancement(targets, change) => {
+                let response = self.realm.edit_achievements(&targets, change)?;
+                self.realm.announce_achievements(&mut self.operators);
+                return Ok(response);
+            }
             Action::Give(target, item) => {
                 let response = self.realm.give(target, item)?;
                 self.realm.announce_achievements(&mut self.operators);

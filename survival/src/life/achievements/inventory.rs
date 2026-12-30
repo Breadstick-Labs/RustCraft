@@ -93,7 +93,7 @@ impl Explorer {
             }
         }
         for &goal in GOALS {
-            if counts[goal as usize] > 0 {
+            if counts[goal as usize] > 0 && self.journal.can_recover(goal) {
                 self.record_receipt(goal);
             }
         }
