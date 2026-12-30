@@ -1,8 +1,8 @@
-//! Flow and portal tiles. The material shader scrolls in whole texels, so
+//! Flow tiles. The material shader scrolls in whole texels, so
 //! streaks need to break up along both axes instead of forming long stripes.
 #[cfg(test)]
 use super::Look;
-use super::{Rgba, RgbaImage, Tile, grain, is_original_face};
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 type Rgb = [u8; 3];
 
 // Faces follow the four editable triplets in the terrain pack. The
@@ -11,29 +11,6 @@ pub(super) fn liquid(id: u32, face: u32, x: u32, y: u32) -> Rgb {
     static ART: super::Sheet =
         super::Sheet::new(include_bytes!("../../assets/classic/currents.png"), 6, 2);
     ART.opaque((id - 8) * 3 + face, x, y)
-}
-
-pub(super) fn portal(end: bool, x: u32, y: u32) -> Rgb {
-    let grain = grain(90, x, y);
-    let wave = [0, 0, 1, 1, 2, 3, 3, 2, 2, 1, 0, 0, 1, 1, 0, 0][y as usize];
-    if end {
-        return match (x, y) {
-            (4, 6) | (13, 12) => [205, 249, 227],
-            (3 | 5, 6) | (4, 5 | 7) => [49, 126, 124],
-            _ if grain.is_multiple_of(37) => [116, 168, 169],
-            _ if grain.is_multiple_of(19) => [57, 78, 106],
-            _ if (x + wave) % 16 < 7 => [22, 24, 50],
-            _ => [19, 15, 36],
-        };
-    }
-    match ((x + wave + (x / 8) * 2) % 16, y) {
-        (3, 0..=3 | 12..=15) | (10, 4..=11) => [181, 94, 220],
-        (4, 2..=5 | 10..=15) | (9, 6..=12) => [152, 71, 205],
-        _ if grain.is_multiple_of(39) => [212, 142, 241],
-        (3..=5 | 8..=11, _) => [131, 64, 190],
-        (1 | 2 | 7 | 12, _) => [103, 53, 169],
-        _ => [82, 41, 146],
-    }
 }
 
 pub(super) fn web(x: u32, y: u32) -> Option<Rgb> {

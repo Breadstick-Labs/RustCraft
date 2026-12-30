@@ -96,6 +96,8 @@ use classic::Sheet;
 // The plate, collars and slides use the same wood and stone as the
 // outlets. The last three drawings carry the dropper's power indicator.
 static MACHINERY: Sheet = Sheet::new(include_bytes!("../assets/classic/machinery.png"), 5, 6);
+// Eight terrain faces, then the gateway, lodestone and anchor sheet.
+static PASSAGE: Sheet = Sheet::new(include_bytes!("../assets/classic/passage.png"), 9, 6);
 static HARVEST: Sheet = Sheet::new(include_bytes!("../assets/classic/harvest.png"), 5, 2);
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
@@ -330,7 +332,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        90 | 119 => currents::portal(id == 119, x, y),
+        90 | 119 => PASSAGE.opaque(u32::from(id == 119), x, y),
         92 => surfaces::cake(face, x, y),
         95 => workshop::strongbox(face, x, y),
         117 => surfaces::stand(face, x, y),
@@ -342,7 +344,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        122 => surfaces::dragon_egg(face, x, y),
+        122 => PASSAGE.opaque(5 + face, x, y),
         _ => return [0; 4],
     };
     finish(rgb, n)

@@ -425,7 +425,8 @@ fn portable_block(
         let crop = matches!(b.launch_id(), 4291..=4293)
             || b.automation().is_some()
             || rustcraft_voxel::Block::is_logic_item(b.launch_id())
-            || !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
+            || part.min != [0; 3]
+            || part.max != [16; 3];
         let tint = crate::terrain::color(b, 1, true);
         let mid = (low + high) * 0.5;
         let half = (high - low) * 0.5;
@@ -702,7 +703,7 @@ fn miniature_texels_follow_the_piece_during_rotation() {
     use rustcraft_survival::Stack;
     let mut first = Vec::new();
     let mut turned = Vec::new();
-    for id in [44, 53, 54, 92, 96, 101, 102, 118] {
+    for id in [34, 44, 53, 54, 90, 92, 96, 101, 102, 118, 119] {
         first.clear();
         turned.clear();
         miniature(&mut first, [0.; 3], 0., Stack::one(id));

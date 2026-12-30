@@ -179,6 +179,12 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if matches!(block, Block::NetherPortal | Block::EndPortal) {
+        super::portals::append(mesh, base, block, field.sample(p), |dx, dz| {
+            read([p[0] + dx, p[1], p[2] + dz])
+        });
+        return;
+    }
     if let Some(turn) = block.end_frame_turn() {
         // A gold arrow at the forward rim stays visible with a filled socket.
         let light = field.sample(p).max(block.emission());
