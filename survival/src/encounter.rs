@@ -991,11 +991,37 @@ mod tests {
         (w, aim)
     }
 
-    fn add_ledge(w: &mut World) {
+    fn add_ledge(w: &mut World, dy: i32) {
         for x in 16..=22 {
             for z in -3..=5 {
-                w.set(x, 114, z, Block::Stone);
+                w.set(x, 114 + dy, z, Block::Stone);
             }
+        }
+    }
+
+    fn eggs_on_ledge(w: &mut World, dy: i32) -> usize {
+        (16..=22)
+            .flat_map(|x| (-3..=5).map(move |z| (x, z)))
+            .filter(|&(x, z)| w.get(x, 115 + dy, z) == Block::DragonEgg)
+            .count()
+    }
+
+    #[test]
+    fn egg_teleport_reaches_seven_blocks_up_or_down_but_never_eight() {
+        for dy in [-8, -7, 7, 8] {
+            let (mut w, aim) = egg_on_a_pillar();
+            let mut life = Life::default();
+            add_ledge(&mut w, dy);
+            let reachable = dy.abs() == 7;
+            let moved = life.teleport_dragon_egg(&mut w, aim.hit.unwrap().0);
+            assert_eq!(moved, reachable, "ledge offset {dy}");
+            let source = if reachable {
+                Block::Air
+            } else {
+                Block::DragonEgg
+            };
+            assert_eq!(w.get(15, 115, 1), source);
+            assert_eq!(eggs_on_ledge(&mut w, dy), usize::from(reachable));
         }
     }
 
@@ -1013,15 +1039,11 @@ mod tests {
             assert_eq!(w.get(15, 115, 1), Block::DragonEgg);
             assert_eq!(life.encounter.sequence, 0);
 
-            add_ledge(&mut w);
+            add_ledge(&mut w, 0);
             life.act(&mut w, &mut actor, aim, false, Some(command));
             assert_eq!(w.get(15, 115, 1), Block::Air);
             assert_eq!(life.encounter.sequence, 1);
-            let landed = (16..=22)
-                .flat_map(|x| (-3..=5).map(move |z| (x, z)))
-                .filter(|&(x, z)| w.get(x, 115, z) == Block::DragonEgg)
-                .count();
-            assert_eq!(landed, 1);
+            assert_eq!(eggs_on_ledge(&mut w, 0), 1);
             assert!(life.entities.is_empty());
         }
     }
@@ -1033,7 +1055,7 @@ mod tests {
                 let (mut w, aim) = egg_on_a_pillar();
                 let (mut life, mut actor) = (Life::default(), Explorer::default());
                 actor.mode = mode;
-                add_ledge(&mut w);
+                add_ledge(&mut w, 0);
                 if command.is_none() {
                     life.act(
                         &mut w,
@@ -1061,7 +1083,7 @@ mod tests {
     fn a_creature_in_front_of_an_egg_receives_the_attack() {
         let (mut w, aim) = egg_on_a_pillar();
         let (mut life, mut actor) = (Life::default(), Explorer::default());
-        add_ledge(&mut w);
+        add_ledge(&mut w, 0);
         life.spawn_creature([15.5, 115., 2.5], Creature::Cow);
         let health = life.entities[0].health;
         life.act(&mut w, &mut actor, aim, true, Some(Command::Attack));
@@ -1078,7 +1100,7 @@ mod tests {
         let rate = crate::mining::harvest_state(Block::DragonEgg, 0, false, true).unwrap();
         for tick in 1..=rate.ticks {
             if tick == 2 {
-                add_ledge(&mut w);
+                add_ledge(&mut w, 0);
             }
             let before = actor.progress;
             let cmd = (tick == 1).then_some(Command::Attack);
