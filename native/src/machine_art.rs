@@ -46,6 +46,9 @@ pub fn portable(b: Block) -> &'static [Vertex] {
         let center = (low + high) * 0.5;
         for v in &mut mesh {
             v.pos = (Vec3::from(v.pos) - center).to_array();
+            if v.tile != u32::MAX {
+                v.tile |= crate::terrain::MINIATURE | crate::terrain::BRIGHT;
+            }
         }
         mesh
     })
@@ -227,12 +230,10 @@ pub fn device(
         70 | 77 => {
             let down = b == Block::DownStonePlate || b.control_powered();
             let button = b.launch_id() == 77;
-            let [w, d] = if mount.is_some() {
+            let [w, d] = if button {
                 [0.1875, 0.125]
-            } else if button {
-                [0.1875, 0.157]
             } else {
-                [0.45, 0.45]
+                [0.4375, 0.4375]
             };
             let h = if mount.is_some() {
                 if down { 1. / 32. } else { 1. / 16. }
@@ -243,26 +244,35 @@ pub fn device(
             } else {
                 0.037
             };
-            // At grazing angles a few hundredths of a block are hard to
-            // see. Darken the face in its socket and expose a warm rim.
-            let rim = if down {
-                [0.56, 0.24, 0.16]
+            // Inset the dark contact beneath the pad. The upper face spans
+            // the footprint, even when the switch is down in its socket.
+            let (rim, gain) = if down {
+                ([0.45, 0.24, 0.18], 0.68)
             } else {
-                [0.31, 0.34, 0.37]
+                ([0.33, 0.31, 0.30], 1.)
             };
-            let shade = if down { 0.74 } else { 1. };
-            part([0.5, h * 0.7, 0.5], [w, h * 0.7, d], rim);
+            let edge = 1. / 64.;
+            let joint = 0.20 * h;
+            part([0.5, joint, 0.5], [w - edge, joint, d - edge], rim);
             let stone = if button {
-                [0.70, 0.72, 0.70]
+                [0.58, 0.57, 0.56]
             } else {
-                [0.59, 0.61, 0.60]
+                [0.54, 0.53, 0.52]
             };
             part(
-                [0.5, h * 1.7, 0.5],
-                [w - 0.02, h * 0.3, d - 0.02],
-                stone.map(|v| v * shade),
+                [0.5, h + joint, 0.5],
+                [w, h - joint, d],
+                stone.map(|c| c * gain),
             );
+            // The upper face is the positive Y quad of the second box.
+            // Its local selector follows the mounting transform below.
+            let face = crate::terrain::face_tile(b, 1);
+            let top = first + 36 + 3 * 6;
+            for v in &mut mesh[top..top + 6] {
+                v.tile = face | crate::terrain::VARIANT_TINT;
+            }
         }
+
         93 | 94 => {
             part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);
             part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.82, 0.79, 0.70]);

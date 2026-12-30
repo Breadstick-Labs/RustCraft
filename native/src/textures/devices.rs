@@ -63,7 +63,13 @@ pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
             (_, 1 | 8) => [221, 166, 97],
             _ => [184, 128, 73],
         },
-        69 | 70 | 72 | 77 => match (x, y) {
+        70 | 77 => {
+            // Both controls are cut out of the local stone, with their own
+            // terrain slots so a pack can paint the contact independently.
+            let [r, g, b, _] = super::geology::pixel(1, face, x, y);
+            [r, g, b]
+        }
+        69 | 72 => match (x, y) {
             (0, _) | (_, 0) => {
                 if id == 72 {
                     [214, 159, 89]

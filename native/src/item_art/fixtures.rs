@@ -52,7 +52,22 @@ fn project(block: Block) -> Vec<Face> {
         } else {
             1.18
         };
-        faces.push((points, face[0].color.map(|v| (v * light * 255.) as u8)));
+        let color = face[0].color.map(|v| (v * light * 255.) as u8);
+        faces.push((points, color));
+        if matches!(block.launch_id(), 70 | 77) && face[0].tile != u32::MAX {
+            // A few broad inclusions survive downsampling to a hotbar slot.
+            let [a, b, _, d] = points;
+            for (x, y, w, gain) in [
+                (2., 4., 4., 1.10),
+                (9., 5., 3., 0.89),
+                (5., 11., 4., 0.92),
+                (10., 10., 2., 1.08),
+            ] {
+                let stain = [[x, y], [x + w, y], [x + w, y + 2.], [x, y + 2.]]
+                    .map(|[u, v]| a + (b - a) * (u / 16.) + (d - a) * (v / 16.));
+                faces.push((stain, color.map(|c| (f32::from(c) * gain) as u8)));
+            }
+        }
     }
     let diameter = if block.launch_id() == 77 { 10.5 } else { 14.5 };
     let scale = diameter / (high - low).max_element();
