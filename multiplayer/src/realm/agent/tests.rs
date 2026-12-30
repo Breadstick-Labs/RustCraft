@@ -561,7 +561,7 @@ fn recovered_gear_and_old_crafts_are_history_before_the_first_live_tick() -> Res
     assert!(welcome.completed.has(Goal::Diamonds));
     assert!(!welcome.completed.has(Goal::Iron));
     chat.joined(guest, "Scout".into());
-    chat.observe_achievements(&guest, welcome.completed);
+    chat.observe_achievements(&guest, welcome.completed, false);
     chat.drained(&host);
     realm.step();
     realm.announce_achievements(&mut chat);

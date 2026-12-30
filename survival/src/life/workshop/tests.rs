@@ -212,6 +212,29 @@ fn grindstone_returns_power_once_and_repairs_pairs() {
 }
 
 #[test]
+fn repairing_a_pick_checks_the_destination_without_awarding_a_recipe() {
+    use crate::progress::Goal;
+    for (id, goal) in [(274, Goal::BetterPick), (270, Goal::Pick)] {
+        let pick = Stack {
+            meta: 38,
+            ..Stack::one(id)
+        };
+        let (mut l, mut w, mut a) = open(Block::Grindstone, &[pick, pick]);
+        assert!(!a.journal.has(goal));
+        let pair = a.workshop().unwrap();
+        let take = pair.command(Target::Cursor);
+        l.act(&mut w, &mut a, AIM, false, Some(take));
+        assert_eq!(a.pack.cursor, Some(pair.result));
+        assert_eq!(a.journal.made[&id], 1);
+        assert!(!a.journal.has(goal), "{goal:?} still on cursor");
+        let stow = Command::Click(Slot::Belt(1), false);
+        l.act(&mut w, &mut a, AIM, false, Some(stow));
+        assert_eq!(a.pack.items.belt[1], Some(pair.result));
+        assert_eq!(a.journal.has(goal), goal == Goal::BetterPick);
+    }
+}
+
+#[test]
 fn smithing_requires_a_template_and_retains_wear_and_spells() {
     for (id, result) in [
         (276, 663),

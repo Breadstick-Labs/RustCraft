@@ -141,6 +141,37 @@ fn pumpkin_mask(ctx: &egui::Context) {
     painter.add(mask);
 }
 
+#[test]
+fn achievement_notices_paint_over_the_spyglass_and_pumpkin_masks() {
+    use rustcraft_survival::progress::Goal;
+    let title = Goal::SpyParrot.title();
+    for mask in [spyglass, pumpkin_mask] {
+        let ctx = egui::Context::default();
+        let draw = || {
+            ctx.run(egui::RawInput::default(), |ctx| {
+                // The feedback area is submitted before the HUD draws its mask.
+                super::shortcuts::feedback_area().show(ctx, |ui| {
+                    ui.label(title);
+                });
+                mask(ctx);
+            })
+        };
+        let _ = draw();
+        let frame = draw();
+        let mask = frame
+            .shapes
+            .iter()
+            .rposition(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+            .unwrap();
+        let label = frame
+            .shapes
+            .iter()
+            .position(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == title))
+            .unwrap();
+        assert!(label > mask);
+    }
+}
+
 fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
     let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
         return;

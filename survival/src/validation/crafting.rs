@@ -191,9 +191,59 @@ fn original_crafting_goals_count_the_taken_result_before_any_related_goal() {
         assert!(!s.player.journal.has(goal));
         s.player.pack.cursor = None;
         s.act(&mut w, TakeOutput(CraftResult));
+        assert_eq!(s.player.pack.cursor.unwrap().id, id);
+        assert_eq!(s.player.journal.made[&id], 1);
+        if matches!(goal, Goal::Bench | Goal::BetterPick) {
+            assert!(!s.player.journal.has(goal), "{goal:?} still on cursor");
+            s.act(&mut w, Click(Belt(0), false));
+            assert_eq!(s.player.pack.items.belt[0].unwrap().id, id);
+        }
         assert!(s.player.journal.has(goal), "{goal:?}");
         assert!(!s.player.journal.has(goal.parent().unwrap()), "{goal:?}");
-        assert_eq!(s.player.pack.cursor.unwrap().id, id);
+    }
+}
+
+#[test]
+fn combining_two_tools_repairs_them_without_crafting_a_new_tool() {
+    use crate::progress::Goal;
+    let mut w = World::new(74);
+    w.set(3, 111, 1, Block::CraftingTable);
+    for (id, goal) in [
+        (270, Goal::Pick),
+        (290, Goal::Hoe),
+        (268, Goal::Sword),
+        (274, Goal::BetterPick),
+    ] {
+        for open in [Inventory, Use] {
+            for take in [
+                TakeOutput(CraftResult),
+                Click(CraftResult, false),
+                QuickMove(CraftResult),
+                MoveStack(CraftResult, Bag(2)),
+                SwapBelt(CraftResult, 3),
+            ] {
+                let mut s = Session::default();
+                s.act(&mut w, open);
+                let tool = Stack {
+                    meta: 38,
+                    ..Stack::one(id)
+                };
+                s.player.pack.grid.slots[0] = Some(tool);
+                s.player.pack.grid.slots[4] = Some(tool);
+                s.act(&mut w, take);
+                assert_eq!(s.total(id), 1, "{take:?} {id}");
+                assert_eq!(s.player.journal.made[&id], 1);
+                if matches!(take, TakeOutput(_)) {
+                    assert!(!s.player.journal.has(goal), "{goal:?} on cursor");
+                    s.act(&mut w, Click(Belt(1), false));
+                }
+                assert_eq!(
+                    s.player.journal.has(goal),
+                    goal == Goal::BetterPick,
+                    "{take:?} {id}"
+                );
+            }
+        }
     }
 }
 

@@ -1,4 +1,61 @@
 use super::*;
+
+#[test]
+fn private_achievement_chat_skips_history_muted_receipts_and_bulk_grants() {
+    use crate::game_app::journal::Journal;
+    use rustcraft_survival::{
+        Stack,
+        life::{AchievementEdit, AchievementSelection, Explorer},
+        progress::Goal,
+    };
+
+    let mut owner = Explorer::default();
+    owner.pack.items.belt[0] = Some(Stack::one(265));
+    let mut journal = Journal::default();
+    let mut chat = Chat::default();
+    owner.recover_inventory_progress();
+    assert!(owner.journal.has(Goal::Iron));
+    journal.observe_local(&owner, Some(&mut chat));
+    owner.journal.award(Goal::Pack);
+    owner.journal.award(Goal::Eat);
+    journal.observe_local(&owner, Some(&mut chat));
+    owner.received_item(Stack::one(264));
+    journal.observe_local(&owner, None);
+    journal.observe_local(&owner, Some(&mut chat));
+    assert!(chat.lines.is_empty());
+    journal.update_notices(3, Instant::now(), Preferences::default().notice_time());
+    assert!(
+        journal
+            .messages()
+            .any(|line| line.ends_with(Goal::Diamonds.title()))
+    );
+
+    AchievementEdit {
+        grant: false,
+        selection: AchievementSelection::Only(Goal::Diamonds, None),
+    }
+    .apply(&mut owner)
+    .unwrap();
+    owner.received_item(Stack::one(264));
+    journal.observe_local(&owner, Some(&mut chat));
+    journal.observe_local(&owner, Some(&mut chat));
+    AchievementEdit {
+        grant: true,
+        selection: AchievementSelection::Everything,
+    }
+    .apply(&mut owner)
+    .unwrap();
+    journal.observe_local(&owner, Some(&mut chat));
+    assert_eq!(chat.lines.len(), 1);
+    assert_eq!(
+        chat.lines[0].text,
+        format!(
+            "System · Achievement unlocked · Owner · {}",
+            Goal::Diamonds.title()
+        )
+    );
+}
+
 #[test]
 fn chat_preserves_overflow_cancel_and_a_full_queue_until_retry() {
     let ctx = egui::Context::default();

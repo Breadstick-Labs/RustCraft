@@ -1,4 +1,6 @@
 //! Player statistics and achievement notifications.
+mod badge;
+
 use super::Desktop;
 use crate::audio::JournalCue;
 use eframe::egui::{self, Color32};
@@ -70,6 +72,25 @@ impl Journal {
     }
 
     pub(super) fn observe(&mut self, progress: &Progress) {
+        self.observe_each(progress, |_| {});
+    }
+
+    pub(super) fn observe_local(
+        &mut self,
+        actor: &rustcraft_survival::life::Explorer,
+        mut chat: Option<&mut super::chat::Chat>,
+    ) {
+        self.observe_each(&actor.journal, |goal| {
+            if let Some(chat) = &mut chat
+                && actor.public_achievements().has(goal)
+                && let Some(line) = goal.announcement("Owner")
+            {
+                chat.receive(&[line]);
+            }
+        });
+    }
+
+    fn observe_each(&mut self, progress: &Progress, mut earned: impl FnMut(Goal)) {
         let learned = progress.learned_recipes();
         if learned > self.seen_recipes {
             // One discovery banner shares spare slots with the journal.
@@ -91,6 +112,7 @@ impl Journal {
         if old != now {
             self.seen = old.union(now);
             for g in now.since(old).filter(|g| g.show_toast()) {
+                earned(g);
                 self.pending.push_back(Notice {
                     goal: g,
                     label: format!("{} · {}", g.kind().notice(), g.title()),
@@ -103,7 +125,12 @@ impl Journal {
 
     /// Pause the display clock while a menu, hidden HUD or another notice
     /// owns the screen. Keep every queued notice until it has had its turn.
-    pub(super) fn advance(&mut self, slots: usize, now: Instant) -> Option<JournalCue> {
+    pub(super) fn update_notices(
+        &mut self,
+        slots: usize,
+        now: Instant,
+        lifetime: Duration,
+    ) -> Option<JournalCue> {
         if slots == 0 {
             self.visible = 0;
             self.recipe_visible = false;
@@ -122,15 +149,11 @@ impl Journal {
                 && let Some(age) = &mut self.recipe_elapsed
             {
                 *age += elapsed;
-                if *age >= Duration::from_secs(5) {
+                if *age >= lifetime {
                     self.recipe_elapsed = None;
                 }
             }
-            while self
-                .pending
-                .front()
-                .is_some_and(|n| n.elapsed >= Duration::from_secs(5))
-            {
+            while self.pending.front().is_some_and(|n| n.elapsed >= lifetime) {
                 self.pending.pop_front();
                 cue = Some(JournalCue::Hide);
             }
@@ -162,9 +185,45 @@ impl Journal {
                     .then_some("New recipes in the recipe guide"),
             )
     }
+
+    /// Small touch notices share a narrow gap with the action prompt.
+    /// Only full size award rows have room for their journal icon.
+    pub(super) fn message_row(
+        &self,
+        ui: &mut egui::Ui,
+        index: usize,
+        label: egui::RichText,
+        compact: bool,
+    ) {
+        if !compact && index < self.visible && ui.available_width() >= 260. {
+            ui.horizontal_top(|ui| {
+                badge::show(ui, self.pending[index].goal, true);
+                ui.add(egui::Label::new(label).wrap());
+            });
+        } else {
+            ui.label(label);
+        }
+    }
 }
 
-fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
+fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal, section: &str) -> egui::Rect {
+    ui.horizontal_top(|ui| {
+        let badge = badge::show(ui, g, j.has(g));
+        super::tooltip::show(&badge, || {
+            let kind = match g.kind() {
+                AchievementKind::Task => "Task",
+                AchievementKind::Goal => "Goal",
+                AchievementKind::Challenge => "Challenge",
+            };
+            format!("{kind} · {section}")
+        });
+        ui.vertical(|ui| goal_text(ui, j, g, section));
+        badge.rect
+    })
+    .inner
+}
+
+fn goal_text(ui: &mut egui::Ui, j: &Progress, g: Goal, section: &str) {
     let done = j.has(g);
     let color = if done {
         Color32::LIGHT_GREEN
@@ -215,7 +274,7 @@ fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
         g.path_parent()
             .filter(|p| !p.secret() || j.has(*p))
             .map_or_else(
-                || g.section().to_owned(),
+                || section.to_owned(),
                 |p| format!("Related · {}", p.title()),
             )
     });
@@ -297,35 +356,69 @@ impl Journal {
         }
     }
 
+    fn section(&self, goal: Goal) -> &'static str {
+        if self.paths {
+            path_section(goal)
+        } else {
+            goal.section()
+        }
+    }
+
     fn goals(&self, ui: &mut egui::Ui, j: &Progress) {
         for section in Goal::SECTIONS {
-            let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
-            let total = goals().count();
-            let done = goals().filter(|&g| j.has(g)).count();
-            if self.remaining_only && done == total {
+            let goals = GOALS
+                .iter()
+                .copied()
+                .filter(|&g| self.section(g) == section);
+            let total = goals.clone().count();
+            let done = goals.filter(|&g| j.has(g)).count();
+            if total == 0 || (self.remaining_only && done == total) {
                 continue;
             }
             egui::CollapsingHeader::new(format!("{section}   {done}/{total}"))
-                .id_salt(("journal", section))
+                .id_salt(("journal", self.paths, section))
                 .default_open(section == Goal::SECTIONS[0])
                 .show(ui, |ui| self.section_rows(ui, j, section));
         }
     }
 
     fn section_rows(&self, ui: &mut egui::Ui, j: &Progress, section: &str) {
-        let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
+        let goals = || {
+            GOALS
+                .iter()
+                .copied()
+                .filter(|&g| self.section(g) == section)
+        };
         let secret = |g: Goal| g.secret() && !j.has(g);
         let visible = goals().filter(|&g| !secret(g) && (!self.remaining_only || !j.has(g)));
         if self.paths {
+            // The arrival belongs to the main story. Name it at the start
+            // of its dimension branch without adding a second completion.
+            if let Some(entry) = [Goal::Nether, Goal::End]
+                .into_iter()
+                .find(|g| g.section() == section)
+                && !(self.remaining_only && j.has(entry))
+            {
+                ui.label(format!(
+                    "Related · {} ({})",
+                    entry.title(),
+                    path_section(entry)
+                ));
+            }
             let rows = branches(&visible.collect::<Vec<_>>());
             ui.scope(|ui| {
-                ui.spacing_mut().indent = 12.;
-                ui.visuals_mut().indent_has_left_vline = true;
+                // Leave room for eight levels and a wrapping caption on phones.
+                ui.spacing_mut().indent = if ui.available_width() < 330. {
+                    14.
+                } else {
+                    20.
+                };
+                ui.visuals_mut().indent_has_left_vline = false;
                 draw_branch(ui, j, &rows, None);
             });
         } else {
             for g in visible {
-                goal_row(ui, j, g);
+                goal_row(ui, j, g, section);
             }
         }
         let secrets = || goals().filter(|&g| secret(g));
@@ -340,21 +433,34 @@ impl Journal {
                 .id_salt(("secrets", section))
                 .show(ui, |ui| {
                     for g in secrets() {
-                        goal_row(ui, j, g);
+                        goal_row(ui, j, g, section);
                     }
                 });
         }
     }
 }
 
-// A filter can hide a parent. Keep its children in the current section
-// and link them to the next visible ancestor without revealing a secret.
+// The ordinary list groups by subject. Paths keeps the full chain together
+// even when, for example, the iron pick is filed under Equipment. An
+// arrival opens its dimension branch as well as continuing the main story.
+fn path_section(mut goal: Goal) -> &'static str {
+    while let Some(parent) = goal.path_parent() {
+        if matches!(parent, Goal::Nether | Goal::End) && goal.section() == parent.section() {
+            return parent.section();
+        }
+        goal = parent;
+    }
+    goal.section()
+}
+
+// Rows already belong to the same branch. Skip hidden parents without
+// disclosing a secret or dropping any of the remaining children.
 fn branches(visible: &[Goal]) -> Vec<(Goal, Option<Goal>)> {
     visible
         .iter()
         .map(|&goal| {
             let parent = std::iter::successors(goal.path_parent(), |p| p.path_parent())
-                .find(|p| p.section() == goal.section() && visible.contains(p));
+                .find(|p| visible.contains(p));
             (goal, parent)
         })
         .collect()
@@ -364,12 +470,23 @@ fn draw_branch(
     ui: &mut egui::Ui,
     j: &Progress,
     rows: &[(Goal, Option<Goal>)],
-    parent: Option<Goal>,
+    parent: Option<(Goal, egui::Pos2)>,
 ) {
+    let (parent, mut from) = parent.unzip();
     for &(goal, _) in rows.iter().filter(|(_, p)| *p == parent) {
-        goal_row(ui, j, goal);
+        let icon = goal_row(ui, j, goal, path_section(goal));
+        if let Some(start) = from {
+            let end = icon.left_center();
+            let elbow = egui::pos2(start.x, end.y);
+            let edge = egui::Stroke::new(2_f32, Color32::from_gray(110));
+            ui.painter().line_segment([start, elbow], edge);
+            ui.painter().line_segment([elbow, end], edge);
+            from = Some(elbow);
+        }
         if rows.iter().any(|(_, p)| *p == Some(goal)) {
-            ui.indent(goal.key(), |ui| draw_branch(ui, j, rows, Some(goal)));
+            ui.indent(goal.key(), |ui| {
+                draw_branch(ui, j, rows, Some((goal, icon.center_bottom())))
+            });
         }
     }
 }

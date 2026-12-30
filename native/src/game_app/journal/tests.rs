@@ -1,5 +1,49 @@
 use super::*;
 
+impl Journal {
+    fn advance(&mut self, slots: usize, now: Instant) -> Option<JournalCue> {
+        self.update_notices(
+            slots,
+            now,
+            crate::preferences::Preferences::default().notice_time(),
+        )
+    }
+}
+
+#[test]
+fn the_chosen_notice_time_counts_only_visible_time_for_each_award_and_recipe() {
+    for millis in [2500, 8500, 50000] {
+        let span = Duration::from_millis(millis);
+        let start = Instant::now();
+        let mut progress = Progress::default();
+        progress.award(Goal::Iron);
+        progress.award(Goal::Diamonds);
+        let mut j = Journal::default();
+        j.observe(&progress);
+        j.recipe_elapsed = Some(Duration::ZERO);
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(j.update_notices(1, start, span), Some(JournalCue::Show));
+        j.update_notices(1, at(millis - 1), span);
+        assert!(j.messages().next().unwrap().ends_with(Goal::Iron.title()));
+        j.update_notices(0, at(millis - 1), span);
+        assert_eq!(j.update_notices(1, at(2 * millis - 1), span), None);
+        assert!(j.messages().next().unwrap().ends_with(Goal::Iron.title()));
+        assert_eq!(
+            j.update_notices(2, at(2 * millis), span),
+            Some(JournalCue::Show)
+        );
+        j.update_notices(2, at(3 * millis - 1), span);
+        let lines: Vec<_> = j.messages().collect();
+        assert!(lines[0].ends_with(Goal::Diamonds.title()));
+        assert_eq!(lines[1], "New recipes in the recipe guide");
+        assert_eq!(
+            j.update_notices(2, at(3 * millis), span),
+            Some(JournalCue::Hide)
+        );
+        assert_eq!(j.messages().next(), None);
+    }
+}
+
 #[test]
 fn a_correction_is_quiet_and_rearms_only_the_retracted_achievement() {
     use rustcraft_survival::life::{AchievementEdit, AchievementSelection, Explorer};
@@ -378,15 +422,166 @@ fn controller_focus_cannot_trigger_a_rebound_journal_key() {
 }
 
 #[test]
+fn only_visible_full_size_notices_draw_badges_and_the_recipe_row_stays_plain() {
+    let ctx = egui::Context::default();
+    let mut journal = Journal::default();
+    let mut p = Progress::default();
+    p.award(Goal::Iron);
+    p.award(Goal::NetheriteHoe);
+    journal.observe(&p);
+    journal.recipe_elapsed = Some(Duration::ZERO);
+    let now = Instant::now();
+    let mut render = |slots, width, compact| {
+        journal.advance(slots, now);
+        // CentralPanel fills the viewport, so size the actual viewport
+        // before laying out the HUD rows.
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 400.),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    assert_eq!(ui.available_width(), width);
+                    for (index, text) in journal.messages().enumerate() {
+                        journal.message_row(ui, index, text.into(), compact);
+                    }
+                });
+        });
+        output
+            .shapes
+            .iter()
+            .filter(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(r)
+                if r.rect.size() == egui::Vec2::splat(24.))
+            })
+            .count()
+    };
+    assert_eq!(render(3, 480., false), 2);
+    assert_eq!(render(1, 480., false), 1);
+    assert_eq!(render(1, 480., true), 0);
+    assert_eq!(render(1, 180., false), 0);
+    assert_eq!(render(0, 480., false), 0);
+}
+
+#[test]
+fn paths_draw_each_link_between_its_two_icons_even_after_filtering() {
+    use Goal::*;
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    let mut p = Progress::default();
+    for goal in [Iron, Stone, BetterPick] {
+        p.award(goal);
+    }
+    for filtered in [false, true] {
+        let selected = Journal {
+            paths: true,
+            remaining_only: filtered,
+            ..Default::default()
+        };
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(242., 4096.),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::game_app::theme::menu_style(ui);
+                    selected.section_rows(ui, &p, Bench.section());
+                });
+            },
+        );
+        let mut icons = Vec::new();
+        let mut ends = Vec::new();
+        for painted in output.shapes {
+            match painted.shape {
+                egui::Shape::Rect(r) if r.rect.size() == egui::Vec2::splat(24.) => {
+                    icons.push(r.rect)
+                }
+                egui::Shape::LineSegment { points: [a, b], .. } if a.y == b.y && a.x < b.x => {
+                    ends.push(b)
+                }
+                _ => (),
+            }
+        }
+        let visible = GOALS
+            .iter()
+            .copied()
+            .filter(|&g| path_section(g) == Bench.section() && (!filtered || !p.has(g)))
+            .collect::<Vec<_>>();
+        assert_eq!(icons.len(), visible.len());
+        assert_eq!(
+            ends.len(),
+            branches(&visible)
+                .iter()
+                .filter(|(_, parent)| parent.is_some())
+                .count()
+        );
+        assert!(
+            ends.iter()
+                .all(|end| icons.iter().any(|icon| icon.left_center() == *end))
+        );
+    }
+}
+
+#[test]
+fn paths_keep_the_original_links_and_count_each_shared_arrival_once() {
+    use Goal::*;
+    let normal = Journal::default();
+    assert_ne!(normal.section(IronPick), normal.section(Diamonds));
+    let journal = Journal {
+        paths: true,
+        ..Default::default()
+    };
+    for goal in [
+        IronPick,
+        Diamonds,
+        Table,
+        Nether,
+        CureVillager,
+        Stronghold,
+        End,
+    ] {
+        assert_eq!(journal.section(goal), Bench.section(), "{goal:?}");
+    }
+    let sizes = Goal::SECTIONS.map(|section| {
+        let goals: Vec<_> = GOALS
+            .iter()
+            .copied()
+            .filter(|&g| journal.section(g) == section)
+            .collect();
+        for (goal, parent) in branches(&goals) {
+            // The two arrival references are shown at the top of their
+            // branches. Every other step connects to its direct parent.
+            let expected = goal
+                .path_parent()
+                .filter(|&p| !matches!(p, Nether | End) || p.section() != section);
+            assert_eq!(parent, expected, "{section} {goal:?}");
+        }
+        goals.len()
+    });
+    assert_eq!(sizes, [31, 0, 44, 31, 23, 9]);
+    assert_eq!(sizes.iter().sum::<usize>(), GOALS.len());
+}
+
+#[test]
 fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries() {
     use Goal::*;
     assert_eq!(
-        branches(&[Pack, Bench, Diamonds, Nether]),
+        branches(&[Pack, Bench, IronPick, Diamonds, Nether]),
         vec![
             (Pack, None),
             (Bench, None),
-            (Diamonds, Some(Bench)),
-            (Nether, None)
+            (IronPick, Some(Bench)),
+            (Diamonds, Some(IronPick)),
+            (Nether, Some(Bench))
         ]
     );
     let ctx = egui::Context::default();
@@ -396,20 +591,33 @@ fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries
         remaining_only: true,
         ..Journal::default()
     };
+    let render = |p: &Progress, section: &str| {
+        draw(&ctx, egui::vec2(242., 4096.), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::game_app::theme::menu_style(ui);
+                journal.section_rows(ui, p, section);
+            });
+        })
+    };
     let mut p = Progress::default();
     p.award(Wood);
     p.award(Iron);
     for section in Goal::SECTIONS {
-        let labels = draw(&ctx, egui::vec2(320., 4096.), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                crate::game_app::theme::menu_style(ui);
-                journal.section_rows(ui, &p, section);
-            });
-        });
-        for g in GOALS.iter().filter(|g| g.section() == section) {
+        let labels = render(&p, section);
+        for entry in [Nether, End] {
+            let related = format!("Related · {} ({})", entry.title(), Bench.section());
+            assert_eq!(labels.contains(&related), entry.section() == section);
+        }
+        for g in GOALS.iter().filter(|&&g| path_section(g) == section) {
             let found = labels.iter().filter(|s| s.starts_with(g.title())).count();
             assert_eq!(found, usize::from(!p.has(*g) && !g.secret()), "{g:?}");
         }
+    }
+    for (entry, child) in [(Nether, Fortress), (End, DragonKill)] {
+        p.award(entry);
+        let labels = render(&p, entry.section());
+        assert!(!labels.iter().any(|s| s.contains(entry.title())));
+        assert!(labels.contains(&child.title().to_owned()));
     }
 }
 
@@ -504,7 +712,7 @@ fn checklists_wrap_at_phone_width_and_only_show_unfinished_components() {
         let labels = draw(&ctx, egui::vec2(242., 1200.), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 crate::game_app::theme::menu_style(ui);
-                goal_row(ui, p, g);
+                goal_row(ui, p, g, g.section());
             });
         });
         assert!(

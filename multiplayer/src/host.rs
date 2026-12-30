@@ -133,6 +133,20 @@ impl GameHost {
             }
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
+            Action::AdvancementMessages(value) => {
+                if value.is_some() {
+                    // A command between ticks can earn an award, for example
+                    // by closing a menu during teleport. Use the old rule for it.
+                    self.realm.announce_achievements(&mut self.operators);
+                    self.realm.configure(RuleOptions {
+                        show_advancement_messages: value,
+                        ..Default::default()
+                    });
+                }
+                return Ok(crate::commands::advancement_messages(
+                    self.realm.settings().rules.show_advancement_messages,
+                ));
+            }
             Action::Kick(target) => {
                 if let Some(conn) = self.connections.remove(&target) {
                     conn.send_replace(());

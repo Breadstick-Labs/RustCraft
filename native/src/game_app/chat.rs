@@ -254,6 +254,8 @@ impl Desktop {
                 }
                 reply = Some(
                     commands::solo(&text, role, |command| {
+                        let query =
+                            matches!(command, commands::OwnerEdit::AdvancementMessages(None));
                         let result = self
                             .slot
                             .as_mut()
@@ -265,10 +267,10 @@ impl Desktop {
                                 &mut self.explorer,
                             )
                             .private_command(
-                                self.embedded.as_ref().expect("private owner"),
+                                self.embedded.as_mut().expect("private owner"),
                                 command,
                             );
-                        self.saves.dirty |= result.is_ok();
+                        self.saves.dirty |= !query && result.is_ok();
                         result.map_err(anyhow::Error::msg)
                     })
                     .unwrap_or_else(|error| format!("Error · {error}")),
