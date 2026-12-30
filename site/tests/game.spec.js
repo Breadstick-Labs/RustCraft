@@ -3667,7 +3667,12 @@ function expectQuarryEdits(terrain, placedState) {
       actual.push({ x, y, z, state })
     }
   }
-  const expected = [{ x: 1, y: 80, z: -2, state: 1615 }]
+  // A random tick can turn the covered grass under the cutter into dirt.
+  const expected = []
+  if (actual.some(({ x, y, z }) => x === 1 && y === 79 && z === -2)) {
+    expected.push({ x: 1, y: 79, z: -2, state: 2 })
+  }
+  expected.push({ x: 1, y: 80, z: -2, state: 1615 })
   if (placedState !== undefined) expected.push({ x: 2, y: 80, z: 0, state: placedState })
   expect(actual).toEqual(expected)
 }
