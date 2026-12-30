@@ -30,13 +30,13 @@ pub(crate) fn source(tile: u32) -> u32 {
 }
 
 pub(crate) fn pigment(b: Block) -> [u8; 3] {
-    copper::door_inks(usize::from(b.variant() % 4))[3]
+    copper::patina(usize::from(b.variant() % 4))[3]
 }
 
 // Indices 6 and 7 are islands of oxide, then the last bare flecks,
 // then lighter green deposits on the fully oxidized links.
 pub(crate) fn inks(age: usize) -> [[u8; 3]; 8] {
-    let ramp = |i: usize| copper::door_inks(i);
+    let ramp = |i: usize| copper::patina(i);
     let [a, b, c, d, e, f] = ramp(age);
     let accent = ramp([0, 2, 1, 2][age]);
     [a, b, c, d, e, f, accent[2], accent[4]]
