@@ -411,6 +411,46 @@ fn a_checkpoint_after_an_anchor_blast_keeps_equipment_until_the_next_death_pass(
 }
 
 #[test]
+fn an_equipped_stand_waits_for_both_sides_of_a_chunk_boundary_before_falling() {
+    use rustcraft_voxel::{ChunkPos, Column};
+
+    let (mut life, mut w, mut a, p) = with_stand();
+    let stand = life.entities[0].id;
+    let packed = packed_box(&mut life, &w);
+    let gear = [Stack::one(310), packed];
+    let aim = stand_aim(&p, -0.2);
+    for piece in gear {
+        a.pack.items.belt[0] = Some(piece);
+        life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert!(a.pack.items.belt[0].is_none());
+    }
+
+    // After a ram, the center and part of the base can be in different columns.
+    let at = [15.875, Y as f32, -1.5];
+    life.entities[0].at = at;
+    let east = ChunkPos::at(16, -2);
+    w.unload(east);
+    for _ in 0..3 {
+        life.time += 1;
+        life.prepare_mobs(&mut w, &[Observer::at(p.feet)], life.night());
+        assert!(w.loaded(east).is_none());
+        assert_eq!(mob(&life, stand).at, at);
+    }
+    let mut life = reload(&life);
+    assert_eq!(life.displays[&stand].stacks().collect::<Vec<_>>(), gear);
+
+    w.install(east, Column::empty_for(w.generator()));
+    w.set(15, Y - 3, -2, Block::Stone);
+    w.set(15, Y - 1, -2, Block::Air);
+    ticks(&mut life, &mut w, p.feet, 2);
+    assert_eq!(mob(&life, stand).at, at);
+    w.set(16, Y - 1, -2, Block::Air);
+    ticks(&mut life, &mut w, p.feet, 10);
+    assert_eq!(mob(&life, stand).at, [at[0], (Y - 2) as f32, at[2]]);
+    assert_eq!(life.displays[&stand].stacks().collect::<Vec<_>>(), gear);
+}
+
+#[test]
 fn two_taps_drop_the_stand_and_private_contents_once_after_falling_and_reloading() {
     use crate::travel::Dimension::Overworld;
     let (mut life, mut w, mut a, p) = with_stand();
