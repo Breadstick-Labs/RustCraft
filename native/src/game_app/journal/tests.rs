@@ -114,6 +114,30 @@ fn awards_never_queue_behind_recipes_even_with_one_visible_slot() {
 }
 
 #[test]
+fn a_visible_batch_sounds_once_and_a_waiting_challenge_is_silent_until_shown() {
+    let mut j = Journal::default();
+    let now = Instant::now();
+    let at = |s| now + Duration::from_secs(s);
+    let mut p = Progress::default();
+    for goal in [Goal::Diamonds, Goal::Froglights, Goal::Elytra] {
+        p.award(goal);
+    }
+    j.observe(&p);
+    assert_eq!(j.advance(0, at(0)), None);
+    assert_eq!(j.advance(1, at(4)), Some(JournalCue::Show));
+    assert_eq!(j.advance(0, at(4)), None);
+    assert_eq!(j.advance(1, at(4)), None);
+    assert_eq!(j.advance(1, at(8)), None);
+    // A challenge and an ordinary goal replace the expired notice together.
+    assert_eq!(j.advance(3, at(9)), Some(JournalCue::Challenge));
+    assert_eq!(j.advance(1, at(9)), None);
+    assert_eq!(j.advance(3, at(9)), None);
+    assert_eq!(j.advance(3, at(14)), Some(JournalCue::Hide));
+    assert_eq!(j.advance(3, at(15)), None);
+    assert_eq!(Journal::start(p.completed()).advance(3, now), None);
+}
+
+#[test]
 fn notice_labels_distinguish_challenges_even_without_xp() {
     let mut j = Journal::default();
     let mut p = Progress::default();

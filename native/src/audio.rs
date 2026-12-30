@@ -30,6 +30,13 @@ pub(crate) use wildlife::head_call;
 
 mod ink;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JournalCue {
+    Show,
+    Challenge,
+    Hide,
+}
+
 enum Cue {
     Contact(Impact, Block),
     Till,
@@ -53,6 +60,7 @@ enum Cue {
     Ignite,
     Blast,
     Button,
+    Journal(JournalCue),
     Saw(stonecutter::Saw),
     Brewing(rustcraft_survival::life::StandSound),
     Hurt,
@@ -125,6 +133,9 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Saw(cue) => return stonecutter::render(cue, t.gain, t.variant),
         Cue::Brewing(cue) => return brewing::render(cue, t.gain, t.variant),
         Cue::Button => (392., 0.13, 0.035),
+        Cue::Journal(JournalCue::Show) => (680., 0.16, 0.054),
+        Cue::Journal(JournalCue::Challenge) => (880., 0.04, 0.145),
+        Cue::Journal(JournalCue::Hide) => (315., 0.42, 0.035),
         Cue::Hurt => (99., 0.27, 0.098),
         Cue::Action(sound) | Cue::PositionedAction(sound, _) => {
             return interaction::render(t, sound);
@@ -176,6 +187,9 @@ fn render(t: Tone) -> Vec<f32> {
             } else if matches!(t.cue, Cue::ShelfBounce) {
                 // Spring back from a low impact to a resonant pop.
                 TAU * pitch * (1.8 * time - 0.04 * (1. - (-28. * time).exp()))
+            } else if matches!(t.cue, Cue::Journal(JournalCue::Challenge)) {
+                // A bright strike that settles quickly into a longer ring.
+                TAU * pitch * (time - 0.006 * (1. - (-42. * time).exp()))
             } else if matches!(t.cue, Cue::Grow | Cue::PickBerries | Cue::Bud) {
                 // A short rising tone over the initial rustle.
                 TAU * pitch * (time + 2. * time * time)
@@ -199,6 +213,31 @@ fn render(t: Tone) -> Vec<f32> {
             (ring * (1. - noise) + noise * smooth * 1.21) * env * t.gain * 0.245
         })
         .collect()
+}
+
+#[test]
+fn journal_cues_respect_the_effects_gain_and_keep_the_exit_quiet() {
+    let (tx, rx) = mpsc::sync_channel(3);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut length = 0;
+    let mut gain = 0.;
+    for cue in [JournalCue::Hide, JournalCue::Show, JournalCue::Challenge] {
+        audio.journal(cue, 0.);
+        assert!(rx.try_recv().is_err());
+        audio.journal(cue, 0.5);
+        let tone = rx.try_recv().unwrap();
+        assert!(matches!(tone.cue, Cue::Journal(c) if c == cue));
+        assert!(tone.gain >= gain && tone.gain <= 0.5);
+        gain = tone.gain;
+        let samples = render(tone);
+        assert!(samples.len() > length);
+        assert!(samples.iter().all(|v| v.abs() <= 0.2));
+        assert!(samples.iter().any(|v| v.abs() > 0.005));
+        length = samples.len();
+    }
 }
 
 #[test]
@@ -355,6 +394,14 @@ impl Audio {
 
     pub fn click(&mut self, gain: f32) {
         self.play(Cue::Button, gain * 0.55);
+    }
+    pub(crate) fn journal(&mut self, cue: JournalCue, gain: f32) {
+        let volume = match cue {
+            JournalCue::Show => 0.50,
+            JournalCue::Challenge => 0.75,
+            JournalCue::Hide => 0.22,
+        };
+        self.play(Cue::Journal(cue), gain * volume);
     }
     pub fn statue_pose(&mut self, before: Block, after: Block, gain: f32) -> bool {
         if let Some(statue) = before.copper_statue()
