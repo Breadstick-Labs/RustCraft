@@ -4,15 +4,17 @@ Each pair shows the same subject in RustCraft Studio before and after the Classi
 
 ## Compare the same moment
 
-Save [First Light](first-light.shot) and open it in [Studio’s script editor](../shot-scripting.md#play-and-edit). The ten shots use the built-in assets. Set **Frame** to the number below, then step forward and back. The frame counter starts at zero and runs through 839.
+Save [First Light](first-light.shot) and open it in [Studio’s script editor](../shot-scripting.md#play-and-edit). The ten shots use the built-in assets. Set **Frame** to the first number in a row, then step forward and back. The frame counter starts at zero and runs through 839.
+
+![The same three moments in First Light on the previous and current Classic builds](classic-scenes.webp)
 
 | Frame | What to watch |
 | ---: | --- |
 | 46 | Compare the piglet’s nose and feet with the adult’s as both cross the grass. |
-| 130 | Follow each oar from the gunwale to the blade. Check that the compass stays in the passenger’s hand. |
-| 284 | Watch the chips fly as the pickaxe breaks the first diamond ore block. |
+| 120–138 | Follow the oars from the gunwales to the blades. Check that the compass stays in the passenger’s hand. |
+| 284–288 | Follow the turquoise chips from the first ore block. At frame 315, look for a loose diamond after the second block breaks. |
 | 384 | Follow the gap between the book and the table as the camera turns. |
-| 465 | Look through the Breeze’s wind rings as it launches a charge. |
+| 465–477 | Watch the wind charge pass in front of the Breeze. Look for gaps between the turning rings. |
 | 718 | Follow the smoke up past the lantern moth. Check its edges against the leaves and the sky. |
 
 ## Mob skins
