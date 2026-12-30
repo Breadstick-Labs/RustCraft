@@ -624,6 +624,7 @@ impl Life {
         self.release_life(actor, feet);
         actor.awake_ticks = 0;
         actor.vitals = Vitals::default();
+        actor.marks.restart_location_clock(actor.journal.ticks);
         actor.settle_achievement_xp();
         actor.recover_inventory_progress();
         let here = Dimension::of(world);

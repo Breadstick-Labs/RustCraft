@@ -32,6 +32,8 @@ pub(in crate::life) struct JourneyMarks {
     pub(super) attacker: Option<super::combat::Attacker>,
     #[serde(default)]
     pub(super) pending_xp: u32,
+    #[serde(default)]
+    location_phase: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Box<EffectSample>>,
     // Unlike last_position, this sample must survive a save at the apex.
@@ -79,6 +81,12 @@ impl EffectSample {
 }
 
 impl JourneyMarks {
+    pub(in crate::life) fn restart_location_clock(&mut self, ticks: u64) {
+        // Play time is cumulative. The new body gets its first sample 20 ticks
+        // after respawn. Portals and saves keep the current body's schedule.
+        self.location_phase = (ticks % 20) as u8;
+    }
+
     pub(in crate::life) fn interrupt(&mut self, levitating: bool) {
         // Changing seats cancels a ride and resets fall damage. An active
         // Levitation effect still measures from its original height.
@@ -215,7 +223,7 @@ impl Life {
         a.ride_lava(strider, feet);
 
         // Location criteria use the player's clock, not a shared world pulse.
-        if a.journal.ticks.is_multiple_of(20) {
+        if a.journal.ticks % 20 == u64::from(a.marks.location_phase % 20) {
             let [x, y, z] = cell(feet);
             a.visit(w.habitat(x, y, z));
             if let Some(goal) = a.marks.structure(w, [x, y, z]) {
