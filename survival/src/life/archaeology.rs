@@ -19,6 +19,9 @@ pub(super) struct Excavation {
     face: Cell,
     ticks: u8,
     last: u64,
+    // The loot is revealed once, even if all visible dust later settles.
+    #[serde(default)]
+    revealed: bool,
 }
 
 fn stage(ticks: u8) -> u8 {
@@ -188,11 +191,15 @@ impl Life {
                 face: block.brush_face().unwrap_or(face),
                 ticks: [0, 6, 26, 56][block.dusted().unwrap() as usize],
                 last: self.time.wrapping_sub(1),
+                revealed: false,
             });
         // Shared target, one contribution per world tick even if two
         // players hold Use simultaneously or a client duplicates a press.
         if progress.last == self.time {
             return out;
+        }
+        if progress.ticks == 0 {
+            progress.face = face;
         }
         progress.last = self.time;
         progress.ticks += 1;
@@ -213,11 +220,17 @@ impl Life {
         }
         if progress.ticks % 10 == 6 {
             a.interaction.last_sound = Some((self.time, ActionSound::Brush));
+            // This stroke exposes the prize. Later strokes can be made by
+            // someone else, and only the last one actually ejects it.
+            if progress.ticks == 6 && !progress.revealed && brush_loot(w.seed(), p, block).is_some()
+            {
+                progress.revealed = true;
+                a.criterion(crate::progress::Goal::SalvageSherd, 0);
+            }
         }
         if done {
             a.placing = None;
             if let Some(stack) = brush_loot(w.seed(), p, block) {
-                a.criterion(crate::progress::Goal::SalvageSherd, 0);
                 let outlet = std::array::from_fn(|i| p[i].saturating_add(progress.face[i]));
                 self.drop_stack(center(outlet), stack);
             }
@@ -233,6 +246,9 @@ impl Life {
 
     pub(super) fn decay_excavations(&mut self, w: &mut World) {
         self.excavations.retain(|&p, e| {
+            if e.ticks == 0 {
+                return e.revealed;
+            }
             let idle = self.time.wrapping_sub(e.last);
             if idle < PAUSE || !(idle - PAUSE).is_multiple_of(STEP) {
                 return true;
@@ -245,6 +261,9 @@ impl Life {
             if !e.matches(block) {
                 return false;
             }
+            // A partially brushed block from an older save may already
+            // display its prize without the new flag.
+            e.revealed |= block.brush_face().is_some();
             e.ticks = match stage(e.ticks) {
                 3 => 55,
                 2 => 25,
@@ -255,7 +274,7 @@ impl Life {
                 return false;
             }
             e.state = next.state_id();
-            e.ticks != 0
+            e.ticks != 0 || e.revealed
         });
     }
 }
