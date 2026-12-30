@@ -2,7 +2,7 @@
 //! transparent in the atlas so the same openings survive every view.
 type Rgb = [u8; 3];
 
-const STEEL: Rgb = [92, 107, 119];
+const STEEL: Rgb = [95, 97, 96];
 const PIN: Rgb = [245, 184, 73];
 
 // Set each warm pin into a joint so the open cells stay clear when
@@ -59,41 +59,43 @@ pub(super) fn hatch(x: u32, y: u32) -> Option<Rgb> {
 }
 
 pub(super) fn bars(face: u32, x: u32, y: u32) -> Option<Rgb> {
+    // Each pair of uprights meets a single flat link. Preserve the
+    // bright and dark edges on the short face at the central join.
+    let strong = matches!(x, 0 | 4 | 7 | 11);
+    let post = strong || matches!(x, 3 | 8 | 12 | 15);
+    let light = [179, 180, 176];
+    let edge = [70, 73, 73];
     if face == 1 {
-        return Some([166, 178, 183]);
+        return Some(if strong { light } else { [149, 151, 148] });
     }
-    // The solid two-texel end material also appears on the central
-    // post. Carry both rails across that join in connected runs.
-    let post = matches!(x.min(15 - x), 0 | 3 | 4 | 7);
     Some(match y {
-        0 | 7 if post => [186, 194, 194],
-        0 | 7 => [150, 164, 171],
-        8 | 15 => [103, 118, 128],
-        1 | 14 => [70, 82, 92],
-        _ if face == 2 => STEEL,
-        _ if matches!(x, 0 | 3 | 7 | 11) => [156, 169, 175],
+        0 | 7 if strong => [198, 198, 188],
+        0 | 7 if post => [136, 137, 131],
+        0 | 7 => [154, 155, 150],
+        15 if strong => [119, 121, 117],
+        15 => STEEL,
+        1 | 8 if post => edge,
+        _ if strong => light,
         _ if post => STEEL,
+        _ if face == 2 => [118, 120, 116],
         _ => return None,
     })
 }
 
 pub(super) fn pane(face: u32, x: u32, y: u32) -> Option<Rgb> {
-    // Use the glass block's blue-green edges with shorter glints at
-    // either end of the connected sheet.
-    let light = [187, 227, 233];
-    let shade = [143, 196, 210];
-    match (face, x, y) {
-        (1, _, _) => Some(light),
-        (2, _, _) => Some(shade),
-        (_, 0 | 15, 0 | 15) => Some([125, 180, 195]),
-        (_, 0, _) | (_, _, 0) => Some(light),
-        (_, 15, _) | (_, _, 15) => Some(shade),
-        _ if (x + y == 7 || x + y == 20) && (3..=12).contains(&x) && (2..=12).contains(&y) => {
-            Some([214, 241, 243])
-        }
-        _ if x + y == 23 && (10..=12).contains(&x) => Some([173, 214, 228]),
-        _ => None,
-    }
+    let light = [201, 228, 231];
+    let shade = [162, 201, 209];
+    Some(match (face, x, y) {
+        (1, _, 7) | (1, 7, _) => light,
+        (1, _, _) => [182, 214, 220],
+        (2, 7, _) => shade,
+        (2, _, _) => [142, 183, 195],
+        (_, _, 0) | (_, 0, _) => light,
+        (_, _, 15) | (_, 15, _) => shade,
+        (_, 2..=4, _) if x + y == 7 => [196, 225, 227],
+        (_, 11..=12, _) if x + y == 24 => [180, 211, 218],
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

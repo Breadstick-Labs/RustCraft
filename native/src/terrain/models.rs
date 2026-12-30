@@ -423,7 +423,19 @@ pub(super) fn append(
                     Some((owner, d)) if matches!((d[axis], plane), (1, 16) | (-1, 0)) => owner,
                     _ => material,
                 };
-                let face = part_face(material, part, axis, positive);
+                // One arm terminates at the center post. Wrap its exposed
+                // tip with the rim. A lone stained pane, an inside corner
+                // and a straight run all retain the transparent center.
+                let face = if matches!(material.launch_id(), 102 | 160)
+                    && axis != 1
+                    && part.min == [7, 0, 7]
+                    && part.max == [9, 16, 9]
+                    && parts.len() == 2
+                {
+                    2
+                } else {
+                    part_face(material, part, axis, positive)
+                };
                 let tile = part_tile(material, part, face);
                 let facing = positive != inward;
                 let mut rgb = color(material, axis, facing);
@@ -1082,6 +1094,29 @@ mod tests {
                 .filter(|q| q.iter().all(|v| v.position()[1] == 122.))
                 .count();
             assert_eq!(floor, 1, "{block:?} exposes only the missing cell");
+        }
+    }
+
+    #[test]
+    fn connected_glass_has_two_outer_rims_and_a_clear_span() {
+        for pane in [Block::GlassPane, Block::BlueStainedGlassPane] {
+            let mut w = World::with_generator(64, Generator::End);
+            let pos = ChunkPos::at(5, 8);
+            for x in 4..=6 {
+                w.set(x, 122, 8, pane);
+            }
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let mut rims = [0; 3];
+            for face in mesh.as_chunks::<4>().0 {
+                if face[0].material & 511 == 102 * 3 + 2
+                    && face.iter().any(|v| v.position()[1] == 122.)
+                    && face.iter().any(|v| v.position()[1] == 123.)
+                {
+                    let x = face[0].position()[0].floor() as usize;
+                    rims[x - 4] += 1;
+                }
+            }
+            assert_eq!(rims, [3, 0, 3], "{pane:?}");
         }
     }
 

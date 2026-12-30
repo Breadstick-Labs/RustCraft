@@ -94,7 +94,7 @@ fn palette(kind: usize) -> [u32; 8] {
             0x1e1e23, 0x303034, 0x403f42, 0x535257, 0x344e4d, 0x858875, 0xb2b59e, 0xd2d4bb,
         ],
 
-        _ => [0x201c2a, 0x312c3e, 0x494056, 0x62576f, 0x968aa3, 0, 0, 0],
+        _ => [0x251f30, 0x332d42, 0x463a55, 0x64566f, 0x847b93, 0, 0, 0],
     }
 }
 
@@ -274,15 +274,15 @@ fn braces(x: u32, y: u32, face: u32) -> usize {
 }
 
 fn glass(x: u32, y: u32, face: u32) -> (usize, u8) {
-    let border = x.min(15 - x).min(y.min(15 - y));
+    let edge = x.min(15 - x).min(y.min(15 - y));
+    if edge == 0 {
+        return if x == 0 || y == 0 { (2, 189) } else { (1, 203) };
+    }
     let sum = x + y;
-    let reflection = 7 + face;
-    match border {
-        0 => (1 + usize::from((x + y + face) % 11 < 4), 215),
-        1 if (x + y + face) % 12 < 4 => (3, 165),
-        2.. if sum == reflection || sum == reflection + 14 => (4, 164),
-        3.. if sum == reflection + 2 => (3, 142),
-        _ => (0, 104),
+    match (x, y) {
+        (2..=4, _) if sum == 6 + face => (4, 161),
+        (11..=12, _) if sum == 24 - face => (3, 146),
+        _ => (0, 111),
     }
 }
 
