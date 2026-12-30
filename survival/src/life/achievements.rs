@@ -149,6 +149,12 @@ impl Life {
             .chain(self.tridents.values_mut().map(|shot| &mut shot.owner))
             .chain(self.growth_slots.iter_mut().map(|slot| &mut slot.owner))
             .chain(self.acting_player.iter_mut().map(|player| &mut player.0))
+            .chain(
+                self.encounter
+                    .crystal_owners
+                    .iter_mut()
+                    .map(|(_, owner)| owner),
+            )
         {
             if *id == 0 {
                 *id = owner;
