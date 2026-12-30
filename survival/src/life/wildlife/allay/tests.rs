@@ -117,7 +117,7 @@ fn owner_cannot_hit_but_another_player_can_and_death_returns_both_slots_once() {
     let mut a = actor(0, Some(tool));
     press(&mut l, &mut w, &mut a, Use);
     assert_eq!(a.pack.items.belt[0], None);
-    l.families.assign_solo_owner(7);
+    l.restore_local_records(7);
     a.owner = 7;
     l = save(&l);
     press(&mut l, &mut w, &mut a, Attack);

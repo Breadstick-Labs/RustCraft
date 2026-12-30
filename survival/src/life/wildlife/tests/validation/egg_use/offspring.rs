@@ -176,6 +176,37 @@ fn sulfur_offspring_is_small_without_copying_the_parents_block() {
 }
 
 #[test]
+fn fox_kit_remembers_the_local_player_after_a_first_tame_in_another_dimension() {
+    let (_, mut w) = arena();
+    let mut parked = parent(Fox);
+    let adult = parked.entities[0].id;
+    parked.families.trust.insert(adult, [8, 9]);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(egg(Fox));
+    assert!(parked.egg_on_mob(&mut w, &mut actor, 0, 0));
+    let kit = parked.entities[1].id;
+    parked = reload(&parked);
+    parked.restore_local_records(0);
+    assert_eq!(parked.families.trust[&kit], [0; 2]);
+
+    actor.journey.dimension = Dimension::Nether;
+    let (_, mut nether) =
+        arena_in(Dimension::Nether.generator_for(rustcraft_voxel::Generator::CURRENT));
+    let mut away = parent(Wolf);
+    away.time = away.entities[0].id; // A successful first bone.
+    actor.pack.items.belt[0] = Some(Stack::one(352));
+    assert!(away.companion_use(&mut nether, point(0, 2), &mut actor, 0, 0));
+    assert_ne!(actor.owner, 0);
+    for _ in 0..2 {
+        parked.restore_local_records(actor.owner);
+        parked = reload(&parked);
+        assert_eq!(parked.families.trust[&kit], [actor.owner; 2]);
+        assert_eq!(parked.families.trust[&adult], [8, 9]);
+        assert!(!parked.environment.owner.contains_key(&kit));
+    }
+}
+
+#[test]
 fn kits_trust_the_clicking_player_and_foals_take_the_parents_color() {
     let (_, mut w) = arena();
     let mut fox = parent(Fox);

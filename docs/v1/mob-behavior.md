@@ -54,7 +54,7 @@ The world checkpoint includes goals, alarms, remaining routes and cooldowns. Ear
 
 Ring a bell when raiders are close. A raider within 32 blocks can start a short resonance. After about two seconds, nearby raiders within 48 blocks glow for three seconds. Other players in view can see the glow too. A note block with a bell sound plays the chime without revealing anyone.
 
-For species with a young form, try using a matching spawn egg on an adult to bring its young into the world. An undead creature that hatches from an egg can roll the same equipment and pickup ability as one that appeared naturally.
+For species with a young form, try using a matching spawn egg on an adult to bring its young into the world. A fox kit hatched this way trusts the player who used the egg. It remembers you even if you tame your first pet in another dimension. An undead creature that hatches from an egg can roll the same equipment and pickup ability as one that appeared naturally.
 
 ## Verification
 
