@@ -163,6 +163,15 @@ impl Life {
             return false;
         }
         consume(payment);
+        if !a
+            .gear
+            .armor
+            .iter()
+            .flatten()
+            .any(|s| (314..=317).contains(&s.id))
+        {
+            a.achieve(crate::progress::Goal::DistractPiglin);
+        }
         true
     }
 
@@ -285,6 +294,15 @@ impl Life {
         } else {
             brain.barter.get_or_insert_default().fed = Some(AFTER_MEAL);
             brain.navigation.clear_route();
+        }
+        if !me.young
+            && let Some(owner) = self.pickups.thrower(pile.id)
+            && players
+                .iter()
+                .any(|p| p.active && !p.position_only && p.owner == owner && !p.gold)
+        {
+            self.achievements
+                .award(owner, crate::progress::Goal::DistractPiglin);
         }
         if item.count == 1 {
             self.pickups.remove(pile.id);

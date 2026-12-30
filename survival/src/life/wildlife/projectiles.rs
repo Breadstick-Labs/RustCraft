@@ -536,6 +536,25 @@ impl Life {
                 self.arrow_flights.insert(e.id, flight);
                 continue;
             }
+            if sweep.hit.is_none()
+                && let Some(hit) = &wall
+                && w.loaded_block(hit.support)
+                    .is_some_and(|b| b.launch_id() == 4287)
+                && self
+                    .machines
+                    .hit_target(w, hit.support, hit.at, arrow, self.time)
+                && w.loaded_block(hit.support) == Some(Block::target(15))
+                && let Some(owner) = flight.spell_owner(shot)
+                && crate::life::mechanisms::shooter_distance(
+                    players,
+                    owner,
+                    hit.at,
+                    Some(&flight.wind_start(hit.at)),
+                ) >= 30.
+            {
+                self.achievements
+                    .award(owner, crate::progress::Goal::Bullseye);
+            }
             if spells && (wall.is_some() || sweep.hit.is_some()) {
                 match shot {
                     Some(ShotKind::Potion) => {
@@ -804,6 +823,9 @@ impl Life {
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
             }
             self.captain_impacts.record(e, before_push);
+            if landed && flight.source.is_some() && flight.spell_owner(shot).is_none() {
+                self.recent_hits.mob_hit(id);
+            }
             if !hostile || !landed {
                 continue;
             }
@@ -822,13 +844,26 @@ impl Life {
                 };
                 self.horde
                     .struck(e, self.brains.get(&id), owner, origin, self.rules);
-                self.recent_hits.struck(e, self.time);
+                self.recent_hits
+                    .credit(e.id, self.time, owner, true, e.health == 0);
                 if e.glow_squid() {
                     e.squirt();
                 }
                 if e.health == 0 {
+                    if shot == Some(ShotKind::WindCharge)
+                        && flight.wind.is_none()
+                        && me.kind == Creature::Breeze
+                    {
+                        self.achievements
+                            .award(owner, crate::progress::Goal::Blowback);
+                    }
+                    if me.kind == Creature::Skeleton
+                        && (player[0] - before_push[0]).hypot(player[2] - before_push[2]) >= 50.
+                    {
+                        self.achievements.award(owner, crate::progress::Goal::Snipe);
+                    }
                     let victim = e.clone();
-                    self.ranged_loss(&victim, owner, players);
+                    self.ranged_loss(w, &victim, owner, players);
                     if shot == Some(ShotKind::Fireball) && me.kind == Creature::Ghast {
                         self.ranged_kills.entry(owner).or_default().2 = true;
                         self.drop_stack(victim.at, Stack::one(crate::furnishings::Record::TEARS));

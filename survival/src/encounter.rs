@@ -110,6 +110,13 @@ fn load_summons<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Dragon>, 
     Ok(v)
 }
 
+/// A multipart collision can be a crystal or an immune body part. Only a
+/// loss of dragon health counts as damage, and only the lethal hit is a kill.
+pub(crate) struct DragonContact {
+    pub damage: u16,
+    pub killed: bool,
+}
+
 impl Encounter {
     pub(crate) fn dragons(&self) -> impl Iterator<Item = &Dragon> {
         self.dragon.iter().chain(&self.summons)
@@ -121,16 +128,20 @@ impl Encounter {
         point: Point,
         damage: u16,
         arrow: bool,
-    ) -> bool {
-        // Only the island boss can land. A summoned dragon can hover
-        // at the same coordinates, even in another dimension.
-        self.dragon.as_mut().is_some_and(|d| {
-            let n = if arrow && d.perched() { 0 } else { damage };
-            d.hit_at(seed, point, n)
-        }) || self
-            .summons
+    ) -> Option<DragonContact> {
+        // Only the island boss can perch and reject arrows. Both kinds can
+        // be defeated, independently of the island exit and its rewards.
+        self.dragon
             .iter_mut()
-            .any(|d| d.hit_at(seed, point, damage))
+            .chain(&mut self.summons)
+            .find_map(|d| {
+                let before = d.health;
+                let n = if arrow && d.perched() { 0 } else { damage };
+                d.hit_at(seed, point, n).then(|| DragonContact {
+                    damage: before.saturating_sub(d.health),
+                    killed: before > 0 && d.health == 0,
+                })
+            })
     }
 
     pub(crate) fn summon(&mut self, seed: u64, pos: Point) -> bool {
@@ -312,6 +323,9 @@ impl Life {
                     }
                 }
             }
+            if outcome.respawned {
+                self.dragon_respawned();
+            }
             for burst in outcome.bursts {
                 self.ritual_blast(w, burst);
             }
@@ -481,7 +495,13 @@ impl Life {
                     if w.get(x, y, z).is_solid() {
                         break;
                     }
-                    if self.encounter.strike_dragon(w.seed(), p, damage, false) {
+                    if let Some(hit) = self.encounter.strike_dragon(w.seed(), p, damage, false) {
+                        if hit.damage >= 18 {
+                            actor.achieve(crate::progress::Goal::HeavyHit);
+                        }
+                        if hit.killed {
+                            actor.defeated_dragon();
+                        }
                         actor.record_attack(self.time);
                         if actor.mode != crate::progress::Mode::Creative {
                             crate::wear_on_hit(actor.held_mut(aim.slot), self.time);
@@ -1068,6 +1088,7 @@ mod tests {
         }
         assert!(a.pack.items.bag[0].is_none());
         assert_eq!(life.encounter.dragon.as_ref().unwrap().crystals, 0);
+        assert!(!a.journal.has(crate::progress::Goal::DragonKill));
         a.pack.items.belt[0] = Some(Stack::one(276));
         for _ in 0..50 {
             if !matches!(life.encounter.dragon.as_ref().unwrap().phase, Phase::Flying) {
@@ -1090,6 +1111,9 @@ mod tests {
             life.encounter.dragon.as_ref().unwrap().phase,
             Phase::Dying(_)
         ));
+        assert!(a.journal.has(crate::progress::Goal::DragonKill));
+        assert!(!a.journal.has(crate::progress::Goal::Dragon));
+        assert_eq!(a.journal.count(crate::progress::Goal::Monsters), 1);
         let persisted = serde_json::to_vec(&life).unwrap();
         life = serde_json::from_slice(&persisted).unwrap();
         for _ in 0..200 {
@@ -1187,15 +1211,15 @@ mod summoned_tests {
         };
         let p = [122., 115., 50.];
         assert!(e.summon(57, p));
-        assert!(!e.strike_dragon(57, [0., 1., 0.], 3, false));
+        assert!(e.strike_dragon(57, [0., 1., 0.], 3, false).is_none());
         let head = e.summons[0].head();
-        assert!(e.strike_dragon(57, head, 12, true));
+        assert_eq!(e.strike_dragon(57, head, 12, true).unwrap().damage, 12);
         assert_eq!(e.summons[0].health, 188);
         for _ in 0..10 {
             e.tick_summons(&[p], 30);
         }
         let head = e.summons[0].head();
-        assert!(e.strike_dragon(57, head, 188, false));
+        assert!(e.strike_dragon(57, head, 188, false).unwrap().killed);
         for _ in 0..199 {
             e.tick_summons(&[p], 100);
         }

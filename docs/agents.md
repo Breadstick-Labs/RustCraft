@@ -114,7 +114,7 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | `pick`, `fly` | Creative middle click or flight toggle. |
 | `enchant`, `write` | Select an enchantment offer by `index` 1–3 or write `text` of up to 15 characters on sign line `index` 1–4 in the matching menu. |
 | `chat` | Send `text` of up to 256 UTF-8 bytes. Supports /tell (also /msg and /w), /me, /help [command] (also /?) and /list. |
-| `journal` | Read achievements and statistics once. The next observation returns to play. |
+| `journal` | Read your achievements and statistics once. Each goal includes a stable `key`, its `section`, completion flag `done`, `count`, `total` and one-time `xp`. Checklists include `missing` names. The `parent` suggests a related goal and `requires` is always null. The next observation returns to play. |
 | `respawn`, `dismiss` | Use on the death screen or end credits respectively. |
 
 **First planks.** Look for a Log in the legend. If none appears, turn 60 degrees and look again. Approach in short steps and re-aim. With a reachable log under the crosshair, send `{"action":"mine"}`. Allow at least ten ticks for pickup and walk over the drop. Once the log is in the first hotbar slot, try the following.

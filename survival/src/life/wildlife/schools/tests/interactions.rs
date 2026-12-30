@@ -361,6 +361,8 @@ fn water_bucket_targets_the_live_body_and_pours_back_the_exact_fish() {
         actor.pack.items.belt[0] = Some(Stack::one(326));
         use_hand(&mut life, &mut world, &mut actor);
         assert_eq!(actor.pack.items.belt[0], fish.bucket(2), "{fish:?}");
+        assert!(actor.journal.has(crate::progress::Goal::FishBucket));
+        assert!(!actor.journal.has(crate::progress::Goal::CatchFish));
         assert_eq!(at(&mut world, WATER), Block::Water);
         assert!(life.entities.is_empty() && life.valid_fish());
         world.set(0, 116, 0, Block::Air);
@@ -632,11 +634,16 @@ fn the_live_rod_awards_one_drop_and_experience_for_fish_and_junk() {
                 nibble: time,
             },
         );
+        actor.journal = Default::default();
         use_hand(&mut life, &mut world, &mut actor);
         assert_eq!(life.entities.len(), 1);
         let Body::Drop(item) = life.entities[0].body else {
             panic!("catch expected")
         };
+        assert_eq!(
+            actor.journal.has(crate::progress::Goal::CatchFish),
+            matches!(item.id, 349 | 515 | 516 | 518)
+        );
         if matches!(item.id, 349 | 515 | 516 | 518) {
             catch.insert(item.id);
         } else {

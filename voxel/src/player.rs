@@ -820,6 +820,7 @@ impl Player {
                         self.descent.peak = Some(p.y);
                     }
                     if self.velocity < -1. {
+                        self.descent.honey_slide = true;
                         stride.y *= -1. / self.velocity;
                         self.velocity = -1.;
                     }

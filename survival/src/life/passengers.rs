@@ -46,9 +46,29 @@ impl Body {
         matches!(
             self,
             Self::Creature(
-                Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
+                Chicken
+                    | Pig
+                    | Wolf
+                    | Cat
+                    | Cow
+                    | Sheep
+                    | Mooshroom
+                    | Goat
+                    | Zombie
+                    | Skeleton
+                    | Villager
             ) | Self::Young(
-                Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
+                Chicken
+                    | Pig
+                    | Wolf
+                    | Cat
+                    | Cow
+                    | Sheep
+                    | Mooshroom
+                    | Goat
+                    | Zombie
+                    | Skeleton
+                    | Villager
             )
         )
     }

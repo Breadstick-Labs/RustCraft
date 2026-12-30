@@ -500,7 +500,7 @@ impl Life {
                     Output::Slot(slot) => Some(slot),
                 };
                 if let Some(out) = pack.take_result(table, slot) {
-                    actor.journal.crafted(out.id, out.count);
+                    actor.journal.crafted_stack(out);
                 }
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {
@@ -545,7 +545,7 @@ impl Life {
                     {
                         break;
                     }
-                    actor.journal.crafted(first.id, first.count);
+                    actor.journal.crafted_stack(first);
                 }
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkFrame, checkDrink } from './client.mjs'
+import { checkFrame, checkDrink, checkJournal } from './client.mjs'
 
 // Synthetic RGB strips exercise the verdicts without launching a browser.
 function terrain() {
@@ -72,6 +72,30 @@ function highlight(rgb, x, y) {
   rect(rgb, x + 3, y + 3, 51, 51, [255, 232, 148])
   rect(rgb, x + 6, y + 6, 42, 42, [139, 139, 139])
 }
+
+test('journal filters the completed pack while preserving the controls and the next goal', () => {
+  const rgb = terrain()
+  const paper = [255, 248, 232]
+  const green = [144, 238, 144]
+  const fill = [20, 32, 48]
+  assert.throws(() => checkJournal(rgb, false), /heading/)
+  rect(rgb, 405, 37, 140, 8, paper)
+  rect(rgb, 656, 91, 30, 6, paper)
+  rect(rgb, 405, 128, 148, 5, paper)
+  rect(rgb, 590, 128, 110, 6, paper)
+  assert.throws(() => checkJournal(rgb, false), /completed pack/)
+  rect(rgb, 423, 188, 221, 4, green)
+  assert.throws(() => checkJournal(rgb, false), /next journal/)
+  rect(rgb, 423, 214, 105, 4, paper)
+  assert.equal(checkJournal(rgb, false), 'completed')
+  assert.throws(() => checkJournal(rgb, true), /completed pack/)
+  rect(rgb, 420, 176, 245, 28, fill)
+  assert.throws(() => checkJournal(rgb, true), /next journal/)
+  rect(rgb, 423, 188, 105, 4, paper)
+  assert.equal(checkJournal(rgb, true), 'unfinished')
+  rect(rgb, 590, 128, 110, 6, fill)
+  assert.throws(() => checkJournal(rgb, true), /controls/)
+})
 
 test('inventory must render the grid and selection, then clear both', () => {
   assert.throws(() => checkFrame(terrain(), 'inventory'), /inventory/)

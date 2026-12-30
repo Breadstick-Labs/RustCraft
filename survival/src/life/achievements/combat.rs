@@ -1,0 +1,171 @@
+//! Credit the killing player at the point where death is final. Population
+//! classes also include peaceful or command-only mobs and are not the list.
+use super::{Explorer, Goal, Pending};
+use crate::life::{Body, Creature, Entity, World};
+
+use crate::progress::checklists::{DRAGON, INFECTED, SPECIES};
+use serde::{Deserialize, Serialize};
+
+/// A player can die from a fall or fire shortly after an attack. Keep the
+/// credit in personal ticks so a layer change does not reset the clock.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(in crate::life) struct Attacker {
+    tick: u64,
+    player: Option<u64>,
+}
+
+impl Explorer {
+    /// The local player can have wounded a LAN guest just before their first tame.
+    pub fn assign_solo_attacker(&mut self, owner: u64) {
+        if let Some(hit) = &mut self.marks.attacker
+            && hit.player == Some(0)
+        {
+            hit.player = Some(owner);
+        }
+    }
+
+    /// Called only for accepted hits with a living source. Environmental
+    /// damage neither starts nor extends the combat window.
+    pub(in crate::life) fn attacked_by(&mut self, player: Option<u64>) {
+        if player != Some(self.owner) {
+            self.marks.attacker = Some(Attacker {
+                tick: self.journal.ticks,
+                player,
+            });
+        }
+    }
+}
+
+impl Pending {
+    pub(in crate::life) fn player_died(&mut self, victim: &mut Explorer) -> Option<u64> {
+        if let Some(hit) = victim.marks.attacker.take()
+            && victim.journal.ticks.saturating_sub(hit.tick) <= 100
+        {
+            victim.achieve(Goal::Adventure);
+            if let Some(owner) = hit.player {
+                self.award(owner, Goal::Adventure);
+                return Some(owner);
+            }
+        }
+        None
+    }
+}
+
+fn defeated(world: &World, victim: &Entity, mut record: impl FnMut(Goal, u8)) {
+    let (Body::Creature(kind) | Body::Young(kind)) = victim.body else {
+        return;
+    };
+    record(Goal::Adventure, 0);
+    let index = if victim.zombie_villager().is_some() {
+        Some(INFECTED)
+    } else {
+        SPECIES.iter().position(|&k| k == kind).map(|i| i as u8 + 2)
+    };
+    if let Some(index) = index {
+        record(Goal::Enemy, 0);
+        record(Goal::Monsters, index);
+    }
+    if victim.raid_captain() {
+        record(Goal::VoluntaryExile, 0);
+    }
+    if kind == Creature::Ghast && world.generator().is_overworld() {
+        record(Goal::UneasyAlliance, 0);
+    }
+}
+
+fn dragon_killed(mut record: impl FnMut(Goal, u8)) {
+    record(Goal::Adventure, 0);
+    record(Goal::Enemy, 0);
+    record(Goal::Monsters, DRAGON);
+    record(Goal::DragonKill, 0);
+}
+
+impl Explorer {
+    pub(in crate::life) fn defeated(&mut self, w: &World, e: &Entity) {
+        defeated(w, e, |g, i| {
+            self.criterion(g, i);
+        });
+    }
+
+    pub(crate) fn defeated_dragon(&mut self) {
+        dragon_killed(|g, i| {
+            self.criterion(g, i);
+        });
+    }
+}
+
+impl Pending {
+    pub(in crate::life) fn defeated(&mut self, owner: u64, w: &World, e: &Entity) {
+        defeated(w, e, |g, i| self.criterion(owner, g, i));
+    }
+
+    pub(in crate::life) fn defeated_dragon(&mut self, owner: u64) {
+        dragon_killed(|g, i| self.criterion(owner, g, i));
+    }
+
+    pub(in crate::life) fn shaft_hit(&mut self, owner: u64, trident: bool) {
+        self.award(
+            owner,
+            if trident {
+                Goal::ThrowTrident
+            } else {
+                Goal::ShootArrow
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::life::{Form, Life, villagers::Outfit};
+
+    #[test]
+    fn monster_list_separates_infected_villagers_and_does_not_include_every_spawn_category() {
+        let world = World::new(7);
+        let mut life = Life::default();
+        let mut hunter = Explorer::default();
+        for kind in [
+            Creature::Chicken,
+            Creature::Giant,
+            Creature::Illusioner,
+            Creature::Warden,
+            Creature::SulfurCube,
+        ] {
+            life.entity([0.; 3], Body::Creature(kind), 1);
+            hunter.defeated(&world, &life.entities.pop().unwrap());
+        }
+        assert!(hunter.journal.has(Goal::Adventure));
+        assert!(!hunter.journal.has(Goal::Enemy));
+        for (i, &kind) in SPECIES.iter().enumerate() {
+            life.entity([0.; 3], Body::Creature(kind), 1);
+            let e = life.entities.pop().unwrap();
+            hunter.defeated(&world, &e);
+            hunter.defeated(&world, &e);
+            assert_eq!(
+                hunter.journal.count(Goal::Monsters),
+                i as u32 + 1,
+                "{kind:?}"
+            );
+        }
+        assert!(hunter.journal.has(Goal::Enemy));
+        life.entity([0.; 3], Body::Young(Creature::Zombie), 1);
+        let mut zombie = life.entities.pop().unwrap();
+        hunter.defeated(&world, &zombie);
+        assert_eq!(hunter.journal.count(Goal::Monsters), 40);
+        zombie.form = Form::Infected(Outfit::from_code(1, true));
+        hunter.defeated(&world, &zombie);
+        assert_eq!(hunter.journal.count(Goal::Monsters), 41);
+        let mut hunter: Explorer =
+            serde_json::from_slice(&serde_json::to_vec(&hunter).unwrap()).unwrap();
+        assert!(!hunter.journal.has(Goal::Monsters));
+        hunter.defeated_dragon();
+        assert!(hunter.journal.has(Goal::Monsters));
+        let xp = (hunter.gear.levels, hunter.gear.progress);
+        hunter.defeated_dragon();
+        assert_eq!(xp, (hunter.gear.levels, hunter.gear.progress));
+        let mut reference = Explorer::default();
+        reference.gear.gain(200); // includes the Overworld ghast
+        assert_eq!(xp, (reference.gear.levels, reference.gear.progress));
+    }
+}

@@ -416,6 +416,12 @@ impl<S> Simulation<S> {
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
         let remaining = actor.pack.items.insert_bulk(item);
         let given = item.count - remaining.map_or(0, |s| s.count);
+        if given != 0 {
+            actor.received_item(rustcraft_survival::Stack {
+                count: given,
+                ..item
+            });
+        }
         let key = if item.is_ominous_banner() {
             "4257:ominous".to_owned()
         } else if item.id == 383 {
@@ -521,6 +527,16 @@ impl<S> Simulation<S> {
         self.join_with_owner(id, name, capacity, preferred)
     }
 
+    fn available_owner(&self, preferred: u64) -> u64 {
+        if !self.explorers.values().any(|p| p.owner == preferred) {
+            return preferred;
+        }
+        let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
+        (1..=used.len() as u64 + 1)
+            .find(|n| !used.contains(n))
+            .expect("more candidates than saved owners")
+    }
+
     fn join_with_owner(
         &mut self,
         id: Id,
@@ -537,13 +553,8 @@ impl<S> Simulation<S> {
         let current = self.explorers.get(&id).map_or(0, |actor| actor.owner);
         let owner = if current != 0 {
             current
-        } else if self.explorers.values().any(|p| p.owner == preferred) {
-            let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
-            (1..=used.len() as u64 + 1)
-                .find(|n| !used.contains(n))
-                .expect("more candidates than saved owners")
         } else {
-            preferred
+            self.available_owner(preferred)
         };
         #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
         let trace_bridge = std::env::var_os("RUSTCRAFT_TRACE_BRIDGE").is_some()
@@ -647,6 +658,8 @@ impl<S> Simulation<S> {
                 player,
                 tick: self.tick,
                 dimension: dim,
+                completed: actor.journal.completed(),
+                learned_recipes: actor.journal.learned_recipes(),
             },
             Baseline::default(),
         ))

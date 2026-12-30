@@ -134,6 +134,32 @@ export function checkDrink(rgb, after = false) {
 }
 
 
+// The saved bit alone cannot prove the player saw a completed row, or
+// that the filter left the remaining goals and controls within reach.
+export function checkJournal(rgb, hidden) {
+  if (rgb.length !== viewport.width * viewport.height * 3) throw Error('Expected a 1280x720 journal')
+  const pixels = (x, y, width, height, match) => {
+    let hits = 0
+    for (let row = y; row < y + height; row++) {
+      for (let i = (row * viewport.width + x) * 3, end = i + 3 * width; i < end; i += 3) {
+        if (match(rgb[i], rgb[i + 1], rgb[i + 2])) hits++
+      }
+    }
+    return hits
+  }
+  const paper = (r, g, b) => r > 198 && g > 186 && b > 153 && r > b
+  const green = (r, g, b) => r > 80 && g > 165 && b > 80 && Math.abs(r - b) < 25 && g > r + 48
+  if (pixels(402, 27, 200, 38, paper) < 650 || pixels(645, 72, 68, 40, paper) < 70 ||
+      pixels(401, 116, 158, 35, paper) < 210 || pixels(584, 116, 140, 35, paper) < 260) {
+    throw Error('Missing journal heading, controls or completion count')
+  }
+  const completed = pixels(420, 176, 245, 28, green)
+  const next = pixels(420, hidden ? 176 : 201, 115, 28, paper)
+  if (hidden ? completed > 5 : completed < 400) throw Error('Unexpected completed pack row')
+  if (next < 135) throw Error('Missing next journal goal')
+  return hidden ? 'unfinished' : 'completed'
+}
+
 async function savedSlot(page, afterDrink) {
   const { terrain, mode, slot } = await page.evaluate(async checkBottle => {
     const request = op => new Promise((resolve, reject) => {
@@ -145,6 +171,10 @@ async function savedSlot(page, afterDrink) {
       const rows = await request(db.transaction('worlds').objectStore('worlds').getAll())
       if (rows.length !== 1) throw Error('Expected exactly one saved world')
       const { terrain, info } = JSON.parse(rows[0].data)
+      const { earned } = info.explorer.journal
+      if (!(earned & 1) || Boolean(earned & (1 << 28)) !== checkBottle) {
+        throw Error('Unexpected pack or first drink achievement in the save')
+      }
       if (checkBottle) {
         const belt = info.explorer.pack.items.belt
         if (belt[1] !== null || belt[2]?.id !== 677 || belt[2].count !== 1 || belt[2].meta?.material !== 4 ||
@@ -183,9 +213,22 @@ async function exercise(page, url, sharp) {
       throw Error(stage + ': ' + error.message)
     }
   }
+  const journal = []
   async function save(expected, afterDrink = false) {
     await page.keyboard.press('Escape')
     await screen('paused')
+    if (expected === 5) {
+      await page.mouse.click(548, 370)
+      for (const hidden of [false, true]) {
+        if (hidden) await page.mouse.click(575, 132)
+        await page.mouse.move(935, 250)
+        await settle()
+        const rgb = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer()
+        journal.push(checkJournal(rgb, hidden))
+      }
+      await page.keyboard.press('Escape')
+      await screen('paused')
+    }
     await page.mouse.click(640, 450)
     await screen('title')
     const slot = await savedSlot(page, afterDrink)
@@ -290,7 +333,7 @@ async function exercise(page, url, sharp) {
   await settle()
   const drink = await save(3, true)
 
-  return { timer, award, drink, seed, initial, selected, overlay, closed, saved, restored, scrolled, resaved }
+  return { timer, award, drink, seed, initial, selected, overlay, closed, journal, saved, restored, scrolled, resaved }
 }
 
 async function run(args) {

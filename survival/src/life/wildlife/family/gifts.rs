@@ -128,6 +128,12 @@ impl Life {
         if let Some((i, id, item)) = picked
             && self.give_block(index, item)
         {
+            if Swallowed::of(item) == Some(Swallowed::Tnt)
+                && let Some(owner) = self.pickups.thrower(id)
+            {
+                self.achievements
+                    .award(owner, crate::progress::Goal::ExplosiveCube);
+            }
             if item.count == 1 {
                 self.entities[i].health = 0;
                 self.pickups.remove(id);

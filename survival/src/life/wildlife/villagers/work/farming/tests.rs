@@ -363,7 +363,7 @@ fn a_suspended_worker_keeps_items_across_infection_reload_and_curing() {
     let patient = Mob::snapshot(&l.entities[0], &l.environment, false, l.time).unwrap();
     for _ in 0..6000 {
         l.time += 1;
-        l.tend_patients(&w, &[(0, patient)]);
+        l.tend_patients(&w, &[(0, patient)], &[]);
     }
     assert_eq!(
         l.entities[0].villager().unwrap().profession,

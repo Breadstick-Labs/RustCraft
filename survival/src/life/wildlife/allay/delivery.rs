@@ -107,7 +107,7 @@ impl Courier {
         let len = dist(me.at, aim).sqrt().max(0.001);
         let velocity = std::array::from_fn(|i| (aim[i] - me.at[i]) / len * [0.2, 0.3, 0.2][i]);
         l.drop_stack(above(me.at, EYES - 0.2), Stack { count: 1, ..item });
-        l.pickups.deliver(l.next_id, velocity);
+        l.pickups.allay_delivery(l.next_id, velocity);
         self.pickup_delay = 60;
     }
 
@@ -158,6 +158,13 @@ impl Courier {
                     && w.loaded_block(cell(target)).is_some()
                     && terrain::loaded_line(w, above(me.at, EYES), target)
                 {
+                    if self.cargo.is_some_and(|item| item.id == 354)
+                        && self.rhythm.depot().is_some()
+                        && w.loaded_block(cell(above(target, -1.))) == Some(Block::NoteBlock)
+                    {
+                        l.achievements
+                            .award(owner, crate::progress::Goal::AllayCake);
+                    }
                     self.toss(l, me, target);
                     return (Plan::wait(Goal::Follow, target), Some(above(target, -1.62)));
                 }

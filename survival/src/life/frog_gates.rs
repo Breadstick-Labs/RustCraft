@@ -21,7 +21,7 @@ pub(super) struct GateState {
     name: Option<String>,
     wild: bool,
     wound: Option<(u64, u8)>,
-    last_hit: Option<u64>,
+    last_hit: Option<(u64, loot::LastHit)>,
     love: u64,
     feeder: Option<u64>,
     cooldown: u64,
@@ -62,7 +62,7 @@ impl GateState {
                 .remove(&id)
                 .filter(|&(last, amount)| combat::recovering(now, last, amount))
                 .map(|(last, amount)| (now.wrapping_sub(last), amount)),
-            last_hit: src.recent_hits.take_age(id, now),
+            last_hit: src.recent_hits.transfer(id, now),
             love: remaining(src.environment.love.remove(&id)),
             feeder: src.families.forget(id),
             cooldown: remaining(src.environment.cooldown.remove(&id)),
@@ -89,9 +89,9 @@ impl GateState {
             dest.creature_recovery
                 .insert(id, (dest.time.wrapping_sub(elapsed), amount));
         }
-        if let Some(elapsed) = self.last_hit {
+        if let Some((elapsed, hit)) = self.last_hit {
             dest.recent_hits
-                .remember(id, dest.time.wrapping_sub(elapsed));
+                .resume(id, dest.time.wrapping_sub(elapsed), hit);
         }
         if self.love > 0 {
             dest.environment

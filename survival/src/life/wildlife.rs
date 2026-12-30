@@ -1009,7 +1009,8 @@ impl Life {
                 } else {
                     h.drive(me.kind, w, &mut e.at, now, roll, speed)
                 };
-                if wild && h.tamer.is_some() {
+                if wild && let Some(owner) = h.tamer {
+                    self.achievements.award(owner, crate::progress::Goal::Tame);
                     self.affection.insert(me.id, now + 24);
                     self.wild_since.remove(&me.id);
                 }
@@ -1298,7 +1299,7 @@ impl Life {
         self.waves(players);
         self.advance_pairs(w, &partners);
         self.admit_bees(w, arrivals);
-        self.tend_patients(w, &mobs);
+        self.tend_patients(w, &mobs, players);
         self.guest_steps(w, &mobs);
         // Defer all world-step loot until the resident is removed. Several
         // causes can reach the same ID in one step. Newly dropped items and

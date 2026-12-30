@@ -119,6 +119,8 @@ fn live_egg_checks_full_width_and_reaches_finite_care_and_taming() {
         }
     }
     assert_eq!(life.horses[&id].tamer, Some(a.owner));
+    life.record_progress(&mut a, FEET);
+    assert!(a.journal.has(crate::progress::Goal::Tame));
     assert_eq!(life.horses[&id].traits, traits);
     assert!(
         !life.environment.owner.contains_key(&id),

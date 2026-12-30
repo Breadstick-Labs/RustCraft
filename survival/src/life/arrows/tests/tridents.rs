@@ -120,6 +120,7 @@ fn hit_spends_the_point_once_then_returns_the_same_weapon_from_the_ground() {
             life.entity(target, Body::Creature(Creature::Zombie), 20);
         }
         let mut a = charge(&mut life, 99, 10, false);
+        assert!(!a.journal.has(crate::progress::Goal::ThrowTrident));
         let id = *life.tridents.keys().next().unwrap();
         if player {
             assert_eq!(
@@ -144,6 +145,10 @@ fn hit_spends_the_point_once_then_returns_the_same_weapon_from_the_ground() {
         let ground = life.lodged_arrows[0].arrow.at;
         assert_eq!(ground[1], 112.);
         life.tick_actor(&mut w, &mut a, ground, false);
+        assert!(!a.journal.has(crate::progress::Goal::ShootArrow));
+        // The position-only PvP helper reports a possible hit for a caller
+        // to resolve. Only the actual mob impact has inflicted damage here.
+        assert_eq!(a.journal.has(crate::progress::Goal::ThrowTrident), !player);
         assert_eq!(
             a.pack.items.belt[0],
             Some(Stack {

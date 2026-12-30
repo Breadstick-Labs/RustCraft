@@ -104,8 +104,12 @@ class Verdicts(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite.check_client(client)
         data.update(timer="absorption", award="first drink", drink=3)
+        with self.assertRaises(ValueError):
+            suite.check_client(client)
+        data.update(journal=["completed", "unfinished"])
         self.assertEqual(suite.check_client(client), data)
-        for corrupt in (dict(timer="hidden"), dict(award="lost"), dict(drink=6)):
+        for corrupt in (dict(timer="hidden"), dict(award="lost"), dict(drink=6),
+                        dict(journal=["completed", "completed"])):
             with self.assertRaises(ValueError):
                 suite.check_client(dict(client, observations={**data, **corrupt}))
         for invalid in (True, 1.0):

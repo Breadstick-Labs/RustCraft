@@ -61,23 +61,31 @@ impl Environment {
         }
     }
 
+    // Unstreamed supports are unknown, not broken. Placement and the
+    // scheduled phase change must agree even before the next block tick.
+    pub(crate) fn heart_supports(w: &World, p: Cell, axis: usize) -> Option<bool> {
+        let mut aligned = true;
+        for sign in [-1, 1] {
+            let mut q = p;
+            q[axis] += sign;
+            let timber = w.loaded_block(q)?;
+            aligned &= timber.is_pale_timber() && timber.timber_axis() == Some(axis);
+        }
+        Some(aligned)
+    }
+
     pub(super) fn tick_heart(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
         let Some((axis, phase, natural)) = w.loaded_block(p).and_then(Block::heart) else {
             return;
         };
         let linked = self.heart_links.contains(&p);
-        let mut aligned = true;
-        if !linked {
-            for sign in [-1, 1] {
-                let mut q = p;
-                q[axis] += sign;
-                // Unstreamed supports are unknown, not broken.
-                let Some(timber) = w.loaded_block(q) else {
-                    return;
-                };
-                aligned &= timber.is_pale_timber() && timber.timber_axis() == Some(axis);
-            }
-        }
+        let aligned = if linked {
+            true
+        } else if let Some(aligned) = Self::heart_supports(w, p, axis) {
+            aligned
+        } else {
+            return;
+        };
         let next = if !aligned {
             0
         } else if w.generator().is_overworld() && night(hour) {

@@ -379,7 +379,7 @@ impl Life {
                     let accessible = if personal {
                         self.accessible_halves(world, target).is_some()
                     } else {
-                        self.open_storage(world, target)
+                        self.open_storage_for(world, target, Some(actor))
                     };
                     if accessible {
                         actor.personal = personal;
@@ -521,14 +521,7 @@ impl Life {
             }
             consume(actor.held_mut(aim.slot));
             actor.journal.use_item(stack.id);
-            if actor.mode != crate::progress::Mode::Creative
-                && matches!(
-                    at(world, placed).launch_id(),
-                    59 | 104 | 105 | 115 | 4367 | 4368 | 4371
-                )
-            {
-                actor.journal.award(crate::progress::Goal::Sow);
-            }
+            actor.placed_block(world, placed);
             // A held repeat can succeed before the first message expires.
             if matches!(
                 actor.interaction.notice,

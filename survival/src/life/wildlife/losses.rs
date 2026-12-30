@@ -270,7 +270,7 @@ impl Life {
         at: Cell,
         victim: Option<u64>,
         xp: u32,
-    ) {
+    ) -> bool {
         self.machines
             .vibrate(w, at, self.time, 15, victim.is_none());
         let catalyst = w
@@ -284,7 +284,9 @@ impl Life {
                 .and_then(|id| self.encounter.consume_creature_reward(id))
                 .unwrap_or(xp);
             self.environment.seed_sculk(w, self.time, at, charge);
+            return charge > 0;
         }
+        false
     }
 
     /// Called once, after removal. Ownership of the hit and its experience
@@ -307,7 +309,11 @@ impl Life {
             .rose_mobs
             .remove(&id)
             .filter(|_| !self.recent_hits.player_priority(id, self.time));
-        if self.recent_hits.take(id, self.time) {
+        let credit = self.recent_hits.claim(id, self.time);
+        if let Some(hit) = credit.filter(|hit| !hit.paid()) {
+            if let Some(owner) = hit.owner() {
+                self.achievements.defeated(owner, w, &e);
+            }
             self.recovery.reward(&mut self.encounter, &e, self.time);
             self.player_loot(&e, 0);
         } else {
@@ -318,7 +324,12 @@ impl Life {
             self.release_jockey(id);
         }
         let xp = self.recovery.base_reward(&e, self.time);
-        self.sculk_death(w, cell(e.at), Some(id), xp);
+        if self.sculk_death(w, cell(e.at), Some(id), xp)
+            && let Some(owner) = credit.and_then(|hit| hit.direct())
+        {
+            self.achievements
+                .award(owner, crate::progress::Goal::SculkKill);
+        }
         let until = self.time + u64::from(DEATH_TICKS);
         if matches!(e.body, Body::Creature(Evoker)) {
             self.waves.fallen_evoker(id, until);

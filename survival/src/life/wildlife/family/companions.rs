@@ -3,6 +3,60 @@
 use super::*;
 use brain::Focus;
 
+#[test]
+fn the_first_tame_preserves_earlier_kill_credit_and_live_projectiles_across_reload() {
+    use crate::{life::Aim, progress::Goal};
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    let at = [7.5, 110., 7.5];
+    let direction = [0., 0., 1.];
+    l.entity(at, Body::Creature(Creature::Wolf), 8);
+    let pet = l.next_id;
+    l.entity(at, Body::Creature(Creature::Zombie), 20);
+    let zombie = l.next_id;
+    l.recent_hits.credit(zombie, 0, 0, true, false);
+    l.drop_stack(at, Stack::one(266));
+    let gold = l.next_id;
+    l.pickups.toss(gold, direction, 0);
+    let wind = l.cast_wind(at, direction, Some(0));
+    let dispenser = l.cast_wind(at, direction, None);
+    let guest = l.launch_projectile(at, direction, 262, Some(23));
+    a.pack.items.belt[0] = Some(Stack::one(531));
+    l.throw_trident(
+        &mut a,
+        Aim {
+            feet: at,
+            direction,
+            slot: 0,
+            hit: None,
+            can_place: false,
+        },
+        [0.; 3],
+    );
+    let spear = l.next_id;
+    l.achievements.award(0, Goal::Enemy);
+    l.achievements.award(23, Goal::Bullseye);
+    l.ranged_kills.insert(0, (2, true, false));
+    l.bond_to(pet, &mut a);
+    assert_ne!(a.owner, 0);
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    assert_eq!(
+        l.recent_hits.claim(zombie, 1).unwrap().direct(),
+        Some(a.owner)
+    );
+    assert_eq!(l.pickups.thrower(gold), Some(a.owner));
+    assert_eq!(l.arrow_flights[&wind].wind_owner(), Some(a.owner));
+    assert_eq!(l.arrow_flights[&dispenser].wind_owner(), None);
+    assert_eq!(l.throwers[&spear], a.owner);
+    assert_eq!(l.tridents[&spear].owner, a.owner);
+    assert_eq!(l.throwers[&guest], 23);
+    l.record_progress(&mut a, at);
+    assert!(a.journal.has(Goal::Enemy));
+    assert!(a.journal.has(Goal::Snipe));
+    assert!(!a.journal.has(Goal::Bullseye));
+    assert_eq!(a.journal.kills, 2);
+}
+
 impl Life {
     /// The local slot uses zero until its first tame. Guests always have
     /// nonzero numbers. Drafts and vault claims may be in parked layers.
@@ -16,17 +70,8 @@ impl Life {
     pub(super) fn bond_to(&mut self, id: u64, a: &mut Explorer) {
         if a.owner == 0 {
             a.owner = mix(self.time ^ id ^ 49311).max(1);
-            // A local player can tame their first pet while seated.
-            if let Some(Ride::Cushion(p)) = a.mount
-                && let Some(seat) = self.furnishings.cushions.get_mut(&p)
-                && seat.rider == Some(0)
-            {
-                seat.rider = Some(a.owner);
-            }
-            self.families.assign_solo_owner(a.owner);
-            self.recovery.assign_solo_owner(a.owner);
-            self.restore_local_records(a.owner);
-            self.assign_solo_hero(a.owner);
+            self.assign_solo_owner(a.owner);
+            self.achievements.deliver(a);
         }
         self.environment.owner.insert(id, a.owner);
     }
@@ -115,7 +160,7 @@ impl Life {
             // This interaction is a lethal player hit. The ordinary death pass
             // consumes credit and pays the drops and experience exactly once.
             a.journal.kills = a.journal.kills.saturating_add(1);
-            self.recent_hits.remember(id, self.time);
+            self.recent_hits.credit(id, self.time, a.owner, true, false);
             self.flowers.rose_mobs.remove(&id);
             self.machines
                 .vibrate_from(w, cell(e.at), self.time, 15, Some(a.owner));
@@ -168,7 +213,9 @@ impl Life {
             if kind == Ocelot {
                 self.families.trust.insert(id, [a.owner; 2]);
             } else {
+                let coat = e.form.coat();
                 self.bond_to(id, a);
+                a.tamed(kind, coat);
                 if kind == Wolf {
                     self.entities[index].health = TAMED_WOLF_HEALTH;
                 }

@@ -267,7 +267,7 @@ def validate_travel(cases):
             (f"{n}/{died}" for n in range(10) for died in ("true", "false")))
     for key, row in cases["return"].items():
         count, died = key.split("/")
-        expect(row, f"return/{key}", first=count == "9", readings=1, completed=True,
+        expect(row, f"return/{key}", first=True, readings=1, completed=True,
                deaths=int(died == "true"))
     require("gate_break", cases.get("gate_break", {}).keys(),
             (f"{axis}/{hole}" for axis in "xz" for hole in range(7)))
@@ -754,11 +754,7 @@ def validate(cases):
         dict(goal_key="plantSeed", prerequisite_key="", map_column=-3, map_row=-5),
         dict(goal_key="balancedDiet", prerequisite_key="consumeItem", map_column=-5, map_row=-3),
     ])
-    require("goal", cases["goal"].keys(), (row["goal_key"] for row in goals))
-    for row in goals:
-        key = row["goal_key"]
-        expect(cases["goal"][key], f"goal/{key}", parent=row["prerequisite_key"] or None,
-               cell=[int(row["map_column"]), int(row["map_row"])], saved=True)
+    interactions.validate_journal(cases["goal"], goals)
 
     if len(cases["bottle"]) != 73 or sum(len(b["ingredients"]) for b in cases["bottle"].values()) != 161:
         raise ValueError("unexpected historical bottle or transition count")

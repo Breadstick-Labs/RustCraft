@@ -271,6 +271,8 @@ fn only_the_killing_blow_can_collect_support_and_clear_fatigue_once_after_reload
     assert!(l.mining_fatigue(guest.owner) > 0);
     l.tick_effects(&mut a, p.feet);
     assert_eq!(l.mining_fatigue(a.owner), 0);
+    assert!(a.journal.has(crate::progress::Goal::AxolotlAssist));
+    assert!(!guest.journal.has(crate::progress::Goal::AxolotlAssist));
     assert!(l.blindness(a.owner) > 0);
     assert_eq!(regen(&a), [(0, 99)]);
     l.tick_effects(&mut a, p.feet);

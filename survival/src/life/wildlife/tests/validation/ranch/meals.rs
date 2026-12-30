@@ -99,6 +99,38 @@ fn feeds_and_lookalikes_use_the_same_hand_for_hints_and_host_actions() {
 }
 
 #[test]
+fn a_pair_with_two_feeders_credits_the_initiator_or_the_only_recorded_feeder() {
+    use crate::progress::Goal as Award;
+    for missing_first in [false, true] {
+        let (mut life, mut w) = arena();
+        let ids = [
+            animal(&mut life, Cow, false, 0),
+            animal(&mut life, Cow, false, 2),
+        ];
+        let mut farmers = [player(7, 0).0, player(3, 2).0];
+        for (index, a) in farmers.iter_mut().enumerate() {
+            a.pack.items.belt[0] = Some(Stack::one(296));
+            assert!(life.pet_use(a, 0, index, 296));
+            assert!(a.pack.items.belt[0].is_none());
+        }
+        if missing_first {
+            // A legacy checkpoint can have love but no recorded feeder.
+            assert_eq!(life.families.forget(ids[0]), Some(7));
+        }
+        ticks(&mut life, &mut w, point(10, 0), 25);
+        life = reload(&life);
+        ticks(&mut life, &mut w, point(10, 0), 25);
+        assert!(matches!(life.entities[2].body, Body::Young(Cow)));
+        for (index, a) in farmers.iter_mut().enumerate() {
+            life.record_progress(a, point(10, 0));
+            let credited = index == usize::from(missing_first);
+            assert_eq!(a.journal.has(Award::Breed), credited);
+            assert_eq!(a.journal.count(Award::BreedAll), u32::from(credited));
+        }
+    }
+}
+
+#[test]
 fn herd_birth_requires_visible_parents_and_their_habitat_after_reload() {
     let (empty, mut w) = arena();
     for (kind, item) in [
@@ -148,9 +180,15 @@ fn herd_birth_requires_visible_parents_and_their_habitat_after_reload() {
         life = reload(&life);
         ticks(&mut life, &mut w, point(10, 0), 24);
         assert_eq!(life.entities.len(), 2, "{kind:?}");
+        use crate::progress::Goal as Award;
+        life.record_progress(&mut a, point(10, 0));
+        assert!(!a.journal.has(Award::Breed));
         life.tick(&mut w, &[point(10, 0)]);
         life = reload(&life);
         assert_eq!(life.entities.len(), 3, "{kind:?} {:?}", life.entities);
+        life.record_progress(&mut a, point(10, 0));
+        assert!(a.journal.has(Award::Breed));
+        assert_eq!(a.journal.count(Award::BreedAll), 1, "{kind:?}");
         let child = &life.entities[2];
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, kind.max_hp());

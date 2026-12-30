@@ -72,6 +72,16 @@ fn taming_uses_one_valid_offering_and_persists_without_disclosing_player_ids() {
                 );
                 let pet = view(&life, id);
                 assert_eq!(pet.bonded(), success);
+                use crate::progress::Goal as Award;
+                assert_eq!(a.journal.has(Award::Tame), success);
+                assert_eq!(
+                    a.journal.count(Award::CatCatalogue),
+                    u32::from(success && kind == Cat)
+                );
+                assert_eq!(
+                    a.journal.count(Award::WolfPack),
+                    u32::from(success && kind == Wolf)
+                );
                 assert_eq!(pet.seated(), success && kind != Parrot);
                 assert_eq!(pet.health, if success && kind == Wolf { 40 } else { 1 });
                 assert!(!serde_json::to_string(&pet).unwrap().contains("9988776655"));
@@ -456,5 +466,38 @@ fn pets_stop_following_as_soon_as_the_owner_leaves_and_resume_on_return() {
         life.tick_players(&mut w, [(&owner, &p)]);
         assert_eq!(life.brains[&id].plan.goal, Goal::Follow);
         assert!(mob(&life, id).at[0] > x);
+    }
+}
+
+#[test]
+fn coat_collections_ignore_repeats_and_other_players_between_tames() {
+    use crate::progress::Goal as Award;
+    for (kind, item, goal) in [
+        (Wolf, 352, Award::WolfPack),
+        (Cat, 349, Award::CatCatalogue),
+    ] {
+        let (mut a, _) = player(7, 0);
+        let (mut b, _) = player(8, 0);
+        assert_eq!(usize::from(goal.required()), kind.coats().len());
+        for coat in 0..goal.required() {
+            for actor in [&mut b, &mut a] {
+                let (mut l, mut w) = arena();
+                let id = add(&mut l, kind, 0, -2);
+                l.entities[0].paint(if actor.owner == 8 { 0 } else { coat });
+                actor.pack.items.belt[0] = Some(Stack::one(item));
+                outcome(&mut l, id, 3, true);
+                press(&mut l, &mut w, actor, Command::Use);
+            }
+            a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+            assert_eq!(b.journal.count(goal), 1);
+            assert_eq!(a.journal.count(goal), u32::from(coat) + 1);
+            assert_eq!(a.journal.has(goal), coat + 1 == goal.required());
+        }
+        let mut expected = Explorer::default();
+        expected.gear.gain(50);
+        assert_eq!(
+            (a.gear.levels, a.gear.progress),
+            (expected.gear.levels, expected.gear.progress)
+        );
     }
 }

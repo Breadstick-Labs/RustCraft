@@ -433,3 +433,95 @@ fn offhand_spear_uses_its_own_enchantments_and_only_blocks_mining_during_charge(
     l.act(&mut w, &mut a, AIM, false, Some(Command::ReleaseWeapon));
     assert_eq!(preview(&a, &mut w), increment);
 }
+
+#[test]
+fn five_distinct_living_contacts_must_belong_to_the_same_charge() {
+    let mut l = Life::default();
+    let mut actor = Explorer::default();
+    let mut drive = Drive {
+        owner: actor.owner,
+        since: 0,
+        age: 1,
+        tier: profile(539).unwrap(),
+        speed: 14.,
+        direction: AIM.direction,
+        strength: 0,
+    };
+    for victim in [
+        Victim::Mob(1),
+        Victim::Mob(1),
+        Victim::Mob(2),
+        Victim::Mob(3),
+        Victim::Mob(4),
+    ] {
+        l.time += 10;
+        l.track_spears(true);
+        assert!(drive.contact(&mut l, victim, [0.; 3]).is_some());
+        drive.affected(&mut l, victim);
+    }
+    l.record_progress(&mut actor, AIM.feet);
+    assert!(!actor.journal.has(crate::progress::Goal::SpearMany));
+    drive.since = l.time;
+    drive.contact(&mut l, Victim::Mob(5), [0.; 3]).unwrap();
+    drive.affected(&mut l, Victim::Mob(5));
+    l.record_progress(&mut actor, AIM.feet);
+    assert!(!actor.journal.has(crate::progress::Goal::SpearMany));
+    for id in 6..=9 {
+        drive.contact(&mut l, Victim::Mob(id), [0.; 3]).unwrap();
+        drive.affected(&mut l, Victim::Mob(id));
+    }
+    l.record_progress(&mut actor, AIM.feet);
+    assert!(actor.journal.has(crate::progress::Goal::SpearMany));
+}
+
+#[test]
+fn spear_recovery_and_a_guarded_peer_spend_contacts_without_counting_victims() {
+    use crate::progress::Goal;
+    let mut w = open_lane();
+    let mut l = Life::default();
+    l.rules.pvp = true;
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(536));
+    l.act(&mut w, &mut actor, AIM, false, Some(Command::Use));
+    for z in [7.4, 7.8, 8.2, 8.6, 9.] {
+        l.spawn_creature([7.5, 112., z], Creature::Zombie);
+    }
+    l.track_spears(true);
+    for e in &mut l.entities {
+        e.at[2] -= 0.24;
+    }
+    l.time = 12;
+    l.creature_recovery.insert(l.entities[4].id, (11, 10));
+    let mut thrust = l.act(&mut w, &mut actor, AIM, false, None).thrust.unwrap();
+    assert_eq!(l.entities.iter().filter(|e| e.health < 20).count(), 4);
+    assert_eq!(thrust.mob_contacts, 5);
+    assert!(!actor.journal.has(Goal::SpearMany));
+    // Match the same relative speed against two stationary players.
+    thrust.drive.as_mut().unwrap().speed = 4.8;
+    let mut body = Player::new(7);
+    body.relocate([7.5, 112., 7.5]);
+    let mut defender = Explorer {
+        owner: 77,
+        guard_facing: [0., -1.],
+        weapon: Some(WeaponUse {
+            hand: Hand::Main,
+            slot: 0,
+            item: SHIELD,
+            since: 0,
+        }),
+        ..Default::default()
+    };
+    defender.pack.items.belt[0] = Some(Stack::one(SHIELD));
+    assert!(thrust.hit_peer(&mut l, &mut w, &mut defender, &mut body));
+    assert_eq!(defender.vitals.health, 20);
+    l.record_progress(&mut actor, AIM.feet);
+    assert!(!actor.journal.has(Goal::SpearMany));
+    let mut other = Explorer {
+        owner: 78,
+        ..Default::default()
+    };
+    assert!(thrust.hit_peer(&mut l, &mut w, &mut other, &mut body));
+    assert!(other.vitals.health < 20);
+    l.record_progress(&mut actor, AIM.feet);
+    assert!(actor.journal.has(Goal::SpearMany));
+}

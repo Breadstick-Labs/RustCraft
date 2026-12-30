@@ -144,7 +144,11 @@ impl Alchemy {
             match hit.dose.effect {
                 Effect::Healing => actor.vitals.heal(hit.instant(false)),
                 Effect::Harming if actor.mode != crate::progress::Mode::Creative => {
-                    actor.hurt(hit.instant(true), 0, false);
+                    if actor.apply_hit(hit.instant(true), 0, false)
+                        && (hit.from_witch || hit.owner.is_some())
+                    {
+                        actor.attacked_by(hit.owner);
+                    }
                     actor.vitals.fatal(if hit.from_witch {
                         crate::vitals::FatalHit::WitchPotion
                     } else {
@@ -203,7 +207,11 @@ impl Alchemy {
                         {
                             continue;
                         }
-                        self.magic_damage(e, delta, hit.owner, hands, protected);
+                        if self.magic_damage(e, delta, hit.owner, hands, protected)
+                            && hit.from_witch
+                        {
+                            self.witch_hits.insert(e.id);
+                        }
                         if e.health == 0 {
                             killed_by = hit.owner;
                         }

@@ -36,6 +36,17 @@ impl Site {
     pub fn radius(self) -> i32 {
         self.profile().radius
     }
+    /// Whether a block is inside the generated structure's bounding box.
+    /// Site enumeration also includes earthworks in surrounding columns.
+    pub fn contains(self, [x, y, z]: [i32; 3]) -> bool {
+        let [cx, base, cz] = self.origin;
+        let bounds = self.profile();
+        let radius = bounds.radius as u32;
+        x.abs_diff(cx) <= radius
+            && z.abs_diff(cz) <= radius
+            && (bounds.bottom..=bounds.top).contains(&y.saturating_sub(base))
+    }
+
     /// The raised room excludes its walls and front landing. The rear row
     /// extends a block farther from the center than the entrance side.
     pub fn in_swamp_hut_room(self, [x, y, z]: [i32; 3]) -> bool {

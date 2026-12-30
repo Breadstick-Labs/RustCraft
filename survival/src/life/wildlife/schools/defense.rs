@@ -137,8 +137,11 @@ impl Life {
         if damage == 0 {
             return;
         }
-        let (damage, _) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
+        let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
         rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+        if landed {
+            self.recent_hits.mob_hit(id);
+        }
         if crate::life::splash::conditions::accepts(target.kind, Effect::Poison) {
             self.alchemy.sting(id, dose(source.form.puff()));
         }

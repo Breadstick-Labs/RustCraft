@@ -216,7 +216,10 @@ fn honey_slide_catches_a_fast_fall_at_the_inset_face_only() {
         for _ in 0..20 {
             p.step(&mut w, glam::Vec2::ZERO, false, 0.05);
         }
-        assert_eq!(p.take_descent().interrupted, caught);
+        let descent = p.take_descent();
+        assert_eq!(descent.interrupted, caught);
+        assert_eq!(descent.honey_slide, caught);
+        assert!(!p.take_descent().honey_slide);
         assert_eq!(p.feet[1] > 117., caught);
     }
 }

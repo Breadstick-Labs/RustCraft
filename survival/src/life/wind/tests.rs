@@ -415,6 +415,32 @@ fn gust_cannot_override_a_powered_leaf_or_open_a_door_from_its_upper_half() {
 }
 
 #[test]
+fn the_first_falling_step_after_a_portable_vertical_gust_earns_the_jump() {
+    use crate::progress::Goal;
+    for portable in [true, false] {
+        let (mut l, mut w) = arena();
+        let (mut a, mut p) = player(7, 7.5);
+        let start = p.feet[1];
+        l.gust(
+            &mut w,
+            pulse([8.5, 116.25, 7.5], portable, 0),
+            &[wildlife::Observer::new(&a, &p)],
+        );
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        for _ in 0..60 {
+            assert!(!a.journal.has(Goal::WindJump));
+            p.step(&mut w, Default::default(), false, 0.05);
+            l.tick_avatar(&mut w, &mut a, &mut p, true);
+            if a.falling {
+                break;
+            }
+        }
+        assert!(a.falling && p.feet[1] - start >= 7.);
+        assert_eq!(a.journal.has(Goal::WindJump), portable);
+    }
+}
+
+#[test]
 fn gust_scales_with_distance_takes_cover_and_distinguishes_packaged_charges() {
     for (portable, d, lateral, vertical) in [
         (true, 0., 0., 1.092917),

@@ -143,7 +143,7 @@ impl Life {
             // An ice hit can finish the player before the usual contact pass.
             // Capture the last attacker before hit_player clears death state.
             let credit = self.flowers.rose_players.get(&actor.owner).copied();
-            if !self.hit_player(actor, feet, hit.damage, true) {
+            if !self.hit_player_from(actor, feet, hit.damage, true, hit.owner) {
                 continue;
             }
             if hit.owner.is_some() {

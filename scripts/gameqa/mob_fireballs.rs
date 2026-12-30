@@ -1,6 +1,5 @@
 // Hold the caster in a flight corridor without moving either actor by hand.
 fn fireball_lane(kind: Creature) -> Game {
-    use rustcraft_survival::progress::Goal;
     let mut g = Game::new(1905);
     for x in 5..=11 {
         for z in -15..=12 {
@@ -11,19 +10,6 @@ fn fireball_lane(kind: Creature) -> Game {
             }
         }
     }
-    for goal in [
-        Goal::Pack,
-        Goal::Wood,
-        Goal::Bench,
-        Goal::Pick,
-        Goal::Furnace,
-        Goal::Iron,
-        Goal::Diamonds,
-        Goal::Nether,
-    ] {
-        g.actor.journal.award(goal);
-    }
-    assert!(g.actor.journal.has(Goal::Nether));
     g.life.entity(
         [8.5, 116., -7.5],
         Body::Creature(kind),
@@ -76,7 +62,12 @@ fn ghast_fireball_credits_only_a_direct_return_after_restart() {
         g.reload();
         g.wait(2);
         assert_eq!(g.actor.journal.kills, u32::from(kill));
-        assert_eq!(g.actor.journal.has(Goal::ReturnFire), kill);
+        // A return in the Overworld needs no earlier Nether visit.
+        assert!(!g.actor.journal.has(Goal::Nether));
+        for goal in [Goal::ReturnFire, Goal::UneasyAlliance, Goal::Enemy] {
+            assert_eq!(g.actor.journal.has(goal), kill, "{goal:?}");
+        }
+        assert_eq!(g.actor.journal.count(Goal::Monsters), u32::from(kill));
     }
 }
 
@@ -137,6 +128,8 @@ fn ghast_arrow_return_uses_the_archers_aim_at_impact() {
         assert_eq!(shot(&g), None);
         assert_eq!(g.actor.journal.kills, u32::from(!turn));
         assert_eq!(g.actor.journal.has(Goal::ReturnFire), !turn);
+        assert_eq!(g.actor.journal.has(Goal::UneasyAlliance), !turn);
+        assert!(!g.actor.journal.has(Goal::Nether));
     }
 }
 

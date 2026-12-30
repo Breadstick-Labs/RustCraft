@@ -110,6 +110,7 @@ fn taming_requires_a_puffer_and_a_second_keeper_cannot_claim_the_shelled_pet() {
         a.pack.items.belt[0] = Some(Stack::one(held));
         point_use(&mut life, &mut w, &mut a, &p);
         assert_eq!(a.pack.items.belt[0], (!success).then_some(Stack::one(326)));
+        assert_eq!(a.journal.has(crate::progress::Goal::Tame), success);
         assert_eq!(
             a.interaction.message(life.time),
             Some(if success {

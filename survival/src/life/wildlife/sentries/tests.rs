@@ -423,6 +423,31 @@ fn guided_projectile_persists_tracks_and_hits_once_on_each_difficulty() {
 }
 
 #[test]
+fn a_shulker_bullet_can_finish_an_injured_creature_without_a_player_catalyst_award() {
+    use crate::progress::Goal;
+    let (mut l, mut w) = guard();
+    let pos = [3.5, 198., 0.5];
+    let target = Observer::at(TARGET);
+    w.set(3, 197, 0, Block::SculkCatalyst);
+    l.entity(pos, Body::Creature(Creature::Creeper), 4);
+    let victim = l.next_id;
+    l.recent_hits.credit(victim, l.time, 19, true, false);
+    l.time += 11;
+    l.launch_bullet(above(pos, 0.9), target);
+    l.shulker_bullets(&mut w, &[target]);
+    let e = l.entities.remove(1);
+    assert_eq!((e.id, e.health), (victim, 0));
+    l.finish_creature(&mut w, e, 0);
+    let mut actor = Explorer {
+        owner: 19,
+        ..Default::default()
+    };
+    l.deliver_progress(&mut actor);
+    assert!(actor.journal.has(Goal::Enemy));
+    assert!(!actor.journal.has(Goal::SculkKill));
+}
+
+#[test]
 fn bullets_can_be_intercepted_blocked_by_cover_or_resisted() {
     let (mut l, mut w) = guard();
     let shot = [3.5, 199.5, 0.5];

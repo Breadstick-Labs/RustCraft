@@ -177,6 +177,12 @@ impl Life {
                                 ^ a.owner.rotate_left(37),
                         );
                         let fish = self.alchemy.retrieve(w, a, line, roll);
+                        if matches!(
+                            fish.id,
+                            349 | crate::fish::RAW_SALMON | crate::fish::REEF | crate::fish::PUFFER
+                        ) {
+                            a.achieve(crate::progress::Goal::CatchFish);
+                        }
                         self.drop_stack(aim.feet, fish);
                         if !free {
                             let xp = 1 + ((roll >> 32) % 6) as u32;
@@ -236,6 +242,9 @@ impl Life {
                         }
                         a.journal.use_item(id);
                         let glow = ink.id == 602;
+                        if glow {
+                            a.achieve(crate::progress::Goal::GlowSign);
+                        }
                         a.interaction.tell(Feedback::SignGlow(glow), self.time);
                         out.field_action = Some(FieldAction::Ink { glow });
                     } else if let Some(dye) = held.and_then(Stack::dye_color)
@@ -336,6 +345,10 @@ impl Life {
                             },
                         );
                         self.machines.jukebox_record_changed(w, h, self.time, true);
+                        if w.habitat(h[0], h[1], h[2]) == rustcraft_voxel::climate::Habitat::Meadow
+                        {
+                            a.achieve(crate::progress::Goal::MeadowMusic);
+                        }
                         a.journal.use_item(id);
                         if !free {
                             consume(a.held_mut(aim.slot));

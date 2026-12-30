@@ -171,6 +171,14 @@ impl Relics {
         self.vaults.remove(&p);
     }
 
+    pub(in crate::life) fn all_village_effects(&self, owner: u64, now: u64) -> bool {
+        let (bad, trial) = self.omen_timers(owner, now);
+        bad.is_some()
+            && trial > 0
+            && self.raid_omens.contains_key(&owner)
+            && self.hero_level(owner) > 0
+    }
+
     // Only expose the active tier. An expired entry can still be present
     // between world steps, and a weaker bottle may have outlasted it.
     pub(in crate::life) fn omen_timers(&self, owner: u64, now: u64) -> (Option<(u8, u32)>, u32) {
@@ -254,8 +262,8 @@ impl Life {
         omen.bad_until[stack.meta as usize] = self.time.saturating_add(120_000);
         if actor.mode != crate::progress::Mode::Creative {
             consume(actor.held_mut(aim.slot));
-            actor.record_meal(677);
         }
+        actor.record_meal(677);
     }
 
     pub(in crate::life) fn use_relic(
@@ -294,6 +302,11 @@ impl Life {
                 claims.pop_front();
             }
             claims.push_back(actor.owner);
+            actor.achieve(if ominous {
+                crate::progress::Goal::OminousVault
+            } else {
+                crate::progress::Goal::TrialVault
+            });
             self.relics.vaults.insert(
                 p,
                 Vault {

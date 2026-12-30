@@ -64,7 +64,20 @@ fn dragon_refight_waits_for_all_four_sides_and_survives_restart() {
     assert_eq!(w.get(1, y, 0), Air);
     assert_eq!(w.get(0, y + 4, 0), Air);
     for t in 1..=604 {
+        let mut visitor = Explorer {
+            owner: 7,
+            ..Default::default()
+        };
+        l.growth_players = vec![AIM.feet, [193., 128., 0.]];
+        l.growth_slots = vec![(a.owner, Some(0)), (visitor.owner, Some(1))];
         l.encounter_tick(&mut w, &[AIM.feet], &[]);
+        l.achievements.deliver(&mut a);
+        l.achievements.deliver(&mut visitor);
+        assert_eq!(
+            a.journal.has(crate::progress::Goal::RespawnDragon),
+            t == 604
+        );
+        assert!(!visitor.journal.has(crate::progress::Goal::RespawnDragon));
         if [1, 102, 141, 142, 502, 603].contains(&t) {
             l = reload(&l);
             restore(&mut w);

@@ -91,6 +91,10 @@ fn paired_offers_refresh_without_reroll_or_payment_until_accepted() {
                 for (n, a) in actors.iter_mut().enumerate() {
                     act(&mut life, &mut w, a, commands[n]);
                     paid[n] = 50 - a.gear.levels;
+                    assert_eq!(
+                        a.journal.has(crate::progress::Goal::Enchant),
+                        before == after
+                    );
                     if before != after {
                         assert_eq!(a.pack.cursor, Some(target));
                         assert_eq!(a.gear.levels, 50);
@@ -100,6 +104,7 @@ fn paired_offers_refresh_without_reroll_or_payment_until_accepted() {
                         act(&mut life, &mut w, a, current);
                     }
                     assert_eq!(a.gear.levels, 50 - u32::from(price));
+                    assert!(a.journal.has(crate::progress::Goal::Enchant));
                     assert_eq!(a.gear.nonce, 2);
                     assert_eq!(a.gear.offers, enchant::offers(seed ^ 2, after as u8));
                     spells[n] = a.pack.cursor.unwrap().spells().0;

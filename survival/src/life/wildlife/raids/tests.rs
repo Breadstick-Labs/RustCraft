@@ -104,13 +104,9 @@ fn fatal_knockback_crossing_the_boundary_does_not_change_the_bottle() {
             can_place: false,
             hit: None,
         };
-        l.act(
-            &mut w,
-            &mut Explorer::default(),
-            aim,
-            false,
-            Some(Command::Attack),
-        );
+        let mut player = Explorer::default();
+        l.act(&mut w, &mut player, aim, false, Some(Command::Attack));
+        assert!(player.journal.has(crate::progress::Goal::VoluntaryExile));
         let drops: Vec<_> = l
             .entities
             .iter()

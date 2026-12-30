@@ -12,6 +12,7 @@ use rustcraft_voxel::{Block, World, player::Player};
 mod expedition;
 mod food;
 mod harvest;
+mod journal;
 
 include!("mob_combat.rs");
 include!("mob_potions.rs");

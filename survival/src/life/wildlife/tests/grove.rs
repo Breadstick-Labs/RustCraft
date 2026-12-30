@@ -155,6 +155,37 @@ fn roots(l: &Life) -> Vec<u64> {
 }
 
 #[test]
+fn only_mining_a_heart_with_a_living_protector_counts_as_a_kill() {
+    use crate::progress::Goal as Award;
+    for bound in [false, true] {
+        let (mut l, mut w) = garden(true);
+        if bound {
+            ticks(&mut l, &mut w, point(6, 0), 27);
+            reload(&mut l);
+        }
+        let mut miner = player(41, 3).0;
+        miner.pack.items.belt[0] = Some(Stack::one(279));
+        let hit = Aim {
+            feet: point(3, 0),
+            direction: [-1., 0., 0.],
+            hit: Some((ROOT, [1, Y + 1, 0])),
+            ..aim(3.)
+        };
+        for _ in 0..160 {
+            assert!(!miner.journal.has(Award::Enemy));
+            l.time += 1;
+            if l.act(&mut w, &mut miner, hit, true, None).mined.is_some() {
+                break;
+            }
+        }
+        assert_eq!(w.loaded_block(ROOT), Some(Block::Air));
+        assert_eq!(miner.journal.has(Award::Enemy), bound);
+        assert_eq!(miner.journal.count(Award::Monsters), u32::from(bound));
+        assert_eq!(miner.journal.kills, u32::from(bound));
+    }
+}
+
+#[test]
 fn an_aligned_heart_produces_one_bound_walker_until_dawn_or_an_axe() {
     for natural in [false, true] {
         let (mut l, mut w) = garden(natural);

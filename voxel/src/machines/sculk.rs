@@ -57,6 +57,16 @@ fn muffled(w: &World, source: Cell, target: Cell) -> bool {
 }
 
 impl Machines {
+    /// A sneaking player suppresses an event before the sensor tests
+    /// occlusion or its calibration. Do not enqueue or consume a vibration.
+    pub fn listens_for_player(&self, w: &World, source: Cell) -> bool {
+        w.sculk_near(source).any(|(p, b, distance)| {
+            matches!(b.launch_id(), 4329 | 4332)
+                && (b.launch_id() == 4329 || distance <= 64)
+                && self.nodes.get(&p).is_none_or(|n| n.vibration.is_none())
+        })
+    }
+
     /// Comparator output is the active frequency, independent of wire distance.
     pub fn sculk_frequency(&self, p: Cell) -> u8 {
         self.nodes

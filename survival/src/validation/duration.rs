@@ -332,6 +332,11 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
             life.entities[0].at[1] = y;
             life.act(&mut world, &mut a, AIM, false, Some(Command::Use));
             assert_eq!(a.interaction.resting(), !at_risk, "{kind:?} {name}");
+            assert_eq!(
+                a.journal.has(crate::progress::Goal::Sleep),
+                !at_risk,
+                "{kind:?} {name}"
+            );
             assert_eq!(a.bed, Some([0, 116, -2]));
             if at_risk {
                 assert_eq!(a.interaction.message(life.time), Some(Feedback::Unsafe));

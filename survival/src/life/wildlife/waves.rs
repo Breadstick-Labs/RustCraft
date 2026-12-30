@@ -39,6 +39,7 @@ impl Impact {
 struct Contact {
     time: u64,
     fangs: u8,
+    has_caster: bool,
     roar: Option<Point>,
 }
 
@@ -239,8 +240,10 @@ impl Waves {
         }
         // Match creature resolution order. Hurt recovery admits only the
         // excess of a stronger second hit, before physical mitigation.
-        if contact.fangs != 0 {
-            a.hurt(contact.fangs, 0, false);
+        if contact.fangs != 0 && a.apply_hit(contact.fangs, 0, false) {
+            if contact.has_caster {
+                a.attacked_by(None);
+            }
             if a.vitals.health == 0 {
                 a.vitals.fatal(crate::vitals::FatalHit::Mob(Evoker));
                 return None;
@@ -252,7 +255,9 @@ impl Waves {
             return Some(launch(shove(origin, feet, 0.)));
         }
         let before = a.vitals.exact_health();
-        a.hurt(damage, 0, true);
+        if a.apply_hit(damage, 0, true) {
+            a.attacked_by(None);
+        }
         a.vitals.fatal(crate::vitals::FatalHit::Mob(Ravager));
         let recoil = if before > a.vitals.exact_health() {
             0.4
@@ -351,8 +356,9 @@ impl Life {
                 contact.time = self.time;
                 if roar {
                     contact.roar = Some(at);
-                } else {
-                    contact.fangs = contact.fangs.max(source.damage(self.rules.difficulty));
+                } else if source.damage(self.rules.difficulty) > contact.fangs {
+                    contact.fangs = source.damage(self.rules.difficulty);
+                    contact.has_caster = source == Impact::Fangs;
                 }
             }
             for e in &mut self.entities {
@@ -381,14 +387,17 @@ impl Life {
                 if !roar || !illager {
                     let base =
                         combat::creature_hit(&mut self.creature_recovery, e.id, self.time, 6);
-                    let damage = if roar {
-                        let (damage, hit) = self.alchemy.physical_hit(e, base, &mut self.recovery);
-                        landed = hit;
-                        damage
+                    let (damage, hit) = if roar {
+                        self.alchemy.physical_hit(e, base, &mut self.recovery)
                     } else {
-                        self.alchemy.magical_hit(e, base).unwrap_or(0)
+                        let injury = self.alchemy.magical_hit(e, base);
+                        (injury.unwrap_or(0), injury.is_some())
                     };
+                    landed = hit;
                     rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+                    if landed && source != Impact::Orphan {
+                        self.recent_hits.mob_hit(e.id);
+                    }
                 }
                 if roar
                     && e.health > 0

@@ -105,6 +105,82 @@ fn frame(game: &Realm, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
 }
 
 #[test]
+fn breeding_credit_reaches_the_feeder_in_the_end_on_the_birth_tick() -> Result<()> {
+    farm_trip(true)?;
+    farm_trip(false)
+}
+
+fn farm_trip(connected: bool) -> Result<()> {
+    use rustcraft_survival::progress::Goal;
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "Home farm", None)?;
+    game.mode = Mode::Survival;
+    let [(_, mut farmer), (_, mut visitor)] = join(&mut game)?;
+    pen(&mut game, Creature::Cow, Block::Air);
+    for x in [0.5, 2.] {
+        if x > 1. {
+            game.layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .life
+                .entity([x, 116., -1.5], Body::Creature(Creature::Cow), 10);
+            game.online
+                .get_mut(&FIRST)
+                .unwrap()
+                .player
+                .relocate([x, 116., 0.5]);
+        }
+        game.explorers.get_mut(&FIRST).unwrap().pack.items.belt[0] = Some(Stack::one(296));
+        press(&mut game, &FIRST, Command::Use)?;
+        game.step();
+        assert!(game.explorers[&FIRST].pack.items.belt[0].is_none());
+    }
+    game.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(-2, 116, 0, Block::EndPortal);
+    game.online
+        .get_mut(&FIRST)
+        .unwrap()
+        .player
+        .relocate([-1.5, 116., 0.5]);
+    game.step();
+    assert_eq!(game.explorers[&FIRST].journey.dimension, Dimension::End);
+    if !connected {
+        game.leave(&FIRST);
+    }
+    for _ in 0..80 {
+        game.step();
+        if game.layers[&Dimension::Overworld]
+            .life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Young(Creature::Cow)))
+        {
+            if !connected {
+                let (_, baseline) = game.join(FIRST, "Farmer".into(), 2)?;
+                farmer = baseline;
+                game.step();
+            }
+            let frame_far = frame(&game, &FIRST, &mut farmer)?;
+            assert_eq!(frame_far.explorer.journey.dimension, Dimension::End);
+            assert_eq!(frame_far.explorer.journal.has(Goal::Breed), connected);
+            assert_eq!(
+                frame_far.explorer.journal.count(Goal::BreedAll),
+                u32::from(connected)
+            );
+            let frame_near = frame(&game, &SECOND, &mut visitor)?;
+            assert!(!frame_near.explorer.journal.has(Goal::Breed));
+            assert_eq!(frame_near.explorer.journal.count(Goal::BreedAll), 0);
+            return Ok(());
+        }
+        assert!(!game.explorers[&FIRST].journal.has(Goal::Breed));
+    }
+    panic!("the fed pair did not breed");
+}
+
+#[test]
 fn offhand_stays_with_its_owner_across_restart_and_drops_once() -> Result<()> {
     use rustcraft_survival::Slot;
     let dir = tempfile::tempdir()?;

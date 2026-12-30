@@ -62,20 +62,47 @@ impl Desktop {
         }
     }
 
-    pub(super) fn brief_message(&self) -> Option<&str> {
+    fn other_notice(&self) -> Option<&str> {
         let (start, msg) = self.feedback.as_ref()?;
-        (start.elapsed().as_secs() < 4 && !self.hide_hud).then_some(msg)
+        (start.elapsed().as_secs() < 4).then_some(msg)
+    }
+
+    pub(super) fn brief_message(&self) -> Option<&str> {
+        if self.hide_hud {
+            return None;
+        }
+        self.other_notice()
+            .or_else(|| self.journal.messages().next())
     }
 
     pub(super) fn brief_messages(&mut self, ctx: &egui::Context) {
-        if self.menu == Menu::Play {
-            // Opening a station can itself earn an achievement. Wait until
-            // the panel closes before marking the award seen and starting
-            // its timer. Check after this frame's input and server updates.
-            if super::input::locked(&self.explorer) {
-                return;
-            }
-            self.check_goals();
+        // Remote progress is captured from accepted frames, never from
+        // predicted clicks or the temporary empty pack during login.
+        if self.menu == Menu::Play && !self.online.playing {
+            self.journal.observe(&self.explorer.journal);
+        }
+        let locked = self.menu == Menu::Play && super::input::locked(&self.explorer);
+        let room = ctx.screen_rect().size();
+        let slots = if self.menu != Menu::Play
+            || locked
+            || self.hide_hud
+            || self.other_notice().is_some()
+        {
+            0
+        } else if room.x >= 800. && room.y >= 540. {
+            3
+        } else {
+            1
+        };
+        #[cfg(target_arch = "wasm32")]
+        let slots = if super::view::touch_gap(ctx).is_some() {
+            slots.min(1)
+        } else {
+            slots
+        };
+        self.journal.advance(slots, Instant::now());
+        if locked {
+            return;
         }
         if let Some(msg) = self.brief_message() {
             let top = 12.;
@@ -117,7 +144,10 @@ impl Desktop {
                         .inner_margin(margin)
                         .show(ui, |ui| {
                             ui.set_max_width(width);
-                            ui.label(egui::RichText::new(msg).font(font));
+                            for line in std::iter::once(msg).chain(self.journal.messages().skip(1))
+                            {
+                                ui.label(egui::RichText::new(line).font(font.clone()));
+                            }
                         });
                 });
         }

@@ -188,6 +188,7 @@ impl Life {
             } else if let Some(rest) = actor.pack.items.insert(bound) {
                 self.drop_stack(aim.feet, rest);
             }
+            actor.achieve(crate::progress::Goal::Lodestone);
             return Some(out);
         }
         if b.launch_id() == 26 && !b.is_straw_bed() && !w.generator().is_overworld() {
@@ -206,6 +207,9 @@ impl Life {
         {
             if actor.mode != Mode::Creative {
                 consume(actor.held_mut(aim.slot));
+            }
+            if charges == 3 {
+                actor.achieve(crate::progress::Goal::Anchor);
             }
             out.changed = Some(p);
         } else if charges == 0 {

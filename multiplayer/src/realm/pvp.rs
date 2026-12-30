@@ -112,6 +112,7 @@ pub(super) fn melee(
             origin.to_array(),
             damage,
             disables_shield,
+            owner,
         ) {
             continue;
         }

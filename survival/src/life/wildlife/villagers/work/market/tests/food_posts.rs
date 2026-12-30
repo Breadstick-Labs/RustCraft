@@ -114,6 +114,8 @@ fn all_smoker_and_barrel_orders_charge_the_quoted_cost_and_advance_the_right_sto
                 Some(crate::life::Command::Use),
             );
             assert_eq!(actor.pack.items.belt[slot], Some(q.goods), "{job:?} {i}");
+            assert!(actor.journal.has(crate::progress::Goal::Trade));
+            assert!(!actor.journal.has(crate::progress::Goal::HighTrade));
             if fish.is_some() {
                 assert_eq!(actor.pack.items.bag[1], None);
             }

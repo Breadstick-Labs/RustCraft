@@ -8,39 +8,20 @@ use rustcraft_voxel::machines::ResourceSound;
 
 impl Life {
     pub(super) fn record_progress(&mut self, actor: &mut Explorer, feet: Point) {
-        if let Some((kills, snipe, deflected)) = self.ranged_kills.remove(&actor.owner) {
-            actor.journal.kills = actor.journal.kills.saturating_add(kills);
-            actor.journal.award(crate::progress::Goal::Enemy);
-            if snipe {
-                actor.journal.award(crate::progress::Goal::Snipe);
-            }
-            if deflected {
-                actor.journal.award(crate::progress::Goal::ReturnFire);
-            }
-        }
+        actor.initial_inventory();
+        self.deliver_progress(actor);
         if let Some(Ride::Craft(ticket)) = actor.mount
             && self.fleet.rider_kind(ticket) == Some(rustcraft_voxel::vehicles::VehicleKind::Cart)
+            && let Some(seat) = self.fleet.rider_position(ticket)
         {
-            let origin = *actor.rail_origin.get_or_insert(feet);
-            if (origin[0] - feet[0]).hypot(origin[2] - feet[2]) >= 1000. {
-                actor.journal.award(crate::progress::Goal::Rail);
+            let origin = *actor.rail_origin.get_or_insert(seat);
+            if (origin[0] - seat[0]).hypot(origin[2] - seat[2]) >= 1000. {
+                actor.achieve(crate::progress::Goal::Rail);
             }
         } else {
             actor.rail_origin = None;
         }
-        // Lightning can leave the rider seated after the pig is gone.
-        if let Some(Ride::Pig(id)) = actor.mount
-            && self.saddles.contains_key(&id)
-        {
-            let peak = actor.pig_peak.get_or_insert(feet[1]);
-            *peak = peak.max(feet[1]);
-            if *peak - feet[1] > 5. {
-                actor.journal.award(crate::progress::Goal::Pig);
-                *peak = feet[1];
-            }
-        } else {
-            actor.pig_peak = None;
-        }
+        self.record_pig_ride(actor);
         actor.journal.ticks = actor.journal.ticks.saturating_add(1);
         if let Some(old) = actor.last_position.replace(feet) {
             let meters = dist(old, feet).sqrt();
@@ -384,8 +365,19 @@ impl Life {
             .touchdown
             .or_else(|| support.map(|b| (feet[1], b.springy_landing())));
         let stopped = body.breaks_fall() || actor.mount.is_some() || protected_from_falls;
-        actor.falling = descending && !stopped && landing.is_none();
+        let falling = descending && !stopped && landing.is_none();
         let peak = actor.fall_peak(feet[1], motion);
+        if falling
+            && !actor.falling
+            && !actor.flying
+            && !motion.interrupted
+            && actor
+                .wind_height
+                .is_some_and(|launch| feet[1] - launch >= 7.)
+        {
+            actor.achieve(crate::progress::Goal::WindJump);
+        }
+        actor.falling = falling;
         if motion.interrupted || actor.last_height.is_none() {
             actor.wind_height = None;
         }
@@ -433,9 +425,18 @@ impl Life {
                 if surface.tall_barrier() {
                     at[1] -= 1;
                 }
-                if !motion.sneaking && !matches!(surface.launch_id(), 35 | 171) {
-                    self.machines
-                        .vibrate_from(world, cell(feet), self.time, 2, Some(actor.owner));
+                if !matches!(surface.launch_id(), 35 | 171) {
+                    if motion.sneaking {
+                        self.avoided_vibration(world, actor, cell(feet));
+                    } else {
+                        self.machines.vibrate_from(
+                            world,
+                            cell(feet),
+                            self.time,
+                            2,
+                            Some(actor.owner),
+                        );
+                    }
                 }
                 if let Some(material) = surface.garden() {
                     if damage > 0 {
@@ -458,6 +459,19 @@ impl Life {
                 });
             }
         }
+        // Entering water resets the physics peak in the middle of a
+        // movement sweep. Include the previous sample for that final step.
+        if (landing.is_some() || body.breaks_fall() || motion.interrupted)
+            && actor.vitals.health > 0
+            && !actor.flying
+            && actor.mount.is_none()
+        {
+            let start = actor.last_height.unwrap_or(peak).max(peak);
+            let end = landing.map_or(feet[1], |(y, _)| y);
+            if start >= 319. && end <= -59. && start - end >= 379. {
+                actor.achieve(crate::progress::Goal::HighFall);
+            }
+        }
         actor.last_height = Some(if stopped || landing.is_some() {
             actor.wind_height = None;
             feet[1]
@@ -477,6 +491,7 @@ impl Life {
         origin: Point,
         damage: u8,
         disables_shield: bool,
+        attacker: u64,
     ) -> bool {
         let now = self.time.wrapping_add(1);
         actor.select_hand(player.slot);
@@ -495,7 +510,7 @@ impl Life {
                 return false;
             }
         }
-        self.hit_player(actor, player.feet, damage, false)
+        self.hit_player_from(actor, player.feet, damage, false, Some(attacker))
     }
 
     /// True when the hit got past immunity, even if armor absorbed it.
@@ -506,8 +521,23 @@ impl Life {
         damage: u8,
         projectile: bool,
     ) -> bool {
+        self.hit_player_from(actor, feet, damage, projectile, None)
+    }
+
+    /// Credit an authenticated source before a lethal hit releases the pack.
+    pub fn hit_player_from(
+        &mut self,
+        actor: &mut Explorer,
+        feet: Point,
+        damage: u8,
+        projectile: bool,
+        source: Option<u64>,
+    ) -> bool {
         if !actor.apply_hit(damage, if projectile { 4 } else { 0 }, true) {
             return false;
+        }
+        if source.is_some() {
+            actor.attacked_by(source);
         }
         // The host's melee pass precedes the next simulation clock.
         // Statuses must already be gone if a checkpoint falls in between.
@@ -520,13 +550,18 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        let killer = self.achievements.player_died(actor);
         self.shell_breath.remove(&actor.owner);
         actor.awake_ticks = 0;
         // Hits can arrive without a World borrow. Resolve the catalyst on
         // the next world step, before any pending rewards can be collected.
         self.environment
             .player_deaths
-            .push((cell(feet), actor.gear.levels.min(14) * 7));
+            .push(crate::environment::PlayerDeath(
+                cell(feet),
+                actor.gear.levels.min(14) * 7,
+                killer,
+            ));
         self.alchemy.avatar(actor, feet, true);
         actor.journey.died_at(cell(feet));
         actor.journal.deaths = actor.journal.deaths.saturating_add(1);

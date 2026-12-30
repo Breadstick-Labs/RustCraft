@@ -176,9 +176,13 @@ fn ravagers_ignore_a_roar_illagers_only_move_and_other_living_bodies_also_take_d
     ] {
         let (mut l, _) = arena();
         let id = add(&mut l, kind, 4, 0);
+        l.recent_hits.credit(id, l.time, 19, true, false);
         l.waves.roar(point(0, 0));
         l.waves(&[]);
         assert_eq!(mob(&l, id).health, 20 - damage, "{kind:?}");
+        let credit = l.recent_hits.claim(id, l.time).unwrap();
+        assert_eq!(credit.owner(), Some(19));
+        assert_eq!(credit.direct(), (damage == 0).then_some(19), "{kind:?}");
         reload(&mut l);
         let motion = l.brains.get(&id).and_then(|b| b.navigation.recoil);
         assert_eq!(motion, x.map(|vx| [vx, 0.2, 0.]), "{kind:?}");

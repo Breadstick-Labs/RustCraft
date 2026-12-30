@@ -286,10 +286,10 @@ class SharedStorage(TestCase):
                                     (334, "killCow", 1), (369, "blazeRod", 1)]:
             for meta in range(variants):
                 rows[f"chest/{id_}:{meta}"] = dict(goal=goal, fresh=True, cursor=1,
-                                                  remaining=1, saved=[False, True])
+                                                  remaining=1, saved=[True, True])
         cases = dict(journal_receipt=rows)
         interactions.validate_receipts(cases)
-        for key, field, bad in [("chest/17:1", "saved", [True, True]), ("chest/369:0", "goal", "diamonds"),
+        for key, field, bad in [("chest/17:1", "saved", [False, True]), ("chest/369:0", "goal", "diamonds"),
                                 ("cart/334:0", "belt", 1), ("unpack/57:0", "earned", False),
                                 ("furnace/264:0", "xp", [2, 1])]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
@@ -637,3 +637,27 @@ class LeatherDyes(TestCase):
         del rows["Hardcore/301/15"]
         with self.assertRaisesRegex(ValueError, "coverage"):
             interactions.validate_leather(cases)
+
+
+class Journal(TestCase):
+    def test_saved_positions_and_rewards_are_independent_of_navigation(self):
+        original = [dict(goal_key="example", prerequisite_key="", map_column=5, map_row=2)]
+        keys = ["example", *interactions.JOURNAL_ADDITIONS]
+        rewards = {key: xp for xp, group in interactions.REWARDS.items() for key in group}
+        rows = {
+            name: dict(parent=None, path=[name], saved=True, index=i, xp=rewards.get(name, 0),
+                       required=interactions.CHECKLISTS.get(name, 1), cell=[5, 2])
+            for i, name in enumerate(keys)
+        }
+        rows["raidHero"].update(parent="adventure", path=["adventure", "raidHero"])
+        interactions.validate_journal(rows, original)
+        for key, field, bad in [
+            ("raidHero", "path", ["raidHero"]), ("stoneTools", "index", 3),
+            ("allEffects", "xp", 100), ("monsters", "required", 41),
+            ("example", "cell", [0, 0]), ("safeLightning", "saved", False),
+        ]:
+            with self.subTest(key=key, field=field), self.assertRaises(ValueError):
+                interactions.validate_journal({**rows, key: {**rows[key], field: bad}}, original)
+        del rows["safeLightning"]
+        with self.assertRaises(ValueError):
+            interactions.validate_journal(rows, original)

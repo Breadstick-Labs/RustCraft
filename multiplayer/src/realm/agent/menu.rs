@@ -13,9 +13,15 @@ pub(super) fn journal(actor: &Explorer) -> Value {
     let goals: Vec<_> = GOALS
         .iter()
         .map(|&g| {
-            json!({
-                "title":g.title(),"done":j.has(g),"requires":g.parent().map(Goal::title)
-            })
+            let mut row = json!({
+                "key":g.key(), "title":g.title(), "done":j.has(g), "section":g.section(),
+                "requires":null, "parent":g.parent().map(Goal::key),
+                "count":j.count(g), "total":g.required(), "xp":g.xp()
+            });
+            if g.required() > 1 {
+                row["missing"] = json!(j.remaining(g).collect::<Vec<_>>());
+            }
+            row
         })
         .collect();
     let counts = |map: &BTreeMap<u16, u32>| {

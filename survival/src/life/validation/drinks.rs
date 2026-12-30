@@ -59,6 +59,8 @@ fn milk_and_honey_cure_on_completion_only_and_keep_creative_containers() {
                 assert_eq!(a.gear.effects, effects);
                 assert_eq!(a.gear.absorption(), 16);
                 assert_eq!(a.journal.used.get(&drink), None);
+                assert!(!a.journal.has(crate::progress::Goal::Eat));
+                assert_eq!(a.journal.diet_count(), (0, 40));
                 assert_eq!(a.poison, 40);
                 assert_eq!(a.vitals.saturation, 0.);
                 life.time += 1;
@@ -78,13 +80,10 @@ fn milk_and_honey_cure_on_completion_only_and_keep_creative_containers() {
             assert!(a.pack.items.belt[1..].iter().all(Option::is_none));
             assert!(life.entities.is_empty());
             assert_eq!(a.vitals.food, 20);
-            let earned = mode != Mode::Creative;
-            assert_eq!(a.journal.used.get(&drink), earned.then_some(&1));
-            assert_eq!(a.journal.has(crate::progress::Goal::Eat), earned);
-            assert_eq!(
-                a.journal.diet_count(),
-                (u32::from(earned && drink == 620), 40)
-            );
+            let spent = mode != Mode::Creative;
+            assert_eq!(a.journal.used.get(&drink), spent.then_some(&1));
+            assert!(a.journal.has(crate::progress::Goal::Eat));
+            assert_eq!(a.journal.diet_count(), (u32::from(drink == 620), 40));
             assert_eq!(a.poison, 0);
             assert_eq!(
                 a.interaction.gesture(life.time).sound,

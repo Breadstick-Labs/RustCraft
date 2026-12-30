@@ -1,0 +1,223 @@
+//! Personal milestones sampled by the simulation. Keep a journey across
+//! checkpoints, but derive nearby sites from the world's saved generator.
+use super::{Explorer, Goal};
+use crate::{
+    alchemy::Effect,
+    life::{Descent, Life, Point, World, cell},
+};
+use rustcraft_voxel::{
+    Block, ChunkPos, Generator,
+    climate::Habitat,
+    structures::{Kind, Site, sites_in},
+};
+use serde::{Deserialize, Serialize};
+
+use crate::progress::checklists::{NETHER, SURFACE};
+
+#[derive(Clone, Debug)]
+struct Sites {
+    key: (Generator, u64, ChunkPos),
+    nearby: Vec<Site>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(in crate::life) struct JourneyMarks {
+    #[serde(skip)]
+    pub(super) inventoried: bool,
+    #[serde(default)]
+    pub(super) attacker: Option<super::combat::Attacker>,
+    levitation: Option<f32>,
+    lava: Option<(u64, Point)>,
+    #[serde(skip)]
+    sites: Option<Sites>,
+}
+
+impl JourneyMarks {
+    pub(in crate::life) fn interrupt(&mut self, levitating: bool) {
+        // Changing seats cancels a ride and resets fall damage. An active
+        // Levitation effect still measures from its original height.
+        if !levitating {
+            self.levitation = None;
+        }
+        self.lava = None;
+    }
+
+    fn structure(&mut self, world: &World, pos: [i32; 3]) -> Option<Goal> {
+        let key = (
+            world.generator(),
+            world.seed(),
+            ChunkPos::at(pos[0], pos[2]),
+        );
+        if self.sites.as_ref().is_some_and(|s| s.key != key) {
+            self.sites = None;
+        }
+        let sites = self.sites.get_or_insert_with(|| Sites {
+            key,
+            nearby: sites_in(key.0, key.1, key.2),
+        });
+        sites.nearby.iter().find_map(|site| {
+            if !site.contains(pos) {
+                return None;
+            }
+            Some(match site.kind {
+                Kind::Stronghold => Goal::Stronghold,
+                Kind::TrialChambers => Goal::TrialChambers,
+                Kind::NetherFortress => Goal::Fortress,
+                Kind::BastionRemnant => Goal::Bastion,
+                Kind::EndCity => Goal::EndCity,
+                _ => return None,
+            })
+        })
+    }
+}
+
+impl Explorer {
+    fn visit(&mut self, habitat: Habitat) {
+        for (goal, list) in [(Goal::OverworldTour, SURFACE), (Goal::NetherTour, NETHER)] {
+            if !self.journal.has(goal)
+                && let Some(index) = list.iter().position(|&h| h == habitat)
+            {
+                self.criterion(goal, index as u8);
+                break;
+            }
+        }
+    }
+
+    fn ride_lava(&mut self, mount: Option<u64>, feet: Point) {
+        match (mount, self.marks.lava) {
+            (None, _) => self.marks.lava = None,
+            (Some(id), Some((last, start))) if id == last => {
+                if (feet[0] - start[0]).hypot(feet[2] - start[2]) >= 50. {
+                    self.achieve(Goal::StriderLava);
+                }
+            }
+            (Some(id), _) => self.marks.lava = Some((id, feet)),
+        }
+    }
+}
+
+impl Life {
+    pub(in crate::life) fn explore(
+        &self,
+        w: &World,
+        a: &mut Explorer,
+        feet: Point,
+        motion: Descent,
+    ) {
+        if a.vitals.health == 0 {
+            return;
+        }
+        // Sliding follows the world's 20-tick pulse. Entering the gateway
+        // is a contact event even while its teleport is cooling down.
+        if motion.honey_slide && self.time.is_multiple_of(20) {
+            a.achieve(Goal::HoneySlide);
+        }
+        if w.generator().is_end() && w.loaded_block(cell(feet)) == Some(Block::EndGateway) {
+            a.achieve(Goal::Gateway);
+        }
+        if a.gear.active(Effect::Levitation).is_some() {
+            let start = *a.marks.levitation.get_or_insert(feet[1]);
+            if (feet[1] - start).abs() >= 50. {
+                a.achieve(Goal::Levitate);
+            }
+        } else {
+            a.marks.levitation = None;
+        }
+        let strider = if w.generator().is_overworld() {
+            self.lava_strider(w, a)
+        } else {
+            None
+        };
+        a.ride_lava(strider, feet);
+
+        // Location criteria use the player's clock, not a shared world pulse.
+        if a.journal.ticks.is_multiple_of(20) {
+            let [x, y, z] = cell(feet);
+            a.visit(w.habitat(x, y, z));
+            if let Some(goal) = a.marks.structure(w, [x, y, z]) {
+                a.achieve(goal);
+            }
+            if a.gear.armor[3].is_some_and(|s| s.id == 301 && s.valid())
+                && w.loaded_block([x, (feet[1] - 0.01).floor() as i32, z])
+                    == Some(Block::PowderSnow)
+            {
+                a.achieve(Goal::PowderWalk);
+            }
+        }
+    }
+
+    pub(in crate::life) fn effect_goals(&self, a: &mut Explorer) {
+        use Effect::*;
+        const BREWED: &[Effect] = &[
+            FireResistance,
+            Freezing,
+            Infested,
+            Invisibility,
+            JumpBoost,
+            NightVision,
+            Oozing,
+            Poison,
+            Regeneration,
+            Resistance,
+            SlowFalling,
+            Slowness,
+            Speed,
+            Strength,
+            WaterBreathing,
+            Weakness,
+            Weaving,
+            WindCharged,
+        ];
+        if a.vitals.health == 0
+            || a.journal.has(Goal::AllEffects)
+            || a.gear.effects.len() + usize::from(a.poison > 0) < BREWED.len()
+        {
+            return;
+        }
+
+        // Require the actual simultaneous effects. Conduit Power confers
+        // several abilities without granting their individual status effects.
+        let present = |effect| {
+            (effect == Poison && a.poison > 0)
+                || a.gear
+                    .effects
+                    .iter()
+                    .any(|d| d.effect == effect && d.ticks > 0)
+        };
+        if !BREWED.iter().copied().all(present) {
+            return;
+        }
+        let owner = a.owner;
+        let complete = [
+            ConduitPower,
+            DolphinsGrace,
+            Glowing,
+            Haste,
+            Hunger,
+            Levitation,
+            Nausea,
+        ]
+        .into_iter()
+        .all(present)
+            && (present(Wither)
+                || self.flowers.players.active(owner, self.time)
+                || self.flowers.struck_players.active(owner, self.time)
+                || self.flowers.skull_players.active(owner, self.time))
+            && (present(Blindness) || self.blindness(owner) > 0)
+            && a.gear.absorption_ticks() > 0
+            && self.darkness(owner) > 0
+            && self.mining_fatigue(owner) > 0
+            && self
+                .shell_breath
+                .get(&owner)
+                .is_some_and(|&end| end > self.time)
+            && self.relics.all_village_effects(owner, self.time);
+        a.achieve(Goal::AllPotions);
+        if complete {
+            a.achieve(Goal::AllEffects);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

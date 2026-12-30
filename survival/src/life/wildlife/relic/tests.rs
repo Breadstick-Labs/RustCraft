@@ -122,6 +122,8 @@ fn relic_vault_serializes_use_and_keeps_claims_across_rejoin() {
         first.pack.items.belt[0] = Some(wrong);
         l.act(&mut w, &mut first, aim(), false, Some(Command::Use));
         assert_eq!(first.pack.items.belt[0], Some(wrong));
+        use crate::progress::Goal;
+        assert!(!first.journal.has(Goal::TrialVault) && !first.journal.has(Goal::OminousVault));
         first.pack.items.belt[0] = Some(key);
         second.pack.items.belt[0] = Some(key);
         assert_eq!(
@@ -132,6 +134,9 @@ fn relic_vault_serializes_use_and_keeps_claims_across_rejoin() {
         l.act(&mut w, &mut second, aim(), false, Some(Command::Use));
         assert_eq!(first.pack.items.belt[0], None);
         assert_eq!(second.pack.items.belt[0], Some(key));
+        assert_eq!(first.journal.has(Goal::TrialVault), !ominous);
+        assert_eq!(first.journal.has(Goal::OminousVault), ominous);
+        assert!(!second.journal.has(Goal::TrialVault) && !second.journal.has(Goal::OminousVault));
         let reward_seed = l.relics.vaults[&P].seed;
         let expected = if ominous {
             assert_eq!(reward_seed % 40, 27);

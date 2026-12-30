@@ -68,6 +68,12 @@ impl Afflictions {
     pub(super) fn take(&mut self, owner: u64) -> Option<Curses> {
         self.0.remove(&owner)
     }
+    pub(super) fn assign_solo_owner(&mut self, owner: u64) {
+        // No travel occurred. Keep the exact expiry and arrival tick.
+        if let Some(timers) = self.take(0) {
+            self.0.insert(owner, timers);
+        }
+    }
     pub(super) fn bring(&mut self, owner: u64, carry: Option<Curses>, from: u64, now: u64) {
         if let Some(mut timers) = carry.filter(|c| c.active(from)) {
             // Old layers store absolute clocks. Limit each imported duration

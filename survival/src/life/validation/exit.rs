@@ -141,7 +141,37 @@ fn the_exit_has_a_floor_clearance_and_one_egg_without_overwriting_construction()
 }
 
 #[test]
-fn later_visits_can_finish_the_journal_without_showing_the_ending_twice() {
+fn dying_on_the_first_visit_is_not_a_trip_through_the_exit() {
+    use crate::progress::Goal;
+    let mut home = World::new(25);
+    let mut end = World::with_generator(25, Generator::End);
+    let mut island = Life::default();
+    let mut actor = Explorer::default();
+    home.set(8, 105, 8, EndPortal);
+    let entry = actor.journey.contact(&mut home, [8.5, 105., 8.5]).unwrap();
+    assert!(!actor.journal.has(Goal::End));
+    let feet = island.arrive(&mut end, &mut actor, entry);
+    assert!(actor.journal.has(Goal::End));
+    island.hit_player(&mut actor, feet, 40, false);
+    let mut actor = reload(&actor);
+    let travel = island
+        .act(
+            &mut end,
+            &mut actor,
+            Aim { feet, ..AIM },
+            false,
+            Some(Command::Respawn),
+        )
+        .travel
+        .unwrap();
+    Life::default().arrive(&mut home, &mut actor, travel);
+    assert!(actor.journal.has(Goal::End));
+    assert!(!actor.journal.has(Goal::Dragon));
+    assert!(!actor.journal.has(Goal::DragonKill));
+}
+
+#[test]
+fn the_first_exit_finishes_the_journal_and_only_shows_the_ending_once() {
     use crate::progress::Goal::{
         Bench, Diamonds, Dragon, End, Furnace, Iron, Nether, Pack, Pick, Rod, Wood,
     };
@@ -175,8 +205,8 @@ fn later_visits_can_finish_the_journal_without_showing_the_ending_twice() {
                 let entry = actor.journey.contact(&mut home, from).unwrap();
                 top.depart(&mut actor, from);
                 let feet = island.arrive(&mut end, &mut actor, entry);
-                let eligible = visit > 0 || n == path.len();
-                assert_eq!(actor.journal.has(End), eligible);
+                assert!(actor.journal.has(End));
+                assert_eq!(actor.journal.has(Dragon), visit > 0);
                 assert_eq!(actor.journey.dimension, Dimension::End);
                 actor = reload(&actor);
                 let died = visit == 1 && respawn;
@@ -219,10 +249,9 @@ fn later_visits_can_finish_the_journal_without_showing_the_ending_twice() {
                 if visit == 0 {
                     first = actor.journal.has(Dragon);
                 }
-                assert_eq!(
+                assert!(
                     actor.journal.has(Dragon),
-                    n == path.len() || (visit > 0 && !died),
-                    "prerequisites {n}, visit {visit}, respawn {respawn}"
+                    "prior goals {n}, visit {visit}, respawn {respawn}"
                 );
             }
             assert_eq!(readings, 1);

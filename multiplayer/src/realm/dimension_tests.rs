@@ -460,6 +460,7 @@ fn contested_mining_commits_one_edit_one_tool_use_and_one_reward_across_restart(
 
 #[test]
 fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Result<()> {
+    use rustcraft_survival::progress::Goal;
     use rustcraft_survival::{dragon::Phase, encounter::Ending};
     let dir = tempfile::tempdir()?;
     let mut realm = Realm::open(dir.path(), "End through the looking glass", None)?;
@@ -508,8 +509,12 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     let (arrival, mut a) = realm.join(first, "Aster".into(), 2)?;
     let (_, mut b) = realm.join(second, "Birch".into(), 2)?;
     assert_eq!(arrival.dimension, Dimension::End);
+    assert!(arrival.completed.has(Goal::End));
+    assert!(!arrival.completed.has(Goal::Dragon));
     for id in [&first, &second] {
         let frame = realm.frame(id, &mut b)?;
+        assert!(frame.explorer.journal.has(Goal::End));
+        assert!(!frame.explorer.journal.has(Goal::DragonKill));
         let boss = frame.encounter.dragon.unwrap();
         assert_eq!(boss.health, 160);
         assert_eq!(boss.crystals & 4, 0);
@@ -549,6 +554,10 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     }
     let frame = realm.frame(&first, &mut a)?;
     assert_eq!(frame.encounter.dragon.unwrap().phase, Phase::Finished);
+    // The fixture defeated the dragon without a player hit. Neither
+    // watching the fight nor leaving the End confers that kill.
+    assert!(!frame.explorer.journal.has(Goal::DragonKill));
+    assert!(!frame.explorer.journal.has(Goal::Dragon));
     let layer = realm.layers.get_mut(&Dimension::End).unwrap();
     let y = (1..120)
         .find(|&y| layer.world.get(1, y, 0) == Block::EndPortal)
@@ -563,6 +572,15 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     let returned = realm.frame(&first, &mut a)?;
     assert_eq!(returned.generator, Generator::CURRENT);
     assert_eq!(returned.explorer.journey.ending, Ending::Reading);
+    assert!(returned.explorer.journal.has(Goal::Dragon));
+    assert!(!returned.explorer.journal.has(Goal::DragonKill));
+    assert!(
+        !realm
+            .frame(&second, &mut b)?
+            .explorer
+            .journal
+            .has(Goal::Dragon)
+    );
     assert_eq!(
         realm.frame(&second, &mut b)?.generator,
         Generator::CURRENT.end()
@@ -593,6 +611,9 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     let mut realm = Realm::open(dir.path(), "different", None)?;
     let (arrival, mut a) = realm.join(first, "Aster".into(), 2)?;
     assert_eq!(arrival.dimension, Dimension::Overworld);
+    assert!(arrival.completed.has(Goal::End));
+    assert!(arrival.completed.has(Goal::Dragon));
+    assert!(!arrival.completed.has(Goal::DragonKill));
     assert_eq!(
         realm.frame(&first, &mut a)?.explorer.journey.ending,
         Ending::Seen

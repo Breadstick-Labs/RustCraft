@@ -472,6 +472,16 @@ fn an_unreturned_ghast_shot_cannot_earn_tears_even_with_recent_credit() {
             .filter(|e| matches!(e.body,Body::Drop(s) if s==Stack::one(2268)))
             .count();
         assert_eq!(discs, usize::from(returned));
+        l.record_progress(&mut a, p.feet);
+        assert_eq!(a.journal.has(crate::progress::Goal::ReturnFire), returned);
+        assert_eq!(
+            a.journal.has(crate::progress::Goal::UneasyAlliance),
+            returned
+        );
+        assert_eq!(
+            a.journal.count(crate::progress::Goal::Monsters),
+            u32::from(returned)
+        );
         assert_eq!(l.entities.iter().any(|e| e.id == target), !returned);
     }
 }
