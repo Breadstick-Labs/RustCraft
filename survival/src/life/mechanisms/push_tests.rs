@@ -350,18 +350,72 @@ fn a_fence_arm_cannot_grow_through_a_neighbouring_pickup() {
     assert_eq!(at(&mut w, [x, y, z + 1]), Fence);
 }
 
+fn enclose_part(w: &mut World, part: Cell, block: Block) {
+    place(w, part, block);
+    for v in AXES {
+        if v != [-1, 0, 0] {
+            place(w, std::array::from_fn(|i| part[i] + v[i]), Bedrock);
+        }
+    }
+}
+
+#[test]
+fn a_sealed_piston_waits_only_for_materials_with_a_possible_drop() {
+    let d = [1, 0, 0];
+    let part = pos(d, 2);
+    for (block, waits) in [
+        (ChorusFlower, false),
+        (NetherSprouts, false),
+        (ShortDryGrass, false),
+        (TallDryGrass, false),
+        (PaleMossFringe, false),
+        (PaleHangingMoss, false),
+        (SmallDripleaf, false),
+        (GlowLichen, false),
+        (Seagrass, false),
+        (TallSeagrass, false),
+        (SculkVein, false),
+        (Frogspawn, false),
+        (TurtleEgg, false),
+        (BrittleIce, false),
+        (Cake, false),
+        (CandleCake, true),
+        (CaveVines, false),
+        (FruitCaveVines, true),
+        (HangingPropagule3, false),
+        (HangingPropagule4, true),
+        (SweetBerryBush1, false),
+        (SweetBerryBush2, true),
+        (PaleMossCarpet, true),
+        (AzaleaLeaves, true),
+        (ChorusPlant, true),
+    ] {
+        let mut w = World::with_generator(14, rustcraft_voxel::Generator::Void);
+        let mut l = build(&mut w, d, Piston, 1);
+        enclose_part(&mut w, part, block);
+        l.time = 1;
+        l.step_machines(&mut w, &[]);
+        assert_eq!(
+            at(&mut w, part),
+            if waits { block } else { Stone },
+            "{block:?}"
+        );
+        assert_eq!(
+            l.machines.signal(BASE),
+            if waits { 0 } else { 15 },
+            "{block:?}"
+        );
+        assert!(l.entities.is_empty(), "{block:?}");
+    }
+}
+
 #[test]
 fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
     let d = [1, 0, 0];
     let mut w = World::new(14);
     let mut l = build(&mut w, d, Piston, 1);
     let part = pos(d, 2);
-    place(&mut w, part, RedstoneWire);
-    for v in AXES {
-        if v != [-1, 0, 0] {
-            place(&mut w, std::array::from_fn(|i| part[i] + v[i]), Bedrock);
-        }
-    }
+    enclose_part(&mut w, part, RedstoneWire);
     l.time = 1;
     l.step_machines(&mut w, &[]);
     assert_eq!(at(&mut w, part), RedstoneWire);
