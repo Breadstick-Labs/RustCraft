@@ -67,12 +67,12 @@ impl Holdings {
 }
 
 impl Explorer {
-    /// Reconcile the first live inventory of a loaded character. A save
-    /// from before these goals can already contain all the relevant items.
+    /// Reconcile a loaded character before taking a welcome snapshot.
+    /// A save from before these goals can already contain the relevant items.
     /// Ignore menu inputs and shared storage. Only wood and leather need an
     /// actual collection event in Creative, where slots can start with copies.
-    pub(in crate::life) fn initial_inventory(&mut self) {
-        if self.marks.inventoried || self.vitals.health == 0 {
+    pub fn recover_inventory_progress(&mut self) {
+        if self.marks.inventoried {
             return;
         }
         self.marks.inventoried = true;

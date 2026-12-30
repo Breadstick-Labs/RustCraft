@@ -333,6 +333,8 @@ mod tests {
         slot.explorer.owner = 716;
         slot.explorer.pack.items.belt[5] = Some(Stack::one(264));
         let mut driver = slot.open()?;
+        use rustcraft_survival::progress::Goal;
+        assert!(slot.explorer.journal.has(Goal::Diamonds));
         slot.advance(&mut driver);
         let host = dir.join("host");
         let busy = std::net::UdpSocket::bind("127.0.0.1:0")?;
@@ -349,8 +351,6 @@ mod tests {
         assert!(driver.sharing().is_none());
         let bind = "127.0.0.1:0".parse()?;
         let before = (driver.tick(), slot.player.feet);
-        use rustcraft_survival::progress::Goal;
-        assert!(slot.explorer.journal.has(Goal::Diamonds));
         driver.start_sharing(&host, bind, 3, vec![])?;
         assert_eq!(before, (driver.tick(), slot.player.feet));
         let invite = driver.sharing().unwrap().invitation();
