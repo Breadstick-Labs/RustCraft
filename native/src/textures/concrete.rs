@@ -1,39 +1,97 @@
 //! Two grayscale masks share one pigment table across all sixteen colors.
 //! The Classic terrain sheet and player packs stay 256×384.
-use super::{Rgba, RgbaImage, grain};
+use super::{Rgba, RgbaImage};
+
+// In wool order. Keep the map ink independent of direct sunlight and face shading.
+const SET: [[u8; 3]; 16] = [
+    [203, 209, 208],
+    [222, 91, 8],
+    [167, 47, 160],
+    [33, 142, 199],
+    [231, 171, 31],
+    [103, 165, 30],
+    [207, 102, 141],
+    [65, 68, 71],
+    [136, 136, 128],
+    [22, 120, 135],
+    [102, 40, 160],
+    [48, 51, 138],
+    [98, 63, 39],
+    [81, 95, 38],
+    [157, 39, 37],
+    [12, 13, 19],
+];
+const DRY: [[u8; 3]; 16] = [
+    [218, 222, 218],
+    [235, 129, 26],
+    [201, 82, 188],
+    [69, 157, 201],
+    [237, 204, 61],
+    [136, 185, 49],
+    [222, 141, 167],
+    [80, 85, 86],
+    [154, 155, 146],
+    [33, 151, 162],
+    [131, 62, 181],
+    [66, 68, 153],
+    [128, 96, 68],
+    [97, 115, 44],
+    [172, 55, 44],
+    [29, 31, 36],
+];
 
 pub(crate) fn pigment(id: u16, color: u8) -> [u8; 3] {
-    let base = rustcraft_voxel::maps::CONCRETE[usize::from(color & 15)];
-    if id == 252 {
-        // Dry, chalky grains reflect more light than a cured surface.
-        base.map(|v| v + (255 - v) / 10)
-    } else {
-        base
-    }
+    let palette = if id == 252 { &DRY } else { &SET };
+    palette[usize::from(color & 15)]
 }
 
-pub(super) fn pixel(tile: u32, x: u32, y: u32) -> [u8; 4] {
-    let fine = grain(251, x, y);
-    let luma = if (x, y) == (0, 0) {
-        // A neutral registration texel lets packs opt into each mask separately.
-        132 + tile as u8 * 2
-    } else if tile == 1 {
-        // Cured paste has only faint, overlapping mottling. Wrap the
-        // samples at the face boundary so the wash tiles without a seam.
-        let wash = |u, v| grain(55, u % 16, v % 16) % 7;
-        let tone = wash(x, y) + wash(x + 1, y) + wash(x, y + 1) + wash(x + 1, y + 1);
-        let scale = 4;
-        136 + (tone / scale + fine % 5) as u8 - (12 / scale + 2) as u8
-    } else if grain(73, x, y).is_multiple_of(29) {
-        // A few exposed grains catch the light.
+// Leave (0, 0) at 134 and 136, respectively. Pack authors use those
+// registration pixels to opt into each sheet independently.
+const PASTE: [&[u8; 16]; 16] = [
+    b"3343444434533311",
+    b"2444545435543423",
+    b"5454455656664433",
+    b"5544555556765345",
+    b"3355655572253444",
+    b"3423543631254442",
+    b"4342243523243113",
+    b"4422343354442313",
+    b"3343244346535444",
+    b"4443445466555543",
+    b"3454344556656664",
+    b"5442444553466575",
+    b"5432244242446586",
+    b"5532324444455765",
+    b"5354124435444566",
+    b"4324443344334344",
+];
 
-        166 + (fine % 11) as u8
+const GRIT: [&[u8; 16]; 16] = [
+    b"4624534443215575",
+    b"4660525674245574",
+    b"5431183183513756",
+    b"4366332562693476",
+    b"3623365442524542",
+    b"7272296371662654",
+    b"7782256342052426",
+    b"7634114562163516",
+    b"7565425368343686",
+    b"6445666266333454",
+    b"6554725542693336",
+    b"2736805253750332",
+    b"8134433444562520",
+    b"7385463245342144",
+    b"6423668315523445",
+    b"4552654133113855",
+];
+
+pub(super) fn pixel(tile: u32, x: u32, y: u32) -> [u8; 4] {
+    let (mask, levels): (_, &[u8]) = if tile == 1 {
+        (&PASTE, &[128, 130, 132, 134, 136, 137, 139, 141, 143])
     } else {
-        // Two independent samples favor midtones. A highlight no longer
-        // forces a dark pixel underneath it on every other row.
-        let width = 29;
-        (137 - width + fine % width + grain(252, x, y) % width) as u8
+        (&GRIT, &[82, 99, 112, 128, 136, 143, 153, 165, 180, 195])
     };
+    let luma = levels[usize::from(mask[y as usize][x as usize] - b'0')];
     [luma, luma, luma, 255]
 }
 
@@ -62,6 +120,8 @@ mod tests {
 
     #[test]
     fn concrete_is_smooth_and_powder_has_fine_grain_without_stripes() {
+        assert_eq!(pixel(1, 0, 0), [134, 134, 134, 255]);
+        assert_eq!(pixel(2, 0, 0), [136, 136, 136, 255]);
         {
             let mut rows = [0i32; 2];
             let mut grains = 0;

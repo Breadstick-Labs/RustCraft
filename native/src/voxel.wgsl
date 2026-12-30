@@ -2733,7 +2733,8 @@ fn block_color(
     let fleece = 0.35 + 0.54 * luma + clamp(1.38 * luma - 0.68, 0., 0.65);
     let tone = select(0.55 + 0.85 * luma, fleece, id == 35u);
     let tint = select(select(tone, plank, id == 5u), foliage, id == 18u);
-    let glint = select(0., clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
+    let chips = select(0., clamp(0.56 * (luma - 0.545), 0., 0.112), tile == 2u);
+    let glint = select(chips, clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
     let color = select(
         texel.rgb * face,
         mix(s.color * tint, vec3<f32>(face), glint),

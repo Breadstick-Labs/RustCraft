@@ -1055,7 +1055,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             160 | 253 => {
                 crate::item_art::DYES[usize::from(block.variant())].map(|v| f32::from(v) / 255.)
             }
-            159 | 172 => rustcraft_voxel::maps::TERRACOTTA[if block.launch_id() == 172 {
+            159 | 172 => crate::textures::glaze::FIRED[if block.launch_id() == 172 {
                 16
             } else {
                 usize::from(block.variant())
