@@ -1142,6 +1142,7 @@ fn legacy_blast_jobs_finish_exactly_once_then_use_the_new_duration() {
                 output: Some(stack(nugget, 2)),
                 fuel: None,
                 burn_left: 801 - elapsed,
+                burn_total: 0,
                 cook_ticks: elapsed,
             });
             let deadline = if elapsed >= 100 { 200 } else { 100 };
