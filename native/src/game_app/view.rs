@@ -13,7 +13,7 @@ use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
 #[cfg(test)]
 use rustcraft_survival::life::ElixirView;
-use rustcraft_survival::life::{Activity, ActorView, Station, meal_ticks};
+use rustcraft_survival::life::{Activity, ActorView, Gesture, Station, meal_ticks};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 
 // The draw radius is horizontal. A flight at build height must still see
@@ -349,6 +349,12 @@ fn displayed_body(
     sample
 }
 
+fn travelling_gesture(mut gesture: Gesture, body: Player, wings: bool) -> Gesture {
+    gesture.gliding = body.gliding() && wings;
+    gesture.crawling = body.prone() && !gesture.gliding;
+    gesture
+}
+
 #[test]
 fn a_low_camera_only_rises_when_its_drawn_position_clears_the_roof() {
     use rustcraft_voxel::{Block, Generator, player::PRONE_EYE};
@@ -366,10 +372,14 @@ fn a_low_camera_only_rises_when_its_drawn_position_clears_the_roof() {
         let offset = glam::Vec3::Z * (z - low.feet[2]);
         let shown = displayed_body(&world, low, standing, offset);
         assert_eq!(shown.eye().y, 121. + height);
+        let pose = travelling_gesture(Gesture::default(), shown, true);
+        assert_eq!(pose.crawling, height == PRONE_EYE);
+        assert!(!pose.gliding);
         assert!(shown.can_occupy_loaded_at(&world, shown.feet));
     }
     let entry = displayed_body(&world, standing, low, glam::Vec3::Z);
     assert_eq!(entry.eye().y, 121. + PRONE_EYE);
+    assert!(travelling_gesture(Gesture::default(), entry, false).crawling);
     assert_eq!(world.loaded_count(), loaded);
 }
 
@@ -734,9 +744,14 @@ impl Desktop {
                 // A network mesh can follow pending travel before the
                 // corresponding gesture reaches us from the server.
                 if self.online.playing {
-                    let body = self.viewing_body();
-                    gesture.gliding = body.gliding() && self.explorer.has_wings();
-                    gesture.crawling = body.prone() && !gesture.gliding;
+                    let mut body = self.viewing_body();
+                    // The endpoint of a pending stride can already stand
+                    // while the mesh is still sliding out of a low opening.
+                    if self.player.prone() && !body.prone() {
+                        let offset = self.walking_sample(self.avatar_offset()).0;
+                        body = displayed_body(&self.world, self.player, body, offset);
+                    }
+                    gesture = travelling_gesture(gesture, body, self.explorer.has_wings());
                 }
                 gesture.with_mount(self.explorer.mount)
             },
@@ -807,6 +822,10 @@ impl Desktop {
         } else {
             glam::Vec3::ZERO
         };
+        self.walking_sample(offset)
+    }
+
+    fn walking_sample(&self, offset: glam::Vec3) -> (glam::Vec3, Option<f32>, Option<f32>) {
         if self.explorer.mount.is_none()
             && !self.explorer.flying
             && self.explorer.vitals.health > 0
