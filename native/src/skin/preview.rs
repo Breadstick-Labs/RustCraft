@@ -83,7 +83,7 @@ impl Wardrobe {
         };
         let mut model = Vec::with_capacity(432);
         let (_, left_start) =
-            crate::avatars::append_explorer(&mut model, &peer, 0, stride, yaw, false, None);
+            crate::avatars::append_explorer(&mut model, &peer, 0, stride, yaw, None, None);
         let tilt = Quat::from_rotation_x(-0.125);
         for v in &mut model {
             v.pos = (tilt * Vec3::from(v.pos)).to_array();

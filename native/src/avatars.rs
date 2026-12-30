@@ -101,8 +101,12 @@ pub(crate) fn append_standing(
     stride: f32,
     body_yaw: f32,
 ) {
-    append_explorer(vertices, p, layer, stride, body_yaw, false, None);
+    append_explorer(vertices, p, layer, stride, body_yaw, None, None);
 }
+
+// The face, headgear and raised spyglass share the gaze transform, including
+// during interpolation between network snapshots and changes of rail grade.
+type GazeParts = [std::ops::Range<usize>; 3];
 
 // Reuse the same skin, active arms, gestures and equipment while riding.
 // The seated rig supplies the folded legs and each hand left on the reins.
@@ -112,10 +116,11 @@ pub(crate) fn append_explorer(
     layer: u32,
     stride: f32,
     body_yaw: f32,
-    seated: bool,
+    seat_lean: Option<glam::Quat>,
     walk_tick: Option<u64>,
-) -> ([std::ops::Range<usize>; 2], usize) {
+) -> (GazeParts, usize) {
     let head_start = vertices.len();
+    let seated = seat_lean.is_some();
     let gliding = p.armor[1] == 842 && p.gesture.gliding && !seated;
     let prone = gliding || p.gesture.crawling && !seated;
     let stride = if gliding { 0. } else { stride };
@@ -142,7 +147,7 @@ pub(crate) fn append_explorer(
         aim
     };
     let center = Vec3::Y * 24. + rest * (Vec3::Y * 4.);
-    let glass = spyglass::Raised::new(p, body, sight, center);
+    let glass = spyglass::Raised::new(p, body, sight, center, seat_lean);
     let head = if glass.is_some() { sight } else { rest };
     let head_point =
         |local: Vec3| Vec3::from(p.feet) + (center - Vec3::Y * crouch + head * local) * scale;
@@ -273,15 +278,16 @@ pub(crate) fn append_explorer(
             Vec3::from(p.feet) + body * (local - Vec3::Y * crouch) * scale
         });
     }
+    let mut eyepiece = 0..0;
     if let Some(scope) = glass.filter(|g| !g.left) {
-        scope.draw(vertices, p, body, crouch);
+        eyepiece = scope.draw(vertices, p, body, crouch);
     } else {
         crate::held::attach(vertices, p, body, hand, crouch);
     }
     // The portrait depth-sorts both hands together but uses separate block atlases.
     let left_start = vertices.len();
     if let Some(scope) = glass.filter(|g| g.left) {
-        scope.draw(vertices, p, body, crouch);
+        eyepiece = scope.draw(vertices, p, body, crouch);
     } else {
         crate::held::attach_left(vertices, p, body, left, crouch);
     }
@@ -296,7 +302,7 @@ pub(crate) fn append_explorer(
             vertex.pos = (pivot + tilt * (Vec3::from(vertex.pos) - waist)).to_array();
         }
     }
-    ([face, hat_start..hat_end], left_start)
+    ([face, hat_start..hat_end, eyepiece], left_start)
 }
 
 pub(crate) fn skin_box(
