@@ -1,6 +1,7 @@
 use super::*;
 
 pub const SHIELD: u16 = 700;
+pub const SPYGLASS: u16 = 840;
 pub const GUARD_DELAY: u8 = 5;
 pub const FIRST_GUARD_POSE: u8 = 22;
 pub const LAST_GUARD_POSE: u8 = FIRST_GUARD_POSE + GUARD_DELAY - 1;
@@ -34,15 +35,16 @@ impl WeaponUse {
 }
 
 pub fn holdable(item: u16) -> bool {
-    matches!(
-        crate::equipment(item).kind,
-        crate::EquipmentKind::Bow
-            | crate::EquipmentKind::Crossbow
-            | crate::EquipmentKind::Sword
-            | crate::EquipmentKind::Shield
-            | crate::EquipmentKind::Trident
-            | crate::EquipmentKind::Spear
-    )
+    item == SPYGLASS
+        || matches!(
+            crate::equipment(item).kind,
+            crate::EquipmentKind::Bow
+                | crate::EquipmentKind::Crossbow
+                | crate::EquipmentKind::Sword
+                | crate::EquipmentKind::Shield
+                | crate::EquipmentKind::Trident
+                | crate::EquipmentKind::Spear
+        )
 }
 
 mod attributes;
@@ -93,7 +95,14 @@ impl Explorer {
     /// Commands run after the avatar tick. Reconcile a release or changed
     /// stack before observers receive this tick's hands and animation.
     pub fn sync_weapon(&mut self, now: u64, slot: usize) {
-        if self.weapon.is_some_and(|held| !held.matches(self, slot)) {
+        if self.weapon.is_some_and(|held| {
+            !held.matches(self, slot)
+                || held.item == SPYGLASS
+                    && (now.saturating_sub(held.since) >= 1200
+                        || self.vitals.health == 0
+                        || self.interaction.hand != held.hand
+                        || self.station != Station::Closed)
+        }) {
             self.weapon = None;
         }
         self.weapon_pose = self.weapon_progress(now);
@@ -290,6 +299,16 @@ impl Life {
         let item = actor.held(aim.slot).map_or(0, |s| s.id);
         match cmd {
             Some(Command::Use) if holdable(item) => {
+                // A placement into air can still succeed on a later repeat.
+                // An offhand scope must agree with the owner's targeting hand.
+                if item == SPYGLASS
+                    && actor.acting == Hand::Off
+                    && actor
+                        .targeting_stack(aim.slot)
+                        .is_none_or(|s| s.id != SPYGLASS)
+                {
+                    return false;
+                }
                 if let Some(arrow) = actor.held(aim.slot).and_then(Stack::loaded_arrow) {
                     self.discharge(actor, aim, motion, arrow);
                     return true;
@@ -316,6 +335,9 @@ impl Life {
                         return true;
                     }
                     actor.guard_facing = [aim.direction[0], aim.direction[2]];
+                }
+                if item == SPYGLASS && actor.weapon.is_none() {
+                    actor.journal.use_item(SPYGLASS);
                 }
                 actor.weapon.get_or_insert(WeaponUse {
                     hand: actor.acting,

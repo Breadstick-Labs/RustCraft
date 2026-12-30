@@ -79,13 +79,17 @@ pub(super) fn melee(
         let feet = online[&target].player.feet;
         let input = &mut online.get_mut(&source).unwrap().input;
         // A peer intercepts the mine or attack before act_from can
-        // cancel the serving, including on the final bite.
+        // lower a spyglass or cancel the serving on the final bite.
+        if actor.using_spyglass(slot) {
+            input.command = Some(Command::CancelWeapon);
+        } else if attack {
+            input.command = None;
+        }
         actors.get_mut(&source).unwrap().interrupt_meal();
         input.edit = None;
         if !attack {
             continue;
         }
-        input.command = None;
         let attacker = actors.get_mut(&source).unwrap();
         attacker.swing = 6;
         let held = attacker.pack.items.belt[slot];

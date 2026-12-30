@@ -437,7 +437,7 @@ pub struct Explorer {
     falling: bool,
     #[serde(skip)]
     guard_facing: [f32; 2],
-    /// Zero is a guard, 1–21 a draw, 22–26 a rising shield, then spear
+    /// Zero is a guard or raised spyglass, 1–21 a draw, 22–26 a rising shield, then spear
     /// fatigue. Use main_pose and offhand_view to select the active hand.
     #[serde(default)]
     pub weapon_pose: Option<u8>,
@@ -3468,6 +3468,8 @@ impl Life {
         };
         if a.weapon.is_some_and(|held| {
             !held.matches(a, aim.slot)
+                || (held.item == combat::SPYGLASS
+                    && (mining || pressed || matches!(cmd, Some(Command::Eat))))
                 || (held.hand == Hand::Off && matches!(cmd, Some(Command::EndMeal)))
         }) || !matches!(a.station, Station::Closed)
             || matches!(
@@ -4083,9 +4085,7 @@ impl Life {
                 if held.is_some_and(|stack| self.use_throwable(a, aim, stack, player)) {
                     return Some(out);
                 }
-                if held.is_some_and(|s| s.id == 840 && s.valid()) {
-                    a.journal.use_item(840);
-                } else if let Some(s) = rocket {
+                if let Some(s) = rocket {
                     // In the air a grounded player has no launch face. A
                     // crossbow in the other hand can draw this rocket instead.
                     aim.hit?;

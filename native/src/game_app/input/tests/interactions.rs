@@ -1373,6 +1373,38 @@ fn armorer_click_and_touch_choose_by_press_stance_with_or_without_offhand() {
 }
 
 #[test]
+fn spyglass_press_and_release_reach_the_equipped_hand_once() {
+    for (left, food) in [(false, false), (true, false), (true, true)] {
+        let mut s = Session::with_stack(combat::SPYGLASS, 1);
+        if left {
+            s.explorer.gear.offhand = s.explorer.pack.items.belt[0].take();
+        }
+        if food {
+            s.explorer.pack.items.belt[0] = Some(Stack::one(297));
+            s.explorer.vitals.food = 20;
+        }
+        s.frame(vec![secondary(true)]);
+        for _ in 0..4 {
+            s.tick();
+            assert!(s.input.scoping && s.explorer.using_spyglass(0));
+            assert_eq!(s.explorer.main_pose(), (!left).then_some(0));
+            assert_eq!(
+                s.explorer.offhand_view().and_then(|s| s.pose),
+                left.then_some(0)
+            );
+            assert!(!s.explorer.blocking());
+            s.frame(vec![]);
+        }
+        s.frame(vec![secondary(false)]);
+        assert!(!s.input.scoping);
+        s.tick();
+        assert!(s.explorer.weapon_pose.is_none());
+        assert_eq!(s.explorer.journal.used[&combat::SPYGLASS], 1);
+        assert!(s.input.next_command().is_none());
+    }
+}
+
+#[test]
 fn offhand_mouse_use_is_one_press_and_one_release_even_after_a_pickup() {
     for id in ITEMS
         .iter()

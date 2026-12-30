@@ -835,10 +835,7 @@ impl Desktop {
             && matches!(self.menu, Menu::Play)
             && self.explorer.vitals.health > 0
             && self.explorer.station == Station::Closed
-            && self
-                .explorer
-                .targeting_stack(self.player.slot)
-                .is_some_and(|s| s.id == 840)
+            && self.explorer.using_spyglass(self.player.slot)
     }
 
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
