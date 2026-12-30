@@ -74,9 +74,16 @@ impl Life {
         };
         *dest = Some(offer.result);
         if offer.kind == Kind::Smithing
-            && a.pack.grid.slots[0].is_some_and(|s| s.id == crate::trim::TIDE)
+            && let Some(trim) = offer.result.trim()
         {
-            a.achieve(crate::progress::Goal::Trim);
+            use crate::progress::{Goal, checklists::TRIMS};
+            let template = trim.template();
+            if a.pack.grid.slots[0].is_some_and(|s| s.id == template) {
+                a.achieve(Goal::Trim);
+                if let Some(index) = TRIMS.iter().position(|&id| id == template) {
+                    a.criterion(Goal::TrimSet, index as u8);
+                }
+            }
         }
         for (slot, count) in a.pack.grid.slots.iter_mut().zip(offer.used) {
             for _ in 0..count {

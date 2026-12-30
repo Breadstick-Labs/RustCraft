@@ -105,6 +105,61 @@ fn frame(game: &Realm, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
 }
 
 #[test]
+fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
+    use rustcraft_survival::progress::Goal;
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "Lookout", None)?;
+    let [(_, mut viewer), (_, mut bystander)] = join(&mut game)?;
+    pen(&mut game, Creature::Ghast, Block::Air);
+    game.online
+        .get_mut(&SECOND)
+        .unwrap()
+        .player
+        .relocate([2.5, 116., 0.5]);
+    let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.entities.last_mut().unwrap().at[2] = -11.5;
+    for z in -13..=-3 {
+        for y in 116..=120 {
+            layer.world.set(0, y, z, Block::Air);
+        }
+    }
+    game.explorers.get_mut(&FIRST).unwrap().pack.items.belt[0] = Some(Stack::one(840));
+    // Using the scope facing away, then merely selecting it facing the
+    // target, are both insufficient. A new press can continue across ticks.
+    for (away, held, press, earns) in [
+        (true, true, true, false),
+        (false, false, false, false),
+        (true, true, true, false),
+        (false, true, false, true),
+    ] {
+        let input = Input {
+            scoping: held,
+            yaw: if away { std::f32::consts::PI } else { 0. },
+            command: press.then_some(Command::Use),
+            ..Default::default()
+        };
+        game.input(
+            &FIRST,
+            postcard::from_bytes(&postcard::to_allocvec(&input)?)?,
+        )?;
+        // Holding a button with an empty hand never identifies an entity.
+        game.input(
+            &SECOND,
+            Input {
+                scoping: true,
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        let view = frame(&game, &FIRST, &mut viewer)?;
+        let other = frame(&game, &SECOND, &mut bystander)?;
+        assert_eq!(view.explorer.journal.has(Goal::SpyGhast), earns);
+        assert!(!other.explorer.journal.has(Goal::SpyGhast));
+    }
+    Ok(())
+}
+
+#[test]
 fn breeding_credit_reaches_the_feeder_in_the_end_on_the_birth_tick() -> Result<()> {
     farm_trip(true)?;
     farm_trip(false)

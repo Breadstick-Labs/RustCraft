@@ -189,10 +189,61 @@ fn only_a_paid_smithing_trim_counts() {
     a.pack.cursor = Some(Stack::one(1));
     l.take_workshop(&mut w, &mut a, AIM.feet, offer, Target::Cursor);
     assert!(!a.journal.has(Goal::Trim));
+    assert_eq!(a.journal.count(Goal::TrimSet), 0);
     a.pack.cursor = None;
     l.take_workshop(&mut w, &mut a, AIM.feet, offer, Target::Cursor);
     assert!(a.journal.has(Goal::Trim));
+    assert_eq!(a.journal.count(Goal::TrimSet), 1);
     assert!(a.pack.cursor.unwrap().trim().is_some());
+}
+
+#[test]
+fn every_smithing_template_counts_but_only_eight_distinct_patterns_pay_the_challenge() {
+    let mut l = Life::default();
+    let mut w = World::new(7);
+    let mut a = Explorer::default();
+    let required = [
+        "Rib",
+        "Silence",
+        "Snout",
+        "Spire",
+        "Tide",
+        "Vex",
+        "Ward",
+        "Wayfinder",
+    ];
+    let mut missing = required.to_vec();
+    for id in crate::trim::TEMPLATES
+        .into_iter()
+        .chain([crate::trim::TIDE])
+    {
+        a.station = Station::Workshop(SITE, Kind::Smithing);
+        a.pack.cursor = None;
+        for (slot, item) in [id, 311, 388].into_iter().enumerate() {
+            a.pack.grid.slots[slot] = Some(Stack::one(item));
+        }
+        let offer = a.workshop().unwrap();
+        l.take_workshop(&mut w, &mut a, AIM.feet, offer, Target::Cursor);
+        let name = a.pack.cursor.unwrap().trim().unwrap().pattern();
+        assert_eq!(Some(name), crate::trim::pattern(id));
+        missing.retain(|&pattern| pattern != name);
+        assert!(a.journal.has(Goal::Trim));
+        assert_eq!(a.journal.has(Goal::TrimSet), missing.is_empty());
+        assert_eq!(
+            a.journal.remaining(Goal::TrimSet).collect::<Vec<_>>(),
+            missing
+        );
+        if !missing.is_empty() {
+            assert_eq!((a.gear.levels, a.gear.progress), (0, 0));
+        }
+        a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+    }
+    let mut reference = Explorer::default();
+    reference.gear.gain(150);
+    assert_eq!(
+        (a.gear.levels, a.gear.progress),
+        (reference.gear.levels, reference.gear.progress)
+    );
 }
 
 #[test]

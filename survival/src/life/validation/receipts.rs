@@ -787,6 +787,7 @@ fn every_inventory_criterion_checks_the_actual_inbound_item() {
         (4375, 0, Goal::SnifferEgg),
         (583, 0, Goal::DragonBreath),
         (122, 0, Goal::DragonEgg),
+        (842, 0, Goal::Elytra),
     ]
     .into_iter()
     .chain((306..=309).map(|id| (id, 0, Goal::IronArmor)))
@@ -828,11 +829,12 @@ fn every_inventory_criterion_checks_the_actual_inbound_item() {
         a.received_item(Stack { id, meta, count: 1 });
     }
     assert!(!a.journal.has(Goal::Stone));
-    for id in [680, 681, 693, 694, 695, 696, 697, 698, 699] {
+    for id in (680..=681).chain(693..=699).chain(730..=743) {
+        let mut a = Explorer::default();
         a.received_item(Stack::one(id));
         assert_eq!(a.journal.count(Goal::SalvageSherd), 1);
+        assert!(a.criterion(Goal::SalvageSherd, 0));
     }
-    assert!(a.criterion(Goal::SalvageSherd, 0));
 }
 
 #[test]

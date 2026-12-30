@@ -249,7 +249,8 @@ impl Life {
                 let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
                 if landed && let Some(owner) = blast.owner {
-                    self.recent_hits.credit(e.id, self.time, owner, true, e.health == 0);
+                    self.recent_hits
+                        .credit(e.id, self.time, owner, true, e.health == 0);
                     self.flowers.rose_mobs.remove(&e.id);
                     if e.health == 0 {
                         killed.push((e.clone(), owner));
@@ -289,7 +290,10 @@ impl Life {
                 Some((rocket_damage(w, hit.at, feet, stars), hit.owner))
             })
             .max_by_key(|&(damage, _)| damage);
-        if let Some((damage, owner)) = hit && damage > 0 && a.apply_hit(damage, 3, true) {
+        if let Some((damage, owner)) = hit
+            && damage > 0
+            && a.apply_hit(damage, 3, true)
+        {
             if owner.is_some() {
                 a.attacked_by(owner);
             }

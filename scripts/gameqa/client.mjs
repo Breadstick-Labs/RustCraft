@@ -193,7 +193,7 @@ async function savedSlot(page, afterDrink) {
   return slot + 1
 }
 
-async function exercise(page, url, sharp) {
+async function exercise(page, url, sharp, linux) {
   const settle = () => page.evaluate(() => new Promise(resolve => {
     let remaining = 8
     const frame = () => --remaining ? requestAnimationFrame(frame) : resolve()
@@ -318,6 +318,21 @@ async function exercise(page, url, sharp) {
   const timer = checkDrink(compact)
   const session = await page.context().newCDPSession(page)
   const box = await use.boundingBox()
+  // SwiftShader can take several seconds to present one frame. Bound the
+  // WebAssembly clock for this timed notice only. Keep the real input,
+  // browser animation frames, pixels, and wall-clock timeouts.
+  if (linux) await page.evaluate(() => {
+    let elapsed = performance.now()
+    let last = elapsed
+    performance.now = () => elapsed
+    const tick = time => {
+      if (!Object.hasOwn(performance, 'now')) return
+      elapsed += Math.min(100, Math.max(0, time - last))
+      last = time
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
   await session.send('Input.dispatchTouchEvent', {
     type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
   })
@@ -328,6 +343,7 @@ async function exercise(page, url, sharp) {
   await settle()
   if (!await use.isVisible() || await use.textContent() !== 'Drink') throw Error('Missing second Drink action')
   const after = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
+  if (linux) await page.evaluate(() => { delete performance.now })
   const award = checkDrink(after, true)
   await page.setViewportSize(viewport)
   await settle()
@@ -360,9 +376,9 @@ async function run(args) {
   let timer
   try {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: true })
-    page.setDefaultTimeout(30000)
+    page.setDefaultTimeout(linux ? 120000 : 30000)
     const failure = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error('Client timed out')), linux ? 300000 : 120000)
+      timer = setTimeout(() => reject(Error('Client timed out')), linux ? 900000 : 120000)
       page.on('pageerror', reject)
       page.on('console', message => {
         if (message.type() !== 'error') return
@@ -373,7 +389,7 @@ async function run(args) {
         reject(Error(message.text() + ' ' + source))
       })
     })
-    return await Promise.race([failure, exercise(page, url, sharp)])
+    return await Promise.race([failure, exercise(page, url, sharp, linux)])
   } finally {
     clearTimeout(timer)
     await browser.close()

@@ -529,14 +529,16 @@ powderWalk sleep beacon fullBeacon allPotions allEffects glowSign honeyHarvest s
 waxOn waxOff scrapeBulb driedGhast ancientSeeds heart bookshelfSignal trialVault ominousVault
 lodestone anchor meadowMusic sherdPot crafterCraft trimArmor enchantItem bastionLoot
 summonGolem summonWither respawnDragon avoidVibration safeLightning
+elytra spyParrot spyGhast spyDragon trimSet
 """.split()
 CHECKLISTS = dict(balancedDiet=40, salvageSherd=2, monsters=42, catCatalogue=11, wolfPack=9,
-                  breedAll=26, leashFrogs=3, overworldTour=57, netherTour=5)
+                  breedAll=26, leashFrogs=3, overworldTour=57, netherTour=5, trimSet=8)
 REWARDS = {
     40: ("blowback",),
     50: ("snipeSkeleton", "ghast", "bullseye", "catCatalogue", "wolfPack", "levitate"),
     100: ("balancedDiet", "netheriteArmor", "netheriteHoe", "monsters", "uneasyAlliance",
           "raidHero", "breedAll", "fastTravel", "allPotions"),
+    150: ("trimSet",),
     500: ("overworldTour", "netherTour"),
     1000: ("allEffects",),
 }
