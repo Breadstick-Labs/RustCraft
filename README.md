@@ -152,6 +152,7 @@ Use **Settings → Controls** to search by action, group or current key. Select 
 | Quick move in inventory | Shift-click | Shift-click |
 | Select a hotbar slot | 1–9 or wheel | 1–9 or wheel |
 | Open chat / start a command in any world | T or / | T or / |
+| Open or close achievements | L | L |
 | Toggle advanced item details | I | I |
 | Turn book pages | Page Up / Page Down | Page Up / Page Down |
 | Hide or show the HUD | F1 | H |
@@ -167,7 +168,7 @@ Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to t
 
 When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
 
-Open **Achievements** or **Statistics** from the pause menu. Expand a section and select an unfinished checklist to see what you still need. **Hide completed** keeps only the goals you have left. You can earn related achievements in any order. Each challenge pays its listed XP once, even if you complete several in the same turn.
+Press **L** to check achievements and press it again to return to play. You can also open **Achievements** or **Statistics** from the pause menu. Expand a section and select an unfinished checklist to see what you still need. **Hide completed** keeps only the goals you have left. **Paths** groups related goals into branches. You can earn them in any order. Each challenge pays its listed XP once, even if you complete several in the same turn.
 
 Inventory goals check your belt, bag, armor and offhand, including in Creative. For sets such as netherite armor, carry every piece at the same time. Crafting a workbench or stone pick and unpacking a diamond block also count as soon as you take the result. Collect logs and leather through play. Copying them from the Creative catalog skips those two collection goals.
 
