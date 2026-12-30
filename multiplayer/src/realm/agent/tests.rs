@@ -242,6 +242,40 @@ fn held_instruments_only_show_their_own_dial_or_survey_colors() -> Result<()> {
 }
 
 #[test]
+fn creative_agent_can_swap_a_compass_into_the_offhand_and_back() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open_with_rules(root.path(), "64", None, Mode::Creative, true)?;
+    let id = [8; 32];
+    realm.join(id, "Lin".into(), 1)?;
+    let mut send = |request: Value| -> Result<Value> {
+        let action: Action = serde_json::from_value(request)?;
+        action.validate()?;
+        assert!(realm.agent_input(&id, &action, 0)?);
+        realm.step();
+        realm.agent_view(&id, &action)
+    };
+    send(json!({"action":"inventory"}))?;
+    let choices = send(json!({"action":"search","text":"345"}))?;
+    let compass = &choices["choices"][0]["index"];
+    let equipped = send(json!({"action":"choose","index":compass,"slot":5}))?;
+    let label = &equipped["belt"][4];
+    assert!(label.as_str().unwrap().contains("Compass"));
+    assert!(send(json!({"action":"swap_hands"})).is_err());
+    send(json!({"action":"close"}))?;
+    let view = send(json!({"action":"swap_hands","slot":5}))?;
+    assert_eq!(&view["offhand"], label);
+    assert!(view["belt"][4].is_null());
+    assert!(view.get("compass_turn").is_some());
+    let palette = send(json!({"action":"inventory"}))?;
+    assert_eq!(&palette["offhand"], label);
+    send(json!({"action":"close"}))?;
+    let view = send(json!({"action":"swap_hands"}))?;
+    assert!(view["offhand"].is_null());
+    assert_eq!(&view["belt"][4], label);
+    Ok(())
+}
+
+#[test]
 fn only_the_owner_sees_the_offhand_map_or_centered_lodestone_bearing() -> Result<()> {
     use rustcraft_survival::life::Aim;
     let root = tempfile::tempdir()?;

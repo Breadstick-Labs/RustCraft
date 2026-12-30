@@ -202,6 +202,7 @@ fn command(
         }
         Mine | Attack if playing(actor) => Some(Command::Attack),
         Use if playing(actor) => Some(Command::Use),
+        SwapHands if playing(actor) => Some(Command::SwapHands),
         Drop if playing(actor) => Some(Command::Toss),
         Pick if playing(actor) && creative => Some(Command::PickBlock),
         Fly if playing(actor) && creative => Some(Command::ToggleFlight),
@@ -334,6 +335,7 @@ impl Realm {
             result["dimension"] = json!(format!("{dim:?}"));
             result["slot"] = json!(player.slot + 1);
             result["belt"] = json!(actor.pack.items.belt.map(menu::label));
+            result["offhand"] = json!(menu::label(actor.gear.offhand));
             let mut conditions = actor.condition_label().unwrap_or_default();
             for timer in layer.life.viewer_effects(actor).timers() {
                 if !conditions.is_empty() {

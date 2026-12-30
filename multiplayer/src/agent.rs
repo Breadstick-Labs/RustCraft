@@ -25,6 +25,7 @@ pub enum Verb {
     Respawn,
     Dismiss,
     Journal,
+    SwapHands,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -119,8 +120,8 @@ pub fn schema() -> Value {
         "type":"object","additionalProperties":false,
         "properties":{
             "action":{"type":"string","default":"play",
-                "enum":["play","mine","attack","use","drop","pick","fly","inventory","close","click","search","choose","enchant","write","chat","respawn","dismiss","journal"],
-                "description":"play = look/move/wait. journal shows achievements and statistics once. pick, fly, search and choose are Creative controls."},
+                "enum":["play","mine","attack","use","drop","pick","fly","swap_hands","inventory","close","click","search","choose","enchant","write","chat","respawn","dismiss","journal"],
+                "description":"play = look/move/wait. swap_hands exchanges the selected stack and offhand during play. journal shows achievements and statistics once. pick, fly, search and choose are Creative controls."},
             "ticks":{"type":"integer","minimum":1,"maximum":200,"description":"Hold play, mine or use for this many 20 Hz ticks, then release. Default 1 except mine, which holds while the mining bar is visible (up to 200)."},
             "turn":{"type":"number","minimum":-180,"maximum":180,"description":"Degrees right once; negative turns left."},
             "tilt":{"type":"number","minimum":-180,"maximum":180,"description":"Degrees up once; negative looks down."},

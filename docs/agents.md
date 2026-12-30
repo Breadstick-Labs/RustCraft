@@ -92,7 +92,7 @@ To try a complete group with Python 3.9+ and no external packages, run `python e
 - In a [wheat field](farming.md), look for `Ripe wheat` before harvesting. `Growing wheat` covers every green stage. Water depth and plant growth counters stay private.
 - `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable cake includes `slices` from 1 to 7. A reachable block can still require a different tool or valid placement support.
 - A meal or milk needs a held `use` with `ticks` set to 32. A shorter press cancels. Aim away from stations. Use a bed once, then wait with a neutral `play` for 101 ticks. The `activity` field shows ongoing eating, drinking or rest.
-- `belt` lists nine hotbar slots in order. `slot` starts at 1. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. `conditions` shows the same Poison, Hunger and Regen countdowns as the belt while they are active. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
+- `belt` lists nine hotbar slots in order. `slot` starts at 1. In play and the Creative palette, `offhand` shows the other stack or `null` for an empty hand. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. `conditions` shows the same Poison, Hunger and Regen countdowns as the belt while they are active. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
 
 ## Send controls
 
@@ -107,6 +107,7 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | `ticks` | 1–200 for play, mine or use. Default 1 except mine. With no movement, play waits, including while a station is open. |
 | `mine`, `attack` | Hold primary while the mining bar is active for up to 200 ticks, or tap primary once. An explicit mine duration keeps holding even after a break. |
 | `use`, `drop` | Use the selected item, place a block or open a station, or drop one selected item. Held placement repeats every four ticks. Held items that need a release receive one afterward. |
+| `swap_hands` | During play, exchange the selected stack and your offhand. For example, move a compass to your offhand to keep its bearing visible while carrying blocks. |
 | `inventory`, `close` | Open your pack or Creative palette. Close the current menu to return to play. |
 | `click` | Supply a `target` key shown in `slots`. Set `secondary:true` to split a stack or place one item. `cursor` shows what you carry. |
 | `search`, `choose` | In the Creative palette, search by `text` or numeric ID as text. Choose a returned `index`. |
