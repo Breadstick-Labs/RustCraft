@@ -72,10 +72,12 @@ impl Explorer {
     /// Ignore menu inputs and shared storage. Only wood and leather need an
     /// actual collection event in Creative, where slots can start with copies.
     pub fn recover_inventory_progress(&mut self) {
-        if self.marks.inventoried {
+        // A death-screen save can still hold drops. Respawn must clear
+        // these and reset XP before paying any historic crafting reward.
+        if self.marks.recovered.is_some() || self.vitals.health == 0 {
             return;
         }
-        self.marks.inventoried = true;
+        let before = self.journal.completed();
         let mut counts = self.inventory_counts();
         if self.mode == crate::progress::Mode::Creative {
             counts[Goal::Wood as usize] = 0;
@@ -95,6 +97,15 @@ impl Explorer {
                 self.record_receipt(goal);
             }
         }
+        self.marks.recovered = Some(self.journal.completed().without(before));
+    }
+
+    /// Keep recovered history out of chat even if recovery had to wait
+    /// for a respawn. Live receipts in the same turn are still public.
+    pub fn public_achievements(&self) -> crate::progress::Completed {
+        self.journal
+            .completed()
+            .without(self.marks.recovered.unwrap_or_default())
     }
 
     pub(in crate::life) fn holdings(&self) -> Holdings {
