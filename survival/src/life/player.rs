@@ -550,6 +550,19 @@ impl Life {
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
         debug_assert_eq!(actor.vitals.health, 0);
+        // Later turns in this tick must neither see this player in a
+        // spyglass nor include them in new construction events. Keep the
+        // shared positions stable for other slots and already queued credit.
+        if let Some(slot) = self
+            .growth_slots
+            .iter_mut()
+            .find(|s| s.owner == actor.owner)
+        {
+            slot.index = None;
+        }
+        if self.acting_player.is_some_and(|(id, ..)| id == actor.owner) {
+            self.acting_player = None;
+        }
         let killer = self.achievements.player_died(actor);
         self.shell_breath.remove(&actor.owner);
         actor.awake_ticks = 0;
