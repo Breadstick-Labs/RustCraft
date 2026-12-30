@@ -24,6 +24,8 @@ struct Sites {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct JourneyMarks {
     #[serde(skip)]
+    pub(super) steps: Option<super::vibration::Footsteps>,
+    #[serde(skip)]
     pub(super) recovered: Option<crate::progress::Completed>,
     #[serde(skip)]
     pub(super) slots: Option<Box<super::inventory::Holdings>>,
@@ -98,6 +100,7 @@ impl JourneyMarks {
         }
         self.lava = None;
         self.wind_sample = None;
+        self.steps = None;
     }
 
     fn structure(&mut self, world: &World, pos: [i32; 3]) -> Option<Goal> {

@@ -2199,6 +2199,9 @@ impl Life {
         moving: bool,
     ) {
         let inventory = a.passive_holdings();
+        // A held action can end between commands, e.g. an automatic
+        // crossbow load. Host damage can also activate a held totem.
+        let quiet_use = self.watch_use(a, Some(player));
         self.equip_dispensed_armor(a);
         a.visible_blindness(self.blindness(a.owner));
         a.horn_cooldown.tick();
@@ -2249,6 +2252,7 @@ impl Life {
             self.trample_field(w, a, player, soil, distance);
         }
         self.finish_rescue(a);
+        self.check_use(w, a, player.feet, quiet_use);
         if let Some(before) = inventory {
             before.changed(a, None);
         }
@@ -2317,6 +2321,9 @@ impl Life {
         a.weapon_pose = a.weapon_progress(self.time);
         let previous = a.last_position;
         self.frost_walk(w, a, feet, player.as_deref());
+        if a.quiet_motion(w, player.as_deref()) {
+            self.avoided_vibration(w, a, cell(feet));
+        }
         if a.mount.is_none() && a.vitals.health > 0 {
             let step = cell([feet[0], feet[1] - 0.01, feet[2]]);
             if let Some(surface) = w.loaded_block(step) {
@@ -2346,15 +2353,12 @@ impl Life {
                 };
                 if moving
                     && !surface.dampens_vibrations()
+                    && surface.is_solid()
+                    && player.as_ref().is_none_or(|p| !p.sneaking && p.grounded())
                     && a.last_position.is_some_and(|last| cell(last) != cell(feet))
                 {
-                    let step = surface.is_solid() && player.as_ref().is_none_or(|p| p.grounded());
-                    if player.as_ref().is_some_and(|p| p.sneaking) && (step || surface.is_water()) {
-                        self.avoided_vibration(w, a, cell(feet));
-                    } else if step {
-                        self.machines
-                            .vibrate_from(w, cell(feet), self.time, 1, Some(a.owner));
-                    }
+                    self.machines
+                        .vibrate_from(w, cell(feet), self.time, 1, Some(a.owner));
                 }
             }
         }
@@ -3306,6 +3310,7 @@ impl Life {
                     && !self.arrivals.contains_key(&a.owner)
                     && a.pack.matches_click(c))
         });
+        let quiet_use = self.watch_use(a, player);
         // An interruption cannot spend items or change stations before
         // a lethal starvation pulse. The valid serving settles in place.
         if mining || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse)) {
@@ -3343,23 +3348,10 @@ impl Life {
         };
         let view = player.map(|p| a.aiming_player(p));
         let before = cmd.map(|_| a.holdings()).or_else(|| a.passive_holdings());
-        let quiet_use = view
-            .as_ref()
-            .filter(|p| {
-                p.sneaking
-                    && a.vitals.health > 0
-                    && !a.journal.has(crate::progress::Goal::AvoidVibration)
-            })
-            .map(|_| self.quiet_use(a));
         self.acting_player = (a.vitals.health > 0).then_some((a.owner, aim.feet, a.body_height()));
         let mut result = self.resolve_action(w, a, aim, mining, cmd, view.as_ref());
         self.acting_player = None;
         self.achievements.deliver(a);
-        if let Some(quiet) = quiet_use
-            && self.used_quietly(a, quiet)
-        {
-            self.avoided_vibration(w, a, cell(aim.feet));
-        }
         if let Some(before) = before {
             before.changed(a, cmd);
         }
@@ -3421,6 +3413,7 @@ impl Life {
         );
         self.finish_rescue(a);
         a.sync_weapon(self.time, aim.slot);
+        self.check_use(w, a, aim.feet, quiet_use);
         // Resolve the press, release, hand changes and expiry before testing
         // this tick's view. Holding a scope needs no extra client input.
         if a.using_spyglass(aim.slot) {
