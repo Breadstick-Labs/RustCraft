@@ -181,12 +181,15 @@ impl Actor {
 }
 
 impl Contact {
-    /// Start a block burst a quarter block out from its impacted face.
     /// Match sub-block edges as well as complete voxel faces.
-    pub(super) fn wind_origin(&self, w: &World, velocity: Point) -> Point {
-        let mut point = self.at;
+    fn face(&self, w: &World, velocity: Point) -> Option<(usize, i32)> {
+        let mut face = None;
         let mut nearest = f32::INFINITY;
-        if let Some(shape) = collision(self.support, |p| w.loaded_block(p)) {
+        // Use the same conservative neighbor as a loaded sweep. A fence on
+        // a seam can have a visible near face while its far side is unknown.
+        if let Some(shape) = collision(self.support, |p| {
+            Some(w.loaded_block(p).unwrap_or(Block::Stone))
+        }) {
             for part in shape.parts() {
                 let d: Point = std::array::from_fn(|i| (self.at[i] - self.support[i] as f32) * 16.);
                 if (0..3)
@@ -206,13 +209,29 @@ impl Contact {
                     let gap = (d[i] - edge as f32).abs();
                     if gap < nearest {
                         nearest = gap;
-                        point = self.at;
-                        point[i] -= 0.25 * velocity[i].signum();
+                        face = Some((i, -velocity[i].signum() as i32));
                     }
                 }
             }
         }
+        face
+    }
+
+    /// Start a block burst a quarter block out from its impacted face.
+    pub(super) fn wind_origin(&self, w: &World, velocity: Point) -> Point {
+        let mut point = self.at;
+        if let Some((axis, step)) = self.face(w, velocity) {
+            point[axis] += 0.25 * step as f32;
+        }
         point
+    }
+
+    /// Fire goes in the adjacent cell, even when the face is inset.
+    pub(super) fn adjacent(&self, w: &World, velocity: Point) -> Option<Cell> {
+        let (axis, step) = self.face(w, velocity)?;
+        let mut p = self.support;
+        p[axis] = p[axis].checked_add(step)?;
+        Some(p)
     }
 
     pub(super) fn lodge(self, shot: &Entity, recoverable: bool) -> Lodged {
