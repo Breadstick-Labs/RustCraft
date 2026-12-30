@@ -163,6 +163,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
     ATLAS.get_or_init(|| {
         let mut sheet = image::RgbaImage::new(SPRITE_SIZE[0], SPRITE_SIZE[1]);
         gear::fabric(&mut sheet);
+        panels::install(&mut sheet);
         for def in rustcraft_survival::ITEMS
             .iter()
             .filter(|i| sprite_item(i.id))
@@ -560,7 +561,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         775 => materials::lapis(c),
         780..=796 => travel::bundle(c, id),
         816 => materials::armor_stand(c),
-        836 => operator::command_cart(c),
         837 => operator::debug_stick(c),
         260 | 322 => food::apple(c, id == 322),
         411..=413 | 415 | 423 | 424 | 701 | 720 => game_meals::draw(c, id),
@@ -730,30 +730,20 @@ fn draw(c: &mut Sprite, s: Stack) {
             let palette = crate::textures::reef::palette(meta);
             c.stamp([1, 15 - rows.len()], rows, &palette);
         }
-        408 => hopper::cart(c),
         324 => fittings::wood_door(
             c,
             rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),
         ),
         330 => fittings::iron_door(c),
         325..=327 | 335 | 523 | 652 => fittings::bucket(c, id),
-        328 | 342 | 343 | 407 => fittings::cart(c, id),
+        328 | 342 | 343 | 407 | 408 | 836 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
         526..=530 => barding::shell(c, s),
         515..=522 | 524 | 525 => aquatic::draw(c, id),
         331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
-        333 => fittings::boat(c),
-        632..=641 => {
-            fittings::boat(c);
-            c.line(
-                [3., 10.],
-                [12., 6.],
-                1.8,
-                crate::item_art::chest_wood(id - 10),
-            );
-        }
+        333 | 621..=641 => fittings::boat(c, id),
         644..=646 | 656 => resources::draw(c, id),
         647 => scrap::draw(c),
         // A single flared valve, tilted to show its violet lining.
@@ -791,27 +781,6 @@ fn draw(c: &mut Sprite, s: Stack) {
             c.line([5., 9.], [11., 4.], 2., [179, 175, 171]);
             c.circle([11., 4.], 2., [211, 210, 197]);
             c.circle([11., 4.], 1., [52, 43, 35]);
-        }
-        621..=631 => {
-            fittings::boat(c);
-            c.stamp(
-                [4, 1],
-                &[
-                    b"00000000",
-                    b"01111110",
-                    b"02222220",
-                    b"00033000",
-                    b"01133110",
-                    b"01111110",
-                    b"00000000",
-                ],
-                &[
-                    [49, 29, 18],
-                    crate::item_art::chest_wood(id),
-                    [211, 141, 64],
-                    [255, 225, 145],
-                ],
-            );
         }
         334 => fittings::leather(c),
         336 => materials::brick(c),

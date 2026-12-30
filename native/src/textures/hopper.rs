@@ -15,23 +15,25 @@ fn steel(face: u32, x: u32, y: u32) -> i16 {
     let rim = x.min(15 - x).min(y.min(15 - y));
     match face {
         1 => match rim {
-            0 if y == 0 || x == 0 => 105,
-            0 => 83,
-            1 => 70,
-            2 => 43,
-            3 => 33,
+            0 if y == 0 || x == 0 => 131,
+            0 => 90,
+            1 => 85,
+            2 if y == 2 || x == 2 => 56,
+            2 => 105,
+            3 => 25,
             _ if (6..=9).contains(&x) && (6..=9).contains(&y) => 16,
             _ => 25,
         },
         2 if rim >= 6 => 19,
         2 => 42,
         _ => match (x, y) {
-            (_, 0) => 90,
-            (_, 1) => 64,
+            (_, 0) => 108,
+            (_, 1) => 79,
             (2 | 13, 3) => 89,
             (2 | 13, 4) => 36,
-            (_, 5) => 44,
-            (_, 6 | 12) => 32,
+            (_, 5 | 11) => 35,
+            (_, 6 | 12) => 20,
+            (_, 7 | 13) => 85,
             (4 | 6, 7..=15) => 74,
             (11 | 9, 7..=15) => 45,
             (0 | 15, _) => 50,
@@ -47,7 +49,7 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
         for y in 0..16 {
             for x in 0..16 {
                 let swatch = pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0;
-                let metal = steel(face, x, y) + (grain(210, x, y) % 9) as i16 - 4;
+                let metal = steel(face, x, y) + (grain(210, x / 3, y) % 11) as i16 - 5;
                 let mut color = [255; 4];
                 for c in 0..3 {
                     let reflection = (i16::from(swatch[c]) - 160) / 7;

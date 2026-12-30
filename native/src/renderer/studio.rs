@@ -1011,6 +1011,18 @@ impl Stage {
         {
             framing.riders = [0; 2];
         }
+        // Leave room for both stowed blades and the full lid arc, even
+        // in square exports. A crew uses its own wider camera below.
+        if showcase
+            && framing.riders == [0; 2]
+            && let Some(kind) = stack.and_then(|s| VehicleKind::from_item(s.id))
+        {
+            if kind.boat() {
+                framing.zoom -= 0.29;
+            } else if kind == VehicleKind::ChestCart && angle > 0. {
+                framing.zoom -= 0.16;
+            }
+        }
         let (eye, view_proj) = camera(view, block, aspect, framing);
         let actor_block = block.filter(|b| {
             placed

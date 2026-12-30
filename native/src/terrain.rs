@@ -794,7 +794,7 @@ impl Vertex {
         self.set_uv([u / 16., v / 16.]);
     }
 
-    fn set_uv(&mut self, [u, v]: [f32; 2]) {
+    pub(crate) fn set_uv(&mut self, [u, v]: [f32; 2]) {
         let [r, g, b] = self.color.map(|c| (c * 255. + 0.5) as u8);
         let packed = u32::from_le_bytes([r, g, b, 0]);
         self.color = [u, v, -1. - packed as f32];

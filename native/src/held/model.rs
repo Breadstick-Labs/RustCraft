@@ -46,6 +46,10 @@ pub(crate) fn append(
                     }
                 }
             }
+            _ if stack.id == 724 => {
+                crate::ending::crystal(out, [0.; 3], 0.);
+                size *= 8.3;
+            }
             Grip::Bow => bow(out, pose),
             Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow().is_some()),
             Grip::Trident => avatars::projectiles::in_hand(out, true),

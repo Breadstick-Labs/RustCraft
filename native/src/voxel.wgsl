@@ -2938,6 +2938,11 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
         let painted = block_color(s, normal, base, 0., 0., true, Footprint(0., vec2(0.)));
         base = painted.rgb;
         alpha = painted.a;
+    } else if tile == 480u {
+        let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
+        if pixel.a < 0.5 { discard; }
+        base = pixel.rgb;
+        if s.color.z > 1.5 { return vec4(base, 1.); }
     } else if tile == 400u {
         base = skin_color(s, 0);
     }
@@ -3098,6 +3103,11 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
             discard;
         }
         base = pixel.rgb;
+        if s.color.z > 1.5 {
+            var lit = s;
+            lit.light = 512u;
+            return illuminate(lit, base, view, dist);
+        }
     } else if tile >= 400u && tile < 434u {
         base = skin_color(s, i32(tile - 400u));
     }

@@ -91,28 +91,74 @@ fn passage_beams_use_separate_colors_lengths_and_reset() {
     assert!(v.is_empty());
 }
 
-// Keep the rotating gem inside its target.
-fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32) {
-    let p = Vec3::from(at);
-    let ring: [Vec3; 6] = std::array::from_fn(|i| {
-        let (s, c) = (t + i as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
-        Vec3::new(s, 0., c)
-    });
-    let radius = 0.74;
-    let bright = [0.76, 1., 0.96];
-    for i in 0..6 {
-        let a = ring[i];
-        let b = ring[(i + 1) % 6];
-        let upper = |d: Vec3| p + d * radius + Vec3::Y * 0.09;
-        let lower = |d: Vec3| p + d * radius - Vec3::Y * 0.09;
-        let crown = [[0.27, 0.68, 0.89], [0.52, 0.88, 0.96], [0.55, 0.49, 0.91]][i % 3];
-        let base = [[0.27, 0.17, 0.54], [0.53, 0.32, 0.76]][i % 2];
-        triangle(v, [upper(a), upper(b), p + Vec3::Y * 0.93], crown);
-        triangle(v, [lower(b), lower(a), p - Vec3::Y * 0.85], base);
-        let start = v.len();
-        triangle(v, [lower(a), lower(b), upper(a)], bright);
-        triangle(v, [upper(a), lower(b), upper(b)], [0.29, 0.95, 0.90]);
-        projectiles::luminous(&mut v[start..]);
+// Spin the two open glass frames independently. Even the outer corners
+// stay inside the same target through a full turn.
+pub(crate) fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32) {
+    use crate::item_art::panels::Panel;
+    use glam::Quat;
+    let center = Vec3::from(at);
+    let start = v.len();
+    crate::avatars::cuboid(v, [0.; 3], 0., [0.; 3], [0.285; 3], [1.; 3]);
+    let spin = Quat::from_rotation_y(t * 1.5 + 0.53) * Quat::from_rotation_z(0.58);
+    for (face, quad) in v[start..].chunks_exact_mut(6).enumerate() {
+        let [x, y] = match face {
+            3 => [0., 0.],
+            2 => [8., 8.],
+            0 | 1 => [0., 8.],
+            _ => [8., 0.],
+        };
+        for (vertex, [u, w]) in
+            quad.iter_mut()
+                .zip([[0., 8.], [8., 8.], [8., 0.], [0., 8.], [8., 0.], [0., 0.]])
+        {
+            vertex.pos = (center + spin * Vec3::from(vertex.pos)).to_array();
+            Panel::Crystal.map(vertex, [x + u, y + w]);
+            // Sprite texels use xy only. Give the core its own light.
+            vertex.color[2] = 2.;
+        }
+    }
+    for (outer, radius, width, rotation) in [
+        (
+            false,
+            0.413,
+            0.031,
+            Quat::from_rotation_y(-t + 0.77) * Quat::from_rotation_x(0.66),
+        ),
+        (
+            true,
+            0.561,
+            0.057,
+            Quat::from_rotation_y(t + 0.23)
+                * Quat::from_rotation_z(0.26)
+                * Quat::from_rotation_x(0.31),
+        ),
+    ] {
+        for (i, axis) in Vec3::AXES.into_iter().enumerate() {
+            for a in [-radius, radius] {
+                for b in [-radius, radius] {
+                    let base = Vec3::AXES[(i + 1) % 3] * a + Vec3::AXES[(i + 2) % 3] * b;
+                    let offset = rotation * base;
+                    let end = rotation * axis * radius;
+                    let color = match (outer, offset.y > 0.) {
+                        (true, true) => [0.80, 0.96, 1.],
+                        (true, false) => [0.54, 0.76, 0.91],
+                        (false, true) => [0.73, 0.78, 1.],
+                        (false, false) => [0.58, 0.42, 0.85],
+                    };
+                    let first = v.len();
+                    spar(
+                        v,
+                        center + offset - end,
+                        center + offset + end,
+                        width,
+                        color,
+                    );
+                    if outer && offset.y > 0. {
+                        projectiles::luminous(&mut v[first..]);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -314,11 +360,27 @@ mod tests {
             let start = gems.len();
             crystal(&mut gems, [0.; 3], step as f32 * 0.1);
 
-            for face in gems[start..].as_chunks::<3>().0 {
-                let [a, b, c] = face.map(|v| Vec3::from(v.pos));
-                assert!((b - a).cross(c - a).dot(a) > 0.);
-                assert!([a, b, c].iter().any(|p| p.x.hypot(p.z) > 0.7));
+            let parts = gems[start..].as_chunks::<36>().0;
+            assert_eq!(parts.len(), 25);
+            // The core and all 24 rails are closed solids with their own
+            // windings. A rail facing the viewer must also have a back.
+            for (i, part) in parts.iter().enumerate() {
+                let center = part.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 36.;
+                if i == 0 {
+                    assert!(part.iter().all(|v| v.tile & 511 == 480));
+                } else {
+                    assert!(center.length() > 0.55);
+                }
+                for face in part.as_chunks::<3>().0 {
+                    let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+                    assert!((b - a).cross(c - a).dot(a - center) > 0.);
+                }
             }
+            assert!(
+                gems[start..]
+                    .iter()
+                    .any(|v| Vec3::from(v.pos).length() > 0.9)
+            );
         }
         assert!(!gems.is_empty());
         assert!(

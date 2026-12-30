@@ -1416,12 +1416,13 @@ impl Actors {
                 if matches!(kind, rustcraft_voxel::vehicles::VehicleKind::TntCart)
                     && entity.ride().flashes() % 2 == 1
                 {
+                    let (_, size) = crate::machine_art::cargo(kind).unwrap();
                     crate::avatars::cuboid(
                         vertices,
                         entity.at,
                         -yaw,
-                        [0., 0.36, 0.],
-                        [0.353; 3],
+                        [0., crate::machine_art::cart_top(kind) - size[1] * 0.5, 0.],
+                        size.map(|v| v * 0.5 + 0.003),
                         [1., 0.93, 0.78],
                     );
                 }

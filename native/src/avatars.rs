@@ -531,6 +531,14 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
         }
         return;
     }
+    if s.id == 724 {
+        let start = out.len();
+        crate::ending::crystal(out, [0.; 3], yaw);
+        for vertex in &mut out[start..] {
+            vertex.pos = (Vec3::from(at) + Vec3::from(vertex.pos) * 0.211).to_array();
+        }
+        return;
+    }
     // Dropped sprites bob above the floor. Both sides share
     // the same atlas as the hotbar, with the same cutouts and variant colors.
     let [u, v] = crate::item_art::sprite_origin(s).map(|n| n as f32);
