@@ -92,7 +92,7 @@ Leave both sides of a sign within reach if you want to write or dye both faces. 
 
 ## Dispensing equipment and supplies
 
-Point a dispenser at an empty armor slot on a player, armor stand or creature that can wear the piece. A pulse equips one piece without replacing existing gear. To avoid dressing the wrong visitor, keep the space in front clear until you are ready.
+Point a dispenser at an empty armor slot on a player, armor stand or creature that can wear the piece. A pulse equips one piece without replacing existing gear. A dispensed shield goes into a player’s empty offhand. If nobody can take it, the shield drops at the outlet. To avoid dressing the wrong visitor, keep the space in front clear until you are ready.
 
 - A boat or raft needs water at the outlet or one block below it and room for the hull.
 - A fire charge flies forward. TNT starts its fuse at the outlet. Flint and steel stays in the dispenser and wears out only on a successful use.

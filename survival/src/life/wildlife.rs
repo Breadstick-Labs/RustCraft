@@ -105,7 +105,7 @@ pub(super) struct Observer {
     motion: Point,
     hands: [Option<Stack>; 2],
     helmet: u16,
-    pub(super) empty_armor: [bool; 4],
+    empty_armor: [bool; 4],
     pub(super) active: bool,
     pub(super) vulnerable: bool,
     pub(super) position_only: bool,
@@ -144,6 +144,14 @@ impl Observer {
 
     fn holds(&self, item: u16) -> bool {
         self.offers(|s| s.id == item)
+    }
+
+    pub(super) fn equipment_vacant(&self, slot: Slot) -> bool {
+        match slot {
+            Slot::Offhand => self.hands[1].is_none(),
+            Slot::Armor(i) => self.empty_armor.get(usize::from(i)) == Some(&true),
+            _ => false,
+        }
     }
 
     pub(super) fn at(feet: Point) -> Self {

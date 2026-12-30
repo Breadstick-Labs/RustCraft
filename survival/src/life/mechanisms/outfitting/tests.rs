@@ -137,20 +137,78 @@ fn simultaneous_nozzles_reserve_one_piece_per_person_and_slot() {
         EAST,
         Stack::one(309)
     ));
+    let shield = Stack::one(combat::SHIELD);
+    let painted = shield.decorate_shield(Stack::ominous_banner()).unwrap();
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, painted));
+    assert!(life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, shield));
+    assert!(!life.dispense_equipment(&mut fittings, &players, &mut w, FRONT, EAST, shield));
     assert_eq!(
         fittings.iter().map(|f| f.owner).collect::<Vec<_>>(),
-        [22, 44, 22]
+        [22, 44, 22, 22, 44]
     );
     life.stage_armor(fittings);
     let (mut a, mut b) = (a, b);
     life.equip_dispensed_armor(&mut a);
     assert_eq!(a.gear.armor, [Some(piece), None, None, None]);
+    assert_eq!(a.gear.offhand, Some(shield));
     life.equip_dispensed_armor(&mut b);
+    assert_eq!(b.gear.offhand, Some(painted));
     assert_eq!(
         b.gear.armor,
         [Some(piece), None, None, Some(Stack::one(309))]
     );
     assert!(drops(&life).is_empty());
+}
+
+#[test]
+fn a_dispensed_shield_keeps_its_design_wear_and_work_in_the_offhand() {
+    let banner = Stack::ominous_banner();
+    let mut shield = Stack::one(combat::SHIELD);
+    shield.set_damage(17);
+    shield.record_work(2);
+    let mut spells = shield.spells();
+    spells.add(34, 3);
+    shield.enchant(spells);
+    let shield = shield.decorate_shield(banner).unwrap();
+    let (mut life, mut w, mut a, mut p) = rig(shield);
+    a.pack.items.belt[0] = Some(Stack::one(267));
+    pulse(&mut life, &mut w, &a, &p);
+    // A save before the owner's turn contains just the real pickup.
+    let saved: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(drops(&saved), [shield]);
+    assert!(saved.dispensed_armor.is_empty());
+    life.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(267)));
+    assert_eq!(a.gear.armor, [None; 4]);
+    assert_eq!(a.gear.offhand, Some(shield));
+    assert!(drops(&life).is_empty() && life.dispensed_armor.is_empty());
+    let restored: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+    assert_eq!(restored.gear.offhand, Some(shield));
+    let visible = restored.offhand_view().unwrap();
+    assert!(visible.valid());
+    assert_eq!(visible.stack.shield_banner(), Some(banner));
+    assert_eq!(visible.stack.damage(), 0);
+}
+
+#[test]
+fn a_busy_offhand_leaves_one_shield_at_the_outlet() {
+    let shield = Stack::one(combat::SHIELD);
+    let occupied = Some(Stack::one(262));
+    for already_held in [false, true] {
+        let (mut life, mut w, mut a, mut p) = rig(shield);
+        if already_held {
+            a.gear.offhand = occupied;
+        }
+        pulse(&mut life, &mut w, &a, &p);
+        assert_eq!(life.dispensed_armor.is_empty(), already_held);
+        a.gear.offhand = occupied;
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(a.gear.offhand, occupied);
+        a.gear.offhand = None;
+        life.equip_dispensed_armor(&mut a);
+        assert!(a.gear.offhand.is_none());
+        assert_eq!(drops(&life), [shield]);
+    }
 }
 
 #[test]
