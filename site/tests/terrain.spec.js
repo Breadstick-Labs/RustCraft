@@ -248,7 +248,9 @@ test.describe('touch display', () => {
       await expect(canvas).toHaveJSProperty('width', width * 3)
       await expect(canvas).toHaveJSProperty('height', height * 3)
       const size = [width, height].map(n => Math.ceil(n * 3 * 0.75))
-      await expect.poll(() => page.evaluate(() => window.worldSizes)).toContainEqual(size)
+      // The canvas can resize before the next WebGPU draw allocates its
+      // world texture, especially on the software renderer.
+      await expect.poll(() => page.evaluate(() => window.worldSizes), { timeout: 30000 }).toContainEqual(size)
       const slot = page.getByRole('button', { name: 'Hotbar slot 9' })
       await expect(slot).toBeInViewport({ ratio: 0.99 })
       await slot.tap()
