@@ -1204,10 +1204,12 @@ impl Machines {
         let directional = matches!(
             receiver,
             Some(
-                64
+                27
+                | 64
                 | 71
                 | 96
                 | 107
+                | 211
                 | 228
                 | 229
                 | 4163
@@ -1230,10 +1232,10 @@ impl Machines {
                 // also retain their use as gauges directly above a wire.
                 if level > 0
                     && source.is_some_and(|n| n.id == 55)
-                    // Commands and test markers sample circuits directly,
-                    // without registering a receiver node.
+                    // Legacy rail junctions, commands and test markers can
+                    // sample circuits without registering a receiver node.
                     && (directional || w.loaded_block(p).or_else(|| w.edited_block(p))
-                        .is_some_and(|b| matches!(b.launch_id(), 4394..=4396 | 4399)))
+                        .is_some_and(|b| matches!(b.launch_id(), 66 | 4394..=4396 | 4399)))
                     && ((d[1] < 0 && receiver != Some(96)) || (d[1] == 0 && !self.wire_end(w, q, d)))
                 {
                     return 0;
