@@ -24,10 +24,15 @@ impl TerrainRead {
 
 impl Mob {
     pub(super) fn terrain_read(self) -> TerrainRead {
-        if matches!(
-            self.kind,
-            Creature::CopperGolem | Creature::Creaking | Creature::Enderman | Creature::Endermite
-        ) || self.patrolling
+        if self.kind.is_display()
+            || matches!(
+                self.kind,
+                Creature::CopperGolem
+                    | Creature::Creaking
+                    | Creature::Enderman
+                    | Creature::Endermite
+            )
+            || self.patrolling
         {
             TerrainRead::Loaded
         } else {
@@ -204,7 +209,16 @@ impl Mob {
         if let Some(size) = self.cube_size() {
             return f32::from(size) * 0.325;
         }
-        if self.kind == Creature::Pig && self.young {
+        if self.kind.is_display() {
+            return if self.form.display_pose() == form::DisplayPose::Crouching {
+                self.kind.species().adult[2] - 0.35
+            } else {
+                self.kind.species().adult[2]
+            };
+        }
+        if self.young && self.infected {
+            0.67
+        } else if self.kind == Creature::Pig && self.young {
             0.40625
         } else if self.archer()
             || self.tusked()
@@ -242,6 +256,30 @@ impl Mob {
         }
     }
 
+    pub(super) fn touches_powder(self, w: &World) -> bool {
+        // Exclude touching faces. A head or a shoulder in snow counts even
+        // when the center of the feet is clear. Never generate a neighbor.
+        // Keep the extent until after flooring. At distant coordinates a
+        // single-precision sum can round a clear shoulder onto the next cell.
+        const INSET: f64 = 0.00001;
+        let [x, y, z] = self.at.map(f64::from);
+        let r = f64::from(self.radius()) - INSET;
+        let floor = |v: f64| v.floor() as i32;
+        let [x0, y0, z0] = [x - r, y + INSET, z - r].map(floor);
+        let [x1, y1, z1] = [x + r, y + f64::from(self.height()) - INSET, z + r].map(floor);
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                for y in y0..=y1 {
+                    let p = [x, y, z];
+                    if w.loaded_block(p).or_else(|| w.edited_block(p)) == Some(Block::PowderSnow) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn pressure_body(self) -> rustcraft_voxel::machines::PressureBody {
         rustcraft_voxel::machines::PressureBody::Creature {
             radius: self.radius(),
@@ -261,6 +299,10 @@ impl Mob {
         if let Some(size) = self.cube_size() {
             let side = f32::from(size) * 0.52;
             return (side * 0.5, side);
+        }
+        if self.kind.is_display() && self.form.display_pose() == form::DisplayPose::Crouching {
+            let [width, height, _] = self.kind.species().adult;
+            return (width / 2., height - 0.3);
         }
         if self.kind.fish() {
             return schools::dimensions(self.kind, self.form);
@@ -399,6 +441,9 @@ impl crate::life::Actor {
         let Some(mob) = self.collision_body() else {
             return;
         };
+        if mob.kind.is_display() {
+            return;
+        }
         let splitting = terminal
             && matches!(
                 self.body,
@@ -428,7 +473,7 @@ impl crate::life::Actor {
         let Some(mob) = self.collision_body() else {
             return;
         };
-        if mob.kind == Creature::Shulker {
+        if mob.kind == Creature::Shulker || mob.kind.is_display() {
             return;
         }
         let [x, y, z] = self.at;
@@ -456,6 +501,12 @@ impl crate::life::Actor {
 }
 
 impl ActorView {
+    /// Physical height of this particular resident. Name-tag poses use
+    /// the same changing dimensions as targeting and collision checks.
+    pub fn body_height(&self) -> Option<f32> {
+        self.collision_body().map(Mob::height)
+    }
+
     /// Bounds of visible flames, including young and variant bodies.
     pub fn flame_bounds(&self) -> Option<(f32, f32)> {
         if !self.on_fire() {
@@ -535,8 +586,6 @@ pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Poin
     }
     let top = if on_mud || floor == Block::SoulSand {
         -0.125
-    } else if occupant == Block::SnowLayer {
-        0.0625
     } else {
         0.
     };
@@ -552,14 +601,10 @@ pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Poin
             for level in y..=high[1] {
                 let b = w.get(x, level, z);
                 if b.is_fluid()
+                    || b.is_fire()
                     || matches!(
                         b,
-                        Block::Fire
-                            | Block::SoulFire
-                            | Block::NetherPortal
-                            | Block::EndPortal
-                            | Block::Cobweb
-                            | Block::Cactus
+                        Block::NetherPortal | Block::EndPortal | Block::Cobweb | Block::Cactus
                     )
                 {
                     return None;

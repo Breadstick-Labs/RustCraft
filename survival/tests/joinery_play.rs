@@ -132,6 +132,8 @@ fn actual_client_ray_selects_hatch_half_and_door_hinge() {
         (96, 0.75, true),
         (324, 0.25, true),
         (324, 0.75, false),
+        (330, 0.25, true),
+        (330, 0.75, false),
         (228, 0.25, true),
         (228, 0.75, false),
         (229, 0.25, false),
@@ -141,12 +143,23 @@ fn actual_client_ray_selects_hatch_half_and_door_hinge() {
         let mut player = Player::new(65);
         player.yaw = 0.;
         player.pitch = 0.;
-        let x = if matches!(id, 324 | 228) { offset } else { 0.5 };
+        let x = if matches!(id, 324 | 330 | 228) {
+            offset
+        } else {
+            0.5
+        };
         let y = if matches!(id, 96 | 229) { offset } else { 0.25 };
         player.relocate([15. + x, 110. + y - 1.62, 2.5]);
         w.set(15, 109, 0, Stone);
         w.set(15, 110, -1, Stone);
-        let s = held(id, if matches!(id, 228 | 229) { 7 } else { 12 });
+        let s = held(
+            id,
+            match id {
+                330 => 0,
+                228 | 229 => 7,
+                _ => 12,
+            },
+        );
         let target = placement::target(&mut w, &player, Some(s)).unwrap();
         assert_eq!(target.destination, LOW);
         let aim = Aim {
@@ -178,6 +191,55 @@ fn actual_client_ray_selects_hatch_half_and_door_hinge() {
             assert_eq!(placed.door_partner(LOW), Some((TOP, get(&mut w, TOP))));
         }
     }
+}
+
+#[test]
+fn iron_doors_swing_on_the_selected_hinge_only_under_power() {
+    let mut seen = std::collections::BTreeSet::new();
+    for side in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]] {
+        let original = IronDoor.facing(side.map(|v| v as f32));
+        assert!(!original.left_hinge());
+        let mut edges = Vec::new();
+        for left in [false, true] {
+            let (mut w, mut m) = (World::new(65), Machines::default());
+            let switch = [16, 111, 0];
+            let base = original.with_hinge(left);
+            w.set(15, 109, 0, Stone);
+            w.set(16, 110, 0, Stone);
+            device(&mut w, &mut m, LOW, base);
+            device(&mut w, &mut m, switch, Lever);
+            assert!(!m.interact(&mut w, TOP, 0));
+            assert_eq!(get(&mut w, LOW), base);
+            for (time, open) in [(1, true), (2, false)] {
+                assert!(m.interact(&mut w, switch, time));
+                m.tick(&mut w, time);
+                let low = get(&mut w, LOW);
+                let top = get(&mut w, TOP);
+                assert_eq!(low.door_partner(LOW), Some((TOP, top)));
+                assert_eq!(top.door_partner(TOP), Some((LOW, low)));
+                assert_eq!(low.mining_state(), base);
+                for b in [low, top] {
+                    assert!(seen.insert(b.state_id()));
+                    assert_eq!(b.fixture_side(), Some(side));
+                    assert_eq!(b.left_hinge(), left);
+                    assert_eq!(b.is_open_door(), open);
+                    assert_eq!(placement::pick(b), Some(held(330, 0)));
+                    assert_eq!(b.with_hinge(!left).with_hinge(left), b);
+                }
+                if open {
+                    edges.push(shape::at(low, [Air; 4], true).parts()[0].min);
+                    let mut bytes = Vec::new();
+                    w.snapshot().write_to(&mut bytes).unwrap();
+                    w = World::from_bytes(&bytes).unwrap();
+                    m = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+                    assert_eq!(get(&mut w, LOW), low);
+                    assert_eq!(get(&mut w, TOP), top);
+                }
+            }
+        }
+        assert_ne!(edges[0], edges[1]);
+    }
+    assert_eq!(seen.len(), 32);
 }
 
 #[test]
@@ -481,4 +543,38 @@ fn bamboo_plant_dressing_and_stripping_charge_once_and_only_on_success() {
         assert_eq!(use_at(&mut w, &mut life, &mut actor, p, next, toward), None);
         assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 1);
     }
+}
+
+#[test]
+fn six_ingots_make_three_iron_doors_and_each_placement_spends_one() {
+    let mut grid = rustcraft_survival::CraftGrid::default();
+    for i in [0, 1, 3, 4, 6, 7] {
+        grid.slots[i] = Some(Stack::one(265));
+    }
+    assert_eq!(grid.result(false), None);
+    let doors = grid.result(true).unwrap();
+    assert_eq!(doors, Stack::checked(330, 0, 3).unwrap());
+    assert_eq!(doors.stack_limit(), Some(64));
+    assert!(Stack::checked(330, 0, 65).is_none());
+    let mut life = Life::default();
+    let mut w = World::new(65);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(doors);
+    w.set(0, 115, -2, Stone);
+    w.set(0, 116, -2, Air);
+    w.set(0, 117, -2, Air);
+    let aim = Aim {
+        feet: [0.5, 116., 1.5],
+        hit: Some(([0, 115, -2], [0, 116, -2])),
+        direction: [0., -0.2, -1.],
+        slot: 0,
+        can_place: true,
+    };
+    life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Stack::checked(330, 0, 2));
+    let lower = w.get(0, 116, -2);
+    assert_eq!(
+        lower.door_partner([0, 116, -2]),
+        Some(([0, 117, -2], w.get(0, 117, -2)))
+    );
 }

@@ -1,6 +1,6 @@
 //! The public view describes one visible piece, never an inventory count,
 //! wear, enchantments or a storage ticket.
-use super::{Explorer, Stack, combat};
+use super::{Body, Creature, Explorer, Life, Stack, combat};
 use crate::EquipmentKind;
 
 /// An action addresses a hand. The selected hotbar index always stays a
@@ -14,6 +14,13 @@ pub enum Hand {
 
 impl Hand {
     pub const BOTH: [Self; 2] = [Self::Main, Self::Off];
+
+    pub(super) const fn other(self) -> Self {
+        match self {
+            Self::Main => Self::Off,
+            Self::Off => Self::Main,
+        }
+    }
 }
 
 pub(super) const LEFT: u8 = 0x80;
@@ -28,15 +35,14 @@ pub struct Offhand {
 impl Offhand {
     fn appearance(mut stack: Stack) -> Stack {
         stack.count = 1;
-        if stack.is_named_pond() {
-            return stack.pond_display();
-        }
-        if stack.has_payload()
-            || stack.id == 358
-            || crate::item(stack.id).is_some_and(|d| d.wear > 0)
-        {
+        stack = stack.public_cargo();
+        if stack.id == 403 || crate::item(stack.id).is_some_and(|d| d.wear > 0) {
             let loaded = stack.loaded_arrow().is_some();
-            stack.meta = 0;
+            let tint = stack.leather_tint().or_else(|| stack.wolf_tint());
+            stack.meta = stack.trim_bits() | stack.shield_bits();
+            if let Some(rgb) = tint {
+                stack = stack.with_armor_tint(rgb).unwrap_or(stack);
+            }
             if loaded {
                 stack.load_arrow(Stack::one(262));
             }
@@ -64,7 +70,74 @@ impl Offhand {
     }
 }
 
+impl Life {
+    // An empty press normally stops at a parrot, mount or stand. Give a
+    // matching offer to the existing hand dispatcher before that happens.
+    // A player who can ride, issue a pet order or take an equipped piece
+    // still gets that action first. At a market the stance selects a row.
+    pub(super) fn secondary_offer(
+        &self,
+        world: &super::World,
+        actor: &Explorer,
+        aim: super::Aim,
+        index: usize,
+        player: Option<&super::Player>,
+    ) -> bool {
+        let Some(item) = actor.gear.offhand.filter(|s| s.valid()) else {
+            return false;
+        };
+        let target = &self.entities[index];
+        if target.health == 0 || actor.weapon.is_some() {
+            return false;
+        }
+        match target.body {
+            Body::Creature(Creature::Villager) => {
+                self.villager_payment(world, actor, aim, index, item, player)
+            }
+            Body::Creature(Creature::WanderingTrader) => {
+                self.trader_payment(actor, aim.slot, target.id, item)
+            }
+            _ if player.is_some_and(|p| p.sneaking) => false,
+            Body::Creature(Creature::Parrot) => {
+                !self.environment.owner.contains_key(&target.id)
+                    && Creature::Parrot.accepts_food_stack(item)
+            }
+            Body::Young(kind) if kind.horse_mount() => kind.accepts_food_stack(item),
+            Body::Creature(Creature::Strider) => {
+                (item == Stack::one(329) || Creature::Strider.accepts_food_stack(item))
+                    && self
+                        .horse_tack(target.id)
+                        .is_none_or(|t| t.saddle.is_none())
+            }
+            Body::Creature(Creature::ArmorStand) => {
+                item.armor_slot().is_some()
+                    && self
+                        .displays
+                        .get(&target.id)
+                        .is_none_or(|d| d.stacks().next().is_none())
+            }
+            _ => false,
+        }
+    }
+}
+
 impl Explorer {
+    /// Feedback and held actions belong to the hand that took the press.
+    /// A pickup into the other hand cannot move a meal or weapon between them.
+    pub fn interaction_stack(&self, slot: usize) -> Option<Stack> {
+        self.stack_in(self.interaction.hand, slot)
+    }
+
+    /// An offhand repeat keeps its own shape even if a pickup fills the
+    /// selected slot. A fresh click always evaluates main-hand priority.
+    pub fn targeting_for_use(&self, slot: usize, repeat: bool) -> Option<Stack> {
+        if repeat && self.interaction.hand == Hand::Off {
+            self.interaction_stack(slot)
+        } else {
+            self.targeting_stack(slot)
+        }
+    }
+
     /// Client and host must agree on the placement shape and liquid ray.
     /// Main-hand blocks, vessels and special surface targets retain priority.
     pub fn targeting_stack(&self, slot: usize) -> Option<Stack> {
@@ -72,7 +145,7 @@ impl Explorer {
         if main.is_some_and(|s| {
             !s.valid()
                 || crate::placement::block(s).is_some()
-                || matches!(s.id, 325 | 326 | 327 | 333 | 374 | 383 | 621..=641 | 4374)
+                || matches!(s.id, 325 | 326 | 327 | 333 | 374 | 383 | 621..=641 | 679 | 780..=796 | 800..=816 | 820..=842 | 844..=846 | 4374)
                 || combat::holdable(s.id)
                 || super::consumable_stack(s)
         }) {
@@ -102,6 +175,15 @@ impl Explorer {
             Hand::Main => self.pack.items.belt.get(slot).copied().flatten(),
             Hand::Off => self.gear.offhand,
         }
+    }
+
+    /// Secondary use depends on both hands. An empty main hand must not
+    /// open a menu before the offhand can act against the selected face.
+    pub(super) fn sneaking_with_item(&self, slot: usize, player: Option<&super::Player>) -> bool {
+        player.is_some_and(|p| p.sneaking)
+            && Hand::BOTH
+                .into_iter()
+                .any(|hand| self.stack_in(hand, slot).is_some())
     }
 
     pub(crate) fn held(&self, slot: usize) -> Option<Stack> {

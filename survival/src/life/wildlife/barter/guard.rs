@@ -11,7 +11,8 @@ impl Life {
         player: Option<&Player>,
         opening: bool,
     ) {
-        if actor.mode == crate::progress::Mode::Creative
+        if self.rules.difficulty == Difficulty::Peaceful
+            || actor.mode == crate::progress::Mode::Creative
             || actor.vitals.health == 0
             || actor.journey.ending == crate::encounter::Ending::Reading
         {

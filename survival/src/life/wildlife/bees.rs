@@ -205,7 +205,7 @@ impl Forager {
                 |point| Plan::go(Goal::Pursue, point, 0.16).within(0.49),
             );
         }
-        if let Some(player) = s.visible_player(w, 10., |p| p.bee_lure) {
+        if let Some(player) = s.visible_player(w, 10., |p| p.offers(food)) {
             return Plan::go(Goal::Follow, above(player.feet, 0.3), 0.12).within(1.3);
         }
         if self.spent == 0 {

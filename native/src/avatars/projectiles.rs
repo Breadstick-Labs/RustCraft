@@ -10,6 +10,7 @@ use rustcraft_survival::{
 };
 use std::sync::OnceLock;
 
+mod fireworks;
 mod magic;
 pub(crate) use magic::casting;
 
@@ -25,6 +26,8 @@ enum Model {
     BrownEgg,
     Pearl,
     Splash,
+    Experience,
+    Rocket,
     Ghast,
     Blaze,
     Eye,
@@ -65,6 +68,12 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
             },
             velocity,
         ),
+        Body::Thrown {
+            item: rustcraft_survival::fireworks::ROCKET,
+            velocity,
+        } => {
+            return fireworks::draw(vertices, e, velocity);
+        }
         Body::Thrown { item, velocity } => (
             match item {
                 262 => Model::Arrow,
@@ -75,6 +84,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
                 },
                 368 => Model::Pearl,
                 373 => Model::Splash,
+                841 => Model::Experience,
                 51 => Model::Ghast,
                 377 => Model::Blaze,
                 _ => Model::Snowball,
@@ -276,7 +286,9 @@ impl Model {
                 Self::SkeletonArrow => arrow(&mut mesh, true, None),
                 Self::Ghast => fireball(&mut mesh, false),
                 Self::Blaze => fireball(&mut mesh, true),
-                Self::Splash => splash(&mut mesh, None),
+                Self::Splash => splash(&mut mesh, None, false),
+                Self::Experience => splash(&mut mesh, None, true),
+                Self::Rocket => fireworks::shell(&mut mesh),
                 Self::Snowball
                 | Self::GolemSnowball
                 | Self::IceBall
@@ -521,7 +533,7 @@ fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
             if form == Delivery::Tipped {
                 arrow(&mut mesh, false, Some(ProjectileInk::Coated(f)));
             } else {
-                splash(&mut mesh, Some((f, form)));
+                splash(&mut mesh, Some((f, form)), false);
             }
         }
         mesh
@@ -694,6 +706,7 @@ fn splash(
         rustcraft_survival::alchemy::Formula,
         rustcraft_survival::alchemy::Delivery,
     )>,
+    experience: bool,
 ) {
     // Original projectiles have no associated dose. Preserve the violet
     // glass in old worlds and ungraded Studio shots.
@@ -713,7 +726,9 @@ fn splash(
     // Each row starts a band of glass, fluid or cork, bottom to top.
     let uncraftable =
         recipe.is_some_and(|(f, _)| f.kind() == rustcraft_survival::alchemy::Kind::Uncraftable);
-    let [base, dose, rim] = if let Some((f, _)) = recipe {
+    let [base, dose, rim] = if experience {
+        [[0.08, 0.34, 0.34], [0.38, 0.83, 0.25], [0.90, 1., 0.43]]
+    } else if let Some((f, _)) = recipe {
         let dye = item_art::solution(f).map(|n| f32::from(n) / 255.);
         [dye.map(|v| v * 0.62), dye, dye.map(|v| v * 0.68 + 0.32)]
     } else {
@@ -1121,6 +1136,8 @@ mod tests {
             Model::BrownEgg,
             Model::Pearl,
             Model::Splash,
+            Model::Experience,
+            Model::Rocket,
             Model::Ghast,
             Model::Blaze,
             Model::WindCharge,

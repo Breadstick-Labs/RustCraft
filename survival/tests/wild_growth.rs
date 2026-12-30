@@ -43,6 +43,8 @@ fn harvest(w: &mut World, block: Block, tool: Option<Stack>, t: u64) -> Vec<Stac
 #[test]
 fn wild_growth_states_have_one_clean_portable_item_each() {
     for (key, b, count) in [
+        ("brown_mushroom_block", BrownMushroomBlock, 64),
+        ("red_mushroom_block", RedMushroomBlock, 64),
         ("chorus_flower", ChorusFlower, 6),
         ("chorus_plant", ChorusPlant, 1),
         ("mushroom_stem", MushroomStem, 64),
@@ -64,6 +66,38 @@ fn wild_growth_states_have_one_clean_portable_item_each() {
                 matches!(pose.chorus_age(), Some(0..=4))
             );
         }
+    }
+}
+
+#[test]
+fn wild_growth_placed_caps_join_across_chunk_edges_and_pick_clean_items() {
+    for cap in [BrownMushroomBlock, RedMushroomBlock] {
+        let mut w = World::new(43);
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        let s = Stack::one(cap.launch_id());
+        a.pack.items.belt[3] = Some(Stack { count: 2, ..s });
+        w.set(15, 115, 0, Stone);
+        w.set(15, 116, 0, Air);
+        w.set(16, 116, 0, Air);
+        l.act(
+            &mut w,
+            &mut a,
+            aim([15, 115, 0], P),
+            false,
+            Some(Command::Use),
+        );
+        assert_eq!(a.pack.items.belt[3], Some(s));
+        assert_eq!(w.get(15, 116, 0).mushroom_pores(), Some(0));
+        let q = [16, 116, 0];
+        l.act(&mut w, &mut a, aim(P, q), false, Some(Command::Use));
+        assert_eq!(a.pack.items.belt[3], None);
+        assert_eq!(w.get(15, 116, 0).mushroom_pores(), Some(2));
+        assert_eq!(w.get(16, 116, 0).mushroom_pores(), Some(1));
+        assert!(l.change(&mut w, q, Air));
+        let remaining = w.get(15, 116, 0);
+        assert_eq!(remaining.mushroom_pores(), Some(2));
+        assert_eq!(placement::pick(remaining), Some(s));
     }
 }
 
@@ -131,6 +165,24 @@ fn wild_growth_mining_through_popped_fruit_and_silk_without_fortune() {
         harvest(&mut w, Block::mushroom_stem(63), silk, 0),
         [Stack::one(4303)]
     );
+    for cap in [BrownMushroomBlock, RedMushroomBlock] {
+        for mask in 0..64 {
+            let b = cap.with_mushroom_pores(mask);
+            assert!(shape::at(b, [Air; 4], true).full());
+            assert_eq!(placement::pick(b), Some(Stack::one(cap.launch_id())));
+        }
+        let joined = cap.with_mushroom_pores(63);
+        assert_eq!(
+            harvest(&mut w, joined, silk, 0),
+            [Stack::one(cap.launch_id())]
+        );
+        for tick in 0..9 {
+            assert_eq!(
+                harvest(&mut w, joined, None, tick),
+                harvest(&mut w, cap, None, tick)
+            );
+        }
+    }
     assert_eq!(harvest(&mut w, ShelfMushroom, None, 0), [Stack::one(4304)]);
     assert_eq!(
         harvest(&mut w, Block::shelf_mushroom(2, true), silk, 0),

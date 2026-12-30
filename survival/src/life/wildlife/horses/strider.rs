@@ -97,7 +97,7 @@ impl Horse {
         let Some(rider) = self
             .strider_rider(s.now)
             .and_then(|owner| s.player(owner))
-            .filter(|p| p.fungus_rod)
+            .filter(|p| p.holds(707))
         else {
             return false;
         };

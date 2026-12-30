@@ -198,6 +198,22 @@ impl Explorer {
         true
     }
 
+    fn held_rocket(&self, slot: usize) -> bool {
+        self.stack_in(self.acting.other(), slot)
+            .is_some_and(|s| s.id == crate::fireworks::ROCKET && s.valid())
+    }
+
+    fn crossbow_ammunition(&mut self, slot: usize) -> Option<Stack> {
+        if !self.held_rocket(slot) {
+            return self.ammunition(false);
+        }
+        let source = self.acting.other();
+        if self.mode == crate::progress::Mode::Creative {
+            return self.stack_in(source, slot).map(|s| Stack { count: 1, ..s });
+        }
+        crate::inventory::take_one(self.stack_in_mut(source, slot))
+    }
+
     pub fn melee_damage(&self, base: u8) -> u8 {
         if self.falling && !self.blocking() && !self.protected_from_falls() {
             base.saturating_add(base / 2)
@@ -218,7 +234,7 @@ impl Life {
             if actor
                 .held(held.slot)
                 .is_some_and(|s| s.id == 532 && s.loaded_arrow().is_none() && s.valid())
-                && let Some(arrow) = actor.ammunition(false)
+                && let Some(arrow) = actor.crossbow_ammunition(held.slot)
                 && let Some(tool) = actor.held_mut(held.slot)
             {
                 tool.load_arrow(arrow);
@@ -233,18 +249,31 @@ impl Life {
         }
         a.weapon = None;
         let creative = a.mode == crate::progress::Mode::Creative;
+        let height = a.eye_height(false);
         let slot = a.held_mut(aim.slot);
         if let Some(tool) = slot {
             tool.unload_arrow();
         }
-        if !creative {
-            crate::use_tool(slot, self.time);
-        }
         let mut origin = aim.feet;
-        origin[1] += a.eye_height(false) - 0.1;
+        origin[1] += height - 0.1;
+        if arrow.id == crate::fireworks::ROCKET {
+            if !creative {
+                crate::equipment::spend_tool_points(slot, 3, self.time);
+            }
+            let velocity = self.projectile_velocity(aim.direction, 1.6, 1., motion);
+            self.fire_rocket(arrow, origin, velocity, Some(a.owner));
+            a.journal.use_item(532);
+            return;
+        }
+        if !creative {
+            crate::use_tool(a.held_mut(aim.slot), self.time);
+        }
         let velocity = std::array::from_fn(|i| aim.direction[i] * 3.15 + motion[i]);
         let id = self.launch_projectile(origin, velocity, 262, Some(a.owner));
         self.drawn_arrows.insert(id, (true, !creative));
+        if creative {
+            self.arrow_flights.entry(id).or_default().creative_shot = true;
+        }
         if arrow.id != 262 {
             self.alchemy.payloads.insert(id, arrow);
         }
@@ -277,6 +306,7 @@ impl Life {
                     crate::equipment(item).kind,
                     crate::EquipmentKind::Bow | crate::EquipmentKind::Crossbow
                 ) && actor.mode != crate::progress::Mode::Creative
+                    && !(item == 532 && actor.held_rocket(aim.slot))
                     && actor.arrow_slot().is_none()
                 {
                     return true;
@@ -349,6 +379,9 @@ impl Life {
                 );
                 let physical = !(creative || infinity && ammo.id == 262);
                 self.drawn_arrows.insert(id, (ticks == 1., physical));
+                if creative {
+                    self.arrow_flights.entry(id).or_default().creative_shot = true;
+                }
                 if weapon.spells().0 != 0 {
                     self.arrow_flights.entry(id).or_default().bow =
                         arrows::flight::BowShot::capture(weapon, self.entities.last_mut().unwrap());

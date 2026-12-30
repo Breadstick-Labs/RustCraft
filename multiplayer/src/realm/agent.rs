@@ -74,7 +74,7 @@ fn command(
         Search if menu::palette(actor) => None,
         Choose if matches!(actor.station, Station::Loom(_) | Station::Cartography(..)) => {
             use rustcraft_survival::{
-                stations::{Finish, map_action, preview},
+                stations::{Finish, map_action, weave},
                 stonecutting::Target,
             };
             let grid = &actor.pack.grid.slots;
@@ -86,14 +86,14 @@ fn command(
                 Station::Loom(p) => {
                     let pattern = u8::try_from(index)?;
                     ensure!(
-                        preview(input, pattern).is_some(),
+                        weave(input, pattern, grid[2]).is_some(),
                         "Choose a valid banner pattern"
                     );
                     (p, pattern)
                 }
                 Station::Cartography(p, info) => {
                     ensure!(
-                        index == 1 && map_action(info, grid[1]).is_some(),
+                        index == 1 && map_action(info, grid[0], grid[1]).is_some(),
                         "Choose a valid map operation"
                     );
                     (p, 0)
@@ -158,9 +158,19 @@ fn command(
         Enchant if matches!(actor.station, Station::Enchant(_)) => {
             ensure!((1..=3).contains(&index), "Choose enchantment offer 1..3");
             ensure!(
-                actor.pack.cursor.is_some()
-                    && actor.gear.levels >= u32::from(actor.gear.offers[index as usize - 1]),
-                "Pick up equipment and check level cost"
+                actor
+                    .gear
+                    .enchant_preview(index as u8 - 1, actor.pack.cursor)
+                    .is_some(),
+                "No enchantment for that item and price"
+            );
+            ensure!(
+                actor.gear.levels >= u32::from(actor.gear.offers[index as usize - 1]),
+                "Check level cost"
+            );
+            ensure!(
+                actor.lapis_count() >= u16::from(actor.enchant_lapis_costs()[index as usize - 1]),
+                "Collect enough lapis lazuli for that offer"
             );
             Some(
                 actor
@@ -224,7 +234,7 @@ impl Realm {
         } else if a.action == Verb::Mine && a.ticks.is_none() && actor.progress <= 0. {
             return Ok(false);
         }
-        let held = actor.pack.items.belt[player.slot];
+        let held = actor.interaction_stack(player.slot);
         let release = n == a.ticks();
         if release {
             if a.action != Verb::Use {
@@ -258,8 +268,12 @@ impl Realm {
             input.descend = a.sneak;
             player.sneaking = a.sneak && !actor.flying;
             if matches!(a.action, Verb::Mine | Verb::Attack) {
-                input.edit =
-                    placement::target(&mut layer.world, &player, held).map(|t| Edit::Mine(t.hit.0));
+                input.edit = placement::target(
+                    &mut layer.world,
+                    &player,
+                    actor.targeting_stack(player.slot),
+                )
+                .map(|t| Edit::Mine(t.hit.0));
             }
         }
         let inbox = p.inbox.get_mut().expect("player inbox");
@@ -288,16 +302,20 @@ impl Realm {
                 .iter()
                 .filter(|(key, _)| *key != id && self.explorers[*key].journey.dimension == dim)
                 .map(|(_, p)| &p.player);
-            let held = actor.pack.items.belt[player.slot].map(|s| s.id);
-            let mut view = sight::view(layer, player, peers, held);
-            menu::instrument(&mut view, layer, player, actor, held);
-            let block = player
-                .target(&mut layer.world)
-                .map_or(rustcraft_voxel::Block::Air, |hit| {
-                    layer.world.get(hit.cell.x, hit.cell.y, hit.cell.z)
-                });
-            if let Some((title, detail)) = actor.millwater_hint(&layer.world, player.feet, block) {
-                view["millwater"] = json!({"title":title, "detail":detail});
+            let mut view = sight::view(layer, player, peers, actor.targeting_stack(player.slot));
+            if let Some(held) = actor.navigation_stack(player.slot) {
+                menu::instrument(&mut view, layer, player, actor, held);
+            } else {
+                let block = player
+                    .target(&mut layer.world)
+                    .map_or(rustcraft_voxel::Block::Air, |hit| {
+                        layer.world.get(hit.cell.x, hit.cell.y, hit.cell.z)
+                    });
+                if let Some((title, detail)) =
+                    actor.millwater_hint(&layer.world, player.feet, block)
+                {
+                    view["millwater"] = json!({"title":title, "detail":detail});
+                }
             }
             view["screen"] = json!("play");
             let activity = actor.interaction.activity.label();

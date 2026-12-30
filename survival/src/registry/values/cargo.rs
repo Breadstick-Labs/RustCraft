@@ -11,6 +11,25 @@ const LAYERS: [Dimension; 3] = [Dimension::Overworld, Dimension::Nether, Dimensi
 
 pub(super) fn write(out: &mut impl Write, base: Stack, kind: Kind) -> io::Result<()> {
     match kind {
+        Kind::ExplorerMap => {
+            let kind = base.explorer_landmark().expect("explorer map");
+            for target in [
+                [-15_999_999, 1],
+                [0, 0],
+                [239, -151],
+                [15_999_999, -15_999_999],
+            ] {
+                let stack = base.mark_map(target).expect("mark map");
+                let Some(Value::ExplorerMap(Some(pos))) = stack.components() else {
+                    unreachable!()
+                };
+                writeln!(
+                    out,
+                    "route {} {kind:?} {} {} {}",
+                    stack.id, stack.meta, pos[0], pos[1]
+                )?;
+            }
+        }
         Kind::Map => {
             for map in [base, Stack { meta: 1, ..base }]
                 .into_iter()
@@ -54,6 +73,20 @@ pub(super) fn write(out: &mut impl Write, base: Stack, kind: Kind) -> io::Result
             }
             tickets(out, Stack { meta: 8, ..base }, kind)?;
         }
+        Kind::Bundle => {
+            tickets(out, base, kind)?;
+            let ticket = PayloadId::issue(&mut 0, Dimension::Nether).unwrap();
+            for used in 1..=64 {
+                let bundle = Stack::packed_bundle(base.id, ticket, used);
+                writeln!(
+                    out,
+                    "bundle {} {used} {} {}",
+                    bundle.id,
+                    bundle.meta,
+                    bundle.bundle_weight().unwrap()
+                )?;
+            }
+        }
         Kind::Book | Kind::NameTag | Kind::Shulker | Kind::Hive => tickets(out, base, kind)?,
         _ => unreachable!(),
     }
@@ -78,6 +111,7 @@ pub(super) fn payload(
     ticket: u64,
 ) -> io::Result<()> {
     let stack = match kind {
+        Kind::Bundle => Stack::packed_bundle(base.id, PayloadId::read(ticket).unwrap(), 39),
         Kind::Hive => Stack::carried_hive(base.id, 3, 2, ticket),
         Kind::FishBucket | Kind::Pond => base.with_pond_ticket(ticket),
         _ => Stack {
@@ -90,6 +124,7 @@ pub(super) fn payload(
         Payload::Library(id) => ("library", id),
         Payload::Apiary(id) => ("apiary", id),
         Payload::Shulker(id) => ("shulker", id),
+        Payload::Bundle(id) => ("bundle", id),
     };
     write!(
         out,

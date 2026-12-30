@@ -243,3 +243,115 @@ fn edge_power_checks_generated_support_only_when_driven_and_respects_edits() {
         }
     }
 }
+
+#[test]
+fn isolated_dust_toggles_lateral_output_without_changing_strength_or_support_power() {
+    use Block::*;
+    let (mut w, mut m) = (World::new(811), Machines::default());
+    let wire = [8, 119, 8];
+    let upper = [8, 120, 8];
+    let lower = [8, 118, 8];
+    let east = [9, 119, 8];
+    for (p, b) in [
+        (lower, RedstoneLamp),
+        (wire, RedstoneWire),
+        (east, RedstoneLamp),
+        (upper, RedstoneBlock),
+    ] {
+        place(&mut w, &mut m, p, b);
+    }
+    m.tick(&mut w, 0);
+    assert_eq!(w.loaded_block(wire), Some(LitWire));
+    assert_eq!(w.loaded_block(east), Some(LitRedstoneLamp));
+    assert!(m.interact(&mut w, wire, 1));
+    assert_eq!(w.loaded_block(wire), Some(LitRedstoneDot));
+    assert_eq!(m.signal(wire), 15);
+    for t in 1..=5 {
+        m.tick(&mut w, t);
+    }
+    assert_eq!(w.loaded_block(east), Some(RedstoneLamp));
+    assert_eq!(w.loaded_block(lower), Some(LitRedstoneLamp));
+    place(&mut w, &mut m, upper, Air);
+    m.tick(&mut w, 6);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneDot));
+    assert_eq!(m.signal(wire), 0);
+    place(&mut w, &mut m, upper, RedstoneBlock);
+    m.tick(&mut w, 7);
+    assert_eq!(w.loaded_block(wire), Some(LitRedstoneDot));
+    assert!(m.interact(&mut w, wire, 8));
+    m.tick(&mut w, 8);
+    assert_eq!(w.loaded_block(wire), Some(LitWire));
+    assert_eq!(w.loaded_block(east), Some(LitRedstoneLamp));
+}
+
+#[test]
+fn dust_toggle_checks_loaded_seam_and_rejoins_flat_and_climbing_runs() {
+    use Block::*;
+    for dy in [-1, 0, 1] {
+        let (mut w, mut m) = (World::new(812), Machines::default());
+        let wire = [15, 119, 8];
+        let neighbor = [16, 119 + dy, 8];
+        place(&mut w, &mut m, [15, 118, 8], Stone);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        m.tick(&mut w, 0);
+        assert_eq!(w.loaded_block(neighbor), None);
+        assert!(m.interact(&mut w, wire, 1));
+        m.tick(&mut w, 1);
+        assert_eq!(w.loaded_block(wire), Some(RedstoneDot));
+        assert_eq!(w.loaded_block(neighbor), None);
+        place(&mut w, &mut m, [16, 118 + dy, 8], Stone);
+        place(&mut w, &mut m, neighbor, RedstoneWire);
+        m.tick(&mut w, 2);
+        assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+        assert!(!m.interact(&mut w, wire, 3));
+        assert!(!m.interact(&mut w, neighbor, 3));
+        place(&mut w, &mut m, neighbor, Air);
+        m.tick(&mut w, 4);
+        assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+        assert!(m.interact(&mut w, wire, 5));
+    }
+}
+
+#[test]
+fn dot_reconnects_to_an_aligned_component_and_rejects_missing_risers() {
+    use Block::*;
+    let (mut w, mut m) = (World::new(813), Machines::default());
+    let wire = [8, 119, 8];
+    let east = [9, 119, 8];
+    place(&mut w, &mut m, [8, 118, 8], Stone);
+    place(&mut w, &mut m, wire, RedstoneWire);
+    // A high strand across a gap does not join. Nor does a repeater
+    // facing across the wire. Turning it inline restores the arm.
+    w.set(9, 120, 8, RedstoneWire);
+    assert!(m.interact(&mut w, wire, 0));
+    w.set(9, 120, 8, Air);
+    w.set(9, 119, 8, Repeater);
+    m.edit(&mut w, east, [0., 0., 1.], [0, -1, 0]);
+    m.tick(&mut w, 1);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneDot));
+    m.edit(&mut w, east, [1., 0., 0.], [0, -1, 0]);
+    m.tick(&mut w, 2);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+    assert!(!m.interact(&mut w, wire, 3));
+}
+
+#[test]
+fn steady_connection_reads_saved_dust_without_reloading_the_other_column() {
+    use Block::*;
+    let (mut w, mut m) = (World::new(815), Machines::default());
+    let wire = [15, 119, 8];
+    let neighbor = [16, 119, 8];
+    for x in [15, 16] {
+        place(&mut w, &mut m, [x, 118, 8], Stone);
+        place(&mut w, &mut m, [x, 119, 8], RedstoneWire);
+    }
+    m.tick(&mut w, 0);
+    w.unload(rustcraft_voxel::ChunkPos::at(16, 8));
+    assert_eq!(w.edited_block(neighbor), Some(RedstoneWire));
+    assert!(!m.interact(&mut w, wire, 1));
+    // An ordinary change wakes both sides of the circuit.
+    place(&mut w, &mut m, [14, 119, 8], Stone);
+    m.tick(&mut w, 1);
+    assert_eq!(w.loaded_block(neighbor), None);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+}

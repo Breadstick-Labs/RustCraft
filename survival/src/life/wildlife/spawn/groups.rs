@@ -243,7 +243,7 @@ impl Life {
 
     fn monster_site(&self, w: &mut World, kind: Creature, p: Cell, roll: u64) -> bool {
         let [x, y, z] = p;
-        if !self.rules.allows_monsters() && !(kind == ZombieHorse && self.rules.spawn_monsters) {
+        if !self.monster_enabled(kind) {
             return false;
         }
         if kind == Pillager {
@@ -373,12 +373,9 @@ impl Pack {
 
     pub(super) fn place_members(self, life: &mut Life, w: &mut World, area: &Area) -> bool {
         let kind = self.group.kind;
-        // Peaceful still permits riderless zombie horses. Filter the table
-        // here so enabling this turn cannot admit other monster-table draws.
-        if self.category == Category::Monster
-            && !life.rules.allows_monsters()
-            && kind != ZombieHorse
-        {
+        // Reject the draw without rerolling it as another species. Quiet
+        // residents keep their normal weights on a Peaceful turn.
+        if self.category == Category::Monster && !life.monster_enabled(kind) {
             return false;
         }
         // Ocelots share the monster table but use animal placement rules.

@@ -75,6 +75,18 @@ pub(in crate::life) struct Flight {
     pub source: Option<(u64, Creature)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wind: Option<wind::Origin>,
+    /// Neither trial chambers nor dispensers have a shooter to credit.
+    #[serde(
+        rename = "trial_fire",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub mechanical_fire: bool,
+    // Creative shots can break a stand but cannot recover its frame.
+    // An Infinity arrow has no physical shaft either, so its pickup flag
+    // alone cannot distinguish the two.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub creative_shot: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crossed: Option<wind::ReturnDelay>,
     // The token is valid only in the originating live actor pass.
@@ -95,6 +107,10 @@ pub(in crate::life) struct Flight {
     // A return to this shell must cross a face before reflecting again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<u64>,
+    /// Fresh snowballs, eggs and pearls use swept flight. Saved endpoint
+    /// throws, including a Breeze return, retain the old trajectory.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thrown_ball: bool,
 }
 
 impl Flight {

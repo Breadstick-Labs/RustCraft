@@ -142,7 +142,7 @@ impl Brain {
         let idle = self.alarm.is_none()
             && s.mate.is_none()
             && !interrupted
-            && s.visible_player(w, 10., |p| p.held == 296).is_none();
+            && s.visible_player(w, 10., |p| p.holds(296)).is_none();
         let draw = s.draw(w);
         self.next_thought = s.now;
         self.next_blink = s.now + 300 + draw % 301;

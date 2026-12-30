@@ -100,7 +100,9 @@ fn fractional_floor_damage_is_once_at_the_physical_contact_even_across_a_save() 
     for (floor, height) in [
         (Stone, 16),
         (Slab, 8),
-        (SnowLayer, 1),
+        (SnowLayer, 0),
+        (SnowLayer2, 2),
+        (SnowLayer8, 14),
         (SoulSand, 14),
         (Farmland, 15),
         (Fence, 24),
@@ -292,12 +294,12 @@ fn a_slide_can_pause_then_resume_or_turn_into_a_new_fall() {
 #[test]
 fn walking_off_snow_cannot_deliver_a_delayed_hit() {
     for reload in [false, true] {
-        let (mut w, mut p, mut l, mut a) = rig(98.0625);
+        let (mut w, mut p, mut l, mut a) = rig(98.125);
         p.yaw = 0.;
         for x in X..=X + 9 {
             w.set(x, Y - 1, 0, Stone);
             if x <= X + 1 {
-                w.set(x, Y, 0, SnowLayer);
+                w.set(x, Y, 0, SnowLayer2);
             }
         }
         for _ in 0..100 {
@@ -314,7 +316,7 @@ fn walking_off_snow_cannot_deliver_a_delayed_hit() {
             if tick == 8 {
                 // Center beyond the edge, heel still on the layer.
                 assert!(p.feet[0] > (X + 2) as f32);
-                assert_eq!(p.feet[1], 88.0625);
+                assert_eq!(p.feet[1], 88.125);
                 assert!(p.grounded());
             }
             assert_eq!(a.vitals.health, 13);

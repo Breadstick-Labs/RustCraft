@@ -79,6 +79,52 @@ fn dive_hits_once_and_recovers_altitude_before_a_second_pass() {
 }
 
 #[test]
+fn scan_includes_high_corners_and_a_dive_keeps_its_visible_owner_outside_the_box() {
+    let (mut base, mut w) = arena();
+    let mut at = point(0, 0);
+    at[1] += 2.;
+    base.entity(at, Body::Creature(Phantom), 20);
+    let id = base.next_id;
+    // Keep the airspace active independently of the target's range.
+    let (mut a, p) = player(9, 0);
+    a.mode = Mode::Creative;
+    let (b, mut q) = player(3, 0);
+    let [x, y, z] = at;
+    for (dx, dy, dz, sneaking, can_see) in [
+        (16.89, 64., -16., false, true),
+        (16.91, 2., 0., false, false),
+        (0., 2., 16.91, false, false),
+        (0., 64.01, 0., false, false),
+        (16.89, 64., -16., true, false),
+    ] {
+        let mut l = base.clone();
+        q.feet = [x + dx, y + dy, z + dz];
+        q.sneaking = sneaking;
+        for _ in 0..10 {
+            l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+        }
+        assert_eq!(
+            pose(&l, id) == MobSignal::Follow,
+            can_see,
+            "{dx} {dy} {dz} {sneaking}"
+        );
+        if can_see {
+            q.feet = [x + 22., y + 4., z];
+            let (c, mut r) = player(1, 1);
+            r.feet[1] = y + 5.;
+            l.tick_players(&mut w, [(&c, &r), (&b, &q)]);
+            assert_eq!(
+                l.brains[&id].plan.focus,
+                Some(brain::Focus::Player(b.owner))
+            );
+            q.feet[0] = x + ACTIVE_RADIUS + 1.;
+            l.tick_players(&mut w, [(&c, &r), (&b, &q)]);
+            assert_ne!(pose(&l, id), MobSignal::Follow);
+        }
+    }
+}
+
+#[test]
 fn eyes_cover_cats_wounds_and_lost_players_cancel_pending_sweeps() {
     for reason in ["roof", "wall", "cat", "injury", "creative", "disconnect"] {
         let (mut l, mut w, mut a, mut p, id) = flight();

@@ -137,8 +137,13 @@ impl Life {
     /// Sample the previous tick once, after both machine and hand strikes.
     /// Share the bed search between listeners. Never load a distant column.
     pub(in crate::life::wildlife) fn hear_bells(&mut self, w: &World, mobs: &[(usize, Mob)]) {
-        use rustcraft_voxel::{ChunkPos, machines::Instrument};
-        if self.notes.is_empty() {
+        use rustcraft_voxel::ChunkPos;
+        let heard: Vec<_> = self
+            .bells
+            .heard(self.time)
+            .filter(|&p| w.loaded_block(p).is_some_and(|b| b.launch_id() == 4288))
+            .collect();
+        if heard.is_empty() {
             return;
         }
         let mut sections = std::collections::BTreeMap::new();
@@ -152,12 +157,7 @@ impl Life {
             {
                 continue;
             }
-            if !self.notes.iter().any(|n| {
-                n.tick.checked_add(1) == Some(self.time)
-                    && n.instrument == Instrument::Chime
-                    && dist(me.at, center(n.at)) <= 32. * 32.
-                    && w.loaded_block(n.at).is_some_and(|b| b.launch_id() == 4288)
-            }) {
+            if !heard.iter().any(|&p| dist(me.at, center(p)) <= 32. * 32.) {
                 continue;
             }
             let [x, y, z] = cell(me.at);
@@ -231,7 +231,7 @@ fn village_bell_sends_nearby_residents_to_the_closest_complete_bed() {
         l.entity([x, 116., 0.5], Body::Creature(Creature::Villager), 20);
     }
     let ids = [l.entities[0].id, l.entities[1].id];
-    crate::life::village::ring(&mut l.notes, l.time, [0, 116, 0]);
+    crate::life::village::ring(&mut l.bells, &mut l.notes, l.time, [0, 116, 0]);
     l.tick(&mut w, &[[14., 116., 1.]]);
     assert_eq!(l.brains[&ids[0]].bell_refuge.unwrap().0, [8, 116, 0]);
     assert_eq!(l.brains[&ids[0]].plan.goal, Goal::Shelter);

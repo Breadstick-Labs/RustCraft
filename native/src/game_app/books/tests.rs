@@ -59,7 +59,7 @@ fn draw(
                     0,
                     view.held.as_ref().map(|h| Stack {
                         meta: h.ticket,
-                        ..Stack::one(386)
+                        ..Stack::one(if h.signature.is_some() { 845 } else { 386 })
                     }),
                     Some(DESK),
                     view,
@@ -194,12 +194,185 @@ fn authored() -> BookView {
     BookView {
         held: Some(Manuscript {
             ticket: 8,
+            signature: None,
             revision: 2,
             editable: true,
             pages: vec!["Alpha".into(), "Beta".into()],
         }),
         ..Default::default()
     }
+}
+
+#[test]
+fn held_books_open_over_passive_surfaces_and_leave_interactions_for_the_host() {
+    let mut actor = Explorer::default();
+    for id in [386, 845] {
+        let mut view = authored();
+        if id == 845 {
+            let book = view.held.as_mut().unwrap();
+            book.editable = false;
+            book.signature = Some(rustcraft_survival::life::Signature {
+                title: "Log".into(),
+                author: "Alex".into(),
+                generation: 0,
+            });
+        }
+        view.visible.push(Reading {
+            at: DESK,
+            ticket: 9,
+            signature: None,
+            page: 0,
+            pages: 1,
+            text: "Stand".into(),
+        });
+        for offhand in [false, true] {
+            let stack = Stack::checked(id, 8, 1).unwrap();
+            actor.pack.items.belt[3] = (!offhand).then_some(stack);
+            actor.gear.offhand = offhand.then_some(stack);
+            let (slot, held) = actor.book_hand(3);
+            let open = |block, sneak| Book::open(slot, held, Some((DESK, block)), sneak, &view);
+            for surface in [
+                Block::Stone,
+                Block::Grass,
+                Block::Glass,
+                Block::Bookshelf,
+                Block::composter(3),
+            ] {
+                assert!(
+                    matches!(open(surface, false), Some(Book::Held(d)) if usize::from(d.slot) == slot && d.original.editable == (id == 386)),
+                    "{surface:?}"
+                );
+            }
+            for target in [
+                Block::CraftingTable,
+                Block::Furnace,
+                Block::Chest,
+                Block::Barrel,
+                Block::BrewingStand,
+                Block::Hopper,
+                Block::Anvil,
+                Block::StandingSign,
+                Block::OakButton,
+                Block::WoodDoor,
+                Block::Lever,
+                Block::NoteBlock,
+                Block::composter(8),
+                Block::chiseled_bookshelf(0, 0),
+                Block::wood_shelf(0, 0, 0, false),
+                Block::decorated_pot(0, false, false),
+                Block::Lectern,
+            ] {
+                assert!(open(target, false).is_none(), "{target:?}");
+                assert!(
+                    matches!(open(target, true), Some(Book::Held(_))),
+                    "{target:?}"
+                );
+            }
+            let lit = Block::Candle.with_candles(1, true, false).unwrap();
+            assert_eq!(open(lit, false).is_none(), offhand);
+            let loaded = Block::lectern(0, true, false);
+            assert!(
+                matches!(open(loaded, false), Some(Book::Stand { reading, .. }) if reading.ticket == 9)
+            );
+            assert!(matches!(open(loaded, true), Some(Book::Held(_))));
+            assert!(Book::open(slot, held, Some(([16, 116, 0], loaded)), false, &view).is_none());
+        }
+    }
+}
+
+#[test]
+fn a_display_or_nearer_subject_keeps_use_but_cover_and_range_clip_the_ray() {
+    use rustcraft_survival::{
+        furnishings::{Furnishings, ItemFrame},
+        life::{ActorView, Body, Creature, Form},
+    };
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let mut world = World::new(33);
+    let mut player = Player::new(33);
+    player.feet = AIM.feet;
+    player.yaw = 0.;
+    player.pitch = 0.;
+    for z in 1..=3 {
+        world.set(15, 116, z, Block::Air);
+    }
+    world.set(15, 116, 0, Block::Stone);
+    let hit = AIM.hit.unwrap();
+    assert_eq!(player.target(&mut world).unwrap().cell.to_array(), hit.0);
+    let mut decor = Furnishings::default();
+    assert!(!BookView::foreground_use(
+        &decor,
+        &[],
+        &mut world,
+        &player,
+        hit
+    ));
+    decor.frames.insert(
+        hit.1,
+        ItemFrame {
+            normal: [0, 0, 1],
+            glow: false,
+            item: None,
+            rotation: 0,
+        },
+    );
+    assert!(BookView::foreground_use(
+        &decor,
+        &[],
+        &mut world,
+        &player,
+        hit
+    ));
+    decor.frames.get_mut(&hit.1).unwrap().normal = [1, 0, 0];
+    assert!(!BookView::foreground_use(
+        &decor,
+        &[],
+        &mut world,
+        &player,
+        hit
+    ));
+    for (body, y) in [
+        (Body::Creature(Creature::Villager), 115.),
+        (
+            Body::Vehicle(VehicleKind::ChestCart, 0.),
+            player.eye().y - 0.32,
+        ),
+    ] {
+        let subject = |z| ActorView::staged(1, [15.5, y, z], body, Form::Natural);
+        assert!(BookView::foreground_use(
+            &decor,
+            &[subject(1.5)],
+            &mut world,
+            &player,
+            hit
+        ));
+        assert!(!BookView::foreground_use(
+            &decor,
+            &[subject(-0.5)],
+            &mut world,
+            &player,
+            hit
+        ));
+    }
+    world.set(15, 116, 0, Block::Air);
+    world.set(15, 116, -1, Block::Air);
+    world.set(15, 116, -2, Block::Stone);
+    player.feet[2] = 3.9;
+    let far = ([15, 116, -2], [15, 116, -1]);
+    assert_eq!(player.target(&mut world).unwrap().cell.to_array(), far.0);
+    // In front of the wall at z=-1, but outside the four-block mob reach.
+    let out_of_reach = ActorView::staged(
+        1,
+        [15.5, 115., -0.65],
+        Body::Creature(Creature::Villager),
+        Form::Natural,
+    );
+    assert!(!BookView::foreground_use(
+        &decor,
+        &[out_of_reach],
+        &mut world,
+        &player,
+        far
+    ));
 }
 
 #[test]
@@ -258,6 +431,7 @@ fn stale_lectern_and_crosshair_changes_close_before_input_and_other_readers_turn
             page: 0,
             pages: 3,
             text: "Port".into(),
+            signature: None,
         }],
         ..Default::default()
     };
@@ -449,7 +623,15 @@ fn only_a_blank_book_at_an_open_quill_request_defers_writing() {
     };
     assert!(accepts(&player, &actor, 0));
     assert!(!accepts(&player, &actor, 1 << 9));
+    actor.gear.offhand = actor.pack.items.belt[0].take();
+    assert!(accepts(&player, &actor, 0));
+    assert!(!accepts(&player, &actor, 1 << 9));
+    actor.pack.items.belt[0] = Some(Stack::one(4));
+    assert!(!accepts(&player, &actor, 0));
+    actor.pack.items.belt[0] = None;
     player.sneaking = true;
+    assert!(!accepts(&player, &actor, 0));
+    actor.pack.items.belt[0] = actor.gear.offhand.take();
     assert!(!accepts(&player, &actor, 0));
     player.sneaking = false;
     actor.pack.items.belt[0].as_mut().unwrap().meta = 4;
@@ -457,4 +639,169 @@ fn only_a_blank_book_at_an_open_quill_request_defers_writing() {
     actor.pack.items.belt[0] = Some(Stack::one(386));
     player.yaw = std::f32::consts::PI;
     assert!(!accepts(&player, &actor, 0));
+}
+
+#[test]
+fn signing_waits_for_each_page_and_sends_no_client_author() {
+    let held = BookView {
+        held: Some(Manuscript {
+            editable: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let Some(Book::Held(mut draft)) = Book::open(0, Some(Stack::one(386)), None, false, &held)
+    else {
+        panic!()
+    };
+    draft.pages = vec!["Page 1".into(), "Page 2".into()];
+    draft.signing = Some(" Tide ".into());
+    assert!(matches!(
+        draft.save(1.),
+        Step::Submit(Command::WriteBook {
+            page: 0,
+            expected: 0,
+            ..
+        })
+    ));
+    assert!(draft.awaiting_commit());
+    assert!(matches!(draft.save(1.1), Step::Stay));
+    let mut live = Manuscript {
+        editable: true,
+        ticket: 8,
+        revision: 1,
+        pages: vec!["Page 1".into()],
+        ..Default::default()
+    };
+    assert!(matches!(
+        draft.sync(&live, 2.),
+        Some(Step::Submit(Command::WriteBook {
+            page: 1,
+            expected: 8,
+            revision: 1,
+            ..
+        }))
+    ));
+    live.revision = 2;
+    live.pages.push("Page 2".into());
+    let Some(Step::Submit(Command::SignBook {
+        expected: 8,
+        revision: 2,
+        title,
+        slot: 0,
+    })) = draft.sync(&live, 3.)
+    else {
+        panic!()
+    };
+    assert_eq!(title[..4], ['T', 'i', 'd', 'e']);
+    assert!(title[4..].iter().all(|&c| c == '\0'));
+    assert!(draft.pending.is_none() && draft.awaiting_commit());
+    assert!(matches!(draft.save(3.1), Step::Stay));
+    live.editable = false;
+    live.revision += 1;
+    live.signature = Some(rustcraft_survival::life::Signature {
+        title: "Tide".into(),
+        author: "Alex".into(),
+        generation: 0,
+    });
+    assert!(matches!(draft.sync(&live, 4.), Some(Step::Close)));
+    let v = BookView {
+        held: Some(live),
+        ..Default::default()
+    };
+    let sealed = Stack::checked(845, 8, 1);
+    assert!(selected(&v, Stack::checked(386, 8, 1)).is_none());
+    let mut reader = Book::open(0, sealed, None, false, &v).unwrap();
+    let ctx = Context::default();
+    for _ in 0..3 {
+        draw(&ctx, &mut reader, &v, vec![]);
+    }
+    let (_, labels) = draw(&ctx, &mut reader, &v, vec![]);
+    assert!(labels.contains_key("Tide") && labels.contains_key("Alex · Original"));
+    assert!(!labels.contains_key("Sign"));
+}
+
+#[test]
+fn offhand_editor_writes_and_signs_the_same_address_then_closes_on_a_hand_change() {
+    let mut actor = Explorer::default();
+    actor.gear.offhand = Some(Stack::one(386));
+    let mut player = Player::new(33);
+    player.slot = 4;
+    let view = Life::default().book_view(&actor, &player);
+    let (slot, held) = actor.book_hand(player.slot);
+    assert_ne!(slot, player.slot);
+    let mut book = Book::open(slot, held, None, false, &view).unwrap();
+    let Book::Held(draft) = &mut book else {
+        panic!()
+    };
+    draft.pages[0] = "Private".to_owned();
+    draft.signing = Some("Note".to_owned());
+    let Step::Submit(Command::WriteBook {
+        slot: write_slot, ..
+    }) = draft.save(1.)
+    else {
+        panic!()
+    };
+    assert_eq!(usize::from(write_slot), slot);
+    let updated = Manuscript {
+        ticket: 8,
+        revision: 1,
+        editable: true,
+        pages: draft.pages.clone(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        draft.sync(&updated, 2.),
+        Some(Step::Submit(Command::SignBook { slot, expected: 8, revision: 1, .. })) if slot == write_slot
+    ));
+    actor.pack.items.belt[player.slot] = Some(Stack::one(386));
+    let (main, held) = actor.book_hand(player.slot);
+    assert_eq!(main, player.slot);
+    let ctx = Context::default();
+    let _ = ctx.run(RawInput::default(), |ctx| {
+        assert!(matches!(
+            book.panel(ctx, main, held, None, &view),
+            Step::Close
+        ));
+    });
+}
+
+#[test]
+fn signing_a_blank_book_runs_the_private_world_until_the_host_replies() {
+    let mut live = Manuscript {
+        editable: true,
+        ..Default::default()
+    };
+    let view = BookView {
+        held: Some(live.clone()),
+        ..Default::default()
+    };
+    let Some(Book::Held(mut draft)) = Book::open(0, Some(Stack::one(386)), None, false, &view)
+    else {
+        panic!()
+    };
+    draft.signing = Some("Journal".into());
+    assert!(!draft.awaiting_commit());
+    assert!(matches!(
+        draft.save(1.),
+        Step::Submit(Command::SignBook {
+            expected: 0,
+            revision: 0,
+            slot: 0,
+            ..
+        })
+    ));
+    assert!(draft.pending.is_none());
+    assert!(draft.awaiting_commit());
+    assert!(draft.sync(&live, 1.1).is_none());
+    assert!(draft.awaiting_commit());
+    live.editable = false;
+    live.ticket = 9;
+    live.revision = 1;
+    live.signature = Some(rustcraft_survival::life::Signature {
+        title: "Journal".into(),
+        author: "Alex".into(),
+        generation: 0,
+    });
+    assert!(matches!(draft.sync(&live, 1.2), Some(Step::Close)));
 }

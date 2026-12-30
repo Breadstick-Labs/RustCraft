@@ -222,7 +222,11 @@ impl Brain {
                         age: age + 1,
                         hit,
                     });
-                } else if !hit && w.loaded_block(cell(e.at)) == Some(Block::SnowLayer) {
+                } else if !hit
+                    && w.loaded_block(cell(e.at))
+                        .and_then(Block::snow_layers)
+                        .is_some()
+                {
                     self.plan.focus = None;
                     self.set_hunt(Hunt::Buried(42));
                 } else {

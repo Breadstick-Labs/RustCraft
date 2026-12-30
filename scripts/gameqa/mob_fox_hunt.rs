@@ -11,11 +11,7 @@ fn fox_run(seed: u64, white: bool, young: bool, snow: Block) -> Game {
             }
         }
     }
-    let y = if snow == Block::SnowLayer {
-        116.0625
-    } else {
-        116.
-    };
+    let y = 116. + f32::from(snow.snow_layers().unwrap_or(1) - 1) / 8.;
     let body = if young {
         Body::Young(Creature::Fox)
     } else {

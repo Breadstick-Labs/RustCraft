@@ -557,12 +557,21 @@ impl Desktop {
                 self.prefs.sound,
             );
             self.audio.listener_yaw(self.player.yaw);
-            self.audio.wildlife(
+            let riding = self.explorer.mount;
+            let peers = self.online.playing.then_some(&self.remote.horses);
+            self.audio.wildlife_with_riders(
                 entities,
                 self.life.time,
                 self.player.feet,
                 self.prefs.sound,
                 village,
+                |id| {
+                    matches!(riding, Some(rustcraft_survival::life::Ride::Horse(m)) if m == id)
+                        || peers.is_some_and(|h| {
+                            h.animal(id).is_some_and(|a| a.rider.is_some())
+                                || h.passenger(id).is_some()
+                        })
+                },
             );
             let seated = matches!(
                 self.explorer.mount,
@@ -657,6 +666,14 @@ impl Desktop {
                     || elixirs.peers.iter().any(|s| *s != Default::default()))
                 .then_some(elixirs),
                 notes: &self.life.notes,
+                devices: if self.online.playing {
+                    self.remote.devices.as_slice().into()
+                } else {
+                    self.life
+                        .machines
+                        .audible_devices(self.life.time, self.player.feet)
+                        .collect()
+                },
                 listener: self.player.feet,
                 view_yaw: self.player.yaw,
                 encounter: &self.encounter,
@@ -672,7 +689,10 @@ impl Desktop {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
             session: 0,
             epoch: 0,
-            gesture: self.displayed_interaction().gesture(self.life.time),
+            gesture: self
+                .displayed_interaction()
+                .gesture(self.life.time)
+                .with_mount(self.explorer.mount),
             name: String::new(),
             skin: None,
             armor: self
@@ -809,8 +829,21 @@ impl Desktop {
         standing::pose(&mut self.world, eye, view.forward(), self.view_mode)
     }
 
+    pub(super) fn scoping(&self) -> bool {
+        self.input.scoping
+            && self.view_mode == ViewMode::FirstPerson
+            && matches!(self.menu, Menu::Play)
+            && self.explorer.vitals.health > 0
+            && self.explorer.station == Station::Closed
+            && self
+                .explorer
+                .targeting_stack(self.player.slot)
+                .is_some_and(|s| s.id == 840)
+    }
+
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
         if self.prefs.view_bobbing
+            && !self.scoping()
             && self.view_mode == ViewMode::FirstPerson
             && self.explorer.mount.is_none()
         {
@@ -824,7 +857,8 @@ impl Desktop {
         let projection = glam::Mat4::perspective_rh(
             self.fov
                 .degrees(self.prefs.field_of_view, self.prefs.fov_effects)
-                .to_radians(),
+                .to_radians()
+                * if self.scoping() { 0.1 } else { 1. },
             aspect.max(0.1),
             0.05,
             far_plane(
@@ -841,6 +875,7 @@ impl Desktop {
             roll += 0.065 * (impact * 1.7).sin() * impact;
         }
         if self.prefs.view_bobbing
+            && !self.scoping()
             && self.view_mode == ViewMode::FirstPerson
             && let Some(dose) = self
                 .explorer
@@ -899,7 +934,10 @@ impl Desktop {
         self.update_lids();
         let belt = &self.explorer.pack.items.belt;
         let hand = self.remote.placements.belt(belt).as_ref().unwrap_or(belt)[self.player.slot];
-        let indicator = crate::renderer::indicators::held(self.explorer.mode, hand);
+        // The hand model includes pending placements. Guide marks and outlines
+        // must follow the same physical stack as the authoritative ray.
+        let aiming = self.explorer.targeting_stack(self.player.slot);
+        let indicator = crate::renderer::indicators::held(self.explorer.mode, aiming);
         // Remote clocks are snapshot-based. Keep streak motion smooth
         // between packets. Local weather pauses with the simulation.
         let seconds = if self.online.playing {
@@ -999,7 +1037,7 @@ impl Desktop {
         let outline = target.or_else(|| {
             let cell = aimed?.hit.0;
             let block = self.world.loaded_block(cell)?;
-            crate::renderer::indicators::light_outline(block, hand).then_some(cell)
+            crate::renderer::indicators::light_outline(block, aiming).then_some(cell)
         });
         if target.is_some() {
             self.input.continue_swing();
@@ -1013,6 +1051,7 @@ impl Desktop {
             );
         }
         let hand = (self.view_mode == ViewMode::FirstPerson
+            && !self.scoping()
             && !self.explorer.interaction.resting()
             && !self.hide_hud
             && matches!(self.menu, Menu::Play | Menu::Paused)

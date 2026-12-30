@@ -6,9 +6,45 @@ use rustcraft_survival::{
     dragon::{Dragon, Phase},
     encounter::RaidView,
     labels,
-    life::{Command, Station},
+    life::{Command, Explorer, Life, Station},
 };
 use rustcraft_voxel::Block;
+
+fn spyglass(ctx: &egui::Context) {
+    let screen = ctx.screen_rect();
+    let center = screen.center();
+    let radius = screen.width().min(screen.height()) * 0.43;
+    let outer = screen.size().length();
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("spyglass"),
+    ));
+    let mut mask = egui::Mesh::default();
+    const SEGMENTS: u32 = 96;
+    for i in 0..=SEGMENTS {
+        let angle = (i % SEGMENTS) as f32 * std::f32::consts::TAU / SEGMENTS as f32;
+        let axis = egui::Vec2::angled(angle);
+        mask.colored_vertex(center + axis * radius, Color32::from_rgb(14, 11, 13));
+        mask.colored_vertex(center + axis * outer, Color32::BLACK);
+        if i > 0 {
+            let j = 2 * i;
+            mask.add_triangle(j - 2, j - 1, j);
+            mask.add_triangle(j, j - 1, j + 1);
+        }
+    }
+    painter.add(egui::Shape::mesh(mask));
+    for (offset, width, color) in [
+        (4., 6_f32, Color32::from_rgb(91, 53, 37)),
+        (2., 2., Color32::from_rgb(210, 150, 86)),
+        (-2., 4., Color32::from_black_alpha(130)),
+    ] {
+        painter.circle_stroke(
+            center,
+            (radius + offset).max(1.),
+            egui::Stroke::new(width, color),
+        );
+    }
+}
 
 fn rescue_icon(screen: egui::Rect, progress: f32) -> egui::Rect {
     let unit = screen.width().min(screen.height());
@@ -224,6 +260,63 @@ fn fps_counts_elapsed_time_including_slow_frames() {
     assert!(stats.samples.is_empty());
 }
 
+fn refresh_local_labels(life: &Life, actor: &mut Explorer, slot: usize) {
+    // Match the hand used for the idle prompt in held_feedback. With the
+    // inventory open, tooltips need the labels of every carried tag.
+    let held = actor.pack.items.belt[slot].or(actor.gear.offhand);
+    if !matches!(actor.station, Station::Closed) || held.is_some_and(|s| s.id == 421 && s.meta != 0)
+    {
+        actor.books.tags = life.tag_view(actor);
+        actor.books.paper_result = life.paper_result(actor);
+    } else {
+        actor.books.tags.clear();
+        actor.books.paper_result = None;
+    }
+}
+
+#[test]
+fn a_local_anvil_label_follows_the_held_tag_after_swapping_hands() {
+    use rustcraft_survival::{Slot, life::Aim, stonecutting::Target};
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let mut world = rustcraft_voxel::World::new(77);
+    world.set(8, 115, 8, Block::Stone);
+    world.set(8, 116, 8, Block::Anvil);
+    let aim = Aim {
+        feet: [8.5, 116., 9.5],
+        direction: [0., -0.6, -0.8],
+        slot: 3,
+        hit: Some(([8, 116, 8], [8, 117, 8])),
+        can_place: false,
+    };
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+    actor.gear.levels = 2;
+    actor.pack.grid.slots[0] = Some(Stack::one(421));
+    let offer = actor.tag_offer("Otto").unwrap();
+    life.act(
+        &mut world,
+        &mut actor,
+        aim,
+        false,
+        Some(offer.command(Target::Slot(Slot::Belt(3)))),
+    );
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Close));
+    let named = actor.pack.items.belt[3].unwrap();
+    refresh_local_labels(&life, &mut actor, 3);
+    assert_eq!(actor.books.tag_name(named), Some("Otto"));
+    life.act(&mut world, &mut actor, aim, false, Some(Command::SwapHands));
+    assert_eq!(actor.gear.offhand, Some(named));
+    refresh_local_labels(&life, &mut actor, 3);
+    assert_eq!(actor.books.tag_name(named), Some("Otto"));
+    actor.pack.items.belt[3] = Some(Stack::one(421));
+    refresh_local_labels(&life, &mut actor, 3);
+    assert!(actor.books.tags.is_empty());
+    actor.station = Station::Pack;
+    refresh_local_labels(&life, &mut actor, 3);
+    assert_eq!(actor.books.tag_name(named), Some("Otto"));
+    assert_eq!(actor.books.tag_name(Stack::one(421)), None);
+}
+
 impl Desktop {
     pub(super) fn hud(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
         self.with_private_window(|app| app.paint_hud(ctx, target));
@@ -241,6 +334,9 @@ impl Desktop {
         }
         if self.sleep_hud(ctx) {
             return;
+        }
+        if self.scoping() {
+            spyglass(ctx);
         }
         if !self.hide_hud
             && self.view_mode == ViewMode::FirstPerson
@@ -341,7 +437,7 @@ impl Desktop {
         let block = target.map_or(Block::Air, |[x, y, z]| self.world.get(x, y, z));
         let mut clue = None;
         if let Some(cell) = &target
-            && let Some(sign) = block.sign()
+            && let Some(sign) = self.furnishings.board(*cell, block)
             && let Some((lines, dye, glowing)) = {
                 let signs = &self.furnishings.signs;
                 let back = sign.back_from(*cell, self.player.feet);
@@ -354,13 +450,7 @@ impl Desktop {
             crate::field_art::read_sign(ctx, lines, dye, glowing);
         } else if matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
-            && ![
-                self.explorer.pack.items.belt[self.player.slot],
-                self.explorer.gear.offhand,
-            ]
-            .into_iter()
-            .flatten()
-            .any(|s| crate::navigation::instrument(s.id))
+            && self.explorer.navigation_stack(self.player.slot).is_none()
             && let Some(hint) = self
                 .explorer
                 .millwater_hint(&self.world, self.player.feet, block)
@@ -414,20 +504,13 @@ impl Desktop {
         // Peers receive only their own labels with the inventory. Compute the
         // same projection in solo play while inspecting or holding a tag.
         if !self.online.playing {
-            if !matches!(self.explorer.station, Station::Closed)
-                || self.explorer.pack.items.belt[self.player.slot]
-                    .is_some_and(|s| s.id == 421 && s.meta != 0)
-            {
-                self.explorer.books.tags = self.life.tag_view(&self.explorer);
-            } else {
-                self.explorer.books.tags.clear();
-            }
+            refresh_local_labels(&self.life, &mut self.explorer, self.player.slot);
         }
         let feedback = self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
-                .filter(|held| matches!(held.id, 259 | 318 | 385) && block == Block::Tnt);
+                .filter(|held| matches!(held.id, 259 | 318 | 385) && block.is_tnt());
             let name = self.aimed_name();
             if let Some(name) = name {
                 target_label(&paint, None, name.to_owned(), clue, feedback, false);
@@ -547,6 +630,15 @@ impl Desktop {
         );
         self.palette.shulker(matches!(self.explorer.station, Station::Chest(p) if self.world.loaded_block(p).is_some_and(Block::is_shulker_box)));
         let previous = self.palette.selected_cut(&self.explorer);
+        let inspecting = !matches!(self.explorer.station, Station::Closed | Station::Sign(_));
+        if inspecting {
+            let previews = if self.online.playing {
+                self.explorer.bundle_preview.clone()
+            } else {
+                self.life.bundle_view(&self.explorer, chest)
+            };
+            super::tooltip::set_bundles(ctx, previews);
+        }
         self.palette.preview_belt = self.remote.placements.belt(&self.explorer.pack.items.belt);
         // Only the synchronous inventory draw sees projected stacks. Other
         // gameplay, crafting and placement always read the replicated pack.
@@ -570,6 +662,9 @@ impl Desktop {
                 cmd
             }
         });
+        if inspecting {
+            super::tooltip::clear_bundles(ctx);
+        }
         if let Some(authority) = preview {
             self.explorer.pack = authority;
         }

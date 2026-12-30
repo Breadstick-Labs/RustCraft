@@ -51,7 +51,7 @@ pub(crate) fn append(
             Grip::Trident => avatars::projectiles::in_hand(out, true),
             Grip::Spear => avatars::projectiles::spear(out, stack.id),
             _ => {
-                if let Some(image) = item_art::dyed_tack(stack) {
+                if let Some(image) = item_art::painted_item(stack) {
                     out.extend(extrude(stack, &image, 0, 0));
                 } else {
                     out.extend_from_slice(sprite(stack, raised));
@@ -329,4 +329,90 @@ fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
     if pose.is_some() {
         avatars::projectiles::nocked_arrow(out, nock);
     }
+}
+
+#[test]
+fn firework_stars_keep_their_crafted_pigments_in_slots_hands_and_world_models() {
+    use rustcraft_survival::{CraftGrid, fireworks::STAR};
+    let craft = |input, dye, extra: Option<u8>| {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(input);
+        grid.slots[1] = Stack::dye(dye);
+        grid.slots[3] = extra.and_then(Stack::dye);
+        let star = grid.result(false).unwrap();
+        assert_eq!(star.id, STAR);
+        star
+    };
+    let powder = Stack::one(289);
+    let blank = Stack::one(STAR);
+    let [x, y] = item_art::sprite_origin(blank);
+    let sheet = item_art::sprite_sheet();
+    assert!(item_art::painted_item(blank).is_none());
+    for dye in 0..16 {
+        let star = craft(powder, dye, None);
+        let icon = item_art::painted_item(star).unwrap();
+        let [r, g, b] = item_art::DYES[15 - usize::from(dye)];
+        assert!(icon.pixels().any(|p| p.0 == [r, g, b, 255]));
+        for (i, j, pixel) in icon.enumerate_pixels() {
+            assert_eq!(pixel[3], sheet[(x + i, y + j)][3]);
+        }
+    }
+    let mix = craft(powder, 1, Some(4));
+    let faded = craft(mix, 15, None);
+    let icon = item_art::painted_item(faded).unwrap();
+    let mut hand = Vec::new();
+    append(
+        &mut hand,
+        Some(faded),
+        None,
+        false,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        1.,
+    );
+    let mut ground = Vec::new();
+    avatars::miniature(&mut ground, [0.; 3], 0., faded.public_cargo());
+    for [r, g, b] in [[114, 79, 102], item_art::DYES[0]] {
+        assert!(icon.pixels().any(|p| p.0 == [r, g, b, 255]));
+        let rgb = [r, g, b].map(|n| f32::from(n) / 255.);
+        assert!(hand.iter().any(|v| v.color == rgb));
+        assert!(ground.iter().any(|v| v.color == rgb));
+    }
+    assert_ne!(item_art::painted_item(mix).unwrap(), icon);
+    assert!(item_art::painted_item(blank).is_none());
+}
+
+#[test]
+fn shield_decoration_changes_the_held_face_without_mutating_the_cached_base() {
+    use rustcraft_survival::{CraftGrid, life::combat::SHIELD};
+    let mut grid = CraftGrid::default();
+    let bare = Stack::one(SHIELD);
+    grid.slots[0] = Some(bare);
+    grid.slots[1] = Some(Stack::ominous_banner());
+    let shield = grid.result(false).unwrap();
+    let draw = |item| {
+        let mut vertices = Vec::new();
+        append(
+            &mut vertices,
+            Some(item),
+            None,
+            false,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            1.,
+        );
+        vertices
+    };
+    let before = draw(bare);
+    let painted = draw(shield);
+    let after = draw(bare);
+    assert_eq!(before.len(), painted.len());
+    assert_eq!(before.len(), after.len());
+    let mut different = 0;
+    for ((a, b), c) in before.iter().zip(&painted).zip(&after) {
+        assert_eq!(a.pos, b.pos);
+        assert_eq!(a.color, c.color);
+        different += usize::from(a.color != b.color);
+    }
+    assert!(different > 100);
 }

@@ -57,6 +57,7 @@ pub enum CreatureModel {
         slot: u8,
         material: ArmorMaterial,
         trim: Option<Trim>,
+        dye: Option<[u8; 3]>,
         young: bool,
         archer: bool,
         tall: bool,
@@ -84,6 +85,7 @@ pub enum CreatureModel {
 enum BodyRig {
     Hinged,
     Hatchling,
+    Display,
     Shulker,
     Bee,
     GlowSquid,
@@ -105,6 +107,7 @@ impl BodyRig {
             | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
             | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
             | ZombieHorse | ZombieNautilus => Self::Hinged,
+            ArmorStand | Mannequin => Self::Display,
             HappyGhast | Frog | Turtle | Sniffer => Self::Hatchling,
             Shulker => Self::Shulker,
             Bee => Self::Bee,
@@ -132,7 +135,14 @@ impl CreatureModel {
     // generic parcel to one model, regardless of its inventory contents.
     pub fn equipment(id: u16, young: bool, shell: Option<bool>, tall: bool) -> Self {
         let id = match id {
-            256..=258 | 267..=279 | 283..=286 | 298..=317 | 663..=671 | 678 | 725..=728 => id,
+            256..=258
+            | 267..=279
+            | 283..=286
+            | 298..=317
+            | 663..=671
+            | 678
+            | 725..=728
+            | 761..=764 => id,
             _ => 0,
         };
         Self::Equipment {
@@ -277,6 +287,7 @@ impl CreatureModel {
                 slot: (index - 1) as u8,
                 material,
                 trim: None,
+                dye: None,
                 young,
                 archer,
                 tall,
@@ -289,14 +300,19 @@ impl CreatureModel {
     pub fn dressed(entity: &ActorView, legacy: [u16; 5], trims: [u16; 4]) -> [Option<Self>; 5] {
         let mut layers = Self::loadout(entity, legacy);
         for (i, word) in trims.into_iter().enumerate() {
-            let (base, Some(style)) = worn_piece(word) else {
+            let (base, style) = worn_piece(word);
+            let color = rustcraft_survival::trim::worn_dye(word);
+            if style.is_none() && color.is_none() {
                 continue;
-            };
+            }
             if Stack::one(base).armor_slot() != Some(i as u8) {
                 continue;
             }
             match &mut layers[i + 1] {
-                Some(Self::Worn { trim, .. }) => *trim = Some(style),
+                Some(Self::Worn { trim, dye, .. }) => {
+                    *trim = style;
+                    *dye = color;
+                }
                 Some(Self::Equipment { id, .. }) if legacy[i + 1] == base => *id = word,
                 _ => {}
             }
@@ -482,11 +498,19 @@ impl CreatureModel {
                 slot,
                 material,
                 trim,
+                dye,
                 young,
                 archer,
                 tall,
             } => {
-                return folk::guard(vertices, at, (slot, material, trim), young, archer, tall);
+                return folk::guard(
+                    vertices,
+                    at,
+                    (slot, material, trim, dye),
+                    young,
+                    archer,
+                    tall,
+                );
             }
             Self::Equipment {
                 id,
@@ -538,6 +562,7 @@ impl CreatureModel {
             BodyRig::Hinged => {
                 return super::bestiary::draw(vertices, at, kind, variant, young, collar);
             }
+            BodyRig::Display => return super::display::draw(vertices, at, kind, variant),
             BodyRig::Hatchling => {
                 return wild::hatchlings::draw(vertices, at, kind, young, variant);
             }
@@ -957,6 +982,7 @@ fn equipment_layers_are_finite_and_material_specific() {
                     slot,
                     material,
                     trim: None,
+                    dye: None,
                     young: false,
                     archer: true,
                     tall: false,
@@ -1007,7 +1033,7 @@ fn carried_tools_preserve_the_offhand_without_revealing_parcel_contents() {
             };
             assert_eq!(draw(1), draw(4));
             let mut shapes = vec![draw(1)];
-            for item in [663, 664, 665, 666, 667, 678] {
+            for item in [663, 664, 665, 666, 667, 678, 761, 762, 763, 764] {
                 let mesh = draw(item);
                 assert!(!shapes.contains(&mesh), "tool {item}");
                 shapes.push(mesh);
@@ -1191,6 +1217,7 @@ fn hands_keep_their_place_after_the_body_and_worn_armor() {
             slot,
             material: ArmorMaterial::Diamond,
             trim: None,
+            dye: None,
             young: false,
             archer: false,
             tall: false,

@@ -199,3 +199,32 @@ fn a_new_body_cannot_inherit_saved_cold_while_a_paused_body_keeps_it() {
         assert_eq!(hits, [Some(140), Some(160)], "{exposure} {phase}");
     }
 }
+
+#[test]
+fn frost_damage_reaches_heads_and_shoulders_but_not_touching_faces() {
+    let (arena, mut w) = arena();
+    for (height, x, cold) in [
+        (0, 0.55, false),
+        (0, 0.6, true),
+        (1, 0.6, true),
+        (2, 0.6, false),
+    ] {
+        let mut l = arena.clone();
+        l.entity(point(0, 0), Body::Creature(Cow), Cow.max_hp());
+        let id = l.entities[0].id;
+        w.set(1, Y + height, 0, Block::PowderSnow);
+        for tick in 0..160 {
+            if tick == 140 {
+                reload(&mut l);
+            }
+            l.entities[0].at = [x, Y as f32, 0.5];
+            l.tick(&mut w, &[point(6, 0)]);
+        }
+        assert_eq!(
+            mob(&l, id).health,
+            Cow.max_hp() - u16::from(cold),
+            "{x} {height}"
+        );
+        w.set(1, Y + height, 0, Block::Air);
+    }
+}

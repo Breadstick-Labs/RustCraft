@@ -212,10 +212,14 @@ impl Brain {
             .flatten()
         else {
             cast.focus = None;
-            return if water(at(w, cell(me.at))) {
-                self.squid(w, s)
-            } else {
+            return if !water(at(w, cell(me.at))) {
                 Plan::wait(Goal::Rest, me.at)
+            } else if me.kind == ElderGuardian && dist(me.at, self.home) >= 16. * 16. {
+                // Keep the saved patrol center even after being displaced.
+                // Reconsider it every tick without reading distant terrain.
+                Plan::go(Goal::Swim, self.home, 0.08).until(s.now + 1)
+            } else {
+                self.squid(w, s)
             };
         };
         cast.aim(m, s.now);

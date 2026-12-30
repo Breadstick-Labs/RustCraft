@@ -12,6 +12,12 @@ pub(super) fn append(
     yaw: f32,
 ) {
     for (note, _) in Note::audible(notes, tick, feet) {
+        if matches!(
+            note.instrument,
+            rustcraft_voxel::machines::Instrument::Imitate(_)
+        ) {
+            continue;
+        }
         let age = tick.wrapping_sub(note.tick) as f32 / Note::WINDOW as f32;
         let pitch = f32::from(note.pitch.min(24)) / 25.;
         let [x, y, z] = note.at.map(|i| i as f32);
@@ -97,6 +103,11 @@ mod tests {
         let mut mesh = Vec::new();
         append(&mut mesh, &[], n.tick, [0.; 3], 0.);
         append(&mut mesh, &[n], n.tick, [-15.5, 104.5, 63.5], 0.);
+        let head = Note {
+            instrument: Instrument::Imitate(rustcraft_voxel::machines::HeadSound::Dragon),
+            ..n
+        };
+        append(&mut mesh, &[head], n.tick, [-15.5, 104.5, 15.5], 0.);
         assert!(mesh.is_empty());
         append(&mut mesh, &[n; 256], n.tick, [-15.5, 104.5, 15.5], 0.);
         assert_eq!(mesh.len(), 128 * 3 * 36);

@@ -2,14 +2,52 @@
 //! stable identity. The client reconstructs the same rows from the outfit.
 use super::*;
 
-pub(super) const CARTOGRAPHER: [Listing; 6] = [
+const fn chart(id: u16, price: u8, xp: u8) -> Listing {
+    Listing {
+        ingredient: Some(Stack::one(345)),
+        ..sell(id, 1, price, 12, xp)
+    }
+}
+
+pub(super) const CARTOGRAPHER: [Listing; 13] = [
     buy(339, 24, 12, 2),
     sell(358, 1, 7, 12, 1),
     buy(102, 11, 12, 10),
     buy(345, 1, 12, 20),
     sell(4257, 1, 2, 12, 15),
     sell(4257, 1, 2, 12, 15),
+    // Append offers so promotions never shift a banner to another hotbar key.
+    chart(829, 8, 5),
+    chart(824, 12, 10),
+    chart(835, 14, 30),
+    sell(crate::stations::GLOBE, 1, 8, 12, 30),
+    sell(838, 1, 7, 12, 15),
+    chart(829, 8, 5),
+    chart(828, 13, 10),
 ];
+
+// Saved counters follow the tariff order above. A new customer's hotbar
+// follows promotion order, so a higher tier never displaces a previous sale.
+pub(super) const CHART_ORDER: [usize; CARTOGRAPHER.len()] =
+    [0, 1, 2, 6, 11, 3, 7, 12, 4, 5, 10, 8, 9];
+
+pub(in super::super) fn regional(id: u64, level: u8) -> u32 {
+    let mut rows = 3;
+    let mut draw = mix(id ^ 0x6368_6172_7473);
+    for pool in [[2, 6, 11], [3, 7, 12], [4, 5, 10]]
+        .into_iter()
+        .take(usize::from(level.saturating_sub(1)))
+    {
+        for slot in pair(draw, pool.len()) {
+            rows |= 1 << pool[slot];
+        }
+        draw /= 6;
+    }
+    if level == 5 {
+        rows |= 3 << 8;
+    }
+    rows
+}
 
 pub(super) const LEATHERWORKER: [Listing; 12] = [
     buy(334, 6, 16, 2),
@@ -97,7 +135,7 @@ fn loom(id: u64, tier: usize) -> [(usize, usize); 2] {
 
 pub(in super::super) fn draw(job: Profession, id: u64, level: u8) -> u32 {
     match job {
-        Profession::Cartographer => (1 << [2, 3, 4, 6, 6][usize::from(level - 1)]) - 1,
+        Profession::Cartographer => (1 << [2, 3, 4, 8, 10][usize::from(level - 1)]) - 1,
         Profession::Shepherd => {
             let mut rows = if level == 5 { 1 << 15 } else { 0 };
             for tier in 0..usize::from(level.min(4)) {
@@ -177,10 +215,25 @@ fn thread(id: u64, i: usize, listing: &mut Listing) {
 pub(super) fn specialize(job: Outfit, id: u64, i: usize, listing: &mut Listing) {
     match job.profession {
         Profession::Shepherd if i < 15 => thread(id, i, listing),
-        Profession::Cartographer if i >= 4 => {
+        Profession::Cartographer if matches!(i, 4 | 5) => {
             let colors = banner_colours(job.origin);
             let slots = pair(mix(id ^ 0xf0b4_7b2a_937e_5d8b), colors.len());
             listing.goods.id += u16::from(colors[slots[i - 4]]);
+        }
+        Profession::Cartographer if matches!(i, 6 | 11) => {
+            // The two apprentice map slots draw distinct local destinations.
+            use Origin::*;
+            let routes: &[u16] = match job.origin {
+                Plains => &[830, 833],
+                Desert => &[827, 829, 830],
+                Jungle => &[826, 830, 832],
+                Savanna => &[826, 827, 829],
+                Snowy => &[829, 832, 833],
+                Swamp => &[827, 831, 833],
+                Taiga => &[829, 831, 832],
+            };
+            let choices = pair(mix(id ^ 0x746f_776e), routes.len());
+            listing.goods.id = routes[choices[usize::from(i == 11)]];
         }
         Profession::Mason => match i {
             4..=6 => listing.cost.meta = (i - 4) as u64,
@@ -195,11 +248,14 @@ pub(super) fn specialize(job: Outfit, id: u64, i: usize, listing: &mut Listing) 
             14 => listing.goods.meta = 2,
             _ => {}
         },
-        Profession::Leatherworker if listing.goods.id == 512 => {
+        Profession::Leatherworker if matches!(listing.goods.id, 298..=301 | 512) => {
             use crate::{crafting::horse_dye::pigment, life::horses::Armor};
-            let dye = mix(id ^ 0x3cca_cfba_9030_1065);
-            let colors = [pigment((dye & 15) as u8), pigment(((dye >> 4) & 15) as u8)];
-            listing.goods = Armor::dye(listing.goods, &colors).expect("leather horse armor");
+            // One pigment and two independent three-in-four extra colors.
+            // Keep each garment stable across customers, restocks and reloads.
+            let draw = mix(id ^ 0x3cca_cfba_9030_1065 ^ mix(i as u64));
+            let count = 1 + usize::from((draw >> 12) & 3 != 0) + usize::from((draw >> 14) & 3 != 0);
+            let colors = [0, 4, 8].map(|shift| pigment(((draw >> shift) & 15) as u8));
+            listing.goods = Armor::dye(listing.goods, &colors[..count]).expect("dyeable leather");
         }
         _ => {}
     }

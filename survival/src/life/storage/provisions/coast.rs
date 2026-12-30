@@ -3,11 +3,22 @@ use super::*;
 // Only recover cargo when every original slot held generic bread.
 // Supply stew and crops have already claimed their slots.
 pub(super) fn wreck(slots: &mut Chest, seed: u64, p: Cell, site: u64) {
-    if !remove_generic(slots, &[297]) || slots.iter().any(Option::is_some) {
+    let replaced_all = remove_generic(slots, &[297]) && slots.iter().all(Option::is_none);
+    let sites = sites_in(Generator::Fields, seed, ChunkPos::at(p[0], p[2]));
+    let map_chest = sites.iter().any(|s| s.shipwreck_map() == Some(p));
+    if map_chest && let Some(slot) = slots.iter_mut().find(|s| s.is_none()) {
+        *slot = Some(Stack::one(823));
+    }
+    let supplies = sites.iter().any(|s| s.shipwreck_supply() == Some(p));
+    if !map_chest && !supplies && sites.iter().any(|s| s.kind == Kind::Shipwreck) {
+        draw(slots, mix(site ^ 841), (3, 6), 150, |t| {
+            (t >= 145).then_some((841, 1, 1))
+        });
+    }
+    if !replaced_all {
         return;
     }
-    let sites = sites_in(Generator::Fields, seed, ChunkPos::at(p[0], p[2]));
-    if sites.iter().any(|s| s.shipwreck_supply() == Some(p)) {
+    if supplies {
         keep_one(
             slots,
             true,
@@ -22,7 +33,7 @@ pub(super) fn wreck(slots: &mut Chest, seed: u64, p: Cell, site: u64) {
                 _ => None,
             },
         );
-    } else if sites.iter().any(|s| s.shipwreck_map() == Some(p)) {
+    } else if map_chest {
         keep_one(slots, true, tickets(site, (3, 3), 38), |t| {
             Some(match t {
                 0 => (345, 0, 1, 1),
@@ -39,7 +50,7 @@ pub(super) fn wreck(slots: &mut Chest, seed: u64, p: Cell, site: u64) {
             Some(match t {
                 0..=49 => (452, 0, 1, 10),
                 50..=59 => (371, 0, 1, 10),
-                _ => (351, 4, 1, 10),
+                _ => (775, 0, 1, 10),
             })
         });
     }
@@ -52,7 +63,8 @@ pub(super) fn ruins(slots: &mut Chest, seed: u64, p: Cell, kind: Kind, site: u64
             && p[0].abs_diff(s.origin[0]).max(p[2].abs_diff(s.origin[2])) <= s.radius() as u32
     }) {
         let large = ruins.is_large_ocean_ruin();
-        ruin(slots, mix(site ^ 346), large);
+        let treasure = mix(site ^ 346);
+        ruin(slots, treasure, large);
         // The separate supply pool never moves a rod from its slot.
         draw(
             slots,
@@ -79,6 +91,9 @@ pub(super) fn ruins(slots: &mut Chest, seed: u64, p: Cell, kind: Kind, site: u64
                 _ => None,
             },
         );
+        if large {
+            books::large_ruin(slots, treasure);
+        }
     } else {
         remove_generic(slots, &[297]);
     }

@@ -466,3 +466,32 @@ fn bone_blocks_pack_and_split_after_reload_without_spending_dye_or_losing_overfl
     expected.bag[26] = Some(meal);
     assert_eq!(saved, expected);
 }
+
+#[test]
+fn copper_tools_keep_stone_harvest_tier_and_reduce_mining_time_for_matching_blocks() {
+    use rustcraft_survival::{EquipmentKind::*, equipment};
+    for (id, class, stone, iron, block) in [
+        (762, Pick, 274, 257, 1),
+        (763, Shovel, 273, 256, 3),
+        (764, Axe, 275, 258, 17),
+    ] {
+        let copper = equipment(id);
+        assert_eq!((copper.kind, copper.tier, copper.speed), (class, 2, 5));
+        let using = |tool| harvest(block, tool, false, true).unwrap();
+        let result = using(id);
+        assert!(result.ticks < using(stone).ticks);
+        assert!(result.ticks >= using(iron).ticks);
+        assert_eq!(result.drop, using(stone).drop);
+        assert!(result.drop.is_some());
+    }
+    for ore in [15, 21, 56, 14, 73] {
+        let drops = |tool| harvest(ore, tool, false, true).unwrap().drop;
+        assert_eq!(drops(762), drops(274));
+        assert_eq!(drops(762).is_some(), matches!(ore, 15 | 21));
+    }
+    assert_eq!(equipment(761).kind, Sword);
+    assert_eq!(
+        harvest(30, 761, false, true).unwrap().ticks,
+        harvest(30, 272, false, true).unwrap().ticks
+    );
+}

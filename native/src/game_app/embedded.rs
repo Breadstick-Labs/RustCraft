@@ -176,9 +176,8 @@ impl Desktop {
                         .owner_hit
                         .filter(|(p, _)| *p == cell)
                         .map_or(Block::Air, |(_, b)| b);
-                    if old == Block::Tnt
-                        && after == Block::Air
-                        && matches!(result.command, Some(rustcraft_survival::life::Command::Use))
+                    if after == Block::Air
+                        && super::living::ignition(old, self.explorer.mode, result.command)
                     {
                         self.audio.ignite(self.prefs.sound);
                     } else if (old.campfire_lit() && after.is_waterlogged())

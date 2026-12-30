@@ -18,6 +18,7 @@ pub(super) struct Guide {
     section: Section,
     query: String,
     results: Vec<usize>,
+    learned_only: bool,
     history: Vec<Page>,
     pub typing: bool,
 }
@@ -55,6 +56,7 @@ impl Guide {
             section,
             query: String::new(),
             results,
+            learned_only: false,
             history: vec![],
             typing: false,
         }
@@ -141,14 +143,30 @@ impl Guide {
                                 self.open(item, index);
                             }
                         } else {
-                            self.browse(ui);
+                            self.browse(ui, actor);
                         }
                     });
             });
         close
     }
 
-    fn browse(&mut self, ui: &mut Ui) {
+    fn learned_index(entry: &Entry, actor: &Explorer) -> Option<usize> {
+        entry.recipes.iter().position(|&i| {
+            rustcraft_survival::RECIPES
+                .get(i)
+                .is_some_and(|r| actor.journal.knows(r.key))
+        })
+    }
+
+    fn refresh(&mut self, actor: &Explorer) {
+        self.results = self.catalog.results(&self.query, self.section);
+        if self.learned_only {
+            self.results
+                .retain(|&index| Self::learned_index(&self.catalog.items[index], actor).is_some());
+        }
+    }
+
+    fn browse(&mut self, ui: &mut Ui, actor: &Explorer) {
         let mut changed = false;
         ui.horizontal(|ui| {
             // Leave room for the longer Cooking label without shifting Clear
@@ -186,18 +204,28 @@ impl Guide {
             }
             if ui
                 .add_enabled(
-                    !self.query.is_empty() || active,
+                    !self.query.is_empty() || active || self.learned_only,
                     Button::new("Clear").min_size(vec2(clear_width, 34.)),
                 )
                 .clicked()
             {
                 self.query.clear();
                 self.section = Section::All;
+                self.learned_only = false;
                 changed = true;
             }
         });
+        let learned = actor.journal.learned_recipes();
+        if learned > 0
+            && ui
+                .selectable_label(self.learned_only, format!("Learned recipes ({learned})"))
+                .clicked()
+        {
+            self.learned_only = !self.learned_only;
+            changed = true;
+        }
         if changed {
-            self.results = self.catalog.results(&self.query, self.section);
+            self.refresh(actor);
         }
         if self.results.is_empty() {
             ui.label("No items found. Try a shorter name.");
@@ -234,7 +262,12 @@ impl Guide {
             }
         });
         if let Some(index) = selected {
-            self.open(index, 0);
+            let page = if self.learned_only {
+                Self::learned_index(&self.catalog.items[index], actor).unwrap_or(0)
+            } else {
+                0
+            };
+            self.open(index, page);
         }
     }
 }
@@ -316,7 +349,23 @@ fn detail(
         }
     });
     if entry.recipes.is_empty() {
-        ui.colored_label(crate::game_app::HINT, "No crafting or furnace recipe.");
+        let hint = match entry.stack.id {
+            817 | 818 => {
+                "Search ancient city chests. Nine fragments make a disc, and eight echo shards around a compass make a recovery compass."
+            }
+            820..=835 => {
+                "Use in the Overworld to locate the site. Share a marked copy at a cartography table with a blank map."
+            }
+            841 => {
+                "Look in ancient city chests. Throw the bottle against a surface to release experience."
+            }
+            842 => {
+                "Take the wings from an End ship. Equip in the chest slot and press Jump again in the air. Repair with phantom membranes."
+            }
+            2278 => "Brush suspicious gravel in trail ruins to look for this record.",
+            _ => "No crafting or furnace recipe.",
+        };
+        ui.colored_label(crate::game_app::HINT, hint);
     }
     let options = if page.uses {
         &entry.uses
@@ -346,6 +395,9 @@ fn detail(
         .show(ui, |ui| {
             ui.separator();
             ui.colored_label(GOLD, plan.station());
+            if let Some(r)=rustcraft_survival::RECIPES.get(options[page.index]) && actor.journal.knows(r.key) {
+                ui.label("Learned from a knowledge book");
+            }
             if page.uses {
                 ui.label(name(Some(plan.output)));
             } else {
@@ -362,6 +414,8 @@ fn detail(
             }
             if plan.cooking() {
                 ui.colored_label(crate::game_app::HINT, "Add fuel to a furnace (10s) or smoker (5s). Or place food on a lit campfire (30s, no fuel).");
+            } else if plan.blasting() {
+                ui.colored_label(crate::game_app::HINT, "Add fuel to a furnace (10s) or blast furnace (5s).");
             } else if plan.side == 1 {
                 ui.colored_label(crate::game_app::HINT, "Add fuel such as coal.");
             }
@@ -370,7 +424,18 @@ fn detail(
             }
             if !page.uses {
                 let tip=match plan.output.id {
-                    386 => Some("Use in the air or while sneaking to write. Next adds a page. Save book keeps all pages."),
+                    700 => Some("Craft a shield with a banner. Up to four layers can use any colors. Five layers allow three pattern colors and six allow two. Ominous banners also work. Repair with planks at an anvil."),
+                    780..=796 => Some("Click a stack with a bundle to pack it. Right-click an empty slot to take the newest stack out. Use dye to change the color."),
+                    800..=815 => Some("Place on a flat floor, then Use to sit. Sneak to stand up."),
+                    816 => Some("Put equipment on the stand or aim a dispenser at a free slot."),
+                    819 => Some("Points to your most recent death in this dimension. The needle spins when there is no target."),
+                    838 | 839 => Some("Hang the frame, then use a held item to display it. Use again to rotate. A comparator reads the rotation."),
+                    840 => Some("Hold Use to zoom in. Release or switch items to put the spyglass away."),
+                    843 if plan.cells.iter().flatten().any(|i| i.stack.id == 843) => Some("Craft a star with fresh dye to set the fade color. The shape and effects stay the same."),
+                    843 => Some("Add more dyes for a mix. Choose one shape with a gold nugget, feather, fire charge or head. A diamond adds a trail and glowstone dust adds a twinkle."),
+                    844 => Some("More powder gives a longer flight. Use a plain rocket while gliding for a boost. Add stars for an explosion that can hurt you. Hold a rocket in your off hand to load a crossbow."),
+                    775 => Some("Use lapis for enchanting or craft it into blue dye."),
+                    386 => Some("Use in the air or while sneaking to write. Save book keeps a draft. Sign seals it. Craft a signed book with a blank one to make a copy."),
                     4290 => Some("Use a book and quill on an empty lectern. Readers share one page. Use the lectern to read or take the book."),
                     323 => Some("Place on top for a post or on a side for a wall sign. Use the face you want to edit. Save all keeps every line. Use a dye on the writing to color that face."),
                     600 => Some("Strip the wood with an axe. Hang the sign under a block or on a wall. Sneak while placing under a ceiling to tie the chains together. Use either face to edit. Dye colors one side at a time."),

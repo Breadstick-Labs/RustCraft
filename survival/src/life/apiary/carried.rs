@@ -74,6 +74,7 @@ pub(in crate::life) struct MovingCargo {
     tags: Vec<(u64, String)>,
     pond: Vec<(u64, village::PackedPond)>,
     boxes: Vec<(u64, crate::environment::Chest)>,
+    bundles: BTreeMap<u64, Vec<Stack>>,
 }
 
 // Clocks may differ between layers. Move the owner and source tick
@@ -115,11 +116,17 @@ impl Life {
                 }
             }
         }
+        let outer = || {
+            items().chain(
+                boxes
+                    .iter()
+                    .flat_map(|(_, slots)| slots.iter().flatten().copied()),
+            )
+        };
+        let bundles = self.bundles.take_nested(outer());
+        let portable = || outer().chain(bundles.values().flatten().copied());
         if !self.apiary.packed.is_empty() {
-            let packed = boxes
-                .iter()
-                .flat_map(|(_, slots)| slots.iter().flatten().copied());
-            for item in items().chain(packed) {
+            for item in portable() {
                 if let Some(id) = ticket(item)
                     && self.exact_home(item)
                     && let Some(home) = self.apiary.packed.remove(&id)
@@ -128,13 +135,6 @@ impl Life {
                 }
             }
         }
-        let portable = || {
-            items().chain(
-                boxes
-                    .iter()
-                    .flat_map(|(_, slots)| slots.iter().flatten().copied()),
-            )
-        };
         let books = self.library.take(portable());
         let tags = self.library.take_tags(portable());
         let pond = self.library.move_pond(portable());
@@ -143,6 +143,7 @@ impl Life {
             pond,
             homes,
             boxes,
+            bundles,
             books,
         }
     }
@@ -160,6 +161,7 @@ impl Life {
     }
 
     pub(in crate::life) fn bring_cargo(&mut self, cargo: MovingCargo) {
+        self.bundles.bring(cargo.bundles);
         self.library.bring(cargo.books);
         self.library.bring_tags(cargo.tags);
         self.library.bring_pond(cargo.pond);
@@ -173,6 +175,9 @@ impl Life {
     }
 
     pub(in crate::life) fn exact_home(&self, item: Stack) -> bool {
+        if item.is_bundle() {
+            return self.bundles.accepts(item);
+        }
         if item.is_shulker_box() {
             return self.shulkers.accepts(item);
         }
@@ -212,7 +217,8 @@ impl Life {
     /// Restore custody after the survival action, before Creative could
     /// replace a spent payload with its original hand snapshot.
     pub(in crate::life) fn retired_home(&self, item: Stack) -> bool {
-        !self.shulkers.accepts(item)
+        !self.bundles.accepts(item)
+            || !self.shulkers.accepts(item)
             || item.is_named_pond() && self.library.pond(item).is_none()
             || ticket(item).is_some_and(|id| !self.apiary.packed.contains_key(&id))
     }
@@ -221,8 +227,13 @@ impl Life {
     pub(in crate::life) fn discard_home(&mut self, item: Stack) {
         if let Some(contents) = self.shulkers.take(item) {
             for stack in contents.into_iter().flatten() {
-                self.apiary.discard(stack);
-                self.library.discard(stack);
+                self.discard_home(stack);
+            }
+        }
+        // Every nested bundle consumes at least four more units than its children.
+        if let Some(contents) = self.bundles.take(item) {
+            for stack in contents {
+                self.discard_home(stack);
             }
         }
         self.apiary.discard(item);
@@ -248,6 +259,8 @@ impl Life {
             .flatten()
             .copied()
             .chain(self.shulkers.packed.values().flatten().flatten().copied())
+            .chain(self.bundles.stacks())
+            .chain(self.furnishings.frames.values().filter_map(|f| f.item))
             .chain(self.hoppers.stacks())
             .chain(
                 self.automation
@@ -273,6 +286,8 @@ impl Life {
             .chain(stored)
             .chain(raw)
             .chain(self.allay_stacks())
+            .chain(self.families.panda_meals.values().filter_map(|m| m.food()))
+            .chain(self.displays.values().flat_map(|state| state.stacks()))
             .chain(
                 self.families
                     .fox_chew
@@ -308,6 +323,9 @@ impl Life {
                 bad.id
             )));
         }
+        if players.clone().any(|actor| !actor.gear.valid_equipment()) {
+            return Err(std::io::Error::other("Invalid equipped item or slot"));
+        }
         if !layers
             .clone()
             .all(|(dimension, life)| life.distinct_seats(dimension, players.clone(), &mut riders))
@@ -341,7 +359,7 @@ impl Life {
                 return Err(std::io::Error::other("Invalid mob equipment record"));
             }
             return Err(std::io::Error::other(
-                "Invalid bee home custody or shulker box inventory",
+                "Invalid bee home custody or shulker box inventory or bundle contents",
             ));
         }
         Ok(())
@@ -352,6 +370,7 @@ impl Life {
         players: impl IntoIterator<Item = &'a Explorer>,
     ) -> bool {
         let mut boxes = crate::life::shulkers::Audit::default();
+        let mut bundles = crate::life::bundles::Audit::default();
         let mut issued = BTreeMap::new();
         let mut holders = BTreeSet::new();
         let mut expected = BTreeMap::new();
@@ -364,9 +383,12 @@ impl Life {
                 || !life.valid_trader_drinks()
                 || !life.valid_copper_cargo()
                 || !life.valid_fox_mouths()
+                || !life.valid_panda_meals()
+                || !life.furnishings.valid_decorations()
                 || !life.valid_wolf_armor()
                 || !life.valid_shoulders()
                 || !boxes.layer(dimension, life)
+                || !bundles.layer(dimension, &life.bundles)
                 || apiary.issued > MAX_ISSUED
                 || !life
                     .environment
@@ -405,7 +427,9 @@ impl Life {
                 }
             }
             if !life.physical_stacks().all(|s| {
-                boxes.holder(dimension, s) && custody(&mut holders, &expected, dimension, s)
+                boxes.holder(dimension, s)
+                    && bundles.holder(dimension, s)
+                    && custody(&mut holders, &expected, dimension, s)
             }) {
                 return false;
             }
@@ -422,12 +446,13 @@ impl Life {
         for actor in players {
             if !possessions(actor).all(|s| {
                 boxes.holder(actor.journey.dimension, s)
+                    && bundles.holder(actor.journey.dimension, s)
                     && custody(&mut holders, &expected, actor.journey.dimension, s)
             }) {
                 return false;
             }
         }
-        boxes.complete() && expected.len() == holders.len()
+        boxes.complete() && bundles.complete() && expected.len() == holders.len()
     }
 }
 

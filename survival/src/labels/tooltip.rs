@@ -172,11 +172,38 @@ impl Description {
 
     fn details(&mut self, s: Stack, view: View) {
         match s.components() {
+            Some(Components::FireworkStar(burst)) => {
+                for fact in burst.details() {
+                    self.line(Muted, fact);
+                }
+            }
+            Some(Components::FireworkRocket(rocket)) => {
+                self.line(Muted, format!("Flight Duration {}", rocket.flight));
+                if rocket.stars > 0 {
+                    self.line(
+                        Muted,
+                        format!(
+                            "{} explosive star{}",
+                            rocket.stars,
+                            if rocket.stars == 1 { "" } else { "s" }
+                        ),
+                    );
+                }
+                for fact in rocket.burst.details() {
+                    self.line(Muted, fact);
+                }
+            }
             Some(Components::Equipment(tool)) => {
                 if let Some(trim) = tool.trim {
                     self.line(Muted, "Upgrade:");
-                    self.line(Bonus, " Tide Armor Trim");
+                    self.line(Bonus, format!(" {} Armor Trim", trim.pattern()));
                     self.line(Bonus, format!(" {} Material", trim.name()));
+                }
+                if s.id == crate::life::combat::SHIELD {
+                    if tool.shield_banner.is_none() {
+                        self.line(Hint, "Craft with a banner to decorate");
+                    }
+                    self.line(Hint, "Repair with planks at an anvil");
                 }
                 if let Some(arrow) = tool.loaded_arrow {
                     self.line(Muted, format!("Projectile: {}", title(arrow)));
@@ -199,6 +226,21 @@ impl Description {
             Some(Components::Compass(Some((_, dim)))) if view.advanced => {
                 self.line(Muted, format!("Bound in the {dim:?}"));
             }
+            Some(Components::ExplorerMap(target)) => {
+                self.line(
+                    Muted,
+                    if target.is_some() {
+                        "Follow the red marker in the Overworld"
+                    } else {
+                        "Use in the Overworld to mark a destination"
+                    },
+                );
+            }
+            Some(Components::Bundle { used, .. }) => {
+                self.line(Muted, format!("Capacity: {used} / 64"));
+                self.line(Hint, "Click with an item to pack it");
+                self.line(Hint, "Right-click with an empty hand to unpack");
+            }
             Some(Components::Shulker(Some(_))) => {
                 self.line(Muted, "Contains items · Place and open to inspect")
             }
@@ -216,7 +258,7 @@ impl Description {
                 self.line(Muted, "Interact with Spawn Egg:");
                 self.line(Bonus, " Sets Mob Type");
             }
-            crate::trim::TIDE => {
+            id if crate::trim::is_template(id) => {
                 self.line(Muted, "Smithing Template");
                 self.section("Applies to:");
                 self.line(Bonus, " Armor");
@@ -230,11 +272,21 @@ impl Description {
                 self.line(Muted, "Ingredients:");
                 self.line(Bonus, " Netherite Ingot");
             }
-            2256..=2269 => {
+            2256..=crate::furnishings::Record::RELIC => {
                 if let Some(track) = item(s.id).and_then(|def| def.name.strip_prefix("Music disc "))
                 {
                     self.line(Muted, track);
                 }
+            }
+            680 | 681 | 693..=699 | 730..=743 => {
+                self.line(
+                    Hint,
+                    "Combine four sherds or bricks to make a decorated pot",
+                );
+            }
+            775 => {
+                self.line(Hint, "Use for enchanting or armor trims");
+                self.line(Hint, "Craft into blue dye");
             }
             4328 => {
                 let mut materials = String::new();
@@ -243,6 +295,17 @@ impl Description {
                     self.line(Muted, side);
                 }
             }
+            id if crate::stations::STENCILS.iter().any(|&(n, _)| n == id) => {
+                self.line(Hint, "Reusable at a loom with a banner and dye");
+            }
+            836 => self.line(
+                Hint,
+                "Creative operators · /logic cart day|night|clear|inspect",
+            ),
+            837 => self.line(
+                Hint,
+                "Creative operators · Mine selects · Use edits · Sneak reverses",
+            ),
             4399 | 4400 => self.line(Hint, "Creative operators · /test help"),
             id if Block::is_logic_item(id) => self.line(Hint, "Creative operators · /logic help"),
             id if Block::is_operator_item(id) => self.line(Hint, "Creative operators only"),
@@ -252,9 +315,9 @@ impl Description {
             self.line(Muted, detail);
         }
         if !s.is_ominous_banner() {
-            for (pattern, dye) in s.banner_layers() {
+            for (pattern, dye) in s.shield_banner().unwrap_or(s).banner_layers() {
                 let pigment = super::variant_name(Stack::dye(15 - dye).unwrap());
-                let motif = crate::stations::PATTERNS[usize::from(pattern - 1)];
+                let motif = crate::stations::pattern_name(pattern).expect("validated banner layer");
                 self.line(Muted, format!("{motif} · {pigment}"));
             }
         }
@@ -266,7 +329,10 @@ impl Description {
             };
             self.line(Enchantment, format!("{name}{suffix}"));
         }
-        if let Some([r, g, b]) = Armor::tint(s).or_else(|| s.wolf_tint()) {
+        if let Some([r, g, b]) = Armor::tint(s)
+            .or_else(|| s.wolf_tint())
+            .or_else(|| s.leather_tint())
+        {
             if view.advanced {
                 self.line(Muted, format!("Color: #{r:02X}{g:02X}{b:02X}"));
             } else {
@@ -276,7 +342,7 @@ impl Description {
     }
 }
 
-fn rank(level: u8) -> &'static str {
+pub(super) fn rank(level: u8) -> &'static str {
     ["", " I", " II", " III", " IV", " V", " VI", " VII"][usize::from(level)]
 }
 
@@ -295,14 +361,14 @@ fn rarity(s: Stack) -> Style {
         302..=305
         | 583
         | 662
-        | crate::trim::TIDE
+        | crate::trim::TIDE..=760
         | 677
         | 680
         | 681
         | 690
         | 691
         | 693..=699
-        | 2256..=2269
+        | 2256..=crate::furnishings::Record::RELIC
         | 4320
         | 4322..=4324
         | 4326
@@ -326,19 +392,20 @@ fn title(s: Stack) -> String {
     if s.id == 4390 {
         return super::name(Some(Stack { count: 1, ..s }));
     }
-    if matches!(s.id, 2256..=2269) {
+    if matches!(s.id, 2256..=crate::furnishings::Record::RELIC) {
         return "Music Disc".into();
     }
-    if s.id == crate::trim::TIDE {
-        return "Tide Armor Trim".into();
+    if let Some(pattern) = crate::trim::pattern(s.id) {
+        return format!("{pattern} Armor Trim");
     }
     if s.id == 662 {
         return "Netherite Upgrade".into();
     }
-    if s.id == 677
+    if matches!(s.id, 403 | 677)
         || s.hive_bees().is_some()
         || Armor::tint(s).is_some()
         || s.wolf_tint().is_some()
+        || s.leather_tint().is_some()
         || crate::fish::Fish::bucket_detail(s).is_some()
     {
         return item(s.id).map_or("?", |def| def.name).to_owned();
@@ -350,11 +417,7 @@ fn title(s: Stack) -> String {
 /// summarize the same equipment totals without expanding the HUD.
 pub fn trade_label(s: Stack) -> String {
     let label = super::name(Some(s));
-    if s.id == 403
-        && let Some((spell, level)) = s.spells().names().next()
-    {
-        format!("{label} · {spell}{}", rank(level))
-    } else if let Some(attack) = weapon(s.id) {
+    if let Some(attack) = weapon(s.id) {
         format!("{label} ({} damage, {}/s)", attack.damage, attack.speed)
     } else if equipment(s.id).armor > 0 {
         format!("{label} (+{} armor)", equipment(s.id).armor)
@@ -391,6 +454,33 @@ mod tests {
         alchemy::{Delivery, Grade, Kind},
         creative,
     };
+
+    #[test]
+    fn shield_titles_identify_the_base_and_tooltips_keep_every_layer_and_rank() {
+        let mut bare = Stack::one(crate::life::combat::SHIELD);
+        assert!(
+            describe(bare, Default::default())
+                .plain()
+                .contains("Craft with a banner")
+        );
+        let mut spells = bare.spells();
+        spells.add(34, 3);
+        bare.enchant(spells);
+        let flag = crate::stations::preview([Stack::one(4271), Stack::dye(4).unwrap()], 6).unwrap();
+        let shield = bare.decorate_shield(flag).unwrap();
+        assert_eq!(crate::labels::name(Some(shield)), "Enchanted Red Shield");
+        let text = describe(shield, Default::default()).plain();
+        assert!(text.contains("Red Shield"));
+        assert!(text.contains("Fess · Blue Dye"));
+        assert!(text.contains("Unbreaking III"));
+        assert!(text.contains("Repair with planks"));
+        assert!(!text.contains("Craft with a banner"));
+        let ominous = bare.decorate_shield(Stack::ominous_banner()).unwrap();
+        let text = describe(ominous, Default::default()).plain();
+        assert!(text.contains("Ominous Shield"));
+        assert!(text.contains("Roundel · Light gray Dye"));
+        assert!(text.contains("Bordure · Black Dye"));
+    }
 
     #[test]
     fn special_disc_tooltips_distinguish_the_two_titles() {
@@ -466,6 +556,25 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn pottery_stencils_and_minerals_explain_their_uses() {
+        for id in 730..=743 {
+            let tip = describe(Stack::one(id), NORMAL).plain();
+            assert!(tip.contains("Pottery Sherd") && tip.contains("decorated pot"));
+        }
+        for &(id, pattern) in crate::stations::STENCILS {
+            let tip = describe(Stack::one(id), NORMAL).plain();
+            assert!(
+                tip.contains(pattern) && tip.contains("Reusable at a loom"),
+                "{tip}"
+            );
+        }
+        let mineral = describe(Stack::one(775), NORMAL).plain();
+        let dye = describe(Stack::dye(4).unwrap(), NORMAL).plain();
+        assert!(mineral.starts_with("Lapis Lazuli") && mineral.contains("enchanting"));
+        assert!(dye.starts_with("Blue Dye") && !dye.contains("enchanting"));
     }
 
     #[test]

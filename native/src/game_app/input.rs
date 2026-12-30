@@ -104,6 +104,7 @@ pub(super) struct PlayInput {
     ordinary_press: Option<bool>,
     repeat_placement: bool,
     pub(super) brushing: bool,
+    pub(super) scoping: bool,
     meal_buttons: u8,
     wheel_remainder: f32,
     placement: RepeatPlacement,
@@ -171,6 +172,7 @@ impl PlayInput {
         self.meal_buttons = 0;
         self.repeat_placement = false;
         self.brushing = false;
+        self.scoping = false;
         self.use_edges.clear();
         self.placement = Default::default();
         self.ordinary_press = None;
@@ -335,7 +337,11 @@ impl PlayInput {
             self.pad.sneak || actions.held(Binding::Sneak) || actions.pressed(Binding::Sneak);
         if matches!(
             explorer.mount,
-            Some(rustcraft_survival::life::Ride::Craft(_) | rustcraft_survival::life::Ride::Pig(_))
+            Some(
+                rustcraft_survival::life::Ride::Craft(_)
+                    | rustcraft_survival::life::Ride::Pig(_)
+                    | rustcraft_survival::life::Ride::Cushion(_)
+            )
         ) {
             // A quick tap can end before the next simulation step. Preserve
             // earlier use edges and never send a second command for a hold.
@@ -430,6 +436,7 @@ impl PlayInput {
             self.weapon_pressed = false;
             self.repeat_placement = false;
             self.brushing = false;
+            self.scoping = false;
             if end_meal && self.command.is_none() {
                 self.command = Some(Command::EndMeal);
             }
@@ -537,6 +544,7 @@ impl PlayInput {
             self.weapon_pressed = false;
             self.meal_buttons = 0;
             self.brushing = false;
+            self.scoping = false;
             self.ordinary_press = None;
             self.repeat_placement = false;
             self.placement = Default::default();
@@ -697,7 +705,7 @@ impl PlayInput {
     fn ordinary_use(&self, explorer: &Explorer, slot: usize, continuing: bool) -> bool {
         // Slot changes cancel held gestures, writing and continuous brushing.
         self.use_gesture(explorer, slot, continuing) == UseGesture::Ordinary
-            && !explorer.pack.items.belt[slot].is_some_and(|s| matches!(s.id, 386 | 679))
+            && !explorer.pack.items.belt[slot].is_some_and(|s| matches!(s.id, 386 | 679 | 845))
     }
 
     fn pointer_edit(
@@ -708,7 +716,6 @@ impl PlayInput {
         cancelled: bool,
         first_use: usize,
     ) -> Option<EditIntent> {
-        let held = explorer.pack.items.belt[slot];
         // Direct Eat is independent of the main weapon's Use gesture.
         let gesture = if !self.weapon_pressed
             && explorer.gear.offhand.is_some_and(consumable_stack)
@@ -724,6 +731,7 @@ impl PlayInput {
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.brushing = false;
+            self.scoping = false;
             self.ordinary_press = None;
             self.placement = Default::default();
             self.use_edges.clear();
@@ -801,19 +809,22 @@ impl PlayInput {
                 UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
             )
             && (self.pad.hit(gamepad::LT) || use_edge.is_some());
-        let brush = held.is_some_and(|stack| stack.id == 679)
-            || explorer.targeting_stack(slot).is_some_and(|s| s.id == 679);
+        self.scoping = explorer.targeting_stack(slot).is_some_and(|s| s.id == 840)
+            && !cancelled
+            && !self.mine_held
+            && !explorer.interaction.resting()
+            && (pressed || self.scoping)
+            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
+        let using_stack = explorer.targeting_for_use(slot, !pressed);
+        let brush = using_stack.is_some_and(|s| s.id == 679);
         self.brushing = brush
             && !cancelled
             && !self.mine_held
             && !explorer.interaction.resting()
             && (pressed || self.brushing)
             && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
-        let repeatable = !explorer.interaction.resting()
-            && explorer
-                .targeting_stack(slot)
-                .and_then(placement::block)
-                .is_some();
+        let repeatable =
+            !explorer.interaction.resting() && using_stack.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
             now,
             slot,
@@ -1121,6 +1132,98 @@ mod tests {
         assert!(!before.use_press);
         let (_, after) = sample(vec![switch, secondary(true)], &mut explorer);
         assert!(after.use_press);
+    }
+
+    #[test]
+    fn an_offhand_spyglass_yields_to_main_hand_placement_and_weapon_use() {
+        let mut explorer = Explorer::default();
+        explorer.gear.offhand = Some(rustcraft_survival::Stack::one(840));
+        for (item, scopes) in [
+            (None, true),
+            (Some(264), true),
+            (Some(1), false),
+            (Some(837), false),
+            (Some(261), false),
+        ] {
+            explorer.pack.items.belt[0] = item.map(rustcraft_survival::Stack::one);
+            let (input, _) = sample(vec![secondary(true)], &mut explorer);
+            assert_eq!(input.scoping, scopes, "{item:?}");
+        }
+    }
+
+    #[test]
+    fn moving_a_spyglass_to_the_other_hand_requires_a_new_use_press() {
+        use rustcraft_survival::{
+            Stack,
+            life::{Aim, Life},
+        };
+        let mut world = rustcraft_voxel::World::new(33);
+        let mut life = Life::default();
+        let mut explorer = Explorer::default();
+        let mut input = PlayInput::default();
+        let ctx = egui::Context::default();
+        let aim = Aim {
+            feet: [0.5, 116., 0.5],
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        explorer.pack.items.belt[0] = Some(Stack::one(840));
+        let swap = |pressed| egui::Event::Key {
+            key: Key::X,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut step = |events| {
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
+            let _ = ctx.end_pass();
+            let command = input.next_command();
+            life.act(&mut world, &mut explorer, aim, false, command);
+            (input.scoping, command, explorer.gear.offhand)
+        };
+        for offhand in [Some(Stack::one(840)), None] {
+            assert!(step(vec![secondary(true)]).0);
+            assert!(step(vec![]).0);
+            let (zoomed, command, held) = step(vec![swap(true)]);
+            assert!(matches!(command, Some(Command::SwapHands)));
+            assert_eq!(held, offhand);
+            assert!(!zoomed);
+            assert!(!step(vec![swap(false)]).0);
+            assert!(!step(vec![]).0);
+            assert!(!step(vec![secondary(false)]).0);
+        }
+    }
+
+    #[test]
+    fn spyglass_requires_a_fresh_use_and_cancels_on_release_or_slot_change() {
+        let mut explorer = Explorer::default();
+        let mut input = PlayInput::default();
+        let ctx = egui::Context::default();
+        let mut step = |id, events| {
+            explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(id));
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
+            let _ = ctx.end_pass();
+            input.scoping
+        };
+        assert!(!step(840, vec![]));
+        assert!(step(840, vec![secondary(true)]));
+        assert!(step(840, vec![]));
+        assert!(!step(840, vec![secondary(false)]));
+        assert!(step(840, vec![secondary(true)]));
+        assert!(!step(841, vec![]));
+        assert!(!step(840, vec![]));
+        assert!(!step(840, vec![secondary(false)]));
     }
 
     #[test]

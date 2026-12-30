@@ -14,6 +14,21 @@ pub(super) struct Swim {
 }
 
 impl Horse {
+    /// Only the driver of a moving shell can attract a dolphin.
+    /// Inertia after releasing the controls still counts. Vertical drift
+    /// and a dash into a wall leave no horizontal wake.
+    pub(in crate::life) fn moving_nautilus(&self, owner: u64, now: u64) -> bool {
+        self.seat
+            .is_some_and(|s| s.owner == owner && now.saturating_sub(s.last) < 5)
+            && self.tamer.is_some()
+            && self.tack.saddle.is_some()
+            && self
+                .motion
+                .swim
+                .as_ref()
+                .is_some_and(|s| s.velocity[0].hypot(s.velocity[2]) > 1e-5)
+    }
+
     pub(in crate::life::wildlife::horses) fn valid_swim(&self, kind: Creature) -> bool {
         if !kind.nautilus() {
             return self.motion.swim.is_none();

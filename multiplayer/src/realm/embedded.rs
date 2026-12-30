@@ -1,6 +1,8 @@
 //! A slot lends its layers to the simulation for the whole tick, then
 //! takes them back for rendering and its existing snapshot writer. Only
 //! empty placeholders remain in the adapter between ticks.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod drafts;
 mod motion;
 
 use super::session::{LocalSession, OWNER};
@@ -69,6 +71,9 @@ impl SlotState<'_> {
         // the active and parked saves before the first world tick.
         for life in std::iter::once(&mut *self.life).chain(self.other_life.values_mut()) {
             life.rules.difficulty = life.rules.difficulty.for_mode(self.explorer.mode);
+            // Earlier saves may have numbered the local owner after
+            // they had already written a draft or opened a vault.
+            life.restore_local_records(self.explorer.owner);
         }
         for (dim, world) in self
             .parked

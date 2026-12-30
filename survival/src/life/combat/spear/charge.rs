@@ -62,6 +62,7 @@ impl Life {
             Some(Ride::Craft(t)) => self.fleet.rider_view(t).map_or([0.; 3], |v| {
                 displacement(&self.spear_contacts.craft, v.id, v.at)
             }),
+            Some(Ride::Cushion(_)) => [0.; 3],
             None => player.map_or([0.; 3], Player::throw_motion),
         }
     }

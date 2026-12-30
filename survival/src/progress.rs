@@ -60,6 +60,8 @@ goals! {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Progress {
     earned: u32,
+    #[serde(default)]
+    learned: std::collections::BTreeSet<u32>,
     // Uses also count feeding animals, planting and filling composters.
     // Old saves without consumption receipts start with an empty checklist.
     #[serde(default)]
@@ -83,6 +85,22 @@ const DIET: [u16; 40] = [
 ];
 
 impl Progress {
+    pub fn knows(&self, key: crate::RecipeKey) -> bool {
+        self.learned.contains(&key.lesson())
+    }
+
+    pub fn learned_recipes(&self) -> usize {
+        self.learned.len()
+    }
+
+    pub(crate) fn study(&mut self, lessons: [Option<crate::RecipeKey>; 2]) {
+        if lessons[0].is_some() {
+            self.learned
+                .extend(lessons.into_iter().flatten().map(crate::RecipeKey::lesson));
+            self.use_item(846);
+        }
+    }
+
     pub fn diet_count(&self) -> (u32, usize) {
         (
             (self.diet & ((1 << DIET.len()) - 1)).count_ones(),

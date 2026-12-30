@@ -59,7 +59,8 @@ fn jungle_temple_pays_bones_and_flesh_without_generic_string() {
             stack(266, 3),
         ]
     );
-    assert!(slots[6..].iter().all(Option::is_none));
+    assert_eq!(slots[6], stack(760, 2));
+    assert!(slots[7..].iter().all(Option::is_none));
 }
 
 #[test]
@@ -155,7 +156,9 @@ fn city_side_chambers_split_strong_potions_and_keep_the_center_fixed() {
             Some(bottle)
         ]
     );
-    assert!(slots[5..].iter().all(Option::is_none));
+    // Ticket 53 contributes one fragment after the original food.
+    assert_eq!(slots[5], stack(817, 1));
+    assert!(slots[6..].iter().all(Option::is_none));
 }
 
 #[test]
@@ -206,9 +209,15 @@ fn otherwise_empty_landmarks_only_use_the_first_supported_ticket() {
     ] {
         let mut expected = [None; 27];
         expected[0] = item;
+        if kind == Kind::DesertPyramid {
+            // Rare ticket 207 pays Aqua Affinity after the ordinary sand.
+            expected[1] = Stack::checked(403, 1073, 1);
+            assert_eq!(expected[1].unwrap().spells().level(6), 1);
+        }
         assert_eq!(fresh(seed, kind), expected);
     }
-    // City tickets 78, 46, 35, 86, 64. A remaining prize takes precedence.
+    // City tickets 78, 46, 35, 86, 64. Ticket 35 keeps its quantity
+    // and makes the former last-resort sculk replacement unnecessary.
     let seed = 72160933328545581;
     let p = [1, 2, 3];
     for preserved in [None, stack(266, 2)] {
@@ -224,9 +233,7 @@ fn otherwise_empty_landmarks_only_use_the_first_supported_ticket() {
         );
         let mut expected = [None; 27];
         expected[6] = preserved;
-        if preserved.is_none() {
-            expected[0] = stack(4176, 1);
-        }
+        expected[0] = stack(841, 2);
         assert_eq!(slots, expected);
     }
 }

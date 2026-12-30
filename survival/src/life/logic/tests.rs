@@ -1,4 +1,5 @@
 use super::*;
+mod operator_tools;
 use crate::{creative, harvest, placement, progress::Mode};
 const P: Cell = [0, 116, 0];
 const EAST: Cell = [1, 0, 0];
@@ -915,6 +916,21 @@ fn private_creative_owner_grants_building_tools_and_exact_light_levels() {
         .owner_logic(&mut w, &mut actor, &player, "/logic help")
         .unwrap();
     assert!(help.contains("Empty-hand Use") && help.len() <= 256);
+    for (topic, examples) in [
+        (
+            "/logic help summon",
+            ["giant", "illusioner", "spawner_minecart"],
+        ),
+        ("/logic help command", ["cart", "always", "inspect"]),
+    ] {
+        let reply = life
+            .owner_logic(&mut w, &mut actor, &player, topic)
+            .unwrap();
+        assert!(reply.len() <= 256);
+        for example in examples {
+            assert!(reply.contains(example), "{reply}");
+        }
+    }
     for command in ["/help", "/logic help items"] {
         let reply = life
             .owner_logic(&mut w, &mut actor, &player, command)

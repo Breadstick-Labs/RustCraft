@@ -40,7 +40,7 @@ pub(super) fn draw(c: &mut Sprite, id: u16) {
                 [255, 239, 212],
             ],
         ),
-        680 | 681 | 693..=699 => sherd(c, id),
+        680 | 681 | 693..=699 | 730..=743 => sherd(c, id),
         682 => c.stamp(
             [1, 4],
             &[
@@ -89,6 +89,31 @@ fn sherd(c: &mut Sprite, id: u16) {
         // A lighter fired face keeps the dark strokes legible in the hand.
         clay[3] = [182, 87, 53];
         clay[6] = [255, 210, 138];
+    }
+    if (730..=743).contains(&id) {
+        // Vary the fractured rim and taper independently around the same
+        // central slip panel. Keep the entire 10×9 mark on fired clay.
+        let shape = usize::from(id - 730);
+        for (y, row) in c.pixels.iter_mut().enumerate().take(15).skip(1) {
+            let top = (3usize.saturating_sub(y)) * (1 + shape % 4);
+            let bottom = y.saturating_sub(12) * (1 + shape / 4);
+            let left = 1 + top + usize::from(y == 4 + shape % 8);
+            let right = 14 - bottom - usize::from(y == 5 + shape % 7);
+            for (x, pixel) in row.iter_mut().enumerate().take(right + 1).skip(left) {
+                let shade = match (x, y) {
+                    (_, 14) => 1,
+                    (_, 1) => 6,
+                    (x, _) if x == right => 1,
+                    (x, _) if x == left => 5,
+                    (_, 2) => 4,
+                    (_, 13) => 2,
+                    _ => 3,
+                };
+                *pixel = Some(clay[shade]);
+            }
+        }
+        c.stamp([3, 4], &crate::textures::earthen::sherd_motif(id), &clay);
+        return;
     }
     let body = match id {
         680 => [
@@ -242,15 +267,20 @@ fn sherd(c: &mut Sprite, id: u16) {
 }
 
 #[test]
-fn cold_sherds_carry_the_pot_motif_in_their_inventory_and_hand_sprite() {
+fn sherds_carry_the_pot_motif_in_their_inventory_and_hand_sprite() {
     use crate::item_art::{sprite_origin, sprite_sheet};
     use crate::textures::earthen::sherd_motif;
     use rustcraft_survival::Stack;
 
     let mut masks = std::collections::HashSet::new();
-    for id in 696..=699 {
+    for id in (696..=699).chain(730..=743) {
         let [u, v] = sprite_origin(Stack::one(id));
-        assert_eq!(v + u / 16, 1013 + u32::from(id - 696));
+        let tile = if id >= 730 {
+            1024 + u32::from(id - 730)
+        } else {
+            1013 + u32::from(id - 696)
+        };
+        assert_eq!(v + u / 16, tile);
         let motif = sherd_motif(id);
         assert!(masks.insert(motif.map(|row| row.map(|key| key != b'.'))));
         for (y, row) in motif.into_iter().enumerate() {

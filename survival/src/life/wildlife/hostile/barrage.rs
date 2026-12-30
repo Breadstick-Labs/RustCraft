@@ -186,6 +186,21 @@ impl Brain {
             .is_some_and(|b| matches!(b.phase, Phase::Hold(_)))
     }
 
+    /// Only a potion being drunk occupies the hand. A witch also carries
+    /// a generic potion in the display kit while aiming a splash attack.
+    pub(in crate::life) fn witch_hand(&self) -> Option<Stack> {
+        let (age, index) = self.drink?;
+        let formula = Formula::from_index(index.into())?;
+        (self.kind == Creature::Witch
+            && age <= 32
+            && formula.grade() == Grade::Base
+            && matches!(
+                formula.kind(),
+                Kind::WaterBreathing | Kind::FireResistance | Kind::Healing | Kind::Swiftness
+            ))
+        .then(|| formula.stack(Delivery::Drink))
+    }
+
     pub(in crate::life::wildlife) fn quaff(
         &mut self,
         w: &mut World,
@@ -242,12 +257,14 @@ impl Brain {
         w: &mut World,
         s: &Senses,
         prior: Option<&Barrage>,
+        difficulty: Difficulty,
     ) -> Option<(Mark, Option<u16>)> {
         use Creature::*;
         let me = s.me;
         let range = f32::from(me.kind.species().follow_range).min(ACTIVE_RADIUS);
         let eligible = |p: Observer| {
-            p.vulnerable
+            difficulty != Difficulty::Peaceful
+                && p.vulnerable
                 && (me.kind != Piglin || !p.gold || self.alarm.is_some_and(|a| a.owner == p.owner))
                 && (me.kind != Ghast
                     || prior.is_some_and(|b| b.focus == Focus::Player(p.owner))
@@ -365,7 +382,12 @@ impl Brain {
             }
             return self.roam(w, s, 0.07, 10.);
         }
-        let Some((mark, aid)) = self.mark(w, s, prior.as_deref().filter(|b| consecutive(b))) else {
+        let Some((mark, aid)) = self.mark(
+            w,
+            s,
+            prior.as_deref().filter(|b| consecutive(b)),
+            difficulty,
+        ) else {
             self.barrage = prior.filter(|b| loaded(b));
             if me.patrolling
                 && let Some(plan) = self.march(w, s, actions)

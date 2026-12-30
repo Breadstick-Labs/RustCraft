@@ -1,11 +1,11 @@
-//! The two input wells are real inventory slots. Only a guarded Finish
+//! The input wells are real inventory slots. Only a guarded Finish
 //! may leave the result well, even for a drag or a number-key swap.
 use super::{Command, Explorer, Slot, Stack, Station, classic, side, slot_at, sweep, tooltip};
 use crate::item_art::banners::cloth;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2, vec2};
 use rustcraft_survival::{
     life::Cell,
-    stations::{Finish, PATTERNS, map_action, preview},
+    stations::{Finish, PATTERNS, map_action, pattern_name, preview, stencil_pattern, weave},
     stonecutting::Target,
 };
 
@@ -27,6 +27,18 @@ impl Selection {
         }
         let (station, pattern, icon) = match actor.station {
             Station::Loom(p) => {
+                if let Some(stencil) = slots[2] {
+                    let id = stencil_pattern(stencil)?;
+                    return Some((
+                        Finish {
+                            station: p,
+                            input,
+                            pattern: id,
+                            target,
+                        },
+                        weave(input, id, Some(stencil))?,
+                    ));
+                }
                 let (site, source, id) = self.chosen?;
                 if site != p || source != input[0] {
                     return None;
@@ -34,13 +46,16 @@ impl Selection {
                 (p, id, preview(input, id)?)
             }
             Station::Cartography(p, info) => {
-                let action = map_action(info, Some(input[1]))?;
+                let action = map_action(info, Some(input[0]), Some(input[1]))?;
                 // This is only an icon. A new sheet number belongs to the host.
                 (
                     p,
                     0,
                     if action == "Clone" {
-                        input[0]
+                        Stack {
+                            count: 2,
+                            ..input[0]
+                        }
                     } else {
                         Stack::one(358)
                     },
@@ -87,7 +102,7 @@ impl Selection {
         let slots = &actor.pack.grid.slots;
         let loom = matches!(actor.station, Station::Loom(_));
         let layout = classic::Layout::new(ui, if loom { 72. } else { 60. });
-        let inputs = if loom {
+        let inputs: &[(f32, f32, &str, u16)] = if loom {
             let frame = layout.rect(7., 5., 46., 54.);
             ui.painter().rect_filled(frame, 0., classic::WELL);
             for i in 0..12 {
@@ -97,24 +112,27 @@ impl Selection {
                     classic::FACE,
                 );
             }
-            [(12., 18., "Banner"), (32., 18., "Dye")]
+            &[
+                (12., 11., "Banner", 4257),
+                (32., 11., "Dye", 351),
+                (22., 33., "Banner pattern (optional)", 769),
+            ]
         } else {
             layout.plus(ui, 16., 22.);
             layout.arrow(ui, 38., 20., 0.);
-            [
-                (14., 0., "Filled map"),
-                (14., 37., "Paper, blank map or glass pane"),
+            &[
+                (14., 0., "Filled map", 358),
+                (14., 37., "Paper, blank map or glass pane", 339),
             ]
         };
-        for (i, (x, y, hint)) in inputs.into_iter().enumerate() {
+        for (i, &(x, y, hint, item)) in inputs.iter().enumerate() {
             let rect = layout.cell(x, y);
             slot_at(ui, rect, slots[i], Slot::Grid(i as u8), grid, Some(hint));
             if slots[i].is_none() {
-                let item = if loom { [4257, 351] } else { [358, 339] };
                 crate::item_art::icon(
                     ui.painter(),
                     rect.shrink(rect.width() * 0.13),
-                    Stack::one(item[i]),
+                    Stack::one(item),
                 );
                 ui.painter()
                     .rect_filled(rect.shrink(2.), 0., Color32::from_black_alpha(64));
@@ -158,19 +176,6 @@ impl Selection {
             grid,
             Some(hint),
         );
-        if let Station::Cartography(_, info) = actor.station
-            && map_action(info, slots[1]) == Some("Clone")
-            && self.result(actor, Target::Cursor).is_some()
-        {
-            // Two separate unstackable sheets, never a two-count stack.
-            ui.painter().text(
-                output.center_bottom() + vec2(0., 1.),
-                Align2::CENTER_TOP,
-                "×2",
-                egui::FontId::proportional(13.),
-                classic::INK,
-            );
-        }
         ui.add(egui::Label::new(egui::RichText::new(caption).size(13.).color(classic::INK)).wrap());
     }
 
@@ -191,6 +196,25 @@ impl Selection {
             6 => return "Six layers · banner complete".into(),
             7.. => return "Wash the banner down to five layers".into(),
             _ => {}
+        }
+        if let Some(stencil) = slots[2] {
+            self.chosen = None;
+            let Some(id) = stencil_pattern(stencil) else {
+                return "Insert a banner pattern".into();
+            };
+            let sample = weave([Stack::one(4257), Stack::one(351)], id, Some(stencil)).unwrap();
+            let h = (board.height() - 6.).min(board.width() * 1.8);
+            cloth(
+                ui.painter(),
+                Rect::from_center_size(board.center(), vec2(h * 0.5, h)),
+                sample,
+            );
+            let name = pattern_name(id).unwrap();
+            return if slots[1].is_none() {
+                format!("{name} · add dye")
+            } else {
+                name.into()
+            };
         }
         let cell = board.size() / vec2(8., 4.);
         let mut focus = None;
@@ -239,7 +263,23 @@ fn chart(
     actor: &Explorer,
     info: Option<(u8, bool)>,
 ) -> (String, &'static str) {
-    use rustcraft_voxel::maps::{WINDOW, ink};
+    use rustcraft_voxel::maps::WINDOW;
+    let [source, extra, ..] = actor.pack.grid.slots;
+    let action = map_action(info, source, extra);
+    if let Some(route) = source.filter(|s| s.marked_route()) {
+        let size = area.height().min(area.width() * 0.5);
+        crate::item_art::icon(
+            ui.painter(),
+            Rect::from_center_size(area.center(), Vec2::splat(size)),
+            route,
+        );
+        super::inventory::craft_arrow(ui, area.right_center() - vec2(11., 0.), 22.);
+        return if action == Some("Clone") {
+            ("Clone ×2 · keep the destination".into(), "Clone marked map")
+        } else {
+            ("Add a blank map to copy this route".into(), "Map result")
+        };
+    }
     let Some((level, locked)) = info else {
         super::inventory::craft_arrow(ui, area.center(), 22.);
         return ("Insert a filled map from this world".into(), "Map result");
@@ -251,7 +291,6 @@ fn chart(
         Vec2::splat(cell * width as f32),
     );
     let paper = Color32::from_rgb(225, 207, 162);
-    let action = map_action(info, actor.pack.grid.slots[1]);
     if action == Some("Clone") {
         ui.painter().rect_filled(
             sheet.translate(vec2(5., 4.)).expand(2.),
@@ -260,16 +299,7 @@ fn chart(
         );
     }
     ui.painter().rect_filled(sheet.expand(2.), 0., paper);
-    for (i, &id) in actor.chart.iter().take(width * width).enumerate() {
-        if let Some([r, g, b]) = ink(id) {
-            let p = sheet.min + vec2((i % width) as f32, (i / width) as f32) * cell;
-            ui.painter().rect_filled(
-                Rect::from_min_size(p, Vec2::splat(cell)),
-                0.,
-                Color32::from_rgb(r, g, b),
-            );
-        }
-    }
+    crate::navigation::draw_chart(ui, sheet, &actor.chart);
     let status = if locked { "Locked" } else { "Map" };
     let (caption, hint) = match action {
         Some("Clone") => (

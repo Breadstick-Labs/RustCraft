@@ -90,48 +90,11 @@ fn shape(w: &mut World, p: Cell) -> Option<Pattern> {
 }
 
 impl Life {
-    // Mixing finishes preserves the neighboring inventory. Only the new pair
-    // shares the lighter patina. A complete seal requires wax on both halves.
-    fn pair_cast_chest(&mut self, w: &mut World, p: Cell, chest: Block) {
-        let turn = chest.chest_turn();
-        for side in [1, 2] {
-            let ([dx, _, dz], _) = chest.chest_pose(turn, side).chest_partner([0; 3]).unwrap();
-            let Some(q) = shift(w, p, 0, dx).and_then(|q| shift(w, q, 2, dz)) else {
-                continue;
-            };
-            let other = at(w, q);
-            if other.launch_id() != 241 || other.chest_side() != 0 || other.chest_turn() != turn {
-                continue;
-            }
-            let mut finish = chest.patina().unwrap();
-            let neighbor = other.patina().unwrap();
-            finish.stage = finish.stage.min(neighbor.stage);
-            finish.waxed &= neighbor.waxed;
-            let joined = chest.with_patina(finish).unwrap();
-            if self.change(w, q, joined.chest_pose(turn, 3 - side))
-                && !self.change(w, p, joined.chest_pose(turn, side))
-            {
-                self.change(w, q, other);
-            }
-            break;
-        }
-    }
-
     pub(in crate::life) fn construct_golem(
         &mut self,
         w: &mut World,
         p: Cell,
         dispenser: bool,
-    ) -> bool {
-        self.construct_facing(w, p, dispenser, 0)
-    }
-
-    pub(in crate::life) fn construct_facing(
-        &mut self,
-        w: &mut World,
-        p: Cell,
-        dispenser: bool,
-        placement_turn: u8,
     ) -> bool {
         if !(w.min_y()..w.max_y()).contains(&p[1]) {
             return false;
@@ -164,7 +127,7 @@ impl Life {
             let Some(chest) = Block::CopperChest.with_patina(finish) else {
                 return false;
             };
-            chest.chest_pose(head.plant_turn().unwrap_or(placement_turn), 0)
+            chest.chest_pose(head.plant_turn().unwrap_or(0), 0)
         } else {
             // Only iron golems built from blocks are immune to player provocation.
             if kind == IronGolem {
@@ -182,7 +145,7 @@ impl Life {
             self.change(w, p, Block::Air);
         }
         if kind == CopperGolem {
-            self.pair_cast_chest(w, base, replacement);
+            self.join_chest(w, base, replacement, None);
         }
         let mut feet = center(origin);
         feet[1] = origin[1] as f32 + 0.05;
@@ -228,11 +191,7 @@ impl Life {
                 let Some(base) = w.loaded_block([x, below, z]) else {
                     continue;
                 };
-                if !crate::placement::rejects_snow_layer(base)
-                    && base != Block::Ice
-                    && (matches!(base, Block::SoulSand | Block::HoneyBlock | Block::Mud)
-                        || rustcraft_voxel::shape::full_face(base, [0, -1, 0]))
-                {
+                if crate::placement::supports_snow(base) {
                     self.change(w, p, Block::SnowLayer);
                 }
             }

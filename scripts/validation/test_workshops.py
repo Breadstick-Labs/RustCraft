@@ -39,9 +39,18 @@ class Workshops(unittest.TestCase):
             xp[source] = xp["56"] | {"output": "388:0"}
         xp["82:0"] = xp["319"] | {"output": "172:0"}
         xp["516:0"] = xp["349"] | {"output": "517:0"}
+        iron = [256, 257, 258, 267, 292, *range(302, 310)]
+        gold = [283, 284, 285, 286, 294, *range(314, 318)]
+        for source in iron:
+            xp[str(source)] = xp["4"] | {"output": "452:0"}
+        for source in gold:
+            xp[str(source)] = xp["4"] | {"output": "371:0"}
+        xp["417:0"] = xp["4"] | {"output": "452:0"}
         xp["418:0"] = xp["4"] | {"output": "371:0"}
         xp["513:0"] = xp["4"] | {"output": "606:0"}
-        xp["722"] = xp["4"] | {"output": "606:0"}
+        xp["21"]["output"] = "775:0"
+        for source in ("722", "761", "762", "763", "764"):
+            xp[source] = xp["4"] | {"output": "606:0"}
         for source, nugget in [(526, 606), (527, 452), (528, 371),
                                (535, 606), (536, 452), (537, 371),
                                (725, 606), (726, 606), (727, 606), (728, 606)]:
@@ -52,7 +61,7 @@ class Workshops(unittest.TestCase):
                 (653, "654:0", "4"), (4232, "19:0", "17"),
                 (659, "660:0", "319"), (4279, "656:0", "4"), (4281, "351:10", "4"),
                 (4104, "263:0", "16"), (4105, "264:0", "56"), (4106, "266:0", "14"),
-                (4107, "265:0", "15"), (4108, "351:4", "21"), (4109, "331:0", "73"),
+                (4107, "265:0", "15"), (4108, "775:0", "21"), (4109, "331:0", "73"),
                 (4110, "266:0", "14")]:
             xp[f"{source}:0"] = xp[rate] | {"output": product}
         xp["4103:0"] = xp["14"] | dict(output="647:0", first_xp=14, second_xp=26, total_xp=40)
@@ -77,8 +86,8 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=18496, prior_ticks=199, rejected=0 if free else 18373,
-                             kept=628 if free else 123, reset=17868 if free else 0)
+            swaps[op] = dict(pairs=26569, prior_ticks=199, rejected=0 if free else 26446,
+                             kept=655 if free else 123, reset=25914 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
@@ -94,8 +103,9 @@ class Workshops(unittest.TestCase):
                            (xp["4232:0"], "first_xp")]:
             with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
                 workshops.validate_furnace_credit(cases)
-        for source in (526, 527, 528, 535, 536, 537, 725, 726, 727, 728):
-            key = f"{source}:0"
+        for source in (*iron, *gold, 417, 526, 527, 528, 535, 536, 537, 725, 726, 727, 728,
+                       761, 762, 763, 764):
+            key = str(source) if source < 417 or source >= 761 else f"{source}:0"
             with self.subTest(key=key):
                 with patch.dict(xp[key], total_xp=3), self.assertRaisesRegex(ValueError, "total_xp"):
                     workshops.validate_furnace_credit(cases)

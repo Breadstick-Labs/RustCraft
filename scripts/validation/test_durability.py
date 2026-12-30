@@ -25,6 +25,18 @@ class Durability(TestCase):
         with self.assertRaisesRegex(ValueError, "257"):
             durability.validate(self.cases)
 
+    def test_all_five_copper_tools_have_the_same_wear_and_repair_budget(self):
+        for key in ("761", "763", "762", "764", "722"):
+            with self.subTest(item=key):
+                self.assertEqual(durability.budgets()[key], 190)
+                row = self.cases["wear"][key]
+                self.assertEqual(row["repaired_damage"], 178)
+                row["points_to_break"] = 191
+                with self.assertRaisesRegex(ValueError, f"wear/{key}"):
+                    durability.validate(self.cases)
+                row["points_to_break"] = 190
+        durability.validate(self.cases)
+
     def test_copper_armor_uses_each_slots_wear_and_repair_budget(self):
         expected = {"725": 121, "726": 176, "727": 165, "728": 143}
         for key, points in expected.items():
@@ -32,6 +44,14 @@ class Durability(TestCase):
         durability.validate(self.cases)
         self.cases["wear"]["726"]["repaired_damage"] += 1
         with self.assertRaisesRegex(ValueError, "wear/726"):
+            durability.validate(self.cases)
+
+    def test_wings_keep_the_last_point_for_repairs(self):
+        self.assertEqual(durability.budgets()["842"], 432)
+        self.assertEqual(self.cases["wear"]["842"]["repaired_damage"], 408)
+        durability.validate(self.cases)
+        self.cases["wear"]["842"]["repaired_damage"] = 407
+        with self.assertRaisesRegex(ValueError, "wear/842"):
             durability.validate(self.cases)
 
     def test_turtle_shell_uses_its_own_armor_budget_and_repair_bonus(self):

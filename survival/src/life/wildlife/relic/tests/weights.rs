@@ -68,12 +68,8 @@ fn fields_food_chances_and_quantities_follow_the_complete_vault_pools() {
     }
 }
 
-fn reward(id: u16, count: u8, meta: u64) -> Stack {
-    Stack { id, count, meta }
-}
-
 #[test]
-fn only_new_fields_payments_use_full_food_weights() {
+fn only_new_fields_payments_restore_the_gear_and_wind_charge_tickets() {
     for generator in [
         Generator::Trials,
         Generator::Watersheds,
@@ -81,37 +77,42 @@ fn only_new_fields_payments_use_full_food_weights() {
         Generator::FieldsWilderness,
     ] {
         for (owner, ominous, before, after) in [
-            // The earlier carrot roll shifted the surviving bottle's level slot.
+            // Armor occupies the earlier carrot slot, leaving the bottle second.
             (
                 3,
                 false,
                 vec![reward(584, 2, 0), Stack::one(677)],
-                vec![reward(677, 1, 1)],
+                vec![gear(307, &[(3, 1)]), Stack::one(677)],
             ),
             (
                 297,
                 false,
                 vec![reward(388, 2, 0), reward(620, 2, 0)],
-                vec![reward(388, 2, 0)],
+                vec![reward(723, 2, 0)],
             ),
             (
                 647,
                 true,
                 vec![Stack::one(144), reward(677, 1, 4)],
-                vec![Stack::one(144)],
+                vec![
+                    Stack::one(144),
+                    reward(723, 11, 0),
+                    Stack::one(crate::trim::FLOW),
+                ],
             ),
-            // No supported draws remain. The key must still pay out.
+            // Both formerly empty tickets now have rewards.
             (
                 811,
                 false,
                 vec![reward(584, 2, 0), reward(620, 2, 0)],
-                vec![reward(388, 4, 0)],
+                vec![gear(258, &[(34, 1), (32, 1)]), reward(723, 7, 0)],
             ),
+            // The unique reward follows the rare and common rolls.
             (
                 2368,
                 true,
                 vec![Stack::one(322), reward(677, 1, 2)],
-                vec![reward(388, 4, 0)],
+                vec![gear(279, &[(34, 1)]), reward(723, 12, 0), Stack::one(2272)],
             ),
         ] {
             let (mut l, mut w) = (Life::default(), World::with_generator(64, generator));
@@ -206,5 +207,67 @@ fn saved_trial_prizes_finish_with_the_pool_that_rolled_them() {
                 assert_eq!(at(&mut w, P), cage.trial_pose(ominous, 5));
             }
         }
+    }
+}
+
+#[test]
+fn vault_designs_fill_the_unique_pool_only_for_new_claims() {
+    for (ominous, residue, divisor, template) in [
+        (false, 4..7, 48, crate::trim::BOLT),
+        (true, 12..21, 40, crate::trim::FLOW),
+        (false, 7..9, 48, crate::stations::GUSTER),
+        (true, 21..27, 40, crate::stations::FLOW),
+        (false, 9..11, 48, 2277),
+        (false, 11..12, 48, 531),
+        (true, 27..30, 40, 2272),
+    ] {
+        for seed in 0..divisor * 10 {
+            let rewards = loot::payout(seed, ominous, loot::Table::Designs);
+            let before = loot::payout(seed, ominous, loot::Table::Fields);
+            assert_eq!(
+                rewards.contains(&Stack::one(template)),
+                residue.contains(&(seed % divisor))
+            );
+            assert_eq!(
+                rewards.contains(&Stack::one(4317)),
+                before.contains(&Stack::one(4317))
+            );
+            assert!(rewards.len() <= 5 && rewards.iter().all(|item| item.valid()));
+        }
+        let seed = residue.start;
+        let old = loot::payout(seed, ominous, loot::Table::Fields);
+        let mut opening: Vault = serde_json::from_value(serde_json::json!({
+            "seed": seed, "index": old.len(), "next": 5, "weighted_rewards": true,
+        }))
+        .unwrap();
+        assert_eq!(opening.current(ominous), None);
+        opening.design_rewards = true;
+        opening.index = loot::payout(seed, ominous, loot::Table::Designs).len() - 1;
+        let restored: Vault =
+            serde_json::from_slice(&serde_json::to_vec(&opening).unwrap()).unwrap();
+        assert_eq!(restored.current(ominous), Some(Stack::one(template)));
+    }
+}
+
+#[test]
+fn pending_fields_payments_keep_their_weighted_rows_and_original_bottle_levels() {
+    for (owner, ominous, expected) in [
+        (3, false, vec![reward(677, 1, 1)]),
+        (297, false, vec![reward(388, 2, 0)]),
+        (647, true, vec![Stack::one(144)]),
+        (811, false, vec![reward(388, 4, 0)]),
+    ] {
+        let mut opening: Vault = serde_json::from_value(serde_json::json!({
+            "seed": draw(P, 64 ^ owner, 1), "index": 0, "next": 5,
+            "fields_rewards": ominous, "weighted_rewards": true, "bottle_levels": true,
+        }))
+        .unwrap();
+        for item in expected {
+            let saved = serde_json::to_vec(&opening).unwrap();
+            opening = serde_json::from_slice(&saved).unwrap();
+            assert_eq!(opening.current(ominous), Some(item));
+            opening.index += 1;
+        }
+        assert_eq!(opening.current(ominous), None);
     }
 }

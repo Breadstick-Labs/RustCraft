@@ -75,7 +75,7 @@ impl Brain {
         a.wary_until = None;
         let previous = a.offering.take();
         let offer = s.visible_player(w, 10_f32.next_up(), |p| {
-            !p.position_only && p.held_meta == 0 && me.kind.accepts_food(p.held)
+            !p.position_only && p.offers(|s| s.meta == 0 && me.kind.accepts_food_stack(s))
         });
         if let Some((id, feet, gaze)) = previous
             && offer.is_none_or(|p| {

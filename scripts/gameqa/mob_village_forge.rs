@@ -21,7 +21,7 @@ fn village_forge_old_cleric_adds_lapis_without_refilling_redstone() {
     g.world.get(8, 116, 6);
     assert!(village_sale(&g, 8).unwrap().sold_out);
     let lapis = village_sale(&g, 1).unwrap();
-    assert_eq!((lapis.goods.id, lapis.goods.meta), (351, 4));
+    assert_eq!(lapis.goods, Stack::one(775));
     g.press(3, Command::Use);
     g.press(0, Command::Inventory);
     g.press(0, Command::SwapBelt(Slot::Belt(0), 1));

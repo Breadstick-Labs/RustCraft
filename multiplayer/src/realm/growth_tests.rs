@@ -70,6 +70,67 @@ fn simultaneous_placement_cannot_redirect_the_losing_click() -> Result<()> {
 }
 
 #[test]
+fn repeated_offhand_slab_uses_the_merge_cell_after_a_main_hand_pickup() -> Result<()> {
+    const ID: Id = [1; 32];
+    const SITE: [i32; 3] = [0, 116, -2];
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    r.join(ID, "Builder".into(), 1)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for z in -4..=1 {
+        layer.world.set(0, 115, z, Block::Stone);
+        for y in 116..=119 {
+            layer.world.set(0, y, z, Block::Air);
+        }
+    }
+    let player = &mut r.online.get_mut(&ID).unwrap().player;
+    player.relocate([0.5, 116., 0.5]);
+    player.yaw = 0.;
+    player.pitch = -0.61;
+    let actor = r.explorers.get_mut(&ID).unwrap();
+    actor.pack.items.belt[0] = None;
+    actor.gear.offhand = Some(Stack {
+        count: 2,
+        ..Stack::one(44)
+    });
+    for (command, expected) in [
+        (Command::Use, Block::Slab),
+        (Command::RepeatUse, Block::DoubleSlab),
+    ] {
+        r.input(
+            &ID,
+            Input {
+                pitch: -0.61,
+                edit: Some(Edit::Place(SITE)),
+                command: Some(command),
+                ..Default::default()
+            },
+        )?;
+        r.step();
+        let world = &mut r.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        assert_eq!(world.get(0, 116, -2), expected);
+        assert_eq!(world.get(0, 117, -2), Block::Air);
+        let actor = r.explorers.get_mut(&ID).unwrap();
+        if matches!(command, Command::Use) {
+            assert_eq!(actor.interaction.hand, rustcraft_survival::life::Hand::Off);
+            actor.pack.items.belt[0] = Some(Stack::one(4));
+            let fresh = actor.targeting_for_use(0, false);
+            let player = &r.online[&ID].player;
+            assert_eq!(
+                rustcraft_survival::placement::target(world, player, fresh)
+                    .unwrap()
+                    .destination,
+                [0, 117, -2]
+            );
+        }
+    }
+    let actor = &r.explorers[&ID];
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(4)));
+    assert_eq!(actor.gear.offhand, None);
+    Ok(())
+}
+
+#[test]
 fn fertilizer_respects_the_chunk_seam_and_a_returning_visitor_gets_safe_footing() -> Result<()> {
     const A: Id = [1; 32];
     const B: Id = [2; 32];

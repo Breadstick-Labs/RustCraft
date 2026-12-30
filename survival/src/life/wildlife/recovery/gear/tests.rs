@@ -439,6 +439,90 @@ fn recovered_weapon_belongs_only_to_the_infected_villager_after_load() {
 }
 
 #[test]
+fn a_patients_shell_protects_alongside_plate_and_returns_once() {
+    let mut life = Life::default();
+    let w = World::new(92);
+    let at = [1.5, 116., 1.5];
+    life.infected_arrival(&w, infected(at, 18), 18);
+    let id = life.next_id;
+    let gear = &mut life.recovery.patients.get_mut(&id).unwrap().gear;
+    *gear = Worn::default();
+    let shell = Stack::one(crate::alchemy::SHELL);
+    let chest = Stack::one(311);
+    assert_eq!(gear.take(shell), Some(None));
+    assert_eq!(gear.take(chest), Some(None));
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert!(life.valid_patients());
+    assert_eq!(life.recovery.defense(&life.entities[0]), (12, 2, 0, 0));
+    let visible = life.visible(at);
+    let village = life.village_view(at, 1, &visible);
+    assert!(village.valid() && village.equipment_matches(&visible));
+    assert_eq!(
+        village.patient(id).unwrap().gear,
+        [0, shell.id, chest.id, 0, 0]
+    );
+    let patient = life.entities.pop().unwrap();
+    life.release_gear(&patient, None);
+    life.release_gear(&patient, None);
+    assert_eq!(life.physical_stacks().collect::<Vec<_>>(), [shell, chest]);
+}
+
+#[test]
+fn patient_custody_rejects_misplaced_gear_and_hidden_hand_cargo() {
+    let mut life = Life::default();
+    let w = World::new(92);
+    let at = [1.5, 116., 1.5];
+    life.infected_arrival(&w, infected(at, 18), 18);
+    let id = life.next_id;
+    let mut valid = |worn: Worn| {
+        life.recovery.patients.get_mut(&id).unwrap().gear = worn;
+        let cold: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        let dim = crate::travel::Dimension::of(&w);
+        Life::check_custody([(dim, &cold)].into_iter(), std::iter::empty()).is_ok()
+    };
+    let mut worn = Worn::default();
+    worn.items[0] = Some(Stack::one(536));
+    assert!(valid(worn.clone()));
+    let book = Stack {
+        meta: 4,
+        ..Stack::one(386)
+    };
+    assert!(book.has_payload());
+    worn.items[0] = Some(book);
+    assert!(!valid(worn.clone()));
+    worn.taken = 1;
+    assert!(!valid(worn.clone()));
+    worn.items[0] = Some(Stack::one(310));
+    assert!(!valid(worn.clone()));
+    worn.items[0] = Some(Stack::one(276));
+    assert!(valid(worn.clone()));
+    worn.taken |= 1 << 5;
+    assert!(!valid(worn));
+}
+
+#[test]
+fn a_broken_patient_helmet_retires_its_claim_and_allows_old_saves() {
+    let mut life = Life::default();
+    let w = World::new(92);
+    let at = [1.5, 116., 1.5];
+    life.infected_arrival(&w, infected(at, 18), 18);
+    let id = life.next_id;
+    let gear = &mut life.recovery.patients.get_mut(&id).unwrap().gear;
+    *gear = Worn::default();
+    let mut helmet = Stack::one(306);
+    helmet.set_damage(helmet.durability().unwrap().total - 1);
+    assert_eq!(gear.take(helmet), Some(None));
+    assert!(life.recovery.shaded(id, true));
+    assert!(!life.recovery.shaded(id, false));
+    assert_eq!(life.recovery.patients[&id].gear.taken, 0);
+    assert!(life.valid_patients());
+    life.recovery.patients.get_mut(&id).unwrap().gear.taken = 2;
+    let cold: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert!(cold.valid_patients());
+    assert_eq!(cold.physical_stacks().count(), 0);
+}
+
+#[test]
 fn copper_plate_patient_spawns_and_scavenged_sets_keep_distinct_rewards() {
     let gear = (0..4096)
         .map(|seed| Worn::spawn(Difficulty::Hard, seed))

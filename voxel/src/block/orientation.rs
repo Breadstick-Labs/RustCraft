@@ -4,57 +4,6 @@ use super::Block;
 
 const SIDES: [[i32; 3]; 4] = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
 impl Block {
-    // Each direction has lower closed/open, then upper closed/open.
-    const DOORS: [[Self; 4]; 8] = [
-        [
-            Self::WoodDoor,
-            Self::OpenWoodDoor,
-            Self::UpperWoodDoor,
-            Self::UpperOpenWoodDoor,
-        ],
-        [
-            Self::WoodDoorEast,
-            Self::OpenWoodDoorEast,
-            Self::UpperWoodDoorEast,
-            Self::UpperOpenWoodDoorEast,
-        ],
-        [
-            Self::WoodDoorSouth,
-            Self::OpenWoodDoorSouth,
-            Self::UpperWoodDoorSouth,
-            Self::UpperOpenWoodDoorSouth,
-        ],
-        [
-            Self::WoodDoorWest,
-            Self::OpenWoodDoorWest,
-            Self::UpperWoodDoorWest,
-            Self::UpperOpenWoodDoorWest,
-        ],
-        [
-            Self::IronDoor,
-            Self::OpenIronDoor,
-            Self::UpperIronDoor,
-            Self::UpperOpenIronDoor,
-        ],
-        [
-            Self::IronDoorEast,
-            Self::OpenIronDoorEast,
-            Self::UpperIronDoorEast,
-            Self::UpperOpenIronDoorEast,
-        ],
-        [
-            Self::IronDoorSouth,
-            Self::OpenIronDoorSouth,
-            Self::UpperIronDoorSouth,
-            Self::UpperOpenIronDoorSouth,
-        ],
-        [
-            Self::IronDoorWest,
-            Self::OpenIronDoorWest,
-            Self::UpperIronDoorWest,
-            Self::UpperOpenIronDoorWest,
-        ],
-    ];
     const STONECUTTERS: [Self; 4] = [
         Self::Stonecutter,
         Self::StonecutterEast,
@@ -229,21 +178,23 @@ impl Block {
                 2 * usize::from(p.upper) + usize::from(p.open),
             ));
         }
-        if self.launch_id() == 64 {
+        if matches!(self.launch_id(), 64 | 71) {
             let slot = self.door_slot();
             return Some(((slot / 4) % 4, slot % 4));
         }
-        if self.launch_id() != 71 {
-            return None;
-        }
-        Self::DOORS
-            .iter()
-            .enumerate()
-            .find_map(|(dir, row)| row.iter().position(|&b| b == self).map(|part| (dir, part)))
+        None
     }
-    /// Clockwise quarter turns from north, independent of mounting face and power.
+    /// Clockwise quarter turns for a mounted button or lever. Legacy
+    /// machine-only attachments have no saved heading on the block.
+    pub fn control_turn(self) -> Option<usize> {
+        (matches!(self.launch_id(), 178 | 206) || self.mounted_control()).then(|| self.rotation())
+    }
     pub fn button_turn(self) -> Option<usize> {
-        matches!(self.launch_id(), 178 | 206).then(|| self.rotation())
+        if self.launch_id() == 69 {
+            None
+        } else {
+            self.control_turn()
+        }
     }
 
     /// Quarter turns clockwise from north for the blade and feed slot.
@@ -258,9 +209,21 @@ impl Block {
         (self.launch_id() == 4293).then(|| (self.state_id() - Self::Loom.state_id()) as u8)
     }
 
+    /// Player-built frames face their builder. Generated and pre-orientation
+    /// frames have no mark and accept either alignment of a portal ring.
+    pub const fn end_frame_turn(self) -> Option<u8> {
+        if self.launch_id() == 120 && self.state_id() != Self::EndPortalFrame.state_id() {
+            Some((self.state_id() - Self::EndPortalFrameNorth.state_id()) as u8)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn turn_to(self, turn: usize) -> Self {
         let toward = ((turn + 2) % 4) as u8;
         match self.launch_id() {
+            120 => return Self::ALL[Self::EndPortalFrameNorth as usize + usize::from(toward)],
+            91 => return Self::jack_o_lantern(toward),
             4256 => return Self::carved_pumpkin(toward),
             4288 => return Self::bell(toward, super::BellMount::Floor, false),
             4290 => return Self::lectern(toward, false, false),
@@ -307,8 +270,8 @@ impl Block {
             201 => return Self::big_leaf(toward, self.tilt().unwrap(), self.wet_garden()),
             _ => {}
         }
-        if matches!(self.launch_id(), 178 | 206) {
-            return self.button_at(turn, self.pressed_button());
+        if matches!(self.launch_id(), 69 | 77 | 178 | 206) {
+            return self.button_at(turn, self.control_powered());
         }
         if self.launch_id() == 149 {
             return Self::STONECUTTERS[(turn + 2) % 4];
@@ -327,17 +290,13 @@ impl Block {
         if self.is_bed() {
             return self.bed_pose(turn, self.is_bed_head());
         }
-        if self.launch_id() == 64 {
-            return Self::wood_door(
-                self.door_slot() / 32,
+        if matches!(self.launch_id(), 64 | 71) {
+            return self.door_pose(
                 turn,
                 self.left_hinge(),
                 self.is_upper_door(),
                 self.is_open_door(),
             );
-        }
-        if let Some((row, part)) = self.door() {
-            return Self::DOORS[row / 4 * 4 + turn][part];
         }
         if self.launch_id() == 107 {
             return Self::gate(self.gate_slot() / 8, turn, self.is_open_gate());
@@ -347,6 +306,38 @@ impl Block {
         }
         self
     }
+    /// Connected arms are derived from neighbors. Only the isolated dot
+    /// needs a saved shape distinct from regular (cross-shaped) dust.
+    pub const fn is_wire_dot(self) -> bool {
+        matches!(self, Self::RedstoneDot | Self::LitRedstoneDot)
+    }
+
+    pub const fn wire_lit(self) -> bool {
+        matches!(self, Self::LitWire | Self::LitRedstoneDot)
+    }
+
+    pub const fn wire_state(dot: bool, lit: bool) -> Self {
+        match (dot, lit) {
+            (false, false) => Self::RedstoneWire,
+            (false, true) => Self::LitWire,
+            (true, false) => Self::RedstoneDot,
+            (true, true) => Self::LitRedstoneDot,
+        }
+    }
+
+    /// A redstone connection visible in the block alone, looking from the
+    /// dust towards this component. Repeaters keep their axis in the circuit.
+    pub fn wire_contact(self, direction: [i32; 3]) -> bool {
+        matches!(
+            self.circuit_id(),
+            28 | 55 | 69 | 70 | 72 | 75
+                ..=77 | 84 | 221 | 239 | 247 | 4276 | 4285 | 4287 | 4290 | 4329 | 4332
+        ) || self.observer_face() == Some(direction)
+            || self
+                .comparator_output_face()
+                .is_some_and(|d| d == direction || d == direction.map(|v| -v))
+    }
+
     /// Hook poses are grouped by level, each with the same four wall offsets.
     /// Wire contact is visible even on a slack segment.
     pub fn tripwire_attached(self) -> bool {
@@ -474,13 +465,13 @@ impl Block {
         if let Some(b) = self.orient_pillar(offset) {
             return Some(b);
         }
-        if matches!(self.launch_id(), 178 | 206) {
+        if matches!(self.launch_id(), 69 | 77 | 178 | 206) {
             let pose = match offset {
                 [0, -1, 0] => self.rotation(),
                 [0, 1, 0] => 8 + self.rotation(),
                 _ => 4 + (SIDES.iter().position(|&d| d == offset)? + 2) % 4,
             };
-            return Some(self.button_at(pose, self.pressed_button()));
+            return Some(self.button_at(pose, self.control_powered()));
         }
         if self.launch_id() == 221 {
             return self.rod_attached(offset);
@@ -578,15 +569,16 @@ impl Block {
                 Some([0, -1, 0])
             }
             64 | 71 | 228 if !self.is_upper_door() => Some([0, -1, 0]),
-            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211 | 4284 => {
-                Some([0, -1, 0])
-            }
+            27 | 28 | 55 | 66 | 70 | 72 | 78 | 93 | 94 | 124 | 171 | 179 | 207 | 208 | 211
+            | 4284 => Some([0, -1, 0]),
             4200..=4216 => Some([0, -1, 0]),
-            178 | 206 => Some(match self.button_pose() / 4 {
-                0 => [0, -1, 0],
-                1 => SIDES[(self.rotation() + 2) % 4],
-                _ => [0, 1, 0],
-            }),
+            _ if self.mounted_control() || matches!(self.launch_id(), 178 | 206) => {
+                Some(match self.button_pose() / 4 {
+                    0 => [0, -1, 0],
+                    1 => SIDES[(self.rotation() + 2) % 4],
+                    _ => [0, 1, 0],
+                })
+            }
             // Old standing 75/76 may have a wall anchor in their saved circuit.
             75 | 76 if !matches!(self, Self::RedstoneTorch | Self::UnlitRedstoneTorch) => {
                 Some(SIDES[self.rotation()])
@@ -626,7 +618,9 @@ impl Block {
             107 => self.gate_slot() / 2 % 4,
             4296..=4299 => self.workshop_pose().unwrap().1 as usize,
             149 => self.stonecutter_turn(),
-            178 | 206 => self.button_pose() % 4,
+            _ if self.mounted_control() || matches!(self.launch_id(), 178 | 206) => {
+                self.button_pose() % 4
+            }
             _ => 0,
         }
     }
@@ -638,17 +632,8 @@ impl Block {
             p.open = open;
             return p.block().unwrap();
         }
-        if self.launch_id() == 64 {
-            return Self::wood_door(
-                self.door_slot() / 32,
-                self.rotation(),
-                self.left_hinge(),
-                upper,
-                open,
-            );
-        }
-        if let Some((i, _)) = self.door() {
-            return Self::DOORS[i][usize::from(upper) * 2 + usize::from(open)];
+        if matches!(self.launch_id(), 64 | 71) {
+            return self.door_pose(self.rotation(), self.left_hinge(), upper, open);
         }
         if self.launch_id() == 107 {
             return Self::gate(self.gate_slot() / 8, self.rotation(), open);
@@ -675,6 +660,8 @@ impl Block {
     /// material, color, mounting face or the selected part of a structure.
     pub fn mining_state(self) -> Self {
         match self.launch_id() {
+            46 => Self::Tnt,
+            51 => Self::Fire,
             4246 | 4247 => self.campfire_pose(self.campfire_turn(), false, false, false),
             4284 => Self::comparator(self.comparator_output_face().unwrap(), false, false),
             4285 => Self::DaylightDetector,
@@ -688,7 +675,7 @@ impl Block {
             4290 => Self::lectern(self.lectern_state().unwrap().0, false, false),
             4329 | 4331..=4333 => self.sculk_phase(0),
             27 | 28 => self.rail_power(false),
-            55 => Self::RedstoneWire,
+            55 => Self::wire_state(self.is_wire_dot(), false),
             62 | 4294 | 4295 => self.furnace_state(false),
             117 => Self::BrewingStand,
             210 => Self::hopper(self.outlet().unwrap(), true),
@@ -700,11 +687,9 @@ impl Block {
                 p.powered = false;
                 p.block().unwrap()
             }
-            69 => Self::Lever,
             70 => Self::StonePlate,
             72 | 207 | 208 => self.plate_power(0),
-            77 => Self::StoneButton,
-            178 | 206 => self.button_power(false),
+            69 | 77 | 178 | 206 => self.button_power(false),
             179 => Self::PolishedBlackstonePressurePlate,
             64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
             74 => Self::RedstoneOre,

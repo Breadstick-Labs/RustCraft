@@ -7,9 +7,13 @@ use brain::Focus;
 use serde_json::json;
 mod clearance;
 mod direct_meals;
+mod displays;
+mod egg_use;
 mod follow;
 mod killer_bunny;
+mod operator_monsters;
 mod ranch;
+mod spawner_cart;
 mod water;
 mod yields;
 
@@ -135,6 +139,7 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         // Added species have registry keys instead of numeric world IDs.
         // Pack animals use the cap on the inherited health trait.
         Creaking => return (None, 1, &[]),
+        ArmorStand => return (None, 20, &[]),
         Rabbit => return (None, 3, &[(411, 1, 1), (415, 0, 1)]),
         Bat | LanternMoth => return (None, 6, &[]),
         Parrot => return (None, 6, &[(288, 1, 2)]),
@@ -147,7 +152,8 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         Nautilus | ZombieNautilus => return (None, 15, &[]),
         SkeletonHorse => return (None, 15, &[(352, 0, 2)]),
         Parched | Piglin => return (None, 16, &[]),
-        Allay | Drowned | Panda | Phantom | Strider | WanderingTrader | WitherSkeleton => {
+        Allay | Drowned | Mannequin | Panda | Phantom | Strider | WanderingTrader
+        | WitherSkeleton => {
             return (None, 20, &[]);
         }
         Evoker | Frostbite | Pillager | Vindicator => return (None, 24, &[]),

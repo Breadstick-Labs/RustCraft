@@ -1,6 +1,6 @@
 //! The in-world belt scales independently from inventory grids. The same
 //! hit rectangles remain clickable while the Creative palette is open.
-use super::{Align2, Color32, Explorer, Slot, Station, egui, interact, paint_slot, sweep};
+use super::{Align2, Color32, Explorer, Slot, Station, egui, interact_hint, paint_slot, sweep};
 use rustcraft_survival::{progress::Mode, travel::Dimension};
 
 fn slot_size(screen: egui::Vec2) -> f32 {
@@ -112,7 +112,13 @@ pub(super) fn draw(
                     actions
                         .slots
                         .push((index, rect.intersect(ui.clip_rect()), *stack));
-                    interact(button, *stack, index, &mut actions.cmd);
+                    interact_hint(
+                        button,
+                        *stack,
+                        index,
+                        &mut actions.cmd,
+                        stack.and_then(|s| actor.books.tag_name(s)),
+                    );
                 }
             }
             if show_left {
@@ -125,7 +131,13 @@ pub(super) fn draw(
                 if interactive {
                     let button = ui.interact(rect, ui.id().with("offhand"), super::slot_sense());
                     actions.slots.push((Slot::Offhand, rect, stack));
-                    interact(button, stack, Slot::Offhand, &mut actions.cmd);
+                    interact_hint(
+                        button,
+                        stack,
+                        Slot::Offhand,
+                        &mut actions.cmd,
+                        stack.and_then(|s| actor.books.tag_name(s)),
+                    );
                 }
             }
             // Draw the raised edge last so adjacent slots never occlude it.

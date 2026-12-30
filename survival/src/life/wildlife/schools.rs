@@ -194,30 +194,21 @@ impl Life {
             return false;
         }
         let e = &self.entities[index];
-        let Some(mut bucket) = self
+        let Some(bucket) = self
             .fish_at(e)
             .and_then(|fish| fish.bucket(u8::try_from(e.health).ok()?))
         else {
             return false;
         };
-        if let Some(name) = self.names.get(&e.id) {
-            if !actor.can_store_named_bucket() {
-                return true;
-            }
-            let Some(name) = TagName::new(name) else {
-                return true;
-            };
-            let Some(named) = self.library.seal_pond(w, bucket, name) else {
-                return true;
-            };
-            bucket = named;
-            self.names.remove(&e.id);
-        }
-        self.swimmers.remove(&e.id);
-        self.brains.remove(&e.id);
-        self.burning.remove(&e.id);
-        self.creature_recovery.remove(&e.id);
-        self.alchemy.clear_creature(e.id);
+        let id = e.id;
+        let Some(bucket) = self.carry_bucket_name(w, actor, id, bucket) else {
+            return true;
+        };
+        self.swimmers.remove(&id);
+        self.brains.remove(&id);
+        self.burning.remove(&id);
+        self.creature_recovery.remove(&id);
+        self.alchemy.clear_creature(id);
         let at = self.entities.remove(index).at;
         self.fill_container(actor, slot, at, bucket);
         actor.journal.use_item(326);

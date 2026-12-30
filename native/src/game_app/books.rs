@@ -29,6 +29,8 @@ pub(super) struct Draft {
     focus: bool,
     pending: Option<(usize, f64)>,
     retry: bool,
+    signing: Option<String>,
+    submitted: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -49,7 +51,7 @@ fn buys_quill(
     target: Option<Cell>,
     remote: Option<&rustcraft_survival::life::recovery::VillageView>,
 ) -> bool {
-    let held = actor.pack.items.belt[player.slot];
+    let (_, held) = actor.book_hand(player.slot);
     if held != Some(Stack::one(386))
         || player.sneaking
         || actor.mode == rustcraft_survival::progress::Mode::Creative
@@ -100,12 +102,9 @@ impl Desktop {
         ) {
             return false;
         }
-        let slot = self.player.slot;
-        let held = self.explorer.pack.items.belt[slot];
-        let target = self.aimed_block().map(|h| {
-            let cell @ [x, y, z] = h.hit.0;
-            (cell, self.world.get(x, y, z))
-        });
+        let (slot, held) = self.explorer.book_hand(self.player.slot);
+        let hit = self.aimed_block().map(|h| h.hit);
+        let target = hit.map(|(cell @ [x, y, z], _)| (cell, self.world.get(x, y, z)));
         if held.is_some_and(|s| s.id == 386) {
             let p = self.aiming_view();
             if buys_quill(
@@ -124,6 +123,21 @@ impl Desktop {
         else {
             return false;
         };
+        if matches!(book, Book::Held(_))
+            && !self.player.sneaking
+            && let Some(hit) = hit
+        {
+            let player = self.aiming_view();
+            if BookView::foreground_use(
+                &self.furnishings,
+                &self.subjects,
+                &mut self.world,
+                &player,
+                hit,
+            ) {
+                return false;
+            }
+        }
         self.book = Some(book);
         // Consume Use, including any queued meal/bow edges, before a physics
         // step can reinterpret it as placement or the start of a held action.
@@ -156,17 +170,17 @@ impl Desktop {
         let shared = self.sharing();
         #[cfg(target_arch = "wasm32")]
         let shared = false;
-        if shared || !matches!(&self.book, Some(Book::Held(d)) if d.pending.is_none()) {
-            self.advance_private(ctx, dt, input::FrameInput::default());
+        if !shared && matches!(&self.book, Some(Book::Held(d)) if !d.awaiting_commit()) {
+            return;
         }
+        self.advance_private(ctx, dt, input::FrameInput::default());
     }
 
     pub(super) fn book_hud(&mut self, ctx: &egui::Context, target: Option<Cell>) -> bool {
         let mut book = self.book.take().unwrap();
         let blocked = input::locked(&self.explorer) || self.explorer.interaction.resting();
         if !blocked {
-            let slot = self.player.slot;
-            let held = self.explorer.pack.items.belt[slot];
+            let (slot, held) = self.explorer.book_hand(self.player.slot);
             let step = book.panel(ctx, slot, held, target, &self.book_view());
             if !matches!(step, Step::Close) {
                 if let Step::Submit(cmd) = step {
@@ -190,17 +204,22 @@ impl Book {
         sneaking: bool,
         view: &BookView,
     ) -> Option<Self> {
-        // Let the game resolve ordinary block uses, including placing the
-        // book on an empty lectern. Sneak + Use gives the held book priority.
+        // A passive surface behaves like air. Sneak + Use gives the held
+        // book priority even at a workstation or a loaded lectern.
         if let Some((cell, block)) = target.filter(|_| !sneaking || held.is_none()) {
-            let (_, true, _) = block.lectern_state()? else {
+            if let Some((_, loaded, _)) = block.lectern_state() {
+                if !loaded {
+                    return None;
+                }
+                let reading = view.visible.iter().find(|r| r.at == cell)?.clone();
+                return Some(Self::Stand {
+                    reading,
+                    waiting: None,
+                });
+            }
+            if BookView::block_takes_use(slot, block) {
                 return None;
-            };
-            let reading = view.visible.iter().find(|r| r.at == cell)?.clone();
-            return Some(Self::Stand {
-                reading,
-                waiting: None,
-            });
+            }
         }
         let original = selected(view, held)?.clone();
         let mut pages = original.pages.clone();
@@ -215,6 +234,8 @@ impl Book {
             focus: true,
             pending: None,
             retry: false,
+            signing: None,
+            submitted: None,
         }))
     }
 
@@ -237,12 +258,16 @@ impl Book {
                 if matches!(progress, Some(Step::Close)) {
                     return Step::Close;
                 }
+                if draft.signing.is_some() {
+                    return progress.unwrap_or_else(|| draft.sign_panel(ctx, now));
+                }
                 let editable = draft.original.editable;
                 let count = draft.pages.len();
                 let action = page_ui(
                     ctx,
                     Page {
                         text: &mut draft.pages[draft.page],
+                        signature: draft.original.signature.as_ref(),
                         number: draft.page,
                         count,
                         editable,
@@ -264,6 +289,11 @@ impl Book {
                     return step;
                 }
                 match action {
+                    Action::Sign if editable => {
+                        draft.signing = Some(String::new());
+                        draft.focus = true;
+                        Step::Stay
+                    }
                     Action::Done if editable => draft.save(now),
                     Action::Done | Action::Cancel => Step::Close,
                     Action::Turn(page) => {
@@ -293,6 +323,7 @@ impl Book {
                     ctx,
                     Page {
                         text: &mut reading.text,
+                        signature: reading.signature.as_ref(),
                         number: usize::from(reading.page),
                         count: usize::from(reading.pages),
                         editable: false,
@@ -319,7 +350,7 @@ impl Book {
                         from: reading.page,
                         to: page as u8,
                     },
-                    Action::None => return Step::Stay,
+                    Action::None | Action::Sign => return Step::Stay,
                 };
                 *waiting = Some(now);
                 Step::Submit(cmd)
@@ -329,11 +360,21 @@ impl Book {
 }
 
 fn selected(view: &BookView, held: Option<Stack>) -> Option<&Manuscript> {
-    let stack = held.filter(|s| s.id == 386)?;
-    view.held.as_ref().filter(|m| m.ticket == stack.meta)
+    let stack = held.filter(|s| matches!(s.id, 386 | 845) && s.valid())?;
+    view.held.as_ref().filter(|m| {
+        m.ticket == stack.meta
+            && (stack.meta == 0 || (stack.id == 845) == m.signature.is_some())
+            && (stack.id == 386 || !m.editable)
+    })
 }
 
 impl Draft {
+    // Signing is a separate command after the last page write. A blank
+    // book can go straight to that command without a pending page.
+    fn awaiting_commit(&self) -> bool {
+        self.pending.is_some() || self.submitted.is_some()
+    }
+
     // A blank stack receives a ticket on its first write. Accept that change
     // only with the exact next revision and all the expected pages.
     fn sync(&mut self, live: &Manuscript, now: f64) -> Option<Step> {
@@ -372,9 +413,97 @@ impl Draft {
         Some(self.save(now))
     }
 
-    fn save(&mut self, now: f64) -> Step {
-        if self.original.ticket == 0 && self.pages.len() == 1 && self.pages[0].is_empty() {
+    fn sign_panel(&mut self, ctx: &egui::Context, now: f64) -> Step {
+        if self.submitted.is_some_and(|then| now - then >= 3.) {
+            self.submitted = None;
+            self.retry = true;
+        }
+        let busy = self.awaiting_commit();
+        let Some(title) = self.signing.as_mut() else {
+            return Step::Stay;
+        };
+        let mut back = false;
+        let mut confirm = false;
+        super::dialog(ctx, "Sign Book", 350., |ui| {
+            let id = egui::Id::new("book_title");
+            if ui.is_enabled() && std::mem::take(&mut self.focus) {
+                ui.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(id));
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            let field = ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(title)
+                    .id(id)
+                    .char_limit(15)
+                    .hint_text("Book title")
+                    .desired_width(f32::INFINITY),
+            );
+            title.retain(|c| !c.is_control());
+            let length = title.encode_utf16().count();
+            ui.label("Signing makes the book read-only for everyone, including you.");
+            ui.horizontal_wrapped(|ui| {
+                let valid = !title.trim().is_empty() && length <= 15 && !busy;
+                confirm = ui
+                    .add_enabled(valid, egui::Button::new("Sign and close"))
+                    .clicked()
+                    || valid
+                        && field.lost_focus()
+                        && ui.input(|i| input::just_pressed(i, Key::Enter));
+                back = ui.add_enabled(!busy, egui::Button::new("Back")).clicked();
+            });
+            if busy {
+                ui.label(if self.pending.is_some() {
+                    "Saving pages…"
+                } else {
+                    "Signing…"
+                });
+            } else if length > 15 {
+                ui.label("Shorten the title to sign.");
+            } else if self.retry {
+                ui.label("Save unconfirmed. Check the title and try again.");
+            }
+        });
+        if !busy && (back || ctx.input(|i| input::just_pressed(i, Key::Escape))) {
+            self.signing = None;
+            self.focus = true;
+        } else if confirm {
+            return self.save(now);
+        }
+        Step::Stay
+    }
+
+    fn sign(&mut self, now: f64) -> Step {
+        let Some(name) = self.signing.as_ref() else {
             return Step::Close;
+        };
+        let name = name.trim();
+        if self.submitted.is_some()
+            || !self.original.editable
+            || name.is_empty()
+            || name.encode_utf16().count() > 15
+        {
+            return Step::Stay;
+        }
+        let mut title = ['\0'; 15];
+        for (to, ch) in title.iter_mut().zip(name.chars()) {
+            *to = ch;
+        }
+        self.retry = false;
+        self.submitted = Some(now);
+        Step::Submit(Command::SignBook {
+            slot: self.slot,
+            expected: self.original.ticket,
+            revision: self.original.revision,
+            title,
+        })
+    }
+
+    fn save(&mut self, now: f64) -> Step {
+        if self.pending.is_some() {
+            return Step::Stay;
+        }
+        if self.original.ticket == 0 && self.pages.len() == 1 && self.pages[0].is_empty() {
+            return self.sign(now);
         }
         let Some(page) = self
             .pages
@@ -382,9 +511,9 @@ impl Draft {
             .enumerate()
             .position(|(i, text)| self.original.pages.get(i) != Some(text))
         else {
-            return Step::Close;
+            return self.sign(now);
         };
-        if !self.original.editable || self.pending.is_some() || page >= MAX_PAGES {
+        if !self.original.editable || page >= MAX_PAGES {
             return Step::Stay;
         }
         let mut text = ['\0'; PAGE_LEN];
@@ -405,6 +534,7 @@ impl Draft {
 
 enum Action {
     None,
+    Sign,
     Done,
     Cancel,
     Turn(usize),
@@ -412,6 +542,7 @@ enum Action {
 }
 
 struct Page<'a> {
+    signature: Option<&'a rustcraft_survival::life::Signature>,
     text: &'a mut String,
     number: usize,
     count: usize,
@@ -458,7 +589,9 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
     let next = nav.page > 0 || (!nav.active && next);
     let escape = ctx.input(|i| input::just_pressed(i, Key::Escape));
     let mut action = Action::None;
-    let title = if page.stand {
+    let title = if let Some(signature) = page.signature {
+        &signature.title
+    } else if page.stand {
         "Lectern"
     } else {
         "Book and Quill"
@@ -473,6 +606,14 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_min_height(118.);
+                if let Some(signature) = page.signature {
+                    let edition = match signature.generation {
+                        0 => "Original",
+                        1 => "Copy",
+                        _ => "Copy of a copy",
+                    };
+                    ui.colored_label(RUST, format!("{} · {}", signature.author, edition));
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(RUST, format!("Page {} of {}", page.number + 1, page.count));
                     if page.editable {
@@ -549,6 +690,13 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
             }
             if page.editable
                 && ui
+                    .add_enabled(!page.busy, egui::Button::new("Sign"))
+                    .clicked()
+            {
+                action = Action::Sign;
+            }
+            if page.editable
+                && ui
                     .add_enabled(!page.busy, egui::Button::new("Cancel"))
                     .clicked()
             {
@@ -558,7 +706,9 @@ fn page_ui(ctx: &egui::Context, page: Page<'_>) -> Action {
         let hint = if page.stand {
             "Everyone sees the same page."
         } else if page.editable {
-            "Next adds a page. Save book keeps all pages."
+            "Save book keeps a draft. Sign makes a final edition."
+        } else if page.signature.is_some() {
+            "Signed books are read-only."
         } else {
             "Only the author can edit this book."
         };

@@ -176,24 +176,18 @@ pub(super) fn grindstone(id: u64, level: u8) -> u16 {
     ((1u16 << end) - 1) ^ (1 << skip)
 }
 
-fn inscribe(listing: &mut Listing, seed: u64) {
+fn inscribe(listing: &mut Listing, seed: u64, expanded: bool) {
     use crate::enchant::{Enchantments, FROST_WALKER, LUCK_OF_THE_SEA, LURE};
-    // One supported tradeable enchantment. Soul Speed is not a market book.
-    let (spell, max) = match seed % 3 {
-        0 => (FROST_WALKER, 2),
-        1 => (LUCK_OF_THE_SEA, 3),
-        _ => (LURE, 3),
+    // Existing customers keep the original three-spell draw.
+    let (spells, spell, rank) = if expanded {
+        Enchantments::random_book(seed)
+    } else {
+        Enchantments::book_grade(seed, &[FROST_WALKER, LUCK_OF_THE_SEA, LURE])
     };
-    let rank = 1 + (seed / 3 % max) as u8;
-    let mut spells = Enchantments::default();
-    spells.add(spell, rank);
     listing.goods.enchant(spells);
     let price = 2 + 3 * rank + (mix(seed) % u64::from(5 + 10 * rank)) as u8;
-    listing.cost.count = if spell == FROST_WALKER {
-        (price * 2).min(64)
-    } else {
-        price
-    };
+    let multiplier = if spell == FROST_WALKER { 2 } else { 1 };
+    listing.cost.count = (price * multiplier).min(64);
 }
 
 pub(super) fn listings(job: Profession) -> &'static [Listing] {
@@ -226,15 +220,19 @@ impl Listing {
         (levels, seed)
     }
 
-    fn book(&mut self, id: u64, i: usize) {
-        inscribe(self, mix(id ^ 0x41b7_cd60_0bb1_a1da ^ mix(i as u64)));
+    fn book(&mut self, id: u64, i: usize, expanded: bool) {
+        inscribe(
+            self,
+            mix(id ^ 0x41b7_cd60_0bb1_a1da ^ mix(i as u64)),
+            expanded,
+        );
     }
 
     // Building a customer view at each tick needs the base cost but
     // shouldn't reroll the equipment or construct every coloured item.
-    pub(super) fn first_count(mut self, id: u64, i: usize) -> u8 {
+    pub(super) fn first_count(mut self, id: u64, i: usize, expanded: bool) -> u8 {
         if self.goods.id == 403 {
-            self.book(id, i);
+            self.book(id, i, expanded);
         } else if self.enchanted {
             self.cost.count += self.enchantment(id, i).0;
         }
@@ -247,18 +245,25 @@ pub(super) fn offers(
     id: u64,
     sold_out: u16,
     choices: u32,
+    expanded: bool,
 ) -> impl Iterator<Item = (usize, MarketOffer)> + Clone {
-    listings(job.profession)
-        .iter()
-        .copied()
-        .enumerate()
+    let tariffs = listings(job.profession);
+    (0..tariffs.len())
+        .map(move |index| {
+            let row = if expanded && job.profession == Profession::Cartographer {
+                guild::CHART_ORDER[index]
+            } else {
+                index
+            };
+            (row, tariffs[row])
+        })
         .filter(move |(i, _)| choices & (1 << i) != 0)
         .filter_map(move |(i, mut listing)| {
             guild::specialize(job, id, i, &mut listing);
             if listing.goods.id == 682 {
                 listing.goods = stew(id);
             } else if listing.goods.id == 403 {
-                listing.book(id, i);
+                listing.book(id, i, expanded);
             } else if listing.goods.id == TIPPED {
                 // Formula indices 5..=48 are the tipped arrow effects.
                 // Luck (37) is excluded from the fletcher's trade pool.

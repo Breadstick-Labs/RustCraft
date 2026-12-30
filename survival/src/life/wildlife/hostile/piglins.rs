@@ -3,6 +3,9 @@
 use super::*;
 use Creature::{Hoglin, Piglin, PiglinBrute, Pigman, Wither, WitherSkeleton, Zoglin};
 
+mod gold;
+pub(in crate::life::wildlife) use gold::GoldHolders;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Instinct {
     wait: Option<u16>,
@@ -57,7 +60,7 @@ fn retreat(me: Mob, threat: Mob) -> Plan {
 }
 
 impl Brain {
-    fn free_to_hunt(&self, now: u64) -> bool {
+    pub(in crate::life::wildlife) fn free_to_hunt(&self, now: u64) -> bool {
         self.alarm.is_none_or(|a| a.until <= now)
             && self.defend.is_none_or(|(_, end)| end <= now)
             && self.pursuit.is_none()

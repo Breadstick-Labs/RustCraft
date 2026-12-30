@@ -181,6 +181,7 @@ impl Vehicle {
                 Self::Animal(root)
             }
             Ride::Craft(ticket) => Self::Craft(life.fleet.rider_view(ticket)?.id),
+            Ride::Cushion(_) => return None,
         })
     }
 

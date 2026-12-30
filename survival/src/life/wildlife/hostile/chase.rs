@@ -242,12 +242,18 @@ impl Brain {
         s: &Senses,
         previous: Option<&Pursuit>,
         first_tick: bool,
+        difficulty: Difficulty,
     ) -> Option<Mark> {
         use Creature::*;
         let me = s.me;
         let range = f32::from(me.kind.species().follow_range);
         let eligible = |w: &World, m: Mark| {
-            me.kind != Drowned || s.night || w.loaded_block(cell(m.feet)).is_some_and(water)
+            // Piglins stay in Peaceful. Ignore even a player remembered
+            // across a difficulty change or reported by an ally.
+            (difficulty != Difficulty::Peaceful || !matches!(m.focus, Focus::Player(_)))
+                && (me.kind != Drowned
+                    || s.night
+                    || w.loaded_block(cell(m.feet)).is_some_and(water))
         };
         let find = |f| match (me.kind, f) {
             (Vindicator, Focus::Creature(id)) => s
@@ -438,7 +444,7 @@ impl Brain {
                 return Plan::escape(me, wolf.at, 0.15);
             }
         }
-        let Some(mark) = self.quarry(w, s, prior.as_deref(), age == 1) else {
+        let Some(mark) = self.quarry(w, s, prior.as_deref(), age == 1, difficulty) else {
             if me.kind == Vex {
                 return self.vex_plan(w, s, age, None);
             }
@@ -578,6 +584,9 @@ impl Brain {
         plan
     }
     pub(in crate::life) fn contact_range(&self, e: &Entity, feet: Point, now: u64) -> bool {
+        if self.kind.nautilus() {
+            return self.shell_impact(e, feet, now);
+        }
         if self.kind == Creature::IronGolem {
             return self.plan.goal == Goal::Pursue
                 && self.plan.until == now + 1

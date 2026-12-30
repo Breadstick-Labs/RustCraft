@@ -113,7 +113,10 @@ impl Brain {
         let Some(mut me) = entity.collision_body() else {
             return;
         };
-        if matches!(me.kind, Creature::Shulker | Creature::IronGolem) || entity.creaking_frozen() {
+        if me.kind.is_display()
+            || matches!(me.kind, Creature::Shulker | Creature::IronGolem)
+            || entity.creaking_frozen()
+        {
             return;
         }
         me.id = entity.id;

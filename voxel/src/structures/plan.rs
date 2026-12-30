@@ -420,6 +420,44 @@ pub fn dolphin_site(g: Generator, seed: u64, center: [i32; 2]) -> Option<Site> {
         .find(|s| s.accepted(g, seed))
 }
 
+/// Resolve a treasure map against the same candidates and exclusions as
+/// generation. Search just the requested grid. Visiting anchors in order
+/// lets a nearby hit avoid distant terrain and climate sampling entirely.
+/// This query never loads columns, generates terrain or advances an RNG.
+pub fn explorer_site(g: Generator, seed: u64, center: [i32; 2], wanted: Kind) -> Option<Site> {
+    let kind = match wanted {
+        DesertVillage | SnowyVillage | SavannaVillage | TaigaVillage => Village,
+        Village | Mineshaft | AncientCity | TrialChambers | AbandonedCamp | BuriedTreasure
+        | DesertPyramid | JunglePyramid | OceanMonument | SwampHut | WarmOceanRuins
+        | WoodlandMansion => wanted,
+        _ => return None,
+    };
+    let (step, _, _) = grid(g, kind)?;
+    // About 1,260 starts at most. Keep even the largest reservation's
+    // neighborhood safely inside world coordinates at either edge.
+    let reach = (20 * step).min(12_288);
+    if !g.has_landmarks() || center.iter().any(|v| v.unsigned_abs() >= 16_000_000) {
+        return None;
+    }
+    let [x, z] = center;
+    let mut options = Vec::new();
+    for j in (z - reach).div_euclid(step)..=(z + reach).div_euclid(step) {
+        for i in (x - reach).div_euclid(step)..=(x + reach).div_euclid(step) {
+            let (a, b, h) = anchor(g, seed, kind, i, j);
+            let distance = a.abs_diff(x).pow(2) + b.abs_diff(z).pow(2);
+            if distance <= (reach as u32).pow(2)
+                && a.unsigned_abs().max(b.unsigned_abs()) < 16_000_000
+            {
+                options.push((distance, a, b, h));
+            }
+        }
+    }
+    options.sort_unstable();
+    options.into_iter().find_map(|(_, a, b, h)| {
+        viable(g, seed, kind, a, b, h).filter(|s| s.kind == wanted && s.accepted(g, seed))
+    })
+}
+
 // The original underworld and gallery coordinates are part of existing
 // gameplay routes. The other rows express spacing in chunks in the catalog.
 fn grid(g: Generator, k: Kind) -> Option<(i32, i32, u64)> {
@@ -1227,4 +1265,50 @@ fn swamp_hut_workroom_rotates_with_the_floor() {
             .in_swamp_hut_room([-8, 66, 8])
         );
     }
+}
+
+#[test]
+fn explorer_maps_match_the_generated_site_and_do_not_fall_back_to_other_villages() {
+    let g = Generator::Fields;
+    for kind in [
+        AbandonedCamp,
+        AncientCity,
+        Mineshaft,
+        BuriedTreasure,
+        TrialChambers,
+        DesertPyramid,
+        DesertVillage,
+        JunglePyramid,
+        OceanMonument,
+        Village,
+        SavannaVillage,
+        SnowyVillage,
+        SwampHut,
+        TaigaVillage,
+        WarmOceanRuins,
+        WoodlandMansion,
+    ] {
+        let (seed, found) = (0..24)
+            .find_map(|seed| explorer_site(g, seed, [-521, 870], kind).map(|s| (seed, s)))
+            .unwrap_or_else(|| panic!("unreachable explorer destination {kind:?}"));
+        assert_eq!(found.kind, kind);
+        let [x, _, z] = found.origin;
+        assert!(
+            sites_in(g, seed, ChunkPos::at(x, z)).contains(&found),
+            "{found:?}"
+        );
+        assert_eq!(explorer_site(g, seed, [x, z], kind), Some(found));
+        for bad in [
+            Generator::FieldsWilderness,
+            Generator::Launch,
+            Generator::Nether,
+            Generator::End,
+        ] {
+            assert_eq!(explorer_site(bad, seed, [x, z], kind), None);
+        }
+    }
+    for center in [[i32::MAX, 0], [0, i32::MIN]] {
+        assert!(explorer_site(g, 0, center, Mineshaft).is_none());
+    }
+    assert!(explorer_site(g, 0, [0, 0], BastionRemnant).is_none());
 }

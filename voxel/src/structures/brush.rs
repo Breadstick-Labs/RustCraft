@@ -14,13 +14,17 @@ pub(super) struct Brush<'a> {
 // Pick from the complete piece before any clipping. Ranking by a coordinate
 // hash avoids a new random stream per column. Ties break by source
 // position, so neither rotation nor decode order can change the picks.
-fn ruin_picks(piece: crate::templates::Template, variant: u64, source: &str) -> [[i32; 3]; 5] {
-    let mut best = [(u64::MAX, [i32::MAX; 3]); 5];
+fn ruin_picks<const N: usize>(
+    piece: crate::templates::Template,
+    variant: u64,
+    source: &str,
+) -> [[i32; 3]; N] {
+    let mut best = [(u64::MAX, [i32::MAX; 3]); N];
     piece.source(variant, |p @ [x, y, z], state, _| {
         if state == source {
             let score = crate::climate::hash(variant, x.into(), y.into(), z.into());
-            if (score, p) < best[4] {
-                best[4] = (score, p);
+            if (score, p) < best[N - 1] {
+                best[N - 1] = (score, p);
                 best.sort_unstable();
             }
         }
@@ -29,6 +33,10 @@ fn ruin_picks(piece: crate::templates::Template, variant: u64, source: &str) -> 
 }
 
 impl Brush<'_> {
+    pub(super) fn fields(&self) -> bool {
+        self.site.generator.has_fields()
+    }
+
     pub(super) fn trials(&self) -> bool {
         self.site.generator.has_trials()
     }
@@ -114,15 +122,23 @@ impl Brush<'_> {
             (true, Kind::WarmOceanRuins) => Some((
                 Block::Sand,
                 Block::WarmRuinSand,
-                ruin_picks(piece, self.variant(), "rustcraft:sand"),
+                ruin_picks::<5>(piece, self.variant(), "rustcraft:sand"),
             )),
             (true, Kind::ColdOceanRuins) => Some((
                 Block::Gravel,
                 Block::ColdRuinGravel,
-                ruin_picks(piece, self.variant(), "rustcraft:gravel"),
+                ruin_picks::<5>(piece, self.variant(), "rustcraft:gravel"),
             )),
             _ => None,
         };
+        // The tower base and both halls have six ordinary and three rare
+        // finds per piece. Road sections and the exposed tower top have
+        // two ordinary finds each. Select from the source before clipping.
+        let trail = (self.fields() && self.site.kind == Kind::TrailRuins).then(|| {
+            let sparse = name.starts_with("trail_ruins/roads/") || name.contains("/tower_top_");
+            let cells = ruin_picks::<9>(piece, self.variant(), "rustcraft:gravel");
+            (cells, if sparse { 2 } else { 9 })
+        });
         let materials = if self.site.generator.has_furnished_landmarks() {
             crate::templates::Materials::Extended
         } else {
@@ -140,6 +156,16 @@ impl Brush<'_> {
                     && cells.contains(&p)
                 {
                     block = *replacement;
+                }
+                if block == Block::Gravel
+                    && let Some((positions, count)) = &trail
+                    && let Some(index) = positions[..*count].iter().position(|q| q == &p)
+                {
+                    block = if index < 6 {
+                        Block::TrailGravel
+                    } else {
+                        Block::RareTrailGravel
+                    };
                 }
                 if block.configured_spawner() && !self.configured_cages() {
                     block = Block::Spawner;
@@ -232,6 +258,17 @@ impl Brush<'_> {
             self.col.place_chest(x, y, z, origin);
         }
     }
+    pub(super) fn trial_pot(&mut self, x: i32, z: i32) {
+        // Face the front sherd toward the chamber, opposite the storage turn.
+        let turn = if x < 0 { 3 } else { 1 };
+        if self.site.generator.has_fields()
+            && let Some((x, y, z)) = self.cell(x, 2, z)
+        {
+            self.col
+                .place_trial_pot(x, y, z, ((self.turn + turn) % 4) as u8);
+        }
+    }
+
     pub(super) fn set(&mut self, x: i32, y: i32, z: i32, b: Block) {
         if let Some((x, y, z)) = self.cell(x, y, z) {
             self.col.set_signed(x, y, z, self.orient(b));

@@ -6,6 +6,7 @@ mod garden;
 mod signs;
 mod statue;
 mod walls;
+pub use garden::{moss_edges, moss_supports};
 pub use walls::{WallForm, WallGrowth, wall_stack};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -187,6 +188,14 @@ pub fn resolve(
     if !collision && block == Block::WallSign {
         return signs::original_wall(horizontal(cell, read));
     }
+    if block.launch_id() == 189 {
+        let edges = if collision {
+            [0; 4]
+        } else {
+            moss_edges(block, cell, read)
+        };
+        return garden::carpet(block, edges);
+    }
     if block == Block::ChorusPlant {
         let [x, y, z] = cell;
         return chorus(
@@ -350,7 +359,9 @@ pub const fn layer_height(block: Block) -> Option<u8> {
     match block.launch_id() {
         4329 | 4332 | 4333 => Some(8),
         60 | 185 => Some(15),
-        78 | 171 | 188 => Some(1),
+        // The eighth layer is drawn as a full cube so buried faces are culled.
+        78 if !matches!(block, Block::SnowLayer8) => Some(2 * block.snow_layers().unwrap()),
+        171 | 188 => Some(1),
         189 if matches!(block, Block::PaleMossCarpet) => Some(1),
         88 | 156 => Some(14),
         116 | 120 => Some(12),
@@ -507,7 +518,15 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         shape.add([5; 3], [11; 3]);
         return shape;
     }
-    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229 | 4275) {
+    // Feet sink through the top layer. The selection and rendered faces
+    // continue to reach the full depth, including for a single layer.
+    if collision && let Some(count) = block.snow_layers() {
+        if count > 1 {
+            shape.add([0; 3], [16, 2 * (count - 1), 16]);
+        }
+        return shape;
+    }
+    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 96 | 111 | 228 | 229 | 4275) {
         return shape;
     }
     if block == Block::ChorusPlant {
@@ -861,17 +880,23 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         // Selection rounds up to sixteenths. Entity contact uses the exact 5/32 top.
         248 if block.tripwire_attached() => shape.add([0, 1, 0], [16, 3, 16]),
         248 => shape.add([0, 0, 0], [16, 8, 16]),
+        69 if block.mounted_control() => match block.support().unwrap()[1] {
+            -1 => shape.add([4, 0, 3], [12, 10, 13]),
+            1 => shape.add([4, 6, 3], [12, 16, 13]),
+            _ => shape.add([4, 3, 6], [12, 13, 16]),
+        },
         69 => shape.add([4, 0, 4], [12, 10, 12]),
         70 | 72 | 179 | 207 | 208 => shape.add([1, 0, 1], [15, 1, 15]),
-        178 | 206 => {
-            let depth = if block.pressed_button() { 1 } else { 2 };
+        77 if !block.mounted_control() => shape.add([5, 0, 5], [11, 2, 11]),
+        77 | 178 | 206 => {
+            let depth = if block.control_powered() { 1 } else { 2 };
             match block.support().unwrap()[1] {
                 -1 => shape.add([5, 0, 6], [11, depth, 10]),
                 1 => shape.add([5, 16 - depth, 6], [11, 16, 10]),
                 _ => shape.add([5, 6, 16 - depth], [11, 10, 16]),
             }
         }
-        77 => shape.add([5, 0, 5], [11, 2, 11]),
+        55 if block.is_wire_dot() => shape.add([3, 0, 3], [13, 1, 13]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
         203 if block == Block::BambooShoot => shape.add([4, 0, 4], [12, 12, 12]),
@@ -1035,9 +1060,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         4192 | 4199 => shape.add([0, 0, 0], [16, 3, 16]),
         4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),
         4189..=4191 | 4194 | 4196..=4198 => shape.add([2, 0, 2], [14, 16, 14]),
-        4308 => {
-            for (i, offset) in Block::RESIN_SUPPORTS.into_iter().enumerate() {
-                if block.resin_faces() & (1 << i) != 0 {
+        106 | 4308 if block != Block::Vines => {
+            let faces = block.resin_faces() | block.vine_faces();
+            for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+                if faces & (1 << i) != 0 {
                     let mut min = [0; 3];
                     let mut max = [16; 3];
                     if offset[i / 2] < 0 {

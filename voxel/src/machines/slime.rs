@@ -97,8 +97,8 @@ impl Machines {
         if plan.broken.iter().any(|&(p, b)| {
             !b.is_fluid()
                 && b.coral().is_none()
-                && !matches!(b.launch_id(), 4236..=4239 | 4390 | 4391)
-                && !matches!(b, Block::Fire | Block::SoulFire | Block::Vines)
+                && !matches!(b.launch_id(), 78 | 106 | 4236..=4239 | 4390 | 4391)
+                && !b.is_fire()
                 && !stroke.has_outlet(w, p)
         }) || !push(w, stroke)
         {
@@ -224,6 +224,31 @@ mod tests {
     }
 
     #[test]
+    fn a_short_sticky_pulse_leaves_the_whole_slime_or_honey_assembly_forward() {
+        for glue in [Block::SlimeBlock, Block::HoneyBlock] {
+            for width in [1, 2, 3] {
+                let (mut w, mut m) = setup();
+                w.set(15, 112, 0, glue);
+                w.set(15, 112, 1, Block::Stone);
+                assert!(m.piston(&mut w, BASE, true, 5, &mut |_, _| true));
+                assert_eq!(w.get(16, 112, 0), glue);
+                assert_eq!(w.get(16, 112, 1), Block::Stone);
+                let mut contacts = 0;
+                assert!(m.piston(&mut w, BASE, false, 5 + width, &mut |_, _| {
+                    contacts += 1;
+                    true
+                }));
+                let (rest, gap) = if width < 3 { (16, 15) } else { (15, 16) };
+                assert_eq!(contacts, i32::from(width >= 3));
+                assert_eq!(w.get(rest, 112, 0), glue);
+                assert_eq!(w.get(rest, 112, 1), Block::Stone);
+                assert_eq!(w.get(gap, 112, 0), Block::Air);
+                assert_eq!(w.get(gap, 112, 1), Block::Air);
+            }
+        }
+    }
+
+    #[test]
     fn honey_carries_riders_and_attached_blocks_both_ways_without_launching() {
         let (mut w, mut m) = setup();
         w.set(15, 112, 0, Block::HoneyBlock);
@@ -231,10 +256,10 @@ mod tests {
         w.set(15, 112, 2, Block::Stone);
         w.set(15, 112, -1, Block::SlimeBlock);
         let mut x = 15;
-        for extend in [true, false] {
+        for (extend, time) in [(true, 1), (false, 4)] {
             let next = if extend { 16 } else { 15 };
             let feet = [x as f32 + 0.5, 112.9375, 1.5];
-            assert!(m.piston(&mut w, BASE, extend, 1, &mut |w, stroke| {
+            assert!(m.piston(&mut w, BASE, extend, time, &mut |w, stroke| {
                 let end = stroke.displace(w, feet, 0.29, 1.8).unwrap();
                 assert_eq!(end, [next as f32 + 0.5, feet[1], feet[2]]);
                 stroke.launch(w, feet, end, PressureBody::Player);
@@ -265,8 +290,8 @@ mod tests {
 
         let (mut w, mut m) = setup();
         w.set(15, 112, 1, Block::HoneyBlock);
-        for extend in [true, false] {
-            assert!(m.piston(&mut w, BASE, extend, 1, &mut |_, _| true));
+        for (extend, time) in [(true, 1), (false, 4)] {
+            assert!(m.piston(&mut w, BASE, extend, time, &mut |_, _| true));
             assert_eq!(w.get(15, 112, 1), Block::HoneyBlock);
         }
     }
@@ -382,7 +407,7 @@ mod tests {
         assert_eq!(w.get(15, 112, -1), Block::Obsidian);
         assert_eq!(w.get(15, 113, 0), Block::WhiteGlazedTerracotta);
         assert_eq!(w.get(15, 111, 0), Block::Chest);
-        assert!(m.piston(&mut w, BASE, false, 3, &mut |_, _| true));
+        assert!(m.piston(&mut w, BASE, false, 5, &mut |_, _| true));
         assert_eq!(w.get(15, 112, 0), Block::SlimeBlock);
         assert_eq!(w.get(15, 112, 1), Block::DiamondBlock);
     }
@@ -408,7 +433,7 @@ mod tests {
             }
         }
         w.set(15, 113, 1, Block::Obsidian);
-        assert!(m.piston(&mut w, BASE, false, 3, &mut |_, _| true));
+        assert!(m.piston(&mut w, BASE, false, 5, &mut |_, _| true));
         assert_eq!(w.get(15, 112, 0), Block::Air);
         assert_eq!(w.get(18, 113, 1), Block::SlimeBlock);
     }

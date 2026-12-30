@@ -193,13 +193,19 @@ fn shulker_dye_wash_reload_transport_and_reject_ticket_replay() {
             let mut recipe = CraftGrid::default();
             recipe.slots[0] = Some(Stack { id, ..packed });
             recipe.slots[4] = Stack::dye(meta);
+            let colored = 4353 - u16::from(meta);
             assert_eq!(
                 recipe.result(false),
-                Some(Stack {
-                    id: 4353 - u16::from(meta),
+                (id != colored).then_some(Stack {
+                    id: colored,
                     ..packed
                 })
             );
+            if id == colored {
+                let before = recipe.slots;
+                assert_eq!(recipe.collect(false, &mut a.pack.items), None);
+                assert_eq!(recipe.slots, before);
+            }
             recipe.slots[1] = Some(Stack::one(683));
             assert_eq!(recipe.result(false), None);
         }

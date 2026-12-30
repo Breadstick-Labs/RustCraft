@@ -46,6 +46,33 @@ fn each_fixture_face_survives_light_occlusion_and_motion() {
 }
 
 #[test]
+fn iron_door_mirrors_the_installed_faces_without_changing_the_source() {
+    let mut pack = Look::Classic.terrain();
+    let lower = 71 * 3;
+    for tile in lower..=lower + 1 {
+        for x in 0..16 {
+            pack[(tile % 16 * 16 + x, tile / 16 * 16 + 7)].0 = [x as u8, 46, tile as u8, 151];
+        }
+    }
+    let atlas = joinery::sheet(&pack);
+    for b in [Block::IronDoor, Block::UpperIronDoor] {
+        let source = lower + u32::from(b.is_upper_door());
+        assert_eq!(tile_index(face_tile(b, 0)), source);
+        let left = b.with_hinge(true);
+        let mirror = tile_index(face_tile(left, 0));
+        let index = joinery::index(mirror).unwrap();
+        assert_eq!(source_tile(left, 0), source);
+        assert_eq!(face_tile(b, 2), face_tile(left, 2));
+        for x in 0..16 {
+            assert_eq!(
+                atlas[(index % 16 * 16 + x, index / 16 * 16 + 7)],
+                pack[(source % 16 * 16 + 15 - x, source / 16 * 16 + 7)]
+            );
+        }
+    }
+}
+
+#[test]
 fn each_species_has_a_distinct_panel_and_sprite_with_a_real_opening_or_closed_infill() {
     let mut cells = BTreeSet::new();
     let mut sprites = BTreeSet::new();

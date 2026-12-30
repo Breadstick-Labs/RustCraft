@@ -14,8 +14,9 @@ struct View {
     material_frames: vec4<f32>, // prismarine, sea lantern, number of banner designs, gateway
     bells: array<vec4<f32>, 16>, // cell and signed age
     obscurity: vec4<f32>, // near, far, strength, spare
+    pistons: array<vec4<i32>, 16>, // cell and presence flag for moving heads
     banners: array<vec4<u32>, 256>,
-    masks: array<vec4<u32>, 128>, // 32 loom choices, one word per texel
+    masks: array<vec4<u32>, 192>, // 32 free + 10 stencil masks per texel
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -813,6 +814,21 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         let nod = 0.32 * sin(3.14159 * cycle) - 0.76 * smoothstep(0.56, 0.8, cycle)
                     * (1. - smoothstep(0.8, 1., cycle));
         return select(p, root + archer_tilt(v, nod), j == 97u);
+    }
+    if style == 13u && pose == 0u && age >= 10. && age < 11.5 {
+        // Eating panda. Fold the hind legs beneath the rump and lift the
+        // forepaws to the nose. A short nod follows each lift.
+        let beat = 4. * clock;
+        if j == 98u || j == 99u {
+            if root.z > 0. {
+                return vec3(p.x, 0.42 * p.y, p.z);
+            }
+            return root + archer_tilt(v, 1.55 + 0.08 * sin(beat));
+        }
+        if j == 97u {
+            return root + archer_tilt(v, -0.25 + 0.09 * sin(beat - 0.7));
+        }
+        return p - vec3(0., 0.22 * smoothstep(-0.18, 0.34, p.z), 0.);
     }
     if style == 13u && pose == 0u && age >= 27. {
         // Sitting foxes tuck just the hind legs. Asleep, the nose
@@ -1613,6 +1629,11 @@ fn creature_surface(
         local = vec3(local.x * cos(angle) + local.y * sin(angle),
                      local.y * cos(angle) - local.x * sin(angle) + size * lift, local.z);
     }
+    if (ride & 0x00400000u) != 0u {
+        // Half a turn around the local forward axis after articulation.
+        // Reversing both axes preserves winding for back-face culling.
+        local = vec3(-local.xy, local.z);
+    }
     var heading = facing;
     if in_hull {
         let magnitude = length(facing);
@@ -1921,7 +1942,19 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
     }
     // Rotate about the lower rear edge of the lid. Keep the unposed position for
     // texture projection so the grain and clasp stay fixed to the lid.
-    if (material & 0x8000u) != 0u {
+    if (material & 0x8000u) != 0u && (index == 88u || index == 100u || (index >= 102u && index <= 104u)) {
+        // A moving plate replaces the static one, even when the column
+        // update reaches the GPU during the two ticks of travel.
+        for (var i = 0u; i < 16u; i++) {
+            let head = camera.pistons[i];
+            if head.w == 0 { break; }
+            if all((rgba.rgb & vec3(1u)) == vec3<u32>(head.xyz & vec3(1i))) &&
+               all(abs(pos - (vec3<f32>(head.xyz) + vec3(0.5))) <= vec3(0.5)) {
+                out.clip = vec4(0., 0., -1., 1.);
+                break;
+            }
+        }
+    } else if (material & 0x8000u) != 0u {
         for (var i = 0u; i < 64u; i += 2u) {
             let center = camera.lids[i];
             if center.w == 0. { break; }
@@ -2493,12 +2526,18 @@ fn block_color(
             if pattern == 0u { break; }
             // Packed ominous tail (pennants::masks::packed). Apply the
             // light gray per-fess and roundel, then the unwashed black edge.
-            if pattern > 32u {
+            if pattern == 33u || pattern == 34u {
                 if (mask & ((1u << 17u) | (1u << 27u))) != 0u { dye = layer & 15u; }
                 if pattern == 34u && (mask & (1u << 29u)) != 0u { dye = 15u; }
                 break;
             }
-            if (mask & (1u << (pattern - 1u))) != 0u { dye = layer & 15u; }
+            if pattern >= 35u {
+                // Two adjacent cloth texels share a stencil word.
+                let at = 512u + pixel / 2u;
+                let stamps = camera.masks[at / 4u][at % 4u];
+                let bit = 16u * (pixel % 2u) + pattern - 35u;
+                if (stamps & (1u << bit)) != 0u { dye = layer & 15u; }
+            } else if (mask & (1u << (pattern - 1u))) != 0u { dye = layer & 15u; }
         }
         origin = finish_origin(2537u - 1929u + strip * 16u + dye);
     } else if ocean(tile) {

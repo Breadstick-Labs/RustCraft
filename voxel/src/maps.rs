@@ -10,6 +10,31 @@ const fn original_level() -> u8 {
 const SCALE: i32 = 1 << original_level();
 pub const WINDOW: i32 = 31;
 
+// Reserve the last sixteen display inks for banner flags. They are
+// composited into a holder's view, never painted into the saved survey.
+const BANNER_INK: u8 = 240;
+const MAX_BANNERS: usize = 256;
+
+/// The color in wool order of a flag on the visible chart, if present.
+pub fn banner_color(ink: u8) -> Option<u8> {
+    ink.checked_sub(BANNER_INK)
+}
+
+/// Project a route onto the north-up survey grid. Return offsets from the
+/// center in survey cells and range in blocks. Reserve space for the cross
+/// at the edge without changing its bearing or disclosing remote terrain.
+pub fn route_marker([x, _, z]: [f32; 3], target: [i32; 2]) -> ([f32; 2], u32) {
+    let east = target[0] as f32 + 0.5 - x;
+    let south = target[1] as f32 + 0.5 - z;
+    let radius = east.abs().max(south.abs()).max(1.);
+    let edge = WINDOW as f32 / 2. - 1.75;
+    let scale = (1. / SCALE as f32).min(edge / radius);
+    (
+        [east * scale, south * scale],
+        east.hypot(south).round() as u32,
+    )
+}
+
 /// Shared pigment swatches for both concrete families, in wool order.
 pub const CONCRETE: [[u8; 3]; 16] = [
     [228, 232, 230],
@@ -119,6 +144,7 @@ pub(crate) enum GardenColor {
 pub fn ink(id: u8) -> Option<[u8; 3]> {
     Some(match id {
         0 => return None,
+        BANNER_INK.. => CONCRETE[usize::from(id - BANNER_INK)],
         128..=143 => CONCRETE[usize::from(id - 128)],
         144..=160 => TERRACOTTA[usize::from(id - 144)],
         161 => [73, 73, 82],
@@ -161,6 +187,12 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         _ => [115, 148, 78],
     })
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct MapBanner {
+    at: [i32; 3],
+    color: u8,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MapSheet {
     origin: [i32; 2],
@@ -169,6 +201,8 @@ pub struct MapSheet {
     level: u8,
     #[serde(default)]
     locked: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    banners: Vec<MapBanner>,
 }
 impl MapSheet {
     fn new(p: [i32; 2]) -> Self {
@@ -182,18 +216,29 @@ impl MapSheet {
             pixels: vec![0; (SIZE * SIZE) as usize],
             level: original_level(),
             locked: false,
+            banners: vec![],
         }
     }
     fn valid(&self) -> bool {
-        self.level <= 4 && self.pixels.len() == (SIZE * SIZE) as usize
+        self.level <= 4
+            && self.pixels.len() == (SIZE * SIZE) as usize
+            && self.banners.len() <= MAX_BANNERS
+            && self
+                .banners
+                .iter()
+                .all(|b| b.color < 16 && self.can_mark(b.at))
     }
 
     fn scale(&self) -> i32 {
         1 << self.level.min(4)
     }
 
+    fn can_zoom(&self) -> bool {
+        !self.locked && self.level < 4
+    }
+
     fn zoomed(&self) -> Option<Self> {
-        if self.locked || self.level >= 4 {
+        if !self.can_zoom() {
             return None;
         }
         let width = SIZE * self.scale() * 2;
@@ -209,6 +254,7 @@ impl MapSheet {
             pixels: vec![0; (SIZE * SIZE) as usize],
             level: self.level + 1,
             locked: false,
+            banners: vec![],
         })
     }
 
@@ -222,12 +268,39 @@ impl MapSheet {
         };
         [coord(x, self.origin[0]), coord(z, self.origin[1])]
     }
+
+    fn can_mark(&self, [x, _, z]: [i32; 3]) -> bool {
+        // Leave one pixel of margin on each side at every scale.
+        self.coord(x, z)
+            .into_iter()
+            .all(|v| (1..SIZE - 1).contains(&v))
+    }
+
+    fn stamp(&self, view: &mut [u8], project: impl Fn([i32; 2]) -> [i32; 2]) {
+        for b in &self.banners {
+            let [x, z] = project(self.coord(b.at[0], b.at[2]));
+            if (0..WINDOW).contains(&x) && (0..WINDOW).contains(&z) {
+                view[(z * WINDOW + x) as usize] = BANNER_INK + b.color;
+            }
+        }
+    }
+
     fn visit(&mut self, w: &World, at: [i32; 2]) {
         if self.locked {
             return;
         }
         let scale = self.scale();
         let [cx, cz] = self.coord(at[0], at[1]);
+        // A missing flag only becomes known on a return survey. Neither
+        // distant loaded columns nor edits in unloaded ones update the map.
+        let mut banners = std::mem::take(&mut self.banners);
+        banners.retain(|b| {
+            let [x, z] = self.coord(b.at[0], b.at[2]);
+            (x - cx).pow(2) + (z - cz).pow(2) > 36
+                || w.loaded_block(b.at)
+                    .is_none_or(|block| block.banner().is_some_and(|flag| flag.color == b.color))
+        });
+        self.banners = banners;
         for dz in -6..=6 {
             for dx in -6..=6 {
                 if dx * dx + dz * dz > 36 {
@@ -426,6 +499,7 @@ impl MapSheet {
                 out[(z * WINDOW + x) as usize] = ink;
             }
         }
+        self.stamp(&mut out, |p| p.map(|v| v * WINDOW / SIZE));
         out
     }
 
@@ -441,9 +515,22 @@ impl MapSheet {
                 });
             }
         }
+        self.stamp(&mut out, |[x, z]| {
+            [x - cx + WINDOW / 2, z - cz + WINDOW / 2]
+        });
         out
     }
 }
+/// A transient north-up survey under an explorer-map route. Read only
+/// loaded terrain and keep the permanent atlas reserved for survey maps.
+pub fn local_window(world: &World, at: [i32; 2]) -> Vec<u8> {
+    let mut sheet = MapSheet::new(at);
+    // Recenter at page boundaries as well, so the player stays in the middle.
+    sheet.origin = at.map(|v| v.saturating_sub(SIZE * SCALE / 2));
+    sheet.visit(world, at);
+    sheet.view(at)
+}
+
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Atlas {
     sheets: Vec<MapSheet>,
@@ -464,8 +551,42 @@ impl Atlas {
         Some((sheet.level, sheet.locked, sheet.preview()))
     }
 
+    /// The holder used a map on a standing or wall banner. Copies share a
+    /// sheet, while a locked fork keeps its own set of decorations.
+    pub fn toggle_banner(&mut self, w: &World, id: u16, at: [i32; 3]) -> bool {
+        let Some(flag) = w.loaded_block(at).and_then(Block::banner) else {
+            return false;
+        };
+        let Some(sheet) = id
+            .checked_sub(1)
+            .and_then(|i| self.sheets.get_mut(usize::from(i)))
+            .filter(|s| s.valid() && s.can_mark(at))
+        else {
+            return false;
+        };
+        if let Some(index) = sheet.banners.iter().position(|b| b.at == at) {
+            let old = sheet.banners.remove(index);
+            if old.color == flag.color {
+                return true;
+            }
+        }
+        if sheet.banners.len() == MAX_BANNERS {
+            return false;
+        }
+        sheet.banners.push(MapBanner {
+            at,
+            color: flag.color,
+        });
+        true
+    }
+
     pub fn next_sheet(&self) -> Option<u16> {
         (self.sheets.len() + 1).try_into().ok()
+    }
+
+    /// Check a crafting preview without copying pixels or reserving a sheet.
+    pub fn can_zoom(&self, id: u16) -> bool {
+        self.next_sheet().is_some() && self.sheet(id).is_some_and(MapSheet::can_zoom)
     }
 
     /// Clones retain their id. Locking and zooming each fork a new sheet,
@@ -792,4 +913,61 @@ fn cartography_treats_bad_sheets_as_missing() {
     assert!(atlas.preview(1).is_none());
     assert_eq!(atlas.fork(1, true), None);
     assert!(atlas.survey(&World::new(1), &mut 1, [0, 0]).is_empty());
+}
+
+#[test]
+fn banner_markers_only_expire_on_a_local_loaded_survey_and_keep_locked_copies() {
+    let mut world = World::new(64);
+    let at = [4, 116, 4];
+    world.set(4, 116, 4, Block::WhiteBanner);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    let center = (WINDOW * WINDOW / 2) as usize;
+    let paper = atlas.survey(&world, &mut id, [4, 4])[center];
+    assert_eq!(banner_color(paper), None);
+    assert!(!atlas.toggle_banner(&world, 0, at));
+    assert!(atlas.toggle_banner(&world, id, at));
+    let mut locked = atlas.fork(id, true).unwrap();
+    let zoomed = atlas.fork(id, false).unwrap();
+    let marked = |id| banner_color(id) == Some(0);
+    assert!(atlas.preview(locked).unwrap().2.into_iter().any(marked));
+    assert!(!atlas.preview(zoomed).unwrap().2.into_iter().any(marked));
+    world.set(4, 116, 4, Block::Air);
+    assert!(marked(atlas.survey(&world, &mut id, [84, 4])[center - 10]));
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut world = World::from_bytes(&bytes).unwrap();
+    assert!(marked(atlas.survey(&world, &mut id, [4, 4])[center]));
+    assert_eq!(world.loaded_count(), 0);
+    assert_eq!(world.get(4, 116, 4), Block::Air);
+    assert!(!marked(atlas.survey(&world, &mut id, [4, 4])[center]));
+    assert!(marked(atlas.survey(&world, &mut locked, [4, 4])[center]));
+}
+
+#[test]
+fn banner_limit_allows_removal_and_every_scale_keeps_the_one_cell_margin() {
+    let mut world = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    atlas.survey(&world, &mut id, [0, 0]);
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set(x, 116, z, Block::WhiteBanner);
+            assert!(atlas.toggle_banner(&world, id, [x, 116, z]));
+        }
+    }
+    world.set(-1, 116, 0, Block::WhiteBanner);
+    assert!(!atlas.toggle_banner(&world, id, [-1, 116, 0]));
+    assert!(atlas.toggle_banner(&world, id, [0, 116, 0]));
+    assert!(atlas.toggle_banner(&world, id, [-1, 116, 0]));
+    for level in 0..=4 {
+        let mut sheet = MapSheet::new([0, 0]);
+        sheet.level = level;
+        let scale = sheet.scale();
+        let left = sheet.origin[0] + scale;
+        let right = sheet.origin[0] + (SIZE - 1) * scale;
+        assert!(sheet.can_mark([left, 116, right - 1]));
+        assert!(!sheet.can_mark([left - 1, 116, right - 1]));
+        assert!(!sheet.can_mark([left, 116, right]));
+    }
 }

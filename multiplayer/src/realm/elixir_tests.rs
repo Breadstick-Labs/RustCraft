@@ -273,3 +273,55 @@ fn only_legacy_saves_restore_launch_wear_and_neither_path_revives_spent_shells()
         assert_eq!(value, repaired.filter(|v| *v == s));
     }
 }
+
+#[test]
+fn village_bell_reveals_a_raider_in_both_players_frames_without_a_new_sound() -> Result<()> {
+    use rustcraft_survival::life::{Body, Creature};
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "61", None)?;
+    let striker = [3; 32];
+    let witness = [4; 32];
+    let feet = [8.5, 116., 10.5];
+    realm.join(striker, "Striker".into(), 2)?;
+    realm.join(witness, "Witness".into(), 2)?;
+    realm.online.get_mut(&striker).unwrap().relocate(feet);
+    realm
+        .online
+        .get_mut(&witness)
+        .unwrap()
+        .relocate([11.5, 116., 8.5]);
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_monsters = false;
+    layer.life.rules.spawn_animals = false;
+    let w = &mut layer.world;
+    w.set(8, 115, 8, Block::Stone);
+    w.set(8, 116, 8, Block::Bell);
+    w.set(12, 115, 8, Block::Stone);
+    layer
+        .life
+        .entity([12.5, 116., 8.5], Body::Creature(Creature::Pillager), 24);
+    let raider = layer.life.entities.last().unwrap().id;
+    layer.life.act(
+        w,
+        realm.explorers.get_mut(&striker).unwrap(),
+        Aim {
+            feet,
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: Some(([8, 116, 8], [8, 116, 9])),
+            can_place: false,
+        },
+        false,
+        Some(Command::Use),
+    );
+    assert_eq!(layer.life.notes.len(), 1);
+    for _ in 0..45 {
+        layer.life.tick(w, &[]);
+    }
+    assert!(layer.life.notes.is_empty());
+    for player in [striker, witness] {
+        let frame = realm.frame(&player, &mut Baseline::default())?;
+        assert!(frame.elixirs.creature(raider).glowing);
+    }
+    Ok(())
+}

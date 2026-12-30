@@ -194,6 +194,25 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
     generate(id, levels, seed, false)
 }
 
+/// Additional Fields table offers. Other rolls retain their existing
+/// eligibility, including generated loot, old worlds and merchant stock.
+pub(crate) fn table_roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
+    if levels == 0 {
+        return None;
+    }
+    match id {
+        340 => Enchantments::table_book(levels, seed),
+        261 => roll_bands(levels, seed, 1, Bands::Weapon(&BOW_BANDS)),
+        // These three can currently carry only Unbreaking. Use their
+        // actual enchantability and decline any offer below its first rank.
+        531 | 532 | 678 => {
+            let quality = if id == 678 { 15 } else { 1 };
+            roll_bands(levels, seed, quality, Bands::Table(1 << 34, FISHING_BANDS))
+        }
+        _ => roll(id, levels, seed),
+    }
+}
+
 pub(crate) fn spawn_roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
     generate(id, levels, seed, true)
 }
@@ -251,62 +270,81 @@ enum Bands {
     Weapon(&'static [WeaponBand]),
 }
 
+type Candidate = (u8, u8, u8);
+
+fn weapon_choice(power: u32, band: WeaponBand) -> Option<Candidate> {
+    let (id, cap, weight, base, step, span) = band;
+    let rank = (1..=cap).rev().find(|&r| {
+        let min = base + step * u32::from(r - 1);
+        (min..=min + span).contains(&power)
+    })?;
+    Some((id, rank, weight))
+}
+
+fn table_choices(power: u32, mask: u64, bands: &[Band], choices: &mut [Option<Candidate>]) {
+    for &(ench, rank, weight, min, max) in bands {
+        if mask & (1u64 << ench) != 0 && (u32::from(min)..=u32::from(max)).contains(&power) {
+            let index = slot(ench).expect("registered enchantment");
+            choices[index] = Some((ench, rank, weight));
+        }
+    }
+}
+
 fn roll_bands(levels: u8, seed: u64, quality: u8, bands: Bands) -> Option<Enchantments> {
     let mut rng = Draw(seed);
-    let bonus = u32::from(quality) / 4 + 1;
-    let base = u32::from(levels) + 1 + rng.below(bonus) + rng.below(bonus);
-    let pct = 85 + rng.below(16) + rng.below(16);
-    let mut power = ((base * pct + 50) / 100).max(1);
+    let power = rng.power(levels, quality);
     let mut candidates = [None; ENCHANTMENTS.len() + EXTRA.len()];
     match bands {
         Bands::Weapon(bands) => {
-            for (index, &(id, cap, weight, base, step, span)) in bands.iter().enumerate() {
-                if let Some(rank) = (1..=cap).rev().find(|&r| {
-                    let min = base + step * u32::from(r - 1);
-                    (min..=min + span).contains(&power)
-                }) {
-                    candidates[index] = Some((id, rank, weight));
-                }
+            for (choice, &band) in candidates.iter_mut().zip(bands) {
+                *choice = weapon_choice(power, band);
             }
         }
-        Bands::Table(mask, bands) => {
-            for &(ench, rank, weight, min, max) in bands {
-                if mask & (1u64 << ench) != 0 && (u32::from(min)..=u32::from(max)).contains(&power)
-                {
-                    let index = slot(ench).expect("registered enchantment");
-                    candidates[index] = Some((ench, rank, weight));
-                }
-            }
-        }
+        Bands::Table(mask, bands) => table_choices(power, mask, bands, &mut candidates),
     }
-    let mut out = Enchantments::default();
-    loop {
-        let weights: u32 = candidates
-            .iter()
-            .flatten()
-            .filter(|&&(id, _, _)| out.compatible(id))
-            .map(|&(_, _, weight)| u32::from(weight))
-            .sum();
-        if weights == 0 {
-            break;
-        }
-        let mut ticket = rng.below(weights);
-        for &(ench, rank, weight) in candidates.iter().flatten() {
-            if !out.compatible(ench) {
-                continue;
-            }
-            if ticket < u32::from(weight) {
-                out.add(ench, rank);
+    rng.choose(power, &candidates)
+}
+
+impl Draw {
+    fn power(&mut self, levels: u8, quality: u8) -> u32 {
+        let bonus = u32::from(quality) / 4 + 1;
+        let base = u32::from(levels) + 1 + self.below(bonus) + self.below(bonus);
+        let pct = 85 + self.below(16) + self.below(16);
+        ((base * pct + 50) / 100).max(1)
+    }
+
+    fn choose(&mut self, mut power: u32, candidates: &[Option<Candidate>]) -> Option<Enchantments> {
+        let mut out = Enchantments::default();
+        loop {
+            let mut eligible = candidates
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|&(id, _, _)| out.compatible(id) && out.accepts_extension(id));
+            let weights: u32 = eligible
+                .clone()
+                .map(|(_, _, weight)| u32::from(weight))
+                .sum();
+            if weights == 0 {
                 break;
             }
-            ticket -= u32::from(weight);
+            let mut ticket = self.below(weights);
+            let (id, rank, _) = eligible.find(|&(_, _, weight)| {
+                if ticket < u32::from(weight) {
+                    true
+                } else {
+                    ticket -= u32::from(weight);
+                    false
+                }
+            })?;
+            out.add(id, rank);
+            if self.below(50) > power {
+                break;
+            }
+            power /= 2;
         }
-        if rng.below(50) > power {
-            break;
-        }
-        power /= 2;
+        (out.0 != 0).then_some(out)
     }
-    (out.0 != 0).then_some(out)
 }
 
 // Spell, maximum rank, weight, first cost, cost per additional rank, window.

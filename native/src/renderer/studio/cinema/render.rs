@@ -85,6 +85,7 @@ impl Renderer {
     }
 
     fn actors<'a>(scene: &'a Scene, frame: &Frame) -> ActorFrame<'a> {
+        let listener = (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array();
         ActorFrame {
             cages: scene
                 .life
@@ -106,7 +107,12 @@ impl Renderer {
             fish: Some(&scene.fish),
             elixirs: None,
             notes: &[],
-            listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
+            devices: scene
+                .life
+                .machines
+                .audible_devices(frame.tick, listener)
+                .collect(),
+            listener,
             view_yaw: 0.,
             encounter: &scene.encounter,
             furnishings: &scene.life.furnishings,

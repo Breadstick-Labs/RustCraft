@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 mod bucket;
 mod companions;
-mod gifts;
+pub(super) mod gifts;
 mod mouth;
 mod nautilus;
 mod sulfur;
@@ -59,6 +59,8 @@ pub(in crate::life) struct Families {
     pairs: BTreeMap<u64, (u64, u8)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) pandas: BTreeMap<u64, [pandas::Gene; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(in crate::life) panda_meals: BTreeMap<u64, pandas::Meal>,
     // Ocelot trust makes the animal approachable by anyone. A fox kit
     // remembers one or both of the players who fed its parents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -110,6 +112,7 @@ impl Families {
         ids.map(&self.feeders)?;
         ids.map(&self.pairs)?;
         ids.map(&self.pandas)?;
+        ids.map(&self.panda_meals)?;
         ids.map(&self.trust)?;
         ids.map(&self.collars)?;
         ids.map(&self.fox_chew)?;
@@ -290,6 +293,7 @@ impl Life {
         meta: u8,
         start: Point,
         end: Point,
+        swept: bool,
     ) {
         // Avoid a repeating low-bit pattern when successive throws advance
         // the entity ID and clock together.
@@ -297,15 +301,23 @@ impl Life {
         if !roll.is_multiple_of(8) {
             return;
         }
-        let chick = Mob::unowned(Creature::Chicken, start, true);
-        // Back away from the impact on the incoming side. The previous
-        // projectile position can still leave a chick overlapping a wall.
+        // The last swept segment can be much shorter than a chick's
+        // radius. Probe up to half a block back from the actual touch.
+        // Old flights retain their previous sample and original search.
+        let (origin, scale) = if swept {
+            (end, 0.5 / dist(start, end).sqrt().max(f32::EPSILON))
+        } else {
+            (start, 1.)
+        };
+        let chick = Mob::unowned(Creature::Chicken, origin, true);
         let Some(pos) = (0..=4)
             .map(|step| {
-                std::array::from_fn(|i| start[i] + (start[i] - end[i]) * 0.25 * step as f32)
+                std::array::from_fn(|i| {
+                    origin[i] + (start[i] - end[i]) * scale * 0.25 * step as f32
+                })
             })
             .find(|&p: &Point| {
-                p[1] >= w.min_y() as f32 && clear_line(w, start, p) && terrain::fits(w, chick, p)
+                p[1] >= w.min_y() as f32 && clear_line(w, origin, p) && terrain::fits(w, chick, p)
             })
         else {
             return;

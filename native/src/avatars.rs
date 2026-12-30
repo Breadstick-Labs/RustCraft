@@ -2,10 +2,12 @@
 mod animals;
 mod bestiary;
 mod creatures;
+pub(crate) mod display;
 mod fish;
 mod folk;
 mod horse;
 pub(crate) mod look;
+mod ominous;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
 mod reef;
@@ -13,6 +15,7 @@ pub(crate) mod rider;
 pub(crate) mod rig;
 mod shulker;
 mod wild;
+mod wings;
 mod worn;
 
 pub use creatures::CreatureModel;
@@ -83,7 +86,11 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
         }
         return;
     }
-    append_standing(vertices, p, layer, stride, p.yaw);
+    if p.gesture.sitting {
+        rider::sit(vertices, p, layer);
+    } else {
+        append_standing(vertices, p, layer, stride, p.yaw);
+    }
 }
 
 pub(crate) fn append_standing(
@@ -108,13 +115,15 @@ pub(crate) fn append_explorer(
     walk_tick: Option<u64>,
 ) -> ([std::ops::Range<usize>; 2], usize) {
     let head_start = vertices.len();
+    let gliding = p.armor[1] == 842 && p.gesture.gliding && !seated;
+    let stride = if gliding { 0. } else { stride };
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
     let crouch = if p.sneak { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
     let neck = Vec3::Y * (24. - crouch);
-    let nod = glam::Quat::from_rotation_x(p.pitch);
+    let nod = glam::Quat::from_rotation_x(if gliding { 1.28 } else { p.pitch });
     if let Some(block) = rustcraft_voxel::Block::from_launch_id(p.armor[0]).filter(|b| b.is_head())
     {
         crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
@@ -196,97 +205,58 @@ pub(crate) fn append_explorer(
         }
     }
     let mut hat_end = vertices.len();
-    use worn::Finish::*;
-    let mut plate = |slot: usize,
-                     center: [f32; 3],
-                     half: [f32; 3],
-                     pivot: f32,
-                     angle: f32,
-                     finish: worn::Finish| {
-        if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0])) {
-            return;
-        }
-        let start = vertices.len();
-        worn::plate(vertices, p.armor[slot], center, half, finish);
-        if start == vertices.len() {
-            return;
-        }
-        if slot == 0 {
-            hat_end = vertices.len();
-        }
-        let rotation = if slot == 0 { head } else { body };
-        let joint = Vec3::Y * pivot;
-        let bend = glam::Quat::from_rotation_x(angle);
-        let offset = if pivot > 12. {
-            -Vec3::Y * crouch
-        } else {
-            Vec3::ZERO
+    let plate =
+        |slot: usize, center: [f32; 3], half: [f32; 3], pivot: f32, finish: worn::Finish| {
+            let angle = match pivot {
+                12. => -center[0].signum() * stride,
+                23. if center[0] > 0. => hand,
+                23. => left,
+                24. => p.pitch,
+                _ => 0.,
+            };
+            if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0]))
+            {
+                return;
+            }
+            let start = vertices.len();
+            worn::plate(vertices, p.armor[slot], center, half, finish);
+            if start == vertices.len() {
+                return;
+            }
+            if slot == 0 {
+                hat_end = vertices.len();
+            }
+            let rotation = if slot == 0 { head } else { body };
+            let joint = Vec3::Y * pivot;
+            let bend = glam::Quat::from_rotation_x(angle);
+            let offset = if pivot > 12. {
+                -Vec3::Y * crouch
+            } else {
+                Vec3::ZERO
+            };
+            for v in &mut vertices[start..] {
+                let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
+                v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
+            }
         };
-        for v in &mut vertices[start..] {
-            let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
-            v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
-        }
-    };
-    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., p.pitch, Cap);
-    plate(
-        0,
-        [0., 30.6, -4.85],
-        [4.84, 0.32, 0.14],
-        24.,
-        p.pitch,
-        Solid(0.63),
-    );
-    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, Cap);
-    // Keep all headgear contiguous for seated gaze interpolation.
-    for side in [-1., 1.] {
-        plate(
-            0,
-            [4.45 * side, 27.5, 0.],
-            [0.38, 2.9, 4.6],
-            24.,
-            p.pitch,
-            Cap,
-        );
-    }
-    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., Torso);
-    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., Solid(0.53));
-    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., Clasp);
-    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., Solid(0.73));
-    for side in [-1., 1.] {
-        let arm = if side > 0. { hand } else { left };
-        let leg = -side * stride;
-        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, Sleeve);
-        plate(
-            1,
-            [6. * side, 20., 0.],
-            [2.58, 0.55, 2.63],
-            23.,
-            arm,
-            Solid(0.67),
-        );
-        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., leg, Leg);
-        plate(
-            2,
-            [2. * side, 6., -2.38],
-            [1.65, 1.34, 0.23],
-            12.,
-            leg,
-            Solid(1.13),
-        );
-        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., leg, Boot);
-        plate(
-            3,
-            [2. * side, 0.47, -0.3],
-            [2.43, 0.47, 2.81],
-            12.,
-            leg,
-            Solid(0.52),
-        );
+    worn::outline(plate);
+    if p.armor[1] == 842 {
+        wings::draw(vertices, gliding, |local| {
+            Vec3::from(p.feet) + body * (local - Vec3::Y * crouch) * scale
+        });
     }
     crate::held::attach(vertices, p, body, hand, crouch);
     // The portrait depth-sorts both hands together but uses separate block atlases.
     let left_start = vertices.len();
     crate::held::attach_left(vertices, p, body, left, crouch);
+    if gliding {
+        let tilt =
+            body * glam::Quat::from_rotation_x(p.pitch.clamp(-1.54, 1.54) - 1.4) * body.inverse();
+        let waist = Vec3::from(p.feet) + Vec3::Y * (16. * scale);
+        for vertex in &mut vertices[head_start..] {
+            vertex.pos = (waist + tilt * (Vec3::from(vertex.pos) - waist)).to_array();
+        }
+    }
     ([face, hat_start..hat_end], left_start)
 }
 
@@ -520,6 +490,32 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     // the same atlas as the hotbar, with the same cutouts and variant colors.
     let [u, v] = crate::item_art::sprite_origin(s).map(|n| n as f32);
     let right = Vec3::new(yaw.cos(), 0., yaw.sin()) * 0.41;
+    if let Some(image) = crate::item_art::painted_item(s) {
+        crate::item_art::painted_runs(&image, |left, right_edge, y, rgb| {
+            let color = rgb.map(|c| f32::from(c) / 255.);
+            let (l, r) = (left as f32 / 16., right_edge as f32 / 16.);
+            let (top, bottom) = (1. - y as f32 / 16., 1. - (y + 1) as f32 / 16.);
+            for side in [1., -1.] {
+                for (a, b) in [
+                    (l, bottom),
+                    (r, bottom),
+                    (r, top),
+                    (l, bottom),
+                    (r, top),
+                    (l, top),
+                ] {
+                    let pos =
+                        Vec3::from(at) + right * (a - 0.5) * side + Vec3::Y * (b - 0.5) * 0.41;
+                    out.push(Vertex {
+                        pos: pos.to_array(),
+                        color,
+                        tile: u32::MAX,
+                    });
+                }
+            }
+        });
+        return;
+    }
     let tile = block.map_or(480, |b| {
         // A tall plant's lower block contains only the stem. Use the same
         // whole plant portrait in a hand, a dropped stack and a slot.
@@ -766,6 +762,9 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::A
         | Body::Thrown { .. }
         | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
+        Body::OminousItem { load, age, delay } => {
+            ominous::preview(vertices, e.at, load, age, delay)
+        }
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {
                 Body::FallingBlock { id, .. } => (id, false),

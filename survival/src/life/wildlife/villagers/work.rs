@@ -556,74 +556,31 @@ impl ActorView {
 }
 
 impl Life {
-    pub(in crate::life) fn villager_use(
-        &mut self,
-        w: &mut World,
-        a: &mut Explorer,
+    // Quoting the offhand must use the same prices, workplace and selected
+    // row as settling it. The normal interaction still rechecks sight.
+    fn village_deal(
+        &self,
+        w: &World,
+        a: &Explorer,
         aim: Aim,
         index: usize,
+        hand: Stack,
         player: Option<&Player>,
-    ) -> bool {
+    ) -> Option<(MarketOffer, Option<usize>)> {
         let e = &self.entities[index];
-        let Some(look) = e.villager() else {
-            return false;
-        };
-        // Let the player reach the bed to wake its occupant.
-        if self
-            .brains
-            .get(&e.id)
-            .is_some_and(|b| b.sleeping_at.is_some())
-        {
-            return false;
-        }
-        if self
-            .mill
-            .as_ref()
-            .is_some_and(|mill| mill.trader == Some(e.id))
-        {
-            return false;
-        }
-        let Some(hand) = a.held(aim.slot) else {
-            return true;
-        };
-        let eye = player.map_or_else(|| above(aim.feet, 1.62), |p| p.eye().to_array());
-        if matches!(e.body, Body::Young(_)) || !clear_line(w, eye, above(e.at, 1.)) {
-            return true;
-        }
+        let look = e.villager()?;
         let id = e.id;
-        let pos = e.at;
-        if hand.id == BREAD && hand.meta == 0 && hand.valid() && hand.count >= 3 {
-            if !self
-                .environment
-                .cooldown
-                .get(&id)
-                .is_some_and(|&t| t > self.time)
-                && !self
-                    .environment
-                    .love
-                    .get(&id)
-                    .is_some_and(|&t| t > self.time)
-            {
-                for _ in 0..3 {
-                    consume(a.held_mut(aim.slot));
-                }
-                a.journal.use_item(BREAD);
-                self.environment.love.insert(id, self.time + 600);
-                self.families.fed(id, a.owner);
-                a.interaction.tell(Feedback::Fed, self.time);
-            }
-            return true;
+        let career = self.careers.get(&id)?;
+        if a.mode == Mode::Creative
+            || !career.traded
+                && career.site.and_then(|site| workshop(w, site)) != Some(look.profession)
+        {
+            return None;
         }
-        if a.mode == Mode::Creative {
-            return true;
-        }
-        let Some(career) = self.careers.get_mut(&id) else {
-            return true;
-        };
         let emeralds = a.journey.emerald_market(w.generator());
         let grateful = self.recovery.grateful(id, a.owner);
         let hero = self.relics.hero_level(a.owner);
-        let quote = if emeralds
+        if emeralds
             && let Some(stock) =
                 career.buyer_stock(id, look, self.recovery.reputation(id, a.owner, self.time))
         {
@@ -657,14 +614,85 @@ impl Life {
                         None,
                     )
                 })
-        };
-        let Some((offer, listing)) = quote else {
+        }
+    }
+
+    fn serving(&self, id: u64) -> bool {
+        !self
+            .brains
+            .get(&id)
+            .is_some_and(|b| b.sleeping_at.is_some())
+            && !self.mill.as_ref().is_some_and(|m| m.trader == Some(id))
+    }
+
+    pub(in crate::life) fn villager_payment(
+        &self,
+        w: &World,
+        a: &Explorer,
+        aim: Aim,
+        index: usize,
+        hand: Stack,
+        player: Option<&Player>,
+    ) -> bool {
+        if !self.serving(self.entities[index].id) {
+            return false;
+        }
+        hand.covers(stack(BREAD, 3))
+            || self
+                .village_deal(w, a, aim, index, hand, player)
+                .is_some_and(|(offer, _)| !offer.sold_out && hand.covers(offer.cost))
+    }
+
+    pub(in crate::life) fn villager_use(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        index: usize,
+        player: Option<&Player>,
+    ) -> bool {
+        let e = &self.entities[index];
+        // Let a press through to the sleeper's bed or the mill counter.
+        if e.villager().is_none() || !self.serving(e.id) {
+            return false;
+        }
+        let Some(hand) = a.held(aim.slot) else {
             return true;
         };
-        if !career.traded && career.site.and_then(|site| workshop(w, site)) != Some(look.profession)
-        {
+        let eye = player.map_or_else(|| above(aim.feet, 1.62), |p| p.eye().to_array());
+        if matches!(e.body, Body::Young(_)) || !clear_line(w, eye, above(e.at, 1.)) {
             return true;
         }
+        let id = e.id;
+        let pos = e.at;
+        if hand.id == BREAD && hand.meta == 0 && hand.valid() && hand.count >= 3 {
+            if !self
+                .environment
+                .cooldown
+                .get(&id)
+                .is_some_and(|&t| t > self.time)
+                && !self
+                    .environment
+                    .love
+                    .get(&id)
+                    .is_some_and(|&t| t > self.time)
+            {
+                for _ in 0..3 {
+                    consume(a.held_mut(aim.slot));
+                }
+                a.journal.use_item(BREAD);
+                self.environment.love.insert(id, self.time + 600);
+                self.families.fed(id, a.owner);
+                a.interaction.tell(Feedback::Fed, self.time);
+            }
+            return true;
+        }
+        let Some((offer, listing)) = self.village_deal(w, a, aim, index, hand, player) else {
+            return true;
+        };
+        let Some(career) = self.careers.get_mut(&id) else {
+            return true;
+        };
         if offer.sold_out
             || !hand.covers(offer.cost)
             || !a.exchange_held(aim.slot, offer.cost.count, |items| offer.deliver(items))

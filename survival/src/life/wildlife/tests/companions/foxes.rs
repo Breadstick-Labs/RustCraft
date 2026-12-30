@@ -95,6 +95,7 @@ fn an_aimed_pounce_survives_reload_and_only_a_miss_in_loose_snow_buries_the_nose
         (Block::Air, true, false),
         (Block::Snow, true, false),
         (Block::SnowLayer, true, true),
+        (Block::SnowLayer2, true, true),
     ] {
         let (mut life, mut w) = arena();
         let id = hunter(&mut life, false, false);
@@ -106,8 +107,8 @@ fn an_aimed_pounce_survives_reload_and_only_a_miss_in_loose_snow_buries_the_nose
                 w.set(x, Y, 0, surface);
             }
         }
-        let floor = if surface == Block::SnowLayer {
-            Y as f32 + 0.0625
+        let floor = if surface == Block::SnowLayer2 {
+            Y as f32 + 0.125
         } else {
             Y as f32
         };

@@ -76,7 +76,11 @@ impl Session {
             .tick_players(&mut self.world, [(&self.explorer, p)]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p.feet, false);
-        let target = placement::target(&mut self.world, p, self.explorer.targeting_stack(p.slot));
+        let command = self.input.next_command();
+        let held = self
+            .explorer
+            .targeting_for_use(p.slot, matches!(command, Some(Command::RepeatUse)));
+        let target = placement::target(&mut self.world, p, held);
         let aim = Aim {
             feet: p.feet,
             direction: p.forward().to_array(),
@@ -89,7 +93,7 @@ impl Session {
             &mut self.explorer,
             aim,
             self.input.mine_held,
-            self.input.next_command(),
+            command,
             Some(p),
         );
     }
@@ -983,6 +987,30 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
         assert!((cost - 0.05).abs() < 1e-6);
         assert_eq!(*baseline.get_or_insert_with(|| heights.clone()), heights);
     }
+}
+
+#[test]
+fn offhand_brushing_survives_a_block_pickup_but_stops_on_release() {
+    let mut s = Session::with_stack(679, 1);
+    s.explorer.gear.offhand = s.explorer.pack.items.belt[0].take();
+    s.world.set(0, 114, 0, Block::Stone);
+    s.world.set(0, 115, 0, Block::SuspiciousSand);
+    s.player.pitch = -1.55;
+    s.frame(vec![secondary(true)]);
+    s.tick();
+    assert_eq!(
+        s.explorer.interaction.hand,
+        rustcraft_survival::life::Hand::Off
+    );
+    s.explorer.pack.items.belt[0] = Some(Stack::one(4));
+    for _ in 1..6 {
+        s.frame(vec![]);
+        s.tick();
+    }
+    assert_eq!(s.world.get(0, 115, 0).dusted(), Some(1));
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(4)));
+    s.frame(vec![secondary(false)]);
+    assert!(s.input.next_command().is_none());
 }
 
 #[test]

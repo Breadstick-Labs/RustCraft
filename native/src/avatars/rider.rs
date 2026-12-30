@@ -272,16 +272,12 @@ pub(crate) fn append(
     } else {
         37.
     };
-    let ([hip, knee, sole], hand) = if kind == Creature::HappyGhast {
+    let joints = if kind == Creature::HappyGhast {
         // Sit with bent knees on the broad deck, clear of the crown straps.
-        let hip = Vec3::new(4., base + 8., 0.);
-        let foot = hip - Vec3::Z * 20.;
-        let knee = hip.lerp(foot, 0.5) + Vec3::Y * (LINK * LINK - 100.).sqrt();
-        ([hip, knee, foot], Vec3::new(9., hip.y + 7., -10.))
+        bent_knees(base + 8.)
     } else {
         (legs(base), grip(base))
     };
-    let waist = Vec3::new(0., hip.y, hip.z);
     let lean = Quat::from_rotation_x(if view.airborne {
         -0.27
     } else if moving {
@@ -289,8 +285,48 @@ pub(crate) fn append(
     } else {
         0.
     });
-    let yaw = Quat::from_rotation_y(-peer.yaw);
     let anchor = Vec3::from(peer.feet) - Vec3::Y * horses::seat(kind);
+    seated_pose(
+        out,
+        peer,
+        layer,
+        anchor,
+        lean,
+        joints,
+        moving.then_some(tick),
+    );
+}
+
+fn bent_knees(height: f32) -> ([Vec3; 3], Vec3) {
+    let hip = Vec3::new(4., height, 0.);
+    let foot = hip - Vec3::Z * 20.;
+    let knee = hip.lerp(foot, 0.5) + Vec3::Y * (LINK * LINK - 100.).sqrt();
+    ([hip, knee, foot], Vec3::new(9., hip.y + 7., -10.))
+}
+
+pub(super) fn sit(out: &mut Vec<Vertex>, peer: &Peer, layer: u32) {
+    seated_pose(
+        out,
+        peer,
+        layer,
+        Vec3::from(peer.feet),
+        Quat::IDENTITY,
+        bent_knees(4.),
+        None,
+    );
+}
+
+fn seated_pose(
+    out: &mut Vec<Vertex>,
+    peer: &Peer,
+    layer: u32,
+    anchor: Vec3,
+    lean: Quat,
+    ([hip, knee, sole], hand): ([Vec3; 3], Vec3),
+    walk: Option<u64>,
+) {
+    let waist = Vec3::new(0., hip.y, hip.z);
+    let yaw = Quat::from_rotation_y(-peer.yaw);
     // Author the pose at the origin. Keep the final transform in one
     // place even for riders far from spawn and for the outer skin layer.
     let local = Peer {
@@ -310,13 +346,57 @@ pub(crate) fn append(
         swing: peer.swing,
     };
     let start = out.len();
-    append_explorer(out, &local, layer, 0., 0., true, moving.then_some(tick));
+    append_explorer(out, &local, layer, 0., 0., true, walk);
     for v in &mut out[start..] {
         v.pos = (waist + lean * (Vec3::from(v.pos) * 32. - Vec3::Y * (12. * UNIT))).to_array();
     }
     limbs(out, peer, layer, waist, lean, [hip, knee, sole], [hand; 2]);
     for v in &mut out[start..] {
         v.pos = (anchor + yaw * Vec3::from(v.pos) / 32.).to_array();
+    }
+}
+
+#[test]
+fn a_cushion_keeps_the_boots_on_the_ground_and_the_face_at_the_viewers_eye() {
+    use rustcraft_survival::furnishings::Cushion;
+    let feet = Vec3::new(1197.5, -24.8125, 314.5);
+    let mut peer = Peer {
+        session: 1,
+        epoch: 1,
+        gesture: Default::default(),
+        name: String::new(),
+        skin: None,
+        feet: feet.to_array(),
+        swing: 0,
+        sneak: false,
+        pitch: 0.,
+        yaw: 0.,
+        held: None,
+        offhand: None,
+        weapon_pose: None,
+        armor: [0; 4],
+    };
+    peer.gesture.sitting = true;
+    for yaw in [0., 0.7, 1.9, 3.6] {
+        peer.yaw = yaw;
+        for armor in [[0; 4], [306, 307, 308, 309]] {
+            peer.armor = armor;
+            let mut vertices = Vec::new();
+            super::append_peer(&mut vertices, &peer, 1, 1.);
+            assert!(!vertices.is_empty());
+            let mut toe = 0_f32;
+            let mut crown = 0_f32;
+            for v in vertices {
+                let p = Quat::from_rotation_y(yaw) * (Vec3::from(v.pos) - feet);
+                assert!(p.is_finite() && p.y > -0.10);
+                if p.y < 0.35 {
+                    toe = toe.max(-p.z);
+                }
+                crown = crown.max(p.y);
+            }
+            assert!(toe > 0.55);
+            assert!((Cushion::EYE_HEIGHT + 0.10..Cushion::EYE_HEIGHT + 0.32).contains(&crown));
+        }
     }
 }
 

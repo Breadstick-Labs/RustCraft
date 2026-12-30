@@ -1083,7 +1083,7 @@ fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
     use_at(&mut w, &mut life, &mut farmer, behind, [11.5, 110., 0.5], 0);
     assert_eq!(w.get(11, 110, 0).device_front(), Some([1, 0, 0]));
     use_at(&mut w, &mut life, &mut farmer, behind, [10.5, 110., 0.5], 1);
-    assert_eq!(w.get(10, 110, 0), Block::StoneButton);
+    assert_eq!(w.get(10, 110, 0), Block::StoneButtonFloorEast);
     use_at(
         &mut w,
         &mut life,

@@ -337,14 +337,14 @@ mod tests {
                 Block::Smoker,
                 256,
                 "Blasting",
-                0.25,
+                0.5,
             ),
             (
                 Block::LitBlastFurnaceEast,
                 Block::Smoker,
                 722,
                 "Blasting",
-                0.25,
+                0.5,
             ),
             (
                 Block::LitBlastFurnaceEast,
@@ -374,6 +374,10 @@ mod tests {
             assert_eq!(furnace_status(block, &f), label);
             assert_eq!(cook_progress(block, &f), progress);
             assert_eq!(cook_progress(Block::Furnace, &f), 0.25);
+            if matches!(input, 256 | 722) {
+                f.cook_ticks = 150;
+                assert_eq!(cook_progress(block, &f), 0.75);
+            }
             f.output = Some(Stack::one(1));
             assert_eq!(furnace_status(block, &f), "Take result");
         }

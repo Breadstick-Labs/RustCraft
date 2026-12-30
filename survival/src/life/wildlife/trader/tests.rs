@@ -479,3 +479,35 @@ fn every_offer_matches_its_pool_currency_quantity_and_limit() {
     assert_eq!(expected.len(), 102);
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn empty_selected_slot_browses_unless_the_other_hand_can_buy_that_row() {
+    let (mut l, mut w, mut a, _) = last_ticks();
+    let slot = 4;
+    let q = offer(1, slot, 0).unwrap();
+    a.gear.offhand = Some(Stack::one(264));
+    purchase(&mut l, &mut w, &mut a, slot);
+    assert!(l.families.browsing.contains_key(&1));
+    assert_eq!(a.gear.offhand, Some(Stack::one(264)));
+    let mut rival = Explorer {
+        owner: 2,
+        ..Default::default()
+    };
+    rival.gear.offhand = Some(q.cost);
+    purchase(&mut l, &mut w, &mut rival, slot);
+    assert!(l.families.markets.is_empty());
+    assert_eq!(rival.gear.offhand, Some(q.cost));
+
+    a.gear.offhand = Some(q.cost);
+    w.set(0, 182, -1, Block::Stone);
+    purchase(&mut l, &mut w, &mut a, slot);
+    assert!(l.families.markets.is_empty());
+    assert_eq!(a.gear.offhand, Some(q.cost));
+    w.set(0, 182, -1, Block::Air);
+    purchase(&mut l, &mut w, &mut a, slot);
+    assert_eq!(a.interaction.hand, Hand::Off);
+    assert!(a.gear.offhand.is_none());
+    assert_eq!(amounts(&a, q.goods), usize::from(q.goods.count));
+    assert_eq!(l.families.markets[&1].used[slot], 1);
+    assert!(l.families.browsing.contains_key(&1));
+}

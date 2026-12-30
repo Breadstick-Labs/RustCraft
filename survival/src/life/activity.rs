@@ -118,6 +118,10 @@ pub enum Feedback {
     AnchorMissing,
     ParrotLost,
     FedSittingWolf,
+    NoLandmark,
+    DebugStick(u16, u8, bool),
+    DebugBlocked,
+    CommandCart(super::logic::CartStatus),
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.
@@ -125,6 +129,7 @@ pub enum Feedback {
 pub struct Interaction {
     /// Hand that owns the current gesture. The hotbar slot still binds cancellation.
     pub hand: super::Hand,
+    pub gliding: bool,
     pub activity: Activity,
     pub notice: Option<(Feedback, u64)>,
     /// A hint such as Hold can replace the label before the next frame.

@@ -46,6 +46,9 @@ impl Entity {
                 // Construction provenance, burn duration and a child's future
                 // profession are private even on an otherwise idle frame.
                 let mut actor = self.actor;
+                if let Body::Drop(item) = actor.body {
+                    actor.body = Body::Drop(item.public_cargo());
+                }
                 actor.form = match actor.form {
                     Form::Constructed | Form::Arrow { .. } => Form::Natural,
                     Form::Villager { .. }
@@ -133,6 +136,7 @@ impl ActorView {
     /// Check a live projection. Studio can stage poses without a resident.
     pub fn valid_for_play(&self) -> bool {
         self.valid_pose()
+            && !matches!(self.body, Body::Drop(s) if !s.valid_public_cargo())
             && self.valid_egg_color()
             && self.valid_gold_pose()
             && self.valid_enderman_hand()

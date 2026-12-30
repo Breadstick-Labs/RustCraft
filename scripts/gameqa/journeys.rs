@@ -9,6 +9,7 @@ use rustcraft_survival::{
 };
 use rustcraft_voxel::{Block, World, player::Player};
 
+mod expedition;
 mod food;
 mod harvest;
 

@@ -997,7 +997,7 @@ async fn cleric_promotion_keeps_previous_stock_and_the_same_quote_for_both_custo
     let promoted = buyer.exchange(buy).await?;
     assert_eq!(promoted.explorer.pack.items.belt[0], Some(Stack::one(388)));
     let lapis = quote(&promoted, 1);
-    assert_eq!((lapis.goods.id, lapis.goods.meta), (351, 4));
+    assert_eq!(lapis.goods, Stack::one(775));
     assert!(!lapis.sold_out);
     let check = |f: &Frame| {
         assert_eq!(quote(f, 0), old);
@@ -1186,6 +1186,14 @@ async fn cartographer_unlocks_the_same_local_banners_for_two_customers() -> Resu
     );
     let banners = [1, 2].map(|i| sale(&promoted, i).unwrap());
     assert_ne!(banners[0].goods, banners[1].goods);
+    let charts = [3, 4].map(|i| sale(&promoted, i).unwrap());
+    assert!(matches!(charts[0].goods.id, 826 | 827 | 829..=833));
+    assert_eq!(charts[1].goods.id, 824);
+    assert!(
+        charts
+            .iter()
+            .all(|q| q.ingredient == Some(Stack::one(345)) && q.goods.meta == 0)
+    );
     let check = |f: &Frame| {
         let e = f.entities.iter().find(|e| e.id == id).unwrap();
         assert!(
@@ -1196,6 +1204,7 @@ async fn cartographer_unlocks_the_same_local_banners_for_two_customers() -> Resu
         );
         assert_eq!(sale(f, 0), Some(map));
         assert_eq!([1, 2].map(|i| sale(f, i).unwrap()), banners);
+        assert_eq!([3, 4].map(|i| sale(f, i).unwrap()), charts);
     };
     let refused = browser_frame(&mut visitor, true).await?;
     assert_eq!(refused.explorer.pack.items.belt[0], Some(Stack::one(345)));

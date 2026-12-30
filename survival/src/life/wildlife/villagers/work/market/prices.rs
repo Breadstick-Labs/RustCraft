@@ -11,7 +11,7 @@ pub(super) fn first_input<'a>(
     // The belt selects the sale by emerald, even where the first
     // payment is actually the raw fish or gravel in the bag.
     match ingredient {
-        Some(raw) if !matches!(goods, 403 | TIPPED) => raw,
+        Some(raw) if !matches!(goods, 403 | TIPPED | 820..=835) => raw,
         _ => cost,
     }
 }
@@ -26,7 +26,8 @@ impl listings::Listing {
                     | Profession::Toolsmith
                     | Profession::Leatherworker
             ) || self.goods.id == 403
-                || self.goods.id == 346)
+                || self.goods.id == 346
+                || (820..=835).contains(&self.goods.id))
         {
             5
         } else {
@@ -94,7 +95,7 @@ impl Career {
             if let Some(demand) = &self.demand
                 && demand[i] > 0
             {
-                let base = i32::from(row.first_count(id, i));
+                let base = i32::from(row.first_count(id, i, stock.expanded_draw));
                 change += base.saturating_mul(demand[i]) / divisor;
             }
             // Keep the existing wire bounds. Even a one-item base with

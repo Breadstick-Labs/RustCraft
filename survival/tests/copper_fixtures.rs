@@ -477,8 +477,8 @@ fn piston_pulls_a_hatch_without_leaving_it_attached_to_the_old_circuit() {
         assert!(!machine.interact(&mut w, p, 1));
         assert!(machine.interact(&mut w, q, 1));
         assert!(w.get(16, 117, -1).is_open_trapdoor());
-        assert!(machine.interact(&mut w, control, 2));
-        machine.tick(&mut w, 2);
+        assert!(machine.interact(&mut w, control, 3));
+        machine.tick(&mut w, 3);
         assert_eq!(w.get(16, 117, -1), Block::Air);
         assert_eq!(
             w.get(15, 117, -1),

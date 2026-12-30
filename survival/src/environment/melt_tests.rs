@@ -131,7 +131,9 @@ fn light_can_turn_around_an_obstacle_but_cannot_cross_closed_faces() {
 
 #[test]
 fn barriers_stay_clear_of_snow_in_weather_and_manual_placement() {
-    for base in [Stone, Barrier, WetBarrier, PowderSnow] {
+    for base in [
+        Stone, Barrier, WetBarrier, PowderSnow, Ice, Slab, Chest, SnowLayer7,
+    ] {
         let mut w = scene(Generator::CURRENT, base);
         let mut env = Environment {
             weather: Weather::Rain,
@@ -263,7 +265,8 @@ fn frost_profiles_stay_intact_beside_light_that_melts_ordinary_ice() {
 fn repeated_surface_draws_see_the_first_freeze_under_cold_load() {
     let w = World::new(9472);
     // Find a cold draw away from spawn. The same player twice must first
-    // freeze exposed water, then see the ice and put snow on top.
+    // freeze exposed water. New ice, like ice present before the draw,
+    // cannot hold a layer of snow.
     let (player, x, z) = (1..1024)
         .find_map(|i| {
             let px = -128 * i;
@@ -298,6 +301,39 @@ fn repeated_surface_draws_see_the_first_freeze_under_cold_load() {
             w.loaded_block([x, y, z]),
             Some(if roof { Water } else { Ice })
         );
-        assert_eq!(w.get(x, y + 1, z), if roof { Air } else { SnowLayer });
+        assert_eq!(w.get(x, y + 1, z), Air);
+        // The second draw can still leave snow on a suitable surface.
+        if !roof {
+            w.set(x, y, z, PackedIce);
+            env.tick_phase(&mut w, 40, 18_000, &players);
+            assert_eq!(w.get(x, y + 1, z), SnowLayer);
+        }
+    }
+}
+
+#[test]
+fn snow_drifts_melt_or_collapse_without_giving_unearned_shovel_loot() {
+    for depth in 1..=8 {
+        let b = Block::snow_layer(depth).unwrap();
+        let mut w = scene(Generator::CURRENT, b);
+        let mut env = Environment::default();
+        w.set(4, 120, 0, Glowstone);
+        env.plant_tick(&mut w, TICK, 6000, SITE);
+        assert_eq!(get(&mut w, SITE), b);
+        w.set(3, 120, 0, Glowstone);
+        env.plant_tick(&mut w, TICK, 6000, SITE);
+        assert_eq!(get(&mut w, SITE), Air);
+        assert!(env.detached.is_empty());
+        w.set(0, 120, 0, b);
+        if depth == 8 {
+            w.set(0, 121, 0, SnowLayer2);
+        }
+        assert!(env.set(&mut w, TICK, [0, 119, 0], Air));
+        for t in TICK + 1..=TICK + 4 {
+            env.tick(&mut w, t, &NEAR);
+        }
+        assert_eq!(get(&mut w, SITE), Air);
+        assert_eq!(w.get(0, 121, 0), Air);
+        assert!(env.detached.is_empty());
     }
 }

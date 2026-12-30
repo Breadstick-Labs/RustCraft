@@ -14,7 +14,7 @@ fn mushroom_replaceable(b: Block) -> bool {
         || b.litter_count().is_some()
         || b.dry_grass()
         || (b.meadow_half().is_some() && b.launch_id() != 4368)
-        || matches!(b.launch_id(), 8 | 9 | 31 | 250)
+        || matches!(b.launch_id(), 8 | 9 | 31 | 99 | 100 | 106 | 189 | 250)
         || matches!(
             b,
             Air | Flower
@@ -26,9 +26,6 @@ fn mushroom_replaceable(b: Block) -> bool {
                 | Bush
                 | FireflyBush
                 | RedShrub
-                | Vines
-                | PaleMossCarpet
-                | PaleMossFringe
                 | HangingRoots
                 | WetHangingRoots
                 | Seagrass
@@ -36,8 +33,6 @@ fn mushroom_replaceable(b: Block) -> bool {
                 | TallSeagrassUpper
                 | BrownMushroom
                 | RedMushroom
-                | BrownMushroomBlock
-                | RedMushroomBlock
                 | CrimsonRoots
                 | WarpedRoots
                 | NetherSprouts
@@ -47,13 +42,16 @@ fn mushroom_replaceable(b: Block) -> bool {
 pub(super) fn supported(w: &mut World, p: Cell, b: Block) -> bool {
     let below = get(w, add(p, DOWN));
     if b.chorus_age().is_some() {
-        return rooted(below)
-            || below == Air
-                && SIDES
-                    .iter()
-                    .filter(|&&d| get(w, add(p, d)) == ChorusPlant)
-                    .count()
-                    == 1;
+        if !below.is_air() {
+            return rooted(below);
+        }
+        // A branch tip has just one connection. The other three sides
+        // must stay clear even after the flower has stopped growing.
+        let mut neighbors = SIDES
+            .into_iter()
+            .map(|d| get(w, add(p, d)))
+            .filter(|b| !b.is_air());
+        return neighbors.next() == Some(ChorusPlant) && neighbors.next().is_none();
     }
     let mut anchored = rooted(below);
     for d in SIDES {
@@ -137,23 +135,30 @@ impl Environment {
 
     /// Contact strips the skin from both faces. Removing one block must
     /// leave the pores on its neighbor, even after a reload.
-    pub(in crate::environment) fn join_stems(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
-        let mut mask = b.stem_pores().unwrap();
-        for (face, d) in [[-1, 0, 0], [1, 0, 0], DOWN, UP, [0, 0, -1], [0, 0, 1]]
-            .into_iter()
-            .enumerate()
-        {
+    pub(in crate::environment) fn join_mushrooms(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        b: Block,
+    ) {
+        let mut mask = b.mushroom_pores().unwrap();
+        for (face, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
             let q = add(p, d);
-            if let Some(other) = get(w, q).stem_pores() {
+            let neighbor = get(w, q);
+            if neighbor.launch_id() == b.launch_id() {
+                let other = neighbor.mushroom_pores().unwrap();
                 mask |= 1 << face;
                 let updated = other | (1 << (face ^ 1));
                 if updated != other {
-                    self.set(w, t, q, Block::mushroom_stem(updated));
+                    self.set(w, t, q, neighbor.with_mushroom_pores(updated));
                 }
             }
         }
-        if b != Block::mushroom_stem(mask) {
-            self.set(w, t, p, Block::mushroom_stem(mask));
+        // A departing block only leaves the other half of each joint behind.
+        let joined = b.with_mushroom_pores(mask);
+        if b != joined && get(w, p) == b {
+            self.set(w, t, p, joined);
         }
     }
 
@@ -194,7 +199,18 @@ impl Environment {
         // Red caps can grow around existing walls. Check occupants before
         // committing any of the edits, including the replacement stem.
         plan.retain(|&(d, _)| d == [0; 3] || mushroom_replaceable(get(w, add(p, d))));
-        for (d, _) in &mut plan {
+        for (d, block) in &mut plan {
+            // The hollow skirt of a red cap shows its gills on the inside,
+            // even where there is no neighboring cap block to remove the skin.
+            if *block == RedMushroomBlock {
+                let mut pores = 4;
+                for (i, [x, y, z]) in Block::FACE_OFFSETS.into_iter().enumerate() {
+                    if y == 0 && x * d[0] + z * d[2] <= 0 {
+                        pores |= 1 << i;
+                    }
+                }
+                *block = block.with_mushroom_pores(pores);
+            }
             *d = add(p, *d);
         }
         if !occupants.blocks_plan(&plan) {
@@ -215,6 +231,28 @@ mod tests {
         let mut w = World::with_generator(87, Generator::TallEnd);
         w.set(15, 99, 15, soil);
         (w, Environment::default())
+    }
+
+    #[test]
+    fn wild_growth_branch_tips_require_three_clear_sides() {
+        let (mut w, mut env) = test_plot(EndStone);
+        w.set(15, 100, 15, ChorusPlant);
+        let tip = [16, 100, 15];
+        for b in [ChorusFlower, DeadChorusFlower] {
+            w.set(16, 100, 15, b);
+            for obstruction in [Stone, ChorusPlant, ChorusFlower, Torch] {
+                w.set(16, 100, 14, obstruction);
+                assert!(!supported(&mut w, tip, b));
+                w.set(16, 100, 14, Air);
+                assert!(supported(&mut w, tip, b));
+            }
+        }
+        env.set(&mut w, 1, [16, 100, 14], Stone);
+        for t in 2..6 {
+            env.tick(&mut w, t, &[[15., 100., 13.]]);
+        }
+        assert_eq!(get(&mut w, tip), Air);
+        assert_eq!(get(&mut w, BASE), ChorusPlant);
     }
 
     #[test]
@@ -285,6 +323,62 @@ mod tests {
     }
 
     #[test]
+    fn wild_growth_caps_keep_only_their_own_joins_after_separation_and_reload() {
+        for (cap, other) in [
+            (BrownMushroomBlock, RedMushroomBlock),
+            (RedMushroomBlock, BrownMushroomBlock),
+        ] {
+            let (mut w, mut env) = test_plot(Stone);
+            let fresh = cap.placed();
+            assert_eq!(cap.mushroom_pores(), Some(4));
+            assert_eq!(fresh.mushroom_pores(), Some(0));
+            assert_eq!(fresh.stem_pores(), None);
+            let mut seen = std::collections::HashSet::new();
+            for mask in 0..64 {
+                env.set(&mut w, 0, BASE, fresh);
+                for (i, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
+                    let q = add(BASE, d);
+                    let joins = mask & (1 << i) != 0;
+                    let neighbor = if joins {
+                        fresh
+                    } else if i % 2 == 0 {
+                        other.placed()
+                    } else {
+                        MushroomStem
+                    };
+                    assert!(env.set(&mut w, 1, q, neighbor));
+                    assert_eq!(
+                        get(&mut w, q).mushroom_pores(),
+                        Some(if joins { 1 << (i ^ 1) } else { 0 })
+                    );
+                    env.set(&mut w, 2, q, Air);
+                }
+                let joined = get(&mut w, BASE);
+                assert_eq!(joined, cap.with_mushroom_pores(mask));
+                assert_eq!(joined.mushroom_pores(), Some(mask));
+                assert_eq!(joined.launch_id(), cap.launch_id());
+                assert!(seen.insert(joined));
+                env.set(&mut w, 3, BASE, Air);
+                // Store all masks, including the pose with gills only underneath.
+                w.set(i32::from(mask % 8), 110, i32::from(mask / 8), joined);
+            }
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            let mut saved = World::from_bytes(&bytes).unwrap();
+            for mask in 0..64 {
+                let b = saved.get(i32::from(mask % 8), 110, i32::from(mask / 8));
+                assert_eq!(b, cap.with_mushroom_pores(mask));
+            }
+            // A generated pair can be separated before its first update.
+            w.set(15, 100, 15, cap);
+            w.set(16, 100, 15, cap);
+            env.set(&mut w, 4, BASE, other.placed());
+            assert_eq!(w.get(16, 100, 15).mushroom_pores(), Some(5));
+            assert_eq!(get(&mut w, BASE), other.placed());
+        }
+    }
+
+    #[test]
     fn wild_growth_stem_skin_is_only_removed_on_the_joined_faces() {
         let (mut w, mut env) = test_plot(Stone);
         env.set(&mut w, 0, BASE, MushroomStem);
@@ -318,7 +412,10 @@ mod tests {
         w.set(18, 104, 15, Leaves);
         w.set(18, 103, 15, Stone);
         assert!(env.fertilize_at(&mut w, 8, BASE));
-        assert_eq!(w.get(18, 106, 15), BrownMushroomBlock);
+        assert_eq!(
+            w.get(18, 106, 15).launch_id(),
+            BrownMushroomBlock.launch_id()
+        );
         assert_eq!(w.get(18, 103, 15), Stone);
     }
 
@@ -335,12 +432,12 @@ mod tests {
         w.set(16, 103, 17, LargeFernUpper);
         w.set(14, 104, 17, SugarCane);
         assert!(env.fertilize_at(&mut w, 8, BASE));
-        assert_eq!(w.get(15, 106, 15), RedMushroomBlock);
-        assert_eq!(w.get(17, 104, 15), RedMushroomBlock);
+        assert_eq!(w.get(15, 106, 15).launch_id(), RedMushroomBlock.launch_id());
+        assert_eq!(w.get(17, 104, 15).launch_id(), RedMushroomBlock.launch_id());
         assert_eq!(w.get(13, 104, 15), Stone);
-        assert_eq!(w.get(15, 104, 17), RedMushroomBlock);
-        assert_eq!(w.get(15, 104, 13), RedMushroomBlock);
-        assert_eq!(w.get(16, 103, 17), RedMushroomBlock);
+        assert_eq!(w.get(15, 104, 17).launch_id(), RedMushroomBlock.launch_id());
+        assert_eq!(w.get(15, 104, 13).launch_id(), RedMushroomBlock.launch_id());
+        assert_eq!(w.get(16, 103, 17).launch_id(), RedMushroomBlock.launch_id());
         assert_eq!(w.get(16, 102, 17), Air);
         assert_eq!(w.get(14, 104, 17), SugarCane);
     }
@@ -371,14 +468,20 @@ mod tests {
             assert!(env.fertilize_at(&mut w, t, BASE));
             assert_eq!(get(&mut w, BASE).stem_pores(), Some(8));
             assert_eq!(w.get(15, 101, 15).stem_pores(), Some(12));
-            let y = (104..=112).find(|&y| w.get(15, y, 15) == cap).unwrap();
-            assert_eq!(w.get(16, y, 16), cap);
+            let y = (104..=112)
+                .find(|&y| w.get(15, y, 15).launch_id() == cap.launch_id())
+                .unwrap();
+            assert_eq!(w.get(16, y, 16).launch_id(), cap.launch_id());
+            assert_eq!(w.get(15, y, 15).mushroom_pores(), Some(55));
             assert_eq!(w.get(18, y, 18), Air);
             assert_eq!(
-                w.get(17, y - 2, 15),
-                if b == RedMushroom { cap } else { Air }
+                w.get(17, y - 2, 15).launch_id(),
+                if b == RedMushroom { cap } else { Air }.launch_id()
             );
-            assert_eq!(w.get(18, y, 15), if b == BrownMushroom { cap } else { Air });
+            assert_eq!(
+                w.get(18, y, 15).launch_id(),
+                if b == BrownMushroom { cap } else { Air }.launch_id()
+            );
         }
     }
 }

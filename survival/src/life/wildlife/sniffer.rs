@@ -76,7 +76,7 @@ impl Brain {
             && !s.ridden
             && !s.players.iter().any(|player| {
                 player.active
-                    && player.held == TORCHFLOWER_SEEDS
+                    && player.holds(TORCHFLOWER_SEEDS)
                     && dist(s.me.at, player.feet) < 9. * 9.
                     && terrain::loaded_line(
                         w,
@@ -219,7 +219,7 @@ mod tests {
     fn interruptions_abandon_the_dig_before_payout() {
         let (mut w, mut s, brain) = pen();
         let mut observer = super::Observer::at([13.5, 110., 0.5]);
-        observer.held = TORCHFLOWER_SEEDS;
+        observer.hands[0] = Some(Stack::one(TORCHFLOWER_SEEDS));
         let viewers = [observer];
         for interruption in 0..5 {
             let mut b = brain.clone();
@@ -277,7 +277,7 @@ mod tests {
     fn a_cold_snout_cannot_load_or_pay_from_an_unstreamed_patch() {
         let (mut w, mut s, brain) = pen();
         let mut observer = super::Observer::at(HEAD);
-        observer.held = TORCHFLOWER_SEEDS;
+        observer.hands[0] = Some(Stack::one(TORCHFLOWER_SEEDS));
         let viewers = [observer];
         w.unload(rustcraft_voxel::ChunkPos::at(16, 0));
         assert!(w.loaded_block(SOIL).is_none());

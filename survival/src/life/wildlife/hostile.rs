@@ -6,7 +6,7 @@ pub(super) use barrage::Barrage;
 mod chase;
 mod grove;
 mod piglins;
-pub(super) use piglins::Instinct;
+pub(super) use piglins::{GoldHolders, Instinct};
 mod swoop;
 pub(super) use swoop::Swoop;
 mod tusks;

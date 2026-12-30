@@ -8,6 +8,7 @@ pub mod encounter;
 pub mod environment;
 mod equipment;
 pub mod eyes;
+pub mod fireworks;
 pub mod fish;
 mod furnace;
 pub mod furnishings;

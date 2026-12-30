@@ -10,7 +10,10 @@ mod fungi;
 mod garden;
 mod meadow;
 mod moss;
+mod spreading;
+mod vines;
 mod wild_growth;
+pub(crate) use vines::attach_vine;
 
 const UP: Cell = [0, 1, 0];
 const DOWN: Cell = [0, -1, 0];
@@ -124,10 +127,11 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
         Block::LilyPad => get(w, soil).is_water_source() || get(w, soil) == Block::Ice,
         Block::Vines => {
             let ceiling = get(w, add(p, UP));
-            ceiling == Block::Vines
+            ceiling.launch_id() == 106
                 || full_support(ceiling)
                 || SIDES.iter().any(|&d| full_support(get(w, add(p, d))))
         }
+        b if b.vine_faces() != 0 => vines::intact(w, p, b),
         Block::BrownMushroom | Block::RedMushroom => crate::placement::supports(w, soil, b, DOWN),
         b if matches!(
             b.launch_id(),
@@ -217,7 +221,8 @@ fn crowded(w: &mut World, p: Cell, b: Block) -> bool {
     for dx in -4..=4 {
         for dz in -4..=4 {
             for dy in -1..=1 {
-                if get(w, add(p, [dx, dy, dz])) == b {
+                let near = get(w, add(p, [dx, dy, dz]));
+                if near == b || b.launch_id() == 106 && near.launch_id() == 106 {
                     found += 1;
                     if found >= 5 {
                         return true;
@@ -500,7 +505,7 @@ impl Environment {
             }
             return;
         }
-        if matches!(b, Block::SnowLayer | Block::Ice) {
+        if b.snow_layers().is_some() || b == Block::Ice {
             // Snow needs level 12 here. Ice needs 12 on any neighbor,
             // equivalent to 11 incoming here after one step.
             let minimum = if b == Block::Ice { 11 } else { 12 };
@@ -543,6 +548,12 @@ impl Environment {
         } else {
             mix(first.wrapping_add(repeat))
         };
+        if matches!(b, Block::Grass | Block::Mycelium) {
+            if w.generator().has_fields() {
+                self.spread_soil(w, t, hour, p, b, bits);
+            }
+            return;
+        }
         if matches!(b, Block::BrownMushroom | Block::RedMushroom) {
             // Light constrains each candidate, never the parent or manual placement.
             if bits.is_multiple_of(25) && plant_supported(w, p, b) && !crowded(w, p, b) {
@@ -564,7 +575,7 @@ impl Environment {
             self.tick_bamboo(w, t, hour, p, occupants);
         } else if b.nylium() {
             let roof = get(w, above);
-            if roof == Block::SnowLayer
+            if roof.snow_layers().is_some()
                 || (!roof.is_fluid() && rustcraft_voxel::lighting::opacity(roof) == 15)
             {
                 self.set(w, t, p, Block::Netherrack);
@@ -602,9 +613,10 @@ impl Environment {
             6 | 59 | 104 | 105 | 180 | 4253 | 4255 | 4367 | 4368 | 4371
         ) {
             self.tick_seedling(w, t, hour, p, (b, bits), occupants);
+        } else if b.vine_faces() != 0 && bits.is_multiple_of(4) {
+            self.spread_vine(w, t, p, b, bits);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
-            // Vines have one state per cell. Extend down a strand or onto a
-            // neighboring backing, without overwriting another plant.
+            // Preserve free-hanging strands in generated trees and old saves.
             let direction = ADJ[(mix(bits) % 6) as usize];
             let q = add(p, direction);
             if w.contains_y(q[1])

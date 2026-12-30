@@ -161,8 +161,8 @@ fn pressure_resumes_immediately_but_loot_and_strays_are_exempt() {
     }
     env.tick(&mut w, 6, &[[15.5, 111.125, -15.5]]);
     assert_eq!(get(&mut w, P), BrittleIce2);
-    w.set(15, 111, -16, SnowLayer);
-    let height = rustcraft_voxel::shape::at(SnowLayer, [Air; 4], true)
+    w.set(15, 111, -16, SnowLayer2);
+    let height = rustcraft_voxel::shape::at(SnowLayer2, [Air; 4], true)
         .bounds()
         .unwrap()
         .max[1];

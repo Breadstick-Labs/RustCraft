@@ -177,3 +177,63 @@ fn survival_creative_and_hardcore_pay_for_only_one_trim() {
         }
     }
 }
+
+#[test]
+fn powered_shears_cut_a_paid_or_creative_lead_before_the_coat() {
+    for mode in [Survival, Creative] {
+        let (mut life, mut world) = arena();
+        let id = add(&mut life, Sheep, 0, -2);
+        let (mut actor, player) = farmer(mode);
+        let lead = Stack::one(420);
+        actor.pack.items.belt[0] = Some(lead);
+        press(&mut life, &mut world, &mut actor, &player, Use);
+        assert_eq!(life.leads.len(), 1);
+        let mut life = reload(&life);
+        let at = [0, Y, -2];
+        assert!(life.shear_outlet(&mut world, at));
+        assert!(life.leads.is_empty());
+        assert!(!mob(&life, id).form.shorn());
+        assert_eq!(
+            drops(&life),
+            if mode == Survival { vec![lead] } else { vec![] }
+        );
+        let mut life = reload(&life);
+        assert!(life.shear_outlet(&mut world, at));
+        assert!(mob(&life, id).form.shorn());
+        assert!(!life.shear_outlet(&mut world, at));
+        let products = drops(&life);
+        assert_eq!(
+            products.iter().filter(|s| **s == lead).count(),
+            usize::from(mode == Survival)
+        );
+        assert_eq!(products.iter().filter(|s| s.id == 35).count(), 1);
+    }
+}
+
+#[test]
+fn powered_shears_cut_all_escort_leads_once_at_the_holder() {
+    let (mut life, mut world) = arena();
+    let trader = add(&mut life, WanderingTrader, 0, -2);
+    for x in [-4, 4] {
+        let llama = add(&mut life, TraderLlama, x, -2);
+        life.leads
+            .push(leads::Link::escort(llama, trader, point(x, -2)));
+    }
+    let mut life = reload(&life);
+    assert!(life.shear_outlet(&mut world, [0, Y, -2]));
+    assert!(!life.shear_outlet(&mut world, [0, Y, -2]));
+    assert!(life.leads.is_empty());
+    assert_eq!(drops(&life), [Stack::one(420); 2]);
+}
+
+#[test]
+fn powered_brush_chooses_the_first_overlapping_adult_in_section_order() {
+    let (mut life, _) = arena();
+    let near = add(&mut life, Armadillo, 0, -2);
+    let across = add(&mut life, Armadillo, 0, -2);
+    life.entities[1].at[0] = -0.1;
+    assert!(life.brush_outlet([0, Y, -2]));
+    assert!(mob(&life, across).form.armor().brushed);
+    assert!(!mob(&life, near).form.armor().brushed);
+    assert_eq!(drops(&life), [Stack::one(702)]);
+}

@@ -3,6 +3,7 @@
 use crate::realm::Layer;
 use glam::Vec3;
 use rustcraft_survival::{
+    Stack,
     dragon::{Dragon, Phase},
     life::{Body, Creature},
 };
@@ -122,6 +123,10 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::Thrown { .. } => ("Thrown item".into(), 0., 0.1),
             Body::FallingBlock { id, .. } => (format!("Falling block {id}"), 0., 0.49),
             Body::PrimedTnt(_) => ("Primed TNT".into(), 0., 0.49),
+            Body::OminousItem { load, .. } => {
+                let name = rustcraft_survival::labels::name(Some(load.item()));
+                (format!("Suspended {name}"), 0., 0.25)
+            }
         };
         add(label, e.at, height, radius);
     }
@@ -171,7 +176,7 @@ pub(super) fn view<'a>(
     layer: &mut Layer,
     player: &Player,
     peers: impl Iterator<Item = &'a Player>,
-    held: Option<u16>,
+    held: Option<Stack>,
 ) -> Value {
     let forward = player.forward();
     let right = forward.cross(Vec3::Y).normalize();
@@ -242,12 +247,8 @@ pub(super) fn view<'a>(
             let block = world.get(cell.x, cell.y, cell.z);
             let name = material(block);
             if x == 0 && y == 0 {
-                let reachable = rustcraft_survival::placement::target(
-                    world,
-                    player,
-                    held.map(rustcraft_survival::Stack::one),
-                )
-                .is_some_and(|h| h.hit.0 == cell.to_array());
+                let reachable = rustcraft_survival::placement::target(world, player, held)
+                    .is_some_and(|h| h.hit.0 == cell.to_array());
                 crosshair =
                     json!({"name":name,"range":distance.round() as u8,"reachable":reachable});
                 // Expose only readings that also appear on the graphical HUD.
@@ -260,7 +261,9 @@ pub(super) fn view<'a>(
                         crosshair["signal"] = json!(block.emission());
                     }
                 }
-                if reachable && let Some(board) = block.sign() {
+                if reachable
+                    && let Some(board) = layer.life.furnishings.board(cell.to_array(), block)
+                {
                     let p = cell.to_array();
                     crosshair["sign"] = json!(super::menu::sign_lines(
                         &layer.life,

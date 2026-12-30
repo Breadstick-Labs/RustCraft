@@ -334,9 +334,9 @@ impl Life {
         if let Some(player) = s.visible_player(w, 10., |p| {
             p.active
                 && if s.me.young {
-                    p.held == 341
+                    p.holds(341)
                 } else {
-                    Swallowed::of(Stack::one(p.held)).is_some()
+                    p.offers(|s| Swallowed::of(s).is_some())
                 }
         }) {
             let speed = if s.me.young { 0.066 } else { 0.095 };

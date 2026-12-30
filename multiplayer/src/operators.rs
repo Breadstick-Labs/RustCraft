@@ -287,8 +287,9 @@ impl Operators {
             Parsed::Give(args, item) => {
                 let (target, _) = self.leading_target(args)?;
                 ensure!(
-                    !rustcraft_voxel::Block::is_logic_item(item.id) || self.is_operator(&target),
-                    "Logic blocks require an operator recipient"
+                    !rustcraft_voxel::Block::requires_operator(item.id)
+                        || self.is_operator(&target),
+                    "Operator tools and logic blocks require an operator recipient"
                 );
                 return Ok((Action::Give(target, item), String::new()));
             }

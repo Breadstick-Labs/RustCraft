@@ -463,6 +463,41 @@ fn ominous_crafter_only_copies_after_two_washes_and_returns_the_template() {
 }
 
 #[test]
+fn a_shield_crafter_consumes_the_pattern_once_and_preserves_a_blocked_recipe() {
+    let banner = Stack::ominous_banner();
+    let mut shield = Stack::one(crate::life::combat::SHIELD);
+    shield.set_damage(335);
+    shield.record_work(2);
+    let painted = shield.decorate_shield(banner).unwrap();
+    for input in [shield, painted] {
+        let (mut life, mut world) = (Life::default(), World::new(91));
+        place(&mut life, &mut world, P, Block::Crafter);
+        place(&mut life, &mut world, Q, Block::Chest);
+        let mut slots = [None; 9];
+        slots[1] = Some(input);
+        slots[6] = Some(Stack { count: 2, ..banner });
+        life.automation.get_mut(&P).unwrap().slots = slots;
+        place(&mut life, &mut world, POWER, Block::RedstoneBlock);
+        step(&mut life, &mut world, 1);
+        reload(&mut life, &mut world);
+        step(&mut life, &mut world, 4);
+        reload(&mut life, &mut world);
+        assert!(drops(&life, banner.id).is_empty());
+        if input == shield {
+            slots[1] = None;
+            slots[6] = Some(banner);
+            assert_eq!(&life.chest(Q).unwrap()[..2], &[Some(painted), None]);
+        } else {
+            assert!(
+                life.chest(Q)
+                    .is_none_or(|chest| chest.iter().all(Option::is_none))
+            );
+        }
+        assert_eq!(life.automation[&P].slots, slots);
+    }
+}
+
+#[test]
 fn blocked_box_refuses_nesting_without_losing_packed_cargo_across_reload() {
     use crate::travel::Dimension;
     for device in [Block::Dropper, Block::Crafter] {

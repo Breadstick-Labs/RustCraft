@@ -1,6 +1,7 @@
 use super::*;
 use crate::alchemy::Effect;
 use Creature::Dolphin;
+mod escort;
 const HOME: Point = [5.5, 111., 5.5];
 
 fn pool(young: bool) -> (Life, World) {
@@ -273,12 +274,12 @@ fn leaps_require_open_water_with_room_for_the_arc() {
 fn shelter_blocks_rain_and_a_driver_receives_no_swimming_bonus() {
     let (mut l, mut w) = pool(false);
     let mut o = Observer::at([7.5, 114., 5.5]);
-    o.rowing = true;
+    o.piloting = true;
     l.time = 1;
     l.wildlife_step(&mut w, &[o]);
     assert_eq!(l.brains[&l.entities[0].id].plan.goal, Goal::Follow);
     assert!(l.swimmers_in_tow.is_empty());
-    o.rowing = false;
+    o.piloting = false;
     l.time = 2;
     l.wildlife_step(&mut w, &[o]);
     assert_ne!(l.brains[&l.entities[0].id].plan.goal, Goal::Follow);

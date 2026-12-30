@@ -335,7 +335,7 @@ fn polar_bears_reach_open_sea_ice_only_in_daylight_and_a_second_member_is_a_cub(
     assert!(life.natural_position(PolarBear, &mut w, site, 0).is_some());
     w.set(x, y, z, Block::SnowLayer);
     let feet = life.natural_position(PolarBear, &mut w, site, 0).unwrap();
-    assert_eq!(feet[1], y as f32 + 0.0625);
+    assert_eq!(feet[1], y as f32);
     assert!(life.natural_position(Pig, &mut w, site, 0).is_none());
     w.set(x, y + 1, z, Block::Ice);
     assert!(life.natural_position(PolarBear, &mut w, site, 0).is_none());
@@ -685,5 +685,43 @@ fn fortress_admission_requires_darkness_and_a_tall_body_clearance() {
         assert_eq!(w.light_at(site, 0), (15 - distance) as u8);
         l.try_member(&mut w, site, WitherSkeleton, 15);
         assert_eq!(l.entities.len(), usize::from(expected));
+    }
+}
+
+#[test]
+fn peaceful_packs_keep_local_piglins_and_sulfur_cubes_but_not_their_neighbors() {
+    let nether = World::with_generator(77, Generator::RegionalNether);
+    let nx = (2..10000)
+        .map(|n| n * 32)
+        .find(|&x| nether.habitat(x, 65, 0) == CrimsonForest)
+        .unwrap();
+    for (mut w, site, allowed, hostile) in [
+        (nether, [nx, 65, 0], Piglin, Hoglin),
+        (World::new(38), [19, 30, 21], SulfurCube, CaveSpider),
+    ] {
+        let [x, y, z] = site;
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                w.set(x + dx, y - 1, z + dz, Block::Stone);
+                for dy in 0..=3 {
+                    w.set(x + dx, y + dy, z + dz, Block::Air);
+                }
+            }
+        }
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.difficulty = Difficulty::Peaceful;
+        life.rules.spawn_monsters = false;
+        assert!(!life.try_group(&mut w, site, allowed, 0));
+        life.rules.spawn_monsters = true;
+        assert!(!life.try_group(&mut w, site, hostile, 0));
+        assert!(life.try_group(&mut w, site, allowed, 0), "{allowed:?}");
+        assert!(!life.entities.is_empty());
+        for resident in &life.entities {
+            assert!(
+                matches!(resident.body, Body::Creature(kind) | Body::Young(kind) if kind == allowed)
+            );
+            assert!(life.wild_since.contains_key(&resident.id));
+        }
     }
 }

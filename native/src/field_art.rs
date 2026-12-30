@@ -4,7 +4,7 @@ use glam::Vec3;
 use rustcraft_survival::furnishings::Furnishings;
 
 mod boards;
-pub(crate) use boards::{WALL_INSET, board_trim, sign_board};
+pub(crate) use boards::{board_trim, sign_board};
 mod inscription;
 pub use inscription::Inscription;
 
@@ -240,6 +240,7 @@ fn lettering(
 struct Side {
     corner: [f32; 2],
     normal: [f32; 2],
+    inset: f32,
     back: bool,
 }
 
@@ -249,7 +250,7 @@ impl Side {
         // computed for the mesh, including non-cardinal rotations.
         let dot = (x - self.corner[0] - 0.5) * self.normal[0]
             + (z - self.corner[1] - 0.5) * self.normal[1];
-        (dot < 0.) != self.back
+        (dot < -self.inset) != self.back
     }
 }
 
@@ -699,10 +700,17 @@ fn a_paused_camera_crossing_a_board_changes_only_the_field_mesh() {
         out.clear();
         out.push(actor);
         boards.append(&mut out, &view, &world, front, 23, |_, _| {});
-        let wall = mount == Mount::Wall;
-        assert_eq!(boards.sides.len(), usize::from(!wall));
+        assert_eq!(boards.sides.len(), 1);
         let mut last = false;
-        for eye in [behind, behind, [31., 112., 1.49], [31., 112., 1.5], front] {
+        for eye in [
+            behind,
+            behind,
+            [31., 112., 1.06],
+            [31., 112., 1.0625],
+            [31., 112., 1.49],
+            [31., 112., 1.5],
+            front,
+        ] {
             let back = board.back_from(p, eye);
             let changed = boards.face_camera(&mut out, &view, &world, eye, |_, _| {});
             assert_eq!(changed, (back != last).then_some(1));

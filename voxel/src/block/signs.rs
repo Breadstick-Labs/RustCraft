@@ -93,22 +93,36 @@ impl Board {
         Block::ALL.get(start + index).copied()
     }
 
-    /// Ordinary wall signs have no accessible reverse. A side-mounted
-    /// hanging sign has two writing surfaces below its beam.
+    /// A wall sign occupies the two pixels beside its support. The
+    /// writing plane passes through the center of those two pixels.
+    pub fn inset(self) -> f32 {
+        if self.mount == Mount::Wall {
+            7. / 16.
+        } else {
+            0.
+        }
+    }
+
+    /// The support can block the ray. A narrow support can also leave
+    /// enough of the back exposed to read, write or color that face.
     pub fn back_from(self, p: [i32; 3], feet: [f32; 3]) -> bool {
         let [nx, _, nz] = self.normal();
-        self.mount != Mount::Wall
-            && (feet[0] - p[0] as f32 - 0.5) * nx + (feet[2] - p[2] as f32 - 0.5) * nz < 0.
+        let side = (feet[0] - p[0] as f32 - 0.5) * nx + (feet[2] - p[2] as f32 - 0.5) * nz;
+        side < -self.inset()
     }
 
     pub const fn item(self) -> u16 {
         if self.mount.hanging() { 600 } else { 323 }
     }
 
+    /// Side beams run across the board, a quarter turn from its front.
+    pub fn facing_rotation(self) -> u8 {
+        (self.rotation + 4 * u8::from(self.mount == Mount::Bracket)) % 16
+    }
+
     /// The front is fixed at placement. Viewing the back never changes it.
     pub fn normal(self) -> [f32; 3] {
-        let turn = (self.rotation + 4 * u8::from(self.mount == Mount::Bracket)) % 16;
-        normal(turn)
+        normal(self.facing_rotation())
     }
 }
 

@@ -134,6 +134,12 @@ pub(in crate::life) struct Brain {
     pub(super) freeze_ticks: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) dolphin: Option<Box<dolphin::Pod>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "nautilus::restore"
+    )]
+    pub(super) nautilus: Option<Box<nautilus::Hunt>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bird: Option<Box<parrots::Bird>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,6 +204,8 @@ pub(in crate::life) struct Brain {
     pub(super) cube_contacts: Vec<(u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) drink: Option<(u8, u16)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) hero_gift: Option<villagers::Gift>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) stare: Option<(u64, u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -408,6 +416,8 @@ impl Brain {
                 if matches!(
                     self.kind,
                     Creature::Axolotl
+                        | Creature::Nautilus
+                        | Creature::ZombieNautilus
                         | Creature::Rabbit
                         | Creature::Dolphin
                         | Creature::Wolf
@@ -556,11 +566,13 @@ impl Brain {
             pond_air: None,
             freeze_ticks: initial_exposure,
             dolphin: None,
+            nautilus: None,
             bird: None,
             fox: None,
             fox_guard: None,
             play_dead: None,
             drink: None,
+            hero_gift: None,
             stare: None,
             attention: None,
             next_attack: if me.kind == Creature::Goat {
@@ -611,12 +623,14 @@ impl Brain {
         w: &mut World,
         e: &mut Entity,
         s: &Senses,
-        (speed, rules, burning, driver, hand): (
+        (speed, rules, burning, driver, hand, caravan, ram_stands): (
             f32,
             crate::rules::ServerRules,
             bool,
             Option<Plan>,
             Weapon,
+            Option<Plan>,
+            &[Mob],
         ),
         actions: &mut Vec<Action>,
         searches: &mut u8,
@@ -660,7 +674,9 @@ impl Brain {
         if self.kind == Fox && self.fox_motion(w, e, s, actions) {
             return;
         }
-        if self.kind == Goat && self.goat_step(w, e, s, (speed, difficulty), actions, searches) {
+        if self.kind == Goat
+            && self.goat_step(w, e, s, (speed, difficulty, ram_stands), actions, searches)
+        {
             return;
         }
         // A change at dawn or the end of a legacy anger timer must take
@@ -701,9 +717,18 @@ impl Brain {
             )
             || matches!(
                 self.kind,
-                Armadillo | Wolf | Cat | Ocelot | Parrot | IronGolem | PolarBear | Panda
+                Armadillo
+                    | Wolf
+                    | Cat
+                    | Ocelot
+                    | Parrot
+                    | IronGolem
+                    | PolarBear
+                    | Panda
+                    | HappyGhast
             )
             || s.me.killer_rabbit()
+            || self.kind.nautilus()
             || (self.kind == Fox
                 && (s.work.is_some()
                     || self.fox_guard.is_some()
@@ -730,27 +755,13 @@ impl Brain {
                 Turtle if terrain::water(at(w, cell(e.at))) && s.mate.is_none() => self.squid(w, s),
                 Shulker => Plan::wait(Goal::Rest, s.me.at),
                 Frog | Sniffer | Turtle => self.farm_animal(w, s),
-                HappyGhast => {
-                    if self.plan.goal == Goal::Roam && self.plan.until > s.now {
-                        self.plan
-                    } else {
-                        let draw = s.draw(w);
-                        let [x, y, z] = self.home;
-                        let offset = |bits: u64| (bits % 13) as f32 - 6.;
-                        let point = [
-                            x + offset(draw),
-                            y + 1. + ((draw >> 8) % 4) as f32,
-                            z + offset(draw >> 16),
-                        ];
-                        Plan::go(Goal::Roam, point, 0.045).until(s.now + 120)
-                    }
-                }
+                HappyGhast => self.happy_ghast(w, s),
                 Squid => self.squid(w, s),
                 GlowSquid => self.glow_plan(w, s),
                 // Pollinators use a separate flight controller.
                 Bee => Plan::wait(Goal::Rest, e.at),
                 TropicalFish | Cod | Salmon | Pufferfish => self.school(w, s),
-                SnowGolem | Llama | TraderLlama => self.throw_plan(w, s, difficulty),
+                SnowGolem | Llama | TraderLlama => self.throw_plan(w, s, difficulty, caravan),
                 Skeleton | Stray | Bogged | Parched if e.weapon() == Weapon::Bow => {
                     self.pursuit = None;
                     self.archery(w, s, e.age == 1, difficulty, actions)
@@ -776,12 +787,9 @@ impl Brain {
                 }
                 Silverfish => self.skitter(w, s),
                 Slime | MagmaCube => self.cube_plan(w, s),
-                Giant => Plan::wait(Goal::Rest, s.me.at),
+                Giant | Mannequin | ArmorStand => Plan::wait(Goal::Rest, s.me.at),
                 Allay | Axolotl | Bat | Dolphin | LanternMoth => self.plan,
-                ZombieNautilus => self.squid(w, s),
-                Nautilus => s
-                    .mate
-                    .map_or_else(|| self.squid(w, s), |mate| herd::court(s.me, mate)),
+                Nautilus | ZombieNautilus => self.swim_nautilus(w, s, e, difficulty, actions),
                 Armadillo => self.armadillo_plan(w, s),
                 PolarBear => self.defend_cubs(w, s, burning),
                 Panda => self.panda_plan(w, s, difficulty, actions),
@@ -836,7 +844,10 @@ impl Brain {
         } else if matches!(self.kind, Cat | Ocelot | Parrot | PolarBear) {
             self.companion_gaze(w, s, self.plan);
         }
-        if self.kind == Phantom || e.creaking_frozen() {
+        if self.kind == Phantom
+            || self.kind.nautilus() && self.plan.goal == Goal::Pursue
+            || e.creaking_frozen()
+        {
             self.navigation.clear_route();
             self.navigation.recoil = None;
             return;
@@ -1021,6 +1032,9 @@ impl Brain {
             }
             return (landed, None);
         }
+        if self.kind.nautilus() && !self.shell_impact(e, feet, now) {
+            return (false, None);
+        }
         let spear = self.take_player_spear(actor.owner, feet, now);
         if spear.is_none()
             && (now < self.next_attack
@@ -1033,6 +1047,8 @@ impl Brain {
                             if matches!(
                                 self.kind,
                                 Creature::Silverfish
+                                    | Creature::Nautilus
+                                    | Creature::ZombieNautilus
                                     | Creature::Dolphin
                                     | Creature::Rabbit
                                     | Creature::Wolf
@@ -1069,7 +1085,9 @@ impl Brain {
                 {
                     Mob::guard_power(e.id, now, difficulty)
                 }
-                Creature::Panda if difficulty != Difficulty::Peaceful => {
+                Creature::Panda | Creature::Nautilus | Creature::ZombieNautilus
+                    if difficulty != Difficulty::Peaceful =>
+                {
                     arrows::flight::scaled(self.kind.species().hit, difficulty)
                 }
                 Creature::PolarBear
@@ -1124,6 +1142,11 @@ impl Brain {
         let mut launch = None;
         if !actor.guard_hit(now, incoming, damage) {
             landed = actor.apply_hit(damage, 0, true);
+            if landed && self.kind.nautilus() {
+                let strength =
+                    8. * actor.gear.knockback_scale() / incoming[0].hypot(incoming[2]).max(0.001);
+                launch = Some([incoming[0] * strength, 0., incoming[2] * strength]);
+            }
         } else if self.kind == Creature::Vindicator
             && matches!(e.weapon(), Weapon::IronAxe | Weapon::GoldenAxe)
         {
@@ -1238,6 +1261,9 @@ impl Life {
         else {
             return;
         };
+        if struck.kind.is_display() {
+            return;
+        }
         self.alert_wolves(owner, id, origin);
         if struck.young
             && struck.kind == Creature::Piglin
@@ -1273,6 +1299,10 @@ impl Life {
         }
         if struck.kind == Creature::Armadillo {
             self.startle_shell(id, Focus::Player(owner));
+            return;
+        }
+        if struck.kind.nautilus() {
+            self.provoke_nautilus(struck, Focus::Player(owner));
             return;
         }
         if struck.kind == Creature::Dolphin {

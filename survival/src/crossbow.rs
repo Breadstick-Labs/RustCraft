@@ -9,6 +9,12 @@ use crate::{
 const SHIFT: u32 = 19;
 const PAYLOAD: u64 = 63 << SHIFT;
 
+// A crossbow breaks at 465, so only nine low bits are wear. The two
+// highest spare wear bits tag a rocket. Its 44 component bits fit around
+// the existing work tag (13..18) and Unbreaking rank (58..60).
+const ROCKET_TAG: u64 = 3 << 11;
+const CHARGE: u64 = (15 << 9) | (((1u64 << 39) - 1) << SHIFT) | (7 << 61);
+
 impl Stack {
     pub(crate) fn projectiles() -> impl Iterator<Item = Self> {
         [Self::one(262), Self::one(SPECTRAL)]
@@ -23,15 +29,23 @@ impl Stack {
     }
 
     pub(crate) fn bolt_bits(self) -> u64 {
-        if self.id == 532 {
-            self.meta & PAYLOAD
-        } else {
+        if self.id != 532 {
             0
+        } else if self.meta & ROCKET_TAG == ROCKET_TAG {
+            self.meta & CHARGE
+        } else {
+            self.meta & PAYLOAD
         }
     }
 
     pub fn loaded_arrow(self) -> Option<Self> {
-        match self.bolt_bits() >> SHIFT {
+        let bits = self.bolt_bits();
+        if bits & ROCKET_TAG == ROCKET_TAG {
+            let meta =
+                (bits >> SHIFT & ((1u64 << 39) - 1)) | (bits >> 61) << 39 | (bits >> 9 & 3) << 42;
+            return Self::checked(crate::fireworks::ROCKET, meta, 1);
+        }
+        match bits >> SHIFT {
             0 => None,
             1 => Some(Self::one(262)),
             2 => Some(Self::one(SPECTRAL)),
@@ -41,6 +55,15 @@ impl Stack {
 
     pub(crate) fn load_arrow(&mut self, arrow: Stack) {
         debug_assert_eq!(self.id, 532);
+        self.unload_arrow();
+        if arrow.id == crate::fireworks::ROCKET {
+            debug_assert!(arrow.valid());
+            self.meta |= ROCKET_TAG
+                | (arrow.meta & ((1u64 << 39) - 1)) << SHIFT
+                | (arrow.meta >> 39 & 7) << 61
+                | (arrow.meta >> 42) << 9;
+            return;
+        }
         let code = match arrow.id {
             262 => 1,
             SPECTRAL => 2,
@@ -52,7 +75,7 @@ impl Stack {
     }
 
     pub(crate) fn unload_arrow(&mut self) {
-        self.meta &= !PAYLOAD;
+        self.meta &= !self.bolt_bits();
     }
 
     pub(crate) fn valid_crossbow(self) -> bool {

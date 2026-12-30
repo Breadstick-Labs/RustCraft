@@ -118,3 +118,70 @@ fn adjacent_views_keep_full_ids_and_do_not_inherit_their_neighbors_gear_or_motio
     assert!(after[3].powered());
     assert_eq!(after[3].mob_signal(), MobSignal::Fuse(29));
 }
+
+#[test]
+fn display_equipment_round_trips_and_rejects_invalid_slot_assignments() {
+    use rustcraft_survival::life::form::DisplayPose;
+    use serde_json::json;
+    for kind in [Creature::Mannequin, Creature::ArmorStand] {
+        let mut actor = ActorView::staged(
+            16,
+            [1.5, 90., 2.5],
+            Body::Creature(kind),
+            Form::Display {
+                pose: DisplayPose::Waving,
+                yaw: 128,
+            },
+        )
+        .with_mob_pose(MobSignal::Rest, std::f32::consts::PI, 0., false);
+        actor.health = kind.species().health;
+        let mut data = serde_json::to_value(actor).unwrap();
+        data["pose"]["detail"] = json!({"Display": {
+            "armor": [310,311,312,313], "hands": [[280,0],[35,4]]
+        }});
+        let dressed: ActorView = serde_json::from_value(data.clone()).unwrap();
+        assert!(dressed.valid_for_play());
+        round_trip(&dressed);
+        let gear = dressed.display_gear().unwrap();
+        assert_eq!(gear.hand(0).unwrap().id, 280);
+        assert_eq!(gear.hand(1).unwrap().meta, 4);
+        for (slot, value) in [
+            ("armor", json!([313, 311, 312, 310])),
+            ("hands", json!([[310, 0], null])),
+            ("hands", json!([[35, 999], null])),
+        ] {
+            let mut wrong = data.clone();
+            wrong["pose"]["detail"]["Display"][slot] = value;
+            let wrong: ActorView = serde_json::from_value(wrong).unwrap();
+            let received: ActorView = postcard::from_bytes(&wire(&wrong)).unwrap();
+            assert!(!received.valid_for_play());
+        }
+    }
+}
+
+#[test]
+fn ominous_warnings_and_moving_cages_keep_only_valid_public_payloads() {
+    use rustcraft_survival::life::OminousLoad;
+    use rustcraft_voxel::vehicles::VehicleKind;
+    let warning = |age, delay| Body::OminousItem {
+        load: OminousLoad::Poison,
+        age,
+        delay,
+    };
+    let cart = |egg| Body::Vehicle(VehicleKind::SpawnerCart { egg }, 0.);
+    for (body, allowed) in [
+        (warning(0, 60), true),
+        (warning(119, 120), true),
+        (warning(60, 60), false),
+        (warning(0, 121), false),
+        (cart(None), true),
+        (cart(Some(172)), true),
+        (cart(Some(u16::MAX)), false),
+    ] {
+        let mut view = ActorView::staged(12, [0., 116., 0.], body, Form::Natural);
+        view.health = 1;
+        round_trip(&view);
+        let remote: ActorView = postcard::from_bytes(&wire(&view)).unwrap();
+        assert_eq!(remote.valid_for_play(), allowed);
+    }
+}

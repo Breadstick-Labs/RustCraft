@@ -47,6 +47,14 @@ fn ship_and_tower_sites_attach_across_columns_in_all_four_turns() {
         assert!(w.loaded(ChunkPos::at(x, z)).is_none());
         let feet = base(site.origin);
         l.tick(&mut w, &[feet, feet]);
+        if i < 4 {
+            let (p, normal) = site.ship_frame().unwrap();
+            let f = l.furnishings.frames.get(&p).expect("ship marker");
+            assert_eq!((f.normal, f.item), (normal, Some(Stack::one(842))));
+        } else {
+            assert!(site.ship_frame().is_none());
+            assert!(l.furnishings.frames.is_empty());
+        }
         assert_eq!(
             residents(&l).count(),
             points.len(),
@@ -951,4 +959,51 @@ fn a_falling_shaft_can_hit_the_shell_it_rebounded_from() {
         }
         assert!(apex > 199.05);
     }
+}
+
+#[test]
+fn an_empty_end_ship_frame_stays_empty_and_edits_are_never_replaced() {
+    let mut w = World::with_generator(SEED, Generator::FurnishedEnd);
+    let site = structures::sites_in(w.generator(), w.seed(), ChunkPos::at(CITY[0], CITY[2]))
+        .into_iter()
+        .find(|s| s.origin == CITY)
+        .unwrap();
+    let (p, normal) = site.ship_frame().unwrap();
+    let backing = std::array::from_fn(|i| p[i] - i32::from(normal[i]));
+    let feet = std::array::from_fn(|i| p[i] as f32 + 0.5 + 1.5 * f32::from(normal[i]));
+    let mut l = Life::default();
+    l.tick(&mut w, &[feet]);
+    assert_eq!(l.furnishings.frames[&p].item, Some(Stack::one(842)));
+    let mut a = Explorer::default();
+    let aim = crate::life::Aim {
+        feet,
+        direction: normal.map(|x| -f32::from(x)),
+        slot: 0,
+        hit: Some((backing, p)),
+        can_place: false,
+    };
+    l.act(
+        &mut w,
+        &mut a,
+        aim,
+        false,
+        Some(crate::life::Command::Attack),
+    );
+    assert!(l.furnishings.frames[&p].item.is_none());
+    assert_eq!(
+        l.entities
+            .iter()
+            .filter(|e| matches!(e.body,Body::Drop(s) if s==Stack::one(842)))
+            .count(),
+        1
+    );
+    l.furnishings.frames.clear();
+    let mut saved = reload(l);
+    saved.time = 19;
+    saved.tick(&mut w, &[feet]);
+    assert!(saved.furnishings.frames.is_empty());
+    w.set(p[0], p[1], p[2], Block::Stone);
+    let mut edited = Life::default();
+    edited.tick(&mut w, &[feet]);
+    assert!(edited.furnishings.frames.is_empty());
 }

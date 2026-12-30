@@ -1,10 +1,12 @@
 //! Depth-tested cloud banks. Cache a neighborhood of exposed faces,
 //! translating it west in the vertex shader between grid crossings.
 use super::{Landscape, upload_mesh};
-use rustcraft_survival::{life::DAY, travel::Dimension};
+use rustcraft_survival::{
+    environment::{CLOUD_BASE as BASE, CLOUD_HEIGHT as HEIGHT},
+    life::DAY,
+    travel::Dimension,
+};
 
-const BASE: f32 = 192.33;
-const HEIGHT: f32 = 4.;
 const WIDTH: f32 = 16.;
 const DEPTH: f32 = 12.;
 const PERIOD: i32 = 256;

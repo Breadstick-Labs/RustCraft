@@ -81,7 +81,7 @@ impl Life {
                 continue;
             };
             match block.circuit_id() {
-                4288 => village::ring(&mut self.notes, self.time, p),
+                4288 => village::ring(&mut self.bells, &mut self.notes, self.time, p),
                 // A powered leaf is held open. Switches can still change
                 // their own output, which is settled by the circuit tick.
                 64 | 96 | 107 | 228 | 229 if self.machines.signal(p) > 0 => {}

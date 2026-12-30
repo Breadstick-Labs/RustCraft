@@ -29,7 +29,9 @@ pub(super) fn write(out: &mut impl Write) -> io::Result<()> {
                 hive(out, base)?;
                 references(out, base, kind)?;
             }
-            Kind::Book | Kind::NameTag | Kind::Shulker => references(out, base, kind)?,
+            Kind::Book | Kind::NameTag | Kind::Shulker | Kind::Bundle => {
+                references(out, base, kind)?
+            }
             Kind::Equipment | Kind::Tack => gear(out, base, def.wear)?,
             Kind::SulfurBucket => {
                 for health in 1..=8 {
@@ -106,6 +108,7 @@ fn references(out: &mut impl Write, base: Stack, kind: Kind) -> io::Result<()> {
     let limit = match kind {
         Kind::FishBucket | Kind::Pond => (POND_TICKET_LIMIT >> 2) - 1,
         Kind::Hive => PayloadId::MAX_HIVE_SERIAL,
+        Kind::Bundle => PayloadId::MAX_BUNDLE_SERIAL,
         _ => PayloadId::MAX_SERIAL,
     };
     for serial in bits(limit).chain([limit]) {
@@ -154,13 +157,13 @@ fn gear(out: &mut impl Write, mut base: Stack, wear: u16) -> io::Result<()> {
     if base.with_armor_tint([0; 3]).is_none() {
         return Ok(());
     }
-    // Zero means unpainted. The stored colour starts one above black.
+    // Probe the same sequence of RGB values for each storage layout.
     for code in bits(1 << 24) {
         let [_, r, g, b] = ((code - 1) as u32).to_be_bytes();
         let item = base.with_armor_tint([r, g, b]).expect("dyed armor");
         let rgb = match item.components() {
             Some(Value::Tack { dye, .. }) => dye,
-            _ => item.wolf_tint(),
+            _ => item.wolf_tint().or_else(|| item.leather_tint()),
         }
         .expect("armor color");
         writeln!(

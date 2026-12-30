@@ -232,8 +232,7 @@ def validate_sign_dyes(cases):
     rows = cases.get("sign_dye", {})
     require("sign_dye", rows.keys(),
             (f"{mode}/{mount}/{side}/{dye}"
-             for mode, mount, side, dye in product(modes, mounts, ("false", "true"), range(16))
-             if mount != "Wall" or side == "false"))
+             for mode, mount, side, dye in product(modes, mounts, ("false", "true"), range(16))))
     for key, row in rows.items():
         mode, _, face, dye = key.split("/")
         back = face == "true"
@@ -265,10 +264,9 @@ def validate_boards(cases):
         if material == 212:
             expect(row, label, mount="Converging" if "Tied" in state["name"] else "Parallel")
         hanging = material in (212, 213)
-        double = material != 68
         fuel = 0 if variant in (10, 11) else 800 if hanging else 200
-        expect(row, label, front="F"*10, back="B"*10 if double else None,
-               long=[0 if hanging else 15] * (2 if double else 1), fuel=fuel)
+        expect(row, label, front="F"*10, back="B"*10,
+               long=[0 if hanging else 15] * 2, fuel=fuel)
         meta = {"material": variant} if hanging or variant else 0
         pick = dict(id=600 if hanging else 323, meta=meta, count=1)
         expect(state, label, height=16 if material == 213 else 0, instrument="Bass",
@@ -489,3 +487,27 @@ def validate_shelter(cases):
         expect(row, f"shelter/{key}", entity=kinds[name], day=name != "Villager",
                first_x=3 if scene in ("gap", "flood") else -1, final_x=-1 if scene == "clear" else 3,
                dry=True, covered=True)
+
+
+def validate_leather(cases):
+    """Verify the item, network appearance and washed item independently."""
+    pigments = (
+        0x1D1D21, 0xB02E26, 0x5E7C16, 0x835432, 0x3C44AA, 0x8932B8, 0x169C9C, 0x9D9D97,
+        0x474F52, 0xF38BAA, 0x80C71F, 0xFED83D, 0x3AB3DA, 0xC74EBD, 0xF9801D, 0xF9FFFE,
+    )
+    modes = ("Survival", "Hardcore", "Creative")
+    rows = cases.get("leather", {})
+    require("leather", rows.keys(), (f"{mode}/{item}/{dye}"
+                                     for mode, item, dye in product(modes, range(298, 302), range(16))))
+    # Three prior repairs, Wild pattern, resin, Protection III and Unbreaking II.
+    shared = 17 | 31 << 34 | 7 << 40 | 11 << 43 | 17 << 47
+    washed = shared | 3 << 13 | 2 << 58
+    for key, row in rows.items():
+        _, item, dye = key.split("/")
+        dye = int(dye)
+        pigment = pigments[dye]
+        rgb = list(pigment.to_bytes(3, "big"))
+        colored = shared | 2 << 7 | 4 << 13 | (pigment & 8191) << 21 | (pigment >> 13) << 52 | 1 << 63
+        word = 0x4000 + (17*11 + 11)*64 + dye*4 + int(item) - 298
+        expect(row, f"leather/{key}", item=colored, rgb=rgb, word=word, washed=washed,
+               uses=1, water=dye % 3)

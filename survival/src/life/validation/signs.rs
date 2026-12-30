@@ -23,6 +23,9 @@ fn independent_editors_conflict_only_on_the_line_they_saw_and_cannot_target_a_re
             w.set(0, 116, -2, Block::Stone);
             w.set(0, 117, -3, Block::Stone);
             assert!(l.change(&mut w, SIGN, block));
+            if block == Block::WallSign {
+                l.furnishings.attachments.insert(SIGN, [0, 117, -3]);
+            }
             let mut a = Explorer {
                 owner: 1,
                 ..Default::default()
@@ -53,6 +56,9 @@ fn independent_editors_conflict_only_on_the_line_they_saw_and_cannot_target_a_re
             assert_eq!(saved[next as usize], adjacent);
             assert!(l.change(&mut w, SIGN, Block::Air));
             assert!(l.change(&mut w, SIGN, block));
+            if block == Block::WallSign {
+                l.furnishings.attachments.insert(SIGN, [0, 117, -3]);
+            }
             l.act(&mut w, &mut a, aim, false, Some(edit(next, '\0', 'X')));
             let closed = matches!(a.station, Station::Closed);
             let clean = l
@@ -75,7 +81,6 @@ fn independent_editors_conflict_only_on_the_line_they_saw_and_cannot_target_a_re
 
 #[test]
 fn every_board_keeps_its_faces_material_and_writing_space_after_reload() {
-    use rustcraft_voxel::signs::Mount;
     let mut w = World::new(318);
     for &block in Block::ALL.iter().filter(|b| b.is_sign()) {
         let board = block.sign().unwrap();
@@ -83,7 +88,6 @@ fn every_board_keeps_its_faces_material_and_writing_space_after_reload() {
         w.set(SIGN[0], SIGN[1], SIGN[2], block);
         let [x, _, z] = board.normal();
         let mut surplus = Vec::new();
-        let two = board.mount != Mount::Wall;
         for side in [1., -1.] {
             let mut actor = Explorer::default();
             let aim = Aim {
@@ -94,10 +98,7 @@ fn every_board_keeps_its_faces_material_and_writing_space_after_reload() {
             };
             l.act(&mut w, &mut actor, aim, false, Some(Command::Use));
             assert_eq!(actor.station, Station::Sign(SIGN));
-            assert_eq!(actor.editing_back(), two && side < 0.);
-            if !two && side < 0. {
-                continue;
-            }
+            assert_eq!(actor.editing_back(), side < 0.);
             let letter = if side > 0. { 'F' } else { 'B' };
             let line = |n| std::array::from_fn(|i| if i < n { letter } else { '\0' });
             for (row, len) in [(0, 10), (1, 15)] {
@@ -123,7 +124,7 @@ fn every_board_keeps_its_faces_material_and_writing_space_after_reload() {
         let front = &text[&SIGN][0];
         let back = text.face(&SIGN, true).map(|lines| &lines[0]);
         assert_eq!(front, "FFFFFFFFFF");
-        assert_eq!(back.is_some(), two);
+        assert_eq!(back.unwrap(), "BBBBBBBBBB");
         let item = crate::placement::pick(block).unwrap();
         record(
             "sign_pose",
@@ -164,9 +165,6 @@ fn color_changes_cover_all_four_rows_of_only_the_target_side() {
                 ..Default::default()
             };
             for back in [false, true] {
-                if back && mount == Mount::Wall {
-                    continue;
-                }
                 let direction = if back { -1. } else { 1. };
                 let aim = Aim {
                     feet: [0.5 + direction * 2. * x, 116., -1.5 + direction * 2. * z],

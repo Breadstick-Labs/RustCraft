@@ -1,5 +1,6 @@
 //! Damage and healing meet at both command and world-tick boundaries.
 mod arrival;
+mod attachments;
 mod candle_cakes;
 mod candles;
 mod cart_focus;
@@ -19,6 +20,7 @@ mod receipts;
 mod signs;
 mod sites;
 mod stations;
+mod tnt;
 mod uses;
 mod weather;
 mod wharf;

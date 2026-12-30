@@ -53,6 +53,7 @@ pub(super) enum Detail {
     },
     Vehicle(RideState),
     StagedVehicle(RideState),
+    Display(DisplayGear),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,11 +93,23 @@ enum Position {
 }
 
 impl ActorView {
+    pub fn display_gear(&self) -> Option<DisplayGear> {
+        match self.pose.detail {
+            Detail::Display(gear) => Some(gear),
+            _ => None,
+        }
+    }
+
     pub(super) fn valid_detail(&self) -> bool {
         let meal = |age: Option<u8>| age.is_none_or(|t| t < 7);
         let dye = |color: Option<u8>| color.is_none_or(|n| n < 16 && self.bonded());
         match self.pose.detail {
             Detail::None => true,
+            Detail::Display(gear) => {
+                self.health > 0
+                    && matches!(self.body, Body::Creature(k) if k.is_display())
+                    && gear.valid()
+            }
             Detail::Feline(cat) => {
                 matches!(self.bond_kind(), Some(Creature::Cat | Creature::Ocelot))
                     && meal(cat.meal)

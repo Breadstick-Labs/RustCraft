@@ -14,6 +14,9 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Sentries {
     pub(super) occupied: BTreeSet<Cell>,
+    /// A ship's frame and contents are independent of its living crew.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    visited_ships: BTreeSet<Cell>,
     /// Persistent structure residents share the original mansion save field.
     #[serde(
         rename = "mansion",
@@ -70,6 +73,7 @@ impl Sentries {
 
     pub(in crate::life) fn empty(&self) -> bool {
         self.occupied.is_empty()
+            && self.visited_ships.is_empty()
             && self.residents.is_empty()
             && self.patrol.is_none()
             && self.targets.is_empty()
@@ -237,6 +241,12 @@ impl Life {
             for site in structures::sites_in(w.generator(), w.seed(), ChunkPos::at(x, z)) {
                 if site.kind != structures::Kind::EndCity || !sites.insert(site.origin) {
                     continue;
+                }
+                if let Some((p, normal)) = site.ship_frame()
+                    && active(base(p), players)
+                    && self.sentries.visited_ships.insert(p)
+                {
+                    self.furnish_ship(w, p, normal);
                 }
                 for p in site.sentries() {
                     if self.sentries.occupied.contains(&p) || !active(base(p), players) {

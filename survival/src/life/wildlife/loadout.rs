@@ -5,8 +5,8 @@ use super::*;
 mod piglins;
 
 impl Life {
-    /// Called after natural placement. Eggs, commands and converted residents
-    /// retain their explicit body and equipment.
+    /// Called after natural placement and for ordinary undead or piglin eggs.
+    /// Fixed encounters and converted residents retain their own equipment.
     pub fn equip_raider(&mut self, seed: u64, kind: Creature) {
         let Some(e) = self.entities.last_mut() else {
             return;
@@ -79,6 +79,17 @@ pub(super) fn armor_material(draw: u64) -> ArmorMaterial {
     }
 }
 
+/// Natural arrivals and lightning conversions share a one-in-twenty
+/// chance for a spear. An unmodified Pigman kit already carries a sword.
+pub(super) fn pigman_kit(seed: u64) -> MobKit {
+    let kit = MobKit::default();
+    if mix(seed ^ 0x51d) % 10_000 < 500 {
+        kit.with_weapon(Weapon::GoldenSpear)
+    } else {
+        kit
+    }
+}
+
 pub(super) fn outfit(
     kind: Creature,
     seed: u64,
@@ -106,7 +117,11 @@ pub(super) fn outfit(
     }
     let hard = difficulty == Difficulty::Hard;
     let young = undead && young_undead(seed);
-    let mut kit = MobKit::default().with_left_handed(roll(0x4400) < 500);
+    let left_handed = roll(0x4400) < 500;
+    if kind == Pigman {
+        return Some((pigman_kit(seed).with_left_handed(left_handed), young));
+    }
+    let mut kit = MobKit::default().with_left_handed(left_handed);
     if kind == Drowned {
         kit = kit.with_shell(roll(0x5e11) < 300);
     }
@@ -115,7 +130,6 @@ pub(super) fn outfit(
         Frostbite if hand < 2500 => Some(IceBall),
         Drowned if hand < 625 => Some(Trident),
         Drowned if hand < 1000 => Some(FishingRod),
-        Pigman if hand < 500 => Some(GoldenSpear),
         // A natural mounted Husk receives its guaranteed spear only after
         // both camel seats fit. Pedestrians use the ordinary zombie roll.
         Husk | Zombie if hand < if hard { 500 } else { 100 } => Some(match mix(seed ^ 0x345) % 6 {
@@ -128,7 +142,7 @@ pub(super) fn outfit(
     if let Some(weapon) = weapon {
         kit = kit.with_weapon(weapon);
     }
-    if !matches!(kind, Frostbite | Drowned | Pigman) {
+    if !matches!(kind, Frostbite | Drowned) {
         // Time in this dimension approximates regional inhabitance. Do not
         // let skipping the night with the world clock reroll fresh arrivals.
         let chance = regional_chance(difficulty, age, 1500);

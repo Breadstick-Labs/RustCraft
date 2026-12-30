@@ -1063,3 +1063,79 @@ pub(super) fn tide(c: &mut Sprite) {
 fn tide_template_has_its_own_tile() {
     check_unique_sprite(Stack::one(729), 689);
 }
+
+// Warm oak struts, brass pins and a beveled stone base.
+pub(super) fn armor_stand(c: &mut Sprite) {
+    c.stamp(
+        [1, 1],
+        &[
+            b".....3442.....",
+            b"......31......",
+            b"..4444544444..",
+            b".351221122153.",
+            b".31.31..31.21.",
+            b".32.31..21.21.",
+            b".51.41..21.51.",
+            b"....454453....",
+            b"....31..21....",
+            b"....31..21....",
+            b"....51..51....",
+            b"..8831872188..",
+            b".877777777776.",
+            b".666666666660.",
+        ],
+        &[
+            [50, 46, 52],
+            [106, 58, 30],
+            [147, 86, 42],
+            [193, 126, 64],
+            [234, 171, 98],
+            [255, 213, 113],
+            [91, 100, 113],
+            [139, 149, 158],
+            [192, 201, 204],
+        ],
+    );
+}
+
+pub(super) fn lapis(c: &mut Sprite) {
+    // A rough blue nodule with pale veins and flecks of pyrite.
+    c.stamp(
+        [1, 1],
+        &[
+            b"......4444....",
+            b"....4433334...",
+            b"...433355334..",
+            b"..43333433342.",
+            b".433234122223.",
+            b".333241122523.",
+            b"43224421222231",
+            b"43241222211321",
+            b"33211251113221",
+            b"2225221133221.",
+            b".221111132221.",
+            b".11123222110..",
+            b"..011111100...",
+            b"....00000.....",
+        ],
+        &[
+            [18, 23, 80],
+            [24, 48, 132],
+            [33, 81, 180],
+            [64, 118, 222],
+            [141, 174, 239],
+            [249, 193, 68],
+        ],
+    );
+}
+
+#[test]
+fn armor_stand_has_a_unique_and_complete_sprite() {
+    check_unique_sprite(Stack::one(816), 1151);
+}
+
+#[test]
+fn rough_lapis_is_a_distinct_mineral_from_blue_dye() {
+    check_unique_sprite(Stack::one(775), 1069);
+    assert_ne!(origin(Stack::one(775)), origin(Stack::dye(4).unwrap()));
+}

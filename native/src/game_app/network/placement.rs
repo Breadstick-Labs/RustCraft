@@ -305,6 +305,9 @@ impl Desktop {
             return;
         };
         if !matches!(input.command, Some(Command::Use | Command::RepeatUse))
+            // Reservations debit the belt only. A picked-up main block has
+            // no part in an ongoing offhand placement.
+            || self.explorer.interaction.hand == rustcraft_survival::life::Hand::Off && matches!(input.command, Some(Command::RepeatUse))
             || input::locked(&self.explorer)
             || self.explorer.mount.is_some()
             || self.explorer.interaction.resting()
@@ -327,7 +330,7 @@ impl Desktop {
             return;
         };
         let player = self.press_view(input.slot, Some(input.descend));
-        let Some(target) = self.aimed_block_in(&player) else {
+        let Some(target) = self.aimed_block_in(&player, false) else {
             return;
         };
         if target.destination != cell

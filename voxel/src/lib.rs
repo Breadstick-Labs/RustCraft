@@ -21,7 +21,7 @@ mod world;
 pub use block::{
     Automation, Banner, BellMount, Block, CopperBulb, CopperFixture, CopperMaterial, CopperSound,
     CopperStatue, Coral, CoralForm, GardenDrop, GardenMaterial, GardenSound, GardenTool, Head,
-    Patina, Tilt, signs, wood,
+    Patina, PropertyEdit, Tilt, signs, wood,
 };
 pub use column::{ChunkPos, Column, HEIGHT, TerrainSnapshot, WIDTH};
 pub use generation::seed_from_text;

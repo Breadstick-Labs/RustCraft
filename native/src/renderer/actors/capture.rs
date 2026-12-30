@@ -194,7 +194,7 @@ impl Actors {
                     ride.stroke.angles(),
                     ride.rail,
                 );
-            } else if peer.gesture.bed.is_none() && last != peer.feet {
+            } else if peer.gesture.bed.is_none() && !peer.gesture.sitting && last != peer.feet {
                 avatars::append_explorer(
                     &mut vertices,
                     peer,

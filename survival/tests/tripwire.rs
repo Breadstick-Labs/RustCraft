@@ -290,8 +290,85 @@ fn breaking_wire_pulses_both_ends_across_a_save_unless_sheared() {
                 assert_eq!(w.get(x, 110, 0).tripwire_powered(), on);
             }
             for x in [16, 17, 19, 20] {
-                assert!(!w.get(x, 110, 0).tripwire_attached());
+                assert_eq!(
+                    w.get(x, 110, 0).tripwire_attached(),
+                    !shears && elapsed < 10
+                );
             }
+        }
+    }
+}
+
+#[test]
+fn previously_saved_break_without_a_span_still_releases_both_hooks() {
+    let (mut life, mut w) = line(1);
+    life.tick(&mut w, &[]);
+    mine(&mut life, &mut w, row(16), false);
+    life.tick(&mut w, &[]);
+    let mut saved = serde_json::to_value(&life.machines).unwrap();
+    for entry in saved["nodes"].as_array_mut().unwrap() {
+        if entry[1]["id"] == 247 {
+            entry[1]["setting"] = 0.into();
+        }
+    }
+    life.machines = serde_json::from_value(saved).unwrap();
+    for elapsed in 1..=10 {
+        life.tick(&mut w, &[]);
+        for x in [15, 17] {
+            assert_eq!(
+                life.machines.signal(row(x)),
+                if elapsed < 10 { 15 } else { 0 }
+            );
+        }
+    }
+}
+
+#[test]
+fn reconnecting_the_gap_or_removing_a_hook_rechecks_the_saved_break_early() {
+    for reconnect in [false, true] {
+        let (mut life, mut w) = line(5);
+        life.tick(&mut w, &[]);
+        assert!(life.change(&mut w, row(18), Block::Air));
+        life.tick(&mut w, &[]);
+        assert_eq!(life.machines.signal(row(21)), 15);
+        reload(&mut life, &mut w);
+        if reconnect {
+            place(&mut life, &mut w, row(18), [18, 109, 0], 287);
+        } else {
+            mine(&mut life, &mut w, row(15), false);
+        }
+        for _ in 0..=10 {
+            life.tick(&mut w, &[]);
+            for x in [15, 21] {
+                assert_eq!(life.machines.signal(row(x)), 0);
+            }
+            for x in 15..=21 {
+                assert_eq!(w.get(x, 110, 0).tripwire_attached(), reconnect, "x={x}");
+            }
+        }
+        if reconnect {
+            life.tick(&mut w, &[[18.5, 110., 0.5]]);
+            assert_eq!(life.machines.signal(row(15)), 15);
+            assert_eq!(life.machines.signal(row(21)), 15);
+        }
+    }
+}
+
+#[test]
+fn expired_cut_slackens_just_one_axis_and_preserves_the_replacement() {
+    let (mut life, mut w) = line(3);
+    for z in [-1, 1] {
+        place(&mut life, &mut w, [17, 110, z], [17, 109, z], 287);
+        place(&mut life, &mut w, [17, 110, z * 2], [17, 110, z * 3], 642);
+    }
+    life.tick(&mut w, &[]);
+    assert!(life.change(&mut w, row(16), Block::Stone));
+    for elapsed in 0..=10 {
+        life.tick(&mut w, &[]);
+        assert_eq!(w.get(16, 110, 0), Block::Stone);
+        assert_eq!(w.get(18, 110, 0).tripwire_attached(), elapsed < 10);
+        for z in -2..=2 {
+            assert!(w.get(17, 110, z).tripwire_attached());
         }
     }
 }
@@ -499,6 +576,9 @@ fn cutting_a_crossing_pulses_both_axes_even_if_one_is_already_live() {
         for p in [row(15), row(19), [17, 110, -2], [17, 110, 2]] {
             assert_eq!(life.machines.signal(p), if elapsed < 10 { 15 } else { 0 });
         }
+        for [x, y, z] in [row(16), row(18), [17, 110, -1], [17, 110, 1]] {
+            assert_eq!(w.get(x, y, z).tripwire_attached(), elapsed < 10);
+        }
     }
 }
 
@@ -548,4 +628,29 @@ fn unloaded_tripwire_edges_publish_without_regenerating_distant_builds() {
         );
     }
     assert_eq!(w.get(56, 116, 1), Block::Glass);
+}
+
+#[test]
+fn a_sensor_tuned_to_shears_hears_a_disarmed_cut_but_not_a_plain_break() {
+    for shears in [false, true] {
+        let (mut life, mut w) = line(1);
+        life.tick(&mut w, &[]);
+        let tuned = [16, 110, -1];
+        let source = [16, 110, -2];
+        let normal = [16, 110, 1];
+        w.set(16, 110, -2, Block::target(6));
+        life.machines.edit(&mut w, source, [1., 0., 0.], [0, -1, 0]);
+        assert_eq!(life.machines.signal(source), 6);
+        w.set(16, 110, -1, Block::CalibratedSculkSensor);
+        w.set(16, 110, 1, Block::SculkSensor);
+        mine(&mut life, &mut w, row(16), shears);
+        assert_eq!(drops(&life), [Stack::one(287)]);
+        life.machines.tick(&mut w, life.time + 1);
+        assert_eq!(
+            life.machines.sculk_frequency(tuned),
+            if shears { 6 } else { 0 }
+        );
+        assert_eq!(life.machines.sculk_frequency(normal), 12);
+        assert_eq!(life.machines.signal(row(15)), if shears { 0 } else { 15 });
+    }
 }

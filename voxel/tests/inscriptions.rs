@@ -258,3 +258,27 @@ fn old_wall_corners_never_fill_the_empty_area_between_faces() {
         }
     }
 }
+
+#[test]
+fn wall_writing_faces_meet_at_the_center_of_the_thin_board() {
+    let p = [-16, 112, 16];
+    for rotation in [0, 4, 8, 12] {
+        let board = Board {
+            kind: 0,
+            mount: Mount::Wall,
+            rotation,
+            wet: false,
+        };
+        let normal = board.normal();
+        for (inset, back) in [
+            (0., false),
+            (0.4, false),
+            (7. / 16., false),
+            (0.44, true),
+            (2., true),
+        ] {
+            let feet = std::array::from_fn(|i| p[i] as f32 + 0.5 - normal[i] * inset);
+            assert_eq!(board.back_from(p, feet), back, "{rotation} {inset}");
+        }
+    }
+}

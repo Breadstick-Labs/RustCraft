@@ -1,6 +1,7 @@
 //! Player-specific work that runs after the shared world tick.
 use super::{
-    Body, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, cell, dist,
+    Body, Command, Difficulty, Explorer, Life, Outcome, Player, Point, Ride, Vitals, World, cell,
+    combat, dist,
 };
 use crate::vitals::Hazard;
 use rustcraft_voxel::machines::ResourceSound;
@@ -245,6 +246,7 @@ impl Life {
         }
         let health = actor.vitals.health;
         use crate::vitals::Burn;
+        let seed = actor.armor_seed();
         actor.vitals.tick_hazards(
             submerged && !hold_air,
             if wet {
@@ -268,6 +270,7 @@ impl Life {
                     accepted,
                     u8::from(!matches!(source, Hazard::Drown)),
                     matches!(source, Hazard::Contact),
+                    seed,
                 )
             },
         );
@@ -348,7 +351,7 @@ impl Life {
             let damage = if helmet { damage * 3 / 4 } else { damage };
             if actor.apply_hit(damage, 0, true) {
                 if helmet {
-                    crate::wear_tool(&mut actor.gear.armor[0], u16::from((damage / 4).max(1)));
+                    actor.wear_helmet(damage);
                 }
                 actor.vitals.fatal(crate::vitals::FatalHit::Stalactite);
             }
@@ -457,6 +460,37 @@ impl Life {
         matches!(body.sweet_berry_age, Some(1..))
     }
 
+    /// Direct player strikes precede the avatar tick. Sample the current
+    /// selection and facing now so a turn or a swap cannot leave a stale
+    /// guard. A block consumes the contact before armor and hit effects.
+    pub fn hit_player_melee(
+        &mut self,
+        actor: &mut Explorer,
+        player: &Player,
+        origin: Point,
+        damage: u8,
+        disables_shield: bool,
+    ) -> bool {
+        let now = self.time.wrapping_add(1);
+        actor.select_hand(player.slot);
+        actor.sync_weapon(now, player.slot);
+        if actor.mode != crate::progress::Mode::Creative
+            && actor.weapon.is_some_and(|held| held.item == combat::SHIELD)
+        {
+            actor.guard_facing = [player.yaw.sin(), -player.yaw.cos()];
+            let incoming = std::array::from_fn(|i| player.feet[i] - origin[i]);
+            if actor.guard_hit(now, incoming, damage) {
+                if disables_shield {
+                    actor.weapon = None;
+                    actor.weapon_pose = None;
+                    self.afflictions.disable(actor.owner, now);
+                }
+                return false;
+            }
+        }
+        self.hit_player(actor, player.feet, damage, false)
+    }
+
     /// True when the hit got past immunity, even if armor absorbed it.
     pub fn hit_player(
         &mut self,
@@ -487,6 +521,7 @@ impl Life {
             .player_deaths
             .push((cell(feet), actor.gear.levels.min(14) * 7));
         self.alchemy.avatar(actor, feet, true);
+        actor.journey.died_at(cell(feet));
         actor.journal.deaths = actor.journal.deaths.saturating_add(1);
         self.release_life(actor, feet);
     }
@@ -1035,4 +1070,28 @@ fn currents_replenish_air_and_heat_respects_contact_and_sneaking() {
         assert_eq!(actor.vitals.health, health, "{floor:?} {body:?} {sneaking}");
         assert_eq!(actor.vitals.fire_ticks > 0, body == SoulFire);
     }
+}
+
+#[test]
+fn recovery_bearing_follows_the_bearer_and_only_the_last_fatal_location() {
+    use crate::travel::Dimension::{Nether, Overworld};
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    assert_eq!(actor.journey.recovery_target(), None);
+    let mut previous = serde_json::to_value(&actor.journey).unwrap();
+    previous.as_object_mut().unwrap().remove("last_death");
+    actor.journey = serde_json::from_value(previous).unwrap();
+    actor.journey.teleported(Nether);
+    actor.vitals.health = 0;
+    life.drop_on_death(&mut actor, [-1.25, 71.2, 16.75]);
+    let mut actor: Explorer = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+    assert_eq!(actor.journey.recovery_target(), Some([-2, 71, 16]));
+    assert_eq!(Explorer::default().journey.recovery_target(), None);
+    actor.journey.teleported(Overworld);
+    assert_eq!(actor.journey.recovery_target(), None);
+    actor.vitals.health = 0;
+    life.drop_on_death(&mut actor, [8.5, 77., -0.25]);
+    assert_eq!(actor.journey.recovery_target(), Some([8, 77, -1]));
+    actor.journey.teleported(Nether);
+    assert_eq!(actor.journey.recovery_target(), None);
 }

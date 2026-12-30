@@ -2,6 +2,8 @@
 //! geometry across instances. Loose items only need the previous position.
 mod feline;
 mod flight;
+mod inversion;
+pub(super) use inversion::Inversion;
 mod panda;
 mod plumage;
 mod shell;
@@ -142,8 +144,9 @@ pub(super) struct Instance {
     facing: [f32; 2],
     // Previous relative yaw, previous/current pitch and previous pull.
     look: [f32; 4],
-    // One-based hull index. Bit 30 pins a sleeper to the mattress.
-    // Bit 31 selects the shorter riding rig.
+    // Low 16 bits hold the one-based hull index. Bits 16..=21 and
+    // 28..=29 animate enchanted layers. Bit 22 flips a named body.
+    // Bit 30 pins a sleeper and bit 31 selects the shorter riding rig.
     // Combat and attention already use every high bit of lighting.
     ride: u32,
     // Packed skin tint, independent of pose, attachment and lighting.
@@ -1836,6 +1839,7 @@ fn sleepers_face_up_with_their_heads_on_the_pillow_in_both_sizes() {
             let mut i = initial;
             i.previous = at;
             assert!(i.rest_on_bed(&sleeper, &world));
+            assert!(i.orient_name(&sleeper, Some("Grumm")).is_none());
             assert_eq!(i.previous, sleeper.at);
             assert_eq!(i.ride, 1 << 30);
             assert_eq!(i.lighting, 511);

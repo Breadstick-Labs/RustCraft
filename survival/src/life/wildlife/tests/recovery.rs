@@ -508,3 +508,22 @@ mod validation {
         assert_eq!(cases, 112);
     }
 }
+
+#[test]
+fn a_young_infected_villager_has_its_own_sight_line() {
+    let mut l = Life::default();
+    l.entity(point(0, 0), Body::Young(Creature::Zombie), 20);
+    let sight = |e: &Entity| {
+        Mob::snapshot(e, &l.environment, true, l.time)
+            .unwrap()
+            .eye_height()
+    };
+    let e = &mut l.entities[0];
+    assert_eq!(sight(e), 0.775);
+    // Only newcomers can have a valid juvenile infection form.
+    e.form = Form::Infected(Outfit::from_code(37, true));
+    assert!(e.zombie_villager().is_some());
+    assert_eq!(sight(e), 0.67);
+    e.body = Body::Creature(Creature::Zombie);
+    assert_eq!(sight(e), 1.74);
+}

@@ -161,7 +161,7 @@ impl VillageView {
                     && words != [0; 4]
                     && words.iter().enumerate().all(|(slot, &word)| {
                         let (piece, style) = crate::trim::worn_piece(word);
-                        word == 0 || (style.is_some() && gear::slot(piece) == Some(slot + 1))
+                        word == 0 || ((style.is_some() || crate::trim::worn_dye(word).is_some()) && gear::slot(piece) == Some(slot + 1))
                     })
             })
             && self.equipment.windows(2).all(|p| p[0].0 < p[1].0)
@@ -169,7 +169,7 @@ impl VillageView {
                 id != 0
                     && (hand != 0 || sheen != 0)
                     && sheen < 32
-                    && matches!(hand, 0 | 1 | 256..=258 | 267..=279 | 283..=286 | 663..=667 | 678)
+                    && matches!(hand, 0 | 1 | 256..=258 | 267..=279 | 283..=286 | 663..=667 | 678 | 761..=764)
             })
             && self
                 .names
@@ -178,11 +178,8 @@ impl VillageView {
             && self
                 .allay_items
                 .iter()
-                .all(|(id, s)| *id != 0 && s.count == 1 && s.valid())
-            && self
-                .fox_items
-                .iter()
-                .all(|(id, s)| *id != 0 && s.count == 1 && s.valid())
+                .chain(&self.fox_items)
+                .all(|(id, s)| *id != 0 && s.count == 1 && s.valid() && s.public_cargo() == *s)
             && self.fox_items.windows(2).all(|p| p[0].0 < p[1].0)
             && self.allay_items.windows(2).all(|p| p[0].0 < p[1].0)
             && self
@@ -250,7 +247,7 @@ impl Life {
                 && matches!(e.body, Body::Creature(Creature::Allay))
                 && let Some(sample) = self.allay_sample(e.id)
             {
-                view.allay_items.push((e.id, sample));
+                view.allay_items.push((e.id, sample.public_cargo()));
             } else if e.health > 0
                 && matches!(
                     e.body,
@@ -258,7 +255,7 @@ impl Life {
                 )
                 && let Some(item) = self.carried(e)
             {
-                view.fox_items.push((e.id, item));
+                view.fox_items.push((e.id, item.public_cargo()));
             } else if e.health > 0
                 && matches!(e.body, Body::Creature(Creature::Wolf))
                 && let Some(&armor) = self.alchemy.wolf_armor.get(&e.id)

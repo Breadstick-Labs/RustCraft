@@ -17,6 +17,7 @@ pub(super) fn matches_sample(sample: Stack, item: Stack) -> bool {
                 def.components,
                 Kind::Equipment
                     | Kind::Shulker
+                    | Kind::Bundle
                     | Kind::Hive
                     | Kind::Book
                     | Kind::EnchantedBook
@@ -145,7 +146,9 @@ impl Courier {
             });
             let wanted = self
                 .hand
-                .filter(|_| !waiting)
+                // A pickup restriction never strands cargo already entrusted
+                // to a courier or revokes its keeper.
+                .filter(|_| !waiting && l.rules.mob_griefing)
                 .and_then(|(_, sample)| self.collect(l, w, me, sample, collected));
             if let Some(target) = destination
                 && self.cargo.is_some()

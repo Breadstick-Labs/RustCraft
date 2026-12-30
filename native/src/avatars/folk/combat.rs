@@ -92,7 +92,12 @@ fn finish(mesh: &mut [Vertex], at: Point, young: bool, tall: bool) {
 pub(in crate::avatars) fn guard(
     vertices: &mut Vec<Vertex>,
     at: Point,
-    (slot, metal, trim): (u8, ArmorMaterial, Option<rustcraft_survival::trim::Trim>),
+    (slot, metal, trim, dye): (
+        u8,
+        ArmorMaterial,
+        Option<rustcraft_survival::trim::Trim>,
+        Option<[u8; 3]>,
+    ),
     young: bool,
     archer: bool,
     tall: bool,
@@ -100,7 +105,10 @@ pub(in crate::avatars) fn guard(
     use ArmorMaterial::*;
     let (base, rim) = match metal {
         None => return,
-        Leather => (0x995635, 0x572e2a),
+        Leather => (
+            dye.map_or(0x995635, |[r, g, b]| u32::from_be_bytes([0, r, g, b])),
+            0x572e2a,
+        ),
         Chain => (0x798598, 0xb3c4cc),
         Iron => (0xc8d3d7, 0x65788a),
         Gold => (0xf1bf3e, 0xb16831),

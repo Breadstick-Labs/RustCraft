@@ -20,11 +20,18 @@ fn large_costs_cannot_wrap_the_damage_field_into_enchantments() {
 }
 
 #[test]
-fn a_hoe_spends_a_point_on_a_melee_hit_but_shears_do_not() {
-    for id in 290..=294 {
-        assert_eq!(contact_wear(id, false), 1);
+fn a_last_hoe_hit_spends_two_points_without_spilling_into_enchantments() {
+    for id in (290..=294).chain([667, 722]) {
+        let limit = u64::from(item(id).unwrap().wear);
+        for left in [1, 2, 3] {
+            let mut hand = Some(Stack {
+                meta: limit - left,
+                ..Stack::one(id)
+            });
+            rustcraft_survival::wear_on_hit(&mut hand, 0);
+            assert_eq!(hand.map(|s| s.meta), (left > 2).then_some(limit - 1));
+        }
     }
-    assert_eq!(contact_wear(359, false), 0);
 }
 
 #[test]
@@ -33,6 +40,7 @@ fn repair_combines_the_remaining_points_and_five_percent_rounded_down() {
     for (id, bonus) in [
         (270, 2),
         (274, 6),
+        (762, 9),
         (257, 12),
         (278, 78),
         (285, 1),
@@ -214,10 +222,18 @@ fn successful_actions_spend_their_declared_cost_and_preserve_enchantments() {
 #[test]
 fn tool_families_have_distinct_costs() {
     for (ids, block, hit, action) in [
-        (&[267, 268, 272, 276, 283][..], 2, 1, 0),
-        (&[257, 270, 274, 278, 285], 1, 2, 0),
-        (&[256, 258, 269, 271, 273, 275, 277, 279, 284, 286], 1, 2, 1),
-        (&[290, 291, 292, 293, 294, 667, 722], 1, 1, 1),
+        (&[267, 268, 272, 276, 283, 761][..], 2, 1, 0),
+        (&[257, 270, 274, 278, 285, 762], 1, 2, 0),
+        (
+            &[256, 258, 269, 271, 273, 275, 277, 279, 284, 286, 763, 764],
+            1,
+            2,
+            1,
+        ),
+        (&[290, 291, 292, 293, 294, 667, 722], 1, 2, 1),
+        (&[533, 534, 535, 536, 537, 538, 539], 0, 1, 0),
+        (&[678], 2, 1, 0),
+        (&[531], 2, 1, 1),
         (&[359], 1, 0, 1),
         (&[259, 261, 346], 0, 0, 1),
         (&[0, 1, 310, 588, u16::MAX], 0, 0, 0),

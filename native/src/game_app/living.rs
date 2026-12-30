@@ -2,7 +2,10 @@
 use super::{Desktop, Menu};
 use crate::renderer::TerrainGpu;
 use eframe::egui;
-use rustcraft_survival::life::{Collection, FieldAction, Ride};
+use rustcraft_survival::{
+    life::{Collection, Command, FieldAction, Ride},
+    progress::Mode,
+};
 use rustcraft_voxel::Block;
 
 // Fleet corrections share the relocation channel with respawns and
@@ -13,6 +16,28 @@ pub(super) fn craft_step(from: Option<Ride>, to: Option<Ride>, a: [f32; 3], b: [
     matches!((from, to), (Some(Ride::Craft(x)), Some(Ride::Craft(y))) if x == y)
         && delta.x.hypot(delta.z) <= 4.5
         && delta.y.abs() <= 1.
+}
+
+// The caller has confirmed the target was removed. Mining can finish
+// on a held input without a new Attack command.
+pub(super) fn ignition(before: Block, mode: Mode, command: Option<Command>) -> bool {
+    before.is_tnt()
+        && (matches!(command, Some(Command::Use | Command::RepeatUse))
+            || (before == Block::UnstableTnt && mode != Mode::Creative))
+}
+
+#[test]
+fn ignition_cue_distinguishes_held_mining_from_creative_removal() {
+    for command in [None, Some(Command::Attack)] {
+        assert!(!ignition(Block::Tnt, Mode::Survival, command));
+        assert!(ignition(Block::UnstableTnt, Mode::Survival, command));
+        assert!(ignition(Block::UnstableTnt, Mode::Hardcore, command));
+        assert!(!ignition(Block::UnstableTnt, Mode::Creative, command));
+    }
+    for command in [Command::Use, Command::RepeatUse] {
+        assert!(ignition(Block::Tnt, Mode::Creative, Some(command)));
+        assert!(!ignition(Block::Stone, Mode::Survival, Some(command)));
+    }
 }
 
 // For edit feedback a water source left in a broken scaffold's cell

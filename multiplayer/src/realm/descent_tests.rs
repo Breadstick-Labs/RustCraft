@@ -16,9 +16,9 @@ fn fall(reload: bool) -> Result<Vec<([f32; 3], u8)>> {
         layer.world.set(8, y, 8, Block::Air);
     }
     layer.world.set(8, 109, 8, Block::Stone);
-    layer.world.set(8, 110, 8, Block::SnowLayer);
+    layer.world.set(8, 110, 8, Block::SnowLayer2);
     let mut predicted = realm.online[&A].player;
-    predicted.relocate([8.5, 120.0625, 8.5]);
+    predicted.relocate([8.5, 120.125, 8.5]);
     realm.online.get_mut(&A).unwrap().player = predicted;
     realm.explorers.get_mut(&A).unwrap().vitals.food = 10;
     let mut frames = vec![];
@@ -41,7 +41,7 @@ fn fall(reload: bool) -> Result<Vec<([f32; 3], u8)>> {
         assert!(serde_json::to_value(&frame.explorer)?["last_height"].is_null());
         let hp = frame.explorer.vitals.health;
         if predicted.grounded() {
-            assert_eq!(predicted.feet[1], 110.0625);
+            assert_eq!(predicted.feet[1], 110.125);
             assert_eq!(hp, 13);
         } else {
             assert_eq!(hp, 20);
@@ -50,7 +50,7 @@ fn fall(reload: bool) -> Result<Vec<([f32; 3], u8)>> {
         if reload && step == 10 {
             assert_eq!(
                 serde_json::to_value(&host.explorer)?["last_height"],
-                120.0625
+                120.125
             );
             realm.checkpoint().write()?;
             drop(realm);

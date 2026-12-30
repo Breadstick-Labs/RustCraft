@@ -70,7 +70,13 @@ impl Stack {
 impl Explorer {
     pub(super) fn check_lodestones(&mut self, world: &World) {
         let items = &mut self.pack.items;
-        for stack in items.belt.iter_mut().chain(&mut items.bag).flatten() {
+        for stack in items
+            .belt
+            .iter_mut()
+            .chain(&mut items.bag)
+            .chain([&mut self.gear.offhand])
+            .flatten()
+        {
             if stack.id == 692
                 && let Some((p, dimension)) = stack.lodestone_binding()
                 && dimension == Dimension::of(world)

@@ -133,6 +133,31 @@ impl Life {
                 .is_some_and(|m| m.pause == self.time)
     }
 
+    // The empty-hand action opens or closes the counter. A second hand
+    // only takes its place when it can pay for the selected, stocked row.
+    pub(in crate::life) fn trader_payment(
+        &self,
+        a: &Explorer,
+        slot: usize,
+        id: u64,
+        payment: Stack,
+    ) -> bool {
+        a.mode != Mode::Creative
+            && self
+                .families
+                .browsing
+                .get(&id)
+                .is_none_or(|c| c.owner == a.owner)
+            && offer(id, slot, 0).is_some_and(|q| {
+                payment.covers(q.cost)
+                    && self
+                        .families
+                        .markets
+                        .get(&id)
+                        .is_none_or(|m| m.used[slot] < q.stock)
+            })
+    }
+
     pub(in crate::life) fn trader_use(
         &mut self,
         w: &mut World,

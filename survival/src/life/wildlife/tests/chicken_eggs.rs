@@ -147,9 +147,9 @@ fn throw_egg(meta: u64, id: u64, dispense: bool) -> Vec<u8> {
 
 #[test]
 fn hand_eggs_keep_their_coat_through_impact() {
-    // Seed 7, impact on tick 7. The same draw must apply to every color.
+    // Seed 7, impact on tick 4. The same draw must apply to every color.
     for (meta, coat) in [(0, 0), (1, 2), (2, 1)] {
-        for (id, count) in [(1, 0), (5, 1), (99, 4)] {
+        for (id, count) in [(1, 0), (3, 1), (392, 4)] {
             assert_eq!(throw_egg(meta, id, false), vec![coat; count]);
         }
     }
@@ -157,9 +157,9 @@ fn hand_eggs_keep_their_coat_through_impact() {
 
 #[test]
 fn dispensed_eggs_keep_their_coat_through_impact() {
-    // A powered dispenser releases on tick 5 and hits on tick 10.
+    // A powered dispenser releases on tick 5 and hits on tick 8.
     for (meta, coat) in [(0, 0), (1, 2), (2, 1)] {
-        for (id, count) in [(1, 0), (10, 1), (171, 4)] {
+        for (id, count) in [(1, 0), (23, 1), (129, 4)] {
             assert_eq!(throw_egg(meta, id, true), vec![coat; count]);
         }
     }

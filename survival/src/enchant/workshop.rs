@@ -4,7 +4,15 @@ use super::{
 };
 
 impl Enchantments {
-    pub(crate) fn merge(mut self, other: Self) -> Option<(Self, u8)> {
+    pub(crate) fn merge(self, other: Self) -> Option<(Self, u8)> {
+        self.combine(other, false)
+    }
+
+    pub(crate) fn merge_book(self, other: Self) -> Option<(Self, u8)> {
+        self.combine(other, true)
+    }
+
+    fn combine(mut self, other: Self, book: bool) -> Option<(Self, u8)> {
         let mut cost = 0u8;
         let mut conflict = false;
         let mut accepted = false;
@@ -39,7 +47,14 @@ impl Enchantments {
                 33 | INFINITY | SOUL_SPEED => 8,
                 _ => 4,
             };
-            cost = cost.saturating_add(multiplier * rank);
+            // A book halves the multiplier with a minimum of one level
+            // per rank, even for Protection, Sharpness, Efficiency and Power.
+            let price = if book {
+                (multiplier / 2).max(1)
+            } else {
+                multiplier
+            };
+            cost = cost.saturating_add(price * rank);
             accepted = true;
         }
         (!conflict || accepted).then_some((self, cost))

@@ -110,6 +110,10 @@ impl Game {
     }
 
     fn click(&mut self, pos: Pos2, quick: bool) {
+        self.pointer_click(pos, quick, egui::PointerButton::Primary);
+    }
+
+    fn pointer_click(&mut self, pos: Pos2, quick: bool, button: egui::PointerButton) {
         let mods = if quick {
             Modifiers::SHIFT
         } else {
@@ -120,7 +124,7 @@ impl Game {
                 Event::PointerMoved(pos),
                 Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button,
                     pressed,
                     modifiers: mods,
                 },
@@ -639,4 +643,44 @@ fn rendered_pack_offhand_equips_and_returns_the_held_stack() {
     assert_eq!(game.actor.pack.cursor, None);
     assert_eq!(game.actor.pack.items.belt[1], Some(shield));
     assert!(game.actor.offhand_view().is_none());
+}
+
+#[test]
+fn a_secondary_click_with_a_carried_bundle_unpacks_the_latest_stack() {
+    let mut game = Game::open(Block::Air);
+    let bundle = Stack::one(780);
+    let stones = Stack {
+        count: 15,
+        ..Stack::one(4)
+    };
+    let fruit = Stack {
+        count: 2,
+        ..Stack::one(260)
+    };
+    let belt = &mut game.actor.pack.items.belt;
+    belt[1] = Some(bundle);
+    belt[2] = Some(stones);
+    belt[3] = Some(fruit);
+    let slots = game.slots();
+    let pos = |index: usize| slots[slots.len() - 9 + index].center();
+    for index in 1..=3 {
+        game.click(pos(index), false);
+        assert!(game.actor.pack.items.belt[index].is_none());
+    }
+    assert_eq!(
+        game.actor.pack.cursor.and_then(Stack::bundle_weight),
+        Some(17)
+    );
+    game.pointer_click(pos(1), false, egui::PointerButton::Secondary);
+    assert_eq!(game.actor.pack.items.belt[1], Some(fruit));
+    assert_eq!(
+        game.actor.pack.cursor.and_then(Stack::bundle_weight),
+        Some(15)
+    );
+    game.pointer_click(pos(2), false, egui::PointerButton::Secondary);
+    assert_eq!(game.actor.pack.items.belt[2], Some(stones));
+    assert_eq!(game.actor.pack.cursor, Some(bundle));
+    game.click(pos(3), false);
+    assert_eq!(game.actor.pack.items.belt[3], Some(bundle));
+    assert!(game.actor.pack.cursor.is_none());
 }

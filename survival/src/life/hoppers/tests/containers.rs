@@ -225,9 +225,35 @@ fn dispensers_and_overlapping_carts_use_the_first_compatible_physical_slot() {
 }
 
 #[test]
+fn playlist_rotates_before_hopper_extraction_and_releases_after_detachment() {
+    let (mut l, mut w) = scene();
+    let chest = offset(UP, [0, 1, 0]);
+    put(&mut l, &mut w, UP, Block::Jukebox);
+    put(&mut l, &mut w, chest, Block::CopperChest);
+    l.prepare_storage(&mut w, chest);
+    *l.storage_slot(chest, 0).unwrap() = stack(2256, 1);
+    *l.storage_slot(chest, 5).unwrap() = stack(2257, 1);
+    l.tick(&mut w, &[]);
+    assert_eq!(l.furnishings.records[&UP].disc, 2256);
+    let started = l.furnishings.records[&UP].started;
+    l.time = started + 2399;
+    l.tick(&mut w, &[]);
+    assert_eq!(l.furnishings.records[&UP].disc, 2257);
+    assert_eq!(l.chest(chest).unwrap()[5], stack(2256, 1));
+    assert_eq!(l.hopper(P).unwrap()[0], None);
+    put(&mut l, &mut w, chest, Block::Air);
+    l.time += 2539;
+    l.tick(&mut w, &[]);
+    assert_eq!(l.hopper(P).unwrap()[0], stack(2257, 1));
+    assert!(!l.furnishings.records.contains_key(&UP));
+}
+
+#[test]
 fn disc_lock_covers_playback_but_releases_the_same_record_at_its_real_end() {
     let (mut l, mut w) = scene();
     put(&mut l, &mut w, UP, Block::Jukebox);
+    let watcher = offset(UP, [-1, 0, 0]);
+    put(&mut l, &mut w, watcher, Block::Observer);
     let top = offset(UP, [0, 1, 0]);
     put(&mut l, &mut w, top, Block::Hopper);
     slots(&mut l, top)[0] = stack(2256, 1);
@@ -235,12 +261,19 @@ fn disc_lock_covers_playback_but_releases_the_same_record_at_its_real_end() {
     assert_eq!(l.furnishings.records[&UP].disc, 2256);
     step(&mut l, &mut w, 1);
     assert_eq!(at(&mut w, P), Block::DisabledHopper);
+    step(&mut l, &mut w, 2);
+    assert_eq!(l.machines.signal(watcher), 15);
+    step(&mut l, &mut w, 2);
+    assert_eq!(l.machines.signal(watcher), 0);
     l.time = 2399;
     step(&mut l, &mut w, 1);
     assert_eq!(l.hopper(P).unwrap()[0], None);
     step(&mut l, &mut w, 1);
     assert_eq!(l.hopper(P).unwrap()[0], stack(2256, 1));
     assert!(!l.furnishings.records.contains_key(&UP));
+    assert_eq!(l.machines.signal(watcher), 0);
+    step(&mut l, &mut w, 3);
+    assert_eq!(l.machines.signal(watcher), 15);
 }
 
 #[test]

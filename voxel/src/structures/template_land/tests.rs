@@ -354,3 +354,43 @@ fn abandonment_checks_source_states_before_material_substitution() {
         Cobblestone
     );
 }
+
+#[test]
+fn trail_archaeology_draws_only_from_source_gravel_before_chunk_clipping() {
+    use crate::structures::view::isolated;
+    for design in 0..5 {
+        for turn in 0..4 {
+            let site = Site {
+                generator: Generator::Fields,
+                kind: TrailRuins,
+                origin: [0, 78, 0],
+                variant: (design * 9281) << 2 | turn,
+            };
+            let older = isolated(Site {
+                generator: Generator::Watersheds,
+                ..site
+            });
+            let now = isolated(site);
+            assert_eq!(older.blocks.len(), now.blocks.len());
+            let mut common = 0;
+            let mut rare = 0;
+            for ((p, b), (q, after)) in older.blocks.into_iter().zip(now.blocks) {
+                assert_eq!(p, q);
+                match after {
+                    TrailGravel => {
+                        assert_eq!(b, Gravel);
+                        common += 1;
+                    }
+                    RareTrailGravel => {
+                        assert_eq!(b, Gravel);
+                        rare += 1;
+                    }
+                    _ => assert_eq!(after, b),
+                }
+            }
+            // Overlapping pieces may cover a previous selection.
+            assert!((1..=26).contains(&common));
+            assert!((1..=9).contains(&rare));
+        }
+    }
+}

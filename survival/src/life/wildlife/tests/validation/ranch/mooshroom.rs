@@ -16,7 +16,7 @@ fn stew(meta: u64) -> Stack {
 }
 
 #[test]
-fn only_brown_adults_take_a_flower_and_milk_does_not_spend_it() {
+fn only_brown_adults_store_a_flower_for_stew_and_milk_does_not_spend_it() {
     let (empty, mut w) = arena();
     for (item, meta, effect, ticks) in [
         (flower(9), 5, Effect::NightVision, 100),
@@ -25,7 +25,27 @@ fn only_brown_adults_take_a_flower_and_milk_does_not_spend_it() {
         (flower(8), 4, Effect::Weakness, 140),
         (flower(10), 4, Effect::Weakness, 140),
         (flower(11), 4, Effect::Weakness, 140),
+        (Stack::one(37), 12, Effect::Saturation, 7),
+        (flower(0), 7, Effect::FireResistance, 60),
+        (flower(1), 6, Effect::Blindness, 220),
+        (flower(2), 12, Effect::Saturation, 7),
+        (flower(3), 8, Effect::JumpBoost, 100),
+        (flower(4), 12, Effect::Saturation, 7),
+        (flower(5), 10, Effect::Poison, 220),
+        (flower(7), 11, Effect::Regeneration, 140),
+        (flower(12), 13, Effect::Wither, 140),
+        (Stack::one(4305), 9, Effect::Nausea, 140),
+        (Stack::one(4306), 6, Effect::Blindness, 220),
     ] {
+        let mut grid = crate::CraftGrid::default();
+        for (slot, ingredient) in
+            [0, 1, 3, 4]
+                .into_iter()
+                .zip([Stack::one(39), Stack::one(40), Stack::one(281), item])
+        {
+            grid.slots[slot] = Some(ingredient);
+        }
+        assert_eq!(grid.result(false), Some(stew(meta)));
         for (young, coat) in [(false, 1), (false, 0), (true, 1), (true, 0)] {
             let (mut a, mut p) = farmer(Survival);
             p.pitch = (Mooshroom.species().dimensions(young)[1] * 0.5 - 1.62).atan2(2.);
@@ -45,9 +65,13 @@ fn only_brown_adults_take_a_flower_and_milk_does_not_spend_it() {
             );
             a.pack.items.belt[0] = Some(item);
             press(&mut l, &mut w, &mut a, &p, Use);
+            // Young animals of either coat use a golden dandelion to stop
+            // growing. It never starts a stew or puts them in love.
+            let locked = young && item == flower(4);
+            assert_eq!(l.flowers.locked(l.entities[0].id), locked);
             assert_eq!(
                 a.pack.items.belt[0],
-                (!fed).then_some(item),
+                (!fed && !locked).then_some(item),
                 "{item:?} {body:?} {coat}"
             );
             assert!(l.environment.love.is_empty());
@@ -205,7 +229,12 @@ fn invalid_supplies_and_unrelated_saved_items_cannot_be_served() {
     let id = add(&mut l, Mooshroom, 0, -2);
     l.entities[0].paint(1);
     for item in [
+        flower(13),
         flower(25),
+        Stack {
+            meta: 1,
+            ..Stack::one(4370)
+        },
         Stack {
             count: 0,
             ..flower(9)

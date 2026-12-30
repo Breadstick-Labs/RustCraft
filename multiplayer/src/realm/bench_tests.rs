@@ -16,7 +16,19 @@ fn setup(path: &std::path::Path, mode: Mode) -> Result<Realm> {
     let mut r = Realm::open(path, "49", None)?;
     r.mode = mode;
     join(&mut r)?;
-    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    prepare_ground(&mut r, Dimension::Overworld);
+    for id in [A, B] {
+        r.online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 116., 0.5]);
+    }
+    Ok(r)
+}
+
+fn prepare_ground(r: &mut Realm, dimension: Dimension) {
+    let layer = r.layers.get_mut(&dimension).unwrap();
     layer.life.rules.spawn_animals = false;
     layer.life.rules.spawn_monsters = false;
     for x in -3..=3 {
@@ -28,14 +40,6 @@ fn setup(path: &std::path::Path, mode: Mode) -> Result<Realm> {
             }
         }
     }
-    for id in [A, B] {
-        r.online
-            .get_mut(&id)
-            .unwrap()
-            .player
-            .relocate([0.5, 116., 0.5]);
-    }
-    Ok(r)
 }
 
 fn send(r: &mut Realm, id: Id, cmd: Command, yaw: f32) -> Result<()> {
@@ -68,6 +72,50 @@ fn shelves(r: &mut Realm, block: Block) {
 }
 
 #[test]
+fn rejoining_in_the_nether_derives_the_lapis_cost_before_the_first_table_visit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path(), Mode::Survival)?;
+    prepare_ground(&mut r, Dimension::Nether);
+    let layer = r.layers.get_mut(&Dimension::Nether).unwrap();
+    layer
+        .life
+        .change(&mut layer.world, SITE, Block::EnchantingTable);
+    let actor = r.explorers.get_mut(&A).unwrap();
+    actor.journey.teleported(Dimension::Nether);
+    actor.gear.levels = 50;
+    actor.pack.items.belt[1] = Some(Stack::one(278));
+    // No previous table supplied a price, and the home marker is transient.
+    assert_eq!(actor.enchant_lapis_costs(), [0; 3]);
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    join(&mut r)?;
+    let here = r.layers[&Dimension::Nether].world.generator();
+    assert!(r.explorers[&A].journey.fields_rules(here));
+    send(&mut r, A, Command::Use, 0.)?;
+    send(&mut r, A, Command::Click(Slot::Belt(1), false), 0.)?;
+    r.step();
+    r.step();
+    let view = menu(&r, A)?;
+    assert!(matches!(view.station, Station::Enchant(SITE)));
+    assert_eq!(view.enchant_lapis_costs(), [1, 2, 3]);
+    assert_eq!(view.lapis_count(), 0);
+    assert_eq!(view.pack.cursor, Some(Stack::one(278)));
+    send(
+        &mut r,
+        A,
+        view.gear.enchant_command(0, view.pack.cursor),
+        0.,
+    )?;
+    r.step();
+    let denied = menu(&r, A)?;
+    assert_eq!(denied.pack.cursor, view.pack.cursor);
+    assert_eq!(denied.gear.levels, 50);
+    assert_eq!(denied.gear.nonce, view.gear.nonce);
+    Ok(())
+}
+
+#[test]
 fn a_delayed_table_click_cannot_spend_more_or_enchant_a_swapped_cursor() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = setup(dir.path(), Mode::Survival)?;
@@ -79,6 +127,10 @@ fn a_delayed_table_click_cannot_spend_more_or_enchant_a_swapped_cursor() -> Resu
     for id in [A, B] {
         let a = r.explorers.get_mut(&id).unwrap();
         a.gear.levels = 50;
+        a.pack.items.bag[0] = Some(Stack {
+            count: 3,
+            ..Stack::one(775)
+        });
         a.pack.items.belt[1] = Some(Stack::one(278));
         a.pack.items.belt[2] = Some(Stack::one(277));
         send(&mut r, id, Command::Use, 0.)?;
@@ -122,6 +174,8 @@ fn a_delayed_table_click_cannot_spend_more_or_enchant_a_swapped_cursor() -> Resu
     r.step();
     let b = menu(&r, B)?;
     assert_eq!(b.gear.levels, 50 - u32::from(prices[2]));
+    assert_eq!(b.lapis_count(), 3 - u16::from(b.enchant_lapis_costs()[2]));
+    assert_eq!(a.lapis_count(), 3);
     assert_eq!(b.gear.nonce, 2);
     assert_ne!(b.pack.cursor.unwrap().spells().0, 0);
     let a = menu(&r, A)?;
@@ -135,6 +189,7 @@ fn a_delayed_table_click_cannot_spend_more_or_enchant_a_swapped_cursor() -> Resu
     let reloaded = menu(&r, B)?;
     assert_eq!(reloaded.pack.cursor, b.pack.cursor);
     assert_eq!(reloaded.gear.levels, b.gear.levels);
+    assert_eq!(reloaded.lapis_count(), b.lapis_count());
     assert_eq!(reloaded.gear.nonce, 2);
     r.leave(&B);
     r.join(B, "Second".into(), 2)?;
@@ -215,6 +270,52 @@ fn opposite_presses_compete_for_one_cart_charge_and_hold_never_repeats_it() -> R
         assert_eq!(saved["crafts"][0]["fuel"], 28798);
         assert_eq!(saved["crafts"][0]["dir"][1], -1.);
     }
+    Ok(())
+}
+
+#[test]
+fn text_and_framed_players_see_the_same_book_and_only_one_payment() -> Result<()> {
+    use crate::agent::{Action, Verb};
+    let dir = tempfile::tempdir()?;
+    let mut realm = setup(dir.path(), Mode::Survival)?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer
+        .life
+        .change(&mut layer.world, SITE, Block::EnchantingTable);
+    shelves(&mut realm, Block::Bookshelf);
+    let actor = realm.explorers.get_mut(&A).unwrap();
+    actor.gear.levels = 50;
+    actor.pack.items.belt[1] = Some(Stack::one(340));
+    actor.pack.items.bag[0] = Some(Stack {
+        count: 3,
+        ..Stack::one(775)
+    });
+    send(&mut realm, A, Command::Use, 0.)?;
+    send(&mut realm, A, Command::Click(Slot::Belt(1), false), 0.)?;
+    realm.step();
+    realm.step();
+    let action = Action {
+        action: Verb::Enchant,
+        index: Some(3),
+        ..Default::default()
+    };
+    let first = menu(&realm, A)?;
+    let preview = first.gear.enchant_preview(2, first.pack.cursor).unwrap();
+    assert_eq!(preview.id, 403);
+    let text = realm.agent_view(&A, &action)?;
+    let name = text["enchantments"][2].as_str().unwrap();
+    for (spell, rank) in preview.spells().names() {
+        assert!(name.contains(&format!("{spell} {rank}")));
+    }
+    assert!(realm.agent_input(&A, &action, 0)?);
+    realm.step();
+    let current = menu(&realm, A)?;
+    assert_eq!(current.pack.cursor, Some(preview));
+    assert_eq!(current.gear.nonce, first.gear.nonce + 1);
+    assert_eq!(current.gear.levels, 50 - u32::from(first.gear.offers[2]));
+    assert_eq!(current.lapis_count(), 0);
+    let text = realm.agent_view(&A, &action)?;
+    assert_eq!(text["enchantments"], serde_json::json!([null, null, null]));
     Ok(())
 }
 

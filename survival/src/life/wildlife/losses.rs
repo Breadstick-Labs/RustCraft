@@ -122,6 +122,7 @@ impl Life {
         w: &mut World,
         strike: crate::environment::Lightning,
     ) {
+        let mut bowls = Vec::new();
         for entity in &mut self.entities {
             let kind = match entity.body {
                 Body::Creature(k) | Body::Young(k) => k,
@@ -172,6 +173,16 @@ impl Life {
             } else if !strike.hits(w, entity.at) {
                 continue;
             }
+            if kind == Turtle {
+                // A bolt is lethal to a turtle. Keep its ordinary seagrass
+                // roll in the death pass. Only this strike can add the bowl.
+                let damage = self.alchemy.damage(entity, u8::MAX);
+                rescue::hands!(self).injure(entity, damage, &mut self.alchemy);
+                if !young && entity.health == 0 {
+                    bowls.push(entity.at);
+                }
+                continue;
+            }
             if kind == CopperGolem
                 && !young
                 && entity.form.coat() != 0
@@ -203,6 +214,9 @@ impl Life {
                 && terrain::fits(w, Mob::unowned(Pigman, entity.at, young), entity.at)
                 && (rider.is_none() || horses::room_for_passenger(w, above(entity.at, 2.)))
             {
+                self.wild_since.remove(&id);
+                self.recent_hits.forget(id);
+                entity.kit = loadout::pigman_kit(w.seed() ^ strike.tick ^ id.rotate_left(21));
                 self.saddles.remove(&id);
                 if let Some(seat) = rider {
                     self.pigman_riders.insert(id, seat);
@@ -234,8 +248,19 @@ impl Life {
                 );
             }
             if !kind.fireproof() {
-                self.burning.insert(id, self.time + 60);
+                // Lightning adds a tick to an ongoing fire. A new fire
+                // keeps its own duration, including when the old timer
+                // expired on this turn before the wildlife sweep.
+                let until = self.burning.entry(id).or_default();
+                *until = if *until > self.time {
+                    until.saturating_add(1)
+                } else {
+                    self.time.saturating_add(60)
+                };
             }
+        }
+        for at in bowls {
+            self.drop_stack(at, Stack::one(281));
         }
     }
 
@@ -325,6 +350,11 @@ impl Life {
                 self.drop_stack(e.at, piece);
             }
         }
+        if let Some(state) = self.displays.remove(&id) {
+            for piece in state.stacks() {
+                self.drop_stack(e.at, piece);
+            }
+        }
         if let Some(piece) = self.alchemy.wolf_armor.remove(&e.id) {
             self.drop_stack(e.at, piece);
         }
@@ -361,8 +391,8 @@ impl Life {
         self.creature_recovery.remove(&id);
         let powered = self.creepers.remove(&id).is_some_and(|c| c.powered);
         let recoil = self.brains.remove(&id).and_then(|b| b.navigation.recoil);
-        // A swallowed cube disappears immediately, with no death animation.
-        if meal.is_some() {
+        // Swallowed cubes and broken stands have no death animation.
+        if meal.is_some() || matches!(e.body, Body::Creature(ArmorStand)) {
             return;
         }
         e.health = 0;

@@ -116,10 +116,11 @@ impl Life {
             self.furnishings.signs.remove(&p);
             self.furnishings.attachments.remove(&p);
         }
-        if block != Block::Jukebox
-            && let Some(record) = self.furnishings.records.remove(&p)
-        {
-            self.drop_stack(center(p), Stack::one(record.disc));
+        if block != Block::Jukebox {
+            self.playlists.remove(&p);
+            if let Some(record) = self.furnishings.records.remove(&p) {
+                self.drop_stack(center(p), Stack::one(record.disc));
+            }
         }
     }
 
@@ -146,6 +147,19 @@ impl Life {
             }
             self.drop_machine_contents();
             for &p in self.environment.chests.keys() {
+                // Viewers don't survive a reload. A previously active
+                // trapped chest can leave a saved line powered below it.
+                if w.loaded_block(p)
+                    .or_else(|| w.edited_block(p))
+                    .is_some_and(|b| b.launch_id() == 239)
+                {
+                    self.machines.trapped_chest_changed(p);
+                }
+                // Recover a silent jukebox under an existing chest in
+                // worlds from before playlist positions were saved.
+                if let Some(q) = playlists::jukebox_below(w, p) {
+                    self.playlists.entry(q).or_default();
+                }
                 // An unedited structure chest is still a valid inventory.
                 if let Some(b) = w.edited_block(p)
                     && !b.is_chest()
@@ -168,6 +182,7 @@ impl Life {
                 }
             }
             for &p in self.furnishings.records.keys() {
+                self.playlists.entry(p).or_default();
                 if let Some(b) = w.edited_block(p)
                     && b != Block::Jukebox
                 {

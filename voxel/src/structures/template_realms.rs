@@ -125,6 +125,23 @@ fn city(b: &mut Brush) {
 }
 
 impl super::Site {
+    /// The ship's display marker sits between its two chests. Rotate both
+    /// the display cell and the face away from the purpur bulkhead.
+    pub fn ship_frame(self) -> Option<([i32; 3], [i8; 3])> {
+        if self.kind != Kind::EndCity
+            || !self.generator.has_furnished_end()
+            || self.variant.rotate_right(2) & 1 != 0
+        {
+            return None;
+        }
+        let p = Brush::turn_point([14, 13, -7], self.variant);
+        let normal = Brush::turn_point([0, 0, 1], self.variant);
+        Some((
+            std::array::from_fn(|i| self.origin[i] + p[i]),
+            normal.map(|n| n as i8),
+        ))
+    }
+
     /// Positions for the one-time residents of this city's actual pieces.
     /// Sentry markers carry no terrain state. Keep the placement independent
     /// of which column (or which order of columns) first reveals the city.

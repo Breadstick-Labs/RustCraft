@@ -2,7 +2,10 @@
 //! only its expressed coat, just like one in a world predating genetics.
 use super::*;
 mod behavior;
+mod meals;
 pub(super) use behavior::Activity;
+pub(super) use meals::Forage;
+pub(in crate::life) use meals::Meal;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -56,8 +59,9 @@ fn inherit(a: [Gene; 2], b: [Gene; 2], roll: u64) -> [Gene; 2] {
 }
 
 impl family::Families {
-    pub(in crate::life) fn forget_genes(&mut self, id: u64) {
+    pub(in crate::life) fn forget_panda(&mut self, id: u64) {
         self.pandas.remove(&id);
+        self.panda_meals.remove(&id);
     }
 
     fn genes(&self, parent: &Entity) -> [Gene; 2] {

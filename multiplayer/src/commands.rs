@@ -176,6 +176,10 @@ pub(crate) fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
     if matches!(token, "4257:ominous" | "white_banner@ominous") {
         return Ok(Stack::ominous_banner());
     }
+    if let Some(keys) = token.strip_prefix("846:") {
+        return Stack::knowledge_book(keys)
+            .context("Use one or two recipe keys, like 846:SPYGLASS");
+    }
     if let Some(number) = token.strip_prefix("4390:") {
         ensure!(
             number.bytes().all(|b| b.is_ascii_digit()),
@@ -202,6 +206,13 @@ pub(crate) fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
             meta: meta.into(),
             ..Stack::one(383)
         })
+    } else if token == "enchanted_book" || token.starts_with("enchanted_book_") {
+        // Accept catalog ranks only. Prior work and arbitrary mixed spell
+        // data are never command inputs.
+        rustcraft_survival::creative::selection(token)
+            .map(|(_, book)| book)
+            .filter(|book| book.id == 403)
+            .context("Unknown enchanted book rank")
     } else {
         let id = token.parse::<u16>().context("Use a numeric item ID")?;
         ensure!(item(id).is_some(), "Unknown item ID");
@@ -269,10 +280,11 @@ fn parse_at<'a>(command: &'a str, role: Role, token: &mut &'a str) -> Result<Par
                 ensure!(
                     (rustcraft_voxel::Block::is_operator_item(stack.id)
                         && (item.starts_with("4390:") || item == stack.id.to_string()))
+                        || (stack.id == 846 && stack.meta != 0)
                         || (stack.id == 383
                             && eggs::command_only(stack.meta)
                             && item == format!("383:{}", stack.meta)),
-                    "Use ID 4389–4391 or 4394–4400, a light level like 4390:8, or a special egg like 383:192"
+                    "Use ID 836, 837, 846:SPYGLASS, 4389–4391 or 4394–4400, a light level like 4390:8, or a special egg like 383:192"
                 );
                 *token = count;
                 ensure!(
@@ -453,11 +465,31 @@ pub fn suggest(line: &str, caret: usize, role: Role, players: &[String]) -> Sugg
             ("whitelist", []) => &["on", "off", "list", "add", "remove"],
             ("logic" | "test", []) if role == Role::Console => &["help"],
             ("logic", []) => &[
-                "help", "inspect", "command", "mode", "save", "detect", "load", "connect", "summon",
+                "help", "inspect", "command", "cart", "mode", "save", "detect", "load", "connect",
+                "summon",
             ],
-            ("logic", ["summon"]) if role != Role::Console => &["rabbit"],
+            ("logic", ["cart"]) if role != Role::Console => &["day", "night", "clear", "inspect"],
+            ("logic", ["summon"]) if role != Role::Console => &[
+                "rabbit",
+                "giant",
+                "illusioner",
+                "mannequin",
+                "spawner_minecart",
+            ],
+            ("logic", ["summon", "mannequin"]) if role != Role::Console => {
+                &rustcraft_survival::life::form::DisplayPose::NAMES
+            }
+            ("logic", ["summon", "spawner_minecart"]) if role != Role::Console => {
+                choices.extend(
+                    rustcraft_survival::life::Creature::ALL
+                        .iter()
+                        .filter(|kind| kind.egg().is_some())
+                        .map(|kind| kind.species().key.to_owned()),
+                );
+                &["tadpole", "zombie_villager", "ender_dragon"]
+            }
             ("logic", ["summon", "rabbit"]) if role != Role::Console => &["killer"],
-            ("logic", ["help"]) => &["items"],
+            ("logic", ["help"]) => &["items", "command", "summon"],
             ("test", []) => &["help", "mode", "log", "run", "reset", "inspect"],
             ("tell" | "tp" | "give" | "op" | "deop" | "kick" | "ban" | "pardon", [])
             | ("tp", [_])
@@ -497,3 +529,16 @@ pub fn suggest(line: &str, caret: usize, role: Role, players: &[String]) -> Sugg
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn only_authorized_givers_can_issue_valid_knowledge_books() {
+    for role in [Role::CreativeOwner, Role::Operator, Role::Console] {
+        let Parsed::Give(_, s) = parse("give @s 846:C043+SPYGLASS", role).unwrap() else {
+            panic!()
+        };
+        assert_eq!(s, Stack::knowledge_book("C043+SPYGLASS").unwrap());
+        assert!(parse("give @s 846:C043+NOPE", role).is_err());
+    }
+    assert!(parse("give @s 846:C043", Role::Guest).is_err());
+    assert!(parse("give @s 846", Role::CreativeOwner).is_err());
+}

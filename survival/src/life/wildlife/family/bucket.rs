@@ -17,17 +17,25 @@ impl Stack {
     /// its variant, and 17..19 missing health. Zero is a healthy,
     /// empty adult. Reject aliases and invalid items on every boundary.
     pub fn sulfur_cube(self) -> Option<(u16, Option<Stack>)> {
-        if self.id != 523 || self.count != 1 || self.meta >> 20 != 0 {
+        // Strip the ticket only after validation. The two unused public
+        // bits above the original twenty still have to be clear.
+        let meta = if self.is_named_pond() {
+            self.pond_ticket()?;
+            self.pond_display().meta
+        } else {
+            self.meta
+        };
+        if self.id != 523 || self.count != 1 || meta >> 20 != 0 {
             return None;
         }
-        let damage = (self.meta >> 17) as u16;
+        let damage = (meta >> 17) as u16;
         let hp = 8 - damage;
-        let item = if self.meta & 0x1ffff == 0 {
+        let item = if meta & 0x1ffff == 0 {
             None
         } else {
             let item = Stack {
-                id: (self.meta & 8191) as u16,
-                meta: (self.meta >> 13) & 15,
+                id: (meta & 8191) as u16,
+                meta: (meta >> 13) & 15,
                 count: 1,
             };
             Swallowed::of(item)?;
@@ -40,6 +48,7 @@ impl Stack {
 impl Life {
     pub(in crate::life) fn capture_sulfur_cube(
         &mut self,
+        w: &World,
         actor: &mut Explorer,
         slot: usize,
         index: usize,
@@ -59,6 +68,10 @@ impl Life {
         }
         let bucket = Stack::filled_sulfur_bucket(e.health, self.carried(e));
         let (id, at) = (e.id, e.at);
+        let Some(bucket) = self.carry_bucket_name(w, actor, id, bucket) else {
+            return true;
+        };
+        self.unclip_resident(id);
         self.wild_since.remove(&id);
         self.families.eject(id);
         self.families.pickup_delay.remove(&id);
@@ -81,13 +94,21 @@ impl Life {
         p: Cell,
         bucket: Stack,
     ) -> Option<u16> {
-        let (hp, item) = bucket.sulfur_cube()?;
+        let stored = if bucket.is_named_pond() {
+            self.library.pond(bucket)?.bucket
+        } else {
+            bucket
+        };
+        let (hp, item) = stored.sulfur_cube()?;
         let feet = [p[0] as f32 + 0.5, p[1] as f32, p[2] as f32 + 0.5];
         if w.loaded_block(p).is_none() || !self.spawn_room(w, Mob::unowned(SulfurCube, feet, false))
         {
             return None;
         }
         self.entity(feet, Body::Creature(SulfurCube), hp);
+        if let Some(packed) = self.library.take_pond(bucket) {
+            self.names.insert(self.next_id, packed.name.to_string());
+        }
         if let Some(item) = item {
             self.give_block(self.entities.len() - 1, item);
         }

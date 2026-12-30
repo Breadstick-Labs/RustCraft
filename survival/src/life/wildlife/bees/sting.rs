@@ -93,7 +93,7 @@ impl Life {
     }
 
     pub(in crate::life::wildlife) fn sting_attacker(&mut self, w: &mut World, bee: u64, id: u64) {
-        let Some(f) = self.apiary.flight.get_mut(&bee) else {
+        let Some(f) = self.apiary.flight.get(&bee) else {
             return;
         };
         if self.rules.difficulty == Difficulty::Peaceful || f.attacker() != Some(id) {
@@ -109,19 +109,21 @@ impl Life {
         let Some(me) = self.entities[i].collision_body() else {
             return;
         };
-        let Some(target) = self
+        let Some(index) = self
             .entities
-            .iter_mut()
-            .find(|e| e.id == id && e.health > 0)
+            .iter()
+            .position(|e| e.id == id && e.health > 0)
         else {
             return;
         };
-        let Some(mob) = target.collision_body() else {
+        let Some(mob) = self.entities[index].collision_body() else {
             return;
         };
         if !reaches(w, me, mob.at, mob.radius(), mob.height()) {
             return;
         }
+        self.answer_spines(index, bee);
+        let target = &mut self.entities[index];
         let base = if self.rules.difficulty == Difficulty::Hard {
             3
         } else {
@@ -150,7 +152,9 @@ impl Life {
         {
             self.alchemy.sting(id, effect);
         }
-        f.spend(&mut self.entities[i]);
+        if let Some(f) = self.apiary.flight.get_mut(&bee) {
+            f.spend(&mut self.entities[i]);
+        }
     }
 }
 

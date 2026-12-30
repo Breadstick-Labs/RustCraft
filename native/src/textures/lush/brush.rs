@@ -303,8 +303,10 @@ pub(super) fn paint(i: u32, x: u32, y: u32) -> Option<u32> {
     match i {
         0..=6 => Some(soil(i, x, y)),
         7 | 8 | 13..=16 | 18 | 19 => leaves(i, x, y),
-        9 | 10 => {
-            let bottom = grain(141, x / 2, 0) % 6 + if i == 9 { 1 } else { 6 };
+        // A continuing wall meets the fringe in the next cell without a gap.
+        9 => Some(ASH[n]),
+        10 => {
+            let bottom = grain(141, x / 2, 0) % 6 + 6;
             (y >= bottom).then_some(ASH[n])
         }
         11 | 12 | 20 | 40..=43 => hanging(i, x, y),

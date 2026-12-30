@@ -272,7 +272,13 @@ impl Grid {
                             continue;
                         }
                         let targets = match (creative, button) {
-                            (false, PointerButton::Secondary) => Spread::default(),
+                            // Right-clicking an empty cell unpacks the
+                            // newest stack. A bundle never spreads into cells.
+                            (false, PointerButton::Secondary)
+                                if !cursor.is_some_and(Stack::is_bundle) =>
+                            {
+                                Spread::default()
+                            }
                             (true, PointerButton::Primary) if modifiers.is_none() => {
                                 Spread::CREATIVE_EVEN
                             }

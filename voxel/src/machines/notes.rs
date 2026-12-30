@@ -16,6 +16,26 @@ pub enum Instrument {
     Xylophone,
     Banjo,
     Chime,
+    Flute,
+    Bell,
+    IronXylophone,
+    CowBell,
+    Didgeridoo,
+    Pling,
+    Imitate(HeadSound),
+}
+
+/// Heads replace the supporting material. These calls play at a fixed pitch.
+/// A player head without an assigned sound still sends a vibration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HeadSound {
+    Creeper,
+    Dragon,
+    Piglin,
+    Player,
+    Skeleton,
+    WitherSkeleton,
+    Zombie,
 }
 
 impl Instrument {
@@ -31,6 +51,22 @@ impl Instrument {
             .iter()
             .position(|&voice| self == voice)
             .map(|i| i as u8)
+    }
+
+    pub fn for_blocks(base: Block, cover: Block) -> Option<Self> {
+        if cover.is_air() {
+            return Some(Self::above(base));
+        }
+        Some(Self::Imitate(match cover.head()?.base {
+            Block::CreeperHead => HeadSound::Creeper,
+            Block::DragonHead => HeadSound::Dragon,
+            Block::PiglinHead => HeadSound::Piglin,
+            Block::PlayerHead => HeadSound::Player,
+            Block::SkeletonSkull => HeadSound::Skeleton,
+            Block::WitherSkeletonSkull => HeadSound::WitherSkeleton,
+            Block::ZombieHead => HeadSound::Zombie,
+            _ => return None,
+        }))
     }
 
     pub fn above(block: Block) -> Self {
@@ -74,7 +110,7 @@ impl Instrument {
             | 63..=65
             | 68
             | 72
-            | 84..=86
+            | 84..=85
             | 96
             | 99
             | 100
@@ -88,10 +124,16 @@ impl Instrument {
             | 4257..=4272
             | 4291..=4293
             | 4303 => Self::Bass,
+            41 => Self::Bell,
+            42 => Self::IronXylophone,
+            82 => Self::Flute,
+            86 => Self::Didgeridoo,
+            88 => Self::CowBell,
+            89 => Self::Pling,
             144 => Self::Bit,
             35 | 147 | 148 => Self::Guitar,
-            12 | 13 | 88 | 252 | 4317 | 4335 | 4336 => Self::Snare,
-            20 | 89 | 102 | 160 | 253 | 4114 | 4227 | 4380 | 4381 => Self::Hat,
+            12 | 13 | 252 | 4317 | 4335 | 4336 => Self::Snare,
+            20 | 102 | 160 | 253 | 4114 | 4227 | 4380 | 4381 => Self::Hat,
             1
             | 4286
             | 4377
@@ -226,6 +268,60 @@ impl Machines {
 mod tests {
     use super::*;
     use Block::*;
+
+    #[test]
+    fn a_support_or_a_head_selects_one_instrument_without_changing_tuning() {
+        for (block, expected) in [
+            (Clay, Instrument::Flute),
+            (GoldBlock, Instrument::Bell),
+            (PackedIce, Instrument::Chime),
+            (BoneBlock, Instrument::Xylophone),
+            (IronBlock, Instrument::IronXylophone),
+            (SoulSand, Instrument::CowBell),
+            (Pumpkin, Instrument::Didgeridoo),
+            (EmeraldBlock, Instrument::Bit),
+            (HayBlock, Instrument::Banjo),
+            (Glowstone, Instrument::Pling),
+            (Wool, Instrument::Guitar),
+            (Glass, Instrument::Hat),
+            (Sand, Instrument::Snare),
+            (Stone, Instrument::Drum),
+            (Planks, Instrument::Bass),
+            (Dirt, Instrument::Harp),
+            (ZombieHead, Instrument::Harp),
+        ] {
+            for air in [Air, CaveAir, VoidAir] {
+                assert_eq!(
+                    Instrument::for_blocks(block, air),
+                    Some(expected),
+                    "{block:?}"
+                );
+            }
+            assert_eq!(Instrument::for_blocks(block, Glass), None);
+        }
+        for (base, sound) in [
+            (CreeperHead, HeadSound::Creeper),
+            (DragonHead, HeadSound::Dragon),
+            (PiglinHead, HeadSound::Piglin),
+            (PlayerHead, HeadSound::Player),
+            (SkeletonSkull, HeadSound::Skeleton),
+            (WitherSkeletonSkull, HeadSound::WitherSkeleton),
+            (ZombieHead, HeadSound::Zombie),
+        ] {
+            for powered in [false, true] {
+                for wall in [false, true] {
+                    for yaw in 0..16 {
+                        if let Some(cover) = base.head_pose(yaw, wall, powered) {
+                            assert_eq!(
+                                Instrument::for_blocks(Clay, cover),
+                                Some(Instrument::Imitate(sound))
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn material_variants_select_the_expected_family() {

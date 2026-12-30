@@ -15,6 +15,14 @@ impl Brain {
     pub(in crate::life) fn check_records(&self, ids: Issued) -> std::io::Result<()> {
         // Both pack signals refer to other residents. An alarm and a
         // remembered player (including a caster's victim) use account IDs.
+        if let Some(hunt) = &self.nautilus {
+            hunt.check_records(self.kind, ids)?;
+        }
+        if let Some(gift) = self.hero_gift
+            && (self.kind != Creature::Villager || !gift.valid())
+        {
+            return Err(std::io::Error::other("Invalid villager gift clock"));
+        }
         let summoned = self.summoned.as_deref();
         let residents = [
             self.defend.map(|(id, _)| id),
