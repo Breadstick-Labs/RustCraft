@@ -399,6 +399,9 @@ pub(super) fn append(
                 } else {
                     field.sample(p)
                 };
+                if block == Block::Cactus && axis != 1 {
+                    super::lush::spines(mesh, base, axis, positive, light);
+                }
                 let material = match piston {
                     Some((owner, d)) if matches!((d[axis], plane), (1, 16) | (-1, 0)) => owner,
                     _ => material,
@@ -948,13 +951,26 @@ mod tests {
             .iter()
             .filter(|q| (q[0].material & 511) / 3 == 81)
             .collect();
-        assert_eq!(faces.len(), 13);
+        let (mut caps, mut walls, mut spines) = (0, 0, 0);
         for face in faces {
             assert!(face.iter().all(|v| v.color_light[3] >> 4 == 15));
-            if face[0].material & 511 != 81 * 3 {
-                assert!(face.iter().all(|v| v.position()[1] == 125.));
+            if face[0].material & 511 == 81 * 3 {
+                walls += 1;
+            } else if face
+                .iter()
+                .all(|v| v.position()[1] == face[0].position()[1])
+            {
+                assert_eq!(face[0].position()[1], 125.);
+                caps += 1;
+            } else {
+                let [a, b, c, d] = face.map(|v| v.position());
+                assert_eq!(a[1], b[1]);
+                assert_eq!(c[1], d[1]);
+                assert_eq!((a[1] - c[1]).abs(), 1. / 16.);
+                spines += 1;
             }
         }
+        assert_eq!((walls, caps, spines), (12, 1, 12 * 2 * 2));
         let sand = mesh
             .as_chunks::<4>()
             .0
