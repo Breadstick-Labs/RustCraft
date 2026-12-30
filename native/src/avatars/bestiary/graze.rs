@@ -232,7 +232,9 @@ pub(super) fn charge(m: &mut Model) {
     for x in [-7, 7] {
         for z in [-10, 10] {
             let j = leg([x, 12, z]);
-            m.part(j, [x, 7, z], [7, 12, 7], coat);
+            // End the shin at the top of the hoof. Both use the same
+            // hinge, so their painted sides can meet without overlap.
+            m.part(j, [x, 8, z], [7, 12, 7], coat);
             m.part(j, [x, 1, z], [7, 2, 8], 0x342e30);
             if beast {
                 m.part(j, [x, 5, z], [8, 5, 8], 0x829897);

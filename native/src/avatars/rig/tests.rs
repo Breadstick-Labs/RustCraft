@@ -82,6 +82,64 @@ fn breeze_keeps_the_crown_in_front_of_the_mask_at_both_scales() {
 }
 
 #[test]
+fn feline_tail_stripe_meets_the_coat_at_both_scales() {
+    for kind in [Cat, Ocelot] {
+        for model in [CreatureModel::Adult(kind, 0), CreatureModel::Young(kind, 0)] {
+            let mut points = vec![];
+            model.build(&mut points, [0.; 3]);
+            let mut tip = points
+                .as_chunks::<36>()
+                .0
+                .iter()
+                .filter(|part| part[0].tile as u8 == 186);
+            let coat = tip.next().unwrap();
+            let stripe = tip.next().unwrap();
+            assert_eq!(coat[0].tile, stripe[0].tile);
+            let end = &coat.as_chunks::<6>().0[uv::Face::Back as usize];
+            let start = &stripe.as_chunks::<6>().0[uv::Face::Front as usize];
+            for v in end {
+                let p = glam::Vec3::from(v.pos);
+                assert!(
+                    start.iter().any(|w| p.distance(w.pos.into()) < 1e-6),
+                    "{} tail stripe",
+                    model.skin()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn charging_legs_end_at_the_top_of_each_hoof() {
+    use CreatureModel::{Adult, Young};
+    for model in [
+        Adult(Hoglin, 0),
+        Young(Hoglin, 0),
+        Adult(Zoglin, 0),
+        Young(Zoglin, 0),
+        Adult(Ravager, 0),
+    ] {
+        let mut points = vec![];
+        model.build(&mut points, [0.; 3]);
+        let mut legs = 0;
+        let parts = points.as_chunks::<36>().0;
+        for limb in parts.chunk_by(|a, b| a[0].tile == b[0].tile) {
+            if matches!(limb[0][0].tile as u8, 98 | 99) {
+                let shin = limb[0][6 * uv::Face::Bottom as usize].pos[1];
+                let hoof = limb[1][6 * uv::Face::Top as usize].pos[1];
+                assert!(
+                    (shin - hoof).abs() < 1e-6,
+                    "{} shin at {shin}, hoof at {hoof}",
+                    model.skin()
+                );
+                legs += 1;
+            }
+        }
+        assert_eq!(legs, 4);
+    }
+}
+
+#[test]
 fn faces_are_oriented_outward_and_use_inset_fixed_point_coordinates() {
     let mut points = vec![];
     cuboid(&mut points, [0.; 3], 0., [0.; 3], [1., 2., 3.], [1.; 3]);
