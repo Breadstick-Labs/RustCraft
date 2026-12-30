@@ -1463,8 +1463,8 @@ mod tests {
                     "{rect:?} {}",
                     text.text()
                 );
-                // At minimum height reserve a separate row for the first meal
-                // award. A new player can earn it before reading a quote.
+                // A player can earn a milestone before reading a quote.
+                // At minimum height reserve a separate row for the award.
                 let (_, tight) = feedback_layout(
                     &ctx.debug_painter(),
                     area,
