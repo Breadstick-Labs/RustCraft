@@ -197,7 +197,7 @@ impl Life {
                 .into_iter()
                 .find_map(|offset| {
                     let at = std::array::from_fn(|i| child.at[i] + offset[i]);
-                    (child.clear_slide(w, at, true) && self.spawn_room(w, Mob { at, ..child }))
+                    (child.clear_birth_path(w, at) && self.spawn_room(w, Mob { at, ..child }))
                         .then_some(at)
                 })
             } else if kind == Bee {
