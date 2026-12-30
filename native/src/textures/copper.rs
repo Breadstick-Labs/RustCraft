@@ -221,20 +221,6 @@ fn mineral(i: u32, x: u32, y: u32) -> Rgb {
     })
 }
 
-fn wax(x: u32, y: u32) -> Rgb {
-    let u = (x + 4 * (y / 8)) % 8;
-    let v = y % 8;
-    rgb(match (u, v, u.min(7 - u) + v.min(7 - v)) {
-        (_, _, 0..=1) => 0x914418,
-        (_, 0, _) | (0, _, _) => 0xf4a925,
-        (7, _, _) | (_, 7, _) => 0xa35310,
-        (_, _, 2) => 0xffcd43,
-        (2..=4, 1, _) | (1, 2, _) => 0xffec79,
-        (_, 6, _) | (6, _, _) => 0xc76b0c,
-        _ => 0xe88b0e,
-    })
-}
-
 fn finish(i: u32, x: u32, y: u32) -> Rgb {
     let u = x.min(15 - x);
     let v = y.min(15 - y);
@@ -265,7 +251,7 @@ fn finish(i: u32, x: u32, y: u32) -> Rgb {
     };
     match i {
         0..=2 => mineral(i, x, y),
-        3 => wax(x, y),
+        3 => super::apiary::comb(x, y),
         4..=15 => plate(i, x, y),
         16..=27 => metal((i % 4) as usize, value),
         28 | 29 => rgb(LIVE[value]),
