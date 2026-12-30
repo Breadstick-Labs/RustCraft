@@ -388,7 +388,9 @@ fn secrets_can_be_revealed_and_completed_ones_move_to_the_regular_list() {
     crate::game_app::theme::configure_theme(&ctx);
     let journal = Journal::default();
     let render = |p: &Progress| {
-        draw(&ctx, egui::vec2(320., 2400.), |ctx| {
+        // Revealing everything also expands the monster and biome lists
+        // above the secrets. Include those rows in the painted viewport.
+        draw(&ctx, egui::vec2(320., 4096.), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 crate::game_app::theme::menu_style(ui);
                 journal.section_rows(ui, p, Goal::Hero.section());
