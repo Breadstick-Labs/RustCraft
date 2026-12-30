@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { changelog, mergedSince, releaseNotes } from '../../scripts/changelog.mjs'
+import { changelog, mergedSince, previewHead, releaseNotes } from '../../scripts/changelog.mjs'
 
 const release = {
   repo: 'Player/RustCraft', tag: 'v1.3.0', date: '2026-12-15', sha: 'a'.repeat(40),
@@ -94,8 +94,8 @@ test('only merged PRs on main since the last reachable stable tag contribute', t
   process.chdir(folder)
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   git('init', '-q', '-b', 'main')
-  const commit = () => {
-    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'Change')
+  const commit = (message = 'Change') => {
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', message)
     return git('rev-parse', 'HEAD')
   }
   commit()
@@ -106,8 +106,16 @@ test('only merged PRs on main since the last reachable stable tag contribute', t
   git('tag', 'v1.3.0-preview.1')
   const second = commit()
   git('tag', 'v1.3.0')
+  // A stacked base has unmerged commits and may be behind current main.
+  const base = commit('Unmerged stack')
+  git('checkout', '-q', '--detach', second)
+  const newer = commit()
+  git('update-ref', 'refs/remotes/origin/main', newer)
+  assert.equal(previewHead(), newer)
+  assert.equal(previewHead(second), second)
+  assert.equal(previewHead(base), second)
   const seen = []
-  const results = mergedSince(release.repo, release.tag, second, sha => {
+  const results = mergedSince(release.repo, release.tag, previewHead(base), sha => {
     seen.push(sha)
     const pr = { merged_at: release.date, merge_commit_sha: sha, base: { ref: 'main' } }
     return [{ ...pr, number: sha === first ? 58 : 70 },
