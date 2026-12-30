@@ -35,7 +35,7 @@ fn motion_and_texture_addresses_survive_every_render_selector() {
                 assert!((u..u + skin.size.0).contains(&x));
                 assert!((v..v + skin.size.1).contains(&y));
                 assert!(
-                    page[(x, y)][3] > 0 || catalog.cutouts,
+                    page[(x, y)][3] > 0 || skin.cutouts,
                     "{} has a missing texel {x} {y}",
                     skin.name
                 );
@@ -233,4 +233,32 @@ fn indexed_faces_reconstruct_every_triangle_and_keep_discontinuous_projectiles()
         }
     }
     assert!(indexed > 500 && triangles > 0);
+}
+
+#[test]
+fn material_split_keeps_every_triangle_with_its_own_skin_and_joint() {
+    for model in [
+        CreatureModel::Adult(Cow, 0),
+        CreatureModel::Adult(Slime, 0),
+        CreatureModel::Adult(Bee, 0),
+        CreatureModel::Adult(Allay, 0),
+        CreatureModel::Young(Frog, 0),
+    ] {
+        let mut points = vec![];
+        model.build(&mut points, [0.; 3]);
+        let original = bake(model, &points);
+        let layers = points.iter().map(|v| v.translucent).collect::<Vec<_>>();
+        let split = opaque_count(&mut points) as usize;
+        assert_eq!(split % 36, 0);
+        assert!(split > 0);
+        assert_eq!(split == points.len(), model.skin() == "Cow");
+        let sorted = bake(model, &points);
+        for (transparent, actual) in [(false, &sorted[..split]), (true, &sorted[split..])] {
+            let expected = original
+                .iter()
+                .zip(&layers)
+                .filter_map(|(v, &layer)| (transparent == layer).then_some(v));
+            assert!(actual.iter().eq(expected), "{}", model.skin());
+        }
+    }
 }

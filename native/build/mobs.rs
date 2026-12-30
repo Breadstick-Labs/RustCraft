@@ -253,8 +253,7 @@ fn bake_one(source: &Path, out: &Path, name: &str) -> Result<(String, u32, Vec<S
     let mut slots = Vec::new();
     let mut index = String::new();
     let mut keys = Vec::new();
-    let cutouts = sheets.iter().any(|s| s.key != "Dragon" && s.cutouts);
-    writeln!(index,"static {}: Catalog = Catalog {{ cutouts:{cutouts}, png:include_bytes!(\"{name}.png\"), slots:OnceLock::new(), compressed:include_bytes!(\"{name}.bin\"), skins:&[",name.to_uppercase()).unwrap();
+    writeln!(index,"static {}: Catalog = Catalog {{ png:include_bytes!(\"{name}.png\"), slots:OnceLock::new(), compressed:include_bytes!(\"{name}.bin\"), skins:&[",name.to_uppercase()).unwrap();
     for sheet in sheets {
         let [u, v] = sheet.origin;
         let (width, height) = sheet.pixels.dimensions();
@@ -271,8 +270,9 @@ fn bake_one(source: &Path, out: &Path, name: &str) -> Result<(String, u32, Vec<S
         assert_eq!(slots.len() % STRIDE, 0);
         writeln!(
             index,
-            "Skin {{ name:\"{}\", origin:[{u},{v}], size:({width},{height}), slots:{begin}..{} }},",
+            "Skin {{ name:\"{}\", origin:[{u},{v}], size:({width},{height}), cutouts:{}, slots:{begin}..{} }},",
             sheet.key,
+            sheet.cutouts,
             slots.len()
         )
         .unwrap();

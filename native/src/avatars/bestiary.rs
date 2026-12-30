@@ -122,6 +122,18 @@ impl Model<'_> {
         }
     }
 
+    /// Rotate a group around a point on the drawing grid, leaving the
+    /// animation hinge fixed. Angles are in degrees in the rest pose.
+    fn tilt(&mut self, first: usize, pivot: Grid, degrees: Grid) {
+        let origin = glam::Vec3::from(self.at)
+            + glam::Vec3::from(self.unit) * glam::Vec3::from(pivot.map(f32::from));
+        let [pitch, yaw, roll] = degrees.map(|a| f32::from(a).to_radians());
+        let turn = glam::Quat::from_euler(glam::EulerRot::XYZ, pitch, yaw, roll);
+        for v in &mut self.vertices[first..] {
+            v.pos = (origin + turn * (glam::Vec3::from(v.pos) - origin)).to_array();
+        }
+    }
+
     fn imported(&mut self, joint: Joint, parts: &'static [super::rig::imported::Imported]) {
         for part in parts {
             assert_eq!(
@@ -152,10 +164,17 @@ impl Model<'_> {
 
     fn eyes(&mut self, joint: Joint, p: Grid, iris: Dye) {
         let [x, y, z] = p;
+        let start = self.vertices.len();
         self.pair(joint, p, [4, 3, 1], iris);
-        self.pair(joint, [x, y, z - 1], [2, 3, 1], COAL);
+        self.pair(joint, [x + 1, y, z - 1], [2, 3, 1], COAL);
         if self.small {
-            self.pair(joint, [x - 1, y + 1, z - 2], [1, 1, 1], SHELL);
+            self.pair(joint, [x, y + 1, z - 2], [1, 1, 1], SHELL);
+        }
+        // Iris, pupil and glint are thin layers of the same moving eye.
+        // Keep their order without extending the face by three full cells.
+        let plane = self.at[2] + self.unit[2] * f32::from(z);
+        for v in &mut self.vertices[start..] {
+            v.pos[2] = plane + (v.pos[2] - plane) * 0.22;
         }
     }
 

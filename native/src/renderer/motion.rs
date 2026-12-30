@@ -613,8 +613,12 @@ impl Motion {
         instance.lighting |= u32::from(casting) << 23;
         if matches!(
             e.body,
-            Body::Creature(rustcraft_survival::life::Creature::Illusioner)
+            Body::Creature(
+                rustcraft_survival::life::Creature::Illusioner
+                    | rustcraft_survival::life::Creature::Evoker
+            )
         ) {
+            // The two robed casters share a folded resting pose.
             instance.lighting |= 1 << 13;
         }
         instance.lighting |=
@@ -665,12 +669,22 @@ impl Motion {
             e.body,
             Body::Creature(Creature::WitherSkeleton) | Body::Young(Creature::WitherSkeleton)
         );
+        // The undead stalk with outstretched hands, even before noticing
+        // the player. Keep the action clock independent of the resting
+        // pose so a change of weapon does not restart a lunge.
+        let reaching = matches!(
+            e.body,
+            Body::Creature(k) | Body::Young(k)
+                if matches!(k, Creature::Zombie | Creature::Drowned | Creature::Husk | Creature::Frostbite)
+        );
+        let rest = if reaching { 0.91 } else { 0. };
+        let lift = rest + (1. - rest) * self.reach;
         // Repurpose the watch clock and fuse channels on this rig.
         instance.lighting &= (1 << 22) - 1;
         instance.lighting |= u32::from(e.kit.left_handed()) << 22
             | u32::from(tall) << 23
             | style << 24
-            | ((self.reach * 31.).round() as u32) << 27;
+            | ((lift * 31.).round() as u32) << 27;
     }
 
     /// Pig and seedpod heads may lead the shoulders. A walking animal
@@ -1000,6 +1014,10 @@ impl Motion {
                         2
                     }
                     Creature::Llama | Creature::TraderLlama => 7,
+                    // Two adult-only poses. Reserve the high bit to keep
+                    // these distinct from cube compression and the Wither.
+                    Creature::Giant => 30,
+                    Creature::Vindicator => 24,
                     Creature::Vex => 4,
                     // Share the bat wing clock with both wrists unfolded.
                     // A moth has no roost, carried object or dance state.
@@ -2145,6 +2163,27 @@ fn piglets_follow_a_reversing_lure_at_half_scale() {
 }
 
 #[test]
+fn the_undead_reach_at_rest_without_priming_the_attack_clock() {
+    use rustcraft_survival::life::Creature::*;
+    for kind in [Zombie, Drowned, Frostbite, Husk, Pigman, WitherSkeleton] {
+        for body in [Body::Creature(kind), Body::Young(kind)] {
+            let mut cast = crate::avatars::Cast::default();
+            cast.entity([0.; 3], body, 20);
+            let actor = &cast.entities[0];
+            let (mut motion, mut instance) = Motion::sample(None, actor.at, actor.health, 1, 193);
+            motion.soldier(&mut instance, None, actor, 1);
+            let rest = if matches!(kind, Pigman | WitherSkeleton) {
+                0
+            } else {
+                28
+            };
+            assert_eq!(instance.lighting >> 27, rest, "{body:?}");
+            assert_eq!(motion.reach, 0.);
+        }
+    }
+}
+
+#[test]
 fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
     use rustcraft_survival::life::{Creature::*, MobSignal::*, Weapon::*};
     for (kind, weapon, style) in [
@@ -2783,5 +2822,18 @@ fn enchanted_instances_preserve_the_seat_and_do_not_change_the_body() {
             assert_eq!(layer.lighting, body.lighting);
             assert_eq!(body.ride, ride);
         }
+    }
+}
+
+#[test]
+fn giant_and_vindicator_gaits_do_not_trigger_cube_or_hop_motion() {
+    use rustcraft_survival::life::Creature::*;
+    for (kind, expected) in [(Giant, 30), (Vindicator, 24), (Rabbit, 6), (SulfurCube, 14)] {
+        let mut cast = crate::avatars::Cast::default();
+        cast.entity([0.; 3], Body::Creature(kind), 20);
+        let actor = &cast.entities[0];
+        let (mut motion, mut instance) = Motion::sample(None, actor.at, actor.health, 1, 193);
+        motion.watch(&mut instance, None, actor, 1);
+        assert_eq!(instance.lighting >> 22 & 31, expected, "{kind:?}");
     }
 }

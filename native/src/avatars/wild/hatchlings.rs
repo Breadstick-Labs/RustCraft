@@ -96,11 +96,8 @@ fn cloud(m: &mut Model, young: bool) {
     let snow = [245, 245, 250];
     let mist = [209, 212, 221];
     let slate = [75, 67, 80];
-    let rose = if young { [192, 113, 117] } else { mist };
-    // Broad brow over a narrower, softly stepped chin.
-    m.block([0, 19, 0], [32, 24, 30], snow);
-    m.block([0, 31, 0], [26, 2, 26], [255, 254, 251]);
-    m.block([0, 7, 0], [28, 2, 26], mist);
+    // The crown and chin are one cloud, with no hard ledge beneath the harness.
+    m.block([0, 19, 0], [32, 26, 30], snow);
     m.block([0, 13, -15], [8, 2, 1], slate);
     for s in [-1, 1] {
         m.block([7 * s, 20, -15], [if young { 6 } else { 5 }, 2, 1], slate);
@@ -110,18 +107,19 @@ fn cloud(m: &mut Model, young: bool) {
             [4, 2, 1],
             if young { [238, 180, 175] } else { mist },
         );
-        // Windblown scallops on each flank, rosy while still small.
-        m.block([16 * s, 14, -5], [1, 2, 6], rose);
-        m.block([16 * s, 16, -1], [1, 2, 4], rose);
-        m.block([16 * s, 18, 2], [1, 2, 2], rose);
     }
     joint(m, start, 52);
     let arms = m.vertices.len();
     for x in [-10i16, 0, 10] {
         for z in [-10i16, 0, 10] {
             let tip = (x / 10 + z / 5).rem_euclid(3);
-            m.block([x, 5, z], [4, 4, 4], snow);
-            m.block([x, 2 + tip, z], [3, 4, 3], mist);
+            let width = if tip == 0 { 5. } else { 4. };
+            m.taper([x, 7, z], [x + 1 - tip, 3, z + 1], [width, 3.5], snow);
+            m.block(
+                [x + 1 - tip, 1 + tip, z + 1],
+                [3, 2 + i16::from(tip > 0), 3],
+                mist,
+            );
         }
     }
     joint(m, arms, 53);
@@ -130,15 +128,16 @@ fn cloud(m: &mut Model, young: bool) {
 fn tadpole(m: &mut Model) {
     let start = m.vertices.len();
     let umber = [101, 70, 50];
-    m.block([0, 9, -5], [16, 14, 14], umber);
-    m.block([0, 3, -5], [12, 4, 12], [145, 104, 73]);
-    for s in [-1, 1] {
-        m.block([6 * s, 10, -11], [6, 6, 5], [29, 17, 16]);
-    }
+    m.block([0, 8, -5], [12, 10, 12], umber);
+    m.block([0, 3, -5], [10, 3, 10], [145, 104, 73]);
     joint(m, start, 40);
     let tail = m.vertices.len();
-    m.block([0, 9, 7], [4, 9, 12], [72, 48, 38]);
-    m.block([0, 10, 17], [2, 6, 8], umber);
+    m.block([0, 8, 11], [3, 5, 21], [72, 48, 38]);
+    let membrane = m.vertices.len();
+    m.block([0, 8, 14], [1, 8, 27], umber);
+    for v in &mut m.vertices[membrane..] {
+        v.translucent = true;
+    }
 
     // The fish shader takes the hinge in 1/1024 block units.
     joint(m, tail, 41 | (32 << 8));
@@ -152,21 +151,25 @@ fn frog(m: &mut Model, variant: u8) {
         _ => ([213, 118, 61], [241, 186, 125], [145, 71, 43]),
     };
     m.block([0, 8, 2], [16, 12, 16], clay);
-    m.block([0, 6, -6], [14, 8, 10], buff);
-    m.block([0, 12, -5], [18, 6, 14], clay);
-    m.block([0, 9, -12], [14, 1, 1], rust);
+    m.block([0, 6, -6], [17, 8, 11], buff);
+    m.block([0, 12, -5], [20, 6, 14], clay);
+    m.block([0, 9, -12], [19, 1, 2], rust);
     for s in [-1, 1] {
-        m.block([5 * s, 17, -7], [7, 6, 7], clay);
-        m.block([5 * s, 17, -11], [6, 4, 2], [237, 176, 70]);
-        m.block([5 * s, 17, -12], [5, 2, 1], INK);
+        m.block([6 * s, 17, -7], [7, 6, 7], clay);
+        m.block([6 * s, 17, -11], [6, 4, 1], [237, 176, 70]);
+        m.block([6 * s, 17, -12], [5, 2, 1], INK);
     }
     joint(m, start, 59);
     for s in [-1, 1] {
         let legs = m.vertices.len();
-        m.block([9 * s, 5, 6], [6, 8, 9], clay);
-        m.block([9 * s, 1, 9], [8, 2, 9], rust);
-        m.block([8 * s, 5, -7], [4, 8, 4], clay);
-        m.block([8 * s, 1, -9], [6, 2, 6], buff);
+        m.block([10 * s, 5, 6], [7, 8, 10], clay);
+        m.block([10 * s, 1, 8], [8, 2, 7], rust);
+        m.block([9 * s, 5, -7], [4, 8, 4], clay);
+        m.block([9 * s, 1, -9], [7, 2, 4], buff);
+        for dx in [-3, 0, 3] {
+            m.block([(9 + dx) * s, 1, -12], [2, 2, 3], buff);
+            m.block([(10 + dx) * s, 1, 12], [2, 2, 3], rust);
+        }
 
         joint(m, legs, if s < 0 { 60 } else { 61 });
     }
@@ -184,8 +187,8 @@ fn turtle(m: &mut Model, young: bool) {
     // A pale plastron under the projecting dark rim. Separate scutes
     // follow the keel and leave a continuous channel between rows.
     m.block([0, 3, 1], [24, 6, 28], sand);
-    m.block([0, 6, 1], [28, 4, 32], deep);
-    m.block([0, 9, 1], [26, 2, 28], kelp);
+    m.block([0, 6, 1], [28, if young { 2 } else { 4 }, 32], deep);
+    m.block([0, 9, 1], [26, if young { 4 } else { 2 }, 28], kelp);
     for z in [-8, 1, 10] {
         m.block([0, 11, z], [8, 2, 8], lime);
     }
@@ -203,8 +206,13 @@ fn turtle(m: &mut Model, young: bool) {
         }
 
         let flippers = m.vertices.len();
-        m.block([15 * s, 2, -9], [10, 2, 8], kelp);
-        m.block([23 * s, 2, -7], [6, 2, 6], lime);
+        m.block([15 * s, 2, -10], [10, 2, 8], kelp);
+        m.block([23 * s, 2, -10], [6, 2, 6], lime);
+        let root = Vec3::from(m.at) + Vec3::new(f32::from(11 * s), 2., -10.) * m.unit;
+        let forward = glam::Quat::from_rotation_y(f32::from(s) * 0.48);
+        for v in &mut m.vertices[flippers..] {
+            v.pos = (root + forward * (Vec3::from(v.pos) - root)).to_array();
+        }
         m.block([13 * s, 2, 14], [10, 2, 8], kelp);
 
         joint(m, flippers, if s < 0 { 54 } else { 55 });
@@ -229,7 +237,13 @@ fn sniffer(m: &mut Model, young: bool) {
     }
     for s in [-1, 1] {
         for z in [-10, 3, 15] {
-            m.block([14 * s, 16, z], [2, 6, 7], moss);
+            let fall = match (s, z) {
+                (1, -10) | (-1, 3) => 10,
+                (1, 15) | (-1, -10) => 7,
+                _ => 5,
+            };
+            m.block([14 * s, 19 - fall / 2, z], [3, fall, 7], moss);
+            m.block([14 * s, 15, z + 5], [3, fall - 3, 3], leaf);
 
             let legs = m.vertices.len();
             m.block([9 * s, 5, z], [7, 8, 7], [107, 52, 47]);
@@ -241,10 +255,11 @@ fn sniffer(m: &mut Model, young: bool) {
     let head = m.vertices.len();
     let width = if young { 22 } else { 18 };
     m.block([0, 13, -20], [width, 14, 14], tawny);
-    m.block([0, 11, -30], [width - 2, 10, 10], gold);
-    m.block([0, 7, -31], [width - 4, 4, 10], [216, 136, 45]);
+    m.block([0, 12, -30], [width, 9, 11], gold);
+    m.block([0, 8, -31], [width - 1, 2, 11], [126, 69, 31]);
+    m.block([0, 6, -31], [width - 2, 3, 10], [216, 136, 45]);
     for s in [-1, 1] {
-        m.block([4 * s, 15, -34], [3, 4, 3], [118, 64, 31]);
+        m.block([5 * s, 15, -35], [3, 4, 3], [118, 64, 31]);
         m.block([width / 2 * s, 14, -23], [1, 2, 5], INK);
         m.block([width / 2 * s, 11, -17], [3, 8, 5], [141, 46, 39]);
     }

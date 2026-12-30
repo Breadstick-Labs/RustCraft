@@ -32,6 +32,9 @@ pub(crate) struct Vertex {
     pub tile: u32,
     pub marking: u8,
     pub projectile: bool,
+    // Draw membranes and jelly after opaque scenery, with the same
+    // UVs, sockets and instancing as the rest of the body.
+    pub translucent: bool,
     pub shell: [u16; 2],
     pub(super) pigment: Pigment,
     pub mirror: bool,
@@ -145,6 +148,17 @@ impl BoxKey {
             joint,
             faces,
         }
+    }
+}
+
+/// Partition once at mesh creation. Stable ordering preserves complete
+/// cuboids, projectile triangles and the draw order of coincident faces.
+pub(crate) fn opaque_count(points: &mut [Vertex]) -> u32 {
+    if points.iter().any(|v| v.translucent) {
+        points.sort_by_key(|v| v.translucent);
+        points.partition_point(|v| !v.translucent) as u32
+    } else {
+        points.len() as u32
     }
 }
 

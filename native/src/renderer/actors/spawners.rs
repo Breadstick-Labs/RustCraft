@@ -38,6 +38,8 @@ impl Actors {
         &mut self,
         pass: &mut wgpu::RenderPass<'_>,
         state: &eframe::egui_wgpu::RenderState,
+        pipelines: &super::Pipelines,
+        eye: Vec3,
         columns: &Columns,
         cages: &[(Vec3, rustcraft_survival::eggs::Egg)],
     ) {
@@ -47,11 +49,11 @@ impl Actors {
             // A fixed pose faces the open side of the Special cutaway.
             self.preview(&state.device, columns, model, center, 32);
         }
-        self.upload_instances(&state.queue);
+        self.upload_instances(&state.queue, eye.into());
         // Only the creature batches belong here. The shared stage may still
         // hold dynamic meshes from a previous item or actor inspection.
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        self.draw_herds(pass);
+        self.draw_herds(pass, pipelines);
     }
 
     pub(super) fn preview(

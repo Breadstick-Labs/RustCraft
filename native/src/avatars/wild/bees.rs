@@ -24,17 +24,14 @@ pub(in crate::avatars) fn bee(vertices: &mut Vec<Vertex>, at: Point, young: bool
     };
     let cocoa = if young { [133, 81, 49] } else { [89, 52, 35] };
     let soot = [44, 30, 36];
-    let iris = if angry { [213, 36, 43] } else { [24, 47, 63] };
-    let shine = if angry {
-        [255, 166, 76]
-    } else {
-        [163, 235, 249]
-    };
-    // The domed brow and muzzle form one continuous face, with a distinct
-    // saddle and two narrowing rings behind it.
-    m.block([0, 9, -6], [16, 12, 8], gold);
-    m.block([0, 8, -9], [10, 10, 4], cream);
-    m.block([0, 15, -6], [10, 2, 6], cream);
+    // Both expressions use the same flush panel. Keep a separate
+    // address for the red alarm eyes and the calm blue eyes.
+    m.block([0, 9, -6], [16, 13, 8], gold);
+    m.paint(
+        Face::Front,
+        if angry { Coat::BeeAlarm } else { Coat::BeeFace },
+    );
+    m.block([0, 15, -6], [12, 2, 7], cream);
     m.block([0, 9, 0], [16, 12, 4], cocoa);
     m.block([0, 9, 3], [17, 13, 3], gold);
     m.block([0, 9, 6], [16, 12, 3], cocoa);
@@ -44,19 +41,15 @@ pub(in crate::avatars) fn bee(vertices: &mut Vec<Vertex>, at: Point, young: bool
         m.block([0, 8, 13], [2, 2, 4], soot);
     }
     for side in [-1, 1] {
-        let eye = if young { 5 } else { 6 };
-        m.block([eye * side, 8, -10], [4, 7, 4], iris);
-        m.block([(eye - 1) * side, 10, -12], [2, 2, 1], shine);
-
         // Both antennae slope outward in two steps, with a downturned
         // darker ridge in the alarm pose.
-        m.block([3 * side, 14, -11], [2, 4, 3], cocoa);
-        m.block([5 * side, 15, -13], [2, 2, 3], soot);
+        m.block([3 * side, 14, -11], [2, 3, 3], cocoa);
+        m.block([5 * side, 15, -13], [3, 2, 3], soot);
         if angry {
             m.block([4 * side, 12, -11], [4, 2, 3], soot);
         }
         for z in [-5, 0, 5] {
-            m.block([4 * side, 2, z], [2, 4, 2], soot);
+            m.block([4 * side, 2, z], [2, 4, 1], soot);
         }
         if nectar {
             m.block([6 * side, 3, 6], [4, 4, 4], [248, 161, 43]);
@@ -73,20 +66,12 @@ pub(in crate::avatars) fn bee(vertices: &mut Vec<Vertex>, at: Point, young: bool
     }
     let hinge = m.vertices.len();
     for side in [-1, 1] {
-        let vein = [179, 211, 224];
-        let rim = [225, 249, 252];
-        // A narrow hinge fans out into two open cells. The leading edge
-        // stays straight, the trailing edge broadens behind the cross vein.
-        m.block([5 * side, 15, 0], [2, 1, 2], vein);
-        m.block([7 * side, 15, 0], [2, 1, 4], vein);
-        m.block([12 * side, 15, -2], [8, 1, 2], rim);
-        m.block([9 * side, 15, 2], [2, 1, 2], vein);
-        m.block([11 * side, 15, 1], [2, 1, 4], [198, 226, 241]);
-        m.block([13 * side, 15, 4], [6, 1, 2], vein);
-        m.block([17 * side, 15, 1], [2, 1, 6], rim);
+        // A one-unit membrane with painted veins and a clipped tip.
+        m.block([11 * side, 15, 1], [14, 1, 10], [219, 242, 249]);
     }
     for v in &mut m.vertices[hinge..] {
         v.tile = body + 1;
+        v.translucent = true;
     }
 }
 

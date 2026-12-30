@@ -58,43 +58,50 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, shorn: bool) {
             }
             m.part([0, 36, -7], [4, 4, 2], eyes);
         }
+        // Uneven tabs hang over the belt. A patch of seaweed runs
+        // down the drowned shoulder, clear of the reaching hand.
+        for (x, y, z) in [(-5, 20, -4), (1, 19, -4), (3, 20, 4)] {
+            m.part([x, y, z], [4, 5, 2], cloth);
+        }
         if kind == Drowned {
-            m.part([2, 32, -5], [9, 9, 2], 0x72917c);
-            for x in [-2, 2, 6] {
-                m.part([x, 32, -6], [2, 9 - x / 2, 1], 0xc1c49d);
-            }
+            m.part([-4, 35, -5], [5, 8, 2], 0x60865c);
+            m.part([-2, 32, -6], [2, 9, 1], 0x658a5a);
         }
     } else {
-        m.part([0, 30, 0], [4, 20, 6], skin);
-        for y in [21, 26, 31, 36] {
-            m.part([0, y, 0], [14, 3, 8], skin);
-        }
+        classic::ribs(m, skin);
     }
     m.part([0, 39, 0], [17, 5, 12], cloth);
     if !husk {
         if kind == Stray {
             for s in [-1, 1] {
-                m.part([5 * s, 32 + s, -5], [4, 13 - s * 4, 3], cloth);
+                m.part([5 * s, 32 + s, -5], [4, 13 - s * 4, 2], cloth);
+                m.part([s * 6, 18 + s, 0], [4, 9 + s * 3, 9], cloth);
             }
+        } else if kind == Bogged && !shorn {
+            m.part([-6, 37, 0], [6, 7, 12], 0x445e31);
+            m.part([-6, 32, -6], [4, 10, 2], trim);
         }
         m.joint(torso, archer::CHEST);
     }
     let head = m.mark();
     m.part([0, 48, 0], [16, 15, 16], skin);
-    for side in [-1, 1] {
-        m.part([4 * side, 48, -8], [5, 4, 2], 0x25232c);
-        m.part([4 * side, 48, -9], [2, 2, 1], eyes).glow();
+    // Recess the sockets in the face painting. Masks and wraps sit
+    // proud of the jaw and follow the same head joint.
+    if !husk {
+        m.part([0, 42, -5], [12, 3, 8], skin);
     }
-    m.part([0, 43, -8], [7, 2, 1], 0x352d35);
     match kind {
         Drowned => {
-            m.part([0, 54, 0], [17, 5, 17], 0x385444);
-            for (x, len) in [(-7, 11), (-5, 7), (7, 15)] {
-                m.part([x, 55 - len / 2, -9], [2, len, 2], 0x688b52);
+            m.part([-3, 55, 2], [11, 4, 13], 0x385444);
+            m.part([5, 55, -4], [6, 3, 8], 0x527345);
+            for (x, len) in [(-7, 10), (-5, 4), (7, 7)] {
+                m.part([x, 55 - len / 2, -8], [2, len, 2], 0x688b52);
             }
         }
         Frostbite => {
-            m.part([0, 54, 0], [19, 6, 18], trim);
+            m.part([0, 54, 0], [18, 4, 18], trim);
+            m.part([5, 56, 1], [8, 3, 13], 0x9bc8d1);
+            m.part([-6, 54, -7], [5, 9, 4], 0xbddcde);
             for side in [-1, 1] {
                 m.part([side * 9, 49, 0], [3, 10, 13], cloth);
                 m.part([side * 8, 48, -7], [2, 10 - side * 3, 2], 0xd9eff2);
@@ -107,14 +114,10 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, shorn: bool) {
             m.part([-7, 39, 8], [6, 3, 5], trim);
             m.part([0, 43, -8], [12, 3, 3], 0xa56039);
         }
-        WitherSkeleton => {
-            m.part([0, 44, -8], [13, 5, 2], cloth);
-            for x in [-4, 0, 4] {
-                m.part([x, 43, -9], [2, 4, 1], trim);
-            }
-        }
+        WitherSkeleton => {}
         Husk => {
-            m.part([0, 52, 0], [18, 3, 18], trim);
+            m.part([0, 53, 0], [18, 4, 18], trim);
+            m.part([6, 51, -6], [5, 5, 6], trim);
             m.part([0, 55, 1], [17, 3, 16], cloth);
             m.part([-7, 44, 7], [5, 18, 4], trim);
         }
@@ -128,11 +131,12 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, shorn: bool) {
         }
         Bogged if shorn => {}
         Bogged => {
-            m.part([0, 54, 0], [18, 5, 18], cloth);
-            m.part([-7, 52, 0], [5, 7, 17], trim);
-            for (x, y, z, cap) in [(-4, 58, 2, 0xc64b32), (5, 57, -3, 0xe1964d)] {
-                m.part([x, 56, z], [2, 4, 2], 0xfce3af);
-                m.part([x, y, z], [7, 3, 7], cap);
+            m.part([-3, 54, 0], [12, 4, 17], cloth);
+            m.part([6, 53, -3], [5, 7, 11], trim);
+            for (x, y, z, cap) in [(-5, 57, 3, 0xc64b32), (5, 57, -3, 0xd58b49)] {
+                m.part([x, y - 3, z], [2, 5, 2], 0xfce3af);
+                m.part([x, y, z], [8, 2, 7], cap);
+                m.part([x, y + 1, z], [5, 2, 4], cap);
             }
         }
         _ => unreachable!(),

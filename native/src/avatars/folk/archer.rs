@@ -47,6 +47,9 @@ pub(super) fn equip(m: &mut Model<'_>, kind: Creature, bow: bool) {
         }
         m.part([x, 40, 0], [5, 5, 5], joint);
         m.part([x, 35, 0], [3, 11, 4], bone);
+        if kind == Stray && x < 0 {
+            m.part([x, 36, 0], [5, 7, 6], wrap);
+        }
 
         m.part([x, 29, 0], [4, 4, 5], joint);
         m.joint(start, upper);

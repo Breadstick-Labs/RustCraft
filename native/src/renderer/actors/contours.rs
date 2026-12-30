@@ -80,7 +80,7 @@ impl Contours {
                         1,
                         buffer.slice((n * stride) as u64..((n + 1) * stride) as u64),
                     );
-                    body.draw(pass, copies.clone());
+                    body.draw_range(pass, 0..body.count, copies.clone());
                 }
             }
             if let Some((buffer, count)) = &self.player_buffer {

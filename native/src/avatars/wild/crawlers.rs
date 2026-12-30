@@ -22,10 +22,20 @@ pub(super) fn discharge(m: &mut Model) {
             m.taper(from, to, widths, color);
             m.ignite();
         }
+        // Open arcs catch the crown and feet without crossing the face.
+        for (a, b, c) in [
+            ([11 * s, 38, 6], [10 * s, 49, 0], [3 * s, 50, -8]),
+            ([10 * s, 24, -4], [12 * s, 14, 3], [9 * s, 7, 10]),
+            ([11 * s, 9, -6], [9 * s, 3, -11], [2 * s, 2, -12]),
+        ] {
+            m.bend([a, b, c], [0.6, 1.6, 0.65], [blue, spark], None);
+        }
         m.joint(start, 91);
         let start = m.vertices.len();
         m.glow([14 * s, 33 + 2 * s, 6], [1, 2, 1], spark);
         m.glow([10 * s, 23 + s, -8], [1, 1, 1], blue);
+        m.glow([11 * s, 44, -7], [2, 1, 1], spark);
+        m.glow([8 * s, 7, -10], [1, 2, 1], blue);
         m.joint(start, 92);
     }
 }

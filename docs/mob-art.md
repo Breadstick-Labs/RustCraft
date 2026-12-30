@@ -42,6 +42,10 @@ Use [Classic parts](../native/assets/mobs/classic/parts.csv) with the matching P
 
 The loader starts with the built-in page, then applies base, mask and coat, in that order. Leave a file out to inherit its built-in appearance. On a tinted patch, paint shading in pale neutrals so the selected color still reads. Bluebell uses black on its mask beneath the colored flowers. Equipment has its own sheets for Armor, Equipment, Tack, TraderDrink, Weapons and WolfArmor. Active effects such as a hit flash, outline or enchantment remain part of the animation.
 
+Use opaque paint on a jelly shell, wing or fin. The model controls its translucency. The renderer draws solid parts first, then blends the see-through parts from far to near. A fully transparent pixel still cuts a hole through the surface.
+
+When porting an older repaint, compare your sheet and named panels with the current `parts.csv`. Models with new geometry may have a new canvas size or a moved panel. Transfer the affected faces individually to retain their pixel scale.
+
 For a sword hand, paint the fingers on the body sheet and the grip on the weapon sheet. When two surfaces share an exact depth, the renderer draws the body first, armor from head to feet, then the held item. A mount’s blanket or plate goes on before the saddle. Check the overlap on a moving frame as well as at rest.
 
 Keep repaints in a single flat folder. Use the shipped spelling, case and dimensions. Only matching PNG files are accepted. Hidden files and `parts.csv` are ignored. Use regular files under 4 MiB each, at most 1024 pixels wide and high, with at most 512 directory entries and 32 MiB of PNG data. No links or subdirectories. Keep drawing projects and backups outside the folder.
@@ -149,6 +153,6 @@ A single extra instance word costs 2,048 bytes for 512 bodies. A static per-colo
 
 During mesh upload the renderer checks both triangles of every face. Where the diagonal corners agree, it stores four vertices per face and reuses the same six indices, preserving winding. This costs 96 vertex bytes per face, down from 168. One 48 KiB index buffer serves up to 4,096 faces per mesh. Larger meshes and arbitrary triangles with distinct corners keep their full vertex streams. Both paths carry explicit face shading through color, depth and outline passes.
 
-The baker and the desktop loader check opacity inside mapped panels, ignoring empty gutters. Only pages with actual cutouts need the alternate fragment pipeline. Repainted pages keep the same vertex addresses. Studio uploads the changed rows when the previous page is available. An identical terrain image keeps its mipmaps and item icons. The renderer retains up to 16 MiB of idle meshes between wardrobe changes and keeps visible actors and active outlines alive.
+The baker and the desktop loader check opacity inside mapped panels, ignoring empty gutters. The baker flags each skin independently. The renderer tests alpha only for models with holes, such as the skeleton’s ribs. A custom pack that introduces holes on a solid model enables the test for the entire pack. Repainted pages keep the same vertex addresses. Studio uploads the changed rows when the previous page is available. An identical terrain image keeps its mipmaps and item icons. The renderer retains up to 16 MiB of idle meshes between wardrobe changes and keeps visible actors and active outlines alive.
 
 The moving dragon stays on the dynamic mesh path. Its skin coordinates are resolved once. Its moving boxes, spars and double-sided sails use the same skin page. The joint registry in `native/src/avatars/rig/joints.rs` defines the motion bands. A test checks their ranges against `native/src/voxel.wgsl`. Edit the matching profile and its documented sockets together.

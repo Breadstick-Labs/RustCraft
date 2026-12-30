@@ -1395,6 +1395,7 @@ impl Model {
             } else {
                 pass.set_bind_group(0, &gpu.bindings.group, &[]);
                 gpu.actors.draw(&mut pass, &gpu.pipelines);
+                gpu.actors.draw_translucent(&mut pass, &gpu.pipelines);
             }
         }
         state.queue.submit([encoder.finish()]);

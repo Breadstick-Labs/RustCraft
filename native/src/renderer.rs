@@ -666,6 +666,7 @@ impl Landscape {
         }
         gpu.actors.contacts.draw(pass);
         gpu.actors.draw_beams(pass, &gpu.pipelines);
+        gpu.actors.draw_translucent(pass, &gpu.pipelines);
         water.draw(pass, &gpu.pipelines);
         if !self.medium.is_fluid()
             && let Some((buffer, count)) = &gpu.weather.mesh
