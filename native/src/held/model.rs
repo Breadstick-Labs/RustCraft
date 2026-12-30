@@ -89,7 +89,7 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
     static MODELS: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
     static OPEN: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
     let open = raised
-        && matches!(stack.id, 373 | 620)
+        && matches!(stack.id, 373 | 620 | 677)
         && rustcraft_survival::life::consumable_stack(stack);
     let cache = if open { &OPEN } else { &MODELS };
     let [ox, oy] = item_art::sprite_origin(stack);
@@ -217,6 +217,24 @@ fn only_raised_drinkable_bottles_lose_the_stopper() {
     let honey = Stack::one(620);
     assert_eq!(top(sprite(honey, false)), 8.);
     assert_eq!(top(sprite(honey, true)), 7.);
+    let mut levels = std::collections::HashSet::new();
+    for meta in 0..5 {
+        let omen = Stack {
+            meta,
+            ..Stack::one(677)
+        };
+        let raised = sprite(omen, true);
+        assert_eq!(top(sprite(omen, false)), 8.);
+        assert_eq!(top(raised), 7.);
+        assert!(
+            levels.insert(
+                raised
+                    .iter()
+                    .map(|v| v.color.map(f32::to_bits))
+                    .collect::<Vec<_>>()
+            )
+        );
+    }
 }
 
 #[test]

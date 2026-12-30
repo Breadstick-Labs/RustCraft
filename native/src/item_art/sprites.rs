@@ -91,6 +91,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         602 => 736,
         621..=643 => 918 + u32::from(s.id - 621),
         689..=691 => 1005 + u32::from(s.id - 689),
+        677 if (1..=4).contains(&s.meta) => 1142 + s.meta as u32,
         675..=678 => 985 + u32::from(s.id - 675),
         249 => 955,
         4279 => 964,
@@ -187,6 +188,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                     paint(0);
                     paint(rustcraft_survival::Stack::charged_crossbow().meta);
                 }
+                677 => (0..5).for_each(paint),
                 704 => rustcraft_survival::life::GoatHorn::ALL
                     .into_iter()
                     .for_each(|horn| paint(horn.stack().meta)),
@@ -416,7 +418,7 @@ fn draw(c: &mut Sprite, s: Stack) {
 
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
-        675..=677 => relic::draw(c, id),
+        675 | 676 => relic::draw(c, id),
         680 | 681 | 693..=699 | 730..=743 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
 
@@ -546,9 +548,9 @@ fn draw(c: &mut Sprite, s: Stack) {
         355 => fittings::bed(c, u64::from(s.bed_color().unwrap_or_default())),
         356 => fittings::repeater(c),
         358 => keepsakes::map(c),
-        373 | 374 | 580 | 620 => bottles::draw(c, s, false),
+        373 | 374 | 580 | 583 | 620 | 677 | 841 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
-        583 | 588 => elixirs::ingredient(c, id),
+        588 => elixirs::shell(c),
         379 => fittings::stand(c),
         380 => fittings::cauldron(c),
         383 => eggs::draw(c, s.meta),
@@ -559,7 +561,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         819 => travel::recovery(c),
         800..=815 => furniture::cushion(c, id),
         838..=839 => furniture::frame(c, id == 839),
-        841 => travel::experience(c),
         842 => travel::wings(c),
         843 => travel::star(c, Default::default()),
         844 => travel::rocket(c),
