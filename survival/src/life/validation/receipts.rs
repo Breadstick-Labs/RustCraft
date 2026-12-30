@@ -17,6 +17,76 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
 }
 
 #[test]
+fn a_changed_slot_checks_its_own_item_and_every_complete_set() {
+    let mut a = Explorer {
+        station: Station::Pack,
+        ..Default::default()
+    };
+    a.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(264)
+    });
+    a.pack.items.belt[1] = Some(Stack::one(4));
+    for i in 0..4 {
+        a.pack.items.bag[i] = Some(Stack::one(668 + i as u16));
+    }
+    a.recover_inventory_progress();
+    for goal in [Goal::Diamonds, Goal::NetheriteArmor] {
+        assert!(a.journal.revoke(goal, None));
+    }
+    let mut w = World::new(17);
+    let mut l = Life::default();
+    let first_reward = (a.gear.levels, a.gear.progress);
+    act(&mut l, &mut w, &mut a, Command::Click(Slot::Belt(8), false));
+    assert!(!a.journal.has(Goal::NetheriteArmor), "empty slot");
+    act(&mut l, &mut w, &mut a, Command::Click(Slot::Belt(1), false));
+    assert!(a.journal.has(Goal::NetheriteArmor));
+    assert!(!a.journal.has(Goal::Diamonds));
+    let paid = (a.gear.levels, a.gear.progress);
+    assert_ne!(first_reward, paid);
+    act(&mut l, &mut w, &mut a, Command::Click(Slot::Belt(1), false));
+    assert!(!a.journal.has(Goal::Diamonds));
+    act(&mut l, &mut w, &mut a, Command::Click(Slot::Belt(0), true));
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(264)));
+    assert!(
+        a.journal.has(Goal::Diamonds),
+        "one diamond remains in the changed slot"
+    );
+    assert_eq!((a.gear.levels, a.gear.progress), paid);
+}
+
+#[test]
+fn an_equipment_change_and_a_new_container_have_distinct_slot_listeners() {
+    let mut a = Explorer::default();
+    a.gear.offhand = Some(Stack::one(264));
+    a.gear.armor[0] = Some(Stack::one(306));
+    a.pack.items.bag[2] = Some(Stack::one(265));
+    a.recover_inventory_progress();
+    for goal in [Goal::Diamonds, Goal::IronArmor, Goal::Iron] {
+        assert!(a.journal.revoke(goal, None));
+    }
+    let before = a.holdings();
+    a.station = Station::Chest(SITE);
+    before.changed(&mut a, Some(Command::Use));
+    assert!(a.journal.has(Goal::Iron));
+    assert!(!a.journal.has(Goal::Diamonds));
+    assert!(!a.journal.has(Goal::IronArmor));
+    a.station = Station::Closed;
+    let before = a.holdings();
+    a.gear.armor[0].as_mut().unwrap().set_damage(1);
+    before.changed(&mut a, None);
+    assert!(a.journal.has(Goal::IronArmor));
+    assert!(!a.journal.has(Goal::Diamonds));
+    let before = a.holdings();
+    a.pack.items.belt[0] = a.gear.offhand.take();
+    before.changed(&mut a, None);
+    assert!(
+        a.journal.has(Goal::Diamonds),
+        "moving the diamond kept its total unchanged"
+    );
+}
+
+#[test]
 fn a_death_screen_correction_preserves_unrelated_recovery_until_respawn() {
     use crate::life::{AchievementEdit, AchievementSelection::Only};
     for reconnect in [false, true] {
