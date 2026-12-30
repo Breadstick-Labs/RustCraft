@@ -142,7 +142,7 @@ goals! {
     WindJump,"windJump","Launch yourself seven metres with a wind charge",Some(Self::TrialChambers),(22,3);
     HoneySlide,"honeySlide","Slide down the side of a honey block",Some(Self::Adventure),(23,3);
     PowderWalk,"powderWalk","Walk on powder snow in leather boots",Some(Self::Sleep),(24,3);
-    Sleep,"sleep","Sleep in a bed",Some(Self::Adventure),(25,3);
+    Sleep,"sleep","Sleep in a permanent bed",Some(Self::Adventure),(25,3);
     Beacon,"beacon","Activate a beacon",Some(Self::SummonWither),(26,3);
     FullBeacon,"fullBeacon","Power a beacon on a four-tier base",Some(Self::Beacon),(27,3);
     AllPotions,"allPotions","Have all potion effects at once",Some(Self::LocalBrewery),(28,3);
