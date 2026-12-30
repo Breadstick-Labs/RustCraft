@@ -774,6 +774,13 @@ fn the_activation_pulse_counts_all_nearby_players_before_payment() {
         l.time += 1;
         l.channel_effects(&mut w, &mut observer, [18.5, 112., 8.5]);
         assert!(!observer.journal.has(Goal::Beacon));
+        for crawling in [false, true] {
+            let mut below = Explorer::default();
+            below.interaction.crawling = crawling;
+            l.channel_effects(&mut w, &mut below, [8.5, 102., 8.5]);
+            assert_eq!(below.journal.has(Goal::Beacon), !crawling);
+            assert_eq!(below.journal.has(Goal::FullBeacon), !crawling && tier == 4);
+        }
         for owner in [1, 2] {
             let mut near = Explorer {
                 owner,

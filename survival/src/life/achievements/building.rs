@@ -146,18 +146,18 @@ impl Life {
 
     // These events belong to everyone in their respective trigger volumes.
     // Ignore position-only simulation inputs, which carry no authenticated ID.
-    fn witnesses(&mut self, goal: Goal, inside: impl Fn(Point) -> bool) {
-        if let Some((owner, feet)) = self.acting_player
-            && inside(feet)
+    fn witnesses(&mut self, goal: Goal, inside: impl Fn(Point, f32) -> bool) {
+        if let Some((owner, feet, height)) = self.acting_player
+            && inside(feet, height)
         {
             self.achievements.award(owner, goal);
         }
         for slot in &self.growth_slots {
-            if self.acting_player.is_some_and(|(id, _)| id == slot.owner) {
+            if self.acting_player.is_some_and(|(id, ..)| id == slot.owner) {
                 continue;
             }
             if let Some(i) = slot.index
-                && inside(self.growth_players[i])
+                && inside(self.growth_players[i], slot.height)
             {
                 self.achievements.award(slot.owner, goal);
             }
@@ -171,18 +171,20 @@ impl Life {
             _ => return,
         };
         let [width, height, _] = kind.species().dimensions(false);
-        self.witnesses(goal, |p| {
-            overlaps(p, at, width / 2. + reach, -reach, height + reach)
+        self.witnesses(goal, |p, body| {
+            overlaps(p, body, at, width / 2. + reach, -reach, height + reach)
         });
     }
 
     pub(in crate::life) fn crafted_crafter(&mut self, pos: Cell) {
         let at = pos.map(|v| v as f32 + 0.5);
-        self.witnesses(Goal::CrafterCraft, |p| overlaps(p, at, 8.5, -8.5, 8.5));
+        self.witnesses(Goal::CrafterCraft, |p, body| {
+            overlaps(p, body, at, 8.5, -8.5, 8.5)
+        });
     }
 
     pub(crate) fn dragon_respawned(&mut self) {
-        self.witnesses(Goal::RespawnDragon, |p| {
+        self.witnesses(Goal::RespawnDragon, |p, _| {
             dist(p, [0., 128., 0.]) <= 192. * 192.
         });
     }
@@ -202,16 +204,16 @@ impl Life {
                 && !strike.hits(w, e.at)
         });
         if safe {
-            self.witnesses(Goal::SafeLightning, |p| dist(p, at) <= 30. * 30.);
+            self.witnesses(Goal::SafeLightning, |p, _| dist(p, at) <= 30. * 30.);
         }
     }
 }
 
-fn overlaps(feet: Point, at: Point, radius: f32, bottom: f32, top: f32) -> bool {
+fn overlaps(feet: Point, body: f32, at: Point, radius: f32, bottom: f32, top: f32) -> bool {
     (feet[0] - at[0]).abs() < radius + 0.3
         && (feet[2] - at[2]).abs() < radius + 0.3
         && feet[1] < at[1] + top
-        && feet[1] + 1.8 > at[1] + bottom
+        && feet[1] + body > at[1] + bottom
 }
 
 #[cfg(test)]

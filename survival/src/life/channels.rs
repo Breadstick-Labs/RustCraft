@@ -71,7 +71,7 @@ impl Life {
                 && (feet[0] - bx).abs() < 10.3
                 && (feet[2] - bz).abs() < 10.3
                 && feet[1] < by + 5.
-                && feet[1] + 1.8 > by - 9.
+                && feet[1] + a.body_height() > by - 9.
             {
                 a.achieve(crate::progress::Goal::Beacon);
                 if tier == 4 {

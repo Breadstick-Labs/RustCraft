@@ -654,7 +654,7 @@ pub struct Life {
     growth_slots: Vec<BodySlot>,
     // An action can run between world ticks or without a preceding tick.
     #[serde(skip)]
-    acting_player: Option<(u64, Point)>,
+    acting_player: Option<(u64, Point, f32)>,
     #[serde(default)]
     pub mill: Option<mill::Mill>,
     #[serde(default)]
@@ -3307,7 +3307,7 @@ impl Life {
                     && !a.journal.has(crate::progress::Goal::AvoidVibration)
             })
             .map(|_| self.quiet_use(a));
-        self.acting_player = (a.vitals.health > 0).then_some((a.owner, aim.feet));
+        self.acting_player = (a.vitals.health > 0).then_some((a.owner, aim.feet, a.body_height()));
         let mut result = self.resolve_action(w, a, aim, mining, cmd, view.as_ref());
         self.acting_player = None;
         self.achievements.deliver(a);

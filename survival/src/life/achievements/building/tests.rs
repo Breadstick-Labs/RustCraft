@@ -247,6 +247,22 @@ fn every_smithing_template_counts_but_only_eight_distinct_patterns_pay_the_chall
 }
 
 #[test]
+fn constructing_uses_the_acting_players_current_height_before_the_next_tick() {
+    let mut l = Life::default();
+    let mut actor = Explorer::default();
+    let feet = [8.5, 110., 8.5];
+    l.witnesses_at(&[(actor.owner, Some(feet))]);
+    for crawling in [true, false] {
+        actor.interaction.crawling = crawling;
+        // The observed body is still standing. This action supersedes it.
+        l.acting_player = Some((actor.owner, feet, actor.body_height()));
+        l.constructed(Creature::IronGolem, [8.5, 116., 8.5]);
+        l.deliver_progress(&mut actor);
+        assert_eq!(actor.journal.has(Goal::SummonGolem), !crawling);
+    }
+}
+
+#[test]
 fn only_a_complete_iron_frame_rewards_present_witnesses() {
     let mut w = World::new(8);
     let mut l = Life::default();
