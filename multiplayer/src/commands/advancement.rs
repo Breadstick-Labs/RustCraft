@@ -120,6 +120,47 @@ mod tests {
     use crate::commands::{OwnerEdit, solo};
 
     #[test]
+    fn only_cheat_roles_can_discover_and_change_achievement_chat() {
+        use crate::commands::{parse, suggest};
+
+        let case = "gamerule show_advancement_messages false";
+        for role in [
+            Role::Solo,
+            Role::SharedOwner,
+            Role::AdminOnly,
+            Role::Agent,
+            Role::Guest,
+        ] {
+            assert!(parse(case, role).is_err());
+            assert!(suggest("/game", 5, role, &[]).choices.is_empty());
+        }
+        for role in [
+            Role::SoloCheats,
+            Role::CreativeOwner,
+            Role::Operator,
+            Role::Console,
+        ] {
+            assert!(matches!(
+                parse(case, role),
+                Ok(Parsed::AdvancementMessages(Some(false)))
+            ));
+            let query = "/gamerule show_advancement_messages ";
+            assert_eq!(
+                suggest(query, query.len(), role, &[]).choices,
+                ["true", "false"]
+            );
+            let ns = "gamerule minecraft:show_advancement_messages";
+            assert!(matches!(
+                parse(ns, role),
+                Ok(Parsed::AdvancementMessages(None))
+            ));
+            assert!(parse(&format!("{ns} false false"), role).is_err());
+            assert!(parse(&format!("{ns} off"), role).is_err());
+            assert!(parse("gamerule wrong true", role).is_err());
+        }
+    }
+
+    #[test]
     fn every_key_and_every_checklist_step_can_be_selected_without_ambiguity() {
         for &g in GOALS {
             let names = steps(g);

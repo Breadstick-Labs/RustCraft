@@ -94,6 +94,7 @@ RUSTCRAFT_PVP=false
 | `RUSTCRAFT_SLEEP_PERCENTAGE` | Defaults to `100`. Set `--sleep-percentage 50` for at least half the living players in the Overworld, rounded up. Zero still needs one sleeper. Values above 100 disable the skip. Sleep takes 101 ticks per qualifying player. Each bed holds one person. |
 | `RUSTCRAFT_NATURAL_REGENERATION` | New worlds start with `true`. Leave this setting unset to keep the saved rule. Use `--natural-regeneration false` to disable food-based healing and Peaceful recovery of health, food and saturation. Meals, status effects, exhaustion and starvation still apply. |
 | `RUSTCRAFT_ADVANCE_TIME` | `true` by default. Start with `--advance-time false` or set this to `false` to fix the sun at the saved hour. Rest still sets a return point. Animals, furnaces, effects and other simulation timers keep running. Omit the setting to keep the saved rule. |
+| `RUSTCRAFT_SHOW_ADVANCEMENT_MESSAGES` | Defaults to `true`. Set this to `false` or use `--show-advancement-messages false` to silence public achievement announcements. Omit the setting to keep the saved rule. |
 | `RUSTCRAFT_SPAWN_ANIMALS`, `RUSTCRAFT_SPAWN_MONSTERS`, `RUSTCRAFT_PVP` | `true` or `false`. Omitted values keep the saved rules. All three start enabled on new worlds. |
 | `RUSTCRAFT_WATER_SOURCE_CONVERSION`, `RUSTCRAFT_LAVA_SOURCE_CONVERSION` | Set either to `true` to let two nearby sources refill a supported cell, or `false` to disable it. New worlds enable this for water and disable it for lava. Omit a setting to keep its saved value. |
 | `RUSTCRAFT_ACCESS` | `private` generates or reuses the invite unless you supply one. `public` allows anyone with network access to join without an invite. |
@@ -121,19 +122,21 @@ In game start with **/**. In the server terminal omit the slash. Run `help` to c
 
 **Allow Cheats** unlocks restricted slash commands. For desktop or browser singleplayer, set it during world creation or under **Pause → Settings**. This setting follows each save. New and legacy Creative worlds default to on. Survival and Hardcore default to off. Try `/time set night` while offline. Turning cheats off keeps earlier changes.
 
-On a dedicated server or in Host Game, an operator can use `/cheats off` or `/cheats on`. The console accepts the same commands without a slash. The switch applies immediately to everyone, including the console. It is stored in `cheats.rcnet` in the server world folder and defaults to on for compatibility. Disabling cheats blocks `/advancement`, `/time`, `/tp`, `/give`, `/logic` and `/test`. Administration and chat remain available. Enabling cheats never promotes a guest.
+On a dedicated server or in Host Game, an operator can use `/cheats off` or `/cheats on`. The console accepts the same commands without a slash. The switch applies immediately to everyone, including the console. It is stored in `cheats.rcnet` in the server world folder and defaults to on for compatibility. Disabling cheats blocks `/advancement`, `/gamerule`, `/time`, `/tp`, `/give`, `/logic` and `/test`. Administration and chat remain available. Enabling cheats never promotes a guest.
 
 | Role | Commands |
 | --- | --- |
 | Everyone, including offline players | `/help [command]` or `/?`, `/list`, `/me <action>` |
 | Multiplayer guests, shared owners and agents | Also `/tell <player> <message>`, `/msg` and `/w` |
-| Private owner with cheats | Also `/advancement` for yourself and `/time [set] day\|night\|<ticks>` |
+| Private owner with cheats | Also `/advancement` for yourself, `/gamerule show_advancement_messages [true\|false]` and `/time [set] day\|night\|<ticks>` |
 | Private Creative owner with cheats | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
-| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/advancement`, `/cheats on\|off`, `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
+| Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/advancement`, `/gamerule show_advancement_messages [true\|false]`, `/cheats on\|off`, `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
 
 Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. An operator can grant a specific enchanted book by its catalog key. For example, `/give Pat enchanted_book_unbreaking_3` gives Pat one Unbreaking III book. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
 
 RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
+
+**Control achievement announcements.** Use `/gamerule show_advancement_messages` to check the world’s setting. Add `false` to mute shared achievement messages or `true` to announce future awards. Players still get personal notices, journal progress and XP. Turning announcements back on keeps earlier awards quiet. You can also set the rule before sharing a private save.
 
 **Correct achievement progress.** With cheats enabled, use `/advancement grant @s only diamonds` to restore a missed diamond award. In a private game, `@s` means you. On a server, an operator can also target a player by name, full identity key or `@a` for everyone online. The server console needs a named player, key or `@a`. Use the journal keys shown in command completion.
 
