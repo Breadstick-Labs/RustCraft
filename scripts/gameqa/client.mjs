@@ -137,7 +137,7 @@ export function checkDrink(rgb, stage = 'absorption') {
 
 // The saved bit alone cannot prove the player saw a completed row, or
 // that the filter left the remaining goals and controls within reach.
-export function checkJournal(rgb, hidden) {
+export function checkJournal(rgb, hidden, paths = false) {
   if (rgb.length !== viewport.width * viewport.height * 3) throw Error('Expected a 1280x720 journal')
   const pixels = (x, y, width, height, match) => {
     let hits = 0
@@ -157,10 +157,25 @@ export function checkJournal(rgb, hidden) {
       pixels(401, 116, 158, 35, control) < 210 || pixels(584, 116, 140, 35, control) < 260) {
     throw Error('Missing journal heading, controls or completion count')
   }
-  const completed = pixels(420, 176, 245, 28, green)
-  const next = pixels(420, hidden ? 176 : 201, 115, 28, paper)
+  // Keep the text samples clear of the artwork, the next row and the scrollbar.
+  const completed = pixels(455, 176, 248, 26, green)
+  const child = paths && !hidden
+  const x = child ? 443 : 423, y = hidden ? 178 : 205
+  const next = pixels(x + 32, y - 2, 125, 26, paper)
   if (hidden ? completed > 5 : completed < 400) throw Error('Unexpected completed pack row')
   if (next < 135) throw Error('Missing next journal goal')
+  // Both the bundle and oak log have brown pixels inside their 24px
+  // frames. A bare frame or a sprite without its backing must fail.
+  const gray = level => (r, g, b) => Math.max(Math.abs(r - level), Math.abs(g - level), Math.abs(b - level)) <= 4
+  const done = (r, g, b) => Math.abs(r - 54) <= 4 && Math.abs(g - 85) <= 4 && Math.abs(b - 42) <= 4
+  const brown = (r, g, b) => r > 70 && r > g + 9 && g > b + 8
+  const badge = (x, y, fill) => pixels(x, y, 24, 24, gray(139)) >= 50 &&
+    pixels(x + 2, y + 2, 20, 20, fill) >= 110 && pixels(x + 4, y + 4, 16, 16, brown) >= 40
+  if (!hidden && !badge(423, 178, done)) throw Error('Missing completed pack badge')
+  if (!badge(x, y, gray(55))) throw Error('Missing log badge')
+  if (child && (pixels(433, 202, 4, 15, gray(110)) < 18 || pixels(436, 215, 7, 4, gray(110)) < 8)) {
+    throw Error('Missing journal path')
+  }
   return hidden ? 'unfinished' : 'completed'
 }
 
@@ -223,13 +238,18 @@ async function exercise(page, url, sharp, linux) {
     await screen('paused')
     if (expected === 5) {
       await page.mouse.click(548, 370)
-      for (const hidden of [false, true]) {
-        if (hidden) await page.mouse.click(575, 132)
+      async function rows(hidden, paths) {
         await page.mouse.move(935, 250)
         await settle()
         const rgb = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer()
-        journal.push(checkJournal(rgb, hidden))
+        return checkJournal(rgb, hidden, paths)
       }
+      journal.push(await rows(false, false))
+      await page.mouse.click(750, 132)
+      await rows(false, true)
+      // Hide the completed parent and keep its unfinished child at the root.
+      await page.mouse.click(575, 132)
+      journal.push(await rows(true, true))
       await page.keyboard.press('Escape')
       await screen('paused')
     }
