@@ -1,35 +1,6 @@
 //! Charts, instruments and fireworks.
 use super::*;
 
-// Irregular edges interrupt the grooves on this piece of a record.
-pub(super) fn fragment(c: &mut Sprite) {
-    c.stamp(
-        [2, 2],
-        &[
-            b"....33332...",
-            b"..33211112..",
-            b".3211000112.",
-            b"321003330111",
-            b"210131113101",
-            b"10131444130.",
-            b"101245661...",
-            b"1022560.....",
-            b"10120.......",
-            b"202.........",
-            b".0..........",
-        ],
-        &[
-            [15, 22, 34],
-            [35, 48, 59],
-            [61, 78, 89],
-            [107, 127, 143],
-            [19, 106, 114],
-            [65, 224, 204],
-            [190, 255, 245],
-        ],
-    );
-}
-
 // Four finished instruments, matching blank dials, a survey and the
 // sixteen folded explorer charts in landmark order.
 static ROUTES: Sheet = Sheet::new(
@@ -163,74 +134,151 @@ fn mixture(colors: u16) -> Option<Rgb> {
 }
 
 pub(super) fn star(c: &mut Sprite, burst: rustcraft_survival::fireworks::Burst) {
-    let palette = if let Some(base) = mixture(burst.colors) {
-        // Leave the powder in the primary color and use the small sparks
-        // for the optional second dyeing step.
-        [
-            shade(base, 73),
-            shade(base, 164),
-            base,
-            light(base, 87),
-            mixture(burst.fade).unwrap_or_else(|| light(base, 199)),
-        ]
-    } else {
-        [
-            [47, 32, 40],
-            [110, 72, 69],
-            [192, 91, 52],
-            [241, 171, 72],
-            [255, 241, 178],
-        ]
+    use rustcraft_survival::fireworks::Shape;
+    let dye = mixture(burst.colors).unwrap_or([240, 111, 38]);
+    let fuse = mixture(burst.fade).unwrap_or_else(|| light(dye, 138));
+    let palette = [
+        [22, 18, 35],
+        [33, 34, 56],
+        [48, 48, 73],
+        [69, 70, 98],
+        [101, 101, 129],
+        [132, 137, 162],
+        [160, 176, 179],
+        [255, 239, 174],
+        shade(dye, 105),
+        shade(dye, 187),
+        dye,
+        light(dye, 121),
+        light(dye, 180),
+        shade(fuse, 184),
+        fuse,
+        light(fuse, 176),
+    ];
+    c.open.fill(u16::MAX);
+    c.stamp([0, 0], &STAR, &palette);
+    // Press the selected shape into the center of the powder. Changing
+    // the effects keeps the cutout and the transparent gaps intact.
+    let mark: &[&[u8; 5]] = match burst.shapes().next().unwrap_or(Shape::Ball) {
+        Shape::Ball => &[b"88888", b"88a88", b"8aba8", b"88a88", b"88888"],
+        Shape::Large => &[b"8bbb8", b"b888b", b"b8a8b", b"b888b", b"8bbb8"],
+        Shape::Star => &[b"88c88", b"bbabb", b"8bab8", b"8bab8", b"b888b"],
+        Shape::Face => &[b"bb8bb", b"bb8bb", b"88a88", b"8bbb8", b"8b8b8"],
+        Shape::Burst => &[b"b888b", b"8b8b8", b"88a88", b"8b8b8", b"b888b"],
     };
-    c.stamp(
-        [1, 1],
-        &[
-            b"......3.......",
-            b"..4..313..4...",
-            b"....31013.....",
-            b"...2102112....",
-            b".32100412123..",
-            b"3201424301123.",
-            b".31033343103..",
-            b"..213343412...",
-            b"...1243411...4",
-            b"..310102013...",
-            b".32012210123..",
-            b".3113..31113..",
-            b".33...4...33..",
-            b"..............",
-        ],
-        &palette,
-    );
+    c.stamp([5, 6], mark, &palette);
+
+    if burst.trail {
+        c.stamp([3, 11], &[b"..1", b".10", b"0.."], &[fuse, light(fuse, 84)]);
+    }
+    if burst.twinkle {
+        c.stamp([8, 1], &[b".1.", b"101", b".1."], &[fuse, [255, 254, 232]]);
+    }
 }
 
-pub(super) fn rocket(c: &mut Sprite) {
+pub(super) fn rocket(c: &mut Sprite, rocket: rustcraft_survival::fireworks::Rocket) {
+    let paint = mixture(rocket.burst.colors);
+    let dye = paint.unwrap_or([230, 63, 49]);
+    let fade = mixture(rocket.burst.fade).unwrap_or([255, 197, 65]);
+    c.open.fill(u16::MAX);
     c.stamp(
-        [1, 1],
+        [0, 0],
+        &ROCKET,
         &[
-            b".........11110",
-            b"........124210",
-            b".......0122210",
-            b"......03211110",
-            b".....03432000.",
-            b"....0234430...",
-            b"...0122330....",
-            b"011312220.....",
-            b".12341111.....",
-            b"..113012......",
-            b".5.1..1.......",
-            b"56..5.........",
-            b"6.5...........",
-            b"..............",
-        ],
-        &[
-            [64, 33, 40],
-            [147, 44, 52],
-            [232, 77, 58],
-            [201, 170, 137],
-            [255, 240, 199],
-            [248, 136, 40],
-            [255, 219, 116],
+            [50, 25, 39],
+            [86, 19, 33],
+            [142, 31, 46],
+            [187, 37, 52],
+            [220, 59, 59],
+            [244, 92, 71],
+            [255, 139, 89],
+            [255, 226, 164],
+            [66, 55, 67],
+            [116, 92, 93],
+            [163, 147, 131],
+            [210, 198, 175],
+            [247, 240, 216],
+            [255, 252, 237],
+            fade,
+            light(fade, 133),
         ],
     );
+    // One wrap per charge. Only star-bearing rockets have a colored
+    // seal on their nose, even if the chosen dye happens to be red.
+    for i in 0..usize::from(rocket.flight) {
+        c.stamp(
+            [8 - 2 * i, 5 + 2 * i],
+            &[b"2..", b"31.", b".10"],
+            &[shade(dye, 146), dye, light(dye, 35), light(dye, 74)],
+        );
+    }
+    if let Some(color) = paint {
+        c.stamp(
+            [10, 1],
+            &[b"..22.", b".2003", b".1003", b"..33."],
+            &[color, light(color, 100), [255, 240, 142], [78, 27, 36]],
+        );
+    }
+}
+const ROCKET: [&[u8; 16]; 16] = [
+    b"...........00000",
+    b".........0055530",
+    b"........06676420",
+    b".......065443220",
+    b".......017643220",
+    b".......0dccb1220",
+    b"......0dccba120.",
+    b".....0dccba00...",
+    b"..000dccba0.....",
+    b".065dccba0......",
+    b"..044cba0.......",
+    b"...0122210......",
+    b"..0f0.0340......",
+    b".0e0..030.......",
+    b"0d0....0........",
+    b"00..............",
+];
+const STAR: [&[u8; 16]; 16] = [
+    b"................",
+    b"...0.....0......",
+    b"..0e0...0e0.0...",
+    b"...0.00000.0f0..",
+    b"....034fed210.0.",
+    b".0.03679b3210...",
+    b"0e002689bbc310..",
+    b".0025a8889b310..",
+    b"..046888a983210.",
+    b"..03598aaa89110.",
+    b"..024568893210..",
+    b"...02334332100..",
+    b"....01122310.0e0",
+    b"...0.00000...0..",
+    b"..0f0...........",
+    b"...0............",
+];
+
+#[test]
+fn flight_bands_are_cached_and_star_pigments_stay_on_the_wrapper() {
+    use rustcraft_survival::{CraftGrid, fireworks::ROCKET};
+    let mut wraps = std::collections::HashSet::new();
+    for powder in 1..=3 {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack::one(339));
+        grid.slots[1..=powder].fill(Some(Stack::one(289)));
+        let plain = grid.result(true).unwrap();
+        assert_eq!(plain.id, ROCKET);
+        assert!(painted_item(plain).is_none());
+        let [x, y] = origin(plain);
+        let tile = image::imageops::crop_imm(sheet(), x, y, 16, 16).to_image();
+        assert!(wraps.insert(tile.as_raw().clone()));
+        let mut star = CraftGrid::default();
+        star.slots[0] = Stack::dye(4);
+        star.slots[1] = Some(Stack::one(289));
+        grid.slots[4] = star.result(false);
+        let loaded = grid.result(true).unwrap();
+        let art = painted_item(loaded).unwrap();
+        assert_eq!(origin(loaded), [x, y]);
+        assert!(art.pixels().any(|p| p.0[..3] == DYES[11]));
+        assert!(art.pixels().zip(tile.pixels()).all(|(p, q)| p[3] == q[3]));
+    }
 }

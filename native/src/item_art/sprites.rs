@@ -13,7 +13,6 @@ mod bottles;
 mod copper;
 mod eggs;
 mod elixirs;
-mod furniture;
 mod travel;
 pub(crate) use elixirs::{pigment, solution};
 pub(super) use travel::face;
@@ -73,6 +72,11 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         800..=815 => 1152 + u32::from(s.id - 800),
         263 if s.is_variant("charcoal") => 203,
         386 => 973,
+        844 => match s.meta & 3 {
+            1 => 1126,
+            2 => 1127,
+            _ => 1123,
+        },
         842..=846 => 1121 + u32::from(s.id - 842),
         403 => binding::tile(s),
         388 => 247, // No extended duration for instant splash damage.
@@ -203,7 +207,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 704 => rustcraft_survival::life::GoatHorn::ALL
                     .into_iter()
                     .for_each(|horn| paint(horn.stack().meta)),
-                344 => (0..3).for_each(paint),
+                344 | 844 => (0..3).for_each(paint),
                 351 | 355 | 708 => (0..16).for_each(paint),
                 215 | 217 => (0..10).for_each(paint),
                 228 | 254 => (0..4).for_each(paint),
@@ -234,12 +238,17 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
     })
 }
 
-pub(super) fn painted_star(stack: Stack) -> Option<image::RgbaImage> {
-    let rustcraft_survival::Components::FireworkStar(burst) = stack.components()? else {
-        return None;
-    };
+pub(super) fn painted_firework(stack: Stack) -> Option<image::RgbaImage> {
+    use rustcraft_survival::Components;
     let mut sprite = Sprite::default();
-    travel::star(&mut sprite, burst);
+    match stack.components()? {
+        Components::FireworkStar(burst) => travel::star(&mut sprite, burst),
+        Components::FireworkRocket(rocket) if rocket.stars > 0 => {
+            travel::rocket(&mut sprite, rocket)
+        }
+        _ => return None,
+    }
+
     let mut image = image::RgbaImage::new(16, 16);
     paint(&mut image, [0, 0], &sprite);
     Some(image)
@@ -488,7 +497,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         684 | 687 | 688 => ancient::draw(c, id),
         662 => c.cutout(&RELICS, 25),
         298..=317 | 668..=671 | 725..=728 => gear::armor(c, id),
-        321 => fittings::painting(c),
         323 | 600 => inscriptions::board(c, s),
         214 => inscriptions::chain(c),
         254 => copper::chain(c, s.meta as usize % 4),
@@ -563,13 +571,14 @@ fn draw(c: &mut Sprite, s: Stack) {
         380 => fittings::cauldron(c),
         383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
-        2256..=2278 => keepsakes::disc(c, id),
-        817 => travel::fragment(c),
+        321 | 817 | 838 | 839 | 2256..=2278 => keepsakes::draw(c, id),
         800..=815 => sewing::cushion(c, id),
-        838..=839 => furniture::frame(c, id == 839),
         842 => travel::wings(c),
         843 => travel::star(c, Default::default()),
-        844 => travel::rocket(c),
+        844 => travel::rocket(
+            c,
+            rustcraft_survival::fireworks::Rocket::read(s.meta).expect("cached rocket"),
+        ),
         _ => {}
     }
 }
