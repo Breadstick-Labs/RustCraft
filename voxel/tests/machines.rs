@@ -398,11 +398,15 @@ fn only_dust_pointing_at_the_track_drives_rails_and_turns_junctions() {
         place(&mut w, &mut m, track, off);
         place(&mut w, &mut m, wire, RedstoneWire);
         place(&mut w, &mut m, [15, 120, 8], RedstoneBlock);
-        for (tick, connected) in [(0, false), (1, true), (2, false)] {
+        for tick in 0..6 {
+            let connected = tick % 3 == 1;
+            if tick == 3 {
+                place(&mut w, &mut m, branch, Stone);
+            }
             place(
                 &mut w,
                 &mut m,
-                branch,
+                if tick >= 3 { [15, 120, 7] } else { branch },
                 if connected { Air } else { RedstoneWire },
             );
             m.tick(&mut w, tick);

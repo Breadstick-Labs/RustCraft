@@ -213,6 +213,35 @@ impl Node {
         Some(offset(p, d, 1))
     }
 
+    // Use the same rule when sampling power and when a step turns an
+    // adjacent dust arm without changing its strength.
+    fn checks_dust_direction(&self, d: Cell) -> bool {
+        match self.id {
+            23 | 25 | 29 | 33 => self.directed_dust,
+            // A legacy wooden trapdoor can still gauge the wire underneath.
+            96 => self.directed_dust || d[1] == 0,
+            27
+            | 46
+            | 64
+            | 66
+            | 71
+            | 107
+            | 210
+            | 211
+            | 228
+            | 229
+            | 4163
+            | 4275
+            | 4277
+            | 4288
+            | 4320..=4326
+            | 4354..=4366
+            | 4377
+            | 4378 => true,
+            _ => false,
+        }
+    }
+
     fn new(b: Block) -> Self {
         let id = tag(b);
         Self {
@@ -1091,22 +1120,27 @@ impl Machines {
     fn wake_wire_loads(&mut self, p: Cell, mut world: Option<&mut World>) {
         for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
             let q = offset(p, d, 1);
-            if let Some(n) = self.nodes.get(&q)
-                && n.id != 4277
-            {
+            if let Some(n) = self.nodes.get(&q) {
                 // A step can turn a live arm from three cells away. Don't
                 // wake an idle piston on quasi-power or at its front.
-                if n.directed_dust
-                    && matches!(n.id, 23 | 25 | 29 | 33 | 96)
-                    && !(matches!(n.id, 29 | 33) && n.facing == d.map(|v| -v))
-                    && (n.signal > 0
+                let id = n.id;
+                let toward_wire = d.map(|v| -v);
+                // Rail junctions record the last throw instead of a signal.
+                let powered = if id == 66 { n.manual } else { n.signal > 0 };
+                if n.checks_dust_direction(toward_wire)
+                    && !(matches!(id, 29 | 33) && n.facing == toward_wire)
+                    && (powered
                         || world
                             .as_deref()
                             .is_some_and(|w| self.signal(p) > 0 && self.wire_end(w, p, q)))
                 {
-                    self.receivers.insert(q);
+                    self.enqueue(q, id);
                 }
-                continue;
+                // Lamps, droppers and crafters can also conduct the wire's
+                // input to a neighbor, independently of their own output.
+                if !matches!(id, 4277 | 4377 | 4378) {
+                    continue;
+                }
             }
             for e in NEIGHBORS {
                 let r = offset(q, e, 1);
@@ -1238,29 +1272,7 @@ impl Machines {
         if level == 0 || d[1] > 0 || source.is_none_or(|n| n.id != 55) {
             return level;
         }
-        let directional = receiver.is_some_and(|n| match n.id {
-            23 | 25 | 29 | 33 => n.directed_dust,
-            // A legacy wooden trapdoor can still gauge the wire underneath.
-            96 => n.directed_dust || d[1] == 0,
-            27
-            | 46
-            | 64
-            | 71
-            | 107
-            | 210
-            | 211
-            | 228
-            | 229
-            | 4163
-            | 4275
-            | 4277
-            | 4288
-            | 4320..=4326
-            | 4354..=4366
-            | 4377
-            | 4378 => true,
-            _ => false,
-        });
+        let directional = receiver.is_some_and(|n| n.checks_dust_direction(d));
         // A rail junction, dripleaf, command or test marker can sample
         // power without a registered receiver node.
         if (directional
