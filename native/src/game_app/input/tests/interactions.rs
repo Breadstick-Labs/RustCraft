@@ -1054,6 +1054,50 @@ fn held_bundle_repeats_only_until_release_empty_or_slot_change() {
 }
 
 #[test]
+fn held_bundle_keeps_the_pressed_hand_before_the_host_replies() {
+    let bundle = Stack::checked(783, (4 << 6) | 1, 1).unwrap();
+    for hand in Hand::BOTH {
+        let mut s = Session::with_stack(679, 1);
+        match hand {
+            Hand::Main => {
+                // The host still reports the previous offhand brush stroke.
+                s.explorer.interaction.hand = Hand::Off;
+                s.explorer.gear.offhand = s.explorer.pack.items.belt[0].replace(bundle);
+            }
+            Hand::Off => {
+                s.explorer.pack.items.belt[0] = None;
+                s.explorer.gear.offhand = Some(bundle);
+            }
+        }
+        s.frame(vec![secondary(true)]);
+        if hand == Hand::Off {
+            // A pickup fills the slot before the offhand use is acknowledged.
+            s.explorer.pack.items.belt[0] = Some(Stack::one(4));
+        }
+        s.frame(vec![]);
+        assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        s.frame(vec![]);
+        assert!(matches!(s.input.next_command(), Some(Command::RepeatUse)));
+
+        // One withdrawal rotates the ticket. The next empties the bundle.
+        s.explorer.interaction.hand = hand;
+        for meta in [8 << 6, 0] {
+            let updated = Some(Stack::checked(783, meta, 1).unwrap());
+            match hand {
+                Hand::Main => s.explorer.pack.items.belt[0] = updated,
+                Hand::Off => s.explorer.gear.offhand = updated,
+            }
+            s.frame(vec![]);
+            if meta == 0 {
+                assert!(s.input.next_command().is_none());
+            } else {
+                assert!(matches!(s.input.next_command(), Some(Command::RepeatUse)));
+            }
+        }
+    }
+}
+
+#[test]
 fn offhand_brushing_continues_only_when_bread_did_not_start_a_meal() {
     for full in [true, false] {
         let mut s = Session::with_stack(297, 1);
