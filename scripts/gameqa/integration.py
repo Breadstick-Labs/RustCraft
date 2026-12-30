@@ -558,7 +558,8 @@ def check_catalog(profile):
 def check_client(client):
     expected = dict(seed=64, initial=1, selected=5, overlay="inventory", closed=5,
                     journal=["completed", "unfinished"],
-                    saved=5, restored=5, scrolled=6, resaved=6, timer="absorption", award="first drink", drink=3)
+                    saved=5, restored=5, scrolled=6, resaved=6, timer="absorption",
+                    intro="quiet", award="pack", drink=3)
     observations = client["observations"]
     # JSON true compares equal to slot 1 in Python.
     require(client["case"] == "client" and client["ok"] is True and observations == expected

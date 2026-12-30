@@ -87,7 +87,7 @@ export function checkFrame(rgb, expected) {
 
 // A golden apple adds a row of hearts and a timer above the belt. On
 // short touch screens the two-line Drink hint must move above the sight.
-export function checkDrink(rgb, after = false) {
+export function checkDrink(rgb, stage = 'absorption') {
   if (rgb.length !== 320 * 240 * 3) throw Error('Expected a 320×240 RGB frame')
   const count = (x, y, w, h, match) => {
     let hits = 0
@@ -109,29 +109,29 @@ export function checkDrink(rgb, after = false) {
       throw Error('Obscured absorption timer')
     }
   }
-  if (after) {
-    // The timer strip, achievement and renewed action hint must be
-    // independently legible. A single visible label cannot satisfy all three.
+  const award = stage === 'pack'
+  if (stage !== 'absorption') {
+    // The omen strip, a real pack award and the renewed action hint have
+    // separate rows. The first drink itself must leave the award row clear.
     const light = (r, g, b) => r > 136 && g > 145 && b > 150 && Math.abs(r - b) < 45
     for (const x of [8, 104]) {
       if (count(x, 49, 52, 12, light) < 20 || count(x, 49, 52, 12, dark) < 180) {
         throw Error('Missing omen timer')
       }
     }
-    for (const x of [118, 160]) {
-      if (count(x, 63, 42, 13, light) < 14 || count(x, 63, 42, 13, dark) < 190) {
-        throw Error('Hidden first drink achievement')
-      }
-    }
+    const halves = [132, 160].map(x =>
+      count(x, 63, 28, 13, light) >= 14 && count(x, 63, 28, 13, dark) >= 145)
+    if (award && !halves.every(Boolean)) throw Error('Hidden pack achievement')
+    if (!award && halves.every(Boolean)) throw Error('Unexpected first drink banner')
   }
   // The renewed hint uses a narrower panel while sharing space with the award.
-  const [left, width, height] = after ? [114, 90, 12] : [108, 100, 13]
-  for (const y of after ? [88, 100] : [82, 95]) {
+  const [left, width, height] = award ? [114, 90, 12] : [108, 100, 13]
+  for (const y of award ? [88, 100] : [82, 95]) {
     if (count(left, y, width, height, ink) < 18 || count(left, y, width, height, dark) < 650) {
       throw Error('Missing Drink hint above sight')
     }
   }
-  return after ? 'first drink' : 'absorption'
+  return stage
 }
 
 
@@ -292,8 +292,10 @@ async function exercise(page, url, sharp, linux) {
           ? JSON.rawJSON(context.source) : v)
       const { explorer, player } = world.info
       player.pitch = 0.9
-      // Separate slots stop repeat-use after the first drink. Keep a second
-      // action prompt visible while the first achievement is on screen.
+      // The two desktop saves already proved the pack award persisted.
+      // Leave it unearned for the touch player to trigger on demand.
+      explorer.journal.earned &= ~1
+      // Separate slots stop repeat-use and provide a second action prompt.
       explorer.pack.items.belt[1] = { id: 677, count: 1, meta: { material: 4 } }
       explorer.pack.items.belt[2] = { id: 677, count: 1, meta: { material: 4 } }
       explorer.gear.absorption = { points: 4, ticks: 0, regular_ticks: 2000 }
@@ -354,13 +356,19 @@ async function exercise(page, url, sharp, linux) {
   await settle()
   if (!await use.isVisible() || await use.textContent() !== 'Drink') throw Error('Missing second Drink action')
   const after = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
+  const intro = checkDrink(after, 'quiet')
+  await page.getByRole('button', { name: 'Inventory' }).tap()
+  await screen('inventory')
+  await page.keyboard.press('Escape')
+  await screen('solo')
+  const notice = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
   if (linux) await page.evaluate(() => { delete performance.now })
-  const award = checkDrink(after, true)
+  const award = checkDrink(notice, 'pack')
   await page.setViewportSize(viewport)
   await settle()
   const drink = await save(3, true)
 
-  return { timer, award, drink, seed, initial, selected, overlay, closed, journal, saved, restored, scrolled, resaved }
+  return { timer, intro, award, drink, seed, initial, selected, overlay, closed, journal, saved, restored, scrolled, resaved }
 }
 
 async function run(args) {
