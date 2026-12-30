@@ -13,8 +13,7 @@ function stationSheet(top, belt) {
   return {
     at: (x, y) => [376 + x * 3, top + y * 3],
     belt: index => [424 + index * 54, belt],
-    recipes: [785, top - 20],
-    done: [854, top - 20],
+    recipes: [866, top - 20],
   }
 }
 const packMenu = stationSheet(130, 562)
@@ -1471,8 +1470,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
     await page.mouse.click(x, 686)
     await frames(page)
   }
-  // Hit the interior of Done even when the hotbar hint wraps onto a second line.
-  await page.mouse.click(640, 501)
+  await page.keyboard.press('Escape')
   await screen(page, 'solo')
   await page.mouse.move(640, 48)
   await page.keyboard.down('Alt')
@@ -2131,7 +2129,7 @@ test.describe('touch controls', () => {
     await screen(page, 'inventory')
     await expect(page.locator('#touch')).toBeHidden()
     await tap(218, 123) // first stack
-    await tap(430, 295) // Done
+    await tap(636, 80) // Close the Creative inventory
     await screen(page, 'solo')
 
     // Dispatch real simultaneous touches. Playwright's touchscreen.tap alone
@@ -2280,12 +2278,12 @@ test.describe('touch controls', () => {
     await tap(47, 500)
     await tap(232, 242)
     // Browse a 3×3 recipe and its stick ingredient while the log is in
-    // the 2×2 grid. Done must return to the same pending plank result.
+    // the 2×2 grid. The book must return to the same pending plank result.
     await tap(249, 333) // Recipe book
     await tap(101, 394) // Wooden pickaxe
     await tap(148, 344) // Stick
     await tap(48, 100) // Back
-    await tap(332, 102) // Done
+    await tap(348, 102) // Close the recipe book
     await screen(page, 'inventory')
     await tap(348, 263) // Carry four planks
     await hold(232, 242, 850, 6) // Hold to place just one
@@ -3093,7 +3091,7 @@ test('recipe search accepts a second food query at the previous caret', async ({
     await frames(page, 6)
   }
   const input = page.locator('body > input[type=text]')
-  await click(839, 165) // Recipes
+  await click(854, 165) // Recipe book
   await click(512, 163)
   await expect(input).toBeFocused()
   await page.keyboard.type('Pumpkin Pie')
@@ -3398,7 +3396,7 @@ test('horse gear, seat and steering survive an IndexedDB restart', async ({ page
     await frames(page)
   }
   await page.screenshot({ path: test.info().outputPath('horse-gear.png') })
-  await page.mouse.click(...workMenu.done)
+  await page.keyboard.press('Escape')
   await screen(page, 'solo')
   await saveAndLeave(page)
   const before = (await savedWorld(page)).info

@@ -89,24 +89,6 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     );
 }
 
-pub(super) fn recipes(ui: &mut egui::Ui) -> bool {
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = egui::vec2(4., 2.);
-        let response = ui.add_sized(
-            [74., 28.],
-            egui::Button::new(
-                egui::RichText::new("Recipes")
-                    .strong()
-                    .size(15.)
-                    .color(crate::game_app::theme::GOLD),
-            ),
-        );
-        crate::game_app::control_edges(&response, ui);
-        response.clicked()
-    })
-    .inner
-}
-
 fn equipment(
     ui: &mut egui::Ui,
     wardrobe: &crate::skin::Wardrobe,
@@ -289,6 +271,58 @@ fn enchant_offer(
     button.rect
 }
 
+fn station_header(
+    ui: &mut egui::Ui,
+    title: &str,
+    station: &Station,
+    kiln: Option<Block>,
+    touch: bool,
+    guide: &mut Option<guide::Guide>,
+    actions: &mut sweep::Grid,
+) {
+    let table = matches!(station, Station::Table(_));
+    let beacon = matches!(station, Station::Beacon(_));
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 30.),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            let small = ui.available_width() < 300.;
+            let font = if small {
+                13.
+            } else {
+                (9. * classic::scale(ui.ctx())).clamp(16., 22.)
+            };
+            ui.label(
+                egui::RichText::new(title)
+                    .size(font)
+                    .strong()
+                    .color(classic::INK),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if beacon {
+                    ui.spacing_mut().button_padding.x = 3.;
+                    let cancel = ui.add_sized(
+                        [58., 30.],
+                        egui::Button::new(egui::RichText::new("Cancel").size(15.)),
+                    );
+                    crate::game_app::control_edges(&cancel, ui);
+                    if cancel.clicked() {
+                        actions.cmd = Some(Command::Close);
+                    }
+                } else if touch && menu_icon::close(ui, "Close station") {
+                    actions.cmd = Some(Command::Close);
+                }
+                if (table || kiln.is_some()) && menu_icon::book(ui, "Recipes") {
+                    *guide = Some(match kiln {
+                        Some(block) => guide::Guide::kiln(block),
+                        None => guide::Guide::new(),
+                    });
+                }
+            });
+        },
+    );
+}
+
 pub(super) fn panel(
     ctx: &egui::Context,
     actor: &Explorer,
@@ -362,60 +396,18 @@ pub(super) fn panel(
                 let pack = matches!(actor.station, Station::Pack);
                 let table = matches!(actor.station, Station::Table(_));
                 if !pack {
-                    let cooking = matches!(actor.station, Station::Furnace(_))
-                        && furnace
-                            .is_some_and(|(block, _)| matches!(block.launch_id(), 61 | 62 | 4295));
-                    ui.horizontal(|ui| {
-                        let show_guide = cooking || table;
-                        let small = ui.available_width() < 300.;
-                        let title = match (small, &actor.station) {
-                            (true, Station::Table(_)) => "Table",
-                            _ => title,
-                        };
-                        let width = ui.available_width() - 61. - if show_guide { 77. } else { 0. };
-                        let font = if small {
-                            13.
-                        } else {
-                            (9. * unit).clamp(16., 22.)
-                        };
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width, 30.),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.set_width(width);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(title)
-                                            .size(font)
-                                            .strong()
-                                            .color(classic::INK),
-                                    )
-                                    .wrap(),
-                                );
-                            },
-                        );
-                        if show_guide && recipes(ui) {
-                            panel.guide = Some(if cooking {
-                                guide::Guide::cooking()
-                            } else {
-                                guide::Guide::new()
-                            });
-                        }
-                        let close = if matches!(actor.station, Station::Beacon(_)) {
-                            "Cancel"
-                        } else {
-                            "Done"
-                        };
-                        ui.spacing_mut().button_padding.x = 3.;
-                        let done = ui.add_sized(
-                            [58., 30.],
-                            egui::Button::new(egui::RichText::new(close).size(15.)),
-                        );
-                        crate::game_app::control_edges(&done, ui);
-                        if done.clicked() {
-                            actions.cmd = Some(Command::Close);
-                        }
-                    });
+                    let kiln = furnace
+                        .filter(|_| matches!(actor.station, Station::Furnace(_)))
+                        .map(|(block, _)| block);
+                    station_header(
+                        ui,
+                        title,
+                        &actor.station,
+                        kiln,
+                        touch,
+                        &mut panel.guide,
+                        &mut actions,
+                    );
                 }
                 if let Some(mode) = tap.as_deref_mut() {
                     ui.horizontal(|ui| mode.controls(ui, actor.pack.cursor.is_some()));
