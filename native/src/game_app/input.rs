@@ -10,7 +10,7 @@ use eframe::egui::{self, Key};
 use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
-    life::{Command, Explorer, Station, combat, consumable_stack},
+    life::{Command, Explorer, Hand, Station, combat, consumable_stack},
     placement,
     progress::Mode,
 };
@@ -104,7 +104,7 @@ pub(super) struct PlayInput {
     ordinary_press: Option<bool>,
     repeat_placement: bool,
     brushing: bool,
-    emptying_bundle: bool,
+    bundle_hand: Option<Hand>,
     pub(super) scoping: bool,
     meal_buttons: u8,
     wheel_remainder: f32,
@@ -176,7 +176,7 @@ impl PlayInput {
         self.meal_buttons = 0;
         self.repeat_placement = false;
         self.brushing = false;
-        self.emptying_bundle = false;
+        self.bundle_hand = None;
         self.scoping = false;
         self.use_edges.clear();
         self.placement = Default::default();
@@ -224,7 +224,7 @@ impl PlayInput {
     }
 
     pub(super) fn repeating_use(&self) -> bool {
-        self.brushing || self.emptying_bundle
+        self.brushing || self.bundle_hand.is_some()
     }
 
     /// Preserve press/release order when several input frames fit into one tick.
@@ -440,13 +440,14 @@ impl PlayInput {
             let end_meal = explorer.interaction.eating()
                 || self.meal_buttons != 0
                 || matches!(self.use_edges.front(), Some((Command::EndMeal, _)));
-            let end_hold = self.scoping || explorer.using_spyglass(slot) || self.emptying_bundle;
+            let end_hold =
+                self.scoping || explorer.using_spyglass(slot) || self.bundle_hand.is_some();
             self.use_edges.clear();
             self.meal_buttons = 0;
             self.weapon_pressed = false;
             self.repeat_placement = false;
             self.brushing = false;
-            self.emptying_bundle = false;
+            self.bundle_hand = None;
             self.scoping = false;
             if end_hold && selected == slot && self.command.is_none() {
                 // A scroll away and back in one draw never changes the host's slot.
@@ -568,7 +569,7 @@ impl PlayInput {
             self.weapon_pressed = false;
             self.meal_buttons = 0;
             self.brushing = false;
-            self.emptying_bundle = false;
+            self.bundle_hand = None;
             self.scoping = false;
             self.ordinary_press = None;
             self.repeat_placement = false;
@@ -754,7 +755,7 @@ impl PlayInput {
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.brushing = false;
-            self.emptying_bundle = false;
+            self.bundle_hand = None;
             self.scoping = false;
             self.ordinary_press = None;
             self.placement = Default::default();
@@ -830,7 +831,8 @@ impl PlayInput {
         // Keep the meal's single Use/release pair. If hunger gives the
         // offhand priority, also start its held action.
         let target = explorer.targeting_stack(slot);
-        let fallback = gesture == UseGesture::Meal && target != explorer.pack.items.belt[slot];
+        let offhand = target != explorer.pack.items.belt[slot];
+        let fallback = gesture == UseGesture::Meal && offhand;
         let fresh = self.pad.hit(gamepad::LT) || use_edge.is_some();
         let pressed = !self.mine_held
             && (fallback
@@ -839,32 +841,32 @@ impl PlayInput {
                     UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
                 ))
             && fresh;
+        let holding_use = !cancelled
+            && !self.mine_held
+            && !explorer.interaction.resting()
+            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
         // A main-hand scope uses the held press/release queue. Only the
         // server knows if a chest or a creature claimed that press first.
         let scope = target.is_some_and(|s| s.id == combat::SPYGLASS);
-        self.scoping = !cancelled
-            && !self.mine_held
-            && !explorer.interaction.resting()
-            && (scope && fresh || self.scoping && (scope || explorer.using_spyglass(slot)))
-            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
+        self.scoping = holding_use
+            && (scope && fresh || self.scoping && (scope || explorer.using_spyglass(slot)));
+        // Several frames can see the previous interaction hand before
+        // the host processes Use. Follow the hand chosen on this press.
+        // The host verifies the bundle's new ticket after each withdrawal.
+        let hand = if fresh {
+            Some(if offhand { Hand::Off } else { Hand::Main })
+        } else {
+            self.bundle_hand
+        };
+        self.bundle_hand = hand.filter(|&hand| {
+            holding_use
+                && explorer
+                    .stack_in(hand, slot)
+                    .is_some_and(|s| s.is_bundle() && s.meta != 0)
+        });
         let using_stack = explorer.targeting_for_use(slot, !pressed);
-        // Reuse the held press/release queue. The host arms repeats only
-        // after a successful withdrawal and verifies each replacement ticket.
-        self.emptying_bundle = !cancelled
-            && !self.mine_held
-            && !explorer.interaction.resting()
-            && (fresh || self.emptying_bundle)
-            && explorer
-                .targeting_for_use(slot, !fresh)
-                .is_some_and(|s| s.is_bundle() && s.meta != 0)
-            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
         let brush = using_stack.is_some_and(|s| s.id == 679);
-        self.brushing = brush
-            && !cancelled
-            && !self.mine_held
-            && !explorer.interaction.resting()
-            && (pressed || self.brushing)
-            && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
+        self.brushing = holding_use && brush && (pressed || self.brushing);
         let repeatable =
             !explorer.interaction.resting() && using_stack.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
