@@ -100,7 +100,11 @@ impl Desktop {
         } else {
             slots
         };
-        self.journal.advance(slots, Instant::now());
+        if let Some(cue) = self.journal.advance(slots, Instant::now())
+            && self.gameplay_audio()
+        {
+            self.audio.journal(cue, self.prefs.sound);
+        }
         if locked {
             return;
         }

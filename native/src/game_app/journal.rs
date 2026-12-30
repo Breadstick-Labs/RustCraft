@@ -1,7 +1,8 @@
 //! Player statistics and achievement notifications.
 use super::Desktop;
+use crate::audio::JournalCue;
 use eframe::egui::{self, Color32};
-use rustcraft_survival::progress::{Completed, GOALS, Goal, Progress};
+use rustcraft_survival::progress::{AchievementKind, Completed, GOALS, Goal, Progress};
 use std::{collections::VecDeque, time::Duration};
 use web_time::Instant;
 
@@ -23,6 +24,7 @@ struct Notice {
     goal: Goal,
     label: String,
     elapsed: Duration,
+    shown: bool,
 }
 
 impl Journal {
@@ -60,6 +62,7 @@ impl Journal {
                     goal: g,
                     label: format!("{} · {}", g.kind().notice(), g.title()),
                     elapsed: Duration::ZERO,
+                    shown: false,
                 });
             }
         }
@@ -67,13 +70,14 @@ impl Journal {
 
     /// Pause the display clock while a menu, hidden HUD or another notice
     /// owns the screen. Never mark a second award seen without queuing it.
-    pub(super) fn advance(&mut self, slots: usize, now: Instant) {
+    pub(super) fn advance(&mut self, slots: usize, now: Instant) -> Option<JournalCue> {
         if slots == 0 {
             self.visible = 0;
             self.recipe_visible = false;
             self.last_visible = None;
-            return;
+            return None;
         }
+        let mut cue = None;
         // Charge only notices that were actually on screen last frame.
         // A batch can have different ages, especially after a resize.
         if let Some(previous) = self.last_visible.replace(now) {
@@ -95,10 +99,24 @@ impl Journal {
                 .is_some_and(|n| n.elapsed >= Duration::from_secs(5))
             {
                 self.pending.pop_front();
+                cue = Some(JournalCue::Hide);
             }
         }
         self.visible = slots.min(self.pending.len());
         self.recipe_visible = self.visible < slots && self.recipe_elapsed.is_some();
+        // Sound only on first display, even when the HUD is hidden and
+        // restored at the same instant. Prefer one challenge cue per batch.
+        for notice in self.pending.iter_mut().take(self.visible) {
+            if !notice.shown {
+                notice.shown = true;
+                if notice.goal.kind() == AchievementKind::Challenge {
+                    cue = Some(JournalCue::Challenge);
+                } else if cue != Some(JournalCue::Challenge) {
+                    cue = Some(JournalCue::Show);
+                }
+            }
+        }
+        cue
     }
 
     pub(super) fn messages(&self) -> impl Iterator<Item = &str> {
