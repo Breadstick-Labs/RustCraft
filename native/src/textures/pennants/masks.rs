@@ -6,6 +6,28 @@ use rustcraft_survival::Stack;
 // per pixel, with the even pixel in the low half. See voxel.wgsl.
 pub(crate) const MASKS: [u32; 768] = masks();
 
+// The seven- and eight-layer outpost flag has a fixed prefix. Let the
+// black fess and the cyan lozenge meet in a stepped brow at this scale.
+// The light gray roundel still peeks through at the bridge of the nose.
+// Encode dye + 1 in five spare bits of the stencil halfword. Zero keeps
+// the loom result, including the replaceable outer border.
+const fn brow(x: usize, y: usize) -> u32 {
+    const STITCHES: [&[u8; 6]; 9] = [
+        b"778888", b"ff7788", b"fff778", b"00fff8", b"0099ff", b"00999f", b"809997", b"888877",
+        b"888877",
+    ];
+    if y < 14 || y > 22 || x < 2 || x > 13 {
+        return 0;
+    }
+    let col = if x < 8 { x } else { 15 - x };
+    let ink = STITCHES[y - 14][col - 2];
+    if ink == b'f' {
+        16
+    } else {
+        (ink - b'0') as u32 + 1
+    }
+}
+
 const fn masks() -> [u32; 768] {
     let mut table = [0; 768];
     let mut i = 0;
@@ -88,6 +110,7 @@ const fn masks() -> [u32; 768] {
             table[512 + i / 2] |= (sigils[s] as u32) << (s + i % 2 * 16);
             s += 1;
         }
+        table[512 + i / 2] |= brow(i % 16, i / 16) << (10 + i % 2 * 16);
         i += 1;
     }
     table
@@ -130,6 +153,14 @@ pub(crate) fn colors(stack: Stack) -> [u8; 512] {
             }
         }
     }
+    if stack.is_ominous_banner() && stack.banner_layers().count() >= 7 {
+        for (i, pixel) in result.iter_mut().enumerate() {
+            let ink = brow(i % 16, i / 16);
+            if ink != 0 {
+                *pixel = ink as u8 - 1;
+            }
+        }
+    }
     result
 }
 
@@ -137,6 +168,28 @@ pub(crate) fn colors(stack: Stack) -> [u8; 512] {
 mod tests {
     use super::*;
     use rustcraft_survival::stations::{STENCILS, stencil_pattern, weave};
+
+    #[test]
+    fn outpost_eyes_match_the_gpu_stitches_until_the_roundel_washes_out() {
+        let flag = Stack::ominous_banner();
+        let seven = flag.wash_banner().unwrap();
+        let six = seven.wash_banner().unwrap();
+        let plain = colors(six);
+        assert_eq!(plain[14 * 16 + 3], 8);
+        for stack in [flag, seven] {
+            let bolt = colors(stack);
+            for (i, &dye) in bolt.iter().enumerate() {
+                let thread = MASKS[512 + i / 2] >> (10 + i % 2 * 16) & 31;
+                if thread != 0 {
+                    assert_eq!(dye, (thread - 1) as u8);
+                    assert_eq!(dye, bolt[i ^ 15]);
+                }
+            }
+            assert_eq!(bolt[14 * 16 + 3], 7);
+            assert_eq!(bolt[16 * 16 + 4], 15);
+            assert_eq!(bolt[19 * 16 + 4], 9);
+        }
+    }
 
     #[test]
     fn every_stencil_and_dye_matches_its_gpu_halfword_in_all_six_layers() {
