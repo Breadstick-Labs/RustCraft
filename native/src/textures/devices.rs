@@ -41,12 +41,17 @@ pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
     let v = y.min(15 - y);
     let rim = u.min(v);
     match id {
-        34 | 36 => match (u, v) {
-            (1, 1) => BRASS,
-            (0, _) | (_, 0) => DARK,
-            (1, _) => IRON,
-            _ => workshop::plank(x, y),
-        },
+        34 => super::MACHINERY.opaque(
+            match face {
+                0 => 1,
+                1 => 5,
+                _ => 4,
+            },
+            x,
+            y,
+        ),
+        36 => super::MACHINERY.opaque(if face == 0 { 7 } else { 6 }, x, y),
+
         63 | 68 => match (u, y) {
             (1, 7..=8) => DARK,
             (_, 0 | 7 | 15) => [126, 76, 43],

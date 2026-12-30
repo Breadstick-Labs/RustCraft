@@ -1572,6 +1572,7 @@ fn mesh_groups(
     enum Surface {
         Regular(Block),
         SnowySoil,
+        Extended(Block),
     }
     let empty = (Surface::Regular(Block::Air), 0u8, 0u8);
     let size = [WIDTH, column.occupied_height(), WIDTH];
@@ -1798,6 +1799,13 @@ fn mesh_groups(
                         && read([p[0], p[1] + 1, p[2]]).is_snow_cover()
                     {
                         Surface::SnowySoil
+                    } else if matches!(block.launch_id(), 29 | 33)
+                        && let Some(d) = block.device_front()
+                        && read(std::array::from_fn(|i| p[i] + d[i])).head_direction() == Some(d)
+                    {
+                        // The contact plate travels with the head across the
+                        // join. Expose the stationary housing and shaft socket.
+                        Surface::Extended(block)
                     } else {
                         Surface::Regular(block)
                     };
@@ -1836,7 +1844,7 @@ fn mesh_groups(
                     let (surface, light, occlusion) = face;
                     let block = match surface {
                         Surface::Regular(Block::Air) => continue,
-                        Surface::Regular(block) => block,
+                        Surface::Regular(block) | Surface::Extended(block) => block,
                         Surface::SnowySoil => Block::Dirt,
                     };
                     let mut width = 1;
@@ -1866,10 +1874,22 @@ fn mesh_groups(
                             pack_tile(crate::textures::frost::SNOWY_SOIL),
                         )
                     } else {
-                        (
-                            color(block, axis, positive),
-                            face_tile(block, face_index(block, axis, positive)),
-                        )
+                        let face = face_index(block, axis, positive);
+                        let tile = if matches!(surface, Surface::Extended(_)) && face != 2 {
+                            face_tile(Block::MovingPiston, face)
+                        } else if matches!(block.launch_id(), 29 | 33)
+                            && face == 0
+                            && let Some(d) = block.device_front()
+                        {
+                            pack_tile(crate::textures::automation::collar(
+                                block.launch_id(),
+                                d,
+                                axis == 1,
+                            ))
+                        } else {
+                            face_tile(block, face)
+                        };
+                        (color(block, axis, positive), tile)
                     };
                     let out = if block.is_water()
                         || matches!(block.launch_id(), 79 | 181 | 238 | 253 | 4227 | 4385 | 4386)

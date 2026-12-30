@@ -180,6 +180,9 @@ mod tests {
                         let mut vertices = vec![];
                         let [dx, dy, dz, flag] = stroke.draw(&mut vertices);
                         assert_eq!(vertices.len(), 72);
+                        for rod in &vertices[36..] {
+                            assert_eq!(terrain::tile_index(rod.tile), 34 * 3 + 2);
+                        }
                         assert_eq!(flag, 0.);
                         let tile = u32::from(motor.launch_id()) * 3 + 1;
                         let mut plate = vertices
