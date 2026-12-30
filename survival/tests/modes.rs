@@ -383,3 +383,41 @@ fn hardcore_does_not_accept_a_respawn_request() {
             .is_some()
     );
 }
+
+#[test]
+fn location_checks_restart_on_respawn_but_keep_the_clock_through_a_save_and_portal() {
+    use rustcraft_survival::travel::Dimension;
+    use rustcraft_voxel::Generator;
+
+    let mut world = World::new(9);
+    let mut nether = World::with_generator(9, Generator::CURRENT.nether());
+    let feet = [0.5, 116., 0.5];
+    world.set(0, 115, 0, Block::PowderSnow);
+    for offset in 0..20 {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.journal.ticks = 100 + offset;
+        a.vitals.health = 0;
+        life.act(&mut world, &mut a, aim(), false, Some(Command::Respawn));
+        assert!(a.vitals.health > 0);
+        a.gear.armor[3] = Some(Stack::one(301));
+        for _ in 0..19 {
+            life.tick_actor(&mut world, &mut a, feet, false);
+        }
+        assert_eq!(a.journal.count(Goal::OverworldTour), 0, "offset {offset}");
+        assert!(!a.journal.has(Goal::PowderWalk));
+        let mut a: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+        life.tick_actor(&mut world, &mut a, feet, false);
+        assert_eq!(a.journal.count(Goal::OverworldTour), 1);
+        assert!(a.journal.has(Goal::PowderWalk));
+        assert_eq!(a.journal.ticks, 120 + offset);
+
+        for _ in 0..19 {
+            life.tick_actor(&mut world, &mut a, feet, false);
+        }
+        a.journey.teleported(Dimension::Nether);
+        life.tick_actor(&mut nether, &mut a, [0.5, 75., 0.5], false);
+        assert_eq!(a.journal.count(Goal::NetherTour), 1);
+        assert_eq!(a.journal.ticks, 140 + offset);
+    }
+}
