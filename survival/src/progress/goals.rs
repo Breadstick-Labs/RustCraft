@@ -82,7 +82,7 @@ goals! {
     SnifferEgg,"snifferEgg","Obtain a sniffer egg",Some(Self::Eat),(22,0);
     DragonBreath,"dragonBreath","Collect dragon breath",Some(Self::DragonKill),(23,0);
     DragonEgg,"dragonEgg","Collect the dragon egg",Some(Self::DragonKill),(24,0);
-    SalvageSherd,"salvageSherd","Excavate a ruin and collect a pottery sherd",Some(Self::Adventure),(25,0);
+    SalvageSherd,"salvageSherd","Brush buried loot and collect a pottery sherd",Some(Self::Adventure),(25,0);
 
     Adventure,"adventure","Defeat a creature or fall in combat",None,(10,1);
     Monsters,"monsters","Defeat every kind of monster",Some(Self::Enemy),(11,1);
