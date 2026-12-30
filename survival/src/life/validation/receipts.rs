@@ -17,6 +17,29 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
 }
 
 #[test]
+fn opening_a_chest_leaves_the_inventory_milestone_for_the_pack() {
+    let mut w = World::with_generator(11, Generator::End);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    w.set(0, 116, -2, Block::Chest);
+    let aim = Aim {
+        hit: Some((SITE, [0, 116, -1])),
+        ..AIM
+    };
+    l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+    assert_eq!(a.station, Station::Chest(SITE));
+    act(&mut l, &mut w, &mut a, Command::Close);
+    assert!(!a.journal.has(Goal::Pack));
+    act(&mut l, &mut w, &mut a, Command::Inventory);
+    assert_eq!(a.station, Station::Pack);
+    assert!(a.journal.has(Goal::Pack));
+    act(&mut l, &mut w, &mut a, Command::Close);
+    let restored: Explorer = reload(&a);
+    assert!(restored.journal.has(Goal::Pack));
+    restored.gear.assert_xp(0);
+}
+
+#[test]
 fn a_changed_slot_checks_its_own_item_and_every_complete_set() {
     let mut a = Explorer {
         station: Station::Pack,

@@ -219,6 +219,7 @@ fn levitation_is_one_continuous_effect_and_lava_one_continuous_mount() {
         }
         life.explore(&w, &mut a, [0., y, 0.], Descent::default(), None);
         assert_eq!(a.journal.has(Goal::Levitate), done);
+        a.gear.assert_xp(if done { 50 } else { 0 });
         a.reset_fall();
         a = reload(&a);
     }

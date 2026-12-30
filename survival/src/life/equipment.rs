@@ -229,6 +229,18 @@ impl Gear {
             self.levels += 1;
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn assert_xp(&self, points: u32) {
+        let mut expected = Self::default();
+        expected.gain(points);
+        assert_eq!(
+            (self.levels, self.progress),
+            (expected.levels, expected.progress),
+            "expected {points} XP"
+        );
+    }
+
     pub fn active(&self, e: Effect) -> Option<u8> {
         self.effects
             .iter()
