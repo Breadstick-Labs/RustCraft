@@ -106,7 +106,7 @@ impl Pursuit {
         match (kind, self.style) {
             (Creature::Drowned, Style::Cast(ShotKind::Trident)) => Some(ShotKind::Trident),
             (Creature::Frostbite, Style::Cast(ShotKind::IceBall))
-                if d <= 16. && d > if self.throw.is_some() { 3. } else { 4. } =>
+                if d <= 16. && d >= if self.throw.is_some() { 3. } else { 5. } =>
             {
                 Some(ShotKind::IceBall)
             }
@@ -118,9 +118,9 @@ impl Pursuit {
             return 40;
         }
         match difficulty {
-            Difficulty::Normal => 20 + (d * 1.25) as u16,
-            Difficulty::Hard => 14 + d as u16,
-            _ => 60,
+            Difficulty::Easy => 60,
+            Difficulty::Hard => 15 + (d * 15. / 16.) as u16,
+            Difficulty::Normal | Difficulty::Peaceful => 20 + (d * 1.25) as u16,
         }
     }
     const WALK_SPEED: f32 = 0.11652;
@@ -555,14 +555,16 @@ impl Brain {
             if left == 0 {
                 // A missed release must wind up again, even if the obstruction
                 // disappears on the following world tick.
-                if visible && now >= self.next_attack {
+                // Ice balls have their own windup. A retreating target can
+                // draw a throw before the Frostbite can swing again.
+                if visible && (kind == ShotKind::IceBall || now >= self.next_attack) {
                     let start = above(me.at, me.eye_height() - 0.1);
                     let target = above(h.last, mark.height / 3.);
                     let rise = if kind == ShotKind::Trident { 0.2 } else { 0.12 };
                     let velocity = archery::launch(start, target, difficulty, s.draw(w), rise);
                     actions.push(Action::Shot(start, velocity, kind, me.id));
                     self.release = Some((now, above(h.eye, -1.62)));
-                    self.next_attack = now + 10;
+                    self.next_attack = self.next_attack.max(now + 10);
                 }
                 left = interval;
             }
@@ -691,6 +693,9 @@ impl Brain {
             self.plan.until = now;
             self.next_attack = now + 1;
         }
+        if self.kind == Creature::Frostbite {
+            self.next_attack = now + 30;
+        }
         if self.kind == Creature::Ravager {
             self.ravager_bite = self.ravager_recovery.is_none().then_some(29);
             self.next_attack = now + 29;
@@ -736,4 +741,19 @@ impl Brain {
             splash: false,
         })
     }
+}
+
+#[test]
+fn ice_balls_start_at_five_blocks_and_stay_ready_down_to_three() {
+    let target = Mark::player(Observer::at([0.; 3]));
+    let mut hunt = Pursuit::new(target, 1, Weapon::IceBall);
+    let shot = Some(ShotKind::IceBall);
+    assert_eq!(hunt.throw_kind(Creature::Frostbite, 4.99), None);
+    assert_eq!(hunt.throw_kind(Creature::Frostbite, 5.), shot);
+    assert_eq!(hunt.throw_kind(Creature::Frostbite, 16.), shot);
+    assert_eq!(hunt.throw_kind(Creature::Frostbite, 16.01), None);
+    hunt.throw = Some((ShotKind::IceBall, 8));
+    assert_eq!(hunt.throw_kind(Creature::Frostbite, 3.), shot);
+    assert_eq!(hunt.throw_kind(Creature::Frostbite, 2.99), None);
+    assert_eq!(hunt.throw_kind(Creature::Zombie, 10.), None);
 }
