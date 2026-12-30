@@ -2747,6 +2747,25 @@ fn block_color(
     if fade > 0. {
         texel = mix(texel, face_sample(next_origin, pos, area.lod), fade);
     }
+    if tile >= 868u && tile <= 870u && (s.tile & MINIATURE) == 0u && dist < 40. {
+        // Intersect the view ray with the dense inner part of this
+        // slime block. Its edges move behind the bubbles on the skin.
+        // Both layers blend on one surface, even on merged column faces.
+        let cell = floor(s.pos + normal * 0.01);
+        let local = s.pos - (cell + vec3(0.5));
+        let view = s.pos - camera.eye.xyz;
+        let inv = select(vec3(-1.), vec3(1.), view >= vec3(0.)) / max(abs(view), vec3(0.0001));
+        let mid = -local * inv;
+        let radius = 0.3125 * abs(inv);
+        let a = mid - radius;
+        let b = mid + radius;
+        let entry = max(max(a.x, a.y), a.z);
+        let exit = min(min(b.x, b.y), b.z);
+        let depth = (exit - max(entry, 0.)) * dist;
+        let core = smoothstep(0., 0.08, depth) * (1. - smoothstep(20., 40., dist));
+        let density = 0.38 * core;
+        texel = vec4(texel.rgb * (1. - 0.14 * core), mix(texel.a, 1., density));
+    }
     if (s.tile & MINIATURE) == 0u && id == 90u {
         // A slower rolling veil behind the ripples. Project directly into
         // the plane so the highlight also crosses the seam between cells.
