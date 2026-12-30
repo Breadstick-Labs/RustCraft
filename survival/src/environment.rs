@@ -43,6 +43,21 @@ pub(crate) fn upper_blocks(
     })
 }
 
+/// Check for full skylight without loading a ring of neighboring columns.
+/// A lower slab receives the sky at its open top but shades cells below it.
+pub(crate) fn receives_direct_sky(w: &mut World, p: Cell, through_ice: bool) -> bool {
+    use rustcraft_voxel::lighting::{passes_sky, receives_sky};
+    upper_blocks(w, p).all(|(y, b)| {
+        if through_ice && b == Block::Ice {
+            true
+        } else if y == p[1] {
+            receives_sky(b)
+        } else {
+            passes_sky(b)
+        }
+    })
+}
+
 fn weather_surface(w: &mut World, x: i32, z: i32) -> Option<i32> {
     let start = w.min_y();
     upper_blocks(w, [x, start, z])

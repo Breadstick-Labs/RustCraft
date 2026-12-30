@@ -194,9 +194,17 @@ fn daylight_only_wears_the_helmet_and_a_held_weapon_cannot_act_as_a_hat() {
     let p = l.recovery.patients.entry(mob.id).or_default();
     p.gear.items[1] = Some(armor);
     p.gear.items[0] = Some(Stack::one(267));
-    w.set(0, 119, 0, Block::Stone);
-    for n in 0..100 {
-        assert!(!mob.sun_check(&mut w, n, 1_000_000));
+    for (roof, exposed) in [
+        (Block::Stone, false),
+        (Block::Lectern, false),
+        (Block::PistonHeadWest, true),
+        (Block::PistonHeadUp, false),
+        (Block::Ice, true),
+    ] {
+        w.set(0, 119, 0, roof);
+        for n in 0..100 {
+            assert_eq!(mob.sun_check(&mut w, n, 1_000_000), exposed, "{roof:?}");
+        }
     }
     assert_eq!(l.recovery.patients[&8].gear.items[1], Some(armor));
     w.set(0, 119, 0, Block::Air);

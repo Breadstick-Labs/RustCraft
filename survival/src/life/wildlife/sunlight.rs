@@ -45,8 +45,7 @@ impl Mob {
         }
         let mut eye = cell(self.at);
         eye[1] = (self.at[1] + self.eye_height()).floor() as i32;
-        crate::environment::upper_blocks(w, eye)
-            .all(|(_, b)| rustcraft_voxel::lighting::opacity(b) == 0 || b == Block::Ice)
+        crate::environment::receives_direct_sky(w, eye, true)
     }
 }
 

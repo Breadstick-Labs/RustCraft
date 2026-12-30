@@ -4,7 +4,6 @@ use crate::{
 };
 use rustcraft_voxel::{
     Block, World,
-    lighting::opacity,
     signs::{Board, side},
 };
 use serde::{Deserialize, Serialize};
@@ -185,7 +184,7 @@ fn schedule(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather, l
     let rain = weather.precipitation_from(w, [x, first, z]) == Some(Precipitation::Rain);
     // Glass keeps rain off but passes daylight. A covering that attenuates
     // sky light slows fishing even if local weather is clear.
-    let shade = crate::environment::upper_blocks(w, [x, first, z]).any(|(_, b)| opacity(b) > 0);
+    let shade = !crate::environment::receives_direct_sky(w, [x, first, z], false);
     let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
     // The last idle tick starts the approach. Open water is first
     // checked on the following tick, before advancing that approach.
@@ -554,6 +553,29 @@ impl Furnishings {
 mod tests {
     use super::*;
     use rustcraft_voxel::Block;
+
+    #[test]
+    fn fishing_wait_depends_on_direct_sky_above_the_float() {
+        let mut w = World::with_generator(79, rustcraft_voxel::Generator::Void);
+        w.set(0, 115, 0, Block::Water);
+        let cast = 100;
+        let wait = |w: &mut World| {
+            schedule(w, [0.5, 115.99, 0.5], cast, 0, Weather::Clear, 0).approach - cast
+        };
+        let open = wait(&mut w);
+        for (roof, expected) in [
+            (Block::Glass, open),
+            (Block::PistonHeadNorth, open),
+            (Block::PistonHeadDown, open * 2),
+            (Block::BrickSlab, open * 2),
+        ] {
+            w.set(0, 117, 0, roof);
+            assert_eq!(wait(&mut w), expected, "{roof:?}");
+        }
+        w.set(0, 117, 0, Block::Air);
+        w.set(0, 116, 0, Block::BrickSlab);
+        assert_eq!(wait(&mut w), open);
+    }
 
     #[test]
     fn fishing_wait_includes_the_approach_and_all_reel_windows_are_reachable() {

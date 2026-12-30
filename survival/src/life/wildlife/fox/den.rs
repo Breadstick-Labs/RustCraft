@@ -229,7 +229,5 @@ pub(in crate::life::wildlife) fn stranger(s: &Senses, p: &Observer) -> bool {
 // wake a fox or illuminate a site beyond the stream boundary.
 fn shade(w: &mut World, at: Point) -> bool {
     let p = cell(at);
-    w.loaded_cell(p).is_some()
-        && crate::environment::upper_blocks(w, p)
-            .any(|(_, b)| rustcraft_voxel::lighting::opacity(b) > 0)
+    w.loaded_cell(p).is_some() && !crate::environment::receives_direct_sky(w, p, false)
 }
