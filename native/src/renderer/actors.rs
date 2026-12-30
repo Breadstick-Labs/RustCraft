@@ -900,7 +900,7 @@ impl Actors {
         self.fireflies.update(&frame, columns);
         spawners::relics(&mut vertices, &frame);
         self.channels(&mut vertices, &frame, device, queue);
-        motes::append(&mut vertices, &frame, &self.fireflies);
+        motes::append(&mut vertices, &frame, &self.fireflies, &self.motion);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
         }
@@ -1206,8 +1206,8 @@ impl Actors {
                     DeathCloud {
                         at: entity.at,
                         start: frame.tick.saturating_add(u64::from(DEATH_TICKS - n)),
-                        scale: if matches!(entity.body, Body::Young(_)) {
-                            0.58
+                        scale: if let Body::Young(kind) = entity.body {
+                            CreatureModel::young_scale(kind)
                         } else {
                             1.
                         },
