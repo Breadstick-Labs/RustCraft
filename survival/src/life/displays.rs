@@ -41,6 +41,14 @@ fn seat_height(w: &mut World, p: Cell) -> Option<u8> {
 }
 
 impl Life {
+    pub(super) fn frame_on_face(&self, (support, cell): (Cell, Cell)) -> Option<ItemFrame> {
+        self.furnishings
+            .frames
+            .get(&cell)
+            .copied()
+            .filter(|frame| frame.support(cell) == support)
+    }
+
     pub(super) fn cushion_seat(&self, p: Cell, owner: u64) -> Option<Point> {
         let c = self.furnishings.cushions.get(&p)?;
         (c.rider == Some(owner)).then(|| c.seated(p))
@@ -143,12 +151,7 @@ impl Life {
             .get(&p)
             .copied()
             .filter(|_| normal == [0, 1, 0]);
-        let frame = self
-            .furnishings
-            .frames
-            .get(&p)
-            .copied()
-            .filter(|f| f.support(p) == h);
+        let frame = self.frame_on_face((h, p));
         if seat.is_none() && frame.is_none() && placing.is_none() {
             return None;
         }
