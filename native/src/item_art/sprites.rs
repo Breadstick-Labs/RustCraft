@@ -4,6 +4,7 @@ use super::*;
 use crate::textures::Sheet;
 mod ancient;
 mod aquatic;
+pub(super) use aquatic::painted_bucket;
 mod archaeology;
 mod barding;
 mod bottles;
@@ -489,12 +490,11 @@ fn draw(c: &mut Sprite, s: Stack) {
             rustcraft_voxel::wood::get(s.meta).map_or(0, |k| u32::from(k.meta)),
         ),
         330 => fittings::door(c, 13),
-        325..=327 | 335 | 523 | 652 => fittings::bucket(c, id),
+        325..=327 | 335 | 519..=525 | 652 => aquatic::draw(c, id),
         328 | 342 | 343 | 407 | 408 | 836 => fittings::cart(c, id),
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
         526..=530 => barding::shell(c, s),
-        519..=522 | 524 | 525 => aquatic::draw(c, id),
         333 | 621..=641 => fittings::boat(c, id),
 
         642 => c.stamp(

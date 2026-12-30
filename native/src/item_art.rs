@@ -23,6 +23,8 @@ pub(crate) fn painted_item(stack: Stack) -> Option<image::RgbaImage> {
     }
     if stack.id == rustcraft_survival::fireworks::STAR {
         sprites::painted_star(stack)
+    } else if matches!(stack.id, 519 | 521 | 524) {
+        sprites::painted_bucket(stack)
     } else if stack.id == 532 {
         sprites::painted_bolt(stack.loaded_arrow()?)
     } else {

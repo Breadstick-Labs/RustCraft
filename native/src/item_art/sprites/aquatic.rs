@@ -1,138 +1,217 @@
-//! Share the steel rim and waterline with a full bucket. The small fish
-//! badges tell the species apart even on the nine-slot belt. A bucket's
-//! preserved size or markings are also shown in its label.
+//! Buckets share a steel hull and waterline. Repaint just the animal
+//! from the same markings the player sees after release.
 use super::*;
 use rustcraft_survival::fish::*;
 
-const COPPER: [Rgb; 7] = [
-    INK,
-    [122, 44, 31],
-    [203, 69, 28],
-    [245, 121, 34],
-    [255, 174, 60],
-    [249, 249, 230],
-    [165, 202, 210],
-];
-const SUN: [Rgb; 7] = [
-    INK,
-    [106, 73, 38],
-    [186, 111, 39],
-    [239, 164, 41],
-    [254, 216, 77],
-    [255, 244, 190],
-    [86, 150, 155],
-];
-const RUN: [Rgb; 7] = [
-    INK,
-    [45, 87, 81],
-    [72, 132, 112],
-    [159, 53, 49],
-    [216, 78, 64],
-    [250, 159, 124],
-    [245, 220, 182],
-];
+static PAILS: Sheet = Sheet::new(include_bytes!("../../../assets/classic/pails.png"), 3, 3);
 
 pub(super) fn draw(c: &mut Sprite, id: u16) {
     match id {
-        524 | 525 => {
-            fittings::bucket(c, 326);
-            if id == 524 {
-                // External gills sit above the waterline. Leave both
-                // corners of the rim exposed on the belt.
-                c.stamp(
-                    [2, 0],
-                    &[
-                        b".2........2.",
-                        b"3.25444452.3",
-                        b".2355555532.",
-                        b"214044440412",
-                        b".3304324033.",
-                        b"2.23333332.2",
-                        b"....1111....",
-                    ],
-                    &[
-                        INK,
-                        [108, 39, 66],
-                        [194, 55, 96],
-                        [244, 118, 145],
-                        [254, 172, 191],
-                        [255, 224, 207],
-                    ],
-                );
-            } else {
-                // A single translucent fin curls up the far side.
-                c.stamp(
-                    [3, 0],
-                    &[
-                        b"........22",
-                        b"..2332.343",
-                        b".255443.32",
-                        b"260433322.",
-                        b"100322111.",
-                        b".2111.....",
-                        b"...22.....",
-                    ],
-                    &[
-                        INK,
-                        [55, 36, 31],
-                        [93, 58, 39],
-                        [138, 91, 50],
-                        [177, 124, 67],
-                        [210, 169, 100],
-                        WHITE,
-                    ],
-                );
+        325..=327 => c.cutout(&PAILS, u32::from(id - 325)),
+        335 => c.cutout(&PAILS, 3),
+        652 => c.cutout(&PAILS, 4),
+        523 => c.cutout(&PAILS, 5),
+        525 => c.cutout(&PAILS, 6),
+        COD_BUCKET => c.cutout(&PAILS, 7),
+        PUFFER_BUCKET => c.cutout(&PAILS, 8),
+        REEF_BUCKET => tropical(c, PRESETS[0].1),
+        SALMON_BUCKET => salmon(c, Size::Medium),
+        524 => axolotl(c, 0),
+        _ => unreachable!(),
+    }
+}
+
+pub(crate) fn painted_bucket(s: Stack) -> Option<image::RgbaImage> {
+    let mut c = Sprite::default();
+    match s.id {
+        REEF_BUCKET | SALMON_BUCKET => match Fish::release(s, 0)?.0 {
+            Fish::Tropical(t) => tropical(&mut c, t),
+            Fish::Salmon(size) => salmon(&mut c, size),
+            _ => return None,
+        },
+        524 => {
+            let rustcraft_survival::Components::Pond { coat, .. } = s.components()? else {
+                return None;
+            };
+            axolotl(&mut c, coat);
+        }
+        _ => return None,
+    }
+    let mut image = image::RgbaImage::new(16, 16);
+    paint(&mut image, [0, 0], &c);
+    Some(image)
+}
+
+fn rgb(c: u32) -> Rgb {
+    let [_, r, g, b] = c.to_be_bytes();
+    [r, g, b]
+}
+
+fn axolotl(c: &mut Sprite, coat: u8) {
+    let (body, gill) = crate::avatars::AXOLOTLS[usize::from(coat)];
+    let (body, gill) = (rgb(body), rgb(gill));
+    c.cutout(&PAILS, 1);
+    c.stamp(
+        [1, 0],
+        &[
+            b".5..........5.",
+            b".44..0000..44.",
+            b"5.4033333204.5",
+            b"54432222222445",
+            b"..4202222024..",
+            b"54422111122445",
+            b"...12222221...",
+        ],
+        &[
+            [40, 23, 36],
+            shade(body, 171),
+            body,
+            light(body, 107),
+            gill,
+            light(gill, 91),
+        ],
+    );
+}
+
+fn salmon(c: &mut Sprite, size: Size) {
+    const PALETTE: [Rgb; 7] = [
+        [30, 23, 36],
+        [22, 69, 65],
+        [40, 123, 102],
+        [76, 165, 142],
+        [186, 49, 51],
+        [235, 88, 61],
+        [255, 206, 156],
+    ];
+    c.cutout(&PAILS, 1);
+    match size {
+        Size::Small => c.stamp(
+            [4, 3],
+            &[b"...222..", b".3544212", b"30565442", b".6654..1"],
+            &PALETTE,
+        ),
+        Size::Medium => c.stamp(
+            [3, 1],
+            &[
+                b"......12...",
+                b"...233321.2",
+                b"..354445212",
+                b".5044554441",
+                b"46666554..2",
+                b".16..11....",
+            ],
+            &PALETTE,
+        ),
+        Size::Large => c.stamp(
+            [1, 0],
+            &[
+                b"........12....",
+                b".....233332..2",
+                b"....3554452122",
+                b"..355444555412",
+                b".5054445554412",
+                b"46655566642..2",
+                b".16666..11...1",
+            ],
+            &PALETTE,
+        ),
+    }
+}
+
+fn tropical(c: &mut Sprite, t: Tropical) {
+    use crate::avatars::REEF_INKS as INKS;
+    use Pattern::*;
+    let body = rgb(INKS[usize::from(t.base())]);
+    let detail = rgb(INKS[usize::from(t.detail())]);
+    let trim = if body == detail {
+        shade(detail, 166)
+    } else {
+        detail
+    };
+    let inks = [
+        [25, 20, 31],
+        shade(body, 149),
+        body,
+        light(body, 61),
+        trim,
+        shade(trim, 177),
+    ];
+    c.cutout(&PAILS, 1);
+    // Keep the eye and tail uncovered by the five-column flank panel.
+    c.stamp(
+        [2, 1],
+        &[
+            b"....0440....",
+            b"..0333330..4",
+            b".33222222044",
+            b"302222222245",
+            b"122222221045",
+            b"..1115110..5",
+        ],
+        &inks,
+    );
+    if t.pattern.large() {
+        c.stamp([4, 0], &[b"..44...", b".43334.", b"3333331"], &inks);
+    }
+    let marks = match t.pattern {
+        Kob => [b"4..4.", b"4..4.", b"4..4."],
+        Sunstreak => [b".....", b".....", b"44444"],
+        Snooper => [b"..444", b"...44", b"....4"],
+        Dasher => [b"4..4.", b"4..4.", b".4..4"],
+        Brinely => [b"44444", b".4...", b"....."],
+        Spotty => [b"....4", b".4...", b"...4."],
+        Flopper => [b".....", b"...44", b"44444"],
+        Stripey => [b"4.4.4", b"4.4.4", b"4.4.4"],
+        Glitter => [b"...44", b"44444", b".4..."],
+        Blockfish => [b"....4", b"..444", b"44444"],
+        Betty => [b"...4.", b"44444", b".4..."],
+        Clayfish => [b"4...4", b"44444", b"4...4"],
+    };
+    c.stamp([5, 3], &marks, &inks);
+}
+
+#[test]
+fn captured_markings_reach_the_bucket_without_changing_its_hull() {
+    use std::collections::HashSet;
+    let mut badges = HashSet::new();
+    let [x, y] = origin(Stack::one(326));
+    let mut check = |s: Stack| {
+        let art = crate::item_art::painted_item(s).unwrap();
+        for v in 7..16 {
+            for u in 0..16 {
+                assert_eq!(sheet()[(x + u, y + v)], art[(u, v)]);
             }
         }
-        _ => {
-            fittings::bucket(c, 326);
-            let badge = match id {
-                REEF_BUCKET => [
-                    b"..43..3..",
-                    b".440504.3",
-                    b"404050403",
-                    b".430503.2",
-                    b"..32..2..",
-                ],
-                COD_BUCKET => [
-                    b"....2....",
-                    b".433332.3",
-                    b"404343332",
-                    b".455542.2",
-                    b"...2.....",
-                ],
-                SALMON_BUCKET => [
-                    b".....1221",
-                    b"...125021",
-                    b".2244456.",
-                    b"124456...",
-                    b"..121....",
-                ],
-                PUFFER_BUCKET => [
-                    b"..23432..",
-                    b".4504504.",
-                    b"644434446",
-                    b"..45554..",
-                    b"..2.1.2..",
-                ],
-                _ => return,
-            };
-            let palette = match id {
-                REEF_BUCKET => COPPER,
-                COD_BUCKET => [
-                    INK,
-                    [84, 60, 42],
-                    [135, 97, 65],
-                    [182, 140, 94],
-                    [223, 184, 125],
-                    [255, 235, 187],
-                    WHITE,
-                ],
-                SALMON_BUCKET => RUN,
-                _ => SUN,
-            };
-            c.stamp([4, 1], &badge, &palette);
+        assert!(badges.insert(art.into_raw()), "{s:?}");
+    };
+    for (_, t) in PRESETS {
+        let f = Fish::Tropical(t);
+        let bucket = |hp| f.bucket(hp).unwrap();
+        check(bucket(1));
+        assert_eq!(painted_bucket(bucket(1)), painted_bucket(bucket(3)));
+    }
+    for size in Size::ALL {
+        check(Fish::Salmon(size).bucket(2).unwrap())
+    }
+    for coat in 0..5 {
+        check(Stack {
+            meta: coat | 1 << 3,
+            ..Stack::one(524)
+        })
+    }
+}
+
+#[test]
+fn a_two_color_reef_fish_keeps_both_pigments_and_its_pattern() {
+    let mut shapes = std::collections::HashSet::new();
+    for pattern in Pattern::ALL {
+        let t = Tropical::new(pattern, 1, 9).unwrap();
+        let icon = painted_bucket(Fish::Tropical(t).bucket(3).unwrap()).unwrap();
+        for i in [t.base(), t.detail()] {
+            let ink = rgb(crate::avatars::REEF_INKS[usize::from(i)]);
+            assert!(icon.pixels().any(|p| p.0[..3] == ink));
         }
+        assert!(shapes.insert(icon.into_raw()));
     }
 }
 

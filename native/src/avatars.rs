@@ -11,6 +11,8 @@ mod ominous;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
 mod reef;
+pub(crate) use bestiary::AXOLOTLS;
+pub(crate) use reef::INKS as REEF_INKS;
 pub(crate) mod rider;
 pub(crate) mod rig;
 mod shulker;

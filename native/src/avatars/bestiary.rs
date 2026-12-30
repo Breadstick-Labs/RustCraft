@@ -4,6 +4,7 @@
 mod alpine;
 mod burrows;
 mod deep;
+pub(crate) use deep::AXOLOTLS;
 mod forge;
 mod graze;
 mod halls;
