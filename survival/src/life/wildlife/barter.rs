@@ -295,7 +295,8 @@ impl Life {
             brain.barter.get_or_insert_default().fed = Some(AFTER_MEAL);
             brain.navigation.clear_route();
         }
-        if !me.young
+        if gold
+            && !me.young
             && let Some(owner) = self.pickups.thrower(pile.id)
             && players
                 .iter()
