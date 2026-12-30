@@ -144,6 +144,75 @@ fn old_sheet_numbers_bind_on_selection_or_departure_only_when_present() {
 }
 
 #[test]
+fn legacy_maps_in_ender_storage_boxes_and_nested_bundles_bind_before_travel() {
+    use Dimension::{End, Nether, Overworld};
+
+    let (mut home, mut world, mut actor) = scene(Overworld);
+    let (mut away, mut layer, mut resident) = scene(Nether);
+    home.act(&mut world, &mut actor, AIM, false, None);
+    away.act(&mut layer, &mut resident, AIM, false, None);
+    let bound = actor.pack.items.belt[0].take().unwrap();
+    let sheet = bound.meta as u16;
+    assert_eq!(
+        resident.pack.items.belt[0],
+        Some(Stack::chart(sheet, Nether))
+    );
+    let legacy = Stack::checked(358, u64::from(sheet), 1).unwrap();
+    let mut wrap = |item| {
+        let mut bundle = Some(Stack::one(780));
+        let mut input = Some(item);
+        assert!(
+            home.bundles
+                .click(Overworld, &mut bundle, &mut input, false)
+        );
+        assert!(input.is_none());
+        bundle.unwrap()
+    };
+    let inner = wrap(legacy);
+    let outer = wrap(inner);
+    actor.pack.items.bag[0] = Some(wrap(legacy));
+    actor.ender[0] = Some(legacy);
+    let p = [5, 110, 5];
+    home.register_shulker(&world, p, Block::ShulkerBox);
+    let slots = home.environment.chests.get_mut(&p).unwrap();
+    slots[0] = Some(legacy);
+    slots[1] = Some(outer);
+    let unchanged = [
+        Some(Stack::one(358)),
+        Some(Stack::chart(sheet, End)),
+        Stack::checked(358, 99, 1),
+    ];
+    slots[2..5].copy_from_slice(&unchanged);
+    home.detach_shulker(p, Block::Air, p);
+    let Body::Drop(packed) = home.entities.pop().unwrap().body else {
+        panic!("expected a packed shulker box");
+    };
+    actor.ender[1] = Some(packed);
+
+    actor.journey.teleported(Nether);
+    home.depart_world(&mut world, &mut actor, AIM.feet);
+    away.bring_homes(home.take_homes(&actor));
+    let mut away = reload(&away);
+    Life::check_custody(
+        [(Overworld, &home), (Nether, &away)].into_iter(),
+        [&actor].into_iter(),
+    )
+    .unwrap();
+    assert_eq!(actor.ender[0], Some(bound));
+    let mut direct = actor.pack.items.bag[0].take().unwrap();
+    assert_eq!(away.bundles.pop(Nether, &mut direct), Some(bound));
+    let slots = away.shulkers.take(actor.ender[1].take().unwrap()).unwrap();
+    assert_eq!(slots[0], Some(bound));
+    assert_eq!(slots[2..5], unchanged);
+    let mut outer = slots[1].unwrap();
+    let mut inner = away.bundles.pop(Nether, &mut outer).unwrap();
+    actor.pack.items.belt[0] = away.bundles.pop(Nether, &mut inner);
+    away.act(&mut layer, &mut actor, AIM, false, None);
+    assert_eq!(actor.pack.items.belt[0], Some(bound));
+    assert!(actor.chart.is_empty());
+}
+
+#[test]
 fn an_offhand_map_opens_only_when_visible_and_never_reselects_its_blanks() {
     let (mut life, mut world, mut actor) = scene(Dimension::Overworld);
     let blanks = Stack::checked(358, 0, 3);

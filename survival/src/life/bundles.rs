@@ -161,6 +161,26 @@ impl Bundles {
         self.packed.remove(&ticket(stack)?)
     }
 
+    /// Binding an old sheet changes neither its weight nor its owner's ticket.
+    /// Validate each parent so even a damaged tree descends in weight.
+    pub(super) fn bind_maps(&mut self, root: Stack, bind: impl Fn(&mut Stack)) {
+        let mut pending = vec![root];
+        while let Some(bundle) = pending.pop() {
+            if let Some(id) = ticket(bundle)
+                && self.contents(bundle).is_some()
+                && let Some(items) = self.packed.get_mut(&id)
+            {
+                for item in items {
+                    if item.is_bundle() {
+                        pending.push(*item);
+                    } else {
+                        bind(item);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn take_nested(&mut self, roots: impl Iterator<Item = Stack>) -> BTreeMap<u64, Vec<Stack>> {
         let mut moving = BTreeMap::new();
         if !self.packed.is_empty() {
