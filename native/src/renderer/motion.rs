@@ -169,8 +169,21 @@ fn wool_color(tick: u32) -> f32 {
 }
 
 impl Instance {
+    const CAGE: u32 = 1 << 11;
+
     pub(super) fn position(self) -> [f32; 3] {
         self.at
+    }
+
+    /// Match the center used by voxel.wgsl for this frame. Cages store a
+    /// local pivot in the previous-position field and have no motion history.
+    pub(super) fn interpolated_position(&self, blend: f32) -> Vec3 {
+        let at = Vec3::from(self.at);
+        if self.lighting & Self::CAGE != 0 {
+            at
+        } else {
+            Vec3::from(self.previous).lerp(at, blend)
+        }
     }
 
     /// Four rendered copies of one caster. Each offset occupies a different
@@ -425,7 +438,7 @@ impl Instance {
         let (s, c) = yaw.sin_cos();
         Self {
             at: at.into(),
-            lighting: u32::from(light) | (1 << 11),
+            lighting: u32::from(light) | Self::CAGE,
             previous: pivot.into(),
             stride: scale,
             facing: [-s, c],

@@ -488,6 +488,59 @@ struct CreaturePose {
     contact: Option<f32>,
 }
 
+// A single simulation sample can feed several cameras. Use linear
+// view depth for each one. The translation in row Z is common to all
+// instances, and dropping it works for both projections.
+fn order_layers(
+    layers: &mut [(f32, CreatureModel, u32)],
+    instances: &[Instance],
+    view: glam::Mat4,
+    blend: f32,
+) {
+    if layers.len() < 2 {
+        return;
+    }
+    let forward = view.row(2).truncate();
+    for (depth, _, i) in layers.iter_mut() {
+        *depth = instances[*i as usize]
+            .interpolated_position(blend)
+            .dot(forward);
+    }
+    layers.sort_unstable_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.skin().cmp(b.1.skin()))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+}
+
+#[test]
+fn translucent_order_follows_the_camera_and_interpolated_poses() {
+    use glam::{Mat4, Vec3};
+    let bee = CreatureModel::Adult(Creature::Bee, 0);
+    let mut layers = [(0., bee, 0), (0., bee, 1)];
+    // A cage uses its live position even halfway through a tick.
+    let cage = Instance::preview(Vec3::ZERO, 8. * Vec3::Z, 1., 0., 0);
+    let mut crossing = Instance::preview(Vec3::Z, Vec3::NEG_Z, 1., 0., 0);
+    crossing.lighting = 0;
+    let instances = [cage, crossing];
+    for projection in [
+        Mat4::orthographic_rh(-2., 2., -2., 2., 0.1, 80.),
+        Mat4::perspective_rh(1., 1., 0.1, 80.),
+    ] {
+        for (side, t, first) in [
+            (1., 0.25, 1),
+            (-1., 0.25, 0),
+            (-1., 0.75, 1),
+            (1., 0.5, 0), // tied after a reversed draw
+            (1., 0.75, 0),
+        ] {
+            let view = Mat4::look_at_rh(5. * side * Vec3::Z, Vec3::ZERO, Vec3::Y);
+            order_layers(&mut layers, &instances, projection * view, t);
+            assert_eq!(layers.map(|layer| layer.2), [first, 1 - first]);
+        }
+    }
+}
+
 struct Herd {
     model: wgpu::Buffer,
     fit: spawners::Fit,
@@ -925,7 +978,7 @@ impl Actors {
         if !self.network {
             self.clock = PoseClock::new();
         }
-        self.upload_instances(queue, frame.listener);
+        self.upload_instances(queue);
         self.contours.upload(device, queue);
         self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
@@ -1978,26 +2031,35 @@ impl Actors {
             .collect()
     }
 
-    fn upload_instances(&mut self, queue: &wgpu::Queue, eye: [f32; 3]) {
+    fn upload_instances(&mut self, queue: &wgpu::Queue) {
         self.retain_models();
         self.staging.clear();
         self.translucent.clear();
-        for (&key, herd) in &mut self.creature_models {
+        let mut append = |key, herd: &mut Herd| {
             let first = self.staging.len() as u32;
             self.staging.extend_from_slice(&herd.instances);
             herd.range = first..self.staging.len() as u32;
             if herd.opaque != herd.count {
-                for i in herd.range.clone() {
-                    let at = glam::Vec3::from(self.staging[i as usize].position());
-                    self.translucent
-                        .push((at.distance_squared(eye.into()), key, i));
-                }
+                self.translucent
+                    .extend(herd.range.clone().map(|i| (0., key, i)));
+            }
+        };
+        // Keep instance indices in shot order, including coincident
+        // variants that use the same skin but different meshes.
+        #[cfg(feature = "item-studio")]
+        let order = self.capture_order.as_deref();
+        #[cfg(not(feature = "item-studio"))]
+        let order = None::<&[CreatureModel]>;
+        if let Some(keys) = order {
+            for &key in keys {
+                append(key, self.creature_models.get_mut(&key).unwrap());
+            }
+        } else {
+            for (&key, herd) in &mut self.creature_models {
+                append(key, herd);
             }
         }
-        // Only layered bodies need a back-to-front pass. Break ties
-        // between different skins independently of hash map iteration.
-        self.translucent
-            .sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.skin().cmp(b.1.skin())));
+
         if !self.staging.is_empty() {
             queue.write_buffer(
                 &self.instance_buffer,
@@ -2034,6 +2096,10 @@ impl Actors {
     pub fn draw_contours(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
         pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
         self.contours.draw(&self.creature_models, pass, pipelines);
+    }
+
+    pub(super) fn order_translucent(&mut self, view: glam::Mat4, blend: f32) {
+        order_layers(&mut self.translucent, &self.staging, view, blend);
     }
 
     pub(super) fn draw_translucent(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
