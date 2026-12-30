@@ -80,10 +80,23 @@ pub fn key(index: usize) -> Option<&'static str> {
     KEYS.get(index).copied()
 }
 
-/// Reduce a visible item to its existing catalog selector. Contents, wear,
-/// ownership and unregistered private component values stay on the host.
+/// Public selectors can appear in display hands and bundle previews. Spawn
+/// eggs use their species code even when only commands can issue the egg.
+pub(crate) fn valid_icon(id: u16, variant: u16) -> bool {
+    if id == 383 {
+        crate::eggs::valid(variant.into())
+    } else {
+        variant == 0 || variant_key(id, variant.into()).is_some()
+    }
+}
+
+/// Reduce a visible item to its public selector. Contents, wear, ownership
+/// and unregistered private component values stay on the host.
 pub(crate) fn icon(item: crate::Stack) -> (u16, u16) {
     let item = item.public_cargo();
+    if item.id == 383 {
+        return (item.id, u16::try_from(item.meta).expect("validated egg ID"));
+    }
     let variants = VARIANTS;
     item.variant_key()
         .and_then(|key| {
