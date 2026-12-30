@@ -33,7 +33,7 @@ pub(crate) fn pigment(finish: u8, lit: bool) -> Rgb {
             [142, 156, 109],
         ][age]
     } else {
-        copper::door_inks(age)[2]
+        copper::patina(age)[2]
     }
 }
 
@@ -45,7 +45,7 @@ fn glass(age: usize, lit: bool, x: u32, y: u32, depth: u32) -> Rgb {
         (3, 5) | (4, 4) | (4, 5) | (5, 4) | (10, 4) | (4, 10)
     );
     if !lit {
-        let ink = copper::door_inks(age);
+        let ink = copper::patina(age);
         let band = match depth {
             _ if glint => 3,
             11.. => 2,
