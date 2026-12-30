@@ -56,8 +56,46 @@ pub fn portable(b: Block) -> &'static [Vertex] {
 
 // Slightly vary the timber between ties. The running surface keeps
 // the same steel through straight sections and curves.
-const SLEEPERS: [[f32; 3]; 3] = [[0.44, 0.29, 0.17], [0.39, 0.25, 0.15], [0.46, 0.31, 0.18]];
-const STEEL: [f32; 3] = [0.59, 0.64, 0.67];
+const SLEEPERS: [[f32; 3]; 3] = [
+    [0.54, 0.38, 0.215],
+    [0.49, 0.325, 0.18],
+    [0.56, 0.395, 0.23],
+];
+const STEEL: [f32; 3] = [0.70, 0.72, 0.71];
+
+// Polish the running surface but keep a dark web visible in profile.
+// This shares the runner's own vertices across a straight or a bend.
+fn runner(faces: &mut [Vertex], brass: bool) {
+    for (side, face) in faces.chunks_exact_mut(6).enumerate() {
+        let tint = match (side, brass) {
+            (3, true) => [1., 0.801, 0.286],
+            (3, false) => STEEL,
+            (_, true) => [0.71, 0.432, 0.10],
+            _ => [0.402, 0.421, 0.426],
+        };
+        for v in face {
+            v.color = tint;
+        }
+    }
+}
+
+// Six pin heads sit flush with the sleepers. Emit only the top faces.
+fn spikes(mesh: &mut Vec<Vertex>, origin: [f32; 3], along_x: bool) {
+    use glam::Vec3;
+    for z in [0.16, 0.5, 0.84] {
+        for x in [0.098, 0.902] {
+            let (x, z) = if along_x { (z, x) } else { (x, z) };
+            let p = Vec3::from(origin) + Vec3::new(x - 0.027, 0.0664, z - 0.027);
+            dust::patch(
+                mesh,
+                p,
+                Vec3::Z * 0.054,
+                Vec3::X * 0.054,
+                [0.33, 0.322, 0.31],
+            );
+        }
+    }
+}
 
 pub fn device(
     mesh: &mut Vec<Vertex>,
@@ -88,6 +126,7 @@ pub fn device(
                 p[1] + height,
                 p[2] + (a[1] + b[1]) * 0.5,
             ];
+            let start = mesh.len();
             cuboid(
                 mesh,
                 mid,
@@ -96,14 +135,17 @@ pub fn device(
                 [half_width, 0.025, dx.hypot(dz) * 0.5],
                 color,
             );
+            if color == STEEL {
+                runner(&mut mesh[start..], false);
+            }
         };
         for (i, sleeper) in SLEEPERS.into_iter().enumerate() {
             let angle = (i as f32 + 0.5) * FRAC_PI_2 / 3.;
             beam(
                 bend.point(angle, 0.09),
                 bend.point(angle, 0.91),
-                0.035,
-                0.055,
+                0.032,
+                0.049,
                 sleeper,
             );
         }
@@ -137,90 +179,115 @@ pub fn device(
         cuboid(mesh, origin, 0., offset, half, col)
     };
     match b.launch_id() {
-        211 => {
-            // Four insulated crossbars around a continuous dark bus make
-            // the activator distinct from gold rails and detector plates.
-            part(
-                [0.5, 0.037, 0.5],
-                [0.0625, 0.027, 0.495],
-                [0.255, 0.127, 0.085],
-            );
-            for z in [0.105, 0.37, 0.63, 0.895] {
-                part([0.5, 0.033, z], [0.48, 0.033, 0.071], SLEEPERS[1]);
-                part([0.5, 0.08, z], [0.31, 0.017, 0.064], red);
-                part(
-                    [0.5, 0.099, z],
-                    [0.105, 0.01, 0.058],
-                    if powered { ember } else { [0.64, 0.415, 0.286] },
-                );
-            }
-            for x in [0.18, 0.82] {
-                part([x, 0.083, 0.5], [0.069, 0.039, 0.5], STEEL);
-                part(
-                    [x - 0.029, 0.126, 0.5],
-                    [0.027, 0.005, 0.5],
-                    [0.77, 0.8, 0.78],
-                );
-            }
-        }
-        27 | 28 | 66 => {
-            for (z, sleeper) in [0.16, 0.49, 0.82].into_iter().zip(SLEEPERS) {
-                part([0.5, 0.035, z], [0.47, 0.035, 0.07], sleeper);
+        27 | 28 | 66 | 211 => {
+            for (z, sleeper) in [0.16, 0.5, 0.84].into_iter().zip(SLEEPERS) {
+                part([0.5, 0.03125, z], [0.47, 0.03125, 0.055], sleeper);
             }
             for x in [0.2, 0.8] {
-                part(
-                    [x, 0.082, 0.5],
-                    [0.04, 0.025, 0.5],
-                    if b.launch_id() == 27 {
-                        [0.89, 0.68, 0.26]
-                    } else {
-                        STEEL
-                    },
-                );
+                part([x, 0.082, 0.5], [0.043, 0.025, 0.5], STEEL);
             }
-            if b.launch_id() == 27 {
-                // Two conductors joined by a brass bridge. Keep the center
-                // open between the sleepers even when the rail lights up.
-                for x in [0.368, 0.632] {
-                    part([x, 0.085, 0.5], [0.052, 0.02, 0.42], red);
+            match b.launch_id() {
+                27 => {
+                    // A double lead and a brass shunt. Keep the gaps between
+                    // the ties open even when the line is live.
+                    for x in [0.368, 0.632] {
+                        part([x, 0.076, 0.5], [0.03125, 0.014, 0.41], red);
+                    }
+                    part([0.5, 0.098, 0.5], [0.166, 0.008, 0.034], [0.92, 0.66, 0.19]);
                 }
-                part(
-                    [0.5, 0.108, 0.49],
-                    [0.192, 0.007, 0.054],
-                    [0.96, 0.74, 0.33],
-                );
-            } else if b.launch_id() == 28 {
-                // A separate, square contact makes a detector readable by
-                // shape next to a powered rail at the same light level.
-                part([0.5, 0.078, 0.5], [0.048, 0.013, 0.38], red);
-                part([0.5, 0.085, 0.5], [0.20, 0.015, 0.20], [0.72, 0.76, 0.76]);
-                part([0.5, 0.107, 0.5], [0.135, 0.008, 0.135], red);
+                28 => {
+                    // A pale, sprung plate moves into its red housing. The
+                    // dark contact underneath stays visible in profile.
+                    part([0.5, 0.073, 0.5], [0.031, 0.011, 0.4], red);
+                    part([0.5, 0.075, 0.5], [0.202, 0.013, 0.186], red);
+                    part(
+                        [0.5, 0.088, 0.5],
+                        [0.168, 0.005, 0.151],
+                        [0.257, 0.247, 0.25],
+                    );
+                    // Keep the sprung top below 0.12 even after slope quantization.
+                    let y = if powered { 0.098 } else { 0.104 };
+                    part(
+                        [0.5, y, 0.5],
+                        [0.165, y - 0.093, 0.148],
+                        [0.82, 0.814, 0.775],
+                    );
+                }
+                211 => {
+                    // The activator's single dark bus feeds three narrow
+                    // crossbars. The outer ends tuck under the steel.
+                    part(
+                        [0.5, 0.043, 0.5],
+                        [0.044, 0.02, 0.461],
+                        [0.235, 0.135, 0.112],
+                    );
+                    for z in [0.16, 0.5, 0.84] {
+                        part([0.5, 0.075, z], [0.265, 0.012, 0.033], red);
+                        part(
+                            [0.5, 0.092, z],
+                            [0.049, 0.006, 0.033],
+                            if powered { ember } else { [0.62, 0.405, 0.275] },
+                        );
+                    }
+                }
+                _ => {}
             }
+            for i in [3, 4] {
+                runner(
+                    &mut mesh[first + 36 * i..first + 36 * (i + 1)],
+                    b.launch_id() == 27,
+                );
+            }
+            spikes(mesh, origin, along_x);
         }
+
         55 => dust::placed(mesh, p, powered, b.is_wire_dot(), read),
         69 => {
-            part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.31, 0.34, 0.37]);
-            part([0.5, 0.12, 0.5], [0.25, 0.024, 0.19], [0.63, 0.65, 0.64]);
-            part([0.5, 0.166, 0.5], [0.095, 0.062, 0.093], [0.23, 0.26, 0.29]);
+            let granite = [0.48, 0.47, 0.45];
+            part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.34, 0.33, 0.32]);
+            part([0.5, 0.122, 0.5], [0.265, 0.018, 0.206], granite);
+            // Chips above the bevel and a steel pivot through both ears.
+            for (x, z, w, tint) in [
+                (0.327, 0.38, 0.055, 0.59),
+                (0.301, 0.493, 0.029, 0.42),
+                (0.619, 0.57, 0.04, 0.425),
+                (0.693, 0.634, 0.044, 0.544),
+            ] {
+                part([x, 0.143, z], [w, 0.004, 0.031], [tint, tint, tint * 0.97]);
+            }
+            part(
+                [0.5, 0.176, 0.5],
+                [0.086, 0.036, 0.132],
+                [0.238, 0.222, 0.217],
+            );
+            part(
+                [0.5, 0.173, 0.5],
+                [0.041, 0.029, 0.158],
+                [0.68, 0.685, 0.673],
+            );
             let on = b.control_powered();
             let start = mesh.len();
-            cuboid(
-                mesh,
-                [0.; 3],
-                0.,
-                [0., 0.185, 0.],
-                [0.052, 0.185, 0.052],
-                [0.73, 0.50, 0.29],
-            );
-            let grip = if mount.is_some() { 0.07 } else { 0.072 };
-            cuboid(
-                mesh,
-                [0.; 3],
-                0.,
-                [0., 0.397, 0.],
-                [grip, 0.07, grip],
-                if on { red } else { [0.41, 0.24, 0.16] },
-            );
+            for (y, radius, length, material) in [
+                (0.205, 0.056, 0.173, [0.589, 0.382, 0.206]),
+                (0.324, 0.058, 0.014, [0.399, 0.242, 0.127]),
+                (
+                    0.398,
+                    0.06,
+                    0.038,
+                    if on { red } else { [0.373, 0.34, 0.319] },
+                ),
+                (0.449, 0.06, 0.013, if on { ember } else { STEEL }),
+            ] {
+                cuboid(
+                    mesh,
+                    [0.; 3],
+                    0.,
+                    [0., y, 0.],
+                    [radius, length, radius],
+                    material,
+                );
+            }
+
             let tilt = glam::Quat::from_rotation_z(if on { -0.57 } else { 0.57 });
             let pivot = glam::Vec3::from(origin) + glam::Vec3::new(0.5, 0.173, 0.5);
             for v in &mut mesh[start..] {
@@ -274,7 +341,7 @@ pub fn device(
         }
 
         93 | 94 => {
-            part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);
+            part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.42, 0.399, 0.395]);
             part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.82, 0.79, 0.70]);
             let output = b.repeater_output_face();
             let [dx, _, dz] = output.unwrap_or([0, 0, 1]);
@@ -288,24 +355,51 @@ pub fn device(
                     color,
                 );
             };
-            on_axis(0., 0.118, [0.035, 0.006, 0.39], red);
-            // A stepped arrow points from the rear post to the output.
-            // Legacy states have no visible facing and keep the plain stripe.
+            // The four stops are etched into the board. The delay is
+            // stored separately from the block, so do not invent a setting
+            // on a remote client. Only the output and power are visible.
+            let contact = if powered {
+                [1., 0.23, 0.238]
+            } else {
+                [0.41, 0.065, 0.081]
+            };
+            let core = if powered {
+                [1., 0.693, 0.614]
+            } else {
+                [0.57, 0.11, 0.128]
+            };
+            on_axis(0., 0.115, [0.09, 0.003, 0.424], [0.578, 0.542, 0.496]);
+            for along in [-0.356, -0.276, -0.196, -0.116] {
+                on_axis(along, 0.118, [0.143, 0.004, 0.012], [0.406, 0.375, 0.365]);
+            }
+            on_axis(0., 0.127, [0.038, 0.005, 0.4375], contact);
             if output.is_some() {
-                for (along, width) in [(-0.0625, 0.1875), (0., 0.125), (0.0625, 0.0625)] {
-                    on_axis(along, 0.124, [width, 0.012, 0.03125], ember);
+                for (along, width) in [(-0.05, 0.1875), (0.0125, 0.125), (0.075, 0.0625)] {
+                    on_axis(
+                        along,
+                        0.135,
+                        [width, 0.005, 0.03125],
+                        if powered { [1., 0.34, 0.275] } else { red },
+                    );
                 }
             }
-            for along in [-0.23, 0.23] {
-                on_axis(along, 0.18, [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
+            for along in [-0.224, 0.248] {
+                on_axis(along, 0.18, [0.052, 0.067, 0.052], [0.507, 0.318, 0.185]);
                 on_axis(
                     along,
-                    0.286,
-                    [0.078, 0.05, 0.078],
-                    if powered { [1., 0.38, 0.12] } else { red },
+                    0.251,
+                    [0.065, 0.021, 0.065],
+                    if powered {
+                        [0.845, 0.059, 0.095]
+                    } else {
+                        [0.26, 0.042, 0.063]
+                    },
                 );
+                on_axis(along, 0.302, [0.065, 0.03, 0.065], contact);
+                on_axis(along, 0.343, [0.04, 0.011, 0.04], core);
             }
         }
+
         _ => {}
     }
     // The visible block carries the mount, so a remote client needs no
@@ -1021,7 +1115,9 @@ mod tests {
     #[test]
     fn rail_and_wire_gaps_stay_open_in_the_portable_model() {
         let covered = |b: Block, x: f32, z: f32| {
-            portable(b).as_chunks::<36>().0.iter().any(|part| {
+            // Test each face separately. A row of six exposed pin heads
+            // must not count as one solid box across the open ties.
+            portable(b).chunks_exact(6).any(|part| {
                 [(0, x), (2, z)].into_iter().all(|(axis, p)| {
                     part.iter().any(|v| v.pos[axis] <= p) && part.iter().any(|v| v.pos[axis] >= p)
                 })

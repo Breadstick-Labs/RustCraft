@@ -202,6 +202,31 @@ pub(super) const GOLD_BLOCK: Tile = Tile {
     ],
 };
 
+// A shallower reflection runs across the rolled top of a gold plate.
+pub(super) const GOLD_SHEET: Tile = Tile {
+    colors: &[
+        0x9e6512, 0xb67b15, 0xd59c18, 0xefb827, 0xffd139, 0xffe369, 0xffee96, 0xfff9cc,
+    ],
+    rows: &[
+        b"4444444444455443",
+        b"4565566666655543",
+        b"4455555555555443",
+        b"4444555555444443",
+        b"4444444444444443",
+        b"3444444443344443",
+        b"3443333344444433",
+        b"3444434444444433",
+        b"3444444455544443",
+        b"3444455555555443",
+        b"3444555555554443",
+        b"3344444455544443",
+        b"3444444444444443",
+        b"3444444444444433",
+        b"3333333444433333",
+        b"3222222222222211",
+    ],
+};
+
 // Ultramarine flecks break across a narrow edge of darker stone.
 pub(super) const LAPIS_BLOCK: Tile = Tile {
     colors: &[

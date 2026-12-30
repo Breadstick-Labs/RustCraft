@@ -513,6 +513,9 @@ impl Hand {
         // Lift the smaller forms to the palm while preserving the strike.
         if let Some(stack) = self.stack {
             match stack.id {
+                // The new inset tips leave only ten pixels of dust across
+                // the palm. Keep the nearest arm in contact in portrait.
+                55 => pose.wrist.y -= 1.25 * anchor,
                 4373 | 4374 => {
                     let lift = if stack.id == 4373 { 5.1 } else { 4.2 };
                     pose.wrist += Vec3::new(-2.4, lift, 0.) * anchor;
