@@ -15,7 +15,15 @@ struct Model<'a> {
 impl Model<'_> {
     fn face(&mut self, tile: u32, points: [Point; 4]) {
         for p in points {
-            let pos = std::array::from_fn(|a| self.base[a] + f32::from(p[a]) / 16.);
+            // The six-pixel rim narrows to a five-pixel foot. Only the
+            // clay reaches the ground, so the plant stays on the UV grid.
+            let mut point = p.map(f32::from);
+            if p[1] == 0 {
+                for a in [0, 2] {
+                    point[a] += if p[a] < 8 { 0.5 } else { -0.5 };
+                }
+            }
+            let pos = std::array::from_fn(|a| self.base[a] + point[a] / 16.);
             self.mesh
                 .push(ColumnVertex::new(pos, self.tint, tile, self.light, 0));
         }
@@ -69,6 +77,15 @@ impl Model<'_> {
             Block::Azalea | Block::FloweringAzalea => {
                 self.walls(face_tile(plant, 2), 7, 5, 10, false);
                 self.walls(face_tile(plant, 0), 4, 10, 16, false);
+                // The tips overhang the flat base at different lengths.
+                for (a, b, y) in [(4, 6, 9), (7, 9, 8), (10, 11, 9)] {
+                    let mut spray = [[a, y, 4], [b, y, 4], [b, 10, 4], [a, 10, 4]];
+                    for _ in 0..4 {
+                        self.panel(face_tile(plant, 0), spray);
+                        spray = spray.map(|[x, y, z]| [16 - z, y, x]);
+                    }
+                }
+
                 self.cap(face_tile(plant, 1), 16, [4, 12], [4, 12], false);
                 self.cap(face_tile(plant, 1), 10, [4, 12], [4, 12], true);
             }
@@ -133,7 +150,7 @@ mod tests {
         let (quads, rest) = mesh.as_chunks::<4>();
         assert!(rest.is_empty());
         for q in quads {
-            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from_array(q[i].position()) * 16.);
+            let [a, b, c, d] = [0, 1, 2, 3].map(|i| Vec3::from_array(q[i].position()) * 16.);
             let normal = (b - a).cross(c - a);
             let center = (a + c) * 0.5;
             let radial = center - Vec3::new(8., center.y, 8.);
@@ -145,9 +162,11 @@ mod tests {
                 3 if normal.dot(radial) < 0. => 4,
                 _ => panic!("unexpected surface at {center}"),
             };
-            area[surface] += normal.length();
+            area[surface] += 0.5 * (normal.length() + (c - a).cross(d - a).length());
         }
-        assert_eq!(area, [144., 20., 16., 36., 48.]);
+        // Average perimeter times the slant height of the four sides.
+        assert!((area[0] - 22. * 36.25_f32.sqrt()).abs() < 1e-4);
+        assert_eq!(area[1..], [20., 16., 25., 48.]);
     }
 
     #[test]

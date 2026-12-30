@@ -177,6 +177,45 @@ fn rotate([mut x, y, mut z]: Point, turn: u8) -> Point {
     [x, y, z]
 }
 
+// A short, sloping spine on each of two ribs. The top texture's
+// unused border supplies its pale tip. Keep the sides inset so the
+// contact and damage volumes of the cactus are unchanged.
+pub(super) fn spines(
+    mesh: &mut Vec<ColumnVertex>,
+    base: Point,
+    axis: usize,
+    positive: bool,
+    light: u8,
+) {
+    let mut plant = Plant {
+        mesh,
+        origin: base.map(|n| n as f32),
+        tint: color(Block::Cactus, axis, positive),
+        light,
+        submerged: false,
+    };
+    let depth = if positive { 15 } else { 1 };
+    let outer = if positive { 16 } else { 0 };
+    for (x, h) in if positive {
+        [(2, 12), (13, 4)]
+    } else {
+        [(6, 4), (9, 12)]
+    } {
+        let mut points = [
+            [x, h, depth],
+            [x + 1, h, depth],
+            [x + 1, h + 1, outer],
+            [x, h + 1, outer],
+        ];
+        if axis == 0 {
+            for p in &mut points {
+                p.swap(0, 2);
+            }
+        }
+        plant.panel(face_tile(Block::Cactus, 1), points);
+    }
+}
+
 pub(super) fn append(
     mesh: &mut Vec<ColumnVertex>,
     base: Point,

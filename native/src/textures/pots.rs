@@ -35,6 +35,11 @@ const CUTOUTS: [Block; 19] = {
     ]
 };
 
+// Nineteen sketches keep narrow stems distinct in the ten-pixel
+// opening. Bamboo uses the last three slots at its own stem offset.
+pub(super) static CUTTINGS: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/cuttings.png"), 11, 2);
+
 pub(crate) fn index(tile: u32) -> Option<u32> {
     (FIRST..=INSIDE + CUTOUTS.len() as u32)
         .contains(&tile)
@@ -50,7 +55,7 @@ pub(crate) fn source(face: u32) -> u32 {
 }
 
 pub(crate) fn pigment() -> [u8; 3] {
-    [169, 84, 58]
+    [151, 73, 52]
 }
 
 pub(crate) fn plant_tile(plant: Block) -> u32 {
@@ -69,11 +74,13 @@ pub(crate) fn plant_tile(plant: Block) -> u32 {
 // A rolled lip, a shadow under the lip, thumb marks in the slip and
 // a darker foot. Horizontal surfaces share the same six-by-six grid.
 const SIDE: [&[u8; 6]; 6] = [
-    b"677665", b"222312", b"455443", b"445334", b"343344", b"122211",
+    b"676665", b"233332", b"455434", b"455344", b"344434", b"233322",
 ];
+
 const RIM: [&[u8; 6]; 6] = [
-    b"566776", b"68a985", b"699a86", b"789986", b"689aa5", b"556665",
+    b"566665", b"68a985", b"699a86", b"689986", b"689aa5", b"556665",
 ];
+
 const FOOT: [&[u8; 6]; 6] = [
     b"222222", b"233342", b"234332", b"233332", b"243332", b"222222",
 ];
@@ -81,8 +88,8 @@ const WELL: [&[u8; 6]; 6] = [
     b"111111", b"000000", b"000000", b"111111", b"122211", b"223322",
 ];
 const CLAY: [u32; 11] = [
-    0x502828, 0x743731, 0x874032, 0x9b4c36, 0xb05a3e, 0xbd6849, 0xd47e55, 0xe99b6b, 0x422822,
-    0x593728, 0x79503b,
+    0x381b17, 0x50241d, 0x733327, 0x84402e, 0x974834, 0xa95941, 0xbc6d4e, 0xca7c59, 0x352019,
+    0x462922, 0x5e3929,
 ];
 
 fn clay(pack: &RgbaImage, sheet: &mut RgbaImage) {
@@ -147,6 +154,18 @@ pub(crate) fn sheet_with_plants(
     let mut sheet = RgbaImage::new(256, HEIGHT);
     clay(pack, &mut sheet);
     for (n, plant) in CUTOUTS.into_iter().enumerate() {
+        let dest = INSIDE + 1 - FIRST + n as u32;
+        let parent = crate::terrain::tile_index(crate::terrain::source_tile(plant, 0));
+        if is_original_face(pack, parent / 3, parent % 3) {
+            for y in 1..=10 {
+                for x in 3..13 {
+                    sheet[(dest % 16 * 16 + x, dest / 16 * 16 + y)] =
+                        Rgba(CUTTINGS.pixel(n as u32, x, y));
+                }
+            }
+            continue;
+        }
+        // A pack with a repainted parent uses its own fitted cutout.
         let (src, slot) = if let Some(slot) = variants::index(plant, 0) {
             (variants, slot)
         } else if let Some(tile) = canopy::selector(plant, 0) {
@@ -154,7 +173,6 @@ pub(crate) fn sheet_with_plants(
         } else {
             (pack, u32::from(plant.launch_id()) * 3)
         };
-        let dest = INSIDE + 1 - FIRST + n as u32;
         // World-space UVs end at the soil (y=5). Small blooms and caps
         // sit closer to the lip than the crowns of the saplings.
         let size = match plant {
@@ -200,6 +218,32 @@ mod tests {
         let changed = sheet(&pack);
         assert_ne!(changed[(21, 8)], classic[(21, 8)]);
         assert_eq!(changed[(7, 10)], classic[(7, 10)]);
+    }
+
+    #[test]
+    fn a_repainted_bloom_still_grows_from_the_packs_own_cutout() {
+        let mut pack = Look::Classic.terrain();
+        let slot = index(plant_tile(Block::Flower)).unwrap();
+        let before = sheet(&pack);
+        let image = Rgba([215, 68, 224, 255]);
+        let parent = 37 * 3;
+        for y in 0..16 {
+            for x in 0..16 {
+                pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)] = if (7..9).contains(&x) {
+                    image
+                } else {
+                    Rgba([0; 4])
+                };
+            }
+        }
+        let after = sheet(&pack);
+        assert_eq!(after[(slot * 16 + 7, 10)], image);
+        assert_eq!(after[(slot * 16 + 5, 9)][3], 0);
+        assert_ne!(before[(slot * 16 + 7, 10)], image);
+        assert_eq!(
+            before[(slot * 16 + 16 + 7, 10)],
+            after[(slot * 16 + 16 + 7, 10)]
+        );
     }
 
     #[test]

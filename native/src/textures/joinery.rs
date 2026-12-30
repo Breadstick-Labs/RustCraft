@@ -290,55 +290,30 @@ fn bundle(slot: u32, x: u32, y: u32) -> [u8; 4] {
             opaque(timber::log(12, face, x, y))
         }
         _ => {
-            let [r, g, b] = timber::log(12, 0, x, y);
-            let green = [r / 2, g.saturating_add(16), b];
-            let d = match slot {
-                11 | 13 => 28,
-                14 => -22,
-                _ if y == 4 => -27,
-                _ => 0,
+            // A soft double collar and the dark joint immediately above
+            // it encircle the stalk at any of its possible offsets.
+            let green = match (slot, y) {
+                (11 | 13, _) => [152, 188, 57],
+                (14, _) => [73, 113, 32],
+                (_, 5) => [50, 83, 23],
+                (_, 6) => [147, 182, 59],
+                (_, 7) => [109, 151, 39],
+                (_, 8) => [61, 98, 26],
+                _ if slot == 10 => [91, 145, 31],
+                _ => [82, 132, 36],
             };
-            opaque(shade(green, d + n))
+            let ridge = [-9, 6, 1, 9][(x % 4) as usize];
+            opaque(shade(green, ridge + n))
         }
     }
 }
 
 fn foliage(index: u32, x: u32, y: u32) -> [u8; 4] {
-    let phase = index / 9;
-    let dx = x as i32 - (4 + index % 9) as i32;
-    let d = dx.unsigned_abs();
-    let n = (grain(203, x, y) % 11) as i32 - 5;
-    if phase == 2 {
-        let r = 1 + y / 5;
-        if y < 4 || d >= r {
-            return [0; 4];
-        }
-        let edge = d + 1 == r;
-        let rgb = if y > 12 {
-            [119, 96, 53]
-        } else if edge {
-            [83, 132, 42]
-        } else {
-            [173, 192, 67]
-        };
-        return opaque(shade(rgb, n + if (y + d) % 4 == 1 { -28 } else { 0 }));
-    }
-    if d == 0 || d > 5 + phase * 3 {
+    let u = x + 8 - index % 9;
+    if !(4..20).contains(&u) {
         return [0; 4];
     }
-    let shift = u32::from(dx > 0) * 2;
-    let arc = 8 + shift + d.saturating_sub(4) / 2 - d.min(4).div_ceil(2);
-    let width = u32::from(d <= 3 + 3 * phase);
-    if y.abs_diff(arc) <= width || (d < 3 + 2 * phase && y.abs_diff(arc - d) <= width) {
-        let rgb = if y < arc {
-            [132, 181, 48]
-        } else {
-            [68, 137, 48]
-        };
-        opaque(shade(rgb, n))
-    } else {
-        [0; 4]
-    }
+    super::pots::CUTTINGS.pixel(19 + index / 9, u - 4, y)
 }
 
 fn local(index: u32, x: u32, y: u32) -> (u32, u32) {
