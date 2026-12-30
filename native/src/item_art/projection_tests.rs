@@ -216,7 +216,7 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                 },
                 Some(icon.texture),
             );
-            assert_eq!(vertices.len(), 7 * 3 * 4);
+            assert_eq!(vertices.len(), 10 * 3 * 4);
             let placed = draw_on(
                 &ctx,
                 square,
@@ -242,10 +242,13 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
             let parts = [
                 (legs, 0, 0, 3, 3),
                 (legs, 13, 0, 16, 3),
+                (legs, 1, 0, 15, 16),
                 (head, 0, 0, 16, 16),
                 (Block::Wool, 1, 1, 15, 8),
+                (head, 0, 8, 16, 11),
                 (legs, 0, 13, 3, 16),
                 (legs, 13, 13, 16, 16),
+                (legs, 1, 0, 15, 16),
                 (foot, 0, 0, 16, 16),
             ];
             for (part, (material, x, z, a, d)) in vertices.as_chunks::<12>().0.iter().zip(parts) {
@@ -272,7 +275,7 @@ fn straw_bed_shows_both_halves_and_the_bolster() {
         let ctx = egui::Context::default();
         install(&ctx, &look.terrain());
         let vertices = draw(&ctx, square, Stack::one(4173));
-        assert_eq!(vertices.len(), 3 * 3 * 4);
+        assert_eq!(vertices.len(), 11 * 3 * 4);
         let mut extent = Rect::NOTHING;
         for v in &vertices {
             assert!(square.contains(v.pos));
@@ -280,7 +283,7 @@ fn straw_bed_shows_both_halves_and_the_bolster() {
         }
         assert!((extent.center() - square.center()).length() < 0.05);
         assert!(extent.width() > square.width() * 0.86);
-        let [head, roll, foot] = vertices.as_chunks::<12>().0 else {
+        let [head, _, _, _, _, roll, foot, _, _, _, _] = vertices.as_chunks::<12>().0 else {
             unreachable!()
         };
         let top = |part: &[egui::epaint::Vertex; 12]| {
@@ -314,7 +317,7 @@ fn incomplete_terrain_packs_fall_back_to_the_whole_bed_sprite() {
     install(&ctx, &pixels);
     assert_eq!(draw(&ctx, square, stack), before);
     install(&ctx, &crate::textures::original());
-    assert_eq!(draw(&ctx, square, stack).len(), 84);
+    assert_eq!(draw(&ctx, square, stack).len(), 10 * 3 * 4);
 }
 
 #[test]

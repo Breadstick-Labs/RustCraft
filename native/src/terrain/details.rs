@@ -7,6 +7,7 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
+        26 | 4173 if let Some(turn) = block.bed_turn() => bedding(block, turn),
         // Glass last, so the slot painter sees the lamp behind the highlights.
         4380 => {
             const BEACON: [Bounds; 3] = [
@@ -255,6 +256,51 @@ const fn rotate(mut part: Bounds, mut turn: u8) -> Bounds {
         turn -= 1;
     }
     part
+}
+
+// Rotate each finished assembly as a unit. The older single-cell bed
+// has no turn or partner and keeps its original picking shape.
+fn bedding(block: Block, turn: usize) -> &'static [Bounds] {
+    const fn frame(turn: u8, head: bool) -> [Bounds; 6] {
+        let z = if head { 0 } else { 13 };
+        [
+            rotate(piece([0, 0, z], [3, 3, z + 3]), turn),
+            rotate(piece([13, 0, z], [16, 3, z + 3]), turn),
+            // A narrow wooden lip below the overhanging cover.
+            rotate(piece([1, 3, 0], [15, 5, 16]), turn),
+            piece([0, 5, 0], [16, 9, 16]),
+            rotate(piece([1, 9, 1], [15, 10, 8]), turn),
+            rotate(piece([0, 9, 8], [16, 10, 11]), turn),
+        ]
+    }
+    const fn mat(turn: u8) -> [Bounds; 6] {
+        [
+            rotate(piece([1, 0, 0], [15, 6, 16]), turn),
+            // Reeds stick out between the bindings at different heights.
+            rotate(piece([0, 2, 1], [1, 5, 8]), turn),
+            rotate(piece([0, 1, 9], [1, 3, 15]), turn),
+            rotate(piece([15, 1, 0], [16, 4, 5]), turn),
+            rotate(piece([15, 3, 6], [16, 5, 14]), turn),
+            rotate(piece([1, 6, 1], [15, 8, 8]), turn),
+        ]
+    }
+    const FRAMES: [[Bounds; 6]; 8] = [
+        frame(0, false),
+        frame(0, true),
+        frame(1, false),
+        frame(1, true),
+        frame(2, false),
+        frame(2, true),
+        frame(3, false),
+        frame(3, true),
+    ];
+    const MATS: [[Bounds; 6]; 4] = [mat(0), mat(1), mat(2), mat(3)];
+    let head = block.is_bed_head();
+    if block.is_straw_bed() {
+        &MATS[turn][..if head { 6 } else { 5 }]
+    } else {
+        &FRAMES[turn * 2 + usize::from(head)][..if head { 6 } else { 4 }]
+    }
 }
 
 // The opening is recessed on the outward face only. Its floor
@@ -819,7 +865,7 @@ mod tests {
         for block in Block::ALL.iter().copied().filter(|b| {
             matches!(
                 b.launch_id(),
-                50 | 75 | 76 | 117 | 118 | 122 | 221 | 223 | 4176 | 4177
+                26 | 50 | 75 | 76 | 117 | 118 | 122 | 221 | 223 | 4173 | 4176 | 4177
             )
         }) {
             let shape = shape::at(block, [Block::Air; 4], false);
@@ -841,6 +887,31 @@ mod tests {
             }
             let area = |y: usize| filled[y].iter().flatten().filter(|&&b| b).count();
             match block.launch_id() {
+                26 if block.bed_turn().is_some() => {
+                    assert_eq!(area(0), 18);
+                    assert_eq!(area(4), 14 * 16);
+                    assert_eq!(area(8), 16 * 16);
+                    let cover = if block.is_bed_head() {
+                        14 * 7 + 16 * 3
+                    } else {
+                        0
+                    };
+                    assert_eq!(area(9), cover);
+                    assert_eq!(area(10), 0);
+                    for part in parts {
+                        let material = super::super::part_material(block, part);
+                        if material == Block::Wool {
+                            assert!(block.is_bed_head());
+                            assert!(shape.parts().contains(part));
+                        }
+                    }
+                }
+                4173 => {
+                    assert_eq!(area(0), 14 * 16);
+                    assert!(area(3) > area(0));
+                    assert_eq!(area(7), if block.is_bed_head() { 14 * 7 } else { 0 });
+                    assert_eq!(area(8), 0);
+                }
                 122 => {
                     assert!(
                         area(0) < area(3)

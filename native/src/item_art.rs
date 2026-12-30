@@ -183,6 +183,30 @@ pub(crate) const DYES: [Rgb; 16] = [
     [165, 67, 55],
     [49, 50, 48],
 ];
+// Bedding uses a denser dye than the translucent glass. The first
+// mattress also supplies the editable red quilt on the terrain sheet.
+pub(crate) fn quilt(meta: u8) -> Rgb {
+    const COLORS: [Rgb; 16] = [
+        [222, 222, 224],
+        [242, 126, 34],
+        [192, 70, 183],
+        [68, 171, 219],
+        [248, 206, 48],
+        [122, 188, 43],
+        [234, 133, 166],
+        [68, 75, 80],
+        [157, 158, 151],
+        [33, 147, 158],
+        [133, 62, 178],
+        [56, 82, 171],
+        [127, 81, 48],
+        [88, 125, 37],
+        [193, 59, 57],
+        [47, 47, 54],
+    ];
+    COLORS[rustcraft_voxel::Block::bed_wool(meta) as usize]
+}
+
 fn shade(v: Rgb, n: u8) -> Rgb {
     v.map(|c| (u16::from(c) * u16::from(n) / 255) as u8)
 }
@@ -250,7 +274,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4291..=4293 => crate::textures::crafts::pigment(id),
         4294 | 4295 => crate::textures::kilns::pigment(id),
         4174..=4177 | 4179..=4186 => crate::textures::fixtures::pigment(id),
-        26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
+        26 => quilt(meta as u8),
         35 | 147 | 148 | 171 => crate::terrain::FLEECE[meta as usize & 15],
         160 | 253 => DYES[(meta as usize) & 15],
         159 => rustcraft_voxel::maps::TERRACOTTA[meta as usize & 15],
@@ -971,7 +995,7 @@ fn bed(c: &Canvas<'_>, stack: Stack) -> Option<()> {
             let d = project(26, x, y, z + offset) * 0.7;
             c.at([d.x, d.y])
         };
-        let parts = shape.parts();
+        let parts = crate::terrain::visual_parts(block, &shape);
         for part in parts
             .iter()
             .filter(|b| b.min[1] == 0)

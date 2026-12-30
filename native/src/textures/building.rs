@@ -70,14 +70,28 @@ pub(super) fn ice(x: u32, y: u32) -> [u8; 4] {
 }
 
 pub(super) fn wool(x: u32, y: u32) -> Rgb {
-    // Blend fine fibres over broader clumps. The adjacent samples wrap
-    // across the tile seam so the nap continues onto the next block.
-    let fibre = |x: u32, y: u32| grain(35, x % 16, y % 16) >> 27;
-    let tuft = grain(35, x / 2, y / 2) % 35;
-    let here = fibre(x, y) + fibre(x, y + 1);
-    let next = fibre(x + 1, y) + fibre(x + 1, y + 1);
-    let level = (177 + (2 * here + next + tuft) / 2).min(252) as u8;
-    [level, level + 3, level + 2]
+    // Broken crescents cast a one-pixel shadow into the next tuft.
+    const CURL: [&[u8; 16]; 16] = [
+        b"5644212234545453",
+        b"3324226532334555",
+        b"5545112244556555",
+        b"5432222044443145",
+        b"5544333354433222",
+        b"5534563365333226",
+        b"4232331332654433",
+        b"5454112332425564",
+        b"4433265333354323",
+        b"4434444355335423",
+        b"4653421323444522",
+        b"4231244243453234",
+        b"4543654312563245",
+        b"4344323234234432",
+        b"4356322564545444",
+        b"3422321223434654",
+    ];
+    let rank = usize::from(CURL[y as usize][x as usize] - b'0');
+    let v = [158, 176, 192, 205, 218, 234, 246][rank];
+    [v, v + 3, v + 2]
 }
 
 #[test]
@@ -100,30 +114,51 @@ fn wool_keeps_tuft_contrast_without_alternating_stripes() {
 }
 
 pub(super) fn quilt(face: u32, x: u32, y: u32) -> Rgb {
-    let edge = x.min(15 - x);
-    if face == 2 || (face == 0 && y >= 14) {
+    if face == 2 {
         return workshop::plank(x, y);
     }
-    if face == 0 {
-        return match (edge, y) {
-            (_, 13) => [103, 40, 42],
-            (_, 12) => [238, 202, 150],
-            (0 | 1, _) => [135, 34, 44],
-            (_, 9) => [212, 73, 61],
-            _ => [175, 48, 47],
-        };
+    // The narrow strip of cloth folded back below the pillow uses the
+    // same swatch. A dark return edge separates it from the mattress.
+    const COVER: super::Tile = super::Tile {
+        colors: &[
+            0x661828, 0x81202b, 0x982933, 0xa93039, 0xb63439, 0xc13b39, 0xce443e, 0xda5249,
+            0xe65f4e, 0xed7161,
+        ],
+        rows: &[
+            b"2655656655565562",
+            b"2665665554555562",
+            b"2765555545455462",
+            b"2646666555455562",
+            b"2376665555545762",
+            b"2666666556567452",
+            b"2666736666663662",
+            b"2676664656666762",
+            b"4554444434434654",
+            b"3556556655555363",
+            b"5778766777666765",
+            b"3654544455555673",
+            b"2666556555666662",
+            b"2676555555666662",
+            b"2645556656656562",
+            b"2655666666655453",
+        ],
+    };
+    if face == 1 {
+        return COVER.solid(x, y);
     }
-    // One continuous seam along each long edge of the bed. Keep
-    // stitches in the fabric's tonal range even on a white quilt.
-    let weave = grain(26, x / 2, y / 2);
-    match (edge, y % 8) {
-        (0, _) => [143, 38, 42],
-        (1, _) => [203, 67, 59],
-        (2, 1..=5) => [185, 46, 44],
-        _ if (x + y).is_multiple_of(8) => [173, 44, 42],
-        _ if weave.is_multiple_of(4) => [198, 59, 54],
-        _ => [190, 52, 49],
-    }
+    let edge = x.min(15 - x);
+    let row = match (y, edge) {
+        (6, _) => 2,
+        (7, 0) => 4,
+        (7, _) => 6,
+        (8 | 9, 0) => 2,
+        (10, _) => 1,
+        (11.., _) => 0,
+        _ if grain(26, x / 3, y).is_multiple_of(5) => 4,
+        _ => 3,
+    };
+    let [_, r, g, b] = COVER.colors[row].to_be_bytes();
+    [r, g, b]
 }
 
 #[test]

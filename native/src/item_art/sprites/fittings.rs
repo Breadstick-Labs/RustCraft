@@ -36,26 +36,22 @@ pub(super) fn flower_pot(c: &mut Sprite) {
 pub(super) fn bed(c: &mut Sprite, meta: u64) {
     // Held items and drops use a 16px sprite. Keep the same angle as
     // the paired slot model and leave open space under the side rail.
-    let cloth = if meta & 15 == 0 {
-        [193, 51, 55]
-    } else {
-        DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize]
-    };
+    let cloth = quilt(meta as u8);
     c.stamp(
         [1, 2],
         &[
-            b"........33....",
-            b"......344443..",
-            b".....764444433",
-            b"...76665333311",
-            b".7666676655510",
-            b"776666655510.2",
-            b"5676655510...0",
-            b"85665510......",
-            b"28555100......",
-            b"210881........",
-            b"0...21........",
-            b"....10........",
+            b"........3443..",
+            b"......3444443.",
+            b".....774444433",
+            b"...76657733321",
+            b"..766665571001",
+            b"77666766551_.2",
+            b"5777666510__.0",
+            b"85677510______",
+            b"1855510_______",
+            b"201110________",
+            b"0__02_________",
+            b"___01_________",
         ],
         &[
             [78, 46, 34],
@@ -63,9 +59,9 @@ pub(super) fn bed(c: &mut Sprite, meta: u64) {
             [185, 128, 69],
             [195, 192, 175],
             [253, 249, 231],
-            shade(cloth, 163),
+            shade(cloth, 154),
             cloth,
-            light(cloth, 46),
+            light(cloth, 55),
             shade(cloth, 204),
         ],
     );
