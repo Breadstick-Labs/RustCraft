@@ -1,5 +1,24 @@
-//! Printed faces for small instruments and records.
+//! Gallery pictures and vinyl records.
 use super::*;
+
+static GALLERY: Sheet = Sheet::new(include_bytes!("../../../assets/classic/gallery.png"), 4, 2);
+
+pub(super) fn draw(c: &mut Sprite, id: u16) {
+    let surface = match id {
+        838 => 0,  // frame
+        839 => 1,  // glowing frame
+        321 => 2,  // sunset canvas
+        817 => 3,  // fragment
+        2266 => 5, // chipped edge
+        2276 => 6, // red shellac
+        2270 => 7, // teal
+        _ => 4,
+    };
+    c.cutout(&GALLERY, surface);
+    if surface >= 4 {
+        label(c, id);
+    }
+}
 
 #[test]
 fn named_and_blank_tags_share_a_cutout_without_borrowing_another_item() {
@@ -18,7 +37,7 @@ fn named_and_blank_tags_share_a_cutout_without_borrowing_another_item() {
     assert_eq!(pixels[(x + 11, y + 1)].0, [253, 105, 64, 255]);
 }
 
-pub(super) fn disc(c: &mut Sprite, id: u16) {
+fn label(c: &mut Sprite, id: u16) {
     let label = match id {
         2268 => [88, 205, 230],
         2269 => [170, 50, 23],
@@ -34,32 +53,13 @@ pub(super) fn disc(c: &mut Sprite, id: u16) {
         _ => DYES[usize::from(id % 16)],
     };
     c.stamp(
-        [1, 1],
+        [5, 5],
         &[
-            b".....3332.....",
-            b"...33211112...",
-            b"..3210000112..",
-            b".321101110012.",
-            b".310455554012.",
-            b"21015555551012",
-            b"210155__551012",
-            b"210155__551012",
-            b"21015555541011",
-            b".210455544013.",
-            b".210011100122.",
-            b"..2100000132..",
-            b"...21111132...",
-            b".....2112.....",
+            b"122221", b"211110", b"21__10", b"21__10", b"111110", b"100001",
         ],
-        &[
-            [19, 22, 35],
-            [38, 45, 57],
-            [69, 80, 96],
-            [138, 155, 164],
-            shade(label, 168),
-            label,
-        ],
+        &[shade(label, 204), label, light(label, 36)],
     );
+
     // Printed marks on the paper label. Keep the center square
     // clear so the spindle hole survives at ordinary inventory size.
     let mark = match id {
