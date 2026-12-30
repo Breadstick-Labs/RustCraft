@@ -2787,6 +2787,10 @@ fn block_color(
         let shimmer = hash(vec3(floor(s.pos.xz * 16.), floor(tick / 2.)));
         result = max(result, texel.rgb * (0.88 + 0.12 * shimmer));
     }
+    if (tile == 151u || tile == 1511u || tile == 2080u) && (s.tile & MINIATURE) == 0u {
+        let phase = hash(vec3(floor(s.pos.xz), floor(tick / 2.)));
+        result *= 0.94 + 0.10 * phase;
+    }
     // Only the live redstone crown pulses. Keep its stem and collar steady.
     if tile == 2627u && (s.tile & MINIATURE) == 0u {
         result *= 1. + 0.085 * sin(tick * 0.36);
@@ -3240,6 +3244,20 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     }
     if tile == 3770u || tile == 3775u || tile == 3776u {
         surface_light.light = 512u;
+    }
+    // Keep the fire and the glass luminous without washing out the
+    // metalwork on a soul lantern. A chain raises the pane one texel.
+    if tile == 151u || tile == 1511u || tile == 2080u || tile == 2627u
+        || tile == 2082u || tile == 2083u {
+        surface_light.light = 512u;
+    }
+    let suspended = tile >= 2097u && tile < 2103u;
+    if suspended || tile == 2073u || tile == 2076u
+        || (tile >= 2085u && tile <= 2094u && (tile - 2085u) % 3u == 0u) {
+        let p = tile_pos(planar(s.pos, normal)) + vec2<i32>(0, select(0, 1, suspended));
+        if p.x >= 6 && p.x <= 9 && p.y >= 10 && p.y <= 14 {
+            surface_light.light = 512u;
+        }
     }
     // The lens retains a little internal light even when the weathered
     // case casts almost none. The two-texel power stud is independent.

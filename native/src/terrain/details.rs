@@ -44,13 +44,22 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
             &SHELVES[turn as usize + 4 * usize::from(large)]
         }
         107 => gate(block, shape),
-        50 | 75 | 76 | 223 | 4176 => match shape.parts()[0].min {
-            [_, 4, 0] => &WALL_TORCHES[0],
-            [_, 4, 12] => &WALL_TORCHES[1],
-            [0, 4, _] => &WALL_TORCHES[2],
-            [12, 4, _] => &WALL_TORCHES[3],
-            _ => &STANDING_TORCH,
-        },
+        50 | 75 | 76 | 223 | 4176 => {
+            let mount = match shape.parts()[0].min {
+                [_, 4, 0] => 0,
+                [_, 4, 12] => 1,
+                [0, 4, _] => 2,
+                [12, 4, _] => 3,
+                _ => 4,
+            };
+            let torches = if matches!(block.launch_id(), 75 | 76) {
+                &REDSTONE_TORCHES
+            } else {
+                &TORCHES
+            };
+            &torches[mount]
+        }
+
         92 if block.cake_candle().is_some() => super::candles::parts(block),
         4200..=4216 => super::candles::parts(block),
         4284 => {
@@ -128,18 +137,22 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
                 &LANTERN
             }
         }
-        221 | 4177 => match block
-            .rod_facing()
-            .or_else(|| block.end_rod_facing().map(|dir| dir.map(|d| -d)))
-            .unwrap()
-        {
-            [1, 0, 0] => &RODS[0],
-            [-1, 0, 0] => &RODS[1],
-            [0, 1, 0] => &RODS[2],
-            [0, -1, 0] => &RODS[3],
-            [0, 0, 1] => &RODS[4],
-            _ => &RODS[5],
-        },
+        221 | 4177 => {
+            let (rods, dir) = if let Some(facing) = block.end_rod_facing() {
+                (&END_RODS, facing.map(|d| -d))
+            } else {
+                (&RODS, block.rod_facing().unwrap())
+            };
+            match dir {
+                [1, 0, 0] => &rods[0],
+                [-1, 0, 0] => &rods[1],
+                [0, 1, 0] => &rods[2],
+                [0, -1, 0] => &rods[3],
+                [0, 0, 1] => &rods[4],
+                _ => &rods[5],
+            }
+        }
+
         236 | 237 => entrance(block),
         4301 => &COROLLA,
         4328 => &POT,
@@ -531,9 +544,9 @@ const COROLLA: [Bounds; 5] = [
 const LANTERN: [Bounds; 5] = [
     piece([5, 0, 5], [11, 7, 11]),
     piece([6, 7, 6], [10, 9, 10]),
-    piece([6, 9, 7], [7, 11, 8]),
-    piece([9, 9, 7], [10, 11, 8]),
-    piece([6, 11, 7], [10, 12, 8]),
+    piece([6, 9, 7], [7, 10, 8]),
+    piece([9, 9, 7], [10, 10, 8]),
+    piece([6, 10, 7], [10, 11, 8]),
 ];
 const HANGING: [Bounds; 9] = [
     piece([5, 1, 5], [11, 8, 11]),
@@ -547,18 +560,27 @@ const HANGING: [Bounds; 9] = [
     piece([7, 15, 7], [8, 16, 9]),
 ];
 
-// The square terminal occupies the last four texels along the axis.
-// Signed faces use identical cap geometry in the world and on a pickup.
-const RODS: [[Bounds; 2]; 6] = [
-    rod(0, true),
-    rod(0, false),
-    rod(1, true),
-    rod(1, false),
-    rod(2, true),
-    rod(2, false),
-];
-const fn rod(axis: usize, positive: bool) -> [Bounds; 2] {
-    let (base, end, edge) = if positive { (0, 12, 16) } else { (4, 16, 0) };
+// The lightning rod ends in a substantial copper terminal. The end rod
+// has a thin ceramic foot at the opposite end of its axis.
+const RODS: [[Bounds; 2]; 6] = rods(4);
+const END_RODS: [[Bounds; 2]; 6] = rods(2);
+const fn rods(depth: u8) -> [[Bounds; 2]; 6] {
+    [
+        rod(0, true, depth),
+        rod(0, false, depth),
+        rod(1, true, depth),
+        rod(1, false, depth),
+        rod(2, true, depth),
+        rod(2, false, depth),
+    ]
+}
+const fn rod(axis: usize, positive: bool, depth: u8) -> [Bounds; 2] {
+    let (base, end, edge) = if positive {
+        (0, 16 - depth, 16)
+    } else {
+        (depth, 16, 0)
+    };
+
     let mut stem = piece([7; 3], [9; 3]);
     stem.min[axis] = base;
     stem.max[axis] = end;
@@ -638,33 +660,34 @@ const EGG: [Bounds; 39] = {
     result
 };
 
-// A recessed wooden shaft, brass binding, amber crown and hot center.
-// Wall torches use the same dimensions at each anchor.
-const fn torch(x: u8, y: u8, z: u8) -> [Bounds; 4] {
+// The foot steps back to touch the wall. Fire tapers to a single
+// offset texel. The wider redstone gem has a flat two-by-two crown.
+
+const TORCHES: [[Bounds; 5]; 5] = torches(false);
+const REDSTONE_TORCHES: [[Bounds; 5]; 5] = torches(true);
+const fn torches(gem: bool) -> [[Bounds; 5]; 5] {
     [
-        piece([x - 1, y, z - 1], [x + 1, y + 7, z + 1]),
-        piece([x - 2, y + 7, z - 2], [x + 2, y + 8, z + 2]),
-        piece([x - 2, y + 8, z - 2], [x + 2, y + 10, z + 2]),
-        piece([x - 1, y + 10, z - 1], [x + 1, y + 11, z + 1]),
+        torch(8, 4, 2, 8, 1, gem),
+        torch(8, 4, 14, 8, 15, gem),
+        torch(2, 4, 8, 1, 8, gem),
+        torch(14, 4, 8, 15, 8, gem),
+        torch(8, 0, 8, 8, 8, gem),
     ]
 }
-const STANDING_TORCH: [Bounds; 4] = torch(8, 0, 8);
-
-// Step the foot of the handle back into the mounting face. Otherwise
-// only the flame touches the wall, with daylight behind the entire stem.
-const fn wall_torch(x: u8, z: u8, foot_x: u8, foot_z: u8) -> [Bounds; 5] {
-    let [mut stem, band, crown, tip] = torch(x, 4, z);
-    stem.min[1] = 8;
-    let foot = piece([foot_x - 1, 4, foot_z - 1], [foot_x + 1, 8, foot_z + 1]);
-    [foot, stem, band, crown, tip]
+const fn torch(x: u8, y: u8, z: u8, foot_x: u8, foot_z: u8, gem: bool) -> [Bounds; 5] {
+    let edge = gem as u8;
+    let shoulder = 1 + edge;
+    [
+        piece([foot_x - 1, y, foot_z - 1], [foot_x + 1, y + 4, foot_z + 1]),
+        piece([x - 1, y + 4, z - 1], [x + 1, y + 7, z + 1]),
+        piece([x - 1, y + 7, z - 1], [x + 1, y + 8, z + 1]),
+        piece(
+            [x - shoulder, y + 8, z - shoulder],
+            [x + shoulder, y + 10, z + shoulder],
+        ),
+        piece([x - 1, y + 10, z - edge], [x + edge, y + 11, z + 1]),
+    ]
 }
-
-const WALL_TORCHES: [[Bounds; 5]; 4] = [
-    wall_torch(8, 2, 8, 1),
-    wall_torch(8, 14, 8, 15),
-    wall_torch(2, 8, 1, 8),
-    wall_torch(14, 8, 15, 8),
-];
 
 // The rungs project one texel through both rails. Split them at the
 // mortises so every exposed face has a single owner.
@@ -1030,7 +1053,7 @@ mod tests {
                 assert_eq!(&parts[..2], shape.parts());
                 assert_eq!(parts[0].min[1], u8::from(hung));
                 let top = parts.iter().map(|p| p.max[1]).max().unwrap();
-                assert_eq!(top, if hung { 16 } else { 12 }, "{b:?}");
+                assert_eq!(top, if hung { 16 } else { 11 }, "{b:?}");
                 for layer in u8::from(hung)..top {
                     assert!(parts.iter().any(|p| p.min[1] <= layer && layer < p.max[1]));
                 }
@@ -1053,8 +1076,8 @@ mod tests {
                 assert_eq!(part_face(b, shaft, axis, high), 1);
                 assert_eq!(part_face(b, shaft, (axis + 1) % 3, true), 0);
                 assert_eq!(part_face(b, collar, axis, !high), 2);
-                assert_eq!(collar.min[axis], if high { 0 } else { 12 });
-                assert_eq!(shaft.min[axis], if high { 4 } else { 0 });
+                assert_eq!(collar.min[axis], if high { 0 } else { 14 });
+                assert_eq!(shaft.min[axis], if high { 2 } else { 0 });
             } else {
                 counts[2] += 1;
                 let torch = Block::Torch.attached(b.support().unwrap()).unwrap();
