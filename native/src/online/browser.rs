@@ -31,8 +31,8 @@ impl Browser {
     }
 
     pub(super) fn panel(&mut self, ui: &mut egui::Ui) {
+        ui.label("Browser players");
         ui.horizontal_wrapped(|ui| {
-            ui.label("Browser players");
             ui.radio_value(&mut self.access, Access::Off, "Off");
             ui.radio_value(&mut self.access, Access::Local, "This computer");
             if ui

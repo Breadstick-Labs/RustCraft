@@ -243,7 +243,11 @@ impl Preferences {
         let capturing = self.pending.is_some() || self.capture_binding(ctx);
         let mut done =
             !capturing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
-        if done && self.controller.cancel() {
+        if done && ctx.memory(|m| m.any_popup_open()) {
+            // Escape was consumed above, so the combo box cannot dismiss itself.
+            ctx.memory_mut(|m| m.close_popup());
+            done = false;
+        } else if done && self.controller.cancel() {
             done = false;
         }
         let screen = ctx.screen_rect().size();
@@ -323,6 +327,15 @@ impl Preferences {
                         .max_height(height)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            // Slider rails use interact_size, while their value fields
+                            // also include button padding. Keep both on the same centerline.
+                            if matches!(
+                                self.section,
+                                Section::Display | Section::Audio | Section::Pad
+                            ) {
+                                ui.spacing_mut().button_padding.y = 2.;
+                                ui.spacing_mut().interact_size.y = 26.;
+                            }
                             match self.section {
                                 Section::Pad => self.controller.show(ui),
                                 Section::Display => self.display(ui),
@@ -734,6 +747,10 @@ fn key_capture_swaps_conflicts_and_escape_only_exits_one_level() {
     assert!(!draw(&mut prefs, Key::Escape));
     assert!(prefs.waiting.is_none());
     assert_eq!(prefs.button(Binding::Inventory), Some(Button::Key(Key::W)));
+    prefs.section = Section::Display;
+    ctx.memory_mut(|m| m.open_popup(egui::Id::new("frame-limit")));
+    assert!(!draw(&mut prefs, Key::Escape));
+    assert!(!ctx.memory(|m| m.any_popup_open()));
     assert!(draw(&mut prefs, Key::Escape));
     prefs.save(root.path()).unwrap();
     let saved = Preferences::load(root.path());
@@ -794,6 +811,19 @@ fn settings_navigation_and_close_are_always_visible() {
                 },
                 "Done",
             ];
+            if page == Section::Display && width == 1280. {
+                labels.extend([
+                    "View distance (chunks)",
+                    "World resolution",
+                    "Field of view",
+                    "FOV effects",
+                    "Interface scale",
+                    "Frame limit",
+                    "Walking motion",
+                    "Clouds",
+                    "Font licenses",
+                ]);
+            }
             if page == Section::Packs {
                 labels.push("Classic");
             }

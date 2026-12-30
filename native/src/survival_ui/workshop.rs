@@ -62,10 +62,12 @@ impl Feedback {
             });
         }
         let draft = self.draft.as_mut()?;
-        ui.horizontal(|ui| {
-            let title = ui.colored_label(classic::INK, "Name");
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let title =
+                (ui.available_width() >= 200.).then(|| ui.colored_label(classic::INK, "Name"));
             let field = egui::TextEdit::singleline(&mut draft.text)
                 .hint_text("Name your mob")
+                .margin(egui::Margin::symmetric(4, 0))
                 .id_salt((
                     "mob-name",
                     source.at,
@@ -75,7 +77,10 @@ impl Feedback {
                 ))
                 .char_limit(50)
                 .desired_width(f32::INFINITY);
-            ui.add(field).labelled_by(title.id);
+            let response = ui.add(field);
+            if let Some(title) = title {
+                response.labelled_by(title.id);
+            }
         });
         self.tag(actor)
     }
@@ -294,11 +299,11 @@ pub(super) fn show(
             Color32::WHITE,
         );
     }
-    let tag = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(field.shrink(2.)), |ui| {
-            feedback.edit(ui, actor)
-        })
-        .inner;
+    // The editor overlays the reserved diagram. Advancing the parent cursor
+    // to the editor would put the status line on top of the input slots.
+    let inset = egui::vec2(2. * layout.unit, 2.);
+    let mut editor = ui.new_child(egui::UiBuilder::new().max_rect(field.shrink2(inset)));
+    let tag = feedback.edit(&mut editor, actor);
     actions.tag = tag;
     let (status, color) = if actor.tag_input().is_some() {
         feedback.tag_status(actor, tag)
