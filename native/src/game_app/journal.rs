@@ -90,7 +90,7 @@ impl Journal {
         }
         if old != now {
             self.seen = old.union(now);
-            for g in now.since(old) {
+            for g in now.since(old).filter(|g| g.show_toast()) {
                 self.pending.push_back(Notice {
                     goal: g,
                     label: format!("{} · {}", g.kind().notice(), g.title()),
@@ -102,7 +102,7 @@ impl Journal {
     }
 
     /// Pause the display clock while a menu, hidden HUD or another notice
-    /// owns the screen. Never mark a second award seen without queuing it.
+    /// owns the screen. Keep every queued notice until it has had its turn.
     pub(super) fn advance(&mut self, slots: usize, now: Instant) -> Option<JournalCue> {
         if slots == 0 {
             self.visible = 0;
