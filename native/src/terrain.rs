@@ -1469,6 +1469,7 @@ pub(crate) mod brewing;
 pub(crate) mod candles;
 pub(crate) mod chests;
 mod details;
+mod flow;
 pub(crate) mod heads;
 pub(crate) mod hearth;
 mod incubation;
@@ -1526,43 +1527,6 @@ fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Bl
 }
 
 mod visibility;
-
-// Fluid tops and exposed sides must meet at exactly the same four heights.
-// Only flat source tops and bottoms can use the rectangular greedy pass.
-fn fluid_face(
-    mesh: &mut Vec<ColumnVertex>,
-    pos: ChunkPos,
-    p: [i32; 3],
-    block: Block,
-    (axis, positive): (usize, bool),
-    heights: [f32; 4],
-    light: u8,
-) {
-    let base = [
-        pos.x * WIDTH as i32 + p[0],
-        p[1],
-        pos.z * WIDTH as i32 + p[2],
-    ];
-    let bottom = if block.is_lower_slab() { 0.5 } else { 0. };
-    let block = block.water_material();
-    let tile = face_tile(block, u32::from(axis == 1));
-    let color = color(block, axis, positive);
-    let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
-    for i in indices {
-        let [u, v] = [[0, 0], [1, 0], [1, 1], [0, 1]][i];
-        let mut d = [0; 3];
-        d[axis] = usize::from(positive);
-        d[(axis + 1) % 3] = u;
-        d[(axis + 2) % 3] = v;
-        let corner = if d[0] == 0 { d[2] } else { 3 - d[2] };
-        let point = [
-            base[0] as f32 + d[0] as f32,
-            base[1] as f32 + if d[1] == 0 { bottom } else { heights[corner] },
-            base[2] as f32 + d[2] as f32,
-        ];
-        mesh.push(ColumnVertex::new(point, color, tile, light, 0));
-    }
-}
 
 #[cfg(test)]
 pub fn mesh_column(
@@ -1794,7 +1758,12 @@ fn mesh_groups(
                         {
                             let mut outside = p;
                             outside[axis] += if positive { 1 } else { -1 };
-                            fluid_face(
+                            let heading = if axis == 1 && matches!(block.launch_id(), 8 | 10) {
+                                flow::heading(p, block, read)
+                            } else {
+                                0
+                            };
+                            flow::face(
                                 if block.is_lava() {
                                     &mut mesh
                                 } else {
@@ -1804,7 +1773,7 @@ fn mesh_groups(
                                 p,
                                 material,
                                 (axis, positive),
-                                heights,
+                                (heights, heading),
                                 field.sample(outside) | block.emission(),
                             );
                             continue;

@@ -296,8 +296,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         110 => surfaces::mycelium(face, x, y),
         116 => surfaces::enchanting(face, x, y),
         86 | 91 => workshop::pumpkin(id == 91, face, x, y),
-        8 | 9 => currents::water(x, y),
-        10 | 11 => currents::lava(x, y),
+        8..=11 => currents::liquid(id, face, x, y),
         26 => building::quilt(face, x, y),
         27 | 28 | 66 => {
             let Some(rgb) = devices::rail(id, x, y) else {
