@@ -30,6 +30,7 @@ mod materials;
 mod ocean;
 #[cfg(test)]
 mod operator;
+mod sewing;
 mod shields;
 pub(crate) use shields::painted_shield;
 mod resources;
@@ -155,7 +156,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         725..=728 => 685 + u32::from(s.id - 725),
         729 => 689,
         730..=775 => 1024 + u32::from(s.id - 730),
-        780..=796 => 1072 + u32::from(s.id - 780),
+        780..=796 => sewing::tile(s),
         816 => 1151,
         836 => 1132,
         837 => 1133,
@@ -173,6 +174,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
         particles::install(&mut sheet);
         panels::install(&mut sheet);
         travel::install_dials(&mut sheet);
+        sewing::install(&mut sheet);
         for def in rustcraft_survival::ITEMS
             .iter()
             .filter(|i| sprite_item(i.id))
@@ -450,7 +452,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         729 => c.cutout(&RELICS, 26),
         744..=760 => inlays::template(c, id),
         765..=774 => stencils::draw(c, id),
-        780..=796 => travel::bundle(c, id),
+        780..=796 => sewing::bundle(c, id, s.bundle_weight().unwrap_or_default()),
         816 => materials::armor_stand(c),
         533..=539 => gear::spear(c, s.id),
         703 => scutes::armor(c, s),
@@ -552,7 +554,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         351 if s.is_variant("bone_meal") => materials::bone_meal(c),
         351 => materials::dye(c, u64::from(s.dye_color().unwrap_or_default())),
         721 => materials::dye(c, 15),
-        355 => fittings::bed(c, u64::from(s.bed_color().unwrap_or_default())),
+        355 => sewing::bed(c, s.bed_color().unwrap_or_default()),
         356 => fittings::repeater(c),
         373 | 374 | 580 | 583 | 620 | 677 | 841 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
@@ -563,7 +565,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         420 => materials::lead(c),
         2256..=2278 => keepsakes::disc(c, id),
         817 => travel::fragment(c),
-        800..=815 => furniture::cushion(c, id),
+        800..=815 => sewing::cushion(c, id),
         838..=839 => furniture::frame(c, id == 839),
         842 => travel::wings(c),
         843 => travel::star(c, Default::default()),

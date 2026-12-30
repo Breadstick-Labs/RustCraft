@@ -1,31 +1,5 @@
 use super::*;
 
-pub(super) fn cushion(c: &mut Sprite, id: u16) {
-    let wool = DYES[usize::from(id - 800)];
-    c.stamp(
-        [1, 3],
-        &[
-            b".2..344443..2.",
-            b".433444444334.",
-            b".343333333343.",
-            b"34333333433343",
-            b"33233311233323",
-            b"23333322333332",
-            b"12122222222121",
-            b"01111111111110",
-            b".122111111221.",
-            b".01.000000.10.",
-        ],
-        &[
-            shade(wool, 90),
-            shade(wool, 160),
-            shade(wool, 211),
-            wool,
-            light(wool, 69),
-        ],
-    );
-}
-
 pub(super) fn frame(c: &mut Sprite, glow: bool) {
     let (edge, inner, leather, shine) = if glow {
         (

@@ -33,40 +33,6 @@ pub(super) fn flower_pot(c: &mut Sprite) {
     );
 }
 
-pub(super) fn bed(c: &mut Sprite, meta: u64) {
-    // Held items and drops use a 16px sprite. Keep the same angle as
-    // the paired slot model and leave open space under the side rail.
-    let cloth = quilt(meta as u8);
-    c.stamp(
-        [1, 2],
-        &[
-            b"........3443..",
-            b"......3444443.",
-            b".....774444433",
-            b"...76657733321",
-            b"..766665571001",
-            b"77666766551_.2",
-            b"5777666510__.0",
-            b"85677510______",
-            b"1855510_______",
-            b"201110________",
-            b"0__02_________",
-            b"___01_________",
-        ],
-        &[
-            [78, 46, 34],
-            [139, 83, 48],
-            [185, 128, 69],
-            [195, 192, 175],
-            [253, 249, 231],
-            shade(cloth, 154),
-            cloth,
-            light(cloth, 55),
-            shade(cloth, 204),
-        ],
-    );
-}
-
 pub(super) fn cauldron(c: &mut Sprite) {
     c.stamp(
         [1, 1],
