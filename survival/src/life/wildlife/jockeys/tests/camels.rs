@@ -150,6 +150,8 @@ fn failed_draw_or_clearance_leaves_the_original_husk_and_gear() {
             }
             if trial == "peaceful" {
                 l.rules.difficulty = Difficulty::Peaceful;
+                assert!(l.may_spawn(CamelHusk));
+                assert!(!l.may_spawn(Parched));
             }
             if trial == "player" {
                 l.growth_players.push(above(p, 2.4));

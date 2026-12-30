@@ -170,15 +170,23 @@ fn freezing_keeps_the_seat_and_current_equipment() {
             w.set(x, 110, z, Block::PowderSnow);
         }
     }
-    for tick in 1..=443 {
-        if tick == 443 {
+    // The mounted skeleton starts in snow. It shakes on tick 140, then
+    // converts after the same 301 ticks as an unmounted skeleton.
+    for tick in 1..=442 {
+        if tick == 441 {
             l = load(&l);
         }
         l.tick(&mut w, &[[6.5, 109., 13.5]]);
         assert!(j.linked(&l.entities), "t{tick}");
         let e = unique(&l.entities, j.rider).unwrap();
         assert_eq!(e.kit, kit);
-        assert!(matches!(e.body, Body::Creature(k) if k == if tick==443 {Stray} else {Skeleton}));
+        let kind = if tick < 441 { Skeleton } else { Stray };
+        assert!(matches!(e.body, Body::Creature(k) if k == kind), "t{tick}");
+        assert_eq!(
+            e.form == Form::Transforming,
+            (140..441).contains(&tick),
+            "t{tick}"
+        );
     }
     assert_eq!(load(&l).jockeys, [j]);
 }
