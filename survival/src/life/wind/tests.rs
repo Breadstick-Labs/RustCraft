@@ -416,10 +416,17 @@ fn gust_cannot_override_a_powered_leaf_or_open_a_door_from_its_upper_half() {
 
 #[test]
 fn the_first_falling_step_after_a_portable_vertical_gust_earns_the_jump() {
-    use crate::progress::Goal;
-    for portable in [true, false] {
+    use crate::progress::{Goal, Mode};
+    for (mode, portable, flying) in [
+        (Mode::Survival, true, false),
+        (Mode::Survival, false, false),
+        (Mode::Creative, true, false),
+        (Mode::Creative, true, true),
+        (Mode::Creative, false, false),
+    ] {
         let (mut l, mut w) = arena();
         let (mut a, mut p) = player(7, 7.5);
+        a.mode = mode;
         let start = p.feet[1];
         l.gust(
             &mut w,
@@ -427,16 +434,23 @@ fn the_first_falling_step_after_a_portable_vertical_gust_earns_the_jump() {
             &[wildlife::Observer::new(&a, &p)],
         );
         l.tick_avatar(&mut w, &mut a, &mut p, false);
+        // Starting flight after the impulse cancels the challenge even
+        // if the body still reaches the same height.
+        a.flying = flying;
+        let mut descending = false;
         for _ in 0..60 {
             assert!(!a.journal.has(Goal::WindJump));
+            let previous = p.feet[1];
             p.step(&mut w, Default::default(), false, 0.05);
             l.tick_avatar(&mut w, &mut a, &mut p, true);
-            if a.falling {
+            if p.feet[1] < previous - 0.001 {
+                descending = true;
                 break;
             }
         }
-        assert!(a.falling && p.feet[1] - start >= 7.);
-        assert_eq!(a.journal.has(Goal::WindJump), portable);
+        assert!(descending && p.feet[1] - start >= 7.);
+        assert_eq!(a.falling, mode == Mode::Survival);
+        assert_eq!(a.journal.has(Goal::WindJump), portable && !flying);
     }
 }
 

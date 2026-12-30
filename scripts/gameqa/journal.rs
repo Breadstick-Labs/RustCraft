@@ -139,13 +139,17 @@ fn motion_tick(g: &mut Game) {
 
 #[test]
 fn the_world_height_fall_checks_both_ends_and_survival_after_reload() {
-    for (start, end, water, earns) in [
-        (319., -62, true, true),
-        (318.99, -62, true, false),
-        (320., -58, true, false),
-        (320., -62, false, false),
+    use rustcraft_survival::progress::Mode::{Creative, Survival};
+    for (mode, start, end, water, earns) in [
+        (Survival, 319., -62, true, true),
+        (Survival, 318.99, -62, true, false),
+        (Survival, 320., -58, true, false),
+        (Survival, 320., -62, false, false),
+        (Creative, 320., -62, true, true),
+        (Creative, 320., -62, false, true),
     ] {
         let mut g = Game::new(4);
+        g.actor.mode = mode;
         for y in end..320 {
             g.world.set(8, y, 8, Block::Air);
         }
@@ -173,11 +177,14 @@ fn the_world_height_fall_checks_both_ends_and_survival_after_reload() {
             "{:?}",
             g.player.feet
         );
-        assert_eq!(g.actor.vitals.health > 0, water);
+        assert_eq!(g.actor.vitals.health > 0, water || mode == Creative);
+        if mode == Creative {
+            assert_eq!(g.actor.vitals.health, 20);
+        }
         assert_eq!(
             g.actor.journal.has(Goal::HighFall),
             earns,
-            "{start} {end} {water}"
+            "{mode:?} {start} {end} {water}"
         );
         g.reload();
         assert_eq!(g.actor.journal.has(Goal::HighFall), earns);

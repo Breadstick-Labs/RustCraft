@@ -2358,11 +2358,7 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
-            // A walking builder can still trample soil without taking damage.
-            a.last_height = player.as_deref().and_then(|p| {
-                (!p.grounded() && motion.touchdown.is_none() && a.can_trample())
-                    .then(|| a.fall_peak(feet[1], motion))
-            });
+            a.creative_fall(player.as_deref(), motion);
             a.pending_fall = 0;
             a.falling = false;
             self.alchemy.live_actor(a, feet, self.rules.pvp);

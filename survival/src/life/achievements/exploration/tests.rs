@@ -214,6 +214,30 @@ fn fall_needs_both_height_bounds_full_distance_and_a_living_finish() {
 }
 
 #[test]
+fn a_creative_landing_counts_only_after_a_real_fall_on_foot() {
+    use rustcraft_voxel::player::Player;
+    let p = Player::from_pose([0.5, -61., 0.5], 0., 0., 0);
+    for flying in [false, true] {
+        let mut a = Explorer {
+            mode: crate::progress::Mode::Creative,
+            flying,
+            last_height: Some(320.),
+            ..Default::default()
+        };
+        a.creative_fall(
+            Some(&p),
+            Descent {
+                touchdown: Some((-61., false)),
+                ..Default::default()
+            },
+        );
+        assert_eq!(a.journal.has(Goal::HighFall), !flying);
+        assert_eq!(a.vitals.health, 20);
+        assert_eq!(a.last_height, None);
+    }
+}
+
+#[test]
 fn wind_launch_is_measured_at_the_start_of_descent() {
     let mut life = Life::default();
     let mut w = World::new(4);

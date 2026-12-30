@@ -450,18 +450,8 @@ impl Life {
                 });
             }
         }
-        // Entering water resets the physics peak in the middle of a
-        // movement sweep. Include the previous sample for that final step.
-        if (landing.is_some() || body.breaks_fall() || motion.interrupted)
-            && actor.vitals.health > 0
-            && !actor.flying
-            && actor.mount.is_none()
-        {
-            let start = actor.last_height.unwrap_or(peak).max(peak);
-            let end = landing.map_or(feet[1], |(y, _)| y);
-            if start >= 319. && end <= -59. && start - end >= 379. {
-                actor.achieve(crate::progress::Goal::HighFall);
-            }
+        if landing.is_some() || body.breaks_fall() || motion.interrupted {
+            actor.finished_fall(peak, landing.map_or(feet[1], |(y, _)| y));
         }
         actor.last_height = Some(if stopped || landing.is_some() {
             actor.wind_height = None;
@@ -676,12 +666,34 @@ impl Explorer {
         }
     }
 
-    pub(super) fn can_trample(&self) -> bool {
+    fn tracks_fall(&self) -> bool {
         self.vitals.health > 0
             && self.mount.is_none()
             && !self.flying
             && !self.interaction.resting()
             && !self.protected_from_falls()
+    }
+
+    /// Creative skips damage and hunger, but a builder on foot still has
+    /// real launches and landings, including the ones that trample soil.
+    pub(super) fn creative_fall(&mut self, player: Option<&Player>, motion: super::Descent) {
+        let Some(p) = player.filter(|_| self.tracks_fall()) else {
+            self.last_height = None;
+            self.wind_height = None;
+            self.wind_ascent(None);
+            return;
+        };
+        let y = p.feet[1];
+        let peak = self.fall_peak(y, motion);
+        let landed = p.grounded() || motion.touchdown.is_some();
+        if landed || motion.interrupted {
+            self.finished_fall(peak, motion.touchdown.map_or(y, |(end, _)| end));
+            self.wind_height = None;
+            self.wind_ascent(None);
+        } else {
+            self.wind_ascent(Some(y));
+        }
+        self.last_height = (!landed).then_some(peak);
     }
 
     /// Only a fresh landing can trample a plot. A delayed position sample,
@@ -700,7 +712,7 @@ impl Explorer {
             || now_z.abs_diff(z) > 1
             || !(0.0..=0.5).contains(&(feet[1] - y))
             || (y - y.floor() - 15. / 16.).abs() > 0.0001
-            || !self.can_trample()
+            || !self.tracks_fall()
         {
             return None;
         }
