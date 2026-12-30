@@ -509,6 +509,10 @@ pub struct Entity {
     // Carry it with the resident, including across a change of local ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     carried_hp: Option<u16>,
+    // Cart tickets already issued when this item joined. Zero means
+    // the fleet was new. Older saves have no record of this order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fleet_at_drop: Option<u64>,
     age: u32,
 }
 
@@ -1448,6 +1452,7 @@ impl Life {
             actor: Actor::new(self.next_id, at, body, health),
             birth: None,
             carried_hp: None,
+            fleet_at_drop: matches!(body, Body::Drop(_)).then_some(self.fleet.last_issued_ticket()),
             age: 0,
         });
     }
