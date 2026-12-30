@@ -1014,7 +1014,7 @@ impl Environment {
                 continue;
             }
             if motion::nearby(players, p) {
-                self.update(w, t, p, occupants);
+                self.update_with_difficulty(w, t, p, occupants, rules.difficulty);
             } else {
                 self.pending.schedule(t + 100, p);
             }
@@ -1130,7 +1130,19 @@ impl Environment {
         mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37))
     }
 
+    #[cfg(test)]
     fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
+        self.update_with_difficulty(w, t, p, occupants, crate::Difficulty::Normal);
+    }
+
+    fn update_with_difficulty(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+        difficulty: crate::Difficulty,
+    ) {
         let block = get(w, p);
         if block.is_water()
             && SIDES
@@ -1182,7 +1194,7 @@ impl Environment {
                 return;
             }
         } else if block.fire_age().is_some() {
-            self.burn(w, t, p);
+            self.burn(w, t, p, difficulty);
         }
         if block.is_campfire() && block.campfire_signal() != get(w, down).is_hay_bale() {
             self.set(
@@ -1429,7 +1441,8 @@ mod tests {
         w.set(source[0], source[1] - 1, source[2], Block::Netherrack);
         w.set(source[0], source[1], source[2], Block::Fire);
         for t in 1..=120 {
-            l.environment.burn(&mut w, t, source);
+            l.environment
+                .burn(&mut w, t, source, crate::Difficulty::Normal);
             if !get(&mut w, p).bee_home() {
                 break;
             }
@@ -1446,7 +1459,7 @@ mod tests {
     }
 
     #[test]
-    fn resource_blocks_catch_fire_at_their_respective_spread_rates() {
+    fn a_direct_flame_uses_burn_weights_even_when_ignition_weights_differ() {
         let mut w = World::new(65);
         let mut env = Environment::default();
         let p = [15, 116, 0];
@@ -1454,20 +1467,27 @@ mod tests {
         w.set(15, 115, 0, Block::Netherrack);
         w.set(15, 116, 0, Block::Fire);
         for (block, threshold) in [
-            (Block::Composter, 5),
-            (Block::ReadingLectern, 30),
+            (Block::Composter, 20),
+            (Block::ReadingLectern, 20),
             (Block::CoalBlock, 5),
-            (Block::DriedKelpBlock, 30),
-            (Block::HayBlock, 60),
-            (Block::HayBlockX, 60),
-            (Block::HayBlockZ, 60),
+            (Block::DriedKelpBlock, 60),
+            (Block::HayBlock, 20),
+            (Block::HayBlockX, 20),
+            (Block::HayBlockZ, 20),
+            (Block::DeadBush, 100),
+            (Block::Flower, 100),
+            (Block::Vines, 100),
+            (Block::WhiteCarpet, 20),
+            (Block::Planks, 20),
+            (Block::Log, 5),
+            (Block::Leaves, 60),
         ] {
             for spark in [threshold, threshold - 1] {
                 w.set(q[0], q[1], q[2], block);
                 let tick = (0..10000)
                     .find(|t| Environment::fire_roll(&w, *t, p) % 300 == spark)
                     .unwrap();
-                env.burn(&mut w, tick, p);
+                env.burn(&mut w, tick, p, crate::Difficulty::Normal);
                 assert_eq!(get(&mut w, q) == block, spark == threshold);
             }
         }
@@ -1525,7 +1545,7 @@ mod tests {
             w.set(16, 115, 0, Block::Netherrack);
             w.set(16, 116, 0, Block::Fire);
             for t in 0..18 {
-                env.burn(&mut w, t, side);
+                env.burn(&mut w, t, side, crate::Difficulty::Normal);
             }
             assert_eq!(get(&mut w, p), b);
         }
@@ -1539,17 +1559,16 @@ mod tests {
         let mut env = Environment::default();
         w.set(15, 115, 0, Block::Netherrack);
         w.set(15, 116, 0, Block::Fire);
+        // Force a hit even for the least combustible dry material.
+        let tick = (0..10000)
+            .find(|&t| Environment::fire_roll(&w, t, p).is_multiple_of(300))
+            .unwrap();
         for &b in Block::ALL {
             if b.stair().is_none() && b.slab().is_none() {
                 continue;
             }
             w.set(16, 116, 0, b);
-            for tick in 0..100 {
-                env.burn(&mut w, tick, p);
-                if get(&mut w, q) != b {
-                    break;
-                }
-            }
+            env.burn(&mut w, tick, p, crate::Difficulty::Normal);
             assert_eq!(
                 get(&mut w, q) != b,
                 !b.is_waterlogged()
