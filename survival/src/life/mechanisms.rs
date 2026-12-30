@@ -2495,7 +2495,7 @@ impl Life {
                 let damage = a.contact_damage(
                     hand.map_or(0, |s| s.id),
                     self.time,
-                    hand.map_or(0, |s| s.spells().level(16)),
+                    hand.map_or(0, |s| s.active_spells().level(16)),
                     false,
                 );
                 a.record_attack(self.time);

@@ -223,7 +223,8 @@ fn every_book_grade_applies_to_compatible_equipment_and_grinds_to_a_plain_book()
         assert!(quote.levels >= rank && !quote.affordable);
         assert_eq!(quote.result.damage(), 4);
         assert_eq!(quote.result.previous_work(), 1);
-        assert_eq!(quote.result.spells(), donor.spells());
+        assert_eq!(donor.active_spells(), Enchantments::default());
+        assert_eq!(quote.result.active_spells(), donor.spells());
         assert!(quote.result.valid_for_transfer());
         grind.pack.grid.slots[0] = Some(donor);
         let clean = grind.workshop().unwrap();

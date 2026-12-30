@@ -37,9 +37,13 @@ fn pair(l: &mut Life, kit: bool, item: Option<Stack>, target: Creature) -> (Mob,
 #[test]
 fn fox_weapon_changes_damage_once_and_keeps_its_original_wear() {
     let (initial, mut world) = arena();
+    let mut book = Stack::one(403);
+    book.enchant(blade(&[(16, 5), (20, 1)]).spells());
+    assert!(book.valid());
     for kit in [false, true] {
         for (item, power) in [
             (None, 2),
+            (Some(book), 2),
             (Some(Stack::one(388)), 2),
             (Some(Stack::one(261)), 2),
             (Some(Stack::one(268)), 5),
