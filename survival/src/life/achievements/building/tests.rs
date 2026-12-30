@@ -249,11 +249,12 @@ fn every_smithing_template_counts_but_only_eight_distinct_patterns_pay_the_chall
 #[test]
 fn only_a_complete_iron_frame_rewards_present_witnesses() {
     let mut w = World::new(8);
-    let mut l = Life {
-        growth_slots: vec![(70, Some(0)), (71, Some(1)), (72, None)],
-        growth_players: vec![AIM.feet, [8.5, 115., 15.]],
-        ..Default::default()
-    };
+    let mut l = Life::default();
+    l.witnesses_at(&[
+        (70, Some(AIM.feet)),
+        (71, Some([8.5, 115., 15.])),
+        (72, None),
+    ]);
     for (x, y) in [(7, 115), (8, 115), (9, 115), (8, 114)] {
         w.set(x, y, 8, IronBlock);
     }
@@ -279,11 +280,8 @@ fn only_a_complete_iron_frame_rewards_present_witnesses() {
 fn a_strike_needs_a_living_spared_villager_and_the_player_within_thirty_metres() {
     for (x, safe) in [(8.5, false), (12.5, true), (23.5, true), (24.5, false)] {
         let mut w = World::new(25);
-        let mut l = Life {
-            growth_slots: vec![(1, Some(0)), (2, Some(1))],
-            growth_players: vec![[38.5, 116., 8.5], [38.55, 116., 8.5]],
-            ..Default::default()
-        };
+        let mut l = Life::default();
+        l.witnesses_at(&[(1, Some([38.5, 116., 8.5])), (2, Some([38.55, 116., 8.5]))]);
         l.entity([x, 116., 8.5], Body::Creature(Creature::Villager), 20);
         l.lightning_witnesses(&mut w, Lightning { at: SITE, tick: 0 });
         for owner in [1, 2] {

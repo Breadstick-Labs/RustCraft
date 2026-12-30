@@ -152,14 +152,14 @@ impl Life {
         {
             self.achievements.award(owner, goal);
         }
-        for &(owner, index) in &self.growth_slots {
-            if self.acting_player.is_some_and(|(id, _)| id == owner) {
+        for slot in &self.growth_slots {
+            if self.acting_player.is_some_and(|(id, _)| id == slot.owner) {
                 continue;
             }
-            if let Some(i) = index
+            if let Some(i) = slot.index
                 && inside(self.growth_players[i])
             {
-                self.achievements.award(owner, goal);
+                self.achievements.award(slot.owner, goal);
             }
         }
     }

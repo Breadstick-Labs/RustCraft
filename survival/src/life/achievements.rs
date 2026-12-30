@@ -12,6 +12,23 @@ mod husbandry;
 mod inventory;
 pub(super) use exploration::JourneyMarks;
 
+#[cfg(test)]
+impl Life {
+    pub(super) fn witnesses_at(&mut self, players: &[(u64, Option<super::Point>)]) {
+        let observers: Vec<_> = players
+            .iter()
+            .map(|&(owner, feet)| {
+                let mut body = super::wildlife::Observer::at(feet.unwrap_or_default());
+                body.position_only = false;
+                body.owner = owner;
+                body.active = feet.is_some();
+                body
+            })
+            .collect();
+        self.observe_bodies(&observers);
+    }
+}
+
 impl Explorer {
     pub(crate) fn achieve(&mut self, goal: Goal) -> bool {
         debug_assert_eq!(goal.required(), 1);
@@ -117,7 +134,7 @@ impl Life {
             .throwers
             .values_mut()
             .chain(self.tridents.values_mut().map(|shot| &mut shot.owner))
-            .chain(self.growth_slots.iter_mut().map(|slot| &mut slot.0))
+            .chain(self.growth_slots.iter_mut().map(|slot| &mut slot.owner))
             .chain(self.acting_player.iter_mut().map(|player| &mut player.0))
         {
             if *id == 0 {

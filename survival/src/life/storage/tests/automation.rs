@@ -544,8 +544,12 @@ fn an_automatic_crafter_recipe_counts_live_witnesses_on_the_output_tick() {
     let (mut l, mut w) = (Life::default(), World::new(91));
     place(&mut l, &mut w, P, Block::Crafter);
     place(&mut l, &mut w, Q, Block::Barrel);
-    l.growth_slots = vec![(9, Some(0)), (10, Some(1)), (11, None), (12, Some(2))];
-    l.growth_players = vec![[15., 115., 2.], [24.25, 115., 4.], [24.31, 115., 4.]];
+    l.witnesses_at(&[
+        (9, Some([15., 115., 2.])),
+        (10, Some([24.25, 115., 4.])),
+        (11, None),
+        (12, Some([24.31, 115., 4.])),
+    ]);
     let recipe = grid([265, 265, 265, 265, 58, 265, 331, 4377, 331]);
     l.automation.get_mut(&P).unwrap().slots = recipe;
     assert_eq!(crate::life::crafter_result(&recipe), Some(Stack::one(4378)));
