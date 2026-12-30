@@ -441,12 +441,46 @@ fn the_first_falling_step_after_a_portable_vertical_gust_earns_the_jump() {
 }
 
 #[test]
+fn saving_at_the_apex_keeps_the_only_qualifying_downward_sample() {
+    use crate::progress::Goal;
+    for save in [false, true] {
+        let (mut l, mut w) = arena();
+        let (mut a, mut p) = player(7, 7.5);
+        let start = p.feet[1];
+        // This off-center burst leaves the first downward sample just
+        // above seven blocks and the next one just below the threshold.
+        l.gust(
+            &mut w,
+            pulse([8.5, 116.25, 7.919], true, 0),
+            &[wildlife::Observer::new(&a, &p)],
+        );
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        for tick in 1..=17 {
+            let previous = p.feet[1];
+            for _ in 0..3 {
+                p.step(&mut w, Default::default(), false, 1. / 60.);
+            }
+            l.tick_avatar(&mut w, &mut a, &mut p, true);
+            if tick == 15 && save {
+                a = reload(&a);
+                p = reload(&p);
+            }
+            if tick >= 16 {
+                assert!(p.feet[1] < previous);
+                assert_eq!(p.feet[1] - start >= 7., tick == 16);
+            }
+            assert_eq!(a.journal.has(Goal::WindJump), tick >= 16, "{save} {tick}");
+        }
+    }
+}
+
+#[test]
 fn only_the_latest_gust_can_earn_a_jump_but_both_keep_the_charge_damage_cap() {
     use crate::progress::Goal;
     let (mut life, mut w) = arena();
     for portable in [false, true] {
         let (mut a, mut p) = player(7, 7.5);
-        a.wind_height = Some(116.);
+        a.launched(Some(116.));
         a.last_height = Some(119.);
         p.feet[1] = 118.;
         // A short first attempt has already crossed its peak. A fresh
