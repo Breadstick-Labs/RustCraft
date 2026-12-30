@@ -24,6 +24,8 @@ JOURNEYS = {
     "journal::habitat_tours_use_personal_ticks_across_saves_and_dimensions",
     "journal::the_world_height_fall_checks_both_ends_and_survival_after_reload",
     "journal::repeated_levitation_hits_keep_one_origin_and_one_reward",
+    "journal::field::every_monster_counts_once_across_rejoins_and_the_dragon_finishes_the_list",
+    "journal::field::every_pair_credits_the_feeder_on_the_birth_tick_after_a_reload",
     "sip::final_sip_before_starvation_and_rescue",
     "sip::apple_after_rescue",
     "fishing_gear::lunge_and_fishing_ranks_survive_anvil_restart",
