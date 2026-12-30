@@ -251,6 +251,12 @@ impl Motion {
         self.predicted_player().map(|p| p.feet)
     }
 
+    // A peer mesh is built while processing the snapshot, before the
+    // camera records the frame. Reading it must not advance the draw clock.
+    pub fn preview_position(&self, now: Instant) -> Option<Vec3> {
+        self.path.as_ref().map(|path| path.position(now))
+    }
+
     pub fn position(&mut self, now: Instant) -> Option<Vec3> {
         let path = self.path.as_mut()?;
         path.drawn = now;

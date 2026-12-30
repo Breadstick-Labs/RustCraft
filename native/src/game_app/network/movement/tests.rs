@@ -396,7 +396,11 @@ fn a_late_send_cannot_rewrite_the_last_displayed_frame() {
     let drawn = start + Duration::from_millis(56);
     let before = motion.position(drawn).unwrap();
     motion.sent(start + TICK_DURATION, walk, None, &actor, &mut world);
-    let after = motion.position(drawn + Duration::from_millis(2)).unwrap();
+    let next = drawn + Duration::from_millis(2);
+    let preview = motion.preview_position(next).unwrap();
+    assert_eq!(motion.path.as_ref().unwrap().drawn, drawn);
+    let after = motion.position(next).unwrap();
+    assert_eq!(after, preview);
     assert!((before.z - after.z - 4.317 * 0.002).abs() < 0.00001);
 }
 

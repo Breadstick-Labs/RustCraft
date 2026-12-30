@@ -425,6 +425,15 @@ impl Desktop {
         sample.map_or(self.player, |p| with_live_controls(p, self.player))
     }
 
+    // The last rendered offset predates this packet's correction and can
+    // still refer to the previous position, even in another dimension.
+    pub(super) fn avatar_offset(&self) -> Vec3 {
+        self.remote
+            .motion
+            .preview_position(Instant::now())
+            .map_or(Vec3::ZERO, |feet| feet - Vec3::from(self.player.feet))
+    }
+
     // Collision and picking use the same physical pose. Eased camera
     // corrections and interpolated seats must never extend the ray.
     pub(super) fn aiming_view(&self) -> Player {
