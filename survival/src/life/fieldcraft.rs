@@ -155,7 +155,8 @@ impl Life {
                     || [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]],
                     |p| p.eye().to_array(),
                 );
-                if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
+                let cast = self.furnishings.lines.get(&a.owner).copied();
+                if let Some(line) = cast {
                     if line.hooked() {
                         if let Some(wear) = self.reel_hook(w, a, aim.feet, eye)
                             && !free
@@ -188,6 +189,14 @@ impl Life {
                     self.stop_fishing(a.owner);
                 } else {
                     self.cast_line(w, a, aim, eye, held?);
+                }
+                // Only a cast or a reel with a surviving rod has use
+                // effects. A line that snaps or is put away is silent.
+                if player.is_some_and(|p| p.sneaking)
+                    && a.held(aim.slot).is_some()
+                    && (cast.is_some() || self.furnishings.lines.contains_key(&a.owner))
+                {
+                    self.avoided_vibration(w, a, cell(aim.feet));
                 }
             }
             Command::Use | Command::Attack => {
