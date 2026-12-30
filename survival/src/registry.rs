@@ -263,7 +263,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "3af1f4564ca35ec736ece159fe2012b40c145545881953259acadd1f661c39e6"
+            "551cfe34df60ca9bf2930ad52ecf1eb0010d2b7a1682d9e376e41beacfb1e6aa"
         );
     }
 
@@ -277,6 +277,10 @@ mod tests {
             ("species 88 lantern_moth", "species 89 lantern_moth"),
             ("species 89 mannequin", "species 90 mannequin"),
             ("state 11786 SnowLayer2 78", "state 11786 SnowLayer3 78"),
+            (
+                "state 12110 RepeaterNorth 93",
+                "state 12110 RepeaterEast 93",
+            ),
             ("slot 1902 844 0 1", "slot 1902 843 0 1"),
             ("bundle 780 1 320 1", "bundle 780 1 321 1"),
             ("lesson 846 17234434 C001", "lesson 846 17234434 C002"),
