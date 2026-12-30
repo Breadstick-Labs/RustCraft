@@ -398,12 +398,14 @@ pub(crate) fn container_item(ingredient: Stack, output: Stack) -> Option<Stack> 
 }
 
 impl CraftGrid {
-    fn shield_inputs(&self) -> Option<(Stack, Stack)> {
+    fn pair(&self) -> Option<(Stack, Stack)> {
         let mut cells = self.slots.iter().flatten().copied();
         let (a, b) = (cells.next()?, cells.next()?);
-        if cells.next().is_some() {
-            return None;
-        }
+        cells.next().is_none().then_some((a, b))
+    }
+
+    fn shield_inputs(&self) -> Option<(Stack, Stack)> {
+        let (a, b) = self.pair()?;
         match (a.id, b.id) {
             (crate::life::combat::SHIELD, _) if b.is_banner() => Some((a, b)),
             (_, crate::life::combat::SHIELD) if a.is_banner() => Some((b, a)),
@@ -413,8 +415,7 @@ impl CraftGrid {
 
     /// Explain a rejected decoration next to the empty output slot.
     pub fn shield_hint(&self) -> Option<&'static str> {
-        let mut pair = self.slots.iter().flatten().copied();
-        if let (Some(a), Some(b), None) = (pair.next(), pair.next(), pair.next())
+        if let Some((a, b)) = self.pair()
             && a.shield_bits() != 0
             && b.shield_bits() != 0
             && a.shield_bits() != b.shield_bits()
@@ -514,8 +515,7 @@ impl CraftGrid {
         if let Some((shield, banner)) = self.shield_inputs() {
             return shield.decorate_shield(banner);
         }
-        let mut it = self.slots.iter().flatten();
-        if let (Some(&a), Some(&b), None) = (it.next(), it.next(), it.next())
+        if let Some((a, b)) = self.pair()
             && a.id == b.id
         {
             if a.is_banner() && a.valid() && b.valid() {
@@ -598,6 +598,34 @@ impl CraftGrid {
 }
 
 impl Pack {
+    /// All player gestures use the same evidence. A pair of tools is
+    /// consumed by the transfer, so remember it before taking the output.
+    pub(crate) fn craft_to(
+        &mut self,
+        table: bool,
+        target: crate::stonecutting::Target,
+        journal: &mut crate::progress::Progress,
+    ) -> bool {
+        use crate::stonecutting::Target;
+        let pair = self.grid.pair();
+        let result = match target {
+            Target::Inventory => self.grid.collect(table, &mut self.items),
+            Target::Cursor => self.take_result(table, None),
+            Target::Slot(slot) => self.take_result(table, Some(slot)),
+        };
+        let Some(out) = result else { return false };
+        if let Some((a, b)) = pair
+            && a.id == out.id
+            && b.id == out.id
+            && out.durability().is_some()
+        {
+            journal.record_output(out.id, out.count);
+        } else {
+            journal.crafted_stack(out);
+        }
+        true
+    }
+
     /// A drag or a number key chooses exactly one result slot. Include
     /// returned containers in the same transaction as a cursor pickup.
     pub(crate) fn take_result(&mut self, table: bool, target: Option<Slot>) -> Option<Stack> {
