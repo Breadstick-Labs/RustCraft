@@ -16,6 +16,12 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
     l.act(w, a, AIM, false, Some(cmd));
 }
 
+fn restore_legacy_craft_log(a: &mut Explorer) {
+    let mut old = serde_json::to_value(&a.journal).unwrap();
+    old.as_object_mut().unwrap().remove("legacy_crafts");
+    a.journal = serde_json::from_value(old).unwrap();
+}
+
 #[test]
 fn opening_a_chest_leaves_the_inventory_milestone_for_the_pack() {
     let mut w = World::with_generator(11, Generator::End);
@@ -199,9 +205,7 @@ fn a_death_screen_correction_preserves_unrelated_recovery_until_respawn() {
         a.journal.award(Goal::Bench);
         a.journal.made.insert(58, 1);
         a.journal.made.insert(667, 1);
-        let mut old = serde_json::to_value(&a.journal).unwrap();
-        old.as_object_mut().unwrap().remove("legacy_crafts");
-        a.journal = serde_json::from_value(old).unwrap();
+        restore_legacy_craft_log(&mut a);
         let change = AchievementEdit {
             grant: false,
             selection: Only(Goal::Bench, None),
@@ -239,9 +243,7 @@ fn old_death_saves_pay_only_after_respawn_and_never_announce_history() {
     a.vitals.health = 0;
     a.pack.items.belt[0] = Some(Stack::one(264)); // A pending death drop.
     a.journal.made.insert(667, 1);
-    let mut old = serde_json::to_value(&a.journal).unwrap();
-    old.as_object_mut().unwrap().remove("legacy_crafts");
-    a.journal = serde_json::from_value(old).unwrap();
+    restore_legacy_craft_log(&mut a);
     a.recover_inventory_progress();
     assert!(!a.journal.has(Goal::NetheriteHoe));
     assert!(!a.journal.has(Goal::Diamonds));
@@ -274,9 +276,7 @@ fn old_smithing_and_craft_counters_prove_receipts_but_cannot_prove_a_set() {
         a.journal.made.insert(id, 1);
     }
     a.journal.made.insert(369, 0);
-    let mut old = serde_json::to_value(&a.journal).unwrap();
-    old.as_object_mut().unwrap().remove("legacy_crafts");
-    a.journal = serde_json::from_value(old).unwrap();
+    restore_legacy_craft_log(&mut a);
     let mut expected = Explorer::default();
     expected.gear.gain(100);
     for _ in 0..2 {
@@ -302,6 +302,87 @@ fn old_smithing_and_craft_counters_prove_receipts_but_cannot_prove_a_set() {
 }
 
 #[test]
+fn a_legacy_output_still_on_the_cursor_waits_for_its_first_deposit() {
+    let mut w = World::with_generator(7, Generator::End);
+    for (id, goal) in [
+        (58, Goal::Bench),
+        (274, Goal::BetterPick),
+        (257, Goal::IronPick),
+        (667, Goal::NetheriteHoe),
+    ] {
+        let mut life = Life::default();
+        let mut a = Explorer {
+            station: Station::Pack,
+            ..Default::default()
+        };
+        a.pack.cursor = Some(Stack::one(id));
+        a.journal.made.insert(id, 1);
+        restore_legacy_craft_log(&mut a);
+        for _ in 0..2 {
+            a.recover_inventory_progress();
+            assert!(!a.journal.has(goal), "{goal:?}");
+            assert_eq!(a.journal.made[&id], 1);
+            a.gear.assert_xp(0);
+            a = reload(&a);
+        }
+        a.recover_inventory_progress();
+        let welcome = a.journal.completed();
+        let click = a.pack.guarded_click(Slot::Belt(0), false).unwrap();
+        act(&mut life, &mut w, &mut a, click);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(id)));
+        assert_eq!(
+            a.public_achievements().since(welcome).collect::<Vec<_>>(),
+            [goal]
+        );
+        a = reload(&a);
+        a.recover_inventory_progress();
+        assert!(a.journal.has(goal));
+        a.gear.assert_xp(goal.xp());
+    }
+}
+
+#[test]
+fn legacy_counters_distinguish_pending_stacks_from_prior_receipts_and_recipes() {
+    for (made, equipped, earned, expected) in [
+        (9, false, false, false),
+        (9, true, false, true),
+        (9, false, true, true),
+        (18, false, false, true),
+    ] {
+        let mut a = Explorer {
+            station: Station::Pack,
+            ..Default::default()
+        };
+        a.pack.cursor = Some(Stack {
+            count: 4,
+            ..Stack::one(264)
+        });
+        a.pack.grid.slots[0] = Some(Stack {
+            count: 5,
+            ..Stack::one(264)
+        });
+        a.gear.offhand = equipped.then(|| Stack::one(264));
+        if earned {
+            assert!(a.journal.award(Goal::Diamonds));
+        }
+        a.journal.made.insert(264, made);
+        for (i, id) in [(1, 270), (3, 61), (4, 334)] {
+            a.pack.grid.slots[i] = Some(Stack::one(id));
+            a.journal.made.insert(id, 1);
+        }
+        restore_legacy_craft_log(&mut a);
+        let before = a.journal.made.clone();
+        a.recover_inventory_progress();
+        assert_eq!(a.journal.has(Goal::Diamonds), expected);
+        assert_eq!(a.public_achievements().has(Goal::Diamonds), earned);
+        for goal in [Goal::Pick, Goal::Furnace, Goal::Leather] {
+            assert!(a.journal.has(goal), "{goal:?}");
+        }
+        assert_eq!(a.journal.made, before);
+    }
+}
+
+#[test]
 fn a_cursor_only_recipe_does_not_become_an_inventory_receipt_on_reload() {
     for migrated in [false, true] {
         let mut life = Life::default();
@@ -309,9 +390,7 @@ fn a_cursor_only_recipe_does_not_become_an_inventory_receipt_on_reload() {
         w.set(0, 116, -2, Block::CraftingTable);
         let mut a = Explorer::default();
         if migrated {
-            let mut old = serde_json::to_value(&a.journal).unwrap();
-            old.as_object_mut().unwrap().remove("legacy_crafts");
-            a.journal = serde_json::from_value(old).unwrap();
+            restore_legacy_craft_log(&mut a);
         }
         life.record_progress(&mut a, AIM.feet);
         a.station = Station::Table(SITE);

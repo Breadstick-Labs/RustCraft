@@ -3,7 +3,7 @@
 //! collection goals also track receipts into private slots, but exclude copies.
 use super::{Explorer, Goal};
 use crate::{
-    Inventory, Stack,
+    Inventory, Pack, Stack,
     life::{Command, Station},
     progress::GOALS,
 };
@@ -41,6 +41,19 @@ fn item_receipt(id: u16) -> Option<Goal> {
         680 | 681 | 693..=699 | 730..=743 => Goal::SalvageSherd,
         _ => return None,
     })
+}
+
+// A save can interrupt a transfer between taking a result and putting
+// it away. The cursor and private grid can still hold the whole output.
+fn pending_output(pack: &Pack, id: u16) -> u32 {
+    pack.grid
+        .slots
+        .iter()
+        .flatten()
+        .chain(&pack.cursor)
+        .filter(|s| s.id == id)
+        .map(|s| u32::from(s.count))
+        .sum()
 }
 
 // A checkpoint can resume an external menu after a hit or a dispenser
@@ -143,6 +156,10 @@ impl Explorer {
             for (&id, &made) in crafts {
                 if made > 0
                     && let Some(goal) = item_receipt(id)
+                    // Collection already counts in private slots. Inventory
+                    // goals need evidence beyond this unfinished transfer.
+                    && (matches!(goal, Goal::Wood | Goal::Leather)
+                        || made > pending_output(&self.pack, id))
                 {
                     counts[goal as usize] = 1;
                 }
