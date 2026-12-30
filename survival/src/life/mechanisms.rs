@@ -872,36 +872,21 @@ impl Life {
                     meta,
                     direction,
                 } if direction != [0; 3] => {
-                    if meta == u64::from(crate::eggs::DRAGON) {
-                        if !self.hatch_dragon(w, at) {
-                            self.drop_stack(
-                                loose_outlet(w, at, direction),
-                                Stack {
-                                    meta,
-                                    ..Stack::one(383)
-                                },
-                            );
-                        }
-                    } else if let Some(egg) = crate::eggs::from_meta(meta) {
-                        if !self.hatch_at(w, egg, at, direction)
-                            && (egg.kind == Creature::Horse || egg.kind.fish())
-                        {
-                            self.drop_stack(
-                                loose_outlet(w, at, direction),
-                                Stack {
-                                    meta,
-                                    ..Stack::one(383)
-                                },
-                            );
-                        }
+                    let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
+                    if !self.machines.claim_egg_pulse(dispenser, direction, meta) {
+                        continue;
+                    }
+                    let hatched = if meta == u64::from(crate::eggs::DRAGON) {
+                        self.hatch_dragon(w, at)
                     } else {
-                        self.drop_stack(
-                            loose_outlet(w, at, direction),
-                            Stack {
-                                meta,
-                                ..Stack::one(383)
-                            },
-                        );
+                        crate::eggs::from_meta(meta)
+                            .is_some_and(|egg| self.hatch_at(w, egg, at, direction))
+                    };
+                    if hatched {
+                        let spent = self
+                            .machines
+                            .take_dispenser_if(dispenser, |id, data| id == 383 && data == meta);
+                        debug_assert_eq!(spent, Some((383, meta)));
                     }
                 }
                 Effect::Dispense {

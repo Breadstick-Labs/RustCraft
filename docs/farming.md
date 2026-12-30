@@ -142,7 +142,7 @@ Use a fence post to tie all the leads you hold. Use its knot with no animals in 
 
 ## Try a spawn egg in Creative
 
-Search for **spawn egg** or the creature’s name in the Creative inventory. Pick Block on a creature also selects its egg. Use the egg on a surface with enough room for that creature. A dispenser can hatch an egg in front of its outlet. Regular chicken eggs still behave as projectiles.
+Search for **spawn egg** or the creature’s name in the Creative inventory. Pick Block on a creature also selects its egg. Use the egg on a surface with enough room for that creature. A dispenser can hatch an egg in front of its outlet. If there’s no room, it keeps the egg for the next pulse. Regular chicken eggs still behave as projectiles.
 
 Try a sheep egg on a dyed sheep to get a lamb with matching wool. Matching eggs also give you young pigs, cows, chickens, mooshrooms, wolves and villagers. Creative keeps the egg. If you bring a stack into Survival, each successful use takes one.
 
@@ -152,6 +152,6 @@ Try a sheep egg on a dyed sheep to get a lamb with matching wool. Matching eggs 
 2. Use a sheep egg on the cage. Look for the turning sheep inside. Use another species’ egg to change the cage. Each change costs one egg, even in Creative.
 3. Stay within 16 blocks. Leave space up to four blocks away on each side. Six nearby creatures of the same kind pause production. A successful batch starts a delay of 10 to just under 40 seconds.
 
-For mooshrooms use mycelium. For squid, provide water. Zombies need darkness. Server animal and monster settings still apply, and Peaceful removes hostile hatches immediately. Breaking a cage with a pickaxe in Survival gives experience. Even Silk Touch destroys the cage.
+For mooshrooms use mycelium. For squid, provide water. Zombies need darkness. Server animal and monster settings still apply. In Peaceful, eggs for creatures that can’t live there stay in your hand or dispenser and leave cages unchanged. Breaking a cage with a pickaxe in Survival gives experience. Even Silk Touch destroys the cage.
 
 [Back to the controls](../README.md#play) · [Back up a world](server.md)

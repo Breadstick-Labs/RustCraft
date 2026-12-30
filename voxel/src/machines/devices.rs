@@ -174,9 +174,14 @@ impl Machines {
                         meta: slot.1,
                         direction: n.facing,
                     });
-                    slot.2 -= 1;
-                    if slot.2 == 0 {
-                        n.magazine.remove(0);
+                    if slot.0 == SPAWN_EGG && n.facing != [0; 3] {
+                        // Only the host can check difficulty and room for a body.
+                        n.egg_ready = true;
+                    } else {
+                        slot.2 -= 1;
+                        if slot.2 == 0 {
+                            n.magazine.remove(0);
+                        }
                     }
                     self.emit(time, p, DeviceSound::Dispense);
                 } else {

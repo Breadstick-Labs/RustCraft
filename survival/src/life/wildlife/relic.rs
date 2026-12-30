@@ -308,6 +308,7 @@ impl Life {
             );
         } else if let Some((_, ominous, 0 | 1)) = block.trial_state()
             && let Some(egg) = eggs::from_meta(stack.meta)
+            && self.difficulty_allows(egg.kind)
         {
             let next = Block::EmptySpawner.trial_pose(ominous, 1);
             if next != block && !self.change(w, p, next) {
