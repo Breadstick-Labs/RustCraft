@@ -78,12 +78,13 @@ impl Alchemy {
 
     pub(in crate::life) fn avatar(&mut self, actor: &mut Explorer, feet: Point, dead: bool) {
         let source = Target::Avatar(actor.owner);
+        let half = actor.body_height() * 0.5;
         let mut count = actor.gear.take_hatchlings();
         while count > 0 {
             self.react(Reaction {
                 source,
                 feet,
-                half: 0.9,
+                half,
                 event: Event::Hatch(count.min(2)),
             });
             count = count.saturating_sub(2);
@@ -92,7 +93,7 @@ impl Alchemy {
             self.release(
                 source,
                 feet,
-                actor.body_height() * 0.5,
+                half,
                 active_effects(&actor.gear.effects).fold([false; 3], flags),
             );
         }
