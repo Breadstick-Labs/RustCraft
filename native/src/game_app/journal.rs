@@ -1,114 +1,233 @@
 //! Player statistics and achievement notifications.
 use super::Desktop;
 use eframe::egui::{self, Color32};
-use rustcraft_survival::progress::{GOALS, Goal};
+use rustcraft_survival::progress::{Completed, GOALS, Goal, Progress};
+use std::{collections::VecDeque, time::Duration};
 use web_time::Instant;
 
 #[derive(Default)]
 pub(super) struct Journal {
     pub open: bool,
-    pub seen_goals: u32,
     pub seen_recipes: usize,
     pub(super) stats_page: bool,
+    remaining_only: bool,
+    seen: Completed,
+    pending: VecDeque<Notice>,
+    visible: usize,
+    last_visible: Option<Instant>,
+}
+
+struct Notice {
+    label: String,
+    elapsed: Duration,
+}
+
+impl Journal {
+    /// Capture the save or server welcome before the first playable tick.
+    pub(super) fn start(seen: Completed) -> Self {
+        Self {
+            seen,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn observe(&mut self, progress: &Progress) {
+        let learned = progress.learned_recipes();
+        if learned > self.seen_recipes {
+            self.pending.push_back(Notice {
+                label: "New recipes in the recipe guide".into(),
+                elapsed: Duration::ZERO,
+            });
+        }
+        self.seen_recipes = learned;
+        let now = progress.completed();
+        let old = self.seen;
+        if old != now {
+            self.seen = old.union(now);
+            for &g in GOALS {
+                if now.has(g) && !old.has(g) {
+                    self.pending.push_back(Notice {
+                        label: format!("Achievement unlocked · {}", g.title()),
+                        elapsed: Duration::ZERO,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Pause the display clock while a menu, hidden HUD or another notice
+    /// owns the screen. Never mark a second award seen without queuing it.
+    pub(super) fn advance(&mut self, slots: usize, now: Instant) {
+        if slots == 0 {
+            self.visible = 0;
+            self.last_visible = None;
+            return;
+        }
+        // Charge only notices that were actually on screen last frame.
+        // A batch can have different ages, especially after a resize.
+        if let Some(previous) = self.last_visible.replace(now) {
+            for notice in self.pending.iter_mut().take(self.visible) {
+                notice.elapsed += now.saturating_duration_since(previous);
+            }
+            while self
+                .pending
+                .front()
+                .is_some_and(|n| n.elapsed >= Duration::from_secs(5))
+            {
+                self.pending.pop_front();
+            }
+        }
+        self.visible = slots.min(self.pending.len());
+    }
+
+    pub(super) fn messages(&self) -> impl Iterator<Item = &str> {
+        self.pending
+            .iter()
+            .take(self.visible)
+            .map(|notice| notice.label.as_str())
+    }
+}
+
+fn goal_row(ui: &mut egui::Ui, j: &Progress, g: Goal) {
+    let done = j.has(g);
+    let color = if done {
+        Color32::LIGHT_GREEN
+    } else {
+        super::theme::PAPER
+    };
+    let mut label = if done {
+        format!("Completed · {}", g.title())
+    } else {
+        g.title().to_owned()
+    };
+    if !done && g.required() > 1 {
+        label.push_str(&format!(" · {}/{}", j.count(g), g.required()));
+    }
+    if !done && matches!(g, Goal::UneasyAlliance | Goal::StriderLava) {
+        label.push_str(" · Use a Creative spawn egg");
+    }
+    if g.xp() != 0 {
+        label.push_str(&format!(" · {} XP", g.xp()));
+    }
+    if !done && g.required() > 1 {
+        // CollapsingHeader forces single-line text. Let the title, progress
+        // and reward wrap as a single clickable control on narrow displays.
+        let id = ui.make_persistent_id(("checklist", g.key()));
+        let state =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+        let mut clicked = false;
+        let mut header = state.show_header(ui, |ui| {
+            clicked = ui
+                .add(
+                    egui::Button::new(egui::RichText::new(label).color(color))
+                        .frame(false)
+                        .wrap(),
+                )
+                .clicked();
+        });
+        if clicked {
+            header.toggle();
+        }
+        header.body(|ui| {
+            let names = j.remaining(g).collect::<Vec<_>>().join(", ");
+            ui.label(format!("Remaining · {names}"));
+        });
+        return;
+    }
+    let result = ui.colored_label(color, label);
+    super::tooltip::show(&result, || {
+        g.parent().map_or_else(
+            || g.section().to_owned(),
+            |p| format!("Related · {}", p.title()),
+        )
+    });
 }
 
 impl Desktop {
-    pub(super) fn check_goals(&mut self) {
-        let learned = self.explorer.journal.learned_recipes();
-        if learned > self.journal.seen_recipes {
-            self.feedback = Some((Instant::now(), "New recipes in the recipe guide".into()));
-        }
-        self.journal.seen_recipes = learned;
-        let earned = self.explorer.journal.bits();
-        let new = earned & !self.journal.seen_goals;
-        if new != 0
-            && let Some(g) = GOALS
-                .iter()
-                .rev()
-                .find(|g| new & (1u32 << (**g as u8)) != 0)
-        {
-            self.feedback = Some((
-                Instant::now(),
-                format!("Achievement unlocked · {}", g.title()),
-            ));
-        }
-        self.journal.seen_goals = earned;
-    }
-
     pub(super) fn journal_window(&mut self, ctx: &egui::Context) {
-        super::dialog(ctx, "Player journal", 470., |ui| {
+        self.journal.window(ctx, &self.explorer.journal);
+    }
+}
+
+impl Journal {
+    fn window(&mut self, ctx: &egui::Context, j: &Progress) {
+        super::theme::dialog_frame(ctx, "Player journal", 470., |ui| {
             if super::pad_ui::navigation(ctx).section != 0 {
-                self.journal.stats_page = !self.journal.stats_page;
+                self.stats_page = !self.stats_page;
             }
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.journal.stats_page, false, "Achievements");
-                ui.selectable_value(&mut self.journal.stats_page, true, "Statistics");
+                ui.selectable_value(&mut self.stats_page, false, "Achievements");
+                ui.selectable_value(&mut self.stats_page, true, "Statistics");
                 if ui.button("Done").clicked() {
-                    self.journal.open = false;
+                    self.open = false;
                 }
             });
             ui.separator();
-            let j = &self.explorer.journal;
-            if self.journal.stats_page {
-                ui.label(format!("Time played   {:.1} min", j.ticks as f64 / 1200.));
-                ui.label(format!(
-                    "Distance travelled   {:.1} m",
-                    j.travel_cm as f64 / 100.
-                ));
-                ui.label(format!(
-                    "Jumps   {}   ·   Defeated creatures   {}   ·   Deaths   {}",
-                    j.jumps, j.kills, j.deaths
-                ));
-                for (category, counts) in
-                    [("Mined", &j.mined), ("Crafted", &j.made), ("Used", &j.used)]
-                {
-                    ui.collapsing(category, |ui| {
-                        for (id, count) in counts {
-                            ui.label(format!(
-                                "{}   {count}",
-                                rustcraft_survival::item(*id).map_or("Block", |i| i.name)
-                            ));
-                        }
-                    });
-                }
-            } else {
-                for &g in GOALS {
-                    let done = j.has(g);
-                    let accessible = g.parent().is_none_or(|p| j.has(p));
-                    let label = if done {
-                        format!("Completed · {}", g.title())
-                    } else if g == Goal::Diet {
-                        let (eaten, total) = j.diet_count();
-                        format!("{} · {eaten}/{total}", g.title())
-                    } else {
-                        g.title().into()
-                    };
-                    let color = if done {
-                        Color32::LIGHT_GREEN
-                    } else if accessible {
-                        super::theme::PAPER
-                    } else {
-                        super::HINT
-                    };
-                    let achievement = ui.colored_label(color, label);
-                    super::tooltip::show(&achievement, || {
-                        if g == Goal::Diet {
-                            if done {
-                                return "All foods tried · 100 XP".into();
-                            }
-                            let names = j
-                                .missing_foods()
-                                .filter_map(rustcraft_survival::item)
-                                .map(|i| i.name)
-                                .collect::<Vec<_>>();
-                            return format!("Still to try · {}", names.join(", "));
-                        }
-                        g.parent()
-                            .map_or("Starting achievement", Goal::title)
-                            .to_owned()
-                    });
-                }
+            if !self.stats_page {
+                let complete = GOALS.iter().filter(|&&g| j.has(g)).count();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{complete} of {} completed", GOALS.len()));
+                    ui.checkbox(&mut self.remaining_only, "Hide completed");
+                });
             }
+            egui::ScrollArea::vertical()
+                .id_salt(("journal", self.stats_page, self.remaining_only))
+                .max_height(ui.available_height().max(40.))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if self.stats_page {
+                        Self::statistics(ui, j);
+                    } else {
+                        self.goals(ui, j);
+                    }
+                    super::pad_ui::scroll(ui);
+                });
         });
     }
+
+    fn statistics(ui: &mut egui::Ui, j: &Progress) {
+        ui.label(format!("Time played   {:.1} min", j.ticks as f64 / 1200.));
+        ui.label(format!(
+            "Distance travelled   {:.1} m",
+            j.travel_cm as f64 / 100.
+        ));
+        ui.label(format!(
+            "Jumps   {}   ·   Defeated creatures   {}   ·   Deaths   {}",
+            j.jumps, j.kills, j.deaths
+        ));
+        for (category, counts) in [("Mined", &j.mined), ("Crafted", &j.made), ("Used", &j.used)] {
+            ui.collapsing(category, |ui| {
+                for (id, count) in counts {
+                    ui.label(format!(
+                        "{}   {count}",
+                        rustcraft_survival::item(*id).map_or("Block", |i| i.name)
+                    ));
+                }
+            });
+        }
+    }
+
+    fn goals(&self, ui: &mut egui::Ui, j: &Progress) {
+        for section in Goal::SECTIONS {
+            let goals = || GOALS.iter().copied().filter(|g| g.section() == section);
+            let total = goals().count();
+            let done = goals().filter(|&g| j.has(g)).count();
+            if self.remaining_only && done == total {
+                continue;
+            }
+            egui::CollapsingHeader::new(format!("{section}   {done}/{total}"))
+                .id_salt(("journal", section))
+                .default_open(section == Goal::SECTIONS[0])
+                .show(ui, |ui| {
+                    for goal in goals() {
+                        if !self.remaining_only || !j.has(goal) {
+                            goal_row(ui, j, goal);
+                        }
+                    }
+                });
+        }
+    }
 }
+
+#[cfg(test)]
+mod tests;

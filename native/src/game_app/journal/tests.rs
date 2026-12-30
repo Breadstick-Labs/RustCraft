@@ -1,0 +1,178 @@
+use super::*;
+
+#[test]
+fn batches_across_all_words_queue_once_and_pause_for_hidden_frames() {
+    let mut p = Progress::default();
+    p.award(Goal::Pack);
+    let mut j = Journal::start(p.completed());
+    let t = Instant::now();
+    j.advance(1, t);
+    assert_eq!(j.messages().next(), None);
+    for g in [Goal::Wood, Goal::Tame, Goal::Gateway] {
+        p.award(g);
+    }
+    j.observe(&p);
+    j.observe(&p);
+    j.advance(0, t);
+    assert_eq!(j.messages().next(), None);
+    let at = |s| t + Duration::from_secs(s);
+    j.advance(1, at(60));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Wood.title()));
+    j.advance(0, at(61));
+    j.advance(1, at(300));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Wood.title()));
+    j.advance(1, at(305));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Tame.title()));
+    j.advance(1, at(310));
+    assert!(
+        j.messages()
+            .next()
+            .unwrap()
+            .ends_with(Goal::Gateway.title())
+    );
+    j.advance(1, at(315));
+    assert_eq!(j.messages().next(), None);
+    let mut rejoined = Journal::start(p.completed());
+    rejoined.observe(&p);
+    rejoined.advance(1, at(316));
+    assert_eq!(rejoined.messages().next(), None);
+}
+
+#[test]
+fn each_visible_award_gets_five_seconds_when_the_screen_shrinks_mid_batch() {
+    let mut j = Journal::default();
+    let mut p = Progress::default();
+    let now = Instant::now();
+    let at = |s| now + Duration::from_secs(s);
+    p.award(Goal::Wood);
+    j.observe(&p);
+    j.advance(3, now);
+    let older = p.clone();
+    for g in [Goal::Furnace, Goal::Tame, Goal::Gateway] {
+        p.award(g);
+    }
+    j.observe(&p);
+    j.advance(3, at(3));
+    assert_eq!(j.messages().count(), 3);
+    j.advance(1, at(4));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Wood.title()));
+    j.advance(1, at(5));
+    assert!(
+        j.messages()
+            .next()
+            .unwrap()
+            .ends_with(Goal::Furnace.title())
+    );
+    j.advance(1, at(9));
+    assert!(j.messages().next().unwrap().ends_with(Goal::Tame.title()));
+    j.advance(3, at(10));
+    assert_eq!(j.messages().count(), 2);
+    j.advance(3, at(13));
+    assert!(
+        j.messages()
+            .next()
+            .unwrap()
+            .ends_with(Goal::Gateway.title())
+    );
+    // An out-of-order snapshot cannot queue the same award twice.
+    j.observe(&older);
+    j.observe(&p);
+    j.advance(3, at(15));
+    assert_eq!(j.messages().count(), 0);
+}
+
+fn draw(
+    ctx: &egui::Context,
+    size: egui::Vec2,
+    mut render: impl FnMut(&egui::Context),
+) -> Vec<String> {
+    let mut labels = Vec::new();
+    for _ in 0..3 {
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            &mut render,
+        );
+        labels.clear();
+        for clipped in output.shapes {
+            if let egui::Shape::Text(t) = clipped.shape {
+                let rect = t.visual_bounding_rect();
+                if clipped.clip_rect.contains(rect.center()) {
+                    assert!(
+                        rect.left() >= -1. && rect.right() <= size.x + 1.,
+                        "{:?} {:?}",
+                        t.galley.text(),
+                        rect
+                    );
+                    labels.push(t.galley.text().to_owned());
+                }
+            }
+        }
+    }
+    labels
+}
+
+#[test]
+fn player_journal_renders_a_real_count_filter_and_independent_statistics() {
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    let mut p = Progress::default();
+    p.award(Goal::Wood);
+    p.award(Goal::SafeLightning);
+    let mut j = Journal::start(p.completed());
+    for width in [320., 1280.] {
+        let size = egui::vec2(width, 720.);
+        j.stats_page = false;
+        for hide in [false, true] {
+            j.remaining_only = hide;
+            let labels = draw(&ctx, size, |ctx| j.window(ctx, &p));
+            assert!(
+                labels.contains(&format!("2 of {} completed", GOALS.len())),
+                "{labels:?}"
+            );
+            assert_eq!(
+                labels.contains(&format!("Completed · {}", Goal::Wood.title())),
+                !hide
+            );
+            assert!(labels.contains(&Goal::Bench.title().to_owned()));
+        }
+        j.stats_page = true;
+        let stats = draw(&ctx, size, |ctx| j.window(ctx, &p));
+        assert!(stats.iter().any(|s| s.starts_with("Time played")));
+        assert!(!stats.contains(&Goal::Bench.title().to_owned()));
+    }
+}
+
+#[test]
+fn checklists_wrap_at_phone_width_and_only_show_unfinished_components() {
+    let ctx = egui::Context::default();
+    crate::game_app::theme::configure_theme(&ctx);
+    ctx.memory_mut(|m| m.set_everything_is_visible(true));
+    let mut player = rustcraft_survival::life::Explorer::default();
+    player.received_item(rustcraft_survival::Stack::one(680));
+    let p = &player.journal;
+    for &g in GOALS.iter().filter(|g| g.required() > 1) {
+        let labels = draw(&ctx, egui::vec2(242., 1200.), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::game_app::theme::menu_style(ui);
+                goal_row(ui, p, g);
+            });
+        });
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.contains(&format!("{}/{}", p.count(g), g.required()))),
+            "{g:?} {labels:?}"
+        );
+        if g.xp() > 0 {
+            assert!(labels.iter().any(|s| s.contains(&format!("{} XP", g.xp()))));
+        }
+        let missing = p.remaining(g).collect::<Vec<_>>().join(", ");
+        assert!(
+            labels.contains(&format!("Remaining · {missing}")),
+            "{g:?} {labels:?}"
+        );
+    }
+}

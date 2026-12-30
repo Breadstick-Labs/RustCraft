@@ -39,6 +39,7 @@ pub struct Outcome {
     /// Indices into the same ordered player slice supplied to tick.
     pub struck: Vec<usize>,
     pub(crate) bursts: Vec<Burst>,
+    pub(crate) respawned: bool,
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {

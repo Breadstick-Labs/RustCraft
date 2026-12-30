@@ -59,6 +59,41 @@ fn pigs_only_accept_a_single_unmodified_saddle() {
 }
 
 #[test]
+fn a_ridden_pig_needs_one_continuous_drop_even_after_a_checkpoint() {
+    for (drops, earned) in [(vec![5], false), (vec![3, 3], false), (vec![6], true)] {
+        let (mut life, mut w) = arena();
+        let (mut rider, _) = player(77, 0);
+        let id = add(&mut life, Pig, 0, 0);
+        life.saddles.insert(id, None);
+        assert!(life.mount_pig(&mut w, &mut rider, 0));
+        let mut floor = Y - 1;
+        for distance in drops {
+            for x in -6..=6 {
+                for z in -6..=6 {
+                    w.set(x, floor, z, Block::Air);
+                    w.set(x, floor - distance, z, Block::Stone);
+                }
+            }
+            floor -= distance;
+            for step in 0..50 {
+                let seat = life.follow_ride(Ride::Pig(id), &rider).unwrap();
+                life.tick(&mut w, &[seat]);
+                life.record_progress(&mut rider, seat);
+                if step == 4 {
+                    life = reload(&life);
+                    rider = reload(&rider);
+                }
+                if mob(&life, id).at[1] == (floor + 1) as f32 {
+                    break;
+                }
+            }
+            assert_eq!(mob(&life, id).at[1], (floor + 1) as f32);
+        }
+        assert_eq!(rider.journal.has(crate::progress::Goal::Pig), earned);
+    }
+}
+
+#[test]
 fn lightning_keeps_the_passenger_but_loses_the_saddle_without_loot() {
     for reload_first in [false, true] {
         let (mut life, mut w) = arena();
@@ -794,22 +829,21 @@ fn only_a_falling_pig_counts_toward_the_riding_goal() {
         life.rules.spawn_monsters = true;
         let id = add(&mut life, Pig, 0, 0);
         let (mut rider, _) = player(77, 0);
-        for goal in [
-            Award::Pack,
-            Award::Wood,
-            Award::Bench,
-            Award::Sword,
-            Award::Leather,
-        ] {
-            rider.journal.award(goal);
-        }
         rider.mount = Some(Ride::Pig(id));
         life.saddles.insert(id, Some((rider.owner, life.time)));
         if convert {
             strike(&mut life, &mut w);
         }
         let at = life.follow_ride(Ride::Pig(id), &rider).unwrap();
+        // Delayed rider coordinates do not change the mount's altitude.
         life.tick_actor(&mut w, &mut rider, above(at, 6.), false);
+        life.tick_actor(&mut w, &mut rider, at, false);
+        assert!(!rider.journal.has(Award::Pig));
+        let mount = life.entities.iter_mut().find(|e| e.id == id).unwrap();
+        let ground = mount.at;
+        mount.at = above(ground, 6.);
+        life.tick_actor(&mut w, &mut rider, above(at, 6.), false);
+        life.entities.iter_mut().find(|e| e.id == id).unwrap().at = ground;
         life.tick_actor(&mut w, &mut rider, at, false);
         assert!(rider.mount.is_some());
         assert_eq!(rider.journal.has(Award::Pig), !convert);

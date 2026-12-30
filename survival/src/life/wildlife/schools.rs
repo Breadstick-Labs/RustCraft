@@ -211,6 +211,7 @@ impl Life {
         self.alchemy.clear_creature(id);
         let at = self.entities.remove(index).at;
         self.fill_container(actor, slot, at, bucket);
+        actor.achieve(crate::progress::Goal::FishBucket);
         actor.journal.use_item(326);
         actor.interaction.tell(Feedback::DrewWater, self.time);
         true

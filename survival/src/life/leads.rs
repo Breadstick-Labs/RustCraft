@@ -442,6 +442,14 @@ impl Life {
             if !creative {
                 consume(hand);
             }
+            if let Some(index) = animal
+                && matches!(self.entities[index].body, Body::Creature(Creature::Frog))
+            {
+                actor.criterion(
+                    crate::progress::Goal::LeashFrogs,
+                    self.entities[index].form.coat(),
+                );
+            }
             actor.journal.use_item(LEAD);
             return true;
         }

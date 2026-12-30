@@ -79,8 +79,12 @@ impl Environment {
                 ]
             };
             let cell = add(at, offset);
-            if cell != rod && cell != support && catches(w, cell) {
-                self.set(w, time, cell, Block::Fire);
+            if cell != rod
+                && cell != support
+                && catches(w, cell)
+                && self.set(w, time, cell, Block::Fire)
+            {
+                self.lightning_fire = true;
             }
         }
     }

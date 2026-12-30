@@ -328,12 +328,17 @@ impl<'de> Deserialize<'de> for Updates {
     }
 }
 
+/// A death can occur outside the world step. Old saves have only the
+/// position and XP, so they can still feed sculk without naming a killer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct PlayerDeath(pub Cell, pub u32, #[serde(default)] pub Option<u64>);
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Environment {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     charges: Vec<sculk::Charge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) player_deaths: Vec<(Cell, u32)>,
+    pub(crate) player_deaths: Vec<PlayerDeath>,
     pub(crate) love: BTreeMap<u64, u64>,
     pub(crate) cooldown: BTreeMap<u64, u64>,
     // Some early saves stored shearing here and later saves also wrote a
@@ -396,6 +401,8 @@ pub struct Environment {
     until: u64,
     #[serde(skip)]
     pub lightning: Option<Lightning>,
+    #[serde(skip)]
+    pub(crate) lightning_fire: bool,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1102,13 +1109,14 @@ impl Environment {
         let [x, y, z] = storm::divert(w, [x, y, z]).unwrap_or([x, y, z]);
         let at = [x, y + 1, z];
         self.lightning = Some(Lightning { at, tick: t });
+        self.lightning_fire = false;
         let struck = w.get(x, y, z);
         if struck.rod_facing().is_none() && try_trap(w, at) {
             return;
         }
         self.struck_copper(w, t, [x, y, z], struck);
         if struck.rod_facing().is_none() && get(w, at) == Block::Air && struck.is_solid() {
-            self.set(w, t, at, Block::Fire);
+            self.lightning_fire = self.set(w, t, at, Block::Fire);
         }
     }
     fn fire_roll(w: &World, t: u64, p: Cell) -> u64 {

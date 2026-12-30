@@ -537,3 +537,29 @@ fn blocked_box_refuses_nesting_without_losing_packed_cargo_across_reload() {
         assert!(Life::valid_apiaries([(Dimension::Overworld, &l)], []));
     }
 }
+
+#[test]
+fn an_automatic_crafter_recipe_counts_live_witnesses_on_the_output_tick() {
+    use crate::progress::Goal;
+    let (mut l, mut w) = (Life::default(), World::new(91));
+    place(&mut l, &mut w, P, Block::Crafter);
+    place(&mut l, &mut w, Q, Block::Barrel);
+    l.growth_slots = vec![(9, Some(0)), (10, Some(1)), (11, None), (12, Some(2))];
+    l.growth_players = vec![[15., 115., 2.], [24.25, 115., 4.], [24.31, 115., 4.]];
+    let recipe = grid([265, 265, 265, 265, 58, 265, 331, 4377, 331]);
+    l.automation.get_mut(&P).unwrap().slots = recipe;
+    assert_eq!(crate::life::crafter_result(&recipe), Some(Stack::one(4378)));
+    assert!(l.achievements.is_empty());
+    l.automate(&mut w, P);
+    for owner in 9..=12 {
+        let mut a = Explorer {
+            owner,
+            ..Default::default()
+        };
+        l.achievements.deliver(&mut a);
+        assert_eq!(a.journal.has(Goal::CrafterCraft), owner < 11);
+    }
+    assert!(l.automation[&P].slots.iter().all(Option::is_none));
+    l.automate(&mut w, P);
+    assert!(l.achievements.is_empty());
+}

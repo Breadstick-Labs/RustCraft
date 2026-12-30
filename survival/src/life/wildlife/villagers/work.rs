@@ -700,6 +700,7 @@ impl Life {
         {
             return true;
         }
+        a.traded(aim.feet[1]);
         let cost = offer.cost;
         a.journal.use_item(cost.id);
         if let Some(ingredient) = offer.ingredient {

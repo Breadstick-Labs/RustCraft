@@ -273,7 +273,7 @@ fn frame(w: &mut World) -> Vec<Cell> {
 fn conduit_frames_water_and_range() {
     let mut w = World::new(48);
     let ring = frame(&mut w);
-    let l = Life {
+    let mut l = Life {
         time: 20,
         ..Default::default()
     };
@@ -754,5 +754,58 @@ fn a_conduit_keeps_its_wet_target_while_storm_protection_blocks_the_pulse() {
         l.time += 40;
         l.attack_conduits(&mut w, &[FEET]);
         assert_eq!(l.entities[1].health, if age == 59 { 16 } else { 12 });
+    }
+}
+
+#[test]
+fn the_activation_pulse_counts_all_nearby_players_before_payment() {
+    use crate::progress::Goal;
+    for tier in [1, 4] {
+        let mut w = World::new(48);
+        let mut l = Life::default();
+        w.set(8, 112, 8, Beacon);
+        for t in 1..=tier {
+            layer(&mut w, t);
+        }
+        let mut observer = Explorer::default();
+        l.time = 79;
+        l.channel_effects(&mut w, &mut observer, FEET);
+        assert!(!observer.journal.has(Goal::Beacon));
+        l.time += 1;
+        l.channel_effects(&mut w, &mut observer, [18.5, 112., 8.5]);
+        assert!(!observer.journal.has(Goal::Beacon));
+        for owner in [1, 2] {
+            let mut near = Explorer {
+                owner,
+                ..Default::default()
+            };
+            l.channel_effects(&mut w, &mut near, FEET);
+            assert!(near.journal.has(Goal::Beacon));
+            assert_eq!(near.journal.has(Goal::FullBeacon), tier == 4);
+            assert!(near.gear.effects.is_empty());
+        }
+        reload(&mut w, &mut l);
+        l.time += 80;
+        // Missing a pulse while nobody is around cannot reactivate the beam.
+        l.attack_conduits(&mut w, &[]);
+        l.channel_effects(&mut w, &mut observer, [60.5, 112., 8.5]);
+        l.time += 80;
+        l.attack_conduits(&mut w, &[FEET]);
+        l.channel_effects(&mut w, &mut observer, FEET);
+        assert!(!observer.journal.has(Goal::Beacon));
+        w.set(8, 111, 8, Stone);
+        l.time += 80;
+        l.channel_effects(&mut w, &mut observer, FEET);
+        assert!(!observer.journal.has(Goal::Beacon));
+        w.set(8, 111, 8, GoldBlock);
+        l.time += 80;
+        l.channel_effects(&mut w, &mut observer, FEET);
+        assert!(observer.journal.has(Goal::Beacon));
+        l.change(&mut w, SITE, Air);
+        l.change(&mut w, SITE, Beacon);
+        let mut visitor = Explorer::default();
+        l.time += 80;
+        l.channel_effects(&mut w, &mut visitor, FEET);
+        assert!(visitor.journal.has(Goal::Beacon));
     }
 }

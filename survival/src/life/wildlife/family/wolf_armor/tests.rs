@@ -91,6 +91,8 @@ fn only_the_live_owner_can_clothe_a_grown_wolf_and_collect_the_same_piece() {
     for wear in [12, 4, 0] {
         assert_eq!(use_item(&mut l, &mut w, &mut a, scute), None);
         assert_eq!(l.alchemy.wolf_armor[&id], plate(wear));
+        assert_eq!(a.journal.has(crate::progress::Goal::RepairWolf), wear == 0);
+        assert!(!a.journal.has(crate::progress::Goal::ShearWolf));
     }
     assert_eq!(use_item(&mut l, &mut w, &mut a, scute), Some(scute));
     assert_eq!(use_item(&mut l, &mut w, &mut a, armor), Some(armor));
@@ -105,6 +107,9 @@ fn only_the_live_owner_can_clothe_a_grown_wolf_and_collect_the_same_piece() {
     let mut l = load(&l);
     assert_eq!(use_item(&mut l, &mut w, &mut a, shears), Some(shears));
     assert_eq!(dropped(&l), vec![plate(0)]);
+    assert!(a.journal.has(crate::progress::Goal::ShearWolf));
+    assert!(!guest.journal.has(crate::progress::Goal::ShearWolf));
+    assert!(!guest.journal.has(crate::progress::Goal::RepairWolf));
 }
 
 #[test]

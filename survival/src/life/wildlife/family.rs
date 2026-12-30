@@ -802,6 +802,12 @@ impl Life {
                     self.families.births.insert(owner);
                 }
             }
+            // Both feeders hear the birth and can be trusted by a fox.
+            // Only one player earns breeding progress for this pairing.
+            let preferred = usize::from(initiator == other);
+            if let Some(owner) = feeders[preferred].or(feeders[1 - preferred]) {
+                self.achievements.bred(owner, kind);
+            }
             if matches!(kind, Creature::Frog | Creature::Turtle | Creature::Sniffer) {
                 if kind == Creature::Sniffer {
                     self.drop_stack(at, Stack::one(Block::SnifferEgg.launch_id()));

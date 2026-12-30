@@ -359,3 +359,39 @@ fn allay_keeps_the_route_and_cargo_while_only_the_depot_column_is_absent() {
         );
     }
 }
+
+#[test]
+fn cake_requires_note_delivery_and_retrieval_credits_the_actual_collector() {
+    use crate::progress::Goal as Award;
+    for item in [354, 1] {
+        let (mut l, mut w, _) = pen();
+        w.set(3, 101, -2, Block::NoteBlock);
+        give(&mut l, Stack::one(item));
+        l.play_note(&mut w, NOTE, 9);
+        for _ in 0..3 {
+            visit(&mut l, &mut w, 7, HOME);
+        }
+        let mut owner = actor(7, None);
+        l.record_progress(&mut owner, HOME);
+        assert!(!owner.journal.has(Award::AllayCake));
+        let at = [2., 102., -1.5];
+        l.entities[0].at = at;
+        pile(&mut l, Stack::one(item), at, 11);
+        visit(&mut l, &mut w, 7, HOME);
+        l = save(&l);
+        l.record_progress(&mut owner, HOME);
+        assert_eq!(owner.journal.has(Award::AllayCake), item == 354);
+        assert!(!owner.journal.has(Award::AllayDelivery));
+        let e = l
+            .entities
+            .iter_mut()
+            .find(|e| matches!(e.body, Body::Drop(_)))
+            .unwrap();
+        e.age = 15;
+        let feet = e.at;
+        let mut collector = actor(8, None);
+        l.collect_drops(&mut collector, feet);
+        assert!(collector.journal.has(Award::AllayDelivery));
+        assert!(!collector.journal.has(Award::AllayCake));
+    }
+}

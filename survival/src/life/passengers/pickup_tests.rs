@@ -31,8 +31,8 @@ const CART_ONLY: [Creature; 28] = [
     Turtle,
     Shulker,
 ];
-const SHARED: [Creature; 10] = [
-    Chicken, Pig, Wolf, Cat, Cow, Sheep, Mooshroom, Zombie, Skeleton, Villager,
+const SHARED: [Creature; 11] = [
+    Chicken, Pig, Wolf, Cat, Cow, Sheep, Mooshroom, Goat, Zombie, Skeleton, Villager,
 ];
 use rustcraft_voxel::vehicles::VehicleKind;
 
@@ -646,4 +646,27 @@ fn an_ejected_mob_cannot_switch_to_an_adjacent_cart_for_sixty_ticks() {
         life.fleet.rider_view(life.passengers[&cow]).unwrap().id,
         next
     );
+}
+
+#[test]
+fn passenger_must_already_be_a_goat_in_the_boat_the_player_boards() {
+    for kind in [Goat, Sheep] {
+        let mut w = pickup_world();
+        let mut l = pickup_fixture(&mut w, VehicleKind::Boat);
+        let at = l.fleet.views().next().unwrap().at;
+        l.entity(at, Body::Creature(kind), 10);
+        l.ride_passengers(&mut w, &[at]);
+        assert_eq!(l.passengers.len(), 1);
+        let mut a = Explorer::default();
+        let aim = Aim {
+            feet: [at[0], at[1] - 1.4, at[2] + 2.],
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        l.vehicle_use(&mut w, &mut a, aim, None).unwrap();
+        assert!(matches!(a.mount, Some(Ride::Craft(_))));
+        assert_eq!(a.journal.has(crate::progress::Goal::GoatBoat), kind == Goat);
+    }
 }

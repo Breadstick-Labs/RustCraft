@@ -167,7 +167,11 @@ Double-tap **Forward** to sprint when sufficiently fed. Double-tap **Jump** to t
 
 When updating, your saved movement, jump and inventory keys take priority over new defaults. For example, if you used **V** for Inventory in a browser, search for **Cycle perspective** to give it a free key. Desktop profiles and browser site storage remember bindings separately.
 
-Open **Achievements and statistics** from the pause menu to see a player’s progress. The game and Studio use Classic art. On desktop, open **Settings → Packs** to export the terrain atlas. Save your edited PNG under a new name in the profile’s `texturepacks` directory, choose **Refresh packs**, select the file and choose **Done**. [Mob repaints](docs/mob-art.md) use a separate folder. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+Open **Achievements** or **Statistics** from the pause menu. Expand a section and select an unfinished checklist to see what you still need. **Hide completed** keeps only the goals you have left. You can earn related achievements in any order. Each challenge pays its listed XP once, even if you complete several in the same turn.
+
+Inventory goals check your belt, bag, armor and offhand, including in Creative. For sets such as netherite armor, carry every piece at the same time. Crafting a workbench or stone pick and unpacking a diamond block also count as soon as you take the result. Collect logs and leather through play. Copying them from the Creative catalog skips those two collection goals.
+
+The game and Studio use Classic art. On desktop, open **Settings → Packs** to export the terrain atlas. Save your edited PNG under a new name in the profile’s `texturepacks` directory, choose **Refresh packs**, select the file and choose **Done**. [Mob repaints](docs/mob-art.md) use a separate folder. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 

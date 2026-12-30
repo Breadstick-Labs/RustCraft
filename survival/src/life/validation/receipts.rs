@@ -1,5 +1,4 @@
-//! Only an actual receipt is a collection event. In particular, opening
-//! the pack after collecting a log must not award Wood retroactively.
+//! A receipt counts on the successful transfer, even before opening the pack.
 use super::*;
 use crate::progress::Goal;
 use rustcraft_voxel::vehicles::VehicleKind;
@@ -18,7 +17,151 @@ fn act(l: &mut Life, w: &mut World, a: &mut Explorer, cmd: Command) {
 }
 
 #[test]
-fn only_the_collector_earns_credit_and_the_parent_requires_a_new_event() {
+fn old_smithing_and_craft_counters_prove_receipts_but_cannot_prove_a_set() {
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    for id in [667, 668, 669, 670, 671, 265, 257, 306, 313, 167, 174] {
+        a.journal.made.insert(id, 1);
+    }
+    a.journal.made.insert(369, 0);
+    let mut old = serde_json::to_value(&a.journal).unwrap();
+    old.as_object_mut().unwrap().remove("legacy_crafts");
+    a.journal = serde_json::from_value(old).unwrap();
+    let mut expected = Explorer::default();
+    expected.gear.gain(100);
+    for _ in 0..2 {
+        a = reload(&a);
+        life.record_progress(&mut a, AIM.feet);
+        for g in [
+            Goal::NetheriteHoe,
+            Goal::Iron,
+            Goal::IronPick,
+            Goal::IronArmor,
+            Goal::DiamondArmor,
+        ] {
+            assert!(a.journal.has(g), "{g:?}");
+        }
+        for g in [Goal::Rod, Goal::Stone, Goal::NetheriteArmor] {
+            assert!(!a.journal.has(g), "{g:?}");
+        }
+        assert_eq!(
+            (a.gear.levels, a.gear.progress),
+            (expected.gear.levels, expected.gear.progress)
+        );
+    }
+}
+
+#[test]
+fn a_cursor_only_recipe_does_not_become_an_inventory_receipt_on_reload() {
+    for migrated in [false, true] {
+        let mut life = Life::default();
+        let mut w = World::with_generator(7, Generator::End);
+        w.set(0, 116, -2, Block::CraftingTable);
+        let mut a = Explorer::default();
+        if migrated {
+            let mut old = serde_json::to_value(&a.journal).unwrap();
+            old.as_object_mut().unwrap().remove("legacy_crafts");
+            a.journal = serde_json::from_value(old).unwrap();
+        }
+        life.record_progress(&mut a, AIM.feet);
+        a.station = Station::Table(SITE);
+        a.pack.grid.slots.fill(Some(Stack::one(452)));
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::TakeOutput(Slot::CraftResult),
+        );
+        assert_eq!(a.pack.cursor, Some(Stack::one(265)));
+        assert_eq!(a.journal.made[&265], 1);
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::Click(Slot::Grid(0), false),
+        );
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::QuickMove(Slot::CraftResult),
+        );
+        assert_eq!(
+            a.pack.items.belt[0],
+            Some(Stack {
+                count: 9,
+                ..Stack::one(452)
+            })
+        );
+        act(&mut life, &mut w, &mut a, Command::Close);
+        assert!(!a.journal.has(Goal::Iron));
+        let mut a = reload(&a);
+        life.record_progress(&mut a, AIM.feet);
+        assert!(!a.journal.has(Goal::Iron));
+        a.received_item(Stack::one(265));
+        assert!(a.journal.has(Goal::Iron));
+    }
+}
+
+#[test]
+fn old_saves_recover_proven_crafts_and_live_inventory_without_replaying_statistics() {
+    for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
+        let mut life = Life::default();
+        let mut a = Explorer {
+            mode,
+            ..Default::default()
+        };
+        a.pack.items.bag[3] = Some(Stack::one(667));
+        a.gear.armor[0] = Some(Stack::one(310));
+        a.gear.offhand = Some(Stack::one(257));
+        a.pack.items.belt[5] = Some(Stack::one(369));
+        a.pack.cursor = Some(Stack::one(17));
+        a.pack.grid.slots[0] = Some(Stack::one(334));
+        a.journal = serde_json::from_value(json!({
+            "earned": 1, "ticks": 88, "jumps": 3, "deaths": 1, "kills": 5,
+            "travel_cm": 123, "mined": {"56": 10},
+            "made": {"58": 0, "297": 4, "116": 1}, "used": {"260": 12}
+        }))
+        .unwrap();
+        for _ in 0..2 {
+            a = reload(&a);
+            life.record_progress(&mut a, AIM.feet);
+            for g in [Goal::Pack, Goal::Bread, Goal::Table] {
+                assert!(a.journal.has(g));
+            }
+            for g in [
+                Goal::NetheriteHoe,
+                Goal::DiamondArmor,
+                Goal::IronPick,
+                Goal::Rod,
+            ] {
+                assert!(a.journal.has(g), "{mode:?} {g:?}");
+            }
+            for g in [
+                Goal::Bench,
+                Goal::Wood,
+                Goal::Leather,
+                Goal::Diamonds,
+                Goal::Enemy,
+                Goal::Eat,
+            ] {
+                assert!(!a.journal.has(g), "{g:?}");
+            }
+            let mut expected = Explorer::default();
+            expected.gear.gain(100);
+            assert_eq!(
+                (a.gear.levels, a.gear.progress),
+                (expected.gear.levels, expected.gear.progress)
+            );
+            assert_eq!(a.journal.made[&297], 4);
+            assert_eq!(a.journal.used[&260], 12);
+            assert_eq!(a.journal.diet_count().0, 0);
+        }
+    }
+}
+
+#[test]
+fn only_the_collector_earns_credit_even_before_the_parent() {
     for (id, meta, goal) in [
         (17, 0, Goal::Wood),
         (17, 1, Goal::Wood),
@@ -46,8 +189,14 @@ fn only_the_collector_earns_credit_and_the_parent_requires_a_new_event() {
         prepare(&mut b, goal);
         act(&mut l, &mut w, &mut a, Command::Click(Slot::Chest(0), true));
         assert_eq!(a.pack.cursor, Some(Stack { count: 2, ..goods }));
-        prepare(&mut a, goal);
+        assert_eq!(
+            a.journal.has(goal),
+            matches!(goal, Goal::Wood | Goal::Leather)
+        );
+        assert!(!a.journal.has(Goal::Pack));
         act(&mut l, &mut w, &mut a, Command::Click(Slot::Bag(0), false));
+        assert!(a.journal.has(goal));
+        assert!(!a.journal.has(Goal::Pack));
         act(
             &mut l,
             &mut w,
@@ -72,7 +221,7 @@ fn only_the_collector_earns_credit_and_the_parent_requires_a_new_event() {
         }
         (l, a, b) = reload(&(l, a, b));
         let saved = [a.journal.has(goal), b.journal.has(goal)];
-        assert_eq!(saved, [false, true]);
+        assert_eq!(saved, [true, true]);
         let remaining = *l.storage_slot(SITE, 1).unwrap();
         assert_eq!(remaining, Some(Stack { count: 1, ..goods }));
         assert_eq!(a.pack.items.bag[0], Some(Stack { count: 2, ..goods }));
@@ -91,6 +240,63 @@ fn only_the_collector_earns_credit_and_the_parent_requires_a_new_event() {
             format!("chest/{id}:{meta}"),
             json!({"goal":goal.key(),"saved":saved,"remaining":remaining.unwrap().count,"cursor":a.pack.cursor.unwrap().count,"fresh":a.journal.has(goal)}),
         );
+    }
+}
+
+#[test]
+fn cooked_fish_needs_a_successful_furnace_withdrawal() {
+    for id in [350, crate::fish::COOKED_SALMON, 366] {
+        let mut w = World::with_generator(1, Generator::End);
+        w.set(0, 116, -2, Block::Furnace);
+        let mut l = Life::default();
+        let mut a = Explorer {
+            station: Station::Furnace(SITE),
+            ..Default::default()
+        };
+        let food = Stack::one(id);
+        a.received_item(food);
+        assert!(!a.journal.has(Goal::Fish));
+        l.forge(SITE).output = Some(food);
+        let take = Command::TakeOutput(Slot::SmeltResult);
+        a.pack.cursor = Some(Stack::one(4));
+        act(&mut l, &mut w, &mut a, take);
+        assert!(!a.journal.has(Goal::Fish));
+        assert_eq!(l.forge(SITE).output, Some(food));
+        a.pack.cursor = None;
+        act(&mut l, &mut w, &mut a, take);
+        assert_eq!(a.pack.cursor, Some(food));
+        assert_eq!(a.journal.has(Goal::Fish), id != 366);
+        assert!(!a.journal.has(Goal::Furnace));
+    }
+}
+
+#[test]
+fn smelted_ingots_and_gems_count_when_the_cursor_reaches_an_inventory_slot() {
+    for (id, goal) in [(265, Goal::Iron), (264, Goal::Diamonds)] {
+        let mut w = World::with_generator(1, Generator::End);
+        w.set(0, 116, -2, Block::Furnace);
+        let mut life = Life::default();
+        let mut a = Explorer {
+            station: Station::Furnace(SITE),
+            ..Default::default()
+        };
+        life.forge(SITE).output = Some(Stack::one(id));
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::TakeOutput(Slot::SmeltResult),
+        );
+        assert_eq!(a.pack.cursor, Some(Stack::one(id)));
+        assert!(!a.journal.has(goal));
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::Click(Slot::Belt(1), false),
+        );
+        assert_eq!(a.pack.items.belt[1], Some(Stack::one(id)));
+        assert!(a.journal.has(goal));
     }
 }
 
@@ -141,8 +347,13 @@ fn furnace_swaps_count_only_inbound_goods() {
             assert!(!actor.journal.has(Goal::Rod));
             actor.pack.items.belt[0] = Some(Stack::one(263));
             act(&mut life, &mut w, &mut actor, cmd);
-            assert!(actor.journal.has(Goal::Rod));
             assert!(actor.pack.items.belt.contains(&rod) || actor.pack.cursor == rod);
+            assert_eq!(
+                actor.journal.has(Goal::Rod),
+                actor.pack.items.belt.contains(&rod)
+            );
+            act(&mut life, &mut w, &mut actor, Command::Close);
+            assert!(actor.journal.has(Goal::Rod));
         }
     }
 }
@@ -164,9 +375,16 @@ fn only_committed_unpacking_counts() {
         };
         prepare(&mut a, Goal::Diamonds);
         let block = Some(Stack::one(57));
-        a.pack.grid.slots[0] = Some(Stack::one(264));
-        act(&mut l, &mut w, &mut a, Command::QuickMove(Slot::Grid(0)));
-        assert_eq!(a.pack.items.belt[0], Some(Stack::one(264)));
+        let mut from_grid = a.clone();
+        from_grid.pack.grid.slots[0] = Some(Stack::one(264));
+        act(
+            &mut l,
+            &mut w,
+            &mut from_grid,
+            Command::QuickMove(Slot::Grid(0)),
+        );
+        assert_eq!(from_grid.pack.items.belt[0], Some(Stack::one(264)));
+        assert!(from_grid.journal.has(Goal::Diamonds));
         a.pack.grid.slots[0] = block;
         let eight_free = Some(Stack {
             count: 56,
@@ -321,7 +539,83 @@ fn catalog_creation_is_not_a_receipt() {
     act(&mut l, &mut w, &mut a, Command::CreativeAssign(i, 1));
     assert_eq!(a.pack.cursor.unwrap().id, 17);
     assert_eq!(a.pack.items.belt[1].unwrap().id, 17);
+    let mut paint = crate::life::Spread::CREATIVE_FILL;
+    assert!(paint.visit(Slot::Belt(2), a.pack.cursor.unwrap(), None));
+    assert!(paint.visit(Slot::Belt(3), a.pack.cursor.unwrap(), None));
+    act(&mut l, &mut w, &mut a, Command::Spread(paint));
+    assert_eq!(a.pack.items.belt[3].unwrap().id, 17);
+    act(&mut l, &mut w, &mut a, Command::Close);
     assert!(!a.journal.has(Goal::Wood));
+}
+
+#[test]
+fn creative_inventory_goals_check_real_slots_and_exclude_the_palette_cursor() {
+    use crate::life::Spread;
+    let mut w = World::new(1);
+    let mut l = Life::default();
+    let index = |id: u16| {
+        crate::creative::search(&id.to_string())
+            .find(|(_, stack, _)| stack.id == id)
+            .unwrap()
+            .0
+    };
+    let creative = || Explorer {
+        mode: Mode::Creative,
+        station: Station::Pack,
+        ..Default::default()
+    };
+    for mut paint in [Spread::CREATIVE_ONE, Spread::CREATIVE_FILL] {
+        let mut a = creative();
+        act(
+            &mut l,
+            &mut w,
+            &mut a,
+            Command::CreativePick(index(667), false),
+        );
+        let held = a.pack.cursor.unwrap();
+        assert_eq!(held.id, 667);
+        assert!(!a.journal.has(Goal::NetheriteHoe));
+        assert!(paint.visit(Slot::Offhand, held, None));
+        assert!(paint.visit(Slot::Belt(1), held, None));
+        act(&mut l, &mut w, &mut a, Command::Spread(paint));
+        assert_eq!(a.gear.offhand, Some(held));
+        assert!(a.journal.has(Goal::NetheriteHoe));
+        let xp = (a.gear.levels, a.gear.progress);
+        assert_ne!(xp, (0, 0));
+        act(
+            &mut l,
+            &mut w,
+            &mut a,
+            Command::CreativeAssign(index(667), 2),
+        );
+        assert_eq!((a.gear.levels, a.gear.progress), xp);
+    }
+    let mut a = creative();
+    act(
+        &mut l,
+        &mut w,
+        &mut a,
+        Command::CreativeAssign(index(264), 4),
+    );
+    assert!(a.journal.has(Goal::Diamonds));
+    for (slot, id) in [(0, 668), (1, 669), (2, 670)] {
+        act(
+            &mut l,
+            &mut w,
+            &mut a,
+            Command::CreativeAssign(index(id), slot),
+        );
+    }
+    act(
+        &mut l,
+        &mut w,
+        &mut a,
+        Command::CreativePick(index(671), false),
+    );
+    assert!(!a.journal.has(Goal::NetheriteArmor));
+    act(&mut l, &mut w, &mut a, Command::Close);
+    assert!(a.journal.has(Goal::NetheriteArmor));
+    assert!(a.gear.levels > 0);
 }
 
 #[test]
@@ -465,4 +759,174 @@ fn diamond_credit_follows_the_split_payout_after_rejoining() {
         "furnace/264:0",
         json!({"saved":saved,"xp":xp,"second":b.journal.has(Goal::Diamonds)}),
     );
+}
+
+#[test]
+fn every_inventory_criterion_checks_the_actual_inbound_item() {
+    let mut w = World::with_generator(11, Generator::End);
+    let mut life = Life::default();
+    w.set(0, 116, -2, Block::Chest);
+    assert!(life.open_storage(&mut w, SITE));
+    for (id, meta, goal) in [
+        (4, 0, Goal::Stone),
+        (167, 1, Goal::Stone),
+        (174, 3, Goal::Stone),
+        (151, 0, Goal::Wood),
+        (152, 0, Goal::Wood),
+        (153, 0, Goal::Wood),
+        (58, 0, Goal::Bench),
+        (274, 0, Goal::BetterPick),
+        (265, 0, Goal::Iron),
+        (257, 0, Goal::IronPick),
+        (327, 0, Goal::LavaBucket),
+        (49, 0, Goal::Obsidian),
+        (4325, 0, Goal::WitherSkull),
+        (4103, 0, Goal::AncientDebris),
+        (4223, 0, Goal::CryingObsidian),
+        (667, 0, Goal::NetheriteHoe),
+        (4375, 0, Goal::SnifferEgg),
+        (583, 0, Goal::DragonBreath),
+        (122, 0, Goal::DragonEgg),
+    ]
+    .into_iter()
+    .chain((306..=309).map(|id| (id, 0, Goal::IronArmor)))
+    .chain((310..=313).map(|id| (id, 0, Goal::DiamondArmor)))
+    {
+        let goods = Stack { id, meta, count: 1 };
+        assert!(goods.valid(), "{goods:?}");
+        let mut a = Explorer {
+            station: Station::Chest(SITE),
+            ..Default::default()
+        };
+        *life.storage_slot(SITE, 0).unwrap() = Some(goods);
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::MoveStack(Slot::Chest(0), Slot::Chest(1)),
+        );
+        assert!(!a.journal.has(goal));
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::QuickMove(Slot::Chest(1)),
+        );
+        assert!(a.journal.has(goal), "{goods:?}");
+        let xp = (a.gear.levels, a.gear.progress);
+        a.received_item(goods);
+        assert_eq!(xp, (a.gear.levels, a.gear.progress));
+        assert_eq!(xp != (0, 0), goal.xp() > 0);
+        let mut pickup = Explorer::default();
+        pickup.received_item(Stack { count: 0, ..goods });
+        assert!(!pickup.journal.has(goal));
+        pickup.received_item(goods);
+        assert!(pickup.journal.has(goal));
+    }
+    let mut a = Explorer::default();
+    for (id, meta) in [(167, 0), (167, 2), (174, 0), (174, 4)] {
+        a.received_item(Stack { id, meta, count: 1 });
+    }
+    assert!(!a.journal.has(Goal::Stone));
+    for id in [680, 681, 693, 694, 695, 696, 697, 698, 699] {
+        a.received_item(Stack::one(id));
+        assert_eq!(a.journal.count(Goal::SalvageSherd), 1);
+    }
+    assert!(a.criterion(Goal::SalvageSherd, 0));
+}
+
+#[test]
+fn invalidated_storage_only_completes_sets_when_the_cursor_fits() {
+    for (goal, first, middle, last) in [
+        (Goal::NetheriteArmor, 668, 669, 671),
+        (Goal::Froglights, 4224, 4225, 4228),
+    ] {
+        for full in [false, true] {
+            let mut w = World::with_generator(11, Generator::End);
+            let mut life = Life::default();
+            w.set(0, 116, -2, Block::Chest);
+            assert!(life.open_storage(&mut w, SITE));
+            let mut a = Explorer {
+                station: Station::Chest(SITE),
+                ..Default::default()
+            };
+            if full {
+                a.pack.items.belt.fill(Some(Stack::one(257)));
+                a.pack.items.bag.fill(Some(Stack::one(257)));
+            }
+            a.pack.items.bag[0] = Some(Stack::one(first));
+            a.gear.offhand = Some(Stack::one(middle));
+            if goal == Goal::NetheriteArmor {
+                a.pack.items.bag[1] = Some(Stack::one(670));
+            }
+            life.record_progress(&mut a, AIM.feet);
+            *life.storage_slot(SITE, 0).unwrap() = Some(Stack::one(last));
+            act(
+                &mut life,
+                &mut w,
+                &mut a,
+                Command::Click(Slot::Chest(0), false),
+            );
+            assert_eq!(a.pack.cursor, Some(Stack::one(last)));
+            assert!(!a.journal.has(goal));
+            life.change(&mut w, SITE, Block::Air);
+            assert!(!life.validate_station(&mut w, &mut a, AIM.feet));
+            assert_eq!(a.pack.cursor, None);
+            assert_eq!(a.journal.has(goal), !full, "{goal:?}");
+            assert_eq!(a.gear.levels > 0, !full && goal == Goal::NetheriteArmor);
+        }
+    }
+}
+
+#[test]
+fn sets_require_simultaneous_possession_and_include_equipped_items() {
+    let mut w = World::with_generator(11, Generator::End);
+    let mut life = Life::default();
+    w.set(0, 116, -2, Block::Chest);
+    assert!(life.open_storage(&mut w, SITE));
+    for (goal, first, middle, last) in [
+        (Goal::NetheriteArmor, 668, 669, 671),
+        (Goal::Froglights, 4224, 4225, 4228),
+    ] {
+        let mut a = Explorer {
+            station: Station::Chest(SITE),
+            ..Default::default()
+        };
+        if goal == Goal::NetheriteArmor {
+            a.gear.armor[0] = Some(Stack::one(first));
+            a.pack.items.bag[7] = Some(Stack::one(670));
+        } else {
+            a.pack.items.bag[0] = Some(Stack::one(first));
+        }
+        a.gear.offhand = Some(Stack::one(middle));
+        *life.storage_slot(SITE, 0).unwrap() = Some(Stack::one(last));
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::Click(Slot::Chest(0), false),
+        );
+        assert!(!a.journal.has(goal));
+        assert_eq!(a.pack.cursor, Some(Stack::one(last)));
+        a.gear.offhand = None;
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::Click(Slot::Belt(0), false),
+        );
+        assert!(!a.journal.has(goal));
+        *life.storage_slot(SITE, 0).unwrap() = Some(Stack::one(middle));
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::QuickMove(Slot::Chest(0)),
+        );
+        assert!(a.journal.has(goal));
+        let xp = (a.gear.levels, a.gear.progress);
+        assert_eq!(xp != (0, 0), goal == Goal::NetheriteArmor);
+        a.received_item(Stack::one(last));
+        assert_eq!(xp, (a.gear.levels, a.gear.progress));
+    }
 }

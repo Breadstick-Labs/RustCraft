@@ -69,6 +69,7 @@ impl Life {
                         let mut spawn = center(root);
                         spawn[1] = root[1] as f32 + 0.05;
                         self.summon_wither(spawn);
+                        self.constructed(Wither, spawn);
                         return true;
                     }
                 }
@@ -337,6 +338,7 @@ mod tests {
         assert!(a.pack.items.belt[0].is_none());
         assert_eq!(l.entities.len(), 1);
         assert!(l.entities[0].charging());
+        assert!(a.journal.has(crate::progress::Goal::SummonWither));
         let id = l.entities[0].id;
         let stars = |l: &Life| {
             l.entities

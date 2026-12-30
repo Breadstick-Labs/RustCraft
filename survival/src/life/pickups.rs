@@ -19,6 +19,8 @@ struct Motion {
     tossed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thrower: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    from_allay: bool,
     // Dolphin play delays retrieval without extending the drop's lifetime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     play_until: Option<u32>,
@@ -193,13 +195,40 @@ impl Motions {
                 velocity,
                 tossed: true,
                 thrower: Some(owner),
-                play_until: None,
+                ..Motion::default()
             },
         );
     }
 
     pub(super) fn can_collect(&self, item: &Entity, feet: Point) -> bool {
         self.available(item) && player::can_collect(feet, item.at)
+    }
+
+    pub(super) fn thrower(&self, id: u64) -> Option<u64> {
+        self.0.get(&id)?.thrower
+    }
+
+    pub(super) fn assign_solo_owner(&mut self, owner: u64) {
+        for motion in self.0.values_mut() {
+            if motion.thrower == Some(0) {
+                motion.thrower = Some(owner);
+            }
+        }
+    }
+
+    pub(super) fn was_delivered_by_allay(&self, id: u64) -> bool {
+        self.0.get(&id).is_some_and(|m| m.from_allay)
+    }
+
+    pub(super) fn allay_delivery(&mut self, id: u64, velocity: Point) {
+        self.0.insert(
+            id,
+            Motion {
+                velocity,
+                from_allay: true,
+                ..Default::default()
+            },
+        );
     }
 
     pub(super) fn deliver(&mut self, id: u64, velocity: Point) {
@@ -362,10 +391,19 @@ impl Motions {
         // so removing a shelf lets all the stacks on it fall again.
         if item.age >= TOSS_DELAY {
             motion.tossed = false;
-            motion.thrower = None;
+            // The recipient may be a piglin or sulfur cube. Their turn is
+            // after the pickup delay, so keep the thrower through landing.
+            if !matches!(item.body, Body::Drop(crate::Stack { id: 266 | 46, .. })) {
+                motion.thrower = None;
+            }
         }
         motion.play_until = motion.play_until.filter(|&until| item.age < until);
-        if *v == [0.; 3] && !motion.tossed && motion.play_until.is_none() {
+        if *v == [0.; 3]
+            && !motion.tossed
+            && motion.play_until.is_none()
+            && !motion.from_allay
+            && motion.thrower.is_none()
+        {
             self.remove(item.id);
         } else {
             self.0.insert(item.id, motion);
@@ -395,13 +433,17 @@ impl Motions {
             // Old saves lack the thrower ID, so leave these tosses alone.
             let owner = match self.0.get(&entities[i].id) {
                 Some(m) if m.play_until.is_some_and(|end| entities[i].age < end) => continue,
-                Some(m) if m.tossed && m.thrower.is_none() => continue,
+                // Never merge a delivery into an unrelated pile. A player
+                // picking up a single item must know which one it was.
+                Some(m) if m.from_allay || m.tossed && m.thrower.is_none() => continue,
                 Some(m) => m.thrower,
                 None => None,
             };
             // A steady stream of fresh drops must never keep postponing
             // collection of a stack that is ready to pick up this tick.
-            let ready = owner.is_none() && entities[i].age >= DROP_DELAY;
+            // Gold and TNT retain their thrower for animal interactions
+            // even after the thrower's pickup delay ends.
+            let ready = self.available(&entities[i]);
             let key = |pos| (pos, stack.id, stack.meta, owner, ready);
             let at = entities[i].at;
             // Only finite positions can overlap or define a spatial split.
@@ -555,6 +597,39 @@ mod tests {
         assert!(!life.pickups.can_collect(pile, pile.at));
         pile.age = 40;
         assert!(life.pickups.can_collect(pile, pile.at));
+    }
+
+    #[test]
+    fn a_fresh_toss_cannot_reset_or_skip_the_delay_of_an_attributed_drop() {
+        let mut w = World::new(71);
+        w.set(0, 115, 0, Block::Stone);
+        for id in [46, 266] {
+            for first in [1, 2] {
+                let mut life = Life::default();
+                for count in [first, 3 - first] {
+                    life.drop_stack(
+                        [0.5, 116., 0.5],
+                        Stack {
+                            count,
+                            ..Stack::one(id)
+                        },
+                    );
+                    life.pickups.toss(life.next_id, [0.; 3], 7);
+                }
+                advance_ticks(&mut life, &mut w, 0, 40);
+                assert_eq!(life.pickups.thrower(1), Some(7));
+                assert_eq!(merge(&mut life), 2);
+                advance_ticks(&mut life, &mut w, 1, 39);
+                assert_eq!(merge(&mut life), 2);
+                assert!(life.pickups.available(&life.entities[0]));
+                assert!(!life.pickups.available(&life.entities[1]));
+                advance_ticks(&mut life, &mut w, 1, 1);
+                assert_eq!(merge(&mut life), 1);
+                let pile = &life.entities[0];
+                assert_eq!(life.pickups.thrower(pile.id), Some(7));
+                assert!(life.pickups.available(pile));
+            }
+        }
     }
 
     #[test]

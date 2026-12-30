@@ -217,6 +217,7 @@ impl Life {
         if done {
             a.placing = None;
             if let Some(stack) = brush_loot(w.seed(), p, block) {
+                a.criterion(crate::progress::Goal::SalvageSherd, 0);
                 let outlet = std::array::from_fn(|i| p[i].saturating_add(progress.face[i]));
                 self.drop_stack(center(outlet), stack);
             }

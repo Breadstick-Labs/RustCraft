@@ -534,6 +534,84 @@ fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
 }
 
 #[test]
+fn journal_replicates_only_the_earners_goals_and_partial_lists_across_rejoin() -> Result<()> {
+    use crate::wire::Frame;
+    use rustcraft_survival::progress::{GOALS, Goal};
+
+    let root = tempfile::tempdir()?;
+    let ada = [1; 32];
+    let ben = [2; 32];
+    let read = Action {
+        action: Verb::Journal,
+        ..Default::default()
+    };
+    let mut reward = Explorer::default();
+    reward.gear.gain(100);
+    for rejoining in [false, true] {
+        let mut realm = Realm::open(root.path(), "64", None)?;
+        let (ben_join, ben_base) = realm.join(ben, "Ben".into(), 2)?;
+        let (ada_join, ada_base) = realm.join(ada, "Ada".into(), 2)?;
+        assert!(!ben_join.completed.has(Goal::NetheriteHoe));
+        assert_eq!(ada_join.completed.has(Goal::NetheriteHoe), rejoining);
+        let mut clients = [(ben, ben_base), (ada, ada_base)];
+        // Repeating a receipt after a reconnect cannot pay for it again.
+        realm.give(ada, Stack::one(667))?;
+        realm.give(ada, Stack::one(264))?;
+        if !rejoining {
+            realm.give(ada, Stack::one(680))?;
+            realm
+                .explorers
+                .get_mut(&ada)
+                .unwrap()
+                .journal
+                .award(Goal::SafeLightning);
+        }
+        for (id, baseline) in &mut clients {
+            let earned = *id == ada;
+            let packet = postcard::to_allocvec(&realm.frame(id, baseline)?)?;
+            let frame: Frame = postcard::from_bytes(&packet)?;
+            let player = frame.explorer;
+            for goal in [Goal::Diamonds, Goal::NetheriteHoe, Goal::SafeLightning] {
+                assert_eq!(player.journal.has(goal), earned, "{goal:?}");
+            }
+            assert!(!player.journal.has(Goal::Pack));
+            assert!(!player.journal.has(Goal::Sow));
+            let gear = &player.gear;
+            assert_eq!(
+                (gear.levels, gear.progress),
+                if earned {
+                    (reward.gear.levels, reward.gear.progress)
+                } else {
+                    (0, 0)
+                }
+            );
+            let view = realm.agent_view(id, &read)?;
+            let rows = view["goals"].as_array().unwrap();
+            assert_eq!(rows.len(), GOALS.len());
+            for (row, &goal) in rows.iter().zip(GOALS) {
+                assert_eq!(row["key"], goal.key());
+                assert_eq!(row["done"], player.journal.has(goal));
+                assert_eq!(row["count"], player.journal.count(goal));
+                assert!(row["requires"].is_null());
+            }
+            let hoe = &rows[Goal::NetheriteHoe as usize];
+            assert_eq!(hoe["parent"], Goal::Sow.key());
+            assert_eq!(hoe["xp"], 100);
+            let sherd = &rows[Goal::SalvageSherd as usize];
+            assert_eq!(sherd["count"], u32::from(earned));
+            assert_eq!(sherd["total"], 2);
+            assert_eq!(
+                sherd["missing"].as_array().unwrap().len(),
+                if earned { 1 } else { 2 }
+            );
+            assert_eq!(sherd["done"], false);
+        }
+        realm.checkpoint().write()?;
+    }
+    Ok(())
+}
+
+#[test]
 fn menus_hide_bag_and_world_except_on_the_correct_screen() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut realm = Realm::open(root.path(), "64", None)?;

@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size is a quick filter. A separate registry digest checks
 /// mappings, including equal-sized remaps. Bits 7 and 31 are native-only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 46;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 47;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -566,6 +566,10 @@ pub struct Arrival {
     pub dimension: Dimension,
     pub tick: u64,
     pub player: Player,
+    /// Personal progress at admission. A pickup can already have changed it
+    /// by the time the first simulation snapshot reaches this client.
+    pub completed: rustcraft_survival::progress::Completed,
+    pub learned_recipes: usize,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Hello {

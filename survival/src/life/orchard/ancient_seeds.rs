@@ -64,7 +64,27 @@ fn portable_inputs_are_distinct_from_saved_stages() {
 }
 
 #[test]
+fn a_creative_planting_needs_a_real_crop_but_never_spends_the_seed() {
+    use crate::progress::{Goal, Mode};
+    let mut w = arena();
+    let mut l = Life::default();
+    let mut a = Explorer {
+        mode: Mode::Creative,
+        ..Default::default()
+    };
+    a.pack.items.belt[0] = Some(Stack::one(TORCHFLOWER_SEEDS));
+    for ground in [Stone, Farmland] {
+        w.set(0, 111, -1, ground);
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        assert_eq!(a.journal.has(Goal::Sow), ground == Farmland);
+        assert_eq!(a.journal.has(Goal::AncientSeeds), ground == Farmland);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(TORCHFLOWER_SEEDS)));
+    }
+}
+
+#[test]
 fn from_seed_through_reload_and_harvest() {
+    use crate::progress::Goal;
     for (seed, stages, harvest) in [
         (
             BEETROOT_SEEDS,
@@ -98,6 +118,8 @@ fn from_seed_through_reload_and_harvest() {
             None
         );
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(seed)));
+        assert!(!a.journal.has(Goal::Sow));
+        assert!(!a.journal.has(Goal::AncientSeeds));
         w.set(0, 111, -1, Farmland);
         assert_eq!(
             l.act(&mut w, &mut a, AIM, false, Some(Command::Use))
@@ -105,6 +127,8 @@ fn from_seed_through_reload_and_harvest() {
             Some(P)
         );
         assert_eq!(a.pack.items.belt[0], None);
+        assert!(a.journal.has(Goal::Sow));
+        assert_eq!(a.journal.has(Goal::AncientSeeds), seed != BEETROOT_SEEDS);
         for (i, &stage) in stages.iter().enumerate() {
             if i > 0 {
                 let target = if stage == PitcherCrop4 { TOP } else { P };
@@ -224,6 +248,7 @@ fn harvested_flowers_replant_without_seed_growth_or_duplication() {
         assert_eq!(a.pack.items.belt[0], None);
         reload(&mut w, &mut l);
         assert_eq!((at(&mut w, P), at(&mut w, TOP)), (plant, top));
+        assert!(!a.journal.has(crate::progress::Goal::AncientSeeds));
         assert!(!l.environment.fertilize(&mut w, P));
         assert!(!l.environment.fertilize(&mut w, TOP));
         assert!(plant.bee_plant());

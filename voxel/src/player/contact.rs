@@ -342,6 +342,9 @@ pub struct Descent {
     pub field_landing: Option<[i32; 2]>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub honey_landing: bool,
+    /// Sticky wall contact that actually slowed a descent, even between ticks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub honey_slide: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hay_landing: bool,
     pub wet: bool,

@@ -20,9 +20,55 @@ impl CaptainImpacts {
 /// five seconds. Direct kills pay on impact, so remove their pending credit.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(super) struct RecentHits(std::collections::BTreeMap<u64, u64>);
+pub(super) struct RecentHits(std::collections::BTreeMap<u64, LastHit>);
+
+// Old worlds stored just the tick. They keep their loot window but have
+// no evidence for awarding an individual player.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum LastHit {
+    Tick(u64),
+    Known {
+        tick: u64,
+        owner: u64,
+        player: bool,
+        paid: bool,
+    },
+}
+
+impl LastHit {
+    fn time(&self) -> u64 {
+        match *self {
+            Self::Tick(tick) | Self::Known { tick, .. } => tick,
+        }
+    }
+
+    pub(super) fn owner(self) -> Option<u64> {
+        match self {
+            Self::Known { owner, .. } => Some(owner),
+            Self::Tick(_) => None,
+        }
+    }
+
+    pub(super) fn paid(self) -> bool {
+        matches!(self, Self::Known { paid: true, .. })
+    }
+
+    pub(super) fn direct(self) -> Option<u64> {
+        self.owner()
+            .filter(|_| matches!(self, Self::Known { player: true, .. }))
+    }
+}
 
 impl RecentHits {
+    pub(super) fn assign_solo_owner(&mut self, owner: u64) {
+        for hit in self.0.values_mut() {
+            if let LastHit::Known { owner: id @ 0, .. } = hit {
+                *id = owner;
+            }
+        }
+    }
+
     pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
         ids.map(&self.0)?;
         Ok(())
@@ -32,41 +78,67 @@ impl RecentHits {
         self.0.is_empty()
     }
 
-    pub(super) fn struck(&mut self, victim: &Entity, now: u64) {
-        if victim.health == 0 {
-            self.forget(victim.id);
-        } else {
-            self.remember(victim.id, now);
+    /// A wolf gives its owner kill credit, but is still the last mob to
+    /// hurt the victim. The catalyst needs the player personally.
+    pub(super) fn credit(&mut self, id: u64, tick: u64, owner: u64, player: bool, paid: bool) {
+        self.0.insert(
+            id,
+            LastHit::Known {
+                tick,
+                owner,
+                player,
+                paid,
+            },
+        );
+    }
+
+    pub(super) fn mob_hit(&mut self, id: u64) {
+        if let Some(LastHit::Known { player, .. }) = self.0.get_mut(&id) {
+            *player = false;
         }
     }
 
+    #[cfg(test)]
     pub(super) fn remember(&mut self, id: u64, now: u64) {
-        self.0.insert(id, now);
+        self.0.insert(id, LastHit::Tick(now));
     }
 
     pub(super) fn expire(&mut self, now: u64) {
-        self.0.retain(|_, hit| now.wrapping_sub(*hit) <= 100);
+        self.0.retain(|_, hit| now.wrapping_sub(hit.time()) <= 100);
     }
 
     // A player remains the preferred attacker on tick 100, even though the
-    // payout window (take_age) has already closed.
+    // payout window (claim) has already closed.
     pub(super) fn player_priority(&self, id: u64, now: u64) -> bool {
         self.0
             .get(&id)
-            .is_some_and(|hit| now.wrapping_sub(*hit) <= 100)
+            .is_some_and(|hit| now.wrapping_sub(hit.time()) <= 100)
     }
 
     pub(super) fn forget(&mut self, id: u64) {
         self.0.remove(&id);
     }
 
+    #[cfg(test)]
     pub(super) fn take(&mut self, id: u64, now: u64) -> bool {
-        self.take_age(id, now).is_some()
+        self.claim(id, now).is_some_and(|hit| !hit.paid())
     }
 
-    pub(super) fn take_age(&mut self, id: u64, now: u64) -> Option<u64> {
-        let age = now.wrapping_sub(self.0.remove(&id)?);
-        (age < 100).then_some(age)
+    pub(super) fn claim(&mut self, id: u64, now: u64) -> Option<LastHit> {
+        let hit = self.0.remove(&id)?;
+        (now.wrapping_sub(hit.time()) < 100).then_some(hit)
+    }
+
+    pub(super) fn transfer(&mut self, id: u64, now: u64) -> Option<(u64, LastHit)> {
+        self.claim(id, now)
+            .map(|hit| (now.wrapping_sub(hit.time()), hit))
+    }
+
+    pub(super) fn resume(&mut self, id: u64, tick: u64, mut hit: LastHit) {
+        match &mut hit {
+            LastHit::Tick(t) | LastHit::Known { tick: t, .. } => *t = tick,
+        }
+        self.0.insert(id, hit);
     }
 }
 
@@ -292,10 +364,12 @@ impl Life {
     /// Only kills from the monster population advance the combat counter.
     pub(super) fn ranged_loss(
         &mut self,
+        w: &World,
         victim: &Entity,
         owner: u64,
         players: &[wildlife::Observer],
     ) {
+        self.achievements.defeated(owner, w, victim);
         self.recovery.reward(&mut self.encounter, victim, self.time);
         self.raids.killed(victim, owner);
         self.families.assist(&self.brains, victim, owner, self.time);

@@ -151,6 +151,14 @@ fn only_present_contributors_share_victory_even_far_outside_the_village() {
         );
         assert_eq!(l.raids.0[0].outcome, Outcome::Victory);
         l = reload(&l);
+        for id in [0, 17, 19, 21, 23] {
+            let mut participant = actor(id);
+            l.record_progress(&mut participant, WATCH);
+            assert_eq!(
+                participant.journal.has(crate::progress::Goal::Hero),
+                matches!(id, 0 | 17)
+            );
+        }
         for id in [0, 17] {
             assert_eq!(level(&l, id), u64::from(power));
         }

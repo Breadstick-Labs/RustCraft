@@ -469,6 +469,8 @@ impl Explorer {
         accepted > 0.
     }
     pub fn reset_fall(&mut self) {
+        self.marks
+            .interrupt(self.gear.active(Effect::Levitation).is_some());
         self.last_height = None;
         self.wind_height = None;
         self.progress = 0.;
@@ -554,6 +556,7 @@ impl Life {
                 if previous >= 2400 {
                     break;
                 }
+                a.achieve(crate::progress::Goal::AxolotlAssist);
                 a.apply(Dose {
                     effect: Effect::Regeneration,
                     ticks: (previous + 100).min(2400),
@@ -563,6 +566,7 @@ impl Life {
             }
         }
         let creative = a.mode == crate::progress::Mode::Creative;
+        self.effect_goals(a);
         let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0, powder);
         if !creative {
             if damage > 0 {
@@ -730,6 +734,7 @@ impl Life {
                     a.gear.spend_levels(cost);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
                     a.gear.refresh_offers(w, table, &a.journey);
+                    a.achieve(crate::progress::Goal::Enchant);
                 }
                 return true;
             }

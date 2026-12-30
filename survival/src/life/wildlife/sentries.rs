@@ -214,11 +214,13 @@ impl Entity {
             Difficulty::Normal => 4,
             Difficulty::Hard => 6,
         };
-        if !actor.guard_hit(now, velocity, damage)
-            && actor.apply_hit(damage, 4, true)
-            && actor.vitals.health > 0
-        {
-            actor.levitate(200);
+        if actor.guard_hit(now, velocity, damage) {
+            actor.achieve(crate::progress::Goal::DeflectArrow);
+        } else if actor.apply_hit(damage, 4, true) {
+            actor.attacked_by(None);
+            if actor.vitals.health > 0 {
+                actor.levitate(200);
+            }
         }
         actor
             .vitals
@@ -404,6 +406,9 @@ impl Life {
                     combat::creature_impact(&mut self.creature_recovery, id, self.time, 4);
                 let (damage, landed) = self.alchemy.physical_hit(e, raw, &mut self.recovery);
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+                if landed {
+                    self.recent_hits.mob_hit(id);
+                }
                 if landed && e.health > 0 {
                     if kind == Creature::Shulker {
                         self.shell_hit(w, players, index, shot);

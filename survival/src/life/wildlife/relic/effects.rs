@@ -44,6 +44,15 @@ pub(in crate::life) struct CarriedOmens {
 }
 
 impl Relics {
+    pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
+        if let Some(omen) = self.omens.remove(&0) {
+            self.omens.insert(owner, omen);
+        }
+        if let Some(raid) = self.raid_omens.remove(&0) {
+            self.raid_omens.insert(owner, raid);
+        }
+    }
+
     pub(in crate::life) fn pending_raid_owners(&self) -> impl Iterator<Item = u64> + '_ {
         self.raid_omens
             .keys()

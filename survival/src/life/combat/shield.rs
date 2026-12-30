@@ -106,7 +106,7 @@ fn all_axes_disable_a_ready_player_shield_for_one_hundred_ticks() {
         player.yaw = 0.;
         // The melee pass immediately precedes the fifth tick of use.
         life.time = 124;
-        assert!(!life.hit_player_melee(&mut actor, &player, [0.5, 116., -2.5], 9, true));
+        assert!(!life.hit_player_melee(&mut actor, &player, [0.5, 116., -2.5], 9, true, 77));
         assert_eq!(actor.vitals.health, 20);
         assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 10);
         assert_eq!(
@@ -158,7 +158,7 @@ fn stale_selection_early_contact_and_a_broken_guard_never_absorb_twice() {
         });
         let origin = [0.5, 116., -2.5];
         assert_eq!(
-            life.hit_player_melee(&mut actor, &player, origin, 6, true),
+            life.hit_player_melee(&mut actor, &player, origin, 6, true, 77),
             !blocked
         );
         assert_eq!(actor.pack.items.belt[0].is_none(), blocked);
@@ -167,7 +167,7 @@ fn stale_selection_early_contact_and_a_broken_guard_never_absorb_twice() {
                 actor.interaction.last_sound,
                 Some((129, ActionSound::ShieldBreak))
             );
-            assert!(life.hit_player_melee(&mut actor, &player, origin, 6, true));
+            assert!(life.hit_player_melee(&mut actor, &player, origin, 6, true, 77));
         } else {
             assert!(!life.afflictions.disabled(actor.owner, life.time + 1));
         }

@@ -122,8 +122,12 @@ fn apiary_sting_distinguishes_players_from_creatures() {
     );
     assert_eq!(a.vitals.health, 20);
     assert_eq!(f.attacker(), Some(owner));
+    l.recent_hits.credit(owner, l.time, 19, true, false);
     l.sting_attacker(&mut w, id, owner);
     assert_eq!(l.entities[0].health, 18);
+    let credit = l.recent_hits.claim(owner, l.time).unwrap();
+    assert_eq!(credit.owner(), Some(19));
+    assert_eq!(credit.direct(), None);
     assert_eq!(
         l.entities[1].form.bee(),
         form::Bee {
@@ -204,7 +208,7 @@ fn apiary_effects_pause_but_young_grow_through_work_and_blocked_exit() {
             if creative {
                 a.mode = Mode::Creative;
             }
-            assert!(l.remove_home(&mut w, HOME, Block::Beehive, &a, silk));
+            assert!(l.remove_home(&mut w, HOME, Block::Beehive, &mut a, silk));
             let item = l
                 .entities
                 .iter()

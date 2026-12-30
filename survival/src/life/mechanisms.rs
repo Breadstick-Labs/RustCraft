@@ -1,10 +1,32 @@
 use super::*;
-use crate::alchemy::ICE_BALL;
+use crate::{alchemy::ICE_BALL, progress::Goal};
 use arrows::flight::{BodyHit, Sweep};
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     vehicles::VehicleKind,
 };
+
+// Measure at impact, before knockback. The legacy position-only tick
+// cannot associate a live player with a shot, so retain its launch fallback.
+pub(super) fn shooter_distance(
+    observers: &[wildlife::Observer],
+    owner: u64,
+    at: Point,
+    origin: Option<&Point>,
+) -> f32 {
+    observers
+        .iter()
+        .find(|o| o.active && !o.position_only && o.owner == owner)
+        .map(|o| &o.feet)
+        .or_else(|| {
+            observers
+                .iter()
+                .all(|o| o.position_only)
+                .then_some(origin)
+                .flatten()
+        })
+        .map_or(0., |p| (p[0] - at[0]).hypot(p[2] - at[2]))
+}
 
 mod cart_damage;
 pub(super) mod cart_ignition;
@@ -1206,6 +1228,7 @@ impl Life {
                 && matches!(entity.body, Body::Creature(_) | Body::Young(_))
                 && let Some(hit) = attacker
             {
+                self.recent_hits.mob_hit(entity.id);
                 hit.record(&mut self.flowers.rose_mobs, entity.id, self.time);
             }
             // Select one newly killed victim per charged creeper. Rank by ID
@@ -1494,12 +1517,20 @@ impl Life {
                             break;
                         }
                         let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                        if self.encounter.strike_dragon(
+                        if let Some(contact) = self.encounter.strike_dragon(
                             w.seed(),
                             point,
                             u16::from(arrow_damage),
                             true,
                         ) {
+                            if contact.damage > 0
+                                && let Some(&owner) = self.throwers.get(&projectile.id)
+                            {
+                                self.achievements.shaft_hit(owner, cast.is_some());
+                                if contact.killed {
+                                    self.achievements.defeated_dragon(owner);
+                                }
+                            }
                             dest = point;
                             boss_hit = true;
                             cart = None;
@@ -1741,7 +1772,18 @@ impl Life {
                     velocity,
                 );
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
-                    self.machines.hit_target(w, p, dest, item == 262, self.time);
+                    if self.machines.hit_target(w, p, dest, item == 262, self.time)
+                        && w.loaded_block(p) == Some(Block::target(15))
+                        && let Some(&owner) = self.throwers.get(&projectile.id)
+                        && shooter_distance(
+                            observers,
+                            owner,
+                            dest,
+                            self.arrow_starts.get(&projectile.id),
+                        ) >= 30.
+                    {
+                        self.achievements.award(owner, Goal::Bullseye);
+                    }
                 } else if shatters_pot && at(w, p).launch_id() == 4328 {
                     shattered.push(p);
                     // Keep the stopped weapon through the impact. The normal
@@ -2057,6 +2099,10 @@ impl Life {
                         if (landed || damage > 0)
                             && let Some(owner) = self.throwers.get(&id)
                         {
+                            if item == 262 {
+                                self.achievements
+                                    .shaft_hit(*owner, self.tridents.contains_key(&id));
+                            }
                             self.horde.struck(
                                 e,
                                 self.brains.get(&e.id),
@@ -2065,7 +2111,8 @@ impl Life {
                                 self.rules,
                             );
                             self.flowers.rose_mobs.remove(&e.id);
-                            self.recent_hits.struck(e, self.time);
+                            self.recent_hits
+                                .credit(e.id, self.time, *owner, true, e.health == 0);
                             if e.glow_squid() {
                                 e.squirt();
                             }
@@ -2080,20 +2127,27 @@ impl Life {
                             && e.health == 0
                             && let Some(&owner) = self.throwers.get(&id)
                         {
-                            killed = Some((e.clone(), owner, kind));
+                            killed = Some((e.clone(), owner, kind, before_push));
+                            if kind == Creature::Pillager
+                                && item == 262
+                                && self.arrow_flights.get(&id).is_some_and(|f| f.crossbow)
+                            {
+                                self.achievements.award(owner, Goal::PillagerShot);
+                            }
+                            if kind == Creature::Frostbite && ice {
+                                self.achievements.award(owner, Goal::IceReturn);
+                            }
                         }
                         true
                     });
             if let Some(at) = broken_stand {
                 self.drop_stack(at, Stack::one(816));
             }
-            if let Some((victim, owner, kind)) = killed {
-                self.ranged_loss(&victim, owner, observers);
+            if let Some((victim, owner, kind, before_push)) = killed {
+                self.ranged_loss(w, &victim, owner, observers);
                 if kind == Creature::Skeleton
-                    && self
-                        .arrow_starts
-                        .get(&id)
-                        .is_some_and(|p| (p[0] - victim.at[0]).hypot(p[2] - victim.at[2]) >= 50.)
+                    && shooter_distance(observers, owner, before_push, self.arrow_starts.get(&id))
+                        >= 50.
                 {
                     self.ranged_kills.entry(owner).or_default().1 = true;
                 }
@@ -2252,11 +2306,29 @@ impl Life {
             VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_) => {
                 if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
                     a.mount = Some(Ride::Craft(ticket));
+                    if self.entities.iter().any(|e| {
+                        e.health > 0
+                            && matches!(
+                                e.body,
+                                Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
+                            )
+                            && self
+                                .passengers
+                                .get(&e.id)
+                                .and_then(|&t| self.fleet.rider_view(t))
+                                .is_some_and(|boat| boat.id == v.id)
+                    }) {
+                        a.achieve(Goal::GoatBoat);
+                    }
                     out.teleport = Some(seat);
                 }
             }
             VehicleKind::Cart => {
-                a.mount = self.fleet.board_cart(w, v.id, self.time).map(Ride::Craft);
+                if let Some(ticket) = self.fleet.board_cart(w, v.id, self.time) {
+                    a.mount = Some(Ride::Craft(ticket));
+                    // A dismount and another boarding can share a player tick.
+                    a.rail_origin = self.fleet.rider_position(ticket);
+                }
             }
             VehicleKind::SpawnerCart { .. } => return None,
             VehicleKind::TntCart => {}

@@ -115,6 +115,7 @@ fn brushing_an_adult_works_four_times_even_when_closed_and_never_on_a_baby() {
                 .sum::<u16>();
             assert_eq!(count, if young { 0 } else { n });
             assert_eq!(l.entities[0].form.armor().brushed, !young);
+            assert_eq!(a.journal.has(crate::progress::Goal::BrushArmadillo), !young);
             l = load(&l);
         }
     }

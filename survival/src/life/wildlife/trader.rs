@@ -214,6 +214,7 @@ impl Life {
         }) {
             return true;
         }
+        a.traded(aim.feet[1]);
         a.journal.use_item(quote.cost.id);
         let market = self.families.markets.entry(e.id).or_default();
         market.used[aim.slot] += 1;
@@ -223,5 +224,41 @@ impl Life {
         let xp = 3 + (mix(e.id ^ self.time.rotate_left(17)) % 4) as u32;
         self.encounter.drop_experience(xp, e.at, self.time);
         true
+    }
+}
+
+#[cfg(test)]
+mod achievement_tests {
+    use super::*;
+    use crate::progress::Goal as Award;
+
+    #[test]
+    fn a_mountain_trade_must_be_paid_in_full_at_the_height_limit() {
+        for height in [318.99, 319.] {
+            let mut w = World::new(61);
+            let mut l = Life::default();
+            let mut a = Explorer::default();
+            let aim = Aim {
+                feet: [0.5, height, 2.5],
+                direction: [0., 0., -1.],
+                slot: 0,
+                hit: None,
+                can_place: false,
+            };
+            l.entity(
+                [0.5, height, 0.5],
+                Body::Creature(Creature::WanderingTrader),
+                20,
+            );
+            let order = offer(l.next_id, 0, 0).unwrap();
+            a.pack.items.belt[0] = Some(Stack::one(1));
+            l.trader_use(&mut w, &mut a, aim, 0, None);
+            assert!(!a.journal.has(Award::Trade));
+            assert!(!a.journal.has(Award::HighTrade));
+            a.pack.items.belt[0] = Some(order.cost);
+            l.trader_use(&mut w, &mut a, aim, 0, None);
+            assert!(a.journal.has(Award::Trade));
+            assert_eq!(a.journal.has(Award::HighTrade), height >= 319.);
+        }
     }
 }

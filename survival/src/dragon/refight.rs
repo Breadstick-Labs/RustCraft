@@ -243,6 +243,7 @@ impl Dragon {
                 r.offsets = [None; 4];
                 r.elapsed = 0;
                 *self = Self::new(w.seed());
+                out.respawned = true;
                 self.position = [0., 128., 0.];
             }
         }

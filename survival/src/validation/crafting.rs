@@ -158,6 +158,46 @@ fn repeated_take_stops_at_capacity_and_quick_move_stops_if_the_recipe_changes() 
 }
 
 #[test]
+fn original_crafting_goals_count_the_taken_result_before_any_related_goal() {
+    use crate::progress::Goal;
+    let mut w = World::new(74);
+    w.set(3, 111, 1, Block::CraftingTable);
+    for (id, goal) in [
+        (58, Goal::Bench),
+        (270, Goal::Pick),
+        (61, Goal::Furnace),
+        (290, Goal::Hoe),
+        (297, Goal::Bread),
+        (354, Goal::Cake),
+        (274, Goal::BetterPick),
+        (268, Goal::Sword),
+        (116, Goal::Table),
+        (47, Goal::Library),
+    ] {
+        let recipe = crate::RECIPES.iter().find(|r| r.output.id == id).unwrap();
+        let width = usize::from(recipe.width);
+        let mut s = Session::default();
+        s.act(&mut w, Use);
+        for (i, item) in recipe.inputs.iter().enumerate() {
+            if item.0 != 0 {
+                s.player.pack.grid.slots[3 * (i / width) + i % width] =
+                    Some(recipe.example(i).stack);
+            }
+        }
+        assert_eq!(s.player.pack.grid.result(true).unwrap().id, id);
+        assert!(!s.player.journal.has(goal));
+        s.player.pack.cursor = stack(4, 64);
+        s.act(&mut w, TakeOutput(CraftResult));
+        assert!(!s.player.journal.has(goal));
+        s.player.pack.cursor = None;
+        s.act(&mut w, TakeOutput(CraftResult));
+        assert!(s.player.journal.has(goal), "{goal:?}");
+        assert!(!s.player.journal.has(goal.parent().unwrap()), "{goal:?}");
+        assert_eq!(s.player.pack.cursor.unwrap().id, id);
+    }
+}
+
+#[test]
 fn three_containers_and_the_cake_are_all_recoverable_when_the_bag_is_full() {
     let mut w = World::new(74);
     w.set(3, 111, 1, Block::CraftingTable);
@@ -226,4 +266,33 @@ fn leaving_the_table_for_the_creative_catalog_disables_the_hidden_grid() {
     }
     s.close_and_reload(&mut w);
     assert_eq!(s.total(17), 4);
+}
+
+#[test]
+fn four_sherds_require_a_committed_result_for_each_output_gesture() {
+    use crate::progress::Goal;
+    let mut w = World::new(41);
+    w.set(3, 111, 1, Block::CraftingTable);
+    for cmd in [
+        QuickMove(CraftResult),
+        TakeOutput(CraftResult),
+        MoveStack(CraftResult, Bag(0)),
+        SwapBelt(CraftResult, 0),
+        Click(CraftResult, false),
+        Click(CraftResult, true),
+    ] {
+        for (material, expected) in [(336, false), (699, true)] {
+            let mut s = Session::default();
+            s.act(&mut w, Use);
+            for (slot, id) in [(1, 680), (3, 681), (5, 694), (7, material)] {
+                s.player.pack.grid.slots[slot] = stack(id, 1);
+            }
+            assert_eq!(s.player.pack.grid.result(true).unwrap().id, 4328);
+            assert!(!s.player.journal.has(Goal::SherdPot));
+            s.act(&mut w, cmd);
+            assert_eq!(s.total(4328), 1);
+            s.close_and_reload(&mut w);
+            assert_eq!(s.player.journal.has(Goal::SherdPot), expected, "{cmd:?}");
+        }
+    }
 }

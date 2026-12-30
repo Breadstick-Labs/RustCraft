@@ -117,6 +117,10 @@ pub(super) struct Alchemy {
     pub(super) hurt_silverfish: std::collections::BTreeSet<u64>,
     #[serde(skip)]
     pub(super) player_hits: BTreeMap<u64, u64>,
+    // A later witch hit replaces the direct attacker, but the previous
+    // player can still have kill credit. Both may hit during one tick.
+    #[serde(skip)]
+    witch_hits: std::collections::BTreeSet<u64>,
 }
 #[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -201,7 +205,7 @@ impl Suspended {
 
 impl Life {
     pub(super) fn apply_bottles(&mut self) -> Vec<PotionKill> {
-        self.alchemy.tick_protected(
+        let kills = self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &mut rescue::hands!(self),
@@ -212,7 +216,15 @@ impl Life {
                     combat::storm_protected(&self.creature_recovery, e, self.time),
                 )
             },
-        )
+        );
+        for (&id, &owner) in &self.alchemy.player_hits {
+            self.flowers.rose_mobs.remove(&id);
+            self.recent_hits.credit(id, self.time, owner, true, false);
+        }
+        for &id in &self.alchemy.witch_hits {
+            self.recent_hits.mob_hit(id);
+        }
+        kills
     }
 }
 
@@ -462,7 +474,9 @@ impl Alchemy {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => {
-                        actor.hurt(instant, 0, false);
+                        if actor.apply_hit(instant, 0, false) && owner.is_some() {
+                            actor.attacked_by(*owner);
+                        }
                         actor.vitals.fatal(crate::vitals::FatalHit::Harming);
                     }
                     _ => actor.gear.absorb(d, false),
@@ -530,15 +544,22 @@ impl Alchemy {
         owner: Option<u64>,
         hands: &mut rescue::Hands<'_>,
         protected: bool,
-    ) {
+    ) -> bool {
         // Exposure still spends the cloud's retry interval. Only injury
         // and its credit are blocked, never healing or status effects.
         if !protected && let Some(damage) = self.magical_hit(e, amount) {
             if let Some(owner) = owner {
-                self.player_hits.insert(e.id, owner);
+                self.player_hit(e.id, owner);
             }
             hands.injure(e, damage, self);
+            return true;
         }
+        false
+    }
+
+    fn player_hit(&mut self, id: u64, owner: u64) {
+        self.player_hits.insert(id, owner);
+        self.witch_hits.remove(&id);
     }
 
     // Some(0) is a fractional wound on a Witch. A fully resisted hit
@@ -586,7 +607,7 @@ impl Alchemy {
         if damage > 0
             && let Some(owner) = owner
         {
-            self.player_hits.insert(e.id, owner);
+            self.player_hit(e.id, owner);
         }
         hands.injure(e, damage, self);
     }
@@ -601,6 +622,7 @@ impl Alchemy {
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
         self.player_hits.clear();
+        self.witch_hits.clear();
         self.burst.clear();
         self.hurt_silverfish.clear();
         for hit in impacts {

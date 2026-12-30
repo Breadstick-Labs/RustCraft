@@ -20,6 +20,7 @@ SITE = ROOT / "site"
 GPU = HERE / "gpu.mjs"
 JOURNEYS = {
     "expedition::mix_pack_recolor_and_launch_after_a_checkpoint",
+    "journal::simultaneous_pickups_unlock_before_opening_the_pack_and_pay_once",
     "sip::final_sip_before_starvation_and_rescue",
     "sip::apple_after_rescue",
     "fishing_gear::lunge_and_fishing_ranks_survive_anvil_restart",
@@ -551,6 +552,7 @@ def check_catalog(profile):
 
 def check_client(client):
     expected = dict(seed=64, initial=1, selected=5, overlay="inventory", closed=5,
+                    journal=["completed", "unfinished"],
                     saved=5, restored=5, scrolled=6, resaved=6, timer="absorption", award="first drink", drink=3)
     observations = client["observations"]
     # JSON true compares equal to slot 1 in Python.

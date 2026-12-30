@@ -271,6 +271,7 @@ impl Life {
             }
             let velocity = self.projectile_velocity(aim.direction, 1.6, 1., motion);
             self.fire_rocket(arrow, origin, velocity, Some(a.owner));
+            a.achieve(crate::progress::Goal::ShootCrossbow);
             a.journal.use_item(532);
             return;
         }
@@ -286,6 +287,8 @@ impl Life {
         if arrow.id != 262 {
             self.alchemy.payloads.insert(id, arrow);
         }
+        self.arrow_flights.entry(id).or_default().crossbow = true;
+        a.achieve(crate::progress::Goal::ShootCrossbow);
         a.journal.use_item(532);
     }
 

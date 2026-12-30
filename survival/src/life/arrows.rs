@@ -488,7 +488,7 @@ impl Life {
             }
             self.alchemy.payloads.remove(&e.id);
             self.tridents.remove(&e.id);
-            a.journal.picked_up(stack.id);
+            a.received_item(stack);
             self.receipts.record(
                 self.time,
                 a.owner,

@@ -619,6 +619,7 @@ fn rod_wear_and_ranks_across_hotbar_transfers() {
 fn casting_to_smoked_salmon() {
     use rustcraft_survival::fish::{COOKED_SALMON, RAW_SALMON};
 
+    use rustcraft_survival::progress::Goal;
     const ROD: u16 = 346;
     const SMOKER: [i32; 3] = [10, 116, 8];
     let mut g = Game::new(13863);
@@ -657,7 +658,10 @@ fn casting_to_smoked_salmon() {
     assert_eq!(restored.float, line.float);
     assert!(restored.in_water(&mut g.world));
     assert!(!restored.biting(g.life.time));
+    assert!(!g.actor.journal.has(Goal::CatchFish));
     g.press(0, Command::Use);
+    assert!(g.actor.journal.has(Goal::CatchFish));
+    assert!(!g.actor.journal.has(Goal::Fish));
     assert_eq!(g.life.time, 300);
     assert!(restored.biting(g.life.time));
     assert!(g.life.furnishings.lines.is_empty());
@@ -697,11 +701,17 @@ fn casting_to_smoked_salmon() {
     let f = g.life.furnace_at(SMOKER).unwrap();
     assert_eq!((f.input, f.fuel, f.output), (None, None, cooked));
     g.press(3, Command::Use);
+    assert!(!g.actor.journal.has(Goal::Fish));
     g.press(3, Command::QuickMove(Slot::SmeltResult));
+    assert!(g.actor.journal.has(Goal::Fish));
     g.press(3, Command::Close);
     g.inventory(&[worn, cooked]);
     g.press(1, Command::Eat);
-    g.wait(32);
+    g.wait(31);
+    assert!(!g.actor.journal.has(Goal::Eat));
+    g.wait(1);
+    assert!(g.actor.journal.has(Goal::Eat));
+    assert_eq!(g.actor.journal.count(Goal::Diet), 1);
     assert_eq!(g.notice(), Some(Feedback::Ate(COOKED_SALMON, 6)));
     assert_eq!((g.actor.vitals.food, g.actor.vitals.saturation), (20, 9.6));
     g.inventory(&[worn]);

@@ -72,6 +72,8 @@ impl BowShot {
 pub(in crate::life) struct Flight {
     #[serde(default, skip_serializing_if = "BowShot::plain")]
     pub bow: BowShot,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crossbow: bool,
     pub source: Option<(u64, Creature)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wind: Option<wind::Origin>,

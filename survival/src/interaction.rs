@@ -89,7 +89,7 @@ impl Pack {
     ) {
         if matches!(slot, Slot::CraftResult) {
             if let Some(output) = self.grid.collect(table, &mut self.items) {
-                journal.crafted(output.id, output.count);
+                journal.crafted_stack(output);
             }
         } else {
             self.click(slot, right, table, None);

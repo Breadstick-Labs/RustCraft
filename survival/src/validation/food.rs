@@ -422,6 +422,8 @@ fn creative_servings_keep_the_stack_and_apply_effects_even_when_full() {
         assert!(actor.gear.active(effect).is_some());
         assert_eq!(actor.pack.items.belt[0], Some(Stack::one(id)));
         assert!(!actor.journal.used.contains_key(&id));
+        assert!(actor.journal.has(crate::progress::Goal::Eat));
+        assert_eq!(actor.journal.diet_count(), (1, 40));
     }
 }
 
