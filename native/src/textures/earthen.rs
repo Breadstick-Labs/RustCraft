@@ -90,7 +90,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     if id == 4327 {
         [183, 131, 72]
     } else {
-        [174, 83, 53]
+        [146, 78, 64]
     }
 }
 
@@ -450,64 +450,10 @@ pub(crate) fn sherd_motif(item: u16) -> [&'static [u8; 10]; 9] {
 // Slip bands follow the shoulder and rolled square lip. Both are
 // cropped in block space so their corners meet the vertical glaze.
 fn clay(slot: u32, x: u32, y: u32) -> u32 {
-    let ink = [
-        0x341a17, 0x54251c, 0x702f21, 0x8a3924, 0xa64a2c, 0xbf5b37, 0xd87a4d, 0xf4ad70, 0x572c22,
-        0x8c4626, 0xe9a54e,
-    ];
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let edge = u.min(v);
-    let tone = match slot {
-        LIP => match edge {
-            0 | 1 => 6,
-            2 => 5,
-            3 => 3,
-            4 => 10,
-            5 => 9,
-            _ => 0,
-        },
-        COLLAR => match y {
-            13 => 10,
-            14 => 8,
-            _ => 2,
-        },
-        FOOT => match edge {
-            0 | 1 => 2,
-            2 => 4,
-            3 | 6 => 2,
-            _ => 3,
-        },
-        CRACK
-            if matches!(
-                (x, y),
-                (9, 3..=5)
-                    | (8, 5..=6)
-                    | (7, 7..=9)
-                    | (6, 10..=11)
-                    | (7, 12..=13)
-                    | (8, 9)
-                    | (9, 10)
-                    | (10..=11, 11)
-            ) =>
-        {
-            0
-        }
-        _ => match (u, y) {
-            (1, 0 | 14) => 4,
-            (_, 0) => 6,
-            (_, 1 | 13) => 8,
-            (2 | 5 | 6, 2) | (3 | 4 | 7, 12) => 10,
-            (_, 2 | 12) => 9,
-            (0 | 1, 3..=11) => 3,
-            (2, 3..=11) => 6,
-            (_, 3) | (_, 11) => 4,
-            (3..=5, 4) | (6..=7, 10) => 6,
-            (_, 4..=10) => 5,
-            (6..=7, 14) => 1,
-            (_, 14) => 5,
-            _ => 2,
-        },
-    };
-    ink[tone]
+    static TILES: super::Sheet =
+        super::Sheet::new(include_bytes!("../../assets/classic/pottery.png"), 5, 1);
+    let [r, g, b] = TILES.opaque(slot - CLAY, x, y);
+    u32::from_be_bytes([0, r, g, b])
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -552,7 +498,7 @@ pub(super) fn extra_sheet(_: &RgbaImage) -> RgbaImage {
 
 fn paint_marks(image: &mut RgbaImage, start: u32, items: &[u16]) {
     // Keep the clay, custom pack tint and fractures visible between strokes.
-    let ink = [0x341a17u32, 0x54251c, 0xf4ad70, 0xffd393];
+    let ink = [0x361517u32, 0x5d2b22, 0xd68b5b, 0xf0b273];
     for (i, &item) in items.iter().enumerate() {
         let slot = start + i as u32;
         for (y, row) in sherd_motif(item).into_iter().enumerate() {
