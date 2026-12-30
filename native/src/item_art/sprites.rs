@@ -13,13 +13,9 @@ mod elixirs;
 mod furniture;
 mod travel;
 pub(crate) use elixirs::{pigment, solution};
-mod chorus;
 mod fittings;
-mod food;
 mod forged;
-mod game_meals;
 mod gear;
-mod harvest;
 mod hopper;
 mod inlays;
 pub(crate) use inlays::engraving;
@@ -420,7 +416,7 @@ fn draw(c: &mut Sprite, s: Stack) {
     match id {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
         675..=677 => relic::draw(c, id),
-        680..=682 | 693..=699 | 730..=743 => archaeology::draw(c, id),
+        680 | 681 | 693..=699 | 730..=743 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
 
         259 => c.cutout(&IMPLEMENTS, 0),
@@ -440,8 +436,6 @@ fn draw(c: &mut Sprite, s: Stack) {
         765..=774 => stencils::draw(c, id),
         780..=796 => travel::bundle(c, id),
         816 => materials::armor_stand(c),
-        260 | 322 => food::apple(c, id == 322),
-        411..=413 | 423 | 424 | 701 | 720 => game_meals::draw(c, id),
         533..=539 => gear::spear(c, s.id),
         703 => scutes::armor(c, s),
 
@@ -473,14 +467,9 @@ fn draw(c: &mut Sprite, s: Stack) {
 
         262 => elixirs::arrow(c, s),
 
-        281 | 282 => food::bowl(c, id == 282),
-        684..=688 => ancient::draw(c, id),
-        295 | 361 | 362 => harvest::seeds(c, id),
-        296 => harvest::wheat(c),
-        297 => food::bread(c),
+        684 | 687 | 688 => ancient::draw(c, id),
         662 => gear::upgrade(c),
         298..=317 | 668..=671 | 725..=728 => gear::armor(c, id),
-        319 | 320 => food::pork(c, id == 320),
         321 => fittings::painting(c),
         323 | 600 => inscriptions::board(c, s),
         214 => inscriptions::chain(c),
@@ -505,10 +494,9 @@ fn draw(c: &mut Sprite, s: Stack) {
         329 => fittings::saddle(c),
         417..=419 | 512..=514 => barding::draw(c, s),
         526..=530 => barding::shell(c, s),
-        515..=522 | 524 | 525 => aquatic::draw(c, id),
+        519..=522 | 524 | 525 => aquatic::draw(c, id),
         333 | 621..=641 => fittings::boat(c, id),
 
-        650 | 651 => chorus::draw(c, id),
         642 => c.stamp(
             [1, 1],
             &[
@@ -541,7 +529,6 @@ fn draw(c: &mut Sprite, s: Stack) {
             ],
         ),
 
-        338 => harvest::cane(c),
         339 => keepsakes::paper(c),
         340 => keepsakes::book(c),
         403 => keepsakes::frost_book(c),
@@ -553,23 +540,15 @@ fn draw(c: &mut Sprite, s: Stack) {
         708 if s.meta < 16 => barding::harness(c, s.meta as usize),
 
         347 => keepsakes::clock(c),
-        349 | 350 => food::fish(c, id == 350),
         351 if s.is_variant("bone_meal") => materials::bone_meal(c),
         351 => materials::dye(c, u64::from(s.dye_color().unwrap_or_default())),
         721 => materials::dye(c, 15),
-        354 => food::cake(c),
         355 => fittings::bed(c, u64::from(s.bed_color().unwrap_or_default())),
         356 => fittings::repeater(c),
-        357 => food::cookie(c),
         358 => keepsakes::map(c),
-        360 | 382 => food::melon(c, id == 382),
-        363 | 364 => food::beef(c, id == 364),
-        365 | 366 => food::chicken(c, id == 366),
-        367 => food::spoiled(c),
-        372 => harvest::wart(c),
         373 | 374 | 580 | 620 => bottles::draw(c, s, false),
         581 | 582 => elixirs::arrow(c, s),
-        583..=585 | 588 => elixirs::ingredient(c, id),
+        583 | 588 => elixirs::ingredient(c, id),
         379 => fittings::stand(c),
         380 => fittings::cauldron(c),
         383 => eggs::draw(c, s.meta),
