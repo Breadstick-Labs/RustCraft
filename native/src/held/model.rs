@@ -376,7 +376,8 @@ fn firework_stars_keep_their_crafted_pigments_in_slots_hands_and_world_models() 
     );
     let mut ground = Vec::new();
     avatars::miniature(&mut ground, [0.; 3], 0., faded.public_cargo());
-    for [r, g, b] in [[114, 79, 102], item_art::DYES[0]] {
+    let purple = std::array::from_fn(|i| item_art::DYES[14][i].midpoint(item_art::DYES[11][i]));
+    for [r, g, b] in [purple, item_art::DYES[0]] {
         assert!(icon.pixels().any(|p| p.0 == [r, g, b, 255]));
         let rgb = [r, g, b].map(|n| f32::from(n) / 255.);
         assert!(hand.iter().any(|v| v.color == rgb));
