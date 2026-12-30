@@ -245,6 +245,71 @@ fn edge_power_checks_generated_support_only_when_driven_and_respects_edits() {
 }
 
 #[test]
+fn doors_gates_and_trapdoors_follow_live_dust_arms_at_the_lower_cell() {
+    use Block::*;
+    let lever = [14, 119, 8];
+    let wire = [15, 119, 8];
+    let branch = [15, 119, 7];
+    let load = [16, 119, 8];
+    for entry in [
+        WoodDoor,
+        IronDoor,
+        CopperDoor,
+        FenceGate,
+        Trapdoor,
+        CopperTrapdoor,
+    ] {
+        let (mut w, mut m) = (World::new(814), Machines::default());
+        for [x, y, z] in [lever, wire, branch, load] {
+            place(&mut w, &mut m, [x, y - 1, z], Stone);
+        }
+        place(&mut w, &mut m, load, entry);
+        place(&mut w, &mut m, lever, Lever);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        assert!(m.interact(&mut w, lever, 0));
+        for (tick, arm) in [(0, RedstoneWire), (1, Air), (2, RedstoneWire)] {
+            place(&mut w, &mut m, branch, arm);
+            m.tick(&mut w, tick);
+            let open = arm == Air;
+            assert_eq!(m.signal(wire), 15);
+            let b = w.loaded_block(load).unwrap();
+            assert_eq!(
+                b.is_open_door() || b.is_open_trapdoor() || b.is_open_gate(),
+                open,
+                "{entry:?} tick {tick}"
+            );
+            if let Some((top, expected)) = b.door_partner(load) {
+                assert_eq!(w.loaded_block(top), Some(expected));
+            }
+        }
+    }
+}
+
+#[test]
+fn only_wooden_trapdoors_read_the_wire_directly_below_them() {
+    use Block::*;
+    let lever = [14, 119, 8];
+    let wire = [15, 119, 8];
+    let hatch = [15, 120, 8];
+    for entry in [Trapdoor, CopperTrapdoor, IronTrapdoor] {
+        let (mut w, mut m) = (World::new(814), Machines::default());
+        for [x, y, z] in [lever, wire] {
+            place(&mut w, &mut m, [x, y - 1, z], Stone);
+        }
+        place(&mut w, &mut m, lever, Lever);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        place(&mut w, &mut m, hatch, entry);
+        for tick in 0..=1 {
+            assert!(m.interact(&mut w, lever, tick));
+            m.tick(&mut w, tick);
+            let open = tick == 0 && entry == Trapdoor;
+            assert_eq!(m.adjacent(&mut w, hatch), 15 * u8::from(open));
+            assert_eq!(w.loaded_block(hatch).unwrap().is_open_trapdoor(), open);
+        }
+    }
+}
+
+#[test]
 fn bell_rings_only_when_live_dust_turns_toward_it() {
     use Block::*;
     use rustcraft_voxel::BellMount::Floor;
