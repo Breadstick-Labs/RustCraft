@@ -282,7 +282,7 @@ class SharedStorage(TestCase):
 
     def test_goals_follow_the_committed_transfer(self):
         rows = {"cart/334:0": dict(belt=2, drops=[], earned=True),
-                "unpack/57:0": dict(earned=True, made=9, cursor=9),
+                "unpack/57:0": dict(earned=True, made=9, cursor=9, before=False),
                 "furnace/264:0": dict(second=True, xp=[1, 2], saved=[True, False])}
         for id_, goal, variants in [(17, "mineWood", 3), (264, "diamonds", 1),
                                     (334, "killCow", 1), (369, "blazeRod", 1)]:
@@ -292,7 +292,8 @@ class SharedStorage(TestCase):
         cases = dict(journal_receipt=rows)
         interactions.validate_receipts(cases)
         for key, field, bad in [("chest/17:1", "saved", [False, True]), ("chest/369:0", "goal", "diamonds"),
-                                ("cart/334:0", "belt", 1), ("unpack/57:0", "earned", False),
+                                ("cart/334:0", "belt", 1), ("unpack/57:0", "before", True),
+                                ("unpack/57:0", "earned", False),
                                 ("furnace/264:0", "xp", [2, 1])]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_receipts(cases)

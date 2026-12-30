@@ -191,9 +191,15 @@ fn original_crafting_goals_count_the_taken_result_before_any_related_goal() {
         assert!(!s.player.journal.has(goal));
         s.player.pack.cursor = None;
         s.act(&mut w, TakeOutput(CraftResult));
+        assert_eq!(s.player.pack.cursor.unwrap().id, id);
+        assert_eq!(s.player.journal.made[&id], 1);
+        if matches!(goal, Goal::Bench | Goal::BetterPick) {
+            assert!(!s.player.journal.has(goal), "{goal:?} still on cursor");
+            s.act(&mut w, Click(Belt(0), false));
+            assert_eq!(s.player.pack.items.belt[0].unwrap().id, id);
+        }
         assert!(s.player.journal.has(goal), "{goal:?}");
         assert!(!s.player.journal.has(goal.parent().unwrap()), "{goal:?}");
-        assert_eq!(s.player.pack.cursor.unwrap().id, id);
     }
 }
 

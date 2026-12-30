@@ -68,7 +68,7 @@ impl Explorer {
         let mut batches = used;
         while batches > 0 {
             let n = batches.min(u8::MAX / result.count);
-            self.journal.crafted(result.id, n * result.count);
+            self.journal.record_output(result.id, n * result.count);
             batches -= n;
         }
         true
