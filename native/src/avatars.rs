@@ -119,15 +119,33 @@ pub(crate) fn append_explorer(
     let gliding = p.armor[1] == 842 && p.gesture.gliding && !seated;
     let prone = gliding || p.gesture.crawling && !seated;
     let stride = if gliding { 0. } else { stride };
-    let head = glam::Quat::from_rotation_y(-p.yaw);
+    let yaw = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
     let crouch = if p.sneak && !prone { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
-    let neck = Vec3::Y * (24. - crouch);
-    let head_pitch = if prone { 1.28 } else { p.pitch };
-    let nod = glam::Quat::from_rotation_x(head_pitch);
-    let glass = spyglass::Raised::new(p, body, head * nod);
+    let pitch = if gliding {
+        p.pitch.clamp(-1.54, 1.54)
+    } else {
+        0.
+    };
+    let tilt = prone.then(|| body * glam::Quat::from_rotation_x(pitch - 1.4) * body.inverse());
+    // The low rig is tilted around the torso after posing. Undo that tilt
+    // for the scoped sight line, even when the shoulders lag behind a turn.
+    let aim = yaw * glam::Quat::from_rotation_x(p.pitch);
+    let sight = tilt.map_or(aim, |rotation| rotation.inverse() * aim);
+    // Rotate around the resting head center. Pivoting at the neck while
+    // looking up from a crawl would fold the head into the torso.
+    let rest = if prone {
+        yaw * glam::Quat::from_rotation_x(1.28)
+    } else {
+        aim
+    };
+    let center = Vec3::Y * 24. + rest * (Vec3::Y * 4.);
+    let glass = spyglass::Raised::new(p, body, sight, center);
+    let head = if glass.is_some() { sight } else { rest };
+    let head_point =
+        |local: Vec3| Vec3::from(p.feet) + (center - Vec3::Y * crouch + head * local) * scale;
     let joint_and_bend = |x: f32, pivot: f32, angle: f32| {
         if pivot == 23.
             && let Some(scope) = glass.filter(|g| g.left == (x < 0.))
@@ -141,12 +159,10 @@ pub(crate) fn append_explorer(
     {
         crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
             let local = (v - Vec3::new(8., 0., 8.)) * Vec3::new(-1.15, 1.15, -1.15);
-            Vec3::from(p.feet) + head * (neck + nod * local) * scale
+            head_point(local - Vec3::Y * 4.)
         });
     } else {
-        skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], |v| {
-            Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
-        });
+        skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], head_point);
     }
     let face = head_start..vertices.len();
     for (center, size, origin, outer, pivot, angle) in [
@@ -212,8 +228,7 @@ pub(crate) fn append_explorer(
             None,
         );
         for v in &mut vertices[start..] {
-            let local = Vec3::from(v.pos) * (10. / 0.28) + Vec3::Y * 4.;
-            v.pos = (Vec3::from(p.feet) + head * (neck + nod * local) * scale).to_array();
+            v.pos = head_point(Vec3::from(v.pos) * (10. / 0.28)).to_array();
         }
     }
     let mut hat_end = vertices.len();
@@ -223,7 +238,6 @@ pub(crate) fn append_explorer(
                 12. => -center[0].signum() * stride,
                 23. if center[0] > 0. => hand,
                 23. => left,
-                24. => head_pitch,
                 _ => 0.,
             };
             if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0]))
@@ -237,8 +251,11 @@ pub(crate) fn append_explorer(
             }
             if slot == 0 {
                 hat_end = vertices.len();
+                for v in &mut vertices[start..] {
+                    v.pos = head_point(Vec3::from(v.pos) - Vec3::Y * (pivot + 4.)).to_array();
+                }
+                return;
             }
-            let rotation = if slot == 0 { head } else { body };
             let (joint, bend) = joint_and_bend(center[0], pivot, angle);
             let offset = if pivot > 12. {
                 -Vec3::Y * crouch
@@ -247,7 +264,7 @@ pub(crate) fn append_explorer(
             };
             for v in &mut vertices[start..] {
                 let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
-                v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
+                v.pos = (Vec3::from(p.feet) + body * pos * scale).to_array();
             }
         };
     worn::outline(plate);
@@ -268,13 +285,7 @@ pub(crate) fn append_explorer(
     } else {
         crate::held::attach_left(vertices, p, body, left, crouch);
     }
-    if prone {
-        let pitch = if gliding {
-            p.pitch.clamp(-1.54, 1.54)
-        } else {
-            0.
-        };
-        let tilt = body * glam::Quat::from_rotation_x(pitch - 1.4) * body.inverse();
+    if let Some(tilt) = tilt {
         let waist = Vec3::from(p.feet) + Vec3::Y * (16. * scale);
         // A level glide or crawl puts the waist at the center of the low hull.
         // Raise the pivot for a steep dive so the head clears the ground.
