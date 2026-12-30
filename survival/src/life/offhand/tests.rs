@@ -157,6 +157,43 @@ fn shield_replaces_sword_guard_and_only_the_shield_takes_wear() {
 }
 
 #[test]
+fn a_placement_press_in_air_does_not_raise_the_offhand_spyglass() {
+    let mut world = World::with_generator(77, rustcraft_voxel::Generator::Void);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[AIR.slot] = Some(Stack::one(1));
+    actor.gear.offhand = Some(Stack::one(combat::SPYGLASS));
+    Life::default().act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+    assert!(!actor.using_spyglass(AIR.slot));
+    assert_eq!(actor.interaction.hand, Hand::Main);
+    assert!(!actor.journal.used.contains_key(&combat::SPYGLASS));
+}
+
+#[test]
+fn spyglass_holds_end_on_attack_timeout_and_selection_changes_without_granting_a_guard() {
+    let mut world = World::with_generator(77, rustcraft_voxel::Generator::Void);
+    let mut life = Life::default();
+    for hand in Hand::BOTH {
+        let mut actor = Explorer::default();
+        *actor.stack_in_mut(hand, AIR.slot) = Some(Stack::one(combat::SPYGLASS));
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        life.time += 1199;
+        life.act(&mut world, &mut actor, AIR, false, None);
+        assert!(actor.using_spyglass(AIR.slot));
+        assert!(!actor.guard_hit(life.time, AIR.direction, 4));
+        life.time += 1;
+        life.act(&mut world, &mut actor, AIR, false, None);
+        assert!(actor.weapon_pose.is_none());
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Attack));
+        assert!(actor.weapon_pose.is_none());
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        life.act(&mut world, &mut actor, Aim { slot: 1, ..AIR }, false, None);
+        assert!(actor.weapon_pose.is_none());
+        assert_eq!(actor.journal.used[&combat::SPYGLASS], 3);
+    }
+}
+
+#[test]
 fn both_hands_share_shield_designs_but_only_the_active_one_takes_wear() {
     let mut world = World::new(77);
     let banner = Stack::ominous_banner();

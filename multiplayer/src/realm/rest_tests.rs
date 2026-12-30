@@ -55,6 +55,51 @@ pub(super) fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
 }
 
 #[test]
+fn spyglass_peers_see_only_the_raised_hand_until_release_or_input_timeout() -> Result<()> {
+    use rustcraft_survival::life::combat::SPYGLASS;
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    for left in [false, true] {
+        let actor = r.explorers.get_mut(&A).unwrap();
+        actor.pack.items.belt[0] = (!left).then_some(Stack::one(SPYGLASS));
+        actor.gear.offhand = left.then_some(Stack::one(SPYGLASS));
+        for command in [
+            Some(Command::Use),
+            None,
+            Some(Command::ReleaseWeapon),
+            Some(Command::Use),
+        ] {
+            r.input(
+                &A,
+                Input {
+                    command,
+                    ..Default::default()
+                },
+            )?;
+            r.step();
+            let up = !matches!(command, Some(Command::ReleaseWeapon));
+            assert_eq!(snapshot(&r, A)?.explorer.using_spyglass(0), up);
+            let frame = snapshot(&r, B)?;
+            let peer = &frame.peers[0];
+            assert_eq!(peer.weapon_pose, (up && !left).then_some(0));
+            assert_eq!(peer.offhand.and_then(|s| s.pose), (up && left).then_some(0));
+            assert_eq!(
+                peer.offhand.map(|s| s.stack),
+                left.then_some(Stack::one(SPYGLASS))
+            );
+            assert!(Frame::from_scene(frame.decode_scene()?).is_some());
+        }
+        for _ in 0..7 {
+            r.step();
+        }
+        let frame = snapshot(&r, B)?;
+        let peer = &frame.peers[0];
+        assert!(peer.weapon_pose.is_none() && peer.offhand.is_none_or(|s| s.pose.is_none()));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_the_owner_receives_placement_hints_and_the_peer_sees_the_actual_rest() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = setup(dir.path())?;

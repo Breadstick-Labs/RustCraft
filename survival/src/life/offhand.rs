@@ -57,6 +57,7 @@ impl Offhand {
             && self
                 .pose
                 .is_none_or(|pose| match crate::equipment(self.stack.id).kind {
+                    _ if self.stack.id == combat::SPYGLASS => self.active && pose == 0,
                     EquipmentKind::Spear => matches!(pose, 1..=21 | FIRST_TIRED..=EXPIRED),
                     EquipmentKind::Shield => {
                         matches!(pose, 0 | combat::FIRST_GUARD_POSE..=combat::LAST_GUARD_POSE)
@@ -157,6 +158,17 @@ impl Explorer {
 
     pub fn main_pose(&self) -> Option<u8> {
         self.weapon_pose.filter(|pose| pose & LEFT == 0)
+    }
+
+    /// A stationary guard shares the pose byte. Match it to the actual hand.
+    pub fn using_spyglass(&self, slot: usize) -> bool {
+        let hand = match self.weapon_pose {
+            Some(0) => Hand::Main,
+            Some(LEFT) => Hand::Off,
+            _ => return false,
+        };
+        self.stack_in(hand, slot)
+            .is_some_and(|s| s.id == combat::SPYGLASS)
     }
 
     pub fn offhand_view(&self) -> Option<Offhand> {

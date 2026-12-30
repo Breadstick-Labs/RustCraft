@@ -550,7 +550,9 @@ impl Desktop {
                 }
             }
         }
-        if let Some(charge) = self.explorer.weapon_pose {
+        if let Some(charge) = self.explorer.weapon_pose
+            && !self.explorer.using_spyglass(self.player.slot)
+        {
             let left = c + egui::vec2(-10., (area.height() / 72.).clamp(6., 14.) + 6.);
             let right = left + egui::vec2(20., 0.);
             paint.line_segment([left, right], (3., Color32::BLACK));

@@ -140,9 +140,11 @@ fn a_workbench_opens_before_either_hand_can_fire_throw_or_guard() {
             } else if combat::holdable(held.id) {
                 assert!(a.weapon.is_some(), "{held:?}");
                 assert!(life.entities.is_empty());
-            } else if held.id == 840 {
-                assert_eq!(a.journal.used[&held.id], 1);
-                assert_eq!(a.stack_in(hand, FLOOR.slot), Some(held));
+                if held.id == combat::SPYGLASS {
+                    assert!(a.using_spyglass(FLOOR.slot));
+                    assert_eq!(a.journal.used[&held.id], 1);
+                    assert_eq!(a.stack_in(hand, FLOOR.slot), Some(held));
+                }
             } else {
                 assert_eq!(a.stack_in(hand, FLOOR.slot), None, "{held:?}");
                 assert_eq!(life.entities.len(), 1, "{held:?}");

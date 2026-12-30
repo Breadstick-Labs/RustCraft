@@ -191,6 +191,8 @@ impl<S> Simulation<S> {
                     strides = Default::default();
                     if self.explorers[&id].holding_meal() {
                         p.input.command = Some(Command::EndMeal);
+                    } else if self.explorers[&id].using_spyglass(p.player.slot) {
+                        p.input.command = Some(Command::CancelWeapon);
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");

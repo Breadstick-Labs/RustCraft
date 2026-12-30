@@ -14,6 +14,7 @@ mod reef;
 pub(crate) mod rider;
 pub(crate) mod rig;
 mod shulker;
+mod spyglass;
 mod wild;
 mod wings;
 mod worn;
@@ -125,6 +126,16 @@ pub(crate) fn append_explorer(
     let (hand, left) = crate::held::arm_angles(p, stride);
     let neck = Vec3::Y * (24. - crouch);
     let nod = glam::Quat::from_rotation_x(if prone { 1.28 } else { p.pitch });
+    let glass = spyglass::Raised::new(p, body, head * nod);
+    let joint_and_bend = |x: f32, pivot: f32, angle: f32| {
+        if pivot == 23.
+            && let Some(scope) = glass.filter(|g| g.left == (x < 0.))
+        {
+            (scope.shoulder, scope.arm)
+        } else {
+            (Vec3::Y * pivot, glam::Quat::from_rotation_x(angle))
+        }
+    };
     if let Some(block) = rustcraft_voxel::Block::from_launch_id(p.armor[0]).filter(|b| b.is_head())
     {
         crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
@@ -147,13 +158,12 @@ pub(crate) fn append_explorer(
         if seated && (pivot == 12. || pivot == 23. && rider::free_hand(p, center[0])) {
             continue;
         }
-        let joint = Vec3::Y * pivot;
+        let (joint, bend) = joint_and_bend(center[0], pivot, angle);
         let offset = if pivot > 12. {
             -Vec3::Y * crouch
         } else {
             Vec3::ZERO
         };
-        let bend = glam::Quat::from_rotation_x(angle);
         if pivot == 23.
             && p.gesture.meal_tick.is_some()
             && (center[0] < 0.) == p.offhand.is_some_and(|s| s.active)
@@ -228,8 +238,7 @@ pub(crate) fn append_explorer(
                 hat_end = vertices.len();
             }
             let rotation = if slot == 0 { head } else { body };
-            let joint = Vec3::Y * pivot;
-            let bend = glam::Quat::from_rotation_x(angle);
+            let (joint, bend) = joint_and_bend(center[0], pivot, angle);
             let offset = if pivot > 12. {
                 -Vec3::Y * crouch
             } else {
@@ -246,10 +255,18 @@ pub(crate) fn append_explorer(
             Vec3::from(p.feet) + body * (local - Vec3::Y * crouch) * scale
         });
     }
-    crate::held::attach(vertices, p, body, hand, crouch);
+    if let Some(scope) = glass.filter(|g| !g.left) {
+        scope.draw(vertices, p, body, crouch);
+    } else {
+        crate::held::attach(vertices, p, body, hand, crouch);
+    }
     // The portrait depth-sorts both hands together but uses separate block atlases.
     let left_start = vertices.len();
-    crate::held::attach_left(vertices, p, body, left, crouch);
+    if let Some(scope) = glass.filter(|g| g.left) {
+        scope.draw(vertices, p, body, crouch);
+    } else {
+        crate::held::attach_left(vertices, p, body, left, crouch);
+    }
     if prone {
         let pitch = if gliding {
             p.pitch.clamp(-1.54, 1.54)
