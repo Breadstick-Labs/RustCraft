@@ -1,6 +1,7 @@
 //! Deterministic, camera-facing motes. Timers and dimensions come from the
 //! visible gameplay samples. No render particle is a gameplay entity.
 use super::{ActorFrame, motes::Dust};
+use crate::item_art::particles::Particle;
 use crate::item_art::{pigment, solution};
 use glam::Vec3;
 use rustcraft_survival::{
@@ -91,7 +92,14 @@ impl Dust<'_> {
             let height = if source.id == BREATH { 1.05 } else { 0.46 };
             let p = center + Vec3::new(c * radius, 0.055 + height * drift, s * radius);
             let pulse = (4. * drift * (1. - drift)).max(0.21);
-            self.mote(p, pulse * 0.046, color, 0.15 + 0.42 * drift);
+            self.mote(
+                Particle::Mist,
+                (drift * 12.) as u64,
+                p,
+                pulse * 0.046,
+                color,
+                0.15 + 0.42 * drift,
+            );
         }
     }
     fn splash(&mut self, time: u64, at: Point, source: Stack) {
@@ -108,8 +116,10 @@ impl Dust<'_> {
             let radius = (0.48 + (i * 7 % 11) as f32 / 11.) * phase;
             let rise = phase * (1.45 + (i % 4) as f32 * 0.24) - 1.70 * phase * phase;
             self.mote(
+                Particle::Splash,
+                elapsed / 2,
                 center + Vec3::new(c * radius, rise, s * radius),
-                0.048 * (1. - phase),
+                0.072 * (1. - phase),
                 color,
                 (i % 4) as f32 * 0.18,
             );
@@ -125,7 +135,14 @@ impl Dust<'_> {
             let t = (phase + i as f32 / 3.).fract();
             let (s, c) = (TAU * (t + 0.16 * i as f32)).sin_cos();
             let p = Vec3::from(at) + Vec3::new(0.42 * s, height * (0.06 + t), 0.42 * c);
-            self.mote(p, 0.027, hue, 0.27 + 0.25 * t);
+            self.mote(
+                Particle::Swirl,
+                (t * 12.) as u64,
+                p,
+                0.044,
+                hue,
+                0.27 + 0.25 * t,
+            );
         }
     }
 }
@@ -148,7 +165,7 @@ pub(super) fn append(dust: &mut Dust<'_>, frame: &ActorFrame<'_>) {
                         let t = (i as f32 + ((frame.tick % 5) as f32 / 5.)) * 0.17;
                         let (s, c) = (TAU * t * 2.).sin_cos();
                         let p = Vec3::from(e.at) - dir * t + Vec3::new(c, 0.3 * s, s) * 0.083;
-                        dust.mote(p, 0.019, rgb, t);
+                        dust.mote(Particle::Trail, (t * 9.) as u64, p, 0.034, rgb, t);
                     }
                 }
             } else {
@@ -195,7 +212,9 @@ fn bounded_motes_follow_the_authoritative_radius_and_expiry() {
         assert!(cloud.is_multiple_of(6));
         for v in &dust.vertices[..cloud] {
             assert!(v.pos[0].hypot(v.pos[2]) <= r + 0.06);
-            assert_eq!(v.tile & 511, 510);
+            assert_eq!(v.tile, crate::renderer::actors::motes::SPRITE);
+            let [x, y] = Particle::Mist.origin(0);
+            assert!((x..x + 32.).contains(&v.color[0]) && (y..y + 8.).contains(&v.color[1]));
         }
         let mut limited = vec![];
         let mut cap = Dust {

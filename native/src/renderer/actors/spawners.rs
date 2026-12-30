@@ -1,6 +1,7 @@
 //! A cage preview shares the creature mesh and paint, with no motion
 //! history, shadow, simulation or network identity.
 use super::{ActorFrame, Actors, Columns, Creature, CreatureModel, Instance, Vertex};
+use crate::item_art::particles::Particle;
 use glam::Vec3;
 
 use rustcraft_survival::life::{CageView, SpawnSpec};
@@ -200,7 +201,14 @@ pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
                 t * 0.76 - 0.38
             };
             let at = center + Vec3::new(theta.cos() * radius, rise, theta.sin() * radius);
-            dust.mote(at, 0.035 * (1. - t * t), hue, 0.8);
+            dust.mote(
+                Particle::Flame,
+                (t * 8.) as u64,
+                at,
+                0.056 * (1. - t * t),
+                hue,
+                0.8,
+            );
         }
     }
 }
@@ -261,7 +269,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
         let reward = rustcraft_survival::life::Life::vault_preview(cell, b, frame.tick);
         let preview: Vec<_> = out
             .iter()
-            .filter(|v| crate::terrain::tile_index(v.tile) != 510)
+            .filter(|v| v.tile != super::motes::SPRITE)
             .collect();
         assert_eq!(!preview.is_empty(), reward.is_some());
         if let Some(stack) = reward {

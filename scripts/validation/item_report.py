@@ -194,7 +194,7 @@ def read_export(folder, root):
     # Older exports retain their original tile addresses. Validate the
     # sheet dimensions independently of the supplied hash table.
     width, height = sheets["sprites.png"]
-    if width != 256 or height not in (256, 1024, 1168):
+    if width != 256 or height not in (256, 1024, 1168, 1216):
         raise ValueError("Invalid sprite dimensions")
     if "tile_sha256" in data:
         expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", width * height // 256))

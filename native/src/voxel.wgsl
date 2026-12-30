@@ -3149,6 +3149,14 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u, footprint(dx, dy, normal, s.tile));
         base = painted.rgb;
         alpha = painted.a;
+    } else if tile == 480u && (s.tile & MINIATURE) != 0u {
+        // Billboards carry an absolute mask address and a packed tint.
+        // Cut out the center of bubbles and gaps between flying pixels.
+        let particle = textureLoad(items, vec2<i32>(floor(s.face_uv)), 0);
+        if particle.a < 0.5 { discard; }
+        var lit = s;
+        lit.light = 512u;
+        return illuminate(lit, s.color * particle.rgb, view, dist);
     } else if tile == 480u {
         // Page UVs count from the last corner. Other sprites use
         // absolute addresses, with z=2 reserved for luminous panels.

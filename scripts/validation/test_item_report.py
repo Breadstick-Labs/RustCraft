@@ -221,7 +221,7 @@ class ItemReportTests(unittest.TestCase):
             path.write_bytes(header)
             self.manifest["files"][name] = hashlib.sha256(header).hexdigest()
 
-        for old, new in ((256, 1024), (1024, 1168)):
+        for old, new in ((256, 1024), (1024, 1168), (1168, 1216)):
             resize(new)
             with self.assertRaisesRegex(ValueError, "Incomplete atlas"):
                 self.check()

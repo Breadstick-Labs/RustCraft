@@ -1,6 +1,7 @@
 //! Nectar and harvest cues use the common billboard count. The position
 //! of each falling honey drop also identifies its authoritative impact.
 use super::{ActorFrame, motes::Dust};
+use crate::item_art::particles::Particle;
 use glam::Vec3;
 use rustcraft_voxel::World;
 
@@ -24,7 +25,14 @@ pub(super) fn append(dust: &mut Dust<'_>, frame: &ActorFrame<'_>) {
             let y = at.y - 0.016 * age * (age + 1.);
             let p = [at.x.floor() as i32, y.floor() as i32, at.z.floor() as i32];
             if frame.world.loaded_block(p) == Some(rustcraft_voxel::Block::Air) {
-                dust.mote(Vec3::new(at.x, y, at.z), 0.023, [254, 190, 32], 0.12);
+                dust.mote(
+                    Particle::Pollen,
+                    age as u64 / 2,
+                    Vec3::new(at.x, y, at.z),
+                    0.04,
+                    [254, 190, 32],
+                    0.12,
+                );
             }
         }
     }
@@ -39,11 +47,23 @@ fn honey(dust: &mut Dust<'_>, w: &World, feet: [f32; 3]) {
         if drop.impact.is_some() {
             at.y += 0.036;
         }
-        dust.mote(at, 0.036, [218, 105, 5], 0.);
+        let (kind, size) = if drop.impact.is_some() {
+            (Particle::Impact, 0.066)
+        } else {
+            (Particle::Honey, 0.055)
+        };
+        dust.mote(kind, dust.tick / 2, at, size, [246, 153, 14], 0.4);
         if dust.left == 0 {
             break;
         }
-        dust.mote(at + Vec3::new(0., 0.015, 0.), 0.016, [255, 210, 63], 0.15);
+        dust.mote(
+            Particle::Pollen,
+            dust.tick / 3,
+            at + Vec3::new(0., 0.024, 0.),
+            0.02,
+            [255, 210, 63],
+            0.15,
+        );
         if dust.left == 0 {
             break;
         }
