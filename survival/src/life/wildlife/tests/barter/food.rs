@@ -16,6 +16,29 @@ fn remaining(l: &Life, id: u64) -> Option<u64> {
 }
 
 #[test]
+fn a_hungry_piglin_eating_thrown_pork_is_not_a_gold_distraction() {
+    use crate::progress::Goal as Award;
+    for item in [319, 320, 266] {
+        let (mut l, mut w) = arena();
+        let adult = add(&mut l, Piglin, 0, 0);
+        let (mut a, mut p) = buyer();
+        a.gear.armor.fill(None);
+        p.feet = point(-30, 0);
+        pile(&mut l, item, 1, 0);
+        l.pickups.toss(l.next_id, [0.; 3], a.owner);
+        l.entities.last_mut().unwrap().age = 40;
+        reload(&mut l);
+        l.tick_players(&mut w, [(&a, &p)]);
+        l.record_progress(&mut a, p.feet);
+        assert!(drops(&l).is_empty(), "the piglin must accept {item}");
+        if item != 266 {
+            assert_eq!(remaining(&l, adult), Some(200));
+        }
+        assert_eq!(a.journal.has(Award::DistractPiglin), item == 266);
+    }
+}
+
+#[test]
 fn disabling_ground_pickup_still_allows_a_direct_exchange_and_its_reward() {
     let (mut l, mut w) = arena();
     let id = add(&mut l, Piglin, 0, 0);
