@@ -588,7 +588,9 @@ impl Rowing {
 /// Palm contact in seated player space, measured from the hip.
 pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
     glam::Vec3::new(
-        0.337,
+        // Just outside the shoulder (10.8/32) so the two sleeve panels
+        // meet at an angle. A wider grip pushes the cuff through armor.
+        0.35,
         0.302 + 0.055 * stroke.cos(),
         -0.205 - 0.118 * stroke.sin(),
     )

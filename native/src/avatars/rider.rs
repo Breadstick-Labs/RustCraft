@@ -9,6 +9,7 @@ use rustcraft_survival::life::{
 
 const UNIT: f32 = 1.8;
 const LINK: f32 = 6. * UNIT;
+const SHOULDER: Vec3 = Vec3::new(10.8, 19.8, 0.);
 const GRIP: Vec3 = Vec3::new(7.35, 48., -5.);
 const HIP: Vec3 = Vec3::new(6.25, 0., 1.);
 
@@ -49,6 +50,10 @@ fn elbow(shoulder: Vec3, grip: Vec3) -> Vec3 {
     shoulder.lerp(grip, 0.5) + Vec3::Z.reject_from(arm).normalize_or_zero() * height
 }
 
+fn limb_rotation(a: Vec3, b: Vec3) -> Quat {
+    Quat::from_rotation_arc(-Vec3::Y, (b - a).normalize())
+}
+
 struct Limb {
     joint: [Vec3; 3],
     origin: [u8; 2],
@@ -58,7 +63,7 @@ impl Limb {
     fn skin(&self, out: &mut Vec<Vertex>, layer: u32) {
         for i in 0..2 {
             let (a, b) = (self.joint[i], self.joint[i + 1]);
-            let bend = Quat::from_rotation_arc(-Vec3::Y, (b - a).normalize());
+            let bend = limb_rotation(a, b);
             let start = out.len();
             skin_box(out, layer, [4., 6., 4.], self.origin, self.overlay, |p| {
                 a.lerp(b, 0.5) + bend * p * UNIT
@@ -78,7 +83,7 @@ impl Limb {
 
 fn armor(out: &mut Vec<Vertex>, id: u16, a: Vec3, b: Vec3, finish: worn::Finish) {
     let start = out.len();
-    let rotation = Quat::from_rotation_arc(-Vec3::Y, (b - a).normalize());
+    let rotation = limb_rotation(a, b);
     // The outer skin is 0.23 texels proud of each joint. Wrap both
     // caps so a bent elbow or knee never exposes coplanar skin. Flare
     // the boot slightly where it overlaps the straight shin.
@@ -126,7 +131,7 @@ fn limbs(
         armor(out, peer.armor[3], ankle, sole, worn::Finish::Boot);
         if free_hand(peer, side) {
             let start = out.len();
-            let shoulder = waist + lean * Vec3::new(10.8 * side, 19.8, 0.);
+            let shoulder = waist + lean * reflect(SHOULDER);
             let elbow = elbow(shoulder, hand);
             let (origin, overlay) = if right {
                 ([40, 16], [40, 32])
@@ -429,8 +434,7 @@ fn both_stirrups_and_reins_are_reachable_with_full_size_limbs() {
         let [hip, knee, foot] = legs(seat());
         assert_eq!(foot.y, sole());
         for offset in [0., -0.12, -0.27] {
-            let shoulder = Vec3::new(0., hip.y, hip.z)
-                + Quat::from_rotation_x(offset) * Vec3::new(10.8, 19.8, 0.);
+            let shoulder = Vec3::new(0., hip.y, hip.z) + Quat::from_rotation_x(offset) * SHOULDER;
             let arm = elbow(shoulder, GRIP);
             for (a, b) in [(hip, knee), (knee, foot), (shoulder, arm), (arm, GRIP)] {
                 assert!((a.distance(b) - LINK).abs() < 0.001);
@@ -493,8 +497,7 @@ fn tall_mount_reins_leave_both_elbows_in_reach() {
         let base = kind.species().adult[1] * units;
         let hip = legs(base)[0];
         for offset in [0., -0.12, -0.27] {
-            let shoulder = Vec3::new(0., hip.y, hip.z)
-                + Quat::from_rotation_x(offset) * Vec3::new(10.8, 19.8, 0.);
+            let shoulder = Vec3::new(0., hip.y, hip.z) + Quat::from_rotation_x(offset) * SHOULDER;
             let hand = grip(base);
             let joint = elbow(shoulder, hand);
             assert!((joint.distance(shoulder) - LINK).abs() < 0.001);
@@ -504,7 +507,7 @@ fn tall_mount_reins_leave_both_elbows_in_reach() {
 }
 
 #[test]
-fn craft_rig_keeps_full_limb_lengths_and_both_grips_in_reach() {
+fn craft_rig_keeps_the_boots_over_the_floor_with_full_length_legs() {
     use rustcraft_voxel::vehicles::VehicleKind as Kind;
     for kind in [
         Kind::Boat,
@@ -522,15 +525,47 @@ fn craft_rig_keeps_full_limb_lengths_and_both_grips_in_reach() {
                 _ => 0.14,
             };
             assert!((kind.seat_hip(seat) + foot.y / 32. - floor - 0.043).abs() < 0.001);
-            for stroke in 0..16 {
-                let shoulder = Vec3::new(10.8, 19.8, 0.);
-                let hand =
-                    crate::machine_art::oar_grip(stroke as f32 * std::f32::consts::TAU / 16.) * 32.;
-                let bend = elbow(shoulder, hand);
-                for (a, b) in [(hip, knee), (knee, foot), (shoulder, bend), (bend, hand)] {
-                    assert!((a.distance(b) - LINK).abs() < 0.001);
-                }
-            }
+            assert!((hip.distance(knee) - LINK).abs() < 0.001);
+            assert!((knee.distance(foot) - LINK).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
+fn oar_strokes_keep_the_cuff_clear_of_the_sleeve_and_its_armor() {
+    for stroke in 0..16 {
+        let angle = stroke as f32 * std::f32::consts::TAU / 16.;
+        for side in [-1., 1.] {
+            let mirror = Vec3::new(side, 1., 1.);
+            let shoulder = SHOULDER * mirror;
+            let hand = crate::machine_art::oar_grip(angle) * 32. * mirror;
+            let bend = elbow(shoulder, hand);
+            assert!((shoulder.distance(bend) - LINK).abs() < 0.001);
+            assert!((bend.distance(hand) - LINK).abs() < 0.001);
+
+            let arm = Limb {
+                joint: [shoulder, bend, hand],
+                origin: [40, 16],
+                overlay: [40, 32],
+            };
+            let mut cloth = Vec::new();
+            arm.skin(&mut cloth, 0);
+            let (sleeve, cuff) = cloth.split_at(cloth.len() / 2);
+            let mut plate = Vec::new();
+            armor(&mut plate, 307, shoulder, bend, worn::Finish::Sleeve);
+
+            // Project the painted sides onto the upper arm's lateral axis.
+            // Flush cloth panels flicker. Neither may breach the iron plate.
+            let across = limb_rotation(shoulder, bend) * Vec3::X;
+            let reach = |faces: &[Vertex]| {
+                faces
+                    .iter()
+                    .map(|v| (Vec3::from(v.pos) - bend).dot(across).abs() / UNIT)
+                    .fold(0., f32::max)
+            };
+            let (a, b, outer) = (reach(sleeve), reach(cuff), reach(&plate));
+            assert!((a - b).abs() > 0.02, "flush sleeves at stroke {stroke}");
+            assert!(a.max(b) < outer, "exposed sleeve at stroke {stroke}");
         }
     }
 }
