@@ -24,15 +24,17 @@ pub(super) fn slab(face: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn glass(x: u32, y: u32) -> Option<Rgb> {
-    // Short reflections leave an uninterrupted view out the middle.
+    // A pair of broken highlights along one slant. Leave ample space
+    // between the near and far reflections seen through a clear cube.
     Some(match (x, y) {
-        (0 | 15, 0 | 15) => [125, 180, 195],
-        (0, _) | (_, 0) => [187, 227, 233],
-        (15, _) | (_, 15) => [156, 201, 215],
-        (2..=5, _) if x + y == 7 => [220, 248, 245],
-        (3..=4, _) if x + y == 9 => [178, 216, 232],
-        (10..=13, _) if x + y == 23 => [213, 244, 247],
-        (11..=12, _) if x + y == 21 => [173, 214, 228],
+        (0 | 15, 0 | 15) => [146, 187, 198],
+        (0, 3..=6) | (9..=13, 0) => [217, 241, 242],
+        (0, _) | (_, 0) => [198, 222, 228],
+        (15, 9..=12) | (3..=6, 15) => [159, 195, 205],
+        (15, _) | (_, 15) => [174, 209, 216],
+        (2..=4, _) if x + y == 6 => [204, 233, 237],
+        (10..=11, _) if x + y == 24 => [185, 223, 229],
+        (13, 11) => [144, 188, 197],
         _ => return None,
     })
 }

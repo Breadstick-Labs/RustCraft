@@ -850,6 +850,10 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
                 2
             }
         }
+        // The middle of a glass run is part of the clear span. Slice
+        // through its side instead of painting a solid end cap down
+        // each joint, including the single unconnected stained pane.
+        102 | 160 if span == 2 && part.max[axis] - part.min[axis] == 2 => 0,
         101 | 102 | 160 | 226 if span == 2 => 2,
         _ => super::face_index(block, axis, positive),
     }
@@ -859,6 +863,23 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
 mod tests {
     use super::*;
     use rustcraft_voxel::shape;
+
+    #[test]
+    fn pane_joints_transmit_the_side_texture_and_keep_the_external_caps() {
+        for block in [Block::GlassPane, Block::BlueStainedGlassPane] {
+            for neighbors in [[Block::Air; 4], [block; 4]] {
+                let cut = shape::at(block, neighbors, false);
+                let parts = visual_parts(block, &cut);
+                for part in parts {
+                    for axis in [0, 2] {
+                        let side = part.max[axis] - part.min[axis] == 2;
+                        let face = part_face(block, part, axis, true);
+                        assert_eq!(face, if side { 0 } else { 2 });
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn detailed_silhouettes_are_solid_inside_and_stay_within_one_cell() {
