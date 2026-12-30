@@ -245,6 +245,50 @@ fn edge_power_checks_generated_support_only_when_driven_and_respects_edits() {
 }
 
 #[test]
+fn bell_rings_only_when_live_dust_turns_toward_it() {
+    use Block::*;
+    use rustcraft_voxel::BellMount::Floor;
+    let (mut w, mut m) = (World::new(814), Machines::default());
+    let wire = [15, 119, 8];
+    let north = [15, 119, 7];
+    let south = [15, 119, 9];
+    let bell = [16, 119, 8];
+    for [x, y, z] in [wire, north, south, bell] {
+        place(&mut w, &mut m, [x, y - 1, z], Stone);
+    }
+    place(&mut w, &mut m, bell, Bell);
+    for p in [wire, north, south] {
+        place(&mut w, &mut m, p, RedstoneWire);
+    }
+    // Power from above keeps the wire at 15 while its horizontal arms change.
+    place(&mut w, &mut m, [15, 120, 8], RedstoneBlock);
+    for (tick, edit, powered, ring) in [
+        (0, None, false, false),
+        (1, Some((north, Air)), false, false),
+        (2, Some((south, Air)), true, true),
+        (3, None, true, false),
+        (4, Some((north, RedstoneWire)), false, false),
+        (5, Some((north, Air)), true, true),
+    ] {
+        if let Some((p, block)) = edit {
+            place(&mut w, &mut m, p, block);
+        }
+        m.tick(&mut w, tick);
+        assert_eq!(m.signal(wire), 15);
+        assert_eq!(
+            w.loaded_block(bell),
+            Some(Block::bell(0, Floor, powered)),
+            "tick {tick}"
+        );
+        if ring {
+            assert_eq!(m.take_effects(), [Effect::Ring { at: bell }]);
+        } else {
+            assert!(m.take_effects().is_empty(), "tick {tick}");
+        }
+    }
+}
+
+#[test]
 fn isolated_dust_toggles_lateral_output_without_changing_strength_or_support_power() {
     use Block::*;
     let (mut w, mut m) = (World::new(811), Machines::default());
