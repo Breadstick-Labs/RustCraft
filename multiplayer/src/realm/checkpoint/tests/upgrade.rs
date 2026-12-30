@@ -298,7 +298,7 @@ fn historical_world_upgrades_once_and_remains_recoverable_after_rotation() -> Re
         WorldAction::Verify,
         WorldAction::DryRun,
     ] {
-        assert!(world_action(&source, action)?.contains("3 migration steps"));
+        assert!(world_action(&source, action)?.contains("4 migration steps"));
         assert_eq!(fs::read(source.join(INDEX))?, V2);
         assert!(!recovery.exists());
         assert!(!source.join("voxel.lock").exists());

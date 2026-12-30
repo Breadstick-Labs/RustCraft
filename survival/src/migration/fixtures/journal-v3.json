@@ -1,0 +1,91 @@
+{
+  "ender": [
+    null, null, null, null, null, null, null, null, null,
+    null, null, null, null, null, null, null, null, null,
+    null, null, null, null, null, null, null, null, null
+  ],
+  "trail": {
+    "status": "Missing",
+    "stage": "Wharf",
+    "notice": null
+  },
+  "mode": "Survival",
+  "journal": {
+    "earned": 1,
+    "learned": [],
+    "diet": 0,
+    "ticks": 94,
+    "jumps": 0,
+    "deaths": 0,
+    "kills": 0,
+    "travel_cm": 0,
+    "mined": {},
+    "made": {},
+    "used": {}
+  },
+  "flying": false,
+  "rocket_boost": 0,
+  "rail_origin": null,
+  "pig_peak": null,
+  "owner": 0,
+  "poison": 0,
+  "pack": {
+    "items": {
+      "belt": [null, null, null, null, null, null, null, null, null],
+      "bag": [
+        null, null, null, null, null, null, null, null, null,
+        null, null, null, null, null, null, null, null, null,
+        null, null, null, null, null, null, null, null, null
+      ]
+    },
+    "grid": {
+      "slots": [null, null, null, null, null, null, null, null, null]
+    },
+    "cursor": null
+  },
+  "vitals": {
+    "health": 20,
+    "food": 20,
+    "saturation": 5.0,
+    "exhaustion": 0.0,
+    "air": 300,
+    "fire_ticks": 0,
+    "food_timer": 0,
+    "health_gap": 0.0,
+    "peaceful_ticks": 14,
+    "hurt_ticks": 0,
+    "last_hit": 0
+  },
+  "station": "Closed",
+  "mount": null,
+  "chart": [],
+  "awake_ticks": 94,
+  "bed": null,
+  "anchor": null,
+  "bed_other_side": false,
+  "journey": {
+    "dimension": "Overworld",
+    "ending": "Unseen",
+    "charge": 0,
+    "cooldown": 0,
+    "last_death": null
+  },
+  "gear": {
+    "levels": 0,
+    "armor_remainder": 0,
+    "progress": 0,
+    "nonce": 0,
+    "offers": [0, 0, 0],
+    "armor": [null, null, null, null],
+    "effects": [],
+    "stand": null,
+    "absorption": null,
+    "offhand": null,
+    "lapis_required": false
+  },
+  "progress": 0.0,
+  "last_height": 80.0,
+  "wind_height": null,
+  "pending_fall": 0,
+  "weapon_pose": null
+}
