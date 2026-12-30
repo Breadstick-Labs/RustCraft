@@ -487,7 +487,7 @@ fn paths_draw_each_link_between_its_two_icons_even_after_filtering() {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(320., 1600.),
+                    egui::vec2(242., 4096.),
                 )),
                 ..Default::default()
             },
@@ -514,7 +514,7 @@ fn paths_draw_each_link_between_its_two_icons_even_after_filtering() {
         let visible = GOALS
             .iter()
             .copied()
-            .filter(|g| g.section() == Bench.section() && (!filtered || !p.has(*g)))
+            .filter(|&g| path_section(g) == Bench.section() && (!filtered || !p.has(g)))
             .collect::<Vec<_>>();
         assert_eq!(icons.len(), visible.len());
         assert_eq!(
@@ -532,15 +532,56 @@ fn paths_draw_each_link_between_its_two_icons_even_after_filtering() {
 }
 
 #[test]
+fn paths_keep_the_original_links_and_count_each_shared_arrival_once() {
+    use Goal::*;
+    let normal = Journal::default();
+    assert_ne!(normal.section(IronPick), normal.section(Diamonds));
+    let journal = Journal {
+        paths: true,
+        ..Default::default()
+    };
+    for goal in [
+        IronPick,
+        Diamonds,
+        Table,
+        Nether,
+        CureVillager,
+        Stronghold,
+        End,
+    ] {
+        assert_eq!(journal.section(goal), Bench.section(), "{goal:?}");
+    }
+    let sizes = Goal::SECTIONS.map(|section| {
+        let goals: Vec<_> = GOALS
+            .iter()
+            .copied()
+            .filter(|&g| journal.section(g) == section)
+            .collect();
+        for (goal, parent) in branches(&goals) {
+            // The two arrival references are shown at the top of their
+            // branches. Every other step connects to its direct parent.
+            let expected = goal
+                .path_parent()
+                .filter(|&p| !matches!(p, Nether | End) || p.section() != section);
+            assert_eq!(parent, expected, "{section} {goal:?}");
+        }
+        goals.len()
+    });
+    assert_eq!(sizes, [31, 0, 44, 31, 23, 9]);
+    assert_eq!(sizes.iter().sum::<usize>(), GOALS.len());
+}
+
+#[test]
 fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries() {
     use Goal::*;
     assert_eq!(
-        branches(&[Pack, Bench, Diamonds, Nether]),
+        branches(&[Pack, Bench, IronPick, Diamonds, Nether]),
         vec![
             (Pack, None),
             (Bench, None),
-            (Diamonds, Some(Bench)),
-            (Nether, None)
+            (IronPick, Some(Bench)),
+            (Diamonds, Some(IronPick)),
+            (Nether, Some(Bench))
         ]
     );
     let ctx = egui::Context::default();
@@ -550,20 +591,33 @@ fn paths_keep_descendants_visible_across_filtered_parents_and_section_boundaries
         remaining_only: true,
         ..Journal::default()
     };
+    let render = |p: &Progress, section: &str| {
+        draw(&ctx, egui::vec2(242., 4096.), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::game_app::theme::menu_style(ui);
+                journal.section_rows(ui, p, section);
+            });
+        })
+    };
     let mut p = Progress::default();
     p.award(Wood);
     p.award(Iron);
     for section in Goal::SECTIONS {
-        let labels = draw(&ctx, egui::vec2(320., 4096.), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                crate::game_app::theme::menu_style(ui);
-                journal.section_rows(ui, &p, section);
-            });
-        });
-        for g in GOALS.iter().filter(|g| g.section() == section) {
+        let labels = render(&p, section);
+        for entry in [Nether, End] {
+            let related = format!("Related · {} ({})", entry.title(), Bench.section());
+            assert_eq!(labels.contains(&related), entry.section() == section);
+        }
+        for g in GOALS.iter().filter(|&&g| path_section(g) == section) {
             let found = labels.iter().filter(|s| s.starts_with(g.title())).count();
             assert_eq!(found, usize::from(!p.has(*g) && !g.secret()), "{g:?}");
         }
+    }
+    for (entry, child) in [(Nether, Fortress), (End, DragonKill)] {
+        p.award(entry);
+        let labels = render(&p, entry.section());
+        assert!(!labels.iter().any(|s| s.contains(entry.title())));
+        assert!(labels.contains(&child.title().to_owned()));
     }
 }
 
@@ -658,7 +712,7 @@ fn checklists_wrap_at_phone_width_and_only_show_unfinished_components() {
         let labels = draw(&ctx, egui::vec2(242., 1200.), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 crate::game_app::theme::menu_style(ui);
-                goal_row(ui, p, g);
+                goal_row(ui, p, g, g.section());
             });
         });
         assert!(
