@@ -135,6 +135,12 @@ impl Observer {
         }
     }
 
+    pub(super) fn pushed_body(&self, w: &World) -> rustcraft_voxel::player::PlayerBody {
+        let mut body = self.body();
+        body.feet = w.pushed_feet(body);
+        body
+    }
+
     // Attraction is visual. Either hand can draw a creature's attention
     // without spending, transferring or otherwise using the item.
     fn offers(&self, accepts: impl FnMut(Stack) -> bool) -> bool {

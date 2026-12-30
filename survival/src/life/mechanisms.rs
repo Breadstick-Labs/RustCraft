@@ -656,7 +656,7 @@ impl Life {
         self.environment
             .advance_leaves(w, self.time, &mut self.machines);
         for body in active {
-            let pos = w.after_push(body.feet);
+            let pos = w.pushed_feet(body);
             self.environment
                 .leaf_contact(w, self.time, &self.machines, pos, body.pressure_body());
         }

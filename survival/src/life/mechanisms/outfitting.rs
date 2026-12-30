@@ -43,11 +43,10 @@ impl Life {
                             .any(|f| f.owner == p.owner && player_slot(f.stack) == Some(slot))
                 })
                 .filter_map(|p| {
-                    let feet = w.after_push(p.feet);
-                    p.body()
-                        .pressure_body()
-                        .intersects(feet, at, Block::Stone)
-                        .then_some((feet, p.owner))
+                    let body = p.pushed_body(w);
+                    body.pressure_body()
+                        .intersects(body.feet, at, Block::Stone)
+                        .then_some((body.feet, p.owner))
                 })
                 .min_by_key(|&(feet, owner)| wildlife::outlet_order(feet, owner))
         });
