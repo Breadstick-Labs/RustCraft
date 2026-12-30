@@ -110,6 +110,12 @@ Use a workstation to open its menu even when you are carrying a throwable item. 
 | End portal frame | In a Creative Overworld, stand in the middle of a clear 3×3 space. Face each side in turn and place three frames along that edge. Leave the four corners empty. Move out of the ring and add an Eye of Ender to each frame. If the portal stays closed, check the frame directions. |
 | Dragon egg | After the first dragon victory, use the egg on the exit fountain to move it to a nearby ledge. In Survival, starting to mine the egg also makes it try to teleport. It can move up or down by up to seven blocks. If it finds no landing, keep mining to collect it. Dig out space under the supporting block, put a torch below it, then remove the support. The falling egg breaks into a collectible item. |
 
+The same snow layer item makes both of these drifts. Use another layer on the top face to build up the drift.
+
+| One layer | Six layers |
+| --- | --- |
+| ![A thin sheet of snow in Studio](snow-one-layer.png) | ![Six layers of snow in Studio reach three quarters of a block](snow-six-layers.png) |
+
 A lower slab shades the soil directly below it even when its top is in full sun. Grass survives under an upper slab or a single snow layer. Two layers smother it. Place a torch beside a shelf to see its solid back block the light.
 
 ## Sounds and switches
