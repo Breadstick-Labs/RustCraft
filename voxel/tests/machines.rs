@@ -289,25 +289,35 @@ fn doors_gates_and_trapdoors_follow_live_dust_arms_at_the_lower_cell() {
 }
 
 #[test]
-fn only_wooden_trapdoors_read_the_wire_directly_below_them() {
+fn dust_does_not_power_new_devices_directly_above_it() {
     use Block::*;
     let lever = [14, 119, 8];
     let wire = [15, 119, 8];
-    let hatch = [15, 120, 8];
-    for entry in [Trapdoor, CopperTrapdoor, IronTrapdoor] {
+    let load = [15, 120, 8];
+    for entry in [
+        Trapdoor,
+        CopperTrapdoor,
+        IronTrapdoor,
+        NoteBlock,
+        Dispenser,
+        Piston,
+        StickyPiston,
+    ] {
         let (mut w, mut m) = (World::new(814), Machines::default());
         for [x, y, z] in [lever, wire] {
             place(&mut w, &mut m, [x, y - 1, z], Stone);
         }
         place(&mut w, &mut m, lever, Lever);
         place(&mut w, &mut m, wire, RedstoneWire);
-        place(&mut w, &mut m, hatch, entry);
+        place(&mut w, &mut m, load, entry);
+        let before = w.loaded_block(load);
         for tick in 0..=1 {
             assert!(m.interact(&mut w, lever, tick));
             m.tick(&mut w, tick);
-            let open = tick == 0 && entry == Trapdoor;
-            assert_eq!(m.adjacent(&mut w, hatch), 15 * u8::from(open));
-            assert_eq!(w.loaded_block(hatch).unwrap().is_open_trapdoor(), open);
+            assert_eq!(m.signal(wire), if tick == 0 { 15 } else { 0 });
+            assert_eq!(m.adjacent(&mut w, load), 0, "{entry:?}");
+            assert_eq!(m.signal(load), 0, "{entry:?}");
+            assert_eq!(w.loaded_block(load), before);
         }
     }
 }

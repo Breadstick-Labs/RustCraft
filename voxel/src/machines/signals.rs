@@ -460,9 +460,10 @@ impl Machines {
                 }
             }
             29 | 33 => {
+                let receiver = self.nodes.get(&p);
                 let directly_powered = NEIGHBORS
                     .into_iter()
-                    .any(|d| d != facing && self.power(w, offset(p, d, 1), p) != 0);
+                    .any(|d| d != facing && self.input_power(w, p, d, receiver) != 0);
                 if directly_powered || self.upper_powered(w, p) {
                     15
                 } else {
