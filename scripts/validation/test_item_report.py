@@ -327,6 +327,26 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid source tiles"):
             self.check()
 
+    def test_kelp_and_seagrass_items_share_the_water_source_day_and_night(self):
+        for group in ("items", "night"):
+            for row, key in zip(self.manifest[group], ("4279:0", "4282:0")):
+                row["key"] = key
+                row["tiles"].update(procedural="textures::ocean", water=28)
+        self.write()
+        (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
+        self.assertEqual(self.check(), 0)
+        self.manifest["tile_sha256"]["terrain:28"] = "e"*64
+        self.assertEqual(self.check(), 1)
+        html = (self.new / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count('"panes": ["source"]'), 4)
+        kelp = self.manifest["items"][0]
+        for bad in (dict(kelp, key="4281:0"), dict(kelp, key="4279:1"),
+                    dict(kelp, tiles=dict(kelp["tiles"], water=999)),
+                    dict(kelp, tiles=dict(kelp["tiles"], water="28")),
+                    dict(kelp, tiles=dict(kelp["tiles"], procedural="textures::flora"))):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+                report.validate_tiles(bad, "items", self.manifest["tile_sha256"])
+
     def test_variant_row_is_optional_for_old_baselines_and_checked_when_present(self):
         data = self.manifest
         data["variants_sha256"] = "c"*64
