@@ -39,7 +39,12 @@ impl Life {
         if let Some((_, blanks)) = self.copy_source(actor) {
             return Stack::checked(845, 0, blanks);
         }
-        self.map_to_extend(actor, actor.journey.dimension)
+        let grid = match actor.station {
+            Station::Table(_) => &actor.pack.grid.slots,
+            Station::Crafter(p, _) => &self.automation.get(&p).filter(|d| d.crafter)?.slots,
+            _ => return None,
+        };
+        self.map_to_extend(grid, actor.journey.dimension)
     }
 
     pub(in crate::life) fn try_book_copy(

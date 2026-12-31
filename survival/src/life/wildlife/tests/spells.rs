@@ -111,6 +111,84 @@ fn a_glass_wall_near_target_substitution_or_a_lost_tick_cancels_the_lock() {
     }
 }
 #[test]
+fn a_second_hit_cannot_redirect_a_warden_or_restart_the_sonic_windup() {
+    let (mut l, mut w) = arena();
+    l.rules.difficulty = Difficulty::Normal;
+    let id = add(&mut l, Warden, 0, 0);
+    let (mut a, p) = player(7, 10);
+    let (mut b, mut q) = player(8, -10);
+    cover(&mut w, Block::Stone);
+    l.alarm(id, a.owner, p.feet);
+    for t in 1..=236 {
+        l.entities.iter_mut().find(|e| e.id == id).unwrap().at = point(0, 0);
+        if t == 211 {
+            assert!(matches!(pose(&l, id), MobSignal::Draw(_)));
+            q.feet = point(0, 2);
+            let health = mob(&l, id).health;
+            l.act(
+                &mut w,
+                &mut b,
+                Aim {
+                    feet: q.feet,
+                    direction: [0., 0., -1.],
+                    ..aim(0.)
+                },
+                true,
+                Some(Command::Attack),
+            );
+            assert!(mob(&l, id).health < health);
+        }
+        if t == 212 {
+            q.feet = point(-10, 0);
+            reload(&mut l);
+        }
+        let mut players = [(&a, &p), (&b, &q)];
+        if t % 2 == 0 {
+            players.reverse();
+        }
+        l.tick_players(&mut w, players);
+        assert_eq!(
+            l.brains[&id].plan.focus,
+            Some(brain::Focus::Player(a.owner))
+        );
+        if t >= 211 {
+            assert_eq!(pose(&l, id) == MobSignal::Strike(0), t == 236);
+        }
+    }
+    l.tick_actor(&mut w, &mut b, q.feet, false);
+    l.tick_actor(&mut w, &mut a, p.feet, false);
+    assert_eq!((a.vitals.health, b.vitals.health), (10, 20));
+
+    l.tick_players(&mut w, [(&b, &q)]);
+    assert_eq!(
+        l.brains[&id].plan.focus,
+        Some(brain::Focus::Player(b.owner))
+    );
+}
+
+#[test]
+fn a_creative_hit_does_not_provoke_a_warden_after_a_mode_change() {
+    use crate::progress::Mode;
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Warden, 0, 0);
+    let (a, p) = player(3, 10);
+    let (mut b, q) = player(4, -10);
+    b.mode = Mode::Creative;
+    l.alarm(id, a.owner, p.feet);
+    l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+    l.alarm(id, b.owner, q.feet);
+    l.tick_players(&mut w, [(&b, &q), (&a, &p)]);
+    assert_eq!(
+        l.brains[&id].plan.focus,
+        Some(brain::Focus::Player(a.owner))
+    );
+    reload(&mut l);
+    b.mode = Mode::Survival;
+    l.tick_players(&mut w, [(&b, &q)]);
+    assert_eq!(l.brains[&id].plan.focus, None);
+}
+
+#[test]
 fn a_warden_sonic_release_bypasses_cover_guard_and_armor_only_in_range() {
     for x in [14.99, 15.] {
         let (mut l, mut w) = arena();
