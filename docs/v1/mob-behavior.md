@@ -15,6 +15,8 @@ In multiplayer the host decides what each creature can see, who it follows and w
 | Mooshroom | Feed a brown mooshroom a flower, then use a bowl for suspicious stew. Milking leaves the flower effect for the next bowl. Shearing turns it into a cow. |
 | Nautilus | A wild adult can rush an attacker or hunt a pufferfish. Interacting with a wild nautilus keeps it in the world even if you move away. A lead alone does not tame it. |
 | Panda | Drop bamboo or cake near a free adult. Watch it approach the food and stop to eat. |
+| Fox | A fox can sleep near a player it trusts. Another visitor can still wake it, even behind a wall. On Peaceful it ignores passing players. |
+| Hoglin | Watch from Creative as a calf spots an adult five to sixteen blocks away. An idle calf follows the nearest visible adult and stops within four blocks. Danger takes priority. |
 | Piglin | Drop a gold ingot to barter. Adults and young piglins also pocket whole piles of gold nuggets without paying a reward. They keep up to eight stacks, toss back excess nuggets and drop the stored stacks on death or conversion. A hungry piglin with a free slot can pick up a raw or cooked porkchop. You can still hand an adult an ingot when mob griefing is off. |
 | Dolphin | Row a boat or ride a nautilus past a dolphin. It can catch up and swim ahead while you keep moving. |
 | Allay | Give it a sample to start collecting matching items. Turning off mob griefing stops new pickups. It can still deliver what it already carries. |
@@ -28,6 +30,8 @@ In multiplayer the host decides what each creature can see, who it follows and w
 | Villager | Gather by day, seek nearby cover or return home at night, and flee visible threats. After a successful raid defense, stay in sight of a villager during the day. A villager can walk over and toss you a gift. The profession affects what you receive. |
 | Snow golem | Patrol near the construction site, leave snow and back away while throwing snowballs at visible enemies. |
 | Zombie | Pursue a visible player or a closer villager. Seek nearby shade in sunlight. |
+| Warden | Once the Warden has a target, another player cannot redirect its sonic attack by hitting it. If the target leaves, the Warden can turn toward the other attacker. |
+| Phantom | Duck behind cover during a dive. The phantom checks whether it can still see you at the moment of the bite. If the cover blocks its view, it breaks off the pass. |
 | Frostbite | A close hit can freeze you. It takes a second and a half to swing again. Back up five blocks and it can start throwing ice balls while it recovers. |
 | Skeleton | Move sideways at bow range, retreat at close range and seek shade. |
 | Creeper | Approach, stop to prime, and cool down if sight breaks. Charging by lightning increases blast power. |

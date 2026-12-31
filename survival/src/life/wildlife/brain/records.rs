@@ -27,6 +27,7 @@ impl Brain {
         let residents = [
             self.defend.map(|(id, _)| id),
             self.protect.map(|(id, _)| id),
+            self.herd.as_ref().and_then(|h| h.adult),
             self.piglin
                 .as_ref()
                 .and_then(|b| b.retreat)
