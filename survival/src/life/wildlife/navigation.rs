@@ -384,6 +384,10 @@ impl Navigation {
         Some(before)
     }
 
+    pub(super) fn waiting_for_route(&self, now: u64) -> bool {
+        self.route.is_empty() && self.retry_at > now
+    }
+
     pub(super) fn clear_route(&mut self) {
         self.route.clear();
         self.retry_at = 0;

@@ -14,7 +14,9 @@ impl Life {
         let mut products = Vec::new();
         let mut selected = None;
         if crafter {
-            if let Some(result) = crafter_result(&slots) {
+            if let Some(result) =
+                crafter_result(&slots).or_else(|| self.enlarge_in_crafter(w, &slots))
+            {
                 products.push(result);
                 products.extend(
                     slots
