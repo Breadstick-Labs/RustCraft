@@ -984,7 +984,7 @@ impl Brain {
         w: &mut World,
         e: &Entity,
         actor: &mut Explorer,
-        feet: Point,
+        (feet, player): (Point, Option<&Player>),
         now: u64,
         combat: (
             &splash::Alchemy,
@@ -1040,7 +1040,7 @@ impl Brain {
         if spear.is_none()
             && (now < self.next_attack
                 || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
-                || self.kind != Creature::Vex
+                || !matches!(self.kind, Creature::Vex | Creature::Phantom)
                     && !clear_line(
                         w,
                         above(
@@ -1067,6 +1067,15 @@ impl Brain {
                     ))
         {
             return (false, None);
+        }
+        if self.kind == Creature::Phantom {
+            let eye = player.map_or_else(
+                || above(feet, actor.eye_height(false)),
+                |p| actor.aiming_player(p).eye().to_array(),
+            );
+            if !self.sweep_sight(w, e, eye) {
+                return (false, None);
+            }
         }
         // A push-only contact must not gain damage from a strength
         // effect or spend the defender's shield/armor durability.
