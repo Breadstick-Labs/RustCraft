@@ -189,6 +189,7 @@ fn only_a_crafter_pulse_can_enlarge_a_map_and_each_pulse_gets_one_sheet() {
     command(&mut l, &mut w, &mut a, P, Command::Use);
     assert!(matches!(a.station, Station::Crafter(..)));
     let player = Player::from_pose(aim(P).feet, 0., 0., 0);
+    let before = a.pack.items.clone();
     for cmd in [
         Command::TakeOutput(Slot::CraftResult),
         Command::QuickMove(Slot::CraftResult),
@@ -198,6 +199,7 @@ fn only_a_crafter_pulse_can_enlarge_a_map_and_each_pulse_gets_one_sheet() {
         assert_eq!(view.paper_result, Some(source));
         command(&mut l, &mut w, &mut a, P, cmd);
         assert!(a.pack.cursor.is_none());
+        assert_eq!(a.pack.items, before);
         assert_eq!(l.automation[&P].slots, items);
         assert_eq!(l.atlas.next_sheet(), Some(next));
     }
@@ -242,10 +244,8 @@ fn a_crafter_rechecks_the_survey_and_paper_before_spending_either() {
     let mut id = 0;
     l.atlas.survey(&w, &mut id, [15, 4]);
     let locked = l.atlas.fork(id, true).unwrap();
-    let mut widest = id;
-    while let Some(larger) = l.atlas.fork(widest, false) {
-        widest = larger;
-    }
+    let widest = l.atlas.fork(id, false).unwrap();
+    assert!(!l.atlas.can_zoom(widest));
     let next = l.atlas.next_sheet().unwrap();
     let source = Stack::chart(id, Overworld);
     for invalid in [
