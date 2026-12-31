@@ -12,6 +12,8 @@ pub struct WindowSmoke {
     title_frames: u32,
     waiting: u32,
     directory: Option<PathBuf>,
+    scenic: bool,
+    capture_tick: u32,
     requested_world: bool,
     captured_title: bool,
     captured_world: bool,
@@ -19,31 +21,62 @@ pub struct WindowSmoke {
 
 impl WindowSmoke {
     pub fn new() -> Self {
+        let scene = env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
+        let directory = env::var_os("RUSTCRAFT_PREVIEW_DIR").map(PathBuf::from);
+        Self::for_scene(&scene, directory)
+    }
+
+    fn for_scene(scene: &str, directory: Option<PathBuf>) -> Self {
         Self {
             frame: 0,
             demo_frames: 0,
-            demo: matches!(
-                env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
-                Ok("demo" | "pickups")
-            ),
-            pickups: env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("pickups"),
+            demo: matches!(scene, "demo" | "pickups"),
+            pickups: scene == "pickups",
             // First sampled frame at 30 fps, independent of the PNG numbering.
             title_start: env::var("RUSTCRAFT_PREVIEW_TITLE_START")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0),
             waiting: 0,
-            mining: env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("mining"),
+            mining: scene == "mining",
             title_frames: env::var("RUSTCRAFT_PREVIEW_TITLE_FRAMES")
                 .ok()
                 .and_then(|v| v.parse::<u32>().ok())
                 .unwrap_or(0)
                 .min(1800),
-            directory: env::var_os("RUSTCRAFT_PREVIEW_DIR").map(PathBuf::from),
+            scenic: matches!(
+                scene,
+                "irrigation"
+                    | "irrigation-side"
+                    | "wheat"
+                    | "character"
+                    | "builder"
+                    | "cabin"
+                    | "palette"
+                    | "interior"
+                    | "inventory"
+                    | "outfit"
+            ),
+            capture_tick: if matches!(scene, "end" | "archery") {
+                75
+            } else {
+                30
+            },
+            directory,
             requested_world: false,
             captured_title: false,
             captured_world: false,
         }
+    }
+
+    // Hold a still while the renderer finishes the horizon. Otherwise growth
+    // and fluid updates can keep rebuilding nearby meshes for the whole shot.
+    pub fn hold_scene(&self, tick: u32) -> bool {
+        self.directory.is_some() && self.scenic && tick >= self.capture_tick
+    }
+
+    fn ready(&self, tick: u32, terrain_ready: bool) -> bool {
+        tick >= self.capture_tick && (!self.scenic || terrain_ready)
     }
 
     // Advance by exactly one frame, independent of PNG compression and display
@@ -116,33 +149,7 @@ impl WindowSmoke {
                     "title",
                 )));
             }
-            let capture_tick = if matches!(
-                env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
-                Ok("end" | "archery")
-            ) {
-                75
-            } else {
-                30
-            };
-            // Scenic previews should include the distant terrain. Preserve
-            // short timing windows for scenes with scripted actions.
-            let scenic = matches!(
-                env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
-                Ok("irrigation"
-                    | "irrigation-side"
-                    | "wheat"
-                    | "character"
-                    | "builder"
-                    | "cabin"
-                    | "palette"
-                    | "interior"
-                    | "inventory"
-                    | "outfit")
-            );
-            if tick.is_some_and(|t| t >= capture_tick)
-                && !self.requested_world
-                && (!scenic || terrain_ready)
-            {
+            if !self.requested_world && tick.is_some_and(|t| self.ready(t, terrain_ready)) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
                     "explore",
                 )));
@@ -314,4 +321,54 @@ pub fn fieldcraft(
 pub fn app_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("valid embedded RustCraft icon")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Exercise the real screenshot request without writing a framebuffer.
+    fn requests_world(shot: &mut WindowSmoke, tick: u32, terrain_ready: bool) -> bool {
+        shot.title_frames = 0;
+        let output = egui::Context::default().run(Default::default(), |ctx| {
+            assert!(!shot.frame(ctx, Some(tick), true, terrain_ready));
+        });
+        output.viewport_output.values().any(|viewport| {
+            viewport
+                .commands
+                .iter()
+                .any(|cmd| matches!(cmd, egui::ViewportCommand::Screenshot(_)))
+        })
+    }
+
+    #[test]
+    fn scenic_previews_hold_the_subject_until_the_horizon_is_ready() {
+        for scene in ["wheat", "irrigation-side", "inventory", "cabin"] {
+            let mut shot = WindowSmoke::for_scene(scene, Some(PathBuf::new()));
+            assert!(!shot.hold_scene(29));
+            assert!(!requests_world(&mut shot, 29, true));
+            assert!(shot.hold_scene(30));
+            assert!(!requests_world(&mut shot, 30, false));
+            assert!(requests_world(&mut shot, 30, true));
+            assert!(!requests_world(&mut shot, 30, true));
+            assert!(shot.hold_scene(33));
+        }
+        assert!(!WindowSmoke::for_scene("wheat", None).hold_scene(30));
+    }
+
+    #[test]
+    fn action_previews_keep_their_timing_even_without_distant_terrain() {
+        for (scene, tick) in [
+            ("motion", 30),
+            ("mining", 30),
+            ("hand-278", 30),
+            ("archery", 75),
+            ("end", 75),
+        ] {
+            let mut shot = WindowSmoke::for_scene(scene, Some(PathBuf::new()));
+            assert!(!requests_world(&mut shot, tick - 1, true));
+            assert!(requests_world(&mut shot, tick, false));
+            assert!(!shot.hold_scene(tick));
+        }
+    }
 }

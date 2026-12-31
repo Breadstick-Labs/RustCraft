@@ -60,6 +60,8 @@ Terrain packs still use a **256 × 384** PNG with 16-pixel tiles. The game deriv
 
 Search for `#10563` in Studio and press **U** to inspect a sculk vein from below. You should see the same branching threads through the back of the layer. Try `#10565` for a vein on the ceiling.
 
+To check all eight wheat stages in the game, [repeat a desktop capture](creative-visuals.md#repeat-a-capture) with `RUSTCRAFT_PREVIEW_SCENE` set to `wheat` and `RUSTCRAFT_PREVIEW_DIR` set to a fresh folder. The camera holds the field still while the horizon loads. In `explore.png`, follow the front row from the first green shoots on the left to the ripe heads on the right.
+
 The book above the enchantment table, the boat’s oars and the bed frame are moving or separate model parts. A terrain tile alone cannot reposition them. Check the book edge-on and the boat with a rider before adjusting their shading.
 
 ## Inventory, hand and particles

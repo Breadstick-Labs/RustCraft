@@ -110,9 +110,14 @@ impl Desktop {
     }
 
     pub(super) fn play(&mut self, ctx: &egui::Context, dt: f32) {
-        if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
-            self.demo_frame(ctx);
-            return;
+        if let Some(smoke) = &self.smoke {
+            if smoke.demo {
+                self.demo_frame(ctx);
+                return;
+            }
+            if smoke.hold_scene(self.tick) {
+                return;
+            }
         }
         let actions = ctx.input(|i| self.input.actions(i, &self.prefs));
         let ui_action = |a| {
