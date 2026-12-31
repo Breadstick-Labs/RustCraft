@@ -30,6 +30,7 @@ In multiplayer the host decides what each creature can see, who it follows and w
 | Villager | Gather by day, seek nearby cover or return home at night, and flee visible threats. After a successful raid defense, stay in sight of a villager during the day. A villager can walk over and toss you a gift. The profession affects what you receive. |
 | Snow golem | Patrol near the construction site, leave snow and back away while throwing snowballs at visible enemies. |
 | Zombie | Pursue a visible player or a closer villager. Seek nearby shade in sunlight. |
+| Warden | Once the Warden has a target, another player cannot redirect its sonic attack by hitting it. If the target leaves, the Warden can turn toward the other attacker. |
 | Phantom | Duck behind cover during a dive. The phantom checks whether it can still see you at the moment of the bite. If the cover blocks its view, it breaks off the pass. |
 | Frostbite | A close hit can freeze you. It takes a second and a half to swing again. Back up five blocks and it can start throwing ice balls while it recovers. |
 | Skeleton | Move sideways at bow range, retreat at close range and seek shade. |
