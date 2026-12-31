@@ -18,6 +18,7 @@ In multiplayer the host decides what each creature can see, who it follows and w
 | Piglin | Drop a gold ingot to barter. Adults and young piglins also pocket whole piles of gold nuggets without paying a reward. They keep up to eight stacks, toss back excess nuggets and drop the stored stacks on death or conversion. A hungry piglin with a free slot can pick up a raw or cooked porkchop. You can still hand an adult an ingot when mob griefing is off. |
 | Dolphin | Row a boat or ride a nautilus past a dolphin. It can catch up and swim ahead while you keep moving. |
 | Allay | Give it a sample to start collecting matching items. Turning off mob griefing stops new pickups. It can still deliver what it already carries. |
+| Foals and young llamas | A growing animal can step away from a fence. If a wall, player or another animal leaves too little space, it stays young until the way is clear. |
 | Llama | Lead one animal to form a caravan. Watch the others fall in behind it. |
 | Goat | A charging goat can knock an armor stand aside when mob griefing is on. The equipment travels with the stand. |
 | Turtle | A lightning strike kills an exposed turtle. An adult struck this way can leave a bowl. |
@@ -27,6 +28,7 @@ In multiplayer the host decides what each creature can see, who it follows and w
 | Villager | Gather by day, seek nearby cover or return home at night, and flee visible threats. After a successful raid defense, stay in sight of a villager during the day. A villager can walk over and toss you a gift. The profession affects what you receive. |
 | Snow golem | Patrol near the construction site, leave snow and back away while throwing snowballs at visible enemies. |
 | Zombie | Pursue a visible player or a closer villager. Seek nearby shade in sunlight. |
+| Frostbite | A close hit can freeze you. It takes a second and a half to swing again. Back up five blocks and it can start throwing ice balls while it recovers. |
 | Skeleton | Move sideways at bow range, retreat at close range and seek shade. |
 | Creeper | Approach, stop to prime, and cool down if sight breaks. Charging by lightning increases blast power. |
 | Spider | Stay calm by day unless attacked. Pursue at night and climb walls. |
