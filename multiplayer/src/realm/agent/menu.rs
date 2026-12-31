@@ -403,10 +403,15 @@ pub(super) fn panel(
                     .filter(|i| mask & (1 << (i - 1)) != 0)
                     .collect::<Vec<_>>()
             );
-            let preview = life
-                .viewer_storage(actor)
-                .and_then(|s| rustcraft_survival::life::crafter_result(&s));
-            result["result"] = json!(label(preview));
+            // A zoom preview carries the source sheet, not the new sheet number.
+            result["result"] = if life.paper_result(actor).is_some() {
+                json!("Enlarged map")
+            } else {
+                let preview = life
+                    .viewer_storage(actor)
+                    .and_then(|s| rustcraft_survival::life::crafter_result(&s));
+                json!(label(preview))
+            };
             "crafter"
         }
         Station::ChestCart(id) => {

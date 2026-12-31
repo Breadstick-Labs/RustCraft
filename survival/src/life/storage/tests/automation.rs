@@ -172,6 +172,112 @@ fn short_pulse_survives_reload_crafts_once_and_returns_all_buckets_after_cake() 
 }
 
 #[test]
+fn only_a_crafter_pulse_can_enlarge_a_map_and_each_pulse_gets_one_sheet() {
+    use crate::travel::Dimension::Overworld;
+    let (mut l, mut w, mut a) = (Life::default(), World::new(91), Explorer::default());
+    place(&mut l, &mut w, P, Block::Crafter);
+    place(&mut l, &mut w, Q, Block::Chest);
+    let mut id = 0;
+    l.atlas.survey(&w, &mut id, [15, 4]);
+    let original = l.atlas.preview(id).unwrap();
+    let source = Stack::chart(id, Overworld);
+    let next = l.atlas.next_sheet().unwrap();
+    let mut items = [stack(339, 2); 9];
+    items[4] = Some(Stack { count: 2, ..source });
+    l.automation.get_mut(&P).unwrap().slots = items;
+
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert!(matches!(a.station, Station::Crafter(..)));
+    let player = Player::from_pose(aim(P).feet, 0., 0., 0);
+    let before = a.pack.items.clone();
+    for cmd in [
+        Command::TakeOutput(Slot::CraftResult),
+        Command::QuickMove(Slot::CraftResult),
+    ] {
+        let view = l.book_view(&a, &player);
+        assert!(view.valid());
+        assert_eq!(view.paper_result, Some(source));
+        command(&mut l, &mut w, &mut a, P, cmd);
+        assert!(a.pack.cursor.is_none());
+        assert_eq!(a.pack.items, before);
+        assert_eq!(l.automation[&P].slots, items);
+        assert_eq!(l.atlas.next_sheet(), Some(next));
+    }
+    command(&mut l, &mut w, &mut a, P, Command::Close);
+    place(&mut l, &mut w, POWER, Block::RedstoneBlock);
+    step(&mut l, &mut w, 4);
+    assert_eq!(l.atlas.next_sheet(), Some(next));
+    reload(&mut l, &mut w);
+    step(&mut l, &mut w, 12);
+    let mut expected = [None; 27];
+    expected[0] = Some(Stack::chart(next, Overworld));
+    assert_eq!(l.chest(Q), Some(&expected));
+    assert_eq!(l.atlas.preview(next).unwrap().0, original.0 + 1);
+    assert_eq!(l.atlas.next_sheet(), Some(next + 1));
+    assert_eq!(
+        l.automation[&P].slots,
+        items.map(|s| s.map(|s| Stack { count: 1, ..s }))
+    );
+
+    // A full container sends the new map out into the world exactly once.
+    place(&mut l, &mut w, POWER, Block::Air);
+    step(&mut l, &mut w, 2);
+    l.environment.chests.insert(Q, [stack(1, 64); 27]);
+    place(&mut l, &mut w, POWER, Block::RedstoneBlock);
+    step(&mut l, &mut w, 12);
+    reload(&mut l, &mut w);
+    assert_eq!(drops(&l, 358), [Stack::chart(next + 1, Overworld)]);
+    assert_eq!(l.atlas.next_sheet(), Some(next + 2));
+    assert_eq!(l.atlas.preview(id).unwrap(), original);
+    assert_eq!(l.automation[&P].slots, [None; 9]);
+}
+
+#[test]
+fn a_crafter_rechecks_the_survey_and_paper_before_spending_either() {
+    use crate::travel::Dimension::{Nether, Overworld};
+    let (mut l, mut w) = (Life::default(), World::new(91));
+    place(&mut l, &mut w, P, Block::Crafter);
+    let a = Explorer {
+        station: Station::Crafter(P, 0),
+        ..Default::default()
+    };
+    let mut id = 0;
+    l.atlas.survey(&w, &mut id, [15, 4]);
+    let locked = l.atlas.fork(id, true).unwrap();
+    let widest = l.atlas.fork(id, false).unwrap();
+    assert!(!l.atlas.can_zoom(widest));
+    let next = l.atlas.next_sheet().unwrap();
+    let source = Stack::chart(id, Overworld);
+    for invalid in [
+        Stack::one(358),
+        Stack::chart(id, Nether),
+        Stack::chart(locked, Overworld),
+        Stack::chart(widest, Overworld),
+        Stack::chart(next, Overworld),
+        Stack::one(820).mark_map([8, 8]).unwrap(),
+        source,
+    ] {
+        let mut items = [stack(339, 1); 9];
+        items[4] = Some(invalid);
+        l.automation.get_mut(&P).unwrap().slots = items;
+        place(&mut l, &mut w, POWER, Block::RedstoneBlock);
+        step(&mut l, &mut w, 1);
+        if invalid == source {
+            assert_eq!(l.paper_result(&a), Some(source));
+            items[0] = None;
+            l.automation.get_mut(&P).unwrap().slots = items;
+        }
+        assert_eq!(l.paper_result(&a), None);
+        step(&mut l, &mut w, 11);
+        assert_eq!(l.automation[&P].slots, items);
+        assert_eq!(l.atlas.next_sheet(), Some(next));
+        assert!(drops(&l, 358).is_empty());
+        place(&mut l, &mut w, POWER, Block::Air);
+        step(&mut l, &mut w, 2);
+    }
+}
+
+#[test]
 fn cake_crafter_fills_the_last_bucket_stack_and_spills_only_the_excess() {
     let (mut l, mut w) = (Life::default(), World::new(91));
     place(&mut l, &mut w, P, Block::Crafter);
