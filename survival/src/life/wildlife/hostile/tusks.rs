@@ -250,8 +250,16 @@ impl Brain {
             // A second adult crossing the path cannot steal a walk in progress.
             let adult =
                 s.closest_matching(ACTIVE_RADIUS, Some(Hoglin), |m| !m.young && m.id == id)?;
-            if dist(me.at, adult.at) <= 4. * 4. {
-                return Some(Plan::wait(Goal::Rest, me.at).until(s.now + 1));
+            // Keep a detour around a corner, but release a guide hidden
+            // behind a wall once the navigator has no path to follow.
+            if self.navigation.waiting_for_route(s.now)
+                && !terrain::loaded_sight(
+                    w,
+                    above(me.at, me.eye_height()),
+                    above(adult.at, adult.eye_height()),
+                )
+            {
+                return None;
             }
             adult
         } else {
@@ -267,6 +275,14 @@ impl Brain {
             }
             adult
         };
+        // The sensor measures in three dimensions. The ground navigator
+        // can finish the walk while the two hoglins stand on different steps.
+        let mut plan = Plan::go(Goal::Follow, adult.at, CHARGE_SPEED * 0.6)
+            .within(4.)
+            .until(s.now + 1);
+        if plan.reached(me.at) {
+            return following.map(|_| Plan::wait(Goal::Rest, me.at).until(s.now + 1));
+        }
         self.herd.get_or_insert_with(Default::default).adult = Some(adult.id);
         self.attention.get_or_insert_with(Default::default).face(
             s,
@@ -276,20 +292,15 @@ impl Brain {
         // Track the adult with the head every tick. Refresh the route once
         // its block has moved more than two blocks from the last destination.
         let block = |p: Point| p.map(f32::floor);
-        let destination = if following.is_none()
+        if following.is_none()
             || self.plan.reached(me.at)
             || dist(block(adult.at), block(self.plan.destination)) > 4.
         {
             self.navigation.clear_route();
-            adult.at
         } else {
-            self.plan.destination
-        };
-        Some(
-            Plan::go(Goal::Follow, destination, CHARGE_SPEED * 0.6)
-                .within(4.)
-                .until(s.now + 1),
-        )
+            plan.destination = self.plan.destination;
+        }
+        Some(plan)
     }
 
     pub(in crate::life::wildlife) fn tusk_hit(&mut self, now: u64, young: bool, at: Point) {
