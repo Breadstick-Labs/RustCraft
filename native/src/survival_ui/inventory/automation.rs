@@ -31,12 +31,17 @@ pub(super) fn show(
         });
     }
     if disabled.is_some() {
-        let result = rustcraft_survival::life::crafter_result(slots).or(actor.books.paper_result);
+        let result = actor
+            .books
+            .paper_result
+            .or_else(|| rustcraft_survival::life::crafter_result(slots));
         let rect = layout.rect(129., 14., 26., 26.);
         let center = rect.center();
         layout.arrow(ui, 91., 18., 0.);
         let preview = ui.interact(rect, ui.id().with("preview"), egui::Sense::click());
-        if let Some(stack) = result {
+        if actor.books.paper_result.is_some() {
+            tooltip::hint(&preview, "Enlarged map · Requires a redstone pulse", false);
+        } else if let Some(stack) = result {
             tooltip::item(&preview, stack, "Requires a redstone pulse", false);
         } else {
             let grid = rustcraft_survival::CraftGrid {
