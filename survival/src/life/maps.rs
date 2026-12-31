@@ -245,11 +245,11 @@ impl Life {
         }
     }
 
-    pub(super) fn map_to_extend(&self, actor: &Explorer, dimension: Dimension) -> Option<Stack> {
-        if !matches!(actor.station, Station::Table(_)) {
-            return None;
-        }
-        let grid = &actor.pack.grid.slots;
+    pub(super) fn map_to_extend(
+        &self,
+        grid: &[Option<Stack>; 9],
+        dimension: Dimension,
+    ) -> Option<Stack> {
         let source = grid[4]?;
         let sheet = local_map(source, dimension)?;
         for (index, slot) in grid.iter().enumerate() {
@@ -262,14 +262,30 @@ impl Life {
             .then_some(Stack { count: 1, ..source })
     }
 
+    /// Only the pulse that consumes the paper can allocate a sheet.
+    /// A full output container ejects the result like any other craft.
+    pub(super) fn enlarge_in_crafter(
+        &mut self,
+        world: &World,
+        grid: &[Option<Stack>; 9],
+    ) -> Option<Stack> {
+        let dimension = Dimension::of(world);
+        let source = self.map_to_extend(grid, dimension)?;
+        let sheet = self.atlas.fork(source.meta as u16, false)?;
+        Some(Stack::chart(sheet, dimension))
+    }
+
     pub(super) fn try_extend_map(
         &mut self,
         world: &World,
         actor: &mut Explorer,
         to: Target,
     ) -> bool {
+        if !matches!(actor.station, Station::Table(_)) {
+            return false;
+        }
         let dimension = Dimension::of(world);
-        let Some(source) = self.map_to_extend(actor, dimension) else {
+        let Some(source) = self.map_to_extend(&actor.pack.grid.slots, dimension) else {
             return false;
         };
         if actor.vitals.health == 0 || actor.journey.ending == crate::encounter::Ending::Reading {

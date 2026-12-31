@@ -31,7 +31,7 @@ pub(super) fn show(
         });
     }
     if disabled.is_some() {
-        let result = rustcraft_survival::life::crafter_result(slots);
+        let result = rustcraft_survival::life::crafter_result(slots).or(actor.books.paper_result);
         let rect = layout.rect(129., 14., 26., 26.);
         let center = rect.center();
         layout.arrow(ui, 91., 18., 0.);
