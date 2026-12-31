@@ -33,7 +33,7 @@ Look for an explorer map in an abandoned camp or trade with a cartographer. Worl
 
 In a world with landmarks, use the explorer map in the Overworld to mark a destination. If the survey finds nothing nearby, travel farther and try again. Hold the marked map to follow the marker and distance. North is up. Place a marked map and a blank map in a cartography table. The two resulting maps share a destination, so you can keep one and give the other to a friend.
 
-In either crafting grid, combine a marked explorer map or a filled survey map with one or more blank maps. You get the original and one copy per blank slot. To zoom out, surround an unlocked survey map with eight pieces of paper at a crafting table. Do this in the dimension you surveyed. You can also use one sheet of paper at a cartography table.
+In either crafting grid, combine a marked explorer map or a filled survey map with one or more blank maps. You get the original and one copy per blank slot. To zoom out, surround an unlocked survey map with eight pieces of paper at a crafting table or in a Crafter. Do this in the dimension you surveyed. A Crafter makes one larger map per pulse. If the output chest is full, the map drops outside. You can also use one sheet of paper at a cartography table.
 
 Use a filled survey map on a banner to mark the spot in the banner’s base color. Use the same map on the same banner again to clear the mark. Copies of the map share up to 256 markers. Leave a little space inside the map border. Nearby flags may overlap on the small display. Zooming out starts a new sheet without the flags.
 

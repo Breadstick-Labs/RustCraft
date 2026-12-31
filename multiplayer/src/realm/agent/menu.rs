@@ -399,7 +399,8 @@ pub(super) fn panel(
             );
             let preview = life
                 .viewer_storage(actor)
-                .and_then(|s| rustcraft_survival::life::crafter_result(&s));
+                .and_then(|s| rustcraft_survival::life::crafter_result(&s))
+                .or_else(|| life.paper_result(actor));
             result["result"] = json!(label(preview));
             "crafter"
         }
