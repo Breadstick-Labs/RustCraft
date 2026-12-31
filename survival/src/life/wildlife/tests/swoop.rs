@@ -125,6 +125,89 @@ fn scan_includes_high_corners_and_a_dive_keeps_its_visible_owner_outside_the_box
 }
 
 #[test]
+fn a_phantom_rechecks_the_eyes_at_contact_and_breaks_off_behind_a_pane() {
+    for (layers, sneak, hits) in [(1, false, true), (1, true, false), (3, false, false)] {
+        let (mut l, mut w) = arena();
+        l.rules.difficulty = Difficulty::Normal;
+        let (mut a, mut p) = player(7, 2);
+        p.feet[0] = 2.8625;
+        l.entity([1.9875, Y as f32 + 0.2, 0.5], Body::Creature(Phantom), 20);
+        let id = l.next_id;
+        for _ in 0..10 {
+            l.tick_players(&mut w, [(&a, &p)]);
+        }
+        assert_eq!(pose(&l, id), MobSignal::Follow);
+        assert!(l.brains[&id].contact_range(mob(&l, id), p.feet, l.time));
+        l.brains.get_mut(&id).unwrap().next_attack = l.time;
+
+        // Put the pane between the two bodies after target selection.
+        // The standing eye ray just clears its near edge. Crouching lowers it.
+        for y in Y..Y + layers {
+            for z in -1..=1 {
+                w.set(2, y, z, Block::GlassPane);
+            }
+        }
+        p.sneaking = sneak;
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        let health = if hits { 18 } else { 20 };
+        assert_eq!(a.vitals.health, health, "layers={layers} sneak={sneak}");
+        assert_eq!(pose(&l, id) == MobSignal::Strike(0), hits);
+
+        // Reopening the gap cannot resume the same dive, even after a save.
+        for y in Y..Y + layers {
+            for z in -1..=1 {
+                w.set(2, y, z, Block::Air);
+            }
+        }
+        p.sneaking = false;
+        l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        l.tick_players(&mut w, [(&a, &p)]);
+        assert!(l.brains[&id].plan.focus.is_none());
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!(a.vitals.health, health);
+    }
+}
+
+#[test]
+fn a_phantom_can_see_a_seated_player_under_a_low_overhang() {
+    let (mut l, mut w) = arena();
+    l.rules.difficulty = Difficulty::Normal;
+    let (mut a, mut p) = player(7, 2);
+    let seat = [2, Y, 0];
+    let cushion = crate::furnishings::Cushion {
+        color: 0,
+        height: 16,
+        rider: Some(a.owner),
+    };
+    l.furnishings.cushions.insert(seat, cushion);
+    a.mount = Some(Ride::Cushion(seat));
+    p.feet = cushion.seated(seat);
+    l.entity([1.65, Y as f32 + 0.47, 0.5], Body::Creature(Phantom), 20);
+    let id = l.next_id;
+    for _ in 0..10 {
+        l.tick_players(&mut w, [(&a, &p)]);
+    }
+    assert_eq!(pose(&l, id), MobSignal::Follow);
+    assert!(l.brains[&id].contact_range(mob(&l, id), p.feet, l.time));
+    l.brains.get_mut(&id).unwrap().next_attack = l.time;
+
+    // Only the lower eye can still see under the overhang. The scan
+    // and the last check before the bite must agree on the rider's eyes.
+    w.set(1, Y + 1, 0, Block::Stone);
+    let e = mob(&l, id);
+    let start = above(e.at, e.gaze_height());
+    assert!(!terrain::archer_sight(&mut w, start, p.eye().to_array()));
+    assert!(terrain::archer_sight(
+        &mut w,
+        start,
+        Observer::new(&a, &p).eye
+    ));
+    l.tick_avatar(&mut w, &mut a, &mut p, false);
+    assert_eq!(a.vitals.health, 18);
+    assert_eq!(pose(&l, id), MobSignal::Strike(0));
+}
+
+#[test]
 fn eyes_cover_cats_wounds_and_lost_players_cancel_pending_sweeps() {
     for reason in ["roof", "wall", "cat", "injury", "creative", "disconnect"] {
         let (mut l, mut w, mut a, mut p, id) = flight();

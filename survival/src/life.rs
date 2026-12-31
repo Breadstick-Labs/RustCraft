@@ -2734,7 +2734,7 @@ impl Life {
                     w,
                     e,
                     a,
-                    feet,
+                    (feet, player.as_deref()),
                     self.time,
                     (
                         &self.alchemy,
