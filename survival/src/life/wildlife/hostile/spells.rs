@@ -244,11 +244,19 @@ impl Brain {
         actions: &mut Vec<Action>,
     ) -> Plan {
         let me = s.me;
+        // A Creative player cannot bank a hit for a later switch to Survival.
+        if let Some(alarm) = self.alarm
+            && s.player(alarm.owner).is_some_and(|p| !p.vulnerable)
+        {
+            self.alarm = None;
+        }
         let provoked = self
             .alarm
             .and_then(|a| Mark::within(s, Focus::Player(a.owner), 24.));
+        // Alternating hits must not restart the sonic windup. Keep the
+        // other attacker in memory in case the current target leaves.
         let retained = cast.focus.and_then(|f| Mark::within(s, f, 24.));
-        let Some(m) = provoked.or(retained).or_else(|| cast.listen(s)) else {
+        let Some(m) = retained.or(provoked).or_else(|| cast.listen(s)) else {
             cast.focus = None;
             return self.roam(w, s, 0.04, 8.);
         };

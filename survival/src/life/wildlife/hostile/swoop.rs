@@ -94,6 +94,21 @@ fn advance(w: &mut World, e: &mut Entity, me: Mob, to: Point, limit: f32) -> boo
 }
 
 impl Brain {
+    /// The target can take cover after the flier moves. A missed bite
+    /// ends this pass without announcing a strike or spending a shield.
+    pub(in crate::life::wildlife) fn sweep_sight(
+        &mut self,
+        w: &mut World,
+        e: &Entity,
+        eye: Point,
+    ) -> bool {
+        if terrain::archer_sight(w, above(e.at, e.gaze_height()), eye) {
+            return true;
+        }
+        self.plan = Plan::wait(Goal::Rest, e.at);
+        false
+    }
+
     pub(super) fn in_sweep(&self, e: &Entity, feet: Point, now: u64) -> bool {
         let [x, y, z] = e.at;
         self.flight
@@ -158,6 +173,8 @@ impl Brain {
         {
             let elapsed = now.saturating_sub(since);
             if !interrupted
+                // The first step sets the focus. A blocked bite clears it.
+                && (elapsed == 0 || self.plan.focus == Some(Focus::Player(owner)))
                 && difficulty != Difficulty::Peaceful
                 && elapsed < duration.saturating_add(16)
                 && self.release.is_none_or(|(t, _)| t < since)
