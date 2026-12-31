@@ -53,7 +53,8 @@ fn pursuit_closes_distance_at_species_and_age_pace_and_recovers_after_contact() 
         a.vitals.food = 16;
         let mut strikes = Vec::new();
         let mut peak = 0_f32;
-        let duration = if kind == Zombie { 35 } else { 25 };
+        let interval = if kind == Frostbite { 30 } else { 20 };
+        let duration = if kind == Zombie { 35 } else { interval + 5 };
         for n in 1..=expected + duration {
             l.tick_players(&mut w, [(&a, &p)]);
             let before = a.vitals.health;
@@ -97,7 +98,11 @@ fn pursuit_closes_distance_at_species_and_age_pace_and_recovers_after_contact() 
             let expected = if young { 4..=7 } else { 10..=11 };
             assert!(expected.contains(&delay), "{young} {strikes:?}");
         }
-        assert_eq!(strikes[count - 1] - strikes[count - 2], 20);
+        assert_eq!(
+            strikes[count - 1] - strikes[count - 2],
+            interval,
+            "{kind:?}"
+        );
         if matches!(kind, Spider | CaveSpider) {
             assert!((1.0..=1.3).contains(&peak));
         }
@@ -478,6 +483,38 @@ fn a_guard_breaks_ice_and_turns_a_trident_without_a_second_contact() {
 }
 
 #[test]
+fn a_frostbite_can_throw_at_a_retreating_player_during_melee_recovery() {
+    let (mut l, mut w) = arena();
+    l.rules.difficulty = Difficulty::Hard;
+    let id = equip(&mut l, Frostbite, Weapon::IceBall, 1);
+    let (mut a, mut p) = player(11, 0);
+    l.tick_players(&mut w, [(&a, &p)]);
+    l.tick_actor(&mut w, &mut a, p.feet, false);
+    assert_eq!(view(&l, id).mob_signal(), MobSignal::Strike(0));
+    assert_eq!(l.brains[&id].next_attack, l.time + 30);
+
+    // On Hard, 10.75 blocks gives 25 ticks of windup after acquisition.
+    p.feet = mob(&l, id).at;
+    p.feet[0] -= 10.75;
+    for tick in 1..=26 {
+        if tick == 26 {
+            reload(&mut l);
+        }
+        l.tick_players(&mut w, [(&a, &p)]);
+        let thrown = l.entities.iter().any(|e| {
+            matches!(
+                e.body,
+                Body::Shot {
+                    kind: ShotKind::IceBall,
+                    ..
+                }
+            ) && e.age == 0
+        });
+        assert_eq!(thrown, tick == 26, "tick {tick}");
+    }
+}
+
+#[test]
 fn ranged_recovery_advances_once_per_world_step_even_after_deserialization() {
     for (kind, weapon, first, second) in [
         (Drowned, Weapon::Trident, 41, 81),
@@ -641,6 +678,9 @@ fn a_hunter_retaliating_against_another_creature_uses_the_same_weapon_and_status
         l.tick_players(&mut w, [(&a, &p)]);
         assert_eq!(view(&l, id).mob_signal(), MobSignal::Strike(0));
         assert_eq!(mob(&l, target).health, 20 - damage);
+        reload(&mut l);
+        let interval = if kind == Frostbite { 30 } else { 20 };
+        assert_eq!(l.brains[&id].next_attack, l.time + interval, "{kind:?}");
         if let Some(effect) = effect {
             assert!(l.alchemy.active(target, effect).is_some());
         }
