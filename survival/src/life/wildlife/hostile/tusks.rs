@@ -4,6 +4,8 @@ use super::*;
 use Creature::{Hoglin, Piglin, PiglinBrute, Pigman, Zoglin};
 use attention::Mark;
 
+const CHARGE_SPEED: f32 = 0.20;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Herd {
     outside: u16,
@@ -11,6 +13,9 @@ pub(in crate::life::wildlife) struct Herd {
     calm_until: u64,
     check: u64,
     avoid: Option<Cell>,
+    // A tusked mob attacks its combat focus. Keep a calf's guide separate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::life::wildlife) adult: Option<u64>,
 }
 
 impl Herd {
@@ -128,6 +133,8 @@ impl Brain {
 
     pub(in crate::life::wildlife) fn herd_plan(&mut self, w: &mut World, s: &Senses) -> Plan {
         let me = s.me;
+        // Only renew the guide if the calf still has an idle walk this tick.
+        let following = self.herd.as_mut().and_then(|herd| herd.adult.take());
         if me.kind == Hoglin {
             if let Some(retreat) = self
                 .herd
@@ -211,7 +218,7 @@ impl Brain {
             if self.plan.focus != Some(mark.focus) {
                 herd.run = s.now + 6;
             }
-            let speed = if s.now < herd.run { 0. } else { 0.20 };
+            let speed = if s.now < herd.run { 0. } else { CHARGE_SPEED };
             return Plan::go(Goal::Follow, mark.feet, speed)
                 .within(1.1)
                 .target(mark.focus);
@@ -222,7 +229,67 @@ impl Brain {
         {
             return Plan::go(Goal::Investigate, p, 0.17).until(end);
         }
+        if me.kind == Hoglin
+            && me.young
+            && let Some(plan) = self.follow_hoglin(w, s, following)
+        {
+            return plan;
+        }
         self.roam(w, s, 0.08, 12.)
+    }
+
+    fn follow_hoglin(&mut self, w: &mut World, s: &Senses, following: Option<u64>) -> Option<Plan> {
+        let me = s.me;
+        if self.plan.goal == Goal::Roam && self.plan.until > s.now && !self.plan.reached(me.at) {
+            return None;
+        }
+        let following = following.filter(|_| {
+            self.plan.goal == Goal::Follow && self.plan.focus.is_none() && self.plan.until >= s.now
+        });
+        let adult = if let Some(id) = following {
+            // A second adult crossing the path cannot steal a walk in progress.
+            let adult =
+                s.closest_matching(ACTIVE_RADIUS, Some(Hoglin), |m| !m.young && m.id == id)?;
+            if dist(me.at, adult.at) <= 4. * 4. {
+                return Some(Plan::wait(Goal::Rest, me.at).until(s.now + 1));
+            }
+            adult
+        } else {
+            // The sensor includes its outer boundary. The walk starts below
+            // 17 blocks, only if the nearest visible adult is at least 5 away.
+            let reach = f32::from(me.kind.species().follow_range).next_up().min(17.);
+            let eye = above(me.at, me.eye_height());
+            let adult = s.closest_matching(reach, Some(Hoglin), |m| {
+                !m.young && terrain::loaded_sight(w, eye, above(m.at, m.eye_height()))
+            })?;
+            if dist(me.at, adult.at) < 5. * 5. {
+                return None;
+            }
+            adult
+        };
+        self.herd.get_or_insert_with(Default::default).adult = Some(adult.id);
+        self.attention.get_or_insert_with(Default::default).face(
+            s,
+            Some(above(adult.at, adult.eye_height())),
+            false,
+        );
+        // Track the adult with the head every tick. Refresh the route once
+        // its block has moved more than two blocks from the last destination.
+        let block = |p: Point| p.map(f32::floor);
+        let destination = if following.is_none()
+            || self.plan.reached(me.at)
+            || dist(block(adult.at), block(self.plan.destination)) > 4.
+        {
+            self.navigation.clear_route();
+            adult.at
+        } else {
+            self.plan.destination
+        };
+        Some(
+            Plan::go(Goal::Follow, destination, CHARGE_SPEED * 0.6)
+                .within(4.)
+                .until(s.now + 1),
+        )
     }
 
     pub(in crate::life::wildlife) fn tusk_hit(&mut self, now: u64, young: bool, at: Point) {

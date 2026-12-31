@@ -18,6 +18,148 @@ fn spawn(l: &mut Life, k: Creature, young: bool) -> u64 {
     l.next_id
 }
 
+fn guide(l: &Life, calf: u64) -> Option<u64> {
+    l.brains[&calf].herd.as_ref().and_then(|h| h.adult)
+}
+
+#[test]
+fn a_calf_selects_the_nearest_visible_adult_before_testing_the_minimum_gap() {
+    let (mut life, mut w) = arena();
+    let calf = spawn(&mut life, Hoglin, true);
+    let adult = add(&mut life, Hoglin, 8, 0);
+    let observer = point(-22, 0);
+    for (distance, follows) in [
+        (4.99, false),
+        (5., true),
+        (16., true),
+        (16.5, false),
+        (17., false),
+    ] {
+        let mut l = life.clone();
+        l.entities[1].at[0] = 0.5 + distance;
+        ticks(&mut l, &mut w, observer, 1);
+        assert_eq!(guide(&l, calf), follows.then_some(adult), "{distance}");
+    }
+    let other = add(&mut life, Hoglin, 0, 8);
+    life.entities.swap(1, 2);
+    let mut tied = life.clone();
+    ticks(&mut tied, &mut w, observer, 1);
+    assert_eq!(guide(&tied, calf), Some(adult));
+
+    life.entities[2].at = point(4, 0);
+    let mut near = life.clone();
+    ticks(&mut near, &mut w, observer, 1);
+    assert_eq!(guide(&near, calf), None);
+    for y in Y..=Y + 2 {
+        w.set(2, y, 0, Block::Stone);
+    }
+    ticks(&mut life, &mut w, observer, 1);
+    assert_eq!(guide(&life, calf), Some(other));
+}
+
+#[test]
+fn a_calf_keeps_its_guide_across_reload_and_stops_within_four_blocks() {
+    let (mut l, mut w) = arena();
+    let calf = spawn(&mut l, Hoglin, true);
+    let adult = add(&mut l, Hoglin, 8, 0);
+    let observer = point(-22, 0);
+    ticks(&mut l, &mut w, observer, 1);
+    let plan = l.brains[&calf].plan;
+    assert_eq!(plan.goal, Goal::Follow);
+    assert_eq!(plan.focus, None);
+    assert!((plan.speed - 0.12).abs() < 0.00001);
+    assert!(mob(&l, calf).at[0] > 0.5);
+    assert!(l.brains[&calf].gaze(l.time).is_some());
+    reload(&mut l);
+    add(&mut l, Hoglin, 0, 3);
+    for offset in [2, 3] {
+        l.entities[1].at = point(8, offset);
+        ticks(&mut l, &mut w, observer, 1);
+        assert_eq!(guide(&l, calf), Some(adult));
+        let target = if offset == 2 {
+            point(8, 0)
+        } else {
+            point(8, 3)
+        };
+        assert_eq!(l.brains[&calf].plan.destination, target);
+    }
+    l.entities[0].at = point(4, 0);
+    l.entities[1].at = [8.6, Y as f32, 0.5];
+    ticks(&mut l, &mut w, observer, 1);
+    assert_eq!(guide(&l, calf), Some(adult));
+    l.entities[0].at = point(4, 0);
+    l.entities[1].at = point(8, 0);
+    ticks(&mut l, &mut w, observer, 1);
+    assert_eq!(guide(&l, calf), None);
+    assert_eq!(l.brains[&calf].plan.goal, Goal::Rest);
+    assert_eq!(mob(&l, calf).at, point(4, 0));
+}
+
+#[test]
+fn a_calf_leaves_the_herd_walk_to_fight_flee_or_grow_up() {
+    let (mut life, mut w) = arena();
+    let calf = spawn(&mut life, Hoglin, true);
+    let adult = add(&mut life, Hoglin, 8, 0);
+    let observer = point(-22, 0);
+    let mut deterred = life.clone();
+    ticks(&mut life, &mut w, observer, 1);
+    assert_eq!(guide(&life, calf), Some(adult));
+    let (a, p) = player(7, 5);
+    let mut fighting = life.clone();
+    fighting.tick_players(&mut w, [(&a, &p)]);
+    assert_eq!(guide(&fighting, calf), None);
+    assert_eq!(
+        fighting.brains[&calf].plan.focus,
+        Some(brain::Focus::Player(7))
+    );
+
+    let mut scared = life.clone();
+    scared.alarm(calf, a.owner, p.feet);
+    ticks(&mut scared, &mut w, observer, 1);
+    assert_eq!(guide(&scared, calf), None);
+    assert_eq!(scared.brains[&calf].plan.goal, Goal::Flee);
+
+    life.entities[0].age = DAY as u32;
+    ticks(&mut life, &mut w, observer, 1);
+    assert_eq!(guide(&life, calf), None);
+    assert!(matches!(mob(&life, calf).body, Body::Creature(Hoglin)));
+    w.set(2, Y, 1, Block::WarpedFungus);
+    ticks(&mut deterred, &mut w, observer, 1);
+    assert_eq!(guide(&deterred, calf), None);
+    assert_eq!(deterred.brains[&calf].plan.goal, Goal::Flee);
+}
+
+#[test]
+fn a_saved_calf_cannot_select_a_future_adult_as_its_guide() {
+    use crate::travel::Dimension::Overworld;
+    let (mut l, mut w) = arena();
+    let calf = spawn(&mut l, Hoglin, true);
+    let adult = add(&mut l, Hoglin, 8, 0);
+    ticks(&mut l, &mut w, point(-22, 0), 1);
+    reload(&mut l);
+    assert_eq!(guide(&l, calf), Some(adult));
+    Life::check_actors([(Overworld, &l)].into_iter()).unwrap();
+    for id in [0, l.next_id + 1, u64::MAX] {
+        let mut bad = l.clone();
+        bad.brains
+            .get_mut(&calf)
+            .unwrap()
+            .herd
+            .as_mut()
+            .unwrap()
+            .adult = Some(id);
+        reload(&mut bad);
+        assert!(Life::check_actors([(Overworld, &bad)].into_iter()).is_err());
+    }
+    l.entities.retain(|e| e.id != adult);
+    ticks(&mut l, &mut w, point(-22, 0), 1);
+    assert_eq!(guide(&l, calf), None);
+    let saved = serde_json::to_value(&l.brains[&calf].herd).unwrap();
+    assert!(saved.get("adult").is_none());
+    reload(&mut l);
+    assert_eq!(guide(&l, calf), None);
+}
+
 #[test]
 fn crossing_dimensions_restarts_conversion_and_preserves_age_identity_and_equipment() {
     for (source, dest) in [(Hoglin, Zoglin), (Piglin, Pigman), (PiglinBrute, Pigman)] {
