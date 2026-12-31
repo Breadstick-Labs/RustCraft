@@ -208,7 +208,7 @@ impl Observer {
             feet: player.feet,
             height: player.height(),
             owner: actor.owner,
-            eye: player.eye().to_array(),
+            eye: actor.aiming_player(player).eye().to_array(),
             gaze: player.forward().to_array(),
             motion: player.throw_motion(),
             hands: [actor.pack.items.belt[player.slot], actor.gear.offhand],
