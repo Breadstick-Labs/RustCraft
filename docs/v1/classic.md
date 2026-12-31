@@ -25,6 +25,8 @@ The pig’s snout should stand out at a distance. On the cow, follow a patch fro
 
 Try the Creaking in **Watch**. Compare frames 7 and 8 for the moment its eyes light up. After frame 64, the trunk can move again and the three amber marks should stay lit until the loop restarts.
 
+For the Sulfur Cube, choose **Watch** and compare frames 19 and 56. The face and the translucent shell turn together. Add a carried block and check that its corners stay visible through the shell. Switch to **Hop** with an empty cube to check the squash on landing.
+
 1. Open the new [part list](../../native/assets/mobs/classic/parts.csv) and sheet in the [face map](../mob-face-map.html). Find the part by name. Use the old list in a second tab to identify the source face.
 2. Start from the new base PNG. Transfer your paint face by face, preserving transparent holes. For a partial coat or mask, start from an empty transparent layer of the new dimensions. A coat changes color and a mask controls tint and emission. The [painting guide](../mob-art.md#locate-a-face) explains the six faces and the triangular dragon sails.
 3. Try the files in a separate folder with **Mob skins → Open folder…**. Inspect both ages where available. Press **F5** after saving changes. Try a pose that turns the joint, such as a skeleton drawing its bow.

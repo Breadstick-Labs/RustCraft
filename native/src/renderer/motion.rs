@@ -742,8 +742,9 @@ impl Motion {
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
             Blaze, Breeze, Cat, Dolphin, ElderGuardian, Fox, Ghast, Goat, Guardian, Llama, Ocelot,
-            Piglin, Pillager, SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
+            Piglin, Pillager, SnowGolem, SulfurCube, TraderLlama, Warden, Witch, Wither, Wolf,
         };
+        let sulfur = matches!(e.body, Body::Creature(SulfurCube) | Body::Young(SulfurCube));
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
             e.body,
@@ -811,7 +812,13 @@ impl Motion {
             delta = motion.heading.angle_to(self.heading);
             // Compensate for body rotation during acquisition so the
             // animal doesn't sweep past a stationary point of interest.
-            let from = last.yaw + delta;
+            // An undirected cube turns with its path. Compensating for
+            // that turn would make the shell lag behind each new hop.
+            let from = if sulfur && e.aim_yaw().is_none() {
+                last.yaw
+            } else {
+                last.yaw + delta
+            };
             // A reversing lure can turn the shoulders faster than the
             // normal gaze rate. Let the head lead the moving body,
             // without pulling the eyes away from a fixed world target.
@@ -879,10 +886,17 @@ impl Motion {
         } else {
             self.heading.to_array()
         };
-        use rustcraft_survival::life::Creature::{MagmaCube, Slime, SulfurCube};
+        use rustcraft_survival::life::Creature::{MagmaCube, Slime};
         if let Body::Creature(k) | Body::Young(k) = e.body
             && matches!(k, Slime | MagmaCube | SulfurCube)
         {
+            // A sulfur cube has no neck. Turn the shell, face and load
+            // together at both ends of the tick, leaving the hop alone.
+            if sulfur && (gaze.yaw != 0. || last.yaw != 0.) {
+                let (s, c) = (body + gaze.yaw).sin_cos();
+                instance.facing = [s, c];
+                instance.look[0] += last.yaw - gaze.yaw;
+            }
             let active = e.health != 0 && e.form.swallowed().is_none();
             let old = prior
                 .filter(|_| active)
@@ -2402,6 +2416,46 @@ fn mirrors_move_in_step_and_do_not_leak_a_stationary_weapon() {
             .iter()
             .all(|v| v.at != body.at)
     );
+}
+
+#[test]
+fn sulfur_cubes_turn_the_shell_to_watch_without_steering_the_next_hop() {
+    use rustcraft_survival::life::{Creature::SulfurCube, Form, MobSignal::Rest, Swallowed};
+    for (body, form, side) in [
+        (Body::Young(SulfurCube), Form::Natural, 0.5),
+        (Body::Creature(SulfurCube), Form::Natural, 1.),
+        (Body::Creature(SulfurCube), Form::Sulfur(Swallowed::Tnt), 1.),
+    ] {
+        let cube = ActorView::staged(1, [0.; 3], body, form);
+        let mut previous = None;
+        let mut last = 0.;
+        for tick in 0..=16 {
+            let mut e = cube.clone();
+            if (1..=6).contains(&tick) {
+                e = e.with_mob_pose(Rest, 0.5, -0.3, false);
+            } else if tick > 12 {
+                e.at[0] += 0.08 * (tick - 12) as f32;
+            }
+            let (mut m, mut i) = Motion::sample(previous, e.at, e.health, tick, 137);
+            i.react(&e);
+            m.watch(&mut i, previous.as_ref(), &e, tick);
+            let yaw = i.facing[0].atan2(i.facing[1]);
+            // At zero blend the shader must reconstruct the last visible angle.
+            assert!((yaw + i.look[0] - last).abs() < 1e-5);
+            assert_eq!((i.look[1], i.look[3], i.stride), (side, 0., 0.));
+            if tick <= 12 {
+                assert_eq!(m.heading, Vec2::Y);
+                assert!((yaw - last).abs() <= 0.231);
+            }
+            if (3..=6).contains(&tick) {
+                assert!((yaw - e.aim_yaw().unwrap()).abs() < 1e-5);
+            } else if tick >= 12 {
+                assert_eq!(i.facing, m.heading.to_array());
+            }
+            previous = Some(m);
+            last = yaw;
+        }
+    }
 }
 
 #[test]
