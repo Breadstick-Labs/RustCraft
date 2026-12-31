@@ -96,6 +96,62 @@ fn a_calf_keeps_its_guide_across_reload_and_stops_within_four_blocks() {
 }
 
 #[test]
+fn a_calf_can_finish_beside_a_step_without_restarting_the_walk() {
+    let (mut l, mut w) = arena();
+    let calf = spawn(&mut l, Hoglin, true);
+    let adult = add(&mut l, Hoglin, 8, 0);
+    let observer = point(-22, 0);
+    let mut idle = l.clone();
+    ticks(&mut l, &mut w, observer, 1);
+    assert_eq!(guide(&l, calf), Some(adult));
+    w.set(4, Y, 0, Block::Stone);
+    l.entities[0].at = point(0, 0);
+    l.entities[1].at = above(point(4, 0), 1.);
+    ticks(&mut l, &mut w, observer, 1);
+    assert_eq!(guide(&l, calf), None);
+    assert_eq!(l.brains[&calf].plan.goal, Goal::Rest);
+
+    // The closer adult is five blocks away in space, but the calf is
+    // already within four on the ground. Do not walk to a farther adult.
+    w.set(4, Y, 0, Block::Air);
+    w.set(4, Y + 2, 0, Block::Stone);
+    idle.entities[1].at = above(point(4, 0), 3.);
+    add(&mut idle, Hoglin, 0, 8);
+    ticks(&mut idle, &mut w, observer, 1);
+    assert_eq!(guide(&idle, calf), None);
+}
+
+#[test]
+fn a_calf_keeps_a_detour_but_leaves_an_adult_behind_a_sealed_wall() {
+    for sealed in [false, true] {
+        let (mut l, mut w) = arena();
+        let calf = spawn(&mut l, Hoglin, true);
+        let adult = add(&mut l, Hoglin, 8, 0);
+        let observer = point(-22, 0);
+        ticks(&mut l, &mut w, observer, 1);
+        assert_eq!(guide(&l, calf), Some(adult));
+        let width = if sealed { 10 } else { 0 };
+        for z in -width..=width {
+            for y in Y..=Y + 2 {
+                w.set(2, y, z, Block::Stone);
+            }
+        }
+        ticks(&mut l, &mut w, observer, 1);
+        assert_eq!(guide(&l, calf), Some(adult));
+        for _ in 0..20 {
+            l.entities[1].at = point(8, 0);
+            ticks(&mut l, &mut w, observer, 1);
+        }
+        assert_eq!(guide(&l, calf), (!sealed).then_some(adult));
+        if sealed {
+            assert_eq!(l.brains[&calf].plan.goal, Goal::Roam);
+        } else {
+            assert!((mob(&l, calf).at[2] - 0.5).abs() > 0.5);
+        }
+    }
+}
+
+#[test]
 fn a_calf_leaves_the_herd_walk_to_fight_flee_or_grow_up() {
     let (mut life, mut w) = arena();
     let calf = spawn(&mut life, Hoglin, true);

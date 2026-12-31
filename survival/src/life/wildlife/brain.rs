@@ -1070,7 +1070,7 @@ impl Brain {
         if self.kind == Creature::Phantom {
             let eye = player.map_or_else(
                 || above(feet, actor.eye_height(false)),
-                |p| p.eye().to_array(),
+                |p| actor.aiming_player(p).eye().to_array(),
             );
             if !self.sweep_sight(w, e, eye) {
                 return (false, None);
