@@ -28,7 +28,9 @@ When [fishing](docs/farming.md#fish-from-the-bank), switch directly to another r
 
 Start a new world with structures enabled and seed **3905553**. Follow the [sample routes](docs/structures.md) to explore a village, a stronghold and an ocean monument. Use [Studio](docs/item-studio.md#inspect-structures) for a cutaway view of each site.
 
-The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
+The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online.
+
+Choose **Settings → Display → World resolution** to render the 3D scene at 100%, 75% or 50% per axis. Choose **Auto** to let the game adjust that scale during play. A desktop frame cap below 60 FPS keeps the manual setting. Text, inventory and the hotbar always use the full display resolution.
 
 Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** on desktop or **V** in a browser during play to see the same outfit from different angles.
 
@@ -72,13 +74,15 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two clear, level blocks and aim at the mattress to use it. Click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Playing together.** Use the same build for the [server](docs/server.md), game and agents. Two 1.5.0 previews can be incompatible. [Back up your world](docs/server.md#keep-and-manage-your-world) before changing builds. Start a new world to explore the latest terrain and structures.
+**Playing together.** Use the same build for the [server](docs/server.md), game and agents. Even builds with the same version can disagree on item or block numbers. If the connection check fails, update both ends to the same build. [Back up your world](docs/server.md#keep-and-manage-your-world) before changing builds. Start a new world to explore the latest terrain and structures.
+
+When you [place the last block in a stack](docs/multiplayer-interactions.md#placement), you can step onto it while the host checks the move. If another player places theirs first, you keep your block.
 
 ## Make a film with RustCraft Studio
 
 [Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio) separately for Windows, macOS or Linux. It runs on its own. Choose **Scripts → Examples → Before Nightfall** to load the homepage film. Select **Prepare** to render a preview on your computer, then **Play**. Start with **Workshop** to change a camera move or time a block break. Use **Actors** to inspect mobs and projectiles and open a shot with the selected model. With FFmpeg installed separately, choose **Export…** to save a single WebM video. The arrow beside it offers MP4 and separate PNG captures. PNGs work with Studio alone.
 
-[Inspect items and try a texture pack](docs/item-studio.md) · [Write your first shot](docs/shot-scripting.md#your-first-shot) · [Browse example scripts](examples/shots/) · [Direct a film with an agent](docs/studio-agents.md) · [Video export](docs/studio-video.md) · [Studio roadmap](docs/studio-roadmap.md)
+[Repaint a cow and calf](docs/mob-art.md#put-a-bluebell-on-a-cow) · [Inspect items and try a texture pack](docs/item-studio.md) · [Write your first shot](docs/shot-scripting.md#your-first-shot) · [Browse example scripts](examples/shots/) · [Direct a film with an agent](docs/studio-agents.md) · [Video export](docs/studio-video.md) · [Studio roadmap](docs/studio-roadmap.md)
 
 ## Play with AI agents
 
@@ -229,6 +233,15 @@ To enable an RCON console, put the password in the server process environment va
 ## Development
 
 Explore the [v1 playtest guides](docs/v1/README.md) or follow upcoming work on [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones).
+
+### Add content or change a save
+
+| Change | Example to follow |
+| --- | --- |
+| [Add an item or recipe](.agents/guides/gameplay.md#find-the-source-of-an-item-or-recipe) | Follow both soul campfire fuels from the recipe table to the crafting grid. |
+| [Add a creature](.agents/guides/gameplay.md#add-a-creature) | Follow the Lantern Moth from its species entry to its egg, cage preview and first flight. |
+| [Give a creature a new look](docs/mob-art.md#map-a-variant-in-source) | Map the warm pig and piglet to separate coat panels. Preview both ages in Studio. |
+| [Change saved data](docs/world-upgrades.md#add-a-save-change) | Follow the migration that pairs each visited dimension with its terrain checksum. Check a second open and restore the original copy. |
 
 ### Keeping game menus in sync with Studio
 

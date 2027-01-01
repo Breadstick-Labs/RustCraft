@@ -12,7 +12,7 @@ RustCraft Studio includes a local [Model Context Protocol (MCP) server](https://
 
 4. Choose **Open…** in Studio and open the new copy. Press **Play**. If you explicitly asked to update an existing file, use **Agent → Reload from disk**. Studio asks before discarding a draft. **Apply** compiles the text currently in the editor.
 
-For your own scene, use **Save as…** directly in the shared folder first. **Copy request** copies the filename, saved source hash and current frame, or an example ID and current frame. It includes neither the full script nor its folder. For a different folder, update the setup. The copied configuration includes the selected look and any custom terrain path. After switching looks or changing paths, copy the setup again. Restart the MCP server to pick up new arguments or changes to the PNG on disk.
+For your own scene, use **Save as…** directly in the shared folder first. **Copy request** copies the filename, saved source hash and current frame, or an example ID and current frame. It includes neither the full script nor its folder. For a different folder, update the setup. The copied configuration includes the custom terrain path and any named texture files. Copy the setup again after adding, removing or moving a file. Restart the MCP server to pick up new arguments or changes to the PNG on disk.
 
 ## Connect without the window
 

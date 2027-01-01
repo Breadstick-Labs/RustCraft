@@ -17,6 +17,8 @@
 !survival/current.csv
 !survival/variants.csv
 !survival/formulas.csv
+!survival/ingredients.csv
+!survival/item-profiles.csv
 !survival/stonecutting.csv
 !survival/content.csv
 !survival/equipment.csv
@@ -25,6 +27,7 @@
 !voxel/Cargo.toml
 !voxel/build.rs
 !voxel/garden.csv
+!voxel/registry/states-v1.txt
 !voxel/src/**/*.rs
 !voxel/src/templates/pieces.txt
 !voxel/src/templates/states.txt

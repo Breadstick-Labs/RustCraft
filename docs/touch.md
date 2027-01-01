@@ -34,9 +34,9 @@ The highlighted button shows what a tap does. **Stack** picks up or places the w
 
 Try making a crafting table. Mine a log and walk up to the stump. Open the backpack, tap the log, then tap an empty crafting square. Tap the four planks on the right. Choose **Place 1**, tap all four squares, select **Quick** and tap the table. Tap **Done** and use the table from your hotbar.
 
-For slower devices, try **Settings → Display → World resolution → 50%**. The hotbar and menus stay sharp. **Mouse sensitivity** and **Invert mouse Y** also affect finger drags.
+Under **Settings → Display → World resolution**, choose **Auto** to let the game adjust how many pixels it draws for the world. Choose a percentage for a fixed resolution. Try **50%** on slower devices. The hotbar and menus stay sharp at every setting. **Mouse sensitivity** and **Invert mouse Y** also affect finger drags.
 
-Save and return to the title before closing the tab. Solo worlds stay in the browser profile on this site. Clearing site data removes them.
+Save and return to the title before closing the tab. Use **Load world → World tools** to [check an older world and restore a copy](world-upgrades.md). Solo worlds and recovery copies stay in this browser profile on this site. Before clearing site data, use **Export** for the current world and **Download original** in World tools for any older copy you want to keep.
 
 ## Checking a release
 
