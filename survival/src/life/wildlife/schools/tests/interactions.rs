@@ -241,6 +241,13 @@ fn named_fish_dispense_once_or_eject_intact_after_restart() {
         let device = WATER;
         let switch = [0, 117, 0];
         let outlet = [0, 116, -1];
+        // Keep the lever above the waterline. A washed-off lever would
+        // add a second drop unrelated to the dispenser's contents.
+        for x in -3..=3 {
+            for z in -3..=3 {
+                world.set(x, 117, z, Block::Air);
+            }
+        }
         for (p, block) in [(device, Block::Dispenser), (switch, Block::Lever)] {
             world.set(p[0], p[1], p[2], block);
             life.machines.edit(&mut world, p, [0., 0., -1.], [0, -1, 0]);
