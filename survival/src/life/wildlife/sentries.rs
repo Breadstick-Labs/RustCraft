@@ -304,7 +304,7 @@ impl Life {
                 || !w.generator().contains_y(cell(next)[1])
                 || [cell(e.at), cell(next)]
                     .into_iter()
-                    .any(|p| matches!(at(w, p), Block::Lava | Block::FlowingLava))
+                    .any(|p| at(w, p).is_lava())
             {
                 e.health = 0;
                 continue;

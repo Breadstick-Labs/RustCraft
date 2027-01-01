@@ -3290,7 +3290,8 @@ with_boards! {{
     ],
     MelonStem0 = MelonStem => [
         MelonStem1, MelonStem2, MelonStem3, MelonStem4, MelonStem5, MelonStem6
-    ];
+    ],
+    LavaFlow2 = FlowingLava => [LavaFlow3, LavaFlow4, LavaFlow5, LavaFlow6, LavaFlow7, FallingLava];
 }
 
 impl Block {
@@ -4274,9 +4275,8 @@ impl Block {
             b if b.launch_id() == 4177 => 14,
             b if b.launch_id() == 240 => 7,
             Self::Waylamp | Self::HallCoffer => 12,
+            b if b.is_lava() => 15,
             Self::Fire
-            | Self::Lava
-            | Self::FlowingLava
             | Self::LavaCauldron
             | Self::Shroomlight
             | Self::Glowstone

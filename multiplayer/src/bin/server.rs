@@ -135,6 +135,12 @@ struct Options {
     spawn_animals: Option<bool>,
     #[arg(long, env = "RUSTCRAFT_SPAWN_MONSTERS", action=clap::ArgAction::Set)]
     spawn_monsters: Option<bool>,
+    /// Allow two neighboring sources to renew supported water.
+    #[arg(long, env = "RUSTCRAFT_WATER_SOURCE_CONVERSION", action=clap::ArgAction::Set)]
+    water_source_conversion: Option<bool>,
+    /// Allow two neighboring sources to renew supported lava.
+    #[arg(long, env = "RUSTCRAFT_LAVA_SOURCE_CONVERSION", action=clap::ArgAction::Set)]
+    lava_source_conversion: Option<bool>,
     #[arg(long, env = "RUSTCRAFT_PVP", action=clap::ArgAction::Set)]
     pvp: Option<bool>,
     /// Allow food-based healing and Peaceful recovery.
@@ -277,7 +283,7 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         source("capacity"),
     );
     println!(
-        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) natural_regeneration={} ({}) advance_time={} ({}) sleep_percentage={} ({})",
+        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({}) natural_regeneration={} ({}) advance_time={} ({}) sleep_percentage={} ({}) water_source_conversion={} ({}) lava_source_conversion={} ({})",
         rules.difficulty,
         rule("difficulty"),
         rules.spawn_animals,
@@ -292,6 +298,10 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
         rule("advance_time"),
         rules.sleep_percentage,
         rule("sleep_percentage"),
+        rules.water_source_conversion,
+        rule("water_source_conversion"),
+        rules.lava_source_conversion,
+        rule("lava_source_conversion"),
     );
 }
 
@@ -339,6 +349,8 @@ async fn main() -> Result<()> {
         }),
         spawn_animals: o.spawn_animals,
         spawn_monsters: o.spawn_monsters,
+        water_source_conversion: o.water_source_conversion,
+        lava_source_conversion: o.lava_source_conversion,
         pvp: o.pvp,
         natural_regeneration: o.natural_regeneration,
         advance_time: o.advance_time,

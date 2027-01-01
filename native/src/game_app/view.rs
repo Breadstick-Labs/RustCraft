@@ -504,6 +504,7 @@ fn craft_blend(tick: u32, elapsed: f32, embedded: bool) -> f32 {
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.water_vision = Default::default();
         self.boat_look = Default::default();
         self.lake = None;
         self.book = None;
@@ -1060,6 +1061,7 @@ impl Desktop {
         };
         let cb = Landscape {
             vision: crate::renderer::Vision {
+                water: self.water_vision.sample(self.life.time, medium.is_water()),
                 night: self.explorer.gear.active(Effect::NightVision).is_some(),
                 invisible: self.explorer.gear.active(Effect::Invisibility).is_some(),
                 darkness: effects.darkness,
@@ -1659,4 +1661,42 @@ fn seated_front_camera_stays_above_the_deck_without_reversing_look() {
             assert_eq!(arm, pitch);
         }
     }
+}
+
+/// Camera adaptation follows host time in solo and multiplayer. Rendering
+/// extra frames at the same tick cannot speed it up or consume player air.
+#[derive(Default)]
+pub(super) struct WaterVision {
+    last: Option<u64>,
+    ticks: u64,
+}
+
+impl WaterVision {
+    fn sample(&mut self, now: u64, submerged: bool) -> f32 {
+        let elapsed = self
+            .last
+            .replace(now)
+            .map_or(0, |last| now.saturating_sub(last));
+        if !submerged {
+            self.ticks = self.ticks.saturating_sub(elapsed.saturating_mul(10));
+            return 0.;
+        }
+        self.ticks = self.ticks.saturating_add(elapsed).min(600);
+        let early = self.ticks.min(100) as f32 / 100.;
+        let late = self.ticks.saturating_sub(100) as f32 / 500.;
+        0.6 * early + 0.4 * late
+    }
+}
+
+#[test]
+fn water_vision_adapts_on_simulation_ticks_and_recovers_in_air() {
+    let mut vision = WaterVision::default();
+    assert_eq!(vision.sample(700, true), 0.);
+    assert_eq!(vision.sample(800, true), 0.6);
+    assert_eq!(vision.sample(800, true), 0.6);
+    assert_eq!(vision.sample(1300, true), 1.);
+    assert_eq!(vision.sample(1350, false), 0.);
+    assert_eq!(vision.sample(1350, true), 0.6);
+    assert_eq!(vision.sample(1360, false), 0.);
+    assert_eq!(vision.sample(1360, true), 0.);
 }

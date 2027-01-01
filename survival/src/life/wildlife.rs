@@ -1901,6 +1901,20 @@ impl Life {
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
                 let previous = cell(e.at);
                 let landed = self.pickups.advance(w, e);
+                // Apply contact after movement, before stacking or collection.
+                // The normal death pass owns nested items and payload cleanup.
+                if let Body::Drop(stack) = e.body
+                    && !stack.resists_fire()
+                    && rustcraft_voxel::player::body_contact(e.at, 0.125, 0.25, |p| {
+                        w.loaded_block(p).unwrap_or(Block::Air)
+                    })
+                    .lava
+                {
+                    e.health = e.health.saturating_sub(4);
+                    if e.health == 0 {
+                        continue;
+                    }
+                }
                 if landed {
                     let [x, y, z] = cell(e.at);
                     if matches!(e.body,Body::Drop(s) if !matches!(s.id,35|171))

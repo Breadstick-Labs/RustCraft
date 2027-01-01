@@ -129,7 +129,7 @@ fn lava_shore(w: &World, x: i32, z: i32, level: i32) -> Option<Cell> {
             && y < w.max_y() - 1
             && matches!(
                 w.loaded_block([x, y - 1, z]),
-                Some(Block::Lava | Block::FlowingLava)
+                Some(b) if b.is_lava()
             )
             && w.loaded_block([x, y, z]) == Some(Block::Air))
         .then_some([x, y, z])

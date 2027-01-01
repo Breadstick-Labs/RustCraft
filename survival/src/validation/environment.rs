@@ -88,7 +88,7 @@ fn flat_streams_cross_each_chunk_edge_on_schedule_then_drain() {
                     } else if source == Water {
                         Block::water(n as u8)
                     } else {
-                        FlowingLava
+                        Block::lava(n as u8 * if generator.is_nether() { 1 } else { 2 })
                     };
                     assert_eq!(actual, expected, "{key} tick {tick} step {n}");
                     if actual.is_fluid() && arrivals.len() < n as usize {

@@ -293,6 +293,7 @@ fn upload_mesh<T: bytemuck::Pod>(
 
 #[derive(Clone, Copy, Default)]
 pub struct Vision {
+    pub water: f32,
     pub night: bool,
     pub invisible: bool,
     pub darkness: u16,

@@ -329,3 +329,66 @@ fn creative_cannot_toss_a_sixth_arrow_after_looting_five() {
         5
     );
 }
+
+#[test]
+fn lava_destroys_ordinary_drops_but_protected_gear_can_be_recovered_once() {
+    for fluid in [Block::Air, Block::Lava, Block::FlowingLava] {
+        let (mut world, mut life, mut actor) = field();
+        let pen = [0.5, 110., -3.5];
+        for x in -1..=1 {
+            for z in -5..=-3 {
+                world.set(x, 110, z, Block::Stone);
+            }
+        }
+        if fluid == Block::FlowingLava {
+            world.set(-1, 110, -4, Block::Lava);
+        }
+        world.set(0, 110, -4, fluid);
+        for id in [3, 276, 644, 539] {
+            life.drop_stack(pen, Stack::one(id));
+        }
+        advance(&mut world, &mut life, &mut actor, FEET, 5);
+        let mut snapshot = Vec::new();
+        world.snapshot().write_to(&mut snapshot).unwrap();
+        world = World::from_bytes(&snapshot).unwrap();
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        advance(&mut world, &mut life, &mut actor, FEET, 95);
+        let expected = if fluid == Block::Air {
+            vec![3, 276, 539, 644]
+        } else {
+            vec![539, 644]
+        };
+        let mut live: Vec<_> = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) => Some(s.id),
+                _ => None,
+            })
+            .collect();
+        live.sort();
+        assert_eq!(live, expected, "{fluid:?}");
+        world.set(-1, 110, -4, Block::Stone);
+        world.set(0, 110, -4, Block::Air);
+        advance(&mut world, &mut life, &mut actor, pen, 10);
+        let mut recovered: Vec<_> = actor
+            .pack
+            .items
+            .belt
+            .iter()
+            .flatten()
+            .map(|s| {
+                assert_eq!(s.count, 1);
+                s.id
+            })
+            .collect();
+        recovered.sort();
+        assert_eq!(recovered, expected);
+        assert!(
+            !life
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(_)))
+        );
+    }
+}

@@ -45,9 +45,8 @@ impl Outlets<'_> {
         }
         // Preserve saved clocks, including the absence of a pending wave.
         // Only reconsider an edited flow across a newly available seam.
-        if let Some(b) = self.world.edited_block(from)
-            && (!matches!(b.launch_id(), 8 | 10)
-                || ChunkPos::at(from[0], from[2]) == ChunkPos::at(to[0], to[2]))
+        if self.world.edited_block(from).is_some()
+            && ChunkPos::at(from[0], from[2]) == ChunkPos::at(to[0], to[2])
         {
             return;
         }
@@ -130,12 +129,40 @@ impl Outlets<'_> {
                     let p = [x0 + x, y, z0 + z];
                     let mouth = add(p, d);
                     self.connect(p, fluid, mouth, table[target as usize]);
+                    // A source can be scooped or poured while the downstream
+                    // column is away. Equal streams meeting at a seam are
+                    // settled terrain, not a reason to drain the whole pool.
+                    if source.is_lava() && target.water_material().is_water() {
+                        self.lava.schedule(self.tick, p);
+                    } else if matches!(source.launch_id(), 8 | 10)
+                        && self.world.edited_block(p).is_some()
+                        && (self.world.edited_block(mouth) == Some(Block::Air)
+                            || (fluid == WET && target.water_material() == Block::Water)
+                            || (fluid == HOT && target == Block::Lava))
+                    {
+                        let (queue, delay) = if fluid == WET {
+                            (&mut self.water, 5)
+                        } else {
+                            (
+                                &mut self.lava,
+                                if self.world.generator().is_nether() {
+                                    10
+                                } else {
+                                    30
+                                },
+                            )
+                        };
+                        if queue.deadline(p).is_none() {
+                            queue.schedule(self.tick + delay - 1, p);
+                        }
+                    }
                     // A generated spring can straddle a seam. If its mouth
                     // arrived first, dry outlets beside it already tried
                     // (and failed) to find the source. Recheck only those.
                     if matches!(
                         (source, target),
-                        (Block::Water, Block::FlowingWater) | (Block::Lava, Block::FlowingLava)
+                        (Block::Water, Block::FlowingWater)
+                            | (Block::Lava, Block::FlowingLava | Block::LavaFlow2)
                     ) && self.world.edited_block(mouth).is_none()
                     {
                         for side in SIDES {

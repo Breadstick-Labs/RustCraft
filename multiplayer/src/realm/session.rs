@@ -122,6 +122,8 @@ pub struct RuleOptions {
     pub difficulty: Option<rustcraft_survival::Difficulty>,
     pub spawn_animals: Option<bool>,
     pub spawn_monsters: Option<bool>,
+    pub water_source_conversion: Option<bool>,
+    pub lava_source_conversion: Option<bool>,
     pub pvp: Option<bool>,
     pub natural_regeneration: Option<bool>,
     pub advance_time: Option<bool>,
@@ -146,6 +148,12 @@ impl RuleOptions {
         }
         if let Some(v) = self.sleep_percentage {
             rules.sleep_percentage = v;
+        }
+        if let Some(v) = self.water_source_conversion {
+            rules.water_source_conversion = v;
+        }
+        if let Some(v) = self.lava_source_conversion {
+            rules.lava_source_conversion = v;
         }
         if let Some(v) = self.pvp {
             rules.pvp = v;

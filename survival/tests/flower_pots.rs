@@ -335,7 +335,7 @@ fn water_washes_out_both_items_lava_destroys_them_and_falling_sand_breaks() {
                 );
             }
             Lava => {
-                assert_eq!(b, FlowingLava);
+                assert_eq!(b.launch_id(), 10);
                 assert!(drops(&life).is_empty());
             }
             _ => {
