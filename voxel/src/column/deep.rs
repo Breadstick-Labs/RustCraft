@@ -56,7 +56,7 @@ const fn codes(palette: [Block; 16]) -> [u8; Block::ALL.len()] {
 const CODE: [u8; Block::ALL.len()] = codes(PALETTE);
 const VEIN_CODE: [u8; Block::ALL.len()] = codes(VEINS);
 
-pub(super) struct Packed([u8; SECTION_VOLUME / 2], bool);
+pub(super) struct Packed(pub(super) [u8; SECTION_VOLUME / 2], pub(super) bool);
 impl Packed {
     pub(super) fn new(cells: &[Block; SECTION_VOLUME]) -> Option<Self> {
         Self::encode(cells, &CODE, false).or_else(|| Self::encode(cells, &VEIN_CODE, true))
@@ -108,7 +108,7 @@ fn deep_cells_survive_packing_cloning_and_wide_edits() {
     let snapshot = col.clone();
     col.set_signed(15, -49, 15, SpiderSpawner);
     col.compact();
-    assert!(matches!(col.sections[0], Section::Dense(_)));
+    assert!(matches!(col.sections[0], Section::Dense(..)));
     for y in -64..-48 {
         for z in 0..16 {
             let row = snapshot.map_row((y + 64) as usize, z, &CODE);

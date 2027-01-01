@@ -1,8 +1,8 @@
-# Measuring the native 3D client
+# Measuring the desktop and browser clients
 
 For TNT bursts, piston clocks, automated farms and networked play, use the [simulation and multiplayer stress suite](simulation-stress.md).
 
-Press **F3** on desktop or **G** in a browser while playing to display frame time, the outstanding terrain jobs, resident columns, mesh count and GPU vertex payload. Choose a horizontal radius of 4–12 chunks in **Settings → Display**. The default is eight and multiplayer caps it at eight. A one-chunk apron supplies neighboring blocks for meshing. At radius r, the renderer maintains (2r + 1)² meshes and the terrain stream needs (2r + 3)² columns when settled. Simulation can load extra columns. Frustum culling reduces actual draws.
+Press **F3** on desktop or **G** in a browser while playing to display frame time, the outstanding terrain jobs, resident columns, mesh count and GPU vertex payload. Choose a horizontal radius of 4–12 chunks in **Settings → Display**. Desktop starts at eight and browsers at four. Multiplayer caps the radius at eight. A one-chunk apron supplies neighboring blocks for meshing. At radius r, the renderer maintains (2r + 1)² meshes and the terrain stream needs (2r + 3)² columns when settled. Simulation can load extra columns. Frustum culling reduces actual draws.
 
 | Chunk radius | Meshes | Columns including apron |
 | ---: | ---: | ---: |
@@ -10,11 +10,17 @@ Press **F3** on desktop or **G** in a browser while playing to display frame tim
 | 8 | 289 | 361 |
 | 12 | 625 | 729 |
 
-Up to six workers generate terrain and build greedy meshes. The queue holds at most two jobs per worker, including results waiting for the renderer. A native job can generate two nearby columns or build one mesh. Browsers generate one column per job. Switching to a disjoint view cancels work that has yet to start. An edit revokes the old mesh ticket immediately. The next build for that column waits for any running snapshot to return.
+On desktop, up to six workers generate terrain and build greedy meshes. The native queue holds at most two jobs per worker, including results waiting for the renderer. A job can generate two nearby columns or build one mesh. Browsers use one dedicated Worker, one generated column per job and up to three outstanding jobs. A switch to a disjoint view invalidates outstanding work. An edit revokes the old mesh ticket immediately. The next build for that column waits for any running snapshot to return.
 
 The frame thread checks a 0.75 ms CPU budget between completed jobs, including generation and obsolete results. The usual per-frame limit is eight uploads or 2 MiB. An indivisible job or a group of meshes sharing an edited boundary can exceed a limit. Sparse local edits and network patches use the affected lighting and geometry footprint. Dense changes, portal arrivals and edits without exact positions use the full column neighborhood.
 
-Just outside the generation apron, a cache holds up to two rows of unedited columns (38 at the default radius). These columns are unloaded from simulation. Returning installs their generated data with current edits and rebuilds lighting and geometry. Changing the view distance clears the cache. World snapshots share immutable terrain edits with the save worker until the next edit. File and browser saves process groups of up to 256 edits without changing the file format.
+For a single edit in the nearest nine settled columns, immutable 16³ pages identify the changed cell. A plain opaque swap or an isolated daylight shaft can avoid rebuilding distant columns. The remaining columns still get a full light solve. An emitter that could reach the edit, unknown geometry, blocked sunlight, multiple changed cells or an outstanding build keeps the wider path.
+
+An edit on an edge or corner keeps its old meshes visible until the adjoining replacements are ready. This applies to a tall wall received in one network patch as well as a single local placement. Overlapping edits join a group before the frame budget is assigned. For example, two adjacent corners can share six uploads. Unrelated groups wait if they would split that group. A continuous build wider than eight affected columns updates in batches, so a player may see the build extend across frames.
+
+A small room sealed by solid blocks can omit distant draw calls. The check starts at the eye and includes edges and corners. An opening, an incomplete view or a search beyond its budget restores ordinary frustum culling. Simulation and collision keep the same world. Gameplay can reuse up to 32 spare GPU buffers totaling 2 MiB. Another 2 MiB of CPU memory can retain exact bytes for repeated replacements. Studio retains its independent submissions.
+
+Just outside the generation apron, a cache holds up to two rows of unedited columns (38 at radius eight). These columns are unloaded from simulation. Returning installs their generated data with current edits and rebuilds lighting and geometry. Changing the view distance clears the cache. World snapshots share immutable terrain edits with the save worker until the next edit. File and browser saves process groups of up to 256 edits without changing the file format.
 
 **World resolution** controls only the 3D scene. At 100% it renders directly to the framebuffer. At 75% or 50% it renders into a smaller color and depth target and scales up before drawing the interface. At 1920×1080 the lower settings render 1440×810 and 960×540. These reduce the number of shaded pixels. They leave terrain generation, simulation and the full-resolution UI intact.
 
@@ -117,6 +123,100 @@ Collect the JSON files from one build and one graphics adapter in a directory. T
 ```powershell
 ./native/check-performance.ps1 -Directory ./measurements -RequireBudget | Format-Table
 ```
+
+## Compare terrain work and world resolution
+
+The desktop and WebGPU clients share five synthetic camera routes at seed 9472. The fixed views wait for the entire requested square of meshes and an empty job queue before measuring eight seconds. The cave is a sealed, illuminated chamber below zero. The water view looks across a natural lake. The camera route starts at (4, 120, 8) and runs east and back. The pan turns twice in twelve seconds. Land uses the same origin, water starts at (−240, 65, −336) and the cave starts at (8, −27, 8). These runs exercise the renderer and terrain with scripted poses. They have no live slot, save writer or multiplayer connection. Use flight and crowd for simulation costs.
+
+| View | Desktop flag | Browser query after `/play/` |
+| --- | --- | --- |
+| Open land | `--benchmark-land` | `?benchmark=land&scale=100` |
+| Lake | `--benchmark-water` | `?benchmark=water&scale=100` |
+| Sealed room | `--benchmark-cave` | `?benchmark=cave&scale=100` |
+| Stationary pan | `--benchmark-pan` | `?benchmark=pan&scale=100` |
+| Travel, return and repeated edits | `--benchmark` | `?benchmark=camera&scale=100` |
+
+Give each desktop command a fresh JSON path. For comparison with the browser, set `RUSTCRAFT_BENCHMARK_CHUNKS=4` on desktop. Set `RUSTCRAFT_BENCHMARK_SCALE` on desktop or `scale` in the browser to 100, 75 or 50. The browser fixture uses the default look, four chunks and the actual display framebuffer. It ignores saved display choices and leaves them unchanged. **Save frame report** downloads the JSON locally. Reject a trial if the tab was hidden, the screen rotated or the post-load framebuffer changed. Browser intervals include surface pacing and omit the desktop completion wait. They cannot certify presentation time or be graded against the desktop completed-mode budget.
+
+For sustained land or water runs, set `RUSTCRAFT_BENCHMARK_THERMAL=1` or append `&thermal=1` to the URL. The report contains cold start followed by ten consecutive one-minute samples, in order. Compare early and late minutes, including worst stalls, actual resolution and missed budgets. Record device, adapter, OS, browser, build, power source, low-power mode, refresh rate and thermal state where available. Keep brightness, orientation and charging conditions fixed, allow a cooldown between trials and keep the device awake.
+
+### Reproduce on Windows
+
+For the RTX 4090 use a release executable from each revision on the same driver and monitor. In Windows Graphics settings choose the high-performance adapter for both builds. Confirm the adapter and backend in each report. Record the monitor refresh, disable overlays, leave the app foreground and keep the same power and presentation settings. Start in PowerShell 7 with no benchmark, trace or GPU overrides. Replace the package path and use a new output folder per revision.
+
+```powershell
+$player = (Resolve-Path ./RustCraft.exe).Path
+$folder = New-Item -ItemType Directory ./measurements/terrain
+$env:RUSTCRAFT_BENCHMARK_SIZE = '1920x1080'
+$env:RUSTCRAFT_BENCHMARK_CHUNKS = '4'
+$env:RUSTCRAFT_BENCHMARK_TIMING = 'completed'
+$cases = 'land-100','land-75','land-50','water-100','water-75','water-50','pan-100','cave-100','camera-100'
+foreach ($trial in 1..3) {
+    foreach ($case in $cases) {
+        $route, $scale = $case.Split('-')
+        $env:RUSTCRAFT_BENCHMARK_SCALE = $scale
+        $flag = if ($route -eq 'camera') { '--benchmark' } else { "--benchmark-$route" }
+        $report = Join-Path $folder.FullName "$case-$trial.json"
+        $process = Start-Process $player -ArgumentList $flag,('"' + $report + '"') -Wait -PassThru
+        if ($process.ExitCode -ne 0 -or !(Test-Path $report)) { throw "Failed $case $trial" }
+    }
+    [Array]::Reverse($cases)
+}
+```
+
+In a fresh PowerShell session, run `./native/check-performance.ps1 -Directory ./measurements/stock -Player ./RustCraft.exe -Suite Full -RequireBudget` for the stock routes. The six-stage budget checker does not accept the short fixed views or pan. For a trace, use another new path and one camera run with GPU profiling enabled as described above. Keep traced samples separate.
+
+### Reproduce on the web
+
+Release packages omit the optional Wasm `name` section for both player and Studio. This reduces download size without changing the executable code or game resources. Browser stack traces can show function numbers in place of Rust names. For local debugging, run the same `wasm-bindgen` commands without `--remove-name-section` in a separate output directory. Use identical packaging options on both sides of a timing comparison.
+
+Build both revisions with the matching wasm-bindgen CLI and Node 24. On a shared checkout, follow [GPU coordination](../../scripts/gameqa/README.md), build outside the reservation and queue each standalone GPU command once. Record the commit and SHA-256 of each `rustcraft_bg.wasm`. Use the same browser version for every trial and verify hardware acceleration. For the desktop browser comparison, run these in a clean checkout with the repository web prerequisites installed.
+
+```sh
+RUSTCRAFT_BUILD_SHA="$(git rev-parse HEAD)" bash scripts/build-web.sh
+npm --prefix site ci
+npm --prefix site run build
+(cd site && npx playwright install chromium)
+python3 -m http.server 8793 --directory site/dist --bind 127.0.0.1
+```
+
+In a second shell run `node site/scripts/profile-terrain.mjs > terrain.jsonl`. Each line contains one JSON report. The default is three runs, reversing order on the second. To examine the two-tap ground filter independently, run `RUSTCRAFT_SINGLE_SAMPLE=1 node site/scripts/profile-terrain.mjs land:100 water:100 > filter.jsonl`. This changes the shader at compile time **only for those Playwright pages**. Check ground shimmer and detail in motion before drawing conclusions. Keep this quality tradeoff separate from equal-quality timings.
+
+On a physical iPhone 13 Pro Max, use Safari with WebGPU on a trusted HTTPS test origin hosting each exact bundle. Loopback on your computer is unreachable from the phone. Use the same iOS version, normal zoom and a fixed landscape orientation. Disable Low Power Mode, record whether Limit Frame Rate is enabled, close other apps and disconnect remote inspection during timing. Do not expose a player profile or server.
+
+1. Open the land and water URLs above at each of 100, 75 and 50. Tap **Save frame report** after each trial. Repeat the matrix three times, reversing case order on the second pass.
+2. At 100%, repeat the cave, pan and camera URLs three times. Match `framebuffer_pixels`, `world_pixels`, radius, actual travel, completed edits and browser pacing across builds. Repeat a run interrupted by a tab switch or rotation.
+3. Open `/play/?benchmark=water&scale=100&thermal=1` and keep it visible for the full interval. Repeat at 75 or 50 after cooldown for a separate quality comparison. Record battery level, screen brightness, whether screen recording is active, any thermal warning and any unexpected tab reload. Keep direct observations and browser frame intervals separate.
+4. Return to regular play on a disposable world. Verify manual resolution choices, HUD detail, belt selection and movement through both orientations. On a fresh world, background the tab for ten seconds while terrain is arriving. Return, resume from pause and check first input, visible seams and eventual settlement. Repeat with reconnect and rotation separately from thermal timing.
+
+### Interpret the counters
+
+- `nearby_data_ms` is time to the central 25 loaded columns. `nearby_meshes_ms` waits for nine resident meshes. Cold start continues until all requested meshes and an empty job queue. These are separate milestones.
+- `terrain.draws`, `quads`, `vertex_binds` and `pipeline_switches` are totals over the measured frames. Divide by `frames` for an average. `uploads` and `upload_bytes` describe logical replacements. Compare `allocations`, `writes` and `bytes_written` for the actual GPU work. `peak_capacity_bytes` includes spare buffers. `peak_spare_bytes` and `peak_shadow_bytes` split out retained GPU and CPU storage.
+- `terrain.work` includes generation, combined meshing and lighting, and time spent publishing. Parallel work overlaps. Native queue time ends when a worker starts. Browser wait also includes transfer and time until the next poll. Browser `transfer` counts input/output bytes, main-thread encode/decode microseconds and remote and inline completions. `peak` samples the worker's own Wasm memory in bytes. The browser harness adds `wasm_bytes` for the page instance. Neither measures total tab memory.
+- `stream_p95_ms`, `stream_p99_ms` and `stream_max_ms` time the frame thread's terrain step. `requested_edits` and `superseded_edits` count logical fixture changes and replacements before the matching seam was published. `observed_edits` counts the first matching draw callbacks. Keep any gap at shutdown visible. `edit_to_draw_p95_ms` stops in the draw callback, before queue submission, GPU completion and display.
+
+### World resolution and fallback
+
+Manual 100%, 75% and 50% are fixed per axis. The optional **Auto** setting preserves the last manual choice. Auto starts at 75% on touch displays of at least two million pixels with device scale at least two, and at 100% otherwise. The frame overlay shows the current scale and its reason. An explicit desktop cap below 60 disables adaptation. The world alone uses the smaller texture. Text, the crosshair, menus and touch coordinates use the native framebuffer.
+
+Auto samples two-second windows of settled play. Two consecutive windows with at least half the intervals over 21 ms trigger a 25-point reduction. Six consecutive windows averaging under 17.5 ms with at most 5% late intervals allow a 25-point increase. A half-second hold excludes surface allocation. If a reduction fails to improve average frame time by at least 8%, or an increase produces more than 20% late frames, the previous scale returns for at least 30 seconds of play. Brief uploads pause sampling. Longer interruptions cancel the sample. Rotation restarts measurement. The fixed camera benchmarks never change resolution during a run.
+
+Browser terrain uses a dedicated Worker and transfers immutable snapshots without shared memory. At most three jobs are outstanding. Each request is limited to 2 MiB and each response to 16 MiB. Unsupported, oversized, failed or stalled work falls back for the current scene. The Worker caches the last writer for each position in an 11×11 table. The frame thread replays the unconsumed snapshots, at most one generation, lighting solve or mesh phase per frame. A new scene can try the Worker again. Run `npm --prefix site run test:browser -- terrain.spec.js` against a release build to check recovery and the touch layout. These tests use real WebGPU rendering with injected Worker failures and visibility events. These limits bound transfers and phase counts. A difficult individual phase can still exceed a frame budget.
+
+### Trace an edit or try another pace
+
+Use a separate local browser run for each experiment. Keep fixed timing, shader quality, scale and instrumentation constant within a comparison.
+
+```sh
+RUSTCRAFT_SAMPLES=1 RUSTCRAFT_PIXEL_TRACE=1 node site/scripts/profile-terrain.mjs camera:100 > pixels.jsonl
+RUSTCRAFT_BENCHMARK_FPS=30 node site/scripts/profile-terrain.mjs water:100 > pace.jsonl
+RUSTCRAFT_SAMPLES=1 RUSTCRAFT_BENCHMARK_THERMAL=1 node site/scripts/profile-terrain.mjs water:100 > heat.jsonl
+```
+
+The pixel trace records the scripted placement or removal, terrain messages, GPU buffer writes and matching publication using the page’s performance clock. It follows the first indexed draw that binds a changed terrain buffer to its command encoder, queue submission and completion. It also samples a 240×180 region around the stone at the boundary. The image comparison uses the first sample and the most different sample as references. The report contains mean absolute RGB differences, sample intervals and event times. It contains no screenshots. Bracket a visible change between the start of the last unchanged capture and the end of the first changed capture. Reject ambiguous transitions and brackets covering more than one replacement. This measures the composited browser image. It cannot identify the physical display scanout. Screenshot and queue instrumentation disturb timing.
+
+The optional browser pacing experiment gates animation callbacks to 30 per second. It changes frame delivery on that test page only. Compare callback intervals, repeated missed 33.3 and 50 ms budgets, travel distance, terrain arrival and edit latency separately. A 30 Hz display or gate can reduce draw count and also postpone work that runs only on a new frame. Neither the gate nor phone-sized browser emulation measures iPhone performance.
 
 ## Deterministic CI route
 

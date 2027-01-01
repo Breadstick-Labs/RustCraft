@@ -47,12 +47,14 @@ impl Column {
         }
         for section in 0..self.sections.len() {
             let relevant = match &self.sections[section] {
-                Section::Uniform(b) => matches!(b, Sponge | SoulSand | MagmaBlock),
+                Section::Uniform(b) | Section::Single(_, b) => {
+                    matches!(b, Sponge | SoulSand | MagmaBlock)
+                }
                 Section::Deep(_) => false,
-                Section::Compact(ids) => {
+                Section::Compact(ids, _) => {
                     ids.contains(&(Sponge as u8)) || ids.contains(&(SoulSand as u8))
                 }
-                Section::Dense(cells) => {
+                Section::Dense(cells, _) => {
                     cells.contains(&Sponge)
                         || cells.contains(&SoulSand)
                         || cells.contains(&MagmaBlock)

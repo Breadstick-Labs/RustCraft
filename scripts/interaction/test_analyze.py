@@ -311,6 +311,23 @@ class Trial(unittest.TestCase):
             self.assertEqual(result["moving"]["n"], 2)
             self.assertEqual(result["moving"]["max"], 87)
 
+    def test_peer_speed_uses_consecutive_draws_and_keeps_stops(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,pose,10,62500\n"
+                "1000,peer,0,0\n1100,present,0,0\n"
+                "11000,peer,40,160\n12500,present,0,0\n"
+                "31000,peer,80,480\n31500,present,0,0\n"
+                "41000,peer,0,640\n41500,present,0,0\n"
+                "42000,peer,50,660\n43000,peer,50,680\n44000,present,0,0\n"
+                "45000,present,0,0\n46000,peer,80,720\n46000,present,0,0\n"
+                "46000,peer,90,720\n49000,present,0,0\n"
+            )
+            result = performance(read_client(path), {}, 60)
+            self.assertEqual(result["peer_blocks_per_second"], stats([4, 4, 0]))
+            self.assertEqual(result["pose_span_ms"], stats([62.5]))
+
     def test_statistics_and_report_safety(self):
         self.assertEqual(stats([1, 2, None, 3, 100]), {"n": 4, "p50": 2.5, "p95": 100, "max": 100})
         with tempfile.TemporaryDirectory() as tmp:

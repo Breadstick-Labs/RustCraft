@@ -115,6 +115,37 @@ async function savedWorld(page, preserveIntegers = false) {
   }, preserveIntegers)
 }
 
+// Keep the real audio graph and its browser activation rules. Delay only
+// the connection to the default output until after the first gesture.
+function observeAudio(page, holdOutput = false) {
+  return page.addInitScript(hold => {
+    window.outputs = []
+    window.AudioContext = class extends AudioContext {
+      constructor(options) {
+        super(options)
+        window.outputs.push(this)
+      }
+    }
+    if (hold) {
+      AudioContext.prototype.setSinkId = () => new Promise((_, reject) => {
+        window.refuseOutput = () => reject(new DOMException('No output selection', 'NotAllowedError'))
+      })
+    }
+  }, holdOutput)
+}
+
+test('an early click opens the menu and audio recovers if the browser declines output selection', async ({ page }) => {
+  await observeAudio(page, true)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  const states = () => page.evaluate(() => window.outputs.map(o => o.state))
+  expect(await states()).toEqual(['suspended'])
+  await page.evaluate(() => window.refuseOutput())
+  await expect.poll(states).toEqual(['closed', 'running'])
+})
+
 test('solo world saves a changed hotbar and reloads into playable terrain', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -236,13 +267,14 @@ test('a portable v1 world keeps exact owner and banner values through import and
   await screen(page, 'title')
   await page.mouse.click(640, 356)
   await screen(page, 'load')
-  // Let the centered dialog measure its empty list before clicking Import.
+  // Playwright enables file interception asynchronously. Subscribe before
+  // hovering while the centered dialog measures the empty list. The game
+  // can open the picker synchronously on the first pointer release.
+  const chooser = page.waitForEvent('filechooser', { timeout: 5000 })
   await page.mouse.move(468, 340)
   await frames(page)
-  const [picker] = await Promise.all([
-    page.waitForEvent('filechooser', { timeout: 5000 }),
-    page.mouse.click(468, 340),
-  ])
+  await page.mouse.click(468, 340)
+  const picker = await chooser
   await picker.setFiles({ name: 'portal.rcworld', mimeType: 'application/octet-stream', buffer })
   await expect.poll(async () => (await savedRecords(page, 'worlds')).length).toBe(1)
   const imported = await savedWorld(page, true)
@@ -1544,6 +1576,21 @@ test.describe('touch controls', () => {
   test.beforeEach(async ({ page }) => scaleSoftwareWorld(page))
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
 
+  test('touch audio waits for a tap and reuses the same output for play', async ({ page }) => {
+    await observeAudio(page)
+    await page.setViewportSize({ width: 390, height: 700 })
+    await page.goto('/play/')
+    await screen(page, 'title')
+    const states = () => page.evaluate(() => window.outputs.map(o => o.state))
+    expect(await states()).toEqual([])
+    await page.touchscreen.tap(194, 277)
+    await screen(page, 'new')
+    await expect.poll(states).toEqual(['running'])
+    await page.touchscreen.tap(275, 503)
+    await screen(page, 'solo')
+    expect(await states()).toEqual(['running'])
+  })
+
   test('gamepad ignores drift and returns touch on wake or disconnect', async ({ page }) => {
     const { press, update } = await virtualGamepad(page)
     await page.setViewportSize({ width: 390, height: 700 })
@@ -2289,6 +2336,31 @@ test.describe('touch controls', () => {
     await screen(page, 'title')
     expect((await savedWorld(page)).info.player.slot).toBe(8)
   })
+})
+
+test('the loopback launcher opens the packaged game and its Join menu', async ({ page }) => {
+  // Exercise the same Python file map players use, with the exact browser
+  // artifact supplied to this test job. Never connect to the example LAN.
+  const engine = 'dist/play/engine'
+  test.skip(!existsSync(engine + '/rustcraft_bg.wasm'), 'Needs the local game package')
+  const windows = process.platform === 'win32'
+  const server = spawn(windows ? 'py' : 'python3', [
+    ...(windows ? ['-3'] : []), '../scripts/lan-browser.py', '192.168.1.25', '--port', '0', '--engine', engine,
+  ])
+  let output = ''
+  server.stdout.on('data', bytes => { output += bytes })
+  server.stderr.on('data', bytes => { output += bytes })
+  try {
+    await once(server, 'spawn')
+    await expect.poll(() => output).toContain('Open http://127.0.0.1:')
+    const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/play\//)[0]
+    await page.goto(url)
+    await screen(page, 'title')
+    await page.mouse.click(640, 411)
+    await screen(page, 'join')
+  } finally {
+    server.kill()
+  }
 })
 
 const hybridTest = test.extend({ hasTouch: true })
@@ -3081,9 +3153,8 @@ test('till and grow a crop to maturity, then reload with the remaining fertilize
   expect(before).toEqual([6480, ...Array(used).fill(7056)])
   expect(await heard()).toEqual(before)
   const remaining = { id: 351, meta: 15, count: 5 - used }
-  expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([
-    { id: 290, meta: 1, count: 1 }, null, remaining,
-  ])
+  const harvestBelt = [{ id: 290, meta: { equipment: 1 }, count: 1 }, null, remaining]
+  expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual(harvestBelt)
   expect(info.explorer.vitals.food).toBe(7)
   expect(info.explorer.vitals.exhaustion).toBeCloseTo(3.99)
   await page.reload()
@@ -3098,7 +3169,7 @@ test('till and grow a crop to maturity, then reload with the remaining fertilize
   const saved = await savedWorld(page)
   expect(ripeWheat(saved.terrain)).toEqual(crop)
   const reloaded = saved.info.explorer
-  expect(reloaded.pack.items.belt[2]).toEqual(remaining)
+  expect(reloaded.pack.items.belt.slice(0, 3)).toEqual(harvestBelt)
   expect(reloaded.journal.used[351]).toBe(used)
 })
 

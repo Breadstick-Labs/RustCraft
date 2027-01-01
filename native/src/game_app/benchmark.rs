@@ -1,19 +1,27 @@
 //! Drive the benchmark through the same physics clock and draw callback as gameplay.
 
 use super::{Desktop, play::PHYSICS_STEP};
-use crate::benchmark::{FLIGHT_ORIGIN, Route, RoutePose};
+use crate::benchmark::{Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
 use rustcraft_voxel::Block;
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, ops::ControlFlow};
+use web_time::{Duration, Instant};
 
 impl Desktop {
     /// Return true once the previous draw was measured and the next pose is ready.
     pub(super) fn benchmark_frame(&mut self, ctx: &egui::Context, dt: f32) -> bool {
-        // Only the synthetic camera route skips the world session.
+        if self.benchmark_done.is_none() {
+            #[cfg(not(target_arch = "wasm32"))]
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return false;
+        }
+        // A failed autosave pauses play and draws the menu over the scene.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.saves.can_retry() {
+            self.finish_benchmark(ctx, Err(io::Error::other(self.error.clone())));
+            return false;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.slot.is_none()
             && self
@@ -28,10 +36,6 @@ impl Desktop {
         let Some(benchmark) = &self.benchmark else {
             return false;
         };
-        if self.benchmark_done.is_none() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return false;
-        }
         let Some(draw) = benchmark.drawn.take() else {
             if benchmark.render_stalled() {
                 self.finish_benchmark(
@@ -63,23 +67,58 @@ impl Desktop {
         let sim = self.measure_simulation(ctx, dt, route, movement);
         let actual = ctx.screen_rect().size() * ctx.pixels_per_point();
         let size = [actual.x.round() as u32, actual.y.round() as u32];
-        if size != target {
+        if !cfg!(target_arch = "wasm32") && size != target {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
                 egui::vec2(target[0] as f32, target[1] as f32) / ctx.pixels_per_point(),
             ));
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
+        benchmark.observe_gpu(
+            self.renderer
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<crate::renderer::TerrainGpu>()
+                .expect("GPU initialized")
+                .columns
+                .take_counters(),
+        );
         match benchmark.step(size, self.scene.metrics, gpu_wait, sim, draw) {
-            Ok(Some(pose)) => {
+            Ok(ControlFlow::Continue(pose)) => {
                 self.apply_pose(pose, route);
                 true
             }
-            done => {
-                self.finish_benchmark(ctx, done.map(|_| ()));
+            Ok(ControlFlow::Break(report)) => {
+                let result = self.publish_benchmark(&report);
+                self.finish_benchmark(ctx, result);
+                false
+            }
+            Err(error) => {
+                self.finish_benchmark(ctx, Err(error));
                 false
             }
         }
+    }
+
+    fn publish_benchmark(&mut self, report: &serde_json::Value) -> io::Result<()> {
+        // Finish both the pending autosave and the final snapshot outside
+        // the timed interval. Never publish a route that could not be saved.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.slot.is_some() {
+            if !self.finish_save() {
+                return Err(io::Error::other(self.error.clone()));
+            }
+            self.save();
+            if !self.finish_save() {
+                return Err(io::Error::other(self.error.clone()));
+            }
+            self.slot = None;
+        }
+        self.benchmark
+            .as_ref()
+            .expect("active benchmark")
+            .publish(report)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -96,10 +135,19 @@ impl Desktop {
     }
 
     fn finish_benchmark(&mut self, ctx: &egui::Context, result: io::Result<()>) {
+        #[cfg(target_arch = "wasm32")]
+        if let Err(error) = &result {
+            crate::web::benchmark_report(
+                &serde_json::json!({"error": error.to_string()}).to_string(),
+            );
+        }
         if let Some(done) = self.benchmark_done.take() {
             let _ = done.send(result);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
     }
 
     fn measure_simulation(
@@ -139,20 +187,18 @@ impl Desktop {
 
     fn apply_pose(&mut self, pose: RoutePose, route: Route) {
         if route.camera_only() {
-            self.player.feet = FLIGHT_ORIGIN;
+            self.player.feet = route.origin();
             self.player.feet[0] = pose.x;
         }
         self.player.yaw = pose.yaw;
         self.player.pitch = if route == Route::Walk { -0.13 } else { -0.40 };
         if let Some(place) = pose.edit {
-            let y = if route == Route::Walk {
-                self.player.feet[1].round() as i32
-            } else {
-                FLIGHT_ORIGIN[1] as i32 - 2
-            };
+            #[cfg(target_arch = "wasm32")]
+            crate::web::benchmark_mark(if place { "placed" } else { "removed" });
+            let [x, y, z] = route.edit_cell(self.player.feet[1]);
             self.world
-                .set(15, y, 8, if place { Block::Stone } else { Block::Air });
-            self.scene.invalidate(15, 8);
+                .set(x, y, z, if place { Block::Stone } else { Block::Air });
+            self.scene.invalidate(x, z);
         }
     }
 }

@@ -140,6 +140,7 @@ pub struct Desktop {
 
     renderer: RenderState,
     scene: Scene,
+    world_scale: crate::resolution::auto::Adaptive,
     lake: Option<crate::lake::Lake>,
     view_mode: view::ViewMode,
     boat_look: view::BoatLook,
@@ -217,8 +218,11 @@ impl Desktop {
         {
             crate::benchmark::trail(&mut world, player.feet[1] as i32);
             player.feet = [4.5, player.feet[1], 8.5];
-        } else if benchmark.is_some() {
-            player.feet = crate::benchmark::FLIGHT_ORIGIN;
+        } else if let Some(benchmark) = &benchmark {
+            player.feet = benchmark.route.origin();
+            if benchmark.route == crate::benchmark::Route::Cave {
+                crate::benchmark::chamber(&mut world);
+            }
         } else {
             player.feet[1] += 8.;
         }
@@ -291,6 +295,7 @@ impl Desktop {
 
             renderer,
             scene: Scene::default(),
+            world_scale: Default::default(),
             lake: benchmark.is_none().then(crate::lake::Lake::default),
             view_mode: Default::default(),
             boat_look: Default::default(),
@@ -431,6 +436,35 @@ impl eframe::App for Desktop {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
+        let auto = self.prefs.automatic_world_resolution
+            && self.smoke.is_none()
+            && self.benchmark.is_none();
+        #[cfg(not(target_arch = "wasm32"))]
+        let auto = auto && (self.prefs.frame_limit == 0 || self.prefs.frame_limit >= 60);
+        #[cfg(target_arch = "wasm32")]
+        let dense_touch = auto
+            && crate::web::mobile_layout()
+            && ctx.native_pixels_per_point().unwrap_or(1.) >= 2.;
+        #[cfg(not(target_arch = "wasm32"))]
+        let dense_touch = false;
+        let size = if auto {
+            let display = ctx.screen_rect().size() * ctx.pixels_per_point();
+            [display.x.round() as u32, display.y.round() as u32]
+        } else {
+            [0, 0]
+        };
+        self.world_scale.update(
+            size,
+            auto,
+            self.prefs.world_resolution,
+            dense_touch,
+            dt,
+            was_playing
+                && self.menu == Menu::Play
+                && self.scene.metrics.jobs == 0
+                && self.scene.metrics.uploads == 0
+                && self.scene.metrics.meshes > 0,
+        );
         self.poll_save(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.sharing_frame(ctx, dt);

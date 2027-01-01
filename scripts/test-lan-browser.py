@@ -32,8 +32,9 @@ class Launcher(unittest.TestCase):
             bundle = Path(folder)
             snippets = bundle / "snippets/rustcraft-native-test/src/web"
             snippets.mkdir(parents=True)
+            modules = ("platform.js", "storage.js", "touch.js", "benchmark.js", "terrain.js")
             for file in (bundle / "rustcraft.js", bundle / "rustcraft_bg.wasm",
-                         snippets / "platform.js", snippets / "touch.js"):
+                         *(snippets / name for name in modules)):
                 file.write_bytes(b"engine")
             (bundle / "join-code").write_bytes(b"private")
             (snippets / "extra.js").write_bytes(b"private")
@@ -66,6 +67,9 @@ class Launcher(unittest.TestCase):
                 for path in ("join-code", "../join-code", "%2e%2e/join-code",
                              "snippets/rustcraft-native-test/src/web/extra.js"):
                     self.assertEqual(request("/play/engine/" + path)[0], 404)
+                for name in modules:
+                    status, headers, body = request("/play/engine/snippets/rustcraft-native-test/src/web/" + name)
+                    self.assertEqual((status, headers["Content-Type"], body), (200, "text/javascript", b"engine"))
                 status, headers, body = request("/play/engine/rustcraft_bg.wasm")
                 self.assertEqual((status, headers["Content-Type"], body),
                                  (200, "application/wasm", b"engine"))

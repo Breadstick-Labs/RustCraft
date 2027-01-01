@@ -480,11 +480,23 @@ def performance(events, ticks, fps):
     # A queued draw without a corresponding present cannot count.
     samples = events["peer"]
     shown = []
+    speeds = []
     previous = start
+    last_draw = None
     for frame in presents:
         index = bisect_left(samples, frame.order, key=lambda e: e.order)
         if index and samples[index - 1].order > previous:
-            shown.append(samples[index - 1])
+            sample = samples[index - 1]
+            shown.append(sample)
+            # Each displacement is from the immediately preceding sample.
+            # Skip gaps and superseded uniforms. Milliblocks / ms gives blocks / s.
+            if last_draw == index - 1:
+                elapsed = sample.t - samples[index - 2].t
+                if elapsed > 0:
+                    speeds.append(sample.a * 1000 / elapsed)
+            last_draw = index
+        else:
+            last_draw = None
         previous = frame.order
     if shown:
         moving = [sample for sample in shown if sample.a]
@@ -493,6 +505,10 @@ def performance(events, ticks, fps):
             "moving": stats([sample.a for sample in moving]),
             "intermediate": sum(0 < sample.b < 1000 for sample in moving),
         }
+        summary["peer_blocks_per_second"] = stats(speeds)
+        spans = [e.b / 1000 for e in events["pose"] if e.order > start]
+        if spans:
+            summary["pose_span_ms"] = stats(spans)
     if pending:
         peak = max(pending, key=lambda e: e.b)
         below = next((e for e in pending if e.order > peak.order and e.b < peak.b), None)

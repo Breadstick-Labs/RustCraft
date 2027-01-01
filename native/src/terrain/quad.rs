@@ -81,7 +81,7 @@ pub(crate) struct Rectangle {
     corners: u32,
 }
 
-#[derive(Clone, Copy, Default, Hash)]
+#[derive(Clone, Copy, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Draws {
     pub leading: u32,
     pub full: u32,
@@ -262,7 +262,7 @@ pub(crate) struct ColumnLighting {
 }
 
 impl ColumnLighting {
-    fn new(column: &Column, cells: Box<[u8]>) -> Self {
+    pub(crate) fn new(column: &Column, cells: Box<[u8]>) -> Self {
         let min_y = column.min_y();
         let max_y = column.max_y();
         debug_assert!(cells.len() <= (max_y - min_y) as usize * WIDTH * WIDTH);
@@ -293,8 +293,19 @@ pub(crate) fn column_quads(
     column: &Column,
     neighbors: [Option<&Column>; 8],
 ) -> (ColumnMesh, ColumnLighting) {
+    let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
+    column_quads_lit(pos, column, neighbors, field)
+}
+
+/// A synchronous browser fallback yields between these two passes.
+pub(crate) fn column_quads_lit(
+    pos: ChunkPos,
+    column: &Column,
+    neighbors: [Option<&Column>; 8],
+    field: rustcraft_voxel::lighting::ColumnLight,
+) -> (ColumnMesh, ColumnLighting) {
     let mut ends = [0; 6];
-    let (vertices, light) = mesh_groups(pos, column, neighbors, &mut ends);
+    let (vertices, light) = mesh_groups(pos, column, neighbors, &mut ends, field);
     (
         ColumnMesh::encode(pos, &vertices, ends),
         ColumnLighting::new(column, light),
@@ -615,7 +626,13 @@ mod tests {
             }
             let column = world.column(pos);
             let mut ends = [0; 6];
-            let (vertices, light) = mesh_groups(pos, column, [None; 8], &mut ends);
+            let (vertices, light) = mesh_groups(
+                pos,
+                column,
+                [None; 8],
+                &mut ends,
+                rustcraft_voxel::lighting::ColumnLight::build(column, [None; 8]),
+            );
             let upload = ColumnMesh::encode(pos, &vertices, ends);
             let (quads, packed_light) = column_faces(pos, column, [None; 8]);
             check_upload(pos, &quads);

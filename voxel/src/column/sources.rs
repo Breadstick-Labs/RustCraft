@@ -5,7 +5,7 @@ use super::{ChunkPos, WIDTH};
 use crate::{Block, World};
 use std::sync::Arc;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Sources(Option<Arc<Vec<u32>>>);
 
 // Local y/z/x occupies 17 bits. Sort each kind by height within one list.

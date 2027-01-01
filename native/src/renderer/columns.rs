@@ -1,5 +1,7 @@
 //! Resident terrain, column visibility and lighting sampled by nearby actors.
 
+mod cache;
+
 use crate::terrain::{ColumnLighting, ColumnMesh, Draws, Vertex};
 use glam::{Mat4, Vec3, Vec4};
 use rustcraft_voxel::{ChunkPos, WIDTH};
@@ -25,15 +27,32 @@ fn water_indices(pos: ChunkPos, eye: Vec3, perspective: bool) -> u32 {
 
 struct Column {
     buffer: wgpu::Buffer,
+    shadow: Option<Box<[u8]>>,
     draws: Draws,
     light: ColumnLighting,
 }
 
+#[derive(Default, Clone, Copy)]
+pub(crate) struct TerrainCounters {
+    pub draws: usize,
+    pub quads: usize,
+    pub switches: usize,
+    pub binds: usize,
+    pub allocations: usize,
+    pub writes: usize,
+    pub bytes_written: usize,
+    pub capacity: usize,
+    pub spare: usize,
+    pub shadows: usize,
+}
+
 pub(crate) struct Columns {
+    counters: Option<std::sync::Mutex<TerrainCounters>>,
     quad_indices: wgpu::Buffer,
-    #[cfg(target_arch = "wasm32")]
     queue: wgpu::Queue,
+    cache: Option<cache::Cache>,
     order: Vec<ChunkPos>,
+    pub(crate) enclosure: Option<[ChunkPos; 2]>,
     meshes: HashMap<ChunkPos, Column>,
     pub(super) tall_overworld: bool,
 }
@@ -47,13 +66,42 @@ impl Columns {
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
+            counters: None,
             quad_indices,
-            #[cfg(target_arch = "wasm32")]
             queue: state.queue.clone(),
+            cache: None,
             order: Vec::new(),
+            enclosure: None,
             meshes: HashMap::new(),
             tall_overworld: false,
         }
+    }
+
+    // Enable only while benchmarking. The previous draw and this update
+    // share a counter until the benchmark consumes the sample.
+    pub fn measure(&mut self) {
+        self.counters.get_or_insert_with(Default::default);
+    }
+
+    pub fn take_counters(&mut self) -> TerrainCounters {
+        let counters = self
+            .counters
+            .as_mut()
+            .expect("measuring")
+            .get_mut()
+            .unwrap();
+        let capacity = counters.capacity;
+        if let Some(cache) = &self.cache {
+            counters.shadows = cache.shadows;
+            counters.spare = cache.free_bytes as usize;
+        }
+        std::mem::replace(
+            counters,
+            TerrainCounters {
+                capacity,
+                ..Default::default()
+            },
+        )
     }
 
     // Reuse the streamer's near-to-far order to reject occluded terrain early.
@@ -61,6 +109,24 @@ impl Columns {
         if self.order.first() != Some(&center) || self.order.len() != order.len() {
             self.order.clear();
             self.order.extend_from_slice(order);
+        }
+    }
+
+    /// Gameplay prepares a single view before submitting it. Studio can
+    /// retain other draws from this scene until a later submission.
+    pub fn enable_reuse(&mut self) {
+        self.cache.get_or_insert_with(cache::Cache::default);
+    }
+
+    fn recycle(&mut self, buffer: wgpu::Buffer) {
+        let bytes = buffer.size() as usize;
+        if let Some(cache) = &mut self.cache
+            && cache.recycle(buffer)
+        {
+            return;
+        }
+        if let Some(counters) = &mut self.counters {
+            counters.get_mut().unwrap().capacity -= bytes;
         }
     }
 
@@ -76,29 +142,75 @@ impl Columns {
             self.remove(pos);
             return;
         }
-        // Rapid world loads can exhaust Chromium's mapped-at-creation
-        // allocations even for small meshes. Stream whole words via the queue.
-        #[cfg(target_arch = "wasm32")]
-        let buffer = {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let bytes = mesh.bytes.len() as u64;
+        let previous = self.meshes.remove(&pos);
+        let replaced = previous.is_some();
+        let mut range = 0..mesh.bytes.len();
+        let mut reused = None;
+        if let Some(column) = previous {
+            if let Some(cache) = &mut self.cache
+                && let Some(old) = &column.shadow
+            {
+                cache.shadows -= old.len();
+            }
+            if self.cache.is_some() && cache::fits(column.buffer.size(), bytes) {
+                if let Some(old) = &column.shadow {
+                    range = cache::changed(old, &mesh.bytes);
+                }
+                reused = Some(column.buffer);
+            } else {
+                self.recycle(column.buffer);
+            }
+        }
+        let reused = reused.or_else(|| self.cache.as_mut()?.take(bytes));
+        let fresh = reused.is_none();
+        let mapped = fresh && !cfg!(target_arch = "wasm32");
+        let buffer = reused.unwrap_or_else(|| {
+            let capacity = if self.cache.is_some() {
+                cache::capacity(bytes)
+            } else {
+                bytes
+            };
+            device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Chunk mesh"),
-                size: mesh.bytes.len() as u64,
+                size: capacity,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.queue.write_buffer(&buffer, 0, &mesh.bytes);
-            buffer
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Chunk mesh"),
-            contents: &mesh.bytes,
-            usage: wgpu::BufferUsages::VERTEX,
+                // Rapid loads can exhaust Chromium's mapped-at-creation
+                // allocations. Only map fresh buffers on native targets.
+                mapped_at_creation: mapped,
+            })
         });
+        if mapped {
+            buffer
+                .slice(..bytes)
+                .get_mapped_range_mut()
+                .copy_from_slice(&mesh.bytes);
+            buffer.unmap();
+        } else if !range.is_empty() {
+            self.queue
+                .write_buffer(&buffer, range.start as u64, &mesh.bytes[range.clone()]);
+        }
+        if let Some(stats) = &mut self.counters {
+            let stats = stats.get_mut().unwrap();
+            if fresh {
+                stats.allocations += 1;
+                stats.capacity += buffer.size() as usize;
+            }
+            stats.writes += usize::from(!range.is_empty());
+            stats.bytes_written += range.len();
+        }
+        let shadow = if replaced {
+            self.cache
+                .as_mut()
+                .and_then(|cache| cache.remember(&mesh.bytes))
+        } else {
+            None
+        };
         self.meshes.insert(
             pos,
             Column {
                 buffer,
+                shadow,
                 draws: mesh.draws,
                 light,
             },
@@ -106,11 +218,21 @@ impl Columns {
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
-        self.meshes.remove(&pos);
+        if let Some(old) = self.meshes.remove(&pos) {
+            if let Some(cache) = &mut self.cache
+                && let Some(shadow) = old.shadow
+            {
+                cache.shadows -= shadow.len();
+            }
+            self.recycle(old.buffer);
+        }
     }
 
     pub fn clear(&mut self) {
         self.meshes.clear();
+        self.enclosure = None;
+        self.cache = None;
+        self.counters = None;
         self.order.clear();
         self.tall_overworld = false;
     }
@@ -154,8 +276,15 @@ impl Columns {
             indices: &self.quad_indices,
             columns: Default::default(),
         };
+        let mut stats = self.counters.as_ref().map(|s| s.lock().unwrap());
         let mut compact = None;
         for &pos in &self.order {
+            if perspective
+                && let Some([a, b]) = self.enclosure
+                && !(a.x <= pos.x && pos.x <= b.x && a.z <= pos.z && pos.z <= b.z)
+            {
+                continue;
+            }
             let Some(column) = self.meshes.get(&pos) else {
                 continue;
             };
@@ -173,6 +302,12 @@ impl Columns {
             let mut draw = |range: Range<u32>, rectangles| {
                 if range.is_empty() {
                     return;
+                }
+                if let Some(stats) = &mut stats {
+                    stats.draws += 1;
+                    stats.quads += range.len();
+                    stats.binds += 1 + usize::from(rectangles);
+                    stats.switches += usize::from(compact != Some(rectangles));
                 }
                 if compact != Some(rectangles) {
                     pass.set_pipeline(if rectangles {
@@ -210,6 +345,16 @@ impl Columns {
                 draw(range.start.max(draws.leading)..range.end.min(end), false);
                 draw(range.start.max(end)..range.end, true);
             });
+        }
+        if let Some(stats) = &mut stats {
+            stats.switches += usize::from(!water.columns.is_empty());
+            stats.draws += water.columns.len();
+            stats.binds += water.columns.len();
+            stats.quads += water
+                .columns
+                .iter()
+                .map(|(col, _)| col.draws.water as usize)
+                .sum::<usize>();
         }
         water
     }

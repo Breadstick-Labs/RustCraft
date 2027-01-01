@@ -11,6 +11,7 @@ impl Scene {
         gpu: &mut TerrainGpu,
         device: &wgpu::Device,
     ) {
+        gpu.columns.enable_reuse();
         self.advance(world, center, |update| match update {
             MeshUpdate::Remove(pos) => gpu.columns.remove(pos),
             MeshUpdate::Upload(pos, vertices, light) => {

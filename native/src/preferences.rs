@@ -30,6 +30,7 @@ pub struct Preferences {
     pub gui_scale: f32,
     pub view_chunks: i32,
     pub world_resolution: u8,
+    pub automatic_world_resolution: bool,
     pub vsync: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub frame_limit: u16,
@@ -80,6 +81,7 @@ impl Default for Preferences {
                 crate::streaming::VIEW_DISTANCE
             },
             world_resolution: 100,
+            automatic_world_resolution: false,
             vsync: false,
             #[cfg(not(target_arch = "wasm32"))]
             frame_limit: 0,
@@ -392,8 +394,14 @@ impl Preferences {
         ui.horizontal_wrapped(|ui| {
             ui.label("World resolution");
             for percent in crate::resolution::SCALES {
-                ui.selectable_value(&mut self.world_resolution, percent, format!("{percent}%"));
+                let active = !self.automatic_world_resolution && self.world_resolution == percent;
+                if ui.selectable_label(active, format!("{percent}%")).clicked() {
+                    self.automatic_world_resolution = false;
+                    self.world_resolution = percent;
+                }
             }
+            ui.selectable_value(&mut self.automatic_world_resolution, true, "Auto")
+                .on_hover_text("Adjust world resolution between 50% and 100% as frame times change. A desktop cap below 60 FPS keeps your manual scale.");
         })
         .response
         .on_hover_text("Lower for slower graphics cards. Text and inventory stay sharp.");
@@ -642,6 +650,7 @@ fn loads_retired_art_settings_without_losing_preferences_and_clamps_the_view_on_
     let mut prefs = Preferences::load(root.path());
     assert_eq!(prefs.view_chunks, 8);
     assert_eq!(prefs.world_resolution, 100);
+    assert!(!prefs.automatic_world_resolution);
     assert!(!prefs.vsync);
     assert_eq!(prefs.frame_limit, 0);
     prefs.frame_limit = 120;
@@ -657,6 +666,7 @@ fn loads_retired_art_settings_without_losing_preferences_and_clamps_the_view_on_
     prefs.skin = "Dawn.png".into();
     prefs.view_chunks = 99;
     prefs.world_resolution = 75;
+    prefs.automatic_world_resolution = true;
     prefs.save(root.path()).unwrap();
     let restored = Preferences::load(root.path());
     assert_eq!(restored.look, Look::Classic);
@@ -667,6 +677,7 @@ fn loads_retired_art_settings_without_losing_preferences_and_clamps_the_view_on_
     assert_eq!(restored.fov_effects, 0.35);
     assert_eq!(restored.view_chunks, 12);
     assert_eq!(restored.world_resolution, 75);
+    assert!(restored.automatic_world_resolution);
     assert!(restored.vsync);
     assert_eq!(restored.frame_limit, 120);
     prefs.frame_limit = 1;

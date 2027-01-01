@@ -1,16 +1,12 @@
 // Only gameplay uses the overlay. Menus, scrolling and text input stay on
 // the canvas so egui can handle tap, long press and the system keyboard.
-const pad = document.getElementById('touch')
-const stick = document.getElementById('stick')
-const belt = document.getElementById('touch-belt')
-const dismiss = document.getElementById('dismiss-chat')
-const pick = pad.querySelector('[data-action="pick"]')
-const meal = pad.querySelector('[data-action="consume"]')
+// Set up controls only in the page. The Worker has no document.
+let pad, stick, belt, dismiss, pick, meal, log
 const contacts = new Map()
 const held = new Set()
 const continuous = new Set(['sneak', 'jump', 'mine', 'use', 'consume'])
 let events = []
-let enabled = matchMedia('(pointer: coarse)').matches
+let enabled = false
 let overlay = 0
 let controller = false
 let manual = false
@@ -144,6 +140,21 @@ function consume(event) {
 }
 
 export function installTouch(canvas, delta, onPointer) {
+  pad = document.getElementById('touch')
+  stick = document.getElementById('stick')
+  belt = document.getElementById('touch-belt')
+  dismiss = document.getElementById('dismiss-chat')
+  pick = pad.querySelector('[data-action="pick"]')
+  meal = pad.querySelector('[data-action="consume"]')
+  enabled = matchMedia('(pointer: coarse)').matches
+  // Match the canvas log's audience, bounded history and session lifetime.
+  // Never interpret a player's name or message as markup.
+  log = document.createElement('div')
+  log.id = 'chat-log'
+  log.setAttribute('role', 'log')
+  log.setAttribute('aria-live', 'polite')
+  log.setAttribute('aria-label', 'Chat')
+  document.body.append(log)
   for (let i = 1; i <= 9; ++i) {
     const button = document.createElement('button')
     button.dataset.action = String(i)
@@ -257,15 +268,6 @@ export function installTouch(canvas, delta, onPointer) {
   window.addEventListener('resize', interrupt)
   document.addEventListener('visibilitychange', interrupt)
 }
-
-// Match the canvas log's audience, bounded history and session lifetime.
-// Never interpret a player's name or message as markup.
-const log = document.createElement('div')
-log.id = 'chat-log'
-log.setAttribute('role', 'log')
-log.setAttribute('aria-live', 'polite')
-log.setAttribute('aria-label', 'Chat')
-document.body.append(log)
 
 export function chat_line(line) {
   const row = document.createElement('div')

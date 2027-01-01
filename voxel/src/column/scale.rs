@@ -43,10 +43,10 @@ fn measure(g: Generator) -> [u64; 5] {
     for col in &cols {
         for section in &col.sections {
             section_bytes += match section {
-                Section::Uniform(_) => 0,
-                Section::Compact(_) => SECTION_VOLUME,
+                Section::Uniform(_) | Section::Single(..) => 0,
+                Section::Compact(..) => SECTION_VOLUME,
                 Section::Deep(_) => SECTION_VOLUME / 2,
-                Section::Dense(_) => SECTION_VOLUME * size_of::<Block>(),
+                Section::Dense(..) => SECTION_VOLUME * size_of::<Block>(),
             };
         }
     }

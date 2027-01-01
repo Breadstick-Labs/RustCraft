@@ -912,13 +912,31 @@ impl Desktop {
                 .callback_resources
                 .get_mut::<TerrainGpu>()
                 .expect("GPU initialized");
+            let measuring = self.benchmark.is_some();
             #[cfg(not(target_arch = "wasm32"))]
-            let stream_start = self.trace.as_ref().map(|_| std::time::Instant::now());
+            let measuring = measuring || self.trace.is_some();
+            let stream_start = measuring.then(web_time::Instant::now);
+            if self.benchmark.is_some() {
+                gpu.columns.measure();
+            }
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            // The 0.05 near plane, including its corners at up to 140°,
+            // stays inside a one-cell halo through a 4:1 aspect ratio.
+            let rect = ctx.screen_rect();
+            gpu.columns.enclosure = if rect.width() <= 4. * rect.height() {
+                self.scene
+                    .enclosure(&self.world, eye.floor().as_ivec3().to_array())
+            } else {
+                None
+            };
             #[cfg(not(target_arch = "wasm32"))]
             if let (Some(trace), Some(start)) = (&mut self.trace, stream_start) {
                 trace.scene(start, eye, look, self.scene.metrics);
+            }
+            if let (Some(benchmark), Some(start)) = (&mut self.benchmark, stream_start) {
+                let cell = benchmark.route.edit_cell(self.player.feet[1]);
+                benchmark.observe_terrain(start.elapsed(), self.scene.cell_current(cell));
             }
             let surroundings = gpu.precipitation(
                 &self.renderer,
@@ -1051,7 +1069,7 @@ impl Desktop {
             player_offset,
             clouds: self.prefs.clouds,
             medium,
-            resolution: self.prefs.world_resolution,
+            resolution: self.world_scale.percent,
             benchmark_drawn: {
                 let receipt = self.benchmark.as_ref().map(|b| b.drawn.clone());
                 #[cfg(not(target_arch = "wasm32"))]

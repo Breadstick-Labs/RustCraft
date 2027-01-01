@@ -5,18 +5,50 @@ import { installTouch, showTouch, showChat, mouseMode, mobileLayout, manualInput
 import { openDatabase, problem, saving, storage_error as databaseError } from './storage.js'
 export { saving, world_list_changed, problem } from './storage.js'
 
-const canvas = document.getElementById('world')
-const hint = document.getElementById('capture')
-const announcements = document.getElementById('game-activity')
-const title = new Audio('/copper-lake.mp3')
-title.loop = true
-title.volume = 0
-let pendingAudio, audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
+// A terrain Worker imports the same compiled engine without a DOM.
+let canvas, hint, announcements, title, captureHint
+let audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
+
+function newOutput(options) {
+  try {
+    return new AudioContext(options)
+  } catch {
+    // The browser may require another gesture or have no audio device.
+  }
+}
+
+// Connecting the default output can block the first menu for several
+// frames. Where supported, attach it in parallel with starting the game.
+async function prepareAudio() {
+  if (mobileLayout() || !window.AudioContext) return
+  const deferred = typeof AudioContext.prototype.setSinkId === 'function'
+  audio = newOutput(deferred ? { sinkId: { type: 'none' } } : undefined)
+  if (!audio) return
+  if (audio.state === 'running') await audio.suspend().catch(() => {})
+  if (deferred) {
+    try {
+      await audio.setSinkId('')
+    } catch {
+      // A policy can disallow output selection. Use the browser default.
+      audio.close().catch(() => {})
+      mix = ambient = undefined
+      audio = newOutput()
+      if (!active && audio?.state === 'running') audio.suspend().catch(() => {})
+    }
+  }
+  if (active) enableAudio()
+}
+
 function unlock() {
   active = true
-  if (!audio && window.AudioContext) {
-    audio = pendingAudio ?? new AudioContext()
-    pendingAudio = undefined
+  enableAudio()
+  if (titleLevel > 0 && title.paused) title.play().catch(() => {})
+}
+
+function enableAudio() {
+  if (!audio && window.AudioContext) audio = newOutput()
+  if (!audio) return
+  if (!mix) {
     // Match audio/output.rs. Preserve the quiet part of the mix exactly
     // and bend simultaneous loud events gently below full scale. Leave
     // room for a fourfold overload before the WaveShaper input saturates.
@@ -34,8 +66,9 @@ function unlock() {
     ambient.gain.value = musicLevel
     ambient.connect(mix)
   }
-  if (audio?.state === 'suspended' || audio?.state === 'interrupted') audio.resume().catch(() => {})
-  if (titleLevel > 0 && title.paused) title.play().catch(() => {})
+  // Keep samples queued on an early gesture until the output is ready.
+  if (audio.sinkId?.type === 'none') return
+  if (audio.state === 'suspended' || audio.state === 'interrupted') audio.resume().catch(() => {})
 }
 export function volumes(lake, music) {
   musicLevel = music
@@ -48,7 +81,7 @@ export function volumes(lake, music) {
   else if (active && title.paused) title.play().catch(() => {})
 }
 export function play_samples(samples, rate, music, pan) {
-  if (!audio) return
+  if (!mix) return
   const buffer = audio.createBuffer(1, samples.length, rate)
   buffer.copyToChannel(samples, 0)
   const source = audio.createBufferSource()
@@ -121,7 +154,6 @@ export function gamepad_mode(active, connected, overlay) {
   if (setController(active, connected ? overlay : overlay === 2 ? 0 : overlay)) capture(requested, false)
 }
 
-const captureHint = hint.textContent
 let lookHint = 'arrow keys'
 let useButton = 2
 export function control_hints(look, button) {
@@ -176,9 +208,6 @@ export function fullscreen() {
 // A background tab can stop drawing before the first focus-loss frame.
 // Latch the transition until the local driver can freeze and checkpoint.
 let suspended = false
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && ['solo', 'inventory'].includes(canvas.dataset.screen)) suspended = true
-})
 export function take_suspension() {
   const result = suspended
   suspended = false
@@ -283,18 +312,17 @@ export function storage_error() {
 }
 
 export async function prepare() {
+  canvas = document.getElementById('world')
+  hint = document.getElementById('capture')
+  announcements = document.getElementById('game-activity')
+  title = new Audio('/copper-lake.mp3')
+  title.loop = true
+  title.volume = 0
+  captureHint = hint.textContent
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && ['solo', 'inventory'].includes(canvas.dataset.screen)) suspended = true
+  })
   await openDatabase()
-  // Opening the output device can take several frames on a desktop.
-  // Do this during startup. Keep playback and resume behind a gesture.
-  // Coarse pointers keep the mobile activation path on pointerup.
-  if (!mobileLayout() && window.AudioContext) {
-    try {
-      pendingAudio = new AudioContext()
-      if (pendingAudio.state === 'running') pendingAudio.suspend().catch(() => {})
-    } catch {
-      // A browser may require a gesture even for construction.
-    }
-  }
   document.addEventListener('pointerlockerror', unavailable)
   document.addEventListener('pointerlockchange', () => {
     fallback = false
@@ -350,6 +378,8 @@ export async function prepare() {
     }
     return requested
   })
+  // installTouch sets the initial pointer mode. Phones open audio on tap.
+  void prepareAudio()
   // Pointer Events use pointermove for every mouse button transition
   // between the first press and last release. eframe listens only to
   // pointerdown/up. Forward just these missing edges while playing.

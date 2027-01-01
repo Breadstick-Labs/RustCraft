@@ -558,6 +558,54 @@ impl Herd {
     }
 }
 
+/// All the parts of a remote pose travel the same fraction of the way to
+/// the latest sample. Durations are in simulation ticks, positions stay
+/// between the endpoints and the simulation never waits on this clock.
+struct PoseClock {
+    sampled: Instant,
+    tick: Option<u64>,
+    span: f32,
+}
+
+impl PoseClock {
+    fn new() -> Self {
+        Self {
+            sampled: Instant::now(),
+            tick: None,
+            span: 1.,
+        }
+    }
+
+    fn blend(&self, now: Instant) -> f32 {
+        let age = now.saturating_duration_since(self.sampled).as_secs_f32();
+        (age / (self.span * rustcraft_net::TICK_DURATION.as_secs_f32())).min(1.)
+    }
+
+    fn receive(&mut self, now: Instant, tick: u64) -> f32 {
+        let blend = self.blend(now);
+        // With 30 draws per second, consecutive ticks can show up one
+        // then two draws apart. An early sample must include the time
+        // left to reach the old one or the actor speeds up, then stalls.
+        let remaining = match self.tick.and_then(|last| tick.checked_sub(last)) {
+            Some(1) => (1. - blend) * self.span,
+            Some(2..) => 1.,
+            _ => 0.,
+        };
+        // Retire 1/8 of any excess per update. Even a burst can add
+        // less than one tick, and punctual samples return to one tick.
+        self.span = 1. + remaining.min(1.) * (7. / 8.);
+        #[cfg(feature = "interaction-trace")]
+        crate::interaction::mark(
+            "pose",
+            tick,
+            (self.span * rustcraft_net::TICK_DURATION.as_secs_f32() * 1e6).round() as u64,
+        );
+        self.sampled = now;
+        self.tick = Some(tick);
+        blend
+    }
+}
+
 pub(super) struct Actors {
     pub contacts: Contacts,
     contours: contours::Contours,
@@ -571,8 +619,8 @@ pub(super) struct Actors {
     chips: Vec<Chip>,
     chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Gait; MAX_PEERS + 1],
-    sampled: Instant,
-    horse_blend: f32,
+    clock: PoseClock,
+    previous_blend: f32,
     rides: rides::Rides,
     nearby_carts: Vec<(rustcraft_voxel::vehicles::VehicleView, glam::Vec3)>,
     pub(super) network: bool,
@@ -681,8 +729,8 @@ impl Actors {
             chips: Vec::new(),
             chip_buffer: None,
             gait: std::array::from_fn(|_| Gait::default()),
-            sampled: Instant::now(),
-            horse_blend: 1.,
+            clock: PoseClock::new(),
+            previous_blend: 1.,
             rides: Default::default(),
             nearby_carts: Vec::new(),
             network: false,
@@ -744,7 +792,7 @@ impl Actors {
         if self.capture_order.is_some() {
             return 1.;
         }
-        (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
+        self.clock.blend(Instant::now())
     }
 
     pub fn collect(&mut self, now: u64, event: Collection) {
@@ -778,11 +826,19 @@ impl Actors {
         vertices.clear();
         self.offsets.clear();
         self.nearby_carts.clear();
-        self.horse_blend = self.interpolation();
+        self.previous_blend = if self.network {
+            self.clock.receive(Instant::now(), frame.tick)
+        } else {
+            self.interpolation()
+        };
         self.rides.sample(
             &frame,
             MAX_ACTORS,
-            if self.network { self.horse_blend } else { 1. },
+            if self.network {
+                self.previous_blend
+            } else {
+                1.
+            },
         );
         if !self.rides.pivots.is_empty() {
             queue.write_buffer(
@@ -834,7 +890,9 @@ impl Actors {
         if !self.offsets.is_empty() {
             queue.write_buffer(&bindings.offsets, 0, bytemuck::cast_slice(&self.offsets));
         }
-        self.sampled = Instant::now();
+        if !self.network {
+            self.clock = PoseClock::new();
+        }
         self.upload_instances(queue);
         self.contours.upload(device, queue);
         self.upload_chips(device, queue, frame.tick);
@@ -886,7 +944,7 @@ impl Actors {
         columns: &Columns,
         frame: &ActorFrame<'_>,
     ) {
-        let blend = self.interpolation();
+        let blend = self.previous_blend;
         #[cfg(feature = "item-studio")]
         let staged = self.capture_order.is_some();
         #[cfg(not(feature = "item-studio"))]
@@ -1015,7 +1073,7 @@ impl Actors {
             } else if let Some(view) = horse {
                 self.motion
                     .get(&view.id)
-                    .and_then(|m| m.seat_offset(peer.feet, self.horse_blend))
+                    .and_then(|m| m.seat_offset(peer.feet, self.previous_blend))
                     .unwrap_or_default()
                     .extend(0.)
                     .to_array()
@@ -1144,9 +1202,9 @@ impl Actors {
         self.motion.clear();
         // Use the exact same frame sample as vehicle seats and tack.
         // Studio seeks and wipes always use the complete prior step.
-        if self.network && self.horse_blend < 1. {
+        if self.network && self.previous_blend < 1. {
             for motion in self.previous_motion.values_mut() {
-                motion.rebase(self.horse_blend);
+                motion.rebase(self.previous_blend);
             }
         }
         for herd in self.creature_models.values_mut() {
@@ -1489,7 +1547,7 @@ impl Actors {
                             mount,
                             self.previous_motion.get(&mount.id),
                             frame.tick,
-                            self.horse_blend,
+                            self.previous_blend,
                         );
                     }
                 } else {
@@ -1527,7 +1585,13 @@ impl Actors {
             });
             let previous = self.previous_motion.get(&entity.id);
             if kind == Creature::Horse {
-                motion.horse(&mut instance, previous, look, rider_yaw, self.horse_blend);
+                motion.horse(
+                    &mut instance,
+                    previous,
+                    look,
+                    rider_yaw,
+                    self.previous_blend,
+                );
             } else {
                 let steer = if (kind.camel() || kind == Creature::HappyGhast)
                     && look.is_some_and(|h| h.rider.is_some())
@@ -1546,7 +1610,7 @@ impl Actors {
                         look.is_some_and(|h| h.tack.saddle.is_some() || h.tack.harness().is_some())
                     })
                 };
-                motion.mount_anchor(kind, &mut instance, previous, steer, self.horse_blend);
+                motion.mount_anchor(kind, &mut instance, previous, steer, self.previous_blend);
                 if chilled {
                     // Copy the turn to the saddle without changing the rider's heading.
                     instance.turn(strider::shiver(frame.tick, entity.id));
@@ -1934,6 +1998,7 @@ impl Actors {
         self.motion.clear();
         self.rides = Default::default();
         self.network = false;
+        self.clock = PoseClock::new();
         self.previous_motion.clear();
         self.death_clouds.clear();
         self.arrows = Arrows::default();
@@ -2015,6 +2080,59 @@ fn standing_turns_follow_the_short_arc_even_when_samples_arrive_early() {
     assert_eq!(gait.turn.sample(angles(12., 2.), 0.), [0.; 2]);
     gait.sample(2, 1, [0.; 3], 0.);
     assert_eq!(gait.turn.sample(angles(80., 75.), 0.), [0.; 2]);
+}
+
+#[test]
+fn steady_walks_at_thirty_frames_per_second_keep_a_steady_stride() {
+    let mut clock = PoseClock::new();
+    let mut gait = Gait::default();
+    let start = clock.sampled;
+    let mut last = 0.;
+    for draw in 0..90u64 {
+        let at = start + std::time::Duration::from_secs_f64(draw as f64 / 30.);
+        let tick = draw * 2 / 3;
+        if clock.tick != Some(tick) {
+            let old = clock.receive(at, tick);
+            gait.sample(1, 0, [tick as f32 * 0.216, 65., 0.], old);
+        }
+        let x = gait.from[0] + (gait.feet[0] - gait.from[0]) * clock.blend(at);
+        if draw >= 3 {
+            // 4.32 blocks per second. Stopping at every other update
+            // would make alternating steps about 0.10 and 0.19 blocks.
+            assert!((x - last - 0.144).abs() < 0.005, "frame {draw}");
+        }
+        last = x;
+    }
+}
+
+#[test]
+fn interrupted_walks_settle_and_cannot_build_up_display_delay() {
+    let mut clock = PoseClock::new();
+    let mut at = clock.sampled;
+    let step = rustcraft_net::TICK_DURATION;
+    clock.receive(at, 1);
+    at += step;
+    assert_eq!(clock.receive(at, 3), 1.);
+    // Catch up to a skipped view, without moving beyond the new pose.
+    let halfway = clock.blend(at + step);
+    assert!((0.5..0.55).contains(&halfway));
+    assert_eq!(clock.blend(at + step * 2), 1.);
+    for tick in 4..80 {
+        assert_eq!(clock.receive(at, tick), 0.);
+        assert!((1.0..2.0).contains(&clock.span));
+    }
+    let mut before = clock.span;
+    for tick in 80..160 {
+        at += step;
+        clock.receive(at, tick);
+        assert!(clock.span <= before);
+        before = clock.span;
+    }
+    assert!(clock.span < 1.01);
+    clock.receive(at, 1);
+    assert_eq!(clock.span, 1.);
+    clock.receive(at, 1);
+    assert_eq!(clock.blend(at + step), 1.);
 }
 
 #[test]
