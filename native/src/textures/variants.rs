@@ -1,6 +1,6 @@
 //! One extra GPU row for material variants. The PNG pack still has the
 //! same 384 faces. Material indices 400–433 select skins.
-use super::{Rgba, RgbaImage, grain, pixel};
+use super::{Rgba, RgbaImage, grain, stonework::Cut};
 use rustcraft_voxel::Block::{self, *};
 
 pub(crate) const START: u32 = 384;
@@ -40,6 +40,8 @@ pub(crate) struct Tint {
     leaves: bool,
     boards: bool,
     glass: bool,
+    wool: bool,
+    powder: bool,
 }
 
 impl Tint {
@@ -54,6 +56,8 @@ impl Tint {
             leaves,
             boards,
             glass,
+            powder: block.launch_id() == 252,
+            wool: matches!(block.launch_id(), 35 | 147 | 148 | 171),
         }
     }
 
@@ -63,12 +67,18 @@ impl Tint {
             leaves,
             boards,
             glass,
+            powder,
+            wool,
         } = self;
         let rgb = rgb.map(f32::from_bits);
         let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
         let intensity = if leaves {
             // Even dark and bright custom packs retain their tonal order.
             0.42 * 255. + 0.4 * luma + (2.7 * luma - 0.62 * 255.).clamp(0., 0.68 * 255.)
+        } else if wool {
+            // Resolve short curls on dark fleece without bleaching the
+            // dyed highlights. Keep this in step with block_color.
+            0.35 * 255. + 0.54 * luma + (1.38 * luma - 0.68 * 255.).clamp(0., 0.65 * 255.)
         } else if boards {
             // The joints sit just below the board midtones. Separate the
             // two while retaining the pack's grain in deep shade and sun.
@@ -89,8 +99,16 @@ impl Tint {
                 rgba[i] = (base + coverage * (lit - base)) as u8;
             }
         } else {
+            // Small exposed chips of aggregate pick up a neutral highlight
+            // even in a dark powder. Keep the same ramp in block_color.
+            let glint = if powder {
+                (0.56 * (luma / 255. - 0.545)).clamp(0., 0.112)
+            } else {
+                0.
+            };
             for i in 0..3 {
-                rgba[i] = (rgb[i] * intensity) as u8;
+                let grain = rgb[i] * intensity;
+                rgba[i] = (grain + glint * (255. - grain)) as u8;
             }
         }
         rgba
@@ -119,7 +137,7 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
                 for x in 0..16 {
                     let raw = source(x, y);
                     row[(slot * 16 + x, y)] = if original {
-                        let detailed = detail(block, face, x, y, pixel(id, face, x, y));
+                        let detailed = detail(block, face, x, y);
                         Rgba(detailed)
                     } else if id == 6 && raw[0] > raw[1] {
                         raw
@@ -133,7 +151,7 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
     row
 }
 
-fn detail(block: Block, face: u32, x: u32, y: u32, base: [u8; 4]) -> [u8; 4] {
+fn detail(block: Block, face: u32, x: u32, y: u32) -> [u8; 4] {
     let n = grain(block.state_id() as u32, x, y);
     let color = match block {
         SpruceSapling | BirchSapling | GrassTuft | Fern => {
@@ -145,28 +163,9 @@ fn detail(block: Block, face: u32, x: u32, y: u32, base: [u8; 4]) -> [u8; 4] {
             rgb
         }
         SpruceLog | BirchLog => super::grove::log(block.variant().into(), face, x, y),
-        MossyStoneBricks => {
-            let patch = grain(23 + face, (x + n % 2) / 3, (y + n % 3) / 3);
-            let joint = base[0] < 100;
-            match (patch % 7, n % 5) {
-                (0..=1, 0..=3) if joint => [55, 77, 43],
-                (0..=1, 0..=2) => [84, 115, 58],
-                (0..=1, _) => [117, 144, 74],
-                (2, 0..=3) if joint => [88, 110, 54],
-                _ => return base,
-            }
-        }
-        CrackedStoneBricks => {
-            let u = (x + face * 6) % 16;
-            let crack = [4, 5, 5, 6, 5, 5, 6, 7, 8, 8, 9, 9, 8, 8, 7, 7][y as usize];
-            if u == crack || (y <= 7 && u == 14 - y) || (y >= 9 && u == 16 - y) {
-                [61, 60, 62]
-            } else if u == crack + 1 && base[0] > 100 {
-                [164, 158, 149]
-            } else {
-                return base;
-            }
-        }
+        MossyStoneBricks => Cut::Mossy.pixel(x, y),
+        CrackedStoneBricks => Cut::Cracked.pixel(x, y),
+
         _ => unreachable!(),
     };
     super::finish(color, n)

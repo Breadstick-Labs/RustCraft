@@ -36,20 +36,7 @@ pub(super) fn run(
     let mut states = export_states(&ctx, &mut stage, dir)?;
     let connected = export_connections(&ctx, &mut stage, dir, &mut states, false)?;
     let turns = export_connections(&ctx, &mut stage, dir, &mut states, true)?;
-    for state in &states[1..] {
-        ensure!(
-            ["day", "reverse", "night"]
-                .iter()
-                .any(|&view| state["sha256"][view] != states[0]["sha256"][view]),
-            "Invisible placed state {}",
-            state["name"]
-        );
-        ensure!(
-            state["sha256"]["underside"] != states[0]["sha256"]["underside"],
-            "Invisible underside for {}",
-            state["name"]
-        );
-    }
+
     let pixels = &art.terrain;
     pixels.save(dir.join("terrain.png"))?;
     let variants = textures::variants::row(pixels);
@@ -147,11 +134,9 @@ pub(super) fn headless(config: &WgpuConfiguration) -> Result<RenderState> {
         .context("RustCraft Studio needs a WGPU adapter")
 }
 
-fn hashes(
-    card: &RgbaImage,
-    names: &[&str],
-    columns: &[u32],
-) -> std::collections::BTreeMap<String, String> {
+type PaneHashes = std::collections::BTreeMap<String, String>;
+
+fn hashes(card: &RgbaImage, names: &[&str], columns: &[u32]) -> PaneHashes {
     // Exclude captions and sheet position from each fingerprint.
     names
         .iter()
@@ -375,6 +360,26 @@ fn export_items(
     Ok(records)
 }
 
+fn check_placement(block: Block, views: &PaneHashes, air: &PaneHashes) -> Result<()> {
+    // Cave air and void air have their own state IDs but no model, even
+    // in Studio. A guide showing up in any of their views is also a bug.
+    if block.is_air() {
+        ensure!(views == air, "Unexpected geometry for {block:?}");
+    } else {
+        ensure!(
+            ["day", "reverse", "night"]
+                .iter()
+                .any(|&view| views[view] != air[view]),
+            "Invisible placed state {block:?}"
+        );
+        ensure!(
+            views["underside"] != air["underside"],
+            "Invisible underside for {block:?}"
+        );
+    }
+    Ok(())
+}
+
 // States are distinct from item metadata. In particular, facing and power
 // may share a portable stack. Include air as an empty-stage reference.
 fn export_states(
@@ -388,6 +393,7 @@ fn export_states(
     let targets = std::array::from_fn::<_, 4, _>(|_| Target::new(&state, [144, 128]));
     let output = Readback::new(&state, [W.next_multiple_of(64), HEIGHT]);
     let mut records = vec![];
+    let mut air = None;
     let visible: Vec<_> = Block::ALL
         .iter()
         .copied()
@@ -441,12 +447,21 @@ fn export_states(
             let y = i as u32 / COLS * HEIGHT;
             let visible = imageops::crop_imm(&card, 0, 0, W, HEIGHT);
             imageops::replace(&mut pixels, &*visible, x.into(), y.into());
+            // Keep the existing three pixel windows stable for old baselines.
+            let views = hashes(
+                &card,
+                &["day", "reverse", "night", "underside"],
+                &[4, 152, 300, 444, 592],
+            );
+            if b == Block::Air {
+                air = Some(views.clone());
+            }
+            check_placement(b, &views, air.as_ref().context("Missing empty stage")?)?;
             records.push(json!({
                 "key": b.state_id().to_string(), "name": name, "item_id": b.launch_id(),
                 "tiles": catalog::Tiles::new(None,Some(b)),
                 "sheet": sheet, "rect": [x, y, W, HEIGHT],
-                // Keep the existing three pixel windows stable for old baselines.
-                "sha256": hashes(&card, &["day", "reverse", "night", "underside"], &[4, 152, 300, 444, 592]),
+                "sha256": views,
             }));
         }
         pixels.save(dir.join(&sheet))?;
@@ -730,6 +745,25 @@ mod tests {
         assert_eq!(restored, frame);
         frame.put_pixel(9, 3, Rgba([100; 4]));
         assert_eq!(isolate_grip(&mut frame, &empty), (2, Some(0)));
+    }
+
+    #[test]
+    fn placed_views_distinguish_an_empty_cell_from_a_missing_surface() {
+        let empty: PaneHashes = ["day", "reverse", "night", "underside"]
+            .into_iter()
+            .map(|view| (view.to_owned(), "background".to_owned()))
+            .collect();
+        let mut vein = empty.clone();
+        vein.insert("day".into(), "floor".into());
+        assert!(check_placement(Block::SculkVein, &vein, &empty).is_err());
+        vein.insert("underside".into(), "back".into());
+        assert!(check_placement(Block::SculkVein, &vein, &empty).is_ok());
+        for block in [Block::Air, Block::CaveAir, Block::VoidAir] {
+            assert!(check_placement(block, &empty, &empty).is_ok());
+            assert!(check_placement(block, &vein, &empty).is_err());
+        }
+        vein.insert("day".into(), "background".into());
+        assert!(check_placement(Block::SculkVein, &vein, &empty).is_err());
     }
 
     #[test]

@@ -14,6 +14,21 @@ struct Plant<'a> {
 
 type Point = [i32; 3];
 
+/// Two branching roots pass behind the perforated shell. Inset the
+/// ends so they do not repeat the full width of the outer face.
+pub(super) fn root_core(mesh: &mut Vec<ColumnVertex>, base: Point, block: Block, light: u8) {
+    let mut roots = Plant {
+        mesh,
+        origin: base.map(|n| n as f32),
+        tint: color(block, 1, false),
+        light,
+        submerged: block.is_waterlogged(),
+    };
+    let branches = face_tile(block, 0);
+    roots.panel(branches, [[2, 0, 3], [14, 0, 12], [14, 16, 14], [2, 16, 5]]);
+    roots.panel(branches, [[3, 0, 14], [12, 0, 2], [14, 16, 2], [5, 16, 14]]);
+}
+
 impl Plant<'_> {
     fn panel(&mut self, tile: u32, corners: [Point; 4]) {
         for index in [0, 1, 2, 3, 3, 2, 1, 0] {
@@ -87,13 +102,14 @@ impl Plant<'_> {
         for (side, rise) in [(-1, 0), (1, 2)] {
             let x = 8 + side;
             let h = y + rise;
+            let length = if rise == 0 { 4 } else { 3 };
             self.panel(
                 pack_tile(BRACT),
                 [
                     [x, h, z - 1],
                     [x, h + 1, z + 1],
-                    [x + side * 3, h + 4, z + 2],
-                    [x + side * 3, h + 3, z + 1],
+                    [x + side * length, h + 3, z + 2],
+                    [x + side * length, h + 2, z + 1],
                 ]
                 .map(|p| rotate(p, turn)),
             );
@@ -146,7 +162,8 @@ impl Plant<'_> {
             let end = |d| {
                 let [x, _, z] = rotate([d, 0, 0], side);
                 let y = if z == 0 { front } else { back };
-                [rotate([x, y - 2, z], turn), rotate([x, y, z], turn)]
+                let curl = if x == 16 && z == 0 { 3 } else { 2 };
+                [rotate([x, y - curl, z], turn), rotate([x, y, z], turn)]
             };
             let [a, b] = end(0);
             let [c, d] = end(16);
@@ -160,6 +177,45 @@ fn rotate([mut x, y, mut z]: Point, turn: u8) -> Point {
         (x, z) = (16 - z, x);
     }
     [x, y, z]
+}
+
+// A short, sloping spine on each of two ribs. The top texture's
+// unused border supplies its pale tip. Keep the sides inset so the
+// contact and damage volumes of the cactus are unchanged.
+pub(super) fn spines(
+    mesh: &mut Vec<ColumnVertex>,
+    base: Point,
+    axis: usize,
+    positive: bool,
+    light: u8,
+) {
+    let mut plant = Plant {
+        mesh,
+        origin: base.map(|n| n as f32),
+        tint: color(Block::Cactus, axis, positive),
+        light,
+        submerged: false,
+    };
+    let depth = if positive { 15 } else { 1 };
+    let outer = if positive { 16 } else { 0 };
+    for (x, h) in if positive {
+        [(2, 12), (13, 4)]
+    } else {
+        [(6, 4), (9, 12)]
+    } {
+        let mut points = [
+            [x, h, depth],
+            [x + 1, h, depth],
+            [x + 1, h + 1, outer],
+            [x, h + 1, outer],
+        ];
+        if axis == 0 {
+            for p in &mut points {
+                p.swap(0, 2);
+            }
+        }
+        plant.panel(face_tile(Block::Cactus, 1), points);
+    }
 }
 
 pub(super) fn append(
@@ -207,15 +263,19 @@ pub(super) fn append(
             for n in 0..4 {
                 plant.panel(
                     pack_tile(SHOOT),
-                    [[6, 15, 6], [10, 15, 6], [10, 16, 6], [6, 16, 6]].map(|q| rotate(q, n)),
+                    [[5, 15, 5], [11, 15, 5], [11, 16, 5], [5, 16, 5]].map(|q| rotate(q, n)),
                 );
             }
             plant.floor(pack_tile(CALYX), 15, 0);
             for n in 0..4 {
-                plant.panel(
-                    pack_tile(PETALS),
-                    [[1, 6, 0], [15, 6, 0], [15, 15, 7], [1, 15, 7]].map(|q| rotate(q, n)),
-                );
+                // Spread from the calyx, then bend the lobes down.
+                // Match the shared vein at the turn in the petal.
+                for panel in [
+                    [[3, 11, 3], [13, 11, 3], [11, 15, 7], [5, 15, 7]],
+                    [[4, 5, 0], [12, 5, 0], [13, 11, 3], [3, 11, 3]],
+                ] {
+                    plant.panel(pack_tile(PETALS), panel.map(|q| rotate(q, n)));
+                }
             }
             if p[1] > 0 && read([p[0], p[1] - 1, p[2]]) == Block::Air {
                 for n in 0..2 {
@@ -266,7 +326,12 @@ pub(super) fn append(
                         };
                         plant.panel(
                             pack_tile(BRACT),
-                            [edge(5, y - 1), edge(11, y - 1), edge(11, y), edge(5, y)],
+                            [
+                                edge(5, y - 1),
+                                edge(11, y - if side == 0 { 2 } else { 1 }),
+                                edge(11, y),
+                                edge(5, y),
+                            ],
                         );
                     }
                 }
@@ -284,6 +349,36 @@ mod tests {
     use crate::terrain::mesh_column;
     use crate::textures::lush::index;
     use rustcraft_voxel::{ChunkPos, Generator, World};
+    #[test]
+    fn root_bundle_has_two_inner_panels_inside_both_shells() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-517, 516);
+        for wet in [false, true] {
+            let b = Block::MangroveRoots.with_waterlogged(wet);
+            world.set(-517, 110, 516, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut inner = 0;
+            let mut wet_faces = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                if quad[0].position()[1] < 110. {
+                    continue;
+                }
+                if quad[0].translucent() {
+                    wet_faces += 1;
+                    continue;
+                }
+                if quad.iter().all(|v| {
+                    let [x, _, z] = v.position();
+                    (-516.95..-516.05).contains(&x) && (516.05..516.95).contains(&z)
+                }) {
+                    inner += 1;
+                }
+            }
+            assert_eq!(inner, 4, "{b:?}");
+            assert_eq!(wet_faces, if wet { 6 } else { 0 });
+        }
+    }
+
     #[test]
     fn dripleaf_side_blades_grow_from_the_shoot_and_rims_follow_the_turn() {
         for turn in 0..4 {

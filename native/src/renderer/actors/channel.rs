@@ -93,8 +93,8 @@ fn orbit(out: &mut Vec<Vertex>, center: [f32; 3], count: u8, tick: u64) {
         }; 6],
     );
     let phase = (tick % 160) as f32 * (std::f32::consts::TAU / 160.);
-    let sand = [0.97, 0.87, 0.71];
-    let coral = [0.87, 0.58, 0.42];
+    let sand = [0.86, 0.74, 0.58];
+    let coral = [0.64, 0.43, 0.26];
     // Split the outer shell into rotating corner clasps. Leave room
     // between the two crowns to see the iris through the frame.
     for i in 0..4 {
@@ -126,14 +126,21 @@ fn orbit(out: &mut Vec<Vertex>, center: [f32; 3], count: u8, tick: u64) {
                 coral,
             );
         }
+        // Each mote circulates against the shell and catches the
+        // light on its way up. The full frame warms its core.
         let h = (yaw * 3.).sin() * 0.28;
+        let glint = 0.026 + 0.009 * (phase * 4. + yaw).sin();
         avatars::cuboid(
             out,
             center,
             -yaw,
             [0.46, h, 0.],
-            [0.028; 3],
-            [0.29, 0.98, 0.90],
+            [glint, glint * 1.7, glint],
+            if count == 42 {
+                [1., 0.83, 0.39]
+            } else {
+                [0.29, 0.98, 0.90]
+            },
         );
     }
 }

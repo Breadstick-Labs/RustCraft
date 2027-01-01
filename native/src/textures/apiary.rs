@@ -1,7 +1,7 @@
 //! New poses derive their grain from a pack's existing log and plank faces.
 //! The opening belongs to the outward face. Only level five shows a spill.
 //! The last three cells lend the pack's glass grain to a translucent amber core.
-use super::{Rgba, RgbaImage, grain, is_original_face};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1696;
@@ -43,120 +43,13 @@ pub(crate) fn source(block: Block, face: u32) -> u32 {
     parent * 3 + face.min(2)
 }
 
-type Color = [i16; 3];
+// Each home has a doorway, lid, wall and dripping doorway. The
+// last row holds the three translucent syrup faces and the dry comb.
+static ART: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/apiary.png"), 4, 3);
 
-fn comb(x: u32, y: u32, top: bool) -> Color {
-    if top {
-        let (u, v) = ((2 * x).abs_diff(15), (2 * y).abs_diff(15));
-        let ridge = u.max(v) + u.min(v) / 3;
-        return match ridge {
-            0..=2 => [149, 86, 40],
-            3..=5 | 10..=11 => [252, 204, 92],
-            6..=7 | 12..=13 => [173, 102, 39],
-            14..=15 => [242, 181, 71],
-            16.. => [165, 99, 42],
-            _ => [253, 222, 134],
-        };
-    }
-    let offset = match x {
-        0..=2 | 13.. => 1,
-        6..=9 => 4,
-        _ => 0,
-    };
-    match (y + offset) % 5 {
-        0 => [141, 78, 37],
-        1 => [252, 194, 73],
-        2 if (x + 2 * y) % 7 < 3 => [255, 211, 112],
-        2 | 3 => [222, 151, 53],
-        _ => [182, 107, 46],
-    }
-}
-
-fn hive(x: u32, y: u32, top: bool) -> Color {
-    if top {
-        return match x % 5 {
-            0 => [116, 78, 48],
-            1 => [213, 167, 109],
-            _ if (y + x).is_multiple_of(13) => [147, 101, 60],
-            _ => [181, 130, 79],
-        };
-    }
-    match (x, y) {
-        (_, 0) => [217, 170, 111],
-        (_, 1 | 15) => [102, 65, 40],
-        (1 | 14, 4 | 12) => [98, 91, 81],
-        (1 | 14, 3 | 11) => [170, 163, 143],
-        (0 | 15, _) => [127, 87, 58],
-        (_, 6 | 10) => [132, 88, 57],
-        (_, 7 | 11) => [208, 162, 102],
-        (7..=11, 4) | (5..=7, 13) => [151, 103, 63],
-        _ => [177, 127, 78],
-    }
-}
-
-fn opening(x: u32, y: u32, natural: bool, ready: bool) -> Option<Color> {
-    let (left, right, rise) = if natural { (5, 9, 6) } else { (2, 13, 4) };
-    if ready {
-        let dx = if natural { 0 } else { 1 };
-        match (x + dx, y.checked_sub(rise)) {
-            (6..=8 | 11, Some(1)) | (7, Some(2..=5)) | (10..=11, Some(2)) => {
-                return Some([255, 150, 8]);
-            }
-            (6, Some(2..=4)) | (8, Some(2)) | (10, Some(3)) => return Some([201, 88, 14]),
-            (6 | 8, Some(5)) | (11, Some(3)) => return Some([252, 188, 27]),
-            (7, Some(6)) => return Some([207, 105, 6]),
-            _ => {}
-        }
-    }
-    if (left..=right).contains(&x) {
-        if y + 1 == rise || y == rise {
-            return Some(if ready {
-                if y + 1 == rise {
-                    [211, 94, 6]
-                } else {
-                    [255, 191, 15]
-                }
-            } else if y + 1 == rise {
-                [62, 39, 29]
-            } else {
-                [87, 55, 36]
-            });
-        }
-        if y == rise + 1 {
-            return Some(if ready {
-                [255, 224, 97]
-            } else {
-                [212, 156, 81]
-            });
-        }
-    }
-    None
-}
-
-fn honey(face: u32, x: u32, y: u32) -> [u8; 4] {
-    // A clear lip surrounds the denser syrup. Pockets rise along the side,
-    // with a bright meniscus above and a darker pool at the base.
-    let rim = x.min(15 - x).min(y.min(15 - y));
-    let mut rgba: [u8; 4] = match (face, x, y, rim) {
-        (_, 2..=5, 0, _) | (_, 0, 2..=3, _) => [255, 244, 158, 220],
-        (_, 15, _, _) | (_, _, 15, _) => [181, 76, 14, 191],
-        (_, _, _, 0) => [252, 168, 37, 195],
-        (_, _, _, 1) => [255, 201, 49, 115],
-        (_, 3..=5, 2, _) | (_, 2, 3, _) => [255, 234, 123, 218],
-        (1, _, _, 2) => [255, 206, 61, 211],
-        (1, 9..=11, 6, _) | (1, 8, 7, _) => [255, 223, 83, 226],
-        (2, _, _, 2) => [183, 82, 13, 196],
-        (2, _, _, _) => [222, 115, 17, 224],
-        (0, _, 2, _) | (0, 4 | 5 | 10, 3, _) => [255, 206, 64, 224],
-        (0, 4 | 11, 8, _) | (0, 10, 9, _) | (0, 6, 5, _) => [255, 227, 105, 217],
-        (0, _, 12.., _) | (0, 4, 9, _) | (0, 11, 10, _) => [203, 93, 14, 213],
-        _ => [244, 146, 23, 203],
-    };
-    let shift = (grain(238 + face, x / 2, y / 2) % 21) as i16 - 10;
-    for c in &mut rgba[..3] {
-        *c = (i16::from(*c) + shift).clamp(0, 255) as u8;
-    }
-    rgba
+pub(super) fn comb(x: u32, y: u32) -> [u8; 3] {
+    ART.opaque(11, x, y)
 }
 
 pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
@@ -168,21 +61,20 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
             let face = if ready { 0 } else { slot };
             let sample = source(block, face);
             let offset = if natural { 0 } else { 4 };
+            let original = is_original_face(pack, sample / 3, sample % 3);
             for y in 0..16 {
                 for x in 0..16 {
-                    let pixel = pack[(sample % 16 * 16 + x, sample / 16 * 16 + y)].0;
-                    let wood = if natural {
-                        comb(x, y, face == 1)
-                    } else {
-                        hive(x, y, face == 1)
-                    };
-                    let front = (face == 0).then(|| opening(x, y, natural, ready)).flatten();
-                    let mut rgb = [255; 4];
-                    for c in 0..3 {
-                        let knot = (i16::from(pixel[c]) - 128) / 6;
-                        let fleck = (grain(sample, x, y) % 15) as i16 - 7;
-                        rgb[c] = (front.unwrap_or(wood)[c] + knot + fleck).clamp(5, 255) as u8;
+                    let mut rgb = ART.pixel(offset + slot, x, y);
+                    if !original {
+                        let paint = pack[(sample % 16 * 16 + x, sample / 16 * 16 + y)];
+                        let base = super::pixel(sample / 3, sample % 3, x, y);
+                        for c in 0..3 {
+                            let delta = i32::from(paint[c]) - i32::from(base[c]);
+                            rgb[c] = (i32::from(rgb[c]) + delta * i32::from(paint[3]) / (5 * 255))
+                                .clamp(0, 255) as u8;
+                        }
                     }
+
                     out.put_pixel((offset + slot) * 16 + x, y, Rgba(rgb));
                 }
             }
@@ -193,7 +85,7 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
         let look = is_original_face(pack, tile / 3, face);
         for y in 0..16 {
             for x in 0..16 {
-                let mut color = honey(face, x, y);
+                let mut color = ART.pixel(8 + face, x, y);
                 if !look {
                     // Respect the artist's glass highlights. Even a completely
                     // clear pack must leave the syrup visible.

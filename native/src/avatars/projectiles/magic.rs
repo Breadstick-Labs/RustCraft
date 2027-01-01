@@ -5,35 +5,56 @@ use rustcraft_survival::life::{Creature, MobSignal};
 use std::f32::consts::{PI, TAU};
 
 pub(super) fn skull(out: &mut Vec<Vertex>, blue: bool) {
-    let (bone, brow, spark) = if blue {
-        ([0.13, 0.24, 0.48], [0.2, 0.43, 0.68], [0.43, 0.95, 1.])
+    let (skin, brow, spark) = if blue {
+        (
+            [Flight::BlueSkull, Flight::BlueTemple, Flight::BlueCrown],
+            [0.18, 0.39, 0.68],
+            [0.52, 0.96, 1.],
+        )
     } else {
-        ([0.16, 0.12, 0.21], [0.27, 0.22, 0.32], [0.97, 0.81, 0.65])
+        (
+            [Flight::Skull, Flight::Temple, Flight::Crown],
+            [0.33, 0.25, 0.36],
+            [1., 0.85, 0.68],
+        )
     };
-    block(out, [0., 0.018, 0.], [0.15, 0.128, 0.133], bone);
-    block(out, [0., 0.096, -0.137], [0.139, 0.036, 0.013], brow);
+    painted(out, [0., 0.018, 0.], [0.15, 0.128, 0.133], skin);
+    let void = [0.035, 0.026, 0.066];
+    block(out, [0., -0.055, -0.135], [0.017, 0.020, 0.004], void);
     for side in [-1., 1.] {
         block(
             out,
-            [side * 0.068, 0.016, -0.138],
-            [0.042, 0.032, 0.008],
-            [0.05, 0.04, 0.08],
+            [side * 0.076, 0.023, -0.138],
+            [0.048, 0.034, 0.006],
+            void,
+        );
+        block(
+            out,
+            [side * 0.091, 0.070, -0.14],
+            [0.051, 0.013, 0.012],
+            brow,
+        );
+        block(
+            out,
+            [side * 0.04, 0.052, -0.141],
+            [0.025, 0.012, 0.013],
+            brow,
         );
     }
-    for x in [-0.066, 0., 0.066] {
-        block(out, [x, -0.122, -0.105], [0.022, 0.031, 0.045], brow);
+    for x in [-0.074, 0., 0.074] {
+        block(out, [x, -0.118, -0.092], [0.024, 0.033, 0.042], brow);
     }
     let start = out.len();
     for side in [-1., 1.] {
         block(
             out,
-            [side * 0.061, 0.016, -0.15],
-            [0.024, 0.013, 0.005],
+            [side * 0.067, 0.014, -0.148],
+            [0.026, 0.014, 0.005],
             spark,
         );
     }
     if blue {
-        block(out, [0., 0.096, -0.152], [0.016, 0.018, 0.003], spark);
+        block(out, [0., 0.106, -0.135], [0.012, 0.021, 0.003], spark);
     }
     luminous(&mut out[start..]);
 }
@@ -41,9 +62,12 @@ pub(super) fn skull(out: &mut Vec<Vertex>, blue: bool) {
 // One side of the trap in local space. The tips meet at x=0 on the
 // damage tick. A half-turn gives the opposite jaw without reversing faces.
 pub(super) fn jaw(out: &mut Vec<Vertex>) {
-    let ivory = [0.87, 0.89, 0.87];
-    let root = [0.18, 0.14, 0.22];
-    block(out, [0.11, 0.11, 0.], [0.105, 0.11, 0.23], root);
+    painted(
+        out,
+        [0.11, 0.11, 0.],
+        [0.105, 0.11, 0.23],
+        [Flight::Fang; 3],
+    );
     block(
         out,
         [0.15, 0.28, 0.],
@@ -51,9 +75,37 @@ pub(super) fn jaw(out: &mut Vec<Vertex>) {
         [0.39, 0.32, 0.44],
     );
     for z in [-0.118, 0.118] {
-        block(out, [0.145, 0.51, z], [0.066, 0.17, 0.077], ivory);
-        block(out, [0.089, 0.767, z], [0.057, 0.087, 0.057], ivory);
-        block(out, [0.04, 0.899, z], [0.04, 0.045, 0.038], ivory);
+        for (y, h, base, tip, tint) in [
+            (
+                0.34,
+                0.32,
+                [0.150, 0.071, 0.087],
+                [0.128, 0.062, 0.071],
+                [0.75, 0.74, 0.76],
+            ),
+            (
+                0.66,
+                0.19,
+                [0.128, 0.062, 0.071],
+                [0.066, 0.051, 0.060],
+                [0.94, 0.90, 0.81],
+            ),
+            (
+                0.85,
+                0.10,
+                [0.066, 0.051, 0.060],
+                [0.019, 0.019, 0.027],
+                [1., 0.99, 0.93],
+            ),
+        ] {
+            let start = out.len();
+            block(out, [0.; 3], [1.; 3], tint);
+            for v in &mut out[start..] {
+                let [u, w, d] = v.pos;
+                let [x, width, depth] = if w < 0. { base } else { tip };
+                v.pos = [x + u * width, if w < 0. { y } else { y + h }, z + d * depth];
+            }
+        }
     }
 }
 

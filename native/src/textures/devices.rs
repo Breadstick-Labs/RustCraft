@@ -13,31 +13,21 @@ pub(super) fn rail(id: u32, x: u32, y: u32) -> Option<Rgb> {
     let edge = x.min(15 - x);
     let tie = matches!(y, 2 | 7 | 12);
     Some(match (x, y) {
-        (2 | 12, _) => {
-            if id == 27 {
-                BRASS
-            } else {
-                IRON
-            }
-        }
-        (3 | 13, _) => {
-            if id == 27 {
-                [160, 108, 36]
-            } else {
-                [104, 120, 129]
-            }
-        }
-        (5..=10, 7 | 8) if id == 27 => BRASS,
+        (2 | 12, _) if id == 27 => [255, 204, 73],
+        (3 | 13, _) if id == 27 => [181, 110, 25],
+        (2 | 12, _) => IRON,
+        (3 | 13, _) => [103, 107, 108],
+        (5..=10, 7) if id == 27 => BRASS,
         (5..=10, 5..=10) if id == 28 => match (edge, y) {
-            (5, _) | (_, 5) => IRON,
-            (_, 10) => DARK,
-            (6, 6) => POWER,
-            _ => RED,
+            (5, _) | (_, 5 | 10) => RED,
+            (6, 6) => [235, 234, 216],
+            (_, 9) => [148, 143, 131],
+            _ => [202, 199, 187],
         },
-        (_, 1..=14) if (id == 27 && edge == 5) || (id == 28 && edge == 7) => RED,
+        (_, 1..=14) if (id == 27 && edge == 5) || (id == 28 && x == 7) => RED,
         _ if edge == 1 && tie => DARK,
-        _ if tie => [169, 111, 56],
-        (_, 3 | 8 | 13) => [112, 72, 41],
+        _ if tie => [157, 112, 66],
+        (_, 3 | 8 | 13) => [108, 74, 41],
         _ => return None,
     })
 }
@@ -51,19 +41,26 @@ pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
     let v = y.min(15 - y);
     let rim = u.min(v);
     match id {
-        34 | 36 => match (u, v) {
-            (1, 1) => BRASS,
-            (0, _) | (_, 0) => DARK,
-            (1, _) => IRON,
-            _ => workshop::plank(x, y),
-        },
-        63 | 68 => match (u, y) {
-            (1, 7..=8) => DARK,
-            (_, 0 | 7 | 15) => [126, 76, 43],
-            (_, 1 | 8) => [221, 166, 97],
-            _ => [184, 128, 73],
-        },
-        69 | 70 | 72 | 77 => match (x, y) {
+        34 => super::MACHINERY.opaque(
+            match face {
+                0 => 1,
+                1 => 5,
+                _ => 4,
+            },
+            x,
+            y,
+        ),
+        36 => super::MACHINERY.opaque(if face == 0 { 7 } else { 6 }, x, y),
+
+        63 | 68 => super::timber::sanded(0, x, y),
+
+        70 | 77 => {
+            // Both controls are cut out of the local stone, with their own
+            // terrain slots so a pack can paint the contact independently.
+            let [r, g, b, _] = super::geology::pixel(1, face, x, y);
+            [r, g, b]
+        }
+        69 | 72 => match (x, y) {
             (0, _) | (_, 0) => {
                 if id == 72 {
                     [214, 159, 89]
@@ -83,26 +80,30 @@ pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
             _ => building::slab(face, x, y),
         },
         75 | 76 => {
-            let lit = id == 76;
-            match (face, y) {
-                (2, _) => [103, 58, 42],
-                (0, 6) => DARK,
-                (0, 7..=15) if x % 4 == 1 => [175, 111, 59],
-                (0, 7..=15) => [139, 80, 42],
-                (_, 0..=2) if lit && u >= 6 => [255, 197, 90],
-                _ if lit => POWER,
-                _ => [115, 34, 28],
-            }
+            let [_, r, g, b] = super::power::torch(face, x, y, id == 76).to_be_bytes();
+            [r, g, b]
         }
-        93 | 94 => match (u, v) {
-            _ if face == 2 => [114, 119, 121],
-            (6 | 7, 3..=5) if id == 94 => [255, 170, 62],
-            (6 | 7, 3..=5) => [106, 44, 41],
-            (7, _) if id == 94 => POWER,
-            (7, _) => RED,
-            _ if rim == 0 => IRON,
-            _ => [204, 200, 183],
+        // Flat fallbacks for the procedural repeater, including its
+        // two sockets, four stops and a redstone contact under the posts.
+        93 | 94 => match (face, u, v) {
+            (2, _, 0) | (2, 0, _) => [103, 93, 90],
+            (2, _, _) => [124, 117, 113],
+            (0, _, 0) => [122, 112, 105],
+            (0, _, 1) => [166, 156, 142],
+            (1, 6.., 3..=4) if id == 94 => [255, 147, 80],
+            (1, 6.., 3..=4) => [93, 25, 41],
+            (1, 7, _) => {
+                if id == 94 {
+                    POWER
+                } else {
+                    RED
+                }
+            }
+            (1, 4..=6, 5 | 7) => [158, 147, 128],
+            (1, _, 0) | (1, 0, _) => IRON,
+            _ => [219, 211, 191],
         },
+
         _ => unreachable!(),
     }
 }

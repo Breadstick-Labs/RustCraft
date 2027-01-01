@@ -13,9 +13,27 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
     // A higher, straighter view lets the dragon's far wing clear the shoulder.
     let angle = match actor {
         Actor::Dragon => [PI - 0.44, 0.50],
+        // Look over the ridge of the shell, the caps and the wing membrane.
+        Actor::Mob(Mob::Creature {
+            kind: Creature::Turtle | Creature::Mooshroom | Creature::Phantom,
+            ..
+        }) => [PI - 0.61, 0.46],
+        // Show the weapons side-on, clear of the Vex’s face and the
+        // gold guard on the Piglin Brute’s other arm.
+        Actor::Mob(Mob::Creature {
+            kind: Creature::PiglinBrute | Creature::Vex,
+            ..
+        }) => [PI + 0.70, 0.22],
         Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Pufferfish(_))) => [PI + 0.64, 0.34],
         // Show the markings down one flank and leave room for the tail.
-        Actor::Mob(Mob::Fish(_)) => [PI + 1.1, 0.34],
+        Actor::Mob(
+            Mob::Fish(_)
+            | Mob::Creature {
+                kind: Creature::Frog,
+                young: true,
+                ..
+            },
+        ) => [PI + 1.1, 0.34],
         _ => [PI - 0.70, 0.22],
     };
     [
@@ -202,6 +220,14 @@ impl Exercise {
         use rustcraft_survival::life::MobSignal::*;
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
+        let watching = (8..=64).contains(&f);
+        if self == Self::Watch
+            && let Form::Creaking { still, awake, .. } = &mut actor.form
+        {
+            // Wake on eye contact. The eyes stay lit as the gaze breaks.
+            *still = watching;
+            *awake = f >= 8;
+        }
         let (signal, yaw, pitch) = match self {
             Self::Rear => {
                 // Wind up for ten ticks before contact. The second blow
@@ -386,9 +412,7 @@ impl Exercise {
                 0.,
             ),
             Self::Sit => (Rest, 0.5 * phase.sin(), -0.22 + 0.16 * phase.cos()),
-            Self::Watch if (8..=64).contains(&f) => {
-                (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos())
-            }
+            Self::Watch if watching => (Rest, 0.56 * phase.sin(), -0.37 * (2. * phase).cos()),
             Self::Tempt => (Follow, 0.44 * phase.sin(), 0.27 + 0.10 * phase.cos()),
             Self::Flee => (Flee, -0.38 * phase.cos(), -0.14),
             Self::Prime if (10..=39).contains(&f) => (Fuse(f - 10), 0.20, -0.11),
@@ -455,6 +479,15 @@ impl Display {
             field: false,
             night: false,
         }
+    }
+
+    // The tadpole and frog have different silhouettes. Follow a change
+    // of form only when the camera is still at the previous default.
+    pub(super) fn set_actor(&mut self, actor: Actor) {
+        if actor != self.actor && [self.yaw, self.pitch] == angles(self.actor)[0].1 {
+            [self.yaw, self.pitch] = angles(actor)[0].1;
+        }
+        self.actor = actor;
     }
 
     pub fn parse(key: &str, options: &[OsString]) -> Result<Self> {
@@ -633,7 +666,10 @@ impl Display {
             let Actor::Mob(mob) = display.actor else {
                 bail!("Age and appearance options are unavailable for this model")
             };
-            display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
+            display.set_actor(Actor::Mob(Mob::parse(
+                &format!("{}{appearance}", mob.name()),
+                young,
+            )?));
         }
         if display.collar.is_some() {
             let accepts = match display.actor {
@@ -1141,6 +1177,21 @@ impl Display {
             (center, radius)
         };
         let focus = FEET + Vec3::Y * lift(lo) + center;
+        let framing = Model {
+            center: focus,
+            radius,
+            size,
+            clock: time,
+            daylight,
+        };
+        let listener = match self.actor {
+            Actor::Mob(Mob::Creature {
+                kind: Creature::Blaze | Creature::Enderman | Creature::Endermite | Creature::Wither,
+                ..
+            }) => (framing.camera(self).0 - Vec3::Y * 1.62).into(),
+            _ if self.actor.glow_squid() => focus.into(),
+            _ => [0.; 3],
+        };
         let mut village = rustcraft_survival::life::recovery::VillageView::default();
         let carrying = self.actor.name() == "Allay"
             && matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
@@ -1200,11 +1251,7 @@ impl Display {
                         elixirs: mirrors.as_ref(),
                         notes: &[],
                         devices: Default::default(),
-                        listener: if self.actor.glow_squid() {
-                            focus.into()
-                        } else {
-                            [0.; 3]
-                        },
+                        listener,
                         view_yaw: 0.,
                         encounter: view,
                         furnishings: &furnishings,
@@ -1314,13 +1361,7 @@ impl Display {
             };
             update(&cast, &view, count, time, burst);
         }
-        Model {
-            center: focus,
-            radius,
-            size,
-            clock: time,
-            daylight,
-        }
+        framing
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1340,7 +1381,9 @@ pub(in crate::renderer::studio) struct Model {
 }
 
 impl Model {
-    pub fn draw(&self, stage: &mut Stage, target: &Target, display: Display) {
+    // The billboard and mesh passes use the same turntable, including
+    // the raised viewpoint in a low field shot.
+    fn camera(&self, display: Display) -> (Vec3, f32, f32) {
         let pitch = if display.field {
             display.pitch.max(0.)
         } else {
@@ -1354,13 +1397,18 @@ impl Model {
         } else {
             1.16
         };
-        let distance = self.radius * padding / ((fov * 0.5).sin() * display.zoom.exp());
+        let half = self.radius * padding / display.zoom.exp();
+        let distance = half / (fov * 0.5).sin();
         let mut eye = self.center + orbit * Vec3::Z * distance;
         if display.field {
             eye.y = eye.y.max(FEET.y + 0.045);
         }
+        (eye, fov, half)
+    }
+
+    pub fn draw(&self, stage: &mut Stage, target: &Target, display: Display) {
+        let (eye, fov, half) = self.camera(display);
         let projection = if display.parallel {
-            let half = self.radius * padding / display.zoom.exp();
             let width = half * target.aspect;
             Mat4::orthographic_rh(-width, width, -half, half, 0.01, 150.)
         } else {
@@ -1395,6 +1443,7 @@ impl Model {
             } else {
                 pass.set_bind_group(0, &gpu.bindings.group, &[]);
                 gpu.actors.draw(&mut pass, &gpu.pipelines);
+                gpu.actors.draw_translucent(&mut pass, &gpu.pipelines);
             }
         }
         state.queue.submit([encoder.finish()]);

@@ -35,7 +35,7 @@ fn motion_and_texture_addresses_survive_every_render_selector() {
                 assert!((u..u + skin.size.0).contains(&x));
                 assert!((v..v + skin.size.1).contains(&y));
                 assert!(
-                    page[(x, y)][3] > 0 || catalog.cutouts,
+                    page[(x, y)][3] > 0 || skin.cutouts,
                     "{} has a missing texel {x} {y}",
                     skin.name
                 );
@@ -61,6 +61,85 @@ fn motion_and_texture_addresses_survive_every_render_selector() {
 }
 
 #[test]
+fn breeze_keeps_the_crown_in_front_of_the_mask_at_both_scales() {
+    for model in [
+        CreatureModel::Adult(Breeze, 0),
+        CreatureModel::Young(Breeze, 0),
+    ] {
+        let mut points = vec![];
+        model.build(&mut points, [0.; 3]);
+        let mesh = bake(model, &points);
+        let front = 6 * uv::Face::Front as usize;
+        // The lower edge of the cloud bank covers the top of the mask.
+        for i in front..front + 6 {
+            let mask = mesh[i];
+            let cloud = mesh[i + 36];
+            assert_eq!(mask.motion, cloud.motion);
+            assert_eq!(mask.color[3] & 63, cloud.color[3] & 63);
+            assert!(cloud.pos[2] < mask.pos[2]);
+        }
+    }
+}
+
+#[test]
+fn feline_tail_stripe_meets_the_coat_at_both_scales() {
+    for kind in [Cat, Ocelot] {
+        for model in [CreatureModel::Adult(kind, 0), CreatureModel::Young(kind, 0)] {
+            let mut points = vec![];
+            model.build(&mut points, [0.; 3]);
+            let mut tip = points
+                .as_chunks::<36>()
+                .0
+                .iter()
+                .filter(|part| part[0].tile as u8 == 186);
+            let coat = tip.next().unwrap();
+            let stripe = tip.next().unwrap();
+            assert_eq!(coat[0].tile, stripe[0].tile);
+            let end = &coat.as_chunks::<6>().0[uv::Face::Back as usize];
+            let start = &stripe.as_chunks::<6>().0[uv::Face::Front as usize];
+            for v in end {
+                let p = glam::Vec3::from(v.pos);
+                assert!(
+                    start.iter().any(|w| p.distance(w.pos.into()) < 1e-6),
+                    "{} tail stripe",
+                    model.skin()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn charging_legs_end_at_the_top_of_each_hoof() {
+    use CreatureModel::{Adult, Young};
+    for model in [
+        Adult(Hoglin, 0),
+        Young(Hoglin, 0),
+        Adult(Zoglin, 0),
+        Young(Zoglin, 0),
+        Adult(Ravager, 0),
+    ] {
+        let mut points = vec![];
+        model.build(&mut points, [0.; 3]);
+        let mut legs = 0;
+        let parts = points.as_chunks::<36>().0;
+        for limb in parts.chunk_by(|a, b| a[0].tile == b[0].tile) {
+            if matches!(limb[0][0].tile as u8, 98 | 99) {
+                let shin = limb[0][6 * uv::Face::Bottom as usize].pos[1];
+                let hoof = limb[1][6 * uv::Face::Top as usize].pos[1];
+                assert!(
+                    (shin - hoof).abs() < 1e-6,
+                    "{} shin at {shin}, hoof at {hoof}",
+                    model.skin()
+                );
+                legs += 1;
+            }
+        }
+        assert_eq!(legs, 4);
+    }
+}
+
+#[test]
 fn faces_are_oriented_outward_and_use_inset_fixed_point_coordinates() {
     let mut points = vec![];
     cuboid(&mut points, [0.; 3], 0., [0.; 3], [1., 2., 3.], [1.; 3]);
@@ -82,6 +161,47 @@ fn faces_are_oriented_outward_and_use_inset_fixed_point_coordinates() {
         }
     }
     assert_eq!(uv::Rect([4095, 4095, 1, 1]).texel([1, 1]), [u16::MAX; 2]);
+}
+
+#[test]
+fn painted_caps_follow_the_cutouts_in_the_sides() {
+    use uv::Face::*;
+    let page = mob::builtin();
+    for skin in mob::catalog().skins.iter().filter(|s| s.cutouts) {
+        for slot in mob::catalog().boxes(skin.name) {
+            let (origin, size @ [w, h, d]) = uv::unpack(slot);
+            let ink = |face, x: u16, y: u16| {
+                let uv::Rect([u, v, ..]) = uv::net(origin, size, face);
+                page[(u32::from(u + x), u32::from(v + y))][3] != 0
+            };
+            for cap in [Top, Bottom] {
+                let y = if cap == Top { 0 } else { h - 1 };
+                let painted = |x, z| ink(cap, x, if cap == Top { z } else { d - 1 - z });
+                // Flat markings and sails can leave the entire cap clear.
+                if !(0..w).any(|x| (0..d).any(|z| painted(x, z))) {
+                    continue;
+                }
+                // A solid strip below an open cuff floats away from the
+                // leg as it swings. Compare both sides of every fold.
+                let seam = |face, col, x, z| {
+                    assert_eq!(
+                        ink(face, col, y),
+                        painted(x, z),
+                        "{} {origin:?} {cap:?} meets {face:?} at {col}",
+                        skin.name,
+                    );
+                };
+                for x in 0..w {
+                    seam(Front, w - 1 - x, x, 0);
+                    seam(Back, x, x, d - 1);
+                }
+                for z in 0..d {
+                    seam(NegX, z, 0, z);
+                    seam(PosX, d - 1 - z, w - 1, z);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -233,4 +353,32 @@ fn indexed_faces_reconstruct_every_triangle_and_keep_discontinuous_projectiles()
         }
     }
     assert!(indexed > 500 && triangles > 0);
+}
+
+#[test]
+fn material_split_keeps_every_triangle_with_its_own_skin_and_joint() {
+    for model in [
+        CreatureModel::Adult(Cow, 0),
+        CreatureModel::Adult(Slime, 0),
+        CreatureModel::Adult(Bee, 0),
+        CreatureModel::Adult(Allay, 0),
+        CreatureModel::Young(Frog, 0),
+    ] {
+        let mut points = vec![];
+        model.build(&mut points, [0.; 3]);
+        let original = bake(model, &points);
+        let layers = points.iter().map(|v| v.translucent).collect::<Vec<_>>();
+        let split = opaque_count(&mut points) as usize;
+        assert_eq!(split % 36, 0);
+        assert!(split > 0);
+        assert_eq!(split == points.len(), model.skin() == "Cow");
+        let sorted = bake(model, &points);
+        for (transparent, actual) in [(false, &sorted[..split]), (true, &sorted[split..])] {
+            let expected = original
+                .iter()
+                .zip(&layers)
+                .filter_map(|(v, &layer)| (transparent == layer).then_some(v));
+            assert!(actual.iter().eq(expected), "{}", model.skin());
+        }
+    }
 }

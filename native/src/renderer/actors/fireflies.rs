@@ -1,5 +1,6 @@
 //! Local fireflies survive between actor uploads, independent of terrain meshes.
 use super::{ActorFrame, Columns, motes::Dust};
+use crate::item_art::particles::Particle;
 use glam::Vec3;
 use rustcraft_voxel::{Block, World};
 
@@ -145,7 +146,14 @@ impl Swarm {
                 break;
             }
             if fly.age > 0 {
-                dust.mote(fly.at, 0.028 * fly.fade(), [255, 249, 163], 0.36);
+                dust.mote(
+                    Particle::Firefly,
+                    u64::from(fly.age) / 3,
+                    fly.at,
+                    0.044 * fly.fade(),
+                    [255, 249, 163],
+                    0.36,
+                );
             }
         }
     }
@@ -222,8 +230,19 @@ mod tests {
             left: 3,
         });
         assert_eq!(mesh.len(), 18);
-        assert!(mesh.iter().all(|v| v.tile == 510 | crate::terrain::BRIGHT));
-        assert_eq!(mesh[0].color, [1., 249. / 255., 163. / 255.]);
+        assert!(
+            mesh.iter()
+                .all(|v| v.tile == crate::renderer::actors::motes::SPRITE)
+        );
+        assert_eq!(
+            ((-mesh[0].color[2] - 1.) as u32).to_le_bytes(),
+            [255, 249, 163, 0]
+        );
+        let [x, y] = Particle::Firefly.origin(0);
+        assert!(
+            mesh.iter()
+                .all(|v| (x..x + 32.).contains(&v.color[0]) && (y..y + 8.).contains(&v.color[1]))
+        );
         let fly = &dense.flies[0];
         let start = fly.at;
         let expiry = 80 + u64::from(fly.life - fly.age);

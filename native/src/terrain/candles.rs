@@ -68,6 +68,40 @@ pub(crate) fn part_tile(material: Block, part: &Bounds, face: u32) -> u32 {
     })
 }
 
+/// Keep the same integer crops for the wax and the thread. The thread
+/// itself is half a texel wide and is anchored at the middle of the cap.
+/// A lit wick flares out just above the thread and narrows to one side.
+pub(crate) fn detail(part: &Bounds, mut point: [f32; 3]) -> [f32; 3] {
+    let height = part.max[1] - part.min[1];
+    if height > 2 {
+        return point;
+    }
+    let top = point[1] == f32::from(part.max[1]);
+    let flame = height == 2;
+    let radius = match (flame, top) {
+        (true, true) => 0.1875,
+        (true, false) => 0.625,
+        (false, _) => 0.25,
+    };
+    for i in [0, 2] {
+        let center = f32::from(part.max[i]);
+        point[i] = if point[i] < center {
+            center - radius
+        } else {
+            center + radius
+        };
+    }
+    if flame && top {
+        point[0] += 0.1875;
+    } else if !flame && top {
+        point[0] -= 0.0625;
+    }
+    if top || flame {
+        point[1] -= 0.25;
+    }
+    point
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,9 +136,17 @@ mod tests {
                         tile(part, face),
                         art::selector(id, face, y - 8 * cake as u8).unwrap()
                     );
-                    assert_eq!(tile(&ps[cake + n + i], face), art::WICK);
+                    let wick = &ps[cake + n + i];
+                    assert_eq!(tile(wick, face), art::WICK);
+                    let [wx, wy, wz] = detail(wick, wick.min.map(f32::from));
+                    assert_eq!([wx + 0.25, wy, wz + 0.25], [x, y, z].map(f32::from));
                     if lit {
-                        assert_eq!(tile(&ps[cake + 2 * n + i], face), art::FLAME);
+                        let flame = &ps[cake + 2 * n + i];
+                        assert_eq!(tile(flame, face), art::FLAME);
+                        assert_eq!(
+                            detail(wick, wick.max.map(f32::from))[1],
+                            detail(flame, flame.min.map(f32::from))[1]
+                        );
                     }
                 }
             }

@@ -114,21 +114,21 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon) {
     };
     let phase = dragon.wing_phase();
     let beat = phase.sin();
-    let (chest, depth) = (0.23, 1.26);
+    let (chest, depth) = (-0.09, 1.24);
     block(v, [0., 0.03, chest], [1.08, 0.86, depth]);
     block(v, [0., 0.02, -1.48], [0.88, 0.69, 0.96]);
 
     // Set the chest back to expose the slender stepped neck without
     // moving the face off its encounter position.
-    block(v, [0., 0.18, 0.89], [1.18, 0.77, 0.50]);
-    block(v, [0., 0.27, 1.89], [0.62, 0.56, 0.62]);
-    block(v, [0., 0.41, 2.96], [0.45, 0.46, 0.71]);
-    block(v, [0., -0.84, 0.37], [0.81, 0.09, 1.04]);
+    block(v, [0., 0.18, 0.57], [1.18, 0.77, 0.50]);
+    block(v, [0., 0.32, 1.65], [0.62, 0.56, 0.62]);
+    block(v, [0., 0.56, 2.79], [0.45, 0.46, 0.71]);
+    block(v, [0., -0.84, 0.04], [0.81, 0.09, 1.04]);
 
     for (z, y, height) in [
-        (3., 0.83, 0.34),
-        (2.1, 0.80, 0.46),
-        (1.17, 0.88, 0.53),
+        (3., 0.99, 0.34),
+        (1.96, 0.86, 0.46),
+        (0.92, 0.92, 0.53),
         (0.22, 0.82, 0.58),
         (-0.69, 0.82, 0.46),
         (-1.55, 0.64, 0.38),
@@ -136,15 +136,13 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon) {
         spine(v, vec3(0., y, z), height);
     }
 
-    block(v, [0., -0.30, 1.95], [0.51, 0.11, 0.50]);
+    block(v, [0., -0.29, 1.63], [0.51, 0.11, 0.50]);
 
     v.group = 1;
     head(v);
     v.group = 2;
     tail(v, phase);
     for side in [-1., 1.] {
-        v.group = 3;
-
         v.group = if side < 0. { 4 } else { 5 };
         wing(v, side, phase);
         v.group = if side < 0. { 6 } else { 7 };
@@ -247,16 +245,16 @@ fn tail(v: &mut Mesh, phase: f32) {
     for i in 1..=7 {
         let u = i as f32;
         let wave = phase * 0.32 - u * 0.51;
-        let arch = 0.42 * (u * 0.64).sin() + 0.08 * u;
+        let arch = 0.57 * (u * 0.64).sin() + 0.125 * u;
         let to = vec3(
-            wave.sin() * u * 0.19,
+            wave.sin() * u * 0.27,
             0.05 + arch + wave.cos() * u * 0.054,
             -2.10 - u * 0.76,
         );
         let radius = 0.65 - u * 0.074;
         // Overlap each joint slightly so a turn never opens a seam.
         let lip = (to - from) * 0.13;
-        let width = radius;
+        let width = radius + 0.07;
 
         taper(v, from - lip, to + lip, width, radius);
         if i == 1 {
@@ -266,7 +264,7 @@ fn tail(v: &mut Mesh, phase: f32) {
     }
     let tip = from - Vec3::Z * 0.75;
 
-    taper(v, from, tip, 0.11, 0.11);
+    taper(v, from, tip, 0.15, 0.055);
 }
 
 // Back-face culling is active for actors. Folded membranes need both sides,
@@ -291,25 +289,24 @@ fn wing(v: &mut Mesh, side: f32, phase: f32) {
     let p = |x, y, z| vec3(side * x, y, z);
     let root = p(0.75, 0.38, -2.08);
     let shoulder = p(0.81, 0.61, 0.96);
-    let wrist = p(3.82 - reach * 0.13, 1.32 + beat * 1.21, 2.03);
+    let wrist = p(3.67 - reach * 0.18, 1.78 + beat * 1.39, 2.66);
 
-    // Two straight leading sections and one step in the trailing edge.
-    // The outer panels still lag the wrist on each change of direction.
-    let x = 7.78 - reach * 0.44;
-    let y = 0.51 + tip_beat * 2.57;
-    let tip = p(x, y, -0.14);
-    let aft = p(x, y - 0.13, -2.46);
-    let step = p(5.74, 0.56 + tip_beat * 1.91, -2.46);
-    let outer = p(5.74, 0.52 + tip_beat * 1.91, -3.10);
-    let inner = p(3.47, 0.47 + tip_beat * 1.13, -3.10);
+    // Tension follows the three fingers. Each bay between them draws
+    // inward and cups upward, lagging the wrist on the upstroke.
+    let tip = p(7.88 - reach * 0.47, 0.48 + tip_beat * 2.61, -0.94);
+    let middle = p(5.72 - reach * 0.21, 0.17 + tip_beat * 2.08, -3.53);
+    let inner = p(3.04, 0.20 + tip_beat * 1.24, -3.72);
+    let scallop = |a: Vec3, b| a.midpoint(b).lerp(wrist, 0.25) + Vec3::Y * (0.14 - 0.18 * beat);
+    let inboard = scallop(inner, middle);
+    let outboard = scallop(middle, tip);
     membrane(v, root, shoulder, wrist);
     membrane(v, root, wrist, inner);
-    membrane(v, wrist, inner, outer);
-    membrane(v, wrist, outer, step);
-    membrane(v, wrist, step, aft);
-    membrane(v, wrist, aft, tip);
-    taper(v, shoulder, wrist, 0.24, 0.24);
-    taper(v, wrist, tip, 0.18, 0.18);
-    taper(v, wrist, inner, 0.085, 0.085);
-    taper(v, wrist, step, 0.080, 0.080);
+    membrane(v, wrist, inner, inboard);
+    membrane(v, wrist, inboard, middle);
+    membrane(v, wrist, middle, outboard);
+    membrane(v, wrist, outboard, tip);
+    taper(v, shoulder, wrist, 0.26, 0.19);
+    taper(v, wrist, tip, 0.21, 0.075);
+    taper(v, wrist, inner, 0.13, 0.048);
+    taper(v, wrist, middle, 0.13, 0.05);
 }

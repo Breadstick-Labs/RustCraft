@@ -11,6 +11,8 @@ mod ominous;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
 mod reef;
+pub(crate) use bestiary::AXOLOTLS;
+pub(crate) use reef::INKS as REEF_INKS;
 pub(crate) mod rider;
 pub(crate) mod rig;
 mod shulker;
@@ -378,7 +380,8 @@ fn portable_block(
         let center = Vec3::from(part.min.map(f32::from)) + Vec3::from(part.max.map(f32::from));
         (center * 0.5, 0.28 / 16.)
     } else if let Some(offset) = bed_offset {
-        (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
+        let y = if b.is_straw_bed() { 4. } else { 5. };
+        (Vec3::new(8., y, 16. - offset), 0.28 * 0.7 / 16.)
     } else if b.is_wood_shelf() {
         let right = Vec3::from(b.shelf_right().map(|v| v as f32));
         (Vec3::splat(8.) - right.cross(Vec3::Y) * 5.5, 0.28 / 16.)
@@ -424,7 +427,8 @@ fn portable_block(
         let crop = matches!(b.launch_id(), 4291..=4293)
             || b.automation().is_some()
             || rustcraft_voxel::Block::is_logic_item(b.launch_id())
-            || !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
+            || part.min != [0; 3]
+            || part.max != [16; 3];
         let tint = crate::terrain::color(b, 1, true);
         let mid = (low + high) * 0.5;
         let half = (high - low) * 0.5;
@@ -469,6 +473,9 @@ fn portable_block(
                         v.pos[1] += crate::terrain::lectern_rise(b, x, y, z);
                     }
                     v.project_face(i / 2);
+                    if matches!(b.launch_id(), 4200..=4216) {
+                        v.pos = crate::terrain::candle_detail(part, v.pos);
+                    }
                     if b.launch_id() == 4328 && part.min[1] >= 16 && i / 2 != 1 {
                         // The raised pot collar samples the next repeat.
                         v.color[1] -= 1.;
@@ -528,6 +535,14 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 None
             };
             portable_block(out, at, yaw, pose, None, faces);
+        }
+        return;
+    }
+    if s.id == 724 {
+        let start = out.len();
+        crate::ending::crystal(out, [0.; 3], yaw);
+        for vertex in &mut out[start..] {
+            vertex.pos = (Vec3::from(at) + Vec3::from(vertex.pos) * 0.211).to_array();
         }
         return;
     }
@@ -661,8 +676,8 @@ fn miniature_beds_have_a_wooden_frame_and_keep_both_halves_as_they_turn() {
         };
         let mut model = vec![];
         miniature(&mut model, [0.; 3], 0., stack);
-        assert_eq!(model.len(), 7 * 36, "{meta}");
-        for (material, pieces) in [(Block::Planks, 4), (Block::Wool, 1), (Block::Bed, 2)] {
+        assert_eq!(model.len(), 10 * 36, "{meta}");
+        for (material, pieces) in [(Block::Planks, 6), (Block::Wool, 1), (Block::Bed, 3)] {
             let tile = crate::terrain::face_tile(material, 1);
             assert_eq!(
                 model.iter().filter(|v| v.tile & 511 == tile).count(),
@@ -690,7 +705,7 @@ fn miniature_texels_follow_the_piece_during_rotation() {
     use rustcraft_survival::Stack;
     let mut first = Vec::new();
     let mut turned = Vec::new();
-    for id in [44, 53, 54, 92, 96, 101, 102, 118] {
+    for id in [34, 44, 53, 54, 90, 92, 96, 101, 102, 118, 119] {
         first.clear();
         turned.clear();
         miniature(&mut first, [0.; 3], 0., Stack::one(id));

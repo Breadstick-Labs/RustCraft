@@ -1,5 +1,6 @@
 //! Grip-relative models shared by the first-person camera, articulated
 //! explorers and the inventory preview. Dimensions are in source texels.
+mod carved;
 pub(crate) mod crumbs;
 mod model;
 mod spear;
@@ -54,7 +55,7 @@ fn grip(stack: Option<Stack>) -> Grip {
         Some(s) if (533..=539).contains(&s.id) => Grip::Spear,
         Some(s) if s.id == rustcraft_survival::life::combat::SHIELD => Grip::Shield,
         Some(s) if crate::item_art::sprite_block(s.id) => Grip::Item,
-        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 761..=764 | 678 | 352 | 369 | 581 | 582 | 679) => {
+        Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 643 | 663..=667 | 707 | 722 | 761..=764 | 678 | 352 | 369 | 581 | 582 | 591 | 679) => {
             Grip::Tool
         }
         Some(s) => match crate::item_art::model_block(s) {
@@ -416,8 +417,9 @@ impl Hand {
             pose = Pose::new([x, y, -24.], [0.01, -0.94, -0.03], size);
         }
         if self.stack.is_some_and(|s| matches!(s.id, 4389..=4391)) {
-            // Keep the entire level badge and both sides of each outline in view.
-            pose = Pose::new([16.1, -7.8, -24.], [0.13, 0., 0.], 0.88);
+            // Keep the narrow socket of the light in the hand. A steeper
+            // roll lands on the transparent corner of the badge instead.
+            pose = Pose::new([16.1, -8.75, -24.], [0.045, 0., 0.], 0.88);
         }
         if self.stack.is_some_and(|s| matches!(s.id, 4377 | 4378)) {
             // Hold the machine by its base so the outlet clears the wrist.
@@ -436,7 +438,8 @@ impl Hand {
             pose.wrist.y += 5.5 * pose.size;
             pose.rotation *= Quat::from_rotation_y(0.24);
         }
-        if self.stack.is_some_and(|s| matches!(s.id, 4320..=4326)) {
+        let trophy = self.stack.is_some_and(|s| matches!(s.id, 4320..=4326));
+        if trophy {
             // Lift the face above the wrist. The horns and ears reach
             // well beyond the common eight-unit selection box.
             pose = Pose::new([14.2, -10.1, -24.], [0.01, -0.35, -0.08], 0.83);
@@ -513,6 +516,9 @@ impl Hand {
         // Lift the smaller forms to the palm while preserving the strike.
         if let Some(stack) = self.stack {
             match stack.id {
+                // The new inset tips leave only ten pixels of dust across
+                // the palm. Keep the nearest arm in contact in portrait.
+                55 => pose.wrist.y -= 1.25 * anchor,
                 4373 | 4374 => {
                     let lift = if stack.id == 4373 { 5.1 } else { 4.2 };
                     pose.wrist += Vec3::new(-2.4, lift, 0.) * anchor;
@@ -535,6 +541,13 @@ impl Hand {
         pose.wrist.x += self.sway.x * 0.62 * anchor;
         pose.wrist.y += self.sway.y * 0.49 * anchor;
         pose.wrist.x = pose.wrist.x * compact + depth * (wide - 1.).max(0.) / 1.8 * anchor;
+        // Keep the trophy centered horizontally, but leave more room
+        // for the face in portrait. The ears set the widest silhouette.
+        let compact = if trophy {
+            compact * (1. + 0.3 * (1. - compact))
+        } else {
+            compact
+        };
         // Short fixtures can float clear of the hand on compact screens.
         // Shrink them toward the bottom of the hand projection (1.6*y/depth).
         // Taller models already run offscreen and need their full height.
@@ -545,8 +558,23 @@ impl Hand {
             ) || rustcraft_voxel::Block::is_logic_item(s.id) || crate::item_art::model_block(s)
                 .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture || raised_fixture.is_some() || candle || tack || produce || ominous {
+        // A stowed crossbow and the short, raised models have little
+        // handle below the wrist. Keep that base at the bottom of the
+        // smaller frame. Vines and flowers keep their full stem height.
+        let short = (grip == Grip::Crossbow && !ready && self.pose.is_none())
+            || self.stack.is_some_and(|s| matches!(s.id, 844 | 4304));
+        let edge = if fixture || raised_fixture.is_some() || candle || tack || produce || ominous || short {
             1. / 1.6
+        } else if trophy {
+            0.59
+        } else if self.stack.is_some_and(|s| {
+            matches!(s.id, 39 | 40 | 119 | 171 | 188 | 189 | 4173 | 4257..=4272 | 4302 | 4309..=4317)
+                // Short blossoms and sprouts have clear margins under
+                // the petals. Lower the palm as the viewport narrows.
+                || matches!((s.id, s.meta), (158, 0 | 1 | 4) | (250, 1))
+        }) {
+            // Leave more of the cap, cloth and figure above the hand.
+            0.55
         } else {
             0.5
         };
@@ -1892,6 +1920,34 @@ mod tests {
                 assert_eq!(pillow.len(), 36);
                 let (lo, _) = projected_extents(&pillow, aspect);
                 assert!(lo.y < 0.91 && lo.x < 1., "{meta} at {aspect}: {lo:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn raised_models_stay_in_contact_when_the_wrist_scales_down() {
+        for (id, meta) in [
+            (532, 0),
+            (844, 2),
+            (4173, 0),
+            (4257, 0),
+            (4302, 0),
+            (4304, 0),
+            (4309, 0),
+            (4309, 1),
+            (4317, 0),
+            (4320, 0),
+            (4321, 0),
+            (4322, 0),
+            (4324, 0),
+        ] {
+            let stack = Stack { id, meta, count: 1 };
+            for aspect in [9. / 16., 1., 4. / 3., 16. / 9., 21. / 9.] {
+                let (lo, hi) = projected_extents(&model(Some(stack), 0., aspect), aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.97 && hi.max_element() >= 1.,
+                    "{stack:?} {aspect} {lo:?}..{hi:?}"
+                );
             }
         }
     }

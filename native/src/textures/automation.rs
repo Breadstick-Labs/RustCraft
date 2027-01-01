@@ -1,5 +1,5 @@
-//! Four machine surfaces. The inset service plate closes both the bottom
-//! and the back. All arrowheads point at the edge nearest the outlet.
+//! The service plate closes the bottom and back. A small arrow, a pair
+//! of jaws or the edge of the grid marks the direction of delivery.
 #[cfg(test)]
 use super::Look;
 use super::{Rgba, RgbaImage, is_original_face};
@@ -13,7 +13,7 @@ const CRAFTER: u16 = 4378;
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
     tile.checked_sub(FIRST)
-        .filter(|s| matches!(s, 0..=12 | 16..=56))
+        .filter(|s| matches!(s, 0..=12 | 16..=62))
 }
 
 pub(crate) fn source(id: u16, face: u32) -> u32 {
@@ -33,7 +33,7 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
 
 pub(crate) fn pigment(id: u16) -> [u8; 3] {
     match id {
-        DROPPER => [105, 125, 141],
+        DROPPER => [120, 118, 118],
         CRAFTER => [180, 123, 76],
         _ => unreachable!(),
     }
@@ -78,153 +78,39 @@ pub(crate) fn selector(id: u16, pose: Automation, face: u32) -> u32 {
         }
 }
 
-// Recess, slate to nickel, dark wood to brass, ruby lens and hot enamel.
-const CLASSIC: [u32; 16] = [
-    0x0f141e, 0x242e3c, 0x39495d, 0x55687a, 0x778c99, 0xa6b8be, 0xd9e2d9, 0x472623, 0x72402c,
-    0x9d5d33, 0xcf873f, 0xf6bb64, 0x701f2e, 0xf34332, 0xff9a39, 0xfff6a8,
-];
-
-fn paint(slot: u32, x: u32, y: u32) -> usize {
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let crafter = slot >= 16;
-    let power = match slot {
-        0..=3 => slot % 2 == 1,
-        4..=11 => slot >= 8,
-        16..=55 => slot & 4 != 0,
-        _ => false,
-    };
-    let working = matches!(slot, 24..=31 | 40..=47);
-    let signal = if power { 13 } else { 12 };
-    let lamp = if power { 15 } else { 7 };
-    // Clipped steel braces and recessed fasteners wrap the four corners.
-    if u.min(v) == 0 {
-        return if u + v < 3 {
-            1
-        } else if crafter {
-            7
-        } else {
-            2
-        };
-    }
-    if u + v <= 5 {
-        return match (u, v) {
-            (2, 2) => 1,
-            (1, 1) => 6,
-            (_, 1) | (1, _) => 4,
-            _ => 3,
-        };
-    }
-    if matches!(slot, 32..=47) && matches!((u, y), (7, 1..=2) | (6, 2)) {
-        return if power { 15 } else { 6 };
-    }
-    if u.min(v) == 1 {
-        return if crafter { 10 } else { 5 };
-    }
-    if u.min(v) == 2 {
-        return if crafter { 8 } else { 3 };
-    }
-    let steel = match x / 3 + y / 4 {
-        2 | 5 => 5,
-        _ => 4,
-    };
+// Rotate the painted panels after selecting the state. Power and the
+// crafting pulse are independent, even while the jaws are still open.
+fn panel(slot: u32) -> u32 {
     match slot {
-        // Horizontal outlet with two shutter eyes and a scooped mouth.
-        0 | 1 => match (u, y) {
-            (4..=5, 4) => 2,
-            (4..=5, 5..=6) => lamp,
-            (3..=6, 4..=6) => 1,
-            (4..=5, 7) => 6,
-            (4.., 9..=10) | (6.., 11) | (4, 8) => 0,
-            (5.., 8) => 2,
-            (4..=5, 11) | (6.., 12) => 6,
-            (7, 3..=4) => signal,
-            _ => steel,
-        },
-        // A square, bevelled chute on a vertical output.
-        2 | 3 => match u.min(v) {
-            3 if u + v > 8 => signal,
-            3 => steel,
-            4 => 2,
-            _ => 0,
-        },
-        // The drive rail and an enamel chevron. Power also fills the rail.
-        4..=11 | 48..=55 => match (u, y) {
-            (7, 3..=5) | (6, 4..=6) | (5, 5..=7) | (4, 6..=8) => {
-                if crafter {
-                    11
-                } else {
-                    6
-                }
-            }
-            (5.., 8..=9) => signal,
-            (6.., 10) => lamp,
-            (4.., 4..=10) => 1,
-            (6.., 11..=12) => {
-                if power {
-                    13
-                } else {
-                    2
-                }
-            }
-            _ if crafter => {
-                if u == 3 {
-                    9
-                } else {
-                    8
-                }
-            }
-            _ => steel,
-        },
-        // The maintenance hatch has a four-way keyway and no orientation.
-        12 | 56 => match (u.min(v), u.max(v)) {
-            (3, _) => {
-                if crafter {
-                    9
-                } else {
-                    steel
-                }
-            }
-            (4, _) => 1,
-            (5.., 7) => 2,
-            _ => 5,
-        },
-        // Paired brass jaws open for the crafting pulse.
-        16..=31 => match (u, y) {
-            (4..=5, 4..=5) => lamp,
-            (3..=6, 3..=6) => signal,
-            (4.., 7..=11) if working => {
-                if y == 11 {
-                    14
-                } else {
-                    0
-                }
-            }
-            (4.., 9) => 0,
-            (4.., 8 | 10) => 11,
-            (4.., 7 | 11) => 9,
-            (4.., 12) => 2,
-            (7, 3..=6) => 6,
-            _ => 3,
-        },
-        // Nine independent inlays. The pointer crosses the rim at the
-        // delivery edge so a sideways machine still reads from above.
-        32..=47 => match (u, y) {
-            (7, 3) => lamp,
-            (6, 3) => signal,
-            (_, 3) | (3, _) => 7,
-            _ if (x - 4) % 3 == 2 || (y - 4) % 3 == 2 => {
-                if working {
-                    14
-                } else {
-                    7
-                }
-            }
-            _ if working => 15,
-            _ if (y - 4).is_multiple_of(3) => 11,
-            _ => 10,
-        },
+        0..=3 => 11 + slot / 2 + 16 * (slot % 2),
+        4..=7 => 13,
+        8..=11 => 29,
+        12 => 14,
+        16..=55 => 16 + (slot - 16) / 4,
+        56 => 26,
         _ => unreachable!(),
+    }
+}
+
+// Closed piston sides share the upright terrain tile. Keep just the
+// other three rotations of each in the spare slots after the crafter.
+// Rotate the pack's actual pixels so custom lettering travels as well.
+const COLLARS: u32 = 57;
+pub(crate) fn collar(id: u16, front: [i32; 3], horizontal: bool) -> u32 {
+    let n = turn(front, horizontal);
+    if n == 0 {
+        u32::from(id) * 3
+    } else {
+        FIRST + COLLARS + 3 * u32::from(id == 29) + n - 1
+    }
+}
+
+fn panel_uv(turn: u32, x: u32, y: u32) -> (u32, u32) {
+    match turn {
+        1 => (y, 15 - x),
+        2 => (15 - x, 15 - y),
+        3 => (15 - y, x),
+        _ => (x, y),
     }
 }
 
@@ -243,16 +129,12 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let parent = source(id, face);
         let look = is_original_face(pack, parent / 3, parent % 3);
 
-        let palette = CLASSIC;
+        let painting = panel(slot);
         for x in 0..16 {
             for y in 0..16 {
-                let (u, v) = match turn {
-                    1 => (y, 15 - x),
-                    2 => (15 - x, 15 - y),
-                    3 => (15 - y, x),
-                    _ => (x, y),
-                };
-                let [_, r, g, b] = palette[paint(slot, u, v)].to_be_bytes();
+                let (u, v) = panel_uv(turn, x, y);
+
+                let [r, g, b] = super::MACHINERY.opaque(painting, u, v);
                 let mut color = Rgba([r, g, b, 255]);
                 if !look {
                     let edit = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
@@ -264,6 +146,20 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     }
                 }
                 art[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = color;
+            }
+        }
+    }
+    for id in [33_u16, 29] {
+        let tile = u32::from(id) * 3;
+        for front in [[1, 0, 0], [0, -1, 0], [-1, 0, 0]] {
+            let rotation = turn(front, false);
+            let slot = collar(id, front, false) - FIRST;
+            for y in 0..16 {
+                for x in 0..16 {
+                    let (u, v) = panel_uv(rotation, x, y);
+                    art[(slot % 16 * 16 + x, slot / 16 * 16 + y)] =
+                        pack[(tile % 16 * 16 + u, tile / 16 * 16 + v)];
+                }
             }
         }
     }
@@ -309,6 +205,55 @@ fn automation_arrows_point_to_the_exit_and_the_jaws_open_towards_the_grid() {
                         "{block:?} {panel} {slot}"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn pack_marks_on_the_piston_lip_follow_the_stroke_on_every_side() {
+    use glam::IVec3;
+    let mut atlas = Look::Classic.terrain();
+    for id in [29u32, 33] {
+        let tile = id * 3;
+        for x in 0..16 {
+            atlas[(tile % 16 * 16 + x, tile / 16 * 16)] = Rgba([id as u8, 185, 237, 189]);
+        }
+    }
+    let bank = sheet(&atlas);
+    for id in [29u16, 33] {
+        for d in [
+            IVec3::X,
+            IVec3::Y,
+            IVec3::Z,
+            -IVec3::X,
+            -IVec3::Y,
+            -IVec3::Z,
+        ] {
+            for axis in 0..3 {
+                if d[axis] != 0 {
+                    continue;
+                }
+                let tile = collar(id, d.to_array(), axis == 1);
+                let (art, n) = if let Some(s) = index(tile) {
+                    (&bank, s)
+                } else {
+                    (&atlas, tile)
+                };
+                let [du, dv] = match axis {
+                    0 => [d.z, -d.y],
+                    1 => [d.x, d.z],
+                    _ => [d.x, -d.y],
+                };
+                let uv = |v: i32| match v {
+                    1 => 15,
+                    -1 => 0,
+                    _ => 7,
+                };
+                let ink = |u, v| art[(n % 16 * 16 + uv(u), n / 16 * 16 + uv(v))];
+                let expected = Rgba([id as u8, 185, 237, 189]);
+                assert_eq!(ink(du, dv), expected, "{id}, {axis}, {d}");
+                assert_ne!(ink(-du, -dv), expected);
             }
         }
     }

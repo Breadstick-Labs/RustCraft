@@ -1,122 +1,99 @@
 //! Finishes that must join up across a wall, a step or a half slab.
 //! Keep the end of a plank and a course of mortar on the same grid on
 //! all their derivative blocks.
-use super::{brick_mortar, grain, workshop};
+use super::{grain, stonework::Cut, workshop};
 
 type Rgb = [u8; 3];
 
 pub(super) fn brick(id: u32, x: u32, y: u32) -> Rgb {
-    // A little variation per fired brick, then a broken highlight inside
-    // its top edge. The offsets repeat exactly at the 16-pixel boundary.
-    let row = y / 4;
-    let u = (x + row * 4) % 16;
-    let stagger = grain(45, u / 8, row);
-    let (mortar, recess, clay, lit, shadow) = match id {
-        45 | 108 => (
-            [183, 158, 128],
-            [154, 128, 106],
-            [[161, 77, 51], [177, 92, 61], [151, 76, 56], [167, 87, 60]],
-            [196, 111, 74],
-            [138, 65, 46],
-        ),
-        98 | 109 => (
-            [87, 90, 86],
-            [74, 80, 79],
-            [
-                [137, 140, 133],
-                [129, 135, 130],
-                [143, 143, 135],
-                [130, 134, 125],
-            ],
-            [157, 157, 144],
-            [112, 117, 111],
-        ),
-        _ => (
-            [56, 33, 45],
-            [46, 28, 40],
-            [[93, 52, 57], [86, 47, 57], [83, 45, 54], [100, 52, 57]],
-            [119, 65, 66],
-            [69, 37, 48],
-        ),
-    };
-    if brick_mortar(x, y) {
-        return if y.is_multiple_of(4) && u % 8 > 1 {
-            mortar
-        } else {
-            recess
-        };
+    match id {
+        45 | 108 => Cut::Clay,
+        98 | 109 => Cut::Stone,
+        _ => Cut::Nether,
     }
-    match (u % 8, y % 4) {
-        (1, 1 | 2) => lit,
-        (7, 3) if stagger.is_multiple_of(3) => recess,
-        (7, _) => shadow,
-        (_, 1) if (u + stagger % 9) % 8 < 6 => lit,
-        (_, 3) if (u + stagger % 5) % 8 < 5 => shadow,
-        _ => clay[(stagger % 4) as usize],
-    }
+    .pixel(x, y)
 }
 
 pub(super) fn slab(face: u32, x: u32, y: u32) -> Rgb {
-    if face == 0 {
-        match (x, y % 8) {
-            (_, 0) => return [201, 205, 196],
-            (_, 7) => return [106, 111, 113],
-            (0, _) | (_, 6) => return [139, 145, 144],
-            (15, _) => return [183, 186, 180],
-            _ => {}
-        }
+    let cut = if face == 0 {
+        Cut::Slab
     } else {
-        if x == 0 || y == 0 {
-            return [183, 187, 182];
-        }
-        if x == 15 || y == 15 {
-            return [134, 140, 139];
-        }
-    }
-    match (grain(44, x / 3, y / 2) % 9, grain(43, x, y) % 8) {
-        (0, 0..=4) => [146, 152, 151],
-        (1, _) | (_, 1) => [173, 177, 170],
-        _ => [162, 166, 162],
-    }
+        Cut::SmoothStone
+    };
+    cut.pixel(x, y)
 }
 
 pub(super) fn glass(x: u32, y: u32) -> Option<Rgb> {
-    // Short reflections leave an uninterrupted view out the middle.
+    // A pair of broken highlights along one slant. Leave ample space
+    // between the near and far reflections seen through a clear cube.
     Some(match (x, y) {
-        (0 | 15, 0 | 15) => [125, 180, 195],
-        (0, _) | (_, 0) => [187, 227, 233],
-        (15, _) | (_, 15) => [156, 201, 215],
-        (2..=5, _) if x + y == 7 => [220, 248, 245],
-        (3..=4, _) if x + y == 9 => [178, 216, 232],
-        (10..=13, _) if x + y == 23 => [213, 244, 247],
-        (11..=12, _) if x + y == 21 => [173, 214, 228],
+        (0 | 15, 0 | 15) => [146, 187, 198],
+        (0, 3..=6) | (9..=13, 0) => [217, 241, 242],
+        (0, _) | (_, 0) => [198, 222, 228],
+        (15, 9..=12) | (3..=6, 15) => [159, 195, 205],
+        (15, _) | (_, 15) => [174, 209, 216],
+        (2..=4, _) if x + y == 6 => [204, 233, 237],
+        (10..=11, _) if x + y == 24 => [185, 223, 229],
+        (13, 11) => [144, 188, 197],
         _ => return None,
     })
 }
 
-pub(super) fn ice(x: u32, y: u32) -> Rgb {
-    // A pale, irregular fissure one layer below the polished surface.
-    let bend = [1, 1, 1, 2, 2, 3, 2, 1, 1, 0, 0, 0, 0, 1, 0, 1][y as usize];
-    let seam = (x + y + bend) % 16;
-    match (seam, x, y) {
-        (2, 3..=8, _) | (2, 10..=12, _) => [190, 226, 239],
-        (3, _, _) => [123, 171, 205],
-        (1, _, _) | (11, 6..=10, _) | (12, 7..=9, _) => [165, 207, 226],
-        (_, 3, 4) | (_, 6, 6) | (_, 7, 5) | (_, 2, 12) | (_, 13, 10) => [213, 241, 246],
-        (4..=9, _, _) => [139, 184, 210],
-        _ => [148, 194, 218],
-    }
+pub(super) fn ice(x: u32, y: u32) -> [u8; 4] {
+    // Thin windows between short, offset stress lines.
+    const PLANE: [&[u8; 16]; 16] = [
+        b"3433333344554344",
+        b"4433434434453443",
+        b"4333344545544445",
+        b"3233343444535644",
+        b"3332233444556534",
+        b"3322223345364333",
+        b"3232244333544333",
+        b"2323334455433343",
+        b"3333364554412332",
+        b"3343655575433433",
+        b"2336545655333333",
+        b"4354555544343333",
+        b"4344555333433433",
+        b"3544564444343434",
+        b"4555655544333443",
+        b"4555544433444333",
+    ];
+    let tone = PLANE[y as usize][x as usize] - b'1';
+    [
+        [104, 142, 197, 140],
+        [117, 158, 222, 147],
+        [126, 168, 228, 158],
+        [132, 175, 234, 169],
+        [141, 183, 238, 177],
+        [161, 195, 245, 189],
+        [187, 215, 251, 201],
+    ][usize::from(tone)]
 }
 
 pub(super) fn wool(x: u32, y: u32) -> Rgb {
-    // Blend fine fibres over broader clumps. The adjacent samples wrap
-    // across the tile seam so the nap continues onto the next block.
-    let fibre = |x: u32, y: u32| grain(35, x % 16, y % 16) >> 27;
-    let tuft = grain(35, x / 2, y / 2) % 35;
-    let here = fibre(x, y) + fibre(x, y + 1);
-    let next = fibre(x + 1, y) + fibre(x + 1, y + 1);
-    let level = (177 + (2 * here + next + tuft) / 2).min(252) as u8;
-    [level, level + 3, level + 2]
+    // Broken crescents cast a one-pixel shadow into the next tuft.
+    const CURL: [&[u8; 16]; 16] = [
+        b"5644212234545453",
+        b"3324226532334555",
+        b"5545112244556555",
+        b"5432222044443145",
+        b"5544333354433222",
+        b"5534563365333226",
+        b"4232331332654433",
+        b"5454112332425564",
+        b"4433265333354323",
+        b"4434444355335423",
+        b"4653421323444522",
+        b"4231244243453234",
+        b"4543654312563245",
+        b"4344323234234432",
+        b"4356322564545444",
+        b"3422321223434654",
+    ];
+    let rank = usize::from(CURL[y as usize][x as usize] - b'0');
+    let v = [158, 176, 192, 205, 218, 234, 246][rank];
+    [v, v + 3, v + 2]
 }
 
 #[test]
@@ -139,28 +116,62 @@ fn wool_keeps_tuft_contrast_without_alternating_stripes() {
 }
 
 pub(super) fn quilt(face: u32, x: u32, y: u32) -> Rgb {
-    let edge = x.min(15 - x);
-    if face == 2 || (face == 0 && y >= 14) {
+    if face == 2 {
         return workshop::plank(x, y);
     }
-    if face == 0 {
-        return match (edge, y) {
-            (_, 13) => [103, 40, 42],
-            (_, 12) => [238, 202, 150],
-            (0 | 1, _) => [135, 34, 44],
-            (_, 9) => [212, 73, 61],
-            _ => [175, 48, 47],
-        };
+    // The narrow strip of cloth folded back below the pillow uses the
+    // same swatch. A dark return edge separates it from the mattress.
+    const COVER: super::Tile = super::Tile {
+        colors: &[
+            0x661828, 0x81202b, 0x982933, 0xa93039, 0xb63439, 0xc13b39, 0xce443e, 0xda5249,
+            0xe65f4e, 0xed7161,
+        ],
+        rows: &[
+            b"2655656655565562",
+            b"2665665554555562",
+            b"2765555545455462",
+            b"2646666555455562",
+            b"2376665555545762",
+            b"2666666556567452",
+            b"2666736666663662",
+            b"2676664656666762",
+            b"4554444434434654",
+            b"3556556655555363",
+            b"5778766777666765",
+            b"3654544455555673",
+            b"2666556555666662",
+            b"2676555555666662",
+            b"2645556656656562",
+            b"2655666666655453",
+        ],
+    };
+    if face == 1 {
+        return COVER.solid(x, y);
     }
-    // One continuous seam along each long edge of the bed. Keep
-    // stitches in the fabric's tonal range even on a white quilt.
-    let weave = grain(26, x / 2, y / 2);
-    match (edge, y % 8) {
-        (0, _) => [143, 38, 42],
-        (1, _) => [203, 67, 59],
-        (2, 1..=5) => [185, 46, 44],
-        _ if (x + y).is_multiple_of(8) => [173, 44, 42],
-        _ if weave.is_multiple_of(4) => [198, 59, 54],
-        _ => [190, 52, 49],
+    let edge = x.min(15 - x);
+    let row = match (y, edge) {
+        (6, _) => 2,
+        (7, 0) => 4,
+        (7, _) => 6,
+        (8 | 9, 0) => 2,
+        (10, _) => 1,
+        (11.., _) => 0,
+        _ if grain(26, x / 3, y).is_multiple_of(5) => 4,
+        _ => 3,
+    };
+    let [_, r, g, b] = COVER.colors[row].to_be_bytes();
+    [r, g, b]
+}
+
+#[test]
+fn clear_ice_leaves_more_windows_than_bright_fissures() {
+    let mut windows = 0;
+    let mut glints = 0;
+    for i in 0..256 {
+        let [_, _, _, opacity] = ice(i % 16, i / 16);
+        assert!((1..255).contains(&opacity));
+        windows += u32::from(opacity < 170);
+        glints += u32::from(opacity > 180);
     }
+    assert!(windows > 128 && (4..32).contains(&glints));
 }

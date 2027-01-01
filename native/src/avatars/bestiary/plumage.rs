@@ -15,37 +15,39 @@ pub(super) fn parrot(m: &mut Model) {
     let bib = if m.skin == 3 { HONEY } else { shade(coat, 22) };
     let trunk = Joint(193, [0; 3]);
     let skull = Joint(194, [0, 17, -4]);
-    m.part(trunk, [0, 12, 0], [12, 13, 13], coat);
-    m.part(trunk, [0, 13, -6], [10, 9, 4], bib);
-    m.part(trunk, [0, 9, 5], [10, 8, 8], shade(coat, -16));
+    m.part(trunk, [0, 12, 0], [10, 13, 13], coat);
+    m.part(trunk, [0, 13, -6], [9, 9, 3], bib);
+    m.part(trunk, [0, 9, 5], [9, 8, 8], shade(coat, -16));
     m.part(skull, [0, 21, -5], [13, 11, 13], coat);
     m.part(skull, [0, 25, -7], [12, 4, 10], shade(coat, 15));
     // The mask wraps around the temples so a side glance reads in profile.
-    m.pair(skull, [4, 21, -11], [5, 6, 3], cheek);
-    m.pair(skull, [6, 21, -8], [2, 5, 6], cheek);
-    m.pair(skull, [4, 22, -13], [3, 3, 2], COAL);
-    m.pair(skull, [7, 22, -9], [1, 3, 3], COAL);
-    m.part(skull, [0, 21, -13], [5, 4, 5], bill);
-    m.part(skull, [0, 20, -16], [4, 3, 2], bill);
+    m.pair(skull, [4, 21, -12], [5, 6, 1], cheek);
+    m.pair(skull, [7, 21, -8], [1, 5, 7], cheek);
+    m.pair(skull, [4, 22, -13], [3, 3, 1], COAL);
+    m.pair(skull, [8, 22, -9], [1, 3, 3], COAL);
+    m.part(skull, [0, 21, -13], [4, 4, 5], bill);
+    m.part(skull, [0, 20, -15], [3, 3, 2], bill);
     m.part(
         Joint(200, [0, 19, -11]),
         [0, 18, -12],
-        [4, 3, 6],
+        [3, 2, 5],
         shade(bill, 34),
     );
     let plume = Joint(201, [0, 26, -2]);
-    m.part(plume, [0, 27, -1], [4, 4, 7], crest);
-    m.part(plume, [0, 30, 2], [2, 4, 5], crest);
-    m.part(plume, [0, 28, 6], [2, 3, 4], shade(crest, -15));
+    for (x, z, h, angle) in [(-1, -4, 7, 22), (1, -1, 6, 39), (0, 2, 5, 54)] {
+        let first = m.vertices.len();
+        m.part(plume, [x, 25 + h / 2, z], [2, h, 3], crest);
+        m.tilt(first, [x, 25, z], [angle, 0, 0]);
+    }
     for s in [-1, 1] {
         let foot = Joint(195 + u8::from(s > 0), [s * 3, 7, 0]);
-        m.part(foot, [3 * s, 5, 0], [3, 6, 4], 0x544858);
-        m.part(foot, [3 * s, 1, -1], [4, 2, 7], 0x423a49);
+        m.part(foot, [4 * s, 5, 0], [2, 6, 3], 0x544858);
+        m.part(foot, [4 * s, 1, -1], [3, 2, 7], 0x423a49);
         let pin = Joint(197 + u8::from(s > 0), [6 * s, 17, -2]);
-        m.part(pin, [7 * s, 14, 1], [4, 8, 10], shade(coat, -15));
-        m.part(pin, [8 * s, 10, 5], [4, 6, 11], mid);
-        m.part(pin, [8 * s, 7, 9], [3, 4, 10], tip);
-        m.part(pin, [8 * s, 5, 13], [2, 2, 8], shade(tip, -12));
+        m.part(pin, [6 * s, 14, 1], [4, 8, 11], shade(coat, -15));
+        m.part(pin, [7 * s, 11, 5], [4, 5, 11], mid);
+        m.part(pin, [8 * s, 8, 9], [3, 6, 13], tip);
+        m.part(pin, [8 * s, 6, 14], [2, 3, 9], shade(tip, -12));
     }
     let fan = Joint(199, [0, 10, 6]);
     m.part(fan, [0, 8, 12], [8, 4, 10], coat);

@@ -17,6 +17,24 @@ pub(crate) fn board_trim(mount: Mount) -> [f32; 2] {
     }
 }
 
+// Cuboids have two triangles per face. Map the broad faces in board
+// space before the viewer or wrist turns them. A standing sign and a
+// suspended sign take different cuts from the same 16 x 16 tile.
+fn writing_surface(vertices: &mut [Vertex], board: Board) {
+    use crate::terrain::{BRIGHT, MINIATURE};
+    let tile = crate::textures::timber::writing_tile(board.kind);
+    let bottom = if board.mount.hanging() { 0. } else { 0.5 };
+    for quad in vertices.as_chunks_mut::<6>().0.iter_mut().skip(4) {
+        for (v, (u, t)) in
+            quad.iter_mut()
+                .zip([(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)])
+        {
+            v.tile = tile | BRIGHT | MINIATURE;
+            v.set_uv([u, bottom + 0.5 * t]);
+        }
+    }
+}
+
 /// Keep the board's pale center readable on dark timber. Match the
 /// standing and wall oak trim on historical builds.
 pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board: Board) {
@@ -43,8 +61,17 @@ pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board
     let joint = shade([0.57, 0.37, 0.21], 0.86);
     let [width, depth] = board_trim(board.mount);
     if board.mount.hanging() {
+        let start = vertices.len();
+        cuboid(
+            vertices,
+            base.to_array(),
+            yaw,
+            [0., 0.31, 0.],
+            [0.428, 0.272, 0.052],
+            face,
+        );
+        writing_surface(&mut vertices[start..], board);
         for (at, half, color) in [
-            ([0., 0.31, 0.], [0.428, 0.272, 0.052], face),
             ([0., 0.04, 0.], [width, 0.022, depth], trim),
             ([0., 0.58, 0.], [width, 0.022, depth], rim),
             ([0., 0.31, 0.], [0.43, 0.008, 0.055], joint),
@@ -66,9 +93,11 @@ pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board
         }
         return;
     }
-    let mut part = |offset, half, rgb| cuboid(vertices, base.to_array(), yaw, offset, half, rgb);
     if board.mount == Mount::Post {
-        part(
+        cuboid(
+            vertices,
+            base.to_array(),
+            yaw,
             [0., 0.213, 0.],
             [0.054, 0.213, 0.038],
             crate::textures::joinery::sign_post(kind),
@@ -76,7 +105,17 @@ pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, board
     }
     // Tuck the pale writing surface inside the trim so their end faces
     // never coincide. The joint between lines two and three ends at the pegs.
-    part([0., 0.65, 0.], [0.457, 0.218, 0.041], face);
+    let start = vertices.len();
+    cuboid(
+        vertices,
+        base.to_array(),
+        yaw,
+        [0., 0.65, 0.],
+        [0.457, 0.218, 0.041],
+        face,
+    );
+    writing_surface(&mut vertices[start..], board);
+    let mut part = |offset, half, rgb| cuboid(vertices, base.to_array(), yaw, offset, half, rgb);
     part([0., 0.44, 0.], [width, 0.02, depth], trim);
     part([0., 0.859, 0.], [width, 0.021, depth], rim);
     part([0., 0.645, 0.], [0.437, 0.008, 0.043], joint);

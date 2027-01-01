@@ -14,5 +14,6 @@ pub(super) enum Coat {
     PlainSpider = 170,
     PlainCaveSpider = 171,
     IronFace = 172,
-    AmberSlit = 173,
+    BeeFace = 173,
+    BeeAlarm = 174,
 }

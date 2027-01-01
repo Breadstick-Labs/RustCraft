@@ -2,7 +2,7 @@
 //! Geometry is built at most once per appearance. Only the rigid transform
 //! changes as a shot climbs, falls or reverses direction.
 use super::{Vertex, cuboid};
-use crate::item_art;
+use crate::item_art::{self, panels::Flight};
 use glam::{Mat3, Quat, Vec3};
 use rustcraft_survival::{
     Stack,
@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 mod fireworks;
 mod magic;
+pub(crate) use fireworks::rocket;
 pub(crate) use magic::casting;
 
 #[derive(Clone, Copy)]
@@ -115,7 +116,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
 fn spit(out: &mut Vec<Vertex>) {
     let foam = [0.94, 0.98, 0.93];
     let shadow = [0.65, 0.83, 0.79];
-    block(out, [0.; 3], [0.074, 0.07, 0.084], foam);
+    painted(out, [0.; 3], [0.074, 0.07, 0.084], [Flight::Foam; 3]);
     block(out, [0., -0.063, 0.032], [0.056, 0.033, 0.064], shadow);
     block(out, [0.053, 0.046, -0.069], [0.045, 0.04, 0.037], [1.; 3]);
     block(out, [-0.065, 0.024, 0.087], [0.041, 0.039, 0.055], foam);
@@ -130,21 +131,40 @@ fn spit(out: &mut Vec<Vertex>) {
 // The middle point is at the swept contact, with the grip one block
 // behind. The thrown and held fork share all their geometry and color.
 fn trident(out: &mut Vec<Vertex>) {
-    let bronze = [0.26, 0.58, 0.57];
-    let edge = [0.49, 0.87, 0.82];
-    block(out, [0., 0., 0.88], [0.029, 0.029, 0.58], bronze);
-    block(out, [0., 0., 0.31], [0.173, 0.039, 0.045], bronze);
-    for x in [-0.143, 0., 0.143] {
+    let patina = [0.065, 0.36, 0.39];
+    let bronze = [0.17, 0.66, 0.62];
+    let edge = [0.56, 0.95, 0.82];
+    let brass = [0.95, 0.67, 0.27];
+    // A dark grip between beaten collars. The head and the pommel
+    // share the same green metal, including the band on the back.
+    block(out, [0., 0., 0.881], [0.026, 0.026, 0.557], bronze);
+    block(
+        out,
+        [0., 0., 1.],
+        [0.032, 0.032, 0.14],
+        [0.095, 0.215, 0.26],
+    );
+    for z in [0.39, 0.86, 1.14, 1.4] {
+        block(out, [0., 0., z], [0.037, 0.037, 0.017], brass);
+    }
+    block(out, [0., 0., 1.44], [0.038, 0.038, 0.02], patina);
+    block(out, [0., 0., 0.321], [0.17, 0.038, 0.032], patina);
+    block(out, [0., 0., 0.293], [0.166, 0.043, 0.016], bronze);
+    block(out, [0., 0., 0.323], [0.052, 0.053, 0.044], bronze);
+    block(out, [0., 0., 0.325], [0.027, 0.059, 0.023], edge);
+    for x in [-0.14, 0., 0.14] {
         let tip = if x == 0. { 0. } else { 0.048 };
-        block(out, [x, 0., 0.19], [0.029, 0.024, 0.103], bronze);
+        block(out, [x, 0., 0.194], [0.027, 0.026, 0.102], bronze);
+        block(out, [x, 0., 0.192], [0.012, 0.03, 0.08], patina);
+        let shoulder = tip + 0.061;
         block(
             out,
-            [x, 0., (tip + 0.115) * 0.5],
-            [0.036, 0.03, (0.115 - tip) * 0.5],
-            edge,
+            [x, 0., (shoulder + 0.124) / 2.],
+            [0.035, 0.031, (0.124 - shoulder) / 2.],
+            bronze,
         );
+        block(out, [x, 0., tip + 0.031], [0.024, 0.024, 0.031], edge);
     }
-    block(out, [0., 0., 1.], [0.034, 0.034, 0.134], [0.17, 0.29, 0.32]);
 }
 
 /// Oak shaft, wrapped grip and a ridged point. Model units are texels
@@ -152,16 +172,29 @@ fn trident(out: &mut Vec<Vertex>) {
 pub(crate) fn spear(out: &mut Vec<Vertex>, id: u16) {
     let [shadow, face, edge] =
         crate::item_art::spear_head(id).map(|rgb| rgb.map(|v| f32::from(v) / 255.));
-    block(out, [0., 0., -5.], [0.78, 0.78, 24.], [0.55, 0.31, 0.16]);
-    block(out, [0., 0., 0.], [0.88, 0.88, 5.], [0.24, 0.12, 0.1]);
+    let ferrule = [0.9, 0.62, 0.28];
+    block(out, [0., 0., -5.], [0.74, 0.74, 24.], [0.58, 0.31, 0.14]);
+    block(out, [0., 0., 0.], [0.87, 0.87, 5.], [0.26, 0.12, 0.105]);
     for z in [-27., -5., 5., 18.] {
-        block(out, [0., 0., z], [1., 1., 0.52], [0.84, 0.62, 0.35]);
+        block(out, [0., 0., z], [0.98, 0.98, 0.5], ferrule);
     }
-    for (z, width) in [(-30., 2.2), (-33., 1.5), (-36., 0.75)] {
-        block(out, [0., 0., z], [width, 0.55, 1.5], face);
-        block(out, [0., 0.6, z], [width * 0.38, 0.14, 1.5], edge);
-        block(out, [0., -0.6, z], [width * 0.38, 0.14, 1.5], shadow);
+    // Bind the socket into the shaft. A broad leaf tapers to a
+    // bright tip with a raised central ridge on both faces.
+    block(out, [0., 0., -28.3], [0.94, 0.94, 0.8], shadow);
+    block(out, [0., 0., -29.45], [1.45, 0.53, 0.5], face);
+    for (z, width, half) in [
+        (-31., 2.22, 1.06),
+        (-33., 1.7, 0.94),
+        (-34.72, 1.1, 0.78),
+        (-36.16, 0.55, 0.66),
+    ] {
+        block(out, [0., 0., z], [width, 0.48, half], face);
+        block(out, [0., 0., z], [width * 0.33, 0.68, half - 0.01], edge);
+        for sign in [-1., 1.] {
+            block(out, [sign * width, 0., z], [0.18, 0.29, half - 0.02], edge);
+        }
     }
+    block(out, [0., 0., -37.16], [0.34, 0.35, 0.34], edge);
 }
 
 pub(crate) fn in_hand(out: &mut Vec<Vertex>, fork: bool) {
@@ -192,9 +225,16 @@ fn bullet(out: &mut Vec<Vertex>) {
     // All three have the same thickness, so extending into it makes their
     // side faces fight for depth as the bullet rotates.
     const JOINT: f32 = 0.11625;
-    let ivory = [0.96, 0.98, 1.];
+    let ivory = [1., 0.96, 0.83];
     let start = out.len();
-    block(out, [0.; 3], [0.068; 3], [0.59, 0.21, 0.79]);
+    block(out, [0.; 3], [0.068; 3], [0.66, 0.22, 0.83]);
+    for v in &mut out[start..] {
+        let [x, y, z] = v.pos;
+        let edge = (0.43 + 2. * y - x + 2. * z).clamp(0., 1.);
+        v.color = Vec3::new(0.35, 0.08, 0.48)
+            .lerp(Vec3::new(1., 0.61, 1.), edge)
+            .into();
+    }
     for axis in 0..3 {
         for sign in [-1., 1.] {
             let mut hook = |d: f32, shift: f32, span, color| {
@@ -204,7 +244,15 @@ fn bullet(out: &mut Vec<Vertex>) {
                 at[(axis + 1) % 3] = sign * shift;
                 half[axis] = (d - JOINT).abs();
                 half[(axis + 1) % 3] = span;
+                let joint = out.len();
                 block(out, at, half, color);
+                // Pinch the trailing corner where the hook turns away.
+                for v in &mut out[joint..] {
+                    if span > 0.05 && v.pos[(axis + 1) % 3] * sign > 0.08 {
+                        v.pos[(axis + 2) % 3] *= 0.55;
+                        v.color = [1., 1., 0.99];
+                    }
+                }
             };
             hook(0.089125, 0., 0.022, [0.83, 0.58, 1.]);
             hook(0.13625, 0.027, 0.075, ivory);
@@ -283,15 +331,15 @@ impl Model {
                     magic::skull(&mut mesh, matches!(self, Self::BlueSkull))
                 }
                 Self::Spit => spit(&mut mesh),
-                Self::Dragon => dragon(&mut mesh),
+                Self::Dragon => fireball(&mut mesh, Flight::Dragon),
                 Self::Jaw => magic::jaw(&mut mesh),
                 Self::WindCharge => wind(&mut mesh),
                 Self::Trident => trident(&mut mesh),
                 Self::ShulkerBullet => bullet(&mut mesh),
                 Self::Arrow => arrow(&mut mesh, false, None),
                 Self::SkeletonArrow => arrow(&mut mesh, true, None),
-                Self::Ghast => fireball(&mut mesh, false),
-                Self::Blaze => fireball(&mut mesh, true),
+                Self::Ghast => fireball(&mut mesh, Flight::Cinder),
+                Self::Blaze => fireball(&mut mesh, Flight::Flare),
                 Self::Splash => splash(&mut mesh, None, false),
                 Self::Experience => splash(&mut mesh, None, true),
                 Self::Rocket => fireworks::shell(&mut mesh),
@@ -319,6 +367,29 @@ pub(crate) fn luminous(vertices: &mut [Vertex]) {
 
 fn block(out: &mut Vec<Vertex>, center: Point, half: Point, color: [f32; 3]) {
     cuboid(out, [0.; 3], 0., center, half, color);
+}
+
+// Front, sides and crown in local space. Use the same outward winding as
+// block(), keeping the crown grain and vertical edges aligned at the seams.
+fn painted(out: &mut Vec<Vertex>, center: Point, half: Point, [front, side, top]: [Flight; 3]) {
+    let start = out.len();
+    block(out, center, half, [1.; 3]);
+    for quad in out[start..].as_chunks_mut::<6>().0 {
+        let [a, b, c] = [0, 1, 2].map(|i: usize| Vec3::from(quad[i].pos));
+        let n = (b - a).cross(c - a).normalize();
+        for v in quad {
+            let p = (Vec3::from(v.pos) - Vec3::from(center)) / Vec3::from(half);
+            let (panel, u, w) = if n.y.abs() > 0.5 {
+                (top, p.x, p.z * n.y)
+            } else if n.x.abs() > 0.5 {
+                (side, -p.z * n.x, -p.y)
+            } else {
+                (if n.z < 0. { front } else { side }, p.x * n.z, -p.y)
+            };
+            v.tile = 480 | crate::terrain::BRIGHT;
+            v.color = panel.ink([8. + 8. * u, 8. + 8. * w]);
+        }
+    }
 }
 
 // Single face for painted glints and flecks. Local U cross V points out.
@@ -419,20 +490,22 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
 
             out.extend([a0, a2, b2, a0, b2, b0]);
         }
-        let tone = 0.91 + 0.12 * (y + ny) + 0.035 * (x + nx);
+
         // Carry the material around the equator. Project this narrow strip
         // along X, tapering the projection to a point at either pole. The
         // eye keeps its jade edge instead of repeating the pupil sideways.
-        let band = |p: Vec3| {
+        let band = |p: Vec3, t: f32| {
             if matches!(model, Model::Eye | Model::GolemSnowball) {
-                let edge = match model {
-                    Model::Eye => [0.14, 0.48, 0.39],
-                    _ => [0.57, 0.81, 0.93],
+                let rim = if matches!(model, Model::Eye) {
+                    Flight::Jade
+                } else {
+                    Flight::Frost
                 };
+
                 Vertex {
                     pos: (size * p).to_array(),
-                    tile: u32::MAX,
-                    color: edge.map(|c: f32| (c * tone).min(1.)),
+                    tile: 480 | light,
+                    color: rim.ink([4. * ((i % 4) as f32 + t), 8. + p.z / depth.z * 8.]),
                 }
             } else {
                 Vertex {
@@ -442,7 +515,8 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
                 }
             }
         };
-        let [a0, a1, b1, b0] = [a - depth, a + depth, b + depth, b - depth].map(band);
+        let (a0, a1) = (band(a - depth, 0.), band(a + depth, 0.));
+        let (b0, b1) = (band(b - depth, 1.), band(b + depth, 1.));
         out.extend([a0, a1, b1, a0, b1, b0]);
     }
     for s in [-1., 1.] {
@@ -453,18 +527,14 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
             _ => None,
         };
         if let Some(tint) = tint {
-            for (z, y, r) in [(0.041, 0.16, 0.075), (-0.080, 0.048, 0.038)] {
-                if z < 0. {
-                    continue;
-                }
-                mark(
-                    out,
-                    Vec3::new(s * (size.x + 0.0008), y * size.x, -s * z * size.z),
-                    Vec3::Y * (r * size.x),
-                    Vec3::Z * (s * r * size.z),
-                    tint,
-                );
-            }
+            let (z, y, r) = (0.041, 0.16, 0.075);
+            mark(
+                out,
+                Vec3::new(s * (size.x + 0.0008), y * size.x, -s * z * size.z),
+                Vec3::Y * (r * size.x),
+                Vec3::Z * (s * r * size.z),
+                tint,
+            );
         }
         let mut spot = |x: f32, y: f32, w: f32, h: f32, color| {
             mark(
@@ -505,9 +575,32 @@ pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
     );
 }
 
+// The bow points along -X, but the crossbow channel and world shots
+// both point along -Z. Seat the actual payload against the moving string.
+pub(crate) fn on_rail(out: &mut Vec<Vertex>, nock: Vec3, ammo: Stack) {
+    if ammo.id == rustcraft_survival::fireworks::ROCKET {
+        // Rest the bottom of the paper cylinder on the stock. The
+        // stabilizer sits at the string and the fuse is still unlit.
+        rocket(
+            out,
+            ammo.meta,
+            nock + Vec3::new(0., 0.74, -3.56),
+            Mat3::IDENTITY * 14.,
+        );
+
+        return;
+    }
+    let mesh = loaded(ammo).unwrap_or_else(|| Model::Arrow.mesh());
+    let scale = 16. / (POINT + NOCK);
+    out.extend(mesh.iter().map(|v| Vertex {
+        pos: (nock + (Vec3::from(v.pos) - Vec3::Z * NOCK) * scale).into(),
+        ..*v
+    }));
+}
+
 // Validated payloads extend the original arrow, snowball and splash bodies.
 // Aliases share a mesh. The bounded cache retains one per delivery and
-// registered formula, plus breath and spectral arrows.
+// registered formula, plus spectral arrows.
 fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
     use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
     static CACHE: OnceLock<Vec<OnceLock<Vec<Vertex>>>> = OnceLock::new();
@@ -515,7 +608,7 @@ fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
     let formula = Formula::read(stack);
     let index = match stack.id {
         SPECTRAL => 3 * seeds,
-        BREATH => 3 * seeds + 1,
+        BREATH => return Some(Model::Dragon.mesh()),
         _ => {
             let (f, kind) = formula?;
             let offset = match kind {
@@ -527,12 +620,10 @@ fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
             seeds * offset + usize::from(f.index())
         }
     };
-    let cache = CACHE.get_or_init(|| (0..3 * seeds + 2).map(|_| Default::default()).collect());
+    let cache = CACHE.get_or_init(|| (0..3 * seeds + 1).map(|_| Default::default()).collect());
     Some(cache[index].get_or_init(|| {
         let mut mesh = Vec::new();
-        if stack.id == BREATH {
-            dragon(&mut mesh);
-        } else if stack.id == SPECTRAL {
+        if stack.id == SPECTRAL {
             arrow(&mut mesh, false, Some(ProjectileInk::Spectral));
             luminous(&mut mesh);
         } else if let Some((f, form)) = formula {
@@ -586,25 +677,8 @@ pub(crate) fn payload(vertices: &mut Vec<Vertex>, e: &ActorView, stack: Stack) -
     true
 }
 
-fn dragon(mesh: &mut Vec<Vertex>) {
-    let dark = [0.22, 0.08, 0.32];
-    let spark = [0.94, 0.39, 0.85];
-    for (center, size, color) in [
-        ([0.; 3], [0.29; 3], dark),
-        ([0.; 3], [0.34, 0.2, 0.2], [0.57, 0.15, 0.66]),
-        ([0.; 3], [0.21, 0.35, 0.21], [0.64, 0.17, 0.73]),
-        ([0.; 3], [0.17, 0.17, 0.36], [0.76, 0.22, 0.72]),
-        ([0.03, 0., -0.37], [0.09, 0.11, 0.03], spark),
-        ([-0.12, 0.13, 0.24], [0.095, 0.08, 0.20], spark),
-        ([0.15, -0.08, 0.29], [0.08, 0.08, 0.21], [0.87, 0.23, 0.79]),
-    ] {
-        block(mesh, center, size, color);
-    }
-    luminous(mesh);
-}
-
 fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
-    let (wood, tip, feather, band) = match skeleton {
+    let (wood, steel, feather, band) = match skeleton {
         false => (
             [0.56, 0.36, 0.21],
             [0.62, 0.69, 0.73],
@@ -619,7 +693,7 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
         ),
     };
     let (wood, tip, feather, band) = match ink {
-        None => (wood, tip, feather, band),
+        None => (wood, steel, feather, band),
         Some(ProjectileInk::Spectral) => (
             [0.94, 0.58, 0.08],
             [1., 0.94, 0.48],
@@ -642,10 +716,17 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
         }
     };
     block(out, [0., 0., 0.45], [0.022, 0.022, NOCK - 0.45], wood);
-    for z in [0.106, 0.565, 0.81] {
+    // Tuck the first binding under the socket so no sliver of bare
+    // shaft pokes through the joint when the arrow turns.
+    for z in [0.094, 0.565, 0.81] {
         block(out, [0., 0., z], [0.028, 0.028, 0.016], band);
     }
-    // Beveled steel broadhead and darker socket.
+    // Dip only the cutting faces. Dark brews such as Weakness would
+    // otherwise make the rear bevel disappear on a charcoal background.
+    let socket = match ink {
+        Some(ProjectileInk::Coated(_)) => steel,
+        _ => tip,
+    };
     let [width, height] = match skeleton {
         false => [0.053, 0.082],
         true => [0.058, 0.071],
@@ -659,12 +740,13 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ink: Option<ProjectileInk>) {
     for i in 0..4 {
         let a = rim[i];
         let b = rim[(i + 1) % 4];
-        for (points, tone) in [
-            ([a, b, Vec3::NEG_Z * POINT], [1.28, 0.89, 0.72, 1.06][i]),
-            ([b, a, Vec3::Z * 0.099], 0.56),
-        ] {
-            face(out, points, tip.map(|v: f32| (v * tone).min(1.)));
-        }
+        let tone = [1.28, 0.89, 0.72, 1.06][i];
+        face(
+            out,
+            [a, b, Vec3::NEG_Z * POINT],
+            tip.map(|v| (v * tone).min(1.)),
+        );
+        face(out, [b, a, Vec3::Z * 0.099], socket.map(|v| v * 0.56));
     }
     for sign in [-1., 1.] {
         for (z, half, y, light) in [(0.23, 0.082, 0.008, 1.30), (0.411, 0.055, -0.009, 0.68)] {
@@ -826,21 +908,22 @@ fn splash(
 // Two spiralling trails wrap around a bright core. Author the swirl
 // once, then roll the complete mesh about its flight direction.
 fn wind(out: &mut Vec<Vertex>) {
-    block(out, [0.; 3], [0.058; 3], [0.90, 0.98, 1.]);
-    luminous(out);
+    painted(out, [0.; 3], [0.054; 3], [Flight::Wind; 3]);
+    // Two tapering streamers turn through the roll axis. Adjacent steps
+    // overlap at the root and break away in the slipstream.
     for side in [-1., 1.] {
-        for i in 0..5 {
+        for i in 0..7 {
             let t = i as f32 / 6.;
-            let r = 0.092 + 0.025 * t;
-            let h = 0.034 - 0.018 * t;
-            let rot = Mat3::from_rotation_z(2.63 * t);
+            let r = 0.099 + 0.027 * t;
+            let h = 0.022 - 0.012 * t;
+            let rot = Mat3::from_rotation_z(2.85 * t);
             let start = out.len();
-            let color = [0.72, 0.91, 1.];
+            let tint = Vec3::new(0.97, 1., 1.).lerp(Vec3::new(0.43, 0.68, 0.99), t);
             block(
                 out,
-                [side * r, 0., 0.24 * t - 0.09],
-                [h, h * 1.39, h],
-                color,
+                [side * r, 0., 0.19 * t - 0.09],
+                [h, h * 1.36, h * 0.96],
+                tint.into(),
             );
             for v in &mut out[start..] {
                 v.pos = (rot * Vec3::from(v.pos)).into();
@@ -849,26 +932,14 @@ fn wind(out: &mut Vec<Vertex>) {
     }
 }
 
-fn fireball(out: &mut Vec<Vertex>, blaze: bool) {
-    // An uneven crust breaks up around a bright ember. The ghast sends a
-    // broad, coal-dark cinder. The blaze sends a smaller, longer gold flare.
-    let (hot, gold, fire, rust) = if blaze {
-        (
-            [1., 1., 0.91],
-            [1., 0.95, 0.49],
-            [1., 0.72, 0.08],
-            [1., 0.42, 0.04],
-        )
-    } else {
-        (
-            [1., 0.94, 0.56],
-            [1., 0.69, 0.11],
-            [1., 0.31, 0.045],
-            [0.63, 0.16, 0.09],
-        )
+fn fireball(out: &mut Vec<Vertex>, skin: Flight) {
+    // The flare has the longest tail. The dragon's charge casts purple
+    // light across a dark core instead of the ghast's red-hot center.
+    let (radius, tail, fire, gold) = match skin {
+        Flight::Flare => (0.095, 2.0, [1., 0.59, 0.05], [1., 0.97, 0.54]),
+        Flight::Dragon => (0.35, 1.5, [0.61, 0.12, 0.78], [1., 0.45, 0.88]),
+        _ => (0.24, 1.4, [0.91, 0.23, 0.04], [1., 0.67, 0.09]),
     };
-    let start = out.len();
-    let radius = if blaze { 0.082 } else { 0.124 };
     let outline = [
         [-0.56, 1.],
         [0.56, 1.],
@@ -881,73 +952,71 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool) {
     ];
     let path = |i: usize| {
         let [x, y] = outline[i];
-        let spoke = Vec3::new(x, y, 0.) * radius;
-
+        let spoke = Vec3::new(x, y, 0.);
         [
-            spoke * 0.42 - Vec3::Z * radius,
-            spoke * 0.72 - Vec3::Z * (radius * 0.84),
-            spoke - Vec3::Z * (radius * 0.43),
-            spoke + Vec3::Z * (radius * 0.47),
-            spoke * 0.45 + Vec3::Z * (radius * 1.06),
+            spoke * 0.42 - Vec3::Z,
+            spoke * 0.72 - Vec3::Z * 0.84,
+            spoke - Vec3::Z * 0.43,
+            spoke + Vec3::Z * 0.47,
+            spoke * 0.45 + Vec3::Z * 1.06,
         ]
+    };
+    let cap = |p: Vec3| Vertex {
+        pos: (p * radius).into(),
+        tile: 480 | crate::terrain::BRIGHT,
+        color: skin.ink([8. + 8. * p.x * p.z.signum(), 8. - 8. * p.y]),
     };
     for i in 0..8 {
         let a = path(i);
         let b = path((i + 1) % 8);
-        let lit = hot;
-        let first = out.len();
-        face(out, [Vec3::NEG_Z * radius, a[0], b[0]], lit);
-        let bands = {
-            // Use one shade across both triangles of each broad facet.
-            let ember = Vec3::from(fire).lerp(Vec3::from(rust), 0.4).to_array();
-            let wall = [fire, ember, fire, rust, ember, fire, ember, fire][i];
-            let rear = [ember, fire, ember, rust, fire, ember, fire, ember][i];
-            [(gold, gold), (fire, fire), (wall, wall), (rear, rear)]
-        };
-        for (n, (light, shade)) in bands.into_iter().enumerate() {
-            face(out, [a[n], a[n + 1], b[n + 1]], shade);
-            face(out, [a[n], b[n + 1], b[n]], light);
-            if n == 1 {
-                luminous(&mut out[first..]);
+        out.extend([Vec3::NEG_Z, a[0], b[0]].map(cap));
+        for n in 0..4 {
+            let ring = [a[n], a[n + 1], b[n + 1], a[n], b[n + 1], b[n]];
+            if n == 1 || n == 2 {
+                // Project across the whole flank so the hot patch turns
+                // with the shell. A separate projection on every facet
+                // would repeat the bright center in a continuous stripe.
+                let vertical = if i == 0 || i == 4 { Vec3::X } else { Vec3::Y };
+                out.extend(ring.map(|p| Vertex {
+                    pos: (p * radius).into(),
+                    tile: 480 | crate::terrain::BRIGHT,
+                    color: skin.ink([9. + 8. * p.z, 8. - 8. * p.dot(vertical)]),
+                }));
+            } else {
+                out.extend(ring.map(cap));
             }
         }
-        face(out, [b[4], a[4], Vec3::Z * 0.19], rust);
+        out.extend([b[4], a[4], Vec3::Z * 1.21].map(cap));
     }
 
-    // A broad root tucked under the shell narrows to an offset, square
-    // tip. Stagger the tips around the central flame and shed one ember.
-    let wisp = |out: &mut Vec<Vertex>, root: [f32; 2], tip: [f32; 2], end: f32, color| {
+    let bright = out.len();
+    let mut wisp = |root: [f32; 2], tip: [f32; 2], end: f32, color| {
         let first = out.len();
         block(out, [0.; 3], [1.; 3], color);
         for v in &mut out[first..] {
             let [x, y, z] = v.pos;
             let ([cx, cy], half, depth) = if z < 0. {
-                (root, 0.25, radius * 0.43)
+                (root, 0.25, 0.35)
             } else {
-                (tip, 0.06, end)
+                (tip, 0.06, end * tail)
             };
-            v.pos = [(cx + x * half) * radius, (cy + y * half) * radius, depth];
+            v.pos = [
+                (cx + x * half) * radius,
+                (cy + y * half) * radius,
+                depth * radius,
+            ];
         }
     };
-    wisp(out, [-0.39, 0.65], [-0.65, 0.56], 0.123, fire);
-    wisp(out, [-0.32, -0.66], [-0.51, -0.39], 0.149, fire);
-    let bright = out.len();
-    wisp(out, [0.64, 0.25], [0.39, 0.43], 0.172, gold);
+    wisp([-0.39, 0.65], [-0.65, 0.56], 0.84, fire);
+    wisp([-0.32, -0.66], [-0.51, -0.39], 0.95, fire);
+    wisp([0.64, 0.25], [0.39, 0.43], 1., gold);
     block(
         out,
-        [-0.70 * radius, 0.46 * radius, 0.166],
+        [-0.70 * radius, 0.46 * radius, (tail + 0.25) * radius],
         [0.10 * radius; 3],
-        fire,
+        gold,
     );
     luminous(&mut out[bright..]);
-
-    // Keep the wisps and the core in proportion. Bake the larger Classic
-    // cinder into the cache once, before applying any flight transforms.
-    let core_radius = if blaze { 0.095 } else { 0.24 };
-    let scale = core_radius / radius;
-    for vertex in &mut out[start..] {
-        vertex.pos = vertex.pos.map(|x| x * scale);
-    }
 }
 
 #[cfg(test)]
@@ -1040,6 +1109,29 @@ mod tests {
     }
 
     #[test]
+    fn tipped_arrows_keep_a_steel_socket_across_all_brews() {
+        let bevels = |ink| {
+            let mut mesh = Vec::new();
+            arrow(&mut mesh, false, ink);
+            // Only the forward and rear peaks of the four facets lie on the axis.
+            mesh.into_iter()
+                .filter(|v| v.pos[0] == 0. && v.pos[1] == 0.)
+                .partition::<Vec<_>, _>(|v| v.pos[2] < 0.)
+        };
+        let (blade, socket) = bevels(None);
+        assert_eq!((blade.len(), socket.len()), (4, 4));
+        for f in rustcraft_survival::alchemy::Formula::all() {
+            let (coated, bare) = bevels(Some(ProjectileInk::Coated(f)));
+            assert!(coated.iter().zip(&blade).any(|(a, b)| a.color != b.color));
+            assert!(
+                bare.iter()
+                    .map(|v| v.color)
+                    .eq(socket.iter().map(|v| v.color))
+            );
+        }
+    }
+
+    #[test]
     fn live_payloads_preserve_flight_axis_and_cover_both_appearances() {
         use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
         let mut l = crate::avatars::Cast::default();
@@ -1089,12 +1181,25 @@ mod tests {
                         .fold(0., f32::max);
                     assert!((front - POINT).abs() < 0.001);
                 }
-                if matches!(stack.id, SPECTRAL | BREATH) {
+                if stack.id == SPECTRAL {
                     assert!(mesh.iter().all(|v| v.tile & 511 == 510));
+                } else if stack.id == BREATH {
+                    // A luminous painting carries absolute pixel coordinates
+                    // and z=2. The sparks keep their solid emissive material.
+                    let [x, y, _] = Flight::Dragon.ink([0., 0.]).map(f32::floor);
+                    assert!(mesh.iter().any(|v| v.tile & 511 == 480));
+                    assert!(mesh.iter().all(|v| match v.tile & 511 {
+                        510 => true,
+                        480 =>
+                            v.color[2] == 2.
+                                && (x..x + 16.).contains(&v.color[0])
+                                && (y..y + 16.).contains(&v.color[1]),
+                        _ => false,
+                    }));
                 }
                 let pixels = mesh
                     .iter()
-                    .map(|v| v.color.map(|c| (255. * c) as u8))
+                    .map(|v| (v.tile, v.color.map(f32::to_bits)))
                     .collect::<Vec<_>>();
                 assert!(styles.insert(pixels), "duplicate flight {stack:?}");
             }
@@ -1146,6 +1251,9 @@ mod tests {
             Model::Rocket,
             Model::Ghast,
             Model::Blaze,
+            Model::Dragon,
+            Model::Skull,
+            Model::BlueSkull,
             Model::WindCharge,
             Model::Eye,
         ] {

@@ -54,48 +54,86 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 }
 
 fn brass(x: u32, y: u32) -> u32 {
-    let gold = [0x703716, 0xb6600b, 0xe79712, 0xffc721, 0xffe45a, 0xffffba];
-    // Narrow flash left of centre, chased band and a square boss.
-    let shine = match (x, y) {
-        (7 | 8, 13..) => 0,
-        (_, 0..=3 | 9 | 11) => 1,
-        (7 | 8, 6 | 7) => 5,
-        (6 | 9, 6 | 7) | (7 | 8, 5 | 8) => 2,
-        (5 | 6, 4 | 10) => 5,
+    let gold = [0x804315, 0xbb7e1e, 0xe6ad26, 0xf9d449, 0xffed78, 0xfff5b4];
+    gold[match (x, y) {
+        (7 | 8, 12..) => 0,
+        (_, 3 | 9) => 2,
+        (5..=7, 4 | 10) => 5,
         (_, 4 | 10) => 4,
-        (6, _) => 5,
-
-        (5 | 10, _) => 2,
+        (6, 5..=8) | (5, 11) => 4,
+        (10, 5..=8) | (11, 11) => 2,
+        (_, 11) => 3,
+        (_, 0..=2) => 1,
         _ => 3,
-    };
-    gold[shine]
+    }]
 }
 
 fn ashlar(x: u32, y: u32) -> u32 {
-    let stone = [0x44434a, 0x605e65, 0x81838b, 0xa4a3a3, 0xcac6bc];
-    let nick = (x + y / 4 * 3) % 8;
-    stone[match (y % 4, nick) {
-        (3, _) => 0,
-        (0, 1..=5) => 4,
-        (_, 0) | (2, 1 | 2) => 1,
-        (1, 4..=6) => 3,
+    let stone = [0x69666a, 0x777578, 0x828084, 0x929091, 0x9c9a99];
+    stone[match super::grain(4288, (x + y / 6) / 2, y / 3) % 11 {
+        0 => 0,
+        1 | 2 => 1,
+        3 | 4 => 3,
+        5 => 4,
         _ => 2,
     }]
 }
 
 fn timber(x: u32, y: u32) -> u32 {
-    let wood = [0x482616, 0x683717, 0x915125, 0xb97133, 0xe0994a, 0xffc56d];
-    let knot = (x + 5 * (y / 4)) % 16;
-    wood[match (y % 4, knot) {
-        (3, _) => 0,
-        (0, 0..=2) => 4,
-        (0, _) => 5,
-        (1, 4..=6) | (2, 3..=7) => 2,
-
-        (2, _) => 2,
-        (1, 8..=13) => 4,
+    let wood = [0x54341f, 0x714528, 0x88532f, 0x9a6136, 0xb57948, 0xc28550];
+    let end = (x + 5 * (y / 4)) % 16;
+    wood[match (y % 4, end) {
+        (3, 0..=5) => 0,
+        (3, _) | (1..=2, 0) => 1,
+        (0, 2..=5 | 11..=13) => 5,
+        (0, _) => 4,
+        (1, 2..=7) | (2, 8..=12) => 2,
         _ => 3,
     }]
+}
+
+fn oak(x: u32, y: u32) -> u32 {
+    let [r, g, b] = super::workshop::plank(x, y % 16);
+    u32::from_be_bytes([0, r, g, b])
+}
+
+// Rust-colored scraps settle into dark soil. The same bed stays in
+// place while three small clusters of bone meal appear on the surface.
+fn compost(ready: bool, x: u32, y: u32) -> u32 {
+    if ready {
+        match (x, y) {
+            (3..=4, 5) | (5, 4) | (4, 6) | (11..=12, 7) | (10, 8) | (7, 11) | (6, 12) => {
+                return 0xfff4d7;
+            }
+            (3, 6) | (5, 5) | (10, 9) | (11..=12, 8) | (7..=8, 12) | (6, 13) => return 0xd5bd95,
+            _ => {}
+        }
+    }
+    let clods = [
+        b"1000111110100011",
+        b"0121211232223210",
+        b"0123321102112321",
+        b"0112232211121210",
+        b"0122111223320110",
+        b"0221332101221110",
+        b"0112222131212320",
+        b"0122110232211231",
+        b"0112232211012221",
+        b"0212231233210110",
+        b"0122111222223210",
+        b"0112320111233210",
+        b"0122223132011120",
+        b"0121102122112321",
+        b"0012121101122110",
+        b"1100101100101010",
+    ];
+    match (x, y) {
+        (7..=8, 4) | (9, 3) | (4, 10) => 0xa3a551,
+        (9, 4) | (7, 5) | (4..=5, 11) => 0x6b752f,
+        (3, 8) | (9..=10, 10) | (12, 5) => 0xb47b41,
+        _ => [0x382114, 0x512e1d, 0x6f4126, 0x915732]
+            [usize::from(clods[y as usize][x as usize] - b'0')],
+    }
 }
 
 fn surface(slot: u32, x: u32, y: u32) -> u32 {
@@ -103,55 +141,50 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
     match slot {
         0 => brass(x, y),
         1 => ashlar(x, y),
-        2 => timber(x, y + 3),
-        // Pegged end boards read continuously across the seams between
-        // wall and floor even as the fill level changes.
-        3 => match (x, y) {
-            (1 | 14, 1 | 13) => 0x493235,
-            (1 | 14, 2 | 14) => 0xe2a361,
-            _ => timber(x, y),
+
+        2 => match (x / 3, y) {
+            (_, 2) => 0x442815,
+            (0 | 2 | 3, _) => 0x57331b,
+            _ => 0x693f20,
         },
+        3 => timber(x, y),
         4 => match edge {
-            0 => 0xf6b358,
-            1 => {
-                if x == y || x + y == 15 {
-                    0x66402c
+            0 => {
+                if (x + y) % 6 < 4 {
+                    0xb17646
                 } else {
-                    0xb57741
+                    0xa46a3c
                 }
             }
+            1 => 0x88532f,
             _ => timber(x, y),
         },
-        5 => timber(y, x),
-        6 | 7 => {
-            let soil = [0x452514, 0x673719, 0x884e2d, 0xad6c36];
-            let patch = ((x + y / 3) / 3 + (y + x / 5) / 2 * 3) % 4;
-            match (x, y) {
-                (3..=4, 5) | (5, 4) | (9..=10, 11) | (11, 10) | (8..=9, 3) | (5..=6, 9)
-                    if slot == 7 =>
-                {
-                    0xfff4ce
-                }
-                (3..=4, 6) | (11, 11) | (7..=8, 4) | (5, 10) if slot == 7 => 0xcfbfa0,
-                (5..=6, 6) | (7, 5) | (10..=11, 8) | (9, 9) => 0x94a63d,
-                (6..=7, 7) | (10..=11, 9) => 0x595f25,
-                _ => soil[patch as usize],
+        5 => {
+            if y.is_multiple_of(4) {
+                0x3f281c
+            } else {
+                0x5a3622
             }
         }
+
+        6 | 7 => compost(slot == 7, x, y),
+
         8 => match (x, y) {
-            // Bound volumes recessed under the reading desk.
-            (5..=10, 7..=12) => {
-                let cover = [0x792f2d, 0xb7523b, 0x25464a, 0x398279, 0x714838, 0xa87140];
-                if y == 8 || y == 11 && x < 9 {
-                    0xf9c369
-                } else {
-                    cover[(x - 5) as usize]
+            (5..=10, 6..=12) => {
+                let cover = [0x8e2c28, 0x5c221f, 0x90732c, 0x1c5553, 0x326b61, 0x672c27];
+                match (x, y) {
+                    (5 | 6 | 9 | 10, 7) | (7 | 9, 8) | (5 | 6, 11) => 0xb88246,
+                    (_, 6 | 12) | (7, 7) | (10, 7..=9) => 0x432b20,
+                    _ => cover[(x - 5) as usize],
                 }
             }
-            (4 | 11, 6..=13) => 0xe4ad65,
-            _ => timber(x, y + 1),
+            (4 | 11, 6..=13) => 0x8a6035,
+            (_, 2 | 5 | 13) => 0x84562e,
+            (_, 3 | 14) => 0xb8864c,
+            (_, 4 | 15) => 0x9c6d3c,
+            _ => oak(x, y),
         },
-        9 => timber(x, y),
+        9 => oak(x, y),
         _ => {
             // Invert the stand's world turn. The reader is at local -Z.
             let (x, y) = match (slot - 10) % 4 {
@@ -173,10 +206,11 @@ fn surface(slot: u32, x: u32, y: u32) -> u32 {
                 };
             }
             match (x, y) {
-                (2 | 13, 1 | 14) => 0xffdc70,
-                (_, 0 | 15) => 0x854427,
-                (_, 1) => 0xf0b25e,
-                _ => timber(x, y + 2),
+                (_, 0) => 0x82532c,
+                (_, 1) => 0xc39057,
+                (_, 2 | 15) | (0 | 15, _) => 0x916134,
+                (1 | 14, _) => 0xb3854b,
+                _ => oak(x, y + 1),
             }
         }
     }
@@ -213,4 +247,29 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         }
     }
     art
+}
+
+#[test]
+fn compost_rises_as_one_bed_and_only_shows_bone_meal_when_ready() {
+    let tile = |level| selector(Block::composter(level), 2);
+    let fill = tile(1);
+    assert_ne!(tile(0), fill);
+    for level in 2..=7 {
+        assert_eq!(tile(level), fill)
+    }
+    assert_ne!(tile(8), fill);
+    let image = sheet(&crate::textures::original());
+    let count = |level| {
+        let n = index(tile(level)).unwrap();
+        // The rim hides two pixels around the filled bed.
+        (2..14)
+            .flat_map(|x| (2..14).map(move |y| (x, y)))
+            .filter(|&(x, y)| {
+                let [r, g, b, _] = image[(n % 16 * 16 + x, n / 16 * 16 + y)].0;
+                r > 200 && g > 174 && b > 128
+            })
+            .count()
+    };
+    assert_eq!(count(7), 0);
+    assert!(count(8) >= 12);
 }

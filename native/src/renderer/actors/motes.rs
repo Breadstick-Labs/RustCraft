@@ -1,8 +1,11 @@
 //! Camera-facing particles shared by gameplay and decorative vegetation.
 use super::{ActorFrame, Vertex, fireflies::Swarm};
+use crate::item_art::particles::Particle;
 use glam::Vec3;
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World};
 use std::f32::consts::TAU;
+
+pub(super) use crate::item_art::particles::SPRITE;
 
 pub(super) struct Dust<'a> {
     pub(super) vertices: &'a mut Vec<Vertex>,
@@ -12,16 +15,33 @@ pub(super) struct Dust<'a> {
 }
 impl<'a> Dust<'a> {
     pub(super) fn new(vertices: &'a mut Vec<Vertex>, frame: &ActorFrame<'_>) -> Self {
+        let eye = Vec3::from(frame.listener) + Vec3::Y * 1.62;
+        // A film has no local player. Its listener is already at the
+        // camera, including for a passenger or a first-person shot.
+        #[cfg(feature = "item-studio")]
+        let eye = if frame.shot_seats.is_some() {
+            Vec3::from(frame.listener)
+        } else {
+            eye
+        };
         Self {
             vertices,
-            eye: Vec3::from(frame.listener) + Vec3::Y * 1.62,
+            eye,
             tick: frame.tick,
             left: 4096,
         }
     }
 
-    pub(super) fn mote(&mut self, position: Vec3, size: f32, rgb: [u8; 3], light: f32) {
-        if self.left == 0 {
+    pub(super) fn mote(
+        &mut self,
+        kind: Particle,
+        frame: u64,
+        position: Vec3,
+        size: f32,
+        rgb: [u8; 3],
+        light: f32,
+    ) {
+        if self.left == 0 || size <= 0. {
             return;
         }
         let ray = self.eye - position;
@@ -34,21 +54,25 @@ impl<'a> Dust<'a> {
         let hue = rgb.map(|c| f32::from(c) / 255.);
         let pale = hue.map(|c| c + (1. - c) * light);
         let right = right * size;
-        let up = up * size * 1.25;
-        for (offset, color) in [
-            (right, hue),
-            (up, pale),
-            (-right, hue),
-            (-right, hue),
-            (-up, hue),
-            (right, hue),
-        ] {
-            self.vertices.push(Vertex {
-                pos: (position + offset).into(),
+        let up = up * size;
+        let [x, y] = kind.origin(frame);
+        let corner = |pos: Vec3, color, u: f32, v: f32| {
+            let mut vertex = Vertex {
+                pos: (position + pos).into(),
                 color,
-                tile: 510 | crate::terrain::BRIGHT,
-            });
-        }
+                tile: SPRITE,
+            };
+            vertex.set_uv([x + u, y + v]);
+            vertex
+        };
+        // The opposite corners share a diagonal. Keep both triangles
+        // on one plane so the outlines have no overlap at the center.
+        let a = corner(right - up, hue, 7.99, 7.99);
+        let b = corner(right + up, pale, 7.99, 0.01);
+        let c = corner(-right + up, pale, 0.01, 0.01);
+        let d = corner(-right - up, hue, 0.01, 7.99);
+        self.vertices.extend([a, b, c, c, d, a]);
+
         self.left -= 1;
     }
 
@@ -72,19 +96,30 @@ impl<'a> Dust<'a> {
                 ^ (z as u64).wrapping_mul(0x85eb_ca6b);
             let phase = (self.tick.wrapping_add(seed) % 80) as f32;
             let swirl = phase * (TAU / 40.);
-            let height = (phase % 10. + 0.5) / 10.;
-            for lane in [0., 0.5] {
-                let course = (height + lane).fract();
+            // Stagger three lanes, each with a different speed and
+            // radius. Lane phase is common across vertical cell seams.
+            for (i, (period, offset, radius, size)) in [
+                (10., 0., 0.18, 0.062),
+                (8., 0.29, 0.31, 0.038),
+                (16., 0.68, 0.24, 0.049),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if self.left == floor {
+                    break;
+                }
+                let course = ((phase + 0.5) / period + offset).fract();
                 let rise = if down { 0.5 - course } else { course - 0.5 };
-                let angle = swirl + lane * TAU + (y as f32 + rise) * 0.65;
-                let radius = if down { 0.30 } else { 0.17 + lane * 0.32 };
+                let angle = swirl + 2.4 * i as f32 + (y as f32 + rise) * 0.65;
                 let drift = Vec3::new(radius * angle.cos(), rise, radius * angle.sin());
-                let color = if down {
-                    [94, 167, 211]
+                let (kind, color) = if down {
+                    (Particle::Vortex, [115, 187, 245])
                 } else {
-                    [151, 207, 236]
+                    (Particle::Bubble, [170, 226, 255])
                 };
-                self.mote(center + drift, 0.026 + lane * 0.024, color, 0.85);
+                let frame = phase as u64 / 3 + i as u64;
+                self.mote(kind, frame, center + drift, size, color, 0.85);
             }
         }
     }
@@ -108,7 +143,14 @@ impl<'a> Dust<'a> {
                 let position =
                     origin + Vec3::new(0.43 * angle.cos(), age * 0.62, 0.43 * angle.sin());
                 let size = 0.041 * (age * TAU * 0.5).sin();
-                self.mote(position, size, [96, 215, 81], 0.8);
+                self.mote(
+                    Particle::Hydrate,
+                    (age * 12.) as u64,
+                    position,
+                    size * 1.48,
+                    [96, 215, 81],
+                    0.8,
+                );
             }
         }
     }
@@ -144,7 +186,14 @@ impl<'a> Dust<'a> {
                 }
                 if fall < depth as f32 {
                     let at = origin - Vec3::Y * (fall + 0.5);
-                    self.mote(at, 0.041, [107, 191, 90], 0.2);
+                    self.mote(
+                        Particle::Spore,
+                        (fall * 2.) as u64,
+                        at,
+                        0.056,
+                        [107, 191, 90],
+                        0.2,
+                    );
                     fall += 5.;
                 }
             }
@@ -171,14 +220,26 @@ impl<'a> Dust<'a> {
                 let at = origin + offset;
                 if world.loaded_block(at.floor().as_ivec3().into()) == Some(Block::Air) {
                     let fade = 4. * t * (1. - t);
-                    self.mote(at, 0.039 * fade, [86, 170, 71], 0.19 * fade);
+                    self.mote(
+                        Particle::Spore,
+                        age / 5,
+                        at,
+                        0.054 * fade,
+                        [86, 170, 71],
+                        0.19 * fade,
+                    );
                 }
             }
         }
     }
 }
 
-pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swarm) {
+pub(super) fn append(
+    mesh: &mut Vec<Vertex>,
+    frame: &ActorFrame<'_>,
+    swarm: &Swarm,
+    motion: &super::HashMap<u64, super::Motion>,
+) {
     let mut dust = Dust::new(mesh, frame);
     // Gameplay effects have priority within the existing particle budget.
     super::elixirs::append(&mut dust, frame);
@@ -188,6 +249,7 @@ pub(super) fn append(mesh: &mut Vec<Vertex>, frame: &ActorFrame<'_>, swarm: &Swa
     dust.bubbles(frame.world);
     super::bees::append(&mut dust, frame);
     swarm.draw(&mut dust);
+    super::auras::append(&mut dust, frame, motion);
 }
 
 #[test]

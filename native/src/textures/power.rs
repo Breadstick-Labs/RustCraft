@@ -91,137 +91,120 @@ fn turn(slot: u32, x: u32, y: u32) -> (u32, u32) {
     }
 }
 
-// Two pinned hinge barrels, drawn steel lips around four punched holes
-// and a flush latch. The underside shows the latch's backing plate.
+// The hinge barrels use the same iron as the tall door. The rear of
+// the pull is a small backing plate, visible when the hatch folds up.
 fn iron(slot: u32, x: u32, y: u32) -> Option<u32> {
-    let inks = [
-        0x303943, 0x505c6a, 0x788592, 0x919fab, 0xb6c3ca, 0xd3dbdf, 0xf8f8ed, 0x9e7855,
-    ];
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let shade = if slot == EDGE {
-        match u.min(v) {
-            0 => 2,
-            1 if matches!(u.max(v), 3 | 4) => 1,
-            1 => 5,
-            _ => 3,
-        }
-    } else if (3..=6).contains(&u) && (3..=6).contains(&v) {
-        return None;
+    let [r, g, b, a] = if slot == EDGE {
+        super::joinery::edge(13, x, y)
     } else {
-        match (u, y) {
-            (2..=5, 0..=2) => match (u, y) {
-                (3..=4, 0) => 6,
-
-                (3..=4, 1) => 3,
-                _ => 0,
-            },
-            (5..=7, 13..=14) if slot >= 6 => {
-                if u == 5 {
-                    1
-                } else {
-                    3
-                }
-            }
-            (5..=7, 13..=14) => {
-                if u >= 6 && y == 13 {
-                    7
-                } else {
-                    0
-                }
-            }
-            (0, _) | (_, 0 | 15) => 2,
-            (1, 1 | 14) => 1,
-            (1, _) | (_, 1 | 14) => 5,
-            (2..=6, 2 | 9) => 1,
-            (3..=6, 7 | 13) => 6,
-            (2, _) => 3,
-            (7, _) if x == 8 => 2,
-            (7, _) => 5,
-            _ => 4,
-        }
+        super::joinery::panel(13, true, true, x, y)
     };
-    Some(inks[shade])
+    if a == 0 {
+        return None;
+    }
+    if (6..EDGE).contains(&slot) && (6..=9).contains(&x) && (13..=14).contains(&y) {
+        return Some(if y == 13 { 0x929292 } else { 0xbebfbc });
+    }
+    Some(u32::from_be_bytes([0, r, g, b]))
 }
 
 // Unequal facets meet at a broad, offset crystal. The small facets run
 // right to the cut edge, avoiding a black grid in a bank of power blocks.
 const FACETS: [&[u8; 16]; 16] = [
-    b"1122601311222211",
-    b"1566555433455651",
-    b"2543333226014452",
-    b"2532211231113342",
-    b"2431223443222342",
-    b"2422355664321231",
-    b"1323467545531221",
-    b"1134565434432212",
-    b"2234554322323443",
-    b"2423443221233443",
-    b"2532332112232232",
-    b"2432111123343221",
-    b"1343222344432321",
-    b"1534444455323442",
-    b"1455444332601442",
-    b"1122211126012211",
+    b"5555555555555564",
+    b"5444444444444434",
+    b"6442233221122134",
+    b"5442121221111134",
+    b"5401011123233234",
+    b"5400121211231334",
+    b"5411221200111234",
+    b"5421223311111234",
+    b"6442322221114334",
+    b"5442321121123334",
+    b"5422332430112234",
+    b"5411222322111134",
+    b"5432121232111134",
+    b"5443222444243134",
+    b"5333333333333334",
+    b"4444444444444444",
 ];
 
 fn crystal(x: u32, y: u32) -> u32 {
     let inks = [
-        0x580a17, 0x720d19, 0x98101b, 0xbf1820, 0xe22126, 0xfa3934, 0xff6952, 0xffaea0,
+        0x5b0608, 0x760905, 0x900d08, 0xb2130c, 0xd42411, 0xec3216, 0xfc4c20,
     ];
-    let k = match (x, y) {
-        (4 | 5, 11) | (9..=10, 3) => 0,
-        _ => usize::from(FACETS[y as usize][x as usize] - b'0'),
-    };
-    inks[k]
+    inks[usize::from(FACETS[y as usize][x as usize] - b'0')]
 }
 
-// A leaded rosette with a small central lens. The bronze clips stay
-// dark when the amber panes turn bright.
+// Four amber panes with clipped inside corners. Leave the two diagonal
+// braces and the thin outer solder dark as the power changes.
 fn lamp(x: u32, y: u32, on: bool) -> u32 {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let (a, b) = (u.min(v), u.max(v));
-    let frame = [0x291d20, 0x513128, 0x895237, 0xb67b49];
-    let glass = match on {
-        false => [0x4c3028, 0x693d2a, 0x854e32, 0xa86841, 0xc58c57],
-        true => [0xb55c23, 0xe48929, 0xffba40, 0xffdb76, 0xfff6b7],
+    const LEAD: [&[u8; 16]; 16] = [
+        b"0000000000000000",
+        b"0134321001323430",
+        b"0324543002455540",
+        b"0456654103456650",
+        b"0356765404567540",
+        b"0245653213456430",
+        b"0134530101034320",
+        b"0001421000124100",
+        b"0001421000124100",
+        b"0134530101034320",
+        b"0245653213456430",
+        b"0356765404567540",
+        b"0456654103456650",
+        b"0324543002455540",
+        b"0134321001323430",
+        b"0000000000000000",
+    ];
+    let glass = if on {
+        [
+            0x39211a, 0x63301b, 0xa85622, 0xe18b36, 0xf6b752, 0xffd576, 0xffefab, 0xfffadd,
+        ]
+    } else {
+        [
+            0x281912, 0x41231a, 0x533121, 0x643c27, 0x75452c, 0x834f32, 0x925b39, 0xac7143,
+        ]
     };
-    let step = match (a, b) {
-        (0, _) => return frame[0],
-        (1, 1 | 7) => return frame[3],
-        (1, _) => return frame[1],
-        (2, 2) => return frame[2],
-        (2, 3) | (3, 3) | (6, 6) | (6, 7) => return frame[0],
-        (7, 7) => 4,
-        (2, _) => 0,
-
-        (4, 4) | (5, 5) => return frame[1],
-        (3, _) | (4, 5) => 1,
-        (4, 6) | (5, 7) => 3,
-        (5, 6) if on => 4,
-        _ => 2,
-    };
-    glass[step]
+    glass[usize::from(LEAD[y as usize][x as usize] - b'0')]
 }
 
-fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
-    // Projection centers are 2, 8 and 14 for both wall axes and floor.
-    let core = matches!(x % 6, 1 | 2);
+pub(super) fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
+    let u = x % 6;
     match face {
-        0 => {
-            let wood = [0x482722, 0x83412d, 0xce8340];
-            wood[if y % 4 == 1 { 0 } else { 1 + x as usize % 2 }]
+        0 if matches!(y, 5 | 9) && on => {
+            if u == 1 {
+                0xd08040
+            } else {
+                0x914026
+            }
         }
+        0 => match (u, y % 4) {
+            (1, 0 | 3) => 0xa4693a,
+            (1, _) => 0x8a5437,
+            (_, 2) => 0x77472c,
+            _ => 0x60392a,
+        },
         1 => {
-            let glass = match on {
-                true => [0xb91525, 0xef202c, 0xff5134, 0xffad60],
-
-                false => [0x300f1a, 0x531421, 0x771e29, 0x9f3237],
+            let cuts = if on {
+                [0xb20d25, 0xf51b32, 0xff3042, 0xff6c6e, 0xffcdac]
+            } else {
+                [0x260e18, 0x410f19, 0x5a1821, 0x751d24, 0x882d33]
             };
-            glass[2 * usize::from(core) + usize::from(matches!(y % 4, 1 | 2))]
-        }
-        _ if !core => 0x362938,
+            cuts[match (u, y % 4) {
+                (1, 2) if on => 4,
+                (1, 2) => 1,
 
-        _ => 0xb97a49,
+                (2, 2) | (1, 1) => 3,
+                (1..=2, 3) | (2, 1) => 2,
+                (_, 3) => 0,
+                _ => 1,
+            }]
+        }
+        _ if u == 1 && on => 0xff4844,
+        _ if on => 0x9a1324,
+        _ if u == 1 => 0x601826,
+        _ => 0x39101b,
     }
 }
 

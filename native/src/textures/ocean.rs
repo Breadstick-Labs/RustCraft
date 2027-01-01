@@ -68,40 +68,58 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 
 // Dark attachment, ribs, folded blade, vein, light edge, new growth.
 const PAINT: [[u32; 6]; 4] = [
-    [0x23442c, 0x385e28, 0x59862e, 0x81a536, 0xabca4d, 0xdaea76],
-    [0x12463d, 0x19664c, 0x288d59, 0x47ac5b, 0x7ecf62, 0xbbea81],
-    [0x305450, 0x46786c, 0x62957b, 0x8db599, 0xb2ddaf, 0xe2ffd0],
-    [0x2f4127, 0x475b21, 0x72882b, 0xa1b33c, 0xc4d961, 0xd9ffa3],
+    [0x2b4714, 0x53721b, 0x77952c, 0x9dcc38, 0xb8ed49, 0xe4fa81],
+    [0x10432f, 0x1d6238, 0x38892c, 0x64cb2e, 0xa2ee38, 0xe5ff63],
+    [0x264443, 0x41615e, 0x608473, 0x81a492, 0xa1c7a9, 0xe0ffd2],
+    [0x2b361e, 0x45531e, 0x63722a, 0x8a9c34, 0xb2c65b, 0xdfffa2],
 ];
 
 const FROND: [&[u8; 16]; 16] = [
     b".......31.......",
-    b"..34...21.......",
-    b"..243..32.......",
-    b"...342.31...45..",
-    b"....32131..453..",
-    b"......232.343...",
-    b".......42332....",
-    b".......431......",
-    b"......231...34..",
-    b"...43.32...343..",
-    b"...34231..332...",
-    b"....3421.332....",
-    b".....34232......",
-    b"......342.......",
+    b".......32..3554.",
+    b"..455..32.454.3.",
+    b".34.54.31442....",
+    b".2...433331.....",
+    b"......232.......",
+    b".......32.......",
+    b".......42...454.",
+    b".......32..452.3",
+    b"...45...31.43...",
+    b"..34353.3231....",
+    b"..2..34432......",
+    b"......232.......",
+    b".......42.......",
     b".......31.......",
-    b".......31.......",
+    b".......32.......",
 ];
 const TIP: [&[u8; 16]; 9] = [
-    b".......5........",
-    b"......54...45...",
-    b"...4..43..453...",
-    b"..453.32.342....",
-    b"...4423232......",
-    b"....34331...43..",
-    b".....2312.343...",
-    b".......3232.....",
+    b"........55......",
+    b".......453......",
+    b"...55..43.......",
+    b"..4354.42..4545.",
+    b".34..4332.454.3.",
+    b".2....343331..2.",
+    b"......2321......",
     b".......31.......",
+    b".......32.......",
+];
+const THREADS: [&[u8; 16]; 16] = [
+    b"...2.....3......",
+    b"..23....543..13.",
+    b".341..32..12.3..",
+    b"..2..23...12.24.",
+    b"53.12.2.4..3.32.",
+    b".23312..32.31...",
+    b"...21.23.323....",
+    b"....233..2.1..25",
+    b"..541.12..2112..",
+    b"..2..32...3..34.",
+    b".31.3.22342..1..",
+    b"24.21.2....23...",
+    b"..23..13..3.21..",
+    b"..3.243..21..2.3",
+    b"....12..13...435",
+    b".....2....1.....",
 ];
 
 // Each row moves by at most one texel. The same phase at both ends
@@ -126,14 +144,17 @@ fn kelp(frame: u32, x: i32, h: i32, tip: bool) -> Option<u8> {
 // cells. End the back blades first to open pockets between the tips.
 fn grass(frame: u32, x: i32, h: i32, tall: bool) -> Option<u8> {
     let mut ink = None;
+    // Leave a channel either side of the central blade. The outer
+    // blades lean away first. Stagger their tips and motion so the
+    // two crossed planes do not converge into a single dark knot.
     for (i, (root, drift, short, long)) in [
-        (5, -3, 8, 23),
-        (10, 2, 9, 28),
+        (5, -2, 8, 22),
+        (10, 2, 10, 27),
         (8, -1, 12, 30),
-        (5, 0, 11, 26),
-        (9, -2, 6, 19),
-        (7, 3, 8, 24),
-        (6, -3, 5, 14),
+        (6, -1, 6, 16),
+        (9, 1, 5, 20),
+        (4, -2, 4, 10),
+        (11, 2, 3, 8),
     ]
     .into_iter()
     .enumerate()
@@ -142,64 +163,40 @@ fn grass(frame: u32, x: i32, h: i32, tall: bool) -> Option<u8> {
         if h >= len {
             continue;
         }
-        let bend = if h < 2 {
-            0
-        } else {
-            wave(frame, h + i as i32 * 3)
+        let center = |height: i32| {
+            let bend = if height < 3 {
+                0
+            } else {
+                wave(frame, height + i as i32 * 2)
+            };
+            (root + (drift * height).div_euclid(len) + bend).clamp(2, 13)
         };
-        let u = x - (root + drift * h / len + bend).clamp(2, 12);
-        let tip = h + 2 >= len;
-        let shade = if h < 2 {
-            0
-        } else if tip {
-            3
-        } else if h * 2 >= len || i % 3 == 0 {
-            2
-        } else {
+        let u = center(h);
+        let prev = center(h - 1);
+        let light: u8 = if h == len - 1 && i < 3 {
+            5
+        } else if h + 3 >= len || (i == 2 && 2 * h >= len) {
+            4
+        } else if h < 2 {
             1
+        } else if 3 * h >= len || i == 0 {
+            3
+        } else {
+            2
         };
-        if u == 0 {
-            ink = Some(shade + 1);
-        }
-        if u == 1 && !tip {
-            ink = Some(shade);
+        if x == u {
+            ink = Some(light);
+        } else if (x == u + 1 && x < 14 && (3 * h < len || (i < 3 && 4 * h < 3 * len)))
+            || ((u - prev).abs() == 2 && x == (u + prev) / 2)
+        {
+            ink.get_or_insert(light.saturating_sub(2));
         }
     }
     ink
 }
 
-// Lines of overlapping cups with a broken crescent of pale spores.
 fn crust(x: i32, y: i32) -> Option<u8> {
-    let mut ink = None;
-    for (cx, cy, r) in [
-        (1, 9, 2),
-        (4, 7, 2),
-        (6, 4, 2),
-        (9, 3, 1),
-        (11, 1, 1),
-        (7, 9, 2),
-        (10, 10, 2),
-        (13, 8, 2),
-        (15, 5, 1),
-        (10, 13, 1),
-        (4, 13, 2),
-        (2, 15, 1),
-        (2, 2, 1),
-    ] {
-        let (u, v) = (x - cx, y - cy);
-        let d = u.abs() + v.abs();
-        if d > r {
-            continue;
-        }
-        ink = Some(match (u, v) {
-            (0, 0) if r == 2 => 1,
-            (0, -1) | (1, 0) => 5,
-            (_, 1..) => 2,
-            _ if d == r => 3,
-            _ => 4,
-        });
-    }
-    ink
+    THREADS[y as usize][x as usize].checked_sub(b'0')
 }
 
 fn tube(slot: u32, x: i32, y: i32) -> u8 {
@@ -214,6 +211,7 @@ fn tube(slot: u32, x: i32, y: i32) -> u8 {
     match slot {
         RIM | 60 => match (u, local(y)) {
             (1..=2, 1..=2) => 0,
+            (0 | 3, 0 | 3) => 2,
             (0, _) | (_, 0) => 4,
             _ => 3,
         },
@@ -233,12 +231,11 @@ fn tube(slot: u32, x: i32, y: i32) -> u8 {
             };
             let h = 15 - y;
             match (u, h) {
-                (_, 0) => 1,
-                (1, _) if h == height as i32 - 1 => 4,
-                (0, 2) | (2, 1) => 1,
-                (1, _) => 3,
-
-                (3, _) => 1,
+                (0 | 3, 0) => 0,
+                (_, 0) | (2, 1) | (1, 3) => 1,
+                (1 | 2, _) if h == height as i32 - 1 => 3,
+                (1, 1 | 2) | (0, 3) | (2, 2) => 3,
+                (3, 1 | 3) | (0, 2) => 1,
                 _ => 2,
             }
         }

@@ -8,6 +8,31 @@ const FORMS: [(&str, &str, &str, f32, f32); 4] = [
 ];
 
 #[test]
+fn the_tadpole_shows_its_fin_without_overriding_the_chosen_camera() -> Result<()> {
+    let key = "mob:Frog";
+    let mut frog = preview(key, "")?;
+    let adult = frog.actor;
+    let tadpole = preview(key, "young swim frame 5")?;
+    let view = |d: Display| (d.yaw, d.pitch, d.parallel);
+    assert_ne!(view(frog), view(tadpole));
+    assert_eq!(view(tadpole), view(Display::new(tadpole.actor)));
+    frog.set_actor(tadpole.actor);
+    assert_eq!(view(frog), view(tadpole));
+    frog.set_actor(adult);
+    assert_eq!(view(frog), view(Display::new(adult)));
+
+    for angle in ["front", "iso", "side", "back"] {
+        let chosen = preview(key, angle)?;
+        assert_eq!(view(preview(key, &format!("young {angle}"))?), view(chosen));
+    }
+    frog.yaw += 0.25;
+    let chosen = view(frog);
+    frog.set_actor(tadpole.actor);
+    assert_eq!(view(frog), chosen);
+    Ok(())
+}
+
+#[test]
 fn harness_colors_use_one_hover_joint_and_lower_the_goggles_only_on_adults() -> Result<()> {
     use rustcraft_survival::life::horses::Appearance;
     let key = "mob:HappyGhast";

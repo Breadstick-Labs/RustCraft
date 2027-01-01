@@ -1,83 +1,47 @@
-//! Flow and portal tiles. The material shader scrolls in whole texels, so
+//! Flow tiles. The material shader scrolls in whole texels, so
 //! streaks need to break up along both axes instead of forming long stripes.
 #[cfg(test)]
 use super::Look;
-use super::{Rgba, RgbaImage, Tile, grain, is_original_face};
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 type Rgb = [u8; 3];
 
-pub(super) fn water(x: u32, y: u32) -> Rgb {
-    // A few broken lines on the sunward side of each ripple. The low
-    // contrast underneath keeps a wide lake from looking like a grid.
-    let x = (x + [0, 6, 9, 2][(y / 4) as usize]) % 16;
-    match (x, y % 4) {
-        (1..=2, 1) | (4..=6, 0) if y < 8 => [87, 163, 196],
-        (3..=5, 1) | (7..=8, 0) => [67, 148, 187],
-        (3..=6, 2) | (7, 1) | (11..=13, 3) => [42, 111, 162],
-        (9..=11, 2) if y > 7 => [79, 155, 189],
-        (_, 3) | (0..=2, _) => [48, 125, 174],
-        _ => [54, 133, 179],
-    }
-}
-
-pub(super) fn lava(x: u32, y: u32) -> Rgb {
-    // Clusters of cooling crust surrounded by a bright molten rim.
-    // Use toroidal distances so a pool can straddle the tile edge.
-    let distance = |u: u32, v: u32| u.abs_diff(v).min(16 - u.abs_diff(v));
-    let mut edge = 32;
-    for (cx, cy, r) in [(1, 2, 4), (9, 5, 5), (14, 11, 4), (5, 13, 4)] {
-        let dx = distance(x, cx);
-        let dy = distance(y, cy);
-        edge = edge.min(2 * dx.max(dy) + dx.min(dy) + 7 - r);
-    }
-    let fleck = grain(11, x, y);
-    match edge + fleck % 2 {
-        0..=4 => [173, 51, 22],
-        5..=6 => [209, 61, 15],
-        7..=8 => [235, 83, 18],
-        9 if fleck.is_multiple_of(6) => [255, 219, 95],
-        9..=10 => [252, 118, 19],
-        11..=12 => [255, 155, 32],
-        _ => [255, 197, 66],
-    }
-}
-
-pub(super) fn portal(end: bool, x: u32, y: u32) -> Rgb {
-    let grain = grain(90, x, y);
-    let wave = [0, 0, 1, 1, 2, 3, 3, 2, 2, 1, 0, 0, 1, 1, 0, 0][y as usize];
-    if end {
-        return match (x, y) {
-            (4, 6) | (13, 12) => [205, 249, 227],
-            (3 | 5, 6) | (4, 5 | 7) => [49, 126, 124],
-            _ if grain.is_multiple_of(37) => [116, 168, 169],
-            _ if grain.is_multiple_of(19) => [57, 78, 106],
-            _ if (x + wave) % 16 < 7 => [22, 24, 50],
-            _ => [19, 15, 36],
-        };
-    }
-    match ((x + wave + (x / 8) * 2) % 16, y) {
-        (3, 0..=3 | 12..=15) | (10, 4..=11) => [181, 94, 220],
-        (4, 2..=5 | 10..=15) | (9, 6..=12) => [152, 71, 205],
-        _ if grain.is_multiple_of(39) => [212, 142, 241],
-        (3..=5 | 8..=11, _) => [131, 64, 190],
-        (1 | 2 | 7 | 12, _) => [103, 53, 169],
-        _ => [82, 41, 146],
-    }
+// Faces follow the four editable triplets in the terrain pack. The
+// flowing tops run down the image. The shader turns that axis downhill.
+pub(super) fn liquid(id: u32, face: u32, x: u32, y: u32) -> Rgb {
+    static ART: super::Sheet =
+        super::Sheet::new(include_bytes!("../../assets/classic/currents.png"), 6, 2);
+    ART.opaque((id - 8) * 3 + face, x, y)
 }
 
 pub(super) fn web(x: u32, y: u32) -> Option<Rgb> {
-    // Four bowed strands run between spokes. Open corners break up the
-    // outline against a dark tunnel and keep the gaps readable in hand.
-    let a = x.min(15 - x);
-    let b = y.min(15 - y);
-    let strand = a.min(b);
-    let across = a.max(b);
-    Some(match (strand, across) {
-        (7, 7) | (4, 4) | (1, 1) => [241, 244, 234],
-        _ if x == 7 || y == 8 || x == y || x + y == 15 => [196, 206, 207],
-        (2, 3..=4) | (3, 5..=6) | (2, 7) => [179, 193, 201],
-        (5, 6..=7) => [217, 226, 222],
-        _ => return None,
-    })
+    // Offset the knots so the spokes bow as they approach the center.
+    const FILAMENT: [&[u8; 16]; 16] = [
+        b"2......1.......2",
+        b".1.....1......3.",
+        b"..21...1...012..",
+        b"..02...32...1..1",
+        b".0..102.02.2.01.",
+        b"......2..03.1...",
+        b"1....022.12.....",
+        b".10123133..10011",
+        b"...10.242211....",
+        b"...2.1.2..23...0",
+        b"..1.2..1.1..10..",
+        b"...2...21..1.1..",
+        b"..20..122....2..",
+        b".1..01..10..0.2.",
+        b"2.......1.11...1",
+        b"........2......2",
+    ];
+    let strand = FILAMENT[y as usize][x as usize];
+    let fiber = [
+        [147, 156, 158],
+        [188, 195, 193],
+        [215, 220, 216],
+        [236, 239, 233],
+        [252, 250, 237],
+    ];
+    (strand != b'.').then(|| fiber[usize::from(strand - b'0')])
 }
 
 pub(crate) const FIRST: u32 = 2313;
@@ -119,79 +83,81 @@ pub(crate) fn pigment(id: u16) -> Rgb {
         [121, 51, 31],
         [75, 56, 48],
         [158, 155, 63],
-        [47, 195, 202],
+        [84, 211, 214],
     ][material(id).unwrap()]
 }
 
 // Scalloped ridges in compact soil. Each trough tapers before the next
 // one starts. Leave the paired pits to the loose sand.
 const LOAM: Tile = Tile {
-    rows: &[
-        b"3455543233321122",
-        b"2334432101233343",
-        b"1122322212345553",
-        b"4333211234555433",
-        b"5543210144433224",
-        b"3432221233321234",
-        b"2322334443210123",
-        b"3234543332101222",
-        b"3454432112333343",
-        b"3433321123455544",
-        b"2322223344433223",
-        b"1123455433221111",
-        b"2334554322233322",
-        b"3234433223454333",
-        b"3443321123455432",
-        b"4332333212344323",
+    colors: &[
+        0x261a17, 0x2e201b, 0x392922, 0x422f27, 0x4b372f, 0x544035, 0x60493c,
     ],
-    colors: &[0x2e2122, 0x392925, 0x43312c, 0x4c3831, 0x594337, 0x684f40],
+    rows: &[
+        b"2333333555555323",
+        b"2233133544454312",
+        b"2222244433444323",
+        b"3323543312334433",
+        b"3425433216434444",
+        b"4454433333244444",
+        b"4445412344432155",
+        b"4443401544445555",
+        b"4444443534455523",
+        b"4553423456555114",
+        b"3444353223445054",
+        b"3444433123231154",
+        b"4433333322302333",
+        b"4433233323324223",
+        b"2334323443443331",
+        b"6244423555454311",
+    ],
 };
 
 // Wide dark wells with a broken crescent of reflected light just
 // inside the lower lip. Several holes straddle the tile edges.
 const SPONGE: Tile = Tile {
-    rows: &[
-        b"4433455433345523",
-        b"3211234310144344",
-        b"3100135425343323",
-        b"4266244533421103",
-        b"5443441123442644",
-        b"4332540013554345",
-        b"1233425634324431",
-        b"6544334442101332",
-        b"3341102343062344",
-        b"4532653554423433",
-        b"3434344323433211",
-        b"5101343102444300",
-        b"4265443263444426",
-        b"4443324433113434",
-        b"3320143554254433",
-        b"5436444323433214",
-    ],
     colors: &[
-        0x5a501e, 0x767027, 0x8b8734, 0x9c9a3d, 0xafad46, 0xc2c255, 0xe2df7b,
+        0x6b671f, 0x807526, 0x94862c, 0xa89f39, 0xbfbb46, 0xc8c85c, 0xdcdb78,
+    ],
+    rows: &[
+        b"3334455521544262",
+        b"3335325545425333",
+        b"2434444434444441",
+        b"2453142341255444",
+        b"3220151355555544",
+        b"5126555445555455",
+        b"5534445454242141",
+        b"4445555555130125",
+        b"5155245555255615",
+        b"5652244455554334",
+        b"5455412112553345",
+        b"5544440264441145",
+        b"6544445634243545",
+        b"1542343343345512",
+        b"2441535444444453",
+        b"3345542454443124",
     ],
 };
 
 // A continuous network of fissures around stationary plates. A wrinkled
 // cooling rim (3) separates the black crust from molten rock (+ and *).
 const CRUST: [&[u8; 16]; 16] = [
-    b"123+321123+32201",
-    b"23+3210013*+3211",
-    b"3*+311113+32++33",
-    b"+32++233+32133++",
-    b"32113+*+321013+3",
-    b"210013+3211023*+",
-    b"111123+31123++33",
-    b"3223+*+323+*3212",
-    b"+++3213+++321011",
-    b"3+321013+3211102",
-    b"3*321013+3112223",
-    b"+33+3223*+33+++*",
-    b"2103+*++32+32113",
-    b"10123+32113+3112",
-    b"1123+3210123+321",
-    b"123*321112+33210",
+    b"20113+3221+*3211",
+    b"1233+321013+3110",
+    b"+*++3110023+3211",
+    b"231++301123++333",
+    b"20123+3223++3+**",
+    b"10012+3++*321133",
+    b"320113+321011202",
+    b"++3013*321100122",
+    b"13++33+31123333+",
+    b"0123++32103+*233",
+    b"100123+323++3101",
+    b"110122+*++320100",
+    b"33223++323+30112",
+    b"**+++321113+323+",
+    b"3213+311013+3++3",
+    b"21023+31123*3210",
 ];
 
 fn color(hex: u32) -> Rgb {
@@ -201,7 +167,7 @@ fn color(hex: u32) -> Rgb {
 
 fn magma(x: u32, y: u32, frame: u32) -> Rgb {
     let ramp = [
-        0x251519, 0x391c20, 0x512326, 0x7c2c22, 0xc23b13, 0xe74f12, 0xff771a, 0xff9d22, 0xffc647,
+        0x260f16, 0x3f161a, 0x5b1b19, 0x8f301a, 0xc2451b, 0xe4561c, 0xfd7724, 0xff9a2a, 0xffbd43,
     ];
     let mark = CRUST[y as usize][x as usize];
     let level = match mark {
@@ -216,36 +182,8 @@ fn magma(x: u32, y: u32, frame: u32) -> Rgb {
     color(ramp[level])
 }
 
-// Tips rise and fall out of phase. Crests move up the twisting spine of
-// each flame. Measure across the horizontal seam like a continuous fire.
 fn flame(x: u32, y: u32, frame: u32) -> Option<Rgb> {
-    const SWAY: [i32; 12] = [0, 1, 1, 2, 1, 1, 0, -1, -1, -2, -1, 0];
-    let wave = |t: u32| SWAY[(t % 12) as usize];
-    let mut heat = -1;
-    for (root, tip, delay) in [(2, 4, 0), (7, 2, 4), (12, 4, 8), (15, 8, 2)] {
-        let t = frame + delay;
-        let depth = y as i32 - tip + wave(t);
-        if depth < 0 {
-            continue;
-        }
-        let bend = wave(frame + y / 2 + delay / 3);
-        let center = root + if y < 8 { bend } else { bend / 2 };
-        let dx = center.abs_diff(x as i32) as i32;
-        let edge = dx.min(16 - dx);
-        let inside = depth + 1 - 3 * edge;
-        if inside >= 0 {
-            let core = (y as i32 + inside - 2) / 4;
-            heat = heat.max(core + i32::from(inside > 0 && edge == 0));
-        }
-    }
-    let base = y as i32 - 9 + wave(frame + x * 3 / 2);
-    if base >= 0 {
-        heat = heat.max((base + 1).min(7));
-    }
-    let ramp = [
-        0x095c72, 0x007d8c, 0x009ca5, 0x00bac2, 0x1ad6d9, 0x3ee9ee, 0x75f7ff, 0xb1fdff, 0xe7ffff,
-    ];
-    (heat >= 0).then(|| color(ramp[heat.min(8) as usize]))
+    super::flames::fire(x, y, frame, true)
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {

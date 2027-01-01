@@ -226,8 +226,9 @@ impl Actors {
             }
         }
         self.fireflies.update(&frame, columns);
-        self.fireflies
-            .draw(&mut motes::Dust::new(&mut vertices, &frame));
+        // Share the gameplay budget and derive spore, bubble and smoke
+        // positions from the shot tick, including on a direct seek.
+        motes::append(&mut vertices, &frame, &self.fireflies, &self.motion);
         spawners::relics(&mut vertices, &frame);
         self.capture.bytes += self.channels(&mut vertices, &frame, device, queue);
         for (center, kind) in cages {

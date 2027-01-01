@@ -1,7 +1,8 @@
 //! Puffs stay at their emission point when a cart turns, stops or despawns.
 //! Use the simulation tick, so peer refreshes can't emit extra particles.
-use super::{ActorView, Body, Vertex};
-use crate::avatars::cuboid;
+use super::{ActorView, Body, motes::Dust};
+use crate::item_art::particles::Particle;
+use glam::Vec3;
 use rustcraft_voxel::vehicles::VehicleKind;
 
 #[derive(Default)]
@@ -40,13 +41,14 @@ impl Smoke {
         }
         let [x, y, z] = e.at;
         self.puffs.push(Puff {
-            origin: [x, y + if furnace { 0.68 } else { 0.78 }, z],
+            origin: [x, y + crate::machine_art::cart_top(kind) + 0.065, z],
             born: tick,
             phase: ((e.id ^ tick) % 257) as f32 * 2.4,
             furnace,
         });
     }
-    pub(super) fn append(&mut self, mesh: &mut Vec<Vertex>, tick: u64) {
+    pub(super) fn append(&mut self, dust: &mut Dust<'_>) {
+        let tick = dust.tick;
         self.sources
             .retain(|&(_, last)| tick.checked_sub(last).is_some_and(|age| age < 5));
         self.puffs.retain(|puff| {
@@ -59,18 +61,21 @@ impl Smoke {
             }
             let t = age as f32 / life as f32;
             let phase = puff.phase + 2. * t;
-            let shade = 0.18 + 0.44 * t;
+            let shade = (70. + 130. * t) as u8;
             let size = if puff.furnace { 0.09 } else { 0.048 };
             let r = size * (0.6 + 0.6 * (t * std::f32::consts::PI).sin()) * (1. - t * t);
             let drift = 0.035 + 0.15 * t;
-            cuboid(
-                mesh,
-                puff.origin,
-                phase,
-                [phase.cos() * drift, 0.052 * age as f32, phase.sin() * drift],
-                [r, r * 0.93, r],
-                [shade, shade, shade + 0.012],
+            let at = Vec3::from(puff.origin)
+                + Vec3::new(phase.cos() * drift, 0.052 * age as f32, phase.sin() * drift);
+            dust.mote(
+                Particle::Smoke,
+                4 * age / life,
+                at,
+                r * 1.35,
+                [shade, shade, shade + 3],
+                0.18,
             );
+
             true
         });
     }
@@ -102,14 +107,24 @@ fn cart_smoke_is_tick_based_and_stays_behind_a_moving_engine() {
         assert_eq!(trail.puffs.len(), 1);
         e.at[0] = 3.;
         trail.emit(e, 5);
-        trail.append(&mut mesh, 5);
-        assert_eq!(mesh.len(), 72);
-        assert!(mesh[..36].iter().all(|v| v.pos[0] < 0.3 && v.pos[1] > 0.72));
-        assert!(mesh[36..].iter().all(|v| v.pos[0] > 2.7));
+        trail.append(&mut Dust {
+            vertices: &mut mesh,
+            tick: 5,
+            left: 2,
+            eye: Vec3::new(0., 1., 4.),
+        });
+        assert_eq!(mesh.len(), 12);
+        assert!(mesh[..6].iter().all(|v| v.pos[0] < 0.3 && v.pos[1] > 0.72));
+        assert!(mesh[6..].iter().all(|v| v.pos[0] > 2.7));
         mesh.clear();
         e.set_ride(Default::default());
         trail.emit(e, 24);
-        trail.append(&mut mesh, 24);
+        trail.append(&mut Dust {
+            vertices: &mut mesh,
+            tick: 24,
+            left: 2,
+            eye: Vec3::new(0., 1., 4.),
+        });
         assert!(mesh.is_empty() && trail.sources.is_empty());
     }
 }

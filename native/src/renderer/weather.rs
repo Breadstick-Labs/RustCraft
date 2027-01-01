@@ -1,6 +1,10 @@
 //! Cosmetic precipitation, leaks and nearby water. Only inspect resident
 //! cells. No block updates, collision, audio queues or saved particle state.
+mod lightning;
+pub(crate) use lightning::Flash;
+
 use super::{RenderState, Vec3, upload_mesh};
+use crate::item_art::particles::WeatherMask;
 use rustcraft_survival::environment::{Precipitation, Weather};
 use rustcraft_voxel::{Block, ChunkPos, Column, WIDTH, World, shape};
 
@@ -240,11 +244,17 @@ impl WeatherFx {
                         out.push([
                             [
                                 x + side * age,
-                                floor + rise + 0.026,
+                                floor + rise + 0.032,
                                 z + side * age * 0.6,
                                 2.,
                             ],
-                            [0.043, 0.053, fade * 0.74, 0.],
+                            [
+                                0.059,
+                                0.064,
+                                fade * 0.80,
+                                WeatherMask::Splash
+                                    .frame((age * 26.) as u32 + u32::from(side > 0.)),
+                            ],
                         ]);
                     }
                 }
@@ -252,16 +262,29 @@ impl WeatherFx {
             while y < eye.y + 12. {
                 let alpha = fade * ((11. - (y - eye.y).abs()) * 0.55).clamp(0., 1.);
                 if snow {
-                    let drift = (y * 0.91 + variation * 20.).sin() * 0.11;
+                    // Vary the crystal by shaft, never by frame. Preserve
+                    // the bottom contact while it flutters across the wind.
+                    let phase = y * 0.91 + variation * 20.;
+                    let size = 0.073 + variation * 0.024;
                     out.push([
-                        [x + drift, y + 0.032, z, 1.],
-                        [0.063, 0.063, alpha * 0.81, 0.],
+                        [
+                            x + phase.sin() * 0.13,
+                            y + size * 0.5,
+                            z + phase.cos() * 0.06,
+                            1.,
+                        ],
+                        [size, size, alpha * 0.91, WeatherMask::Snow.frame(seed)],
                     ]);
                 } else {
                     let len = 0.35 + variation * 0.26;
                     out.push([
                         [x, y + len * 0.5, z, 0.],
-                        [0.014 + radial * 0.0018, len, alpha * 0.49, 0.],
+                        [
+                            0.021 + radial * 0.0023,
+                            len,
+                            alpha * 0.68,
+                            WeatherMask::Rain.frame(seed),
+                        ],
                     ]);
                 }
                 y += spacing;
@@ -273,10 +296,22 @@ impl WeatherFx {
             if age > 1.75 {
                 continue;
             }
-            let size = (age * 3.).min(1.) * 0.065;
+            let size = (age * 3.).min(1.) * 0.074;
             let y = spout.y - size * 0.6 - 6. * (age - 0.55).max(0.).powi(2);
-            if y > floor + 0.04 {
-                out.push([[spout.x, y, spout.z, 3.], [size, size * 1.14, 0.92, 0.]]);
+            if y > floor + size * 0.6 {
+                let phase = if age < 0.4 {
+                    0
+                } else if age < 0.55 {
+                    1
+                } else if age < 0.66 {
+                    2
+                } else {
+                    3
+                };
+                out.push([
+                    [spout.x, y, spout.z, 3.],
+                    [size, size * 1.14, 0.92, WeatherMask::Drip.frame(phase)],
+                ]);
             }
         }
     }
@@ -290,6 +325,7 @@ impl super::TerrainGpu {
         eye: Vec3,
         weather: Weather,
         seconds: f64,
+        flash: Option<Flash>,
     ) -> Surroundings {
         let fx = &mut self.weather;
         fx.sample(
@@ -299,6 +335,9 @@ impl super::TerrainGpu {
             (seconds * 20.) as u64,
         );
         fx.animate(eye, weather, seconds);
+        if let Some(flash) = flash {
+            fx.bolt(flash);
+        }
         if fx.particles.is_empty() {
             if let Some((_, count)) = &mut fx.mesh {
                 *count = 0;

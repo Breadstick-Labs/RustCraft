@@ -108,27 +108,36 @@ fn rotate(turn: u32, x: u32, y: u32) -> (u32, u32) {
 
 fn lamp(on: bool, value: usize) -> u32 {
     (match on {
-        true => [0x9c1914, 0xf32b18, 0xff8021, 0xffff96],
+        true => [0xb31121, 0xf21a26, 0xff3b3d, 0xffb88d],
 
-        false => [0x381315, 0x65191b, 0x902222, 0xbb3e31],
+        false => [0x320d16, 0x4d111b, 0x6a121e, 0x98222b],
     })[value]
 }
 
 fn comparator(slot: u32, x: u32, y: u32) -> u32 {
-    let stone = [0x686366, 0x979090, 0xbeb9b5, 0xe0ddd7];
+    let stone = [0x716769, 0x9c9694, 0xc7c1b8, 0xdfdcd1];
     if (16..20).contains(&slot) {
-        // The lower two rows run all the way around the stone foot.
-        let low = slot == 16;
+        // Lower two rows are the quartz plate. Front and rear stems
+        // meet the lamp at three, five and six texels above the floor.
+        let joint = match slot {
+            16 => 13,
+            17 => 11,
+            _ => 10,
+        };
         return match y {
             15 => stone[0],
             14 => stone[2 + usize::from((4..10).contains(&x))],
-            _ if y < if low { 12 } else { 9 } => {
-                let band = y % 3;
-                lamp(slot % 2 == 1, [1, 2, 1][band as usize])
-            }
-            13 => 0x513630,
-            _ if x.is_multiple_of(2) => 0x97603e,
-            _ => 0xde9d59,
+            _ if y < joint => lamp(
+                slot % 2 == 1,
+                if y + 1 == joint {
+                    1
+                } else {
+                    2 + usize::from(x % 2 == 1)
+                },
+            ),
+            13 => 0x633a2a,
+            _ if x.is_multiple_of(2) => 0x8e5f3a,
+            _ => 0xba834a,
         };
     }
     let (x, y) = rotate(slot, x, y);
@@ -136,132 +145,55 @@ fn comparator(slot: u32, x: u32, y: u32) -> u32 {
     let edge = u.min(y.min(15 - y));
     if slot < 16 {
         let powered = slot & 8 != 0;
-        let front = u >= 6 && (10..14).contains(&y);
-        let back = (2..6).contains(&u) && (2..6).contains(&y);
+        let front = u == 7 && (11..13).contains(&y);
+        let back = (3..5).contains(&u) && (3..5).contains(&y);
         if front || back {
-            let core = if front {
-                u == 7 && (11..13).contains(&y)
-            } else {
-                (3..5).contains(&u) && (3..5).contains(&y)
-            };
             return lamp(
                 if front { slot & 4 != 0 } else { powered },
-                if core { 3 } else { 1 },
+                if x % 2 == 1 && y % 2 == 1 { 2 } else { 3 },
             );
         }
-        // Forked trace converging on the adjustable lamp.
-        if u >= 7 && y < 10
-            || (6..10).contains(&y) && (y - 3..=y - 2).contains(&u)
-            || (3..5).contains(&y) && u >= 6
+        // Separate leads run from the output to two redstone pins.
+        if u == 7 && (7..=14).contains(&y)
+            || (4..=8).contains(&y) && u == y - 1
+            || u == 4 && (2..=5).contains(&y)
         {
-            return lamp(powered, if y == 6 { 1 } else { 2 });
+            return lamp(powered, if y % 3 == 1 { 1 } else { 2 });
+        }
+        if u >= 6 && (10..=13).contains(&y) || (2..6).contains(&u) && (2..6).contains(&y) {
+            return stone[1];
         }
     }
     match edge {
         0 => stone[1],
-
-        _ if matches!((x, y), (2..=4, 12) | (10..=12, 8) | (8..=11, 2)) => stone[3],
+        _ if matches!(
+            (x, y),
+            (1..=4, 11) | (10..=13, 8) | (7..=10, 2) | (4..=6, 13)
+        ) =>
+        {
+            stone[3]
+        }
         _ => stone[2],
     }
 }
 
-fn detector(slot: u32, x: u32, y: u32) -> u32 {
-    let wood = [0x553922, 0x78502e, 0x996736, 0xbc884a, 0xe3b86e];
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    if slot == 21 || slot == 24 {
-        return match (u, y) {
-            (_, 10) if slot == 21 => wood[4],
-            (_, 11 | 15) if slot == 21 => wood[0],
-            (0, _) => wood[1],
-            (1, _) => wood[3],
-            (_, 12..=14) if slot == 21 => wood[if y == 13 { 1 } else { 2 }],
-            (_, _) if y % 4 == 3 => wood[1],
-            (_, _) if (x + 3 * y) % 13 < 4 => wood[3],
-            _ => wood[2],
-        };
-    }
-    let glass = match slot {
-        22 => [0x997e64, 0xcbb99e, 0xeee6cf, 0xfffdf1],
-
-        _ => [0x353d6a, 0x485699, 0x687dc2, 0x9eccfa],
-    };
-    match u.min(v) {
-        0 => wood[1],
-        1 => wood[3],
-        _ => match ((x - 2) % 4, (y - 2) % 4) {
-            (0, _) | (_, 0) => glass[0],
-
-            (1, 1) | (2, 1) => glass[3],
-            (3, _) | (_, 3) => glass[1],
-            _ => glass[2],
-        },
-    }
-}
-
-fn observer(slot: u32, x: u32, y: u32) -> u32 {
-    let iron = [0x202124, 0x353338, 0x515055, 0x68686b, 0x939292, 0xc6c5bf];
-    let (x, y) = rotate(slot.saturating_sub(29), x, y);
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let edge = u.min(v);
-    if edge == 0 {
-        return iron[1];
-    }
-    if edge == 1 {
-        return iron[if u + v == 3 { 4 } else { 2 }];
-    }
+// Daylight cells, observer faces and straw targets. Four arrow poses
+// turn one drawing. Signal changes affect only the output, and the two
+// target faces keep their rings lined up as the straw grain changes.
+fn surface(slot: u32, x: u32, y: u32) -> [u8; 3] {
+    static ART: super::Sheet =
+        super::Sheet::new(include_bytes!("../../assets/classic/signals.png"), 4, 3);
     match slot {
-        // Square brows and a notched straight mouth on the watching face.
-        25 => match (u, y) {
-            (3..=5, 5..=7) | (4..=7, 10) | (4, 11) => iron[0],
-            (3..=5, 4) | (4..=7, 9) => iron[3],
-            (3..=5, 8) | (5..=7, 11) => iron[5],
-            (2..=3, 12..=13) | (6..=7, 2) => iron[3],
-            _ => iron[4],
-        },
-        26 | 27 => match (edge, u + v) {
-            (6.., 13..) => lamp(slot == 27, if edge == 7 { 3 } else { 1 }),
-            (4.., 10..) => iron[0],
-            (_, 9) => iron[4],
-            _ => iron[2],
-        },
-        28 => match (u, v) {
-            (_, 3 | 4) => iron[4],
-            (2 | 3, 6..) => iron[1],
-            (5.., 6..) => iron[2],
-            _ => iron[3],
-        },
-        _ => {
-            let arrow = u >= 7 && (3..10).contains(&y) || (7..12).contains(&y) && u >= y - 4;
-            if arrow {
-                iron[5]
-            } else if edge == 2 || v == 3 {
-                iron[2]
-            } else {
-                iron[3]
-            }
+        0..=20 => {
+            let [_, r, g, b] = comparator(slot, x, y).to_be_bytes();
+            [r, g, b]
         }
-    }
-}
-
-fn target(slot: u32, x: u32, y: u32) -> u32 {
-    let straw = [0xa17237, 0xbe9149, 0xe2ba69, 0xf3da97, 0xffedc1];
-    let dye = [0x962727, 0xc43528, 0xe14b33];
-    let (x, y) = if slot == 33 { (y, x) } else { (x, y) };
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let edge = u.min(v);
-    let strand = ((x / 3) + y * 3) % 5;
-    // Clipped corners and frays interrupt the painted rings, leaving a
-    // complete four-texel centre on all six faces.
-    match (edge, u + v) {
-        (0, _) => straw[(strand % 2) as usize],
-        (1 | 2, 5..) | (4, 9..) | (6.., _) => {
-            dye[if edge >= 6 { 1 } else { (strand % 3) as usize }]
+        21..=28 => ART.opaque(slot - 21, x, y),
+        29..=32 => {
+            let (u, v) = rotate(slot - 29, x, y);
+            ART.opaque(8, u, v)
         }
-        _ if matches!((x, y), (2..=4, 3) | (11..=13, 10) | (6..=8, 14)) => straw[1],
-        _ => straw[2 + (strand % 3) as usize],
+        _ => ART.opaque(slot - 24, x, y),
     }
 }
 
@@ -286,13 +218,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 
         for y in 0..16 {
             for x in 0..16 {
-                let rgb = match id {
-                    4284 => comparator(slot, x, y),
-                    4285 => detector(slot, x, y),
-                    4286 => observer(slot, x, y),
-                    _ => target(slot, x, y),
-                };
-                let [_, r, g, b] = rgb.to_be_bytes();
+                let [r, g, b] = surface(slot, x, y);
+
                 let mut color = Rgba([r, g, b, 255]);
                 if !look {
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
@@ -354,10 +281,20 @@ mod tests {
                     for (i, pair) in parts[1..].as_chunks::<2>().0.iter().enumerate() {
                         let front = i == 2;
                         let head = pair[1];
-                        let center = i32::from(head.min[axis]) + 2;
+                        let center = i32::from(head.min[axis]) + 1;
+                        assert_eq!(head.max[axis] - head.min[axis], 2);
                         assert_eq!((center - 8) * watch[axis], if front { 4 } else { -4 });
                         assert_eq!(head.min[1], pair[0].max[1]);
-                        assert_eq!(head.max[1], if front && !subtract { 7 } else { 10 });
+                        assert_eq!(
+                            head.max[1],
+                            if !front {
+                                8
+                            } else if subtract {
+                                7
+                            } else {
+                                5
+                            }
+                        );
                         let tile = selector(b, part_face(b, &head, 0, true));
                         assert_eq!(
                             index(tile),
@@ -404,10 +341,19 @@ mod tests {
                     }
                     4287 => {
                         for face in 0..3 {
-                            for x in 6..10 {
-                                let [r, g, _, a] = pixel(b, face, x, 7);
-                                assert!(r > 2 * g && a == 255);
+                            for y in 0..16 {
+                                for x in 0..16 {
+                                    let [r, g, _, a] = pixel(b, face, x, y);
+                                    assert_eq!(a, 255);
+                                    let edge = x.min(y).min(15 - x).min(15 - y);
+                                    assert_eq!(
+                                        u16::from(r) > 2 * u16::from(g),
+                                        matches!(edge, 1 | 4 | 7),
+                                        "{x},{y}"
+                                    );
+                                }
                             }
+
                             assert!(pixel(b, face, 5, 7)[1] > 128);
                         }
                     }

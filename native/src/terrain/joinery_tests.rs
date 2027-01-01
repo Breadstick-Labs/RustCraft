@@ -50,10 +50,7 @@ fn each_fixture_face_survives_light_occlusion_and_motion() {
     let tiles = joinery::TILES;
     assert_eq!(selectors.last().copied(), Some(tiles.end - 1));
     let shader = include_str!("../voxel.wgsl");
-    assert!(shader.contains(&format!(
-        "tile >= {}u && tile < {}u",
-        tiles.start, tiles.end
-    )));
+    assert!(shader.contains(&format!("in_range(tile, {}u, {}u)", tiles.start, tiles.end)));
 }
 
 #[test]

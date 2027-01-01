@@ -37,53 +37,48 @@ pub(crate) fn face(s: CopperStatue, axis: usize, positive: bool) -> u32 {
     }
 }
 
-// Half elevation, from the center seam outward. The face and jacket sit two
-// texels lower when seated. 6 and 7 are islands of patina on the casting.
+// Elevation from the center seam outward. The same highlights catch
+// the antenna, shoulders and toe caps after a quarter turn.
 fn elevation(pose: u32, view: u32, u: u32, v: u32) -> usize {
     let x = u.abs_diff(7).min(u.abs_diff(8)) as usize;
-    let side = view == 2;
-    let seated = pose == 1;
-    let y = v.saturating_sub(if seated { 2 } else { 0 });
-    let row: &[u8; 8] = match (v, y) {
-        (15, _) => b"11102110",
-        (14, _) => b"33347531",
-        (_, 0) => b"53222222",
-        (_, 1) => b"12222222",
-
-        (_, 2) => b"44533333",
-        (_, 3) if view == 0 => b"30033333",
-        (_, 4) if view == 0 => b"48843333",
-        (_, 5) if view == 0 => b"33673333",
-        (_, 6) if view == 0 => b"21103333",
-        (_, 3) if side => b"13433333",
-        (_, 4) if side => b"05234333",
-        (_, 5) if side => b"12632333",
-        (_, 6) if side => b"21112333",
-        (_, 3) => b"22313333",
-        (_, 4) => b"36723333",
-        (_, 5) => b"24123333",
-        (_, 6) => b"10013333",
-        (_, 7) if side && pose == 2 => b"44335333",
-        (_, 8) if side && pose == 2 => b"21701333",
-        (_, 7) if side => b"54133333",
-        (_, 8) if side => b"21333333",
-        (_, 7) if pose == 3 => b"33455434",
-        (_, 8) if pose == 3 => b"52110261",
-        (_, 7) => b"33454333",
-        (_, 8) => b"52112333",
-        (_, 9) if side => b"23333333",
-        (_, 10) if side => b"71333333",
-        (_, 9) => b"31367333",
-        (_, 10) => b"10101333",
-        (_, 11) if side && seated => b"12454333",
-        (_, 11) if side => b"32333333",
-        (_, 11) if pose == 3 => b"23475333",
-        (_, 11) => b"21343333",
-        (_, 12) if side => b"36414333",
-        (_, 12) if pose == 3 => b"24621333",
-        (_, 12) => b"24333333",
-        _ if side => b"12012333",
-        _ => b"21011333",
+    let y = v.saturating_sub(if pose == 1 { 2 } else { 0 });
+    // A bright corner on the finial, a little catchlight on the cheek
+    // and warm edges on the lifted hands. Keep the eye sockets clear.
+    match (pose, view, u, y) {
+        (_, 0, 6, 0) | (_, 0, 4, 4) => return 5,
+        (_, 0, 5, 7) | (_, 0, 7, 6) | (_, 2, 6, 4) => return 4,
+        (3, 0, 0 | 14, 7) | (2, 0, 3 | 11, 9) => return 4,
+        (_, 0, 7, 10) => return 1,
+        _ => {}
+    }
+    let row: &[u8; 8] = match (v, y, view) {
+        (15, _, _) => b"22211222",
+        (_, 0, _) => b"43333333",
+        (_, 1, _) => b"22333333",
+        (_, 2, _) => b"32333333",
+        (_, 3, _) => b"12333333",
+        (_, 4, _) => b"33443333",
+        (_, 5, 0) => b"31233333",
+        (_, 6, 0) => b"48822336",
+        (_, 7, 0) => b"33632334",
+        (_, 8, 0) => b"21121333",
+        (_, 5, 2) => b"32433333",
+        (_, 6, 2) => b"12363333",
+        (_, 7, 2) => b"21333337",
+        (_, 8, 2) => b"22232334",
+        (_, 5..=7, _) => b"33662334",
+        (_, 8, _) => b"21222333",
+        (_, 9, 0) => b"32344343",
+        (_, 10, 0) => b"44333323",
+        (_, 11, 0) => b"11222333",
+        (_, 9, 2) if pose == 2 => b"32624433",
+        (_, 10, 2) if pose == 2 => b"32233333",
+        (_, 9..=11, 2) => b"32323633",
+        (_, 9..=11, _) => b"32333333",
+        (_, 12, _) if pose == 1 => b"34432333",
+        (_, 12, _) => b"23332222",
+        (_, 13, _) => b"22333433",
+        _ => b"23443333",
     };
     usize::from(row[x] - b'0')
 }
@@ -92,14 +87,14 @@ fn horizontal(x: u32, z: u32) -> usize {
     let fold = |n: u32| n.min(15 - n) as usize;
     let (a, b) = (fold(x), fold(z));
     let stamp = [
-        b"11111111",
-        b"11111111",
-        b"11433343",
-        b"11323332",
-        b"11333444",
-        b"11334453",
-        b"11434520",
-        b"11324305",
+        b"33343333",
+        b"33333333",
+        b"33333333",
+        b"43342223",
+        b"33323333",
+        b"33323733",
+        b"33323643",
+        b"33333342",
     ];
     usize::from(stamp[a][b] - b'0')
 }
@@ -116,10 +111,11 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         } else {
             elevation(x / 64, view, u, v)
         };
+        let age = y as usize / 16;
         let mut rgb = if mark == 8 {
-            [34, 26, 28]
+            [[43, 29, 35], [48, 36, 33], [32, 46, 38], [20, 51, 53]][age]
         } else {
-            ramps[y as usize / 16][mark]
+            ramps[age][mark]
         };
         if !look {
             let grain = pack[(SOURCE % 16 * 16 + u, SOURCE / 16 * 16 + v)];

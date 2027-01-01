@@ -39,22 +39,23 @@ pub(crate) fn pigment() -> [u8; 3] {
 
 // Ochre to sun-bleached tips, then the two shades of binding cord.
 const CLASSIC: [u32; 10] = [
-    0x60401b, 0x82581c, 0x9e7725, 0xb9902e, 0xd0ab3e, 0xe5c452, 0xf3d772, 0xffea96, 0x933728,
-    0xcd5932,
+    0x523616, 0x704817, 0x89651c, 0x9c7f24, 0xb8942f, 0xd6af3a, 0xeac954, 0xf9dd78, 0x942e20,
+    0xc44525,
 ];
 
 // Offset the knots along the length of each hollow stem. The stagger
 // continues through the join of the two blocks without another selvage.
-const PHASE: [u32; 16] = [9, 3, 10, 15, 5, 8, 1, 4, 13, 0, 8, 10, 2, 7, 14, 6];
-const STEM: [usize; 16] = [3, 6, 4, 3, 5, 4, 6, 3, 3, 6, 4, 5, 3, 4, 6, 3];
+const PHASE: [u32; 16] = [1, 11, 13, 6, 2, 14, 15, 7, 4, 8, 6, 13, 9, 11, 4, 5];
+const STEM: [usize; 16] = [3, 5, 3, 5, 6, 5, 4, 6, 3, 4, 5, 5, 4, 6, 3, 4];
 
 fn fiber(x: u32, length: u32) -> usize {
-    let phase = (length + PHASE[x as usize]) % 17;
+    let phase = (length + PHASE[x as usize]) % 19;
     let ridge = STEM[x as usize];
     match phase {
         0..=1 => ridge - 2,
         2..=4 if ridge >= 4 => ridge + 1,
-        10..=15 => ridge - 1,
+        8..=12 => ridge - 1,
+        15 | 18 if ridge <= 4 => ridge + 1,
 
         _ => ridge,
     }
@@ -63,18 +64,18 @@ fn fiber(x: u32, length: u32) -> usize {
 // Rows 1 through 7 sit on the raised pillow. The dark eighth row is
 // the contact shadow on the mat. Two cords turn over the rounded ends.
 const ROLL: [&[u8; 16]; 8] = [
-    b"3233812222183213",
-    b"4345845555485434",
-    b"2556967776596653",
-    b"4467955555697543",
-    b"3545834444386542",
-    b"2234856665484432",
-    b"2312812222183213",
-    b"2111011111101112",
+    b"3234833333183113",
+    b"3536945666696635",
+    b"3657957666595764",
+    b"3546855555686513",
+    b"3455934344593345",
+    b"5346834555486553",
+    b"4212834223182142",
+    b"1110012110011221",
 ];
 
 // Whole lengths along the sides, with the bottom courses pressed flat.
-// The head's narrow upper lip samples row six, immediately above these.
+// The bolster meets the compressed mat along row eight.
 const SIDE_STEMS: [&[u8; 32]; 10] = [
     b"12213221122312211223322112213321",
     b"44555543444566544443345666544334",
@@ -92,11 +93,12 @@ fn shade(slot: u32, x: u32, y: u32) -> usize {
     match slot {
         SIDE | HEAD_SIDE => {
             let u = x as usize + 16 * usize::from(slot == SIDE);
-            usize::from(SIDE_STEMS[y.saturating_sub(6) as usize][u] - b'0')
+            let rank = usize::from(SIDE_STEMS[y.saturating_sub(6) as usize][u] - b'0');
+            if y >= 14 { rank + 1 } else { (rank + 2).min(7) }
         }
-        END if y == 6 && matches!(x, 4 | 11) => 8,
+        END if matches!(y, 8 | 9) && matches!(x, 4 | 11) => 8,
         END => {
-            let fold = usize::from(y == 15) + usize::from(y >= 13 || y == 6);
+            let fold = usize::from(y == 15) + usize::from(y >= 14 || y == 8);
             fiber(x, y + 6).saturating_sub(1 + fold)
         }
         // Crossed reeds form the underside. The weave continues across
@@ -191,8 +193,8 @@ mod tests {
                 }
             }
             let [_, r, g, b] = inks[8].to_be_bytes();
-            assert_eq!(sample(true, 3, 4, 6), Rgba([r, g, b, 255]));
-            assert_ne!(sample(true, 3, 4, 7), sample(true, 3, 4, 6));
+            assert_eq!(sample(true, 3, 4, 8), Rgba([r, g, b, 255]));
+            assert_ne!(sample(true, 3, 4, 10), sample(true, 3, 4, 8));
         }
     }
 

@@ -7,23 +7,78 @@ use rustcraft_survival::{
 };
 use std::f32::consts::TAU;
 
+// Cache the unlit paper tube, pointed cap and four folded fins. Color
+// bands are a property of each stack and travel with it off the rail.
 pub(super) fn shell(out: &mut Vec<Vertex>) {
-    let red = [0.88, 0.13, 0.08];
-    let cream = [0.99, 0.91, 0.7];
-    let gold = [1., 0.63, 0.14];
-    block(out, [0., 0., 0.], [0.068, 0.068, 0.17], cream);
-    for z in [-0.09, 0.06] {
-        block(out, [0., 0., z], [0.071, 0.071, 0.03], red);
+    let red = [0.84, 0.16, 0.18];
+    let dark = [0.52, 0.08, 0.15];
+    let gold = [1., 0.67, 0.20];
+    block(out, [0.; 3], [0.068, 0.068, 0.17], [1., 0.94, 0.81]);
+    block(out, [0., 0., -0.15], [0.105, 0.105, 0.014], dark);
+    for (z, w, h, tint) in [
+        (-0.183, 0.097, 0.023, red),
+        (-0.229, 0.073, 0.023, [0.96, 0.24, 0.20]),
+        (-0.273, 0.045, 0.021, red),
+        (-0.302, 0.022, 0.008, gold),
+    ] {
+        block(out, [0., 0., z], [w, w, h], tint);
     }
-    for (z, w) in [(-0.18, 0.10), (-0.23, 0.071), (-0.28, 0.04)] {
-        block(out, [0., 0., z], [w, w, 0.027], red);
+    for axis in 0..2 {
+        let first = out.len();
+        let mut half = [0.012, 0.012, 0.052];
+        half[axis] = 0.148;
+        block(out, [0., 0., 0.15], half, red);
+        for v in &mut out[first..] {
+            if v.pos[2] < 0.15 {
+                v.pos[axis] *= 0.56;
+            } else {
+                v.color = dark;
+            }
+        }
     }
-    block(out, [0., 0., 0.16], [0.16, 0.015, 0.043], red);
-    block(out, [0., 0., 0.16], [0.015, 0.16, 0.043], red);
+    block(out, [0., 0., 0.180], [0.061, 0.061, 0.019], gold);
+    block(
+        out,
+        [0., 0., 0.213],
+        [0.036, 0.036, 0.014],
+        [0.34, 0.23, 0.24],
+    );
+    block(
+        out,
+        [0., 0., 0.240],
+        [0.012, 0.012, 0.013],
+        [0.72, 0.48, 0.29],
+    );
+}
+
+// Use the same dye mixture and charge count as the inventory wrapper.
+// No per-stack meshes are retained, even for rockets with several stars.
+pub(crate) fn rocket(out: &mut Vec<Vertex>, meta: u64, at: Vec3, basis: Mat3) {
+    Model::Rocket.append(out, at.into(), basis);
+    let Some(rocket) = Rocket::read(meta) else {
+        return;
+    };
+    let ink = |bits| item_art::firework_dye(bits).map(|rgb| rgb.map(|c| f32::from(c) / 255.));
+    let dye = ink(rocket.burst.colors);
     let start = out.len();
-    block(out, [0., 0., 0.221], [0.052, 0.052, 0.048], gold);
-    block(out, [0., 0., 0.30], [0.02, 0.02, 0.04], [1., 0.91, 0.49]);
-    luminous(&mut out[start..]);
+    for i in 0..rocket.flight {
+        let z = -0.096 + f32::from(i) * 0.073;
+        block(
+            out,
+            [0., 0., z],
+            [0.070, 0.070, 0.018],
+            dye.unwrap_or([0.90, 0.21, 0.20]),
+        );
+    }
+    if let Some(dye) = dye {
+        block(out, [0., 0., -0.184], [0.098, 0.098, 0.015], dye);
+    }
+    if let Some(fade) = ink(rocket.burst.fade) {
+        block(out, [0., 0., 0.180], [0.063, 0.063, 0.012], fade);
+    }
+    for v in &mut out[start..] {
+        v.pos = (at + basis * Vec3::from(v.pos)).into();
+    }
 }
 
 fn pigment(mut colors: u16, n: usize) -> Vec3 {
@@ -95,8 +150,14 @@ pub(super) fn draw(out: &mut Vec<Vertex>, e: &ActorView, velocity: Point) {
         } else {
             at
         };
-        Model::Rocket.append(out, at.to_array(), basis);
+        rocket(out, meta, at, basis);
         let start = out.len();
+        for (z, r, tint) in [
+            (0.265, 0.038, [1., 0.55, 0.07]),
+            (0.307, 0.023, [1., 0.95, 0.53]),
+        ] {
+            block(out, (at + basis.z_axis * z).into(), [r; 3], tint);
+        }
         for i in 1..5 {
             let a = (i as f32 + f32::from(fuse)) * 2.1;
             let center =
@@ -137,16 +198,83 @@ pub(super) fn draw(out: &mut Vec<Vertex>, e: &ActorView, velocity: Point) {
                 let time = (t - tail as f32 * 0.075).max(0.);
                 let center = at + dir * (time * (2. - time)) - Vec3::Y * (1.65 * time * time);
                 let half = (0.057 - time * 0.034) / (1 + tail) as f32;
-                block(
-                    out,
-                    center.to_array(),
-                    [half; 3],
-                    (color * (1. - 0.55 * time.powi(4))).to_array(),
-                );
+                // Draw each ember as one tapering spark. The narrow end
+                // points back along its trajectory and cools more rapidly.
+                let first = out.len();
+                let glow = color * (1. - 0.55 * time.powi(4));
+                let motion = dir * (2. - 2. * time) - Vec3::Y * 3.30 * time;
+                let mag = motion.abs();
+                let axis = if mag.x >= mag.y.max(mag.z) {
+                    0
+                } else if mag.y >= mag.z {
+                    1
+                } else {
+                    2
+                };
+                let stroke = motion * (0.006 + 0.009 * tail as f32);
+                block(out, [0.; 3], [1.; 3], glow.into());
+                for v in &mut out[first..] {
+                    let p = Vec3::from(v.pos);
+                    let tip = p[axis] * motion[axis] >= 0.;
+                    if tip {
+                        v.pos = (center + p * half).into();
+                        v.color = glow.lerp(Vec3::ONE, 0.22 * (1. - time)).into();
+                    } else {
+                        v.pos = (center + p * (half * 0.58) - stroke).into();
+                        v.color = (glow * 0.71).into();
+                    }
+                }
             }
         }
     }
     luminous(&mut out[start..]);
+}
+
+#[test]
+fn painted_fuses_follow_their_stack_from_the_rail_to_flight() {
+    use rustcraft_survival::{CraftGrid, Stack};
+    let mut coatings = std::collections::HashSet::new();
+    for dye in [None, Some(4), Some(1)] {
+        for powder in 1..=3 {
+            let mut grid = CraftGrid::default();
+            grid.slots[0] = Stack::dye(dye.unwrap_or(1));
+            grid.slots[1] = Some(Stack::one(289));
+            let star = grid.result(false);
+            grid.slots[0] = Some(Stack::one(339));
+            grid.slots[1..=powder].fill(Some(Stack::one(289)));
+            if dye.is_some() {
+                grid.slots[4] = star;
+            }
+            let load = grid.result(true).unwrap();
+            assert_eq!(load.id, rustcraft_survival::fireworks::ROCKET);
+            let shot = ActorView::staged(
+                3,
+                [0.; 3],
+                Body::Thrown {
+                    item: load.id,
+                    velocity: [0., 0., -1.],
+                },
+                Form::Rocket {
+                    meta: load.meta,
+                    path: RocketPath::Rising,
+                    fuse: 5,
+                    sparks: 0,
+                },
+            );
+            let mut flight = Vec::new();
+            let mut rail = Vec::new();
+            on_rail(&mut rail, Vec3::ZERO, load);
+            draw(&mut flight, &shot, [0., 0., -1.]);
+            assert!(rail.len() < flight.len() && rail.len() <= 16 * 36);
+            assert!(flight[rail.len()..].iter().all(|v| v.tile & 511 == 510));
+            assert!(
+                rail.iter()
+                    .zip(&flight)
+                    .all(|(a, b)| a.color == b.color && a.tile == b.tile)
+            );
+            assert!(coatings.insert(bytemuck::cast_slice::<Vertex, u8>(&rail).to_vec()));
+        }
+    }
 }
 
 #[test]

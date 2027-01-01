@@ -89,7 +89,7 @@ fn cooper(slot: u32, x: u32, y: u32) -> usize {
                 _ => 11,
             },
             3 | 13 => 10 + usize::from(matches!(x, 2 | 11)),
-            4 | 14 => oak(x, y).saturating_sub(2).max(2),
+            4 | 14 => oak(x, y) - 1,
             0 => oak(x, y) + 1,
             15 => oak(x, y) - 1,
             _ => oak(x, y),
@@ -106,49 +106,47 @@ fn cooper(slot: u32, x: u32, y: u32) -> usize {
         };
     }
 
-    // Clip the inside corners of the rim. Recess the lid and line the
-    // open mouth with a second, darker course of tapered stave ends.
-    let depth = u.min(v).min((u + v).saturating_sub(2) / 2);
+    let depth = u.min(v);
+    // A single band of end grain and the thin dark seam of the plug.
+    // Open or closed, the outer stave ends must line up.
     let end = if u < v { oak(y, x) } else { oak(x, y) };
     match depth {
-        0 => end,
-        1 => (end + 1).min(8),
-        2 => 2,
+        0 => end.clamp(4, 6),
+        1 => 3 + usize::from(end > 5),
+        2 => end.clamp(4, 6),
         _ if slot == 3 => match depth {
             3 => 1 + usize::from(end > 5),
             4 => 1,
             _ => 0,
         },
         _ => match (x, y) {
-            (5..=6, 7) => 14,
-            (5, 8) => 13,
-            (6, 8) => 11,
-            (4..=7, 7..=8) | (5..=6, 6 | 9) => 10,
-            (5..=6, 10) => 3,
+            (5, 7) => 14,
+            (5, 8) | (6, 7) => 13,
+            (6, 8) => 12,
+            (4 | 7, 7 | 8) | (5 | 6, 6 | 9) => 11,
             _ => oak(x, 15 - y).clamp(4, 7),
         },
     }
 }
 
-// Offset shelves of pale flowstone over a darker porous matrix. Wrap
-// both axes so the veins can continue across a wall or cave floor.
+// Mineral streaks grow down the face in staggered seams.
 const DEPOSIT: [&[u8; 16]; 16] = [
-    b"4456554434455554",
-    b"4556654423445654",
-    b"5455443355434544",
-    b"5433323456523445",
-    b"4445455544533344",
-    b"4344665434445564",
-    b"4334554344456765",
-    b"5434443244555544",
-    b"6543344355444335",
-    b"5544355554333456",
-    b"4434456543344555",
-    b"3445444432445544",
-    b"3455433434554654",
-    b"4454334566644433",
-    b"4444544555433234",
-    b"4334654433455434",
+    b"2334665644424665",
+    b"1245755544434663",
+    b"1255764433345644",
+    b"2455455432345734",
+    b"1244334433166643",
+    b"4443234434136544",
+    b"4344233544215434",
+    b"4444434545415435",
+    b"5454434555524435",
+    b"5454541354554421",
+    b"5654531555454331",
+    b"4665412665443221",
+    b"5445526556443442",
+    b"4445566657344455",
+    b"3345666646333465",
+    b"2244566554433564",
 ];
 
 fn deposit(x: u32, y: u32) -> usize {
@@ -158,12 +156,12 @@ fn deposit(x: u32, y: u32) -> usize {
 // Half widths measured from the support toward the point. A repeated
 // middle segment flares out by one pixel on either side.
 const PROFILE: [[u8; 16]; 6] = [
-    [3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0],
+    [3, 3, 3, 2, 3, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0],
     [3, 3, 3, 3, 2, 2, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2],
     [4, 4, 4, 4, 4, 3, 3, 4, 4, 3, 3, 3, 3, 3, 3, 3],
     [5, 5, 5, 4, 4, 5, 5, 5, 5, 5, 4, 4, 5, 5, 4, 4],
     [6, 6, 6, 6, 5, 5, 5, 6, 6, 5, 5, 5, 5, 5, 5, 5],
-    [0, 6, 6, 6, 5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 1, 0],
+    [0, 6, 6, 6, 5, 4, 5, 4, 4, 3, 2, 3, 2, 1, 1, 0],
 ];
 
 fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
@@ -185,13 +183,15 @@ fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
     // Long flutes under the overhang, with calcite building up on the
     // projecting ridges. Favor lighter edges on the narrowing tip.
     let grain = deposit(x + 2 * shape as u32, t);
-    let flute = [2, 4, 6, 5, 3, 5, 8, 6, 2, 3, 6, 4, 2, 4, 2, 2][x as usize];
+    let flute = [2, 4, 5, 4, 3, 6, 7, 5, 1, 4, 6, 3, 3, 4, 2, 2][x as usize];
     let mut value = if grain <= 3 {
         grain + usize::from(x < 8)
     } else {
         (2 * flute + grain) / 3
     };
-    if grain >= 6 {
+    if x == 8 {
+        value = if t % 5 < 2 { 1 } else { 2 };
+    } else if grain >= 6 {
         value += 1;
     }
     if distance == radius && radius > 2 {
@@ -200,14 +200,14 @@ fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
     if radius == 1 && x < 8 {
         value += 1;
     }
-    Some(value)
+    Some(value.min(8))
 }
 
 fn paint(slot: u32, x: u32, y: u32) -> Option<Rgba<u8>> {
     let color = if slot < 7 {
         let ramp: [u32; 15] = [
-            0x170f10, 0x2c1b17, 0x493023, 0x603e25, 0x79502d, 0x916336, 0xa57643, 0xbc9259,
-            0xd4a86e, 0xebc680, 0x292328, 0x3a3432, 0x514d4a, 0x858482, 0xe3dbbc,
+            0x170f10, 0x2c1b17, 0x493023, 0x644327, 0x78502b, 0x895e33, 0x986d3e, 0xa97d49,
+            0xb48e57, 0xbd965b, 0x302926, 0x41372c, 0x51463b, 0x979488, 0xe3dbc7,
         ];
         ramp[cooper(slot, x, y)]
     } else {

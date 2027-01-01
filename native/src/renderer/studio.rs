@@ -377,7 +377,8 @@ impl Neighbors {
     fn supports(self, block: Block) -> bool {
         match self {
             Self::Solo => true,
-            Self::Wall if block.is_wall() => true,
+            Self::Wall if block.is_wall() || block == Block::NetherPortal => true,
+            Self::Floor if block == Block::EndPortal => true,
             Self::Wall | Self::Floor
                 if block.is_wood_shelf()
                     || matches!(block.launch_id(), 4389..=4391)
@@ -1011,19 +1012,44 @@ impl Stage {
         {
             framing.riders = [0; 2];
         }
+        // Leave room for both stowed blades and the full lid arc, even
+        // in square exports. A crew uses its own wider camera below.
+        if showcase
+            && framing.riders == [0; 2]
+            && let Some(kind) = stack.and_then(|s| VehicleKind::from_item(s.id))
+        {
+            if kind.boat() {
+                framing.zoom -= 0.29;
+            } else if kind == VehicleKind::ChestCart && angle > 0. {
+                framing.zoom -= 0.16;
+            }
+        }
+        // Start at the shoulder for folded elytra. Orbit controls still
+        // describe an offset from the initial view, as for other wearables.
+        if view == View::Explorer && stack.is_some_and(|s| s.id == 842) {
+            framing.yaw -= 2.24;
+        }
         let (eye, view_proj) = camera(view, block, aspect, framing);
+        // Reinstall particle sources for the actor pass. The terrain
+        // preview removes its temporary blocks once the mesh is built.
+        let particles = |b: Block| {
+            b.is_bubble_column()
+                || b.configured_spawner()
+                || matches!(b.launch_id(), 4318 | 4319)
+                || matches!(b, Block::SporeBlossom | Block::FireflyBush)
+                || matches!(b.dried_ghast_state(), Some((_, _, true)))
+                || b.honey() == Some(5)
+                || b.campfire_lit()
+        };
         let actor_block = block.filter(|b| {
             placed
                 && (matches!(b.launch_id(), 4389..=4391)
-                    || b.configured_spawner()
                     || b.is_sign()
                     || b.test_status().is_some_and(|s| s > 0)
                     || b.brush_face().is_some()
-                    || matches!(b.launch_id(), 4318 | 4319)
                     || design.is_some()
                     || pot.is_some()
-                    || matches!(b.dried_ghast_state(), Some((_, _, true)))
-                    || b.campfire_lit()
+                    || particles(*b)
                     || b.bell_state().is_some())
         });
         // Powered previews show the same initial strike as an in-game edge.
@@ -1088,7 +1114,7 @@ impl Stage {
                     .audible_devices(life.time, [8.5, y as f32 + 0.5, 8.5])
                     .collect(),
                 listener: match actor_block {
-                    Some(b) if b.campfire_lit() => (eye - Vec3::Y * 1.62).into(),
+                    Some(b) if particles(b) => (eye - Vec3::Y * 1.62).into(),
                     Some(_) => [8.5, y as f32 + 0.5, 8.5],
                     None => [0.; 3],
                 },
@@ -1160,9 +1186,12 @@ impl Stage {
 fn explorer(stack: Stack, controls: Controls) -> Peer {
     let mut armor = [0; 4];
     let trophy = Block::from_launch_id(stack.id).is_some_and(Block::is_head);
-    let wearable = trophy || stack.id == 4256 || item_art::armor_tile(stack.id).is_some();
+    let wearable =
+        trophy || matches!(stack.id, 4256 | 842) || item_art::armor_tile(stack.id).is_some();
     if trophy || matches!(stack.id, 4256 | rustcraft_survival::alchemy::SHELL) {
         armor[0] = stack.id;
+    } else if stack.id == 842 {
+        armor[1] = stack.id;
     } else if wearable {
         let slot = u16::from(
             rustcraft_survival::equipment(stack.id)
@@ -1277,6 +1306,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         && let Some(b) = block
     {
         focus.y += (controls.stage_y() - Y) as f32;
+        if b == Block::EnchantingTable {
+            focus.y += 0.13;
+        }
         if b.is_shulker_box() {
             let axis = Vec3::from(b.shulker_face().map(|n| n as f32));
             focus = chest::center([8, controls.stage_y(), 8], b) + axis * 0.25;
@@ -1525,8 +1557,23 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
 // Center the unposed grip mesh without changing its shape or material.
 // The separate first-person view keeps the actual wrist crop and projection.
 fn centered_model(out: &mut Vec<terrain::Vertex>, stack: Stack, aspect: f32, controls: Controls) {
-    let rotation =
-        Quat::from_rotation_x(0.12 + controls.pitch) * Quat::from_rotation_y(-0.28 - controls.yaw);
+    // Polearms point along -Z in a wrist pose. Inspect them broadside
+    // so the tines are separated and the point clears the grip. Tilt
+    // the crossbow to expose both the stock and the loaded channel.
+    let rest = match stack.id {
+        531 | 533..=539 => {
+            Quat::from_rotation_z(0.88)
+                * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
+                * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+        }
+        262 | 280 | 352 | 369 | 581 | 582 | 591 => Quat::from_rotation_z(-0.56),
+        704 => Quat::from_rotation_x(0.29) * Quat::from_rotation_y(0.5),
+        532 => Quat::from_rotation_x(0.83) * Quat::from_rotation_y(-0.32),
+        _ => Quat::IDENTITY,
+    };
+    let rotation = Quat::from_rotation_x(0.12 + controls.pitch)
+        * Quat::from_rotation_y(-0.28 - controls.yaw)
+        * rest;
     held::inspect_model(
         out,
         Some(stack),

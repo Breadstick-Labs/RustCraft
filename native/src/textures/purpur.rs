@@ -38,13 +38,13 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 fn ramp(shale: bool) -> [u32; 9] {
     match shale {
         false => [
-            0x734877, 0x86568b, 0x976499, 0xa26ba6, 0xab76ad, 0xb480b6, 0xbf8bbf, 0xc997ca,
-            0xd8acd9,
+            0x653f66, 0x835684, 0x926294, 0xa16da2, 0xa976a7, 0xb280b0, 0xbb8cb9, 0xc499bf,
+            0xd7add3,
         ],
 
         true => [
-            0x11212e, 0x192f3c, 0x213c49, 0x294852, 0x31545c, 0x385e64, 0x436c6e, 0x528080,
-            0x68908c,
+            0x081e22, 0x0f2a2d, 0x143538, 0x1b4242, 0x244a48, 0x2a5351, 0x38605d, 0x426864,
+            0x507670,
         ],
     }
 }
@@ -56,12 +56,12 @@ fn paving(x: u32, y: u32, face: u32) -> usize {
     let (u, v) = (x % 8, y % 8);
     let vein = (u + v + 3 * stone) % 11;
     match (u, v) {
-        (0, _) | (_, 0) => 1 + usize::from(vein < 4),
+        (0, _) | (_, 0) => 2 + usize::from(vein < 4),
         (1, 1..=5) | (1..=6, 1) => 6 + usize::from(vein >= 6),
-        (7, _) | (_, 7) => 3 + usize::from(vein < 5),
+        (7, _) | (_, 7) => 4 + usize::from(vein < 3),
         _ => {
-            let glint = vein < 3;
-            4 + usize::from(stone == 1 || stone == 2) + usize::from(glint)
+            let pearl = matches!((u, vein), (2..=4, 2..=4) | (4..=6, 5..=6));
+            4 + usize::from(stone == 1 || stone == 2) + usize::from(pearl)
         }
     }
 }
@@ -72,41 +72,42 @@ fn pillar(x: u32, y: u32, cap: bool) -> usize {
     if cap {
         let (u, v) = (x.min(15 - x), y.min(15 - y));
         return match u.min(v) {
-            0 => 2,
-            1 => 7,
+            0 => 3,
+            1 if x + y < 13 => 8,
+            1 => 6,
             2 => 5,
-            3 => 1,
-            _ => match u + v {
-                13.. => 7,
-                12 => 6,
-                11 => 2,
-                _ => 4,
-            },
+            3 => 2,
+            _ => 4 + usize::from(u + v >= 11) + usize::from(u + v >= 13),
         };
     }
-    let high = (y + 5 * (x / 4)) % 16 < 5;
-    [2, 6, 5, 4, 1, 6, 5, 5, 4, 4, 2, 6, 5, 4, 3, 4][x as usize] + usize::from(high)
+    let cut = match (x, y % 4) {
+        (4..=11, 0) => -1,
+        (4..=11, 1) => 1,
+        _ => 0,
+    };
+    let tone = [3, 7, 5, 4, 2, 5, 5, 4, 4, 5, 4, 3, 7, 5, 4, 3][x as usize];
+    (tone + cut) as usize
 }
 
 // One half of a singing mask. Paired arched brows flank the keystone
 // above the recessed mouth. Keep its interior darker than the frame.
 const MASK: [&[u8; 8]; 16] = [
-    b"22222222",
-    b"26777777",
-    b"27112223",
-    b"27145623",
-    b"26156463",
-    b"25110015",
-    b"25126765",
-    b"25153661",
-    b"26145210",
-    b"26145100",
-    b"25134100",
-    b"25134210",
-    b"25123462",
-    b"24111236",
-    b"24333333",
-    b"22222222",
+    b"11221111",
+    b"24555444",
+    b"25111111",
+    b"25122222",
+    b"24255555",
+    b"24110001",
+    b"24145541",
+    b"23142220",
+    b"24224410",
+    b"24233200",
+    b"23123221",
+    b"22124321",
+    b"23234221",
+    b"23233331",
+    b"22233111",
+    b"11121111",
 ];
 
 fn relief(x: u32, y: u32, face: u32) -> usize {

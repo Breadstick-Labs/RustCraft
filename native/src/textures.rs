@@ -13,6 +13,7 @@ pub(crate) mod canopy;
 pub(crate) mod chain;
 pub(crate) mod channel;
 pub(crate) mod chests;
+mod classic;
 pub(crate) mod concrete;
 pub(crate) mod copper;
 pub(crate) mod crafts;
@@ -22,6 +23,7 @@ pub(crate) mod earth;
 pub(crate) mod earthen;
 pub(crate) mod effigy;
 pub(crate) mod finishes;
+mod flames;
 pub(crate) mod flora;
 pub(crate) mod forge;
 pub(crate) mod frost;
@@ -81,12 +83,14 @@ pub(crate) mod powder;
 pub(crate) mod power;
 pub(crate) mod quarry;
 pub(crate) mod shulker;
+mod stonework;
 pub(crate) mod straw;
 mod surfaces;
 pub(crate) mod test_blocks;
 pub(crate) mod timber;
 pub(crate) mod variants;
 mod workshop;
+pub(crate) use classic::Sheet;
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
     fs, io,
@@ -95,6 +99,16 @@ use std::{
 
 const WIDTH: u32 = 256;
 const HEIGHT: u32 = 384;
+
+// The plate, collars and slides use the same wood and stone as the
+// outlets. The last three drawings carry the dropper's power indicator.
+static MACHINERY: Sheet = Sheet::new(include_bytes!("../assets/classic/machinery.png"), 5, 6);
+// Eight terrain faces, then the gateway, lodestone and anchor sheet.
+static PASSAGE: Sheet = Sheet::new(include_bytes!("../assets/classic/passage.png"), 9, 6);
+// Rind, crown, base, cut face and lantern. The second strip holds
+// melon skin and scar, then the three faces of a sponge cake.
+static HARVEST: Sheet = Sheet::new(include_bytes!("../assets/classic/harvest.png"), 5, 2);
+
 pub fn installed(root: &Path) -> Vec<String> {
     let mut names = Vec::new();
     if let Ok(entries) = fs::read_dir(root.join("texturepacks")) {
@@ -178,7 +192,7 @@ fn is_original_face(pack: &RgbaImage, id: u32, face: u32) -> bool {
     })
 }
 
-fn grain(id: u32, x: u32, y: u32) -> u32 {
+pub(crate) fn grain(id: u32, x: u32, y: u32) -> u32 {
     let mut v =
         x.wrapping_mul(0x9e37_79b9) ^ y.wrapping_mul(0x85eb_ca6b) ^ id.wrapping_mul(0xc2b2_ae35);
     v ^= v >> 16;
@@ -251,8 +265,17 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         | 115 => return grove::pixel(id, face, x, y),
         60 => surfaces::farmland(face, x, y),
         5 | 53 | 85 | 107 => workshop::plank(x, y),
-        23 => workshop::dispenser(face, x, y),
-        29 | 33 => workshop::piston(id == 29, face, x, y),
+        23 => MACHINERY.opaque(8 + face, x, y),
+        29 | 33 => {
+            let slot = match face {
+                0 if id == 29 => 15,
+                0 => 0,
+                1 if id == 29 => 2,
+                1 => 1,
+                _ => 3,
+            };
+            MACHINERY.opaque(slot, x, y)
+        }
         25 | 84 => workshop::music(id == 84, face, x, y),
         20 => {
             let Some(rgb) = building::glass(x, y) else {
@@ -260,7 +283,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        79 => building::ice(x, y),
+        79 => return building::ice(x, y),
         35 => building::wool(x, y),
         // Keep the two launch slots editable in packs. Built-in stone
         // slabs expose the same rough cut as their source block. The
@@ -270,12 +293,13 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         46 => workshop::bundle(face, x, y),
         47 if face == 0 => workshop::shelf(x, y),
         58 => workshop::table(face, x, y),
-        50 => surfaces::torch(face, x, y),
+        50 => fixtures::torch(4174, face, x, y),
         52 | 64 | 65 | 71 | 96 | 101 | 102 => {
             let paint = match id {
-                52 => panels::spawner(x, y),
+                52 => relic::spawner(face, x, y),
                 64 | 71 => panels::door(id == 64, face, x, y),
                 65 => panels::ladder(face, x, y),
+                96 if face == 0 => return joinery::edge(0, x, y),
                 96 => panels::hatch(x, y),
                 101 => panels::bars(face, x, y),
                 _ => panels::pane(face, x, y),
@@ -289,8 +313,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         110 => surfaces::mycelium(face, x, y),
         116 => surfaces::enchanting(face, x, y),
         86 | 91 => workshop::pumpkin(id == 91, face, x, y),
-        8 | 9 => currents::water(x, y),
-        10 | 11 => currents::lava(x, y),
+        8..=11 => currents::liquid(id, face, x, y),
         26 => building::quilt(face, x, y),
         27 | 28 | 66 => {
             let Some(rgb) = devices::rail(id, x, y) else {
@@ -311,7 +334,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        90 | 119 => currents::portal(id == 119, x, y),
+        90 | 119 => PASSAGE.opaque(u32::from(id == 119), x, y),
         92 => surfaces::cake(face, x, y),
         95 => workshop::strongbox(face, x, y),
         117 => surfaces::stand(face, x, y),
@@ -323,7 +346,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        122 => surfaces::dragon_egg(face, x, y),
+        122 => PASSAGE.opaque(5 + face, x, y),
         _ => return [0; 4],
     };
     finish(rgb, n)
@@ -347,7 +370,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: atlas_extent(finishes::END),
+        size: atlas_extent(flames::END),
         mip_level_count: mips::LEVELS,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -361,7 +384,7 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
 // virtually, then continue to the right at the WebGL height limit.
 // Keep finish_origin in voxel.wgsl in sync.
 const BANK_HEIGHT: u32 = 2048;
-const _: () = assert!(finishes::END <= 2 * BANK_HEIGHT);
+const _: () = assert!(flames::END <= 2 * BANK_HEIGHT);
 
 fn atlas_extent(end: u32) -> wgpu::Extent3d {
     wgpu::Extent3d {

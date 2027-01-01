@@ -24,15 +24,19 @@ pub(crate) fn append(
                 // Hold short plants by their stem and support thin fixtures
                 // on the palm. Offsets are in model texels, before posing.
                 let lift = match (stack.id, stack.meta) {
-                    (31, 1) | (39 | 40, _) | (158, 0) => 4.,
-                    (158, 1) => 3.,
-                    (158, 4) => 5.,
+                    // Keep the small blooms above the lower edge. Their
+                    // portraits cover less of the tile than a tall stem.
+                    (158, 4) | (4187 | 4195, _) => 5.,
+                    (31, 1) | (39 | 40 | 4188, _) | (158, 0) | (250, 1) => 4.,
+                    (158, 1) | (51 | 4197 | 4198 | 4235, _) => 3.,
                     // The hanging bud occupies only the top of its tile.
                     (158, 5) => -2.5,
-                    (158, 2 | 3 | 6) => 2.5,
-                    (31 | 32 | 104 | 105 | 115, _) => 2.5,
+                    (158, 2 | 3 | 6) | (250, 5) => 2.5,
+                    (31 | 32 | 59 | 104 | 105 | 115, _) => 2.5,
+                    (4189 | 4193 | 4199 | 4237 | 4370 | 4387, _) => 2.5,
+                    (4239, _) => 1.5,
                     (27 | 28 | 66 | 70 | 72 | 96 | 111 | 179 | 207 | 208 | 211 | 229, _) => 3.5,
-                    (75 | 76, _) => 2.,
+                    (75 | 76 | 4238, _) => 2.,
                     (4275, _) => 4.5,
                     _ if block.is_some_and(|b| b.is_lower_slab()) => 2.,
                     (117 | 4285, _) => 3.,
@@ -46,8 +50,31 @@ pub(crate) fn append(
                     }
                 }
             }
+            _ if stack.id == 724 => {
+                crate::ending::crystal(out, [0.; 3], 0.);
+                size *= 8.3;
+            }
+            _ if matches!(stack.id, 280 | 352 | 369 | 591) => super::carved::shaft(out, stack.id),
+            _ if stack.id == 704 => super::carved::horn(out, stack),
+            _ if stack.id == rustcraft_survival::fireworks::ROCKET => {
+                avatars::projectiles::rocket(
+                    out,
+                    stack.meta,
+                    Vec3::Y * 2.,
+                    glam::Mat3::from_rotation_x(std::f32::consts::FRAC_PI_2) * 22.,
+                );
+            }
+            _ if matches!(stack.id, 262 | 581 | 582) => {
+                // In a loose grip, the nock hangs six texels below the
+                // palm. The same point and vanes ride the crossbow rail.
+                avatars::projectiles::on_rail(out, Vec3::ZERO, stack);
+                for vertex in &mut out[start..] {
+                    let [x, y, z] = vertex.pos;
+                    vertex.pos = [x * 1.25, -z * 1.25 - 6., y * 1.25];
+                }
+            }
             Grip::Bow => bow(out, pose),
-            Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow().is_some()),
+            Grip::Crossbow => crossbow(out, pose, stack.loaded_arrow()),
             Grip::Trident => avatars::projectiles::in_hand(out, true),
             Grip::Spear => avatars::projectiles::spear(out, stack.id),
             _ => {
@@ -74,7 +101,7 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
     static MODELS: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
     static OPEN: [OnceLock<Vec<Vertex>>; COUNT] = [const { OnceLock::new() }; COUNT];
     let open = raised
-        && matches!(stack.id, 373 | 620)
+        && matches!(stack.id, 373 | 620 | 677)
         && rustcraft_survival::life::consumable_stack(stack);
     let cache = if open { &OPEN } else { &MODELS };
     let [ox, oy] = item_art::sprite_origin(stack);
@@ -202,62 +229,108 @@ fn only_raised_drinkable_bottles_lose_the_stopper() {
     let honey = Stack::one(620);
     assert_eq!(top(sprite(honey, false)), 8.);
     assert_eq!(top(sprite(honey, true)), 7.);
+    let mut levels = std::collections::HashSet::new();
+    for meta in 0..5 {
+        let omen = Stack {
+            meta,
+            ..Stack::one(677)
+        };
+        let raised = sprite(omen, true);
+        assert_eq!(top(sprite(omen, false)), 8.);
+        assert_eq!(top(raised), 7.);
+        assert!(
+            levels.insert(
+                raised
+                    .iter()
+                    .map(|v| v.color.map(f32::to_bits))
+                    .collect::<Vec<_>>()
+            )
+        );
+    }
 }
 
 #[test]
-fn short_plants_keep_painted_texels_inside_the_resting_frame() {
+fn plants_and_indicators_keep_painted_texels_inside_the_resting_frame() {
     use super::Equip;
     use glam::Vec2;
+    use rustcraft_voxel::Block;
     let atlas = crate::textures::original();
-    let variants = crate::textures::variants::row(&atlas);
-    let plants = crate::textures::canopy::sheet(&atlas);
-    for id in [31, 32, 39, 40, 104, 105, 115, 158] {
-        for meta in 0..match id {
-            31 => 3,
-            158 => 7,
-            _ => 1,
-        } {
-            let stack = Stack {
-                meta,
-                ..Stack::one(id)
+    let sheets = crate::textures::TerrainSheets::new(&atlas);
+    // The individual operator light levels have no Creative slots.
+    let lights = (0..16).map(|level| item_art::material_stack(Block::light(level, false)));
+    let stacks = rustcraft_survival::ITEMS
+        .iter()
+        .map(|item| Stack::one(item.id))
+        .chain(rustcraft_survival::creative::variants())
+        .chain(lights);
+    let mut seen = std::collections::BTreeSet::new();
+    for stack in stacks {
+        let (id, meta) = (stack.id, stack.meta);
+        if !matches!(grip(Some(stack)), Grip::Panel)
+            || !item_art::model_block(stack).is_some_and(avatars::portable_cutout)
+            || !seen.insert((id, meta))
+        {
+            continue;
+        }
+        for (width, height) in [(448, 252), (320, 240), (144, 256), (448, 192)] {
+            let aspect = width as f32 / height as f32;
+
+            let mut mesh = Vec::new();
+            Equip::default()
+                .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
+                .vertices(&mut mesh);
+            let tile = crate::terrain::tile_index(mesh[0].tile);
+            let (image, slot) = sheets.face(tile);
+
+            let start = Vec3::from(mesh[5].pos);
+            let across = (Vec3::from(mesh[2].pos) - start) / 16.;
+            let down = (Vec3::from(mesh[0].pos) - start) / 16.;
+            let painted =
+                |x: u32, y: u32| image[(slot % 16 * 16 + x, slot / 16 * 16 + y)][3] >= 128;
+            // A disconnected leaf can lie entirely offscreen. Trace
+            // pixel centers on the two visible edges through the same
+            // perspective transform as the hand shader.
+            let to_face = glam::Mat3::from_cols(across, down, start).inverse();
+            let touches = |x: i32, y: i32| {
+                let u = (x as f32 + 0.5) / width as f32;
+                let v = (y as f32 + 0.5) / height as f32;
+                let p = to_face * Vec3::new((u - 0.5) * aspect, 0.5 - v, -0.8);
+                let uv = p.truncate() / p.z;
+                uv.cmpge(Vec2::ZERO).all()
+                    && uv.cmplt(Vec2::splat(16.)).all()
+                    && painted(uv.x as u32, uv.y as u32)
             };
-            for aspect in [16. / 9., 4. / 3., 9. / 16., 21. / 9.] {
-                let mut mesh = Vec::new();
-                Equip::default()
-                    .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
-                    .vertices(&mut mesh);
-                let tile = crate::terrain::tile_index(mesh[0].tile);
-                let (image, row) = if let Some(index) = crate::textures::canopy::index(tile) {
-                    (&plants, index / 16)
-                } else if tile >= crate::textures::variants::START {
-                    (&variants, 0)
-                } else {
-                    (&atlas, tile / 16)
-                };
-                let start = Vec3::from(mesh[5].pos);
-                let across = (Vec3::from(mesh[2].pos) - start) / 16.;
-                let down = (Vec3::from(mesh[0].pos) - start) / 16.;
-                let mut visible = 0;
-                for y in 0..16 {
-                    for x in 0..16 {
-                        if image[(tile % 16 * 16 + x, row * 16 + y)][3] < 128 {
-                            continue;
-                        }
-                        let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
-                        let screen =
-                            Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
-                        if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
-                            visible += 1;
-                        }
+            assert!(
+                (0..width).any(|x| touches(x, height - 1))
+                    || (0..height).any(|y| touches(width - 1, y)),
+                "{id}:{meta} misses the rim at {width}×{height}"
+            );
+
+            let mut visible = 0;
+            let mut edge = 0_f32;
+            for y in 0..16 {
+                for x in 0..16 {
+                    if !painted(x, y) {
+                        continue;
+                    }
+                    let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
+                    let screen = Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
+                    // Transparent margins cannot anchor a cutout. Use
+                    // painted texel centers, including those beyond the crop.
+                    edge = edge.max(screen.max_element());
+                    if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
+                        visible += 1;
                     }
                 }
-                assert!(
-                    visible >= 8,
-                    "{id}:{meta} at {aspect} has only {visible} visible texels"
-                );
             }
+            assert!(edge >= 1., "{id}:{meta} detached at {aspect} ({edge})");
+            assert!(
+                visible >= 8,
+                "{id}:{meta} at {aspect} has only {visible} visible texels"
+            );
         }
     }
+    assert!(seen.contains(&(158, 4)) && seen.contains(&(4390, 16)));
 }
 
 fn rod(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, width: f32, color: [f32; 3]) {
@@ -277,55 +350,140 @@ fn rod(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, width: f32, color: [f32; 3]) {
     }
 }
 
-fn crossbow(out: &mut Vec<Vertex>, pose: Option<u8>, ready: bool) {
+#[test]
+fn crossbow_keeps_its_load_in_the_slot_and_on_the_rail() {
+    use rustcraft_survival::{
+        alchemy::{SPECTRAL, TIPPED},
+        fireworks::ROCKET,
+    };
+    let mut icons = std::collections::HashSet::new();
+    let mut models = std::collections::HashSet::new();
+    // Normal, spectral and water-coated arrows, then a plain rocket.
+    for (bits, id) in [
+        (1 << 19, 262),
+        (2 << 19, SPECTRAL),
+        (3 << 19, TIPPED),
+        (3 << 11, ROCKET),
+    ] {
+        let stack = Stack::checked(532, bits, 1).unwrap();
+        let ammo = stack.loaded_arrow().unwrap();
+        assert_eq!(ammo.id, id);
+        let icon = item_art::painted_item(stack).unwrap_or_else(|| {
+            let [x, y] = item_art::sprite_origin(stack);
+            image::imageops::crop_imm(item_art::sprite_sheet(), x, y, 16, 16).to_image()
+        });
+        assert!(icons.insert(icon.into_raw()));
+        let mut mesh = Vec::new();
+        crossbow(&mut mesh, None, Some(ammo));
+        assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
+        assert!(
+            models.insert(
+                mesh.into_iter()
+                    .map(|v| v.color.map(f32::to_bits))
+                    .collect::<Vec<_>>()
+            )
+        );
+    }
+}
+
+fn crossbow(out: &mut Vec<Vertex>, pose: Option<u8>, ammo: Option<Stack>) {
+    let ready = ammo.is_some();
     let draw = if ready { 1. } else { super::windup(pose) };
-    let walnut = [0.47, 0.24, 0.12];
-    let steel = [0.40, 0.49, 0.56];
-    let brass = [0.93, 0.65, 0.27];
+    let walnut = [0.52, 0.27, 0.12];
+    let leather = [0.28, 0.13, 0.10];
+    let steel = [0.37, 0.47, 0.56];
+    let brass = [0.95, 0.64, 0.22];
     let edge = Vec3::new(0., 1., -10.);
     let nock = Vec3::new(0., 2., -7.6 + 7. * draw);
-    rod(out, Vec3::new(0., 0., 4.), edge, 0.88, walnut);
+    let butt = Vec3::new(0., 0., 4.);
+    let forward = (edge - butt).normalize();
+    rod(out, butt, edge, 0.86, walnut);
+    rod(out, butt, butt + forward * 0.62, 0.94, leather);
+    rod(out, butt + forward * 0.6, butt + forward, 0.91, brass);
+    rod(out, Vec3::new(0., -2.2, 0.45), Vec3::Y, 0.77, leather);
     rod(
         out,
-        Vec3::new(0., -2., 0.),
-        Vec3::Y,
-        0.81,
-        [0.31, 0.16, 0.10],
+        Vec3::new(0., 0.3, -1.15),
+        Vec3::new(0., 1., -1.15),
+        0.91,
+        brass,
     );
-    rod(out, -Vec3::Z, Vec3::Y - Vec3::Z, 0.95, brass);
+
+    // The bolt rides between raised rails. The limbs flex back and
+    // inwards as the string is drawn onto the lock.
     for sign in [-1., 1.] {
-        let arc = Vec3::new(5.2 * sign, 1., -9.5 + draw);
-        let tip = Vec3::new((9. - draw) * sign, 1.8, -7.6 + draw * 2.);
-        rod(out, edge, arc, 0.58, steel);
-        rod(out, arc, tip, 0.46, steel);
-        rod(out, arc.lerp(tip, 0.8), tip, 0.52, brass);
-        rod(out, tip, nock, 0.09, [0.84, 0.81, 0.73]);
+        let guide = Vec3::new(sign * 0.56, 0.71, 0.);
+        rod(out, guide + Vec3::Z, guide + edge, 0.19, [0.24, 0.18, 0.16]);
+        let arc = Vec3::new(5.1 * sign, 1.25, -9.55 + draw);
+        let z = -7.6 + draw * 2.;
+        let dx = (81. - (nock.z - z).powi(2)).sqrt();
+        let tip = Vec3::new(dx * sign, 1.8, z);
+        rod(out, edge, arc, 0.56, steel);
+        rod(out, arc, tip, 0.43, steel);
+        rod(out, edge.lerp(arc, 0.18), edge.lerp(arc, 0.29), 0.59, brass);
+        rod(out, arc.lerp(tip, 0.79), tip, 0.5, brass);
+        rod(out, tip, nock, 0.095, [0.93, 0.88, 0.76]);
     }
-    if ready {
-        let base = out.len();
-        avatars::projectiles::nocked_arrow(out, Vec3::ZERO);
-        let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
-        for v in &mut out[base..] {
-            v.pos = (nock + turn * Vec3::from(v.pos)).to_array();
+
+    if let Some(ammo) = ammo {
+        avatars::projectiles::on_rail(out, nock, ammo);
+    }
+}
+
+// Intersect the circle about the elbow with the one about the nock.
+// Both the outer limb and its half of the string retain their lengths.
+fn bow_limb(elbow: Vec3, nock: Vec3, sign: f32) -> (Vec3, Vec3) {
+    let length_sq = 2.5 * 2.5 + 4.3 * 4.3;
+    let reach = (nock - elbow).length();
+    let axis = (nock - elbow) / reach;
+    let side = Vec3::new(-axis.y, axis.x, 0.) * sign;
+    let along = (length_sq - 9.5 * 9.5 + reach * reach) / (2. * reach);
+    let height = (length_sq - along * along).sqrt();
+    let tip = elbow + axis * along + side * height;
+    let tangent = (tip - elbow).normalize();
+    let bend = elbow.lerp(tip, 0.52) + Vec3::new(-tangent.y, tangent.x, 0.) * sign * 0.38;
+    (bend, tip)
+}
+
+#[test]
+fn bow_string_stays_taut_through_the_full_draw() {
+    for step in 0..=20 {
+        let nock = Vec3::X * (3.2 + 7.5 * step as f32 / 20.);
+        for sign in [-1., 1.] {
+            let elbow = Vec3::new(0.7, sign * 5.2, 0.);
+            let (bend, tip) = bow_limb(elbow, nock, sign);
+            assert!((tip.distance(nock) - 9.5).abs() < 1e-5);
+            assert!((tip.distance_squared(elbow) - 24.74).abs() < 2e-5);
+            assert!(tip.y.abs() > bend.y.abs() && bend.y.abs() > 5.2);
         }
     }
 }
 
 fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
     let draw = f32::from(pose.unwrap_or(1).saturating_sub(1).min(20)) / 20.;
-    let mut segment = |a, b, width, color| rod(out, a, b, width, color);
-    let wood = [0.72, 0.44, 0.19];
-    let string = [0.84, 0.81, 0.73];
+    let oak = [0.72, 0.39, 0.15];
+    let horn = [0.34, 0.15, 0.105];
+    let brass = [0.96, 0.71, 0.27];
     let nock = Vec3::X * (3.2 + draw * 7.5);
     for sign in [-1., 1.] {
-        let mid = Vec3::new(0.5, sign * 5.5, 0.);
-        let tip = Vec3::new(3.2 + draw * 1.5, sign * (9.5 - draw), 0.);
-        segment(Vec3::ZERO, mid, 0.64, wood);
-        segment(mid, tip, 0.5, wood);
-        segment(mid.lerp(tip, 0.82), tip, 0.55, [0.39, 0.23, 0.14]);
-        segment(tip, nock, 0.1, string);
+        let elbow = Vec3::new(0.7, sign * 5.2, 0.);
+        let (bend, tip) = bow_limb(elbow, nock, sign);
+        rod(out, Vec3::ZERO, elbow, 0.59, oak);
+        rod(out, elbow, bend, 0.5, [0.82, 0.49, 0.21]);
+        rod(out, bend, tip, 0.4, oak);
+        rod(out, bend.lerp(tip, 0.68), tip, 0.46, horn);
+        rod(out, elbow * 0.34, elbow * 0.46, 0.7, brass);
+        rod(out, tip, nock, 0.1, [0.94, 0.89, 0.78]);
     }
-    segment(-Vec3::Y * 1.7, Vec3::Y * 1.7, 0.77, [0.31, 0.19, 0.12]);
+    rod(out, -Vec3::Y * 1.84, Vec3::Y * 1.84, 0.76, horn);
+    rod(
+        out,
+        -Vec3::Y * 0.46,
+        Vec3::Y * 0.46,
+        0.79,
+        [0.49, 0.22, 0.13],
+    );
+
     if pose.is_some() {
         avatars::projectiles::nocked_arrow(out, nock);
     }
@@ -372,7 +530,8 @@ fn firework_stars_keep_their_crafted_pigments_in_slots_hands_and_world_models() 
     );
     let mut ground = Vec::new();
     avatars::miniature(&mut ground, [0.; 3], 0., faded.public_cargo());
-    for [r, g, b] in [[114, 79, 102], item_art::DYES[0]] {
+    let purple = std::array::from_fn(|i| item_art::DYES[14][i].midpoint(item_art::DYES[11][i]));
+    for [r, g, b] in [purple, item_art::DYES[0]] {
         assert!(icon.pixels().any(|p| p.0 == [r, g, b, 255]));
         let rgb = [r, g, b].map(|n| f32::from(n) / 255.);
         assert!(hand.iter().any(|v| v.color == rgb));

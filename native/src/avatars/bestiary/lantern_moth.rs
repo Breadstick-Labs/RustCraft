@@ -14,9 +14,11 @@ pub(super) fn draw(m: &mut Model) {
     for s in [-1, 1] {
         m.part(face, [s * 4, 19, -12], [3, 5, 2], COAL);
         m.part(face, [s * 4, 20, -13], [1, 2, 1], SHELL);
+        let feeler = m.vertices.len();
         m.part(face, [s * 3, 24, -10], [2, 4, 2], 0x704453);
         m.part(face, [s * 5, 27, -11], [3, 4, 2], 0x704453);
-        m.part(face, [s * 7, 29, -12], [3, 3, 3], 0xffb438);
+        m.part(face, [s * 7, 29, -12], [2, 3, 2], 0xffb438);
+        m.tilt(feeler, [s * 3, 22, -10], [-14, 0, -s * 16]);
 
         let root = wing([s * 6, 20, 0]);
         let wrist = Joint(108 + u8::from(s > 0), root.1);
@@ -24,6 +26,7 @@ pub(super) fn draw(m: &mut Model) {
         m.part(wrist, [s * 21, 20, -5], [12, 2, 20], 0x376478);
         m.part(wrist, [s * 29, 20, -6], [4, 2, 14], 0x323450);
         m.part(root, [s * 10, 19, 9], [10, 2, 8], 0xb9605f);
-        m.part(wrist, [s * 19, 19, 10], [8, 2, 10], 0xe98c61);
+        m.part(wrist, [s * 19, 19, 10], [8, 1, 11], 0xe98c61);
+        m.part(wrist, [s * 18, 19, 16], [3, 1, 7], 0x8e3e54);
     }
 }

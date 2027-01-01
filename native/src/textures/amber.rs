@@ -60,9 +60,9 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
         [220, 112, 31],
         [193, 92, 26],
         [56, 31, 87],
-        [246, 213, 130],
-        [230, 195, 224],
-        [168, 224, 171],
+        [248, 230, 180],
+        [231, 209, 229],
+        [204, 235, 195],
         [88, 94, 91],
         [48, 43, 59],
     ][finish(id).unwrap()]
@@ -71,92 +71,80 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 fn palette(kind: usize) -> [u32; 8] {
     match kind {
         0..=2 => [
-            0x742a12, 0x9a3814, 0xb94b13, 0xd45b13, 0xe9731c, 0xf48b25, 0xffa73c, 0xffcb64,
+            0x803110, 0x9b3710, 0xb94e14, 0xcb5615, 0xe36b1a, 0xf58622, 0xff9e30, 0xffc04a,
         ],
 
         3 => [
-            0x100d20, 0x1b142f, 0x281c42, 0x392553, 0x57258a, 0x8f39dc, 0xc260ff, 0xe694ff,
-        ],
-
-        4 => [
-            0xcb852d, 0xe6a53f, 0xf5c957, 0xffdf79, 0xffeb98, 0xfff2b8, 0xffface, 0xfffeea,
-        ],
-
-        5 => [
-            0x9969a1, 0xbb8cbd, 0xdaa6d3, 0xe7c0e4, 0xf6d6ed, 0xffe4f2, 0xffeff9, 0xfffaff,
-        ],
-
-        6 => [
-            0x3c9160, 0x64b675, 0x8ed790, 0xa5e9aa, 0xbff2bc, 0xd6f9cf, 0xe4ffde, 0xf5ffef,
+            0x070510, 0x100a1b, 0x1b1230, 0x311755, 0x4c1987, 0x741fce, 0xa32dfe, 0xc45fff,
         ],
 
         7 => [
-            0x191b26, 0x2a2c37, 0x3b3e48, 0x50535a, 0x255352, 0x797e69, 0xadb098, 0xdad8b8,
+            0x1e1e23, 0x303034, 0x403f42, 0x535257, 0x344e4d, 0x858875, 0xb2b59e, 0xd2d4bb,
         ],
 
-        _ => [0x201c2a, 0x312c3e, 0x494056, 0x62576f, 0x968aa3, 0, 0, 0],
+        _ => [0x251f30, 0x332d42, 0x463a55, 0x64566f, 0x847b93, 0, 0, 0],
     }
 }
 
 // Three amber notches sunk into a forked bough. The lip catches light
 // along the cut, leaving a dark channel around the inlay.
 const BOUGH: [&[u8; 16]; 16] = [
-    b"2222222222222222",
-    b"2555555444555552",
-    b"2511111111111452",
-    b"2513443113443152",
-    b"2513512332153152",
-    b"2413000110003142",
-    b"2413066106603142",
-    b"2413211001123142",
-    b"2513410660143152",
-    b"2513531001343152",
-    b"2513345115433152",
-    b"2513335115333152",
-    b"2413344114433142",
-    b"2411111111111142",
-    b"2444444555444442",
+    b"3333222233322233",
+    b"3656555556656562",
+    b"3501112211113152",
+    b"3513566555432152",
+    b"3516211111254152",
+    b"3512101220213152",
+    b"3514577635764152",
+    b"3513546435442152",
+    b"3512165446253152",
+    b"3511353446212152",
+    b"3516615442164152",
+    b"3512565336542152",
+    b"3512234553213152",
+    b"3511111221111152",
+    b"3556666555655542",
     b"2222222222222222",
 ];
 
 // Irregular pools of hardened sap with a light rim inside each pocket.
 const SAP: [&[u8; 16]; 16] = [
-    b"4332112444331124",
-    b"5224555543225555",
-    b"5225766542257654",
-    b"4225544322245533",
-    b"3254433215533322",
-    b"3255432577652244",
-    b"3223224555443356",
-    b"2555223444322576",
-    b"5775422223222544",
-    b"4444325566255433",
-    b"3322325775465432",
-    b"2255524544343245",
-    b"2576533433222236",
-    b"4544333222555544",
-    b"4332255532576543",
-    b"5442256542444355",
+    b"4654444554463355",
+    b"4421435444552154",
+    b"4453544421521444",
+    b"3745344532436435",
+    b"5452154635542144",
+    b"3215555525543633",
+    b"5445553214547624",
+    b"6244665345455333",
+    b"3444743325542134",
+    b"4454621345424445",
+    b"5632414555543445",
+    b"5551443467654455",
+    b"4424543575445434",
+    b"3447624453155343",
+    b"4554535221421443",
+    b"3552414444344333",
 ];
 
 // A split follows the dark planes of the rock and beads up in two places.
 const RIFT: [&[u8; 16]; 16] = [
-    b"1122211100115421",
-    b"2211100012314511",
-    b"3110332233100412",
-    b"1001233555422233",
-    b"0144456434543311",
-    b"4554412201455444",
-    b"4215511000112245",
-    b"2116722331121101",
-    b"1014211100244001",
-    b"3110011034456432",
-    b"3321122443216511",
-    b"1123445211104510",
-    b"0422651100334621",
-    b"5544511232212724",
-    b"3420111222111413",
-    b"1100332110004511",
+    b"0111221100011211",
+    b"3021211043012234",
+    b"2311100345100112",
+    b"0451001574101010",
+    b"1172113411101230",
+    b"0032345212002353",
+    b"0001542100112442",
+    b"1100711101000101",
+    b"2342312234411022",
+    b"0100200146253111",
+    b"1101411025134100",
+    b"0145621002014110",
+    b"0224510222203212",
+    b"3001411235101454",
+    b"1002110562110124",
+    b"0102234311000011",
 ];
 
 fn relief(kind: usize, face: u32, x: u32, y: u32) -> usize {
@@ -166,13 +154,15 @@ fn relief(kind: usize, face: u32, x: u32, y: u32) -> usize {
         if brick_mortar(x, y) {
             return usize::from((u + 3 * face) % 8 > 1);
         }
-        let glaze = (u + brick * 2) % 8 < 3;
+        let resin = SAP[y as usize][((x + 2 * face) % 16) as usize] - b'0';
         return match (u % 8, y % 4) {
-            (1, 1..=2) | (_, 1) => 5 + usize::from(glaze),
-            (7, _) | (_, 3) => 2 + usize::from(brick == 0),
-            _ => 3 + usize::from(brick != 1) + usize::from(glaze),
+            (1, 1..=2) | (_, 1) => 5 + usize::from(resin >= 6),
+            (7, _) | (_, 3) => 2 + usize::from(resin >= 4),
+            _ if resin == 7 => 7,
+            _ => 3 + usize::from(brick != 1) + usize::from(resin > 4),
         };
     }
+
     let shade = if kind == 0 {
         BOUGH[y as usize][x as usize]
     } else {
@@ -186,42 +176,29 @@ fn relief(kind: usize, face: u32, x: u32, y: u32) -> usize {
     usize::from(shade) + usize::from(lifted)
 }
 
-fn light(x: u32, y: u32, face: u32, kind: usize) -> usize {
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    if face != 0 {
-        // Rounded ends with an uneven pearl ring around the hot center.
-        let radius = (7 - u) * (7 - u) + (7 - v) * (7 - v);
-        let lip = (x + 2 * y + 4 * face + kind as u32) % 13;
-        return match radius {
-            0..=13 => 7,
-            14..=29 => 5 + usize::from(lip < 5),
-            30..=42 => 6,
-            43..=57 => 3 + usize::from(lip < 6),
-            58..=74 => 2,
-            _ => 1,
-        };
-    }
-    // Tapered streaks run parallel to the long axis. A distinct sequence
-    // in each color keeps adjacent lamps from repeating the same highlights.
-    let tip = [0, 2, 4, 3, 1, 5, 3, 2, 4, 4, 1, 2, 5, 3, 1, 0][(x as usize + kind * 3) % 16];
-    let depth = v + tip;
-    let band = match depth {
-        0..=2 => 1,
-        3..=4 => 2,
-        5..=6 => 4,
-        7..=9 => 5,
-        _ => 6,
+fn surface(kind: usize, face: u32, x: u32, y: u32) -> Rgba<u8> {
+    static LIGHTS: super::Sheet =
+        super::Sheet::new(include_bytes!("../../assets/classic/froglights.png"), 3, 3);
+    let (shade, alpha) = match kind {
+        0..=3 => (relief(kind, face, x, y), 255),
+        // Each row is a long side and two softly rounded ends. The
+        // horizontal crop below uses the same grain as the upright face.
+        4..=6 => return Rgba(LIGHTS.pixel(3 * (kind as u32 - 4) + face, x, y)),
+        7 => (braces(x, y, face), 255),
+        _ => glass(x, y, face),
     };
-    match u {
-        0 => usize::from(v > 2),
-        1 => band.min(3),
-        _ => band + usize::from(tip == 5),
-    }
+    let [_, r, g, b] = palette(kind)[shade].to_be_bytes();
+    Rgba([r, g, b, alpha])
 }
 
 fn braces(x: u32, y: u32, face: u32) -> usize {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let slate = 1 + usize::from(!(x / 4 + y / 2 + face).is_multiple_of(3));
+    let slate = match super::quarry::slate(face, x, y)[0] {
+        0..=48 => 1,
+        49..=69 => 2,
+        _ => 3,
+    };
+
     if face != 0 {
         return match (u, v) {
             (0..=2, 0..=2) => {
@@ -240,28 +217,42 @@ fn braces(x: u32, y: u32, face: u32) -> usize {
         };
     }
     match (u, v) {
-        (0..=1, _) | (2..=3, 2..=4) | (4, 3) => match (u, v) {
-            (0, _) | (_, 4) => 5,
-            (_, 2) | (1, 0) => 7,
-            _ => 6,
-        },
-        (2..=4, 5) | (2, 6..=7) => 4,
-        (3, 6..=7) | (_, 0) => 0,
-        (_, 1) | (_, 6) if u >= 4 => 3,
+        // A fitted bone socket interrupted by two dark bindings.
+        (0..=2, 0..=2) if (x + 2 * y) % 5 == 1 && u == 2 => 5,
+        (0..=2, 0..=2) => {
+            if u == 1 || v == 0 {
+                7
+            } else {
+                6
+            }
+        }
+        (3, 0..=2) | (0..=2, 3) | (3, 4) => 5,
+        (0..=2, 4) => 4,
+        (0, 5..=7) => 5,
+        (1, 5..=7) => {
+            if (x + y).is_multiple_of(5) {
+                5
+            } else {
+                6
+            }
+        }
+        (2, 5) => 5,
+        (2, 6..=7) | (_, 0) => 0,
+        (_, 1) if u >= 4 => 3,
         _ => slate,
     }
 }
 
 fn glass(x: u32, y: u32, face: u32) -> (usize, u8) {
-    let border = x.min(15 - x).min(y.min(15 - y));
+    let edge = x.min(15 - x).min(y.min(15 - y));
+    if edge == 0 {
+        return if x == 0 || y == 0 { (2, 189) } else { (1, 203) };
+    }
     let sum = x + y;
-    let reflection = 7 + face;
-    match border {
-        0 => (1 + usize::from((x + y + face) % 11 < 4), 215),
-        1 if (x + y + face) % 12 < 4 => (3, 165),
-        2.. if sum == reflection || sum == reflection + 14 => (4, 164),
-        3.. if sum == reflection + 2 => (3, 142),
-        _ => (0, 104),
+    match (x, y) {
+        (2..=4, _) if sum == 6 + face => (4, 161),
+        (11..=12, _) if sum == 24 - face => (3, 146),
+        _ => (0, 111),
     }
 }
 
@@ -272,17 +263,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             let slot = 3 * kind as u32 + face;
             let look = is_original_face(pack, parent, face);
 
-            let colors = palette(kind);
             for y in 0..16 {
                 for x in 0..16 {
-                    let (shade, alpha) = match kind {
-                        0..=3 => (relief(kind, face, x, y), 255),
-                        4..=6 => (light(x, y, face, kind), 255),
-                        7 => (braces(x, y, face), 255),
-                        _ => glass(x, y, face),
-                    };
-                    let [_, r, g, b] = colors[shade].to_be_bytes();
-                    let mut pixel = Rgba([r, g, b, alpha]);
+                    let mut pixel = surface(kind, face, x, y);
+
                     if !look {
                         let tile = parent * 3 + face;
                         let chip = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];

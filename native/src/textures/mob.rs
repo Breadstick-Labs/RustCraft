@@ -12,11 +12,11 @@ pub(crate) struct Skin {
     pub name: &'static str,
     pub origin: [u32; 2],
     pub size: (u32, u32),
+    pub cutouts: bool,
     slots: Range<usize>,
 }
 
 pub(crate) struct Catalog {
-    pub cutouts: bool,
     png: &'static [u8],
     slots: OnceLock<Box<[u8]>>,
     compressed: &'static [u8],
@@ -114,7 +114,8 @@ pub(crate) fn custom(dir: &std::path::Path) -> Result<(Arc<RgbaImage>, bool), St
     if files.is_empty() {
         return Err("no mob PNGs in this directory".into());
     }
-    let mut cutouts = catalog.cutouts;
+    // Built-in cutouts are already handled by the corresponding herd.
+    let mut cutouts = false;
     let mut page = builtin();
     let scratch = Arc::make_mut(&mut page);
     debug_assert_eq!(scratch.width(), codec::SIDE);
@@ -125,7 +126,7 @@ pub(crate) fn custom(dir: &std::path::Path) -> Result<(Arc<RgbaImage>, bool), St
             if !opaque {
                 return Err(format!("{name}: empty skin"));
             }
-            cutouts |= clear && skin.name != "Dragon";
+            cutouts |= clear && !skin.cutouts && skin.name != "Dragon";
         }
         codec::apply(scratch, skin.origin, codec::MATERIALS[order], &png)
             .map_err(|e| format!("{name}: {e}"))?;
@@ -203,6 +204,25 @@ mod tests {
     }
 
     #[test]
+    fn cutouts_are_classified_from_mapped_texels_on_each_skin() {
+        let page = catalog();
+        let pixels = builtin();
+        for skin in page.skins {
+            let [x, y] = skin.origin;
+            let local =
+                image::imageops::crop_imm(&*pixels, x, y, skin.size.0, skin.size.1).to_image();
+            assert_eq!(
+                coverage(&local, skin, page),
+                (true, skin.cutouts),
+                "{}",
+                skin.name
+            );
+        }
+        assert!(page.skin("Skeleton").unwrap().cutouts);
+        assert!(!page.skin("Cow").unwrap().cutouts);
+    }
+
+    #[test]
     fn a_dab_on_the_unused_half_of_a_sail_cannot_hide_the_dragon() {
         use crate::avatars::rig::uv;
         {
@@ -229,7 +249,7 @@ mod tests {
                 .join("assets/mobs")
                 .join(dir);
             let (loaded, cutouts) = custom(&path).unwrap();
-            assert_eq!(cutouts, catalog().cutouts);
+            assert!(!cutouts, "the original sheets need no additional cutouts");
             assert!(loaded.as_raw() == builtin().as_raw());
         }
     }

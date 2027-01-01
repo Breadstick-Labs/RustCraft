@@ -139,22 +139,11 @@ impl Wardrobe {
             match crate::terrain::tile_index(face[0].tile) {
                 400 => Some(self.texture.id()),
                 480 => Some(sprites),
+                // A miniature keeps its material flag across every atlas
+                // bank. Plain colored cuboids use the all-ones sentinel.
                 tile if tile < 400
-                    || crate::textures::glaze::decode(tile).is_some()
-                    || crate::textures::timber::index(tile).is_some()
-                    || crate::textures::canopy::index(tile).is_some()
-                    || crate::textures::masonry::index(tile).is_some()
-                    || crate::textures::quarry::index(tile).is_some()
-                    || crate::textures::forge::index(tile).is_some()
-                    || crate::textures::earth::index(tile).is_some()
-                    || crate::textures::pots::index(tile).is_some()
-                    || crate::textures::flora::index(tile).is_some()
-                    || crate::textures::resources::index(tile).is_some()
-                    || crate::textures::chain::index(tile).is_some()
-                    || crate::textures::ores::index(tile).is_some()
-                    || crate::textures::prism::index(tile).is_some()
-                    || crate::textures::finishes::index(tile).is_some()
-                    || crate::terrain::stonecutter::index(tile).is_some() =>
+                    || (face[0].tile != u32::MAX
+                        && face[0].tile & crate::terrain::MINIATURE != 0) =>
                 {
                     material_block(face, hand).map(|b| b.texture)
                 }
@@ -223,7 +212,7 @@ impl Wardrobe {
                     }
                     mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
                 } else if material.is_none() {
-                    let [red, green, blue] = face[0].color.map(|x| (255. * x) as u8);
+                    let [red, green, blue] = face[0].fallback_color().map(|x| (255. * x) as u8);
                     let color = egui::Color32::from_rgb(red, green, blue);
                     let start = mesh.vertices.len() as u32;
                     for p in points {
@@ -279,7 +268,7 @@ fn inventory_draws_equipped_panels_from_the_shared_sprite_sheet() {
 }
 
 #[test]
-fn glazed_and_logic_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
+fn equipped_materials_keep_their_slot_faces_and_crops() {
     let ctx = egui::Context::default();
     let outfit = Wardrobe::new(&ctx, super::ranger());
     crate::item_art::install(&ctx, &crate::textures::original());
@@ -289,12 +278,22 @@ fn glazed_and_logic_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
         meta,
         count: 1,
     });
-    for held in glazed.chain((4394..=4400).map(Stack::one)) {
+    // Signs, hive, copper bulb, piglin head and the newer wood page.
+    let models =
+        [(63, 0), (68, 0), (237, 0), (4163, 0), (4322, 0), (5, 7)].map(|(id, meta)| Stack {
+            meta,
+            ..Stack::one(id)
+        });
+    for held in glazed.chain((4394..=4400).map(Stack::one)).chain(models) {
         let block = crate::item_art::item_pose(
             rustcraft_voxel::Block::from_item(held.id, held.meta).unwrap(),
         );
         let faces = crate::item_art::block_icon(&ctx, block).unwrap();
-        let total = if held.id >= 4398 { 3 } else { 4 };
+        let total = match held.id {
+            235 | 4394..=4397 => 4,
+            4322 => 5,
+            _ => 3,
+        };
         let frame = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 outfit.inventory(ui, egui::vec2(192., 256.), [0; 4], Some(held), None);
@@ -306,11 +305,26 @@ fn glazed_and_logic_blocks_keep_their_icon_faces_in_the_equipped_portrait() {
                 && mesh.texture_id == faces.texture
             {
                 for v in &mesh.vertices {
-                    assert!((0..total).any(|turn| faces.uv(turn, 0., 0., 16., 16.).contains(v.uv)));
+                    if block.is_sign() {
+                        // The writing surface occupies the top half of the board.
+                        let mut crop = faces.uv(3, 0., 0., 16., 16.);
+                        crop.max.y = crop.center().y;
+                        assert!(
+                            crop.expand(f32::EPSILON).contains(v.uv),
+                            "{held:?} {:?}",
+                            v.uv
+                        );
+                    } else {
+                        assert!(
+                            (0..total).any(|turn| faces.uv(turn, 0., 0., 16., 16.).contains(v.uv)),
+                            "{held:?} {:?}",
+                            v.uv
+                        );
+                    }
                 }
                 count += mesh.indices.len();
             }
         }
-        assert!(count >= 6);
+        assert!(count >= 6, "{held:?} has no textured faces");
     }
 }

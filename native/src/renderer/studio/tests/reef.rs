@@ -122,3 +122,45 @@ fn reef_states_and_items_under_classic_and_replacement_packs() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a WGPU adapter"]
+fn studio_water_shows_both_currents_and_clears_the_previous_column() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::scene(state.clone(), &Art::default());
+    let target = export::Readback::new(&state, [256, 256]);
+    let mut phases = std::collections::HashSet::new();
+    for tick in [0, 3, 6, 9] {
+        let mut render = |b| -> Result<RgbaImage> {
+            let frame = target.scene(&state, |to| {
+                stage.render(
+                    to,
+                    None,
+                    View::Model,
+                    Controls {
+                        state: Some(b),
+                        tick,
+                        ..Default::default()
+                    },
+                )
+            })?;
+            assert_eq!(stage.world.loaded_block([8, Y, 8]), Some(Block::Air));
+            Ok(frame)
+        };
+        let plain = render(Block::Water)?;
+        for b in [Block::BubbleColumn, Block::BubbleColumnDown] {
+            let active = render(b)?;
+            let pixels = active
+                .pixels()
+                .zip(plain.pixels())
+                .enumerate()
+                .filter_map(|(i, (a, b))| (a != b).then_some(i))
+                .collect::<Vec<_>>();
+            assert!(!pixels.is_empty(), "{b:?} at {tick}");
+            assert!(phases.insert(pixels));
+            save(&active, &format!("{b:?}-{tick}"))?;
+        }
+        assert!(plain == render(Block::Water)?);
+    }
+    Ok(())
+}

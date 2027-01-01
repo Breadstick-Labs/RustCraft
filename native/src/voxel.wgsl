@@ -192,7 +192,7 @@ fn archer_arm(p: vec3<f32>, joint: u32, turn: f32, height: f32, hand: vec3<f32>)
     return start + x*d.x + bone*(d.y/len) + cross(x, y)*d.z;
 }
 
-fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32, chant: f32, release_y: f32) -> vec3<f32> {
+fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f32, chant: f32, caster: bool) -> vec3<f32> {
     let drawing = pose == 3u && chant == 0.;
     let lift = smoothstep(0., select(1., 0.42, drawing), pull);
     let tension = select(0., smoothstep(0.34, 1., pull), drawing);
@@ -209,7 +209,7 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
         return archer_turn(hip + archer_tilt(p - hip, gait), turn * 0.48);
     }
 
-    let eye = vec3(0., release_y, 0.);
+    let eye = vec3(0., select(1.64, 1.5575, caster), 0.);
     let rest = vec3(0.3125, 0.5625, 0.);
     let aim = clamp(pitch, -1.18, 1.18);
     let angle = aim * lift;
@@ -227,13 +227,16 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
     // attached to its wrist throughout, with neither tension nor a nock.
     let raise = smoothstep(0., 0.58, chant);
     let palm = vec3(0.79,1.60+0.11*chant,-0.19);
-    let grip = mix(ready,palm,raise);
+    // Bring the clasped sleeves apart before the draw. An idle
+    // illusionist stows the bow until the wrists part.
+    let unfold = select(1., smoothstep(0., 0.21, max(pull, chant)), caster);
+    let grip = mix(vec3(0.055, 0.99, -0.29), mix(ready, palm, raise), unfold);
     let nock = grip + archer_tilt(vec3(-0.07*tension, 0.10*tension, 0.125 + (0.335 - 0.17*high)*tension), angle);
-    let low = vec3(-0.3125, 0.573, -0.08 - 0.16*stride);
+    let low = mix(vec3(-0.055, 0.99, -0.29), vec3(-0.3125, 0.573, -0.08 - 0.16*stride), unfold);
     let fingers = mix(mix(low, nock, smoothstep(0., 0.21, pull)),palm*vec3(-1.,1.,1.),raise);
     if joint == 73u {
         if !drawing { return grip; }
-        return fingers + archer_tilt(p*32. - vec3(0., 32., 0.), angle);
+        return fingers + unfold * archer_tilt(p*32. - vec3(0., 32., 0.), angle);
     }
     if joint >= 74u {
         var wrist = grip;
@@ -243,7 +246,7 @@ fn archer(p: vec3<f32>, joint: u32, pose: u32, stride: f32, pull: f32, pitch: f3
         }
         return archer_arm(p, joint, turn, height, wrist);
     }
-    let d = p - rest;
+    let d = (p - rest) * unfold;
     let t = abs(d.y) / 0.46875;
     if joint == 70u || joint == 71u {
         let tip = grip + archer_tilt(vec3(0., sign(d.y)*0.46875, 0.125 + 0.09*tension), angle);
@@ -382,7 +385,7 @@ fn watch(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32) -> vec3<
 // Both hands derive from the same grip and track as the weapon. Solve
 // the elbow after mirroring, preserving triangle winding on lefties.
 fn raider(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
-          left: bool, boar: bool, pose: u32, t: f32) -> vec3<f32> {
+          left: bool, boar: bool, axe: bool, pose: u32, t: f32) -> vec3<f32> {
     // Same dominant side as the soldier grip when a raider swaps gear.
     let hand = select(-1., 1., left);
     let arm = (j & 3u);
@@ -401,7 +404,19 @@ fn raider(p: vec3<f32>, j: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let unit = vec3(0.025, 1.95 / 32., 0.025);
     let origin = vec3(11., 10., 0.) * unit;
     var wrist: vec3<f32>;
-    if j >= 135u {
+    if axe {
+        // The same two-bone solve holds the sleeves closed and anchors
+        // the axe in the attacking hand throughout the swing.
+        let extend = select(0., 1. - smoothstep(2., 8., t), released);
+        let reach = select(extend, 1., pose == 1u || draw);
+        let main = mix(vec3(0.068, 0.994 + idle, -0.26), vec3(0.34, 0.82, -0.28), reach)
+                   + vec3(0., 0.52, -0.25) * extend;
+        if j == 135u {
+            return main * vec3(hand, 1., 1.) + reach * archer_tilt(p - origin, 0.47 + 0.72 * extend);
+        }
+        let off = mix(vec3(-0.068, 0.99 + idle, -0.26), vec3(-0.33, 0.78, -0.18), reach);
+        wrist = select(main, off, arm >= 2u) * vec3(hand, 1., 1.);
+    } else if j >= 135u {
         // At rest the alchemist's wrists fold across the chest. The
         // bottle inverts at the lips, or lifts above the throwing elbow.
         let sip = select(0., smoothstep(0., 7., t) * (1. - smoothstep(26., 32., t)), pose == 7u);
@@ -489,7 +504,8 @@ fn tempest(p: vec3<f32>, j: u32, gaze: vec3<f32>, clock: f32, pose: u32, t: f32)
         let side = select(-1., 1., k == 150u || k == 156u);
         let radius = 1. + select(0.033, 0.25, wind) * heat + 0.019 * sin(clock + side);
         q = archer_turn(p * vec3(radius, 1., radius), side * clock * select(1., 2., wind));
-        q.y += side * (0.035 * sin(clock + side) - 0.086 * heat);
+        let rise = select(0.035, 0.023, wind) * sin(clock + side);
+        q.y += side * (rise - select(0.086, 0.032, wind) * heat);
     }
     return q;
 }
@@ -633,7 +649,7 @@ fn feline_part(p: vec3<f32>, part: u32, sample: vec4<f32>, cycle: f32, lighting:
         // Straighten only the tip during pursuit. It remains attached to
         // the base while the tail swings, or wraps beside the haunch.
         let elbow = vec3(0., 0., 0.225) * size;
-        let extend = 1.35 * stalk + 1.13 * run + 1.47 * quiet;
+        let extend = 0.57 * stalk + 0.51 * run + 0.72 * quiet;
         if j == 186u {
             q = root + elbow + archer_tilt(p - root - elbow, extend);
         }
@@ -782,7 +798,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
     let label = part & 255u;
     let carapace = label >= 111u;
     let j = select(label, label - 15u, carapace);
-    let style = gait & 15u;
+    let style = select(gait & 15u, 0u, gait == 24u);
     let courier = gait == 20u;
     let bat = gait == 21u;
     let fold = select(0., smoothstep(0., 1., cycle), bat);
@@ -962,18 +978,28 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         let grip = smoothstep(0., 1., cycle);
         let raise = mix(0.12 * sin(clock + sign(root.x)), 0.31, grip);
         q = root + archer_turn(archer_tilt(v, raise), -sign(root.x) * 0.38 * grip);
+    } else if (j == 100u || j == 101u) && gait == 30u {
+        // Giant follows the same forward reach as the smaller undead.
+        let lift = 1.31 + 0.09 * swing + 0.45 * gaze.y + select(0., 0.33 * strike, pose == 2u);
+        q = root + archer_tilt(v, lift);
     } else if j == 100u || j == 101u {
         let reach = select(0., 1.44 * strike, pose == 2u);
         q = root + archer_tilt(v, reach + 0.48 * swing + select(0.034 * sin(clock), 0., tree));
-    } else if bat && (j == 102u || j == 103u || j == 108u || j == 109u) {
-        // A ten-tick downstroke leads the outer fan. At rest the wrist
-        // folds back along the forearm and both panels wrap the flanks.
+    } else if style == 5u && (j == 102u || j == 103u || j == 108u || j == 109u) {
+        // The bat and moth fold back at the wrist. The phantom fans out
+        // on the downstroke, with the tips following the shoulder.
         let side = sign(root.x);
-        let roll = side * mix(0.13 - 0.87 * cos(2. * clock), -1.34, fold);
+        let phase = 2. * clock;
+        let spread = select(0.18 - 0.68 * cos(phase), 0.13 - 0.87 * cos(phase), bat);
+        let roll = side * mix(spread, -1.34, fold);
         var fan = v;
         if j >= 108u {
-            let elbow = vec3(side * 0.1875, 0., 0.);
-            let bend = side * mix(-0.34 * sin(2. * clock), 2.75, fold);
+            // In the phantom's rest mesh the first two panels touch at
+            // (26.4, 5.5) above a packed shoulder of (7, 4) in 32nds.
+            let wrist = select(vec2(19.4, 1.5) / 32., vec2(0.1875, 0.), bat);
+            let elbow = vec3(side * wrist.x, wrist.y, 0.);
+            let lag = -0.34 * sin(phase) - select(0.16, 0., bat);
+            let bend = side * mix(lag, 2.75, fold);
             let tip = v - elbow;
             fan = elbow + vec3(mat2x2f(cos(bend), sin(bend), -sin(bend), cos(bend)) * tip.xy, tip.z);
         }
@@ -984,7 +1010,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
         q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
     } else if j == 102u || j == 103u {
         // Sweep the whole fan and all of its inlays about the same root.
-        let beat = select(select(4., 2., style == 5u), 6., style == 4u);
+        let beat = select(4., 6., style == 4u);
         let roll = sign(root.x) * (0.18 - 0.68 * cos(beat * clock));
         q = root + vec3(mat2x2f(cos(roll), sin(roll), -sin(roll), cos(roll)) * v.xy, v.z);
     } else if style == 2u && (j == 104u || j == 110u) {
@@ -1144,7 +1170,8 @@ fn creature_surface(
     let blade = (part & 255u) == RIG_BLADE.x;
     let joint = select(part & 255u, RIG_HINGE.x + 4u, blade);
     let elemental = in_joint_range(joint, RIG_ELEMENTAL);
-    let raiding = in_joint_range(joint, RIG_RAIDER);
+    let axe = (blade || in_joint_range(joint, RIG_RAIDER)) && ((lighting >> 22u) & 31u) == 24u;
+    let raiding = in_joint_range(joint, RIG_RAIDER) || axe;
     let crossbow = ((lighting >> 24u) & 7u) == 5u;
     let repeater = raiding && crossbow;
     let shoulder = crossbow && (joint == 125u || joint == 126u);
@@ -1154,7 +1181,7 @@ fn creature_surface(
     let iron_guard = in_joint_range(joint, RIG_IRON_GUARD);
     let caprine = in_joint_range(joint, RIG_GOAT);
     let polar = in_joint_range(joint, RIG_POLAR);
-    let cube = (in_joint_range(joint, RIG_CUBE)) || (rigid && ((lighting >> 22u) & 15u) == 14u);
+    let cube = (in_joint_range(joint, RIG_CUBE)) || (rigid && ((lighting >> 22u) & 31u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
     let mantle = in_joint_range(joint, RIG_GLOW_SQUID);
@@ -1204,7 +1231,7 @@ fn creature_surface(
         let pull = mix(max(0.,look.w), select(amount,0.,casting), blend);
         let chant = mix(max(0.,-look.w),select(0.,amount,casting),blend);
         let left = (lighting & (1u << 22u)) != 0u;
-        let release_y = select(1.64, 1.5575, (lighting & 8192u) != 0u);
+        let caster = (lighting & 8192u) != 0u;
         if seated && joint >= 78u {
             let hip = vec3(0., 0.75 * size, 0.);
             local = hip + archer_tilt(pos - hip, 1.35);
@@ -1224,7 +1251,7 @@ fn creature_surface(
             // use them. Feeding them into the walk cycle stretches both arms.
             let gait = select(stride, 0., stride >= 1.);
             var posed = archer(bow_input(pos / size, joint, left), joint,
-                               select(pose, 0u, casting), gait, pull, pitch, chant, release_y);
+                               select(pose, 0u, casting), gait, pull, pitch, chant, caster);
             posed.x = select(posed.x, -posed.x, left);
             local = size * archer_turn(posed, look.x * (1. - blend));
         }
@@ -1242,14 +1269,14 @@ fn creature_surface(
         // An armored boar reuses the melee chest plates. Attach each
         // shoulder cap to its corresponding upper arm through the draw.
         var input = pos;
-        var limb = joint;
+        var limb = select(joint, 135u, blade);
         if shoulder {
             let side = select(-1., 1., joint == 126u);
             input += vec3(side * (select(-0.275, 0.275, left) - 0.34375), 21. * 1.95 / 32. - 1.25, 0.);
             limb = select(128u, 130u, (joint == 126u) != left);
         }
         let posed = raider(input, limb, gaze, mix(look.w, stride, blend), select(clock, 0., crossbow),
-                           left, crossbow, pose, progress + blend);
+                           left, crossbow, axe, pose, progress + blend);
         local = archer_turn(posed, look.x * (1. - blend));
     } else if caprine {
         let blend = camera.range_data.y;
@@ -1653,10 +1680,16 @@ fn creature_surface(
     }
     // Indexed cuboids and unindexed projectile triangles share shading.
     let material = u32(round(ink.a * 255.));
-    let face = material >> 3u;
+    let face = (material >> 3u) & 7u;
     let pigment = material & 7u;
     let shade = select(0.84, 1., face == 3u);
     var out = surface(vertex, world, ink.rgb, 0u);
+    // Break depth ties between painted panels without moving an edge.
+    // Near edge-on, interpolated depth can differ even on a shared plane.
+    // Allow about 48 steps of 24-bit depth per layer. Cap the clip-space
+    // shift at two blocks so the bias fades beyond that distance.
+    let layer = f32(material >> 6u);
+    out.clip.z -= layer * clamp(out.clip.w, 0., 2.) * 0.00000288;
     // The palette uses one row of the same offline page. Continuous
     // leather and fleece colors are instance data, never mesh keys.
     if pigment == 1u {
@@ -1805,10 +1838,23 @@ fn rectangle(
     @location(3) packed: vec2<u32>,
     @location(4) corners: u32,
 ) -> Surface {
-    let turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
+    var turn = vec2((corners >> 18u) & 1u, (corners >> 19u) & 1u);
+    var grid = diagonal * 2u;
+    var restored = corners;
+    if (corners & 0x80000000u) != 0u {
+        // Sloped faces need the full set of height offsets. Their XZ
+        // coordinates use multiples of four texels with the turn in bit 0.
+        turn = diagonal.xy & vec2(1u);
+        grid &= vec4(~3u);
+    } else {
+        // Four low bits share the duplicate shade of corner A. Recover
+        // that shade before decoding any model-specific material flags.
+        grid |= (vec4(corners) >> vec4(20u, 21u, 22u, 23u)) & vec4(1u);
+        restored = (corners & ~(63u << 18u)) | ((packed.x & 3072u) << 12u);
+    }
     let use_c = ((vec2(vertex) + turn) & vec2(2u)) != vec2(0u);
-    let local = vec2<f32>(select(diagonal.xy, diagonal.zw, use_c));
-    return terrain_corner(vertex, origin + local * 0.125, rgba, packed, corners);
+    let local = vec2<f32>(select(grid.xy, grid.zw, use_c));
+    return terrain_corner(vertex, origin + local / 16., rgba, packed, restored);
 }
 
 // Shell faces store their two signed cardinal tangents in six corner bits.
@@ -1824,6 +1870,46 @@ fn shell_tile(tile: u32) -> bool {
 
 fn straight_stem(tile: u32) -> bool {
     return tile == 312u || tile == 315u;
+}
+
+// Static sprite quads are the moving parts of the book (terrain/book.rs).
+// Its packed rest pose fits below the ceiling of its source block. Recover
+// the spine there before hovering, facing the reader and turning the leaf.
+fn spellbook(s: Surface, right: bool, part: u32) -> Surface {
+    var out = s;
+    let cell = floor(s.pos);
+    let pivot = cell + vec3(0.5, 13. / 16., 0.5);
+    let local = s.pos - pivot;
+    let reader = camera.eye.xyz - pivot;
+    let close = 1. - smoothstep(3.5, 6., length(reader));
+    let clock = camera.realm.y * 24000. + 320. * hash(cell);
+    let bob = sin(clock * (6.2831853 / 80.));
+    let tip = 0.49 + 0.06 * bob;
+    let cover = mix(1.19, 0.32, close);
+    var tilt = select(-cover, cover, right);
+    if part == 1u { tilt = 0.; }
+    if part == 3u {
+        let turn = smoothstep(0.36, 0.87, fract(clock / 60.));
+        tilt = mix(cover, 3.14159265 - cover, turn);
+    }
+    // Fold the paper around its inner edge, then tip the book as a unit.
+    let spine = 1.5 / 16.;
+    let dx = local.x * cos(tilt) - (local.y - spine) * sin(tilt);
+    let dy = local.x * sin(tilt) + (local.y - spine) * cos(tilt) + spine;
+    let height = dy * cos(tip) - local.z * sin(tip);
+    let depth = dy * sin(tip) + local.z * cos(tip);
+    let glance = atan2(reader.x + 0.00001, reader.z) - 0.35 + 0.10 * bob;
+    let forward = vec2(sin(glance), cos(glance));
+    let offset = forward * depth + vec2(forward.y, -forward.x) * dx;
+    out.pos = pivot + vec3(offset.x, 0.234 + 0.034 * bob + height, offset.y);
+    out.clip = project_world(out.pos);
+    if part >= 2u {
+        // The two printed leaves occupy the final tile in the panel sheet.
+        out.color = vec3(local.xz * vec2(25.4, 36.3) - vec2(8.), 0.);
+    } else {
+        out.tile = 511u;
+    }
+    return out;
 }
 
 fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>, corners: u32) -> Surface {
@@ -1851,6 +1937,25 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         | ((material & 0x3000u) << 18u) | ((material & 0x4000u) << 3u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     let index = out.tile & TILE_MASK;
+    if index == 2180u {
+        // One-pixel stems swivel around the center of the root texel.
+        let side = select(-0.03125, 0.03125, vertex == 1u || vertex == 2u);
+        let center = pos + vec3(-side, 0., 0.03125);
+        let eye = camera.eye.xz - center.xz;
+        let right = vec2(eye.y, -eye.x) * inverseSqrt(max(dot(eye, eye), 1e-8));
+        out.pos = center + vec3(right.x, 0., right.y) * side;
+        out.clip = project_world(out.pos);
+        return out;
+    }
+    if index == 480u { return spellbook(out, (material & 0x8000u) != 0u, shade); }
+    if index == 25u || index == 31u {
+        // Flowing tops store east, west, south and north in the
+        // spare variant, AO and lid bits. See terrain/flow.rs.
+        out.tile &= ~VARIANT_TINT;
+        out.face_uv = vec2(f32((material >> 9u) & 1u) - f32((material >> 10u) & 1u),
+                           f32((material >> 11u) & 1u) - f32((material >> 15u) & 1u));
+        return out;
+    }
     if straight_stem(index) {
         // Stems span up to 17 texels. Anchor the root on the lowered soil
         // and interpolate to the current tip without wrapping at maturity.
@@ -1860,7 +1965,10 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         let lid = (material & 0x8000u) != 0u;
         let side = index < 3484u && (index - 3433u) % 3u == 0u;
         let uv = vec2<f32>(f32(vertex == 1u || vertex == 2u), f32(vertex >= 2u));
-        out.face_uv = vec2(uv.x, select(uv.y, (uv.y + f32(lid)) * 0.5, side));
+        // Six rows below the joint, ten above. The complete side
+        // matches the single tile used on miniatures and in the slot.
+        let height_uv = select(uv.y * 6., 6. + uv.y * 10., lid) / 16.;
+        out.face_uv = vec2(uv.x, select(uv.y, height_uv, side));
         out.ambient = select(1., 0.7, index == 3484u);
         if lid {
             let u = shell_axis((corners >> 22u) & 7u);
@@ -1895,20 +2003,23 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         let joint = flags >> 2u;
         let tick = select(0., camera.realm.y * 24000., (flags & 2u) != 0u);
         if joint == 1u {
-            let angle = 0.22 * (1. - cos(tick * 0.62831853));
-            let arm = p.yz - vec2(3., 3.);
-            p = vec3(p.x, vec2(3., 3.) + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle));
+            let angle = 0.16 * (1. - cos(tick * 0.62831853));
+            let arm = p.yz - vec2(3., 1.);
+            p = vec3(p.x, vec2(3., 1.) + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle));
         } else if joint >= 2u {
             let side = select(-1., 1., joint == 3u);
             let phase = tick * select(0.62831853, 0.78539816, joint == 3u);
-            let angle = side * (0.32 - 0.47 * (1. - cos(phase)));
-            let pivot = vec2(side * 5., 5.);
+            let angle = side * (0.49 + 0.2 * (1. - cos(phase)));
+            let pivot = vec2(side * 5., 7.);
             let arm = p.xy - pivot;
-            p = vec3(pivot + arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle), p.z);
+            let xy = arm * cos(angle) + vec2(-arm.y, arm.x) * sin(angle);
+            let sweep = vec2(xy.x, p.z - 1.);
+            let xz = sweep * cos(0.39) + vec2(sweep.y, -sweep.x) * side * sin(0.39);
+            p = vec3(pivot.x + xz.x, pivot.y + xy.y, 1. + xz.y);
         }
         if (flags & 1u) != 0u {
             p.y += 4.;
-            p.z -= select(4., 3., carving >= 3214u && carving < 3219u);
+            p.z -= select(4., 1., carving >= 3214u && carving < 3219u);
         }
         let xz_rotated = p.xz * cos(turn) + vec2(-p.z, p.x) * sin(turn);
         let posed = vec3(xz_rotated.x + 8., p.y, xz_rotated.y + 8.);
@@ -1935,7 +2046,10 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
         }
         // A full sway every 100 ticks in a 24,000-tick day.
         let phase = camera.realm.y * 1507.9645 + dot(pos.xz, vec2(0.47, 0.31));
-        let swing = 0.055 + 0.039 * sin(phase - depth * 0.65);
+        // Both sides of each strip share this phase at the seam. The
+        // lower hem trails the middle of the cloth in a passing gust.
+        let wind = phase - depth * 1.23;
+        let swing = 0.063 + 0.041 * sin(wind) + 0.017 * sin(2. * wind - depth);
         let push = direction * (depth * swing);
         out.clip = project_world(pos + vec3(push.x, depth * swing * swing * 0.5, push.y));
         out.face_uv = vec2(f32(vertex == 1u || vertex == 2u), f32(vertex >= 2u));
@@ -2031,19 +2145,29 @@ fn beam(
     var s = surface(vertex, pos, color, tile);
     let d = camera.eye.xyz - pos;
     let right = normalize(vec3(d.z, 0., -d.x) + vec3(0.00001, 0., 0.));
-    s.pos += right * (s.face_uv.x - 0.5) * 0.72;
+    // Project a turning square shaft onto the halo. The sums and
+    // differences of its axes give the outer edges and the near corner.
+    // Keep one quad per span so filters meet exactly at a color change.
+    let turn = camera.realm.y * 24000. * 0.05235988;
+    let axis = abs(right.xz * cos(turn) + vec2(-right.z, right.x) * sin(turn));
+    s.face_uv.y = 0.31 * (axis.x + axis.y);
+    s.ambient = 0.31 * (axis.x - axis.y);
+    s.pos += right * (s.face_uv.x - 0.5) * 0.76;
     s.clip = project_world(s.pos);
     return s;
 }
 
 @fragment
 fn beam_material(s: Surface) -> @location(0) vec4<f32> {
-    let r = abs(2. * s.face_uv.x - 1.);
-    let core = 1. - smoothstep(0.29, 0.36, r);
-    let wave = sin(s.pos.y * 4. - camera.realm.y * 24000. * 0.22);
-    let halo = (1. - r) * (0.45 + 0.10 * wave);
-    let light = mix(s.color, vec3(1.), core * (0.21 + 0.08 * wave));
-    return vec4(light, mix(halo, 0.91, core));
+    let x = 2. * s.face_uv.x - 1.;
+    let r = abs(x);
+    let edge = s.face_uv.y;
+    let core = 1. - smoothstep(edge - 0.025, edge + 0.025, r);
+    let ridge = 1. - smoothstep(0.01, 0.08, abs(x - s.ambient));
+    let wave = sin(3.14159265 * (s.pos.y - camera.realm.y * 2400.));
+    let halo = (1. - r) * (0.42 + 0.08 * wave);
+    let light = mix(s.color, vec3(1.), core * (0.12 + 0.21 * ridge + 0.06 * wave));
+    return vec4(light, mix(halo, 0.9 + 0.08 * ridge, core));
 }
 
 @vertex
@@ -2145,7 +2269,16 @@ fn chip(
     let xy = (out.face_uv - 0.5) * size * smoothstep(0.14, 0.52, out.clip.w);
     out.pos = center + right * xy.x + up * xy.y;
     out.clip = project_world(out.pos);
-    out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
+    if (out.tile & TILE_MASK) == 480u {
+        // A blast uses a complete item-sheet mask, with a stable pair
+        // of flips to keep the openings from all facing the same way.
+        let frame = quadrant & 65535u;
+        let mirror = vec2((quadrant & 65536u) != 0u, (quadrant & 131072u) != 0u);
+        let uv = select(out.face_uv, 1. - out.face_uv, mirror);
+        out.face_uv = vec2<f32>(f32(frame % 16u), f32(frame / 16u)) * 16. + 0.01 + uv * 15.98;
+    } else {
+        out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
+    }
     return out;
 }
 
@@ -2176,20 +2309,29 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
         uv.y = clamp(s.face_uv.y, 0.001, 0.999);
     }
 
-    // Move water, lava, portals and flames in whole texels.
+    // Move water and lava in whole texels.
     if id >= 8u && id <= 11u {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
-        if (id <= 9u || id == 10u) && (s.tile & TILE_MASK) % 3u == 1u {
-            // Both triangles of a bend share the same height field. A
-            // crest of constant phase travels downhill as time increases.
-            // Do not scroll the whole pool or choose a UV axis per triangle.
-            uv = s.pos.xz;
-            let phase = fract(shift + 2. * s.pos.y) * 6.2831853;
-            uv.y += round(1.25 * sin(floor(uv.x * 4.) + phase)) / 16.;
-        } else if id >= 10u && abs(normal.y) > 0.5 {
-            uv.x += shift;
-            uv.y += floor(1.4 * sin(floor(uv.x * 4.) + shift * 2.)) / 16.;
+        if (s.tile & TILE_MASK) % 3u == 1u {
+            if id % 2u == 0u && (s.tile & MINIATURE) == 0u {
+                // Sample along the shared current. A flat sheet can
+                // ripple in place without picking an arbitrary heading.
+                let dir = round(s.face_uv);
+                if any(dir != vec2(0.)) {
+                    // Keep diagonal ripples on the same 16px world grid.
+                    // Drop whole blocks before the sum at large coordinates.
+                    let cell = floor(fract(s.pos.xz) * 16.);
+                    uv = (vec2(dot(cell, vec2(dir.y, -dir.x)), dot(cell, dir)) + 0.5) / 16.;
+                    uv.y -= shift;
+                } else {
+                    uv.y += round(1.5 * sin(floor(uv.x * 4.) + shift * 6.2831853)) / 16.;
+                }
+            } else {
+                let phase = shift * 6.2831853;
+                uv.y += round(1.25 * sin(floor(uv.x * 4.) + phase)) / 16.;
+                if id == 11u { uv.x -= round(1.5 * cos(floor(uv.y * 4.) + phase)) / 16.; }
+            }
         } else if id % 2u == 0u {
             uv.y -= shift;
         }
@@ -2197,89 +2339,97 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
     if id == 90u || id == 119u {
         uv.y += floor(tick * 0.22) / 16.;
     }
-    if id == 51u {
-        uv.x += floor(tick * 0.5) / 16.;
-    }
     return uv;
 }
 
+// Half-open material ranges. Both tests are cheap and side-effect free,
+// so use & and | to avoid a chain of branches per fragment on WebGPU.
+fn in_range(value: u32, first: u32, end: u32) -> bool {
+    return (value >= first) & (value < end);
+}
+
 fn has_cutout(id: u32) -> bool {
-    return id == 20u || id == 30u || id == 51u || id == 52u || id == 106u
-        || id == 64u || id == 65u || id == 71u || id == 96u || id == 101u || id == 102u || id == 111u
-        || id == 6u || id == 31u || id == 32u || (id >= 37u && id <= 40u)
-        || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u || id == 124u;
+    let ids = vec4u(id);
+    return any(ids == vec4u(6u, 20u, 30u, 31u))
+        | any(ids == vec4u(32u, 51u, 52u, 59u))
+        | any(ids == vec4u(64u, 65u, 71u, 83u))
+        | any(ids == vec4u(96u, 101u, 102u, 104u))
+        | any(ids == vec4u(105u, 106u, 111u, 115u))
+        | (id == 124u) | in_range(id, 37u, 41u);
 }
 
 // Material selectors 400..433 are skins and 480 is the sprite sheet.
 // The four turns of each glaze share one physical tile at atlas y=400.
 fn glazed(tile: u32) -> bool {
-    return tile >= 434u && tile < 499u && tile != 480u;
+    return in_range(tile, 434u, 499u) & (tile != 480u);
 }
 
 fn canopy(tile: u32) -> bool {
-    return tile >= 624u && tile < 720u;
+    return in_range(tile, 624u, 720u);
 }
 
 fn timber(tile: u32) -> bool {
-    return tile >= 528u && tile < 624u;
+    return in_range(tile, 528u, 624u);
 }
 
 fn masonry(tile: u32) -> bool {
-    return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
+    return in_range(tile, 499u, 509u) | in_range(tile, 512u, 517u);
 }
 
 fn quarry(tile: u32) -> bool {
-    return tile >= 720u && tile <= 848u;
+    return in_range(tile, 720u, 849u);
 }
 
 fn garden(tile: u32) -> bool {
-    return tile >= 864u && tile <= 870u;
+    return in_range(tile, 864u, 871u);
 }
 
 fn lush(tile: u32) -> bool {
-    return tile >= 896u && tile < 960u;
+    return in_range(tile, 896u, 960u);
 }
 
 fn joinery(tile: u32) -> bool {
-    return tile >= 1024u && tile < 1334u;
+    return in_range(tile, 1024u, 1342u);
 }
 
 fn stonecutter(tile: u32) -> bool {
-    return tile >= 517u && tile <= 523u;
+    return in_range(tile, 517u, 524u);
 }
 
 // Keep the hand, placed blocks, loose stacks and selection overlay on
 // the same atlas path, including runtime rows above the skin selectors.
 fn reef(tile: u32) -> bool {
-    return tile >= 1440u && tile < 1480u;
+    return in_range(tile, 1440u, 1480u);
 }
 
 fn copper(tile: u32) -> bool {
-    return tile >= 1480u && tile < 1576u;
+    return in_range(tile, 1480u, 1576u);
 }
 
 fn ancient_plant(tile: u32) -> bool {
-    return tile >= 3561u && tile < 3585u;
+    return in_range(tile, 3561u, 3585u);
 }
+
 fn relic(tile: u32) -> bool {
-    return tile >= 3145u && tile < 3205u;
+    return in_range(tile, 3145u, 3205u);
 }
 
 fn ocean(tile: u32) -> bool {
-    return tile >= 2633u && tile < 2697u;
+    return in_range(tile, 2633u, 2697u);
 }
 
 fn indicator(tile: u32) -> bool {
-    return tile >= 3945u && tile < 3963u;
+    return in_range(tile, 3945u, 3963u);
 }
 
 fn has_block_texture(tile: u32) -> bool {
-    return tile < 400u || relic(tile) || glazed(tile) || masonry(tile) || stonecutter(tile) || timber(tile) || canopy(tile) || quarry(tile) || garden(tile) || lush(tile) || joinery(tile)
-        || (tile >= 1344u && tile <= 1347u) || (tile >= 1408u && tile <= 1410u) || reef(tile) || copper(tile)
-        || (tile >= 1696u && tile <= 1706u) || (tile >= 1712u && tile < 1789u)
-        || (tile >= 1792u && tile < 1817u)
-        || (tile >= 1826u && tile < 1924u)
-        || (tile >= 1929u && tile < 4089u);
+    return (tile < 400u) | glazed(tile) | masonry(tile) | stonecutter(tile)
+        | timber(tile) | canopy(tile) | quarry(tile) | garden(tile) | lush(tile) | joinery(tile)
+        | in_range(tile, 1344u, 1348u) | in_range(tile, 1408u, 1411u)
+        | reef(tile) | copper(tile) | in_range(tile, 1576u, 1631u)
+        | in_range(tile, 1696u, 1707u) | in_range(tile, 1712u, 1789u)
+        | in_range(tile, 1792u, 1817u) | in_range(tile, 1826u, 1924u)
+        | in_range(tile, 1929u, 4089u);
 }
 
 fn finish_origin(slot: u32) -> vec2<i32> {
@@ -2371,20 +2521,22 @@ fn block_color(
     if plain_face(s.tile) {
         if dist >= 95. { return vec4(base, 1.); }
         let coords = planar(s.pos, normal);
-        var pixel: vec4<f32>;
+        var pixel = face_sample(origin, tile_pos(coords - area.offset), area.lod);
         if any(area.offset != vec2(0.)) {
-            let a = face_sample(origin, tile_pos(coords - area.offset), area.lod);
-            let b = face_sample(origin, tile_pos(coords + area.offset), area.lod);
-            pixel = 0.5 * (a + b);
-        } else {
-            pixel = face_sample(origin, tile_pos(coords), area.lod);
+            let other = face_sample(origin, tile_pos(coords + area.offset), area.lod);
+            pixel = 0.5 * (pixel + other);
         }
         let color = pixel.rgb * face * (1. + mottling);
         return vec4(mix(base, color, pixel.a * (1. - smoothstep(36., 95., dist))), 1.);
     }
-    let id = select(tile / 3u, select(6u, 18u, tile >= 640u), canopy(tile) && tile < 672u);
+    let id = select(tile / 3u, select(6u, 18u, tile >= 639u), canopy(tile) && tile < 672u);
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
+    // A spore blossom folds over a horizontal crease. Project both
+    // halves down the length of the petal, even on the shallow half.
+    if tile == 917u && (s.tile & MINIATURE) == 0u {
+        uv = vec2(select(s.pos.x, s.pos.z, abs(normal.x) > abs(normal.z)), -s.pos.y);
+    }
     if tile >= 1460u && tile < 1480u && (s.tile & MINIATURE) == 0u {
         // The broad fan rises toward its tip. The slope, including on the
         // underside, identifies which way its attachment points.
@@ -2496,6 +2648,9 @@ fn block_color(
     } else if tile >= 1852u && tile < 1873u {
         let slot = tile - 1852u;
         origin = vec2<i32>(i32(slot % 16u) * 16, 1536 + i32(slot / 16u) * 16);
+    } else if tile >= 1625u && tile < 1631u {
+        // Last six projections in the second row of the chain sheet.
+        origin = vec2<i32>(i32(tile - 1625u + 8u) * 16, 1584);
     } else if tile >= 1873u && tile < 1897u {
         let slot = tile - 1873u;
         origin = vec2<i32>(i32(slot % 16u) * 16, 1568 + i32(slot / 16u) * 16);
@@ -2529,6 +2684,12 @@ fn block_color(
             if pattern == 33u || pattern == 34u {
                 if (mask & ((1u << 17u) | (1u << 27u))) != 0u { dye = layer & 15u; }
                 if pattern == 34u && (mask & (1u << 29u)) != 0u { dye = 15u; }
+                // See pennants::masks::brow. Each halfword holds ten
+                // ordinary stencils, then a five-bit outpost dye code.
+                let at = 512u + pixel / 2u;
+                let marks = camera.masks[at / 4u][at % 4u];
+                let stitch = (marks >> (10u + 16u * (pixel % 2u))) & 31u;
+                if stitch != 0u { dye = stitch - 1u; }
                 break;
             }
             if pattern >= 35u {
@@ -2551,14 +2712,29 @@ fn block_color(
         origin = finish_origin(slot + u32(frame) % 16u);
         next_origin = finish_origin(slot + (u32(frame) + 1u) % 16u);
         fade = fract(frame);
-    } else if tile == 2332u || tile == 2393u || tile == 2405u || hearth_flame {
-        origin = finish_origin(tile - 1929u + u32(tick * 0.5) % 12u);
+    } else if tile == 153u || tile == 2332u {
+        // Stagger the four sides. The sign of a screen derivative can
+        // flip with the camera, so identify the side from its position.
+        let along_x = abs(normal.x) > 0.5;
+        let side = fract(select(s.pos.z, s.pos.x, along_x));
+        // The two steeper surfaces cross the center. Keep each on
+        // one animation phase as it passes the midpoint.
+        let offset = select(0u, 3u, along_x) + select(select(0u, 6u, side > 0.5), 2u, abs(normal.y) > 0.35);
+        let phase = select(offset, 0u, (s.tile & MINIATURE) != 0u);
+        let frame = (u32(tick * 0.5) + phase) % 12u;
+        origin = select(finish_origin(2332u - 1929u + frame),
+            vec2<i32>(256 + i32(frame) * 16, 1808), tile == 153u);
+    } else if tile == 2393u || tile == 2405u || hearth_flame {
+        let phase = select(0u, select(select(0u, 4u, fract(s.pos.z) > 0.5), 8u, abs(normal.x) > 0.5),
+            hearth_flame && (s.tile & MINIATURE) == 0u);
+        origin = finish_origin(tile - 1929u + (u32(tick * 0.5) + phase) % 12u);
     } else if tile == 2861u || tile == 2877u {
         // Twelve frames at three ticks each, only behind a lit grate.
         origin = finish_origin(tile - 1929u + (u32(round(tick)) / 3u) % 12u);
     } else if tile == 3833u || (tile >= 3859u && tile < 3879u) {
         // A slow sixteen-frame star field and five ripples per charge level.
         let gateway = tile == 3833u;
+        if gateway { pos = tile_pos(uv * 2.); }
         let frame = select(tick * 0.25, camera.material_frames.w, gateway);
         let count = select(5u, 16u, gateway);
         origin = finish_origin(tile - 1929u + u32(frame) % count);
@@ -2569,6 +2745,11 @@ fn block_color(
     } else if tile >= 1897u && tile < 1924u {
         let slot = tile - 1897u;
         origin = vec2<i32>(i32(slot % 16u) * 16, 1600 + i32(slot / 16u) * 16);
+    } else if tile >= 1576u && tile < 1625u {
+        // Timber and sign boards follow the final pottery row.
+        // Virtual y = 3792, in the second 2048px bank (timber::BOARD_TOP).
+        let slot = tile - 1576u;
+        origin = vec2<i32>(256 + i32(slot % 16u) * 16, 1744 + i32(slot / 16u) * 16);
     } else if tile >= 1696u && tile <= 1706u {
         origin = vec2<i32>(i32(tile - 1696u) * 16, 1296);
     } else if masonry(tile) {
@@ -2595,6 +2776,50 @@ fn block_color(
     if fade > 0. {
         texel = mix(texel, face_sample(next_origin, pos, area.lod), fade);
     }
+    if tile >= 868u && tile <= 870u && (s.tile & MINIATURE) == 0u && dist < 40. {
+        // Intersect the view ray with the dense inner part of this
+        // slime block. Its edges move behind the bubbles on the skin.
+        // Both layers blend on one surface, even on merged column faces.
+        let cell = floor(s.pos + normal * 0.01);
+        let local = s.pos - (cell + vec3(0.5));
+        let view = s.pos - camera.eye.xyz;
+        let inv = select(vec3(-1.), vec3(1.), view >= vec3(0.)) / max(abs(view), vec3(0.0001));
+        let mid = -local * inv;
+        let radius = 0.3125 * abs(inv);
+        let a = mid - radius;
+        let b = mid + radius;
+        let entry = max(max(a.x, a.y), a.z);
+        let exit = min(min(b.x, b.y), b.z);
+        let depth = (exit - max(entry, 0.)) * dist;
+        let core = smoothstep(0., 0.08, depth) * (1. - smoothstep(20., 40., dist));
+        let density = 0.38 * core;
+        texel = vec4(texel.rgb * (1. - 0.14 * core), mix(texel.a, 1., density));
+    }
+    if (s.tile & MINIATURE) == 0u && id == 90u {
+        // A slower rolling veil behind the ripples. Project directly into
+        // the plane so the highlight also crosses the seam between cells.
+        let plane = planar(s.pos, normal);
+        let veil_uv = vec2(plane.x + plane.y, plane.y - plane.x) * 0.25
+            + floor(tick * vec2(0.1, -0.1)) / 16.;
+        let behind = face_sample(origin, tile_pos(veil_uv), area.lod);
+        let swirl = mix(texel.rgb, behind.rgb, 0.36);
+        let light = smoothstep(0.23, 0.62, behind.r) * 0.22;
+        return vec4(swirl * (1.08 + light), (0.72 + light) * texel.a);
+    }
+    if (s.tile & MINIATURE) == 0u && (id == 119u || tile == 3833u) {
+        // A layer attached to the opening and two more at different
+        // depths. Sample rays in 3D so the far stars stay continuous
+        // around a gateway corner while the viewer walks past.
+        let view = s.pos - camera.eye.xyz;
+        let ray = view / max(length(view), 0.001);
+        let far = hash(floor(ray * 34.));
+        let near = hash(floor(ray * 18. + fract(s.pos * 0.125) * 64.));
+        let glint = smoothstep(0.989, 1., far) * 0.40 + smoothstep(0.975, 1., near) * 0.19;
+        let scale = select(16., 32., tile == 3833u);
+        let density = 0.16 + 0.84 * hash(floor(s.pos * scale + normal * 0.01));
+        let stars = texel.rgb * density + vec3(0.53, 0.83, 1.) * glint * (1. - smoothstep(8., 32., dist));
+        return vec4(stars, 1.);
+    }
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
     let variant_plant = (tile >= 384u && tile < 388u) || (tile >= 704u && tile < 713u)
@@ -2618,7 +2843,7 @@ fn block_color(
     if beacon_glass && !blend && texel.a < 0.5 {
         discard;
     }
-    let ice = tile >= 3881u && tile < 3889u;
+    let ice = id == 79u || (tile >= 3881u && tile < 3889u);
     if smoked && !blend && texel.a < 0.5 {
         discard;
     }
@@ -2641,8 +2866,11 @@ fn block_color(
     let luma = dot(texel.rgb, vec3(0.30, 0.59, 0.11));
     let foliage = 0.42 + 0.4 * luma + clamp(2.7 * luma - 0.62, 0., 0.68);
     let plank = 0.49 + 0.4 * luma + clamp(1.7 * luma - 0.56, 0., 0.43);
-    let tint = select(select(0.55 + 0.85 * luma, plank, id == 5u), foliage, id == 18u);
-    let glint = select(0., clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
+    let fleece = 0.35 + 0.54 * luma + clamp(1.38 * luma - 0.68, 0., 0.65);
+    let tone = select(0.55 + 0.85 * luma, fleece, id == 35u);
+    let tint = select(select(tone, plank, id == 5u), foliage, id == 18u);
+    let chips = select(0., clamp(0.56 * (luma - 0.545), 0., 0.112), tile == 2u);
+    let glint = select(chips, clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
     let color = select(
         texel.rgb * face,
         mix(s.color * tint, vec3<f32>(face), glint),
@@ -2655,12 +2883,24 @@ fn block_color(
     }
     let weight = select(texel.a, 1., gel || smoked || beacon_glass || ice);
     var result = mix(base, color * (1. + mottling), weight * (1. - smoothstep(36., 95., dist)));
-    if hearth_flame || tile == 2393u || tile == 2405u {
+    if tile == 25u && (s.tile & MINIATURE) == 0u {
+        // At a shallow edge, break the tips of the moving ripples
+        // into bright flecks. Leave the dark body of the water alone.
+        let rim = 1. - smoothstep(0.02, 0.42, fract(s.pos.y - 0.001));
+        result += vec3(0.19, 0.22, 0.20) * rim * smoothstep(0.32, 0.55, luma) *
+            (1. - smoothstep(8., 28., dist));
+    }
+    if hearth_flame || tile == 2393u || tile == 2405u || tile == 153u || tile == 2332u {
         result = max(result, texel.rgb * 0.95);
     }
     if ice_crystal && luma > 0.58 {
         // The pale ridges catch a slow travelling reflection.
         result *= 1. + 0.1 * sin(tick * 0.15 + uv.y * 6.283185);
+    }
+    if tile >= 2633u && tile < 2683u {
+        // Thin blades transmit light on either side of the crossed
+        // planes. Let the water and local light shade them once.
+        result = mix(base, texel.rgb, 1. - smoothstep(36., 95., dist));
     }
     if tile == 2689u {
         // Only a submerged pickle has a luminous siphon.
@@ -2670,6 +2910,10 @@ fn block_color(
         // The lit wick remains warm in a dark room, even between light updates.
         let shimmer = hash(vec3(floor(s.pos.xz * 16.), floor(tick / 2.)));
         result = max(result, texel.rgb * (0.88 + 0.12 * shimmer));
+    }
+    if (tile == 151u || tile == 1511u || tile == 2080u) && (s.tile & MINIATURE) == 0u {
+        let phase = hash(vec3(floor(s.pos.xz), floor(tick / 2.)));
+        result *= 0.94 + 0.10 * phase;
     }
     // Only the live redstone crown pulses. Keep its stem and collar steady.
     if tile == 2627u && (s.tile & MINIATURE) == 0u {
@@ -2918,6 +3162,11 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
         let painted = block_color(s, normal, base, 0., 0., true, Footprint(0., vec2(0.)));
         base = painted.rgb;
         alpha = painted.a;
+    } else if tile == 480u {
+        let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
+        if pixel.a < 0.5 { discard; }
+        base = pixel.rgb;
+        if s.color.z > 1.5 { return vec4(base, 1.); }
     } else if tile == 400u {
         base = skin_color(s, 0);
     }
@@ -2951,6 +3200,16 @@ fn creature_cutout_material(s: Surface) -> @location(0) vec4f {
     let ink = creature_ink(s);
     if ink.a == 0. { discard; }
     return shade_creature(s, ink);
+}
+
+// A membrane retains pixel cutouts and animated lighting. Its opacity
+// belongs to the geometry so a repaint never changes the draw order.
+@fragment
+fn creature_translucent_material(s: Surface) -> @location(0) vec4f {
+    let ink = creature_ink(s);
+    if ink.a == 0. { discard; }
+    let surface = shade_creature(s, ink);
+    return vec4f(surface.rgb, 0.46 * surface.a);
 }
 
 @fragment
@@ -2992,13 +3251,14 @@ fn shade_creature(s: Surface, ink: vec4f) -> vec4f {
         let effect = vec4f(bytes) / 255.;
         color = mix(color, effect.rgb, effect.a);
     }
-    // Coarse clusters under a finer broken edge, fading below pixel size.
-    let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
-    let fleck = hash(vec3(uv, 1.)) - 0.5;
-    // Do not bury hand-painted clusters behind procedural colour noise.
-    let strength = select(1., 0.30, (s.tile & 1u) != 0u);
-    let grain = strength * (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
-    color *= (1. + grain) * s.ambient;
+    // Preserve the artist's palette on painted faces. Only bare geometry
+    // needs procedural grain, which fades below a pixel at distance.
+    if (s.tile & 1u) == 0u {
+        let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
+        let fleck = hash(vec3(uv, 1.)) - 0.5;
+        color *= 1. + (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
+    }
+    color *= s.ambient;
     // Apply the hurt overlay to the painted surface before world lighting.
     // Keep the creature's shading, including during a Creeper warning.
     let hurt = (s.tile & 512u) != 0u;
@@ -3024,8 +3284,8 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     let view = s.pos - camera.eye.xyz;
     let dist = length(view);
     let fine = floor(inside * 8.);
-    let noise = (hash(fine) - 0.5) * 0.085 * (1. - smoothstep(18., 48., dist));
-    let mottling = (hash(floor(inside)) - 0.5) * 0.065;
+    let noise = (hash(fine) - 0.5) * 0.052 * (1. - smoothstep(18., 48., dist));
+    let mottling = (hash(floor(inside)) - 0.5) * 0.038;
     var base = s.color * (1. + noise + mottling);
 
     // Grass overhang follows the voxel top. Bark varies in vertical strips.
@@ -3035,15 +3295,6 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     // submerged viewers. Glass in the same pass still shades just once.
     if !front && !(camera.range_data.z == 1. && (block_id == 8u || block_id == 9u)) {
         discard;
-    }
-    if (tile == 510u || tile == 511u) && s.layers.x == DRAGON_SCALE {
-        let ink = textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
-        if ink.a == 0. { discard; }
-        var lit = s;
-        if (u32(round(ink.a * 255.)) & 4u) != 0u { lit.light = 512u; }
-        var hide = ink.rgb * s.color * (1. + 0.3 * noise);
-        if s.layers.y != 0u { hide = mix(hide, vec3(1., 0., 0.), 77. / 255.); }
-        return illuminate(lit, hide, view, dist);
     }
     if abs(normal.y) < 0.1 && block_id == 2u {
         let rim = 0.8 + 0.12 * hash(vec3(fine.x, 0., fine.z));
@@ -3055,18 +3306,44 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
         base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
     }
 
+    // Decide which paint receives ambient shading before applying
+    // world light and fog once to the resulting color.
+    var surface_light = s;
     var alpha = 1.;
     let textured = has_block_texture(tile);
-    if textured {
+    if (tile == 510u || tile == 511u) && s.layers.x == DRAGON_SCALE {
+        let ink = textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
+        if ink.a == 0. { discard; }
+        if (u32(round(ink.a * 255.)) & 4u) != 0u { surface_light.light = 512u; }
+        base = ink.rgb * s.color;
+        if s.layers.y != 0u { base = mix(base, vec3(1., 0., 0.), 77. / 255.); }
+        surface_light.ambient = 1.;
+    } else if textured {
         let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u, footprint(dx, dy, normal, s.tile));
         base = painted.rgb;
         alpha = painted.a;
+    } else if tile == 480u && (s.tile & MINIATURE) != 0u {
+        // Billboards carry an absolute mask address and a packed tint.
+        // Cut out the center of bubbles and gaps between flying pixels.
+        let particle = textureLoad(items, vec2<i32>(floor(s.face_uv)), 0);
+        if particle.a < 0.5 { discard; }
+        base = s.color * particle.rgb;
+        surface_light.light = 512u;
+        surface_light.ambient = 1.;
     } else if tile == 480u {
-        let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
+        // Page UVs count from the last corner. Other sprites use
+        // absolute addresses, with z=2 reserved for luminous panels.
+        let uv = vec2<i32>(floor(s.color.xy));
+        let offset = select(vec2<i32>(0), vec2<i32>(textureDimensions(items)), s.color.z < 0.5);
+        let pixel = textureLoad(items, uv + offset, 0);
         if pixel.a < 0.5 {
             discard;
         }
         base = pixel.rgb;
+        if s.color.z > 1.5 {
+            surface_light.light = 512u;
+            surface_light.ambient = 1.;
+        }
     } else if tile >= 400u && tile < 434u {
         base = skin_color(s, i32(tile - 400u));
     }
@@ -3079,23 +3356,58 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     // surfaces still use the cluster's real light level, even at night.
     // Preserve fog and water tint for the siphon and lichen flecks too.
     if indicator(tile) || tile == 2271u || tile == 2689u || (tile == 2683u && base.r > 0.85 * base.g) {
-        var glowing = s;
-        glowing.light = 512u;
-        return illuminate(glowing, base, view, dist);
+        surface_light.light = 512u;
+        surface_light.ambient = 1.;
+        alpha = 1.;
     }
     // Coals and tongues emit their own light. The surrounding timber and
     // ground still sample the ordinary level 15 or soul level 10 field.
-    var surface_light = s;
-    if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u {
+    if tile == 2417u || tile == 2429u || tile == 2393u || tile == 2405u || tile == 153u || tile == 2332u {
         surface_light.light = 512u;
     }
     if tile == 3770u || tile == 3775u || tile == 3776u {
         surface_light.light = 512u;
     }
+    // Keep the fire and the glass luminous without washing out the
+    // metalwork on a soul lantern. A chain raises the pane one texel.
+    if tile == 151u || tile == 1511u || tile == 2080u || tile == 2627u
+        || tile == 2082u || tile == 2083u {
+        surface_light.light = 512u;
+    }
+    let suspended = tile >= 2097u && tile < 2103u;
+    if suspended || tile == 2073u || tile == 2076u
+        || (tile >= 2085u && tile <= 2094u && (tile - 2085u) % 3u == 0u) {
+        let p = tile_pos(planar(s.pos, normal)) + vec2<i32>(0, select(0, 1, suspended));
+        if p.x >= 6 && p.x <= 9 && p.y >= 10 && p.y <= 14 {
+            surface_light.light = 512u;
+        }
+    }
+    // The lens retains a little internal light even when the weathered
+    // case casts almost none. The two-texel power stud is independent.
+    // Raise only the block-light nibble for these pixels. The sky,
+    // surrounding metal and world light field are unchanged.
+    if tile >= 2025u && tile < 2057u && s.light <= 255u {
+        let slot = tile - 2025u;
+        let p = tile_pos(planar(s.pos, normal));
+        let edge = min(p, vec2<i32>(15) - p);
+        if (slot & 2u) != 0u && all(edge >= vec2<i32>(3)) && all(edge < vec2<i32>(7)) {
+            let age = (slot / 4u) % 4u;
+            surface_light.light = max(s.light, (s.light & 240u) | (15u - age));
+        } else if slot >= 16u && all(edge == vec2<i32>(7)) {
+            surface_light.light = max(s.light, (s.light & 240u) | 11u);
+        }
+    }
     // The iris stays bright in the world without lighting the petals,
     // its neighbors or the portrait carried by an explorer.
     if (tile == 3018u || tile == 3020u) && (s.tile & MINIATURE) == 0u && base.r - base.b > 0.3 {
         surface_light.light = 512u;
+    }
+    // The awake heart pulses inside its bark. The ember does not cast
+    // light on nearby blocks and dormant grain stays in shadow.
+    if tile >= 3028u && tile <= 3030u && (s.tile & MINIATURE) == 0u
+        && base.r - base.b > 0.55 && base.g > 0.20 {
+        surface_light.light = 512u;
+        base *= 0.85 + 0.15 * sin(camera.realm.y * 24000. * 0.15708);
     }
     // Only the lit lamps glow in darkness. Preserve fog and ambient
     // occlusion on the lattice and on the moving miniature behind it.
@@ -3108,7 +3420,7 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
             base *= 1.15 + 0.16 * sin(camera.realm.y * 24000. * 0.314159);
         }
     }
-    let lit = illuminate(surface_light, base * s.ambient, view, dist);
+    let lit = illuminate(surface_light, base * surface_light.ambient, view, dist);
     // Keep the cyan signal legible in a dark cave. Only the bright
     // tips, rings and lips glow, never the shell or amethyst input.
     if tile == 3349u || tile == 3354u || tile == 3365u || tile == 3369u
@@ -3118,7 +3430,7 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     }
     if block_id == 8u || block_id == 9u {
         let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
-        let opacity = 0.41 + 0.34 * grazing * grazing + 0.24 * smoothstep(12., 60., dist);
+        let opacity = 0.44 + 0.32 * grazing * grazing + 0.23 * smoothstep(12., 60., dist);
         // Thin out the last few texels at a free edge. Sample below the
         // surface so a full-height waterfall still reads as deep water.
         let depth = fract(s.pos.y - 0.001);
@@ -3178,19 +3490,21 @@ fn sky_light(coord: vec2<f32>) -> vec4<f32> {
     let extent = max(abs(disc.x), abs(disc.y));
     let night = 1. - smoothstep(-0.25, 0.01, sun.y);
     let grid = floor(dir * 240.);
-    if dir.y > 0.05 && hash(grid) > 0.9975 {
-        rgb += vec3(1.) * night;
+    let star = hash(grid);
+    if dir.y > 0.05 && star > 0.9975 {
+        let color = mix(vec3(0.73, 0.90, 1.), vec3(1., 0.93, 0.76), hash(grid.yzx));
+        rgb += color * (0.75 + (star - 0.9975) * 410.) * night;
     }
-    if extent < 0.039 && dot(dir, sun) > 0.9 && dir.y > 0. {
-        rgb = vec3(1., 0.97, 0.83);
+    // Packed between records and signs in the shared sheet. Phase zero
+    // is full, four is new. Keep the craters fixed as the terminator moves.
+    if extent < 0.044 && dot(dir, sun) > 0.9 && dir.y > 0. {
+        let uv = vec2<i32>(clamp(8. + disc * (8. / 0.044), vec2(0.), vec2(15.99)));
+        rgb = textureLoad(items, vec2<i32>(112, 688) + uv, 0).rgb;
     }
-    if extent < 0.031 && dot(dir, moon) > 0.9 && dir.y > 0. {
-        let lit = cos(camera.realm.z * 0.785398 + acos(clamp(disc.x / 0.031, -1., 1.))) > 0.;
-        rgb = mix(
-            vec3(2.3, 2.45, 2.65),
-            vec3(0.17, 0.23, 0.31),
-            select(0., 0.87, lit) * min(1., camera.realm.z),
-        );
+    if extent < 0.039 && dot(dir, moon) > 0.9 && dir.y > 0. {
+        let uv = vec2<i32>(clamp(8. + disc * (8. / 0.039), vec2(0.), vec2(15.99)));
+        let texel = vec2<i32>(128 + 16 * i32(camera.realm.z), 688) + uv;
+        rgb = textureLoad(items, texel, 0).rgb * min(4.6, 1. / max(0.01, camera.eye.w));
     }
     return vec4(rgb * camera.eye.w, 1.);
 }
@@ -3233,26 +3547,42 @@ fn cloud_material(c: Cloud) -> @location(0) vec4<f32> {
 
 struct Particle {
     @builtin(position) clip: vec4<f32>,
-    @location(0) tint: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) tint: vec2<f32>,
 };
 
 @vertex
 fn particle_vertex(@builtin(vertex_index) i: u32, @location(0) center: vec4<f32>,
                    @location(1) size: vec4<f32>) -> Particle {
-    let uv = (weather_uv(i) - 0.5) * size.xy;
+    let corner = weather_uv(i);
     let right = normalize(camera.sky_rays[0].xyz);
+    // A negative radius marks a lightning segment. Keep the same axis
+    // for both endpoints, even where a branch changes direction.
+    if center.w < 0. {
+        let radius = mix(-center.w, size.w, corner.y);
+        let p = mix(center.xyz, size.xyz, corner.y) + right * radius * (2. * corner.x - 1.);
+        return Particle(project_world(p), vec2(corner.x, -1.), vec2(1.));
+    }
+    let uv = (corner - 0.5) * size.xy;
     let up = select(normalize(camera.sky_rays[1].xyz), vec3(0., 1., 0.), center.w == 0.);
     let p = center.xyz + right * uv.x + up * uv.y;
-    var tint = vec3(0.39, 0.63, 0.97);
-    if center.w == 1. { tint = vec3(0.96, 0.98, 1.); }
-    else if center.w == 2. { tint = vec3(0.62, 0.83, 1.); }
-    else if center.w == 3. { tint = vec3(0.11, 0.40, 0.95); }
-    return Particle(camera.view_proj * vec4(p, 1.), vec4(tint * (0.19 + 0.81*camera.eye.w), size.z));
+    let frame = u32(size.w);
+    let origin = vec2<f32>(f32(frame % 32u), f32(frame / 32u)) * 8.;
+    let texel = origin + vec2(corner.x, 1. - corner.y) * 7.98 + 0.01;
+    return Particle(camera.view_proj * vec4(p, 1.), texel, vec2(0.19 + 0.81*camera.eye.w, size.z));
 }
 
 @fragment
 fn particle_material(p: Particle) -> @location(0) vec4<f32> {
-    return p.tint;
+    if p.uv.y < 0. {
+        let x = abs(2. * p.uv.x - 1.);
+        let core = 1. - smoothstep(0.13, 0.17, x);
+        let rim = 1. - smoothstep(0.33, 0.38, x);
+        let color = mix(vec3(0.51, 0.57, 1.), vec3(0.74, 0.84, 1.), rim);
+        return vec4(mix(color, vec3(1.), core), 0.43 * (1. - x) + 0.34 * rim + 0.23 * core);
+    }
+    let pixel = textureLoad(items, vec2<i32>(floor(p.uv)), 0);
+    return vec4(pixel.rgb * p.tint.x, pixel.a * p.tint.y);
 }
 
 struct Contact {

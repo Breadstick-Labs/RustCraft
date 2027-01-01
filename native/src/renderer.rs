@@ -620,6 +620,8 @@ impl Landscape {
         mut camera: CameraUniform,
         rim_height: Option<u32>,
     ) {
+        gpu.actors
+            .order_translucent(self.view, camera.interpolation());
         gpu.clouds.prepare(self, device, queue);
         gpu.hand_vertices.clear();
         if let Some(hand) = self.hand {
@@ -666,6 +668,7 @@ impl Landscape {
         }
         gpu.actors.contacts.draw(pass);
         gpu.actors.draw_beams(pass, &gpu.pipelines);
+        gpu.actors.draw_translucent(pass, &gpu.pipelines);
         water.draw(pass, &gpu.pipelines);
         if !self.medium.is_fluid()
             && let Some((buffer, count)) = &gpu.weather.mesh

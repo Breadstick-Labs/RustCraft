@@ -33,7 +33,7 @@ static SHAPES: std::sync::LazyLock<[Shape; Block::ALL.len()]> = std::sync::LazyL
             Block::Glass => Shape::Glass,
             b if matches!(
                 b.launch_id(),
-                18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386
+                18 | 79 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386
             ) =>
             {
                 Shape::Cutout
@@ -304,7 +304,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                             || custom(neighbor)
                             // Dyed glass remains a candidate until the
                             // mesher compares the two color identities.
-                            || matches!(neighbor.launch_id(), 18 | 154 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386)
+                            || matches!(neighbor.launch_id(), 18 | 79 | 181 | 193 | 194 | 238 | 253 | 4227 | 4385 | 4386)
                             || (neighbor.is_water() && !block.is_water())
                             || (neighbor.is_lava() && !block.is_lava())
                             || (neighbor == Block::Glass && block != neighbor))

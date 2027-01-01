@@ -7,7 +7,7 @@ use rustcraft_survival::life::villagers::{Origin, Outfit, Profession};
 pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, infected: bool, helmeted: bool) {
     let Outfit { origin, profession } = Outfit::from_code(code, young);
     let (coat, trim) = match origin {
-        Origin::Plains => (0x865139, 0xe0b251),
+        Origin::Plains => (0x7c4c3b, 0x925f45),
         Origin::Desert => (0xebd29d, 0xc04426),
         Origin::Jungle => (0x3d7257, 0xead24c),
         Origin::Savanna => (0xb44b37, 0x293f5b),
@@ -28,11 +28,11 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, infected: bool,
 
         m.joint(start, HIP + leg);
     }
-    m.part([0, 27, 0], [16, 24, 11], coat)
+    m.part([0, 26, 0], [16, 26, 11], coat)
         .art(Front, Robe)
         .art(Back, Vest);
-    m.part([0, 22, 0], [17, 3, 12], 0x5b3930).art(Front, Belt);
-    m.part([0, 15, 0], [18, 4, 12], trim);
+    m.part([0, 22, 0], [17, 2, 12], 0x5b3930).art(Front, Belt);
+    m.part([0, 14, 0], [18, 7, 12], coat);
     m.part(
         [0, 39, 0],
         [9, 4, 8],
@@ -59,8 +59,8 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, infected: bool,
         } else {
             // Classic keeps the hands folded above the belt.
             m.pose(start, [x, 36, 0], [36, 0, 0]);
-            m.part([side * 7, 27, -8], [10, 6, 6], coat);
-            m.part([side * 4, 27, -8], [3, 7, 7], trim);
+            m.part([side * 7, 27, -8], [11, 7, 7], coat);
+            m.part([side * 4, 27, -8], [2, 7, 8], trim);
         }
     }
     if !infected {
@@ -76,7 +76,7 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, infected: bool,
             m.part(
                 [x - side, 47, -9],
                 [2, if young { 3 } else { 2 }, 1],
-                0xffaa43,
+                0xc77a42,
             )
             .glow();
         }
@@ -100,12 +100,13 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, infected: bool,
             .art(NegX, Sideburn)
             .art(Top, Hair)
             .art(Back, Hair);
-        m.part([0, 44, -9], [4, 5, 4], 0xd99264).art(Front, Nose);
+        m.part([0, 49, -8], [14, 2, 2], 0x472f27);
+        m.part([0, 44, -10], [4, 8, 6], 0xbe784e).art(Front, Nose);
     }
     m.part([0, 37, 0], [17, 4, 13], trim);
     match origin {
         Origin::Plains => {
-            m.part([-5, 36, -7], [4, 4, 2], 0xefd588).art(Front, Buckle);
+            m.part([-5, 36, -7], [3, 3, 2], 0xb88759).art(Front, Buckle);
         }
         Origin::Desert => {
             m.part([0, 52, 0], [20, 4, 17], coat);
@@ -282,7 +283,7 @@ fn uniform(m: &mut Model<'_>, job: Profession, helmeted: bool) {
             apron(m, INK);
             m.part([0, 50, 0], [20, 2, 18], INK);
             m.part([-4, 47, -9], [7, 6, 3], INK);
-            m.part([5, 34, -8], [4, 5, 2], IRON).art(Front, Buckle);
+            m.part([5, 34, -7], [4, 5, 2], IRON).art(Front, Buckle);
         }
     }
 }

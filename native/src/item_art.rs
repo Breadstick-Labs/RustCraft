@@ -6,6 +6,8 @@ use rustcraft_survival::Stack;
 mod atlas;
 pub(crate) mod banners;
 mod fixtures;
+pub(crate) mod panels;
+pub(crate) mod particles;
 #[cfg(test)]
 mod projection_tests;
 pub(crate) mod slot;
@@ -19,8 +21,15 @@ pub(crate) fn painted_item(stack: Stack) -> Option<image::RgbaImage> {
     if stack.meta == 0 {
         return None;
     }
-    if stack.id == rustcraft_survival::fireworks::STAR {
-        sprites::painted_star(stack)
+    if matches!(
+        stack.id,
+        rustcraft_survival::fireworks::STAR | rustcraft_survival::fireworks::ROCKET
+    ) {
+        sprites::painted_firework(stack)
+    } else if matches!(stack.id, 519 | 521 | 524) {
+        sprites::painted_bucket(stack)
+    } else if stack.id == 532 {
+        sprites::painted_bolt(stack.loaded_arrow()?)
     } else {
         painted_armor(stack)
     }
@@ -47,7 +56,7 @@ pub(crate) fn spear_head(id: u16) -> [[u8; 3]; 3] {
 
 // Grow downward only. Each row keeps all 16 historical tile addresses,
 // and the RGBA sheet stays below the mobile texture limits.
-pub(crate) const SPRITE_SIZE: [u32; 2] = [256, 1168];
+pub(crate) const SPRITE_SIZE: [u32; 2] = [256, panels::END];
 pub(crate) const SPRITE_TILES: usize = (SPRITE_SIZE[0] * SPRITE_SIZE[1] / 256) as usize;
 
 /// Icons for placed states normally have their own material entry.
@@ -161,26 +170,69 @@ const WOOD: Rgb = [144, 96, 56];
 const STEEL: Rgb = [186, 201, 202];
 const GOLD: Rgb = [239, 192, 71];
 const DIAMOND: Rgb = [83, 205, 190];
-const INK: Rgb = [38, 46, 48];
 const WHITE: Rgb = [231, 231, 208];
 pub(crate) const DYES: [Rgb; 16] = [
-    [225, 221, 207],
-    [218, 124, 46],
-    [187, 89, 176],
-    [101, 166, 202],
-    [222, 195, 77],
-    [123, 174, 61],
-    [217, 137, 153],
-    [77, 80, 79],
-    [153, 158, 151],
-    [55, 133, 139],
-    [133, 83, 165],
-    [63, 91, 150],
-    [119, 87, 61],
-    [83, 114, 54],
-    [165, 67, 55],
-    [49, 50, 48],
+    [230, 236, 237],
+    [223, 132, 54],
+    [181, 85, 174],
+    [81, 156, 203],
+    [233, 185, 71],
+    [132, 183, 59],
+    [224, 137, 171],
+    [68, 71, 77],
+    [146, 148, 149],
+    [53, 127, 145],
+    [130, 66, 171],
+    [57, 78, 158],
+    [119, 81, 50],
+    [78, 112, 41],
+    [168, 46, 54],
+    [35, 33, 43],
 ];
+
+// Dye bits are ordered from black to white. The fabric swatches run the
+// other way, just as in the live rocket burst. Mix each selected dye once.
+pub(crate) fn firework_dye(colors: u16) -> Option<Rgb> {
+    let count = colors.count_ones();
+    if count == 0 {
+        return None;
+    }
+    Some(std::array::from_fn(|channel| {
+        let sum: u32 = DYES
+            .iter()
+            .rev()
+            .enumerate()
+            .filter(|(i, _)| colors & (1u16 << *i) != 0)
+            .map(|(_, rgb)| u32::from(rgb[channel]))
+            .sum();
+        (sum / count) as u8
+    }))
+}
+
+// Bedding uses a denser dye than the translucent glass. The first
+// mattress also supplies the editable red quilt on the terrain sheet.
+pub(crate) fn quilt(meta: u8) -> Rgb {
+    const COLORS: [Rgb; 16] = [
+        [222, 222, 224],
+        [242, 126, 34],
+        [192, 70, 183],
+        [68, 171, 219],
+        [248, 206, 48],
+        [122, 188, 43],
+        [234, 133, 166],
+        [68, 75, 80],
+        [157, 158, 151],
+        [33, 147, 158],
+        [133, 62, 178],
+        [56, 82, 171],
+        [127, 81, 48],
+        [88, 125, 37],
+        [193, 59, 57],
+        [47, 47, 54],
+    ];
+    COLORS[rustcraft_voxel::Block::bed_wool(meta) as usize]
+}
+
 fn shade(v: Rgb, n: u8) -> Rgb {
     v.map(|c| (u16::from(c) * u16::from(n) / 255) as u8)
 }
@@ -248,12 +300,12 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         4291..=4293 => crate::textures::crafts::pigment(id),
         4294 | 4295 => crate::textures::kilns::pigment(id),
         4174..=4177 | 4179..=4186 => crate::textures::fixtures::pigment(id),
-        26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
+        26 => quilt(meta as u8),
         35 | 147 | 148 | 171 => crate::terrain::FLEECE[meta as usize & 15],
         160 | 253 => DYES[(meta as usize) & 15],
-        159 => rustcraft_voxel::maps::TERRACOTTA[meta as usize & 15],
-        172 => rustcraft_voxel::maps::TERRACOTTA[16],
-        235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
+        159 => crate::textures::glaze::FIRED[meta as usize & 15],
+        172 => crate::textures::glaze::FIRED[16],
+        145 | 146 | 235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
         37 => GOLD,
         250 if meta < 13 => crate::textures::flora::pigment(meta as u8),
         4288..=4290 => crate::textures::village::pigment(id),
@@ -595,8 +647,13 @@ impl BlockIcon {
         {
             return (slot % 5) as usize;
         }
-        let sides = if self.block.launch_id() == 4328 {
-            3 // The remaining slots are individual inscriptions.
+        if let Some(board) = self.block.sign()
+            && tile == crate::terrain::tile_index(crate::textures::timber::writing_tile(board.kind))
+        {
+            return 3;
+        }
+        let sides = if self.block.launch_id() == 4328 || self.block.is_sign() {
+            3 // The remaining slots are inscriptions or the writing surface.
         } else {
             self.tiles.len() as u32
         };
@@ -649,7 +706,7 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         4288 => egui::vec2(x * 0.71 - z * 0.36, x * 0.12 + z * 0.27 - y * 0.71),
         4289 => egui::vec2((x - z) * 0.46, (x + z) * 0.24 - y * 0.46),
         4321 => egui::vec2(x * 0.94 - z * 0.6, x * 0.17 + z * 0.26 - y * 0.94),
-        4322 => egui::vec2(x * 0.81 - z * 0.46, x * 0.16 + z * 0.28 - y * 1.1),
+        4322 => egui::vec2(x * 0.76 - z * 0.435, x * 0.16 + z * 0.28 - y * 1.1),
         4320 | 4323..=4326 => egui::vec2(x * 1.26 - z * 0.56, x * 0.18 + z * 0.32 - y * 1.29),
         // Separate the rails from the post, and retain the egg's taper.
         85 | 107 => egui::vec2(x * 0.40 - z * 0.72, (x + z) * 0.23 - y * 0.65),
@@ -667,10 +724,27 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
         // Thin shafts need enough width to keep their two surfaces distinct.
         221 | 4177 => egui::vec2((x - z) * 0.81, (x + z) * 0.29 - y * 0.795),
         4174 | 4175 | 4179..=4186 => egui::vec2((x - z) * 0.88, (x + z) * 0.32 - y * 0.96),
-        75 | 76 | 223 | 4176 => egui::vec2((x - z) * 0.9, (x + z) * 0.32 - y * 1.1),
+        50 | 223 | 4176 => egui::vec2((x - z) * 1.52, (x + z) * 0.42 - y * 1.19),
+        75 | 76 => egui::vec2((x - z) * 0.97, (x + z) * 0.34 - y * 1.13),
         // Keep the narrow rim legible on a six-unit button face.
-        206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
+        178 | 206 => egui::vec2((x - z) * 1.125, (x + z) * 0.5625 - y * 1.375),
+        // Give a one-unit carpet or pressure plate a full pixel of edge
+        // at the smallest slot size. Keep the same crop on both sides.
+        72 | 171 | 179 | 188 | 189 | 207 | 208 => egui::vec2((x - z) * 0.4375, (x + z) * 0.23 - y),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
+    }
+}
+
+// Both the slot bounds and the painter need the posed silhouette. Keep
+// UVs on the original grid, as in the moving model.
+fn icon_pose(id: u16, part: &rustcraft_voxel::shape::Bounds) -> impl Fn(f32, f32, f32) -> [f32; 3] {
+    let ear = (id == 4322).then(|| crate::terrain::heads::hinge(part, None));
+    move |x, y, z| {
+        if let Some((pivot, turn)) = ear {
+            (pivot + turn * (glam::vec3(x, y, z) - pivot)).to_array()
+        } else {
+            [x, y, z]
+        }
     }
 }
 
@@ -681,6 +755,18 @@ fn icon_center(id: u16, parts: &[rustcraft_voxel::shape::Bounds]) -> egui::Vec2 
     for part in parts {
         let [x, y, z] = part.min.map(f32::from);
         let [a, b, d] = part.max.map(f32::from);
+        if id == 4322 {
+            let pose = icon_pose(id, part);
+            for u in [x, a] {
+                for v in [y, b] {
+                    for w in [z, d] {
+                        let [i, j, k] = pose(u, v, w);
+                        extent.extend_with(project(id, i, j, k).to_pos2());
+                    }
+                }
+            }
+            continue;
+        }
         for p in [
             project(id, x, b, z),
             project(id, a, y, d),
@@ -708,11 +794,11 @@ fn rail_icon(id: u16) -> &'static [rustcraft_voxel::shape::Bounds] {
         piece([6, 0, 12], [10, 16, 16]),
     ];
     const GATE: [Bounds; 5] = [
-        piece([6, 3, 0], [10, 15, 3]),
-        piece([7, 4, 3], [9, 7, 13]),
-        piece([7, 7, 7], [9, 11, 9]),
-        piece([7, 11, 3], [9, 14, 13]),
-        piece([6, 3, 13], [10, 15, 16]),
+        piece([6, 3, 0], [10, 15, 2]),
+        piece([7, 4, 2], [9, 7, 14]),
+        piece([7, 7, 6], [9, 11, 10]),
+        piece([7, 11, 2], [9, 14, 14]),
+        piece([6, 3, 14], [10, 15, 16]),
     ];
     match id {
         85 => &FENCE,
@@ -762,6 +848,25 @@ pub(crate) fn item_pose(block: rustcraft_voxel::Block) -> rustcraft_voxel::Block
     }
 }
 
+// All three positive faces are visible. A ray through the slot moves
+// toward larger X, Y and Z, so a part wholly below, west of or behind
+// another must be painted first. Opposite separations on different
+// axes leave the silhouettes disjoint. This partial order needs a
+// topological walk to keep unrelated pieces in their original order.
+fn slot_order(parts: &mut [rustcraft_voxel::shape::Bounds]) {
+    for i in 0..parts.len() {
+        let rest = &mut parts[i..];
+        let next = rest.iter().position(|b| {
+            !rest.iter().any(|a| {
+                (0..3).any(|k| a.max[k] <= b.min[k]) && (0..3).all(|k| b.max[k] > a.min[k])
+            })
+        });
+        if let Some(next) = next {
+            rest[..=next].rotate_right(1);
+        }
+    }
+}
+
 // Resolve only the base model here. Keep the original stack when
 // drawing the layers on a banner or the marks on a decorated pot.
 pub(crate) fn model_block(stack: Stack) -> Option<rustcraft_voxel::Block> {
@@ -773,9 +878,6 @@ pub(crate) fn model_block(stack: Stack) -> Option<rustcraft_voxel::Block> {
 }
 
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
-    if s.id == 50 {
-        return false;
-    }
     let Some(block) = model_block(s) else {
         return false;
     };
@@ -829,22 +931,16 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         }
         rails => rails,
     };
-    // The slot painter has no depth buffer. Draw the near parts last.
-    let ordered;
-    let parts = if s.id == 4299
-        && let [post, cap, near, end, wheel] = parts
-    {
-        // The near axle cover overlaps the wheel in the slot projection.
-        ordered = [*post, *cap, *wheel, *near, *end];
-        &ordered[..]
-    } else if matches!(s.id, 118 | 4289)
-        && let [base, west, east, north, south] = parts
-    {
-        ordered = [*base, *west, *north, *south, *east];
+    // Leave the world mesh and shared collision shapes in their own order.
+    let mut ordered;
+    let parts = if parts.len() > 1 {
+        ordered = smallvec::SmallVec::<[_; 64]>::from_slice(parts);
+        slot_order(&mut ordered);
         &ordered[..]
     } else {
         parts
     };
+
     if parts.is_empty() {
         return false;
     }
@@ -896,6 +992,12 @@ fn project_part(
     point: impl Fn(f32, f32, f32) -> egui::Pos2,
 ) {
     let block = icon.block;
+    let pose = icon_pose(block.launch_id(), bounds);
+    let point = |x, y, z| {
+        let [u, v, w] = pose(x, y, z);
+        point(u, v, w)
+    };
+
     let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
     let [left, right, top] =
         [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
@@ -975,7 +1077,7 @@ fn bed(c: &Canvas<'_>, stack: Stack) -> Option<()> {
             let d = project(26, x, y, z + offset) * 0.7;
             c.at([d.x, d.y])
         };
-        let parts = shape.parts();
+        let parts = crate::terrain::visual_parts(block, &shape);
         for part in parts
             .iter()
             .filter(|b| b.min[1] == 0)
@@ -997,16 +1099,7 @@ fn block(c: &Canvas<'_>, s: Stack) {
     if textured(c, s) {
         return;
     }
-    if s.id == 50 {
-        c.rect([6., 6.], [10., 15.], WOOD);
-        c.rect([6., 6.], [7., 15.], shade(WOOD, 156));
-        c.rect([6., 7.], [10., 8.], [92, 57, 44]);
-        c.rect([5., 4.], [11., 7.], [209, 95, 35]);
-        c.rect([5., 3.], [11., 5.], GOLD);
-        c.rect([6., 2.], [10., 4.], [255, 225, 106]);
-        c.rect([7., 1.], [9., 4.], WHITE);
-        return;
-    }
+
     if matches!(s.id, 37 | 38 | 6 | 31 | 250) {
         c.rect([7., 6.], [9., 15.], [64, 126, 55]);
         c.rect([4., 9.], [8., 11.], [98, 156, 65]);
@@ -1125,12 +1218,51 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         });
         return;
     }
-    let [x, y] = sprite_origin(s).map(|v| v as f32);
+    blit(p, r, sprite_origin(s));
+}
+
+fn blit(p: &Painter, r: Rect, origin: [u32; 2]) {
+    let [x, y] = origin.map(|v| v as f32);
     let uv = Rect::from_min_size(
         sprite_uv(x + 0.01, y + 0.01),
         sprite_uv(15.98, 15.98).to_vec2(),
     );
     p.image(sprite_texture(p.ctx()).id(), r, uv, Color32::WHITE);
+}
+
+/// Use the same dial as the held instrument, with its moving parts
+/// aligned to the real bearing, including between cardinal directions.
+pub(crate) fn live_dial(p: &Painter, center: egui::Pos2, id: u16, heading: egui::Vec2) {
+    let r = Rect::from_center_size(center, egui::Vec2::splat(64.));
+    blit(p, r, sprites::face(id));
+    let clock = id == 347;
+    let dark = Color32::from_rgb(37, 22, 40);
+    let gold = Color32::from_rgb(255, 222, 92);
+    let tip = center + heading * 23.;
+    if clock {
+        p.line_segment([center, tip], Stroke::new(5_f32, dark));
+        p.line_segment([center, tip], Stroke::new(2_f32, gold));
+        p.rect_filled(Rect::from_center_size(tip, egui::Vec2::splat(8.)), 0., gold);
+        p.rect_filled(
+            Rect::from_center_size(tip, egui::Vec2::splat(4.)),
+            0.,
+            Color32::WHITE,
+        );
+    } else if heading.length_sq() > 0. {
+        let side = heading.rot90() * 4.;
+        for (end, ink) in [
+            (center - heading * 19., Color32::from_rgb(224, 238, 240)),
+            (tip, Color32::from_rgb(255, 70, 79)),
+        ] {
+            p.add(egui::Shape::convex_polygon(
+                vec![center - side, end, center + side],
+                ink,
+                Stroke::new(1_f32, dark),
+            ));
+        }
+    }
+    p.circle_filled(center, 3.5, dark);
+    p.circle_filled(center, 2., gold);
 }
 
 #[test]
@@ -1165,11 +1297,11 @@ fn inventory_pigment_tracks_each_material_shade_and_cutout() {
     );
     assert_eq!(
         samples(BlueStainedGlass),
-        [[63, 91, 150, 87], [59, 86, 141, 156], [145, 168, 218, 225]]
+        [[57, 78, 158, 87], [53, 73, 149, 156], [140, 157, 225, 225]]
     );
     assert_eq!(
         samples(RedWool),
-        [[128, 30, 25, 255], [121, 28, 23, 255], [169, 39, 33, 255]]
+        [[128, 30, 25, 255], [100, 23, 19, 255], [181, 42, 35, 255]]
     );
 }
 
@@ -1284,7 +1416,10 @@ fn plank_icons_retain_the_pack_grain() {
         for face in 0..3 {
             let [dark, oak, light] = [SprucePlanks, Planks, BirchPlanks].map(|block| {
                 assert!(visible[block as usize]);
-                assert_eq!(crate::terrain::face_tile(block, face) & 511, 15 + face);
+                assert_eq!(
+                    crate::terrain::tile_index(crate::terrain::source_tile(block, face)),
+                    15 + face
+                );
                 let tile = icon_tile(block, face as usize) as u32;
                 let mut range = (255, 0);
                 let mut total = 0;
@@ -1649,22 +1784,25 @@ fn masonry_faces_agree_across_cuts_icons_and_terrain() {
                 4152 => (1, 6, true),
                 4153 => {
                     assert!(visible[block as usize]);
+                    let boards = crate::textures::timber::board_sheet(&pack);
                     for face in 0..3 {
                         assert_eq!(
-                            terrain::face_tile(block, face),
-                            terrain::face_tile(Block::Planks, face)
+                            terrain::source_tile(block, face),
+                            terrain::source_tile(Block::Planks, face)
                         );
-                        let plank = icon_tile(Block::Planks, face as usize) as u32;
+                        let tile = terrain::tile_index(terrain::face_tile(block, face));
+                        let slot = crate::textures::timber::board_index(tile).unwrap();
                         let slab = icon_tile(block, face as usize) as u32;
                         for y in 0..16 {
                             for x in 0..16 {
                                 assert_eq!(
                                     icon_pixel(&icons, slab, x, y),
-                                    icon_pixel(&icons, plank, x, y)
+                                    boards[(16 * (slot % 16) + x, 16 * (slot / 16) + y)]
                                 );
                             }
                         }
                     }
+
                     continue;
                 }
                 4154 => (2, 0, false),
@@ -2228,19 +2366,12 @@ fn copper_panel_icons_follow_the_material_across_power_and_water_states() {
 }
 
 pub(crate) fn chest_wood(id: u16) -> [u8; 3] {
-    [
-        [164, 114, 64],
-        [104, 68, 39],
-        [212, 195, 132],
-        [174, 105, 74],
-        [193, 94, 51],
-        [72, 45, 28],
-        [135, 55, 46],
-        [231, 162, 161],
-        [216, 211, 196],
-        [187, 157, 80],
-        [204, 181, 66],
-    ][usize::from(id.saturating_sub(621).min(10))]
+    let species = usize::from(id.saturating_sub(621).min(10));
+    if species == 10 {
+        [198, 179, 72] // Bamboo
+    } else {
+        crate::textures::timber::boards(species)
+    }
 }
 
 #[test]
@@ -2670,10 +2801,12 @@ fn effigy_icon_planes_match_every_portable_pose_and_turned_miniature() {
                 assert_eq!(b.copper_statue().unwrap().turn, 2);
                 let mut mesh = Vec::new();
                 crate::avatars::miniature(&mut mesh, [0.; 3], 0.8, stack);
-                assert_eq!(mesh.len(), 9 * 36);
                 let shape = shape::item(b);
-                let center = icon_center(id, shape.parts());
-                for part in shape.parts() {
+                let parts = terrain::portable_parts(b, &shape);
+                assert_eq!(parts.len(), 15);
+                assert_eq!(mesh.len(), parts.len() * 36);
+                let center = icon_center(id, parts);
+                for part in parts {
                     for x in [part.min[0], part.max[0]] {
                         for y in [part.min[1], part.max[1]] {
                             for z in [part.min[2], part.max[2]] {

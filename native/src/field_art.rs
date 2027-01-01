@@ -364,49 +364,36 @@ fn decorations(
             f32::from(painting.normal[1]),
         );
         let base = Vec3::from_array(p.map(|v| v as f32)) + Vec3::splat(0.5) - normal * 0.478;
-        let yaw = normal.x.atan2(normal.z);
-        cuboid(
-            vertices,
-            base.to_array(),
-            yaw,
-            [0.; 3],
-            [0.48, 0.48, 0.018],
-            [0.33, 0.21, 0.12],
-        );
-        let hue = f32::from(painting.motif) / 25.;
-        let at = (base + normal * 0.021).to_array();
-        cuboid(
-            vertices,
-            at,
-            yaw,
-            [0.; 3],
-            [0.43, 0.43, 0.002],
-            [0.27 + 0.3 * hue, 0.44, 0.53 - 0.12 * hue],
-        );
+        // The bevel catches light along the top and the left of the frame.
+        // Work in wall coordinates so a side wall has the same handedness.
+        let yaw = -normal.x.atan2(normal.z);
         let tangent = Vec3::new(normal.z, 0., -normal.x);
-        for i in 0..8 {
-            let offset = (i as f32 - 3.5) * 0.102;
-            let height = 0.10 + (hue * 18. + i as f32 * 0.6).sin().abs() * 0.28;
-            let hill = base + normal * 0.026 + tangent * offset + Vec3::Y * (-0.42 + height * 0.5);
-            cuboid(
-                vertices,
-                hill.to_array(),
-                yaw,
-                [0.; 3],
-                [0.052, height * 0.5, 0.002],
-                [0.14 + 0.14 * hue, 0.29 + 0.03 * i as f32, 0.22],
-            );
+        let mut rail =
+            |offset, half, color| cuboid(vertices, base.to_array(), yaw, offset, half, color);
+        rail([0.; 3], [0.49, 0.49, 0.018], [0.25, 0.15, 0.095]);
+        for side in [-1., 1.] {
+            let edge = if side > 0. {
+                [0.73, 0.48, 0.24]
+            } else {
+                [0.46, 0.26, 0.13]
+            };
+            rail([0., side * 0.456, 0.023], [0.47, 0.018, 0.009], edge);
+            rail([-side * 0.456, 0., 0.023], [0.018, 0.437, 0.009], edge);
         }
-        let sun =
-            base + tangent * (-0.25 + 0.5 * hue) + normal * 0.028 + Vec3::Y * (0.19 + 0.12 * hue);
-        cuboid(
-            vertices,
-            sun.to_array(),
-            yaw,
-            [0.; 3],
-            [0.07, 0.07, 0.002],
-            [0.96, 0.76, 0.41],
-        );
+        let panel = crate::item_art::panels::Panel::Painting(painting.motif);
+        for (u, v) in [(0., 1.), (1., 1.), (1., 0.), (0., 1.), (1., 0.), (0., 0.)] {
+            let point = base
+                + normal * 0.019
+                + tangent * ((u - 0.5) * 0.855)
+                + Vec3::Y * ((0.5 - v) * 0.855);
+            let mut vertex = Vertex {
+                pos: point.to_array(),
+                tile: 0,
+                color: [0.; 3],
+            };
+            panel.map(&mut vertex, [u * 16., v * 16.]);
+            vertices.push(vertex);
+        }
         illuminate(&mut vertices[start..], p.map(|v| v as f32 + 0.5));
     }
     for line in view.lines.values() {
@@ -607,6 +594,7 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
         a.max(b) / a.min(b)
     };
     let mut mesh = Vec::new();
+    let sheet = crate::textures::timber::board_sheet(&crate::textures::original());
     for kind in wood::ALL {
         for mount in [Mount::Post, Mount::Converging] {
             let hanging = mount.hanging();
@@ -626,8 +614,21 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
                 .0
                 .iter()
                 .find(|q| q.iter().all(|v| (v.pos[2] - plane).abs() < 0.00001))
-                .unwrap()[0]
-                .color;
+                .unwrap();
+            let tile = crate::textures::timber::writing_tile(kind.meta);
+            assert!(face.iter().all(|v|crate::terrain::tile_index(v.tile)==crate::terrain::tile_index(tile)));
+            let slot =
+                crate::textures::timber::board_index(crate::terrain::tile_index(tile)).unwrap();
+            let paper = (0..128)
+                .map(|i| {
+                    let [r, g, b, _] = sheet[(
+                        slot % 16 * 16 + i % 16,
+                        slot / 16 * 16 + i / 16 + 8 * u32::from(hanging),
+                    )]
+                        .0;
+                    [r, g, b].map(|v| f32::from(v) / 255.)
+                })
+                .collect::<Vec<_>>();
             for dye in 0..16 {
                 mesh.clear();
                 lettering(&mut mesh, ".", Vec3::ZERO, Vec3::Z, hanging, dye, false);
@@ -635,12 +636,18 @@ fn each_species_retains_contrast_with_lit_strokes_and_a_fine_edge() {
                 let rim = mesh[0].color;
                 if dye == 0 {
                     assert_eq!(mesh.len(), 6);
-                    assert!(ratio(fill, face) > 3., "{}", kind.name);
+                    assert!(
+                        paper.iter().all(|&face| ratio(fill, face) > 3.),
+                        "{}",
+                        kind.name
+                    );
                 } else {
                     assert_eq!(mesh.len(), 12);
                     assert!(ratio(fill, rim) > 4.5, "{} {dye}", kind.name);
                     assert!(
-                        ratio(fill, face).max(ratio(rim, face)) > 2.4,
+                        paper
+                            .iter()
+                            .all(|&face| ratio(fill, face).max(ratio(rim, face)) > 2.4),
                         "{} {dye}",
                         kind.name
                     );

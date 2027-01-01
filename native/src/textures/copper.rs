@@ -2,7 +2,7 @@
 //! pattern. Only oxidation and a live lightning pulse change its pigment.
 #[cfg(test)]
 use super::Look;
-use super::{Rgba, RgbaImage, Tile, grain, is_original_face};
+use super::{Rgba, RgbaImage, Tile, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1480;
@@ -10,23 +10,24 @@ pub(crate) const HEIGHT: u32 = COUNT.div_ceil(16) * 16 + 16;
 const COUNT: u32 = 96;
 type Rgb = [u8; 3];
 
-// Recess, shadow, brushed metal, raised metal, light, glint.
-const PATINA: [[u32; 6]; 4] = [
-    [0x632e2a, 0x92463a, 0xb6593e, 0xd87b50, 0xf19f6c, 0xffcc92],
-    [0x4f3c37, 0x735140, 0x975f44, 0xb57d5a, 0xcf9a71, 0xe4ba87],
-    [0x264a48, 0x3a6456, 0x477961, 0x5c947b, 0x79ac87, 0xa3cfa2],
-    [0x173d41, 0x20675f, 0x2a877b, 0x42a493, 0x60c0aa, 0x96d9b9],
-];
-const LIVE: [u32; 6] = [0x6c7e90, 0x99aebd, 0xbfcede, 0xdbe7ea, 0xeefbff, 0xffffff];
-fn rgb(packed: u32) -> Rgb {
-    let [_, r, g, b] = packed.to_be_bytes();
-    [r, g, b]
-}
-pub(crate) fn door_inks(age: usize) -> [Rgb; 6] {
-    PATINA[age].map(rgb)
-}
-fn metal(age: usize, value: usize) -> Rgb {
-    rgb(PATINA[age][value])
+// Four neighboring tiles per finish in the order bare, exposed,
+// weathered and oxidized. A second set of four follows on each row.
+// The pressed sheets, cuts, relief, rods, lattice and doors share a
+// palette with the smaller sprites and fittings.
+static ART: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/copper.png"), 8, 8);
+
+pub(crate) fn patina(age: usize) -> [Rgb; 6] {
+    const ALLOYS: [[u32; 6]; 4] = [
+        [0x692f2d, 0x974834, 0xb35941, 0xd37250, 0xe48762, 0xffc18f],
+        [0x554037, 0x815748, 0x986954, 0xb37f65, 0xc18e72, 0xd9b18d],
+        [0x254e41, 0x38664c, 0x507e5d, 0x659b79, 0x72a782, 0x9dc69f],
+        [0x195054, 0x266e64, 0x338678, 0x44a28e, 0x52b19b, 0x81d0b1],
+    ];
+    ALLOYS[age].map(|ink| {
+        let [_, r, g, b] = ink.to_be_bytes();
+        [r, g, b]
+    })
 }
 
 pub(crate) fn selector(block: Block, face: u32) -> u32 {
@@ -88,116 +89,34 @@ pub(crate) fn pigment(b: Block) -> Rgb {
         Block::RawCopperBlock => [172, 99, 59],
         Block::HoneycombBlock => [217, 134, 30],
         _ if b.launch_id() == 223 => [85, 216, 138],
-        _ if b.rod_powered() => rgb(LIVE[3]),
-        _ => metal(usize::from(b.variant() % 4), 3),
+        _ if b.rod_powered() => [154, 197, 213],
+        _ => patina(usize::from(b.variant() % 4))[3],
     }
-}
-
-// Pairs of adjacent faces line up at eight-pixel boundaries, including
-// the upper half of a slab and each exposed tread in a corner.
-fn plate(i: u32, x: u32, y: u32) -> Rgb {
-    let grain_bits = grain(0xc401, x, y);
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let brush = 2 + usize::from(!(grain_bits >> 5).is_multiple_of(5));
-    let value = match i / 4 {
-        1 => match (u, v) {
-            (0, _) | (_, 0) => 1,
-            (2, 2) => {
-                if x < 8 {
-                    5
-                } else {
-                    4
-                }
-            }
-            (2, 3) => 0,
-            (1, _) | (_, 1) if x == 1 || y == 1 => 4,
-            (1, _) | (_, 1) => 2,
-            _ => brush,
-        },
-        2 => match (x % 8, y % 8) {
-            (7, _) | (_, 7) => 0,
-            (0, _) | (_, 0) => 4,
-            (6, _) | (_, 6) => 1,
-            (1, 1) | (2, 1) => 5,
-            _ => brush,
-        },
-        _ => match (u.min(v), u + v) {
-            (0, _) => 0,
-            (1, _) => {
-                if x == 1 || y == 1 {
-                    4
-                } else {
-                    2
-                }
-            }
-            (_, 4..=6) => 1,
-            (_, 7 | 10) => 0,
-            (_, 8) => 5,
-            (_, 9) => 3,
-            (_, 11) => 4,
-            (_, 12..=13) => 1,
-            _ => brush,
-        },
-    };
-    let age = match (i % 4, grain(0x701, x / 2, y / 2) % 11) {
-        (1, 0..=2) => 2,
-        (2, 0) => 1,
-        (2, 1..=2) => 3,
-        (age, _) => age,
-    };
-    metal(age as usize, value)
 }
 
 // Broken copper veins, with flecks of green along the fracture. The same
 // outcrop carries across both rocks. Gaps expose the host underneath.
 const VEIN: Tile = Tile {
     colors: &[
-        0x884838, 0xad5d40, 0xd77952, 0xf29967, 0xffc28e, 0x356456, 0x478c75, 0x68b58e, 0x94d2aa,
+        0x673e34, 0x94533a, 0xba6846, 0xdd8056, 0xf0a274, 0x2b6153, 0x408573, 0x5a9c83,
     ],
     rows: &[
-        b".....61.........",
-        b"..6.............",
-        b"..6321....76....",
-        b"...210...8432...",
-        b".........521....",
-        b"..............23",
-        b"1.....32.......6",
-        b".....4215.......",
-        b"..6..165........",
-        b".872......3.....",
-        b".51......7321...",
-        b"..........10....",
-        b".............76.",
-        b"....4........65.",
-        b"....32..76......",
-        b".....27.........",
-    ],
-};
-
-// Overlapping flakes of slate. Broken bedding planes run along the
-// grain and end at lighter split faces.
-const SLATE: Tile = Tile {
-    colors: &[
-        0x28292d, 0x333439, 0x404146, 0x494a50, 0x55565b, 0x606166, 0x707174,
-    ],
-    rows: &[
-        b"3443321123444433",
-        b"2211045433322222",
-        b"4355443221100123",
-        b"3342222103456543",
-        b"1221103454433332",
-        b"0013443322322211",
-        b"6543311110234445",
-        b"4332105443222344",
-        b"2212454343210022",
-        b"3422332232104554",
-        b"2201122113433332",
-        b"1045654433222121",
-        b"3334423211101344",
-        b"4332211235544323",
-        b"3211034333322122",
-        b"1055443221111011",
+        b"................",
+        b"..764.......52..",
+        b".33253...3..63..",
+        b".11.6...44......",
+        b"..0....231......",
+        b"........1...54..",
+        b".....73..4.631..",
+        b".43.621..3251...",
+        b".35.20...5......",
+        b".67.......76....",
+        b".1.......324....",
+        b"........5217....",
+        b"..34.6..11.636..",
+        b"..21652......72.",
+        b"...5.7.......01.",
+        b"................",
     ],
 };
 
@@ -205,26 +124,25 @@ const SLATE: Tile = Tile {
 // verdigris follow the cracks between ochre shadows and salmon facets.
 const RAW_COPPER: Tile = Tile {
     colors: &[
-        0x663b30, 0x824632, 0xa5553b, 0xbf6748, 0xd5805e, 0xe99a74, 0xffbc90, 0x395e49, 0x518865,
-        0x79bb8e,
+        0x653727, 0x844732, 0x9f5137, 0xb56244, 0xce7951, 0xe8966d, 0xf9ac82, 0x375f50, 0x4a8b6a,
     ],
     rows: &[
-        b"2321078454311344",
-        b"1120787433107982",
-        b"8701332212038879",
-        b"7732453212344228",
-        b"2344653278345433",
-        b"2443432178346432",
-        b"3322107721234322",
-        b"3112873443201234",
-        b"2107934653217823",
-        b"2877833442189701",
-        b"3432102321077234",
-        b"5643277123453234",
-        b"3432898712544123",
-        b"1221783442333101",
-        b"0344212354121787",
-        b"3453210333112872",
+        b"2343433223524124",
+        b"3342543133223364",
+        b"4336544223321153",
+        b"4345322334470132",
+        b"0343271133884418",
+        b"4421773378124554",
+        b"4332334447145344",
+        b"6321121337803333",
+        b"4212788322333242",
+        b"1348814346524342",
+        b"1233433365423343",
+        b"2325441472327642",
+        b"1144541723117543",
+        b"1365455532108722",
+        b"2223154410118314",
+        b"1353235223721342",
     ],
 };
 
@@ -237,7 +155,7 @@ fn mineral(i: u32, x: u32, y: u32) -> Rgb {
             let [r, g, b, _] = super::geology::pixel(1, 0, x, y);
             [r, g, b]
         } else {
-            SLATE.solid(x, y)
+            super::quarry::slate(0, x, y)
         };
         // A sliver of shadow above the exposed metal seats it in the rock.
         if VEIN.sample(x, (y + 1) % 16).is_some() {
@@ -248,144 +166,22 @@ fn mineral(i: u32, x: u32, y: u32) -> Rgb {
     })
 }
 
-fn wax(x: u32, y: u32) -> Rgb {
-    let u = (x + 4 * (y / 8)) % 8;
-    let v = y % 8;
-    rgb(match (u, v, u.min(7 - u) + v.min(7 - v)) {
-        (_, _, 0..=1) => 0x914418,
-        (_, 0, _) | (0, _, _) => 0xf4a925,
-        (7, _, _) | (_, 7, _) => 0xa35310,
-        (_, _, 2) => 0xffcd43,
-        (2..=4, 1, _) | (1, 2, _) => 0xffec79,
-        (_, 6, _) | (6, _, _) => 0xc76b0c,
-        _ => 0xe88b0e,
-    })
-}
-
-fn finish(i: u32, x: u32, y: u32) -> Rgb {
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let n = grain(0xd801, x, y);
-    let value = match i {
-        16..=19 | 28 => {
-            if x == 7 || y == 7 {
-                4
-            } else if x == 8 || y == 8 {
-                2
-            } else {
-                3
-            }
-        }
-        20..=23 | 29 => match u.min(v) {
-            7 => 0,
-            6 if x < 7 || y < 7 => 5,
-            6 => 3,
-            _ => 2,
-        },
-        _ => {
-            if u == 6 || v == 6 {
-                4
-            } else {
-                2
-            }
-        }
-    };
-    match i {
-        0..=2 => mineral(i, x, y),
-        3 => wax(x, y),
-        4..=15 => plate(i, x, y),
-        16..=27 => metal((i % 4) as usize, value),
-        28 | 29 => rgb(LIVE[value]),
-        30 => rgb([0x674020, 0x865030, 0xa87240, 0xc89058][(x as usize + n as usize / 13 % 2) % 4]),
-        31 => rgb([0x20b472, 0x4bd483, 0x88f9a9, 0xd6ffcf][(n % 4) as usize]),
+// The first four selectors reuse the ore and honeycomb textures.
+// All orientations of a pierced panel address the same painted cutouts
+// after panel_local has transformed the coordinates.
+fn finish(i: u32, x: u32, y: u32) -> Option<Rgb> {
+    let slot = match i {
+        0..=2 => return Some(mineral(i, x, y)),
+        3 => return Some(super::apiary::comb(x, y)),
+        4..=55 => i - 4,
+        56..=63 => i - 12,     // mirrored doors
+        64..=87 => 52 + i % 4, // turned or folded hatches
+        88..=95 => i - 32,     // door and hatch rims
         _ => unreachable!(),
-    }
-}
-
-// Narrow cuts use the same oxidized edge color as their visible post.
-// Keep holes unpainted even when the base pack supplies an opaque tile.
-fn lattice(i: u32, x: u32, y: u32) -> Option<Rgb> {
-    let stage = (i % 4) as usize;
-    let variation = grain(0xb130, x, y) % 13;
-    let value = match i {
-        32..=35 => {
-            // Three rolled uprights. Adjacent panels share the outer tie.
-            let post = matches!(x, 2 | 3 | 7 | 8 | 12 | 13);
-            let tie = (x <= 3 || x >= 12) && matches!(y, 7 | 8)
-                || (2..=8).contains(&x) && matches!(y, 2 | 3)
-                || (7..=13).contains(&x) && matches!(y, 12 | 13);
-            if post {
-                match (x % 5, variation) {
-                    (2, 0) => 5,
-                    (2, 1..=3) => 3,
-                    (2, _) => 4,
-                    (_, 0..=2) => 1,
-                    (_, _) => 2,
-                }
-            } else if tie {
-                if matches!(x, 4 | 6 | 9 | 11) {
-                    1
-                } else if matches!(y, 2 | 7 | 12) {
-                    3
-                } else {
-                    2
-                }
-            } else {
-                return None;
-            }
-        }
-        36..=39 => {
-            if !matches!(x, 7 | 8) && !matches!(y, 7 | 8) {
-                return None;
-            }
-            if x == 7 || y == 7 {
-                if variation < 2 { 5 } else { 4 }
-            } else if variation < 4 {
-                1
-            } else {
-                2
-            }
-        }
-        _ => {
-            // Opposed diagonals leave open diamonds. The perimeter closes
-            // cleanly on both sides of every corner, including the lid.
-            let cap = i >= 44;
-            let edge = x == 0 || x == 15 || y == 0 || y == 15;
-            let (a, b) = ((x + y + 1) % 8, (x + 16 - y) % 8);
-            let rim = (x == 1 || x == 14) && (y == 1 || y == 14);
-            if rim {
-                if cap { 5 } else { 4 }
-            } else if edge {
-                if x == 0 || y == 0 {
-                    3 + usize::from(cap)
-                } else {
-                    1
-                }
-            }
-            // A one-pixel raised lip alone disappears at 16-pixel slot scale.
-            // The dark inside edge keeps the border closed on both axes.
-            else if x == 1 || x == 14 || y == 1 || y == 14 {
-                if x == 14 || y == 14 {
-                    2 + usize::from(cap)
-                } else {
-                    1
-                }
-            } else if a < 2 && b < 2 {
-                if variation < 4 { 5 } else { 3 }
-            } else if a == 0 || b == 0 {
-                if variation < 3 { 3 } else { 4 }
-            } else if a == 1 || b == 1 {
-                if cap { 2 } else { 1 }
-            } else {
-                return None;
-            }
-        }
     };
-    Some(metal(stage, value))
+    ART.cutout(slot, x, y)
 }
 
-// The hinge stays on the same physical edge when the leaf moves.
-// Wax and power have no texture of their own.
 fn panel_slot(b: Block, face: u32, age: u32) -> u32 {
     let pose = b.copper_fixture().unwrap();
     if !pose.hatch {
@@ -433,79 +229,6 @@ fn panel_local(i: u32, x: u32, y: u32) -> (u32, u32) {
     }
 }
 
-fn panel(i: u32, x: u32, y: u32) -> Option<Rgb> {
-    let age = (i % 4) as usize;
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    let burnish = 2 + usize::from(grain(0x93a1, x, y) & 3 != 0);
-    let shine = if x < 8 || y < 8 { 4 } else { 1 };
-    let value = if i >= 88 {
-        // Solid rims must also cover the cut ends of a folded hatch.
-        if (if i < 92 { x } else { y }).is_multiple_of(5) {
-            1
-        } else if (if i < 92 { y } else { x }) % 4 == 1 {
-            4
-        } else {
-            burnish
-        }
-    } else if i >= 64 {
-        // Two hinge straps along the mounted edge, a small lip opposite.
-        if y <= 2 && matches!(x, 3 | 4 | 11 | 12) {
-            if y == 1 { 5 } else { 1 }
-        } else if y >= 14 && (6..=9).contains(&x) {
-            if y == 14 { 1 } else { 4 }
-        } else if u.min(v) == 0 {
-            shine
-        } else if u.min(v) == 1 {
-            burnish
-        } else if u.min(v) == 2 {
-            if x > 12 || y > 12 { 4 } else { 1 }
-        } else if u == 7 && v == 7 {
-            if x == y { 5 } else { 3 }
-        } else if u.abs_diff(v) <= 1 {
-            if x > y { 3 } else { 4 }
-        } else {
-            return None;
-        }
-    } else {
-        let upper = (i / 4) % 2 == 1;
-        // A long recessed panel below the X brace, and a knurled
-        // round pull on the free edge just below the middle rail.
-        if !upper && (11..=13).contains(&x) && (1..=3).contains(&y) {
-            if x == 12 && y == 1 {
-                5
-            } else if x == 12 && y == 2 {
-                3
-            } else {
-                0
-            }
-        } else if x < 3 && v == 4 && (y < 8) == upper {
-            if x == 1 { 5 } else { 0 }
-        } else if u == 0 || v == 0 && (y < 8) == upper {
-            shine
-        } else if u < 2 || v < 2 {
-            burnish
-        } else if upper {
-            if u == 2 || v == 2 {
-                1
-            } else if u == v {
-                4
-            } else if u == v + 1 {
-                2
-            } else {
-                return None;
-            }
-        } else if u == 2 || v == 2 {
-            if x > 12 || y > 12 { 4 } else { 1 }
-        } else if u == 3 || v == 3 {
-            if x == 3 || y == 3 { 4 } else { 1 }
-        } else {
-            burnish
-        }
-    };
-    Some(metal(age, value))
-}
-
 // The world atlas leaves one transparent row between profiles and lattice.
 // Inventory crops use contiguous logical indices and skip this padding.
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -532,12 +255,9 @@ fn paint(pack: &RgbaImage, height: u32, gap: u32) -> RgbaImage {
         for y in 0..16 {
             for x in 0..16 {
                 let (u, v) = panel_local(i, x, y);
-                let ink = match i {
-                    0..=31 => Some(finish(i, u, v)),
-                    32..=47 => lattice(i, u, v),
-                    _ => panel(i, u, v),
+                let Some([r, g, b]) = finish(i, u, v) else {
+                    continue;
                 };
-                let Some([r, g, b]) = ink else { continue };
                 let color = [r, g, b, 255];
                 let sample = match look {
                     true => color,
@@ -577,8 +297,8 @@ mod tests {
         let mut green = 0;
         for y in 0..16 {
             for x in 0..16 {
-                let stone = finish(0, x, y);
-                let slate = finish(1, x, y);
+                let stone = mineral(0, x, y);
+                let slate = mineral(1, x, y);
                 if stone == slate {
                     inclusions += 1;
                     green += usize::from(stone[1] > stone[0]);
@@ -595,7 +315,7 @@ mod tests {
     fn raw_copper_breaks_up_half_tile_repetition() {
         // Compare broad color families so grain cannot disguise a repeated stamp.
         let facet = |x, y| {
-            let [r, g, _] = finish(2, x, y);
+            let [r, g, _] = mineral(2, x, y);
             (g > r, r / 64)
         };
         for (dx, dy) in [(8, 0), (0, 8), (8, 8)] {

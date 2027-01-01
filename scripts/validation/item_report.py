@@ -62,11 +62,15 @@ def validate_tiles(row, group, hashes):
     material = row["item_id"] if group == "states" else int(row["key"].partition(":")[0])
     indicator = material in (4389, 4390, 4391)
     air = group == "states" and (row["key"] == "0" or material in (4392, 4393))
+    # Kelp and seagrass have waterlogged placement models even in the item views.
+    allows_water = group == "states" or (
+        row["key"] in ("4279:0", "4282:0") and tiles.get("procedural") == "textures::ocean"
+    )
     if (indicator and (faces is not None or tiles.get("procedural") != "textures::indicators")
             or faces is None and ("variant" in tiles or parts
                                    or not indicator and ("water" in tiles or "procedural" in tiles))
             or faces is not None and not face_set(faces)
-            or "water" in tiles and group != "states"
+            or "water" in tiles and (not allows_water or type(tiles["water"]) is not int)
             or "variant" in tiles and not face_set(tiles["variant"])
             or "procedural" in tiles and not isinstance(tiles["procedural"], str)
             or not isinstance(parts, dict)
@@ -194,7 +198,7 @@ def read_export(folder, root):
     # Older exports retain their original tile addresses. Validate the
     # sheet dimensions independently of the supplied hash table.
     width, height = sheets["sprites.png"]
-    if width != 256 or height not in (256, 1024, 1168):
+    if width != 256 or height not in (256, 1024, 1168, 1216):
         raise ValueError("Invalid sprite dimensions")
     if "tile_sha256" in data:
         expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", width * height // 256))

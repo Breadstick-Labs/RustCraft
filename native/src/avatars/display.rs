@@ -78,10 +78,12 @@ pub(super) fn draw(mesh: &mut Vec<rig::Vertex>, at: Point, kind: Creature, varia
     if kind == Creature::ArmorStand {
         piece([0., 28., 0.], [1.5, 4., 1.5], 24.);
         piece([0., 22.5, 0.], [6., 1.5, 2.], 18.);
+        piece([0., 24.5, 0.], [2., 0.5, 2.], 18.);
         piece([0., 12., 0.], [4., 1., 1.5], 18.);
         for side in [-1., 1.] {
             piece([2. * side, 17., 0.], [1., 4., 1.], 18.);
             piece([6. * side, 18., 0.], [1., 6., 1.], 23.);
+            piece([6. * side, 13., 0.], [1.5, 1., 1.5], 23.);
             piece([2. * side, 9., 0.], [1., 3., 1.], 12.);
             piece([2. * side, 3., 0.], [1., 3., 2.], 12.);
         }
@@ -89,8 +91,10 @@ pub(super) fn draw(mesh: &mut Vec<rig::Vertex>, at: Point, kind: Creature, varia
     }
     piece([0., 28., 0.], [4., 4., 4.], 24.);
     piece([0., 18., 0.], [4., 6., 2.], 18.);
+    piece([0., 13., 0.], [4.25, 1., 2.25], 18.);
     for side in [-1., 1.] {
         piece([6. * side, 18., 0.], [2., 6., 2.], 23.);
+        piece([6. * side, 15.5, 0.], [2.2, 1., 2.2], 23.);
         for y in [3., 9.] {
             piece([2. * side, y, 0.], [2., 3., 2.], 12.);
         }
@@ -155,8 +159,8 @@ fn display_poses_are_fixed_painted_and_grounded() {
     use rustcraft_survival::life::Form;
     let mut meshes = Vec::new();
     for (kind, count, step) in [
-        (Creature::Mannequin, 8, 0.),
-        (Creature::ArmorStand, 12, UNIT * 3.),
+        (Creature::Mannequin, 11, 0.),
+        (Creature::ArmorStand, 15, UNIT * 3.),
     ] {
         for pose in DisplayPose::ALL {
             let actor = ActorView::staged(

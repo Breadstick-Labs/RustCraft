@@ -32,10 +32,16 @@
       ]
     },
     {
+      "classic": 18,
+      "skins": [
+        "ArmorStand",
+        "Mannequin"
+      ]
+    },
+    {
       "classic": 16,
       "skins": [
         "Armadillo",
-        "ArmorStand",
         "Blaze",
         "Bogged",
         "Breeze",
@@ -58,7 +64,6 @@
         "Illusioner",
         "IronGolem",
         "Llama",
-        "Mannequin",
         "Mule",
         "Nautilus",
         "Panda",

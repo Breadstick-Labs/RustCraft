@@ -43,8 +43,16 @@ impl Animal<'_> {
             }
 
             _ => {
-                self.pair([6, 31, z + 4], [9, 33, z + 8], skin);
-                self.pair([7, 30, z + 3], [9, 32, z + 4], [191, 94, 91]);
+                // Fold each ear down and out from the crown. The pink
+                // inner face is painted on the fold, flush with the skin.
+                self.pair([6, 30, z + 3], [10, 33, z + 7], skin);
+                for v in &mut self.vertices[first..] {
+                    let outer = (v.pos[0] - self.at[0]).abs() > 8. / 32.;
+                    if outer {
+                        v.pos[1] -= 2. / 32.;
+                        v.pos[2] -= 1. / 32.;
+                    }
+                }
             }
         }
         self.joint(first, 95);

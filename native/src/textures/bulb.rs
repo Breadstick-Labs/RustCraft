@@ -2,7 +2,7 @@
 //! follows the latch. A separate ruby in the socket follows incoming power.
 #[cfg(test)]
 use super::Look;
-use super::{Rgba, RgbaImage, chain, copper, is_original_face};
+use super::{Rgba, RgbaImage, copper, is_original_face};
 
 pub(crate) const FIRST: u32 = 2025;
 pub(crate) const TOP: u32 = 1728;
@@ -33,83 +33,25 @@ pub(crate) fn pigment(finish: u8, lit: bool) -> Rgb {
             [142, 156, 109],
         ][age]
     } else {
-        copper::door_inks(age)[2]
+        copper::patina(age)[2]
     }
 }
 
-// The brightest part of each pane points at the hub. Broad amber facets
-// gradually replace the pale hot center as the copper ages.
-fn glass(age: usize, lit: bool, x: u32, y: u32, depth: u32) -> Rgb {
-    let glint = matches!(
-        (x, y),
-        (3, 5) | (4, 4) | (4, 5) | (5, 4) | (10, 4) | (4, 10)
-    );
-    if !lit {
-        let ink = copper::door_inks(age);
-        let band = match depth {
-            _ if glint => 3,
-            11.. => 2,
-            9..=10 => 1,
-            _ => 0,
-        };
-        let [r, g, b] = ink[band].map(|v| v - v / 4);
-        return [r, g, b];
-    }
-    let band = match depth {
-        0..=7 => 0,
-        8 => 1,
-        9..=10 => 2,
-        _ => 3,
-    };
-    let ramp = [
-        [185, 83, 31],
-        [227, 131, 43],
-        [255, 193, 79],
-        [255, 231, 145],
-        [255, 252, 221],
-    ];
-    let [r, g, b]: Rgb = ramp[if glint { 4 } else { band }];
-    let step = age as u8;
-    [r - step * 12, g - step * 17, b.saturating_sub(step * 24)]
-}
+// Four pairs of painted lenses, dark and lit, each with its own cap.
+// Power reaches only the two-pixel redstone stud. It never selects a
+// new lens or resets oxidation on the surrounding rails.
+static GLASS: super::Sheet =
+    super::Sheet::new(include_bytes!("../../assets/classic/lamps.png"), 8, 2);
 
 fn pixel(slot: u32, x: u32, y: u32) -> Rgb {
-    let age = (slot / 4 % 4) as usize;
-    let cap = slot & 1 != 0;
-    let lit = slot & 2 != 0;
-    let powered = slot >= 16;
-    let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let (edge, depth) = (u.min(v), u + v);
-    let bright = if u < v { x < 8 } else { y < 8 };
-    // Patches of verdigris cross the rolled edge in small groups.
-    let stage = match (age, x / 3, y / 3) {
-        (1, 0, 3) | (1, 3, 0) | (1, 4, 4) => 2,
-        (2, 0, 1) | (2, 3, 4) => 1,
-        (2, 2, 0) | (2, 4, 3) => 3,
-        (3, 0, 2) | (3, 4, 0) | (3, 2, 4) => 2,
-        _ => age,
-    };
-    let ink = chain::inks(stage);
-    let band = match (edge, depth) {
-        (7, _) if powered && x + y == 14 => return [255, 102, 78],
-        (7, _) if powered => return [242, 25, 35],
-        (7, _) => return ink[0].map(|v| v / 2),
-        (_, 13) => 0,
-        (0, _) if x == 15 || y == 15 => 1,
-        (0, _) => 3,
-        _ if x == 7 || y == 7 => 4,
-        _ if x == 8 || y == 8 => 2,
-
-        (2, 4) => 5,
-
-        (1, 2) => 4,
-        (_, 2..=5) => 2 + usize::from(bright),
-        (1, _) => 3 + usize::from(bright),
-        (2, _) if !cap => 0,
-        (_, 6) => 0,
-        _ => return glass(age, lit, x, y, depth),
-    };
-    ink[band]
+    if slot >= 16 && matches!(x, 7 | 8) && matches!(y, 7 | 8) {
+        return match (x, y) {
+            (7, 7) => [255, 104, 73],
+            (8, 8) => [224, 18, 32],
+            _ => [249, 39, 32],
+        };
+    }
+    GLASS.opaque(slot % 16, x, y)
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {

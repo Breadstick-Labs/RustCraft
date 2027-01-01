@@ -406,13 +406,22 @@ impl Model {
             let mut pass = target.begin(&mut encoder);
             pass.set_bind_group(0, &gpu.bindings.group, &[]);
             if !self.cages.is_empty() {
-                pass.set_pipeline(gpu.pipelines.creatures());
-                gpu.actors
-                    .draw_structure_cages(&mut pass, state, &self.columns, &self.cages);
+                gpu.actors.draw_structure_cages(
+                    &mut pass,
+                    state,
+                    &gpu.pipelines,
+                    view,
+                    &self.columns,
+                    &self.cages,
+                );
             }
-            self.columns
-                .draw_opaque(&mut pass, view, eye, &gpu.pipelines)
-                .draw(&mut pass, &gpu.pipelines);
+            let water = self
+                .columns
+                .draw_opaque(&mut pass, view, eye, &gpu.pipelines);
+            if !self.cages.is_empty() {
+                gpu.actors.draw_translucent(&mut pass, &gpu.pipelines);
+            }
+            water.draw(&mut pass, &gpu.pipelines);
         }
         state.queue.submit([encoder.finish()]);
     }

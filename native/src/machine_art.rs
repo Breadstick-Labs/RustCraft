@@ -2,6 +2,8 @@ use crate::{avatars::cuboid, terrain::Vertex};
 use rustcraft_voxel::{Block, vehicles::VehicleKind as Kind};
 
 pub(crate) mod dust;
+mod fleet;
+use fleet::build_vehicle;
 
 pub const fn special(b: Block) -> bool {
     matches!(
@@ -44,6 +46,9 @@ pub fn portable(b: Block) -> &'static [Vertex] {
         let center = (low + high) * 0.5;
         for v in &mut mesh {
             v.pos = (Vec3::from(v.pos) - center).to_array();
+            if v.tile != u32::MAX {
+                v.tile |= crate::terrain::MINIATURE | crate::terrain::BRIGHT;
+            }
         }
         mesh
     })
@@ -51,8 +56,46 @@ pub fn portable(b: Block) -> &'static [Vertex] {
 
 // Slightly vary the timber between ties. The running surface keeps
 // the same steel through straight sections and curves.
-const SLEEPERS: [[f32; 3]; 3] = [[0.44, 0.29, 0.17], [0.39, 0.25, 0.15], [0.46, 0.31, 0.18]];
-const STEEL: [f32; 3] = [0.59, 0.64, 0.67];
+const SLEEPERS: [[f32; 3]; 3] = [
+    [0.54, 0.38, 0.215],
+    [0.49, 0.325, 0.18],
+    [0.56, 0.395, 0.23],
+];
+const STEEL: [f32; 3] = [0.70, 0.72, 0.71];
+
+// Polish the running surface but keep a dark web visible in profile.
+// This shares the runner's own vertices across a straight or a bend.
+fn runner(faces: &mut [Vertex], brass: bool) {
+    for (side, face) in faces.as_chunks_mut::<6>().0.iter_mut().enumerate() {
+        let tint = match (side, brass) {
+            (3, true) => [1., 0.801, 0.286],
+            (3, false) => STEEL,
+            (_, true) => [0.71, 0.432, 0.10],
+            _ => [0.402, 0.421, 0.426],
+        };
+        for v in face {
+            v.color = tint;
+        }
+    }
+}
+
+// Six pin heads sit flush with the sleepers. Emit only the top faces.
+fn spikes(mesh: &mut Vec<Vertex>, origin: [f32; 3], along_x: bool) {
+    use glam::Vec3;
+    for z in [0.16, 0.5, 0.84] {
+        for x in [0.098, 0.902] {
+            let (x, z) = if along_x { (z, x) } else { (x, z) };
+            let p = Vec3::from(origin) + Vec3::new(x - 0.027, 0.0664, z - 0.027);
+            dust::patch(
+                mesh,
+                p,
+                Vec3::Z * 0.054,
+                Vec3::X * 0.054,
+                [0.33, 0.322, 0.31],
+            );
+        }
+    }
+}
 
 pub fn device(
     mesh: &mut Vec<Vertex>,
@@ -83,6 +126,7 @@ pub fn device(
                 p[1] + height,
                 p[2] + (a[1] + b[1]) * 0.5,
             ];
+            let start = mesh.len();
             cuboid(
                 mesh,
                 mid,
@@ -91,14 +135,17 @@ pub fn device(
                 [half_width, 0.025, dx.hypot(dz) * 0.5],
                 color,
             );
+            if color == STEEL {
+                runner(&mut mesh[start..], false);
+            }
         };
         for (i, sleeper) in SLEEPERS.into_iter().enumerate() {
             let angle = (i as f32 + 0.5) * FRAC_PI_2 / 3.;
             beam(
                 bend.point(angle, 0.09),
                 bend.point(angle, 0.91),
-                0.035,
-                0.055,
+                0.032,
+                0.049,
                 sleeper,
             );
         }
@@ -132,90 +179,115 @@ pub fn device(
         cuboid(mesh, origin, 0., offset, half, col)
     };
     match b.launch_id() {
-        211 => {
-            // Four insulated crossbars around a continuous dark bus make
-            // the activator distinct from gold rails and detector plates.
-            part(
-                [0.5, 0.037, 0.5],
-                [0.0625, 0.027, 0.495],
-                [0.255, 0.127, 0.085],
-            );
-            for z in [0.105, 0.37, 0.63, 0.895] {
-                part([0.5, 0.033, z], [0.48, 0.033, 0.071], SLEEPERS[1]);
-                part([0.5, 0.08, z], [0.31, 0.017, 0.064], red);
-                part(
-                    [0.5, 0.099, z],
-                    [0.105, 0.01, 0.058],
-                    if powered { ember } else { [0.64, 0.415, 0.286] },
-                );
-            }
-            for x in [0.18, 0.82] {
-                part([x, 0.083, 0.5], [0.069, 0.039, 0.5], STEEL);
-                part(
-                    [x - 0.029, 0.126, 0.5],
-                    [0.027, 0.005, 0.5],
-                    [0.77, 0.8, 0.78],
-                );
-            }
-        }
-        27 | 28 | 66 => {
-            for (z, sleeper) in [0.16, 0.49, 0.82].into_iter().zip(SLEEPERS) {
-                part([0.5, 0.035, z], [0.47, 0.035, 0.07], sleeper);
+        27 | 28 | 66 | 211 => {
+            for (z, sleeper) in [0.16, 0.5, 0.84].into_iter().zip(SLEEPERS) {
+                part([0.5, 0.03125, z], [0.47, 0.03125, 0.055], sleeper);
             }
             for x in [0.2, 0.8] {
-                part(
-                    [x, 0.082, 0.5],
-                    [0.04, 0.025, 0.5],
-                    if b.launch_id() == 27 {
-                        [0.89, 0.68, 0.26]
-                    } else {
-                        STEEL
-                    },
-                );
+                part([x, 0.082, 0.5], [0.043, 0.025, 0.5], STEEL);
             }
-            if b.launch_id() == 27 {
-                // Two conductors joined by a brass bridge. Keep the center
-                // open between the sleepers even when the rail lights up.
-                for x in [0.368, 0.632] {
-                    part([x, 0.085, 0.5], [0.052, 0.02, 0.42], red);
+            match b.launch_id() {
+                27 => {
+                    // A double lead and a brass shunt. Keep the gaps between
+                    // the ties open even when the line is live.
+                    for x in [0.368, 0.632] {
+                        part([x, 0.076, 0.5], [0.03125, 0.014, 0.41], red);
+                    }
+                    part([0.5, 0.098, 0.5], [0.166, 0.008, 0.034], [0.92, 0.66, 0.19]);
                 }
-                part(
-                    [0.5, 0.108, 0.49],
-                    [0.192, 0.007, 0.054],
-                    [0.96, 0.74, 0.33],
-                );
-            } else if b.launch_id() == 28 {
-                // A separate, square contact makes a detector readable by
-                // shape next to a powered rail at the same light level.
-                part([0.5, 0.078, 0.5], [0.048, 0.013, 0.38], red);
-                part([0.5, 0.085, 0.5], [0.20, 0.015, 0.20], [0.72, 0.76, 0.76]);
-                part([0.5, 0.107, 0.5], [0.135, 0.008, 0.135], red);
+                28 => {
+                    // A pale, sprung plate moves into its red housing. The
+                    // dark contact underneath stays visible in profile.
+                    part([0.5, 0.073, 0.5], [0.031, 0.011, 0.4], red);
+                    part([0.5, 0.075, 0.5], [0.202, 0.013, 0.186], red);
+                    part(
+                        [0.5, 0.088, 0.5],
+                        [0.168, 0.005, 0.151],
+                        [0.257, 0.247, 0.25],
+                    );
+                    // Keep the sprung top below 0.12 even after slope quantization.
+                    let y = if powered { 0.098 } else { 0.104 };
+                    part(
+                        [0.5, y, 0.5],
+                        [0.165, y - 0.093, 0.148],
+                        [0.82, 0.814, 0.775],
+                    );
+                }
+                211 => {
+                    // The activator's single dark bus feeds three narrow
+                    // crossbars. The outer ends tuck under the steel.
+                    part(
+                        [0.5, 0.043, 0.5],
+                        [0.044, 0.02, 0.461],
+                        [0.235, 0.135, 0.112],
+                    );
+                    for z in [0.16, 0.5, 0.84] {
+                        part([0.5, 0.075, z], [0.265, 0.012, 0.033], red);
+                        part(
+                            [0.5, 0.092, z],
+                            [0.049, 0.006, 0.033],
+                            if powered { ember } else { [0.62, 0.405, 0.275] },
+                        );
+                    }
+                }
+                _ => {}
             }
+            for i in [3, 4] {
+                runner(
+                    &mut mesh[first + 36 * i..first + 36 * (i + 1)],
+                    b.launch_id() == 27,
+                );
+            }
+            spikes(mesh, origin, along_x);
         }
+
         55 => dust::placed(mesh, p, powered, b.is_wire_dot(), read),
         69 => {
-            part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.31, 0.34, 0.37]);
-            part([0.5, 0.12, 0.5], [0.25, 0.024, 0.19], [0.63, 0.65, 0.64]);
-            part([0.5, 0.166, 0.5], [0.095, 0.062, 0.093], [0.23, 0.26, 0.29]);
+            let granite = [0.48, 0.47, 0.45];
+            part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.34, 0.33, 0.32]);
+            part([0.5, 0.122, 0.5], [0.265, 0.018, 0.206], granite);
+            // Chips above the bevel and a steel pivot through both ears.
+            for (x, z, w, tint) in [
+                (0.327, 0.38, 0.055, 0.59),
+                (0.301, 0.493, 0.029, 0.42),
+                (0.619, 0.57, 0.04, 0.425),
+                (0.693, 0.634, 0.044, 0.544),
+            ] {
+                part([x, 0.143, z], [w, 0.004, 0.031], [tint, tint, tint * 0.97]);
+            }
+            part(
+                [0.5, 0.176, 0.5],
+                [0.086, 0.036, 0.132],
+                [0.238, 0.222, 0.217],
+            );
+            part(
+                [0.5, 0.173, 0.5],
+                [0.041, 0.029, 0.158],
+                [0.68, 0.685, 0.673],
+            );
             let on = b.control_powered();
             let start = mesh.len();
-            cuboid(
-                mesh,
-                [0.; 3],
-                0.,
-                [0., 0.185, 0.],
-                [0.052, 0.185, 0.052],
-                [0.73, 0.50, 0.29],
-            );
-            let grip = if mount.is_some() { 0.07 } else { 0.072 };
-            cuboid(
-                mesh,
-                [0.; 3],
-                0.,
-                [0., 0.397, 0.],
-                [grip, 0.07, grip],
-                if on { red } else { [0.41, 0.24, 0.16] },
-            );
+            for (y, radius, length, material) in [
+                (0.205, 0.056, 0.173, [0.589, 0.382, 0.206]),
+                (0.324, 0.058, 0.014, [0.399, 0.242, 0.127]),
+                (
+                    0.398,
+                    0.06,
+                    0.038,
+                    if on { red } else { [0.373, 0.34, 0.319] },
+                ),
+                (0.449, 0.06, 0.013, if on { ember } else { STEEL }),
+            ] {
+                cuboid(
+                    mesh,
+                    [0.; 3],
+                    0.,
+                    [0., y, 0.],
+                    [radius, length, radius],
+                    material,
+                );
+            }
+
             let tilt = glam::Quat::from_rotation_z(if on { -0.57 } else { 0.57 });
             let pivot = glam::Vec3::from(origin) + glam::Vec3::new(0.5, 0.173, 0.5);
             for v in &mut mesh[start..] {
@@ -225,12 +297,10 @@ pub fn device(
         70 | 77 => {
             let down = b == Block::DownStonePlate || b.control_powered();
             let button = b.launch_id() == 77;
-            let [w, d] = if mount.is_some() {
+            let [w, d] = if button {
                 [0.1875, 0.125]
-            } else if button {
-                [0.1875, 0.157]
             } else {
-                [0.45, 0.45]
+                [0.4375, 0.4375]
             };
             let h = if mount.is_some() {
                 if down { 1. / 32. } else { 1. / 16. }
@@ -241,28 +311,37 @@ pub fn device(
             } else {
                 0.037
             };
-            // At grazing angles a few hundredths of a block are hard to
-            // see. Darken the face in its socket and expose a warm rim.
-            let rim = if down {
-                [0.56, 0.24, 0.16]
+            // Inset the dark contact beneath the pad. The upper face spans
+            // the footprint, even when the switch is down in its socket.
+            let (rim, gain) = if down {
+                ([0.45, 0.24, 0.18], 0.68)
             } else {
-                [0.31, 0.34, 0.37]
+                ([0.33, 0.31, 0.30], 1.)
             };
-            let shade = if down { 0.74 } else { 1. };
-            part([0.5, h * 0.7, 0.5], [w, h * 0.7, d], rim);
+            let edge = 1. / 64.;
+            let joint = 0.20 * h;
+            part([0.5, joint, 0.5], [w - edge, joint, d - edge], rim);
             let stone = if button {
-                [0.70, 0.72, 0.70]
+                [0.58, 0.57, 0.56]
             } else {
-                [0.59, 0.61, 0.60]
+                [0.54, 0.53, 0.52]
             };
             part(
-                [0.5, h * 1.7, 0.5],
-                [w - 0.02, h * 0.3, d - 0.02],
-                stone.map(|v| v * shade),
+                [0.5, h + joint, 0.5],
+                [w, h - joint, d],
+                stone.map(|c| c * gain),
             );
+            // The upper face is the positive Y quad of the second box.
+            // Its local selector follows the mounting transform below.
+            let face = crate::terrain::face_tile(b, 1);
+            let top = first + 36 + 3 * 6;
+            for v in &mut mesh[top..top + 6] {
+                v.tile = face | crate::terrain::VARIANT_TINT;
+            }
         }
+
         93 | 94 => {
-            part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);
+            part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.42, 0.399, 0.395]);
             part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.82, 0.79, 0.70]);
             let output = b.repeater_output_face();
             let [dx, _, dz] = output.unwrap_or([0, 0, 1]);
@@ -276,24 +355,56 @@ pub fn device(
                     color,
                 );
             };
-            on_axis(0., 0.118, [0.035, 0.006, 0.39], red);
-            // A stepped arrow points from the rear post to the output.
-            // Legacy states have no visible facing and keep the plain stripe.
+            // The four stops are etched into the board. The delay is
+            // stored separately from the block, so do not invent a setting
+            // on a remote client. Only the output and power are visible.
+            let contact = if powered {
+                [1., 0.23, 0.238]
+            } else {
+                [0.41, 0.065, 0.081]
+            };
+            let core = if powered {
+                [1., 0.693, 0.614]
+            } else {
+                [0.57, 0.11, 0.128]
+            };
+            on_axis(0., 0.115, [0.09, 0.003, 0.424], [0.578, 0.542, 0.496]);
+            for along in [-0.356, -0.276, -0.196, -0.116] {
+                on_axis(along, 0.118, [0.143, 0.004, 0.012], [0.406, 0.375, 0.365]);
+            }
+            on_axis(0., 0.127, [0.038, 0.005, 0.4375], contact);
             if output.is_some() {
-                for (along, width) in [(-0.0625, 0.1875), (0., 0.125), (0.0625, 0.0625)] {
-                    on_axis(along, 0.124, [width, 0.012, 0.03125], ember);
+                for (along, width) in [(-0.05, 0.1875), (0.0125, 0.125), (0.075, 0.0625)] {
+                    on_axis(
+                        along,
+                        0.135,
+                        [width, 0.005, 0.03125],
+                        if powered { [1., 0.34, 0.275] } else { red },
+                    );
                 }
             }
-            for along in [-0.23, 0.23] {
-                on_axis(along, 0.18, [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
+            for along in [-0.224, 0.248] {
                 on_axis(
                     along,
-                    0.286,
-                    [0.078, 0.05, 0.078],
-                    if powered { [1., 0.38, 0.12] } else { red },
+                    0.18,
+                    [0.052, 0.067, 0.052],
+                    [129., 81., 47.].map(|n| n / 255.),
                 );
+                on_axis(
+                    along,
+                    0.251,
+                    [0.065, 0.021, 0.065],
+                    if powered {
+                        [0.845, 0.059, 0.095]
+                    } else {
+                        [0.26, 0.042, 0.063]
+                    },
+                );
+                on_axis(along, 0.302, [0.065, 0.03, 0.065], contact);
+                on_axis(along, 0.343, [0.04, 0.011, 0.04], core);
             }
         }
+
         _ => {}
     }
     // The visible block carries the mount, so a remote client needs no
@@ -477,7 +588,9 @@ impl Rowing {
 /// Palm contact in seated player space, measured from the hip.
 pub(crate) fn oar_grip(stroke: f32) -> glam::Vec3 {
     glam::Vec3::new(
-        0.337,
+        // Just outside the shoulder (10.8/32) so the two sleeve panels
+        // meet at an angle. A wider grip pushes the cuff through armor.
+        0.35,
         0.302 + 0.055 * stroke.cos(),
         -0.205 - 0.118 * stroke.sin(),
     )
@@ -497,17 +610,7 @@ fn paddles(mesh: &mut Vec<Vertex>, view: rustcraft_voxel::vehicles::VehicleView,
         )
         .normalize();
         let orient = turn * Quat::from_rotation_arc(Vec3::Z, shaft);
-        let first = mesh.len();
-        let mut piece = |along, half, tint| {
-            cuboid(mesh, [0.; 3], 0., [0., 0., along], half, tint);
-        };
-        piece(0.38, [0.024, 0.025, 0.455], [0.78, 0.5, 0.25]);
-        piece(0.96, [0.092, 0.026, 0.19], [0.95, 0.68, 0.35]);
-
-        let hand = waist + turn * grip;
-        for v in &mut mesh[first..] {
-            v.pos = (hand + orient * Vec3::from(v.pos)).to_array();
-        }
+        fleet::oar(mesh, view.kind, waist + turn * grip, orient);
     }
 }
 
@@ -554,33 +657,7 @@ pub(crate) fn moving_vehicle(
         );
     }
     if kind.boat() && stroke.is_none() {
-        // Empty craft carry their oars along the rails. Keep them within
-        // the item preview bounds; the same pair deploys at the helm.
-        let raft = matches!(kind, Kind::WoodBoat(641) | Kind::ChestBoat(631));
-        let (x, y) = if raft { (0.432, 0.201) } else { (0.481, 0.27) };
-        for side in [-1., 1.] {
-            cuboid(
-                mesh,
-                p,
-                -yaw,
-                [x * side, y, 0.105],
-                [0.018, 0.019, 0.46],
-                [0.83, 0.55, 0.29],
-            );
-            let blade = if raft {
-                [0.064, 0.020, 0.155]
-            } else {
-                [0.018, 0.075, 0.155]
-            };
-            cuboid(
-                mesh,
-                p,
-                -yaw,
-                [x * side, y, -0.393],
-                blade,
-                [0.97, 0.71, 0.37],
-            );
-        }
+        fleet::stow(mesh, kind, p, yaw);
     }
     let model = MODELS[index].get_or_init(|| {
         let mut vertices = Vec::new();
@@ -612,111 +689,20 @@ pub(crate) fn moving_vehicle(
     }));
 }
 
-pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
-    match kind {
-        Kind::ChestBoat(_) => Some((Block::Chest, [0.52, 0.45, 0.49])),
-        Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
-        Kind::TntCart => Some((Block::Tnt, [0.7, 0.7, 0.7])),
-        Kind::CommandCart => Some((Block::CommandBlock, [0.7, 0.7, 0.7])),
-        Kind::SpawnerCart { .. } => Some((Block::Spawner, [0.72; 3])),
-        Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
-        Kind::HopperCart { .. } => Some((Block::Hopper, [0.75, 0.58, 0.75])),
-        Kind::Boat | Kind::WoodBoat(_) | Kind::Cart => None,
-    }
+pub(crate) fn cart_top(kind: Kind) -> f32 {
+    fleet::CART_FLOOR + cargo(kind).map_or(0., |(_, size)| size[1])
 }
 
-fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
-    let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
-    if kind.boat() {
-        let hull = if let Kind::WoodBoat(id) = kind {
-            crate::item_art::chest_wood(id.saturating_sub(10)).map(|v| v as f32 / 255.)
-        } else if let Kind::ChestBoat(id) = kind {
-            crate::item_art::chest_wood(id).map(|v| v as f32 / 255.)
-        } else {
-            [0.62, 0.36, 0.18]
-        };
-        let keel = [0.39, 0.215, 0.13];
-        if matches!(kind, Kind::WoodBoat(641) | Kind::ChestBoat(631)) {
-            for i in -3..=3 {
-                let shade = if i % 2 == 0 { 1.0 } else { 0.86 };
-                part(
-                    [i as f32 / 7., 0.08, 0.],
-                    [0.069, 0.08, 0.8],
-                    hull.map(|v| v * shade),
-                );
-            }
-            for z in [-0.55, 0.55] {
-                part([0., 0.164, z], [0.5, 0.012, 0.035], keel);
-            }
-
-            return;
-        }
-        let rail = [0.83, 0.57, 0.29];
-        // The keel doubles as the lower plank on both ends, inset just
-        // below the honey-colored course so the seam catches light.
-        part([0., 0.06, 0.], [0.39, 0.06, 0.787], keel);
-        for (x, shade) in [(-0.25, 0.93), (0., 1.), (0.25, 0.88)] {
-            part([x, 0.13, 0.], [0.12, 0.01, 0.60], hull.map(|v| v * shade));
-        }
-        for sign in [-1., 1.] {
-            // Step in at the bow and stern and leave room for the rider.
-            part([0., 0.23, sign * 0.70], [0.396, 0.115, 0.10], hull);
-            part([0., 0.37, sign * 0.70], [0.41, 0.03, 0.10], rail);
-            part([sign * 0.403, 0.15, 0.], [0.033, 0.09, 0.60], keel);
-            part([sign * 0.432, 0.277, 0.], [0.05, 0.068, 0.60], hull);
-            part([sign * 0.444, 0.372, 0.], [0.056, 0.028, 0.60], rail);
-        }
-        let view = rustcraft_voxel::vehicles::VehicleView {
-            kind,
-            at: [0.; 3],
-            yaw: 0.,
-            id: 0,
-        };
-        for index in 0..kind.seat_count() {
-            let z = view.seat(index).unwrap()[2];
-            part(
-                [0., 0.249, z],
-                [0.393, 0.026, 0.117],
-                hull.map(|c| c * 0.91),
-            );
-        }
-        return;
-    }
-
-    let chassis = [0.23, 0.27, 0.30];
-    let plate = [0.50, 0.57, 0.61];
-    let lip = [0.78, 0.83, 0.82];
-    let tire = [0.14, 0.16, 0.19];
-    part([0., 0.15, 0.], [0.403, 0.05, 0.426], chassis);
-    for side in [-1., 1.] {
-        part([side * 0.427, 0.255, 0.], [0.045, 0.091, 0.406], plate);
-        part(
-            [0., 0.255, side * 0.441],
-            [0.472, 0.091, 0.035],
-            [0.55, 0.61, 0.64],
-        );
-        part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
-        part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
-
-        for end in [-1., 1.] {
-            // The tire spans the runner at ±0.30. Set the hub into its
-            // outer face so it remains visible below the chassis.
-            part(
-                [side * 0.32, 0.096, end * AXLE],
-                [0.073, 0.096, 0.099],
-                tire,
-            );
-            part(
-                [side * 0.422, 0.079, end * AXLE],
-                [0.039, 0.043, 0.044],
-                STEEL,
-            );
-            part(
-                [end * 0.295, 0.268, side * 0.481],
-                [0.032, 0.03, 0.009],
-                lip,
-            );
-        }
+pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
+    match kind {
+        Kind::ChestBoat(_) => Some((Block::Chest, [0.61, 0.568, 0.576])),
+        Kind::ChestCart => Some((Block::Chest, [0.706, 0.72, 0.708])),
+        Kind::TntCart => Some((Block::Tnt, [0.72, 0.79, 0.72])),
+        Kind::CommandCart => Some((Block::CommandBlock, [0.7, 0.7, 0.7])),
+        Kind::SpawnerCart { .. } => Some((Block::Spawner, [0.72; 3])),
+        Kind::FurnaceCart => Some((Block::Furnace, [0.69, 0.73, 0.7])),
+        Kind::HopperCart { .. } => Some((Block::Hopper, [0.658, 0.52, 0.658])),
+        Kind::Boat | Kind::WoodBoat(_) | Kind::Cart => None,
     }
 }
 
@@ -728,9 +714,9 @@ fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
     let (_, size) = cargo(kind).unwrap();
     let scale = Vec3::from(size) / 14.;
     let center = if kind.boat() {
-        vec3(0., 0.40, -0.39)
+        vec3(0., 0.182 + size[1] * 0.5, -0.344)
     } else {
-        Vec3::Y * 0.36
+        Vec3::Y * (fleet::CART_FLOOR + size[1] * 0.5)
     };
     let transform = |v| center + (v - vec3(8., 7., 8.)) * scale;
     let mut lid = None;
@@ -740,7 +726,7 @@ fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
         }
         for i in [0, 1, 2, 0, 2, 3] {
             let mut v = Vertex {
-                pos: panel.points[i].map(f32::from),
+                pos: panel.points[i],
                 color: panel
                     .color
                     .map(|c| c * (1. - 0.115 * f32::from(panel.shade))),
@@ -758,7 +744,7 @@ fn chest_cargo(mesh: &mut Vec<Vertex>, kind: Kind) -> (usize, glam::Vec3) {
 }
 
 fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
-    // Fit the real block and its selected texture pack to the old cargo box.
+    // Fit the complete block to the inside of the cart, sitting on the floor.
     let Some((block, dimensions)) = cargo(kind) else {
         return;
     };
@@ -780,8 +766,9 @@ fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
         edge.max(glam::Vec3::from(v.pos).abs())
     });
     let stretch = glam::Vec3::from(dimensions) * 0.5 / extent;
+    let center = glam::Vec3::Y * (fleet::CART_FLOOR + dimensions[1] * 0.5);
     for v in load {
-        v.pos = (glam::Vec3::Y * 0.36 + glam::Vec3::from(v.pos) * stretch).to_array();
+        v.pos = (center + glam::Vec3::from(v.pos) * stretch).to_array();
     }
 }
 
@@ -864,7 +851,7 @@ mod tests {
                 .iter()
                 .map(|v| v.pos[1])
                 .fold(f32::NEG_INFINITY, f32::max);
-            assert!(low.abs() < 0.001 && (high - 0.72).abs() < 0.001);
+            assert!((low - fleet::CART_FLOOR).abs() < 0.001 && (high - low - 0.72).abs() < 0.001);
             assert_eq!(kind.item(), Kind::Cart.item());
         }
     }
@@ -907,7 +894,9 @@ mod tests {
                 let (mut closed, mut open) = (Vec::new(), Vec::new());
                 vehicle(&mut closed, [0.; 3], yaw, kind);
                 open_vehicle(&mut open, [0.; 3], yaw, kind, std::f32::consts::FRAC_PI_2);
-                let split = open.len() - 36;
+                let mut chest = Vec::new();
+                let (start, _) = chest_cargo(&mut chest, kind);
+                let split = open.len() - (chest.len() - start);
                 for (a, b) in open[..split].iter().zip(&closed) {
                     assert_eq!(a.pos, b.pos);
                 }
@@ -966,7 +955,11 @@ mod tests {
                     }
                 }
                 let catch = mesh(0., Some(std::f32::consts::FRAC_PI_2));
-                let blades = if !kind.boat() { 0 } else { 144 };
+                let blades = if !kind.boat() {
+                    0
+                } else {
+                    2 * fleet::OAR_VERTICES
+                };
                 assert_eq!(start.len(), catch.len());
                 for (i, (a, b)) in start.iter().zip(catch).enumerate() {
                     assert_eq!(a.pos != b.pos, i < blades);
@@ -990,7 +983,7 @@ mod tests {
             };
             let idle = mesh([0.; 2]);
             let turning = mesh(phases.angles());
-            let blade = 72;
+            let blade = fleet::OAR_VERTICES;
             for (i, (a, b)) in idle.into_iter().zip(turning).enumerate() {
                 assert_eq!(a.pos != b.pos, (blade..2 * blade).contains(&i));
             }
@@ -1001,17 +994,17 @@ mod tests {
     fn vehicles_keep_their_extents_and_show_one_forward_cargo_face() {
         use glam::Vec3;
         for (kind, height, length, tile) in [
-            (Kind::Boat, 0.4, 0.8, None),
-            (Kind::ChestBoat(621), 0.625, 0.8, None),
-            (Kind::ChestBoat(631), 0.625, 0.8, None),
-            (Kind::Cart, 0.4, 0.49, None),
+            (Kind::Boat, 0.56, 0.8, None),
+            (Kind::ChestBoat(621), 0.75, 0.8, None),
+            (Kind::ChestBoat(631), 0.75, 0.8, None),
+            (Kind::Cart, 0.562, 0.49, None),
             (
                 Kind::ChestCart,
-                0.61,
+                0.882,
                 0.49,
                 Some(crate::textures::chests::tile(Block::Chest, 0)),
             ),
-            (Kind::FurnaceCart, 0.62, 0.49, Some(61 * 3)),
+            (Kind::FurnaceCart, 0.892, 0.49, Some(61 * 3)),
         ] {
             // Project onto the world heading used by Fleet, including
             // diagonal steering and the midpoints of rail bends.
@@ -1042,8 +1035,17 @@ mod tests {
                         assert!(p.z > 0.3, "{kind:?} facing {forward:?}");
                     }
                 }
-                assert!(low.abs_diff_eq(Vec3::new(-0.5, 0., -length), 0.00001));
-                assert!(high.abs_diff_eq(Vec3::new(0.5, height, length), 0.00001));
+                if kind.boat() {
+                    // Stowed blades project out over both gunwales. Keep the
+                    // tips above the water and within reach of the seat.
+                    assert!((0.95..1.10).contains(&high.x) && (high.x + low.x).abs() < 0.00001);
+                    assert!(low.y.abs() < 0.00001 && (low.z + length).abs() < 0.00001);
+                    assert!((high.z - length).abs() < 0.00001);
+                    assert!((height - high.y).abs() < 0.01);
+                } else {
+                    assert!(low.abs_diff_eq(Vec3::new(-0.5, 0., -length), 0.00001));
+                    assert!(high.abs_diff_eq(Vec3::new(0.5, height, length), 0.00001));
+                }
                 assert_eq!(front, if tile.is_some() { 6 } else { 0 });
             }
         }
@@ -1120,7 +1122,9 @@ mod tests {
     #[test]
     fn rail_and_wire_gaps_stay_open_in_the_portable_model() {
         let covered = |b: Block, x: f32, z: f32| {
-            portable(b).as_chunks::<36>().0.iter().any(|part| {
+            // Test each face separately. A row of six exposed pin heads
+            // must not count as one solid box across the open ties.
+            portable(b).as_chunks::<6>().0.iter().any(|part| {
                 [(0, x), (2, z)].into_iter().all(|(axis, p)| {
                     part.iter().any(|v| v.pos[axis] <= p) && part.iter().any(|v| v.pos[axis] >= p)
                 })

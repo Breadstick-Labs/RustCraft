@@ -72,6 +72,13 @@ impl Appearance {
                 },
             },
             IronGolem => Form::Natural,
+            // A Studio cast has no nearby player to wake the walker.
+            // Show the lit eyes on the turntable and during a stride.
+            Creaking => Form::Creaking {
+                rooted: false,
+                still: false,
+                awake: true,
+            },
             CopperGolem => Form::Copper {
                 stage: skin,
                 carrying: held.is_some(),

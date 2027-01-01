@@ -1,6 +1,7 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
 mod archaeology;
+mod auras;
 mod bees;
 #[cfg(feature = "item-studio")]
 mod capture;
@@ -487,10 +488,65 @@ struct CreaturePose {
     contact: Option<f32>,
 }
 
+// A single simulation sample can feed several cameras. Use linear
+// view depth for each one. The translation in row Z is common to all
+// instances, and dropping it works for both projections.
+fn order_layers(
+    layers: &mut [(f32, CreatureModel, u32)],
+    instances: &[Instance],
+    view: glam::Mat4,
+    blend: f32,
+) {
+    if layers.len() < 2 {
+        return;
+    }
+    let forward = view.row(2).truncate();
+    for (depth, _, i) in layers.iter_mut() {
+        *depth = instances[*i as usize]
+            .interpolated_position(blend)
+            .dot(forward);
+    }
+    layers.sort_unstable_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.skin().cmp(b.1.skin()))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+}
+
+#[test]
+fn translucent_order_follows_the_camera_and_interpolated_poses() {
+    use glam::{Mat4, Vec3};
+    let bee = CreatureModel::Adult(Creature::Bee, 0);
+    let mut layers = [(0., bee, 0), (0., bee, 1)];
+    // A cage uses its live position even halfway through a tick.
+    let cage = Instance::preview(Vec3::ZERO, 8. * Vec3::Z, 1., 0., 0);
+    let mut crossing = Instance::preview(Vec3::Z, Vec3::NEG_Z, 1., 0., 0);
+    crossing.lighting = 0;
+    let instances = [cage, crossing];
+    for projection in [
+        Mat4::orthographic_rh(-2., 2., -2., 2., 0.1, 80.),
+        Mat4::perspective_rh(1., 1., 0.1, 80.),
+    ] {
+        for (side, t, first) in [
+            (1., 0.25, 1),
+            (-1., 0.25, 0),
+            (-1., 0.75, 1),
+            (1., 0.5, 0), // tied after a reversed draw
+            (1., 0.75, 0),
+        ] {
+            let view = Mat4::look_at_rh(5. * side * Vec3::Z, Vec3::ZERO, Vec3::Y);
+            order_layers(&mut layers, &instances, projection * view, t);
+            assert_eq!(layers.map(|layer| layer.2), [first, 1 - first]);
+        }
+    }
+}
+
 struct Herd {
     model: wgpu::Buffer,
     fit: spawners::Fit,
     count: u32,
+    opaque: u32,
+    cutouts: bool,
     indexed: bool,
     attachment: Option<u8>,
     instances: Vec<Instance>,
@@ -505,31 +561,46 @@ impl Herd {
     fn draw_layers<'a>(
         pass: &mut wgpu::RenderPass<'_>,
         herds: impl Iterator<Item = &'a Self> + Clone,
+        pipelines: &Pipelines,
     ) {
+        let mut current = None;
+        let mut draw = |herd: &Self| {
+            let cutout = herd.cutouts || pipelines.mob_cutouts;
+            if current != Some(cutout) {
+                pass.set_pipeline(pipelines.creatures(cutout));
+                current = Some(cutout);
+            }
+            herd.draw_range(pass, 0..herd.opaque, herd.range.clone());
+        };
         let active = herds.filter(|herd| !herd.range.is_empty());
         let mut pending = 0u8;
         for herd in active.clone() {
             if let Some(layer) = herd.attachment {
                 pending |= 1 << layer;
             } else {
-                herd.draw(pass, herd.range.clone());
+                draw(herd);
             }
         }
         while pending != 0 {
             let layer = pending.trailing_zeros() as u8;
             pending &= pending - 1;
             for herd in active.clone().filter(|h| h.attachment == Some(layer)) {
-                herd.draw(pass, herd.range.clone());
+                draw(herd);
             }
         }
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
+    fn draw_range(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        faces: Range<u32>,
+        instances: Range<u32>,
+    ) {
         pass.set_vertex_buffer(0, self.model.slice(..));
         if self.indexed {
-            pass.draw_indexed(0..self.count, 0, instances);
+            pass.draw_indexed(faces, 0, instances);
         } else {
-            pass.draw(0..self.count, instances);
+            pass.draw(faces, instances);
         }
     }
 
@@ -541,11 +612,17 @@ impl Herd {
     fn new(device: &wgpu::Device, key: CreatureModel) -> Self {
         let mut points = Vec::new();
         key.build(&mut points, [0.; 3]);
+        let opaque = avatars::rig::opaque_count(&mut points);
         let mut mesh = avatars::rig::bake(key, &points);
         let count = mesh.len() as u32;
         let indexed = avatars::rig::compact(&mut mesh);
         Self {
             count,
+            opaque,
+            cutouts: crate::textures::mob::catalog()
+                .skin(key.skin())
+                .unwrap()
+                .cutouts,
             indexed,
             attachment: key.attachment_layer(),
             fit: spawners::Fit::new(mesh.iter().map(|v| v.pos)),
@@ -641,6 +718,7 @@ pub(super) struct Actors {
     face_indices: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
     staging: Vec<Instance>,
+    translucent: Vec<(f32, CreatureModel, u32)>,
     creature_models: HashMap<CreatureModel, Herd>,
 
     actor_vertices: Vec<Vertex>,
@@ -747,6 +825,7 @@ impl Actors {
             arrows: Arrows::default(),
             offsets: Vec::new(),
             staging: Vec::with_capacity(INSTANCE_LIMIT),
+            translucent: Vec::new(),
             face_indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Shared creature face indices"),
                 contents: bytemuck::cast_slice(&avatars::rig::face_indices()),
@@ -874,7 +953,7 @@ impl Actors {
         self.fireflies.update(&frame, columns);
         spawners::relics(&mut vertices, &frame);
         self.channels(&mut vertices, &frame, device, queue);
-        motes::append(&mut vertices, &frame, &self.fireflies);
+        motes::append(&mut vertices, &frame, &self.fireflies, &self.motion);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
             self.preview(device, columns, kind, center, frame.tick);
         }
@@ -1180,8 +1259,8 @@ impl Actors {
                     DeathCloud {
                         at: entity.at,
                         start: frame.tick.saturating_add(u64::from(DEATH_TICKS - n)),
-                        scale: if matches!(entity.body, Body::Young(_)) {
-                            0.58
+                        scale: if let Body::Young(kind) = entity.body {
+                            CreatureModel::young_scale(kind)
                         } else {
                             1.
                         },
@@ -1191,7 +1270,8 @@ impl Actors {
                 self.death_clouds.remove(&entity.id);
             }
         }
-        self.cart_smoke.append(vertices, frame.tick);
+        self.cart_smoke
+            .append(&mut motes::Dust::new(vertices, frame));
         self.death_clouds.retain(|&id, cloud| {
             let Some(age) = frame.tick.checked_sub(cloud.start) else {
                 return cloud.start - frame.tick <= u64::from(DEATH_TICKS);
@@ -1391,12 +1471,13 @@ impl Actors {
                 if matches!(kind, rustcraft_voxel::vehicles::VehicleKind::TntCart)
                     && entity.ride().flashes() % 2 == 1
                 {
+                    let (_, size) = crate::machine_art::cargo(kind).unwrap();
                     crate::avatars::cuboid(
                         vertices,
                         entity.at,
                         -yaw,
-                        [0., 0.36, 0.],
-                        [0.353; 3],
+                        [0., crate::machine_art::cart_top(kind) - size[1] * 0.5, 0.],
+                        size.map(|v| v * 0.5 + 0.003),
                         [1., 0.93, 0.78],
                     );
                 }
@@ -1953,11 +2034,32 @@ impl Actors {
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
         self.retain_models();
         self.staging.clear();
-        for herd in self.creature_models.values_mut() {
+        self.translucent.clear();
+        let mut append = |key, herd: &mut Herd| {
             let first = self.staging.len() as u32;
             self.staging.extend_from_slice(&herd.instances);
             herd.range = first..self.staging.len() as u32;
+            if herd.opaque != herd.count {
+                self.translucent
+                    .extend(herd.range.clone().map(|i| (0., key, i)));
+            }
+        };
+        // Keep instance indices in shot order, including coincident
+        // variants that use the same skin but different meshes.
+        #[cfg(feature = "item-studio")]
+        let order = self.capture_order.as_deref();
+        #[cfg(not(feature = "item-studio"))]
+        let order = None::<&[CreatureModel]>;
+        if let Some(keys) = order {
+            for &key in keys {
+                append(key, self.creature_models.get_mut(&key).unwrap());
+            }
+        } else {
+            for (&key, herd) in &mut self.creature_models {
+                append(key, herd);
+            }
         }
+
         if !self.staging.is_empty() {
             queue.write_buffer(
                 &self.instance_buffer,
@@ -1968,9 +2070,8 @@ impl Actors {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {
-        pass.set_pipeline(pipelines.creatures());
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        self.draw_herds(pass);
+        self.draw_herds(pass, pipelines);
         #[cfg(feature = "item-studio")]
         if self.capture_order.is_some() {
             self.capture.draw(pass, pipelines);
@@ -1997,13 +2098,34 @@ impl Actors {
         self.contours.draw(&self.creature_models, pass, pipelines);
     }
 
-    fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn order_translucent(&mut self, view: glam::Mat4, blend: f32) {
+        order_layers(&mut self.translucent, &self.staging, view, blend);
+    }
+
+    pub(super) fn draw_translucent(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        if self.translucent.is_empty() {
+            return;
+        }
+        pass.set_pipeline(pipelines.translucent_creatures());
+        pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+        pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
+        for &(_, key, i) in &self.translucent {
+            let herd = &self.creature_models[&key];
+            herd.draw_range(pass, herd.opaque..herd.count, i..i + 1);
+        }
+    }
+
+    fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
         pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
         #[cfg(feature = "item-studio")]
         if let Some(keys) = &self.capture_order {
-            return Herd::draw_layers(pass, keys.iter().map(|key| &self.creature_models[key]));
+            return Herd::draw_layers(
+                pass,
+                keys.iter().map(|key| &self.creature_models[key]),
+                pipelines,
+            );
         }
-        Herd::draw_layers(pass, self.creature_models.values());
+        Herd::draw_layers(pass, self.creature_models.values(), pipelines);
     }
 
     pub fn clear(&mut self) {
@@ -2012,6 +2134,7 @@ impl Actors {
             order.clear();
             self.capture = Default::default();
         }
+        self.translucent.clear();
         self.contacts.clear();
         self.contours = Default::default();
         self.creature_models.clear();

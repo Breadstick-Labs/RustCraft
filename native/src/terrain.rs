@@ -56,7 +56,7 @@ fn translucent(material: u16) -> bool {
         return true;
     }
     match index / 3 {
-        8 | 9 => true,
+        8 | 9 | 79 | 90 => true,
         20 | 102 => material & 512 != 0,
         _ => {
             crate::textures::garden::GEL.contains(&u32::from(index))
@@ -244,7 +244,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
         }
         return if axis == arrow_axis { 1 } else { 2 };
     }
-    if block == Block::SmithingTable {
+    if matches!(block, Block::SmithingTable | Block::CraftingTable) {
         return match axis {
             0 => 0, // Hanging hammers face east and west.
             1 if positive => 1,
@@ -516,7 +516,7 @@ fn select_tile(block: Block, face: u32) -> u32 {
             face,
         ));
     }
-    if block.is_copper_chain() {
+    if block.chain_axis().is_some() {
         return pack_tile(crate::textures::chain::selector(block, face));
     }
     if block.is_copper_addition() {
@@ -573,7 +573,16 @@ fn select_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return pack_tile(tile);
     }
-    let block = slab_surface(block);
+    // Petrified oak shares the editable plank texture. Retain its
+    // identity here so the built-in pack can show the mineral veins.
+    let block = if block.launch_id() == 4153 {
+        block
+    } else {
+        slab_surface(block)
+    };
+    if let Some(tile) = crate::textures::timber::board_selector(block, face) {
+        return pack_tile(tile);
+    }
     if let Some(tile) = crate::textures::joinery::selector(block, face) {
         return pack_tile(tile);
     }
@@ -665,7 +674,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if block.copper_bulb().is_some() {
         return crate::textures::bulb::SOURCE;
     }
-    if block.is_copper_chain() {
+    if block.chain_axis().is_some() {
         use crate::textures::chain;
         return chain::source(chain::selector(block, face));
     }
@@ -730,11 +739,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     match block.launch_id() {
         0 => return 0,
         4296..=4300 => return crate::textures::forge::source(block.launch_id(), face),
+        58 if face == 3 => return source_tile(Block::Planks, 2),
         149 => return [126, 3, 15][face as usize],
         210 => return crate::textures::hopper::source(face.min(2)),
-        // Preserve the pack's iron grain, but give the narrow links a
-        // darker finish than the polished block or pressure plate.
-        214 => return VARIANT_TINT | source_tile(Block::IronBlock, face),
         239..=241 => return 54 * 3 + face.min(2),
         247 => return source_tile(Block::Planks, face),
         248 => return source_tile(Block::Wool, face),
@@ -794,10 +801,21 @@ impl Vertex {
         self.set_uv([u / 16., v / 16.]);
     }
 
-    fn set_uv(&mut self, [u, v]: [f32; 2]) {
+    pub(crate) fn set_uv(&mut self, [u, v]: [f32; 2]) {
         let [r, g, b] = self.color.map(|c| (c * 255. + 0.5) as u8);
         let packed = u32::from_le_bytes([r, g, b, 0]);
         self.color = [u, v, -1. - packed as f32];
+    }
+
+    // The CPU painters also need the fallback when a material is
+    // missing from a pack. UVs occupy the first two channels in that case.
+    pub(crate) fn fallback_color(&self) -> [f32; 3] {
+        if self.color[2] < 0. {
+            let [r, g, b, _] = ((-self.color[2] - 1.) as u32).to_le_bytes();
+            [r, g, b].map(|v| f32::from(v) / 255.)
+        } else {
+            self.color
+        }
     }
 
     pub(crate) fn set_motion(&mut self, index: u32) {
@@ -848,6 +866,16 @@ pub(crate) const FLEECE: [[u8; 3]; 16] = [
 
 #[test]
 fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
+    let dark = crate::textures::chain::sheet(&image::RgbaImage::from_pixel(
+        256,
+        384,
+        image::Rgba([32, 32, 32, 255]),
+    ));
+    let light = crate::textures::chain::sheet(&image::RgbaImage::from_pixel(
+        256,
+        384,
+        image::Rgba([220, 220, 220, 255]),
+    ));
     let mut count = 0;
     for &block in Block::ALL {
         if block.launch_id() != 214 {
@@ -855,16 +883,19 @@ fn iron_chain_keeps_the_pack_grain_with_a_cool_dark_tint_on_every_axis() {
         }
         count += 1;
         for face in 0..3 {
-            let iron = face_tile(Block::IronBlock, face);
-            assert_eq!(iron & VARIANT_TINT, 0);
-            assert_eq!(face_tile(block, face), VARIANT_TINT | iron);
+            let tile = crate::textures::chain::selector(block, face);
+            assert_eq!(face_tile(block, face), pack_tile(tile));
+            let source = crate::textures::chain::source(tile);
+            assert_eq!(source_tile(block, face), source);
+            assert_eq!(source / 3, 42);
         }
-        let tint = crate::textures::variants::tint_for(block);
-        let dark = tint(image::Rgba([32, 32, 32, 255])).0;
-        let light = tint(image::Rgba([220, 220, 220, 255])).0;
-        assert!(dark[0] < light[0] && light[0] < light[1] && light[1] < light[2]);
-        assert!(light[2] < 128);
-        assert_eq!(tint(image::Rgba([221, 191, 171, 77])).0[3], 77);
+        for axis in 0..3 {
+            let slot = crate::textures::chain::index(tile_index(face_tile(block, axis))).unwrap();
+            let loc = (slot % 16 * 16 + 7, slot / 16 * 16 + 7);
+            let [r, g, b, a] = light[loc].0;
+            assert!(dark[loc][0] < r && r < g && g < b && b < 128);
+            assert_eq!(a, 255);
+        }
     }
     assert_eq!(count, 6);
 }
@@ -998,12 +1029,11 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Bricks if wall => [0.66, 0.37, 0.28],
         Block::Sandstone if wall => [0.86, 0.76, 0.55],
         Block::MossyCobblestone if wall => [0.36, 0.43, 0.30],
-        Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
-        Block::Grass => [0.52, 0.34, 0.22],
-        Block::Dirt => [0.48, 0.34, 0.22],
-        Block::Stone => [0.54, 0.56, 0.55],
-        Block::EndStone => [0.84, 0.83, 0.58],
-        Block::Obsidian => [0.185, 0.145, 0.26],
+        Block::Grass if axis == 1 && positive => [0.38, 0.54, 0.23],
+        Block::Grass | Block::Dirt => [0.54, 0.37, 0.24],
+        Block::Stone => [0.48, 0.48, 0.49],
+        Block::EndStone => [0.90, 0.87, 0.64],
+        Block::Obsidian => [0.082, 0.055, 0.13],
         b if matches!(b.launch_id(), 4382..=4384) => {
             crate::textures::passage::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
@@ -1012,8 +1042,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::DragonEgg => [0.15, 0.09, 0.21],
         Block::Bedrock => [0.25, 0.26, 0.27],
         Block::CoalOre => [0.35, 0.35, 0.34],
-        Block::Sand => [0.86, 0.77, 0.54],
-        Block::Gravel => [0.55, 0.51, 0.48],
+        Block::Sand => [0.89, 0.82, 0.63],
+        Block::Gravel => [0.52, 0.49, 0.50],
         Block::Water => [0.22, 0.52, 0.64],
         Block::Log => [0.41, 0.29, 0.17],
         Block::Leaves | Block::PlacedLeaves => [0.24, 0.45, 0.19],
@@ -1026,7 +1056,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
                     0.41 + strength * 0.45,
                 ]
             }
-            4 | 48 => [0.41, 0.45, 0.44],
+            4 => [0.47, 0.46, 0.48],
+            48 => [0.40, 0.44, 0.35],
             78 | 80 => [0.89, 0.94, 0.97],
             151..=153 => crate::textures::timber::pigment(block),
             154 | 155 => [0.29, 0.22, 0.14],
@@ -1045,7 +1076,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             160 | 253 => {
                 crate::item_art::DYES[usize::from(block.variant())].map(|v| f32::from(v) / 255.)
             }
-            159 | 172 => rustcraft_voxel::maps::TERRACOTTA[if block.launch_id() == 172 {
+            159 | 172 => crate::textures::glaze::FIRED[if block.launch_id() == 172 {
                 16
             } else {
                 usize::from(block.variant())
@@ -1076,8 +1107,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             5 | 17 if (3..12).contains(&variant) => crate::textures::timber::pigment(block),
             5 if variant == 1 => [0.45, 0.29, 0.18],
             5 if variant == 2 => [0.86, 0.76, 0.51],
-            26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
-                .map(|v| f32::from(v) / 255.),
+            26 => crate::item_art::quilt(variant as u8).map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],
             6 | 18 if variant >= 3 => crate::textures::canopy::pigment(block),
@@ -1220,11 +1250,21 @@ fn foliage_at(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    if block.fire_age().is_some()
-        && resin::flame(out, base, block, light, |d| {
+    if block.fire_age().is_some() || block == Block::SoulFire {
+        if block == Block::SoulFire
+            || !resin::flame(out, base, block, light, |d| {
+                read(std::array::from_fn(|i| p[i] + d[i]))
+            })
+        {
+            resin::blaze(out, base, block, light);
+        }
+        return;
+    }
+
+    if block == Block::Vines {
+        resin::hanging(out, base, light, |d| {
             read(std::array::from_fn(|i| p[i] + d[i]))
-        })
-    {
+        });
         return;
     }
     if block.vine_faces() != 0 {
@@ -1348,11 +1388,13 @@ fn foliage_at(
             color = [0.12 + f32::from(age) * 0.073, 0.48, 0.08];
         }
     }
-    if block.beetroot_age().is_some()
+    if block.wheat_age().is_some()
+        || block == Block::NetherWart
+        || block.beetroot_age().is_some()
         || block.carrot_age().is_some()
         || block.potato_age().is_some()
     {
-        // Two short rows of roots. Each root meets its perpendicular
+        // Two short rows of crops. Each row meets its perpendicular
         // fronds at a quarter or three quarters of the cell, so the
         // patch stays full even when viewed straight down a row.
         for offset in [0.25, 0.75] {
@@ -1405,7 +1447,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 4334 | 4373..=4376 | 34
+            26 | 236 | 237 | 4308 | 4173..=4177 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4284 | 4285 | 4288..=4290 | 4296..=4299 | 4301 | 4302 | 4304 | 4309..=4316 | 4328 | 4334 | 4373..=4376 | 34
                 | 50
                 | 52
                 | 4380 | 4381
@@ -1418,6 +1460,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 76
                 | 81
                 | 85
+                | 90 | 119
                 | 92
                 | 96
                 | 101
@@ -1429,6 +1472,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
                 | 118
                 | 122
                 | 149
+                | 154
                 | 160
                 | 178
                 | 179
@@ -1445,10 +1489,12 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         )
 }
 mod ancient;
+mod book;
 pub(crate) mod brewing;
 pub(crate) mod candles;
 pub(crate) mod chests;
 mod details;
+mod flow;
 pub(crate) mod heads;
 pub(crate) mod hearth;
 mod incubation;
@@ -1457,6 +1503,7 @@ mod meadow;
 mod models;
 mod ocean;
 pub(crate) mod pennants;
+mod portals;
 mod pots;
 mod reef;
 mod resin;
@@ -1464,9 +1511,10 @@ mod shelves;
 pub(crate) mod sherds;
 mod shulker;
 mod stairs;
+mod statues;
 pub(crate) mod stonecutter;
 mod tripwire;
-pub(crate) use candles::part_tile;
+pub(crate) use candles::{detail as candle_detail, part_tile};
 pub(crate) use details::{lectern_rise, mesh_parts, part_face, portable_parts, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 
@@ -1507,43 +1555,6 @@ fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Bl
 
 mod visibility;
 
-// Fluid tops and exposed sides must meet at exactly the same four heights.
-// Only flat source tops and bottoms can use the rectangular greedy pass.
-fn fluid_face(
-    mesh: &mut Vec<ColumnVertex>,
-    pos: ChunkPos,
-    p: [i32; 3],
-    block: Block,
-    (axis, positive): (usize, bool),
-    heights: [f32; 4],
-    light: u8,
-) {
-    let base = [
-        pos.x * WIDTH as i32 + p[0],
-        p[1],
-        pos.z * WIDTH as i32 + p[2],
-    ];
-    let bottom = if block.is_lower_slab() { 0.5 } else { 0. };
-    let block = block.water_material();
-    let tile = face_tile(block, u32::from(axis == 1));
-    let color = color(block, axis, positive);
-    let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
-    for i in indices {
-        let [u, v] = [[0, 0], [1, 0], [1, 1], [0, 1]][i];
-        let mut d = [0; 3];
-        d[axis] = usize::from(positive);
-        d[(axis + 1) % 3] = u;
-        d[(axis + 2) % 3] = v;
-        let corner = if d[0] == 0 { d[2] } else { 3 - d[2] };
-        let point = [
-            base[0] as f32 + d[0] as f32,
-            base[1] as f32 + if d[1] == 0 { bottom } else { heights[corner] },
-            base[2] as f32 + d[2] as f32,
-        ];
-        mesh.push(ColumnVertex::new(point, color, tile, light, 0));
-    }
-}
-
 #[cfg(test)]
 pub fn mesh_column(
     pos: ChunkPos,
@@ -1574,6 +1585,7 @@ fn mesh_groups(
     enum Surface {
         Regular(Block),
         SnowySoil,
+        Extended(Block),
     }
     let empty = (Surface::Regular(Block::Air), 0u8, 0u8);
     let size = [WIDTH, column.occupied_height(), WIDTH];
@@ -1728,6 +1740,9 @@ fn mesh_groups(
                     if partial_block(block) {
                         if axis == 1 && positive {
                             debug_assert!(rustcraft_voxel::shape::layer_height(block).is_some());
+                            if models::buried_soil(block, p, &read) {
+                                continue;
+                            }
                             let light = if OCCLUDES[block as usize] {
                                 p[1] += 1;
                                 models::surface_light(p, axis, &field, &read)
@@ -1736,7 +1751,7 @@ fn mesh_groups(
                             };
                             mask[here] = (Surface::Regular(block), light, 0);
                         } else if axis == 0 && positive {
-                            let out = if block.launch_id() == 160 {
+                            let out = if block == Block::NetherPortal || block.launch_id() == 160 {
                                 &mut translucent
                             } else {
                                 &mut mesh
@@ -1771,7 +1786,12 @@ fn mesh_groups(
                         {
                             let mut outside = p;
                             outside[axis] += if positive { 1 } else { -1 };
-                            fluid_face(
+                            let heading = if axis == 1 && matches!(block.launch_id(), 8 | 10) {
+                                flow::heading(p, block, read)
+                            } else {
+                                0
+                            };
+                            flow::face(
                                 if block.is_lava() {
                                     &mut mesh
                                 } else {
@@ -1781,7 +1801,7 @@ fn mesh_groups(
                                 p,
                                 material,
                                 (axis, positive),
-                                heights,
+                                (heights, heading),
                                 field.sample(outside) | block.emission(),
                             );
                             continue;
@@ -1792,13 +1812,20 @@ fn mesh_groups(
                         && read([p[0], p[1] + 1, p[2]]).is_snow_cover()
                     {
                         Surface::SnowySoil
+                    } else if matches!(block.launch_id(), 29 | 33)
+                        && let Some(d) = block.device_front()
+                        && read(std::array::from_fn(|i| p[i] + d[i])).head_direction() == Some(d)
+                    {
+                        // The contact plate travels with the head across the
+                        // join. Expose the stationary housing and shaft socket.
+                        Surface::Extended(block)
                     } else {
                         Surface::Regular(block)
                     };
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
-                    if matches!(block.launch_id(), 4385 | 4386)
+                    if matches!(block.launch_id(), 79 | 4385 | 4386)
                         && read(p).launch_id() == block.launch_id()
                     {
                         // Adjacent stages share the same transparent body.
@@ -1830,7 +1857,7 @@ fn mesh_groups(
                     let (surface, light, occlusion) = face;
                     let block = match surface {
                         Surface::Regular(Block::Air) => continue,
-                        Surface::Regular(block) => block,
+                        Surface::Regular(block) | Surface::Extended(block) => block,
                         Surface::SnowySoil => Block::Dirt,
                     };
                     let mut width = 1;
@@ -1860,13 +1887,25 @@ fn mesh_groups(
                             pack_tile(crate::textures::frost::SNOWY_SOIL),
                         )
                     } else {
-                        (
-                            color(block, axis, positive),
-                            face_tile(block, face_index(block, axis, positive)),
-                        )
+                        let face = face_index(block, axis, positive);
+                        let tile = if matches!(surface, Surface::Extended(_)) && face != 2 {
+                            face_tile(Block::MovingPiston, face)
+                        } else if matches!(block.launch_id(), 29 | 33)
+                            && face == 0
+                            && let Some(d) = block.device_front()
+                        {
+                            pack_tile(crate::textures::automation::collar(
+                                block.launch_id(),
+                                d,
+                                axis == 1,
+                            ))
+                        } else {
+                            face_tile(block, face)
+                        };
+                        (color(block, axis, positive), tile)
                     };
                     let out = if block.is_water()
-                        || matches!(block.launch_id(), 181 | 238 | 253 | 4227 | 4385 | 4386)
+                        || matches!(block.launch_id(), 79 | 181 | 238 | 253 | 4227 | 4385 | 4386)
                     {
                         &mut translucent
                     } else {
@@ -1928,6 +1967,14 @@ mod tests {
                     111 * 256 + u16::from(top) * 16
                 );
                 assert_eq!(vertices[0].material & 512 != 0, age < 7);
+                if crop.wheat_age().is_some() {
+                    assert_eq!(vertices.len(), 32);
+                    for axis in [0, 1] {
+                        for t in [0.25, 0.75] {
+                            assert_eq!(vertices.iter().filter(|v| v.xz[axis] == t).count(), 8);
+                        }
+                    }
+                }
             }
         }
     }
@@ -2159,7 +2206,8 @@ mod tests {
     }
 
     #[test]
-    fn rime_blends_both_sheets_and_keeps_the_boundary_between_materials() {
+    fn rime_blends_all_sheets_and_keeps_the_boundary_between_materials() {
+        check_gel_interfaces(Block::Ice, Block::FrostedIce, 237..240);
         check_gel_interfaces(Block::BrittleIce1, Block::FrostedIce2, 3882..3883);
         check_gel_interfaces(Block::FrostedIce3, Block::BrittleIce, 3888..3889);
     }
@@ -2383,16 +2431,13 @@ mod tests {
                     assert_eq!((q[0].material & 511) / 3, 9);
                     wet += 1;
                 } else {
-                    if b.is_copper_chain() {
-                        let raw = u32::from(q[0].material);
-                        let tile = (raw & 511) | ((raw & 0x3000) >> 3);
-                        assert!(
-                            (0..3).any(|face| tile == crate::textures::chain::selector(b, face)),
-                            "{b:?} {tile}"
-                        );
-                    } else {
-                        assert_eq!((q[0].material & 511) / 3, 42, "{b:?}");
-                    }
+                    let raw = u32::from(q[0].material);
+                    let tile = (raw & 511) | ((raw & 0x3000) >> 3);
+                    assert!(
+                        (0..3).any(|face| tile == crate::textures::chain::selector(b, face)),
+                        "{b:?} {tile}"
+                    );
+
                     links += 1;
                 }
             }
@@ -2595,8 +2640,11 @@ mod tests {
                     color: rgb.map(|n| f32::from(n) / 255.),
                     tile: MINIATURE | 12,
                 };
+                let fallback = vertex.color;
+                assert_eq!(vertex.fallback_color(), fallback);
                 vertex.project_face(axis);
                 vertex.light(0xae);
+                assert_eq!(vertex.fallback_color(), fallback);
                 let [u, v, tag] = vertex.color;
                 assert_eq!([u, v], expected);
                 assert!(tag < 0.);
@@ -2673,7 +2721,7 @@ mod tests {
                     assert_eq!((tile >> 9) & 255, 0xba);
                     assert_eq!(
                         v.translucent(),
-                        matches!(i / 3, 8 | 9)
+                        matches!(i / 3, 8 | 9 | 79 | 90)
                             || (868..=870).contains(&i)
                             || i == crate::textures::channel::FIRST
                             || (1704..=1706).contains(&i)

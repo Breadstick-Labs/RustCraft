@@ -31,10 +31,10 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
         // Two articulated bones meet at the elbow. Both ends of the
         // bracer stay on the forearm while the hand follows its grip.
         if !m.small
-            && (matches!(m.kind, Pillager | Witch | WanderingTrader)
+            && (matches!(m.kind, Pillager | Vindicator | Witch | WanderingTrader)
                 || m.kind == Piglin && m.skin == 0)
         {
-            let upper = if matches!(m.kind, Witch | WanderingTrader) {
+            let upper = if matches!(m.kind, Witch | WanderingTrader | Vindicator) {
                 136
             } else {
                 128
@@ -42,7 +42,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             let (u, f) = (Joint(upper, [0; 3]), Joint(upper + 1, [0; 3]));
             let x = s * 11;
             m.part(u, [x, 18, 0], [8, 7, 7], coat);
-            let sleeve = if matches!(m.kind, Witch | WanderingTrader) {
+            let sleeve = if matches!(m.kind, Witch | WanderingTrader | Vindicator) {
                 shade(coat, -22)
             } else {
                 skin
@@ -54,6 +54,13 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             continue;
         }
         let a = arm([s * 11, 21, 0]);
+        // Adult Piglin wrists use the wider soldier rig below. Run the
+        // leather sleeve back to the torso without displacing the grip.
+        let (shoulder, breadth) = match m.kind {
+            Piglin if !m.small => (s * 10, 11),
+            PiglinBrute => (s * 11, 11),
+            _ => (s * 11, w + 1),
+        };
         let offhand = (s < 0) == (m.skin & 8 != 0);
         if m.kind == Piglin && offhand && m.skin & 2 != 0 {
             // Bend the elbow and rest the ingot across the raised palm.
@@ -62,7 +69,7 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
                 if m.small { 17 } else { 16 },
                 if m.small { -7 } else { -9 },
             );
-            m.part(a, [x, 20, 0], [8, 7, 7], coat);
+            m.part(a, [shoulder, 20, 0], [breadth, 7, 7], coat);
             m.part(a, [x, y, z / 2], [7, 5, -z + 1], skin);
             m.part(a, [x, y, z], [7, 5, 7], skin);
 
@@ -73,15 +80,22 @@ fn limbs(m: &mut Model, skin: Dye, coat: Dye, boots: Dye) -> Joint {
             ingot(m, a, [s * 11, 13, -6]);
         }
         m.part(a, [s * 11, 21 - reach / 2, 0], [w, reach, 6], skin);
-        m.part(a, [s * 11, 20, 0], [w + 1, 6, 7], coat);
+        m.part(a, [shoulder, 20, 0], [breadth, 6, 8], coat);
         m.part(a, [s * 11, 22 - reach, -1], [7, 5, 7], skin);
     }
     m.part(BODY, [0, (h + 23) / 2, 0], [15, 23 - h, 8], coat);
-    m.part(BODY, [0, h + 1, 0], [16, 2, 9], shade(boots, -34));
-    m.part(BODY, [0, h + 1, -5], [4, 2, 2], HONEY);
+    if m.kind == Giant {
+        for (x, y, z) in [(-4, h, -4), (2, h - 1, -4), (4, h, 4)] {
+            m.part(BODY, [x, y, z], [4, 3, 2], coat);
+        }
+    } else {
+        m.part(BODY, [0, h + 1, 0], [16, 2, 9], shade(boots, -34));
+        m.part(BODY, [0, h + 1, -5], [4, 2, 2], HONEY);
+    }
     let j = head([0, 23, 0]);
     let width = if m.small { 20 } else { 16 };
-    m.part(j, [0, 27, 0], [width, 10, width - 1], skin);
+    let depth = if m.kind == Giant { 19 } else { width - 1 };
+    m.part(j, [0, 27, 0], [width, 10, depth], skin);
     j
 }
 
@@ -177,12 +191,12 @@ pub(super) fn cloak(m: &mut Model) {
         if m.kind == Witch { 0xb576da } else { 0x6acc8c },
     );
     m.part(j, [0, 24, z - 2], [4, 6, 5], shade(skin, -22));
-    m.part(BODY, [0, 19, -5], [4, 8, 2], trim);
-    m.pair(BODY, [6, 22, -4], [4, 3, 3], shade(coat, 30));
+    m.part(BODY, [0, 21, -5], [5, 3, 2], trim);
+    m.pair(BODY, [6, 22, -4], [5, 3, 3], shade(coat, -17));
     if !matches!(m.kind, Pillager | Vindicator) {
-        m.part(BODY, [0, 10, 0], [17, 11, 11], coat);
-        m.part(BODY, [0, 5, 0], [18, 2, 12], trim);
-        m.part(BODY, [0, 11, -6], [2, 10, 1], trim);
+        m.part(BODY, [0, 13, 0], [18, 8, 11], coat);
+        m.part(BODY, [0, 8, 0], [20, 7, 13], coat);
+        m.part(BODY, [0, 5, 0], [21, 1, 14], trim);
         if m.kind == WanderingTrader && m.skin == 0 {
             m.part(BODY, [0, 16, -7], [15, 4, 6], shade(coat, -22));
             m.part(BODY, [1, 16, -10], [6, 3, 2], skin);
@@ -192,9 +206,9 @@ pub(super) fn cloak(m: &mut Model) {
         WanderingTrader | Illusioner => {
             let w = if m.small { 23 } else { 19 };
             m.part(j, [0, 31, 0], [w, 4, w], coat);
-            m.pair(j, [w / 2 - 1, 26, 1], [3, 10, w - 2], coat);
+            m.pair(j, [w / 2 - 1, 26, -1], [4, 11, w + 1], coat);
             m.part(j, [0, 27, w / 2 - 1], [w - 1, 9, 3], coat);
-            m.part(j, [0, 30, -w / 2], [w, 2, 2], trim);
+            m.part(j, [0, 30, -w / 2], [w, 1, 3], trim);
             if m.kind == Illusioner {
                 m.pair(j, [5, 28, z - 1], [5, 2, 1], NAVY);
                 m.part(j, [0, 31, z - 2], [4, 3, 2], SHELL);
@@ -207,15 +221,19 @@ pub(super) fn cloak(m: &mut Model) {
         Witch => {
             flask(m);
             m.part(j, [0, 31, 0], [24, 2, 21], COAL);
-            m.part(j, [0, 33, 0], [15, 4, 14], trim);
-            m.part(j, [1, 36, 1], [11, 4, 11], COAL);
-            m.part(j, [4, 39, 2], [7, 3, 7], COAL);
-            m.part(j, [8, 40, 2], [5, 2, 5], COAL);
-            m.part(j, [2, 24, z - 5], [2, 1, 1], REED);
+            m.part(j, [0, 33, 0], [16, 3, 15], COAL);
+            m.part(j, [0, 33, -8], [4, 2, 2], REED);
+            m.part(j, [-1, 35, 1], [12, 3, 12], COAL);
+            let hook = m.vertices.len();
+            m.part(j, [-3, 37, 2], [8, 3, 8], COAL);
+            m.part(j, [-6, 39, 3], [6, 2, 5], COAL);
+            m.part(j, [-10, 39, 3], [4, 1, 4], COAL);
+            m.tilt(hook, [-1, 36, 2], [-8, 0, 13]);
+            m.part(j, [2, 24, z - 5], [2, 1, 1], 0x614331);
         }
         Evoker => {
-            m.pair(BODY, [4, 21, -6], [3, 5, 2], trim);
-            m.part(BODY, [0, 19, -7], [4, 3, 1], REED);
+            m.pair(BODY, [4, 22, -5], [2, 3, 2], trim);
+            m.part(BODY, [0, 21, -6], [3, 2, 2], REED);
         }
         Pillager => stock(m),
         Vindicator => hatchet(m, false),
@@ -250,6 +268,9 @@ pub(super) fn wander(m: &mut Model) {
         _ => unreachable!("unexpected wanderer"),
     };
     let j = limbs(m, skin, coat, legs);
+    if m.kind == Giant {
+        return;
+    }
     let z = if m.small { -10 } else { -8 };
     m.eyes(
         j,
@@ -261,15 +282,22 @@ pub(super) fn wander(m: &mut Model) {
     );
     m.part(j, [0, 24, z], [7, 2, 1], shade(skin, -63));
     if boar {
-        m.part(j, [0, 25, z - 2], [9, 4, 5], ROSE);
-        m.pair(j, [2, 25, z - 5], [2, 1, 1], WINE);
-        m.pair(j, [10, 27, 0], [6, 5, 5], skin);
-        m.pair(j, [11, 26, -2], [3, 4, 2], shade(skin, -39));
+        m.part(j, [0, 25, z - 2], [11, 4, 6], ROSE);
+        m.pair(j, [3, 25, z - 5], [2, 1, 1], WINE);
+        for s in [-1, 1] {
+            let ear = m.vertices.len();
+            m.part(j, [s * 12, 28, 0], [10, 4, 4], skin);
+            m.part(j, [s * 13, 28, -2], [6, 3, 1], shade(skin, -39));
+            m.tilt(ear, [s * 8, 30, 0], [0, s * 16, -s * 31]);
+        }
         if !m.small {
-            m.pair(j, [5, 24, z - 3], [2, 4, 2], SHELL);
+            m.pair(j, [6, 24, z - 3], [2, 3, 3], SHELL);
             if m.kind == PiglinBrute {
                 m.part(j, [-5, 28, z - 2], [2, 6, 1], WINE);
-                m.part(arm([-11, 21, 0]), [-11, 14, 0], [8, 6, 8], HONEY);
+                let guard = arm([-11, 21, 0]);
+                m.part(guard, [-11, 14, 0], [10, 7, 9], HONEY);
+                m.part(guard, [-11, 17, 0], [11, 1, 10], 0x9a5b25);
+                m.part(guard, [-11, 11, 0], [11, 1, 10], 0x9a5b25);
                 hatchet(m, true);
             } else if m.skin == 0 {
                 stock(m);

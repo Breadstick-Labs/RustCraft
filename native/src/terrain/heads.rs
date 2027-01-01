@@ -10,20 +10,22 @@ const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
 
 const MASK: [Bounds; 1] = [piece([4, 0, 4], [12, 8, 12])];
 const SKULL: [Bounds; 2] = [piece([5, 0, 5], [11, 2, 12]), piece([4, 2, 4], [12, 8, 12])];
-const JAW: Bounds = piece([5, 2, 11], [11, 3, 15]);
-const DRAGON: [Bounds; 5] = [
-    piece([4, 0, 3], [12, 8, 11]),
-    piece([5, 8, 5], [7, 11, 7]),
-    piece([9, 8, 5], [11, 11, 7]),
+const JAW: Bounds = piece([5, 2, 9], [11, 3, 15]);
+const DRAGON: [Bounds; 7] = [
+    piece([4, 0, 1], [12, 8, 9]),
+    piece([5, 8, 3], [7, 10, 5]),
+    piece([9, 8, 3], [11, 10, 5]),
     JAW,
-    piece([5, 3, 11], [11, 5, 15]),
+    piece([5, 3, 9], [11, 5, 15]),
+    piece([6, 5, 13], [7, 6, 14]),
+    piece([9, 5, 13], [10, 6, 14]),
 ];
 const BOAR: [Bounds; 6] = [
-    piece([1, 3, 8], [3, 7, 9]),
+    piece([1, 3, 9], [3, 7, 10]),
     piece([3, 0, 4], [13, 8, 12]),
-    piece([13, 3, 8], [15, 7, 9]),
-    piece([5, 1, 12], [6, 3, 13]),
-    piece([10, 1, 12], [11, 3, 13]),
+    piece([13, 3, 9], [15, 7, 10]),
+    piece([5, 1, 12], [6, 3, 14]),
+    piece([10, 1, 12], [11, 3, 14]),
     piece([6, 1, 12], [10, 4, 14]),
 ];
 
@@ -38,9 +40,9 @@ pub(super) fn parts(block: Block) -> &'static [Bounds] {
 
 fn joint(part: &Bounds) -> u8 {
     match part.min {
-        [5, 2, 11] => 1,
-        [1, 3, 8] => 2,
-        [13, 3, 8] => 3,
+        [5, 2, 9] => 1,
+        [1, 3, 9] => 2,
+        [13, 3, 9] => 3,
         _ => 0,
     }
 }
@@ -55,20 +57,23 @@ pub(super) fn tint(head: Head, part: &Bounds, rgb: [f32; 3]) -> [f32; 3] {
 
 // Match the hinge positions in voxel.wgsl. Carried carvings rest with
 // their ears lowered. Worn ones move with the wearer's steps.
-fn hinge(part: &Bounds, tick: Option<u64>) -> (Vec3, Quat) {
+pub(crate) fn hinge(part: &Bounds, tick: Option<u64>) -> (Vec3, Quat) {
     let pulse = |period| {
         1. - (std::f32::consts::TAU * (tick.unwrap_or(0) % period) as f32 / period as f32).cos()
     };
     match joint(part) {
         1 => (
-            Vec3::new(8., 3., 11.),
-            Quat::from_rotation_x(0.22 * pulse(10)),
+            Vec3::new(8., 3., 9.),
+            Quat::from_rotation_x(0.16 * pulse(10)),
         ),
         j @ (2 | 3) => {
             let (side, period) = if j == 2 { (-1., 10) } else { (1., 8) };
             (
-                Vec3::new(8. + side * 5., 5., 8.),
-                Quat::from_rotation_z(side * (0.32 - 0.47 * pulse(period))),
+                // Hinge on the back corner. Turning around the front
+                // corner buries the top of the ear in the cheek.
+                Vec3::new(8. + side * 5., 7., 9.),
+                Quat::from_rotation_y(side * 0.39)
+                    * Quat::from_rotation_z(side * (0.49 + 0.2 * pulse(period))),
             )
         }
         _ => (Vec3::ZERO, Quat::IDENTITY),
@@ -124,7 +129,7 @@ mod tests {
             assert!(partial_block(block));
             let shape = rustcraft_voxel::shape::item(block);
             let parts = visual_parts(block, &shape);
-            assert_eq!(parts.len(), [1, 5, 6, 1, 2, 2, 1][index]);
+            assert_eq!(parts.len(), [1, 7, 6, 1, 2, 2, 1][index]);
             for part in parts {
                 assert!(part.min[0] > 0 && part.min[2] > 0 && part.max.iter().all(|&a| a < 16));
                 let [r, g, _] =
@@ -139,6 +144,8 @@ mod tests {
                         face,
                         if joint(part) == 1 && i == 3 {
                             4
+                        } else if index == 1 && part.min[1] == 5 && i == 5 {
+                            3
                         } else {
                             expected
                         }
@@ -162,22 +169,36 @@ mod tests {
             let rest = pose(id, None);
             let middle = pose(id, Some(5));
             let end = pose(id, Some(40));
-            let mut moved = 0;
-            for ((a, b), c) in rest.iter().zip(middle).zip(end) {
+            for ((a, b), c) in rest.iter().zip(&middle).zip(end) {
                 assert_eq!(a.pos, c.pos);
                 assert_eq!(a.color, b.color);
                 assert!(a.color[2] < 0.);
-                moved += usize::from(a.pos != b.pos);
             }
-            // The two points on the jaw hinge remain stationary.
-            assert_eq!(
-                moved,
-                match id {
-                    4321 => 27,
-                    4322 => 72,
-                    _ => 0,
+            let block = Block::from_launch_id(id).unwrap();
+            for ((part, before), after) in parts(block)
+                .iter()
+                .zip(rest.as_chunks::<36>().0)
+                .zip(middle.as_chunks::<36>().0)
+            {
+                let (pivot, _) = hinge(part, None);
+                for (a, b) in before.iter().zip(after) {
+                    let offset = Vec3::from(a.pos) - pivot;
+                    assert!(b.pos[1] >= 0., "carving crossed floor at {:?}", b.pos);
+                    // A whole edge stays on the hinge. The ear hinges
+                    // sweep backwards while the mouth opens vertically.
+                    let moving = match joint(part) {
+                        1 => offset.y != 0. || offset.z != 0.,
+                        2 | 3 => {
+                            assert!((b.pos[0] - 8.).abs() >= 5.);
+                            assert!(b.pos[2] <= f32::from(part.max[2]));
+                            offset.y != 0. || offset.x.abs() > 0.5
+                        }
+                        _ => false,
+                    };
+                    let moved = !Vec3::from(a.pos).abs_diff_eq(Vec3::from(b.pos), 1e-5);
+                    assert_eq!(moved, moving, "{id} at {:?}", a.pos);
                 }
-            );
+            }
         }
     }
 }

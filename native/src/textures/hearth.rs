@@ -17,7 +17,7 @@ pub(crate) const INNER: u32 = FIRST + 7;
 pub(crate) const HOT: u32 = FIRST + 8;
 pub(crate) const SOUL_HOT: u32 = FIRST + 9;
 
-const FRAMES: u32 = 12;
+use super::flames::{FRAMES, campfire};
 pub(crate) const COALS: u32 = FIRST + 16;
 pub(crate) const SOUL_COALS: u32 = COALS + FRAMES;
 pub(crate) const FLAME: u32 = SOUL_COALS + FRAMES;
@@ -53,8 +53,8 @@ struct Palette {
 
 #[rustfmt::skip]
 const CLASSIC: Palette = Palette {
-    wood: [0x261b1b,0x432e22,0x65432b,0x836038,0x9f7642,0xb7894f,0xd9a560,0xebc47f,0xffde93],
-    ash: [0x16131b,0x2c2830,0x47434a,0x676065],
+    wood: [0x33241a,0x4f3928,0x654b32,0x825f37,0x9c7342,0xb78950,0xcd9b5a,0xe7bd7b,0xf6d599],
+    ash: [0x1d1920,0x30292a,0x443936,0x695c55],
     fire: [0x99251d,0xd84218,0xfb6613,0xff9411,0xffb820,0xffd849,0xffee88,0xfffbd1],
     soul: [0x113664,0x096285,0x008d9e,0x00b9c8,0x13dedc,0x5cf6ee,0x98fffa,0xe2ffff],
 };
@@ -62,22 +62,22 @@ const CLASSIC: Palette = Palette {
 // World side UVs start at row 9 for the upper course, 13 for the lower.
 // Two sawn faces at each height, with a nick and an off-center heart.
 const CUTS: [&[u8; 16]; 7] = [
-    b"0122100000012310",
-    b"0277500000047820",
-    b"0364200000025620",
-    b"0112100000013100",
-    b"0134100000023210",
-    b"0267200000037620",
-    b"0121100000012310",
+    b"0221100000012220",
+    b"0376400000047710",
+    b"0355200000035420",
+    b"0212100000012320",
+    b"0243100000023410",
+    b"0375200000036520",
+    b"0131100000012200",
 ];
 const RIDGES: [&[u8; 16]; 7] = [
-    b"3455543344455443",
-    b"2322234401233332",
-    b"1133322113332212",
-    b"2111001111100111",
-    b"2344332113344432",
-    b"3122223333211222",
-    b"1011001111000111",
+    b"3445533344434333",
+    b"2323323233344232",
+    b"2232123112323243",
+    b"1122110111102101",
+    b"3333444433434533",
+    b"2223322123212322",
+    b"1211210111012211",
 ];
 
 // The upper and lower rails use the same long split, rotated into
@@ -90,10 +90,10 @@ fn grain(mut u: usize, v: usize) -> usize {
         v
     };
     let top = [
-        b"3244333344443332",
-        b"4555444323455554",
-        b"3322233344322123",
-        b"2111101222110111",
+        b"3444333344344543",
+        b"4545544343323434",
+        b"3322233324322323",
+        b"2332233222233322",
     ];
     usize::from(top[across.clamp(1, 4) - 1][u] - b'0')
 }
@@ -101,7 +101,7 @@ fn grain(mut u: usize, v: usize) -> usize {
 // Preserve the charcoal islands as they cool. Letters are fissures
 // which brighten in succession, beginning near the back of the grate.
 const BED: [&[u8; 6]; 6] = [
-    b"12aa21", b"1b2132", b"bc21dd", b"32cce1", b"21f132", b"ff1221",
+    b"12aa21", b"bb21c2", b"b21cc1", b"21d12e", b"2dd3ee", b"f1221a",
 ];
 
 fn fuel(p: &Palette, heat: Option<(&[u32; 8], u32)>, x: usize, y: usize) -> u32 {
@@ -113,42 +113,42 @@ fn fuel(p: &Palette, heat: Option<(&[u32; 8], u32)>, x: usize, y: usize) -> u32 
         return p.ash[0];
     };
     let phase = (frame + 2 * u32::from(mark - b'a')) % FRAMES;
-    fire[[0, 1, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0][phase as usize]]
+    fire[[0, 1, 2, 3, 3, 5, 6, 4, 3, 2, 1, 0][phase as usize]]
 }
 
 // A three-quarter view. The far corners catch the light from the bowl.
 // Alternate crowns keep the two items distinct even in monochrome.
 const BONFIRE: [&[u8; 16]; 10] = [
-    b".........c......",
-    b"........dc......",
-    b"......ccd.......",
-    b"....c.ded..b....",
-    b"....cdeffb.c....",
-    b"...bdefgfecdb...",
-    b"....cefgfedc....",
-    b"...bdfghgffed...",
-    b"..1cdeghhhgec1..",
-    b".25bcefggfedb52.",
+    b".......b........",
+    b".......bc.......",
+    b".....a..cb......",
+    b".....b..dc..b...",
+    b"....cd.ccc.bb...",
+    b"....cfcdef.b....",
+    b"...beffegfecc...",
+    b"...cbffgheded...",
+    b"..2ceghhggeec2..",
+    b".24bdfghhgedb42.",
 ];
 const WISP: [&[u8; 16]; 10] = [
-    b"......c.........",
-    b"......dc...b....",
-    b".......ed..c....",
-    b".....b.efc.dc...",
-    b"....cd.cfedc....",
-    b"....dec.dfec....",
-    b"....cefcegfdc...",
-    b"...bdfgffhged...",
-    b"..1ceghhhggdc1..",
-    b".25bdeggfedcb52.",
+    b"..........a.....",
+    b".........bb.....",
+    b"....b....c......",
+    b"...bb...cc......",
+    b"....c..dde..a...",
+    b"....cd.efeb.b...",
+    b"...cdecffebdc...",
+    b"...cdefgffedc...",
+    b"..2deggghgfec2..",
+    b".24cefhhgffeb42.",
 ];
 const STACK: [&[u8; 16]; 6] = [
-    b"04554bdeeeb45540",
-    b"232334cddc433232",
-    b"1112112221232111",
-    b".26721bccb12572.",
-    b".17531100113661.",
-    b"..0110....0110..",
+    b"13443cdefec34431",
+    b"233344aba3443332",
+    b"112221bcdb122211",
+    b".26731c12e13662.",
+    b".16521011012471.",
+    b"..121......121..",
 ];
 
 fn portrait(x: usize, y: usize, soul: bool) -> u8 {
@@ -159,49 +159,6 @@ fn portrait(x: usize, y: usize, soul: bool) -> u8 {
     } else {
         BONFIRE[y][x]
     }
-}
-
-// Each tongue bows as its tip rises. Roots stay on the coal bed while
-// the three crests exchange height. A narrow fork marks the soul fire.
-fn flame(x: i32, y: i32, frame: u32, soul: bool) -> Option<usize> {
-    const WAVE: [i32; 12] = [0, 1, 1, 2, 2, 1, 0, -1, -2, -2, -1, -1];
-    let wave = |t: u32| WAVE[(t % FRAMES) as usize];
-    let roots: [(i32, i32, u32); 3] = if soul {
-        [(4, 5, 2), (8, 2, 6), (11, 4, 10)]
-    } else {
-        [(4, 5, 8), (8, 2, 0), (11, 6, 4)]
-    };
-    let mut heat = -1;
-    for (root, tip, delay) in roots {
-        let t = frame + delay;
-        let depth = y - tip + wave(t);
-        if depth < 0 {
-            continue;
-        }
-        // Keep the foot narrow. The hottest part of each curling tongue
-        // rolls up through the middle before the edges fade to red or blue.
-        let phase = t + ((15 - y) / 2) as u32;
-        let center = match y {
-            14.. => root.clamp(6, 9),
-            12.. => root.clamp(5, 10),
-            8.. => root + wave(phase) / 2,
-            _ => (root + wave(phase)).clamp(3, 12),
-        };
-        let radius = match depth {
-            0..=1 => 0,
-            2..=4 => 1,
-            _ if y >= 14 => 1,
-            _ if root == 8 && y >= 10 => 3,
-            _ if soul || (root != 8 && y < 10) => 1,
-            _ => 2,
-        };
-        let edge = radius - (center - x).abs();
-        if edge >= 0 {
-            let core = (depth + 3 * edge + y / 4 + wave(phase + 3)) / 4;
-            heat = heat.max(1 + core);
-        }
-    }
-    (heat >= 0).then(|| heat.min(7) as usize)
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -276,8 +233,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     }
                     for frame in 0..FRAMES {
                         put(base + frame, fuel(p, Some((ramp, frame)), x, y));
-                        if let Some(heat) = flame(x as i32, y as i32, frame, soul) {
-                            put(start + frame, ramp[heat]);
+                        if let Some(color) = campfire(u, v, frame, soul) {
+                            put(start + frame, color);
                         }
                     }
                 }
@@ -363,7 +320,7 @@ mod tests {
                                 if y == 15 {
                                     assert_eq!(rgba[3] > 0, (5..11).contains(&x));
                                 }
-                                flame(x as i32, y as i32, frame + FRAMES, soul).map(|i| ramp[i])
+                                campfire(x, y, frame + FRAMES, soul)
                             } else {
                                 Some(fuel(
                                     p,

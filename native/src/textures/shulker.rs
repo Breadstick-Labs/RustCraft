@@ -1,4 +1,4 @@
-//! Dyeable shells. The split is the equator of the side tile. Miniatures
+//! Dyeable shells. The overlapping cap takes the first ten rows. Miniatures
 //! draw that face whole, the world draws the two halves independently.
 use super::{Rgba, RgbaImage, is_original_face};
 
@@ -16,65 +16,89 @@ pub(crate) fn tile(id: u16, face: u32) -> u32 {
 }
 
 pub(crate) fn pigment(id: u16) -> [u8; 3] {
-    if id == 4337 {
-        [176, 123, 172]
-    } else {
-        crate::item_art::DYES[usize::from(id - 4338)]
-    }
+    // The shell is a deeper satin shade than wool. Keep pale shells
+    // cool on top and tint the contact shadow with the dye beneath it.
+    const DYES: [[u8; 3]; 17] = [
+        [151, 101, 154],
+        [227, 230, 232],
+        [232, 112, 30],
+        [193, 77, 182],
+        [74, 169, 217],
+        [239, 188, 50],
+        [125, 190, 52],
+        [225, 133, 171],
+        [65, 68, 74],
+        [153, 152, 147],
+        [39, 130, 145],
+        [119, 47, 167],
+        [55, 71, 157],
+        [125, 78, 47],
+        [79, 111, 38],
+        [176, 46, 42],
+        [34, 31, 41],
+    ];
+    DYES[usize::from(id - 4337)]
 }
 
-// A cut shell grows a pair of stepped lobes above the dark mouth.
+// The contact shadow steps up where each outer corner has worn away.
+// Keep the highlights off the center of the shell.
 const SIDE: [&[u8; 16]; 16] = [
-    b"2333344444433332",
-    b"3566654444566653",
-    b"3544555555554453",
-    b"2444334444334442",
-    b"2344443443444432",
-    b"2333555555553332",
-    b"1222334664332221",
-    b"0000112332110000",
-    b"1100000000000011",
-    b"2332211111122332",
-    b"2455443333445542",
-    b"2344444444444432",
-    b"2334333443334332",
-    b"2233333333333322",
-    b"1222223333222221",
-    b"1111122222211111",
+    b"3456655444456553",
+    b"3555444454444554",
+    b"3445444444444443",
+    b"4344443444444344",
+    b"3444444444554444",
+    b"3544544444444444",
+    b"4454444444444434",
+    b"3444434444434453",
+    b"3344544444444433",
+    b"1233444334443321",
+    b"3211221111122113",
+    b"4333443333333334",
+    b"4444454444434443",
+    b"3544444444444444",
+    b"3443444444443453",
+    b"2333344334443332",
+];
+const CAP: [&[u8; 16]; 16] = [
+    b"3344454444444433",
+    b"3556544444444553",
+    b"4565444444444564",
+    b"4544444444454455",
+    b"4544444454444444",
+    b"4444454444444444",
+    b"4444444444444434",
+    b"4444444444444444",
+    b"4444444445444444",
+    b"4444444444444444",
+    b"4444544444444445",
+    b"4444444444444455",
+    b"5544444444444454",
+    b"4655444444444554",
+    b"3555454444455653",
+    b"3344444444445433",
 ];
 
 fn band(face: u32, x: usize, y: usize) -> usize {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let edge = u.min(v);
-    let radius = 14 - u - v;
+    let corner = u.max(v);
     match face {
         0 => usize::from(SIDE[y][x] - b'0'),
-        // A pearl set in four facets. The collar is interrupted at each axis.
-        1 => match (edge, radius) {
-            (0, _) => 2,
-            (1, _) => 5,
-            (_, 0..=1) => 6,
-            (_, 2) => 5,
-            (_, 3) => 3,
-
-            (_, 4) => 2,
-            (_, 5..=6) if u.max(v) < 7 => 5,
-            (_, 9..) => 3,
-            _ => 4,
-        },
-        // The socket is recessed and square, with four feet.
-        2 => match (edge, u.max(v)) {
-            (0, _) => 1,
+        1 => usize::from(CAP[y][x] - b'0'),
+        2 => match (edge, corner) {
+            (0, _) | (5.., _) => 2,
             (1..=3, 1..=3) => 4,
-            (1, _) | (5, _) => 2,
-
-            (6.., _) => 1,
-            _ => 3,
+            (4, 4..=5) => 3,
+            _ => usize::from(CAP[15 - y][x] - b'0') - 1,
         },
-        _ => match edge {
-            0 => 3,
-            1 => 2,
-            2 => 1,
+        // A little reflected light on the seat, fading into the hollow.
+        _ => match (edge, corner) {
+            (0, 1..=4) | (1, 1) => 5,
+            (0, _) | (1, 2..=4) => 4,
+            (1, _) | (2, 2) => 3,
+            (2, _) | (3, 3) => 2,
+            (3, 4..=6) | (4, 4) => 1,
             _ => 0,
         },
     }
@@ -93,12 +117,16 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         } else {
             pigment(4337 + slot as u16 / 3)
         };
-        let ink = [13, 11, 24];
+        let ink = [28, 13, 28];
         let pearl = [255, 250, 255];
         for y in 0..16 {
             for x in 0..16 {
                 let tone = band(face, x as usize, y as usize);
-                let weight = [88, 57, 34, 14, 0, 18, 43][tone];
+                let weight = if lining {
+                    [78, 59, 37, 22, 0, 13, 23][tone]
+                } else {
+                    [39, 26, 15, 7, 0, 5, 10][tone]
+                };
                 let tint = if tone < 4 { ink } else { pearl };
                 let mut wash = [0; 3];
                 if !look {
@@ -110,9 +138,18 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                             / (255 * 5);
                     }
                 }
+                let grain = if !lining && tone >= 3 {
+                    match (x / 2 + 3 * (y / 2) + x * y / 12) % 9 {
+                        0 => -3,
+                        3 => 2,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
                 let [r, g, b] = std::array::from_fn(|c| {
                     let paint = (i32::from(body[c]) * (100 - weight) + tint[c] * weight) / 100;
-                    (paint + wash[c]).clamp(0, 255) as u8
+                    (paint + wash[c] + grain).clamp(0, 255) as u8
                 });
                 sheet[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = Rgba([r, g, b, 255]);
             }

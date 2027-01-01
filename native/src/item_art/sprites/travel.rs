@@ -1,319 +1,82 @@
-//! Folded leather, a gathered neck and a brass bead on the drawstring.
+//! Charts, instruments and fireworks.
 use super::*;
 
-pub(super) fn bundle(c: &mut Sprite, id: u16) {
-    let cloth = if id == 780 {
-        [179, 110, 65]
-    } else {
-        DYES[usize::from(id - 781)]
+// Four finished instruments, matching blank dials, a survey and the
+// sixteen folded explorer charts in landmark order.
+static ROUTES: Sheet = Sheet::new(
+    include_bytes!("../../../assets/classic/navigation.png"),
+    5,
+    5,
+);
+const INSTRUMENTS: [u16; 4] = [345, 692, 819, 347];
+
+fn instrument(id: u16) -> u32 {
+    INSTRUMENTS
+        .iter()
+        .position(|&item| item == id)
+        .expect("navigation instrument") as u32
+}
+
+pub(super) fn chart(c: &mut Sprite, id: u16) {
+    let slot = match id {
+        358 => 8,
+        820..=835 => 9 + u32::from(id - 820),
+        _ => instrument(id),
     };
-    c.stamp(
-        [1, 1],
-        &[
-            b"...01.10.01...",
-            b"...13213221...",
-            b"....021121....",
-            b"...55566555...",
-            b"....114641.5..",
-            b"...23214421.4.",
-            b"..2332141321..",
-            b".233221412221.",
-            b".332221122221.",
-            b"13222215122210",
-            b"12222224222110",
-            b"01222122221110",
-            b".011111111100.",
-            b"..0000000000..",
-        ],
-        &[
-            shade(cloth, 90),
-            shade(cloth, 169),
-            cloth,
-            light(cloth, 88),
-            [87, 46, 26],
-            [214, 153, 73],
-            [255, 227, 151],
-        ],
-    );
+    c.cutout(&ROUTES, slot);
+}
+
+// Use the four free cells between omen V and the armor stand. The
+// navigation needle turns smoothly on top of the fixed pixel grid.
+pub(in crate::item_art) fn face(id: u16) -> [u32; 2] {
+    let tile = 1147 + instrument(id);
+    [tile % 16 * 16, tile / 16 * 16]
+}
+
+pub(super) fn install_dials(sheet: &mut image::RgbaImage) {
+    for id in INSTRUMENTS {
+        let mut c = Sprite::default();
+        c.cutout(&ROUTES, 4 + instrument(id));
+        super::paint(sheet, face(id), &c);
+    }
 }
 
 #[test]
-fn bundles_keep_their_dye_under_the_drawstring() {
-    let mut tiles = std::collections::HashSet::new();
-    for id in 780..=796 {
+fn each_live_dial_shares_the_case_but_has_no_fixed_needle() {
+    let atlas = sheet();
+    let mut outlines = std::collections::HashSet::new();
+    for id in INSTRUMENTS {
         let [x, y] = origin(Stack::one(id));
-        assert!(tiles.insert([x, y]));
-        if id > 780 {
-            assert_eq!(
-                &sheet()[(x + 5, y + 10)].0[..3],
-                &DYES[usize::from(id - 781)]
-            );
+        let [u, v] = face(id);
+        let mask = std::array::from_fn::<_, 256, _>(|i| {
+            atlas[(x + i as u32 % 16, y + i as u32 / 16)][3] != 0
+        });
+        assert!(outlines.insert(mask), "case {id}");
+        let mut differences = 0;
+        for j in 0..16 {
+            for i in 0..16 {
+                let (a, b) = (atlas[(x + i, y + j)], atlas[(u + i, v + j)]);
+                assert_eq!(a[3], b[3]);
+                if a != b {
+                    assert!((3..13).contains(&i) && (3..13).contains(&j));
+                    differences += 1;
+                }
+            }
         }
-    }
-    for (_, s, _) in rustcraft_survival::creative::search("") {
-        if sprite_item(s.id) && !s.is_bundle() {
-            assert!(!tiles.contains(&origin(s)), "{s:?}");
-        }
+        assert!(differences >= 10);
     }
 }
 
-// Irregular edges interrupt the grooves on this piece of a record.
-pub(super) fn fragment(c: &mut Sprite) {
-    c.stamp(
-        [2, 2],
-        &[
-            b"....33332...",
-            b"..33211112..",
-            b".3211000112.",
-            b"321003330111",
-            b"210131113101",
-            b"10131444130.",
-            b"101245661...",
-            b"1022560.....",
-            b"10120.......",
-            b"202.........",
-            b".0..........",
-        ],
-        &[
-            [15, 22, 34],
-            [35, 48, 59],
-            [61, 78, 89],
-            [107, 127, 143],
-            [19, 106, 114],
-            [65, 224, 204],
-            [190, 255, 245],
-        ],
-    );
-}
-
-pub(super) fn echo(c: &mut Sprite) {
-    c.stamp(
-        [2, 1],
-        &[
-            b".........40.",
-            b"........561.",
-            b".......5621.",
-            b"......55321.",
-            b".....45121.0",
-            b"....43211.20",
-            b"...53210131.",
-            b"..56310121..",
-            b"..4311141...",
-            b".53111310...",
-            b".4211210....",
-            b"0321100.....",
-            b"01110.......",
-            b".00.........",
-        ],
-        &[
-            [14, 19, 38],
-            [24, 36, 54],
-            [20, 61, 81],
-            [18, 103, 124],
-            [25, 152, 167],
-            [62, 223, 202],
-            [188, 255, 227],
-        ],
-    );
-}
-
-pub(super) fn recovery(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
-        &[
-            b"....233332....",
-            b"..2355555532..",
-            b".235411114532.",
-            b".351116111153.",
-            b"24111661111142",
-            b"35111671114153",
-            b"35116708111153",
-            b"35111708111153",
-            b"35141188111153",
-            b"24111181111142",
-            b".351111111153.",
-            b".235411114532.",
-            b"..1223333221..",
-            b"....111111....",
-        ],
-        &[
-            [255, 252, 206],
-            [19, 28, 49],
-            [26, 55, 75],
-            [22, 109, 124],
-            [39, 182, 178],
-            [85, 244, 222],
-            [255, 120, 112],
-            [226, 49, 92],
-            [179, 204, 222],
-        ],
-    );
-}
-
-// A folded route with a landmark silhouette above the trail. Terrain inks
-// distinguish villages even at inventory scale.
-pub(super) fn map(c: &mut Sprite, id: u16) {
-    let (color, mark): (Rgb, [&[u8; 5]; 5]) = match id {
-        820 => (
-            [180, 87, 43],
-            [b"..0..", b".000.", b".010.", b"00100", b"00100"],
-        ),
-        821 => (
-            [20, 100, 109],
-            [b"0...0", b"00000", b"0.0.0", b".000.", b"..0.."],
-        ),
-        822 => (
-            [106, 80, 66],
-            [b".000.", b"00000", b"0...0", b".0.0.", b".0.0."],
-        ),
-        823 => (
-            [167, 50, 29],
-            [b"0...0", b".0.0.", b"..0..", b".0.0.", b"0...0"],
-        ),
-        824 => (
-            [173, 77, 40],
-            [b".000.", b"0...0", b"0.0.0", b"0...0", b".000."],
-        ),
-        825 => (
-            [180, 109, 32],
-            [b"..0..", b".000.", b".000.", b"00.00", b"00000"],
-        ),
-        826 => (
-            [175, 94, 35],
-            [b"0.0.0", b"00000", b"0.0.0", b"00.00", b"00.00"],
-        ),
-        827 => (
-            [53, 114, 51],
-            [b"..0..", b"..0..", b".000.", b"00.00", b"00.00"],
-        ),
-        828 => (
-            [22, 127, 143],
-            [b"0...0", b"0.0.0", b".000.", b"00.00", b"00000"],
-        ),
-        829 => (
-            [77, 115, 47],
-            [b"..0..", b".000.", b"00000", b".0.0.", b".0.0."],
-        ),
-        830 => (
-            [170, 79, 24],
-            [b".000.", b"00000", b".0.0.", b".000.", b".0.0."],
-        ),
-        831 => (
-            [54, 116, 185],
-            [b"..0..", b".0.0.", b"00000", b".000.", b".0.0."],
-        ),
-        832 => (
-            [93, 107, 60],
-            [b".0000", b"00000", b".000.", b"00000", b"0...0"],
-        ),
-        833 => (
-            [24, 92, 76],
-            [b"..0..", b".000.", b"..0..", b"00000", b"..0.."],
-        ),
-        834 => (
-            [31, 132, 154],
-            [b".0.0.", b".0.0.", b"00000", b"..0..", b"0..00"],
-        ),
-        835 => (
-            [113, 65, 89],
-            [b"0...0", b"00000", b"0.0.0", b"00000", b"00.00"],
-        ),
-        _ => unreachable!(),
-    };
-    c.stamp(
-        [1, 1],
-        &[
-            b".2222....2222.",
-            b"24444111244441",
-            b"23334222343331",
-            b"23333222333331",
-            b"23333222333331",
-            b"23333222333331",
-            b"23333222333331",
-            b"23333222335351",
-            b"23333222533531",
-            b"23533225335351",
-            b"23353253333331",
-            b"23333522333331",
-            b"11111222111111",
-            b".....111......",
-        ],
-        &[
-            [69, 42, 24],
-            [136, 83, 47],
-            [206, 169, 108],
-            [243, 219, 161],
-            [255, 246, 205],
-            [160, 49, 39],
-        ],
-    );
-    c.stamp([4, 3], &mark, &[color, [249, 220, 148]]);
-}
-
-// Three interlocking copper sections and the light caught on the objective.
-pub(super) fn spyglass(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
-        &[
-            b".........321..",
-            b"........34321.",
-            b".......2336521",
-            b".......1227651",
-            b"......34112660",
-            b".....342011220",
-            b"....34210.000.",
-            b"...23210......",
-            b"...1220.......",
-            b"..3410........",
-            b".2420.........",
-            b"3210..........",
-            b"571...........",
-            b"00............",
-        ],
-        &[
-            [68, 33, 30],
-            [138, 64, 41],
-            [192, 100, 56],
-            [243, 155, 86],
-            [255, 213, 151],
-            [55, 62, 129],
-            [125, 139, 215],
-            [218, 248, 254],
-        ],
-    );
-}
-
-pub(super) fn experience(c: &mut Sprite) {
-    c.stamp(
-        [2, 1],
-        &[
-            b"....1111....",
-            b"....2211....",
-            b"...455543...",
-            b"....3443....",
-            b"....3443....",
-            b"...453343...",
-            b"..45666743..",
-            b".4568776643.",
-            b".4577877763.",
-            b".3467776763.",
-            b".3466676633.",
-            b"..34666633..",
-            b"...344443...",
-            b"....3333....",
-        ],
-        &[
-            [75, 51, 38],
-            [142, 87, 53],
-            [224, 167, 96],
-            [37, 92, 114],
-            [102, 182, 185],
-            [222, 250, 254],
-            [80, 169, 58],
-            [163, 223, 54],
-            [245, 253, 134],
-        ],
-    );
+#[test]
+fn every_explorer_map_has_its_own_landmark() {
+    let mut landmarks = std::collections::HashSet::new();
+    for id in 820..=835 {
+        let [x, y] = origin(Stack::one(id));
+        let mark = std::array::from_fn::<_, 25, _>(|i| {
+            sheet()[(x + 3 + i as u32 % 5, y + 4 + i as u32 / 5)]
+        });
+        assert!(landmarks.insert(mark), "{id}");
+    }
 }
 
 #[test]
@@ -326,123 +89,177 @@ fn spyglass_and_experience_bottles_have_distinct_lenses() {
 }
 
 pub(super) fn wings(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
+    c.portrait(
         &[
-            b".....1441.....",
-            b"....332233....",
-            b"...53211235...",
-            b"..5431001345..",
-            b".543210012345.",
-            b".43221..12234.",
-            b"543211..112345",
-            b"432310..013234",
-            b"431210..012134",
-            b"33210....01233",
-            b"2310......0132",
-            b"210........012",
-            b"10..........01",
-            b"0............0",
+            b"......0000......",
+            b".....054450.....",
+            b"....06533560....",
+            b"...0543223450...",
+            b"..054310013450..",
+            b".05432100123450.",
+            b".04431100112340.",
+            b"0543210000122340",
+            b"0433310..0123330",
+            b"0432210..0123220",
+            b"042320....023220",
+            b"032210....012220",
+            b"03210......01220",
+            b"0310........0120",
+            b"010..........010",
+            b"0..............0",
         ],
         &[
-            [33, 31, 53],
-            [57, 54, 84],
-            [86, 82, 110],
-            [111, 112, 145],
-            [159, 165, 190],
-            [210, 214, 222],
+            0x17152c, 0x322e49, 0x474462, 0x65638a, 0x908ebb, 0xbcc4e0, 0xedebee,
         ],
     );
-}
-
-// Dye bits are ordered from black to white. The fabric swatches run the
-// other way, just as in the live rocket burst. Mix each selected dye once.
-fn mixture(colors: u16) -> Option<Rgb> {
-    let count = colors.count_ones();
-    if count == 0 {
-        return None;
-    }
-    Some(std::array::from_fn(|channel| {
-        let sum: u32 = DYES
-            .iter()
-            .rev()
-            .enumerate()
-            .filter(|(i, _)| colors & (1u16 << *i) != 0)
-            .map(|(_, rgb)| u32::from(rgb[channel]))
-            .sum();
-        (sum / count) as u8
-    }))
 }
 
 pub(super) fn star(c: &mut Sprite, burst: rustcraft_survival::fireworks::Burst) {
-    let palette = if let Some(base) = mixture(burst.colors) {
-        // Leave the powder in the primary color and use the small sparks
-        // for the optional second dyeing step.
-        [
-            shade(base, 73),
-            shade(base, 164),
-            base,
-            light(base, 87),
-            mixture(burst.fade).unwrap_or_else(|| light(base, 199)),
-        ]
-    } else {
-        [
-            [47, 32, 40],
-            [110, 72, 69],
-            [192, 91, 52],
-            [241, 171, 72],
-            [255, 241, 178],
-        ]
+    use rustcraft_survival::fireworks::Shape;
+    let dye = firework_dye(burst.colors).unwrap_or([240, 111, 38]);
+    let fuse = firework_dye(burst.fade).unwrap_or_else(|| light(dye, 138));
+    let palette = [
+        [22, 18, 35],
+        [33, 34, 56],
+        [48, 48, 73],
+        [69, 70, 98],
+        [101, 101, 129],
+        [132, 137, 162],
+        [160, 176, 179],
+        [255, 239, 174],
+        shade(dye, 105),
+        shade(dye, 187),
+        dye,
+        light(dye, 121),
+        light(dye, 180),
+        shade(fuse, 184),
+        fuse,
+        light(fuse, 176),
+    ];
+    c.open.fill(u16::MAX);
+    c.stamp([0, 0], &STAR, &palette);
+    // Press the selected shape into the center of the powder. Changing
+    // the effects keeps the cutout and the transparent gaps intact.
+    let mark: &[&[u8; 5]] = match burst.shapes().next().unwrap_or(Shape::Ball) {
+        Shape::Ball => &[b"88888", b"88a88", b"8aba8", b"88a88", b"88888"],
+        Shape::Large => &[b"8bbb8", b"b888b", b"b8a8b", b"b888b", b"8bbb8"],
+        Shape::Star => &[b"88c88", b"bbabb", b"8bab8", b"8bab8", b"b888b"],
+        Shape::Face => &[b"bb8bb", b"bb8bb", b"88a88", b"8bbb8", b"8b8b8"],
+        Shape::Burst => &[b"b888b", b"8b8b8", b"88a88", b"8b8b8", b"b888b"],
     };
-    c.stamp(
-        [1, 1],
-        &[
-            b"......3.......",
-            b"..4..313..4...",
-            b"....31013.....",
-            b"...2102112....",
-            b".32100412123..",
-            b"3201424301123.",
-            b".31033343103..",
-            b"..213343412...",
-            b"...1243411...4",
-            b"..310102013...",
-            b".32012210123..",
-            b".3113..31113..",
-            b".33...4...33..",
-            b"..............",
-        ],
-        &palette,
-    );
+    c.stamp([5, 6], mark, &palette);
+
+    if burst.trail {
+        c.stamp([3, 11], &[b"..1", b".10", b"0.."], &[fuse, light(fuse, 84)]);
+    }
+    if burst.twinkle {
+        c.stamp([8, 1], &[b".1.", b"101", b".1."], &[fuse, [255, 254, 232]]);
+    }
 }
 
-pub(super) fn rocket(c: &mut Sprite) {
+pub(super) fn rocket(c: &mut Sprite, rocket: rustcraft_survival::fireworks::Rocket) {
+    let paint = firework_dye(rocket.burst.colors);
+    let dye = paint.unwrap_or([230, 63, 49]);
+    let fade = firework_dye(rocket.burst.fade).unwrap_or([255, 197, 65]);
+    c.open.fill(u16::MAX);
     c.stamp(
-        [1, 1],
+        [0, 0],
+        &ROCKET,
         &[
-            b".........11110",
-            b"........124210",
-            b".......0122210",
-            b"......03211110",
-            b".....03432000.",
-            b"....0234430...",
-            b"...0122330....",
-            b"011312220.....",
-            b".12341111.....",
-            b"..113012......",
-            b".5.1..1.......",
-            b"56..5.........",
-            b"6.5...........",
-            b"..............",
-        ],
-        &[
-            [64, 33, 40],
-            [147, 44, 52],
-            [232, 77, 58],
-            [201, 170, 137],
-            [255, 240, 199],
-            [248, 136, 40],
-            [255, 219, 116],
+            [50, 25, 39],
+            [86, 19, 33],
+            [142, 31, 46],
+            [187, 37, 52],
+            [220, 59, 59],
+            [244, 92, 71],
+            [255, 139, 89],
+            [255, 226, 164],
+            [66, 55, 67],
+            [116, 92, 93],
+            [163, 147, 131],
+            [210, 198, 175],
+            [247, 240, 216],
+            [255, 252, 237],
+            fade,
+            light(fade, 133),
         ],
     );
+    // One wrap per charge. Only star-bearing rockets have a colored
+    // seal on their nose, even if the chosen dye happens to be red.
+    for i in 0..usize::from(rocket.flight) {
+        c.stamp(
+            [8 - 2 * i, 5 + 2 * i],
+            &[b"2..", b"31.", b".10"],
+            &[shade(dye, 146), dye, light(dye, 35), light(dye, 74)],
+        );
+    }
+    if let Some(color) = paint {
+        c.stamp(
+            [10, 1],
+            &[b"..22.", b".2003", b".1003", b"..33."],
+            &[color, light(color, 100), [255, 240, 142], [78, 27, 36]],
+        );
+    }
+}
+const ROCKET: [&[u8; 16]; 16] = [
+    b"...........00000",
+    b".........0055530",
+    b"........06676420",
+    b".......065443220",
+    b".......017643220",
+    b".......0dccb1220",
+    b"......0dccba120.",
+    b".....0dccba00...",
+    b"..000dccba0.....",
+    b".065dccba0......",
+    b"..044cba0.......",
+    b"...0122210......",
+    b"..0f0.0340......",
+    b".0e0..030.......",
+    b"0d0....0........",
+    b"00..............",
+];
+const STAR: [&[u8; 16]; 16] = [
+    b"................",
+    b"...0.....0......",
+    b"..0e0...0e0.0...",
+    b"...0.00000.0f0..",
+    b"....034fed210.0.",
+    b".0.03679b3210...",
+    b"0e002689bbc310..",
+    b".0025a8889b310..",
+    b"..046888a983210.",
+    b"..03598aaa89110.",
+    b"..024568893210..",
+    b"...02334332100..",
+    b"....01122310.0e0",
+    b"...0.00000...0..",
+    b"..0f0...........",
+    b"...0............",
+];
+
+#[test]
+fn flight_bands_are_cached_and_star_pigments_stay_on_the_wrapper() {
+    use rustcraft_survival::{CraftGrid, fireworks::ROCKET};
+    let mut wraps = std::collections::HashSet::new();
+    for powder in 1..=3 {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack::one(339));
+        grid.slots[1..=powder].fill(Some(Stack::one(289)));
+        let plain = grid.result(true).unwrap();
+        assert_eq!(plain.id, ROCKET);
+        assert!(painted_item(plain).is_none());
+        let [x, y] = origin(plain);
+        let tile = image::imageops::crop_imm(sheet(), x, y, 16, 16).to_image();
+        assert!(wraps.insert(tile.as_raw().clone()));
+        let mut star = CraftGrid::default();
+        star.slots[0] = Stack::dye(4);
+        star.slots[1] = Some(Stack::one(289));
+        grid.slots[4] = star.result(false);
+        let loaded = grid.result(true).unwrap();
+        let art = painted_item(loaded).unwrap();
+        assert_eq!(origin(loaded), [x, y]);
+        assert!(art.pixels().any(|p| p.0[..3] == DYES[11]));
+        assert!(art.pixels().zip(tile.pixels()).all(|(p, q)| p[3] == q[3]));
+    }
 }

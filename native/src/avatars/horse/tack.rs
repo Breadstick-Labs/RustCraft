@@ -84,7 +84,7 @@ impl Horse<'_> {
         let start = self.mesh.len();
         self.part([0., 39., -12.], [11., 14., 12.5], plate);
 
-        self.tilt(start, [0., 29., -12.], -0.43, 31);
+        self.tilt(start, [0., 29., -12.], NECK, 31);
         // Brow and cheek guards leave the eyes, ears and nostrils clear.
         let start = self.mesh.len();
         self.part([0., 50.5, -23.], [13.5, 3., 10.], plate);

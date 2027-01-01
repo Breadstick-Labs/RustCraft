@@ -106,6 +106,10 @@ impl Tiles {
                 .map(|b| {
                     if b.is_sign() {
                         b
+                    } else if let Some(slab) = b.slab()
+                        && crate::textures::timber::board_selector(slab.source, 0).is_some()
+                    {
+                        slab.source
                     } else {
                         terrain::masonry_surface(b)
                     }
@@ -131,12 +135,13 @@ impl Tiles {
                         || matches!(b.launch_id(), 4329..=4334)
                         || b.coral().is_some()
                         || b.is_copper_addition()
-                        || b.is_copper_chain()
+                        || b.chain_axis().is_some()
                         || b.copper_statue().is_some()
                         || crate::textures::joinery::selector(b, 0).is_some()
                         || b.is_joinery()
                         || matches!(b.launch_id(), 149 | 180 | 181 | 210 | 235..=238 | 247..=250)
                         || crate::textures::timber::selector(b, 0).is_some()
+                        || crate::textures::timber::board_selector(b, 0).is_some()
                         || crate::textures::canopy::selector(b, 0).is_some()
                         || crate::textures::masonry::selector(b, 0).is_some()
                 })
@@ -200,10 +205,10 @@ impl Tiles {
                     b if b.is_straw_bed() => "textures::straw",
                     Block::PowderSnow => "textures::powder",
                     b if matches!(b.launch_id(), 4174..=4177 | 4179..=4186) => "textures::fixtures",
-                    b if b.is_copper_chain() => "textures::chain",
+                    b if b.chain_axis().is_some() => "textures::chain",
                     b if b.is_copper_addition() => "textures::copper",
                     b if b.launch_id() == 149 => "terrain::stonecutter",
-                    b if crate::textures::timber::selector(b, 0).is_some() => "textures::timber",
+                    b if crate::textures::timber::selector(b, 0).is_some() || crate::textures::timber::board_selector(b, 0).is_some() => "textures::timber",
                     b if crate::textures::canopy::selector(b, 0).is_some() => "textures::canopy",
                     b if matches!(b.launch_id(), 180 | 181) => "textures::garden",
                     b if b.launch_id() == 235 => "textures::glaze",
@@ -1954,6 +1959,43 @@ mod tests {
     }
 
     #[test]
+    fn variant_slots_keep_distinct_visible_paint_in_the_assembled_atlas() {
+        // A catalog row may share another row's tile (e.g. an overlay).
+        // Compare distinct locations, including loads absent from Creative.
+        let mut slots = BTreeMap::new();
+        let entries = items();
+        for e in entries.iter().filter(|e| e.tiles.sprite.is_some()) {
+            slots.insert(item_art::sprite_origin(e.stack), e.stack);
+        }
+        for stack in entries.iter().map(|e| e.stack).filter(|s| s.is_bundle()) {
+            // Keep one ticket and vary only the six low weight bits.
+            for weight in 1..=64 {
+                let bag = Stack {
+                    meta: 4 << 6 | (weight - 1),
+                    ..stack
+                };
+                assert!(bag.valid());
+                let pos = item_art::sprite_origin(bag);
+                if let Some(previous) = slots.insert(pos, bag) {
+                    assert_eq!(previous.id, bag.id);
+                }
+            }
+        }
+        let atlas = item_art::sprite_sheet();
+        let mut seen = std::collections::HashMap::new();
+        for ([x, y], stack) in slots {
+            let pixels = (0..256)
+                .map(|i| atlas[(x + i % 16, y + i / 16)].0)
+                .map(|p| if p[3] == 0 { [0; 4] } else { p })
+                .collect::<Vec<_>>();
+            assert!(pixels.iter().any(|p| p[3] != 0), "empty {stack:?}");
+            if let Some(other) = seen.insert(pixels, stack) {
+                panic!("identical sprite tiles for {stack:?} and {other:?}");
+            }
+        }
+    }
+
+    #[test]
     fn source_lookup_includes_placed_materials_and_all_variants() {
         let entries = items();
         let find = |query: &str| {
@@ -2280,12 +2322,18 @@ mod tests {
                         .iter()
                         .filter(|v| crate::terrain::tile_index(v.tile) == front)
                         .collect();
-                    assert_eq!(entrance.len(), 6);
-                    assert!(
+                    // Four pieces form the rim. Honey fills one texel
+                    // of the two-texel recess when the home is full.
+                    let depth = if level == 5 { 1. } else { 2. };
+                    let at = |z: f32| {
                         entrance
                             .iter()
-                            .all(|v| (v.pos[axis] - sign * 0.14).abs() < 0.0001)
-                    );
+                            .filter(|v| (v.pos[axis] - sign * z).abs() < 0.0001)
+                            .count()
+                    };
+                    assert_eq!(entrance.len(), 5 * 6);
+                    assert_eq!(at(0.14), 4 * 6);
+                    assert_eq!(at(0.14 - depth * 0.28 / 16.), 6);
                 }
             }
         }
@@ -2645,10 +2693,30 @@ mod tests {
             } else if crate::machine_art::special(block) {
                 assert!(tiles.terrain.is_some());
                 assert!(tiles.procedural.is_some());
-                assert!(
-                    crate::machine_art::portable(block)
-                        .iter()
-                        .all(|v| v.tile == u32::MAX)
+                let mut painted = 0;
+                for v in crate::machine_art::portable(block) {
+                    if v.tile != u32::MAX {
+                        assert_eq!(
+                            crate::terrain::tile_index(v.tile),
+                            crate::terrain::tile_index(if let Some(board) = block.sign() {
+                                crate::textures::timber::writing_tile(board.kind)
+                            } else {
+                                crate::terrain::face_tile(block, 1)
+                            })
+                        );
+                        painted += 1;
+                    }
+                }
+                assert_eq!(
+                    painted,
+                    if block.is_sign() {
+                        12
+                    } else if matches!(block.launch_id(), 70 | 77) {
+                        6
+                    } else {
+                        0
+                    },
+                    "{block:?}"
                 );
             } else if matches!(block.launch_id(), 4389..=4391) {
                 assert_eq!(tiles.procedural, Some("textures::indicators"));
@@ -2745,7 +2813,7 @@ mod tests {
             } else if block.copper_bulb().is_some() {
                 assert_eq!(tiles.terrain, Some([89 * 3; 3]), "{block:?}");
                 assert_eq!(tiles.procedural, Some("textures::bulb"));
-            } else if block.is_copper_chain() {
+            } else if block.chain_axis().is_some() {
                 assert_eq!(tiles.procedural, Some("textures::chain"));
                 assert_eq!(
                     tiles.terrain,
@@ -3064,6 +3132,13 @@ mod tests {
             } else if crate::textures::canopy::selector(block, 0).is_some() {
                 assert_eq!(tiles.procedural, Some("textures::canopy"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if crate::textures::timber::board_index(terrain::tile_index(terrain::face_tile(
+                block, 0,
+            )))
+            .is_some()
+            {
+                assert_eq!(tiles.procedural, Some("textures::timber"));
+                assert_eq!(tiles.terrain, Some([15, 16, 17]));
             } else if block.timber_axis().is_some()
                 && !matches!(
                     (block.launch_id(), block.variant(), block.timber_axis()),
@@ -3370,20 +3445,14 @@ mod tests {
                         material.tiles.sprite,
                         Some(945 + (material.stack.meta % 4) as u32)
                     );
-                    assert_eq!(row.tiles.procedural, Some("textures::chain"));
-                    assert_eq!(
-                        row.tiles.terrain,
-                        Some([0, 1, 2].map(|face| {
-                            let tile = crate::textures::chain::selector(b, face);
-                            crate::textures::chain::source(tile)
-                        }))
-                    );
-                } else {
-                    assert_eq!(
-                        row.tiles.terrain,
-                        Tiles::new(None, Some(Block::IronBlock)).terrain
-                    );
                 }
+                assert_eq!(row.tiles.procedural, Some("textures::chain"));
+                assert_eq!(
+                    row.tiles.terrain,
+                    Some([0, 1, 2].map(|face| {
+                        crate::textures::chain::source(crate::textures::chain::selector(b, face))
+                    }))
+                );
             }
         }
         assert_eq!(seen.len(), 1462 + 48);

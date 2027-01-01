@@ -1,6 +1,7 @@
 //! Campfire food follows the rack's original slot numbers. The plume and
 //! sparks depend only on loaded terrain, so empty fires stay visible too.
 use super::{ActorFrame, Vertex, motes::Dust};
+use crate::item_art::particles::Particle;
 use crate::terrain::BRIGHT;
 use glam::Vec3;
 use rustcraft_survival::Stack;
@@ -25,43 +26,6 @@ fn serve(mesh: &mut Vec<Vertex>, center: Vec3, turn: usize, item: Stack) -> Vec3
     at
 }
 
-// A stepped silhouette stays legible at a distance. Each band spends
-// one quad from the same budget as the smaller steam motes.
-fn puff(dust: &mut Dust<'_>, at: Vec3, radius: f32, shade: f32, turn: f32) {
-    let ray = dust.eye - at;
-    if dust.left < 4 || !(0.12..64. * 64.).contains(&ray.length_squared()) {
-        return;
-    }
-    let right = Vec3::Y.cross(ray).try_normalize().unwrap_or(Vec3::X);
-    let up = ray.cross(right).normalize_or_zero();
-    let step = radius * 0.25;
-    for (left, right_edge, bottom, top, tint) in [
-        (-2., 2., -4., -2., -20.),
-        (-4., 3., -2., 1., 0.),
-        (-3., 4., 1., 3., 14.),
-        (-1., 2., 3., 4., 30.),
-    ] {
-        let color = [6., 4., 0.].map(|c| (shade + tint + c) / 255.);
-        let [a, b, c, d] = [
-            (left, bottom),
-            (right_edge, bottom),
-            (right_edge, top),
-            (left, top),
-        ]
-        .map(|(x, y)| Vertex {
-            pos: (at + (right * (x * turn) + up * y) * step).into(),
-            color,
-            tile: 510 | BRIGHT,
-        });
-        if turn > 0. {
-            dust.vertices.extend([a, b, c, a, c, d]);
-        } else {
-            dust.vertices.extend([a, d, c, a, c, b]);
-        }
-    }
-    dust.left -= 4;
-}
-
 fn plume(dust: &mut Dust<'_>, world: &World, cell: [i32; 3], block: Block) {
     let [x, y, z] = cell;
     let center = Vec3::from(cell.map(|n| n as f32 + 0.5));
@@ -79,14 +43,16 @@ fn plume(dust: &mut Dust<'_>, world: &World, cell: [i32; 3], block: Block) {
     // one upward at two blocks a second before it thins away.
     let mut rise = (tick % 8) as f32 * 0.1 + 0.17;
     let mut phase = ((tick / 8) % 32) as f32;
-    while rise < stop && dust.left >= 4 {
+    while rise < stop && dust.left > 0 {
         let t = rise / height as f32;
         let angle = phase * std::f32::consts::PI * 0.625 + rise * 0.6;
         let drift = (0.04 + 0.27 * t) * Vec3::new(angle.cos(), 0., angle.sin());
         let at = center + drift + Vec3::Y * rise;
         let radius = (0.10 + 0.23 * (rise * 0.25).min(1.)) * ((stop - rise) * 0.6).min(1.);
         let shade = 130. + 42. * t + 16. * angle.sin();
-        puff(dust, at, radius, shade, angle.cos().signum());
+        let frame = ((4. * t) as u64).min(3);
+        let tint = [6., 4., 0.].map(|n| (shade + n) as u8);
+        dust.mote(Particle::Smoke, frame, at, radius, tint, 0.29);
         phase -= 1.;
         rise += 0.8;
     }
@@ -94,7 +60,14 @@ fn plume(dust: &mut Dust<'_>, world: &World, cell: [i32; 3], block: Block) {
     let spark = (tick % 47) as f32 / 16.;
     if block.launch_id() == 4246 && spark < 1. && spark < stop {
         let drift = Vec3::new(0.22 * (spark * 4.).cos(), spark, -0.12);
-        dust.mote(center + drift, 0.043 * (1. - spark), [255, 155, 42], 0.75);
+        dust.mote(
+            Particle::Ember,
+            (spark * 4.) as u64,
+            center + drift,
+            0.063 * (1. - spark),
+            [255, 155, 42],
+            0.75,
+        );
     }
 }
 
@@ -111,8 +84,10 @@ pub(super) fn append(dust: &mut Dust<'_>, frame: &ActorFrame<'_>) {
                 let step = (dust.tick.wrapping_add(slot as u64 * 9) % 28) as f32;
                 if step < 12. {
                     dust.mote(
+                        Particle::Steam,
+                        step as u64 / 3,
                         at + Vec3::Y * ((step + 1.) * 0.029),
-                        0.021,
+                        0.044,
                         [202, 198, 194],
                         0.4,
                     );

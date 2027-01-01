@@ -156,6 +156,10 @@ impl CameraUniform {
         self.material_frames[3] = gateway_frame(clock);
     }
 
+    pub(super) fn interpolation(&self) -> f32 {
+        self.range_data[1]
+    }
+
     pub(super) fn tall_overworld(&mut self) {
         self.range_data[3] += 4.;
     }

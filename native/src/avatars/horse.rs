@@ -15,6 +15,7 @@ mod tests;
 type Rgb = u32;
 const POLL: Point = [0., 46., -21.];
 const NOD: f32 = -0.4;
+const NECK: f32 = -0.53;
 const HOOF: Rgb = 0x362d32;
 const WHITE: Rgb = 0xfffbee;
 const DOT: Rgb = 0x180f18;
@@ -29,7 +30,7 @@ struct Palette {
 impl Palette {
     fn for_color(color: Color) -> Self {
         let (body, hair, muzzle, leg) = match color {
-            Color::White => (0xd5dce4, 0x98a3b6, 0x726f76, 0xb7becb),
+            Color::White => (0xf3f1ed, 0xbbbcc2, 0x999393, 0xc9c3bc),
             Color::Creamy => (0xcb9758, 0x492f2c, 0x56433b, 0x784b36),
             Color::Chestnut => (0xc3673b, 0xffd28a, 0x624039, 0x96462b),
             Color::Brown => (0x874328, 0x351d1d, 0x49332e, 0x603625),
@@ -162,7 +163,8 @@ impl Horse<'_> {
             p.hair,
         );
 
-        self.tilt(start, [0., 34., depth / 2.], -0.22, 32);
+        self.part([0., 36. - length, depth / 2. + 2.], [5., 6., 6.], p.hair);
+        self.tilt(start, [0., 34., depth / 2.], -0.31, 32);
     }
 
     fn legs(&mut self, coat: Coat, p: &Palette) {
@@ -186,10 +188,10 @@ impl Horse<'_> {
                 );
                 self.part(
                     [x, (knee + 3.) / 2., z],
-                    [girth - 1., knee - 3., girth - 1.],
+                    [girth - 1.5, knee - 3., girth - 1.5],
                     sock,
                 );
-                self.part([x, 1.5, z - 0.5], [girth, 3., girth + 0.5], HOOF);
+                self.part([x, 1.5, z - 0.5], [girth + 0.5, 3., girth + 1.], HOOF);
 
                 if coat.color == Color::Creamy {
                     self.part(
@@ -229,14 +231,15 @@ impl Horse<'_> {
 
     fn head(&mut self, coat: Coat, p: &Palette) {
         let start = self.mesh.len();
-        self.part([0., 38., -12.], [10., 19., 11.], p.body);
+        self.part([0., 38., -12.], [10., 21., 11.], p.body);
         self.part(
-            [0., 40., -5.5],
-            [4., if self.young { 12. } else { 17. }, 4.],
+            [0., 40., -5.],
+            [4., if self.young { 15. } else { 19. }, 5.],
             p.hair,
         );
 
-        self.tilt(start, [0., 29., -12.], -0.43, 31);
+        self.part([0., 47., -8.5], [4., 5., 7.], p.hair);
+        self.tilt(start, [0., 29., -12.], NECK, 31);
 
         let start = self.mesh.len();
         let end = if self.young { -30. } else { -33. };
@@ -260,7 +263,8 @@ impl Horse<'_> {
         }
         self.pair([3.4, 44., end - 2.3], [1.5, 1.2, 0.6], HOOF);
         self.part([0., 41.2, end - 2.3], [7., 0.6, 0.6], HOOF);
-        self.pair([6., 47., -24.], [0.7, 2.5, 2.5], 0x211a21);
+        self.pair([6., 47., -23.25], [0.5, 2., 3.5], WHITE);
+        self.pair([6.25, 47., -24.], [0.5, 2., 2.5], 0x211a21);
 
         let ear = if self.young { 6. } else { 5. };
         self.pair([4., 51. + ear / 2., -18.], [3., ear, 3.], p.body);

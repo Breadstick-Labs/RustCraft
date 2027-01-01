@@ -1,94 +1,57 @@
 //! Sign materials, mounting hardware and raw ink.
 use super::*;
 
-// A curved sac with a silver lip above its narrow neck. The cool
-// reflection distinguishes it from the dish of loose black dye.
-pub(super) fn ink(c: &mut Sprite) {
-    c.stamp(
-        [1, 1],
-        &[
-            b"..........22..",
-            b".........6742.",
-            b"........655542",
-            b".......2531122",
-            b".......3655541",
-            b".......254332.",
-            b".....24554321.",
-            b"...2456753221.",
-            b"..35786543310.",
-            b".256654332110.",
-            b"265543322110..",
-            b"36433211100...",
-            b".22111000.....",
-            b"..0000........",
-        ],
-        &[
-            [29, 28, 43],
-            [37, 37, 55],
-            [48, 48, 71],
-            [61, 62, 86],
-            [77, 81, 105],
-            [96, 105, 134],
-            [124, 140, 165],
-            [163, 188, 200],
-            [216, 228, 228],
-        ],
-    );
-}
-
 pub(super) fn board(c: &mut Sprite, s: Stack) {
     let Some(wood) = rustcraft_voxel::wood::get(s.meta) else {
         return;
     };
-    let plank = crate::textures::joinery::pigment(wood.planks).map(|v| (255. * v).round() as u8);
-    let palette = [
-        shade(plank, 106),
-        shade(plank, 157),
-        shade(plank, 213),
-        plank,
-        light(plank, 61),
-        light(plank, 96),
-        [64, 70, 88],
-        [123, 137, 158],
-        [187, 202, 213],
-        [226, 237, 231],
-    ];
-    if s.id == 600 {
+    let hanging = s.id == 600;
+    let (start, end) = if hanging { (6, 14) } else { (2, 9) };
+    for (y, row) in c.pixels.iter_mut().enumerate().take(end + 1).skip(start) {
+        let v = (y - start).min(7) + 8 * usize::from(hanging);
+        for (x, pixel) in row.iter_mut().enumerate().take(15).skip(1) {
+            let grain = crate::textures::timber::sanded(u32::from(wood.meta), x as u32, v as u32);
+            let color = if y == end {
+                shade(grain, 133)
+            } else if y == start {
+                light(grain, 34)
+            } else if x == 14 || y == start + 4 {
+                shade(grain, 192)
+            } else if x == 1 {
+                light(grain, 18)
+            } else {
+                shade(grain, 237)
+            };
+            *pixel = Some(color);
+        }
+    }
+    if hanging {
         c.stamp(
             [1, 1],
             &[
-                b"..87......87..",
-                b".9_6......8_6.",
-                b"..78......78..",
-                b"..6_7....6_7..",
-                b"..87......87..",
-                b"55599444449943",
-                b"43376233337632",
-                b"33332223322222",
-                b"32223333333231",
-                b"21111121111111",
-                b"43334333332432",
-                b"33332224333322",
-                b"32333233332221",
-                b"11101111011110",
+                b".43........34.",
+                b".2_1......2_1.",
+                b".13........31.",
+                b"..2_1....2_1..",
+                b"..34......43..",
+                b"..21......12..",
+                b"..0........0..",
             ],
-            &palette,
+            &[
+                [62, 53, 55],
+                [76, 76, 87],
+                [108, 111, 128],
+                [152, 157, 172],
+                [203, 210, 222],
+            ],
         );
     } else {
         c.stamp(
-            [1, 2],
-            &[
-                b"55554444443443",
-                b"43333233333332",
-                b"32822332222821",
-                b"34333323333321",
-                b"21121111111110",
-                b"44333433322432",
-                b"32823332332821",
-                b"11101111011110",
-            ],
-            &palette,
+            [2, 5],
+            &[b"1..........1", b"0..........0"],
+            &[[70, 52, 38], [118, 101, 80]],
         );
+
         let post = crate::textures::joinery::sign_post(wood).map(|v| (255. * v).round() as u8);
         c.stamp(
             [7, 10],
@@ -101,41 +64,27 @@ pub(super) fn chain(c: &mut Sprite) {
     c.stamp(
         [1, 1],
         &[
-            b"..........443.",
+            b"..........333.",
             b".........42_21",
-            b"........42__10",
-            b".......43__10.",
-            b".......24110..",
-            b".....34220....",
-            b"....32__11....",
-            b"....41__10....",
-            b"....34210.....",
-            b"..34310.......",
-            b".42_11........",
-            b"42__10........",
-            b"31_10.........",
-            b".210..........",
+            b"........42__21",
+            b"........3__12.",
+            b".......13212..",
+            b".....33421....",
+            b"....42__2.....",
+            b"....3__21.....",
+            b"....3121......",
+            b"..3420........",
+            b".42_21........",
+            b"32__21........",
+            b"31_21.........",
+            b".211..........",
         ],
         &[
-            [44, 48, 62],
-            [73, 81, 98],
-            [117, 126, 146],
-            [169, 182, 201],
-            [226, 236, 242],
-        ],
-    );
-}
-pub(super) fn nugget(c: &mut Sprite) {
-    c.stamp(
-        [5, 6],
-        &[b".34432", b"455432", b"343221", b"21110."],
-        &[
-            [65, 57, 61],
-            [104, 95, 92],
-            [154, 147, 137],
-            [183, 184, 175],
-            [225, 226, 216],
-            [255, 255, 245],
+            [34, 35, 47],
+            [59, 61, 77],
+            [102, 108, 136],
+            [156, 164, 190],
+            [225, 230, 240],
         ],
     );
 }
@@ -143,14 +92,14 @@ pub(super) fn nugget(c: &mut Sprite) {
 #[test]
 fn standing_sign_icons_keep_their_bark_below_the_writing_area() {
     let sprites = sheet();
-    // The original oak icon has its own handwritten design.
-    for wood in &rustcraft_voxel::wood::ALL[1..] {
+    for wood in rustcraft_voxel::wood::ALL {
         let [x, y] = origin(Stack {
             id: 323,
             meta: u64::from(wood.meta),
             count: 1,
         });
         let post = match wood.origin {
+            rustcraft_voxel::Block::Log => [0.41, 0.26, 0.15],
             rustcraft_voxel::Block::BambooBlock => crate::textures::joinery::pigment(wood.planks),
             log => crate::textures::timber::pigment(log),
         };

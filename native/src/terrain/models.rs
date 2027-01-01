@@ -19,8 +19,10 @@ pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
         (92, 8.., _) if let Some((id, _)) = block.cake_candle() => {
             Block::from_launch_id(id).unwrap()
         }
-        (26, 9, _) => Block::Wool,
-        (26, _, 3) => Block::Planks,
+        // The turn-down spans the entire width. The inset pillow
+        // has an uncovered margin on all four sides in every pose.
+        (26, 9, _) if part.min[0] != 0 && part.min[2] != 0 => Block::Wool,
+        (26, _, 3 | 5) => Block::Planks,
         (117, _, _) if !super::brewing::bottle(part) => Block::BrewingStand,
         _ => block,
     }
@@ -116,6 +118,21 @@ fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane
     })
 }
 
+// Leave each arm as wide as its node at the shoulder so the two
+// internal caps are culled. Pull in only the corners on the cell
+// boundary. Both columns then meet on the same eight-pixel square.
+fn chorus_corner(point: [u8; 3]) -> [u8; 3] {
+    if point.iter().any(|c| matches!(c, 0 | 16)) {
+        point.map(|c| match c {
+            3 => 4,
+            13 => 12,
+            _ => c,
+        })
+    } else {
+        point
+    }
+}
+
 fn bamboo_leaves(
     mesh: &mut Vec<ColumnVertex>,
     base: [i32; 3],
@@ -137,6 +154,17 @@ fn bamboo_leaves(
     }
 }
 
+// The player and redstone trails sink into exposed soft ground. Under
+// another solid course the cut face runs right up to that course instead
+// of leaving a two-pixel slit through a bank. This is visual only.
+pub(super) fn buried_soil(block: Block, p: [i32; 3], read: &impl Fn([i32; 3]) -> Block) -> bool {
+    if !matches!(block, Block::SoulSand | Block::Mud) {
+        return false;
+    }
+    let above = read([p[0], p[1] + 1, p[2]]);
+    visibility::solid(above) || shape::layer_height(above).is_some()
+}
+
 pub(super) fn append(
     mesh: &mut Vec<ColumnVertex>,
     pos: ChunkPos,
@@ -151,6 +179,12 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if matches!(block, Block::NetherPortal | Block::EndPortal) {
+        super::portals::append(mesh, base, block, field.sample(p), |dx, dz| {
+            read([p[0] + dx, p[1], p[2] + dz])
+        });
+        return;
+    }
     if let Some(turn) = block.end_frame_turn() {
         // A gold arrow at the forward rim stays visible with a filled socket.
         let light = field.sample(p).max(block.emission());
@@ -176,7 +210,7 @@ pub(super) fn append(
         super::tripwire::append(mesh, base, block, field.sample(p), p, read);
         return;
     }
-    if block.resin_faces() != 0 {
+    if block.resin_faces() != 0 || block.launch_id() == 4334 {
         super::resin::append(mesh, base, block, field.sample(p));
         return;
     }
@@ -204,6 +238,9 @@ pub(super) fn append(
         super::incubation::spawn(mesh, base, p, read, field.sample(p));
         return;
     }
+    if block.launch_id() == 154 {
+        super::lush::root_core(mesh, base, block, field.sample(p));
+    }
     if block.is_garden() && super::lush::append(mesh, base, block, field.sample(p), p, read) {
         return;
     }
@@ -212,7 +249,12 @@ pub(super) fn append(
     let shoot;
     let pod;
     let shape;
-    let parts = if let Some(age) = block.cocoa_age() {
+    let parts = if buried_soil(block, p, read) {
+        &[Bounds {
+            min: [0; 3],
+            max: [16; 3],
+        }][..]
+    } else if let Some(age) = block.cocoa_age() {
         // The ray target covers just the pod. Two short segments bridge
         // the gap from its shoulder to the supporting jungle trunk.
         let stem = |mut min: [u8; 3], mut max: [u8; 3]| {
@@ -223,8 +265,8 @@ pub(super) fn append(
         };
         pod = [
             walls.shape_at(p, block, read).parts()[0],
-            stem([7, 12, 2 + age], [9, 14, 4 + age]),
-            stem([7, 14, 0], [9, 16, 4 + age]),
+            stem([7, 12, 2 + age], [8, 14, 3 + age]),
+            stem([7, 14, 0], [8, 15, 3 + age]),
         ];
         &pod[..]
     } else if block.launch_id() == 203 {
@@ -257,6 +299,14 @@ pub(super) fn append(
             visual_parts(block, &shape)
         }
     };
+    if block == Block::EnchantingTable
+        && p[1] + 1 < field.max_y()
+        && read([p[0], p[1] + 1, p[2]]).is_air()
+    {
+        let sample = field.sample(p);
+        let light = (sample & 0xf0) | (sample & 15).max(block.emission());
+        super::book::append(mesh, base, light);
+    }
     if block.campfire_lit() {
         super::hearth::flame(mesh, base, block, field.sample(p));
     }
@@ -274,7 +324,7 @@ pub(super) fn append(
     let submerged_leaves = block.is_leaves() && block.is_waterlogged();
     let inset_wet_faces = matches!(
         block.launch_id(),
-        221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316 | 4373 | 4379
+        154 | 221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316 | 4373 | 4379
     ) && block.is_waterlogged();
     // Both motors share the same saved head. A matching base identifies
     // its exposed plate, including across a loaded column edge.
@@ -288,17 +338,6 @@ pub(super) fn append(
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {
-                // A vein clings to each supporting plane. Only the inward
-                // surface of its thin selection box carries the cutout.
-                if block.launch_id() == 4334
-                    && if positive {
-                        part.max[axis] != 1
-                    } else {
-                        part.min[axis] != 15
-                    }
-                {
-                    continue;
-                }
                 // Flat, full-width tops go through the greedy terrain pass.
                 if axis == 1
                     && positive
@@ -345,6 +384,7 @@ pub(super) fn append(
                                         | 101
                                         | 102
                                         | 111
+                                        | 154
                                         | 160
                                         | 226
                                         ..=229 | 4275 | 4334 | 4374 | 4379
@@ -371,11 +411,26 @@ pub(super) fn append(
                 } else {
                     field.sample(p)
                 };
+                if block == Block::Cactus && axis != 1 {
+                    super::lush::spines(mesh, base, axis, positive, light);
+                }
                 let material = match piston {
                     Some((owner, d)) if matches!((d[axis], plane), (1, 16) | (-1, 0)) => owner,
                     _ => material,
                 };
-                let face = part_face(material, part, axis, positive);
+                // One arm terminates at the center post. Wrap its exposed
+                // tip with the rim. A lone stained pane, an inside corner
+                // and a straight run all retain the transparent center.
+                let face = if matches!(material.launch_id(), 102 | 160)
+                    && axis != 1
+                    && part.min == [7, 0, 7]
+                    && part.max == [9, 16, 9]
+                    && parts.len() == 2
+                {
+                    2
+                } else {
+                    part_face(material, part, axis, positive)
+                };
                 let tile = part_tile(material, part, face);
                 let facing = positive != inward;
                 let mut rgb = color(material, axis, facing);
@@ -393,8 +448,14 @@ pub(super) fn append(
                     if i >= 2 {
                         point[v] = part.max[v];
                     }
-                    let mut xyz =
-                        std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
+                    if block == Block::ChorusPlant {
+                        point = chorus_corner(point);
+                    }
+                    let mut local = point.map(f32::from);
+                    if matches!(material.launch_id(), 4200..=4216) {
+                        local = super::candle_detail(part, local);
+                    }
+                    let mut xyz = std::array::from_fn(|i| base[i] as f32 + local[i] / 16.);
                     if block.launch_id() == 4290 {
                         let [x, y, z] = point.map(f32::from);
                         xyz[1] += super::lectern_rise(block, x, y, z) / 16.;
@@ -438,6 +499,80 @@ mod tests {
     use rustcraft_voxel::{Generator, World};
 
     #[test]
+    fn chorus_joints_keep_their_contact_planes_in_every_direction() {
+        let plant = Block::ChorusPlant;
+        for mask in 0..64 {
+            let shape = shape::resolve(plant, [0; 3], false, |p| {
+                let axis = p.iter().position(|&d| d != 0).unwrap();
+                let side = 2 * axis + usize::from(p[axis] > 0);
+                if (mask >> side) & 1 == 1 {
+                    plant
+                } else {
+                    Block::Air
+                }
+            });
+            let mut seen = 0;
+            for part in shape.parts() {
+                for bits in 0..8 {
+                    let corner = std::array::from_fn(|i| {
+                        if (bits >> i) & 1 == 1 {
+                            part.max[i]
+                        } else {
+                            part.min[i]
+                        }
+                    });
+                    let p = chorus_corner(corner);
+                    if let Some(axis) = corner.iter().position(|c| matches!(c, 0 | 16)) {
+                        assert_eq!(p[axis], corner[axis]);
+                        seen |= 1 << (2 * axis + usize::from(p[axis] == 16));
+                        for i in [(axis + 1) % 3, (axis + 2) % 3] {
+                            assert_eq!(p[i], if corner[i] == 3 { 4 } else { 12 });
+                        }
+                    } else {
+                        assert_eq!(p, corner);
+                    }
+                }
+            }
+
+            assert_eq!(seen, mask);
+        }
+    }
+
+    #[test]
+    fn stacked_soft_ground_meets_the_next_course_but_exposed_tops_recess() {
+        let (x, y, z) = (-520, 123, 520);
+        let pos = ChunkPos::at(x, z);
+        let mut world = World::with_generator(64, Generator::End);
+        for soil in [Block::SoulSand, Block::Mud] {
+            world.set(x, y, z, soil);
+            for (cover, h) in [
+                (Block::Air, 14),
+                (Block::Water, 14),
+                (Block::Stone, 16),
+                (soil, 16),
+            ] {
+                world.set(x, y + 1, z, cover);
+                let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+                let side = tile_index(face_tile(soil, 0));
+                let mut walls = 0;
+                for quad in mesh.as_chunks::<4>().0 {
+                    let code = quad[0].material;
+                    if u32::from((code & 511) | ((code >> 3) & 3584)) != side {
+                        continue;
+                    }
+                    let heights = quad.map(|v| ((v.position()[1] - y as f32) * 16.) as i32);
+                    if heights.contains(&0) {
+                        assert_eq!(*heights.iter().max().unwrap(), h, "{soil:?} {cover:?}");
+                        walls += 1;
+                    }
+                }
+                assert_eq!(walls, 4);
+                assert_eq!(shape::layer_height(soil), Some(14));
+            }
+        }
+    }
+
+    #[test]
     fn piston_plate_uses_only_its_own_motor_face_on_all_six_axes() {
         use glam::Vec3;
         let center = Vec3::new(-519.5, 123.5, 520.5);
@@ -461,6 +596,16 @@ mod tests {
                 let tile = plate[0].material & 511;
                 assert_eq!(tile, motor.launch_id() * 3 + 1, "{motor:?} {d:?}");
                 assert!(plates.next().is_none());
+                // The motor behind the head no longer draws a second
+                // contact plate. The driver shows a four-sided guide and
+                // a central socket where the rod enters its base.
+                for (face, n) in [(0, 4), (1, 1)] {
+                    let guide = mesh
+                        .iter()
+                        .filter(|v| v.material & 511 == 36 * 3 + face)
+                        .count();
+                    assert_eq!(guide, 4 * n, "{motor:?} {d:?}");
+                }
                 // The narrow rod still has the original head material.
                 assert!(
                     mesh.iter()
@@ -885,13 +1030,26 @@ mod tests {
             .iter()
             .filter(|q| (q[0].material & 511) / 3 == 81)
             .collect();
-        assert_eq!(faces.len(), 13);
+        let (mut caps, mut walls, mut spines) = (0, 0, 0);
         for face in faces {
             assert!(face.iter().all(|v| v.color_light[3] >> 4 == 15));
-            if face[0].material & 511 != 81 * 3 {
-                assert!(face.iter().all(|v| v.position()[1] == 125.));
+            if face[0].material & 511 == 81 * 3 {
+                walls += 1;
+            } else if face
+                .iter()
+                .all(|v| v.position()[1] == face[0].position()[1])
+            {
+                assert_eq!(face[0].position()[1], 125.);
+                caps += 1;
+            } else {
+                let [a, b, c, d] = face.map(|v| v.position());
+                assert_eq!(a[1], b[1]);
+                assert_eq!(c[1], d[1]);
+                assert_eq!((a[1] - c[1]).abs(), 1. / 16.);
+                spines += 1;
             }
         }
+        assert_eq!((walls, caps, spines), (12, 1, 12 * 2 * 2));
         let sand = mesh
             .as_chunks::<4>()
             .0
@@ -944,6 +1102,29 @@ mod tests {
                 .filter(|q| q.iter().all(|v| v.position()[1] == 122.))
                 .count();
             assert_eq!(floor, 1, "{block:?} exposes only the missing cell");
+        }
+    }
+
+    #[test]
+    fn connected_glass_has_two_outer_rims_and_a_clear_span() {
+        for pane in [Block::GlassPane, Block::BlueStainedGlassPane] {
+            let mut w = World::with_generator(64, Generator::End);
+            let pos = ChunkPos::at(5, 8);
+            for x in 4..=6 {
+                w.set(x, 122, 8, pane);
+            }
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let mut rims = [0; 3];
+            for face in mesh.as_chunks::<4>().0 {
+                if face[0].material & 511 == 102 * 3 + 2
+                    && face.iter().any(|v| v.position()[1] == 122.)
+                    && face.iter().any(|v| v.position()[1] == 123.)
+                {
+                    let x = face[0].position()[0].floor() as usize;
+                    rims[x - 4] += 1;
+                }
+            }
+            assert_eq!(rims, [3, 0, 3], "{pane:?}");
         }
     }
 
@@ -1079,7 +1260,18 @@ fn copper_insets_have_lit_rims_and_only_the_free_water_faces_in_a_real_column() 
         let occupied = shape::resolve(b, [x, y, z], false, |_| Block::Air)
             .bounds()
             .unwrap();
-        assert_eq!((min, max), (occupied.min, occupied.max), "{b:?}");
+        if b.launch_id() == 223 {
+            // A two-texel torch sits inside the wider pick target. Its
+            // base steps one texel toward the supporting face.
+            let support = b.support().unwrap();
+            assert_eq!([min[1], max[1]], [occupied.min[1], occupied.max[1]]);
+            for axis in [0, 2] {
+                assert_eq!(min[axis], occupied.min[axis] + u8::from(support[axis] >= 0));
+                assert_eq!(max[axis], occupied.max[axis] - u8::from(support[axis] <= 0));
+            }
+        } else {
+            assert_eq!((min, max), (occupied.min, occupied.max), "{b:?}");
+        }
         if b.launch_id() == 221 {
             check_rod_ends(&mesh, b, [x, y, z]);
             rods += 1;
@@ -1283,7 +1475,7 @@ fn copper_posts_join_iron_and_carry_their_own_textures_on_opposite_sides() {
 }
 
 #[test]
-fn sculk_veins_have_one_plane_per_support_and_wet_drums_hold_water_only_above_the_base() {
+fn sculk_veins_have_two_sides_per_support_and_wet_drums_hold_water_above_the_base() {
     use crate::textures::sculk;
     use rustcraft_voxel::{Generator, World};
     let mut world = World::with_generator(42, Generator::End);
@@ -1313,7 +1505,27 @@ fn sculk_veins_have_one_plane_per_support_and_wet_drums_hold_water_only_above_th
         }
         assert_eq!(water > 0, b.is_waterlogged(), "{b:?}");
         if b.launch_id() == 4334 {
-            assert_eq!(faces, b.sculk_faces().count(), "{b:?}");
+            assert_eq!(faces, b.sculk_faces().count() * 2, "{b:?}");
+            let mut panels = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| q[0].position()[1] >= 120. && !q[0].translucent());
+            for (i, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
+                if !b.sculk_faces().any(|face| face == d) {
+                    continue;
+                }
+                let axis = i / 2;
+                let plane =
+                    [-495., 120., 515.][axis] + if d[axis] < 0 { 1. / 64. } else { 63. / 64. };
+                let front = panels.next().unwrap();
+                let back = panels.next().unwrap();
+                for (a, z) in front.iter().zip(back.iter().rev()) {
+                    assert_eq!(a.position()[axis], plane, "{b:?} {d:?}");
+                    assert_eq!(a.position(), z.position(), "{b:?} {d:?}");
+                }
+            }
+            assert!(panels.next().is_none());
         } else if matches!(b.launch_id(), 4329 | 4332 | 4333) {
             assert!(faces >= 38, "{b:?} {faces}");
         } else {
@@ -1458,7 +1670,7 @@ fn sensor_column_and_miniatures_share_the_same_face_sets_and_heights() {
             top = f32::max(top, v.position()[1] - y as f32);
         }
         let expected = match b.launch_id() {
-            4284 => 10.,
+            4284 => 8.,
             4285 => 6.,
             _ => 16.,
         };
@@ -1509,7 +1721,14 @@ fn effigy_eyes_track_the_nose_and_never_face_backward_even_underwater() {
             if index.is_multiple_of(4) {
                 let plane = quad[0].position()[axis];
                 assert!(quad.iter().all(|v| v.position()[axis] == plane));
-                if plane == origin + if positive { 11. / 16. } else { 5. / 16. } {
+                // The seated and running figures lean one texel farther
+                // forward. Check the full eight-texel face above the arms.
+                let inset = if matches!(s.pose, 1 | 2) { 4. } else { 5. };
+                let front = if positive { 16. - inset } else { inset };
+                let width = |v: &ColumnVertex| v.position()[2 - axis];
+                let lo = quad.iter().map(width).fold(f32::INFINITY, f32::min);
+                let hi = quad.iter().map(width).fold(f32::NEG_INFINITY, f32::max);
+                if plane == origin + front / 16. && hi - lo == 0.5 {
                     eyes += 1;
                 }
             }

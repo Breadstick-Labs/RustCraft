@@ -48,27 +48,28 @@ pub(crate) fn pigment(id: u16) -> Rgb {
     }
 }
 
-fn glow(id: u16) -> [Rgb; 4] {
+fn glow(id: u16) -> [Rgb; 5] {
     match id {
         4174 => [
-            [206, 85, 29],
-            [252, 152, 38],
-            [255, 212, 95],
-            [255, 248, 182],
+            [203, 80, 26],
+            [248, 147, 40],
+            [255, 206, 72],
+            [255, 236, 137],
+            [255, 253, 211],
         ],
-
         4175 | 4176 => [
-            [11, 110, 150],
-            [17, 189, 220],
-            [73, 238, 248],
-            [192, 255, 255],
+            [14, 117, 160],
+            [18, 186, 221],
+            [78, 227, 248],
+            [138, 251, 255],
+            [221, 255, 255],
         ],
-
         _ => [
-            [26, 131, 68],
-            [68, 203, 95],
-            [143, 243, 121],
-            [226, 255, 185],
+            [37, 122, 79],
+            [58, 179, 111],
+            [115, 225, 145],
+            [166, 248, 180],
+            [226, 255, 220],
         ],
     }
 }
@@ -100,69 +101,72 @@ fn lantern(id: u16, face: u32, x: u32, y: u32) -> Rgb {
     };
     let u = x.min(15 - x);
     if face != 0 {
-        let v = y.min(15 - y);
-        return ink(match (face, u.min(v), u + v) {
-            (1, 7, _) => 1,
-
-            (1, 6, _) => 4,
-            (1, _, _) => 2,
-            (_, 7, _) => 3,
-            (_, 6, _) => 0,
-            (_, _, 10) => 1,
-            _ => 2,
-        });
+        // The bail takes two pixels in the folded cap. A dark return
+        // on the opposite rim keeps the edge visible from below.
+        let cap = [
+            b"344443", b"235432", b"341142", b"231132", b"232222", b"122221",
+        ];
+        let foot = [
+            b"122221", b"230031", b"103201", b"102201", b"120021", b"011110",
+        ];
+        if u < 5 || y.min(15 - y) < 5 {
+            return ink(2);
+        }
+        let plate = if face == 1 { cap } else { foot };
+        return ink(usize::from(plate[y as usize - 5][x as usize - 5] - b'0'));
     }
-    // The flame sits off center behind glass. Copper ages only on the frame.
+
+    // A pale heart catches the glass along a diagonal. The corners
+    // pick up the color of the flame behind the posts.
     if u >= 6 && (10..=14).contains(&y) {
-        let step = match (x, y) {
-            (7, 12..=13) | (8, 13) => 3,
-
-            (7, 11) | (8, 12) | (6 | 9, 13) | (7 | 8, 14) => 2,
-            (6 | 9, 10 | 14) => 0,
-            _ => 1,
-        };
-        return glow(id)[step];
+        let glass = [b"0120", b"1231", b"2342", b"2443", b"1321"];
+        return glow(id)[usize::from(glass[(y - 10) as usize][(x - 6) as usize] - b'0')];
     }
-    ink(match y {
-        0..=6 if u == 6 => 3,
-        0..=6 => 2,
-        7 if x < 8 => 4,
-        7 => 3,
-        8 => 1,
-        9 if u == 5 => 1,
-
-        9 => 3,
-        15 if u == 5 => 0,
-        15 if u == 7 => 3,
-        15 => 2,
-        12..=13 if x == 5 => 4,
-        12..=13 => 3,
+    let band = match (x, y) {
+        (6, 5) | (7, 4) | (7, 7) => 4,
+        (_, 0..=6) => 2,
+        (6..=8, 7) => 3,
+        (_, 8) => 1,
+        (6..=9, 9) => 3,
+        (5, 11..=13) | (10, 12..=14) => 3,
+        (7..=8, 15) => 2,
+        (6 | 9, 15) => 1,
+        (_, 15) => 0,
         _ => 2,
-    })
+    };
+    ink(band)
 }
 
-// Torch centers are at 2, 8 or 14 on the projected axis, depending on
-// the wall. The crown keeps its bright middle in every orientation.
-fn torch(face: u32, x: u32, y: u32) -> Rgb {
-    let inner = |v: u32| matches!(v % 6, 1 | 2);
+// The wall mount is four texels up. Keep the tapered crown and the
+// charred grain aligned on either projection of every mount.
+pub(super) fn torch(id: u16, face: u32, x: u32, y: u32) -> Rgb {
+    let u = x % 6;
+    let pale = u == 1;
     match face {
-        0 => {
-            let wood = [[72, 42, 32], [122, 72, 39], [191, 125, 64]];
-            wood[if y % 4 == 3 { 0 } else { 1 + (x % 2) as usize }]
+        0 => match (pale, y) {
+            (true, 5 | 9) => [111, 63, 38],
+            (false, 5 | 9) => [72, 43, 32],
+            (true, 7 | 11 | 14) => [151, 94, 54],
+            (true, _) => [171, 117, 63],
+            (false, 7 | 11 | 14) => [103, 62, 40],
+            _ => [122, 78, 49],
+        },
+        1 => glow(id)[match (u, y % 4) {
+            (1, 1) | (1 | 2, 2) => 4,
+            (1, 3) | (2, 1) => 3,
+            (2, 3) | (1 | 2, 0) => 2,
+            (_, 3) => 1,
+            _ => 0,
+        }],
+        _ if id == 4176 => {
+            if pale {
+                [72, 117, 128]
+            } else {
+                [40, 59, 76]
+            }
         }
-        1 => {
-            // Flame starts at row 5 on the floor, row 1 on walls.
-            let step = match (inner(x), matches!(y % 4, 1 | 2)) {
-                (true, true) => 3,
-                (true, false) => 2,
-                (false, true) => 1,
-                _ => 0,
-            };
-            glow(4176)[step]
-        }
-
-        _ if inner(x) => [128, 105, 79],
-        _ => [57, 51, 65],
+        _ if pale => [223, 137, 52],
+        _ => [161, 74, 36],
     }
 }
 
@@ -171,11 +175,11 @@ fn torch(face: u32, x: u32, y: u32) -> Rgb {
 fn rod(face: u32, x: u32, y: u32) -> Rgb {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let ink = [
-        [76, 60, 82],
-        [129, 110, 131],
-        [185, 166, 179],
-        [230, 221, 208],
-        [255, 249, 230],
+        [109, 93, 103],
+        [145, 130, 134],
+        [194, 179, 172],
+        [228, 218, 198],
+        [255, 248, 231],
     ];
     ink[match face {
         0 if x == 7 || y == 7 => 4,
@@ -200,7 +204,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             for y in 0..16 {
                 for x in 0..16 {
                     let mut rgb = match id {
-                        4176 => torch(face, x, y),
+                        4176 => torch(id, face, x, y),
                         4177 => rod(face, x, y),
                         _ => lantern(id, face, x, y),
                     };

@@ -109,7 +109,7 @@ fn placed_saw_faces_use_both_sides_of_the_tall_atlas_in_daylight() {
                 }
             }
         }
-        assert_eq!(found, [20, 5, 1]);
+        assert_eq!(found, [4 * parts(b).len(), parts(b).len(), 1]);
         assert!(deck);
         assert_eq!(top, 1.);
     }

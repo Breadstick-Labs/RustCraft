@@ -27,12 +27,13 @@ pub(super) fn sentinel(m: &mut Model) {
     let h = if tree {
         17
     } else if copper {
-        9
+        7
     } else {
         12
     };
     m.part(BODY, [0, h + 4, 0], [width, 10, 11], coat);
-    m.part(BODY, [0, 21, 0], [width + 3, 6, 13], coat);
+    let shoulders = if copper { 17 } else { 21 };
+    m.part(BODY, [0, shoulders, 0], [width + 3, 6, 13], coat);
     m.part(BODY, [0, h + 1, 0], [width - 3, 4, 10], trim);
     let j = head([0, 23, -1]);
     for s in [-1, 1] {
@@ -46,28 +47,37 @@ pub(super) fn sentinel(m: &mut Model) {
             shade(coat, -13),
         );
         m.part(foot, [offset * s, 2, -1], [w + 1, 4, 10], trim);
-        let x = s * (width / 2 + 5);
-        let a = arm([x, 22, 0]);
-        let shoulder = if tree && s > 0 { 24 } else { 21 };
-        let length = if copper { 13 } else { 18 };
+        let x = s * (width / 2 + if echo { 7 } else { 5 });
+        let shoulder = if tree { 21 + 3 * s } else { shoulders };
+        let a = arm([x, shoulder, 0]);
+        let length = if copper {
+            12
+        } else if tree {
+            shoulder - 3
+        } else {
+            18
+        };
+        let w = if echo { 11 } else { w };
         m.part(a, [x, shoulder, 0], [w + 2, 7, 11], shade(coat, 13));
         m.part(a, [x, shoulder - length / 2, -1], [w, length, 9], coat);
         m.part(a, [x, shoulder - length + 3, -1], [w + 1, 3, 10], trim);
 
         if echo {
-            m.part(j, [s * 11, 27, -2], [7, 4, 6], trim);
-            for (x, y) in [(12, 30), (15, 31), (17, 28)] {
-                m.part(j, [s * x, y, -2], [3, 4, 3], CYAN);
+            // Antennae branch outside the shoulder line. Their roots
+            // follow the skull, while the exposed heart stays on the torso.
+            m.part(j, [s * 12, 28, -2], [10, 3, 5], trim);
+            let fork = m.vertices.len();
+            m.part(j, [s * 17, 29, -2], [4, 6, 4], trim);
+            m.part(j, [s * 19, 31, -2], [4, 3, 3], CYAN);
+            m.part(j, [s * 16, 32, -2], [2, 3, 3], CYAN);
+            m.tilt(fork, [s * 16, 28, -2], [0, 0, -s * 32]);
+            m.part(j, [s * 19, 27, -2], [5, 2, 3], trim);
+            for (x, y, w) in [(9, 21, 9), (10, 18, 7), (8, 15, 6)] {
+                let rib = m.vertices.len();
+                m.part(BODY, [s * x, y, -7], [w, 2, 3], 0xcfc294);
+                m.tilt(rib, [s * x, y, -7], [0, 0, s * (y - 14)]);
             }
-            for i in 0..3 {
-                m.part(
-                    BODY,
-                    [s * (8 + i), 21 - 3 * i, -7],
-                    [9 - 2 * i, 2, 3],
-                    0xcfc294,
-                );
-            }
-            m.part(a, [x, 6, -6], [5, 2, 2], CYAN);
+            m.part(a, [x, 6, -6], [7, 2, 2], CYAN);
         } else if tree {
             m.part(a, [x + s * 4, shoulder + 3, 1], [3, 8, 4], trim);
             m.part(a, [x + s * 5, shoulder + 7, 1], [4, 3, 3], coat);
@@ -77,22 +87,22 @@ pub(super) fn sentinel(m: &mut Model) {
     if echo {
         m.part(j, [0, 26, -3], [17, 10, 13], NAVY);
         m.part(j, [0, 24, -10], [13, 4, 1], COAL);
-        m.pair(j, [5, 25, -10], [2, 3, 2], trim);
-        m.part(BODY, [0, 18, -7], [8, 7, 2], 0x15455a);
-        m.pair(BODY, [2, 19, -9], [3, 4, 2], CYAN);
-        m.part(BODY, [0, 16, -9], [4, 2, 2], 0x65c5b3);
+        m.part(BODY, [0, 18, -6], [12, 10, 2], 0x15455a);
+        m.pair(BODY, [2, 19, -7], [3, 4, 1], CYAN);
+        m.part(BODY, [0, 16, -7], [4, 2, 1], 0x65c5b3);
     } else if tree {
         m.part(j, [2, 27, 0], [10, 10, 10], coat);
-        m.part(j, [6, 31, 0], [4, 5, 7], trim);
-        m.part(j, [-3, 26, -2], [5, 6, 9], trim);
-        for (x, y) in [(-3, 27), (3, 26), (5, 29)] {
-            m.part(Joint(107, j.1), [x, y, -6], [3, 1, 2], 0xff8f29);
+        m.part(j, [6, 31, 0], [3, 5, 6], trim);
+        m.part(j, [-3, 26, 0], [5, 6, 8], trim);
+        m.part(j, [-2, 30, 1], [2, 7, 4], coat);
+        m.part(j, [1, 32, 3], [3, 4, 3], trim);
+        for (x, y, w) in [(-1, 29, 4), (2, 26, 5), (3, 23, 3)] {
+            m.part(Joint(107, j.1), [x, y, -5], [w, 1, 2], 0xff8f29);
         }
-        m.part(BODY, [1, 18, -6], [2, 4, 2], 0xee8933);
     } else {
-        m.part(j, [0, 23, -1], [23, 10, 15], coat);
-        m.part(j, [0, 29, 0], [3, 6, 3], trim);
-        m.part(j, [0, 32, 0], [7, 3, 6], coat);
+        m.part(j, [0, 22, -1], [24, 11, 19], coat);
+        m.part(j, [0, 29, 0], [4, 6, 4], trim);
+        m.part(j, [0, 32, 0], [9, 5, 9], coat);
         if m.bonded {
             // The flower sits on the rod. Move every petal with the head.
             m.part(j, [0, 35, 0], [2, 4, 2], REED);
@@ -102,35 +112,33 @@ pub(super) fn sentinel(m: &mut Model) {
             m.part(j, [0, 39, 1], [5, 3, 3], 0xff5340);
             m.part(j, [0, 38, -2], [3, 2, 3], 0x491e30);
         }
-        m.part(BODY, [0, 15, -6], [9, 5, 2], trim);
-        m.part(BODY, [0, 15, -7], [5, 3, 1], HONEY);
-        m.pair(j, [10, 24, -3], [4, 5, 12], trim);
-        let [y, z] = [24, -9];
-        m.eyes(j, [5, y, z], CYAN);
-        m.part(j, [0, y - 3, z - 1], [4, 6, 4], shade(coat, -19));
+        m.part(BODY, [0, 12, -6], [12, 4, 2], trim);
+        m.pair(j, [10, 22, -3], [5, 6, 13], trim);
+        m.eyes(j, [5, 22, -11], 0xffd281);
+        m.part(j, [0, 19, -13], [5, 7, 6], shade(coat, -19));
     }
 }
 
 pub(super) fn mineral(m: &mut Model) {
     if m.kind == SulfurCube {
-        if m.bonded {
-            if let Some(material) = rustcraft_survival::life::Swallowed::ALL
+        if m.bonded
+            && let Some(material) = rustcraft_survival::life::Swallowed::ALL
                 .get(m.skin)
                 .copied()
-            {
-                inclusion(m, material);
-            }
-        } else {
-            m.part(BODY, [0, 5, 0], [21, 8, 21], 0xb5682d);
+        {
+            inclusion(m, material);
         }
-        for (y, w, c) in [(13, 24, 0xd68c32), (21, 24, 0xedb936), (28, 20, 0xffd568)] {
-            m.part(BODY, [0, y, 0], [w, 8, w], c);
+        let j = head([0, 14, -8]);
+        m.part(BODY, [0, 15, 0], [16, 15, 16], 0xd99836);
+        m.pair(j, [5, 14, -9], [3, 4, 2], 0x553327);
+        m.part(j, [0, 10, -9], [4, 2, 2], EARTH);
+        for (x, y, z) in [(-4, 24, -7), (8, 19, -5), (3, 25, 6), (-8, 10, 2)] {
+            m.part(BODY, [x, y, z], [4, 4, 4], 0xffe65e);
         }
-        let j = head([0, 14, -11]);
-        m.pair(j, [6, 14, -12], [4, 5, 2], 0x553327);
-        m.part(j, [1, 10, -12], [6, 2, 2], EARTH);
-        for (x, y, z) in [(-4, 24, -10), (9, 19, -7), (3, 27, 8), (-10, 7, 2)] {
-            m.part(BODY, [x, y, z], [5, 5, 6], 0xffe65e);
+        let shell = m.vertices.len();
+        m.part(BODY, [0, 16, 0], [24, 32, 24], 0xffe17e);
+        for v in &mut m.vertices[shell..] {
+            v.translucent = true;
         }
         return;
     }
@@ -159,10 +167,18 @@ pub(super) fn mineral(m: &mut Model) {
     } else {
         m.part(j, [0, 19, -11], [11, 2, 1], COAL);
     }
-    for (y, z, w) in [(19, -6, 10), (23, 0, 7), (26, 5, 11)] {
-        m.pair(j, [13, y, z], [w, 2, 2], 0xab8785);
+    for side in [-1, 1] {
+        for (y, z, w, angle) in [
+            (23, -7, 13, 52),
+            (24, -2, 11, 33),
+            (26, 3, 13, 27),
+            (26, 8, 9, 45),
+        ] {
+            let first = m.vertices.len();
+            m.part(j, [side * (10 + w / 2), y, z], [w, 1, 1], 0xefd3b6);
+            m.tilt(first, [side * 10, y, z], [0, -side * 15, -side * angle]);
+        }
     }
-    m.part(j, [4, 30, 3], [6, 4, 8], COPPER);
 }
 
 // Leave four openings around one solid core. Corner facets frame the actual

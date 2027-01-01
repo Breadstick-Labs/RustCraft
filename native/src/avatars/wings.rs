@@ -7,35 +7,56 @@ pub(super) fn draw(mesh: &mut Vec<Vertex>, open: bool, place: impl Fn(Vec3) -> V
         let hinge = Vec3::new(2.2 * side, 23., 2.8);
         let spread = Quat::from_rotation_z(side * if open { 1.25 } else { 0.19 })
             * Quat::from_rotation_x(if open { -0.16 } else { -0.10 });
-        // Graduated vanes form a notched trailing edge. The raised leading
-        // rib remains visible from above and from behind when folded.
+        // Seven overlapping vanes fan from a single shoulder plate.
+        // A folded wing shows the pale spar and the stepped dark hem.
         let start = mesh.len();
-        for (i, len) in [11., 14., 16., 18., 19., 20.].into_iter().enumerate() {
-            let k = i as f32;
-            let tint = if i == 5 {
-                [0.57, 0.59, 0.70]
-            } else if i % 2 == 0 {
-                [0.29, 0.29, 0.45]
-            } else {
-                [0.38, 0.38, 0.53]
-            };
+        let border = [0.16, 0.14, 0.25];
+        let web = [0.32, 0.30, 0.44];
+        let ridge = [0.41, 0.39, 0.56];
+        let silver = [0.65, 0.66, 0.78];
+        let mut panel = |u: f32, top: f32, end: f32, z: f32, w: f32, depth: f32, tint| {
             cuboid(
                 mesh,
                 [0.; 3],
                 0.,
-                [(k - 1.9) * side, -len * 0.5, k * 0.12],
-                [0.51, len * 0.5, 0.40],
+                [u * side, -0.5 * (top + end), z],
+                [w * 0.5, (end - top) * 0.5, depth],
                 tint,
             );
+        };
+        for (i, (len, tint)) in [
+            (10., border),
+            (13., web),
+            (15., ridge),
+            (17., web),
+            (19., ridge),
+            (20., web),
+            (18.5, silver),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let u = i as f32 - 1.7;
+            let z = 0.11 * i as f32;
+            let top = u.max(0.) * 0.70;
+            panel(u, top, len - 1., z, 1.02, 0.46, tint);
+            panel(u, len - 1., len, z, 1.02, 0.49, border);
+            if (2..=5).contains(&i) {
+                panel(
+                    u,
+                    top + 1.,
+                    top + 3.,
+                    z + 0.44,
+                    1.02,
+                    0.16,
+                    [0.55, 0.55, 0.72],
+                );
+            }
         }
-        cuboid(
-            mesh,
-            [0.; 3],
-            0.,
-            [0.5 * side, -1., 0.28],
-            [2.9, 1.21, 0.71],
-            [0.17, 0.18, 0.29],
-        );
+        panel(0., -0.25, 2.1, 0.19, 4.2, 0.72, border);
+        panel(0.15, 0., 1.38, 0.73, 3.2, 0.33, silver);
+        panel(2.4, 1.0, 3., 0.61, 2.16, 0.58, [0.74, 0.76, 0.84]);
+
         for vertex in &mut mesh[start..] {
             vertex.pos = place(hinge + spread * Vec3::from(vertex.pos)).to_array();
         }

@@ -248,6 +248,7 @@ fn measure(models: &[Model], studio: &BTreeSet<&str>) -> Result<Value> {
         let mut rest = source.as_slice();
         let mut painted = vertices.as_slice();
         let name = model.skin();
+        let skin = catalog.skin(name).context("missing skin")?;
         while let Some(first) = rest.first() {
             if first.projectile {
                 rest = &rest[1..];
@@ -277,13 +278,14 @@ fn measure(models: &[Model], studio: &BTreeSet<&str>) -> Result<Value> {
                 let point = ink.uv.map(|v| v / 16);
                 let face = uv::Face::ALL[i / 6];
                 ensure!(
-                    ink.color[3] >> 3 == face as u8 && contains(uv::net(origin, size, face), point),
+                    (ink.color[3] >> 3) & 7 == face as u8
+                        && contains(uv::net(origin, size, face), point),
                     "{name}: wrong panel for {face:?} at {point:?}"
                 );
                 let [u, v] = point.map(u32::from);
                 ensure!(
                     page.get_pixel_checked(u, v)
-                        .is_some_and(|p| catalog.cutouts || p[3] != 0),
+                        .is_some_and(|p| skin.cutouts || p[3] != 0),
                     "{name}: bad UV {u},{v}"
                 );
             }

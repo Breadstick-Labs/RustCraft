@@ -169,8 +169,21 @@ fn wool_color(tick: u32) -> f32 {
 }
 
 impl Instance {
+    const CAGE: u32 = 1 << 11;
+
     pub(super) fn position(self) -> [f32; 3] {
         self.at
+    }
+
+    /// Match the center used by voxel.wgsl for this frame. Cages store a
+    /// local pivot in the previous-position field and have no motion history.
+    pub(super) fn interpolated_position(&self, blend: f32) -> Vec3 {
+        let at = Vec3::from(self.at);
+        if self.lighting & Self::CAGE != 0 {
+            at
+        } else {
+            Vec3::from(self.previous).lerp(at, blend)
+        }
     }
 
     /// Four rendered copies of one caster. Each offset occupies a different
@@ -425,7 +438,7 @@ impl Instance {
         let (s, c) = yaw.sin_cos();
         Self {
             at: at.into(),
-            lighting: u32::from(light) | (1 << 11),
+            lighting: u32::from(light) | Self::CAGE,
             previous: pivot.into(),
             stride: scale,
             facing: [-s, c],
@@ -528,6 +541,17 @@ struct HorseGait {
 }
 
 impl Motion {
+    /// Rotate a body-local emission point with the same shoulders as
+    /// creature_surface, without applying any of the head's extra turn.
+    pub(super) fn body_offset(&self, local: Vec3) -> Vec3 {
+        let Vec2 { x: s, y: c } = self.heading;
+        Vec3::new(
+            local.x * c - local.z * s,
+            local.y,
+            local.x * s + local.z * c,
+        )
+    }
+
     pub fn rebase(&mut self, blend: f32) {
         // Mount and shell controllers already have their own pose rules.
         if self.horse.start.is_none() && self.lid.is_none() && (0. ..1.).contains(&blend) {
@@ -613,8 +637,12 @@ impl Motion {
         instance.lighting |= u32::from(casting) << 23;
         if matches!(
             e.body,
-            Body::Creature(rustcraft_survival::life::Creature::Illusioner)
+            Body::Creature(
+                rustcraft_survival::life::Creature::Illusioner
+                    | rustcraft_survival::life::Creature::Evoker
+            )
         ) {
+            // The two robed casters share a folded resting pose.
             instance.lighting |= 1 << 13;
         }
         instance.lighting |=
@@ -665,12 +693,22 @@ impl Motion {
             e.body,
             Body::Creature(Creature::WitherSkeleton) | Body::Young(Creature::WitherSkeleton)
         );
+        // The undead stalk with outstretched hands, even before noticing
+        // the player. Keep the action clock independent of the resting
+        // pose so a change of weapon does not restart a lunge.
+        let reaching = matches!(
+            e.body,
+            Body::Creature(k) | Body::Young(k)
+                if matches!(k, Creature::Zombie | Creature::Drowned | Creature::Husk | Creature::Frostbite)
+        );
+        let rest = if reaching { 0.91 } else { 0. };
+        let lift = rest + (1. - rest) * self.reach;
         // Repurpose the watch clock and fuse channels on this rig.
         instance.lighting &= (1 << 22) - 1;
         instance.lighting |= u32::from(e.kit.left_handed()) << 22
             | u32::from(tall) << 23
             | style << 24
-            | ((self.reach * 31.).round() as u32) << 27;
+            | ((lift * 31.).round() as u32) << 27;
     }
 
     /// Pig and seedpod heads may lead the shoulders. A walking animal
@@ -704,8 +742,9 @@ impl Motion {
         // when strafing. A projectile must not leave the actor's back.
         use rustcraft_survival::life::Creature::{
             Blaze, Breeze, Cat, Dolphin, ElderGuardian, Fox, Ghast, Goat, Guardian, Llama, Ocelot,
-            Piglin, Pillager, SnowGolem, TraderLlama, Warden, Witch, Wither, Wolf,
+            Piglin, Pillager, SnowGolem, SulfurCube, TraderLlama, Warden, Witch, Wither, Wolf,
         };
+        let sulfur = matches!(e.body, Body::Creature(SulfurCube) | Body::Young(SulfurCube));
         let armed = matches!(e.body, Body::Creature(Pillager | Piglin | Witch));
         let caster = matches!(
             e.body,
@@ -773,7 +812,13 @@ impl Motion {
             delta = motion.heading.angle_to(self.heading);
             // Compensate for body rotation during acquisition so the
             // animal doesn't sweep past a stationary point of interest.
-            let from = last.yaw + delta;
+            // An undirected cube turns with its path. Compensating for
+            // that turn would make the shell lag behind each new hop.
+            let from = if sulfur && e.aim_yaw().is_none() {
+                last.yaw
+            } else {
+                last.yaw + delta
+            };
             // A reversing lure can turn the shoulders faster than the
             // normal gaze rate. Let the head lead the moving body,
             // without pulling the eyes away from a fixed world target.
@@ -841,10 +886,17 @@ impl Motion {
         } else {
             self.heading.to_array()
         };
-        use rustcraft_survival::life::Creature::{MagmaCube, Slime, SulfurCube};
+        use rustcraft_survival::life::Creature::{MagmaCube, Slime};
         if let Body::Creature(k) | Body::Young(k) = e.body
             && matches!(k, Slime | MagmaCube | SulfurCube)
         {
+            // A sulfur cube has no neck. Turn the shell, face and load
+            // together at both ends of the tick, leaving the hop alone.
+            if sulfur && (gaze.yaw != 0. || last.yaw != 0.) {
+                let (s, c) = (body + gaze.yaw).sin_cos();
+                instance.facing = [s, c];
+                instance.look[0] += last.yaw - gaze.yaw;
+            }
             let active = e.health != 0 && e.form.swallowed().is_none();
             let old = prior
                 .filter(|_| active)
@@ -1000,6 +1052,10 @@ impl Motion {
                         2
                     }
                     Creature::Llama | Creature::TraderLlama => 7,
+                    // Two adult-only poses. Reserve the high bit to keep
+                    // these distinct from cube compression and the Wither.
+                    Creature::Giant => 30,
+                    Creature::Vindicator => 24,
                     Creature::Vex => 4,
                     // Share the bat wing clock with both wrists unfolded.
                     // A moth has no roost, carried object or dance state.
@@ -2145,6 +2201,27 @@ fn piglets_follow_a_reversing_lure_at_half_scale() {
 }
 
 #[test]
+fn the_undead_reach_at_rest_without_priming_the_attack_clock() {
+    use rustcraft_survival::life::Creature::*;
+    for kind in [Zombie, Drowned, Frostbite, Husk, Pigman, WitherSkeleton] {
+        for body in [Body::Creature(kind), Body::Young(kind)] {
+            let mut cast = crate::avatars::Cast::default();
+            cast.entity([0.; 3], body, 20);
+            let actor = &cast.entities[0];
+            let (mut motion, mut instance) = Motion::sample(None, actor.at, actor.health, 1, 193);
+            motion.soldier(&mut instance, None, actor, 1);
+            let rest = if matches!(kind, Pigman | WitherSkeleton) {
+                0
+            } else {
+                28
+            };
+            assert_eq!(instance.lighting >> 27, rest, "{body:?}");
+            assert_eq!(motion.reach, 0.);
+        }
+    }
+}
+
+#[test]
 fn attack_pose_distinguishes_hands_charge_contact_and_recovery() {
     use rustcraft_survival::life::{Creature::*, MobSignal::*, Weapon::*};
     for (kind, weapon, style) in [
@@ -2339,6 +2416,46 @@ fn mirrors_move_in_step_and_do_not_leak_a_stationary_weapon() {
             .iter()
             .all(|v| v.at != body.at)
     );
+}
+
+#[test]
+fn sulfur_cubes_turn_the_shell_to_watch_without_steering_the_next_hop() {
+    use rustcraft_survival::life::{Creature::SulfurCube, Form, MobSignal::Rest, Swallowed};
+    for (body, form, side) in [
+        (Body::Young(SulfurCube), Form::Natural, 0.5),
+        (Body::Creature(SulfurCube), Form::Natural, 1.),
+        (Body::Creature(SulfurCube), Form::Sulfur(Swallowed::Tnt), 1.),
+    ] {
+        let cube = ActorView::staged(1, [0.; 3], body, form);
+        let mut previous = None;
+        let mut last = 0.;
+        for tick in 0..=16 {
+            let mut e = cube.clone();
+            if (1..=6).contains(&tick) {
+                e = e.with_mob_pose(Rest, 0.5, -0.3, false);
+            } else if tick > 12 {
+                e.at[0] += 0.08 * (tick - 12) as f32;
+            }
+            let (mut m, mut i) = Motion::sample(previous, e.at, e.health, tick, 137);
+            i.react(&e);
+            m.watch(&mut i, previous.as_ref(), &e, tick);
+            let yaw = i.facing[0].atan2(i.facing[1]);
+            // At zero blend the shader must reconstruct the last visible angle.
+            assert!((yaw + i.look[0] - last).abs() < 1e-5);
+            assert_eq!((i.look[1], i.look[3], i.stride), (side, 0., 0.));
+            if tick <= 12 {
+                assert_eq!(m.heading, Vec2::Y);
+                assert!((yaw - last).abs() <= 0.231);
+            }
+            if (3..=6).contains(&tick) {
+                assert!((yaw - e.aim_yaw().unwrap()).abs() < 1e-5);
+            } else if tick >= 12 {
+                assert_eq!(i.facing, m.heading.to_array());
+            }
+            previous = Some(m);
+            last = yaw;
+        }
+    }
 }
 
 #[test]
@@ -2783,5 +2900,18 @@ fn enchanted_instances_preserve_the_seat_and_do_not_change_the_body() {
             assert_eq!(layer.lighting, body.lighting);
             assert_eq!(body.ride, ride);
         }
+    }
+}
+
+#[test]
+fn giant_and_vindicator_gaits_do_not_trigger_cube_or_hop_motion() {
+    use rustcraft_survival::life::Creature::*;
+    for (kind, expected) in [(Giant, 30), (Vindicator, 24), (Rabbit, 6), (SulfurCube, 14)] {
+        let mut cast = crate::avatars::Cast::default();
+        cast.entity([0.; 3], Body::Creature(kind), 20);
+        let actor = &cast.entities[0];
+        let (mut motion, mut instance) = Motion::sample(None, actor.at, actor.health, 1, 193);
+        motion.watch(&mut instance, None, actor, 1);
+        assert_eq!(instance.lighting >> 22 & 31, expected, "{kind:?}");
     }
 }

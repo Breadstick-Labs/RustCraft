@@ -91,15 +91,21 @@ fn tongues(block: Block) -> (u32, [f32; 3]) {
 }
 
 fn planes() -> impl Iterator<Item = [Vec3; 4]> {
-    [(0., 16.), (16., 0.)].into_iter().flat_map(|(a, b)| {
-        let points = [
-            Vec3::new(0., 3., a),
-            Vec3::new(16., 3., b),
-            Vec3::new(16., 16., b),
-            Vec3::new(0., 16., a),
-        ];
-        [points, [points[1], points[0], points[3], points[2]]]
-    })
+    // Two outer tongues lean apart. A third crosses the center of the
+    // rack, leaving enough room to see the embers and cooking slots.
+    [(false, 6., 3.), (false, 10., 13.), (true, 6., 10.)]
+        .into_iter()
+        .flat_map(|(swap, a, b)| {
+            let p = |x, y, z| {
+                if swap {
+                    Vec3::new(z, y, x)
+                } else {
+                    Vec3::new(x, y, z)
+                }
+            };
+            let points = [p(0., 3., a), p(16., 3., a), p(16., 16., b), p(0., 16., b)];
+            [points, [points[1], points[0], points[3], points[2]]]
+        })
 }
 
 pub(super) fn flame(mesh: &mut Vec<ColumnVertex>, base: [i32; 3], block: Block, light: u8) {
@@ -145,7 +151,7 @@ fn hearth_world_and_held_models_keep_wood_when_cold_and_water_when_wet() {
         }
         let fire = if soul { art::SOUL_FLAME } else { art::FLAME };
         let hot = if soul { art::SOUL_COALS } else { art::COALS };
-        assert_eq!(count(fire), if block.campfire_lit() { 16 } else { 0 });
+        assert_eq!(count(fire), if block.campfire_lit() { 24 } else { 0 });
         assert_eq!(count(hot) > 0, block.campfire_lit());
         assert_eq!(count(art::CHAR) > 0, !block.campfire_lit());
         assert_eq!(
@@ -169,7 +175,7 @@ fn hearth_world_and_held_models_keep_wood_when_cold_and_water_when_wet() {
         crate::avatars::miniature_block(&mut held, [0.; 3], 0.4, block, None);
         assert_eq!(
             held.iter().filter(|v| tile_index(v.tile) == fire).count(),
-            if block.campfire_lit() { 24 } else { 0 }
+            if block.campfire_lit() { 36 } else { 0 }
         );
         assert!(held.iter().any(|v| tile_index(v.tile) == art::END));
     }

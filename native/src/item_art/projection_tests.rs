@@ -216,7 +216,7 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                 },
                 Some(icon.texture),
             );
-            assert_eq!(vertices.len(), 7 * 3 * 4);
+            assert_eq!(vertices.len(), 10 * 3 * 4);
             let placed = draw_on(
                 &ctx,
                 square,
@@ -242,10 +242,13 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
             let parts = [
                 (legs, 0, 0, 3, 3),
                 (legs, 13, 0, 16, 3),
+                (legs, 1, 0, 15, 16),
                 (head, 0, 0, 16, 16),
                 (Block::Wool, 1, 1, 15, 8),
+                (head, 0, 8, 16, 11),
                 (legs, 0, 13, 3, 16),
                 (legs, 13, 13, 16, 16),
+                (legs, 1, 0, 15, 16),
                 (foot, 0, 0, 16, 16),
             ];
             for (part, (material, x, z, a, d)) in vertices.as_chunks::<12>().0.iter().zip(parts) {
@@ -272,7 +275,7 @@ fn straw_bed_shows_both_halves_and_the_bolster() {
         let ctx = egui::Context::default();
         install(&ctx, &look.terrain());
         let vertices = draw(&ctx, square, Stack::one(4173));
-        assert_eq!(vertices.len(), 3 * 3 * 4);
+        assert_eq!(vertices.len(), 11 * 3 * 4);
         let mut extent = Rect::NOTHING;
         for v in &vertices {
             assert!(square.contains(v.pos));
@@ -280,7 +283,7 @@ fn straw_bed_shows_both_halves_and_the_bolster() {
         }
         assert!((extent.center() - square.center()).length() < 0.05);
         assert!(extent.width() > square.width() * 0.86);
-        let [head, roll, foot] = vertices.as_chunks::<12>().0 else {
+        let [head, _, _, _, _, roll, foot, _, _, _, _] = vertices.as_chunks::<12>().0 else {
             unreachable!()
         };
         let top = |part: &[egui::epaint::Vertex; 12]| {
@@ -314,7 +317,7 @@ fn incomplete_terrain_packs_fall_back_to_the_whole_bed_sprite() {
     install(&ctx, &pixels);
     assert_eq!(draw(&ctx, square, stack), before);
     install(&ctx, &crate::textures::original());
-    assert_eq!(draw(&ctx, square, stack).len(), 84);
+    assert_eq!(draw(&ctx, square, stack).len(), 10 * 3 * 4);
 }
 
 #[test]
@@ -672,6 +675,45 @@ fn bow_grip_and_string_surround_open_space_even_with_the_outline() {
 }
 
 #[test]
+fn carpet_and_pressure_plate_edges_survive_the_smallest_slots() {
+    let ctx = egui::Context::default();
+    install(&ctx, &crate::textures::original());
+    for id in [72, 171, 179, 188, 189, 207, 208] {
+        for size in [16., 22., 32.] {
+            let slot = Rect::from_min_size(egui::pos2(3.25, 8.75), egui::Vec2::splat(size));
+            let vertices = draw(&ctx, slot, Stack::one(id));
+            let [south, east, _] = vertices.as_chunks::<4>().0 else {
+                panic!("Expected one slab for {id}");
+            };
+            for side in [south, east] {
+                let edge = (side[3].pos.y - side[0].pos.y).abs();
+                assert!(edge >= 1. - 1e-5, "Item {id} has a {edge} pixel edge");
+            }
+            assert!(vertices.iter().all(|v| slot.contains(v.pos)));
+        }
+    }
+}
+
+#[test]
+fn the_blackstone_button_keeps_its_pressing_face_at_hotbar_scale() {
+    let ctx = egui::Context::default();
+    install(&ctx, &crate::textures::original());
+    for size in [16., 21., 42., 128.] {
+        let slot = Rect::from_min_size(egui::pos2(3.25, 8.75), egui::Vec2::splat(size));
+        let vertices = draw(&ctx, slot, Stack::one(178));
+        let [front, _, top] = vertices.as_chunks::<4>().0 else {
+            unreachable!()
+        };
+        // The resting button is six by four with a two-unit front lip.
+        let face = top[1].pos.x - top[3].pos.x;
+        let lip = front[3].pos.y - front[0].pos.y;
+        assert!(face.abs() >= size * 0.6);
+        assert!(lip.abs() >= size * 0.15);
+        assert!(vertices.iter().all(|v| slot.contains(v.pos)));
+    }
+}
+
+#[test]
 fn wood_button_icons_show_the_upright_face_in_compact_slots() {
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();
@@ -734,6 +776,27 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
                     .all(|v| crate::terrain::tile_index(v.tile) != stem)
             );
         }
+    }
+}
+
+#[test]
+fn standing_and_wall_signs_use_the_board_crop_and_keep_their_grain() {
+    let ctx = egui::Context::default();
+    let art = crate::textures::original();
+    install(&ctx, &art);
+    let slot = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(48.));
+    for id in [63, 68] {
+        let stack = Stack::one(id);
+        let block = model_block(stack).unwrap();
+        let icon = block_icon(&ctx, block).unwrap();
+        let quad = draw_on(&ctx, slot, stack, Some(icon.texture));
+        let face = icon.face(crate::textures::timber::writing_tile(0));
+        assert_eq!(face, 3);
+        let uv = icon.uv(face, 0., 0., 16., 8.);
+        assert_eq!(quad.len(), 4);
+        assert_eq!(quad[0].uv, uv.left_top());
+        assert_eq!(quad[2].uv, uv.right_bottom());
+        assert!(quad[0].pos.y < quad[3].pos.y);
     }
 }
 
@@ -806,6 +869,24 @@ fn boards_and_panels_match_the_expected_pixels_and_a_custom_pack() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn slot_lids_and_end_rod_cover_the_hidden_parts_beneath_them() {
+    let ctx = egui::Context::default();
+    install(&ctx, &crate::textures::original());
+    let slot = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(64.));
+    // The piston plate and both hive lids span the whole block. Only
+    // the two-pixel shaft should cap the rod, even over its wider foot.
+    for (id, span) in [(34, 16.), (236, 16.), (237, 16.), (4177, 2.)] {
+        let v = draw(&ctx, slot, Stack::one(id));
+        let cap = v.last_chunk::<4>().unwrap();
+        let top = v.iter().map(|p| p.pos.y).fold(f32::INFINITY, f32::min);
+        assert_eq!(cap[0].pos.y, top, "{id}");
+        let diagonal = cap[1].pos - cap[3].pos;
+        let expected = project(id, span, 0., 0.) - project(id, 0., 0., span);
+        assert!((diagonal - expected * 4.).length() < 1e-4, "{id}");
     }
 }
 

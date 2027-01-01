@@ -1,6 +1,7 @@
 //! A cage preview shares the creature mesh and paint, with no motion
 //! history, shadow, simulation or network identity.
 use super::{ActorFrame, Actors, Columns, Creature, CreatureModel, Instance, Vertex};
+use crate::item_art::particles::Particle;
 use glam::Vec3;
 
 use rustcraft_survival::life::{CageView, SpawnSpec};
@@ -38,6 +39,8 @@ impl Actors {
         &mut self,
         pass: &mut wgpu::RenderPass<'_>,
         state: &eframe::egui_wgpu::RenderState,
+        pipelines: &super::Pipelines,
+        view: glam::Mat4,
         columns: &Columns,
         cages: &[(Vec3, rustcraft_survival::eggs::Egg)],
     ) {
@@ -48,10 +51,11 @@ impl Actors {
             self.preview(&state.device, columns, model, center, 32);
         }
         self.upload_instances(&state.queue);
+        self.order_translucent(view, 1.);
         // Only the creature batches belong here. The shared stage may still
         // hold dynamic meshes from a previous item or actor inspection.
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        self.draw_herds(pass);
+        self.draw_herds(pass, pipelines);
     }
 
     pub(super) fn preview(
@@ -164,6 +168,40 @@ pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
     }
     let mut dust = super::motes::Dust::new(vertices, frame);
     let eye = Vec3::from(frame.listener);
+    // Reuse the bounded list of visible occupants. Empty, unloaded
+    // and spent cages cannot leave a trail of fire in an empty cell.
+    for cage in frame.cages.iter().take(LIMIT) {
+        if !frame
+            .world
+            .loaded_block(cage.cell)
+            .is_some_and(|b| b.launch_id() == 52)
+        {
+            continue;
+        }
+        let center = Vec3::from(cage.cell.map(|n| n as f32 + 0.5));
+        let [x, y, z] = cage.cell;
+        let phase = (x ^ y ^ z).rem_euclid(32) as u64;
+        for i in 0..8 {
+            let age = (frame.tick % 32 + phase + i * 11) % 32;
+            let t = age as f32 / 32.;
+            let angle = i as f32 * 2.4 + t * 1.8;
+            let radius = 0.33 - 0.09 * t;
+            let at =
+                center + Vec3::new(angle.cos() * radius, t * 0.68 - 0.34, angle.sin() * radius);
+            dust.mote(
+                if i % 2 == 0 {
+                    Particle::Ember
+                } else {
+                    Particle::Flame
+                },
+                age / 3,
+                at,
+                0.104 - 0.051 * t,
+                [255, 129, 29],
+                0.66,
+            );
+        }
+    }
     // A wall of dormant vaults must not exhaust the active effect budget.
     let active = frame
         .world
@@ -198,7 +236,14 @@ pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>) {
                 t * 0.76 - 0.38
             };
             let at = center + Vec3::new(theta.cos() * radius, rise, theta.sin() * radius);
-            dust.mote(at, 0.035 * (1. - t * t), hue, 0.8);
+            dust.mote(
+                Particle::Flame,
+                (t * 8.) as u64,
+                at,
+                0.056 * (1. - t * t),
+                hue,
+                0.8,
+            );
         }
     }
 }
@@ -212,6 +257,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
         world.set(i % 8, 115, i / 8, Block::Vault);
     }
     for b in [
+        Block::EmptySpawner,
         Block::TrialBabyZombieSpawner,
         Block::TrialBabyZombieSpawner.trial_pose(true, 2),
         Block::TrialBabyZombieSpawner.trial_pose(false, 3),
@@ -246,7 +292,7 @@ fn relic_display_preserves_young_and_retires_at_reward() {
             world: &world,
         };
         let render = nearby(&frame).next();
-        if b.launch_id() == 52 || b.trial_state().is_some_and(|(_, _, phase)| phase == 2) {
+        if b.configured_spawner() || b.trial_state().is_some_and(|(_, _, phase)| phase == 2) {
             assert!(matches!(
                 render,
                 Some((_, CreatureModel::Young(Creature::Zombie, 0)))
@@ -256,10 +302,23 @@ fn relic_display_preserves_young_and_retires_at_reward() {
         }
         let mut out = Vec::new();
         relics(&mut out, &frame);
+        if b.launch_id() == 52 {
+            let lit = b.configured_spawner();
+            assert_eq!(out.len(), if lit { 8 * 6 } else { 0 });
+            for v in &out {
+                assert_eq!(v.tile, super::motes::SPRITE);
+                assert!(
+                    (Vec3::from(v.pos) - Vec3::from(frame.listener))
+                        .abs()
+                        .max_element()
+                        < 0.5
+                );
+            }
+        }
         let reward = rustcraft_survival::life::Life::vault_preview(cell, b, frame.tick);
         let preview: Vec<_> = out
             .iter()
-            .filter(|v| crate::terrain::tile_index(v.tile) != 510)
+            .filter(|v| v.tile != super::motes::SPRITE)
             .collect();
         assert_eq!(!preview.is_empty(), reward.is_some());
         if let Some(stack) = reward {
